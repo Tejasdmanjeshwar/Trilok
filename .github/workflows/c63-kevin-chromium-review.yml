@@ -2,10 +2,6 @@ name: C6.3 Kevin rendered Chromium review
 # Explicitly manual rendered inspection. Never consume browser CI on each PR.
 on:
   workflow_dispatch:
-  # One-shot branch diagnostic; reverted immediately after enqueue.
-  push:
-    branches: [feat/c6-3-grounded-contacts-gameplay-integration]
-    paths: [.github/workflows/c63-kevin-chromium-review.yml]
 permissions:
   contents: read
 jobs:
@@ -35,6 +31,10 @@ jobs:
         run: pnpm build
       - name: Install Chromium software renderer
         run: pnpm exec playwright install --with-deps chromium
+      - name: Test source-backed Kevin and approved UAL1 skinned playback
+        run: pnpm exec playwright test e2e/studio-animation-c6-3-integrated.spec.ts e2e/studio-animation-c6-2.spec.ts --project=desktop-chromium
+      - name: Render approved Kevin 2D locomotion in desktop and touch Chromium
+        run: pnpm exec playwright test e2e/studio-animation-c6-3-locomotion-preview.spec.ts --project=desktop-chromium --project=touch-chromium
       - name: Measure grounded skinned-sole and pelvis in desktop/touch WebGL
         run: pnpm exec playwright test e2e/studio-animation-c6-3-ground-contact-review.spec.ts --project=desktop-chromium --project=touch-chromium
       - name: Archive actual skin screenshots and failure traces
