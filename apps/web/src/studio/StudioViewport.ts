@@ -842,6 +842,7 @@ export function createStudioViewport(
       animation instanceof StudioLocomotionPlayback && renderer)
       renderer.domElement.dataset.c63GroundMetrics=JSON.stringify({
         contact:animation.contactStatus,profile:animation.profile,
+        feet:animation.footSnapshots,
         // Source-grounded camera evidence: ensures tall/morphed frames use
         // the REAL skinned world box, not a synthetic character height.
         frame:{bounds:framingBounds?{
