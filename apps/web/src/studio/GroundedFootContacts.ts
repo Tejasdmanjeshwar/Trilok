@@ -26,6 +26,9 @@ export interface GroundContactMetrics {
   readonly nearestSoleSpeedMetersPerSecond?:number;
   readonly nearGroundFeet?:number;
   readonly rawSolePenetrationMeters?:number;
+  /** Explicit rejected-anchor residual, retained so safety fallback cannot
+   * make invalid IK contacts disappear from performance/quality evidence. */
+  readonly rejectedAnchorSlipMeters?:number;
 }
 /** Immutable, diagnostic-only view of the actual posed contact region. */
 export interface FootContactSnapshot {
@@ -48,6 +51,9 @@ interface FootChain {
   toe:THREE.Object3D;
   anchor:THREE.Vector3;
   previous:THREE.Vector3;
+  readonly beforeHip:THREE.Quaternion;
+  readonly beforeKnee:THREE.Quaternion;
+  readonly beforeAnkle:THREE.Quaternion;
   soleOffset:number;
   /** Two measured skin vertices, calibrated once per regenerated morphology. */
   samples:readonly {mesh:THREE.SkinnedMesh;index:number}[];
@@ -144,6 +150,8 @@ export class GroundedFootContacts {
         kneeFlex:calibrated("knee_"+side,"flexion"),
         ankleFlex:calibrated("ankle_"+side,"flexion"),
         anchor:previous.clone(),previous,
+        beforeHip:hip.quaternion.clone(),beforeKnee:knee.quaternion.clone(),
+        beforeAnkle:ankle.quaternion.clone(),
         soleOffset,planted:false,region,blend:0};
     });
     this.footSamples=this.chains.filter(c=>c.samples.length===2).length;
@@ -292,6 +300,7 @@ export class GroundedFootContacts {
     let plantedFeet=0,maxAnchorSlipMeters=0,maxPenetrationMeters=0,unreachableFeet=0;
     let nearestSoleGapMeters=Infinity,nearestSoleSpeedMetersPerSecond=Infinity;
     let nearGroundFeet=0,rawSolePenetrationMeters=0;
+    let rejectedAnchorSlipMeters=0;
     this.root.updateWorldMatrix(true,true);
     this.root.getWorldPosition(this.worldRoot);
     this.rootMovement.set(0,0,0);
@@ -435,6 +444,11 @@ export class GroundedFootContacts {
         this.scratch.sub(hip).setLength(
           THREE.MathUtils.clamp(distance,minDistance,maxReach)).add(hip);
       }
+      // Rollback targets belong to the existing semantic bones; there is
+      // no extra IK skeleton or mutable gameplay root.
+      chain.beforeHip.copy(chain.hip.quaternion);
+      chain.beforeKnee.copy(chain.knee.quaternion);
+      chain.beforeAnkle.copy(chain.ankle.quaternion);
       this.correction.clear();
       for(let iter=0;iter<4;iter++){
         this.rotateBounded(chain.knee,chain.ankle,this.scratch,chain.kneeFlex,"knee",.14);
@@ -472,6 +486,30 @@ export class GroundedFootContacts {
           }
         }
       }
+      const finalPenetration=Math.max(0,ground-sole.y);
+      const sourcePenetration=Math.max(0,ground-contact.y);
+      const finalSlip=sole.distanceTo(chain.anchor);
+      // A fixed heel or forefoot vertex cannot remain the supporting point
+      // after moving farther than halfway to the opposite measured region.
+      // This bound derives from THIS morphology's skinned foot length, not
+      // clip names, trial-specific markers or an arbitrary world distance.
+      const supportRadius=chain.samples.length===2?
+        this.heel.distanceTo(this.toeSample)*.5:Infinity;
+      const unsafe=finalPenetration>sourcePenetration+1e-4 ||
+        finalSlip>supportRadius;
+      if(unsafe){
+        rejectedAnchorSlipMeters=Math.max(rejectedAnchorSlipMeters,finalSlip);
+        unreachableFeet++;
+        // Do not retain a locked anchor when bounded C5 IK makes penetration
+        // worse or the measured foot has rolled beyond this contact patch.
+        chain.hip.quaternion.copy(chain.beforeHip);
+        chain.knee.quaternion.copy(chain.beforeKnee);
+        chain.ankle.quaternion.copy(chain.beforeAnkle);
+        chain.hip.updateWorldMatrix(true,true);
+        chain.planted=false;chain.blend=0;
+        chain.ankle.getWorldPosition(this.after);
+        sole=this.measureSole(chain,this.after,this.sole);
+      }
       if(chain.planted){
         plantedFeet++;
         maxAnchorSlipMeters=Math.max(maxAnchorSlipMeters,
@@ -485,7 +523,7 @@ export class GroundedFootContacts {
       nearestSoleGapMeters:Number.isFinite(nearestSoleGapMeters)?nearestSoleGapMeters:0,
       nearestSoleSpeedMetersPerSecond:Number.isFinite(nearestSoleSpeedMetersPerSecond)?
         nearestSoleSpeedMetersPerSecond:0,
-      nearGroundFeet,rawSolePenetrationMeters};
+      nearGroundFeet,rawSolePenetrationMeters,rejectedAnchorSlipMeters};
     return this.status;
   }
   /**
