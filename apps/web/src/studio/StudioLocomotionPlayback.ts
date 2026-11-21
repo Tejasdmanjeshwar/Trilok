@@ -76,7 +76,16 @@ export class StudioLocomotionPlayback {
     const before=performance.now();
     this.applyPose(samples);
     const posed=performance.now();
-    this.contactMetrics=this.contacts.apply(dt,this.input.grounded);
+    // Keep already measured skinned support steady during settled idle;
+    // authoritative root motion, unreachable IK and contact loss still release.
+    // A breathing pose is allowed to move the pelvis without replanting feet.
+    const weights=this.mixer.blendWeights;
+    const hasMovingBlend=Object.entries(weights).some(([key,weight])=>
+      key!=="idle"&&weight>1e-3);
+    const movingIntent=Math.hypot(this.input.forward,this.input.lateral)>1e-3 ||
+      Math.abs(this.input.turn)>1e-3;
+    const stabilizeIdle=!movingIntent&&!hasMovingBlend;
+    this.contactMetrics=this.contacts.apply(dt,this.input.grounded,stabilizeIdle);
     const end=performance.now();
     const p=this.profiling;
     const poseMs=posed-before,contactMs=end-posed;
