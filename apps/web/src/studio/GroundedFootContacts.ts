@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type {AnatomicalGraphV1} from "@trilok/character-core";
+import {solveTwoBoneKnee,type FootPlantCommand,type FootPlantObservation, type FootSupportRegion, type AnatomicalGraphV1} from "@trilok/character-core";
 import type {SemanticCharacter} from "../characters/runtime/SemanticCharacter";
 import type {JointFrame,JointFreedom} from "../characters/geometry/AnatomicalFK";
 
@@ -256,6 +256,170 @@ export class GroundedFootContacts {
         planted:chain.planted,blend:chain.blend,
         skinned:chain.samples.length===2};
     });
+  }
+  /**
+   * FK-only ground evidence for the animation phase controller. Select the
+   * source-validated support region, never the dynamically lowest point.
+   * The same calibrated skinned vertices are used by legacy diagnostics.
+   */
+  authoredFootObservations(
+    regions:Partial<Record<"left"|"right",FootSupportRegion>>={},
+  ):readonly FootPlantObservation[]{
+    this.live();
+    this.root.updateWorldMatrix(true,true);
+    return this.chains.map((chain,index)=>{
+      const side=index===0?"left" as const:"right" as const;
+      chain.ankle.getWorldPosition(this.ankleRaw);
+      if(chain.samples.length===2){
+        this.skinWorld(chain.samples[0]!,this.heel);
+        this.skinWorld(chain.samples[1]!,this.toeSample);
+      }else{
+        this.heel.copy(this.ankleRaw).addScaledVector(this.up,-chain.soleOffset);
+        this.toeSample.copy(this.heel);
+      }
+      const region=regions[side]??chain.region;
+      const point=region==="heel"?this.heel:this.toeSample;
+      const hip=chain.hip.getWorldPosition(this.b);
+      const knee=chain.knee.getWorldPosition(this.c);
+      const reachMeters=hip.distanceTo(knee)+knee.distanceTo(this.ankleRaw);
+      const terrainY=this.surface.heightAt(point.x,point.z);
+      return {side,point:[point.x,point.y,point.z] as const,region,
+        skinned:chain.samples.length===2,terrainY,
+        reachMeters};
+    });
+  }
+
+  /**
+   * Animation-driven contact presentation. Only consumes already
+   * established, world-fixed anchors; never acquires a contact or alters
+   * actor/root position. One bounded analytic knee solve per foot, no
+   * gradient-descent remeasurement loop or per-frame heel/toe switching.
+   * FK/retargeting must be applied before each call.
+   */
+  applyAnimationPlants(
+    commands:readonly FootPlantCommand[],deltaSeconds:number,
+  ):GroundContactMetrics {
+    this.live();
+    if(!Number.isFinite(deltaSeconds)||deltaSeconds<0||deltaSeconds>1)
+      throw new Error("Invalid animation-driven IK delta");
+    if(this.pelvis&&this.hasLastCorrection&&
+      this.pelvis.position.distanceToSquared(this.lastCorrectedPosition)<1e-14&&
+      1-Math.abs(this.pelvis.quaternion.dot(this.lastCorrectedOrientation))<1e-12){
+      this.pelvis.position.copy(this.sourcePelvisPosition);
+      this.pelvis.quaternion.copy(this.sourcePelvisOrientation);
+      this.pelvis.updateWorldMatrix(true,true);
+    }
+    if(this.pelvis){
+      this.sourcePelvisPosition.copy(this.pelvis.position);
+      this.sourcePelvisOrientation.copy(this.pelvis.quaternion);
+    }
+    const dt=deltaSeconds;
+    const bySide=new Map(commands.map(command=>[command.side,command]));
+    if(bySide.size!==commands.length || commands.length>2)
+      throw new Error("Duplicate or invalid foot commands");
+    let plantedFeet=0,maxAnchorSlipMeters=0,maxPenetrationMeters=0,unreachableFeet=0;
+    const supports:{chain:FootChain;desired:THREE.Vector3;weight:number;
+      ground:number;before:THREE.Vector3}[]=[];
+    this.root.updateWorldMatrix(true,true);
+    for(let index=0;index<this.chains.length;index++){
+      const side=index===0?"left" as const:"right" as const;
+      const chain=this.chains[index]!;
+      const command=bySide.get(side);
+      chain.planted=Boolean(command?.anchor&&command.weight>1e-5);
+      chain.blend=command?.weight??0;
+      if(!chain.planted){
+        continue;
+      }
+      const anchor=command!.anchor!;
+      const region=command!.region;
+      if(region!=="heel"&&region!=="toe"){unreachableFeet++;chain.planted=false;continue;}
+      chain.region=region;chain.anchor.set(anchor[0],anchor[1],anchor[2]);
+      chain.ankle.getWorldPosition(this.ankleRaw);
+      const original=this.measureSole(chain,this.ankleRaw,this.sole).clone();
+      const hip=chain.hip.getWorldPosition(this.b);
+      const knee=chain.knee.getWorldPosition(this.c);
+      const upper=hip.distanceTo(knee),lower=knee.distanceTo(this.ankleRaw);
+      const reach=upper+lower;
+      const desiredDelta=new THREE.Vector3(...anchor).sub(original);
+      // Reject impossible supports instead of teleporting a knee/ankle.
+      if(upper<minReach||lower<minReach||
+        desiredDelta.length()>Math.min(.16,reach*.22)){
+        unreachableFeet++;chain.planted=false;continue;
+      }
+      supports.push({chain,desired:desiredDelta,weight:command!.weight,
+        ground:anchor[1],before:original});
+    }
+    // Bounded pelvis-only presentation compensation, derived from support
+    // deficits, not repeated readback from last frame's corrected skeleton.
+    const pelvisTarget=supports.length?
+      THREE.MathUtils.clamp(supports.reduce((sum,s)=>
+        sum+s.desired.y*s.weight,0)/
+        Math.max(1,supports.reduce((sum,s)=>sum+s.weight,0))*.35,
+        -.025,.025):0;
+    this.pelvisHeight+=(pelvisTarget-this.pelvisHeight)*
+      (1-Math.exp(-dt/.18));
+    if(this.pelvis&&Math.abs(this.pelvisHeight)>1e-7){
+      this.localShift.set(0,this.pelvisHeight,0);
+      const parent=this.pelvis.parent;
+      if(parent){
+        parent.getWorldQuaternion(this.sourceQ).invert();
+        this.localShift.applyQuaternion(this.sourceQ);
+      }
+      this.pelvis.position.add(this.localShift);
+      this.pelvis.updateWorldMatrix(true,true);
+    }
+    if(this.pelvis){
+      this.lastCorrectedPosition.copy(this.pelvis.position);
+      this.lastCorrectedOrientation.copy(this.pelvis.quaternion);
+      this.hasLastCorrection=true;
+    }
+    for(const support of supports){
+      const {chain,desired,weight,ground,before}=support;
+      chain.beforeHip.copy(chain.hip.quaternion);
+      chain.beforeKnee.copy(chain.knee.quaternion);
+      chain.beforeAnkle.copy(chain.ankle.quaternion);
+      const hip=chain.hip.getWorldPosition(this.a).clone();
+      const knee=chain.knee.getWorldPosition(this.b).clone();
+      const ankle=chain.ankle.getWorldPosition(this.c).clone();
+      const upper=hip.distanceTo(knee),lower=knee.distanceTo(ankle);
+      const target=ankle.clone().addScaledVector(desired,weight);
+      // Source-frame knee is the pole vector: follow anatomical bend plane.
+      const analytic=solveTwoBoneKnee(
+        [hip.x,hip.y,hip.z],[target.x,target.y,target.z],upper,lower,
+        [knee.x-hip.x,knee.y-hip.y,knee.z-hip.z]);
+      if(!analytic?.reachable){unreachableFeet++;chain.planted=false;continue;}
+      const kneeTarget=new THREE.Vector3(...analytic.knee);
+      this.correction.clear();
+      this.rotateBounded(chain.hip,chain.knee,kneeTarget,
+        chain.hipFlex,"hip-flex",.14*weight);
+      this.rotateBounded(chain.hip,chain.knee,kneeTarget,
+        chain.hipAbduct,"hip-abduct",.095*weight);
+      this.rotateBounded(chain.knee,chain.ankle,target,
+        chain.kneeFlex,"knee",.15*weight);
+      chain.hip.updateWorldMatrix(true,true);
+      chain.ankle.getWorldPosition(this.ankleRaw);
+      const actual=this.measureSole(chain,this.ankleRaw,this.sole);
+      const penetration=Math.max(0,ground-actual.y);
+      const rawPenetration=Math.max(0,ground-before.y);
+      const slip=actual.distanceTo(chain.anchor);
+      const rawSlip=before.distanceTo(chain.anchor);
+      if(penetration>rawPenetration+.001 || slip>rawSlip+.005){
+        // A soft refusal is safer than alternating accepted/rollback poses.
+        chain.hip.quaternion.copy(chain.beforeHip);
+        chain.knee.quaternion.copy(chain.beforeKnee);
+        chain.ankle.quaternion.copy(chain.beforeAnkle);
+        chain.hip.updateWorldMatrix(true,true);
+        chain.planted=false;unreachableFeet++;
+        continue;
+      }
+      plantedFeet++;
+      maxAnchorSlipMeters=Math.max(maxAnchorSlipMeters,slip);
+      maxPenetrationMeters=Math.max(maxPenetrationMeters,penetration);
+    }
+    this.metrics={plantedFeet,maxAnchorSlipMeters,maxPenetrationMeters,
+      unreachableFeet,pelvisOffsetMeters:this.pelvisHeight,
+      sampledSoleFeet:this.footSamples};
+    return this.status;
   }
   reset():void {
     this.live();
