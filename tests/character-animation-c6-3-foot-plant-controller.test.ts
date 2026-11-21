@@ -106,6 +106,24 @@ describe("C6.3 portable animation contact state",()=>{
     }
     expect(c.metrics.acquisitions).toBe(1);
   });
+  it("rejects untrusted clip, rig, terrain, and touchdown source",()=>{
+    const c=new AnimationFootPlantController();
+    c.update(input(.09,{clipId:"different-clip"}));
+    expect(c.update(input(.11,{clipId:"different-clip"}))[0]!.state).toBe("Swing");
+    c.update(input(.09,{rigId:"different-rig"}));
+    expect(c.update(input(.11,{rigId:"different-rig"}))[0]!.state).toBe("Swing");
+    c.update(input(.09,{samples:[]}));
+    expect(c.update(input(.11,{samples:[]}))[0]!.state).toBe("Swing");
+    c.update(input(.09,{samples:[
+      {side:"left",point:[0,0,0],region:"heel",skinned:true,
+        terrainY:undefined,reachMeters:1},
+    ]}));
+    expect(c.update(input(.11,{samples:[
+      {side:"left",point:[0,0,0],region:"heel",skinned:true,
+        terrainY:undefined,reachMeters:1},
+    ]}))[0]!.state).toBe("Swing");
+    expect(c.metrics.acquisitions).toBe(0);
+  });
   it("analytic knee preserves both segment lengths and refuses unreachable targets",()=>{
     const result=solveTwoBoneKnee([0,0,0],[0,-1.5,0],1,1,[0,0,1]);
     expect(result?.reachable).toBe(true);
