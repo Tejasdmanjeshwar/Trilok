@@ -11,7 +11,7 @@ export class StudioLocomotionPlayback {
   readonly clipId="locomotion-preview";
   readonly durationSeconds=1;
   private readonly mixer:CanonicalLocomotionMixer;
-  private readonly rootPosition:readonly [number,number,number]=[0,0,0];
+  private readonly actorRoot:SemanticCharacter["root"];
   private readonly contacts:GroundedFootContacts;
   private readonly contactController=new AnimationFootPlantController();
   /** Exposes an explicit temporary comparison while validated gait markers are absent. */
@@ -40,6 +40,7 @@ export class StudioLocomotionPlayback {
     frames?:ReadonlyMap<string,JointFrame>,
     comparisonMode:"authored"|"legacy"|"animation-driven"="animation-driven"){
     this.comparisonMode=comparisonMode;
+    this.actorRoot=character.root;
     this.mixer=new CanonicalLocomotionMixer(character.graph,library);
     this.contacts=new GroundedFootContacts(character,undefined,frames);
     this.paint(this.mixer.seek(0),0);
@@ -97,7 +98,7 @@ export class StudioLocomotionPlayback {
       clipId:stableIdle?"idle":undefined,rigId:"humanoid_biped_v1",
       grounded:this.input.grounded,idle:stableIdle,
       rootPosition:[
-        this.rootPosition[0],this.rootPosition[1],this.rootPosition[2],
+        this.actorRoot.position.x,this.actorRoot.position.y,this.actorRoot.position.z,
       ],
       // No source-reviewed gait touchdown/toe-off intervals are checked in
       // yet. Do not turn low-foot-height phase minima into false metadata.
