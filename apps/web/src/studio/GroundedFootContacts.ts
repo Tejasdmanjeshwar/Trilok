@@ -25,6 +25,11 @@ export interface GroundContactMetrics {
   readonly nearestSoleGapMeters?:number;
   readonly nearestSoleSpeedMetersPerSecond?:number;
   readonly nearGroundFeet?:number;
+  /** Measured minimum world-space sole speed while physically near terrain.
+   * Undefined means no foot reached the near-ground region on this sample. */
+  readonly minimumNearGroundSpeedMetersPerSecond?:number;
+  /** Source/contact-eligible feet before anatomical safety rejection. */
+  readonly eligibleStanceFeet?:number;
   readonly rawSolePenetrationMeters?:number;
   /** Explicit rejected-anchor residual, retained so safety fallback cannot
    * make invalid IK contacts disappear from performance/quality evidence. */
@@ -300,6 +305,8 @@ export class GroundedFootContacts {
     let plantedFeet=0,maxAnchorSlipMeters=0,maxPenetrationMeters=0,unreachableFeet=0;
     let nearestSoleGapMeters=Infinity,nearestSoleSpeedMetersPerSecond=Infinity;
     let nearGroundFeet=0,rawSolePenetrationMeters=0;
+    let eligibleStanceFeet=0;
+    let minimumNearGroundSpeedMetersPerSecond=Infinity;
     let rejectedAnchorSlipMeters=0;
     this.root.updateWorldMatrix(true,true);
     this.root.getWorldPosition(this.worldRoot);
@@ -357,9 +364,14 @@ export class GroundedFootContacts {
       const proximity=Math.abs(contact.y-ground);
       nearestSoleGapMeters=Math.min(nearestSoleGapMeters,proximity);
       nearestSoleSpeedMetersPerSecond=Math.min(nearestSoleSpeedMetersPerSecond,speed);
-      if(proximity<=enterHeight)nearGroundFeet++;
+      if(proximity<=enterHeight){
+        nearGroundFeet++;
+        minimumNearGroundSpeedMetersPerSecond=Math.min(
+          minimumNearGroundSpeedMetersPerSecond,speed);
+      }
       rawSolePenetrationMeters=Math.max(rawSolePenetrationMeters,Math.max(0,ground-contact.y));
       const enter=proximity<=enterHeight&&speed<1.1&&rise<.9;
+      if(enter)eligibleStanceFeet++;
       const keep=proximity<=leaveHeight&&speed<2&&rise<1.6;
       if(!chain.planted&&enter){
         chain.anchor.copy(contact);chain.anchor.y=ground;
@@ -537,7 +549,11 @@ export class GroundedFootContacts {
       nearestSoleGapMeters:Number.isFinite(nearestSoleGapMeters)?nearestSoleGapMeters:0,
       nearestSoleSpeedMetersPerSecond:Number.isFinite(nearestSoleSpeedMetersPerSecond)?
         nearestSoleSpeedMetersPerSecond:0,
-      nearGroundFeet,rawSolePenetrationMeters,rejectedAnchorSlipMeters};
+      nearGroundFeet,eligibleStanceFeet,
+      minimumNearGroundSpeedMetersPerSecond:Number.isFinite(
+        minimumNearGroundSpeedMetersPerSecond)?
+        minimumNearGroundSpeedMetersPerSecond:undefined,
+      rawSolePenetrationMeters,rejectedAnchorSlipMeters};
     return this.status;
   }
   /**
