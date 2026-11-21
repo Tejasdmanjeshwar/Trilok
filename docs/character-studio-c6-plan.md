@@ -1,8 +1,10 @@
+> **Owner-approved C6 boundary update (2026-11-22):** Do **not** connect the new canonical skinned animation system to Gameplay Lab in C6.3, C6.4 or C6.5. Finish and visually validate locomotion, weapon-aware layering and combat animations **inside Character Studio first**. Implement actual Gameplay Lab skinned-actor integration and authoritative movement/combat synchronization in **C6.6**, together with optimization and formal phase acceptance. C6.3 may define/verify a pure movement-snapshot contract and a standalone moving-root Studio test harness, but it must not modify the Gameplay Lab actor pipeline or claim gameplay integration. No new numbered subphases. Preserve combat simulation authority, legacy gameplay actor until real replacement parity, owner-approved 27 Kevin clips, and future-Unity portable data contracts. This decision supersedes older C6.3 prose requiring Gameplay Lab wiring in C6.3; later detailed work packages below reflect the new boundary.
+
 > **Updated C6 implementation scope (2026-11-21):** Existing C6.1/C6.2 and merged Kevin library (PRs #118/#123) remain valid. Owner-approved 27 Kevin animations need no further clip-selection intake; continue C6.3 Steps 2–5. Three.js **remains** the active Character Studio and Gameplay Lab throughout C6–C9. The intended future Unity native port is deferred; preserve C#-portable data, seeds, semantic joints, source rig profiles, recipes and measured test oracles. Complete browser C6.4–C6.6 as needed for playable visual/gameplay validation rather than artificially halting them. See [browser-first migration ADR](architecture-browser-first-unity-portability.md) and [pre-C6.3 structural cleanup audit](migration-readiness-cleanup-audit-2026-11-21.md). Earlier PR #118 draft references below are historical.
 
 # Trilok C6 — Hybrid Animation Production, Retargeting & Runtime Integration
 
-**Status:** C6 planning document; C6.1 contract/reference implementation merged in [PR #106](https://github.com/Tejasdmanjeshwar/Trilok/pull/106) with successful post-merge Verify on `aaab465120f214337ba69db438925faf9f7bce67` (see [C6.1 implementation audit](character-studio-c6-1-foundation.md)); C6.2 owner-approved calibrated four-clip foundation merged via [PR #112](https://github.com/Tejasdmanjeshwar/Trilok/pull/112) at `89130350df0c05f38afe85a3ed2194b2ac93ef97`; C6.3 implementation is incomplete on [draft PR #118](https://github.com/Tejasdmanjeshwar/Trilok/pull/118), and C6.4–C6.6 and overall phase acceptance remain unimplemented. Created 2026-11-18 after owner explicitly authorized optional Blender/external animation software for **internal workflows**.
+**Status:** C6.1 and C6.2 foundations are merged; C6.3 remains under active implementation via PR #126 and child PR #129 (preview-only PR #130 must not be merged). C6.4–C6.6 and formal C6 acceptance are outstanding. Historical PR #118 references elsewhere are not an active implementation status. C6.1 contract/reference implementation merged in [PR #106](https://github.com/Tejasdmanjeshwar/Trilok/pull/106) with successful post-merge Verify on `aaab465120f214337ba69db438925faf9f7bce67` (see [C6.1 implementation audit](character-studio-c6-1-foundation.md)); C6.2 owner-approved calibrated four-clip foundation merged via [PR #112](https://github.com/Tejasdmanjeshwar/Trilok/pull/112) at `89130350df0c05f38afe85a3ed2194b2ac93ef97`; C6.3 implementation is incomplete on [draft PR #118](https://github.com/Tejasdmanjeshwar/Trilok/pull/118), and C6.4–C6.6 and overall phase acceptance remain unimplemented. Created 2026-11-18 after owner explicitly authorized optional Blender/external animation software for **internal workflows**.
 
 **Parent roadmap:** [Character Studio C0–C9](character-studio-roadmap.md)  
 **Tracking:** [C6 Issue #104](https://github.com/Tejasdmanjeshwar/Trilok/issues/104)  
@@ -66,32 +68,39 @@ Use explicit, versioned data contracts rather than serialized anonymous Three.js
 - Keep the baking UI minimal; persist content artifacts as development assets, not user-facing character Save/Load.
 - Exit: deterministic source-to-clip rebuild evidence, render captures, and verified resource disposal.
 
-### C6.3 — Locomotion, body weight and grounded foot contacts
+### C6.3 — Studio-validated grounded locomotion (NO Gameplay Lab integration)
 
-- Implement forward/backward/strafe/turn transitions, gait phase, ankle/toe joint limits, support-foot/ground detection, pelvis balancing and root displacement separation.
-- Test different heights, weights, proportions, mirror symmetry and extreme poses; detect foot slide, knee inversion, sinking, stretching and clipped geometry.
-- Runtime motion must follow navigation/game authority; reduce-motion and mobile fallback required.
-- Exit: repeatable movement and measured cost, no pose discontinuity or foot-contact regressions.
+- Complete all approved Kevin forward/backward/strafe/diagonal/turn gait transitions, starts/stops, animation-phase validation and deterministic stance/swing contact metadata. Do not reopen the already owner-approved 27-clip selection.
+- Diagnose persistent idle-foot jitter using FK-only versus previous reactive grounding versus animation-driven planting on identical full-loop samples. Correct source/retarget/solver defects rather than hiding them with thresholds. Replace reactive gait contact acquisition with stable authored-foot anchors, C5-constrained analytic leg IK and bounded pelvis adaptation. Flat-ground stable idle should not run unnecessary ground-seeking IK.
+- Prove foot support, sole slip, heel/toe rollover, knee planes, pelvis, slopes, unreachable targets, turn/switch/airborne behavior and resource disposal on default, short, tall and muscular *real skinned Character Studio* characters. Compare fixed-rate deterministic measurements and variable-frame Chromium, desktop and touch.
+- Expose a pure/versioned presentation input contract for simulation-owned position, velocity, heading and grounded state; use a self-contained translated-root **Studio test harness** where needed to verify world-space support without game integration. Never let presentation move the simulation-owned root.
+- Preserve reduced-motion and mobile fallbacks. No Gameplay Lab actor migration, attack animations, combat blending or combat-state event synchronization in C6.3; those are later C6 work.
+- Exit: green exact-head asset/typecheck/test/replay/build gates; measured temporal jitter, slip, penetration, IK/pelvis CPU and memory; real Chromium visual QA; fresh Netlify Studio preview and owner review. Do not claim owner acceptance until confirmed.
 
-### C6.4 — Masked layers and weapon-aware full-body IK
+### C6.4 — Masked animation layers and weapon-aware full-body IK in Studio
 
-- Blend upper-body attack/aim with lower-body locomotion; implement spine/shoulder/forearm/twist correction and priority of paired hand grips and support contacts.
-- Maintain sword/shield/bow accuracy from C5 through blend boundaries and morph changes; no detached weapons, off-string arrow or unbounded solver loops.
-- Exit: anatomical acceptance matrix, contact measurements, captured multi-angle renders, stable memory/perf.
+- Build reusable lower-body locomotion + independently sampled/masked upper-body gesture/aim layer composition. Use C5 approved weapon poses and test reference gestures; full combat clip authoring belongs to C6.5.
+- Calibrate spine/shoulder/forearm/twist freedoms, bimanual grips, hand/weapon/arrow contacts and foot-support priority on the single canonical rig, including locomotion while holding equipment and interruption/weight transitions.
+- Keep source and procedural layers deterministic, composable and portable; do not attach the new skinned actor to Gameplay Lab.
+- Exit: real-character morphological animation-layer/weapon-contact acceptance matrix; rendered multi-angle/motion previews; measured socket/foot error, CPU/memory, accessibility and lifecycle regression coverage.
 
-### C6.5 — Combat presentation synchronization and expressive motion
+### C6.5 — Canonical combat animation library, Studio preview and timing contracts
 
-- Add authorable reference motions for normal/rapid/heavy melee, feints, parry/intercept, dodge, bow aim/release, hit reactions and recovery as data-defined clips and additive overlays.
-- Play and retarget clips from **authoritative** combat state and choreography time. Annotation markers are presentation hints, not a new source of hits or defense timing.
-- Preserve D14 multi-hit/feint/rapid/normal/heavy mechanics, AI, projectile ownership, lodged arrows and reaction windows; run deterministic replays and browser encounter checks.
-- Incrementally adapt existing `AnimatedWarrior` at a stable API seam rather than replacing its public contract in a single PR.
+- Produce/ingest/validate, bake and retarget compelling normal/rapid/heavy melee, feints, parry/intercept, riposte, dodge, bow aim/draw/release, hit reactions, recovery and victory motion as data-defined canonical skinned-rig clips and optional overlays. Respect source provenance and rights.
+- Preview and refine transitions, weapon grips, upper-body masks, feet and contacts for all supported human morphologies **inside Studio**, including moving/aiming/attacking sequences; do not confuse an older proxy-warrior clip with canonical production combat motion.
+- Add versioned presentation event markers and deterministic choreography/timing sample fixtures that can later consume simulation-authoritative combat snapshots. Annotations never create damage, projectiles or defensive windows.
+- Audit C6.5 clips and timeline fixtures against D14 domain invariants with pure tests; keep the Gameplay Lab `AnimatedWarrior` pipeline unchanged until C6.6.
+- Exit: visually reviewed, licensed, reproducibly baked combat clip library on canonical skinned characters; usable contact/timing contracts; regression and profiling evidence.
 
-### C6.6 — Retargeted library, QA, optimization and phase acceptance
+### C6.6 — Gameplay Lab integration, optimization and one phase acceptance
 
-- Retarget across supported human morphology ranges (and prepare extension hooks for C7 wings, extra arms/heads and different anatomy without falsely declaring those implemented in C6).
-- Optimize clip storage, decode time, blending, worker opportunities, GPU/CPU resources and mobile cost using measurements, not guessed speedups.
-- Audit source licenses/provenance, memory disposal, performance regression, pose correctness, accessibility, reduced motion and visual quality across environments.
-- **One formal C6 Phase Acceptance** on final exact merged `main` after required CI, desktop/touch browser passes and owner-rendered review; record exact SHA, build identity and separately verified deployment. C5 closure remains its own acceptance decision.
+- **Only now**, after C6.3 locomotion, C6.4 weapon-aware layers and C6.5 canonical combat clips are independently validated, adapt the Gameplay Lab presentation layer to the **same canonical skinned character** and shared animation pipeline used by Studio. Preserve stable gameplay actor APIs and legacy proxy fallback until demonstrated replacement parity.
+- Connect gameplay-authoritative movement position/velocity/heading/grounded state to gait selection, world-space foot planting, turns, starts/stops and terrain correction. Root movement must remain simulation-owned; no treadmill-only proof may be used as evidence of translated gameplay.
+- Connect combat-authoritative action/state/choreography timestamps to attack/defense/hit/bow presentation, animation layers, weapon grips, and animation contact/event markers. Never change combat damage, hit decisions, projectile origin/trajectory, AI legality, reaction windows, or wound/arrow history.
+- Compare real skinned actor and existing legacy actor over deterministic combat/locomotion replays, transitions and actual browser encounters. Retain functional fallback until verified feature, quality and performance parity; remove duplicate/retired paths only when evidence justifies it.
+- Retarget and optimize across supported human morphologies; preserve extensible C7 hooks without prematurely implementing nonhuman rigs. Measure clip sizes, decode/load, CPU/GPU, mobile, allocations and memory, including lifecycle and reduced-motion/accessibility.
+- Complete mandatory C6 phase cleanup audit; verify animation source rights/provenance, all existing combat deterministic replays, CI, real desktop/touch Chromium functional and rendered visual regressions, final exact-`main` build identity and separate Cloudflare deployment identity.
+- **One formal C6 Phase Acceptance** on the verified exact merged `main` only after required tests and owner visual signoff. C5 closure remains its own acceptance decision.
 
 ## 5. Acceptance matrix and non-goals
 
@@ -117,7 +126,7 @@ At C6 closure, complete the [mandatory cleanup gate](phase-closeout-cleanup-poli
 
 ## 7. New-session handoff
 
-**First task:** Start **C6.1 only**. Use this plan, roadmap, Issue #104 and live GitHub `main` as authority. Audit current Studio `AnatomicalFK`/pose systems, `AnimatedWarrior` combat adapter, `packages/choreography`, MakeHuman skeleton/skin, C5 grips, Vite/CI and source rights. Probe the actual available headless Blender tooling (or justify no-Blender fallback). Implement a small, versioned canonical rig/clip definition with validation, one sample clip, deterministic baked sampling, and a minimal compatibility/round-trip test. Do not launch C6.2–C6.6, create a separate character rig, rewrite authoritative combat, or build a full timeline editor now. Open a focused PR; run CI; merge only with verified checks; report true deployment status and next work. Distinct Game/Studio deployments can be a separate independently approved infrastructure PR.
+**Current next task is C6.3 only** (not a restart of C6.1 or C6.2). Reinspect the latest PR #126, child #129 and preview-only #130. Finish source-validated gait contacts, analytic C5 IK, pelvis, deterministic transitions, idle-jitter root cause, morphologies, real rendered QA, exact-head CI and a fresh Netlify /studio/ preview. No Gameplay Lab or combat animation changes until C6.6. Resolve outstanding test failures and owner review before claiming completion, and keep C6.3 as one unnumbered work package.
 
 ### C6.2 owner-accepted clip selection (2026-11-19)
 
