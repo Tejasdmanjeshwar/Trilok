@@ -451,6 +451,20 @@ export class GroundedFootContacts {
       chain.beforeAnkle.copy(chain.ankle.quaternion);
       this.correction.clear();
       for(let iter=0;iter<4;iter++){
+        // The deformed heel/toe moves when hip and knee rotate. Re-evaluate
+        // the REAL skinned end effector every bounded iteration, instead of
+        // chasing a stale ankle target derived from the original source pose.
+        chain.ankle.getWorldPosition(this.a);
+        this.measureSole(chain,this.a,this.sole);
+        this.scratch.copy(this.a).addScaledVector(
+          this.delta.copy(chain.anchor).sub(this.sole),chain.blend);
+        const pivot=chain.hip.getWorldPosition(this.b);
+        const reach=pivot.distanceTo(this.scratch);
+        if(reach>maxReach||reach<minDistance){
+          if(reach<1e-8)break;
+          this.scratch.sub(pivot).setLength(
+            THREE.MathUtils.clamp(reach,minDistance,maxReach)).add(pivot);
+        }
         this.rotateBounded(chain.knee,chain.ankle,this.scratch,chain.kneeFlex,"knee",.14);
         this.rotateBounded(chain.hip,chain.ankle,this.scratch,chain.hipFlex,"hip-flex",.12);
         this.rotateBounded(chain.hip,chain.ankle,this.scratch,chain.hipAbduct,"hip-abduct",.075);
