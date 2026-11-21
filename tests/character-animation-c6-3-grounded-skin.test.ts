@@ -67,7 +67,7 @@ describe("C6.3 calibrated skinned-foot contact presentation",()=>{
             anchoredFrames++;
             for(let axis=0;axis<3;axis++)
               expect(after[i]!.worldAnchor[axis])
-                .toBeCloseTo(before[i]!.worldAnchor[axis],10);
+                .toBeCloseTo(before[i]!.worldAnchor[axis]!,10);
           }
         }
         finitePose(spike);
