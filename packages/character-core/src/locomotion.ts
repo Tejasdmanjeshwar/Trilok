@@ -1,3 +1,4 @@
+import {validateFootContactMetadata, type AnimationFootContactMetadataV1} from "./foot-planting";
 import {
   createAnimationSampler, type AnimationClipV1, type AnimationSampler,
   type SampledJointV1,
@@ -58,6 +59,8 @@ export interface LocomotionLibrary {
   readonly motions?: readonly LocomotionMotionV1[];
   /** Explicit one-shot turning clips; never included in periodic gait phase. */
   readonly turns?: readonly LocomotionTurnV1[];
+  /** Independently source-reviewed touchdown/toe-off metadata, optional. */
+  readonly contactMetadata?: readonly AnimationFootContactMetadataV1[];
 }
 export interface LocomotionTuning {
   readonly speedBands: readonly [number, number, number];
@@ -97,6 +100,7 @@ export class CanonicalLocomotionMixer {
   private readonly directionIds = new Map<LocomotionDirection,string>();
   private readonly motionIds = new Map<string,string>();
   private readonly contactPhases = new Map<string,number>();
+  private readonly verifiedContacts=new Map<string,AnimationFootContactMetadataV1>();
   private readonly turnIds = new Map<"left"|"right",string>();
   /** One clock per turn, so an interrupted clip never jumps to the new clip\x27s time. */
   private readonly turnTimes=new Map<string,number>();
@@ -186,6 +190,18 @@ export class CanonicalLocomotionMixer {
       for(const id of sampler.jointIds)ids.add(id);
       this.weights.set(key,key==="idle"?1:0);
     }
+    // Metadata is opt-in and must match the actual imported, immutable source
+    // identity. Height-extremum phase references are NOT contact annotations.
+    for(const metadata of library.contactMetadata??[]){
+      validateFootContactMetadata(metadata);
+      const found=entries.filter(([,clip])=>clip.id===metadata.clipId);
+      if(found.length!==1 || found[0]![1].source.sha256!==metadata.sourceSha256 ||
+        found[0]![1].rig.topologyFamilyId!==metadata.rigId)
+        throw new Error("Contact metadata source/rig mismatch: "+metadata.clipId);
+      if(this.verifiedContacts.has(found[0]![0]))
+        throw new Error("Duplicate animation contact metadata");
+      this.verifiedContacts.set(found[0]![0],metadata);
+    }
     this.samplers=samplers;this.durations=durations;
     this.ids=[...ids];
     this.indices=new Map(this.ids.map((id,j)=>[id,j]));
@@ -199,6 +215,26 @@ export class CanonicalLocomotionMixer {
       available.add(motion.split(":")[2] as TravelDirection);
     for(const side of this.turnIds.keys())available.add(side==="left"?"turn-left":"turn-right");
     return [...available];
+  }
+  /**
+   * Stance may be commanded only by a single overwhelmingly weighted,
+   * independently validated source clip. During directional/gait blending or
+   * one-shot turns retain the authored FK and allow any previous plant to
+   * release. Return the actual shifted source phase used by the mixer.
+   */
+  get activeFootContact():Readonly<{clipId:string;phase:number;
+    metadata:AnimationFootContactMetadataV1}>|undefined{
+    let selected:string|undefined;
+    for(const [key,weight] of this.weights){
+      if(weight>=.92 && selected===undefined)selected=key;
+      else if(weight>.08)return undefined;
+    }
+    if(!selected||selected==="idle"||this.playback?.running)return undefined;
+    const metadata=this.verifiedContacts.get(selected);
+    if(!metadata)return undefined;
+    const offset=this.contactPhases.get(selected)??0;
+    const phase=((this.phase+offset)%1+1)%1;
+    return {clipId:metadata.clipId,phase,metadata};
   }
   get gaitPhase():number {return this.phase;}
   get blendWeights():Readonly<Record<string,number>> {return Object.fromEntries(this.weights);}
@@ -412,7 +448,8 @@ export class CanonicalLocomotionMixer {
   dispose():void {
     if(this.disposed)return;
     this.weights.clear();this.directionIds.clear();this.motionIds.clear();
-    this.contactPhases.clear();this.turnIds.clear();this.turnTimes.clear();
+    this.contactPhases.clear();this.verifiedContacts.clear();
+    this.turnIds.clear();this.turnTimes.clear();
     this.playback=undefined;this.disposed=true;
   }
 }
