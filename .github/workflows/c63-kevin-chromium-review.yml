@@ -37,6 +37,8 @@ jobs:
         run: pnpm exec playwright test e2e/studio-animation-c6-3-locomotion-preview.spec.ts --project=desktop-chromium --project=touch-chromium
       - name: Measure grounded skinned-sole and pelvis in desktop/touch WebGL
         run: pnpm exec playwright test e2e/studio-animation-c6-3-ground-contact-review.spec.ts --project=desktop-chromium --project=touch-chromium
+      - name: Compare source FK, existing IK, and provisional idle over full loops
+        run: pnpm exec playwright test e2e/studio-animation-c6-3-temporal-idle.spec.ts --project=desktop-chromium
       - name: Archive actual skin screenshots and failure traces
         if: always()
         uses: actions/upload-artifact@v4
@@ -47,6 +49,7 @@ jobs:
             test-results/studio-c6-3-locomotion/
             test-results/studio-c6-2/
             test-results/studio-c6-3-ground/
+            test-results/studio-c6-3-temporal/
             test-results/**/trace.zip
           if-no-files-found: warn
           retention-days: 14
