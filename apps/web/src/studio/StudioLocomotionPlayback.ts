@@ -20,7 +20,8 @@ export class StudioLocomotionPlayback {
   private disposed=false;
   private input:LocomotionIntent={forward:0,lateral:0,turn:0,grounded:true};
   private profiling={
-    samples:0,plantSamples:0,nearGroundSamples:0,
+    samples:0,plantSamples:0,nearGroundSamples:0,eligibleStanceSamples:0,
+    minimumNearGroundSpeedMetersPerSecond:Infinity,
     poseTotalMs:0,contactTotalMs:0,mixerTotalMs:0,
     poseMaxMs:0,contactMaxMs:0,mixerMaxMs:0,
     maxSupportSlipMeters:0,maxSolePenetrationMeters:0,maxRawPenetrationMeters:0,
@@ -48,7 +49,12 @@ export class StudioLocomotionPlayback {
   get profile(){
     const p=this.profiling,n=Math.max(1,p.samples);
     return {samples:p.samples,plantSamples:p.plantSamples,
-      nearGroundSamples:p.nearGroundSamples,poseMeanMs:p.poseTotalMs/n,
+      nearGroundSamples:p.nearGroundSamples,
+      eligibleStanceSamples:p.eligibleStanceSamples,
+      minimumNearGroundSpeedMetersPerSecond:Number.isFinite(
+        p.minimumNearGroundSpeedMetersPerSecond)?
+        p.minimumNearGroundSpeedMetersPerSecond:0,
+      poseMeanMs:p.poseTotalMs/n,
       contactMeanMs:p.contactTotalMs/n,mixerMeanMs:p.mixerTotalMs/n,
       poseMaxMs:p.poseMaxMs,contactMaxMs:p.contactMaxMs,
       mixerMaxMs:p.mixerMaxMs,maxSupportSlipMeters:p.maxSupportSlipMeters,
@@ -77,6 +83,11 @@ export class StudioLocomotionPlayback {
     p.samples++;
     if(this.contactMetrics.plantedFeet>0)p.plantSamples++;
     if((this.contactMetrics.nearGroundFeet??0)>0)p.nearGroundSamples++;
+    if((this.contactMetrics.eligibleStanceFeet??0)>0)p.eligibleStanceSamples++;
+    if(this.contactMetrics.minimumNearGroundSpeedMetersPerSecond!==undefined)
+      p.minimumNearGroundSpeedMetersPerSecond=Math.min(
+        p.minimumNearGroundSpeedMetersPerSecond,
+        this.contactMetrics.minimumNearGroundSpeedMetersPerSecond);
     if(this.contactMetrics.unreachableFeet>0)p.unreachableFrameSamples++;
     p.maxSupportSlipMeters=Math.max(p.maxSupportSlipMeters,
       this.contactMetrics.maxAnchorSlipMeters);
