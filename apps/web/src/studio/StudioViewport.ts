@@ -835,6 +835,13 @@ export function createStudioViewport(
       animation instanceof StudioLocomotionPlayback && renderer)
       renderer.domElement.dataset.c63GroundMetrics=JSON.stringify({
         contact:animation.contactStatus,profile:animation.profile,
+        // Source-grounded camera evidence: ensures tall/morphed frames use
+        // the REAL skinned world box, not a synthetic character height.
+        frame:{bounds:framingBounds?{
+          min:framingBounds.min.toArray(),max:framingBounds.max.toArray(),
+        }:null,position:camera.position.toArray(),
+          target:controls.target.toArray(),verticalFov:perspective.fov,
+          viewport:[element.clientWidth,element.clientHeight]},
       });
     updateMarkers();
     if(element.clientWidth>0 && element.clientHeight>0) {
