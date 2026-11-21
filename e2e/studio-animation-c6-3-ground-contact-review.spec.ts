@@ -11,7 +11,7 @@ type Diagnostic={
     poseMaxMs:number;contactMaxMs:number;mixerMaxMs:number};
 };
 /** Explicit manual rendered WebGL review only, not normal PR CI. */
-async function measured(page:Page):Promise<Diagnostic>{
+async function measured(page:Page,label:string,folder:string):Promise<Diagnostic>{
   const raw=await page.locator("#studio-viewport canvas").getAttribute("data-c63-ground-metrics");
   expect(raw,"C6.3 opt-in instrumentation").toBeTruthy();
   const diagnostics=JSON.parse(raw!) as Diagnostic;
@@ -21,7 +21,12 @@ async function measured(page:Page):Promise<Diagnostic>{
     "Both actual MakeHuman skinned feet must calibrate").toBe(2);
   expect(Math.abs(diagnostics.contact.pelvisOffsetMeters)).toBeLessThanOrEqual(.03501);
   expect(diagnostics.profile.nearGroundSamples).toBeGreaterThan(0);
-  expect(diagnostics.profile.plantSamples).toBeGreaterThan(0);
+  // Preserve the raw source/IK measurements even when a support assertion
+  // fails. The actual failure must be debuggable, not hidden by the runner.
+  writeFileSync(folder+"/last-"+label+".json",JSON.stringify(diagnostics,null,2));
+  expect(diagnostics.profile.plantSamples,
+    label+" must observe an actual skinned stance, not a source phase marker")
+    .toBeGreaterThan(0);
   expect(diagnostics.contact.plantedFeet).toBeGreaterThanOrEqual(0);
   expect(diagnostics.contact.plantedFeet).toBeLessThanOrEqual(2);
   return diagnostics;
@@ -51,7 +56,7 @@ test("C6.3 real skinned sole, terrain baseline, pelvis and CPU measurements",asy
     await setSpeed(page,direction==="backward"?.5:.85);
     await page.locator("#studio-animation-play").click();
     await page.waitForTimeout(1500);
-    measurements[direction]=await measured(page);
+    measurements[direction]=await measured(page,direction,root);
     await page.locator("#studio-animation-play").click();
     for(const view of ["front","side","rear","three-quarter"] as const){
       await page.locator('[data-section="view"]').click();
@@ -76,8 +81,8 @@ test("C6.3 real skinned sole, terrain baseline, pelvis and CPU measurements",asy
     await page.locator("#studio-animation-play").click();
     // A real slow software-WebGL frame schedule may capture only ~6 frames
     // per 700 ms. Observe multiple complete authored gait loops instead.
-    await page.waitForTimeout(2200);
-    measurements[preset]=await measured(page);
+    await page.waitForTimeout(preset==="tall"?6000:2200);
+    measurements[preset]=await measured(page,preset,root);
     await page.locator("#studio-animation-play").click();
     for(const view of ["front","side","rear","three-quarter"] as const){
       await page.locator('[data-section="view"]').click();
@@ -96,7 +101,7 @@ test("C6.3 real skinned sole, terrain baseline, pelvis and CPU measurements",asy
     await page.locator("#studio-viewport canvas").screenshot({
       path:root+"/touch-narrow-390x844.jpg",type:"jpeg",quality:75,
     });
-    measurements["touch-narrow"]=await measured(page);
+    measurements["touch-narrow"]=await measured(page,"touch-narrow",root);
   }
   writeFileSync(root+"/measurements.json",JSON.stringify(measurements,null,2));
   expect(errors).toEqual([]);
