@@ -39,6 +39,36 @@ describe("C6.3 calibrated skinned-foot contact presentation",()=>{
       expect(contacts.status.plantedFeet).toBe(0);
     }finally{contacts.dispose();spike.dispose();}
   });
+  it("does not chase breathing-induced sole motion with new idle anchors or leg IK",()=>{
+    const spike=createSkinningSpike();
+    const fk=new AnatomicalFK(spike.graph,spike.bones);
+    const baseline=new GroundedFootContacts(spike.character,undefined,fk.frames);
+    const first=baseline.contactSnapshots();
+    baseline.dispose();
+    // Place a contact plane at a measured skin point, so proximity alone
+    // would ordinarily allow a contact to be acquired.
+    const ground=Math.min(...first.map(foot=>foot.worldPoint[1]));
+    const contacts=new GroundedFootContacts(spike.character,
+      {heightAt:()=>ground},fk.frames);
+    try {
+      const bones=spike.skeleton.bones;
+      const rest=bones.map(bone=>bone.quaternion.clone());
+      for(let frame=0;frame<90;frame++){
+        // FK is fresh each tick, as in the real Studio animation pipeline.
+        fk.applyRestDeltas([]);
+        const metrics=contacts.apply(1/60,true,false);
+        expect(metrics.plantedFeet).toBe(0);
+        expect(metrics.pelvisOffsetMeters).toBeCloseTo(0,12);
+        expect(contacts.contactSnapshots().every(foot=>!foot.planted)).toBe(true);
+        for(let i=0;i<bones.length;i++)
+          expect(bones[i]!.quaternion.angleTo(rest[i]!)).toBeLessThan(1e-6);
+      }
+      // Re-enabling the normal contact path must still be valid and finite.
+      const resumed=contacts.apply(1/60,true,true);
+      expect(resumed.sampledSoleFeet).toBeGreaterThanOrEqual(0);
+      finitePose(spike);
+    } finally {contacts.dispose();spike.dispose();}
+  });
   it("handles missing height samples and regeneration independently",()=>{
     const a=createSkinningSpike(),b=createSkinningSpike();
     let available=false;
