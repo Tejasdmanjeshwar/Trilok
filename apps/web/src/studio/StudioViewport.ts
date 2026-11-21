@@ -260,7 +260,14 @@ export function createStudioViewport(
       animation=new StudioLocomotionPlayback(active.human.spike.character,
         loadStudioLocomotionLibrary(active.human.spike.graph,EXPERIMENTAL_KAYKIT_REVIEW),
         samples=>posePreview!.applyAnimationSamples(samples),
-        posePreview.animationFrames);
+        posePreview.animationFrames,
+        (() => {
+          // Review-only comparison; never expose the legacy reactive mode in
+          // the ordinary Studio UI or in any gameplay authority path.
+          const requested=new URLSearchParams(location.search).get("c63-contact-mode");
+          return requested==="authored"||requested==="legacy"?requested:
+            "animation-driven";
+        })());
       animation.setMovement(...currentMovementComponents());
     }else{
       const clip=loadBakedStudioAnimation(source.id,active.human.spike.graph);
