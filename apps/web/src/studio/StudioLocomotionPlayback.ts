@@ -4,7 +4,7 @@ import {
 } from "@trilok/character-core";
 import type {SemanticCharacter} from "../characters/runtime/SemanticCharacter";
 import type {JointFrame} from "../characters/geometry/AnatomicalFK";
-import {GroundedFootContacts,type GroundContactMetrics} from "./GroundedFootContacts";
+import {GroundedFootContacts,type GroundContactMetrics,type FootContactSnapshot} from "./GroundedFootContacts";
 
 /** Studio-only presentation adapter; same canonical sampled-pose/FK path as C6.2. */
 export class StudioLocomotionPlayback {
@@ -52,6 +52,8 @@ export class StudioLocomotionPlayback {
       loop:this.looping,speed:this.speed};
   }
   get contactStatus():GroundContactMetrics{return this.contactMetrics;}
+  /** Read-only real skinned sole sample for time-series rendered QA. */
+  get footSnapshots():readonly FootContactSnapshot[]{return this.contacts.contactSnapshots();}
   /** On-demand measurements; never used as gameplay simulation time. */
   get profile(){
     const p=this.profiling,n=Math.max(1,p.samples);
