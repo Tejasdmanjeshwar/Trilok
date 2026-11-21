@@ -282,11 +282,12 @@ export class GroundedFootContacts {
    * Run after the authored FK pose and the skin correctives have been applied.
    * threshold/velocity depend on anatomy and actual elapsed time, not named
    * clips. The optional world actor transform is never mutated.
-   * allowNewPlants=false releases existing support with the existing blend
-   * decay, but cannot reacquire contact while an in-place idle clip sways.
-   * It is a presentation hint, NOT a gameplay-grounded/collision decision.
+   * stabilizeIdle retains the observed supporting sole region and anchor
+   * while the actor is stationary. It does NOT pin the gameplay actor root;
+   * root translation still follows the ordinary moving-contact rules.
+   * It is a presentation hint, NOT a gameplay collision/grounded decision.
    */
-  apply(deltaSeconds:number,grounded:boolean,allowNewPlants=true):GroundContactMetrics {
+  apply(deltaSeconds:number,grounded:boolean,stabilizeIdle=false):GroundContactMetrics {
     this.live();
     if(!Number.isFinite(deltaSeconds)||deltaSeconds<0||deltaSeconds>1)
       throw new Error("Invalid foot contact delta");
@@ -316,11 +317,20 @@ export class GroundedFootContacts {
     this.rootMovement.set(0,0,0);
     if(this.rootObserved)this.rootMovement.copy(this.worldRoot).sub(this.previousRoot);
     this.previousRoot.copy(this.worldRoot);this.rootObserved=true;
+    // An idle breathing pose may move the pelvis and both skinned feet, but
+    // should NOT make a valid stance keep acquiring different heel/toe points.
+    // Invalidate the sticky-idle hint when gameplay moves the actor root.
+    const idleSupport=stabilizeIdle&&grounded&&
+      this.rootMovement.lengthSq()<=(dt*.15)**2;
     const evidence=this.chains.map(chain=>{
       chain.hip.updateWorldMatrix(true,true);
       const ankle=chain.ankle.getWorldPosition(this.ankleRaw);
       const regionBefore=chain.region;
-      const contact=this.measureSole(chain,ankle,this.sole,true);
+      // After actual touchdown, preserve the same skinned sole region during
+      // stationary idle instead of switching heel/toe on tiny sway changes.
+      // When not planted, the lowest region is still selected normally.
+      const contact=this.measureSole(chain,ankle,this.sole,
+        !idleSupport||!chain.planted);
       if(chain.region!==regionBefore){
         // A heel-to-toe roll is a new support region, NOT 20+ cm of
         // sliding at a single world anchor. Release the old anchor before
@@ -373,9 +383,13 @@ export class GroundedFootContacts {
           minimumNearGroundSpeedMetersPerSecond,speed);
       }
       rawSolePenetrationMeters=Math.max(rawSolePenetrationMeters,Math.max(0,ground-contact.y));
-      const enter=allowNewPlants&&proximity<=enterHeight&&speed<1.1&&rise<.9;
+      const enter=proximity<=enterHeight&&speed<1.1&&rise<.9;
       if(enter)eligibleStanceFeet++;
-      const keep=allowNewPlants&&proximity<=leaveHeight&&speed<2&&rise<1.6;
+      // Stationary idle should retain an acquired support despite source
+      // breathing sway. It still releases for insufficient clearance, being
+      // airborne, a moving root or an unsafe / unreachable correction.
+      const keep=proximity<=leaveHeight&&
+        (idleSupport||(speed<2&&rise<1.6));
       if(!chain.planted&&enter){
         chain.anchor.copy(contact);chain.anchor.y=ground;
         chain.planted=true;
