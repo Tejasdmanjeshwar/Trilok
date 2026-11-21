@@ -282,8 +282,11 @@ export class GroundedFootContacts {
    * Run after the authored FK pose and the skin correctives have been applied.
    * threshold/velocity depend on anatomy and actual elapsed time, not named
    * clips. The optional world actor transform is never mutated.
+   * allowNewPlants=false releases existing support with the existing blend
+   * decay, but cannot reacquire contact while an in-place idle clip sways.
+   * It is a presentation hint, NOT a gameplay-grounded/collision decision.
    */
-  apply(deltaSeconds:number,grounded:boolean):GroundContactMetrics {
+  apply(deltaSeconds:number,grounded:boolean,allowNewPlants=true):GroundContactMetrics {
     this.live();
     if(!Number.isFinite(deltaSeconds)||deltaSeconds<0||deltaSeconds>1)
       throw new Error("Invalid foot contact delta");
@@ -370,9 +373,9 @@ export class GroundedFootContacts {
           minimumNearGroundSpeedMetersPerSecond,speed);
       }
       rawSolePenetrationMeters=Math.max(rawSolePenetrationMeters,Math.max(0,ground-contact.y));
-      const enter=proximity<=enterHeight&&speed<1.1&&rise<.9;
+      const enter=allowNewPlants&&proximity<=enterHeight&&speed<1.1&&rise<.9;
       if(enter)eligibleStanceFeet++;
-      const keep=proximity<=leaveHeight&&speed<2&&rise<1.6;
+      const keep=allowNewPlants&&proximity<=leaveHeight&&speed<2&&rise<1.6;
       if(!chain.planted&&enter){
         chain.anchor.copy(contact);chain.anchor.y=ground;
         chain.planted=true;
