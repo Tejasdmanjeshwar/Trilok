@@ -11,3 +11,4 @@ export * from "./animation-reference";
 export * from "./retargeting";
 export * from "./retarget-human-frames";
 export * from "./foot-planting";
+export * from "./movement-snapshot";
