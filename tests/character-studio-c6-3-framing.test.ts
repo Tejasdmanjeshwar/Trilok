@@ -20,10 +20,22 @@ describe("C6.3 generated-character camera framing",()=>{
       for(const name of ["front","rear","side","three-quarter"] as const){
         const fitted=fittedStudioView(name,bounds,1.3,40);
         expect(fitted.target.distanceTo(center)).toBeLessThan(1e-10);
-        const radius=fitted.position.distanceTo(fitted.target);
-        expect(radius).toBeGreaterThanOrEqual(
-          size.y*.5/(Math.tan(THREE.MathUtils.degToRad(20))*.88)-1e-10);
-        expect(fitted.position.distanceTo(fitted.target)).toBeGreaterThan(0);
+        const viewDir=fitted.position.clone().sub(fitted.target).normalize();
+        const right=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),
+          viewDir).normalize();
+        const up=new THREE.Vector3().crossVectors(viewDir,right).normalize();
+        const tangentV=Math.tan(THREE.MathUtils.degToRad(20))*.88;
+        const tangentH=Math.tan(Math.atan(Math.tan(THREE.MathUtils.degToRad(20))*1.3))*.88;
+        for(const x of [bounds.min.x,bounds.max.x])
+          for(const y of [bounds.min.y,bounds.max.y])
+            for(const z of [bounds.min.z,bounds.max.z]){
+              const toPoint=new THREE.Vector3(x,y,z).sub(fitted.target);
+              const depth=fitted.position.distanceTo(fitted.target)-toPoint.dot(viewDir);
+              expect(depth).toBeGreaterThan(0);
+              expect(Math.abs(toPoint.dot(up))).toBeLessThanOrEqual(depth*tangentV+1e-9);
+              expect(Math.abs(toPoint.dot(right))).toBeLessThanOrEqual(depth*tangentH+1e-9);
+            }
+        expect(size.y).toBeGreaterThan(0);
       }
     }
   });
