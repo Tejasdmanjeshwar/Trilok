@@ -1,6 +1,6 @@
 import {
   CanonicalLocomotionMixer,type LocomotionIntent,type LocomotionLibrary,
-  type SampledJointV1,
+  type SampledJointV1,AnimationFootPlantController,
 } from "@trilok/character-core";
 import type {SemanticCharacter} from "../characters/runtime/SemanticCharacter";
 import type {JointFrame} from "../characters/geometry/AnatomicalFK";
@@ -11,7 +11,11 @@ export class StudioLocomotionPlayback {
   readonly clipId="locomotion-preview";
   readonly durationSeconds=1;
   private readonly mixer:CanonicalLocomotionMixer;
+  private readonly rootPosition:readonly [number,number,number]=[0,0,0];
   private readonly contacts:GroundedFootContacts;
+  private readonly contactController=new AnimationFootPlantController();
+  /** Exposes an explicit temporary comparison while validated gait markers are absent. */
+  private readonly comparisonMode:"authored"|"legacy"|"animation-driven";
   private playing=false;
   private looping=true;
   private speed=1;
@@ -33,7 +37,9 @@ export class StudioLocomotionPlayback {
   };
   constructor(character:SemanticCharacter,library:LocomotionLibrary,
     private readonly applyPose:(samples:readonly SampledJointV1[])=>void,
-    frames?:ReadonlyMap<string,JointFrame>){
+    frames?:ReadonlyMap<string,JointFrame>,
+    comparisonMode:"authored"|"legacy"|"animation-driven"="animation-driven"){
+    this.comparisonMode=comparisonMode;
     this.mixer=new CanonicalLocomotionMixer(character.graph,library);
     this.contacts=new GroundedFootContacts(character,undefined,frames);
     this.paint(this.mixer.seek(0),0);
@@ -76,16 +82,44 @@ export class StudioLocomotionPlayback {
     const before=performance.now();
     this.applyPose(samples);
     const posed=performance.now();
-    // Keep already measured skinned support steady during settled idle;
-    // authoritative root motion, unreachable IK and contact loss still release.
-    // A breathing pose is allowed to move the pelvis without replanting feet.
+    // An authored idle on level terrain should NEVER enter the reactive
+    // heel/toe/pelvis solver. Source FK is recomputed by applyPose each frame.
+    // This is not permission to suppress source-animation artifacts: compare
+    // raw sampled soles in the opt-in rendered diagnostic before acceptance.
     const weights=this.mixer.blendWeights;
     const hasMovingBlend=Object.entries(weights).some(([key,weight])=>
       key!=="idle"&&weight>1e-3);
     const movingIntent=Math.hypot(this.input.forward,this.input.lateral)>1e-3 ||
       Math.abs(this.input.turn)>1e-3;
-    const stabilizeIdle=!movingIntent&&!hasMovingBlend;
-    this.contactMetrics=this.contacts.apply(dt,this.input.grounded,stabilizeIdle);
+    const stableIdle=this.input.grounded&&!movingIntent&&!hasMovingBlend;
+    const commands=this.contactController.update({
+      dtSeconds:dt,phase:this.mixer.gaitPhase,
+      clipId:stableIdle?"idle":undefined,rigId:"humanoid_biped_v1",
+      grounded:this.input.grounded,idle:stableIdle,
+      rootPosition:[
+        this.rootPosition[0],this.rootPosition[1],this.rootPosition[2],
+      ],
+      // No source-reviewed gait touchdown/toe-off intervals are checked in
+      // yet. Do not turn low-foot-height phase minima into false metadata.
+      samples:[],
+    });
+    if(this.comparisonMode==="authored"||
+      (this.comparisonMode==="animation-driven"&&stableIdle)){
+      this.contacts.reset();
+      this.contactMetrics={
+        plantedFeet:0,maxAnchorSlipMeters:0,maxPenetrationMeters:0,
+        unreachableFeet:0,pelvisOffsetMeters:0,
+        sampledSoleFeet:this.contacts.status.sampledSoleFeet??0,
+      };
+    }else{
+      // Transitional conservative fallback: preserve previously verified
+      // moving-terrain grounding until source-reviewed gait phases and a
+      // new presentation IK adapter are implemented and visually accepted.
+      // This branch is intentionally NOT reported as full replacement.
+      this.contactMetrics=this.contacts.apply(dt,this.input.grounded,
+        this.comparisonMode==="legacy"&&stableIdle);
+    }
+    void commands;
     const end=performance.now();
     const p=this.profiling;
     const poseMs=posed-before,contactMs=end-posed;
@@ -132,6 +166,7 @@ export class StudioLocomotionPlayback {
     this.seconds=Math.max(0,Math.min(1,seconds));
     this.anchorMs=undefined;
     this.contacts.reset();
+    this.contactController.reset();
     this.paint(this.mixer.seek(this.seconds),0);
   }
   setPlaying(playing:boolean):void{
@@ -155,13 +190,14 @@ export class StudioLocomotionPlayback {
     this.live();this.setPlaying(false);
     this.mixer.reset();
     this.input={forward:0,lateral:0,turn:0,grounded:true};
-    this.contacts.reset();this.seek(0);
+    this.contacts.reset();this.contactController.reset();this.seek(0);
   }
   suspend():void{if(!this.disposed)this.anchorMs=undefined;}
   dispose():void {
     if(this.disposed)return;
     this.disposed=true;
     this.contacts.dispose();
+    this.contactController.dispose();
     this.mixer.dispose();
   }
 }
