@@ -24,6 +24,7 @@ export class StudioLocomotionPlayback {
     poseTotalMs:0,contactTotalMs:0,mixerTotalMs:0,
     poseMaxMs:0,contactMaxMs:0,mixerMaxMs:0,
     maxSupportSlipMeters:0,maxSolePenetrationMeters:0,maxRawPenetrationMeters:0,
+    maxRejectedSlipMeters:0,
     unreachableFrameSamples:0,
   };
   private contactMetrics:GroundContactMetrics={
@@ -53,6 +54,7 @@ export class StudioLocomotionPlayback {
       mixerMaxMs:p.mixerMaxMs,maxSupportSlipMeters:p.maxSupportSlipMeters,
       maxSolePenetrationMeters:p.maxSolePenetrationMeters,
       maxRawPenetrationMeters:p.maxRawPenetrationMeters,
+      maxRejectedSlipMeters:p.maxRejectedSlipMeters,
       unreachableFrameSamples:p.unreachableFrameSamples};
   }
   get availableDirections(){return this.mixer.availableDirections;}
@@ -82,6 +84,8 @@ export class StudioLocomotionPlayback {
       this.contactMetrics.maxPenetrationMeters);
     p.maxRawPenetrationMeters=Math.max(p.maxRawPenetrationMeters,
       this.contactMetrics.rawSolePenetrationMeters??0);
+    p.maxRejectedSlipMeters=Math.max(p.maxRejectedSlipMeters,
+      this.contactMetrics.rejectedAnchorSlipMeters??0);
     p.poseTotalMs+=poseMs;
     p.contactTotalMs+=contactMs;
     p.poseMaxMs=Math.max(p.poseMaxMs,poseMs);
