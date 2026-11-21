@@ -1,6 +1,7 @@
 import {
   CanonicalLocomotionMixer,type LocomotionIntent,type LocomotionLibrary,
   type SampledJointV1,AnimationFootPlantController,
+  type MovementSnapshotV1,locomotionIntentFromSnapshot,
 } from "@trilok/character-core";
 import type {SemanticCharacter} from "../characters/runtime/SemanticCharacter";
 import type {JointFrame} from "../characters/geometry/AnatomicalFK";
@@ -12,6 +13,9 @@ export class StudioLocomotionPlayback {
   readonly durationSeconds=1;
   private readonly mixer:CanonicalLocomotionMixer;
   private readonly actorRoot:SemanticCharacter["root"];
+  private readonly initialPosition:SemanticCharacter["root"]["position"];
+  private readonly initialOrientation:SemanticCharacter["root"]["quaternion"];
+  private lastSnapshot:MovementSnapshotV1|undefined;
   private readonly actorRootRig:string;
   private readonly contacts:GroundedFootContacts;
   private readonly contactController=new AnimationFootPlantController();
@@ -42,6 +46,8 @@ export class StudioLocomotionPlayback {
     comparisonMode:"authored"|"legacy"|"animation-driven"="animation-driven"){
     this.comparisonMode=comparisonMode;
     this.actorRoot=character.root;
+    this.initialPosition=this.actorRoot.position.clone();
+    this.initialOrientation=this.actorRoot.quaternion.clone();
     this.actorRootRig=character.graph.topologyFamilyId;
     this.mixer=new CanonicalLocomotionMixer(character.graph,library);
     this.contacts=new GroundedFootContacts(character,undefined,frames);
@@ -75,8 +81,50 @@ export class StudioLocomotionPlayback {
       unreachableFrameSamples:p.unreachableFrameSamples};
   }
   get availableDirections(){return this.mixer.availableDirections;}
+  /**
+   * Deterministic, externally translated Character Studio harness. No root
+   * motion is synthesized from clip displacement, and no Gameplay Lab API is
+   * invoked. Snapshots are ordered by authoritative tick and simulation time.
+   */
+  applyMovementSnapshot(snapshot:MovementSnapshotV1,
+    maxSpeedMetersPerSecond=6,maxYawRateRadiansPerSecond=Math.PI):void{
+    this.live();
+    const intent=locomotionIntentFromSnapshot(snapshot,
+      maxSpeedMetersPerSecond,maxYawRateRadiansPerSecond);
+    const previous=this.lastSnapshot;
+    if(previous&&(snapshot.tick<=previous.tick ||
+      snapshot.timeSeconds<=previous.timeSeconds))
+      throw new Error("Movement snapshots must advance strictly in simulation time");
+    const dt=previous?snapshot.timeSeconds-previous.timeSeconds:0;
+    if(dt>1)throw new Error("Movement snapshot interval exceeds one second");
+    // Reject unsupported authored categories before touching the root.
+    this.mixer.setIntent(intent);
+    if(previous){
+      const displacement=Math.hypot(...snapshot.position.map((value,i)=>
+        value-previous.position[i]!));
+      const maxExpected=(Math.hypot(...previous.velocity)+
+        Math.hypot(...snapshot.velocity))*dt*.5+.1;
+      const qdot=Math.abs(snapshot.orientation.reduce((sum,v,i)=>
+        sum+v*previous.orientation[i]!,0));
+      if(displacement>maxExpected||qdot<Math.cos(Math.PI/6)){
+        // Teleports and discontinuous turns cannot drag old world anchors.
+        this.contacts.reset();this.contactController.reset();
+      }
+    }
+    this.lastSnapshot=snapshot;
+    this.playing=false;
+    this.anchorMs=undefined;
+    this.input=intent;
+    this.actorRoot.position.set(...snapshot.position);
+    this.actorRoot.quaternion.set(...snapshot.orientation);
+    this.actorRoot.updateWorldMatrix(true,true);
+    const pose=this.mixer.advance(dt);
+    this.seconds=this.mixer.gaitPhase;
+    this.paint(pose,dt);
+  }
   setMovement(forward:number,lateral=0,turn=0,grounded=true):void {
     this.live();
+    this.lastSnapshot=undefined;
     this.input={forward,lateral,turn,grounded};
     this.mixer.setIntent(this.input);
     // Do not discard world-space stance anchors on velocity transitions.
@@ -134,12 +182,18 @@ export class StudioLocomotionPlayback {
         unreachableFeet:0,pelvisOffsetMeters:0,
         sampledSoleFeet:this.contacts.status.sampledSoleFeet??0,
       };
+    }else if(this.comparisonMode==="legacy"){
+      // Opt-in diagnostic only. This is the unstable reactive baseline,
+      // never a normal moving-gait or idle presentation fallback.
+      this.contactMetrics=this.contacts.apply(dt,this.input.grounded,stableIdle);
     }else{
-      // Existing C5 terrain behavior is retained *only* while reviewed
-      // source contact metadata has not been supplied. It is not presented
-      // as the finished animation-driven moving-character implementation.
-      this.contactMetrics=this.contacts.apply(dt,this.input.grounded,
-        this.comparisonMode==="legacy"&&stableIdle);
+      // Unknown contact evidence means authored FK, not perpetual reactive
+      // hunting. Every source clip without trusted touchdown/toe-off data
+      // must remain in its unmodified, explicitly documented fallback path.
+      this.contacts.reset();
+      this.contactMetrics={plantedFeet:0,maxAnchorSlipMeters:0,
+        maxPenetrationMeters:0,unreachableFeet:0,pelvisOffsetMeters:0,
+        sampledSoleFeet:this.contacts.status.sampledSoleFeet??0};
     }
     const end=performance.now();
     const p=this.profiling;
@@ -210,6 +264,12 @@ export class StudioLocomotionPlayback {
   reset():void{
     this.live();this.setPlaying(false);
     this.mixer.reset();
+    if(this.lastSnapshot){
+      this.actorRoot.position.copy(this.initialPosition);
+      this.actorRoot.quaternion.copy(this.initialOrientation);
+      this.actorRoot.updateWorldMatrix(true,true);
+      this.lastSnapshot=undefined;
+    }
     this.input={forward:0,lateral:0,turn:0,grounded:true};
     this.contacts.reset();this.contactController.reset();this.seek(0);
   }
@@ -217,6 +277,11 @@ export class StudioLocomotionPlayback {
   dispose():void {
     if(this.disposed)return;
     this.disposed=true;
+    if(this.lastSnapshot){
+      this.actorRoot.position.copy(this.initialPosition);
+      this.actorRoot.quaternion.copy(this.initialOrientation);
+      this.actorRoot.updateWorldMatrix(true,true);
+    }
     this.contacts.dispose();
     this.contactController.dispose();
     this.mixer.dispose();
