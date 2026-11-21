@@ -85,6 +85,27 @@ describe("C6.3 portable animation contact state",()=>{
     c.update(input(.11));
     expect(c.update(input(.2,{grounded:false}))[0]?.state).toBe("Releasing");
   });
+  it("keeps planted anchor fixed across variable frame durations",()=>{
+    const c=new AnimationFootPlantController();
+    c.update(input(.09,{dtSeconds:1/120}));
+    c.update(input(.11,{dtSeconds:1/24}));
+    const anchor=c.commands[0]!.anchor;
+    expect(anchor).toEqual([0,0,0]);
+    const deltas=[1/120,1/30,1/60,1/24,1/90];
+    let phase=.11;
+    for(let i=0;i<20;i++){
+      phase+=.02;
+      const frame=input(phase,{dtSeconds:deltas[i%deltas.length],
+        samples:[
+          {side:"left",point:[.005*i,0,0],region:"toe",skinned:true,
+            terrainY:0,reachMeters:1},
+          {side:"right",point:[.3,0,0],region:"toe",skinned:true,
+            terrainY:0,reachMeters:1},
+        ]});
+      expect(c.update(frame)[0]!.anchor).toEqual(anchor);
+    }
+    expect(c.metrics.acquisitions).toBe(1);
+  });
   it("analytic knee preserves both segment lengths and refuses unreachable targets",()=>{
     const result=solveTwoBoneKnee([0,0,0],[0,-1.5,0],1,1,[0,0,1]);
     expect(result?.reachable).toBe(true);
