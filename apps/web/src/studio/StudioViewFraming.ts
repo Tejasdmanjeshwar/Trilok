@@ -27,14 +27,28 @@ export function fittedStudioView(view:StudioView,
     .every(Number.isFinite))throw new Error("Invalid skinned view bounds");
   const halfFov=THREE.MathUtils.degToRad(verticalFovDegrees)*.5;
   const horizontalHalfFov=Math.atan(Math.tan(halfFov)*aspect);
-  // 88% of the field of view accommodates gait poses and editor overlays.
-  const frustumFraction=.88;
-  const distance=Math.max(
-    basePosition.distanceTo(baseTarget),
-    size.y*.5/(Math.tan(halfFov)*frustumFraction),
-    Math.hypot(size.x,size.z)*.5/
-      (Math.tan(horizontalHalfFov)*frustumFraction),
-  );
+  // The camera looks DOWN and diagonally across the anatomy. Vertical
+  // height alone is insufficient: near-side feet/head corners use more
+  // frustum area than the box's simple Y extent predicts. Fit all eight
+  // actual world-space corners in view-space (no camera/mesh scaling).
   const direction=basePosition.sub(baseTarget).normalize();
+  const cameraRight=new THREE.Vector3().crossVectors(
+    new THREE.Vector3(0,1,0),direction).normalize();
+  const cameraUp=new THREE.Vector3().crossVectors(
+    direction,cameraRight).normalize();
+  // Keep 12% of the frustum available for locomotion swing and overlay UI.
+  const tangentV=Math.tan(halfFov)*.88;
+  const tangentH=Math.tan(horizontalHalfFov)*.88;
+  const offset=new THREE.Vector3();
+  let distance=basePosition.distanceTo(baseTarget);
+  for(const x of [bounds.min.x,bounds.max.x])
+    for(const y of [bounds.min.y,bounds.max.y])
+      for(const z of [bounds.min.z,bounds.max.z]){
+        offset.set(x-center.x,y-center.y,z-center.z);
+        const towardCamera=offset.dot(direction);
+        distance=Math.max(distance,
+          towardCamera+Math.abs(offset.dot(cameraRight))/tangentH,
+          towardCamera+Math.abs(offset.dot(cameraUp))/tangentV);
+      }
   return {target:center,position:center.clone().addScaledVector(direction,distance)};
 }
