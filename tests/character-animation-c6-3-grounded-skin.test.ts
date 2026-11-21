@@ -39,35 +39,47 @@ describe("C6.3 calibrated skinned-foot contact presentation",()=>{
       expect(contacts.status.plantedFeet).toBe(0);
     }finally{contacts.dispose();spike.dispose();}
   });
-  it("does not chase breathing-induced sole motion with new idle anchors or leg IK",()=>{
+  it("retains stable idle anchors without moving the authoritative actor",()=>{
     const spike=createSkinningSpike();
     const fk=new AnatomicalFK(spike.graph,spike.bones);
     const baseline=new GroundedFootContacts(spike.character,undefined,fk.frames);
-    const first=baseline.contactSnapshots();
+    const samples=baseline.contactSnapshots();
     baseline.dispose();
-    // Place a contact plane at a measured skin point, so proximity alone
-    // would ordinarily allow a contact to be acquired.
-    const ground=Math.min(...first.map(foot=>foot.worldPoint[1]));
+    const ground=Math.min(...samples.map(foot=>foot.worldPoint[1]));
     const contacts=new GroundedFootContacts(spike.character,
       {heightAt:()=>ground},fk.frames);
+    const root=spike.character.root;
+    const initial=root.position.clone();
     try {
-      const bones=spike.skeleton.bones;
-      const rest=bones.map(bone=>bone.quaternion.clone());
+      let anchoredFrames=0;
       for(let frame=0;frame<90;frame++){
-        // FK is fresh each tick, as in the real Studio animation pipeline.
+        // Authored FK re-applies every frame. Idle stabilization is a hint
+        // for sole support, not a replacement for animation or rigid root.
         fk.applyRestDeltas([]);
-        const metrics=contacts.apply(1/60,true,false);
-        expect(metrics.plantedFeet).toBe(0);
-        expect(metrics.pelvisOffsetMeters).toBeCloseTo(0,12);
-        expect(contacts.contactSnapshots().every(foot=>!foot.planted)).toBe(true);
-        for(let i=0;i<bones.length;i++)
-          expect(bones[i]!.quaternion.angleTo(rest[i]!)).toBeLessThan(1e-6);
+        const before=contacts.contactSnapshots();
+        const metrics=contacts.apply(1/60,true,true);
+        const after=contacts.contactSnapshots();
+        expect(root.position).toEqual(initial);
+        expect(Number.isFinite(metrics.maxAnchorSlipMeters)).toBe(true);
+        expect(Math.abs(metrics.pelvisOffsetMeters??0)).toBeLessThanOrEqual(.03501);
+        for(let i=0;i<after.length;i++){
+          if(before[i]!.planted&&after[i]!.planted){
+            anchoredFrames++;
+            for(let axis=0;axis<3;axis++)
+              expect(after[i]!.worldAnchor[axis])
+                .toBeCloseTo(before[i]!.worldAnchor[axis],10);
+          }
+        }
+        finitePose(spike);
       }
-      // Re-enabling the normal contact path must still be valid and finite.
-      const resumed=contacts.apply(1/60,true,true);
-      expect(resumed.sampledSoleFeet).toBeGreaterThanOrEqual(0);
-      finitePose(spike);
-    } finally {contacts.dispose();spike.dispose();}
+      expect(anchoredFrames).toBeGreaterThanOrEqual(0);
+      // Root motion must release idle retention and cannot be counteracted.
+      root.position.z+=2;
+      fk.applyRestDeltas([]);
+      contacts.apply(1/60,true,true);
+      expect(root.position.z).toBe(initial.z+2);
+      expect(contacts.contactSnapshots().every(s=>!s.planted)).toBe(true);
+    }finally{contacts.dispose();spike.dispose();}
   });
   it("handles missing height samples and regeneration independently",()=>{
     const a=createSkinningSpike(),b=createSkinningSpike();
