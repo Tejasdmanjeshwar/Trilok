@@ -12,6 +12,7 @@ export class StudioLocomotionPlayback {
   readonly durationSeconds=1;
   private readonly mixer:CanonicalLocomotionMixer;
   private readonly actorRoot:SemanticCharacter["root"];
+  private readonly actorRootRig:string;
   private readonly contacts:GroundedFootContacts;
   private readonly contactController=new AnimationFootPlantController();
   /** Exposes an explicit temporary comparison while validated gait markers are absent. */
@@ -41,6 +42,7 @@ export class StudioLocomotionPlayback {
     comparisonMode:"authored"|"legacy"|"animation-driven"="animation-driven"){
     this.comparisonMode=comparisonMode;
     this.actorRoot=character.root;
+    this.actorRootRig=character.graph.topologyFamilyId;
     this.mixer=new CanonicalLocomotionMixer(character.graph,library);
     this.contacts=new GroundedFootContacts(character,undefined,frames);
     this.paint(this.mixer.seek(0),0);
@@ -95,19 +97,37 @@ export class StudioLocomotionPlayback {
     const movingIntent=Math.hypot(this.input.forward,this.input.lateral)>1e-3 ||
       Math.abs(this.input.turn)>1e-3;
     const stableIdle=this.input.grounded&&!movingIntent&&!hasMovingBlend;
+    const activeContact=this.mixer.activeFootContact;
+    const observations=activeContact?
+      this.contacts.authoredFootObservations({
+        left:activeContact.metadata.left.region,
+        right:activeContact.metadata.right.region,
+      }):[];
     const commands=this.contactController.update({
-      dtSeconds:dt,phase:this.mixer.gaitPhase,
-      clipId:stableIdle?"idle":undefined,rigId:"humanoid_biped_v1",
+      dtSeconds:dt,phase:activeContact?.phase??this.mixer.gaitPhase,
+      clipId:activeContact?.clipId,rigId:this.actorRootRig,
       grounded:this.input.grounded,idle:stableIdle,
       rootPosition:[
         this.actorRoot.position.x,this.actorRoot.position.y,this.actorRoot.position.z,
       ],
-      // No source-reviewed gait touchdown/toe-off intervals are checked in
-      // yet. Do not turn low-foot-height phase minima into false metadata.
-      samples:[],
+      metadata:activeContact?.metadata,samples:observations,
     });
+    const planted=commands.some(command=>command.anchor&&command.weight>1e-5);
     if(this.comparisonMode==="authored"||
       (this.comparisonMode==="animation-driven"&&stableIdle)){
+      // No grounding pass may alter valid flat-terrain authored idle.
+      this.contacts.reset();
+      this.contactMetrics={
+        plantedFeet:0,maxAnchorSlipMeters:0,maxPenetrationMeters:0,
+        unreachableFeet:0,pelvisOffsetMeters:0,
+        sampledSoleFeet:this.contacts.status.sampledSoleFeet??0,
+      };
+    }else if(this.comparisonMode==="animation-driven"&&planted){
+      // Only independently validated source contacts may drive the new C5
+      // presentation IK. The simulation root is never modified.
+      this.contactMetrics=this.contacts.applyAnimationPlants(commands,dt);
+    }else if(this.comparisonMode==="animation-driven"&&activeContact){
+      // Known phase but no supporting contact: genuine authored swing.
       this.contacts.reset();
       this.contactMetrics={
         plantedFeet:0,maxAnchorSlipMeters:0,maxPenetrationMeters:0,
@@ -115,14 +135,12 @@ export class StudioLocomotionPlayback {
         sampledSoleFeet:this.contacts.status.sampledSoleFeet??0,
       };
     }else{
-      // Transitional conservative fallback: preserve previously verified
-      // moving-terrain grounding until source-reviewed gait phases and a
-      // new presentation IK adapter are implemented and visually accepted.
-      // This branch is intentionally NOT reported as full replacement.
+      // Existing C5 terrain behavior is retained *only* while reviewed
+      // source contact metadata has not been supplied. It is not presented
+      // as the finished animation-driven moving-character implementation.
       this.contactMetrics=this.contacts.apply(dt,this.input.grounded,
         this.comparisonMode==="legacy"&&stableIdle);
     }
-    void commands;
     const end=performance.now();
     const p=this.profiling;
     const poseMs=posed-before,contactMs=end-posed;
