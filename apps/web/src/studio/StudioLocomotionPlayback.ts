@@ -76,7 +76,19 @@ export class StudioLocomotionPlayback {
     const before=performance.now();
     this.applyPose(samples);
     const posed=performance.now();
-    this.contactMetrics=this.contacts.apply(dt,this.input.grounded);
+    // Breathing and tiny authored idle sways are not locomotion: repeatedly
+    // replanting the skinned sole during idle causes visible ankle/knee chatter.
+    // Keep correcting existing moving supports while they fade out, but do not
+    // establish new locks when the mixer is essentially all idle. Rely on the
+    // actual blended state so walk-to-idle transitions retain their support.
+    const weights=this.mixer.blendWeights;
+    const idleWeight=weights.idle??0;
+    const hasMovingBlend=Object.entries(weights).some(([key,weight])=>
+      key!=="idle"&&weight>1e-3);
+    const movingIntent=Math.hypot(this.input.forward,this.input.lateral)>1e-3 ||
+      Math.abs(this.input.turn)>1e-3;
+    const allowNewPlants=movingIntent || hasMovingBlend || idleWeight<.999;
+    this.contactMetrics=this.contacts.apply(dt,this.input.grounded,allowNewPlants);
     const end=performance.now();
     const p=this.profiling;
     const poseMs=posed-before,contactMs=end-posed;
