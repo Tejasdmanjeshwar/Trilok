@@ -11,6 +11,49 @@ const finitePose=(spike:ReturnType<typeof createSkinningSpike>)=>{
     expect(Math.abs(q.length()-1)).toBeLessThan(1e-5);
   }
 };
+describe("C6.3 animation-commanded IK presentation",()=>{
+  it("does not seek terrain or modify FK during swing-only idle",()=>{
+    const spike=createSkinningSpike();
+    const fk=new AnatomicalFK(spike.graph,spike.bones);
+    const contacts=new GroundedFootContacts(spike.character,
+      {heightAt:()=>1.5},fk.frames);
+    try{
+      fk.applyRestDeltas([]);
+      const root=spike.character.root.position.clone();
+      const before=spike.skeleton.bones.map(b=>b.quaternion.clone());
+      for(let i=0;i<240;i++){
+        const result=contacts.applyAnimationPlants([
+          {side:"left",state:"Swing",weight:0,anchor:undefined,region:undefined},
+          {side:"right",state:"Swing",weight:0,anchor:undefined,region:undefined},
+        ],1/60);
+        expect(result.plantedFeet).toBe(0);
+        expect(result.pelvisOffsetMeters).toBe(0);
+      }
+      expect(spike.character.root.position).toEqual(root);
+      spike.skeleton.bones.forEach((bone,i)=>
+        expect(bone.quaternion.angleTo(before[i]!)).toBeLessThan(1e-9));
+    }finally{contacts.dispose();spike.dispose();}
+  });
+  it("refuses unsafe anchored targets without changing authoritative root",()=>{
+    const spike=createSkinningSpike();
+    const fk=new AnatomicalFK(spike.graph,spike.bones);
+    const contacts=new GroundedFootContacts(spike.character,
+      {heightAt:()=>0},fk.frames);
+    try{
+      const root=spike.character.root.position.clone();
+      const result=contacts.applyAnimationPlants([
+        {side:"left",state:"Planted",weight:1,
+          anchor:[12,0,0],region:"heel"},
+        {side:"right",state:"Swing",weight:0,
+          anchor:undefined,region:undefined},
+      ],1/60);
+      expect(result.unreachableFeet).toBeGreaterThan(0);
+      expect(spike.character.root.position).toEqual(root);
+      finitePose(spike);
+    }finally{contacts.dispose();spike.dispose();}
+  });
+});
+
 describe("C6.3 calibrated skinned-foot contact presentation",()=>{
   it("does not move the gameplay actor root on uneven terrain or while airborne",()=>{
     const spike=createSkinningSpike();
