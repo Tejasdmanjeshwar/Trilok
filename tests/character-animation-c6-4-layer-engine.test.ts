@@ -73,6 +73,33 @@ describe("C6.4 portable semantic layer engine",()=>{
     expect(blendCanonicalSampledPoses(graph,base,to,.5)).toEqual(half);
     expect(()=>blendCanonicalSampledPoses(graph,base,to,1.1)).toThrow(/alpha/);
   });
+  it("keeps authored shoulders and elbows until a physical C5 fallback is required",()=>{
+    const shoulder=byRole("shoulder_right");
+    const wrist=byRole("wrist_right");
+    const authored=composeCanonicalPoseLayers(graph,base,[{
+      mode:"override",priority:10,weight:1,
+      joints:[shoulder,elbow,wrist],
+      pose:[{jointId:shoulder,rotation:q(.5)},
+        {jointId:elbow,rotation:q(.65)},
+        {jointId:wrist,rotation:q(.1)}],
+    },{
+      mode:"override",priority:30,weight:1,joints:[wrist],
+      pose:[{jointId:wrist,rotation:q(.25)}],
+    }]);
+    expect(joint(authored,shoulder).rotation).toEqual(q(.5));
+    expect(joint(authored,elbow).rotation).toEqual(q(.65));
+    expect(joint(authored,wrist).rotation).toEqual(q(.25));
+    const fallback=composeCanonicalPoseLayers(graph,authored,[{
+      mode:"override",priority:100,weight:1,joints:[shoulder,elbow,wrist],
+      pose:[{jointId:shoulder,rotation:q(.15)},
+        {jointId:elbow,rotation:q(.35)},
+        {jointId:wrist,rotation:q(.25)}],
+    }]);
+    expect(joint(fallback,shoulder).rotation).toEqual(q(.15));
+    expect(joint(fallback,elbow).rotation).toEqual(q(.35));
+    expect(joint(fallback,leftAnkle)).toEqual(joint(base,leftAnkle));
+    expect(joint(fallback,root)).toEqual(joint(base,root));
+  });
   it("rejects any root mask, invalid priority, unauthorized translation and references",()=>{
     expect(()=>composeCanonicalPoseLayers(graph,base,[{
       mode:"override",weight:1,joints:[root],
