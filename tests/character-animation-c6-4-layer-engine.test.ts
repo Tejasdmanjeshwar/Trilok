@@ -100,6 +100,27 @@ describe("C6.4 portable semantic layer engine",()=>{
     expect(joint(fallback,leftAnkle)).toEqual(joint(base,leftAnkle));
     expect(joint(fallback,root)).toEqual(joint(base,root));
   });
+  it("preserves Kevin sword shoulder while the independent C5 shield arm guards",()=>{
+    const swordShoulder=byRole("shoulder_right");
+    const shieldShoulder=byRole("shoulder_left");
+    const swordArm=canonicalBodyMask(graph,"right-arm");
+    const shieldArm=canonicalBodyMask(graph,"left-arm");
+    expect(swordArm).not.toContain(shieldShoulder);
+    expect(shieldArm).not.toContain(swordShoulder);
+    const result=composeCanonicalPoseLayers(graph,base,[{
+      mode:"override",priority:10,weight:1,
+      joints:[swordShoulder,shieldShoulder],
+      pose:[{jointId:swordShoulder,rotation:q(.65)},
+        {jointId:shieldShoulder,rotation:q(.28)}],
+    },{
+      mode:"override",priority:35,weight:1,joints:shieldArm,
+      pose:[{jointId:shieldShoulder,rotation:q(.9)}],
+    }]);
+    expect(joint(result,swordShoulder).rotation![1]).toBeCloseTo(q(.65)[1],12);
+    expect(joint(result,shieldShoulder).rotation![1]).toBeCloseTo(q(.9)[1],12);
+    expect(joint(result,root)).toEqual(joint(base,root));
+    expect(joint(result,leftAnkle)).toEqual(joint(base,leftAnkle));
+  });
   it("rejects any root mask, invalid priority, unauthorized translation and references",()=>{
     expect(()=>composeCanonicalPoseLayers(graph,base,[{
       mode:"override",weight:1,joints:[root],
