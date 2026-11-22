@@ -104,6 +104,29 @@ assets for independent extraction. Do not export original FBX, standalone JSON
 or a browser-accessible clip catalog. The retained C5 procedural poses are
 fallbacks only, not substitutes for acceptance of authored weapon animation.
 
+## Current authored-studio integration changes (2026-11-22)
+
+The same PR now prefers catalog-backed Kevin right-handed melee, longsword, polearm,
+and bow ready clips when *private validated bakes are installed*; the manual
+authored source selector continues to offer all 23 C6.4 references, including
+spellcasting, throwing, and shoulder carry. Explicit left-handed equipment
+without validated source/mirror calibration remains labelled by its C5 fallback
+rather than being misrepresented as a Kevin left-handed clip.
+
+Source-to-source changes now use 250ms canonical quaternion crossfading;
+authoring poses never read a previously corrected skinned frame, and the
+authored clock respects the selected loop mode. Seek/reset/frame-step cancel
+transitions for deterministic repeatability. The existing C1 layer evaluator,
+C5 grip/attachment objects, and stable FK foundation remain authoritative.
+
+**Not yet accepted:** Dual-hand equipment and bows still use whole-arm C5
+contact overrides in the existing Studio authored branch, which can hide Kevin
+shoulder/elbow dynamics. These cannot be claimed as source-authored upper-arm
+motion until tested per-frame bounded contact corrections replace the static
+overrides. No new Chromium contact acceptance, private owner-accessible
+hosted review, independent browser CPU benchmark, or secure licensed
+distribution has been verified. Do not promote this PR or claim C6.4 closure.
+
 ## Deferred or unverified
 
 1. All 23 selected Kevin C6.4 poses are **retargeted, privately baked and deterministic**, with a development-only authored layer selector. They are **not approved for public/extractable Character Studio motion delivery**; no source-backed browser preview has passed rendered acceptance.
