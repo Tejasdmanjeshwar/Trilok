@@ -462,28 +462,44 @@ export class GroundedFootContacts {
       const knee=chain.knee.getWorldPosition(this.b).clone();
       const ankle=chain.ankle.getWorldPosition(this.c).clone();
       const upper=hip.distanceTo(knee),lower=knee.distanceTo(ankle);
-      const target=ankle.clone().addScaledVector(desired,weight);
-      // Use a bounded number of iterations against ONE immutable FK-derived
-      // target. The existing C5 axis limits and per-frame correction budgets
-      // are shared across iterations; this is not reactive foot reacquisition.
+      // The previous solver rotated the HIP toward an analytic knee point
+      // before aiming the ankle. On the actual MakeHuman skin this can drive
+      // the sole FURTHER below the support (Chromium run #44996563601).
+      // Instead, use the C5 hinge-constrained chain to aim its ankle at the
+      // immutable, skinned-sole-derived support target, knee first, hip next.
+      // Each iteration measures the same calibrated heel/toe vertex, never
+      // selects a new contact region or searches terrain for another anchor.
       this.correction.clear();
       let kneeReachable=true;
-      for(let iter=0;iter<3;iter++){
+      for(let iter=0;iter<5;iter++){
+        chain.ankle.getWorldPosition(this.ankleRaw);
+        const currentSole=this.measureSole(chain,this.ankleRaw,this.sole);
+        const target=this.ankleRaw.clone().addScaledVector(
+          this.delta.copy(chain.anchor).sub(currentSole),weight);
         const currentHip=chain.hip.getWorldPosition(this.a).clone();
         const currentKnee=chain.knee.getWorldPosition(this.b).clone();
+        const toTarget=target.clone().sub(currentHip);
+        const distance=toTarget.length();
+        // A strictly unreachable ankle goal is not an excuse to invert a
+        // nearly straight knee; find the closest safe C5 configuration.
+        const maxReach=upper+lower-1e-4;
+        const minDistance=Math.abs(upper-lower)+1e-4;
+        if(distance<1e-8){kneeReachable=false;break;}
+        if(distance>maxReach||distance<minDistance)
+          target.copy(currentHip).addScaledVector(toTarget,
+            THREE.MathUtils.clamp(distance,minDistance,maxReach)/distance);
         const analytic=solveTwoBoneKnee(
           [currentHip.x,currentHip.y,currentHip.z],
           [target.x,target.y,target.z],upper,lower,
           [currentKnee.x-currentHip.x,currentKnee.y-currentHip.y,
             currentKnee.z-currentHip.z]);
         if(!analytic?.reachable){kneeReachable=false;break;}
-        const kneeTarget=new THREE.Vector3(...analytic.knee);
-        this.rotateBounded(chain.hip,chain.knee,kneeTarget,
-          chain.hipFlex,"hip-flex",.14*weight);
-        this.rotateBounded(chain.hip,chain.knee,kneeTarget,
-          chain.hipAbduct,"hip-abduct",.095*weight);
         this.rotateBounded(chain.knee,chain.ankle,target,
-          chain.kneeFlex,"knee",.15*weight);
+          chain.kneeFlex,"knee",.26*weight);
+        this.rotateBounded(chain.hip,chain.ankle,target,
+          chain.hipFlex,"hip-flex",.22*weight);
+        this.rotateBounded(chain.hip,chain.ankle,target,
+          chain.hipAbduct,"hip-abduct",.12*weight);
       }
       if(!kneeReachable){
         chain.hip.quaternion.copy(chain.beforeHip);
