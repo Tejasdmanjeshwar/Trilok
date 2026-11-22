@@ -64,6 +64,18 @@ test("C6.3 visible uneven Studio terrain and fixed stationary support QA",async(
       return frames;
     });
     writeFileSync(folder+"/"+mode+"-timeline.json",JSON.stringify(timeline,null,2));
+    const refusalTotals={
+      sourceDelta:0,analyticReach:0,rawSolve:0,filteredSolve:0,
+      latched:0,pelvisSettling:0,
+    };
+    for(const frame of timeline){
+      const causes=(frame.contact as typeof frame.contact & {
+        staticRejections?:Partial<typeof refusalTotals>}).staticRejections;
+      for(const key of Object.keys(refusalTotals) as (keyof typeof refusalTotals)[])
+        refusalTotals[key]+=causes?.[key]??0;
+    }
+    writeFileSync(folder+"/"+mode+"-refusals.json",
+      JSON.stringify(refusalTotals,null,2));
     expect(timeline.length).toBeGreaterThan(8);
     const firstAnchor=new Map<string,number[]>();
     let rejectionFrames=0;
