@@ -19,7 +19,7 @@ import {execFileSync} from "node:child_process";
 import {resolve,dirname,isAbsolute,sep} from "node:path";
 import {fileURLToPath} from "node:url";
 import {
-  normalizeKevinFBXScene,originalKevinBoneName,verifyKevinModelBind,
+  normalizeKevinFBXScene,originalKevinBoneName,verifyKevinCombatModelBind,
 } from "./lib/kevin-fbx-source.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
@@ -109,8 +109,9 @@ for(const pack of catalog.packs){
   const modelBytes=readZipEntry(archive,modelPath);
   const sourceModel=new FBXLoader().parse(modelBytes.buffer.slice(
     modelBytes.byteOffset,modelBytes.byteOffset+modelBytes.byteLength),"");
-  const modelBones=normalizeKevinFBXScene(sourceModel,{expectedBoneCount:55});
-  const bindEvidence=verifyKevinModelBind(sourceModel,modelBones,inputs[0].byName);
+  const bindEvidence=verifyKevinCombatModelBind(sourceModel,inputs[0].byName,{
+    modelBoneCount:pack.id==="kevin-free-melee-2"?55:51,
+  });
   families.push({pack,inputs,modelSha256:sha(modelBytes),
     restSha256:expectedRest,bindEvidence});
   for(const input of inputs)entryHash.set(input.info.id,input.sha256);
