@@ -3,15 +3,13 @@ import {
   type SampledJointV1,
 } from "@trilok/character-core";
 import type {SemanticCharacter} from "../characters/runtime/SemanticCharacter";
-import type {JointFrame} from "../characters/geometry/AnatomicalFK";
-import {GroundedFootContacts,type GroundContactMetrics} from "./GroundedFootContacts";
+import type {GroundContactMetrics} from "./GroundedFootContacts";
 
 /** Studio-only presentation adapter; same canonical sampled-pose/FK path as C6.2. */
 export class StudioLocomotionPlayback {
   readonly clipId="locomotion-preview";
   readonly durationSeconds=1;
   private readonly mixer:CanonicalLocomotionMixer;
-  private readonly contacts:GroundedFootContacts;
   private playing=false;
   private looping=true;
   private speed=1;
@@ -24,9 +22,8 @@ export class StudioLocomotionPlayback {
   };
   constructor(character:SemanticCharacter,library:LocomotionLibrary,
     private readonly applyPose:(samples:readonly SampledJointV1[])=>void,
-    frames?:ReadonlyMap<string,JointFrame>){
+    _frames?:unknown){
     this.mixer=new CanonicalLocomotionMixer(character.graph,library);
-    this.contacts=new GroundedFootContacts(character,undefined,frames);
     this.paint(this.mixer.seek(0),0);
   }
   private live():void{if(this.disposed)throw new Error("Locomotion playback disposed");}
@@ -45,9 +42,12 @@ export class StudioLocomotionPlayback {
     // Advance one deterministic preview tick for an immediately visible slider response.
     this.paint(this.mixer.advance(1/60),1/60);
   }
-  private paint(samples:readonly SampledJointV1[],dt:number):void {
+  private paint(samples:readonly SampledJointV1[],_dt:number):void {
     this.applyPose(samples);
-    this.contactMetrics=this.contacts.apply(dt,this.input.grounded);
+    // C6.3 grounding was not accepted. Keep the source-authored FK pose
+    // intact for Studio layering; never run reactive foot IK in normal playback.
+    this.contactMetrics={plantedFeet:0,maxAnchorSlipMeters:0,
+      maxPenetrationMeters:0,unreachableFeet:0};
   }
   update(nowMs:number):void {
     this.live();
@@ -65,7 +65,6 @@ export class StudioLocomotionPlayback {
     if(!Number.isFinite(seconds))throw new Error("Invalid animation seek");
     this.seconds=Math.max(0,Math.min(1,seconds));
     this.anchorMs=undefined;
-    this.contacts.reset();
     this.paint(this.mixer.seek(this.seconds),0);
   }
   setPlaying(playing:boolean):void{
@@ -95,7 +94,6 @@ export class StudioLocomotionPlayback {
   dispose():void {
     if(this.disposed)return;
     this.disposed=true;
-    this.contacts.dispose();
     this.mixer.dispose();
   }
 }
