@@ -528,10 +528,10 @@ swordSelect.addEventListener("change",()=>{
   archeryPose.hidden=!isBowEquipment(hand);
   // Prefer available source-authored poses, never silently mirror an
   // unvalidated right-handed source into left-handed equipment.
-  if(!selectingAuthoredEquipment&&privateUpperSelect){
+  if(!selectingAuthoredEquipment){
     const preferred=preferredPrivateC64HoldingPreset(hand);
     const nextClip=preferred?.[0]??"";
-    if(privateUpperSelect.value!==nextClip){
+    if(preferred||privateUpperSelect.value!==nextClip){
       privateUpperSelect.value=nextClip;
       privateUpperSelect.dispatchEvent(new Event("change"));
     }
