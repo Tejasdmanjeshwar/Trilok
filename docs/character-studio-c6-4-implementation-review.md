@@ -16,7 +16,7 @@
 1. Imported Kevin C6.4 poses are **not integrated or public**. PR #135 lists licensed source references, not permitted browser assets. The original FBX/motion exports remain private; exact hashes and rights require verification before any public derivative delivery.
 2. No measured C5 contact matrix under locomotion or upper-layer transitions has yet been accepted. C5 solver results are captured once per equipment or generated body change; the runtime does **not** run a new per-frame IK solver. This avoids correction accumulation but does not alone prove every changed morphology or torso-weight condition is collision safe.
 3. No Chromium render screenshots, Netlify URL or owner visual acceptance is claimed by this document.
-4. Crossfade is a pure canonical helper; the Studio UI currently adjusts weights directly rather than running timed envelope transitions. Full source clip crossfades, event-driven layer activation, multi-independent Studio layer UI, animation-specific calibration, and performance evidence remain outstanding.
+4. Crossfade between sampled source clips is a pure canonical helper; the Studio UI now smooths upper-body weight changes over a bounded 250ms envelope. Full source clip crossfades, event-driven layer activation, multi-independent Studio layer UI, animation-specific calibration, and performance evidence remain outstanding.
 5. C6.3 ground contact is intentionally absent (Issue #132). Gameplay Lab integration remains C6.6.
 
 ## Pose evaluation
