@@ -170,7 +170,8 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     const vite=readFileSync("apps/web/vite.config.mjs","utf8");
     expect(library).not.toMatch(/kevin-free-combat-references-v1|bake-c64-kevin/);
     expect(reference).toContain('assets/animations/studio-v1/kevin/c64/*.clip.json');
-    expect(reference).toContain("const clip=gameClip(id)");
+    expect(reference).toContain("const clip=gameClip(resolved)");
+    expect(reference).toContain("resolveC64PresetClip(id)");
     expect(vite).not.toContain('existsSync(new URL("../../assets/animations/studio-v1/kevin/c64/"');
   });
 });
