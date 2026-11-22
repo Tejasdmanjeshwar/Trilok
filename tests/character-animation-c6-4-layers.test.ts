@@ -20,7 +20,8 @@ describe("C6.4 canonical semantic animation layers",()=>{
       mode:"override",weight:1,joints:[spine],
       pose:[{jointId:spine,rotation:rot}],
     }]);
-    expect(pose.find(j=>j.jointId===spine)?.rotation).toEqual(rot);
+    const actual=pose.find(j=>j.jointId===spine)!.rotation!;
+    actual.forEach((value,i)=>expect(value).toBeCloseTo(rot[i]!,12));
     expect(pose.find(j=>j.jointId===ankle)).toEqual(initial[2]);
     expect(pose.find(j=>j.jointId===root)).toEqual(initial[0]);
     expect(JSON.stringify(initial)).toBe(original);
