@@ -580,6 +580,15 @@ export class GroundedFootContacts {
         region:sample.region,
         anchor:[sample.point[0],sample.terrainY!,sample.point[2]] as const,
       }));
+      // The support's immutable world position is authoritative from the
+      // moment of acquisition, including a paused zero-time seek. Do not
+      // leave diagnostics pointing at the constructor's old rest-sole point.
+      for(const contact of this.staticIdleAnchors){
+        const chain=this.chains[contact.side==="left"?0:1]!;
+        chain.region=contact.region!;
+        chain.anchor.set(...contact.anchor!);
+        chain.planted=false;chain.blend=0;
+      }
     }
     this.root.getWorldPosition(this.worldRoot);
     if(this.worldRoot.distanceToSquared(this.staticIdleRoot)>.0025){
