@@ -144,6 +144,23 @@ host.innerHTML=String.raw`
             <output id="studio-movement-speed-value">Standing</output>
             <p>${EXPERIMENTAL_KAYKIT_REVIEW?"Experimental KayKit directional source is unaccepted; anatomical fidelity is not proven.":"Owner-approved Kevin movement loads on demand. Backward sprint is not authored; turns play once and never change the gameplay actor heading."}</p>
           </div>
+          <fieldset class="studio-fieldset" id="studio-layer-controls">
+            <legend>Upper-body composition</legend>
+            <label class="studio-field-label" for="studio-upper-mode">Upper-body pose</label>
+            <select id="studio-upper-mode" aria-label="Upper-body pose">
+              <option value="equipment">Equipped C5 contact pose</option>
+              <option value="off">Off (locomotion only)</option>
+              <option value="cast-one">One-hand spell preparation (procedural)</option>
+              <option value="cast-two">Two-hand spell preparation (procedural)</option>
+              <option value="throw-stone">Stone throw-ready (procedural)</option>
+              <option value="throw-spear">Spear throw-ready (procedural, no prop)</option>
+            </select>
+            <label class="studio-field-label" for="studio-upper-weight">Torso / upper-body blend</label>
+            <input id="studio-upper-weight" aria-label="Upper-body layer weight"
+              type="range" min="0" max="1" step=".05" value="1" />
+            <output id="studio-upper-weight-value">100%</output>
+            <p>With equipment, calibrated C5 hand and arm contacts stay at full weight; only the torso fades. Spell/throw frames are independently authored procedural references, not Kevin FBX clips.</p>
+          </fieldset>
           <div class="studio-action-pair studio-animation-actions">
             <button id="studio-animation-play" type="button" disabled aria-label="Play animation">Play</button>
             <button id="studio-animation-reset" type="button" disabled>Reset</button>
@@ -360,6 +377,18 @@ movementSpeed.addEventListener("input",()=>{
   }catch(error){
     console.error("Unsupported authored movement",error);
   }
+});
+const upperMode=element<HTMLSelectElement>("#studio-upper-mode");
+const upperWeight=element<HTMLInputElement>("#studio-upper-weight");
+const upperWeightValue=element<HTMLOutputElement>("#studio-upper-weight-value");
+upperMode.addEventListener("change",()=>{
+  try{viewport.setUpperBodyMode(upperMode.value as Parameters<typeof viewport.setUpperBodyMode>[0]);}
+  catch(error){console.error("Invalid upper-body pose",error);upperMode.value="equipment";}
+});
+upperWeight.addEventListener("input",()=>{
+  const weight=Number(upperWeight.value);
+  viewport.setUpperBodyWeight(weight);
+  upperWeightValue.textContent=Math.round(weight*100)+"%";
 });
 const animationTime=element<HTMLInputElement>("#studio-animation-time");
 const animationPlay=element<HTMLButtonElement>("#studio-animation-play");
