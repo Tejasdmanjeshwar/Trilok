@@ -390,7 +390,11 @@ export class GroundedFootContacts {
       if(upper<minReach||lower<minReach||
         desiredDelta.length()>Math.min(.16,reach*.22)){
         unreachableFeet++;chain.planted=false;
-        if(staticIdlePass)this.staticIdleRejected.add(side);
+        // A changing pelvis may make an otherwise valid downhill contact
+        // temporarily unreachable. Do not permanently reject it while the
+        // support height is still settling.
+        if(staticIdlePass&&Math.abs(desiredDelta.y)<.01)
+          this.staticIdleRejected.add(side);
         continue;
       }
       supports.push({chain,desired:desiredDelta,weight:chain.blend,
@@ -398,10 +402,12 @@ export class GroundedFootContacts {
     }
     // Bounded pelvis-only presentation compensation, derived from support
     // deficits, not repeated readback from last frame's corrected skeleton.
+    // The downhill supporting leg defines minimum pelvis clearance.
+    // Averaging opposing support heights leaves the lower leg fully
+    // extended and forces unreachable IK while raising the uphill foot.
     const pelvisTarget=supports.length?
-      THREE.MathUtils.clamp(supports.reduce((sum,s)=>
-        sum+s.desired.y*s.weight,0)/
-        Math.max(1,supports.reduce((sum,s)=>sum+s.weight,0))*.35,
+      THREE.MathUtils.clamp(
+        Math.min(0,...supports.map(s=>s.desired.y))*.85,
         -.025,.025):0;
     this.pelvisHeight+=(pelvisTarget-this.pelvisHeight)*
       (1-Math.exp(-dt/.18));
@@ -422,6 +428,12 @@ export class GroundedFootContacts {
     }
     for(const support of supports){
       const {chain,desired,weight,ground,before}=support;
+      // Pelvis correction has ALREADY translated the skinned foot.
+      // Measure the residual again in the post-pelvis source pose; otherwise
+      // the same ground error is applied twice and oscillates/rejects.
+      chain.ankle.getWorldPosition(this.ankleRaw);
+      before.copy(this.measureSole(chain,this.ankleRaw,this.sole));
+      desired.copy(chain.anchor).sub(before);
       chain.beforeHip.copy(chain.hip.quaternion);
       chain.beforeKnee.copy(chain.knee.quaternion);
       chain.beforeAnkle.copy(chain.ankle.quaternion);
