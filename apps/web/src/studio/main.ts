@@ -149,26 +149,27 @@ host.innerHTML=String.raw`
             <legend>Upper-body composition</legend>
             <label class="studio-field-label" for="studio-upper-mode">Upper-body pose</label>
             <select id="studio-upper-mode" aria-label="Upper-body pose">
-              <option value="equipment">Equipped weapon ready stance</option>
+              <option value="equipment">C5 legacy combat stance (fallback)</option>
               <option value="off">Off (locomotion only)</option>
-              ${availablePrivateC64HoldingPresets.length?
-                '<option value="authored">Private Kevin authored hold</option>':''}
+              <option value="authored">Kevin authored combat stance (owner-loaded)</option>
               <option value="cast-one">One-hand spell preparation (procedural)</option>
               <option value="cast-two">Two-hand spell preparation (procedural)</option>
               <option value="throw-stone">Stone throw-ready (procedural)</option>
               <option value="throw-spear">Spear throw-ready (procedural, no prop)</option>
             </select>
-            ${availablePrivateC64HoldingPresets.length?String.raw`
-              <label class="studio-field-label" for="studio-private-upper-clip">Kevin authored source (local review only)</label>
-              <select id="studio-private-upper-clip" aria-label="Private Kevin authored upper-body clip">
-                <option value="">Choose an authored upper-body clip</option>
-              </select>
-              <p>Local development-only licensed source review; not part of public Studio or downloadable assets.</p>`:""}
+            <label class="studio-field-label" for="studio-private-upper-clip">Kevin authored combat/preparation clip</label>
+            <select id="studio-private-upper-clip" aria-label="Private Kevin authored upper-body clip">
+              <option value="">No authored clip loaded — C5 fallback</option>
+            </select>
+            <label class="studio-field-label" for="studio-owner-c64-file">Load private Kevin canonical clips (local files only)</label>
+            <input id="studio-owner-c64-file" type="file" multiple
+              accept=".json,application/json" aria-label="Import locally baked Kevin clips" />
+            <output id="studio-owner-c64-status" aria-live="polite">Kevin licensed source curves are not bundled. Select private *.clip.json output from the offline baker; files stay in this browser tab.</output>
             <label class="studio-field-label" for="studio-upper-weight">Torso / upper-body blend</label>
             <input id="studio-upper-weight" aria-label="Upper-body layer weight"
               type="range" min="0" max="1" step=".05" value="1" />
             <output id="studio-upper-weight-value">100%</output>
-            <p>With equipment, anatomically calibrated hand and arm contacts stay at full weight; only the torso fades. Spell/throw frames are independently authored procedural references, not Kevin FBX clips.</p>
+            <p>Kevin-authored shoulder and elbow movement takes priority when loaded. C5 grip correction is applied per frame; the legacy full-arm pose remains a fallback when contact is unreachable. Procedural spell/throw modes are explicitly labelled fallback references.</p>
           </fieldset>
           <div class="studio-action-pair studio-animation-actions">
             <button id="studio-animation-play" type="button" disabled aria-label="Play animation">Play</button>
@@ -388,11 +389,41 @@ movementSpeed.addEventListener("input",()=>{
   }
 });
 const upperMode=element<HTMLSelectElement>("#studio-upper-mode");
-const privateUpperSelect=document.querySelector<HTMLSelectElement>("#studio-private-upper-clip");
-let selectingAuthoredEquipment=false;
-if(privateUpperSelect){
+const privateUpperSelect=element<HTMLSelectElement>("#studio-private-upper-clip");
+const ownerC64Files=element<HTMLInputElement>("#studio-owner-c64-file");
+const ownerC64Status=element<HTMLOutputElement>("#studio-owner-c64-status");
+function populateKevinC64Clips():void {
+  const selected=privateUpperSelect.value;
+  privateUpperSelect.replaceChildren(new Option("No authored clip loaded — C5 fallback",""));
   for(const [id,label] of availablePrivateC64HoldingPresets)
     privateUpperSelect.add(new Option(label,id));
+  privateUpperSelect.value=selected&&availablePrivateC64HoldingPresets.some(p=>
+    p[0]===selected)?selected:"";
+}
+populateKevinC64Clips();
+ownerC64Files.addEventListener("change",async()=>{
+  const files=[...(ownerC64Files.files??[])];
+  if(!files.length)return;
+  ownerC64Files.disabled=true;
+  try{
+    const count=await viewport.importOwnerC64Clips(files);
+    populateKevinC64Clips();
+    ownerC64Status.textContent=count+" Kevin authored clip(s) loaded into memory. No files uploaded.";
+    const preferred=preferredPrivateC64HoldingPreset(swordSelect.value);
+    if(preferred){
+      privateUpperSelect.value=preferred[0];
+      privateUpperSelect.dispatchEvent(new Event("change"));
+    }
+  }catch(error){
+    console.error("Invalid local Kevin C6.4 motion",error);
+    ownerC64Status.textContent="Clip import rejected. Keep C5 fallback until verified canonical clips are available.";
+  }finally{
+    ownerC64Files.value="";
+    ownerC64Files.disabled=false;
+  }
+});
+let selectingAuthoredEquipment=false;
+if(privateUpperSelect){
   privateUpperSelect.addEventListener("change",()=>{
     try{
       const selected=availablePrivateC64HoldingPresets.find(x=>x[0]===privateUpperSelect.value);
