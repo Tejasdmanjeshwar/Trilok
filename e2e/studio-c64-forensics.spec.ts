@@ -13,6 +13,8 @@ type Snapshot={
     palmJointToPropOriginMeters:number|null;
     axisToAnatomicalHandDegrees:number|null;
     metricKind:string;
+    skinnedGrip:{nearestByRegionMeters:Record<string,number>;
+      maximumPenetrationMeters:number;supportedDigits:number};
   };
   twoHandSourceGapMeters:number|null;
 };
@@ -85,6 +87,12 @@ test("C6.4 23 authored clips: rendered baseline, real MakeHuman landmarks and pr
         if(!values.every(Number.isFinite))failures.push(`${morph} ${clip} @${fraction}: invalid transform`);
         if(clip.startsWith("throwing-")&&clip!=="throwing-combat-idle"&&!sample.throwingProp)
           failures.push(`${morph} ${clip} @${fraction}: missing visible throwing prop`);
+        if(sample.throwingProp){
+          const skin=sample.throwingProp.skinnedGrip;
+          if(!skin||!Object.values(skin.nearestByRegionMeters).every(Number.isFinite)||
+            !Number.isFinite(skin.maximumPenetrationMeters))
+            failures.push(`${morph} ${clip} @${fraction}: invalid real skinned contact report`);
+        }
         if(fraction===0||fraction===.5||fraction===1){
           for(const angle of ["front","side","three-quarter"] as const){
             await view(page,angle);
@@ -94,6 +102,20 @@ test("C6.4 23 authored clips: rendered baseline, real MakeHuman landmarks and pr
           }
         }
       }
+    }
+    // The extra selection reuses the genuine melee 1H clip, while preserving
+    // both C5 equipment attachments. It is not a fabricated 24th animation.
+    await selector.selectOption("melee-sword-shield-ready");
+    await expect(page.locator("#studio-sword-hand")).toHaveValue("sword-shield-right");
+    await expect(page.locator("#studio-upper-mode")).toHaveValue("authored");
+    const shield=await capture(page,0);
+    expect(shield.clipId).toBe("melee-sword-shield-ready");
+    rows.push({morphology:morph,clip:"melee-sword-shield-ready",fraction:0,snapshot:shield});
+    for(const angle of ["front","side","three-quarter"] as const){
+      await view(page,angle);
+      await page.locator("#studio-viewport canvas").screenshot({
+        path:join(output,`${morph}--melee-sword-shield-ready--0--${angle}.png`),
+      });
     }
   }
   writeFileSync(join(output,"baseline-matrix.json"),JSON.stringify({
