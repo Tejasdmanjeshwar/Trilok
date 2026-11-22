@@ -95,6 +95,22 @@ test("C6.3 visible uneven Studio terrain and fixed stationary support QA",async(
     writeFileSync(folder+"/"+mode+"-refusals.json",
       JSON.stringify(refusalTotals,null,2));
     expect(timeline.length).toBeGreaterThan(8);
+    // Final-sample acceptance can conceal a later contact loss or a foot
+    // suspended above the terrain. Test EVERY settled pose against the
+    // immutable world anchor, not just the binary planted flag.
+    for(const frame of timeline){
+      expect(frame.contact.plantedFeet,
+        mode+" must keep both actual skinned soles supported throughout idle")
+        .toBe(2);
+      for(const foot of frame.feet){
+        expect(foot.planted).toBe(true);
+        const slip=Math.hypot(...foot.worldPoint.map((axis,i)=>
+          axis-foot.worldAnchor[i]!));
+        expect(slip,mode+" stance-foot drift (m)").toBeLessThanOrEqual(.015);
+        expect(Math.abs(foot.worldPoint[1]!-foot.worldAnchor[1]!),
+          mode+" support vertical error (m)").toBeLessThanOrEqual(.015);
+      }
+    }
     const firstAnchor=new Map<string,number[]>();
     let rejectionFrames=0;
     let plantedToSwingTransitions=0;
@@ -122,7 +138,7 @@ test("C6.3 visible uneven Studio terrain and fixed stationary support QA",async(
       .toBeLessThanOrEqual(2);
     expect(plantedToSwingTransitions,"Stationary support must not chatter")
       .toBeLessThanOrEqual(2);
-        expect(second.contact.sampledSoleFeet).toBe(2);
+    expect(second.contact.sampledSoleFeet).toBe(2);
     expect(second.contact.plantedFeet,
       "Both stationary skinned feet must remain supported on mild terrain").toBe(2);
     expect(second.feet.every(f=>f.skinned)).toBe(true);
