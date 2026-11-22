@@ -92,8 +92,18 @@ test("C6.4 23 authored clips: rendered baseline, real MakeHuman landmarks and pr
         if(sample.throwingProp){
           const skin=sample.throwingProp.skinnedGrip;
           if(!skin||!Object.values(skin.nearestByRegionMeters).every(Number.isFinite)||
-            !Number.isFinite(skin.maximumPenetrationMeters))
+            !Number.isFinite(skin.maximumPenetrationMeters)){
             failures.push(`${morph} ${clip} @${fraction}: invalid real skinned contact report`);
+          }else{
+            // C5's real-skin interference tolerance is 3 mm; this
+            // acceptance test must not pass visibly penetrating props.
+            // At least thumb/index support is required for a credible grip;
+            // this is a conservative sampled-surface proxy, not final art QC.
+            if(skin.maximumPenetrationMeters>.003)
+              failures.push(`${morph} ${clip} @${fraction}: ${(skin.maximumPenetrationMeters*1000).toFixed(1)} mm skin penetration (>3 mm)`);
+            if(skin.supportedDigits<2)
+              failures.push(`${morph} ${clip} @${fraction}: only ${skin.supportedDigits} supported digits (<2)`);
+          }
         }
         if(fraction===0||fraction===.5||fraction===1){
           for(const angle of ["front","side","three-quarter"] as const){
@@ -150,8 +160,11 @@ test("C6.4 23 authored clips: rendered baseline, real MakeHuman landmarks and pr
     };
     if(gaps.length!==samples.length)
       failures.push(`${clip}: source grip separation metrics missing`);
-    if(fallbackFrames===samples.length)
-      failures.push(`${clip}: all sampled frames replaced by C5 whole-arm fallback; Kevin not visually evaluated`);
+    // Every documented authored preparation/holding frame must actually
+    // preserve source shoulders and elbows; even intermittent fallback
+    // introduces arm-pose snapping and must be explicitly reviewed.
+    if(fallbackFrames>0)
+      failures.push(`${clip}: ${fallbackFrames}/${samples.length} frames replaced by C5 whole-arm fallback; Kevin not visually accepted`);
   }
   writeFileSync(join(output,"baseline-matrix.json"),JSON.stringify({
     testedSha:process.env.GITHUB_SHA??"local",fullMorphology:process.env.C64_FORENSICS_FULL==="1",
