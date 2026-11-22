@@ -222,6 +222,8 @@ export function createStudioViewport(
   let equipment:EquipmentChoice="none";
   let upperMode:StudioUpperBodyMode="equipment";
   let upperWeight=1;
+  let visibleUpperWeight=1;
+  let upperFade:{startMs:number;from:number;to:number}|undefined;
   let capturedUpper:readonly SampledJointV1[]=[];
   let bowProfile:BowProfile="recurve";
   let archeryState:ArcheryState="rest";
@@ -300,13 +302,13 @@ export function createStudioViewport(
         const arms=canonicalBodyMask(graph,"both-arms");
         // All C5 contact-bearing arm joints remain authoritative at full weight
         // regardless of torso blend; partial arm blending would detach grips.
-        layers.push({mode:"override",weight:upperWeight,priority:10,joints:torso,
+        layers.push({mode:"override",weight:visibleUpperWeight,priority:10,joints:torso,
           pose:capturedUpper.filter(p=>torso.includes(p.jointId))});
         layers.push({mode:"override",weight:1,priority:20,joints:arms,
           pose:capturedUpper.filter(p=>arms.includes(p.jointId))});
       }else{
         const mask=canonicalBodyMask(graph,"upper-body");
-        layers.push({mode:"override",weight:upperWeight,priority:10,joints:mask,
+        layers.push({mode:"override",weight:visibleUpperWeight,priority:10,joints:mask,
           pose:capturedUpper});
       }
     }
@@ -318,13 +320,25 @@ export function createStudioViewport(
       throw new Error("Unknown Studio upper-body mode");
     if(mode!=="equipment"&&mode!=="off"&&equipment!=="none")
       throw new Error("Remove equipped weapon before choosing free-hand preparation");
+    const state=animation?.state;
+    const selected=animationId;
     upperMode=mode;
-    if(animationId)enterAnimation(animationId);
+    if(selected){
+      enterAnimation(selected);
+      if(state){
+        animation?.setSpeed(state.speed);
+        animation?.setLoop(state.loop);
+        animation?.seek(state.timeSeconds);
+        animation?.setPlaying(state.playing);
+      }
+    }
   }
   function setUpperBodyWeight(weight:number):void {
     if(!Number.isFinite(weight)||weight<0||weight>1)
       throw new Error("Invalid upper-body layer weight");
     upperWeight=weight;
+    upperFade={startMs:performance.now(),from:visibleUpperWeight,to:weight};
+    if(!animation){visibleUpperWeight=weight;upperFade=undefined;}
     applyUpperBodyLayers();
   }
   function selectAnimation(id:string|null):void {
@@ -883,7 +897,15 @@ export function createStudioViewport(
     }
     controls.update();
     if(animation){
-      animation.update(performance.now());
+      const now=performance.now();
+      animation.update(now);
+      if(upperFade){
+        const alpha=Math.min(1,Math.max(0,(now-upperFade.startMs)/250));
+        const smooth=alpha*alpha*(3-2*alpha);
+        visibleUpperWeight=upperFade.from+(upperFade.to-upperFade.from)*smooth;
+        if(alpha===1)upperFade=undefined;
+        applyUpperBodyLayers();
+      }
       sword?.update();shield?.update();
       emitAnimation();
     }
