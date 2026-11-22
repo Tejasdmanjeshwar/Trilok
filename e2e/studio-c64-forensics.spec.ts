@@ -17,6 +17,8 @@ type Snapshot={
       maximumPenetrationMeters:number;supportedDigits:number};
   };
   twoHandSourceGapMeters:number|null;
+  twoHandContactErrorMeters:number|null;
+  twoHandOrientationErrorDegrees:number|null;
 };
 const clips=[
   "melee-combat-idle-1h","melee-combat-idle-2h","melee-combat-idle-polearm",
@@ -118,10 +120,43 @@ test("C6.4 23 authored clips: rendered baseline, real MakeHuman landmarks and pr
       });
     }
   }
+  // A previous 23/23 "successful" visual workflow was a false green:
+  // every sampled 2H/shaft pose invoked whole-arm C5 fallback. Source clip
+  // identity, finite transforms and screenshots alone cannot accept Kevin.
+  // Fail closed when the original source contributes ZERO accepted arm frames.
+  const sourcePreservation:Record<string,{
+    sampledFrames:number;wholeArmFallbackFrames:number;
+    minGripGapMeters:number;maxGripGapMeters:number;
+    maxContactErrorMeters:number|null;
+    maxOrientationErrorDegrees:number|null;
+  }>={};
+  for(const clip of ["melee-combat-idle-2h","melee-combat-idle-polearm",
+    "melee-weapon-hold-2h","melee-weapon-hold-polearm"]){
+    const samples=rows.filter(row=>row.clip===clip);
+    if(!samples.length)continue;
+    const gaps=samples.map(row=>row.snapshot.twoHandSourceGapMeters)
+      .filter((value):value is number=>value!==null&&Number.isFinite(value));
+    const errors=samples.map(row=>row.snapshot.twoHandContactErrorMeters)
+      .filter((value):value is number=>value!==null&&Number.isFinite(value));
+    const rotations=samples.map(row=>row.snapshot.twoHandOrientationErrorDegrees)
+      .filter((value):value is number=>value!==null&&Number.isFinite(value));
+    const fallbackFrames=samples.filter(row=>row.snapshot.c5WholeArmFallback).length;
+    sourcePreservation[clip]={
+      sampledFrames:samples.length,wholeArmFallbackFrames:fallbackFrames,
+      minGripGapMeters:gaps.length?Math.min(...gaps):NaN,
+      maxGripGapMeters:gaps.length?Math.max(...gaps):NaN,
+      maxContactErrorMeters:errors.length?Math.max(...errors):null,
+      maxOrientationErrorDegrees:rotations.length?Math.max(...rotations):null,
+    };
+    if(gaps.length!==samples.length)
+      failures.push(`${clip}: source grip separation metrics missing`);
+    if(fallbackFrames===samples.length)
+      failures.push(`${clip}: all sampled frames replaced by C5 whole-arm fallback; Kevin not visually evaluated`);
+  }
   writeFileSync(join(output,"baseline-matrix.json"),JSON.stringify({
     testedSha:process.env.GITHUB_SHA??"local",fullMorphology:process.env.C64_FORENSICS_FULL==="1",
-    note:"Bone/socket origin distances are proxies; NOT real posed skin surface contacts or visual acceptance",
-    rows,failures,pageErrors:errors,
+    note:"Bone/socket proxies are not skinned grasp/contact acceptance; real skinned surface gaps are approximate sampled vertices, not triangle-complete",
+    sourcePreservation,rows,failures,pageErrors:errors,
   },null,2));
   expect(errors).toEqual([]);
   expect(failures,"C6.4 observed rendering/transform failures").toEqual([]);
