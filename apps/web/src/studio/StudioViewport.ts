@@ -271,7 +271,7 @@ export function createStudioViewport(
           const requested=new URLSearchParams(location.search).get("c63-contact-mode");
           return requested==="authored"||requested==="legacy"?requested:
             "animation-driven";
-        })(),terrainSurface);
+        })(),terrainSurface,terrainReview);
       animation.setMovement(...currentMovementComponents());
     }else{
       const clip=loadBakedStudioAnimation(source.id,active.human.spike.graph);
