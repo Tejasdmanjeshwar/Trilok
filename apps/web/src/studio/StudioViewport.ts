@@ -29,7 +29,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
 import {StudioPerformance} from "./StudioPerformance";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
-import {canonicalBodyMask,createAnimationSampler,
+import {canonicalBodyMask,createAnimationSampler,blendCanonicalSampledPoses,
   type CanonicalPoseLayerV1,type SampledJointV1,
   type AnimationSampler} from "@trilok/character-core";
 import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
@@ -233,6 +233,9 @@ export function createStudioViewport(
   let privateUpperDuration=1;
   let privateUpperSeconds=0;
   let lastPrivateFrameMs:number|undefined;
+  // Blend source-local C1 rotations rather than snapping on authored clip
+  // changes. Never blend corrected C5 skin poses from a previous frame.
+  let upperClipTransition:{from:readonly SampledJointV1[];startedMs:number}|undefined;
   let visibleUpperWeight=1;
   let upperFade:{startMs:number;from:number;to:number}|undefined;
   let capturedUpper:readonly SampledJointV1[]=[];
@@ -316,8 +319,16 @@ export function createStudioViewport(
     const layers:CanonicalPoseLayerV1[]=[];
     if(upperMode==="authored"&&privateUpperSampler){
       const mask=canonicalBodyMask(graph,"upper-body");
-      const source=privateUpperSampler.sample(
+      let source=privateUpperSampler.sample(
         Math.max(0,Math.min(privateUpperDuration,privateUpperSeconds)));
+      if(upperClipTransition){
+        const progress=Math.min(1,Math.max(0,
+          (performance.now()-upperClipTransition.startedMs)/250));
+        const eased=progress*progress*(3-2*progress);
+        source=blendCanonicalSampledPoses(graph,upperClipTransition.from,
+          source,eased);
+        if(progress===1)upperClipTransition=undefined;
+      }
       layers.push({mode:"override",priority:10,weight:visibleUpperWeight,
         joints:mask,pose:source.filter(p=>mask.includes(p.jointId))});
       if(equipment!=="none"&&capturedUpper.length){
@@ -394,15 +405,20 @@ export function createStudioViewport(
   function setPrivateUpperClip(id:string|null):void {
     if(id===null){
       privateUpperClipId=null;privateUpperSampler=undefined;
+      upperClipTransition=undefined;
       privateUpperSeconds=0;lastPrivateFrameMs=undefined;
       if(upperMode==="authored")setUpperBodyMode("equipment");
       return;
     }
     const preset=availablePrivateC64HoldingPresets.find(p=>p[0]===id);
     if(!preset||!active)throw new Error("Private authored clip is unavailable");
+    if(privateUpperClipId===id&&privateUpperSampler)return;
+    const previous=privateUpperSampler?.sample(Math.max(0,
+      Math.min(privateUpperDuration,privateUpperSeconds)));
     const clip=loadPrivateC64HoldingClip(id,active.human.spike.graph);
     privateUpperClipId=id;
     privateUpperSampler=createAnimationSampler(clip,active.human.spike.graph);
+    upperClipTransition=previous?{from:previous,startedMs:performance.now()}:undefined;
     privateUpperDuration=clip.durationSeconds;
     privateUpperSeconds=0;
     lastPrivateFrameMs=undefined;
@@ -427,6 +443,7 @@ export function createStudioViewport(
     animation?.seek(seconds);
     if(privateUpperSampler){
       privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,seconds));
+      upperClipTransition=undefined;
       lastPrivateFrameMs=undefined;applyUpperBodyLayers();
     }
     updateMarkers();emitAnimation();
@@ -470,12 +487,14 @@ export function createStudioViewport(
     animation?.step(direction);
     if(privateUpperSampler&&animation){
       privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,animation.state.timeSeconds));
+      upperClipTransition=undefined;
       lastPrivateFrameMs=undefined;applyUpperBodyLayers();
     }
     updateMarkers();emitAnimation();
   }
   function resetAnimation():void{
     animation?.reset();privateUpperSeconds=0;lastPrivateFrameMs=undefined;
+    upperClipTransition=undefined;
     applyUpperBodyLayers();updateMarkers();emitAnimation();
   }
   function clearSword():void{
@@ -1018,10 +1037,12 @@ export function createStudioViewport(
       animation.update(now);
       if(upperMode==="authored"&&privateUpperSampler){
         const status=animation.state;
-        if(status.playing&&lastPrivateFrameMs!==undefined)
-          privateUpperSeconds=(privateUpperSeconds+
-            Math.min(.10,Math.max(0,(now-lastPrivateFrameMs)/1000))*status.speed)%
-            privateUpperDuration;
+        if(status.playing&&lastPrivateFrameMs!==undefined){
+          const next=privateUpperSeconds+
+            Math.min(.10,Math.max(0,(now-lastPrivateFrameMs)/1000))*status.speed;
+          privateUpperSeconds=status.loop?next%privateUpperDuration:
+            Math.min(next,privateUpperDuration);
+        }
         lastPrivateFrameMs=status.playing?now:undefined;
       }
       if(upperFade){
