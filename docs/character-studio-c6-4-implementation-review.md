@@ -184,15 +184,24 @@ a single **canonical, game-integrated motion** distribution target:
 - No standalone Kevin animation export or original-source download is added.
 - The optional in-memory owner import remains a diagnostic fallback.
 
-**Current implementation caveat:** This feature branch changes the output
-pipeline, loader and safeguards, but **has not yet committed the 23 output
-clip JSON files**. Source archives have been privately recovered, but the
-current execution container does not have a complete checked-out Trilok
-workspace/installed build dependencies to perform the original MakeHuman
-retargeted bake. The CI build can pass with an empty game-integrated C6.4
-directory; such a pass must **never** be represented as playable 23-clip
-acceptance. Complete baking, render tests, exact-head preview, and owner
-approval remain mandatory before merging.
+**Actual game-integrated bake completed (2026-11-22):** The four verified
+original Kevin FREE archives were processed using the exact C6.4 baker, the
+repository's existing Three.js 0.180.0 / Vite / MakeHuman calibration, and
+the `--game-integrated --write` option. All **23 canonical source-authored
+clips** were emitted to `assets/animations/studio-v1/kevin/c64/` and committed
+with **two reusable retarget calibration profiles** plus a SHA-256
+`manifest.json` (26 files in total). A separate non-writing run reproduced
+all 26 output files byte-for-byte. Each clip contains 49 canonical local
+rotation tracks, locked gameplay root, original source provenance and
+immutable authored keyframes. No Kevin original FBX/ZIP source was committed.
+
+The CI inventory test is now mandatory and checks all 23 clip IDs, exact
+SHA-256 output against the manifest, 49-joint channels, source identities,
+family-profile hashes, and game-integrated/no-standalone-export policy.
+A successful new exact-head Verify is still required. Baking and deterministic
+verification do **not** prove rendered grip quality; next acceptance gates
+are real skinned Chromium capture, body-proportion/weapon contact metrics,
+exact-head Studio preview and owner visual approval.
 
 ## Deferred or unverified
 
