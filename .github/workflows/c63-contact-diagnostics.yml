@@ -1,4 +1,4 @@
-name: C6.3 ground contact failure instrumentation
+name: C6.3 ground contact early rejection instrumentation
 on:
   push:
     branches: [fix/c6-3-animation-driven-foot-planting]
