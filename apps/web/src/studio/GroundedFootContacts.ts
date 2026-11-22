@@ -71,6 +71,7 @@ const minReach=.03;
 /** No root shift, no unbounded iteration, no terrain/physics dependency. */
 export class GroundedFootContacts {
   private readonly chains:FootChain[];
+  private staticIdleAnchors:FootPlantCommand[]|undefined;
   private readonly surface:GroundContactSurface;
   private readonly frames?:ReadonlyMap<string,JointFrame>;
   private disposed=false;
@@ -421,6 +422,30 @@ export class GroundedFootContacts {
       sampledSoleFeet:this.footSamples};
     return this.status;
   }
+  /**
+   * Explicit stationary-support terrain review, independent of gait markers.
+   * Only the first valid FK frame selects an idle support vertex. Subsequent
+   * frames preserve that region and its world anchor; never search again on
+   * every render frame. This is not used for walking or flat authored idle.
+   */
+  applyStaticIdleTerrain(deltaSeconds:number):GroundContactMetrics {
+    this.live();
+    if(!this.staticIdleAnchors){
+      const samples=this.authoredFootObservations();
+      this.staticIdleAnchors=samples.filter(sample=>
+        sample.skinned&&sample.terrainY!==undefined&&
+        Math.abs(sample.point[1]-sample.terrainY)<=.16
+      ).map(sample=>({
+        side:sample.side,state:"Planted" as const,weight:1,
+        region:sample.region,
+        anchor:[sample.point[0],sample.terrainY!,sample.point[2]] as const,
+      }));
+    }
+    return this.applyAnimationPlants(this.staticIdleAnchors,deltaSeconds);
+  }
+  releaseStaticIdleTerrain():void {
+    this.staticIdleAnchors=undefined;
+  }
   reset():void {
     this.live();
     if(this.pelvis&&this.hasLastCorrection &&
@@ -434,6 +459,7 @@ export class GroundedFootContacts {
       chain.ankle.getWorldPosition(this.ankleRaw);
       this.measureSole(chain,this.ankleRaw,chain.previous);
     }
+    this.staticIdleAnchors=undefined;
     this.rootObserved=false;
     this.hasLastCorrection=false;
     this.pelvisHeight=0;this.pelvisLateral=0;this.pelvisLean=0;
