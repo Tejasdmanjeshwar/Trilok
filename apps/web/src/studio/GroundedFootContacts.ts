@@ -98,6 +98,7 @@ export class GroundedFootContacts {
   private readonly chains:FootChain[];
   private staticIdleAnchors:FootPlantCommand[]|undefined;
   private staticIdlePelvisTarget:number|undefined;
+  private staticIdleReady=false;
   /** Unsafe static supports are not retried until a new stationary hold. */
   private readonly staticIdleRejected=new Set<"left"|"right">();
   private readonly staticIdleRoot=new THREE.Vector3();
@@ -420,8 +421,17 @@ export class GroundedFootContacts {
     // The downhill supporting leg defines minimum pelvis clearance.
     // Averaging opposing support heights leaves the lower leg fully
     // extended and forces unreachable IK while raising the uphill foot.
+    // The stationary foot ANCHORS stay fixed, but an authored breathing
+    // pose changes the required leg reach across an idle loop. A pelvis
+    // target captured once at touchdown leaves the downhill sole floating
+    // when source FK raises that leg. Follow only the stable support deficits,
+    // not a changing heel/toe choice or last frame's already-corrected skin.
     const pelvisTarget=staticIdlePass?
-      this.staticIdlePelvisTarget??0:supports.length?
+      THREE.MathUtils.clamp(
+        supports.length?
+          Math.min(0,...supports.map(s=>s.desired.y))*.88:
+          this.staticIdlePelvisTarget??0,
+        -.05,.025):supports.length?
       THREE.MathUtils.clamp(
         Math.min(0,...supports.map(s=>s.desired.y))*.85,
         -.025,.025):0;
@@ -445,7 +455,8 @@ export class GroundedFootContacts {
     // Settling the pelvis before leg IK avoids alternating FK/IK solutions
     // while the downhill foot is still beyond leg reach. This is bounded
     // presentation motion, not displacement of the authoritative root.
-    if(staticIdlePass&&Math.abs(this.pelvisHeight-pelvisTarget)>.003){
+    if(staticIdlePass&&!this.staticIdleReady&&
+      Math.abs(this.pelvisHeight-pelvisTarget)>.003){
       reject.pelvisSettling++;
       for(const chain of this.chains){
         chain.planted=false;chain.blend=0;chain.staticBlend=0;
@@ -456,6 +467,7 @@ export class GroundedFootContacts {
         staticRejections:reject};
       return this.status;
     }
+    if(staticIdlePass)this.staticIdleReady=true;
     for(const support of supports){
       const {chain,desired,weight,ground,before}=support;
       // Pelvis correction has ALREADY translated the skinned foot.
@@ -650,6 +662,7 @@ export class GroundedFootContacts {
     if(!this.staticIdleAnchors){
       this.root.getWorldPosition(this.staticIdleRoot);
       this.staticIdleRejected.clear();
+      this.staticIdleReady=false;
       for(const chain of this.chains)chain.staticBlend=0;
       const samples=this.authoredFootObservations();
       const qualified=samples.filter(sample=>
@@ -690,6 +703,7 @@ export class GroundedFootContacts {
     if(!this.staticIdleAnchors)return;
     this.staticIdleAnchors=undefined;
     this.staticIdlePelvisTarget=undefined;
+    this.staticIdleReady=false;
     this.staticIdleRejected.clear();
     for(const chain of this.chains)chain.staticBlend=0;
   }
@@ -708,6 +722,7 @@ export class GroundedFootContacts {
     }
     this.staticIdleAnchors=undefined;
     this.staticIdlePelvisTarget=undefined;
+    this.staticIdleReady=false;
     this.staticIdleRejected.clear();
     for(const chain of this.chains){
       chain.hipResidual.identity();chain.kneeResidual.identity();
