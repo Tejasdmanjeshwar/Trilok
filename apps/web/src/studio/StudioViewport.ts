@@ -468,6 +468,24 @@ export function createStudioViewport(
     privateUpperSeconds=0;
     lastPrivateFrameMs=undefined;
     setUpperBodyMode("authored");
+    if(sword instanceof StudioTwoHandPreview&&posePreview&&active&&capturedUpper.length){
+      // The C5 reference weapon was built before Kevin was sampled. Calibrate
+      // the ONE physical weapon once using current Kevin shoulders/elbows and
+      // the same distal C5 contact rotations the live layer will apply.
+      // A subsequent authored frame is not allowed to move the shaft to fit.
+      const graph=active.human.spike.graph;
+      const source=privateUpperSampler.sample(0);
+      const distal=graph.joints.filter(j=>/^wrist_(left|right)$/.test(j.role)||
+        j.role.startsWith("finger_")||j.role.startsWith("palm_"))
+        .map(j=>j.id);
+      const calibrated=composeCanonicalPoseLayers(graph,source,[{
+        mode:"override",priority:30,weight:1,joints:distal,
+        pose:capturedUpper.filter(j=>distal.includes(j.jointId)),
+      }]);
+      posePreview.applyAnimationSamples(calibrated);
+      sword.calibrateSourceAuthoredContact();
+      applyUpperBodyLayers();
+    }
     // The selected authored pose must be sampled BEFORE calibrating a held
     // throwing object's palm frame. enterAnimation() necessarily rebuilds
     // equipment from the previous neutral/C5 contact pose first.
