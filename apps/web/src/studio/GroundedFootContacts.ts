@@ -370,7 +370,9 @@ export class GroundedFootContacts {
         chain.staticBlend+= (1-Math.exp(-dt/.16))*(1-chain.staticBlend);
       }else chain.staticBlend=0;
       chain.blend=(command?.weight??0)*(staticIdlePass?chain.staticBlend:1);
-      if(!chain.planted){
+      // A zero-weight static acquisition only captures the world anchor;
+      // never fail a near-extended anatomical knee at a zero-time seek.
+      if(!chain.planted||chain.blend<1e-5){
         continue;
       }
       const anchor=command!.anchor!;
@@ -391,7 +393,7 @@ export class GroundedFootContacts {
         if(staticIdlePass)this.staticIdleRejected.add(side);
         continue;
       }
-      supports.push({chain,desired:desiredDelta,weight:command!.weight,
+      supports.push({chain,desired:desiredDelta,weight:chain.blend,
         ground:anchor[1],before:original});
     }
     // Bounded pelvis-only presentation compensation, derived from support
@@ -560,6 +562,9 @@ export class GroundedFootContacts {
       this.releaseStaticIdleTerrain();
       return this.applyAnimationPlants([],deltaSeconds);
     }
+    // The seek/selection frame has no elapsed time. Latch the stable support
+    // locations but do not run IK or mark a support as anatomically invalid.
+    if(deltaSeconds===0)return this.status;
     return this.applyAnimationPlants(this.staticIdleAnchors,deltaSeconds);
   }
   releaseStaticIdleTerrain():void {
