@@ -474,6 +474,9 @@ swordSelect.addEventListener("change",()=>{
     "staff-left","staff-right","sword-shield-left","sword-shield-right",
     "bow-left","bow-right"].includes(hand))return;
   viewport.setEquipment(hand);
+  // The viewport switches to contact-safe equipment mode on equip; keep
+  // the visible selector truthful if the user was viewing free-hand poses.
+  if(hand!=="none")upperMode.value="equipment";
   swordFocus.disabled=hand==="none";
   const dual=isSwordShieldEquipment(hand);
   shieldPose.hidden=!dual;shieldFocus.hidden=!dual;
