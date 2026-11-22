@@ -1137,7 +1137,11 @@ export class StudioTwoHandPreview {
   private readonly offset:THREE.Matrix4;
   private sourceContactActive=false;
   private lastSourceGripGapMeters=Infinity;
+  private lastSourceContactErrorMeters=Infinity;
+  private lastSourceOrientationErrorDegrees=Infinity;
   get sourceGripGapMeters():number{return this.lastSourceGripGapMeters;}
+  get sourceContactErrorMeters():number{return this.lastSourceContactErrorMeters;}
+  get sourceOrientationErrorDegrees():number{return this.lastSourceOrientationErrorDegrees;}
   constructor(private readonly model:StudioHumanModel,kind:TwoHandWeapon,
     primary:HandSide,solved:TwoHandIKResult){
     if(!solved.reachable)throw new Error("Unable to reach both weapon grips");
@@ -1173,13 +1177,19 @@ export class StudioTwoHandPreview {
     const scale=this.descriptor.dimensions.scale;
     const limit=Math.min(.023,.018*scale);
     const threshold=this.descriptor.kind==="staff"?.85:.42;
+    const leadError=a.distanceTo(leadGrip),offError=b.distanceTo(offGrip);
+    const leadAlignment=THREE.MathUtils.clamp(
+      palmFrame(this.model,lead).axis.dot(axis),-1,1);
+    const offAlignment=THREE.MathUtils.clamp(
+      palmFrame(this.model,off).axis.dot(axis),-1,1);
+    this.lastSourceContactErrorMeters=Math.max(leadError,offError);
+    this.lastSourceOrientationErrorDegrees=THREE.MathUtils.radToDeg(
+      Math.acos(Math.min(leadAlignment,offAlignment)));
     // A valid grip cannot be inferred from inter-palm separation alone:
     // both grips must lie at their OWN fixed shaft stations in world space.
     const valid=Number.isFinite(gap)&&separation>0&&distance>1e-5&&
-      gap<=limit&&a.distanceTo(leadGrip)<=limit&&
-      b.distanceTo(offGrip)<=limit&&
-      palmFrame(this.model,lead).axis.dot(axis)>threshold&&
-      palmFrame(this.model,off).axis.dot(axis)>threshold;
+      gap<=limit&&leadError<=limit&&offError<=limit&&
+      leadAlignment>threshold&&offAlignment>threshold;
     this.sourceContactActive=valid;
     if(valid){
       this.object.matrixAutoUpdate=false;
