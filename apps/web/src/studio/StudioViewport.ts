@@ -34,7 +34,7 @@ import {canonicalBodyMask,createAnimationSampler,blendCanonicalSampledPoses,
   type CanonicalPoseLayerV1,type SampledJointV1,
   type AnimationSampler} from "@trilok/character-core";
 import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip,
-  importOwnerC64Clips}
+  importOwnerC64Clips as registerOwnerC64Clips}
   from "./StudioPrivateC64Reference";
 import type {TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
@@ -433,7 +433,7 @@ export function createStudioViewport(
   }
   async function importOwnerC64Clips(files:readonly File[]):Promise<number> {
     if(!active)throw Error("Character not initialized for Kevin clip import");
-    return importOwnerC64Clips(files,active.human.spike.graph);
+    return registerOwnerC64Clips(files,active.human.spike.graph);
   }
   function setPrivateUpperClip(id:string|null):void {
     if(id===null){
