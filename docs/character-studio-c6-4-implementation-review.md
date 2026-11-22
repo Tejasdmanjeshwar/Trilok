@@ -21,28 +21,73 @@ animation skeleton. The original ZIPs have **not** been committed or published.
 | Pack | C6.4 selection | Source FBX | Identical within-pack rest fingerprint | Male source display model |
 | --- | ---: | --- | --- | ---: |
 | Melee | 7 | 7700 | yes | 55 bones |
-| Archer | 3 | 7300 | yes | 51 bones |
-| Spellcasting | 8 | 7300 | yes | 51 bones |
-| Throwing | 5 | 7300 | yes | 51 bones |
+| Archer | 3 | 7300 | yes | 52 bones |
+| Spellcasting | 8 | 7300 | yes | 52 bones |
+| Throwing | 5 | 7300 | yes | 52 bones |
 
 The Archer/Spellcasting/Throwing 56-bone source rest poses also share the same
 parent topology and five-decimal local transform fingerprint. Melee differs at
 its `B-root` parent attachment; it shares the 56 anatomical bone names.
-The three 51-bone display models exclude five source-animation-only controls:
-`B-root`, `B-hips`, `B-spineProxy`, `B-handProp.L`, `B-handProp.R`.
+The three 52-bone Three.js display models exclude four source-only controls:
+`B-root`, `B-spineProxy`, `B-handProp.L`, `B-handProp.R`.
+`B-hips` is present in the actual imported source skin. The earlier metadata-only
+51-bone count was corrected using the real FBXLoader skeleton.
 The 55-bone Melee display model omits only `B-spineProxy`.
 These **model counts do not mean the animation skeleton has different bones**.
 
-This audit verifies archive hashes and source skeleton **structure/rest
-metadata**, not Three.js FBXLoader conversions, inverse binds, final baked
-curves, source-mesh skinning or screenshot quality. The private developer baker
-`scripts/bake-c64-kevin.mjs` now reuses the C6.3 49-joint canonical mapper,
-source-family calibration and real MakeHuman FK/correctives and checks these
-at bake time. It rejects inconsistent family rests and writes only into a
-private destination outside public Studio assets. Its end-to-end execution on
-the original four ZIPs remains **unverified** until that bake runs with
-repository dependencies and MakeHuman source assets available. No new Kevin
-weapon clip is currently selectable in public Character Studio.
+### Actual private source bake — completed
+
+The owner-supplied four original ZIPs were materialized privately and processed
+with the repository's pinned Three.js 0.180.0, Vite/pnpm dependencies and real
+MakeHuman source OBJ, rig, weights and morphology atlas. The private baker
+`scripts/bake-c64-kevin.mjs` completed a **23/23 canonical clip write**,
+then a second **23/23 byte-identical verification** without writing. Exactly
+**two source-family retarget profiles** are produced: Melee 7700, and the
+common Archer/Spellcasting/Throwing 7300 profile. All clips preserve 49 mapped
+C1 rotation channels and explicitly lock visual actor-root displacement.
+
+Actual imported source-model bind residual maxima: Melee
+`1.11e-6`, and 7300 family `5.78e-4` (against the pre-existing
+`1e-3` bind-space ceiling). Rest translation errors were negligible;
+the maximum local-rest rotation differences were below `0.002 rad`.
+Real MakeHuman skin checks passed at start/mid/end of all 23 clips.
+These are numerical failure bounds, **not visual anatomy acceptance**.
+
+**FBXLoader compatibility:** Three.js r180 throws on the unbound T/S curve
+nodes present in the 7300 pack exports. The developer-only sanitizer
+`scripts/lib/kevin-fbx7300-sanitize.mjs` detaches the orphan layer OO
+relationships *without changing bound bone motion keys*. The source FBX
+remains unchanged and is never published. FBX 7300 animation scenes also
+carry a +90° X source wrapper absent from the 7700 scenes and 7300 display
+models; source-family validation now handles both without clip-specific hacks.
+
+The successful local development bake output is **private** and not in
+GitHub. `apps/web/src/studio/StudioPrivateC64Reference.ts` and the existing
+Studio layer playback provide a source-backed holding clip selector **only**
+when run under the Vite dev server with `?c64-private-review` and the
+gitignored `.local/kevin-c64/*.clip.json` inputs. No Kevin combat-pack
+curve or standalone motion JSON has been committed or exposed by the public
+production/Netlify build. A production Vite build fails closed if those
+local licensed resources are present.
+
+### Private C5 numerical grip regression
+
+On the actual MakeHuman-skinned canonical character, Kevin
+`melee-combat-idle-1h` was overlaid on Kevin `human-kevin-walk` with
+C5 wrist and finger contact corrections. Nine sampled frames for each of
+**default, short, tall and muscular** bodies retained an unchanged actor
+root and essentially zero frame-to-frame drift in the finite-cylinder
+hand/weapon support gap (maximum variation below `1e-12 m` for each).
+Numerical evaluation of the nine contact frames per body took roughly
+7–26 ms per body in the local Node environment, excluding model generation.
+These are diagnostics, not browser frame costs or final C5 contact thresholds.
+
+**Remaining:** The managed Chromium browser in the execution environment
+rejects navigation even to local private development pages, so no new
+source-backed Chromium screenshots or owner-review Netlify URL are claimed.
+The private source library is not yet public-licensed/export-cleared for
+browser delivery. The C5 dual-hand, bowstring and projectile/prop contacts
+need source-driven rendered acceptance before C6.4 closure.
 
 **Legal boundary:** Unity's standard EULA distinguishes embedded motion
 inside an interactive game from content primarily designed to expose original
@@ -52,9 +97,9 @@ fallbacks only, not substitutes for acceptance of authored weapon animation.
 
 ## Deferred or unverified
 
-1. The 23 Kevin C6.4 poses are now catalogued and source-structure-audited but are **not yet retargeted, baked or integrated as public Studio animations**. The private baker has not passed end-to-end source-FBX conversion and contact measurements. Licensing still prohibits a standalone extractable motion catalog.
+1. All 23 selected Kevin C6.4 poses are **retargeted, privately baked and deterministic**, with a development-only authored layer selector. They are **not approved for public/extractable Character Studio motion delivery**; no source-backed browser preview has passed rendered acceptance.
 2. No measured C5 contact matrix under locomotion or upper-layer transitions has yet been accepted. C5 solver results are captured once per equipment or generated body change; the runtime does **not** run a new per-frame IK solver. This avoids correction accumulation but does not alone prove every changed morphology or torso-weight condition is collision safe.
-3. No Chromium render screenshots, Netlify URL or owner visual acceptance is claimed by this document.
+3. Existing C6.4 procedural/C5 studio rendering previously passed Chromium (run #45022019519). **No new source-backed Kevin C6.4 Chromium screenshots**, exact-SHA Netlify preview or owner visual acceptance are claimed.
 4. Crossfade between sampled source clips is a pure canonical helper; the Studio UI now smooths upper-body weight changes over a bounded 250ms envelope. Full source clip crossfades, event-driven layer activation, multi-independent Studio layer UI, animation-specific calibration, and performance evidence remain outstanding.
 5. C6.3 ground contact is intentionally absent (Issue #132). Gameplay Lab integration remains C6.6.
 
