@@ -1,9 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+// The local Kevin C6.4 evaluation bakes are licensed development inputs.
+// Never let a normal production bundle accidentally include their curves.
+// Private playback is supported exclusively through the Vite dev server.
+if(process.env.NODE_ENV==="production" && (
+  existsSync(new URL("../../.local/kevin-c64/",import.meta.url)) ||
+  existsSync(new URL("../../assets/animations/studio-v1/kevin/c64/",import.meta.url))
+)) throw Error("Remove locally licensed Kevin C6.4 clips before production build");
 const version = JSON.parse(readFileSync(new URL("./build-version.json", import.meta.url), "utf8"));
 const thirdPartyNotices = readFileSync(new URL("../../THIRD_PARTY_NOTICES.md", import.meta.url), "utf8");
 
