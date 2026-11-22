@@ -297,6 +297,81 @@ SHA-verified hosted Netlify preview and owner approval. The changes above do
 not establish acceptance. PR #136 stays draft; no Cloudflare production,
 gameplay combat, C6.3 grounding or PR #134 changes.
 
+## C6.4 sword/shield source reuse and contact corrections (2026-11-23)
+
+**Scope:** PR #136 remains draft. No C6.5 combat moves, damage, shield attack
+timing or gameplay authority have been implemented.
+
+### Original source selection
+
+The Kevin FREE Melee pack explicitly documents one-handed (1H) animations for
+one-handed weapon **and shield** combinations. Its current C6.4 catalog
+already includes genuine `HumanM@CombatIdle1H01.fbx`, baked as
+`melee-combat-idle-1h`. It does **not** include a separate verified
+shield-only hold in the checked-in 23-clip selection. The shield-strike
+`HumanM@AttackShield01.fbx` remains in the C6.5 attack catalog and is
+not misrepresented as a C6.4 idle.
+
+`melee-sword-shield-ready` is now an explicit presentation/equipment
+**preset alias**, not a 24th Kevin-authored animation resource. It references
+the exact original `melee-combat-idle-1h` canonical clip and equips C5's
+existing physically modeled sword-and-forearm-shield, respecting right-hand
+source calibration. Standard Studio users do not upload anything.
+
+The UAL1 standard source previously selected for Trilok provides locomotion
+and is not used to invent a sword/shield authored pose.
+
+### Correction scope and measurements
+
+- **Finger-to-held-object (throwing):** The existing source MakeHuman skin is
+  sampled in the current Kevin pose. A bounded maximum 22 mm one-time prop
+  origin fit minimizes contact/penetration residuals for the actual thumb and
+  fingers. Source shoulder, elbow and wrist are not overridden; props remain
+  rigid with a single palm-relative offset through playback. Developer-only
+  measurements report per-digit finite-surface nearest distance, maximum
+  penetration and number of supported digits for spear, thrown weapon, stone
+  and boomerang. This is an approximate vertex test; it does not yet certify
+  all five grasp surfaces as anatomically believable.
+- **Two-hand weapon stability:** The former per-frame weapon realignment
+  to the mutable inter-palm vector was removed. One rigid source-palm
+  socket-relative weapon transform defines both fixed grip targets. Each
+  current authored frame is admitted only when both hand contacts and the
+  shaft axes satisfy the calibrated distance/orientation bounds; failed
+  source contact invokes the existing C5 fallback. Developer diagnostics now
+  report absolute grip-station position and knuckle-axis orientation errors
+  in meters/degrees. Frequent fallback and switching remains an important
+  visual acceptance test; green contact math is not adequate.
+- **Retargeting audit:** Compared all 49 Melee 7700 and Archer/Throwing/
+  Spellcasting 7300 joint source/rest/anatomical/target frames. The maximum
+  family-frame quaternion angular discrepancy from the committed profiles
+  was below `6e-8 rad`; no per-family static rotation mismatch was found.
+  Regression tests enforce these invariants, all 23 hash-verified canonical
+  resources, root lock, and quaternion continuity. This **does not** establish
+  correct source-helper `B-handProp.L/R` placement, world-space source
+  trajectories or absence of anatomical distortions. No speculative
+  global retarget quaternion change has been made.
+
+### Tests and acceptance
+
+The costly C6.4 Chromium forensics workflow is now **manual dispatch only**:
+the repo's CI policy explicitly prohibits browser installation/test execution
+on each feature PR push. The earlier exact-head Verify failed on precisely
+that policy, with 640/641 unit tests passing; the offending automatic browser
+trigger has been removed rather than weakening tests.
+
+The manual workflow records each of the original 23 clips and the additional
+sword-and-shield UI alias separately, at five source-time fractions with front,
+side and three-quarter screenshots. Full body morphologies are available
+through the manual full-morphology input. The latest corrected files still
+need successful exact-head Verify and a newly manually dispatched rendered
+review; earlier screenshot artifacts do not certify these changes.
+
+**Remaining blockers:** visually inspect all captured frames and transitions;
+compare FBX helper/hand trajectories; prove skinned finger contacts and
+two-hand/bow errors within justified bounds for asymmetry/extreme morphs;
+eliminate fallback snapping; verify allocations, performance, source morph
+deformations and Netlify preview SHA before owner acceptance.
+
 ## Deferred or unverified
 
 1. All 23 selected Kevin C6.4 poses are **retargeted, privately baked and deterministic**, with a development-only authored layer selector. They are **not approved for public/extractable Character Studio motion delivery**; no source-backed browser preview has passed rendered acceptance.
