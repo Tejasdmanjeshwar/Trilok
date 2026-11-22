@@ -562,7 +562,12 @@ export class GroundedFootContacts {
       if(penetration>rawPenetration+.001 || slip>rawSlip+.005){
         // A rejected static IK target must not be retried on every frame.
         // Keep the stable FK pose rather than alternating two leg positions.
-        if(staticIdlePass)this.staticIdleRejected.add(
+        // Acquisition is a RAMP, not a binary IK constraint. On its first
+        // few small-weight frames the FK-to-IK residual can worsen by a
+        // millimetre without implying an anatomically impossible stance.
+        // Refuse that individual pose, but only latch permanently once the
+        // intended support has settled and still produces unsafe geometry.
+        if(staticIdlePass&&chain.staticBlend>.9)this.staticIdleRejected.add(
           this.chains[0]===chain?"left":"right");
         chain.hip.quaternion.copy(chain.beforeHip);
         chain.knee.quaternion.copy(chain.beforeKnee);
@@ -607,7 +612,7 @@ export class GroundedFootContacts {
         chain.ankleResidual.identity();
         chain.hip.updateWorldMatrix(true,true);
         chain.planted=false;unreachableFeet++;reject.filteredSolve++;
-        if(staticIdlePass)this.staticIdleRejected.add(
+        if(staticIdlePass&&chain.staticBlend>.9)this.staticIdleRejected.add(
           this.chains[0]===chain?"left":"right");
         continue;
       }
