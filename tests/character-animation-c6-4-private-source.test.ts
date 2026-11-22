@@ -91,6 +91,8 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
       expect(source).toContain(clip);
     }
     expect(source).toContain("C64_DEFAULT_EQUIPMENT_CLIPS");
+    expect(source).toContain('"sword-shield-right":"melee-sword-shield-ready"');
+    expect(source).toContain('"melee-sword-shield-ready":"melee-combat-idle-1h"');
     expect(source).not.toMatch(/"longsword-left"\s*:\s*"melee-combat-idle-2h"/);
     expect(source).not.toMatch(/"bow-left"\s*:\s*"archer-bow-idle-01"/);
   });
@@ -122,7 +124,8 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     const source=readFileSync("apps/web/src/studio/StudioPrivateC64Reference.ts","utf8");
     const ui=readFileSync("apps/web/src/studio/main.ts","utf8");
     const viewport=readFileSync("apps/web/src/studio/StudioViewport.ts","utf8");
-    expect(source).toContain("const clip=gameClip(id)");
+    expect(source).toContain("const clip=gameClip(resolved)");
+    expect(source).toContain("resolveC64PresetClip(id)");
     expect(source).toContain('assets/animations/studio-v1/kevin/c64/*.clip.json');
     expect(source).toContain("validatedC64Clip(");
     expect(source).not.toContain("ownerClips");
