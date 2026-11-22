@@ -33,8 +33,7 @@ import {canonicalBodyMask,createAnimationSampler,blendCanonicalSampledPoses,
   composeCanonicalPoseLayers,
   type CanonicalPoseLayerV1,type SampledJointV1,
   type AnimationSampler} from "@trilok/character-core";
-import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip,
-  importOwnerC64Clips as registerOwnerC64Clips}
+import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
   from "./StudioPrivateC64Reference";
 import type {TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
@@ -66,7 +65,6 @@ export interface StudioViewport {
   setAnimationLoop(loop:boolean):void;
   setUpperBodyMode(mode:StudioUpperBodyMode):void;
   setPrivateUpperClip(id:string|null):void;
-  importOwnerC64Clips(files:readonly File[]):Promise<number>;
   setUpperBodyWeight(weight:number):void;
   setMovementPreviewSpeed(speed:number):void;
   setMovementPreviewDirection(direction:TravelDirection|"turn-left"|"turn-right"):void;
@@ -425,15 +423,11 @@ export function createStudioViewport(
     if(!["equipment","off","authored"].includes(mode)&&equipment!=="none")
       throw new Error("Remove equipped weapon before choosing free-hand preparation");
     if(mode==="authored"&&!privateUpperSampler)
-      throw new Error("No private Kevin source clip selected");
+      throw new Error("Select a bundled Kevin combat animation first");
     const previous=upperMode;
     upperMode=mode;
     try{rebuildActiveAnimation();}
     catch(error){upperMode=previous;throw error;}
-  }
-  async function importOwnerC64Clips(files:readonly File[]):Promise<number> {
-    if(!active)throw Error("Character not initialized for Kevin clip import");
-    return registerOwnerC64Clips(files,active.human.spike.graph);
   }
   function setPrivateUpperClip(id:string|null):void {
     if(id===null){
@@ -444,7 +438,7 @@ export function createStudioViewport(
       return;
     }
     const preset=availablePrivateC64HoldingPresets.find(p=>p[0]===id);
-    if(!preset||!active)throw new Error("Private authored clip is unavailable");
+    if(!preset||!active)throw new Error("Bundled Kevin combat animation is unavailable");
     if(privateUpperClipId===id&&privateUpperSampler)return;
     const previous=privateUpperSampler?.sample(Math.max(0,
       Math.min(privateUpperDuration,privateUpperSeconds)));
@@ -1371,6 +1365,6 @@ export function createStudioViewport(
   }
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
-    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,importOwnerC64Clips,
+    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,
     setUpperBodyWeight,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
 }
