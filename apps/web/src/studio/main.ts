@@ -159,7 +159,7 @@ host.innerHTML=String.raw`
             <input id="studio-upper-weight" aria-label="Upper-body layer weight"
               type="range" min="0" max="1" step=".05" value="1" />
             <output id="studio-upper-weight-value">100%</output>
-            <p>With equipment, calibrated C5 hand and arm contacts stay at full weight; only the torso fades. Spell/throw frames are independently authored procedural references, not Kevin FBX clips.</p>
+            <p>With equipment, anatomically calibrated hand and arm contacts stay at full weight; only the torso fades. Spell/throw frames are independently authored procedural references, not Kevin FBX clips.</p>
           </fieldset>
           <div class="studio-action-pair studio-animation-actions">
             <button id="studio-animation-play" type="button" disabled aria-label="Play animation">Play</button>
