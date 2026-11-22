@@ -863,8 +863,7 @@ export function createStudioViewport(
     const little=landmarks.finger_little_0_right;
     const forward=wrist&&middle?middle.clone().sub(wrist).normalize():undefined;
     const across=index&&little?new THREE.Vector3().fromArray(index).sub(new THREE.Vector3().fromArray(little)).normalize():undefined;
-    const expectedAxis=(privateUpperClipId==="throwing-spear-hold"||
-      privateUpperClipId==="throwing-weapon-hold")?forward:across;
+    const expectedAxis=forward; // All held throwing shapes use current palm-forward +Y.
     const propAxis=throwingProp?new THREE.Vector3(0,1,0)
       .transformDirection(throwingProp.object.matrixWorld).normalize():undefined;
     const details={clipId:privateUpperClipId,sourceTimeSeconds:privateUpperSeconds,
@@ -878,7 +877,8 @@ export function createStudioViewport(
         palmJointToPropOriginMeters:palm&&origin?palm.distanceTo(origin):null,
         axisToAnatomicalHandDegrees:propAxis&&expectedAxis?
           THREE.MathUtils.radToDeg(propAxis.angleTo(expectedAxis)):null,
-        metricKind:"joint-proxy-not-skinned-contact",
+        metricKind:"joint-proxy-plus-real-makehuman-skin-contact",
+        skinnedGrip:throwingProp.measureSkinnedGrip(),
       }:null,
       twoHandSourceGapMeters:sword instanceof StudioTwoHandPreview?
         sword.sourceGripGapMeters:null,
