@@ -231,6 +231,72 @@ development notes and **no longer describe the current player interface**.
 Verification of exact-head CI, regenerated preview and visual grip acceptance
 is still required before merging.
 
+## C6.4 forensic throwing/retarget audit (2026-11-22; visual acceptance pending)
+
+This is a **corrective investigation on draft PR #136**, not C6.4
+acceptance. Baseline source commit: `475c319f7fe54daa50361889a88c8abbcdb29ee1`.
+All 23 clips are bundled and their existing manifest verifies canonical
+49-channel bake integrity; this does **not** validate source handedness,
+world-space pose correspondence or physically plausible grips.
+
+### Code-confirmed failure mechanisms
+
+1. `StudioThrowHoldPreview.ts` generated all longitudinal throw props along
+   local +Y while its attachment `makeBasis(forward,across,normal)`
+   mapped +Y to the lateral knuckle span. Thus spear/throwing weapon
+   orientation was structurally at odds with the authored finger-forward
+   hand frame. This is a directly verifiable transform-convention defect,
+   not an assertion that the remaining retargeting is correct.
+2. The stone geometry had a fixed 52 mm radius (104 mm diameter) despite
+   hand width calibrated around 62 mm. The boomerang was constructed from
+   two long bars intersecting as an X rather than two arms meeting at a
+   graspable apex.
+3. `StudioViewport.enterAnimation()` constructed throwing equipment from
+   the prior C5/neutral pose before the selected Kevin upper layer had been
+   evaluated. This captured an unsuitable palm-local socket offset and
+   could leave the visible prop inconsistent with the authored starting grip.
+4. `StudioTwoHandPreview.trySourceAuthoredContact()` can re-center and
+   reorient one rigid weapon against two current hand landmarks. Although
+   this does not create a second weapon and is gated by separation and
+   knuckle-axis checks, this strategy needs measured world-space orientation
+   continuity and skinned-surface contact validation before acceptance.
+5. With no equipped weapon, Kevin throwing clips do not receive the
+   C5 fixed finger/grip overlay. Contact geometry and finger closure
+   therefore remain **unverified**. No new projectile release is implemented.
+
+### Focused corrections committed
+
+- `StudioThrowHoldPreview.ts`: match prop local +Y to the current posed
+  hand-forward axis with a proper orthonormal basis, use a hand-derived stone
+  radius, and construct a V-shaped boomerang with a common grip apex.
+- `StudioViewport.ts`: resample the selected authored upper-body pose
+  before constructing the held throwing prop.
+- `StudioViewport.ts` developer-only `?c64-forensics` capture events and
+  `e2e/studio-c64-forensics.spec.ts` collect all 23 source identities,
+  five source-time samples, anatomy joint/rotation landmarks and front,
+  side, three-quarter real-skinned Chromium screenshots. The optional
+  `C64_FORENSICS_FULL=1` covers default, short, tall and muscular.
+  `.github/workflows/c64-animation-forensics.yml` uploads evidence
+  under an exact tested commit SHA. The asymmetric morphology, full
+  source FBX overlays and playback transitions are **not yet covered**.
+
+**Measurement boundary:** The provisional forensic prop-origin distance and
+Y-axis angle are bone-landmark *proxies*, **not actual skinned-finger/weapon
+surface contact**; no threshold for visual or anatomical approval is inferred
+from them. No claim is made about passing captures until their workflow
+completes and the rendered images are reviewed. The initial unmodified
+baseline workflow run was cancelled by new PR pushes; it is not a valid
+before/after comparison.
+
+**Still required:** complete rendered before/after image inspection for all
+23 clips, original FBX/world-source overlays and 7300 helper-bone propagation
+assessment, C3 full-skin and asymmetry tests, frame-by-frame bow/sword/staff
+contact and rotational error limits, loop/seek/crossfade jitter and lifetime
+analysis, no repeated GPU allocation, performance evidence, exact-head CI,
+SHA-verified hosted Netlify preview and owner approval. The changes above do
+not establish acceptance. PR #136 stays draft; no Cloudflare production,
+gameplay combat, C6.3 grounding or PR #134 changes.
+
 ## Deferred or unverified
 
 1. All 23 selected Kevin C6.4 poses are **retargeted, privately baked and deterministic**, with a development-only authored layer selector. They are **not approved for public/extractable Character Studio motion delivery**; no source-backed browser preview has passed rendered acceptance.
