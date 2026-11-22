@@ -1,4 +1,4 @@
-name: C6.3 anatomical knee-pole Chromium acceptance
+name: C6.3 C5 law-of-cosines knee acceptance
 on:
   push:
     branches: [fix/c6-3-animation-driven-foot-planting]
