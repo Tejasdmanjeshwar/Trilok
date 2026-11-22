@@ -8,6 +8,7 @@ const integratedClips=import.meta.glob<{default:AnimationClipV1}>(
   "../../../../assets/animations/studio-v1/kevin/c64/*.clip.json",{eager:true});
 export const C64_HOLDING_PRESETS=Object.freeze([
   ["melee-combat-idle-1h","Sword ready — Kevin","right"],
+  ["melee-sword-shield-ready","Sword and shield ready — Kevin 1H + C5 shield","sword-shield-right"],
   ["melee-combat-idle-2h","Two-hand sword ready — Kevin","longsword-right"],
   ["melee-combat-idle-polearm","Polearm ready — Kevin","staff-right"],
   ["melee-weapon-hold-2h","Two-hand weapon hold — Kevin","longsword-right"],
@@ -37,7 +38,7 @@ export const C64_HOLDING_PRESETS=Object.freeze([
  * until that handedness has its own validated calibration. */
 export const C64_DEFAULT_EQUIPMENT_CLIPS:Readonly<Record<string,string>>=Object.freeze({
   right:"melee-combat-idle-1h",
-  "sword-shield-right":"melee-combat-idle-1h",
+  "sword-shield-right":"melee-sword-shield-ready",
   "longsword-right":"melee-combat-idle-2h",
   "staff-right":"melee-combat-idle-polearm",
   "bow-right":"archer-bow-idle-01",
@@ -52,7 +53,14 @@ export function preferredPrivateC64HoldingPreset(equipment:string):
 const GAME_CLIP_DIR="../../../../assets/animations/studio-v1/kevin/c64/";
 const gameClip=(id:string):AnimationClipV1|undefined=>
   integratedClips[GAME_CLIP_DIR+id+".clip.json"]?.default;
-const permittedIds=new Set<string>(C64_HOLDING_PRESETS.map(p=>p[0]));
+/** A presentation preset can reuse an existing genuine authored source clip.
+ * This is not an additional Kevin motion or a duplicated baked resource. */
+export const C64_PRESET_SOURCE:Readonly<Record<string,string>>=Object.freeze({
+  "melee-sword-shield-ready":"melee-combat-idle-1h",
+});
+export const resolveC64PresetClip=(presetId:string):string=>
+  C64_PRESET_SOURCE[presetId]??presetId;
+const permittedIds=new Set<string>(C64_HOLDING_PRESETS.map(p=>resolveC64PresetClip(p[0])));
 function validatedC64Clip(clip:AnimationClipV1,graph:AnatomicalGraphV1):
   AnimationClipV1 {
   if(!permittedIds.has(clip.id)||clip.source.kind!=="external"||
@@ -70,11 +78,12 @@ function validatedC64Clip(clip:AnimationClipV1,graph:AnatomicalGraphV1):
 /** All 23 gameplay-authored Kevin clips are included at build time.
  * Equipment presets select these clips without external files or loading. */
 export const availablePrivateC64HoldingPresets=Object.freeze(
-  C64_HOLDING_PRESETS.filter(([id])=>!!gameClip(id)));
+  C64_HOLDING_PRESETS.filter(([id])=>!!gameClip(resolveC64PresetClip(id))));
 export function loadPrivateC64HoldingClip(id:string,graph:AnatomicalGraphV1):
   AnimationClipV1 {
-  if(!permittedIds.has(id))throw Error("Unknown Kevin combat holding clip");
-  const clip=gameClip(id);
-  if(!clip||clip.id!==id)throw Error("Bundled Kevin combat clip missing: "+id);
+  const resolved=resolveC64PresetClip(id);
+  if(!permittedIds.has(resolved))throw Error("Unknown Kevin combat holding clip");
+  const clip=gameClip(resolved);
+  if(!clip||clip.id!==resolved)throw Error("Bundled Kevin combat clip missing: "+resolved);
   return validatedC64Clip(clip,graph);
 }
