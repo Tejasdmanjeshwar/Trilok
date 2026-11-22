@@ -882,6 +882,10 @@ export function createStudioViewport(
       }:null,
       twoHandSourceGapMeters:sword instanceof StudioTwoHandPreview?
         sword.sourceGripGapMeters:null,
+      twoHandContactErrorMeters:sword instanceof StudioTwoHandPreview?
+        sword.sourceContactErrorMeters:null,
+      twoHandOrientationErrorDegrees:sword instanceof StudioTwoHandPreview?
+        sword.sourceOrientationErrorDegrees:null,
     };
     window.dispatchEvent(new CustomEvent("trilok:studio:c64-forensic-result",{detail:details}));
   };
