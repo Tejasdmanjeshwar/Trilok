@@ -97,11 +97,14 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
       })).not.toThrow();
     }
   });
-  it("keeps licensed motion out of normal browser assets and root-motion authority",()=>{
+  it("permits game-integrated combat motion while protecting original sources and root authority",()=>{
     const source=readFileSync("scripts/bake-c64-kevin.mjs","utf8");
     expect(source).toContain("archiveSha256");
-    expect(source).toContain("browserDistributionApproved:false");
-    expect(source).toContain("privateSourceOnly:true");
+    expect(source).toContain("browserDistributionApproved:integrated");
+    expect(source).toContain("privateSourceOnly:!integrated");
+    expect(source).toContain('standaloneClipExportAllowed:false');
+    expect(source).toContain('process.argv.includes("--game-integrated")');
+    expect(source).toContain('assets/animations/studio-v1/kevin/c64');
     expect(source).toContain("normalizeKevinFBXScene");
     expect(source).toContain("createRetargetProfile");
     expect(source).toContain("retargetWorldPose");
@@ -109,6 +112,11 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(source).toContain('resolve(root,"apps/web/public")');
     expect(source).toContain('resolve(root,"assets")');
     const library=readFileSync("apps/web/src/studio/StudioAnimationLibrary.ts","utf8");
+    const reference=readFileSync("apps/web/src/studio/StudioPrivateC64Reference.ts","utf8");
+    const vite=readFileSync("apps/web/vite.config.mjs","utf8");
     expect(library).not.toMatch(/kevin-free-combat-references-v1|bake-c64-kevin/);
+    expect(reference).toContain('assets/animations/studio-v1/kevin/c64/*.clip.json');
+    expect(reference).toContain("const clip=gameClip(id)??ownerClips.get(id)");
+    expect(vite).not.toContain('existsSync(new URL("../../assets/animations/studio-v1/kevin/c64/"');
   });
 });
