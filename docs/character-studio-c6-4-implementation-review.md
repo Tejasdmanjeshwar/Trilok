@@ -165,6 +165,35 @@ preview. A rights-cleared, deployable, non-extractable game-integrated clip
 delivery still needs approval. Do not merge until exact-head CI, rendered
 acceptance, and owner approval.
 
+## Uniform in-game delivery policy for Kevin Basic and Combat Motions
+
+The owner has explicitly confirmed that the Kevin FREE combat motions are game
+animation assets used inside Trilok, not a standalone animation library.
+Accordingly, the existing Basic Motions pipeline and new C6.4 pipeline share
+a single **canonical, game-integrated motion** distribution target:
+
+- Original ZIPs and FBX files remain build-time developer inputs, excluded
+  from the website and GitHub source.
+- Use `scripts/bake-c64-kevin.mjs --archive-dir <private-folder>
+  --output assets/animations/studio-v1/kevin/c64 --game-integrated --write`
+  to generate the 23 canonical combat clips. The same command without
+  `--write` byte-verifies existing output.
+- The normal Studio animation player reads these game-integrated clips first,
+  just as it reads baked Kevin Basic Motions; no developer URL flag or
+  user file input is required when those baked assets exist.
+- No standalone Kevin animation export or original-source download is added.
+- The optional in-memory owner import remains a diagnostic fallback.
+
+**Current implementation caveat:** This feature branch changes the output
+pipeline, loader and safeguards, but **has not yet committed the 23 output
+clip JSON files**. Source archives have been privately recovered, but the
+current execution container does not have a complete checked-out Trilok
+workspace/installed build dependencies to perform the original MakeHuman
+retargeted bake. The CI build can pass with an empty game-integrated C6.4
+directory; such a pass must **never** be represented as playable 23-clip
+acceptance. Complete baking, render tests, exact-head preview, and owner
+approval remain mandatory before merging.
+
 ## Deferred or unverified
 
 1. All 23 selected Kevin C6.4 poses are **retargeted, privately baked and deterministic**, with a development-only authored layer selector. They are **not approved for public/extractable Character Studio motion delivery**; no source-backed browser preview has passed rendered acceptance.
