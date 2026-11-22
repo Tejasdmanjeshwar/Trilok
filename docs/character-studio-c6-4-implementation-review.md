@@ -318,6 +318,13 @@ the exact original `melee-combat-idle-1h` canonical clip and equips C5's
 existing physically modeled sword-and-forearm-shield, respecting right-hand
 source calibration. Standard Studio users do not upload anything.
 
+The composed animation preserves Kevin's sword-side shoulder/elbow and its
+authored rhythm while using the C5-calibrated **offhand only** for the shield
+guard, rather than substituting a whole-arm or whole-upper-body procedural
+combat stance. The shield and sword each follow their existing physical
+C1 palm sockets. A dedicated layer regression proves that the C5 shield
+arm cannot overwrite the authored sword arm.
+
 The UAL1 standard source previously selected for Trilok provides locomotion
 and is not used to invent a sword/shield authored pose.
 
