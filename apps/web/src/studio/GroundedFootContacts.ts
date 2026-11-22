@@ -658,7 +658,7 @@ export class GroundedFootContacts {
       this.staticIdlePelvisTarget=qualified.length?
         THREE.MathUtils.clamp(
           Math.min(0,...qualified.map(sample=>
-            sample.terrainY!-sample.point[1]))*.85,-.025,.025):0;
+            sample.terrainY!-sample.point[1])),-.035,.025):0;
       this.staticIdleAnchors=qualified.map(sample=>({
         side:sample.side,state:"Planted" as const,weight:1,
         region:sample.region,
