@@ -8,6 +8,7 @@ export * from "./morphology-head";
 export * from "./animation";
 export * from "./animation-layers";
 export * from "./locomotion";
+export * from "./movement-snapshot";
 export * from "./animation-reference";
 export * from "./retargeting";
 export * from "./retarget-human-frames";
