@@ -1152,6 +1152,38 @@ export class StudioTwoHandPreview {
       .socketWorld(this.descriptor.primarySocket).invert().multiply(solved.weaponWorld);
     this.update();
   }
+  /** One-shot calibration in the selected Kevin start pose (after distal C5
+   * grip channels are composed). The source pair defines one rigid shaft; its
+   * socket-local offset is then IMMUTABLE until equipment/clip regeneration.
+   * Do not adjust each animation frame from a changing wrist-to-wrist vector. */
+  calibrateSourceAuthoredContact():boolean {
+    this.model.human.spike.character.root.updateWorldMatrix(true,true);
+    const lead=this.descriptor.primary,off=this.descriptor.secondary;
+    const a=twoHandGripContactWorld(this.model,lead);
+    const b=twoHandGripContactWorld(this.model,off);
+    const axis=a.clone().sub(b);
+    const distance=axis.length(),separation=this.descriptor.separationMeters;
+    const limit=Math.min(.023,.018*this.descriptor.dimensions.scale);
+    if(!Number.isFinite(distance)||distance<1e-5||separation<=0||
+      Math.abs(distance-separation)>limit)return false;
+    axis.normalize();
+    const threshold=this.descriptor.kind==="staff"?.85:.42;
+    if(palmFrame(this.model,lead).axis.dot(axis)<=threshold||
+      palmFrame(this.model,off).axis.dot(axis)<=threshold)return false;
+    const primarySocket=this.model.human.spike.character
+      .socketWorld(this.descriptor.primarySocket);
+    const nominal=primarySocket.clone().multiply(this.offset);
+    const nominalAxis=new THREE.Vector3(0,1,0).transformDirection(nominal).normalize();
+    const nominalRotation=new THREE.Quaternion().setFromRotationMatrix(nominal);
+    const correctedRotation=new THREE.Quaternion().setFromUnitVectors(
+      nominalAxis,axis).multiply(nominalRotation).normalize();
+    const center=a.clone().addScaledVector(axis,
+      -this.descriptor.dimensions.primaryGripY);
+    const world=new THREE.Matrix4().compose(center,correctedRotation,
+      new THREE.Vector3(1,1,1));
+    this.offset.copy(primarySocket.clone().invert().multiply(world));
+    return this.trySourceAuthoredContact();
+  }
   /** Keep one physical shaft attached to its calibrated primary source socket.
    * NEVER re-center or reorient it independently from two moving wrist points:
    * that former path snapped whenever the inter-hand vector crossed a threshold.
