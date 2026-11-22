@@ -389,7 +389,7 @@ const upperMode=element<HTMLSelectElement>("#studio-upper-mode");
 const privateUpperSelect=element<HTMLSelectElement>("#studio-private-upper-clip");
 function populateKevinC64Clips():void {
   const selected=privateUpperSelect.value;
-  privateUpperSelect.replaceChildren(new Option("No Kevin combat clip available — legacy fallback",""));
+  privateUpperSelect.replaceChildren(new Option("Choose an authored combat animation",""));
   for(const [id,label] of availablePrivateC64HoldingPresets)
     privateUpperSelect.add(new Option(label,id));
   privateUpperSelect.value=selected&&availablePrivateC64HoldingPresets.some(p=>
