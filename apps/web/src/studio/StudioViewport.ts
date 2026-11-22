@@ -18,6 +18,7 @@ import {STUDIO_FOCUS,DEFAULT_INSPECTION,previewExpression,focusPosition,
 import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
+import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
   type ArcheryState} from "./StudioArchery";
 import {type BowProfile} from "./StudioBowGeometry";
@@ -242,6 +243,7 @@ export function createStudioViewport(
   let currentRecipe:StudioRecipeV1=initialStudioRecipe();
   let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|undefined;
   let shield:StudioShieldPreview|undefined;
+  let throwingProp:StudioThrowHoldPreview|undefined;
   const reportGripFailure=(error?:unknown,
     attemptedRecipe:StudioRecipeV1=currentRecipe,
     result?:TwoHandIKResult|ArcheryPoseResult):void=>{
@@ -303,6 +305,7 @@ export function createStudioViewport(
     }
     animationId=id;
     applyUpperBodyLayers();
+    if(upperMode==="authored"&&equipment==="none")refreshSword();
     updateMarkers();emitAnimation();
   }
   function applyUpperBodyLayers():void{
@@ -478,10 +481,31 @@ export function createStudioViewport(
   function clearSword():void{
     sword?.dispose();sword=undefined;
     shield?.dispose();shield=undefined;
+    throwingProp?.dispose();throwingProp=undefined;
   }
   function refreshSword():void{
     clearSword();
     if(equipment==="none"){
+      if(upperMode==="authored"&&privateUpperClipId&&active){
+        const props:Readonly<Record<string,ThrowHoldKind>>={
+          "throwing-spear-hold":"spear",
+          "throwing-ball-hold":"stone",
+          "throwing-boomerang-hold":"boomerang",
+          "throwing-weapon-hold":"weapon",
+        };
+        const kind=props[privateUpperClipId];
+        if(kind){
+          try{
+            const next=new StudioThrowHoldPreview(active,kind);
+            scene.add(next.object);
+            throwingProp=next;
+          }catch(error){
+            reportGripFailure(error);
+            onEditError("The held object could not be fitted to this hand.");
+            return;
+          }
+        }
+      }
       onGripFailure?.(undefined);
       onEditError("");return;
     }
@@ -1008,7 +1032,7 @@ export function createStudioViewport(
         applyUpperBodyLayers();
       }
       if(upperMode==="authored"&&privateUpperSampler)applyUpperBodyLayers();
-      sword?.update();shield?.update();
+      sword?.update();shield?.update();throwingProp?.update();
       emitAnimation();
     }
     updateMarkers();
