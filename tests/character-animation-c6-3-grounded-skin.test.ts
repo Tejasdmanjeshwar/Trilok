@@ -54,6 +54,38 @@ describe("C6.3 animation-commanded IK presentation",()=>{
   });
 });
 
+describe("C6.3 deterministic idle IK rejection",()=>{
+  it("does not repeatedly retry an impossible stationary terrain anchor",()=>{
+    const spike=createSkinningSpike();
+    const fk=new AnatomicalFK(spike.graph,spike.bones);
+    const initialRoot=spike.character.root.position.clone();
+    const calibration=new GroundedFootContacts(spike.character,undefined,fk.frames);
+    const sole=calibration.contactSnapshots()[0]!.worldPoint;
+    calibration.dispose();
+    // A surface close enough to acquire but too far from source FK to
+    // satisfy the measured leg correction envelope must be rejected once.
+    const contacts=new GroundedFootContacts(spike.character,
+      {heightAt:()=>sole[1]+.14},fk.frames);
+    try{
+      let rejected=false;
+      for(let frame=0;frame<120;frame++){
+        fk.applyRestDeltas([]);
+        const metrics=contacts.applyStaticIdleTerrain(1/60);
+        const current=contacts.contactSnapshots();
+        if(metrics.unreachableFeet>0)rejected=true;
+        if(rejected){
+          // Stable rejected contacts cannot flip between IK and FK.
+          expect(metrics.plantedFeet).toBe(0);
+          expect(current.every(foot=>!foot.planted)).toBe(true);
+          expect(metrics.unreachableFeet).toBe(0);
+        }
+        expect(spike.character.root.position).toEqual(initialRoot);
+        finitePose(spike);
+      }
+    }finally{contacts.dispose();spike.dispose();}
+  });
+});
+
 describe("C6.3 calibrated skinned-foot contact presentation",()=>{
   it("does not move the gameplay actor root on uneven terrain or while airborne",()=>{
     const spike=createSkinningSpike();
