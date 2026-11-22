@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {readFileSync} from "node:fs";
+import {existsSync,readFileSync,readdirSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 
 /** Non-secret CI coverage for private licensed-bake integration. Actual
@@ -37,6 +37,24 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
       }
     }
     expect(ids.size).toBe(23);
+  });
+  it("validates complete game-integrated combat inventory whenever baked assets exist",()=>{
+    const dir="assets/animations/studio-v1/kevin/c64";
+    if(!existsSync(dir))return;
+    const expected=catalog.packs.flatMap(p=>p.selectedMaleClips.filter(
+      c=>c.stage==="C6.4").map(c=>c.id)).sort();
+    const actual=readdirSync(dir).filter(f=>f.endsWith(".clip.json"))
+      .map(f=>f.slice(0,-".clip.json".length)).sort();
+    expect(actual).toEqual(expected);
+    for(const id of actual){
+      const clip=JSON.parse(readFileSync(dir+"/"+id+".clip.json","utf8"));
+      expect(clip.id).toBe(id);
+      expect(clip.source.creator).toBe("kevin-iglesias");
+      expect(clip.rootMotion).toBe("locked");
+      expect(clip.tracks.every((t:{channel:string})=>
+        t.channel==="rotation")).toBe(true);
+      expect(clip.tracks).toHaveLength(49);
+    }
   });
   it("keeps authored equipment defaults source-identified and handedness-safe",()=>{
     const source=readFileSync("apps/web/src/studio/StudioPrivateC64Reference.ts","utf8");
