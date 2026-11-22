@@ -165,6 +165,9 @@ try {
   const correctives=new HumanPoseCorrectives(human);
   const files={};
   const manifests=[];
+  // Archer, Spellcasting and Throwing can share one calibration only if
+  // the imported (not merely named) 56-bone rest transforms agree exactly.
+  const calibratedFamilies=new Map();
   try{
     for(const family of families){
       const {pack,inputs,restSha256,modelSha256,bindEvidence}=family;
@@ -180,8 +183,14 @@ try {
       const profile=createRetargetProfile(sourceRig,targetRig,mappings);
       if(profile.calibrations.length!==49)throw Error("Incomplete C1 mapping");
       const profileText=JSON.stringify(profile)+"\n";
-      const profileName=pack.id+".profile.json";
-      files[profileName]=profileText;
+      const cached=calibratedFamilies.get(restSha256);
+      if(cached&&cached.text!==profileText)
+        throw Error("Shared Kevin rest has incompatible canonical calibration");
+      const profileName=cached?.filename??pack.id+".profile.json";
+      if(!cached){
+        calibratedFamilies.set(restSha256,{filename:profileName,text:profileText});
+        files[profileName]=profileText;
+      }
       const entries=[];
       for(const input of inputs){
         const times=[...new Set([0,input.animation.duration,
@@ -261,6 +270,7 @@ try {
       license:"Unity Asset Store EULA",browserDistributionApproved:false,
       privateSourceOnly:true,sourcePackCount:families.length,
       mappedJointCount:49,calibrationSha256,
+      distinctSourceRetargetProfiles:calibratedFamilies.size,
       families:manifests,
     },null,2)+"\n";
     if(write){
