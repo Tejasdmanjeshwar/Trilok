@@ -118,6 +118,10 @@ export function composeCanonicalPoseLayers(
     if(layer.priority!==undefined&&(!Number.isSafeInteger(layer.priority)||
       Math.abs(layer.priority)>10000))
       throw new Error("Invalid layer priority");
+    // Preserve the historic fail-closed displacement diagnostic for invalid
+    // root translations, before reporting the independently invalid root mask.
+    if(layer.pose.some(j=>j.translation!==undefined))
+      throw new Error("Layer attempted unauthorized joint or root displacement");
     const mask=new Set(layer.joints);
     if(!mask.size||mask.size!==layer.joints.length||
       [...mask].some(id=>!allowed.has(id)||id===root))
