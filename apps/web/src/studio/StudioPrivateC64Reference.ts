@@ -52,18 +52,53 @@ export function preferredPrivateC64HoldingPreset(equipment:string):
   return availablePrivateC64HoldingPresets.find(p=>p[0]===id);
 }
 
+
 const CLIP_DIR="../../../../.local/kevin-c64/";
-export const availablePrivateC64HoldingPresets=PRIVATE_C64_REVIEW?
-  C64_HOLDING_PRESETS.filter(([id])=>!!privateClips[CLIP_DIR+id+".clip.json"]):[];
-export function loadPrivateC64HoldingClip(id:string,graph:AnatomicalGraphV1):AnimationClipV1 {
-  if(!PRIVATE_C64_REVIEW||!C64_HOLDING_PRESETS.some(entry=>entry[0]===id))
-    throw Error("Private Kevin C6.4 review disabled");
-  const clip=privateClips[CLIP_DIR+id+".clip.json"]?.default;
-  if(!clip||clip.id!==id)throw Error("Missing authorized local Kevin clip "+id);
+const ownerClips=new Map<string,AnimationClipV1>();
+const permittedIds=new Set<string>(C64_HOLDING_PRESETS.map(p=>p[0]));
+function validatedC64Clip(clip:AnimationClipV1,graph:AnatomicalGraphV1):
+  AnimationClipV1 {
+  if(!permittedIds.has(clip.id)||clip.source.kind!=="external"||
+    clip.source.creator!=="kevin-iglesias"||
+    clip.source.revision!=="human-free-combat-holds-v1"||
+    clip.source.license!=="Unity Asset Store EULA"||
+    !/^[0-9a-f]{64}$/.test(clip.source.sha256??""))
+    throw Error("Unrecognized Kevin C6.4 clip provenance");
   validateAnimationClip(clip,graph);
-  // Validate canonical channel mapping before connecting to playback state.
   createAnimationSampler(clip,graph);
   if(clip.rootMotion!=="locked"||clip.tracks.some(t=>t.channel==="translation"))
-    throw Error("Private upper animation attempted root translation");
+    throw Error("Kevin upper-body clip attempted root displacement");
   return clip;
+}
+export let availablePrivateC64HoldingPresets=Object.freeze(
+  C64_HOLDING_PRESETS.filter(([id])=>PRIVATE_C64_REVIEW&&
+    !!privateClips[CLIP_DIR+id+".clip.json"]));
+/** Browser-local owner review of private canonical bake output.
+ * Nothing is uploaded, stored persistently, or exported by the site.
+ * Every selected file must pass canonical C1 validation before registration. */
+export async function importOwnerC64Clips(files:readonly File[],
+  graph:AnatomicalGraphV1):Promise<number> {
+  if(files.length<1||files.length>23)throw Error("Choose 1–23 Kevin C6.4 clips");
+  const staged=new Map<string,AnimationClipV1>();
+  for(const file of files){
+    if(!file.name.endsWith(".clip.json")||file.size<=0||file.size>2_000_000)
+      throw Error("Unexpected Kevin private clip file");
+    const clip=JSON.parse(await file.text()) as AnimationClipV1;
+    if(file.name!==clip.id+".clip.json"||staged.has(clip.id))
+      throw Error("Unexpected or duplicate Kevin C6.4 filename");
+    staged.set(clip.id,validatedC64Clip(clip,graph));
+  }
+  for(const [id,clip] of staged)ownerClips.set(id,clip);
+  availablePrivateC64HoldingPresets=Object.freeze(C64_HOLDING_PRESETS.filter(
+    ([id])=>ownerClips.has(id)||PRIVATE_C64_REVIEW&&
+      !!privateClips[CLIP_DIR+id+".clip.json"]));
+  return staged.size;
+}
+export function loadPrivateC64HoldingClip(id:string,graph:AnatomicalGraphV1):
+  AnimationClipV1 {
+  if(!permittedIds.has(id))throw Error("Unknown Kevin C6.4 holding clip");
+  const clip=ownerClips.get(id)??(PRIVATE_C64_REVIEW?
+    privateClips[CLIP_DIR+id+".clip.json"]?.default:undefined);
+  if(!clip||clip.id!==id)throw Error("Kevin C6.4 source clip not imported");
+  return validatedC64Clip(clip,graph);
 }
