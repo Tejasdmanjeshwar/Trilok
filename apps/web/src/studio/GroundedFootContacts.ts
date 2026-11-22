@@ -84,6 +84,7 @@ const minReach=.03;
 export class GroundedFootContacts {
   private readonly chains:FootChain[];
   private staticIdleAnchors:FootPlantCommand[]|undefined;
+  private staticIdlePelvisTarget:number|undefined;
   /** Unsafe static supports are not retried until a new stationary hold. */
   private readonly staticIdleRejected=new Set<"left"|"right">();
   private readonly staticIdleRoot=new THREE.Vector3();
@@ -401,7 +402,8 @@ export class GroundedFootContacts {
     // The downhill supporting leg defines minimum pelvis clearance.
     // Averaging opposing support heights leaves the lower leg fully
     // extended and forces unreachable IK while raising the uphill foot.
-    const pelvisTarget=supports.length?
+    const pelvisTarget=staticIdlePass?
+      this.staticIdlePelvisTarget??0:supports.length?
       THREE.MathUtils.clamp(
         Math.min(0,...supports.map(s=>s.desired.y))*.85,
         -.025,.025):0;
@@ -421,6 +423,16 @@ export class GroundedFootContacts {
       this.lastCorrectedPosition.copy(this.pelvis.position);
       this.lastCorrectedOrientation.copy(this.pelvis.quaternion);
       this.hasLastCorrection=true;
+    }
+    // Settling the pelvis before leg IK avoids alternating FK/IK solutions
+    // while the downhill foot is still beyond leg reach. This is bounded
+    // presentation motion, not displacement of the authoritative root.
+    if(staticIdlePass&&Math.abs(this.pelvisHeight-pelvisTarget)>.003){
+      for(const chain of this.chains)chain.planted=false;
+      this.metrics={plantedFeet:0,maxAnchorSlipMeters:0,
+        maxPenetrationMeters:0,unreachableFeet:0,
+        pelvisOffsetMeters:this.pelvisHeight,sampledSoleFeet:this.footSamples};
+      return this.status;
     }
     for(const support of supports){
       const {chain,desired,weight,ground,before}=support;
@@ -554,10 +566,14 @@ export class GroundedFootContacts {
       this.staticIdleRejected.clear();
       for(const chain of this.chains)chain.staticBlend=0;
       const samples=this.authoredFootObservations();
-      this.staticIdleAnchors=samples.filter(sample=>
+      const qualified=samples.filter(sample=>
         sample.skinned&&sample.terrainY!==undefined&&
-        Math.abs(sample.point[1]-sample.terrainY)<=.16
-      ).map(sample=>({
+        Math.abs(sample.point[1]-sample.terrainY)<=.16);
+      this.staticIdlePelvisTarget=qualified.length?
+        THREE.MathUtils.clamp(
+          Math.min(0,...qualified.map(sample=>
+            sample.terrainY!-sample.point[1]))*.85,-.025,.025):0;
+      this.staticIdleAnchors=qualified.map(sample=>({
         side:sample.side,state:"Planted" as const,weight:1,
         region:sample.region,
         anchor:[sample.point[0],sample.terrainY!,sample.point[2]] as const,
@@ -578,6 +594,7 @@ export class GroundedFootContacts {
   releaseStaticIdleTerrain():void {
     if(!this.staticIdleAnchors)return;
     this.staticIdleAnchors=undefined;
+    this.staticIdlePelvisTarget=undefined;
     this.staticIdleRejected.clear();
     for(const chain of this.chains)chain.staticBlend=0;
   }
@@ -595,6 +612,7 @@ export class GroundedFootContacts {
       this.measureSole(chain,this.ankleRaw,chain.previous);
     }
     this.staticIdleAnchors=undefined;
+    this.staticIdlePelvisTarget=undefined;
     this.staticIdleRejected.clear();
     for(const chain of this.chains){
       chain.hipResidual.identity();chain.kneeResidual.identity();
