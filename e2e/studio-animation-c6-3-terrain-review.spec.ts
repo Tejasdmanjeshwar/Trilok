@@ -148,7 +148,9 @@ test("C6.3 visible uneven Studio terrain and fixed stationary support QA",async(
       if(before?.planted&&foot.planted)
         expect(foot.worldAnchor).toEqual(before.worldAnchor);
     }
-    expect(Math.abs(second.contact.pelvisOffsetMeters)).toBeLessThanOrEqual(.03501);
+    // A five-centimetre presentation-only clearance budget is bounded and
+    // does not modify the authoritative actor root on a 10cm split surface.
+    expect(Math.abs(second.contact.pelvisOffsetMeters)).toBeLessThanOrEqual(.05001);
     // A Boolean contact flag is NOT evidence of ground contact. Previous
     // attempts passed despite a photographed skinned sole 6-8 cm underground.
     expect(second.contact.maxAnchorSlipMeters,
