@@ -531,7 +531,7 @@ export class GroundedFootContacts {
         // The higher correction budget allows a naturally bending knee,
         // not hyperextension; the rest-relative hinge clamp still wins.
         this.rotateBounded(chain.hip,chain.knee,kneeTarget,
-          chain.hipFlex,"hip-flex",.34*weight);
+          chain.hipFlex,"hip-flex",.48*weight);
         this.rotateBounded(chain.hip,chain.knee,kneeTarget,
           chain.hipAbduct,"hip-abduct",.16*weight);
         this.rotateBounded(chain.knee,chain.ankle,target,
@@ -539,7 +539,7 @@ export class GroundedFootContacts {
         // Follow with skinned-end-effector refinement to correct residual
         // heel/toe geometry under this morphology's actual skin weights.
         this.rotateBounded(chain.hip,chain.ankle,target,
-          chain.hipFlex,"hip-flex",.34*weight);
+          chain.hipFlex,"hip-flex",.48*weight);
         this.rotateBounded(chain.hip,chain.ankle,target,
           chain.hipAbduct,"hip-abduct",.16*weight);
       }
@@ -658,7 +658,7 @@ export class GroundedFootContacts {
       this.staticIdlePelvisTarget=qualified.length?
         THREE.MathUtils.clamp(
           Math.min(0,...qualified.map(sample=>
-            sample.terrainY!-sample.point[1])),-.035,.025):0;
+            sample.terrainY!-sample.point[1]))*.85,-.035,.025):0;
       this.staticIdleAnchors=qualified.map(sample=>({
         side:sample.side,state:"Planted" as const,weight:1,
         region:sample.region,
