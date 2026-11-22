@@ -34,6 +34,11 @@ export interface GroundContactMetrics {
   /** Explicit rejected-anchor residual, retained so safety fallback cannot
    * make invalid IK contacts disappear from performance/quality evidence. */
   readonly rejectedAnchorSlipMeters?:number;
+  /** Per-frame C5 stationary-contact refusal causes, for rendered QA. */
+  readonly staticRejections?:Readonly<{
+    sourceDelta:number;analyticReach:number;rawSolve:number;filteredSolve:number;
+    latched:number;pelvisSettling:number;
+  }>;
 }
 /** Immutable, diagnostic-only view of the actual posed contact region. */
 export interface FootContactSnapshot {
@@ -339,6 +344,8 @@ export class GroundedFootContacts {
     }
     const dt=deltaSeconds;
     const staticIdlePass=this.staticIdleAnchors===commands;
+    const reject={sourceDelta:0,analyticReach:0,rawSolve:0,
+      filteredSolve:0,latched:0,pelvisSettling:0};
     // A repeated draw or animation seek can call us without refreshed FK.
     // Restore the source pose before applying new residuals, preventing feedback.
     for(const chain of this.chains){
@@ -363,6 +370,7 @@ export class GroundedFootContacts {
       const side=index===0?"left" as const:"right" as const;
       const chain=this.chains[index]!;
       const command=bySide.get(side);
+      if(staticIdlePass&&this.staticIdleRejected.has(side))reject.latched++;
       chain.planted=Boolean(command?.anchor&&command.weight>1e-5 &&
         (!staticIdlePass||!this.staticIdleRejected.has(side)));
       if(staticIdlePass){
@@ -391,6 +399,7 @@ export class GroundedFootContacts {
       if(upper<minReach||lower<minReach||
         desiredDelta.length()>Math.min(.16,reach*.22)){
         unreachableFeet++;chain.planted=false;
+        reject.sourceDelta++;
         if(staticIdlePass)this.staticIdleRejected.add(side);
         continue;
       }
@@ -428,12 +437,14 @@ export class GroundedFootContacts {
     // while the downhill foot is still beyond leg reach. This is bounded
     // presentation motion, not displacement of the authoritative root.
     if(staticIdlePass&&Math.abs(this.pelvisHeight-pelvisTarget)>.003){
+      reject.pelvisSettling++;
       for(const chain of this.chains){
         chain.planted=false;chain.blend=0;chain.staticBlend=0;
       }
       this.metrics={plantedFeet:0,maxAnchorSlipMeters:0,
         maxPenetrationMeters:0,unreachableFeet:0,
-        pelvisOffsetMeters:this.pelvisHeight,sampledSoleFeet:this.footSamples};
+        pelvisOffsetMeters:this.pelvisHeight,sampledSoleFeet:this.footSamples,
+        staticRejections:reject};
       return this.status;
     }
     for(const support of supports){
@@ -478,7 +489,7 @@ export class GroundedFootContacts {
         chain.hip.quaternion.copy(chain.beforeHip);
         chain.knee.quaternion.copy(chain.beforeKnee);
         chain.hip.updateWorldMatrix(true,true);
-        unreachableFeet++;chain.planted=false;
+        unreachableFeet++;chain.planted=false;reject.analyticReach++;
         if(staticIdlePass)this.staticIdleRejected.add(
           this.chains[0]===chain?"left":"right");
         continue;
@@ -499,7 +510,7 @@ export class GroundedFootContacts {
         chain.knee.quaternion.copy(chain.beforeKnee);
         chain.ankle.quaternion.copy(chain.beforeAnkle);
         chain.hip.updateWorldMatrix(true,true);
-        chain.planted=false;unreachableFeet++;
+        chain.planted=false;unreachableFeet++;reject.rawSolve++;
         continue;
       }
       // Filter target leg rotations relative to this frame's authored FK.
@@ -537,7 +548,7 @@ export class GroundedFootContacts {
         chain.kneeResidual.identity();
         chain.ankleResidual.identity();
         chain.hip.updateWorldMatrix(true,true);
-        chain.planted=false;unreachableFeet++;
+        chain.planted=false;unreachableFeet++;reject.filteredSolve++;
         if(staticIdlePass)this.staticIdleRejected.add(
           this.chains[0]===chain?"left":"right");
         continue;
@@ -552,7 +563,8 @@ export class GroundedFootContacts {
     }
     this.metrics={plantedFeet,maxAnchorSlipMeters,maxPenetrationMeters,
       unreachableFeet,pelvisOffsetMeters:this.pelvisHeight,
-      sampledSoleFeet:this.footSamples};
+      sampledSoleFeet:this.footSamples,
+      staticRejections:staticIdlePass?reject:undefined};
     return this.status;
   }
   /**
