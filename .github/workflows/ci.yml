@@ -49,7 +49,7 @@ jobs:
         if: github.event_name == 'pull_request' && github.head_ref == 'feat/c6-4-studio-weapon-layers'
         shell: bash
         run: |
-          tar --exclude='apps/web/dist' --exclude='apps/web/node_modules/.vite' --exclude='apps/web/public/anatomy/*.png' -czf /tmp/c64-offline-bake-kit.tar.gz node_modules apps/web/node_modules packages scripts apps/web/src apps/web/public/anatomy assets/animations/sources assets/cache/makehuman-body-v1.json package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json
+          tar --exclude='apps/web/dist' --exclude='apps/web/node_modules/.vite' --exclude='apps/web/public/anatomy/*.png' -czf /tmp/c64-offline-bake-kit.tar.gz node_modules apps/web/node_modules packages scripts apps/web/src apps/web/public/anatomy assets/animations assets/cache/makehuman-body-v1.json package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json
           cp /tmp/c64-offline-bake-kit.tar.gz c64-offline-bake-kit.tar.gz
           sha256sum c64-offline-bake-kit.tar.gz
       - name: Upload sealed private offline C6.4 retargeting kit
