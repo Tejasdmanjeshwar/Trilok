@@ -862,7 +862,7 @@ export function createStudioViewport(
     const index=landmarks.finger_index_0_right;
     const little=landmarks.finger_little_0_right;
     const forward=wrist&&middle?middle.clone().sub(wrist).normalize():undefined;
-    const across=index&&little?new THREE.Vector3(...index).sub(new THREE.Vector3(...little)).normalize():undefined;
+    const across=index&&little?new THREE.Vector3().fromArray(index).sub(new THREE.Vector3().fromArray(little)).normalize():undefined;
     const expectedAxis=(privateUpperClipId==="throwing-spear-hold"||
       privateUpperClipId==="throwing-weapon-hold")?forward:across;
     const propAxis=throwingProp?new THREE.Vector3(0,1,0)
