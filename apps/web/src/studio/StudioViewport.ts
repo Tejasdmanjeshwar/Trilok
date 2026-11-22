@@ -291,7 +291,7 @@ export function createStudioViewport(
     }else{
       capturedUpper=posePreview.prepareCastingOrThrowing(upperMode);
     }
-    if(equipment!=="none"&&upperMode==="equipment")refreshSword();
+    if(equipment!=="none"&&(upperMode==="equipment"||upperMode==="authored"))refreshSword();
     if(id==="locomotion-preview"){
       animation=new StudioLocomotionPlayback(active.human.spike.character,
         loadStudioLocomotionLibrary(active.human.spike.graph,EXPERIMENTAL_KAYKIT_REVIEW),
