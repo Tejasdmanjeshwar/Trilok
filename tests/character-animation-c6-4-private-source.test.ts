@@ -86,7 +86,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(ui).toContain('id="studio-owner-c64-file"');
     expect(ui).toContain("viewport.importOwnerC64Clips(files)");
     expect(ui).toContain("populateKevinC64Clips()");
-    expect(ui).toContain("C5 legacy combat stance (fallback)");
+    expect(ui).toContain("Legacy contact-safe stance (fallback)");
     expect(ui).toContain("Kevin authored combat stance (owner-loaded)");
   });
   it("parses the private baker and source bind adapter using the installed Node engine",()=>{
