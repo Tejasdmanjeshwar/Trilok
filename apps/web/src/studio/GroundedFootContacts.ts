@@ -390,11 +390,7 @@ export class GroundedFootContacts {
       if(upper<minReach||lower<minReach||
         desiredDelta.length()>Math.min(.16,reach*.22)){
         unreachableFeet++;chain.planted=false;
-        // A changing pelvis may make an otherwise valid downhill contact
-        // temporarily unreachable. Do not permanently reject it while the
-        // support height is still settling.
-        if(staticIdlePass&&Math.abs(desiredDelta.y)<.01)
-          this.staticIdleRejected.add(side);
+        if(staticIdlePass)this.staticIdleRejected.add(side);
         continue;
       }
       supports.push({chain,desired:desiredDelta,weight:chain.blend,
