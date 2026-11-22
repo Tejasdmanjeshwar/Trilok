@@ -203,6 +203,34 @@ verification do **not** prove rendered grip quality; next acceptance gates
 are real skinned Chromium capture, body-proportion/weapon contact metrics,
 exact-head Studio preview and owner visual approval.
 
+## Player-facing animation loading (2026-11-22)
+
+The normal `/studio/` production interface **never asks users to upload a
+model, animation clip or archive**. All 23 Kevin combat/archery/spellcasting/
+throwing preparation clips are bundled as canonical game resources in
+`assets/animations/studio-v1/kevin/c64/`, just as Kevin Basic Motions are.
+
+The temporary owner-local `<input type="file">` animation picker and its
+associated viewport import API and runtime registry have been removed.
+Choosing an equipped right-handed sword, two-hand sword, staff or bow
+automatically selects the corresponding built-in Kevin upper-body clip.
+When equipment is selected from a static pose, Studio starts the bundled
+`human-idle` playback clock and immediately activates the combat pose.
+The manual clip dropdown offers all 23 included animations, including
+spellcasting and throwing, without any external asset interaction.
+Explicit left-handed variants without a verified Kevin mapping continue
+to use the legacy calibrated contact-safe fallback; no fabricated mirroring.
+
+The existing browser-native procedural MakeHuman skinned model is also
+created automatically; there is no player model import dependency.
+Original Kevin FBX sources remain excluded from the browser bundle, and
+there is no independent licensed-animation export option.
+
+Previous owner-local import references below are retained only as historical
+development notes and **no longer describe the current player interface**.
+Verification of exact-head CI, regenerated preview and visual grip acceptance
+is still required before merging.
+
 ## Deferred or unverified
 
 1. All 23 selected Kevin C6.4 poses are **retargeted, privately baked and deterministic**, with a development-only authored layer selector. They are **not approved for public/extractable Character Studio motion delivery**; no source-backed browser preview has passed rendered acceptance.
