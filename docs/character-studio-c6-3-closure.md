@@ -6,7 +6,7 @@ This is an owner-authorized process closure, **not** a claim that all technical 
 
 ## Preserved and verified baseline
 
-The merged Kevin/UAL1 motions, approved canonical retargeting, directional locomotion/blend and turn data, C1/C5 anatomical rig and skin, character regeneration/customization, original pose editing, and pure movement intent adapter are preserved. The Studio locomotion playback invokes the canonical sampler, applies the authored FK each frame, and **does not run reactive IK grounding**. This avoids the unsafe planted/FK switching and retains flat authored idle. The experimental grounding PR branches remain historical evidence and **must not** be promoted into `main` as accepted code. Current Gameplay Lab integration is unchanged; new skinned locomotion/combat integration belongs to C6.6.
+The merged Kevin/UAL1 motions, approved canonical retargeting, directional locomotion/blend and turn data, C1/C5 anatomical rig and skin, character regeneration/customization, original pose editing, and pure movement intent adapter are preserved. The separate engine-independent `MovementSnapshotV1` is retained with strict validation and world-to-local intent mapping for later C6.6 consumption; this is a contract, not Gameplay Lab integration. The Studio locomotion playback invokes the canonical sampler, applies the authored FK each frame, and **does not run reactive IK grounding**. This avoids the unsafe planted/FK switching and retains flat authored idle. The experimental grounding PR branches remain historical evidence and **must not** be promoted into `main` as accepted code. Current Gameplay Lab integration is unchanged; new skinned locomotion/combat integration belongs to C6.6.
 
 ## Source evidence and unresolved limitations
 
