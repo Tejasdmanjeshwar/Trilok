@@ -127,6 +127,44 @@ overrides. No new Chromium contact acceptance, private owner-accessible
 hosted review, independent browser CPU benchmark, or secure licensed
 distribution has been verified. Do not promote this PR or claim C6.4 closure.
 
+## Source-first C5 correction and owner-local Studio import (2026-11-22)
+
+This draft now samples Kevin's real canonical 49-joint upper-body frames as
+primary motion, composing them over the existing FK locomotion. The old C5
+whole-arm override is **not** applied unconditionally to dual grips. Instead,
+C5 distal wrist/palm/finger contact rotations are maintained, and the current
+sample is evaluated against the **existing real MakeHuman hands**. For
+two-handed weapons, the authored source may carry a single rigid weapon if
+both grasp positions and shaft-alignment constraints remain within bounded
+thresholds; otherwise that frame falls back to the approved C5 arm contact
+pose. For drawn bows, source nock contact is measured against the actual draw
+fingers and a gap greater than 8 mm triggers the C5 fallback. This is a
+conservative source-first implementation, **not** proof that every source
+pose is physically acceptable or visually approved. Neither visual grounding
+nor gameplay combat authority is changed.
+
+The regular Studio pose panel also supports **owner-local canonical-clip
+import**: choose the privately baked `*.clip.json` files in the file picker.
+The UI enables Kevin-authored selection for imported clips; it never requires
+a developer-only URL query, uploads source bytes, caches motions in persistent
+browser storage, or publishes motion data inside the public build. A complete
+set from the existing private baker provides all 23 candidate holds,
+spellcasting preparations and throw-ready animations. The import validates
+canonical rig, legal tracks, root lock, source metadata and clip identity,
+but the raw canonical files originate from the owner's private library.
+This does not independently authenticate a user's file or establish
+publisher licensing rights for export. Without imported curves, the Studio
+explicitly shows the C5 fallback rather than mislabelling a procedural pose
+as Kevin-authored.
+
+**Outstanding acceptance:** the current execution environment has not
+independently run the private source baker or rendered all 23 source clips
+in Chromium; no new measured cross-morphology skin/contact matrix has been
+produced. The temporary local import is not a hosted preloaded Kevin
+preview. A rights-cleared, deployable, non-extractable game-integrated clip
+delivery still needs approval. Do not merge until exact-head CI, rendered
+acceptance, and owner approval.
+
 ## Deferred or unverified
 
 1. All 23 selected Kevin C6.4 poses are **retargeted, privately baked and deterministic**, with a development-only authored layer selector. They are **not approved for public/extractable Character Studio motion delivery**; no source-backed browser preview has passed rendered acceptance.
