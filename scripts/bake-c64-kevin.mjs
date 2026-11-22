@@ -21,6 +21,7 @@ import {fileURLToPath} from "node:url";
 import {
   normalizeKevinFBXScene,originalKevinBoneName,verifyKevinCombatModelBind,
 } from "./lib/kevin-fbx-source.mjs";
+import {detachUnboundKevinFbx7300LayerCurves} from "./lib/kevin-fbx7300-sanitize.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const sha=buffer=>createHash("sha256").update(buffer).digest("hex");
@@ -90,9 +91,14 @@ for(const pack of catalog.packs){
     // Source-family normalization is explicitly shared across every member
     // of a pack. Melee's external Rig parent is retained in the rest graph;
     // it is NOT an excuse to rotate bones differently per clip.
-    const scene=new FBXLoader().parse(bytes.buffer.slice(
-      bytes.byteOffset,bytes.byteOffset+bytes.byteLength),"");
-    const byName=normalizeKevinFBXScene(scene);
+    // Three r180 FBXLoader dereferences unbound 7300 layer-only curve nodes.
+    // Detach only those invalid relationships, preserving all bound motion.
+    const inspected=version===7300?detachUnboundKevinFbx7300LayerCurves(bytes):
+      {bytes,detachedUnboundCurveNodes:0};
+    const sourceBytes=inspected.bytes;
+    const scene=new FBXLoader().parse(sourceBytes.buffer.slice(
+      sourceBytes.byteOffset,sourceBytes.byteOffset+sourceBytes.byteLength),"");
+    const byName=normalizeKevinFBXScene(scene,{fbxVersion:version});
     const animation=scene.animations[0];
     if(scene.animations.length!==1||!animation||
        !Number.isFinite(animation.duration)||animation.duration<=0)
@@ -110,7 +116,8 @@ for(const pack of catalog.packs){
   const sourceModel=new FBXLoader().parse(modelBytes.buffer.slice(
     modelBytes.byteOffset,modelBytes.byteOffset+modelBytes.byteLength),"");
   const bindEvidence=verifyKevinCombatModelBind(sourceModel,inputs[0].byName,{
-    modelBoneCount:pack.id==="kevin-free-melee-2"?55:51,
+    modelBoneCount:pack.id==="kevin-free-melee-2"?55:52,
+    fbxVersion:pack.animationFbxVersions[0],
   });
   families.push({pack,inputs,modelSha256:sha(modelBytes),
     restSha256:expectedRest,bindEvidence});
