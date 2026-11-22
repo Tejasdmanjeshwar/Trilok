@@ -118,17 +118,25 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(twoHand).toContain("this.lastSourceGripGapMeters=gap");
     expect(bow).toContain("authoredNockGapMeters():number");
   });
-  it("allows owner-only in-memory C6.4 clip import without bundled motion",()=>{
+  it("uses bundled Kevin clips automatically with no player file/model upload",()=>{
     const source=readFileSync("apps/web/src/studio/StudioPrivateC64Reference.ts","utf8");
     const ui=readFileSync("apps/web/src/studio/main.ts","utf8");
-    expect(source).toContain("export async function importOwnerC64Clips(");
-    expect(source).toContain("ownerClips=new Map");
+    const viewport=readFileSync("apps/web/src/studio/StudioViewport.ts","utf8");
+    expect(source).toContain("const clip=gameClip(id)");
+    expect(source).toContain('assets/animations/studio-v1/kevin/c64/*.clip.json');
     expect(source).toContain("validatedC64Clip(");
-    expect(source).toContain("staged.set(clip.id");
-    expect(source).toContain("ownerClips.set(id,clip)");
-    expect(ui).toContain('id="studio-owner-c64-file"');
-    expect(ui).toContain("viewport.importOwnerC64Clips(files)");
+    expect(source).not.toContain("ownerClips");
+    expect(source).not.toContain("importOwnerC64Clips");
+    expect(source).not.toContain(".local/kevin-c64");
+    expect(ui).toContain("All 23 Kevin combat, archery, spellcasting and throwing animations are included");
+    expect(ui).toContain('id="studio-private-upper-clip"');
     expect(ui).toContain("populateKevinC64Clips()");
+    expect(ui).toContain('viewport.selectAnimation("human-idle")');
+    expect(ui).toContain("preferredPrivateC64HoldingPreset(hand)");
+    expect(ui).not.toContain('type="file"');
+    expect(ui).not.toContain("ownerC64Files");
+    expect(ui).not.toContain("importOwnerC64Clips");
+    expect(viewport).not.toContain("importOwnerC64Clips");
     expect(ui).toContain("Legacy contact-safe stance (fallback)");
     expect(ui).toContain("Kevin authored combat stance");
   });
@@ -159,7 +167,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     const vite=readFileSync("apps/web/vite.config.mjs","utf8");
     expect(library).not.toMatch(/kevin-free-combat-references-v1|bake-c64-kevin/);
     expect(reference).toContain('assets/animations/studio-v1/kevin/c64/*.clip.json');
-    expect(reference).toContain("const clip=gameClip(id)??ownerClips.get(id)");
+    expect(reference).toContain("const clip=gameClip(id)");
     expect(vite).not.toContain('existsSync(new URL("../../assets/animations/studio-v1/kevin/c64/"');
   });
 });
