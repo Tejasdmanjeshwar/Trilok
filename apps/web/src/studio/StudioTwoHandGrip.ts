@@ -1135,6 +1135,9 @@ export class StudioTwoHandPreview {
   readonly descriptor:TwoHandGripV1;
   readonly object:THREE.Group;
   private readonly offset:THREE.Matrix4;
+  private sourceContactActive=false;
+  private lastSourceGripGapMeters=Infinity;
+  get sourceGripGapMeters():number{return this.lastSourceGripGapMeters;}
   constructor(private readonly model:StudioHumanModel,kind:TwoHandWeapon,
     primary:HandSide,solved:TwoHandIKResult){
     if(!solved.reachable)throw new Error("Unable to reach both weapon grips");
@@ -1145,7 +1148,53 @@ export class StudioTwoHandPreview {
       .socketWorld(this.descriptor.primarySocket).invert().multiply(solved.weaponWorld);
     this.update();
   }
+  /** The Kevin authored hand positions drive a single rigid weapon only when
+   * both skinned contact landmarks are mutually reachable. This does not
+   * mutate C1 joints, actor root, grip separation, or previous corrected poses.
+   * C5's approved two-arm fallback remains authoritative on failed bounds. */
+  trySourceAuthoredContact():boolean {
+    const lead=this.descriptor.primary,off=this.descriptor.secondary;
+    this.model.human.spike.character.root.updateMatrixWorld(true);
+    const a=twoHandGripContactWorld(this.model,lead);
+    const b=twoHandGripContactWorld(this.model,off);
+    const separation=this.descriptor.separationMeters;
+    const distance=a.distanceTo(b);
+    const gap=Math.abs(distance-separation);
+    this.lastSourceGripGapMeters=gap;
+    const scale=this.descriptor.dimensions.scale;
+    if(!Number.isFinite(gap)||separation<=0||distance<1e-5||
+      gap>Math.min(.023,.018*scale)){
+      this.sourceContactActive=false;return false;
+    }
+    const axis=a.clone().sub(b).normalize();
+    const threshold=this.descriptor.kind==="staff"?.85:.42;
+    // A close pair of wrists alone is not proof of a natural two-hand grip:
+    // both palm/knuckle axes must face the one physical shaft.
+    if(palmFrame(this.model,lead).axis.dot(axis)<threshold||
+      palmFrame(this.model,off).axis.dot(axis)<threshold){
+      this.sourceContactActive=false;return false;
+    }
+    const nominal=this.model.human.spike.character
+      .socketWorld(this.descriptor.primarySocket).multiply(this.offset);
+    const sourceAxis=new THREE.Vector3(0,1,0)
+      .transformDirection(nominal).normalize();
+    const originalRotation=new THREE.Quaternion().setFromRotationMatrix(nominal);
+    const adjustment=new THREE.Quaternion().setFromUnitVectors(sourceAxis,axis);
+    const rotation=adjustment.multiply(originalRotation).normalize();
+    const center=a.clone().addScaledVector(axis,
+      -this.descriptor.dimensions.primaryGripY);
+    this.object.matrixAutoUpdate=false;
+    this.object.matrix.compose(center,rotation,new THREE.Vector3(1,1,1));
+    this.object.matrixWorldNeedsUpdate=true;
+    this.sourceContactActive=true;
+    return true;
+  }
+  useC5Fallback():void {
+    this.sourceContactActive=false;
+    this.update();
+  }
   update():void {
+    if(this.sourceContactActive&&this.trySourceAuthoredContact())return;
     this.object.matrixAutoUpdate=false;
     this.object.matrix.multiplyMatrices(
       this.model.human.spike.character.socketWorld(this.descriptor.primarySocket),
