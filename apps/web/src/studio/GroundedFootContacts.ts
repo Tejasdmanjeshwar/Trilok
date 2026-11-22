@@ -66,12 +66,27 @@ interface FootChain {
   /** The real skinned heel or forefoot vertex bearing contact. */
   region:"heel"|"toe";
   blend:number;
+  /** Smoothed FK-relative presentation offsets; no pose feedback across frames. */
+  readonly hipResidual:THREE.Quaternion;
+  readonly kneeResidual:THREE.Quaternion;
+  readonly ankleResidual:THREE.Quaternion;
+  readonly sourceHip:THREE.Quaternion;
+  readonly sourceKnee:THREE.Quaternion;
+  readonly sourceAnkle:THREE.Quaternion;
+  readonly presentedHip:THREE.Quaternion;
+  readonly presentedKnee:THREE.Quaternion;
+  readonly presentedAnkle:THREE.Quaternion;
+  hasPresentedResidual:boolean;
+  staticBlend:number;
 }
 const minReach=.03;
 /** No root shift, no unbounded iteration, no terrain/physics dependency. */
 export class GroundedFootContacts {
   private readonly chains:FootChain[];
   private staticIdleAnchors:FootPlantCommand[]|undefined;
+  /** Unsafe static supports are not retried until a new stationary hold. */
+  private readonly staticIdleRejected=new Set<"left"|"right">();
+  private readonly staticIdleRoot=new THREE.Vector3();
   private readonly surface:GroundContactSurface;
   private readonly frames?:ReadonlyMap<string,JointFrame>;
   private disposed=false;
@@ -158,7 +173,14 @@ export class GroundedFootContacts {
         anchor:previous.clone(),previous,
         beforeHip:hip.quaternion.clone(),beforeKnee:knee.quaternion.clone(),
         beforeAnkle:ankle.quaternion.clone(),
-        soleOffset,planted:false,region,blend:0};
+        soleOffset,planted:false,region,blend:0,
+        hipResidual:new THREE.Quaternion(),kneeResidual:new THREE.Quaternion(),
+        ankleResidual:new THREE.Quaternion(),
+        sourceHip:hip.quaternion.clone(),sourceKnee:knee.quaternion.clone(),
+        sourceAnkle:ankle.quaternion.clone(),
+        presentedHip:hip.quaternion.clone(),presentedKnee:knee.quaternion.clone(),
+        presentedAnkle:ankle.quaternion.clone(),
+        hasPresentedResidual:false,staticBlend:0};
     });
     this.footSamples=this.chains.filter(c=>c.samples.length===2).length;
   }
@@ -315,6 +337,20 @@ export class GroundedFootContacts {
       this.sourcePelvisOrientation.copy(this.pelvis.quaternion);
     }
     const dt=deltaSeconds;
+    const staticIdlePass=this.staticIdleAnchors===commands;
+    // A repeated draw or animation seek can call us without refreshed FK.
+    // Restore the source pose before applying new residuals, preventing feedback.
+    for(const chain of this.chains){
+      if(chain.hasPresentedResidual&&
+        1-Math.abs(chain.hip.quaternion.dot(chain.presentedHip))<1e-12&&
+        1-Math.abs(chain.knee.quaternion.dot(chain.presentedKnee))<1e-12&&
+        1-Math.abs(chain.ankle.quaternion.dot(chain.presentedAnkle))<1e-12){
+        chain.hip.quaternion.copy(chain.sourceHip);
+        chain.knee.quaternion.copy(chain.sourceKnee);
+        chain.ankle.quaternion.copy(chain.sourceAnkle);
+      }
+      chain.hasPresentedResidual=false;
+    }
     const bySide=new Map(commands.map(command=>[command.side,command]));
     if(bySide.size!==commands.length || commands.length>2)
       throw new Error("Duplicate or invalid foot commands");
@@ -326,8 +362,14 @@ export class GroundedFootContacts {
       const side=index===0?"left" as const:"right" as const;
       const chain=this.chains[index]!;
       const command=bySide.get(side);
-      chain.planted=Boolean(command?.anchor&&command.weight>1e-5);
-      chain.blend=command?.weight??0;
+      chain.planted=Boolean(command?.anchor&&command.weight>1e-5 &&
+        (!staticIdlePass||!this.staticIdleRejected.has(side)));
+      if(staticIdlePass){
+        // A support must ease in from its source FK; never snap to weight 1
+        // on the first terrain sample or when a paused preview is selected.
+        chain.staticBlend+= (1-Math.exp(-dt/.16))*(1-chain.staticBlend);
+      }else chain.staticBlend=0;
+      chain.blend=(command?.weight??0)*(staticIdlePass?chain.staticBlend:1);
       if(!chain.planted){
         continue;
       }
@@ -345,7 +387,9 @@ export class GroundedFootContacts {
       // Reject impossible supports instead of teleporting a knee/ankle.
       if(upper<minReach||lower<minReach||
         desiredDelta.length()>Math.min(.16,reach*.22)){
-        unreachableFeet++;chain.planted=false;continue;
+        unreachableFeet++;chain.planted=false;
+        if(staticIdlePass)this.staticIdleRejected.add(side);
+        continue;
       }
       supports.push({chain,desired:desiredDelta,weight:command!.weight,
         ground:anchor[1],before:original});
@@ -388,7 +432,12 @@ export class GroundedFootContacts {
       const analytic=solveTwoBoneKnee(
         [hip.x,hip.y,hip.z],[target.x,target.y,target.z],upper,lower,
         [knee.x-hip.x,knee.y-hip.y,knee.z-hip.z]);
-      if(!analytic?.reachable){unreachableFeet++;chain.planted=false;continue;}
+      if(!analytic?.reachable){
+        unreachableFeet++;chain.planted=false;
+        if(staticIdlePass)this.staticIdleRejected.add(
+          this.chains[0]===chain?"left":"right");
+        continue;
+      }
       const kneeTarget=new THREE.Vector3(...analytic.knee);
       this.correction.clear();
       this.rotateBounded(chain.hip,chain.knee,kneeTarget,
@@ -405,7 +454,10 @@ export class GroundedFootContacts {
       const slip=actual.distanceTo(chain.anchor);
       const rawSlip=before.distanceTo(chain.anchor);
       if(penetration>rawPenetration+.001 || slip>rawSlip+.005){
-        // A soft refusal is safer than alternating accepted/rollback poses.
+        // A rejected static IK target must not be retried on every frame.
+        // Keep the stable FK pose rather than alternating two leg positions.
+        if(staticIdlePass)this.staticIdleRejected.add(
+          this.chains[0]===chain?"left":"right");
         chain.hip.quaternion.copy(chain.beforeHip);
         chain.knee.quaternion.copy(chain.beforeKnee);
         chain.ankle.quaternion.copy(chain.beforeAnkle);
@@ -413,9 +465,53 @@ export class GroundedFootContacts {
         chain.planted=false;unreachableFeet++;
         continue;
       }
+      // Filter target leg rotations relative to this frame's authored FK.
+      // Raw IK can switch sides of a numerical tolerance or react to tiny
+      // pelvis sway; frame-rate independent residual damping prevents chatter.
+      const response=1-Math.exp(-dt/.10);
+      this.sourceQ.copy(chain.beforeHip).invert()
+        .multiply(chain.hip.quaternion);
+      chain.hipResidual.slerp(this.sourceQ,response);
+      this.sourceQ.copy(chain.beforeKnee).invert()
+        .multiply(chain.knee.quaternion);
+      chain.kneeResidual.slerp(this.sourceQ,response);
+      this.sourceQ.copy(chain.beforeAnkle).invert()
+        .multiply(chain.ankle.quaternion);
+      chain.ankleResidual.slerp(this.sourceQ,response);
+      chain.sourceHip.copy(chain.beforeHip);
+      chain.sourceKnee.copy(chain.beforeKnee);
+      chain.sourceAnkle.copy(chain.beforeAnkle);
+      chain.hip.quaternion.copy(chain.beforeHip).multiply(chain.hipResidual).normalize();
+      chain.knee.quaternion.copy(chain.beforeKnee).multiply(chain.kneeResidual).normalize();
+      chain.ankle.quaternion.copy(chain.beforeAnkle).multiply(chain.ankleResidual).normalize();
+      chain.hip.updateWorldMatrix(true,true);
+      chain.ankle.getWorldPosition(this.ankleRaw);
+      const presented=this.measureSole(chain,this.ankleRaw,this.sole);
+      const presentedPenetration=Math.max(0,ground-presented.y);
+      const presentedSlip=presented.distanceTo(chain.anchor);
+      // The filtered result also must not worsen the source pose. Never
+      // force a leg outside C5 reach simply to preserve the visual anchor.
+      if(presentedPenetration>rawPenetration+.001 ||
+        presentedSlip>rawSlip+.005){
+        chain.hip.quaternion.copy(chain.beforeHip);
+        chain.knee.quaternion.copy(chain.beforeKnee);
+        chain.ankle.quaternion.copy(chain.beforeAnkle);
+        chain.hipResidual.identity();
+        chain.kneeResidual.identity();
+        chain.ankleResidual.identity();
+        chain.hip.updateWorldMatrix(true,true);
+        chain.planted=false;unreachableFeet++;
+        if(staticIdlePass)this.staticIdleRejected.add(
+          this.chains[0]===chain?"left":"right");
+        continue;
+      }
+      chain.presentedHip.copy(chain.hip.quaternion);
+      chain.presentedKnee.copy(chain.knee.quaternion);
+      chain.presentedAnkle.copy(chain.ankle.quaternion);
+      chain.hasPresentedResidual=true;
       plantedFeet++;
-      maxAnchorSlipMeters=Math.max(maxAnchorSlipMeters,slip);
-      maxPenetrationMeters=Math.max(maxPenetrationMeters,penetration);
+      maxAnchorSlipMeters=Math.max(maxAnchorSlipMeters,presentedSlip);
+      maxPenetrationMeters=Math.max(maxPenetrationMeters,presentedPenetration);
     }
     this.metrics={plantedFeet,maxAnchorSlipMeters,maxPenetrationMeters,
       unreachableFeet,pelvisOffsetMeters:this.pelvisHeight,
@@ -431,6 +527,9 @@ export class GroundedFootContacts {
   applyStaticIdleTerrain(deltaSeconds:number):GroundContactMetrics {
     this.live();
     if(!this.staticIdleAnchors){
+      this.root.getWorldPosition(this.staticIdleRoot);
+      this.staticIdleRejected.clear();
+      for(const chain of this.chains)chain.staticBlend=0;
       const samples=this.authoredFootObservations();
       this.staticIdleAnchors=samples.filter(sample=>
         sample.skinned&&sample.terrainY!==undefined&&
@@ -441,10 +540,20 @@ export class GroundedFootContacts {
         anchor:[sample.point[0],sample.terrainY!,sample.point[2]] as const,
       }));
     }
+    this.root.getWorldPosition(this.worldRoot);
+    if(this.worldRoot.distanceToSquared(this.staticIdleRoot)>.0025){
+      // Changing an externally owned root is a new support epoch, never a
+      // reason to drag the old idle anchors across terrain.
+      this.releaseStaticIdleTerrain();
+      return this.applyAnimationPlants([],deltaSeconds);
+    }
     return this.applyAnimationPlants(this.staticIdleAnchors,deltaSeconds);
   }
   releaseStaticIdleTerrain():void {
+    if(!this.staticIdleAnchors)return;
     this.staticIdleAnchors=undefined;
+    this.staticIdleRejected.clear();
+    for(const chain of this.chains)chain.staticBlend=0;
   }
   reset():void {
     this.live();
@@ -460,6 +569,12 @@ export class GroundedFootContacts {
       this.measureSole(chain,this.ankleRaw,chain.previous);
     }
     this.staticIdleAnchors=undefined;
+    this.staticIdleRejected.clear();
+    for(const chain of this.chains){
+      chain.hipResidual.identity();chain.kneeResidual.identity();
+      chain.ankleResidual.identity();chain.hasPresentedResidual=false;
+      chain.staticBlend=0;
+    }
     this.rootObserved=false;
     this.hasLastCorrection=false;
     this.pelvisHeight=0;this.pelvisLateral=0;this.pelvisLean=0;
