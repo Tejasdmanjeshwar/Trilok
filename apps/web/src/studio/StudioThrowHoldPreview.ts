@@ -54,19 +54,39 @@ export class StudioThrowHoldPreview {
       add(new THREE.ConeGeometry(.033,.19,12),metal,.72);
       add(new THREE.CylinderGeometry(.016,.016,.06,10),metal,.58);
     }else if(kind==="stone"){
-      add(new THREE.IcosahedronGeometry(.052,1),
+      // The old 104 mm stone diameter dwarfed the 62 mm default hand.
+      // Keep a finger-sized object across morphologies; geometry is in
+      // unscaled prop-local meters and the group carries the body scale.
+      const radius=THREE.MathUtils.clamp(width*.30,.012,.030)/scale;
+      add(new THREE.IcosahedronGeometry(radius,1),
         new THREE.MeshStandardMaterial({color:0x807e75,roughness:.95}));
     }else if(kind==="boomerang"){
-      add(new THREE.BoxGeometry(.37,.029,.045),material,.08,.57);
-      add(new THREE.BoxGeometry(.37,.029,.045),material,.08,-.57);
+      // Both arms share one real apex at the grip origin. The previous two
+      // full-length bars crossed into an X and placed the crossing above the palm.
+      const armLength=.22,angle=.65;
+      const arm=(direction:1|-1)=>{
+        const mesh=add(new THREE.BoxGeometry(.028,armLength,.035),material);
+        mesh.rotation.z=direction*angle;
+        mesh.position.set(-Math.sin(direction*angle)*armLength*.5,
+          Math.cos(angle)*armLength*.5,0);
+      };
+      arm(-1);arm(1);
     }else{
       add(new THREE.CylinderGeometry(.012,.013,.24,10),material,-.07);
       add(new THREE.ConeGeometry(.038,.29,10),metal,.18);
     }
+    // All shaft props and the boomerang use local +Y as their authored
+    // longitudinal/forward axis. Previously +Y mapped to the knuckle span,
+    // rotating the spear across the fingers despite a stable socket offset.
+    // Use a proper right-handed orthonormal frame from the CURRENT posed hand.
+    const along=forward;
+    const sideways=across;
+    const depth=sideways.clone().cross(along).normalize();
     const orientation=new THREE.Quaternion().setFromRotationMatrix(
-      new THREE.Matrix4().makeBasis(forward,across,normal));
-    const center=palm.clone().addScaledVector(forward,.025)
-      .addScaledVector(normal,.009);
+      new THREE.Matrix4().makeBasis(sideways,along,depth));
+    const center=palm.clone().addScaledVector(along,
+      kind==="stone"?.008:kind==="boomerang"?.005:.025)
+      .addScaledVector(normal,kind==="stone"?.008:.009);
     const placement=new THREE.Matrix4().compose(center,orientation,
       new THREE.Vector3(scale,scale,scale));
     this.socketOffset=spike.character.socketWorld(this.socketId)
