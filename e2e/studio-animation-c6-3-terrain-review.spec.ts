@@ -38,7 +38,59 @@ test("C6.3 visible uneven Studio terrain and fixed stationary support QA",async(
         path:folder+"/"+mode+"-"+view+".jpg",type:"jpeg",quality:80,
       });
     }
-    expect(second.contact.sampledSoleFeet).toBe(2);
+    // Capture real render-frame contact history, not just two screenshots.
+    // A stationary sole must not alternate accepted IK and FK on consecutive
+    // frames, nor reselect a new world anchor during an unchanged idle hold.
+    const timeline=await page.evaluate(async()=>{
+      const canvas=document.querySelector<HTMLCanvasElement>("#studio-viewport canvas");
+      const frames:{time:number;contact:{plantedFeet:number;unreachableFeet:number};
+        feet:{side:string;worldAnchor:number[];planted:boolean;worldPoint:number[]}[]}[]=[];
+      const started=performance.now();
+      await new Promise<void>(resolve=>{
+        const sample=()=>{
+          const raw=canvas?.dataset.c63GroundMetrics;
+          if(raw){
+            const state=JSON.parse(raw);
+            frames.push({time:performance.now()-started,
+              contact:state.contact,feet:state.feet});
+          }
+          if(performance.now()-started>=2200)resolve();
+          else requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      return frames;
+    });
+    writeFileSync(folder+"/"+mode+"-timeline.json",JSON.stringify(timeline,null,2));
+    expect(timeline.length).toBeGreaterThan(8);
+    const firstAnchor=new Map<string,number[]>();
+    let rejectionFrames=0;
+    let plantedToSwingTransitions=0;
+    let swingToPlantedTransitions=0;
+    for(let i=0;i<timeline.length;i++){
+      const current=timeline[i]!;
+      if(current.contact.unreachableFeet>0)rejectionFrames++;
+      for(let k=0;k<current.feet.length;k++){
+        const foot=current.feet[k]!;
+        if(foot.planted){
+          const anchored=firstAnchor.get(foot.side);
+          if(anchored)expect(foot.worldAnchor).toEqual(anchored);
+          else firstAnchor.set(foot.side,foot.worldAnchor);
+        }
+        if(i>0){
+          const previous=timeline[i-1]!.feet[k]!;
+          if(previous.planted&&!foot.planted)plantedToSwingTransitions++;
+          if(!previous.planted&&foot.planted)swingToPlantedTransitions++;
+        }
+      }
+    }
+    expect(rejectionFrames,"A rejected idle target must not retry every frame")
+      .toBeLessThanOrEqual(2);
+    expect(swingToPlantedTransitions,"Stationary feet must not reacquire repeatedly")
+      .toBeLessThanOrEqual(2);
+    expect(plantedToSwingTransitions,"Stationary support must not chatter")
+      .toBeLessThanOrEqual(2);
+        expect(second.contact.sampledSoleFeet).toBe(2);
     expect(second.contact.plantedFeet,
       "Static nonflat terrain must establish a visible supporting foot").toBeGreaterThan(0);
     expect(second.feet.every(f=>f.skinned)).toBe(true);
