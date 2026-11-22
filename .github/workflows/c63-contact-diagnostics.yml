@@ -1,4 +1,4 @@
-name: C6.3 full-range C5 knee terrain acceptance
+name: C6.3 stable-contact acquisition Chromium review
 on:
   push:
     branches: [fix/c6-3-animation-driven-foot-planting]
