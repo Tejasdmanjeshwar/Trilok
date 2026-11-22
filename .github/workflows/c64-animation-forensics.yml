@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: c64-rendered-forensics-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   chromium:
