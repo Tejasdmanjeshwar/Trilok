@@ -28,6 +28,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
 import {StudioPerformance} from "./StudioPerformance";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
+import {canonicalBodyMask,type CanonicalPoseLayerV1,type SampledJointV1} from "@trilok/character-core";
 import type {TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
@@ -56,12 +57,15 @@ export interface StudioViewport {
   seekAnimation(seconds:number):void;
   setAnimationSpeed(speed:number):void;
   setAnimationLoop(loop:boolean):void;
+  setUpperBodyMode(mode:StudioUpperBodyMode):void;
+  setUpperBodyWeight(weight:number):void;
   setMovementPreviewSpeed(speed:number):void;
   setMovementPreviewDirection(direction:TravelDirection|"turn-left"|"turn-right"):void;
   stepAnimation(direction:-1|1):void;
   resetAnimation():void;
   dispose():void;
 }
+export type StudioUpperBodyMode="off"|"equipment"|"cast-one"|"cast-two"|"throw-stone"|"throw-spear";
 export interface StudioAnimationState {
   readonly clipId:string;
   readonly timeSeconds:number;
@@ -216,6 +220,9 @@ export function createStudioViewport(
   }
   let animationId:string|null=null;
   let equipment:EquipmentChoice="none";
+  let upperMode:StudioUpperBodyMode="equipment";
+  let upperWeight=1;
+  let capturedUpper:readonly SampledJointV1[]=[];
   let bowProfile:BowProfile="recurve";
   let archeryState:ArcheryState="rest";
   let archeryDraw=1;
@@ -239,6 +246,7 @@ export function createStudioViewport(
   function stopAnimation():void {
     if(!animation&&!animationId)return;
     animation?.dispose();animation=undefined;animationId=null;
+    capturedUpper=[];
     posePreview?.setGrip(equipment);
     posePreview?.setPose(pose);
     refreshSword();
@@ -250,10 +258,21 @@ export function createStudioViewport(
     if(!active||!posePreview)throw new Error("Character is not ready for animation");
     animation?.dispose();animation=undefined;
     cancelBowWorker();clearSword();
-    // Static FK/IK and source correctives must be removed before capturing rest.
-    // Retain Studio pose/equipment choices for restoring when animation stops.
-    posePreview.setGrip("none");
-    posePreview.setPose("neutral");
+    // Every upper body frame derives from the SAME calibrated C5 FK skeleton.
+    // Resolve contact once on the actual morphed skin, then sample locomotion
+    // from rest every frame. C5 contacts take priority over animated arms.
+    if(upperMode==="off"){
+      posePreview.setGrip("none");
+      posePreview.setPose("neutral");
+      capturedUpper=[];
+    }else if(upperMode==="equipment"){
+      posePreview.setGrip(equipment);
+      posePreview.setPose("neutral");
+      capturedUpper=equipment==="none"?[]:posePreview.captureUpperBodyPose();
+    }else{
+      capturedUpper=posePreview.prepareCastingOrThrowing(upperMode);
+    }
+    if(equipment!=="none"&&upperMode==="equipment")refreshSword();
     if(id==="locomotion-preview"){
       animation=new StudioLocomotionPlayback(active.human.spike.character,
         loadStudioLocomotionLibrary(active.human.spike.graph,EXPERIMENTAL_KAYKIT_REVIEW),
@@ -266,7 +285,47 @@ export function createStudioViewport(
         samples=>posePreview!.applyAnimationSamples(samples));
     }
     animationId=id;
+    applyUpperBodyLayers();
     updateMarkers();emitAnimation();
+  }
+  function applyUpperBodyLayers():void{
+    if(!animation)return;
+    const graph=active?.human.spike.graph;
+    if(!graph)return;
+    const enabled=upperMode!=="off"&&capturedUpper.length>0;
+    const layers:CanonicalPoseLayerV1[]=[];
+    if(enabled){
+      if(upperMode==="equipment"&&equipment!=="none"){
+        const torso=canonicalBodyMask(graph,"torso");
+        const arms=canonicalBodyMask(graph,"both-arms");
+        // All C5 contact-bearing arm joints remain authoritative at full weight
+        // regardless of torso blend; partial arm blending would detach grips.
+        layers.push({mode:"override",weight:upperWeight,priority:10,joints:torso,
+          pose:capturedUpper.filter(p=>torso.includes(p.jointId))});
+        layers.push({mode:"override",weight:1,priority:20,joints:arms,
+          pose:capturedUpper.filter(p=>arms.includes(p.jointId))});
+      }else{
+        const mask=canonicalBodyMask(graph,"upper-body");
+        layers.push({mode:"override",weight:upperWeight,priority:10,joints:mask,
+          pose:capturedUpper});
+      }
+    }
+    animation.setPoseLayers(layers);
+    sword?.update();shield?.update();
+  }
+  function setUpperBodyMode(mode:StudioUpperBodyMode):void {
+    if(!["off","equipment","cast-one","cast-two","throw-stone","throw-spear"].includes(mode))
+      throw new Error("Unknown Studio upper-body mode");
+    if(mode!=="equipment"&&mode!=="off"&&equipment!=="none")
+      throw new Error("Remove equipped weapon before choosing free-hand preparation");
+    upperMode=mode;
+    if(animationId)enterAnimation(animationId);
+  }
+  function setUpperBodyWeight(weight:number):void {
+    if(!Number.isFinite(weight)||weight<0||weight>1)
+      throw new Error("Invalid upper-body layer weight");
+    upperWeight=weight;
+    applyUpperBodyLayers();
   }
   function selectAnimation(id:string|null):void {
     if(id===null){stopAnimation();return;}
@@ -443,21 +502,33 @@ export function createStudioViewport(
     }
   }
   function setEquipment(hand:EquipmentChoice):void{
-    stopAnimation();
+    const currentAnimation=animationId;
+    const playbackState=animation?.state;
+    if(currentAnimation){animation?.dispose();animation=undefined;}
+    else stopAnimation();
     if(!["none","left","right","longsword-left","longsword-right",
       "staff-left","staff-right","sword-shield-left","sword-shield-right",
       "bow-left","bow-right"].includes(hand))throw new Error("Unknown equipment choice");
     cancelBowWorker();
     equipment=hand;
+    if(hand!=="none"&&upperMode!=="off")upperMode="equipment";
     try{
-      posePreview?.setGrip(hand);
-      refreshSword();
+      if(currentAnimation){
+        enterAnimation(currentAnimation);
+        if(playbackState){
+          animation?.setSpeed(playbackState.speed);
+          animation?.setLoop(playbackState.loop);
+          animation?.seek(playbackState.timeSeconds);
+          animation?.setPlaying(playbackState.playing);
+        }
+      }else posePreview?.setGrip(hand);
+      if(!currentAnimation)refreshSword();
     }catch(error){
       clearSword();
       reportGripFailure(error);
       onEditError("The selected weapon cannot be held comfortably in this pose.");
     }
-    updateMarkers();
+    updateMarkers();emitAnimation();
   }
   function setShieldStance(stance:ShieldStance):void{
     stopAnimation();
@@ -811,7 +882,11 @@ export function createStudioViewport(
       if(t>=1)transition=undefined;
     }
     controls.update();
-    if(animation){animation.update(performance.now());emitAnimation();}
+    if(animation){
+      animation.update(performance.now());
+      sword?.update();shield?.update();
+      emitAnimation();
+    }
     updateMarkers();
     if(element.clientWidth>0 && element.clientHeight>0) {
       renderer.render(scene,camera);
@@ -1094,5 +1169,5 @@ export function createStudioViewport(
   }
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
-    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
+    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setUpperBodyWeight,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
 }
