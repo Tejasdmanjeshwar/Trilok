@@ -28,7 +28,11 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
 import {StudioPerformance} from "./StudioPerformance";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
-import {canonicalBodyMask,type CanonicalPoseLayerV1,type SampledJointV1} from "@trilok/character-core";
+import {canonicalBodyMask,createAnimationSampler,
+  type CanonicalPoseLayerV1,type SampledJointV1,
+  type AnimationSampler} from "@trilok/character-core";
+import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
+  from "./StudioPrivateC64Reference";
 import type {TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
@@ -58,6 +62,7 @@ export interface StudioViewport {
   setAnimationSpeed(speed:number):void;
   setAnimationLoop(loop:boolean):void;
   setUpperBodyMode(mode:StudioUpperBodyMode):void;
+  setPrivateUpperClip(id:string|null):void;
   setUpperBodyWeight(weight:number):void;
   setMovementPreviewSpeed(speed:number):void;
   setMovementPreviewDirection(direction:TravelDirection|"turn-left"|"turn-right"):void;
@@ -65,7 +70,7 @@ export interface StudioViewport {
   resetAnimation():void;
   dispose():void;
 }
-export type StudioUpperBodyMode="off"|"equipment"|"cast-one"|"cast-two"|"throw-stone"|"throw-spear";
+export type StudioUpperBodyMode="off"|"equipment"|"authored"|"cast-one"|"cast-two"|"throw-stone"|"throw-spear";
 export interface StudioAnimationState {
   readonly clipId:string;
   readonly timeSeconds:number;
@@ -222,6 +227,11 @@ export function createStudioViewport(
   let equipment:EquipmentChoice="none";
   let upperMode:StudioUpperBodyMode="equipment";
   let upperWeight=1;
+  let privateUpperClipId:string|null=null;
+  let privateUpperSampler:AnimationSampler|undefined;
+  let privateUpperDuration=1;
+  let privateUpperSeconds=0;
+  let lastPrivateFrameMs:number|undefined;
   let visibleUpperWeight=1;
   let upperFade:{startMs:number;from:number;to:number}|undefined;
   let capturedUpper:readonly SampledJointV1[]=[];
@@ -267,6 +277,11 @@ export function createStudioViewport(
       posePreview.setGrip("none");
       posePreview.setPose("neutral");
       capturedUpper=[];
+    }else if(upperMode==="authored"){
+      // Same calibrated character as locomotion and C5 contact constraints.
+      posePreview.setGrip(equipment);
+      posePreview.setPose("neutral");
+      capturedUpper=equipment==="none"?[]:posePreview.captureUpperBodyPose();
     }else if(upperMode==="equipment"){
       posePreview.setGrip(equipment);
       posePreview.setPose("neutral");
@@ -296,7 +311,30 @@ export function createStudioViewport(
     if(!graph)return;
     const enabled=upperMode!=="off"&&capturedUpper.length>0;
     const layers:CanonicalPoseLayerV1[]=[];
-    if(enabled){
+    if(upperMode==="authored"&&privateUpperSampler){
+      const mask=canonicalBodyMask(graph,"upper-body");
+      const source=privateUpperSampler.sample(
+        Math.max(0,Math.min(privateUpperDuration,privateUpperSeconds)));
+      layers.push({mode:"override",priority:10,weight:visibleUpperWeight,
+        joints:mask,pose:source.filter(p=>mask.includes(p.jointId))});
+      if(equipment!=="none"&&capturedUpper.length){
+        // C5 remains authoritative for multi-contact grips. For a one-hand
+        // weapon only distal contacts are locked, preserving source shoulders
+        // and elbows. This is an evaluation path, NOT visual acceptance.
+        const dual=isTwoHandEquipment(equipment)||isBowEquipment(equipment)||
+          isSwordShieldEquipment(equipment);
+        const contact=dual?canonicalBodyMask(graph,"both-arms"):
+          graph.joints.filter(j=>/^wrist_(left|right)$/.test(j.role)||
+            j.role.startsWith("finger_")||j.role.startsWith("palm_")).map(j=>j.id);
+        layers.push({mode:"override",priority:30,weight:1,joints:contact,
+          pose:capturedUpper.filter(p=>contact.includes(p.jointId))});
+        if(isBowEquipment(equipment)){
+          const gaze=canonicalBodyMask(graph,"neck-head");
+          layers.push({mode:"override",priority:40,weight:1,joints:gaze,
+            pose:capturedUpper.filter(p=>gaze.includes(p.jointId))});
+        }
+      }
+    }else if(enabled){
       if(upperMode==="equipment"&&equipment!=="none"){
         const torso=canonicalBodyMask(graph,"torso");
         const arms=canonicalBodyMask(graph,"both-arms");
@@ -339,14 +377,33 @@ export function createStudioViewport(
     return true;
   }
   function setUpperBodyMode(mode:StudioUpperBodyMode):void {
-    if(!["off","equipment","cast-one","cast-two","throw-stone","throw-spear"].includes(mode))
+    if(!["off","equipment","authored","cast-one","cast-two","throw-stone","throw-spear"].includes(mode))
       throw new Error("Unknown Studio upper-body mode");
-    if(mode!=="equipment"&&mode!=="off"&&equipment!=="none")
+    if(!["equipment","off","authored"].includes(mode)&&equipment!=="none")
       throw new Error("Remove equipped weapon before choosing free-hand preparation");
+    if(mode==="authored"&&!privateUpperSampler)
+      throw new Error("No private Kevin source clip selected");
     const previous=upperMode;
     upperMode=mode;
     try{rebuildActiveAnimation();}
     catch(error){upperMode=previous;throw error;}
+  }
+  function setPrivateUpperClip(id:string|null):void {
+    if(id===null){
+      privateUpperClipId=null;privateUpperSampler=undefined;
+      privateUpperSeconds=0;lastPrivateFrameMs=undefined;
+      if(upperMode==="authored")setUpperBodyMode("equipment");
+      return;
+    }
+    const preset=availablePrivateC64HoldingPresets.find(p=>p[0]===id);
+    if(!preset||!active)throw new Error("Private authored clip is unavailable");
+    const clip=loadPrivateC64HoldingClip(id,active.human.spike.graph);
+    privateUpperClipId=id;
+    privateUpperSampler=createAnimationSampler(clip,active.human.spike.graph);
+    privateUpperDuration=clip.durationSeconds;
+    privateUpperSeconds=0;
+    lastPrivateFrameMs=undefined;
+    setUpperBodyMode("authored");
   }
   function setUpperBodyWeight(weight:number):void {
     if(!Number.isFinite(weight)||weight<0||weight>1)
@@ -363,7 +420,14 @@ export function createStudioViewport(
     enterAnimation(resolved);
   }
   function playAnimation(playing:boolean):void{animation?.setPlaying(playing);emitAnimation();}
-  function seekAnimation(seconds:number):void{animation?.seek(seconds);updateMarkers();emitAnimation();}
+  function seekAnimation(seconds:number):void{
+    animation?.seek(seconds);
+    if(privateUpperSampler){
+      privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,seconds));
+      lastPrivateFrameMs=undefined;applyUpperBodyLayers();
+    }
+    updateMarkers();emitAnimation();
+  }
   function setAnimationSpeed(speed:number):void{animation?.setSpeed(speed);emitAnimation();}
   function setAnimationLoop(loop:boolean):void{animation?.setLoop(loop);emitAnimation();}
   function setMovementPreviewDirection(direction:TravelDirection|"turn-left"|"turn-right"):void{
@@ -399,8 +463,18 @@ export function createStudioViewport(
     }
     updateMarkers();emitAnimation();
   }
-  function stepAnimation(direction:-1|1):void{animation?.step(direction);updateMarkers();emitAnimation();}
-  function resetAnimation():void{animation?.reset();updateMarkers();emitAnimation();}
+  function stepAnimation(direction:-1|1):void{
+    animation?.step(direction);
+    if(privateUpperSampler&&animation){
+      privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,animation.state.timeSeconds));
+      lastPrivateFrameMs=undefined;applyUpperBodyLayers();
+    }
+    updateMarkers();emitAnimation();
+  }
+  function resetAnimation():void{
+    animation?.reset();privateUpperSeconds=0;lastPrivateFrameMs=undefined;
+    applyUpperBodyLayers();updateMarkers();emitAnimation();
+  }
   function clearSword():void{
     sword?.dispose();sword=undefined;
     shield?.dispose();shield=undefined;
@@ -548,7 +622,7 @@ export function createStudioViewport(
     equipment=hand;
     // Explicit equipment selection must reveal the actual C5 grip, even
     // if a previous free-hand or locomotion-only layer mode was active.
-    if(hand!=="none")upperMode="equipment";
+    if(hand!=="none"&&upperMode!=="authored")upperMode="equipment";
     try{
       if(currentAnimation){
         enterAnimation(currentAnimation);
@@ -918,6 +992,14 @@ export function createStudioViewport(
     if(animation){
       const now=performance.now();
       animation.update(now);
+      if(upperMode==="authored"&&privateUpperSampler){
+        const status=animation.state;
+        if(status.playing&&lastPrivateFrameMs!==undefined)
+          privateUpperSeconds=(privateUpperSeconds+
+            Math.min(.10,Math.max(0,(now-lastPrivateFrameMs)/1000))*status.speed)%
+            privateUpperDuration;
+        lastPrivateFrameMs=status.playing?now:undefined;
+      }
       if(upperFade){
         const alpha=Math.min(1,Math.max(0,(now-upperFade.startMs)/250));
         const smooth=alpha*alpha*(3-2*alpha);
@@ -925,6 +1007,7 @@ export function createStudioViewport(
         if(alpha===1)upperFade=undefined;
         applyUpperBodyLayers();
       }
+      if(upperMode==="authored"&&privateUpperSampler)applyUpperBodyLayers();
       sword?.update();shield?.update();
       emitAnimation();
     }
@@ -1210,5 +1293,5 @@ export function createStudioViewport(
   }
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
-    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setUpperBodyWeight,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
+    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,setUpperBodyWeight,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
 }
