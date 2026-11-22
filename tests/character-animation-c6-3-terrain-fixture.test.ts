@@ -36,12 +36,11 @@ describe("C6.3 Studio world-space uneven terrain fixtures",()=>{
       createStudioTerrainSurface("incline"));
     try{
       const first=contacts.applyStaticIdleTerrain(1/60);
-      const anchors=contacts.contactSnapshots()
-        .filter(foot=>foot.planted).map(foot=>foot.worldAnchor);
+      const anchors=contacts.contactSnapshots().map(foot=>foot.worldAnchor);
       for(let n=0;n<12;n++){
         const current=contacts.applyStaticIdleTerrain(1/60);
         expect(Number.isFinite(current.maxAnchorSlipMeters)).toBe(true);
-        expect(contacts.contactSnapshots().filter(foot=>foot.planted)
+        expect(contacts.contactSnapshots()
           .map(foot=>foot.worldAnchor)).toEqual(anchors);
         expect(root.position).toEqual(before);
       }
