@@ -1,0 +1,41 @@
+name: C6.3 ground contact failure instrumentation
+on:
+  push:
+    branches: [fix/c6-3-animation-driven-foot-planting]
+    paths: ['.github/workflows/c63-contact-diagnostics.yml']
+permissions:
+  contents: read
+jobs:
+  chromium-contact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: |
+            apps/web/public/anatomy/makehuman-base.obj
+            apps/web/public/anatomy/makehuman-default.mhskel
+            apps/web/public/anatomy/makehuman-default_weights.mhw
+            apps/web/public/anatomy/makehuman-facial-v1.json
+            assets/cache/makehuman-body-v1.json
+          key: makehuman-pinned-v1-${{ runner.os }}-${{ hashFiles('assets/makehuman-core.json', 'assets/makehuman-body-v1.json', 'assets/makehuman-facial-v1.json', 'scripts/fetch-makehuman-*.mjs', 'scripts/fetch-pinned-source.mjs') }}
+      - run: node scripts/fetch-makehuman-core.mjs
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright test e2e/studio-animation-c6-3-terrain-review.spec.ts --project=desktop-chromium
+      - name: Keep evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c63-contact-diagnostics-${{ github.sha }}
+          path: |
+            test-results/studio-c6-3-terrain/
+            test-results/**/trace.zip
+          if-no-files-found: warn
+          retention-days: 7
