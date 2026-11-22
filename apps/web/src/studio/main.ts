@@ -148,7 +148,7 @@ host.innerHTML=String.raw`
             <legend>Upper-body composition</legend>
             <label class="studio-field-label" for="studio-upper-mode">Upper-body pose</label>
             <select id="studio-upper-mode" aria-label="Upper-body pose">
-              <option value="equipment">Equipped C5 contact pose</option>
+              <option value="equipment">Equipped weapon ready stance</option>
               <option value="off">Off (locomotion only)</option>
               <option value="cast-one">One-hand spell preparation (procedural)</option>
               <option value="cast-two">Two-hand spell preparation (procedural)</option>
