@@ -39,6 +39,14 @@ export interface GroundContactMetrics {
     sourceDelta:number;analyticReach:number;rawSolve:number;filteredSolve:number;
     latched:number;pelvisSettling:number;
   }>;
+  readonly staticSolve?:readonly {
+    side:"left"|"right";
+    sourcePenetrationMeters:number;
+    finalPenetrationMeters:number;
+    hipCorrectionRadians:number;
+    kneeCorrectionRadians:number;
+    anchorSlipMeters:number;
+  }[];
 }
 /** Immutable, diagnostic-only view of the actual posed contact region. */
 export interface FootContactSnapshot {
@@ -346,6 +354,7 @@ export class GroundedFootContacts {
     const staticIdlePass=this.staticIdleAnchors===commands;
     const reject={sourceDelta:0,analyticReach:0,rawSolve:0,
       filteredSolve:0,latched:0,pelvisSettling:0};
+    const staticSolve:NonNullable<GroundContactMetrics["staticSolve"]>[number][]=[];
     // A repeated draw or animation seek can call us without refreshed FK.
     // Restore the source pose before applying new residuals, preventing feedback.
     for(const chain of this.chains){
@@ -569,6 +578,14 @@ export class GroundedFootContacts {
           this.chains[0]===chain?"left":"right");
         continue;
       }
+      if(staticIdlePass)staticSolve.push({
+        side:this.chains[0]===chain?"left":"right",
+        sourcePenetrationMeters:Math.max(0,ground-before.y),
+        finalPenetrationMeters:presentedPenetration,
+        hipCorrectionRadians:chain.hip.quaternion.angleTo(chain.beforeHip),
+        kneeCorrectionRadians:chain.knee.quaternion.angleTo(chain.beforeKnee),
+        anchorSlipMeters:presentedSlip,
+      });
       chain.presentedHip.copy(chain.hip.quaternion);
       chain.presentedKnee.copy(chain.knee.quaternion);
       chain.presentedAnkle.copy(chain.ankle.quaternion);
@@ -580,7 +597,8 @@ export class GroundedFootContacts {
     this.metrics={plantedFeet,maxAnchorSlipMeters,maxPenetrationMeters,
       unreachableFeet,pelvisOffsetMeters:this.pelvisHeight,
       sampledSoleFeet:this.footSamples,
-      staticRejections:staticIdlePass?reject:undefined};
+      staticRejections:staticIdlePass?reject:undefined,
+      staticSolve:staticIdlePass?staticSolve:undefined};
     return this.status;
   }
   /**
