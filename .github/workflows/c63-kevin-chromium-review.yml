@@ -1,6 +1,10 @@
 name: C6.3 Kevin rendered Chromium review
-# Explicitly manual rendered inspection. Never consume browser CI on each PR.
+# Temporary branch-only visual regression trigger; remove after inspecting this fix.
 on:
+  push:
+    branches: [fix/c6-3-animation-driven-foot-planting]
+    paths:
+      - '.github/workflows/c63-kevin-chromium-review.yml'
   workflow_dispatch:
 permissions:
   contents: read
