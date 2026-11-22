@@ -12,8 +12,7 @@ import {loadStudioLocomotionLibrary}
 
 const graph=createAnatomyPreset({archetype:"human"});
 const root=graph.joints.find(j=>j.parentId===null)!.id;
-const spine=graph.joints.find(j=>j.role==="spine")?.id ??
-  graph.joints.find(j=>j.role==="pelvis")!.id;
+const spine=graph.joints.find(j=>j.role==="chest")!.id;
 const ankle=graph.joints.find(j=>j.role==="ankle_left")!.id;
 const rot=[0,Math.SQRT1_2,0,Math.SQRT1_2] as const;
 const initial=[
@@ -46,7 +45,7 @@ describe("C6.4 canonical semantic animation layers",()=>{
   });
   it("composes the masked upper body in normal Studio FK locomotion without grounding",()=>{
     const spike=createSkinningSpike();
-    const target=spike.graph.joints.find(j=>j.role==="pelvis")!.id;
+    const target=spike.graph.joints.find(j=>j.role==="chest")!.id;
     const initialRoot=spike.character.root.position.clone();
     let last:readonly SampledJointV1[]=[];
     const playback=new StudioLocomotionPlayback(
