@@ -32,7 +32,7 @@ const clips=[
   "throwing-boomerang-hold","throwing-ball-hold",
 ] as const;
 const output="test-results/studio-c64-forensics";
-async function capture(page:Page,seconds:number):Promise<Snapshot>{
+async function capture(page:Page,seconds?:number):Promise<Snapshot>{
   return page.evaluate(seconds=>new Promise<Snapshot>((resolve,reject)=>{
     const on=(event:Event)=>{
       window.removeEventListener("trilok:studio:c64-forensic-result",on);
@@ -130,6 +130,47 @@ test("C6.4 23 authored clips: rendered baseline, real MakeHuman landmarks and pr
       });
     }
   }
+  // Exercise LIVE crossfades and loop playback separately from forced
+  // source-time snapshots. A seek-based capture intentionally clears the
+  // 250ms transition; it must not be mistaken for transition evidence.
+  const transitions:Array<{
+    from:string;to:string;elapsedMs:number;observation:Snapshot;
+  }>=[];
+  if(morphs.includes("default")){
+    await selector.selectOption("melee-combat-idle-1h");
+    const playback=page.locator("#studio-animation-play");
+    if(await playback.innerText()==="Play")await playback.click();
+    for(const [from,to] of [
+      ["melee-combat-idle-1h","melee-sword-shield-ready"],
+      ["melee-sword-shield-ready","melee-combat-idle-2h"],
+      ["melee-combat-idle-2h","melee-weapon-hold-2h"],
+      ["throwing-spear-hold","throwing-boomerang-hold"],
+      ["archer-bow-idle-01","archer-bow-shot-hold"],
+    ] as const){
+      await selector.selectOption(from);
+      await page.waitForTimeout(300);
+      await selector.selectOption(to);
+      for(const elapsedMs of [80,170,300]){
+        await page.waitForTimeout(elapsedMs===80?80:elapsedMs===170?90:130);
+        const observation=await capture(page);
+        transitions.push({from,to,elapsedMs,observation});
+        if(observation.clipId!==to)
+          failures.push(`Transition ${from} → ${to}: active clip differs`);
+        const values=[...observation.actorRootPosition,
+          ...Object.values(observation.landmarks).flatMap(v=>v??[]),
+          ...Object.values(observation.orientations).flatMap(v=>v??[])];
+        if(!values.every(Number.isFinite))
+          failures.push(`Transition ${from} → ${to} @${elapsedMs}ms: non-finite transform`);
+        if(elapsedMs===170){
+          await view(page,"three-quarter");
+          await page.locator("#studio-viewport canvas").screenshot({
+            path:join(output,`transition--${from}--${to}.png`),
+          });
+        }
+      }
+    }
+    if(await playback.innerText()==="Pause")await playback.click();
+  }
   // A previous 23/23 "successful" visual workflow was a false green:
   // every sampled 2H/shaft pose invoked whole-arm C5 fallback. Source clip
   // identity, finite transforms and screenshots alone cannot accept Kevin.
@@ -169,7 +210,7 @@ test("C6.4 23 authored clips: rendered baseline, real MakeHuman landmarks and pr
   writeFileSync(join(output,"baseline-matrix.json"),JSON.stringify({
     testedSha:process.env.GITHUB_SHA??"local",fullMorphology:process.env.C64_FORENSICS_FULL==="1",
     note:"Bone/socket proxies are not skinned grasp/contact acceptance; real skinned surface gaps are approximate sampled vertices, not triangle-complete",
-    sourcePreservation,rows,failures,pageErrors:errors,
+    sourcePreservation,transitions,rows,failures,pageErrors:errors,
   },null,2));
   expect(errors).toEqual([]);
   expect(failures,"C6.4 observed rendering/transform failures").toEqual([]);
