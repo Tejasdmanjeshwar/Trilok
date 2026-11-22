@@ -374,6 +374,19 @@ export function createStudioViewport(
           j.role.startsWith("finger_")||j.role.startsWith("palm_")).map(j=>j.id);
         layers.push({mode:"override",priority:30,weight:1,joints:contact,
           pose:capturedUpper.filter(p=>contact.includes(p.jointId))});
+        if(isSwordShieldEquipment(equipment)){
+          // Kevin 1H authentic source provides the sword hand's artistic
+          // motion, not a separately authored shield guard. Keep that
+          // primary shoulder/elbow untouched while C5 positions ONLY the
+          // offhand's full calibrated guard behind its actual forearm shield.
+          // Without this distinct offhand layer the shield could dangle
+          // with the unarmed Kevin free arm despite valid grip sockets.
+          const shieldArm=canonicalBodyMask(graph,
+            equipment==="sword-shield-right"?"left-arm":"right-arm");
+          layers.push({mode:"override",priority:35,weight:1,
+            joints:shieldArm,
+            pose:capturedUpper.filter(p=>shieldArm.includes(p.jointId))});
+        }
         if(isBowEquipment(equipment)){
           const gaze=canonicalBodyMask(graph,"neck-head");
           layers.push({mode:"override",priority:40,weight:1,joints:gaze,
