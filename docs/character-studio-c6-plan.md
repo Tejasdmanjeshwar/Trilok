@@ -4,7 +4,7 @@
 
 # Trilok C6 — Hybrid Animation Production, Retargeting & Runtime Integration
 
-**Status:** C6 planning document; C6.1 contract/reference implementation merged in [PR #106](https://github.com/Tejasdmanjeshwar/Trilok/pull/106) with successful post-merge Verify on `aaab465120f214337ba69db438925faf9f7bce67` (see [C6.1 implementation audit](character-studio-c6-1-foundation.md)); C6.2 owner-approved calibrated four-clip foundation merged via [PR #112](https://github.com/Tejasdmanjeshwar/Trilok/pull/112) at `89130350df0c05f38afe85a3ed2194b2ac93ef97`; C6.3 implementation is incomplete on [draft PR #118](https://github.com/Tejasdmanjeshwar/Trilok/pull/118), and C6.4–C6.6 and overall phase acceptance remain unimplemented. Created 2026-11-18 after owner explicitly authorized optional Blender/external animation software for **internal workflows**.
+**Status:** C6 planning document; C6.1 contract/reference implementation merged in [PR #106](https://github.com/Tejasdmanjeshwar/Trilok/pull/106) with successful post-merge Verify on `aaab465120f214337ba69db438925faf9f7bce67` (see [C6.1 implementation audit](character-studio-c6-1-foundation.md)); C6.2 owner-approved calibrated four-clip foundation merged via [PR #112](https://github.com/Tejasdmanjeshwar/Trilok/pull/112) at `89130350df0c05f38afe85a3ed2194b2ac93ef97`; C6.3 is **closed with known limitations** (grounding not accepted); C6.4 masked composition foundation is underway, and C6.5–C6.6 plus overall phase acceptance remain outstanding. Created 2026-11-18 after owner explicitly authorized optional Blender/external animation software for **internal workflows**.
 
 **Parent roadmap:** [Character Studio C0–C9](character-studio-roadmap.md)  
 **Tracking:** [C6 Issue #104](https://github.com/Tejasdmanjeshwar/Trilok/issues/104)  
@@ -68,28 +68,31 @@ Use explicit, versioned data contracts rather than serialized anonymous Three.js
 - Keep the baking UI minimal; persist content artifacts as development assets, not user-facing character Save/Load.
 - Exit: deterministic source-to-clip rebuild evidence, render captures, and verified resource disposal.
 
-### C6.3 — Locomotion, body weight and grounded foot contacts
+### C6.3 — Locomotion, body weight and grounded foot contacts (closed with limitations)
+
+**Closure:** source-authored FK locomotion retained; the IK grounding exit criteria below were **not accepted**. See closure record and issue #132. The items below remain historical acceptance criteria, not implemented claims.
 
 - Implement forward/backward/strafe/turn transitions, gait phase, ankle/toe joint limits, support-foot/ground detection, pelvis balancing and root displacement separation.
 - Test different heights, weights, proportions, mirror symmetry and extreme poses; detect foot slide, knee inversion, sinking, stretching and clipped geometry.
 - Runtime motion must follow navigation/game authority; reduce-motion and mobile fallback required.
 - Exit: repeatable movement and measured cost, no pose discontinuity or foot-contact regressions.
 
-### C6.4 — Masked layers and weapon-aware full-body IK
+### C6.4 — Masked layers and weapon-aware composition in Studio
 
-- Blend upper-body attack/aim with lower-body locomotion; implement spine/shoulder/forearm/twist correction and priority of paired hand grips and support contacts.
+- In Studio, blend upper-body attack/aim with lower-body FK locomotion; implement spine/shoulder/forearm/twist correction and priority of paired hand grips and support contacts.
 - Maintain sword/shield/bow accuracy from C5 through blend boundaries and morph changes; no detached weapons, off-string arrow or unbounded solver loops.
 - Exit: anatomical acceptance matrix, contact measurements, captured multi-angle renders, stable memory/perf.
 
-### C6.5 — Combat presentation synchronization and expressive motion
+### C6.5 — Canonical combat animations and presentation timing in Studio
 
-- Add authorable reference motions for normal/rapid/heavy melee, feints, parry/intercept, dodge, bow aim/release, hit reactions and recovery as data-defined clips and additive overlays.
-- Play and retarget clips from **authoritative** combat state and choreography time. Annotation markers are presentation hints, not a new source of hits or defense timing.
+- In Character Studio, add canonical skinned motions for normal/rapid/heavy melee, feints, parry/intercept, dodge, bow aim/release, hit reactions and recovery as data-defined clips and additive overlays.
+- Define source-backed, Studio-tested clip timing metadata that can later be driven by **authoritative** combat state and choreography time in C6.6. Annotation markers are presentation hints, not a new source of hits or defense timing.
 - Preserve D14 multi-hit/feint/rapid/normal/heavy mechanics, AI, projectile ownership, lodged arrows and reaction windows; run deterministic replays and browser encounter checks.
-- Incrementally adapt existing `AnimatedWarrior` at a stable API seam rather than replacing its public contract in a single PR.
+- Do not integrate the new animation stack into Gameplay Lab in C6.5. Preserve the existing combat adapter until C6.6.
 
-### C6.6 — Retargeted library, QA, optimization and phase acceptance
+### C6.6 — Gameplay Lab canonical integration, QA, optimization and phase acceptance
 
+- Integrate the canonical Studio skinned character, stable FK locomotion, masked weapon composition and source-backed combat clips into Gameplay Lab without moving combat authority. Preserve deterministic movement, hits, AI and reaction windows.
 - Retarget across supported human morphology ranges (and prepare extension hooks for C7 wings, extra arms/heads and different anatomy without falsely declaring those implemented in C6).
 - Optimize clip storage, decode time, blending, worker opportunities, GPU/CPU resources and mobile cost using measurements, not guessed speedups.
 - Audit source licenses/provenance, memory disposal, performance regression, pose correctness, accessibility, reduced motion and visual quality across environments.
