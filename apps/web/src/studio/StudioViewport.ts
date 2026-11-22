@@ -455,6 +455,11 @@ export function createStudioViewport(
     privateUpperSeconds=0;
     lastPrivateFrameMs=undefined;
     setUpperBodyMode("authored");
+    // The selected authored pose must be sampled BEFORE calibrating a held
+    // throwing object's palm frame. enterAnimation() necessarily rebuilds
+    // equipment from the previous neutral/C5 contact pose first.
+    if(equipment==="none"&&id.startsWith("throwing-"))
+      refreshSword();
   }
   function setUpperBodyWeight(weight:number):void {
     if(!Number.isFinite(weight)||weight<0||weight>1)
