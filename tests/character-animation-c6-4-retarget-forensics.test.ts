@@ -26,7 +26,8 @@ const angle=(a:Quaternion,b:Quaternion)=>{
 const families=["kevin-free-melee-2","kevin-free-archer-2"] as const;
 describe("C6.4 audited source-family retarget calibration",()=>{
   it("keeps shared source-to-MakeHuman anatomical frames across FBX 7700/7300",()=>{
-    const [melee,other]=families.map(f=>read<Profile>(f+".profile.json"));
+    const melee=read<Profile>(families[0]+".profile.json");
+    const other=read<Profile>(families[1]+".profile.json");
     expect(melee.calibrations).toHaveLength(49);
     expect(other.calibrations).toHaveLength(49);
     // Source rig fingerprints may differ because 7700 uses a distinct
