@@ -1,15 +1,16 @@
 import {createAnimationSampler,validateAnimationClip,
   type AnimationClipV1,type AnatomicalGraphV1} from "@trilok/character-core";
 
-/** Developer-only Kevin authored C6.4 pose preview. The private source
- * bake must exist under gitignored .local/kevin-c64. No Kevin FBX, clip JSON,
- * source catalog or motion curve is committed/distributed by normal builds.
- * Private source evaluation is enabled ONLY in the Vite dev server, with
- * an explicit URL flag; this module never provides export/download APIs. */
+/** Kevin gameplay-integrated C6.4 motion, using the same canonical baked-asset
+ * delivery model as approved Kevin Basic Motions. Original FBX archives and
+ * publisher asset packs must never be shipped or offered for standalone export.
+ * Optional .local inputs are development-only, not production dependencies. */
 export const PRIVATE_C64_REVIEW=import.meta.env.DEV && typeof location!=="undefined" &&
   new URLSearchParams(location.search).has("c64-private-review");
 const privateClips=import.meta.glob<{default:AnimationClipV1}>(
   "../../../../.local/kevin-c64/*.clip.json",{eager:true});
+const integratedClips=import.meta.glob<{default:AnimationClipV1}>(
+  "../../../../assets/animations/studio-v1/kevin/c64/*.clip.json",{eager:true});
 export const C64_HOLDING_PRESETS=Object.freeze([
   ["melee-combat-idle-1h","Sword ready — Kevin","right"],
   ["melee-combat-idle-2h","Two-hand sword ready — Kevin","longsword-right"],
@@ -54,6 +55,9 @@ export function preferredPrivateC64HoldingPreset(equipment:string):
 
 
 const CLIP_DIR="../../../../.local/kevin-c64/";
+const GAME_CLIP_DIR="../../../../assets/animations/studio-v1/kevin/c64/";
+const gameClip=(id:string):AnimationClipV1|undefined=>
+  integratedClips[GAME_CLIP_DIR+id+".clip.json"]?.default;
 const ownerClips=new Map<string,AnimationClipV1>();
 const permittedIds=new Set<string>(C64_HOLDING_PRESETS.map(p=>p[0]));
 function validatedC64Clip(clip:AnimationClipV1,graph:AnatomicalGraphV1):
@@ -70,8 +74,10 @@ function validatedC64Clip(clip:AnimationClipV1,graph:AnatomicalGraphV1):
     throw Error("Kevin upper-body clip attempted root displacement");
   return clip;
 }
+/** Game-integrated Kevin clips are the default, like Kevin Basic Motions.
+ * Owner-local or private development clips are optional fallback inputs. */
 export let availablePrivateC64HoldingPresets=Object.freeze(
-  C64_HOLDING_PRESETS.filter(([id])=>PRIVATE_C64_REVIEW&&
+  C64_HOLDING_PRESETS.filter(([id])=>!!gameClip(id)||PRIVATE_C64_REVIEW&&
     !!privateClips[CLIP_DIR+id+".clip.json"]));
 /** Browser-local owner review of private canonical bake output.
  * Nothing is uploaded, stored persistently, or exported by the site.
@@ -90,15 +96,15 @@ export async function importOwnerC64Clips(files:readonly File[],
   }
   for(const [id,clip] of staged)ownerClips.set(id,clip);
   availablePrivateC64HoldingPresets=Object.freeze(C64_HOLDING_PRESETS.filter(
-    ([id])=>ownerClips.has(id)||PRIVATE_C64_REVIEW&&
+    ([id])=>!!gameClip(id)||ownerClips.has(id)||PRIVATE_C64_REVIEW&&
       !!privateClips[CLIP_DIR+id+".clip.json"]));
   return staged.size;
 }
 export function loadPrivateC64HoldingClip(id:string,graph:AnatomicalGraphV1):
   AnimationClipV1 {
   if(!permittedIds.has(id))throw Error("Unknown Kevin C6.4 holding clip");
-  const clip=ownerClips.get(id)??(PRIVATE_C64_REVIEW?
+  const clip=gameClip(id)??ownerClips.get(id)??(PRIVATE_C64_REVIEW?
     privateClips[CLIP_DIR+id+".clip.json"]?.default:undefined);
-  if(!clip||clip.id!==id)throw Error("Kevin C6.4 source clip not imported");
+  if(!clip||clip.id!==id)throw Error("Kevin combat clip not available in game or owner inputs");
   return validatedC64Clip(clip,graph);
 }
