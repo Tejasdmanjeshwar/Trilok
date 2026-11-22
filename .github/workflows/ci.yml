@@ -42,6 +42,30 @@ jobs:
       - name: Verify engine-independent package imports
         run: pnpm portability:verify
       - run: pnpm typecheck
+      # One-time developer handoff: portable build tools and already CC0/Trilok
+      # source assets only. No licensed Kevin archive or animation derivatives.
+      # Conditional to PR #136 branch; remove after private local bake.
+      - name: Seal offline C6.4 source retargeting kit (private developer use)
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/c6-4-studio-weapon-layers'
+        shell: bash
+        run: |
+          tar --exclude='apps/web/dist' --exclude='apps/web/node_modules/.vite' \\
+            --exclude='apps/web/public/anatomy/*.png' \\
+            -czf /tmp/c64-offline-bake-kit.tar.gz \\
+            node_modules apps/web/node_modules packages scripts apps/web/src \\
+            apps/web/public/anatomy assets/animations/sources \\
+            assets/cache/makehuman-body-v1.json package.json pnpm-lock.yaml \\
+            pnpm-workspace.yaml tsconfig.json
+          cp /tmp/c64-offline-bake-kit.tar.gz c64-offline-bake-kit.tar.gz
+          sha256sum c64-offline-bake-kit.tar.gz
+      - name: Upload sealed private offline C6.4 retargeting kit
+        if: github.event_name == 'pull_request' && github.head_ref == 'feat/c6-4-studio-weapon-layers'
+        uses: actions/upload-artifact@v4
+        with:
+          name: c64-offline-bake-kit-${{ github.event.pull_request.head.sha }}
+          path: c64-offline-bake-kit.tar.gz
+          retention-days: 1
+          if-no-files-found: error
       # Includes the existing 1,000-seed deterministic combat replay.
       - run: pnpm test
       - run: pnpm build
