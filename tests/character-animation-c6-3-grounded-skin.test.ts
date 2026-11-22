@@ -55,6 +55,26 @@ describe("C6.3 animation-commanded IK presentation",()=>{
 });
 
 describe("C6.3 deterministic idle IK rejection",()=>{
+  it("acquires zero-time terrain anchor without attempting a straight-knee solve",()=>{
+    const spike=createSkinningSpike();
+    const fk=new AnatomicalFK(spike.graph,spike.bones);
+    const ground=new GroundedFootContacts(spike.character,
+      {heightAt:(x)=>.1*x},fk.frames);
+    try{
+      fk.applyRestDeltas([]);
+      const before=spike.skeleton.bones.map(b=>b.quaternion.clone());
+      for(let i=0;i<4;i++){
+        const state=ground.applyStaticIdleTerrain(0);
+        expect(state.unreachableFeet).toBe(0);
+        expect(state.plantedFeet).toBe(0);
+      }
+      spike.skeleton.bones.forEach((bone,i)=>
+        expect(bone.quaternion.angleTo(before[i]!)).toBeLessThan(1e-9));
+      const first=ground.contactSnapshots().map(f=>f.worldAnchor);
+      ground.applyStaticIdleTerrain(1/60);
+      expect(ground.contactSnapshots().map(f=>f.worldAnchor)).toEqual(first);
+    }finally{ground.dispose();spike.dispose();}
+  });
   it("does not repeatedly retry an impossible stationary terrain anchor",()=>{
     const spike=createSkinningSpike();
     const fk=new AnatomicalFK(spike.graph,spike.bones);
