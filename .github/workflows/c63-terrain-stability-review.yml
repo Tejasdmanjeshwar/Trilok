@@ -1,5 +1,5 @@
 name: C6.3 targeted terrain idle stability review
-# Temporary one-off branch review. Remove after evidence has been inspected.
+# Temporary one-off branch review of iterated C5 IK. Remove after evidence has been inspected.
 on:
   push:
     branches: [fix/c6-3-animation-driven-foot-planting]
