@@ -25,7 +25,9 @@ test("C6.3 visible uneven Studio terrain and fixed stationary support QA",async(
       {timeout:180_000});
     await page.locator('[data-section="pose"]').click();
     await page.locator("#studio-animation-select").selectOption("locomotion-preview");
-    await page.waitForTimeout(300);
+    // Exercise the real idle animation over multiple source frames, not a paused pose.
+    await page.locator("#studio-animation-play").click();
+    await page.waitForTimeout(1600);
     const first=await read(page);
     await page.waitForTimeout(600);
     const second=await read(page);
