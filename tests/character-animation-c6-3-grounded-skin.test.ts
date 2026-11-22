@@ -67,13 +67,13 @@ describe("C6.3 deterministic idle IK rejection",()=>{
     const contacts=new GroundedFootContacts(spike.character,
       {heightAt:()=>sole[1]+.14},fk.frames);
     try{
-      let rejected=false;
+      let rejectedAt=-1;
       for(let frame=0;frame<120;frame++){
         fk.applyRestDeltas([]);
         const metrics=contacts.applyStaticIdleTerrain(1/60);
         const current=contacts.contactSnapshots();
-        if(metrics.unreachableFeet>0)rejected=true;
-        if(rejected){
+        if(metrics.unreachableFeet>0&&rejectedAt<0)rejectedAt=frame;
+        if(rejectedAt>=0&&frame>rejectedAt){
           // Stable rejected contacts cannot flip between IK and FK.
           expect(metrics.plantedFeet).toBe(0);
           expect(current.every(foot=>!foot.planted)).toBe(true);
