@@ -82,6 +82,15 @@ Numerical evaluation of the nine contact frames per body took roughly
 7–26 ms per body in the local Node environment, excluding model generation.
 These are diagnostics, not browser frame costs or final C5 contact thresholds.
 
+**Throw-ready presentation:** The optional private authored holding preview now
+creates Trilok-original, disposable spear, stone, boomerang and thrown-weapon
+geometry on the existing C1 primary-hand socket. This is presentation-only;
+the Kevin hand pose supplies animation, C5/socket constraints preserve
+attachment, and there is no projectile release or gameplay event.
+The prop mesh is not copied from any Kevin FBX. Source-skinned prop contact,
+rendered naturalness, animation transitions and morphology coverage are still
+pending acceptance.
+
 **Remaining:** The managed Chromium browser in the execution environment
 rejects navigation even to local private development pages, so no new
 source-backed Chromium screenshots or owner-review Netlify URL are claimed.
