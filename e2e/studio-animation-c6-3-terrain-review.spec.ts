@@ -27,7 +27,25 @@ test("C6.3 visible uneven Studio terrain and fixed stationary support QA",async(
     await page.locator("#studio-animation-select").selectOption("locomotion-preview");
     // Exercise the real idle animation over multiple source frames, not a paused pose.
     await page.locator("#studio-animation-play").click();
-    await page.waitForTimeout(1600);
+    // Sample FROM PLAYBACK START. Previous QA started after 1.6 seconds
+    // and hid the one-frame rejection that permanently latched both feet.
+    const early=await page.evaluate(async()=>{
+      const canvas=document.querySelector<HTMLCanvasElement>("#studio-viewport canvas");
+      const frames:unknown[]=[];
+      const started=performance.now();
+      await new Promise<void>(resolve=>{
+        const sample=()=>{
+          const raw=canvas?.dataset.c63GroundMetrics;
+          if(raw)frames.push({time:performance.now()-started,
+            diagnostic:JSON.parse(raw)});
+          if(performance.now()-started>=1600)resolve();
+          else requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      return frames;
+    });
+    writeFileSync(folder+"/"+mode+"-startup.json",JSON.stringify(early,null,2));
     const first=await read(page);
     await page.waitForTimeout(600);
     const second=await read(page);
