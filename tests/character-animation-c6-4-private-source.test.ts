@@ -60,6 +60,21 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(controls).toContain("preferredPrivateC64HoldingPreset(hand)");
     expect(controls).toContain("selectingAuthoredEquipment");
   });
+  it("composes authored arms before bounded C5 grip fallback on the current frame",()=>{
+    const viewport=readFileSync("apps/web/src/studio/StudioViewport.ts","utf8");
+    const twoHand=readFileSync("apps/web/src/studio/StudioTwoHandGrip.ts","utf8");
+    const bow=readFileSync("apps/web/src/studio/StudioArchery.ts","utf8");
+    expect(viewport).toContain("function applyAuthoritativeC5Contact(");
+    expect(viewport).toContain("posePreview.applyAnimationSamples(samples)");
+    expect(viewport).toContain("posePreview.applyAnimationSamples(corrected)");
+    expect(viewport).toContain('const arms=canonicalBodyMask(active.human.spike.graph,"both-arms")');
+    expect(viewport).toContain("sword.trySourceAuthoredContact()");
+    expect(viewport).toContain("sword.authoredNockGapMeters()");
+    expect(viewport).not.toContain('const contact=dual?canonicalBodyMask(graph,"both-arms")');
+    expect(twoHand).toContain("trySourceAuthoredContact():boolean");
+    expect(twoHand).toContain("this.lastSourceGripGapMeters=gap");
+    expect(bow).toContain("authoredNockGapMeters():number");
+  });
   it("parses the private baker and source bind adapter using the installed Node engine",()=>{
     for(const path of ["scripts/bake-c64-kevin.mjs",
       "scripts/lib/kevin-fbx-source.mjs"]){
