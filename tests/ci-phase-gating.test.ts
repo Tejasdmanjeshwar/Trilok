@@ -70,6 +70,18 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).not.toContain("TRILOK_C63_IMAGE_BASE64");
         continue;
       }
+      if(path==="c64-animation-forensics.yml"){
+        // The expensive 23-clip source-skinned review is a manual-only
+        // diagnostic, exactly like C6.3 source-backed owner acceptance.
+        // Never allow it to run automatically for every PR push.
+        expect(source).toMatch(/workflow_dispatch:/);
+        expect(source).not.toMatch(/^  pull_request:/m);
+        expect(source).not.toMatch(/^  push:/m);
+        expect(source).toContain("e2e/studio-c64-forensics.spec.ts");
+        expect(source).toContain("actions/upload-artifact@v4");
+        expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
+        continue;
+      }
       expect(source, `${path} must not install or execute browsers during subphases`)
         .not.toMatch(/playwright\s+(install|test)|pnpm\s+(test:e2e|exec\s+playwright)|chromium/i);
     }
