@@ -1,22 +1,18 @@
 name: C6.4 Studio rendered acceptance
 
 # Evidence-only Chromium test for C6.4. No secrets, Netlify or production deploy.
-# PR builds use their exact GitHub-supplied synthetic merge commit, recorded
-# in build-info.json; the source PR head is separately recorded in run metadata.
+# The manual workflow checks out the exact selected branch SHA and records
+# the deployed build identity. No C6.4 browser test runs automatically.
 on:
-  pull_request:
-    paths:
-      - 'apps/web/src/studio/**'
-      - 'packages/character-core/src/**'
-      - 'e2e/studio-animation-c6-4-acceptance.spec.ts'
-      - '.github/workflows/c64-studio-render.yml'
+  workflow_dispatch:
 
+# Human-initiated only: expensive browser acceptance is not a PR/push gate.
 permissions:
   contents: read
 
 concurrency:
-  group: c64-render-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: c64-render-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   studio-render:
@@ -46,7 +42,7 @@ jobs:
         run: |
           pnpm build
           node scripts/verify-build-identity.mjs
-          echo "C6.4 source head: ${{ github.event.pull_request.head.sha }}"
+          echo "C6.4 source head: ${{ github.sha }}"
           echo "Verified checkout: $(git rev-parse HEAD)"
           cat apps/web/dist/build-info.json
       - name: Install Chromium software renderer
@@ -57,7 +53,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: c64-studio-render-${{ github.event.pull_request.head.sha }}
+          name: c64-studio-render-${{ github.sha }}
           path: |
             test-results/studio-c6-4/
             test-results/**/*.zip
