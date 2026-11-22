@@ -591,7 +591,14 @@ export class GroundedFootContacts {
       // Filter target leg rotations relative to this frame's authored FK.
       // Raw IK can switch sides of a numerical tolerance or react to tiny
       // pelvis sway; frame-rate independent residual damping prevents chatter.
-      const response=1-Math.exp(-dt/.10);
+      // Stationary world anchors are holonomic constraints: low-pass filtering
+      // the FK-relative joint deltas adds a persistent foot-position lag when
+      // the authored breathing FK pose changes. The staticBlend acquisition
+      // already controls the transition into this constraint. After solving
+      // against the actual skinned support vertex, present the validated
+      // constraint pose without another temporal filter. Moving contacts
+      // retain their independently timed residual smoothing.
+      const response=staticIdlePass?1:1-Math.exp(-dt/.10);
       this.sourceQ.copy(chain.beforeHip).invert()
         .multiply(chain.hip.quaternion);
       chain.hipResidual.slerp(this.sourceQ,response);
