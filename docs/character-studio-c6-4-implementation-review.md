@@ -420,8 +420,12 @@ throwing-object penetration greater than 3 mm and preparations with fewer
 than two supported digits (using the existing region-based 6 mm surface
 contact window). For each weapon/clip and morphology, the evidence JSON
 records grip-station error, orientation error and source-preservation counts.
-This is a **regression/acceptance gate**, not a claim the implementation
-already meets it. The test is manual-only by the repository's browser CI
+Additional live non-seek captures follow five representative weapon/clip
+transitions at 80/170/300 ms with 170 ms rendered screenshots, verifying
+clip identity and finite actual-skinned joints during the 250 ms crossfade.
+Static seeks alone intentionally cancel that fade and therefore cannot
+validate transitions. This is a **regression/acceptance gate**, not a claim
+the implementation already meets it. The test is manual-only by the repository's browser CI
 budget policy.
 
 The exact-Verify-built static release artifact for the prior feature head
