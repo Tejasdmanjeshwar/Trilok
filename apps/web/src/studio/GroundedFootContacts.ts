@@ -480,7 +480,7 @@ export class GroundedFootContacts {
       // selects a new contact region or searches terrain for another anchor.
       this.correction.clear();
       let kneeReachable=true;
-      for(let iter=0;iter<5;iter++){
+      for(let iter=0;iter<6;iter++){
         chain.ankle.getWorldPosition(this.ankleRaw);
         const currentSole=this.measureSole(chain,this.ankleRaw,this.sole);
         const target=this.ankleRaw.clone().addScaledVector(
@@ -497,18 +497,45 @@ export class GroundedFootContacts {
         if(distance>maxReach||distance<minDistance)
           target.copy(currentHip).addScaledVector(toTarget,
             THREE.MathUtils.clamp(distance,minDistance,maxReach)/distance);
+        // A near-extended leg has almost zero vertical ankle gradient:
+        // CCD alone stalls before the knee bends enough to lift the foot.
+        // Seed it with a C5 knee-hinge-derived bend-plane target, not a
+        // potentially vanishing instantaneous FK knee pole.
+        const hipToGoal=target.clone().sub(currentHip).normalize();
+        const kneeAxis=chain.kneeFlex?
+          chain.kneeFlex.axis.clone().transformDirection(chain.knee.matrixWorld):
+          new THREE.Vector3(1,0,0);
+        const anatomyPole=new THREE.Vector3().crossVectors(hipToGoal,kneeAxis);
+        if(anatomyPole.lengthSq()<1e-9){kneeReachable=false;break;}
+        anatomyPole.normalize();
+        // Preserve the source's knee hemisphere when it has a reliable
+        // projected bend, while retaining a fixed anatomical fallback
+        // through the straight-knee singularity.
+        const sourcePole=currentKnee.clone().sub(currentHip);
+        sourcePole.addScaledVector(hipToGoal,-sourcePole.dot(hipToGoal));
+        if(sourcePole.lengthSq()>.0004&&sourcePole.dot(anatomyPole)<0)
+          anatomyPole.negate();
         const analytic=solveTwoBoneKnee(
           [currentHip.x,currentHip.y,currentHip.z],
           [target.x,target.y,target.z],upper,lower,
-          [currentKnee.x-currentHip.x,currentKnee.y-currentHip.y,
-            currentKnee.z-currentHip.z]);
+          [anatomyPole.x,anatomyPole.y,anatomyPole.z]);
         if(!analytic?.reachable){kneeReachable=false;break;}
+        const kneeTarget=new THREE.Vector3(...analytic.knee);
+        // Geometry-driven warm start, bounded by ORIGINAL C5 joint freedoms.
+        // The higher correction budget allows a naturally bending knee,
+        // not hyperextension; the rest-relative hinge clamp still wins.
+        this.rotateBounded(chain.hip,chain.knee,kneeTarget,
+          chain.hipFlex,"hip-flex",.34*weight);
+        this.rotateBounded(chain.hip,chain.knee,kneeTarget,
+          chain.hipAbduct,"hip-abduct",.16*weight);
         this.rotateBounded(chain.knee,chain.ankle,target,
-          chain.kneeFlex,"knee",.26*weight);
+          chain.kneeFlex,"knee",.52*weight);
+        // Follow with skinned-end-effector refinement to correct residual
+        // heel/toe geometry under this morphology's actual skin weights.
         this.rotateBounded(chain.hip,chain.ankle,target,
-          chain.hipFlex,"hip-flex",.22*weight);
+          chain.hipFlex,"hip-flex",.34*weight);
         this.rotateBounded(chain.hip,chain.ankle,target,
-          chain.hipAbduct,"hip-abduct",.12*weight);
+          chain.hipAbduct,"hip-abduct",.16*weight);
       }
       if(!kneeReachable){
         chain.hip.quaternion.copy(chain.beforeHip);
