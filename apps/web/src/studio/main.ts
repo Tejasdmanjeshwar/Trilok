@@ -158,13 +158,10 @@ host.innerHTML=String.raw`
               <option value="throw-spear">Spear throw-ready (procedural, no prop)</option>
             </select>
             <label class="studio-field-label" for="studio-private-upper-clip">Kevin authored combat/preparation clip</label>
-            <select id="studio-private-upper-clip" aria-label="Private Kevin authored upper-body clip">
+            <select id="studio-private-upper-clip" aria-label="Kevin authored combat and preparation animation">
               <option value="">No Kevin combat clip available — legacy fallback</option>
             </select>
-            <label class="studio-field-label" for="studio-owner-c64-file">Optional: import locally baked Kevin animation clips</label>
-            <input id="studio-owner-c64-file" type="file" multiple
-              accept=".json,application/json" aria-label="Import locally baked Kevin clips" />
-            <output id="studio-owner-c64-status" aria-live="polite">When game-integrated clips are available, they load automatically. Optional local imports stay in this browser tab.</output>
+            <p>All 23 Kevin combat, archery, spellcasting and throwing animations are included with Trilok. No files or external models are needed.</p>
             <label class="studio-field-label" for="studio-upper-weight">Torso / upper-body blend</label>
             <input id="studio-upper-weight" aria-label="Upper-body layer weight"
               type="range" min="0" max="1" step=".05" value="1" />
@@ -390,8 +387,6 @@ movementSpeed.addEventListener("input",()=>{
 });
 const upperMode=element<HTMLSelectElement>("#studio-upper-mode");
 const privateUpperSelect=element<HTMLSelectElement>("#studio-private-upper-clip");
-const ownerC64Files=element<HTMLInputElement>("#studio-owner-c64-file");
-const ownerC64Status=element<HTMLOutputElement>("#studio-owner-c64-status");
 function populateKevinC64Clips():void {
   const selected=privateUpperSelect.value;
   privateUpperSelect.replaceChildren(new Option("No Kevin combat clip available — legacy fallback",""));
@@ -401,27 +396,6 @@ function populateKevinC64Clips():void {
     p[0]===selected)?selected:"";
 }
 populateKevinC64Clips();
-ownerC64Files.addEventListener("change",async()=>{
-  const files=[...(ownerC64Files.files??[])];
-  if(!files.length)return;
-  ownerC64Files.disabled=true;
-  try{
-    const count=await viewport.importOwnerC64Clips(files);
-    populateKevinC64Clips();
-    ownerC64Status.textContent=count+" Kevin authored clip(s) loaded into memory. No files uploaded.";
-    const preferred=preferredPrivateC64HoldingPreset(swordSelect.value);
-    if(preferred){
-      privateUpperSelect.value=preferred[0];
-      privateUpperSelect.dispatchEvent(new Event("change"));
-    }
-  }catch(error){
-    console.error("Invalid local Kevin C6.4 motion",error);
-    ownerC64Status.textContent="Clip import rejected. Keep the contact-safe fallback until verified authored clips are available.";
-  }finally{
-    ownerC64Files.value="";
-    ownerC64Files.disabled=false;
-  }
-});
 let selectingAuthoredEquipment=false;
 if(privateUpperSelect){
   privateUpperSelect.addEventListener("change",()=>{
@@ -434,10 +408,10 @@ if(privateUpperSelect){
           swordSelect.value=selected[2];
           swordSelect.dispatchEvent(new Event("change"));
         }finally{selectingAuthoredEquipment=false;}
-        if(!animationSelect.value){
-          animationSelect.value="locomotion-preview";
-          animationSelect.dispatchEvent(new Event("change"));
-        }
+        // A static pose has no animation clock. Start the bundled idle
+        // source immediately so the Kevin upper-body clip is visible without
+        // importing files, selecting a second animation or loading a new rig.
+        if(!animationSelect.value)viewport.selectAnimation("human-idle");
         viewport.setPrivateUpperClip(selected[0]);
         upperMode.value="authored";
       }else{
@@ -445,7 +419,7 @@ if(privateUpperSelect){
         upperMode.value="equipment";
       }
     }catch(error){
-      console.error("Private source holding pose unavailable",error);
+      console.error("Kevin combat animation unavailable",error);
       privateUpperSelect.value="";
     }
   });
