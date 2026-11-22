@@ -38,6 +38,28 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     }
     expect(ids.size).toBe(23);
   });
+  it("keeps authored equipment defaults source-identified and handedness-safe",()=>{
+    const source=readFileSync("apps/web/src/studio/StudioPrivateC64Reference.ts","utf8");
+    const presets=new Set(catalog.packs.flatMap(pack=>pack.selectedMaleClips
+      .filter(clip=>clip.stage==="C6.4").map(clip=>clip.id)));
+    for(const clip of ["melee-combat-idle-1h","melee-combat-idle-2h",
+      "melee-combat-idle-polearm","archer-bow-idle-01"]){
+      expect(presets.has(clip)).toBe(true);
+      expect(source).toContain(clip);
+    }
+    expect(source).toContain("C64_DEFAULT_EQUIPMENT_CLIPS");
+    expect(source).not.toMatch(/"longsword-left"\s*:\s*"melee-combat-idle-2h"/);
+    expect(source).not.toMatch(/"bow-left"\s*:\s*"archer-bow-idle-01"/);
+  });
+  it("keeps authored clip transitions canonical and avoids overwriting motion source",()=>{
+    const viewport=readFileSync("apps/web/src/studio/StudioViewport.ts","utf8");
+    const controls=readFileSync("apps/web/src/studio/main.ts","utf8");
+    expect(viewport).toContain("blendCanonicalSampledPoses(");
+    expect(viewport).toContain("upperClipTransition");
+    expect(viewport).toContain("status.loop?next%privateUpperDuration");
+    expect(controls).toContain("preferredPrivateC64HoldingPreset(hand)");
+    expect(controls).toContain("selectingAuthoredEquipment");
+  });
   it("parses the private baker and source bind adapter using the installed Node engine",()=>{
     for(const path of ["scripts/bake-c64-kevin.mjs",
       "scripts/lib/kevin-fbx-source.mjs"]){
