@@ -480,7 +480,7 @@ export class GroundedFootContacts {
       // selects a new contact region or searches terrain for another anchor.
       this.correction.clear();
       let kneeReachable=true;
-      for(let iter=0;iter<6;iter++){
+      for(let iter=0;iter<8;iter++){
         chain.ankle.getWorldPosition(this.ankleRaw);
         const currentSole=this.measureSole(chain,this.ankleRaw,this.sole);
         const target=this.ankleRaw.clone().addScaledVector(
@@ -526,7 +526,7 @@ export class GroundedFootContacts {
         // angle directly, then let the constrained hip and ankle-target CCD
         // refine the actual skinned contact without an alternate rig.
         if(iter===0)this.bendC5KneeTowardDistance(chain,upper,lower,
-          currentHip.distanceTo(target),.52*weight);
+          currentHip.distanceTo(target),.9*weight);
         // Geometry-driven warm start, bounded by ORIGINAL C5 joint freedoms.
         // The higher correction budget allows a naturally bending knee,
         // not hyperextension; the rest-relative hinge clamp still wins.
@@ -535,7 +535,7 @@ export class GroundedFootContacts {
         this.rotateBounded(chain.hip,chain.knee,kneeTarget,
           chain.hipAbduct,"hip-abduct",.16*weight);
         this.rotateBounded(chain.knee,chain.ankle,target,
-          chain.kneeFlex,"knee",.52*weight);
+          chain.kneeFlex,"knee",.9*weight);
         // Follow with skinned-end-effector refinement to correct residual
         // heel/toe geometry under this morphology's actual skin weights.
         this.rotateBounded(chain.hip,chain.ankle,target,
