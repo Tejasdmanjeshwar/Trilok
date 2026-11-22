@@ -75,6 +75,20 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(twoHand).toContain("this.lastSourceGripGapMeters=gap");
     expect(bow).toContain("authoredNockGapMeters():number");
   });
+  it("allows owner-only in-memory C6.4 clip import without bundled motion",()=>{
+    const source=readFileSync("apps/web/src/studio/StudioPrivateC64Reference.ts","utf8");
+    const ui=readFileSync("apps/web/src/studio/main.ts","utf8");
+    expect(source).toContain("export async function importOwnerC64Clips(");
+    expect(source).toContain("ownerClips=new Map");
+    expect(source).toContain("validatedC64Clip(");
+    expect(source).toContain("staged.set(clip.id");
+    expect(source).toContain("ownerClips.set(id,clip)");
+    expect(ui).toContain('id="studio-owner-c64-file"');
+    expect(ui).toContain("viewport.importOwnerC64Clips(files)");
+    expect(ui).toContain("populateKevinC64Clips()");
+    expect(ui).toContain("C5 legacy combat stance (fallback)");
+    expect(ui).toContain("Kevin authored combat stance (owner-loaded)");
+  });
   it("parses the private baker and source bind adapter using the installed Node engine",()=>{
     for(const path of ["scripts/bake-c64-kevin.mjs",
       "scripts/lib/kevin-fbx-source.mjs"]){
