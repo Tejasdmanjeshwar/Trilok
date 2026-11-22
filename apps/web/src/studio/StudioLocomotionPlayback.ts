@@ -5,7 +5,7 @@ import {
 } from "@trilok/character-core";
 import type {SemanticCharacter} from "../characters/runtime/SemanticCharacter";
 import type {JointFrame} from "../characters/geometry/AnatomicalFK";
-import {GroundedFootContacts,type GroundContactMetrics,type FootContactSnapshot} from "./GroundedFootContacts";
+import {GroundedFootContacts,type GroundContactMetrics,type FootContactSnapshot,type GroundContactSurface} from "./GroundedFootContacts";
 
 /** Studio-only presentation adapter; same canonical sampled-pose/FK path as C6.2. */
 export class StudioLocomotionPlayback {
@@ -43,14 +43,15 @@ export class StudioLocomotionPlayback {
   constructor(character:SemanticCharacter,library:LocomotionLibrary,
     private readonly applyPose:(samples:readonly SampledJointV1[])=>void,
     frames?:ReadonlyMap<string,JointFrame>,
-    comparisonMode:"authored"|"legacy"|"animation-driven"="animation-driven"){
+    comparisonMode:"authored"|"legacy"|"animation-driven"="animation-driven",
+    groundSurface?:GroundContactSurface){
     this.comparisonMode=comparisonMode;
     this.actorRoot=character.root;
     this.initialPosition=this.actorRoot.position.clone();
     this.initialOrientation=this.actorRoot.quaternion.clone();
     this.actorRootRig=character.graph.topologyFamilyId;
     this.mixer=new CanonicalLocomotionMixer(character.graph,library);
-    this.contacts=new GroundedFootContacts(character,undefined,frames);
+    this.contacts=new GroundedFootContacts(character,groundSurface,frames);
     this.paint(this.mixer.seek(0),0);
   }
   private live():void{if(this.disposed)throw new Error("Locomotion playback disposed");}
