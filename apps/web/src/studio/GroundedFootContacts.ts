@@ -521,6 +521,12 @@ export class GroundedFootContacts {
           [anatomyPole.x,anatomyPole.y,anatomyPole.z]);
         if(!analytic?.reachable){kneeReachable=false;break;}
         const kneeTarget=new THREE.Vector3(...analytic.knee);
+        // A straight knee has zero first-order upward ankle gradient.
+        // Use its existing calibrated C5 hinge to reach the analytic bend
+        // angle directly, then let the constrained hip and ankle-target CCD
+        // refine the actual skinned contact without an alternate rig.
+        if(iter===0)this.bendC5KneeTowardDistance(chain,upper,lower,
+          currentHip.distanceTo(target),.52*weight);
         // Geometry-driven warm start, bounded by ORIGINAL C5 joint freedoms.
         // The higher correction budget allows a naturally bending knee,
         // not hyperextension; the rest-relative hinge clamp still wins.
@@ -1012,6 +1018,35 @@ export class GroundedFootContacts {
    * C5 calibrated limits are enforced against the source frame's existing
    * flexion component. No second representation of the skeleton is created.
    */
+  /** Solve the analytic law-of-cosines knee flexion using the *existing*
+   * C5 rest-local hinge. A fully extended leg cannot acquire this bend from
+   * an ankle-position gradient alone: its vertical derivative is zero. */
+  private bendC5KneeTowardDistance(chain:FootChain,upper:number,lower:number,
+    targetDistance:number,maxCorrection:number):void {
+    const freedom=chain.kneeFlex;
+    const rest=this.frames?.get(chain.knee.name)?.rest;
+    if(!freedom||!rest||upper<=minReach||lower<=minReach)return;
+    const distance=THREE.MathUtils.clamp(targetDistance,
+      Math.abs(upper-lower)+.002,upper+lower-.002);
+    const cosine=THREE.MathUtils.clamp(
+      (upper*upper+lower*lower-distance*distance)/(2*upper*lower),-1,1);
+    const bend=Math.PI-Math.acos(cosine);
+    this.neutral.copy(rest).invert().multiply(chain.knee.quaternion).normalize();
+    const projection=freedom.axis.x*this.neutral.x+
+      freedom.axis.y*this.neutral.y+freedom.axis.z*this.neutral.z;
+    let angle=2*Math.atan2(projection,this.neutral.w);
+    if(angle>Math.PI)angle-=2*Math.PI;
+    if(angle<-Math.PI)angle+=2*Math.PI;
+    const desired=THREE.MathUtils.clamp(bend,freedom.min,freedom.max);
+    const step=THREE.MathUtils.clamp(
+      THREE.MathUtils.clamp(desired-angle,-maxCorrection,maxCorrection),
+      freedom.min-angle,freedom.max-angle);
+    if(Math.abs(step)<1e-7)return;
+    this.rotation.setFromAxisAngle(freedom.axis,step);
+    chain.knee.quaternion.multiply(this.rotation).normalize();
+    chain.knee.updateWorldMatrix(true,true);
+    this.correction.set(chain.knee.uuid+"/knee",step);
+  }
   private rotateBounded(joint:THREE.Object3D,end:THREE.Object3D,
     target:THREE.Vector3,freedom:JointFreedom|undefined,
     channel:string,maxCorrection:number):void {
