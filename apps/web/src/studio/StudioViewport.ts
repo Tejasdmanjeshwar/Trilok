@@ -33,7 +33,8 @@ import {canonicalBodyMask,createAnimationSampler,blendCanonicalSampledPoses,
   composeCanonicalPoseLayers,
   type CanonicalPoseLayerV1,type SampledJointV1,
   type AnimationSampler} from "@trilok/character-core";
-import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
+import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip,
+  importOwnerC64Clips}
   from "./StudioPrivateC64Reference";
 import type {TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
@@ -65,6 +66,7 @@ export interface StudioViewport {
   setAnimationLoop(loop:boolean):void;
   setUpperBodyMode(mode:StudioUpperBodyMode):void;
   setPrivateUpperClip(id:string|null):void;
+  importOwnerC64Clips(files:readonly File[]):Promise<number>;
   setUpperBodyWeight(weight:number):void;
   setMovementPreviewSpeed(speed:number):void;
   setMovementPreviewDirection(direction:TravelDirection|"turn-left"|"turn-right"):void;
@@ -428,6 +430,10 @@ export function createStudioViewport(
     upperMode=mode;
     try{rebuildActiveAnimation();}
     catch(error){upperMode=previous;throw error;}
+  }
+  async function importOwnerC64Clips(files:readonly File[]):Promise<number> {
+    if(!active)throw Error("Character not initialized for Kevin clip import");
+    return importOwnerC64Clips(files,active.human.spike.graph);
   }
   function setPrivateUpperClip(id:string|null):void {
     if(id===null){
@@ -1365,5 +1371,6 @@ export function createStudioViewport(
   }
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
-    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,setUpperBodyWeight,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
+    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,importOwnerC64Clips,
+    setUpperBodyWeight,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
 }
