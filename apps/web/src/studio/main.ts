@@ -2,7 +2,7 @@ import {getBuildIdentity} from "../build-info";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,
   EXPERIMENTAL_KEVIN_C63_REVIEW} from "./StudioAnimationLibrary";
 import type {StudioAnimationState} from "./StudioViewport";
-import {availablePrivateC64HoldingPresets} from "./StudioPrivateC64Reference";
+import {availablePrivateC64HoldingPresets,preferredPrivateC64HoldingPreset} from "./StudioPrivateC64Reference";
 import {availableStudioModules} from "./StudioAppearance";
 import "./studio.css";
 import {createStudioViewport} from "./StudioViewport";
@@ -389,6 +389,7 @@ movementSpeed.addEventListener("input",()=>{
 });
 const upperMode=element<HTMLSelectElement>("#studio-upper-mode");
 const privateUpperSelect=document.querySelector<HTMLSelectElement>("#studio-private-upper-clip");
+let selectingAuthoredEquipment=false;
 if(privateUpperSelect){
   for(const [id,label] of availablePrivateC64HoldingPresets)
     privateUpperSelect.add(new Option(label,id));
@@ -396,8 +397,12 @@ if(privateUpperSelect){
     try{
       const selected=availablePrivateC64HoldingPresets.find(x=>x[0]===privateUpperSelect.value);
       if(selected){
-        swordSelect.value=selected[2];
-        swordSelect.dispatchEvent(new Event("change"));
+        // Preserve deliberate casting, throwing, carry and alternate clip selection.
+        selectingAuthoredEquipment=true;
+        try{
+          swordSelect.value=selected[2];
+          swordSelect.dispatchEvent(new Event("change"));
+        }finally{selectingAuthoredEquipment=false;}
         if(!animationSelect.value){
           animationSelect.value="locomotion-preview";
           animationSelect.dispatchEvent(new Event("change"));
@@ -516,6 +521,16 @@ swordSelect.addEventListener("change",()=>{
   const dual=isSwordShieldEquipment(hand);
   shieldPose.hidden=!dual;shieldFocus.hidden=!dual;
   archeryPose.hidden=!isBowEquipment(hand);
+  // Prefer available source-authored poses, never silently mirror an
+  // unvalidated right-handed source into left-handed equipment.
+  if(!selectingAuthoredEquipment&&privateUpperSelect){
+    const preferred=preferredPrivateC64HoldingPreset(hand);
+    const nextClip=preferred?.[0]??"";
+    if(privateUpperSelect.value!==nextClip){
+      privateUpperSelect.value=nextClip;
+      privateUpperSelect.dispatchEvent(new Event("change"));
+    }
+  }
 });
 shieldFocus.addEventListener("click",()=>{
   const mode=swordSelect.value as EquipmentChoice;
