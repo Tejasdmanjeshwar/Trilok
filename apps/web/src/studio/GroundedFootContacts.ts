@@ -428,24 +428,37 @@ export class GroundedFootContacts {
       const ankle=chain.ankle.getWorldPosition(this.c).clone();
       const upper=hip.distanceTo(knee),lower=knee.distanceTo(ankle);
       const target=ankle.clone().addScaledVector(desired,weight);
-      // Source-frame knee is the pole vector: follow anatomical bend plane.
-      const analytic=solveTwoBoneKnee(
-        [hip.x,hip.y,hip.z],[target.x,target.y,target.z],upper,lower,
-        [knee.x-hip.x,knee.y-hip.y,knee.z-hip.z]);
-      if(!analytic?.reachable){
+      // Use a bounded number of iterations against ONE immutable FK-derived
+      // target. The existing C5 axis limits and per-frame correction budgets
+      // are shared across iterations; this is not reactive foot reacquisition.
+      this.correction.clear();
+      let kneeReachable=true;
+      for(let iter=0;iter<3;iter++){
+        const currentHip=chain.hip.getWorldPosition(this.a).clone();
+        const currentKnee=chain.knee.getWorldPosition(this.b).clone();
+        const analytic=solveTwoBoneKnee(
+          [currentHip.x,currentHip.y,currentHip.z],
+          [target.x,target.y,target.z],upper,lower,
+          [currentKnee.x-currentHip.x,currentKnee.y-currentHip.y,
+            currentKnee.z-currentHip.z]);
+        if(!analytic?.reachable){kneeReachable=false;break;}
+        const kneeTarget=new THREE.Vector3(...analytic.knee);
+        this.rotateBounded(chain.hip,chain.knee,kneeTarget,
+          chain.hipFlex,"hip-flex",.14*weight);
+        this.rotateBounded(chain.hip,chain.knee,kneeTarget,
+          chain.hipAbduct,"hip-abduct",.095*weight);
+        this.rotateBounded(chain.knee,chain.ankle,target,
+          chain.kneeFlex,"knee",.15*weight);
+      }
+      if(!kneeReachable){
+        chain.hip.quaternion.copy(chain.beforeHip);
+        chain.knee.quaternion.copy(chain.beforeKnee);
+        chain.hip.updateWorldMatrix(true,true);
         unreachableFeet++;chain.planted=false;
         if(staticIdlePass)this.staticIdleRejected.add(
           this.chains[0]===chain?"left":"right");
         continue;
       }
-      const kneeTarget=new THREE.Vector3(...analytic.knee);
-      this.correction.clear();
-      this.rotateBounded(chain.hip,chain.knee,kneeTarget,
-        chain.hipFlex,"hip-flex",.14*weight);
-      this.rotateBounded(chain.hip,chain.knee,kneeTarget,
-        chain.hipAbduct,"hip-abduct",.095*weight);
-      this.rotateBounded(chain.knee,chain.ankle,target,
-        chain.kneeFlex,"knee",.15*weight);
       chain.hip.updateWorldMatrix(true,true);
       chain.ankle.getWorldPosition(this.ankleRaw);
       const actual=this.measureSole(chain,this.ankleRaw,this.sole);
