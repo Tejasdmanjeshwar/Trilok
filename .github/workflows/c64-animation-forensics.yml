@@ -51,6 +51,40 @@ jobs:
           pnpm exec playwright test e2e/studio-c64-forensics.spec.ts \
             --project=desktop-chromium --workers=1 --retries=0 \
             --reporter=list --output=test-results/studio-c64-forensics/playwright
+      - name: Summarize source preservation and real finger contact
+        if: always()
+        shell: bash
+        run: |
+          node --input-type=module <<'EOF'
+          import {readFileSync,existsSync,appendFileSync} from 'node:fs';
+          const path='test-results/studio-c64-forensics/baseline-matrix.json';
+          const lines=[
+            '## C6.4 real-skinned forensic review',
+            '- Tested SHA: \`'+process.env.GITHUB_SHA+'\`',
+            '- This report does not certify owner visual acceptance.',
+          ];
+          if(!existsSync(path)){
+            lines.push('**FAIL / INCOMPLETE: no baseline-matrix.json was produced.**');
+          }else{
+            const report=JSON.parse(readFileSync(path,'utf8'));
+            lines.push('- Morphology matrix: '+(report.fullMorphology?'default / short / tall / muscular':'default only'));
+            lines.push('- Authored source-time frames: '+report.rows.length);
+            lines.push('- Live transition measurements: '+(report.transitions?.length??0));
+            lines.push('- Identified failures: '+report.failures.length);
+            lines.push('| Kevin motion | C5 fallback frames | Gap (mm) |');
+            lines.push('| --- | ---: | ---: |');
+            for(const [clip,metric] of Object.entries(report.sourcePreservation??{})){
+              const gap=Number.isFinite(metric.minGripGapMeters)&&Number.isFinite(metric.maxGripGapMeters)
+                ?(metric.minGripGapMeters*1000).toFixed(1)+'–'+(metric.maxGripGapMeters*1000).toFixed(1)
+                :'unavailable';
+              lines.push('| '+clip+' | '+metric.wholeArmFallbackFrames+'/'+metric.sampledFrames+' | '+gap+' |');
+            }
+            if(report.failures.length)lines.push(
+              '**Unaccepted failures:**',...report.failures.slice(0,35).map(x=>'- '+x),
+              ...(report.failures.length>35?['- … more in artifact JSON']:[]));
+          }
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\n')+'\n');
+          EOF
       - name: Upload complete forensic matrix and rendered screenshots
         if: always()
         uses: actions/upload-artifact@v4
