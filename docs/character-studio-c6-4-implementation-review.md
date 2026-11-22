@@ -383,6 +383,76 @@ two-hand/bow errors within justified bounds for asymmetry/extreme morphs;
 eliminate fallback snapping; verify allocations, performance, source morph
 deformations and Netlify preview SHA before owner acceptance.
 
+## C6.4 independent visual-evidence follow-up (2026-11-22)
+
+**Status: NOT VISUALLY ACCEPTED.** The repository's previous green
+`C6.4 Rendered Animation Forensics` run
+[#45059674371](https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/45059674371)
+included a reproducible `baseline-matrix.json` and 207 rendered
+front/side/three-quarter screenshots covering 23 clips, one default morphology
+and five sampled source times each. The run tested an **older merge SHA**
+`6a9238ccc12e3dfff2f0bb634418051aa635121b`,
+**not** the latest C6.4 correction.
+
+The actual archived JSON shows source preservation failed for every two-hand
+and polearm source clip, despite that earlier workflow returning success:
+
+| Kevin clip | C5 whole-arm fallback | Recorded inter-hand grip separation error |
+| --- | ---: | ---: |
+| `melee-combat-idle-2h` | 5/5 sampled frames | 28.5–59.8 mm |
+| `melee-combat-idle-polearm` | 5/5 | 155.1–178.0 mm |
+| `melee-weapon-hold-2h` | 5/5 | 31.1 mm |
+| `melee-weapon-hold-polearm` | 5/5 | 148.6 mm |
+
+Those numbers are **historical baseline evidence**, not verified
+measurements of the current commit. They demonstrate that source clip
+loading, valid quaternions and a green screenshot workflow can still
+render 100% C5 procedural replacement rather than Kevin's real arms.
+The historical screenshots also deserve explicit review for contact,
+shaft placement, bowstring coherence, asymmetric morphology and transitions.
+
+### Acceptance gate improved; current rendered work blocked
+
+`e2e/studio-c64-forensics.spec.ts` now fails on **any** C5 whole-arm
+fallback in the four above clips rather than accepting a positive finite
+transform and a rendered PNG. It also rejects sampled source-skinned
+throwing-object penetration greater than 3 mm and preparations with fewer
+than two supported digits (using the existing region-based 6 mm surface
+contact window). For each weapon/clip and morphology, the evidence JSON
+records grip-station error, orientation error and source-preservation counts.
+This is a **regression/acceptance gate**, not a claim the implementation
+already meets it. The test is manual-only by the repository's browser CI
+budget policy.
+
+The exact-Verify-built static release artifact for the prior feature head
+`12efe3517230d1864ae5647aef1961ae46bf4e38`
+was independently downloaded and checked against all 29 entries of its
+immutable SHA-256 release manifest: **29/29 matches**. Its compiled identity
+is GitHub PR merge SHA `3ff745f1be8f6f585a9397c31f703b6e0a543c7e`,
+with parents main `b9e3bc34045a99c06a475942abfd473eb2c80463`
+and PR head `12efe3517230d1864ae5647aef1961ae46bf4e38`.
+This is a verified **build artifact**, not a hosted Netlify preview.
+Attempts to open this exact static Studio build in the available local
+Chromium runtime failed with `ERR_BLOCKED_BY_ADMINISTRATOR` even for
+`127.0.0.1` and `file://`; **no new rendered screenshots** were obtained.
+
+### Remaining external actions and owner review
+
+The existing `c64-animation-forensics.yml` workflow must be manually
+dispatched at the latest feature head with `full_morphology=true`.
+The connected GitHub actions in this execution environment support reads,
+file commits and failed-job reruns but **not** initiating a
+`workflow_dispatch` event. Never bypass that policy by turning on
+automatic PR-triggered Chromium jobs. Examine the generated PNG/JSON
+artifacts and correct any real root cause, without waiving a failed contact
+gate. Once exact-head Verify and rendered visual evidence pass, the existing
+`netlify-development-preview.yml` requires manual dispatch on **main**,
+with explicit PR number 136; it rejects a stale PR head and publishes only
+a checksum-verified draft artifact. That manual dispatch is likewise
+unavailable through the connected tools. Do not invent a hosted preview URL.
+PR #136 stays draft pending owner visual approval. No change to Cloudflare
+or gameplay authority is authorized.
+
 ## Deferred or unverified
 
 1. All 23 selected Kevin C6.4 poses are **retargeted, privately baked and deterministic**, with a development-only authored layer selector. They are **not approved for public/extractable Character Studio motion delivery**; no source-backed browser preview has passed rendered acceptance.
