@@ -248,6 +248,8 @@ export function createStudioViewport(
   let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|undefined;
   let shield:StudioShieldPreview|undefined;
   let throwingProp:StudioThrowHoldPreview|undefined;
+  let c64FallbackLastFrame=false;
+  let c64FallbackFrames=0;
   const reportGripFailure=(error?:unknown,
     attemptedRecipe:StudioRecipeV1=currentRecipe,
     result?:TwoHandIKResult|ArcheryPoseResult):void=>{
@@ -322,6 +324,7 @@ export function createStudioViewport(
     if(upperMode!=="authored"||!privateUpperSampler||
       equipment==="none"||capturedUpper.length===0)return;
     let fallback=false;
+    c64FallbackLastFrame=false;
     if(isTwoHandEquipment(equipment)){
       if(sword instanceof StudioTwoHandPreview)
         fallback=!sword.trySourceAuthoredContact();
@@ -333,6 +336,8 @@ export function createStudioViewport(
       }else fallback=true;
     }
     if(!fallback)return;
+    c64FallbackLastFrame=true;
+    c64FallbackFrames++;
     const arms=canonicalBodyMask(active.human.spike.graph,"both-arms");
     const corrected=composeCanonicalPoseLayers(active.human.spike.graph,
       samples,[{mode:"override",priority:100,weight:1,joints:arms,
@@ -802,6 +807,81 @@ export function createStudioViewport(
     }));
   };
   window.addEventListener("trilok:studio:request-metrics",requestMetrics);
+  // Developer opt-in only: deterministic source-time snapshots from the REAL
+  // MakeHuman skinned C1 scene. No extra mixer/skeleton or gameplay authority.
+  // Hand-to-prop distances below are joint-origin PROXIES, not skin contact.
+  const c64ForensicsEnabled=new URLSearchParams(location.search).has("c64-forensics");
+  const c64Forensics=(event:Event):void=>{
+    if(!c64ForensicsEnabled||!active||!posePreview||!animation||!privateUpperSampler)return;
+    const requested=(event as CustomEvent<{seconds?:number}>).detail?.seconds;
+    if(requested!==undefined){
+      if(!Number.isFinite(requested)||requested<0||requested>privateUpperDuration)
+        throw Error("Invalid C6.4 forensic source timestamp");
+      animation.setPlaying(false);
+      privateUpperSeconds=requested;
+      upperClipTransition=undefined;
+      lastPrivateFrameMs=undefined;
+      applyUpperBodyLayers();
+    }
+    const spike=active.human.spike;
+    spike.character.root.updateWorldMatrix(true,true);
+    sword?.update();shield?.update();throwingProp?.update();
+    const joint=(role:string):THREE.Bone|undefined=>{
+      const id=spike.graph.joints.find(j=>j.role===role)?.id;
+      return id?spike.bones.get(id):undefined;
+    };
+    const at=(role:string):THREE.Vector3|undefined=>
+      joint(role)?.getWorldPosition(new THREE.Vector3());
+    const landmarks:Record<string,readonly number[]|null>={};
+    const orientations:Record<string,readonly number[]|null>={};
+    for(const side of ["left","right"] as const){
+      for(const name of ["shoulder","elbow","wrist","palm"]){
+        const role=name+"_"+side;
+        landmarks[role]=at(role)?.toArray()??null;
+        orientations[role]=joint(role)?.getWorldQuaternion(new THREE.Quaternion()).toArray()??null;
+      }
+      for(const digit of ["index","middle","little"]){
+        const role="finger_"+digit+"_0";
+        const id=spike.graph.joints.find(j=>j.role===role&&
+          j.id.includes("arm["+side+",0]"))?.id;
+        landmarks[role+"_"+side]=id?spike.bones.get(id)?.getWorldPosition(new THREE.Vector3()).toArray()??null:null;
+      }
+    }
+    const equipmentObject=throwingProp?.object??sword?.object;
+    equipmentObject?.updateWorldMatrix(true,true);
+    const origin=equipmentObject?.getWorldPosition(new THREE.Vector3());
+    const palm=at("palm_right"),wrist=at("wrist_right");
+    const midBone=spike.graph.joints.find(j=>j.role==="finger_middle_0"&&
+      j.id.includes("arm[right,0]"))?.id;
+    const middle=midBone?spike.bones.get(midBone)?.getWorldPosition(new THREE.Vector3()):undefined;
+    const index=landmarks.finger_index_0_right;
+    const little=landmarks.finger_little_0_right;
+    const forward=wrist&&middle?middle.clone().sub(wrist).normalize():undefined;
+    const across=index&&little?new THREE.Vector3(...index).sub(new THREE.Vector3(...little)).normalize():undefined;
+    const expectedAxis=(privateUpperClipId==="throwing-spear-hold"||
+      privateUpperClipId==="throwing-weapon-hold")?forward:across;
+    const propAxis=throwingProp?new THREE.Vector3(0,1,0)
+      .transformDirection(throwingProp.object.matrixWorld).normalize():undefined;
+    const details={clipId:privateUpperClipId,sourceTimeSeconds:privateUpperSeconds,
+      sourceDurationSeconds:privateUpperDuration,actorRootPosition:
+        spike.character.root.getWorldPosition(new THREE.Vector3()).toArray(),
+      landmarks,orientations,c5WholeArmFallback:c64FallbackLastFrame,
+      c5WholeArmFallbackCount:c64FallbackFrames,
+      throwingProp:throwingProp?{
+        originWorldMeters:origin?.toArray()??null,
+        localYAxisWorld:propAxis?.toArray()??null,
+        palmJointToPropOriginMeters:palm&&origin?palm.distanceTo(origin):null,
+        axisToAnatomicalHandDegrees:propAxis&&expectedAxis?
+          THREE.MathUtils.radToDeg(propAxis.angleTo(expectedAxis)):null,
+        metricKind:"joint-proxy-not-skinned-contact",
+      }:null,
+      twoHandSourceGapMeters:sword instanceof StudioTwoHandPreview?
+        sword.sourceGripGapMeters:null,
+    };
+    window.dispatchEvent(new CustomEvent("trilok:studio:c64-forensic-result",{detail:details}));
+  };
+  if(c64ForensicsEnabled)
+    window.addEventListener("trilok:studio:c64-forensic-capture",c64Forensics);
   const visibilityChanged=():void=>{
     performanceMonitor.setSuspended(document.hidden);
     if(document.hidden){
@@ -1342,6 +1422,8 @@ export function createStudioViewport(
     resize?.disconnect();
     document.removeEventListener("visibilitychange",visibilityChanged);
     window.removeEventListener("trilok:studio:request-metrics",requestMetrics);
+    if(c64ForensicsEnabled)
+      window.removeEventListener("trilok:studio:c64-forensic-capture",c64Forensics);
     controls?.dispose();
     clearTap();pointers.clear();
     disposeInspection();
