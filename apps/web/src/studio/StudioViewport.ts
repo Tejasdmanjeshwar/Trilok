@@ -30,6 +30,7 @@ import {StudioPerformance} from "./StudioPerformance";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
 import {canonicalBodyMask,createAnimationSampler,blendCanonicalSampledPoses,
+  composeCanonicalPoseLayers,
   type CanonicalPoseLayerV1,type SampledJointV1,
   type AnimationSampler} from "@trilok/character-core";
 import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
@@ -298,18 +299,46 @@ export function createStudioViewport(
     if(id==="locomotion-preview"){
       animation=new StudioLocomotionPlayback(active.human.spike.character,
         loadStudioLocomotionLibrary(active.human.spike.graph,EXPERIMENTAL_KAYKIT_REVIEW),
-        samples=>posePreview!.applyAnimationSamples(samples),
+        samples=>applyAuthoritativeC5Contact(samples),
         posePreview.animationFrames);
       animation.setMovement(...currentMovementComponents());
     }else{
       const clip=loadBakedStudioAnimation(source.id,active.human.spike.graph);
       animation=new StudioAnimationPlayback(active.human.spike.character,clip,
-        samples=>posePreview!.applyAnimationSamples(samples));
+        samples=>applyAuthoritativeC5Contact(samples));
     }
     animationId=id;
     applyUpperBodyLayers();
     if(upperMode==="authored"&&equipment==="none")refreshSword();
     updateMarkers();emitAnimation();
+  }
+  /** Frame-local C5 correction, never a second skeleton or a persistent
+   * corrected-pose cache. Kevin is sampled into C1 first; only failed physical
+   * contact may replace authored arm joints with the calibrated C5 solution.
+   * The failed and accepted branches both start from this frame's samples. */
+  function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
+    if(!posePreview||!active)return;
+    posePreview.applyAnimationSamples(samples);
+    if(upperMode!=="authored"||!privateUpperSampler||
+      equipment==="none"||capturedUpper.length===0)return;
+    let fallback=false;
+    if(isTwoHandEquipment(equipment)){
+      if(sword instanceof StudioTwoHandPreview)
+        fallback=!sword.trySourceAuthoredContact();
+      else fallback=true;
+    }else if(isBowEquipment(equipment)){
+      if(sword instanceof StudioBowPreview){
+        const gap=sword.authoredNockGapMeters();
+        fallback=!Number.isFinite(gap)||gap>.008;
+      }else fallback=true;
+    }
+    if(!fallback)return;
+    const arms=canonicalBodyMask(active.human.spike.graph,"both-arms");
+    const corrected=composeCanonicalPoseLayers(active.human.spike.graph,
+      samples,[{mode:"override",priority:100,weight:1,joints:arms,
+        pose:capturedUpper.filter(j=>arms.includes(j.jointId))}]);
+    posePreview.applyAnimationSamples(corrected);
+    if(sword instanceof StudioTwoHandPreview)sword.useC5Fallback();
   }
   function applyUpperBodyLayers():void{
     if(!animation)return;
@@ -332,14 +361,12 @@ export function createStudioViewport(
       layers.push({mode:"override",priority:10,weight:visibleUpperWeight,
         joints:mask,pose:source.filter(p=>mask.includes(p.jointId))});
       if(equipment!=="none"&&capturedUpper.length){
-        // C5 remains authoritative for multi-contact grips. For a one-hand
-        // weapon only distal contacts are locked, preserving source shoulders
-        // and elbows. This is an evaluation path, NOT visual acceptance.
-        const dual=isTwoHandEquipment(equipment)||isBowEquipment(equipment)||
-          isSwordShieldEquipment(equipment);
-        const contact=dual?canonicalBodyMask(graph,"both-arms"):
-          graph.joints.filter(j=>/^wrist_(left|right)$/.test(j.role)||
-            j.role.startsWith("finger_")||j.role.startsWith("palm_")).map(j=>j.id);
+        // The Kevin shoulder/elbow/forearm stays the primary authored source.
+        // Contact-bearing wrist, palm and digits retain their C5 calibration.
+        // A measurable failed multi-hand/bow contact invokes C5 whole-arm
+        // fallback only for that frame in applyAuthoritativeC5Contact().
+        const contact=graph.joints.filter(j=>/^wrist_(left|right)$/.test(j.role)||
+          j.role.startsWith("finger_")||j.role.startsWith("palm_")).map(j=>j.id);
         layers.push({mode:"override",priority:30,weight:1,joints:contact,
           pose:capturedUpper.filter(p=>contact.includes(p.jointId))});
         if(isBowEquipment(equipment)){
