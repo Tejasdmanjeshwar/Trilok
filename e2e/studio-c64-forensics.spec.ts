@@ -58,7 +58,7 @@ test("C6.4 23 authored clips: rendered baseline, real MakeHuman landmarks and pr
   const selector=page.locator("#studio-private-upper-clip");
   const actual=await selector.locator("option").evaluateAll(options=>
     options.map(option=>(option as HTMLOptionElement).value).filter(Boolean));
-  expect([...actual].sort()).toEqual([...clips].sort());
+  expect([...actual].sort()).toEqual([...clips,"melee-sword-shield-ready"].sort());
   mkdirSync(output,{recursive:true});
   const rows:Array<{morphology:string;clip:string;fraction:number;snapshot:Snapshot}>=[];
   const failures:string[]=[];
