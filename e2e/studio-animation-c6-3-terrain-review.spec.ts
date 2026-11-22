@@ -124,7 +124,7 @@ test("C6.3 visible uneven Studio terrain and fixed stationary support QA",async(
       .toBeLessThanOrEqual(2);
         expect(second.contact.sampledSoleFeet).toBe(2);
     expect(second.contact.plantedFeet,
-      "Static nonflat terrain must establish a visible supporting foot").toBeGreaterThan(0);
+      "Both stationary skinned feet must remain supported on mild terrain").toBe(2);
     expect(second.feet.every(f=>f.skinned)).toBe(true);
     const bySide=new Map(first.feet.map(foot=>[foot.side,foot]));
     for(const foot of second.feet){
@@ -133,7 +133,13 @@ test("C6.3 visible uneven Studio terrain and fixed stationary support QA",async(
         expect(foot.worldAnchor).toEqual(before.worldAnchor);
     }
     expect(Math.abs(second.contact.pelvisOffsetMeters)).toBeLessThanOrEqual(.02501);
-    expect(second.contact.maxAnchorSlipMeters).toBeLessThanOrEqual(.12);
-    expect(second.contact.maxPenetrationMeters).toBeLessThanOrEqual(.12);
+    // A Boolean contact flag is NOT evidence of ground contact. Previous
+    // attempts passed despite a photographed skinned sole 6-8 cm underground.
+    expect(second.contact.maxAnchorSlipMeters,
+      "Stationary stance must not drift centimetres from its world anchor")
+      .toBeLessThanOrEqual(.015);
+    expect(second.contact.maxPenetrationMeters,
+      "Stationary skinned sole must not visibly penetrate its terrain")
+      .toBeLessThanOrEqual(.01);
   }
 });
