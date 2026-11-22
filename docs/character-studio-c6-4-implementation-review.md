@@ -340,8 +340,12 @@ and is not used to invent a sword/shield authored pose.
   and boomerang. This is an approximate vertex test; it does not yet certify
   all five grasp surfaces as anatomically believable.
 - **Two-hand weapon stability:** The former per-frame weapon realignment
-  to the mutable inter-palm vector was removed. One rigid source-palm
-  socket-relative weapon transform defines both fixed grip targets. Each
+  to the mutable inter-palm vector was removed. On selecting a Kevin
+  two-hand clip, a single source-local offset is calibrated **once**
+  from the authored first frame with the legal C5 distal contact channels
+  composed. A rejected initial reach retains the existing C5 fallback.
+  One rigid source-palm socket-relative weapon transform then defines
+  both fixed grip targets. Each
   current authored frame is admitted only when both hand contacts and the
   shaft axes satisfy the calibrated distance/orientation bounds; failed
   source contact invokes the existing C5 fallback. Developer diagnostics now
