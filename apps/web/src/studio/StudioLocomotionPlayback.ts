@@ -102,7 +102,7 @@ export class StudioLocomotionPlayback {
     this.mixer.reset();
     this.layers=[];
     this.input={forward:0,lateral:0,turn:0,grounded:true};
-    this.contacts.reset();this.seek(0);
+    this.seek(0);
   }
   suspend():void{if(!this.disposed)this.anchorMs=undefined;}
   dispose():void {
