@@ -1,4 +1,5 @@
-import {AnatomicalFK} from "../characters/geometry/AnatomicalFK";
+import {AnatomicalFK,type JointTarget} from "../characters/geometry/AnatomicalFK";
+import {canonicalBodyMask,type SampledJointV1} from "@trilok/character-core";
 import {anatomicalPoseById,resolveAnatomicalPose} from "../characters/geometry/AnatomicalPoseMatrix";
 import {HumanPoseCorrectives} from "../characters/geometry/HumanPoseCorrectives";
 import {coordinateFacialJawPose} from "../characters/geometry/MakeHumanFacialTargets";
@@ -103,6 +104,53 @@ export class StudioPosePreview {
     this.fk.applyRestDeltas(samples);
     this.correctives.applyAnimationSamples(samples);
     this.model.human.spike.character.root.updateWorldMatrix(true, true);
+  }
+  /** Capture the already C5-constrained pose as canonical local rest deltas.
+   * Contact solvers run once per equipment/character change, not per frame.
+   * Reuse the actual FK bones and the same skinned contact-calibrated sockets. */
+  captureUpperBodyPose():readonly SampledJointV1[] {
+    const graph=this.model.human.spike.graph;
+    const allowed=new Set(canonicalBodyMask(graph,"upper-body"));
+    return graph.joints.filter(j=>allowed.has(j.id)).map(j=>{
+      const frame=this.fk.frames.get(j.id);
+      const bone=this.model.human.spike.bones.get(j.id);
+      if(!frame||!bone)throw new Error("Missing upper-body FK landmark "+j.id);
+      const q=frame.rest.clone().invert().multiply(bone.quaternion).normalize();
+      return {jointId:j.id,rotation:[q.x,q.y,q.z,q.w] as const};
+    });
+  }
+  /** Rights-cleared internal procedural preparation reference, not a Kevin FBX.
+   * All controls stay within existing calibrated C5 FK limits. */
+  prepareCastingOrThrowing(kind:"cast-one"|"cast-two"|"throw-stone"|"throw-spear",
+    hand:"left"|"right"="right"):readonly SampledJointV1[]{
+    this.setGrip("none");
+    this.setPose("neutral");
+    const controls:JointTarget[]=[];
+    const add=(side:"left"|"right",role:string,motion:JointTarget["motion"],angle:number)=>{
+      const joint=this.model.human.spike.graph.joints.find(j=>j.role===role+"_"+side);
+      const freedom=joint&&this.fk.frames.get(joint.id)?.freedoms.get(motion);
+      if(!joint||!freedom)throw new Error("Missing preparation FK freedom "+role);
+      controls.push({jointId:joint.id,motion,
+        radians:Math.max(freedom.min,Math.min(freedom.max,angle))});
+    };
+    const mirrored=(side:"left"|"right")=>side==="right"?1:-1;
+    const both=kind==="cast-two";
+    const throwing=kind.startsWith("throw-");
+    for(const side of ["left","right"] as const){
+      const active=side===hand||both;
+      if(!active)continue;
+      const sign=mirrored(side);
+      add(side,"clavicle","flexion",throwing?.12:.16);
+      add(side,"shoulder","abduction",throwing?.47:.40);
+      add(side,"shoulder","flexion",throwing?-.36:.75);
+      add(side,"shoulder","rotation",sign*(throwing?.32:.22));
+      add(side,"elbow","flexion",throwing?1.35:1.08);
+      add(side,"wrist","flexion",throwing?-.12:.16);
+    }
+    this.fk.apply(controls);
+    this.correctives?.apply(controls);
+    this.model.human.spike.character.root.updateWorldMatrix(true,true);
+    return this.captureUpperBodyPose();
   }
   setPose(id:StudioPose):void{
     if(!Object.hasOwn(STUDIO_POSES,id))throw new Error("Unknown preview pose");
