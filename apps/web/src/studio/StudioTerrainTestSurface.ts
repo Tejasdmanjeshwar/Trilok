@@ -23,7 +23,7 @@ export function createStudioTerrainSurface(
         // Unequal left/right support on a smoothly blended cross-slope;
         // continuous geometry prevents edge-dependent vertex ambiguity.
         case "split":return .052*Math.tanh(x*9);
-        case "step":return z>.12?.072:0;
+        case "step":return z>0?.072:0;
         case "irregular":return .027*Math.sin(x*6)*Math.cos(z*4)+
           .014*Math.sin(z*9);
       }
