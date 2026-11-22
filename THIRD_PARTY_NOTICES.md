@@ -73,6 +73,32 @@ Quaternius's CC0 dedication does not confer exclusive Trilok ownership over the 
 - **100STYLE:** Ian Mason / Mason, Starke and Komura (2022), [original dataset](https://www.ianxmason.com/100style/), CC BY 4.0. This source was experimentally evaluated and rejected for Trilok retargeting; its source files, derived clips and preview selector are not part of the runtime. No license claims are made over the former experimental output.
 - **Kevin Iglesias Human Basic Motions FREE:** [original product](https://assetstore.unity.com/packages/3d/animations/human-basic-motions-free-154271), Standard Unity Asset Store EULA per the previously inspected creator documentation. Both user-provided archives were privately audited for compatibility; **the original FBX ZIP and Unity package are developer-time inputs, not player requirements**. The C6.3 developer baker produces canonical game-integrated motion resources using a reusable male rig-family calibration. Incorporation of licensed assets into a game differs from resale of the original pack as a standalone animation product. The Standard Unity Asset Store EULA and applicable third-party terms remain in force. The C6.3 PR is still unaccepted: generated resources, actual deformation review and SHA-matched preview have not yet been verified. This notice does not assert standalone asset resale rights.
 
+## Kevin Iglesias FREE combat and preparation animations — game-integrated C6.4
+
+- **Creator:** Kevin Iglesias.
+- **Source packs:** Human Melee Animations FREE, Human Archer Animations FREE,
+  Human Spellcasting Animations FREE, Human Throwing Animations FREE.
+- **Source rights:** Unity Asset Store Standard EULA; the original archives
+  were supplied by the Trilok owner. Game-integrated use is distinct from
+  standalone animation-pack redistribution. No license regrant or exclusive
+  ownership is asserted.
+- **Trilok derivatives:** 23 canonical 49-joint motion clips baked through
+  `scripts/bake-c64-kevin.mjs --game-integrated` into
+  `assets/animations/studio-v1/kevin/c64/`: seven melee holds/carries,
+  three bow idles/holds, eight spell preparations, five throw holds/idles.
+- **Reproducibility:** Exact source ZIP SHA-256 values are recorded in
+  `assets/animations/sources/kevin-free-combat-references-v1.json`.
+  Output SHA-256 values, source clip hashes, source-family calibration
+  profiles, bind-space validation and provenance are recorded in
+  `assets/animations/studio-v1/kevin/c64/manifest.json`.
+  The 23-clip source bake and a second non-writing byte-for-byte comparison
+  both passed.
+- **Distribution:** Canonical motion is an embedded animation component of
+  Trilok's interactive game and Character Studio pose review. Original FBX,
+  source ZIP packs and independent animation export/download tools are
+  excluded from the game. Character export must not expose Kevin animations
+  as a standalone reusable library.
+
 ## 2. Runtime dependency — Three.js
 
 | Component | Declared range | License | Source / license evidence |
