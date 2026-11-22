@@ -1,14 +1,9 @@
 import {createAnimationSampler,validateAnimationClip,
   type AnimationClipV1,type AnatomicalGraphV1} from "@trilok/character-core";
 
-/** Kevin gameplay-integrated C6.4 motion, using the same canonical baked-asset
- * delivery model as approved Kevin Basic Motions. Original FBX archives and
- * publisher asset packs must never be shipped or offered for standalone export.
- * Optional .local inputs are development-only, not production dependencies. */
-export const PRIVATE_C64_REVIEW=import.meta.env.DEV && typeof location!=="undefined" &&
-  new URLSearchParams(location.search).has("c64-private-review");
-const privateClips=import.meta.glob<{default:AnimationClipV1}>(
-  "../../../../.local/kevin-c64/*.clip.json",{eager:true});
+/** Kevin's canonical combat clips are checked-in game assets, exactly like
+ * Basic Motions. No player-side clip/model upload, original FBX distribution,
+ * second skeleton, or standalone motion export is part of this runtime. */
 const integratedClips=import.meta.glob<{default:AnimationClipV1}>(
   "../../../../assets/animations/studio-v1/kevin/c64/*.clip.json",{eager:true});
 export const C64_HOLDING_PRESETS=Object.freeze([
@@ -54,11 +49,9 @@ export function preferredPrivateC64HoldingPreset(equipment:string):
 }
 
 
-const CLIP_DIR="../../../../.local/kevin-c64/";
 const GAME_CLIP_DIR="../../../../assets/animations/studio-v1/kevin/c64/";
 const gameClip=(id:string):AnimationClipV1|undefined=>
   integratedClips[GAME_CLIP_DIR+id+".clip.json"]?.default;
-const ownerClips=new Map<string,AnimationClipV1>();
 const permittedIds=new Set<string>(C64_HOLDING_PRESETS.map(p=>p[0]));
 function validatedC64Clip(clip:AnimationClipV1,graph:AnatomicalGraphV1):
   AnimationClipV1 {
@@ -74,37 +67,14 @@ function validatedC64Clip(clip:AnimationClipV1,graph:AnatomicalGraphV1):
     throw Error("Kevin upper-body clip attempted root displacement");
   return clip;
 }
-/** Game-integrated Kevin clips are the default, like Kevin Basic Motions.
- * Owner-local or private development clips are optional fallback inputs. */
-export let availablePrivateC64HoldingPresets=Object.freeze(
-  C64_HOLDING_PRESETS.filter(([id])=>!!gameClip(id)||PRIVATE_C64_REVIEW&&
-    !!privateClips[CLIP_DIR+id+".clip.json"]));
-/** Browser-local owner review of private canonical bake output.
- * Nothing is uploaded, stored persistently, or exported by the site.
- * Every selected file must pass canonical C1 validation before registration. */
-export async function importOwnerC64Clips(files:readonly File[],
-  graph:AnatomicalGraphV1):Promise<number> {
-  if(files.length<1||files.length>23)throw Error("Choose 1–23 Kevin C6.4 clips");
-  const staged=new Map<string,AnimationClipV1>();
-  for(const file of files){
-    if(!file.name.endsWith(".clip.json")||file.size<=0||file.size>2_000_000)
-      throw Error("Unexpected Kevin private clip file");
-    const clip=JSON.parse(await file.text()) as AnimationClipV1;
-    if(file.name!==clip.id+".clip.json"||staged.has(clip.id))
-      throw Error("Unexpected or duplicate Kevin C6.4 filename");
-    staged.set(clip.id,validatedC64Clip(clip,graph));
-  }
-  for(const [id,clip] of staged)ownerClips.set(id,clip);
-  availablePrivateC64HoldingPresets=Object.freeze(C64_HOLDING_PRESETS.filter(
-    ([id])=>!!gameClip(id)||ownerClips.has(id)||PRIVATE_C64_REVIEW&&
-      !!privateClips[CLIP_DIR+id+".clip.json"]));
-  return staged.size;
-}
+/** All 23 gameplay-authored Kevin clips are included at build time.
+ * Equipment presets select these clips without external files or loading. */
+export const availablePrivateC64HoldingPresets=Object.freeze(
+  C64_HOLDING_PRESETS.filter(([id])=>!!gameClip(id)));
 export function loadPrivateC64HoldingClip(id:string,graph:AnatomicalGraphV1):
   AnimationClipV1 {
-  if(!permittedIds.has(id))throw Error("Unknown Kevin C6.4 holding clip");
-  const clip=gameClip(id)??ownerClips.get(id)??(PRIVATE_C64_REVIEW?
-    privateClips[CLIP_DIR+id+".clip.json"]?.default:undefined);
-  if(!clip||clip.id!==id)throw Error("Kevin combat clip not available in game or owner inputs");
+  if(!permittedIds.has(id))throw Error("Unknown Kevin combat holding clip");
+  const clip=gameClip(id);
+  if(!clip||clip.id!==id)throw Error("Bundled Kevin combat clip missing: "+id);
   return validatedC64Clip(clip,graph);
 }
