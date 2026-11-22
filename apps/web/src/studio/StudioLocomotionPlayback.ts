@@ -44,7 +44,8 @@ export class StudioLocomotionPlayback {
     private readonly applyPose:(samples:readonly SampledJointV1[])=>void,
     frames?:ReadonlyMap<string,JointFrame>,
     comparisonMode:"authored"|"legacy"|"animation-driven"="animation-driven",
-    groundSurface?:GroundContactSurface){
+    groundSurface?:GroundContactSurface,
+    private readonly terrainReview=false){
     this.comparisonMode=comparisonMode;
     this.actorRoot=character.root;
     this.initialPosition=this.actorRoot.position.clone();
@@ -162,7 +163,9 @@ export class StudioLocomotionPlayback {
       metadata:activeContact?.metadata,samples:observations,
     });
     const planted=commands.some(command=>command.anchor&&command.weight>1e-5);
-    if(this.comparisonMode==="authored"||
+    if(this.comparisonMode==="animation-driven"&&stableIdle&&this.terrainReview){
+      this.contactMetrics=this.contacts.applyStaticIdleTerrain(dt);
+    }else if(this.comparisonMode==="authored"||
       (this.comparisonMode==="animation-driven"&&stableIdle)){
       // No grounding pass may alter valid flat-terrain authored idle.
       this.contacts.reset();
@@ -172,10 +175,12 @@ export class StudioLocomotionPlayback {
         sampledSoleFeet:this.contacts.status.sampledSoleFeet??0,
       };
     }else if(this.comparisonMode==="animation-driven"&&planted){
+      this.contacts.releaseStaticIdleTerrain();
       // Only independently validated source contacts may drive the new C5
       // presentation IK. The simulation root is never modified.
       this.contactMetrics=this.contacts.applyAnimationPlants(commands,dt);
     }else if(this.comparisonMode==="animation-driven"&&activeContact){
+      this.contacts.releaseStaticIdleTerrain();
       // Known phase but no supporting contact: genuine authored swing.
       this.contacts.reset();
       this.contactMetrics={
@@ -188,6 +193,7 @@ export class StudioLocomotionPlayback {
       // never a normal moving-gait or idle presentation fallback.
       this.contactMetrics=this.contacts.apply(dt,this.input.grounded,stableIdle);
     }else{
+      this.contacts.releaseStaticIdleTerrain();
       // Unknown contact evidence means authored FK, not perpetual reactive
       // hunting. Every source clip without trusted touchdown/toe-off data
       // must remain in its unmodified, explicitly documented fallback path.
