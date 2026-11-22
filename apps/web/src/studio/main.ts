@@ -151,7 +151,7 @@ host.innerHTML=String.raw`
             <select id="studio-upper-mode" aria-label="Upper-body pose">
               <option value="equipment">Legacy contact-safe stance (fallback)</option>
               <option value="off">Off (locomotion only)</option>
-              <option value="authored">Kevin authored combat stance (owner-loaded)</option>
+              <option value="authored">Kevin authored combat stance</option>
               <option value="cast-one">One-hand spell preparation (procedural)</option>
               <option value="cast-two">Two-hand spell preparation (procedural)</option>
               <option value="throw-stone">Stone throw-ready (procedural)</option>
@@ -159,12 +159,12 @@ host.innerHTML=String.raw`
             </select>
             <label class="studio-field-label" for="studio-private-upper-clip">Kevin authored combat/preparation clip</label>
             <select id="studio-private-upper-clip" aria-label="Private Kevin authored upper-body clip">
-              <option value="">No authored clip loaded — contact-safe fallback</option>
+              <option value="">No Kevin combat clip available — legacy fallback</option>
             </select>
-            <label class="studio-field-label" for="studio-owner-c64-file">Load private Kevin canonical clips (local files only)</label>
+            <label class="studio-field-label" for="studio-owner-c64-file">Optional: import locally baked Kevin animation clips</label>
             <input id="studio-owner-c64-file" type="file" multiple
               accept=".json,application/json" aria-label="Import locally baked Kevin clips" />
-            <output id="studio-owner-c64-status" aria-live="polite">Kevin licensed source curves are not bundled. Select private *.clip.json output from the offline baker; files stay in this browser tab.</output>
+            <output id="studio-owner-c64-status" aria-live="polite">When game-integrated clips are available, they load automatically. Optional local imports stay in this browser tab.</output>
             <label class="studio-field-label" for="studio-upper-weight">Torso / upper-body blend</label>
             <input id="studio-upper-weight" aria-label="Upper-body layer weight"
               type="range" min="0" max="1" step=".05" value="1" />
@@ -394,7 +394,7 @@ const ownerC64Files=element<HTMLInputElement>("#studio-owner-c64-file");
 const ownerC64Status=element<HTMLOutputElement>("#studio-owner-c64-status");
 function populateKevinC64Clips():void {
   const selected=privateUpperSelect.value;
-  privateUpperSelect.replaceChildren(new Option("No authored clip loaded — contact-safe fallback",""));
+  privateUpperSelect.replaceChildren(new Option("No Kevin combat clip available — legacy fallback",""));
   for(const [id,label] of availablePrivateC64HoldingPresets)
     privateUpperSelect.add(new Option(label,id));
   privateUpperSelect.value=selected&&availablePrivateC64HoldingPresets.some(p=>
