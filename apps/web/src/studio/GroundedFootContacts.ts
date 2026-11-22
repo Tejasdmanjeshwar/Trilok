@@ -428,7 +428,9 @@ export class GroundedFootContacts {
     // while the downhill foot is still beyond leg reach. This is bounded
     // presentation motion, not displacement of the authoritative root.
     if(staticIdlePass&&Math.abs(this.pelvisHeight-pelvisTarget)>.003){
-      for(const chain of this.chains)chain.planted=false;
+      for(const chain of this.chains){
+        chain.planted=false;chain.blend=0;chain.staticBlend=0;
+      }
       this.metrics={plantedFeet:0,maxAnchorSlipMeters:0,
         maxPenetrationMeters:0,unreachableFeet:0,
         pelvisOffsetMeters:this.pelvisHeight,sampledSoleFeet:this.footSamples};
