@@ -315,23 +315,31 @@ export function createStudioViewport(
     animation.setPoseLayers(layers);
     sword?.update();shield?.update();
   }
+  /** Rebuild from the current source-owned C5 pose; never keep a previously
+   * corrected rendering pose or drop the user's animation clock on edit. */
+  function rebuildActiveAnimation():boolean {
+    const selected=animationId;
+    if(!selected)return false;
+    const state=animation?.state;
+    enterAnimation(selected);
+    if(state){
+      animation?.setSpeed(state.speed);
+      animation?.setLoop(state.loop);
+      animation?.seek(state.timeSeconds);
+      animation?.setPlaying(state.playing);
+    }
+    emitAnimation();
+    return true;
+  }
   function setUpperBodyMode(mode:StudioUpperBodyMode):void {
     if(!["off","equipment","cast-one","cast-two","throw-stone","throw-spear"].includes(mode))
       throw new Error("Unknown Studio upper-body mode");
     if(mode!=="equipment"&&mode!=="off"&&equipment!=="none")
       throw new Error("Remove equipped weapon before choosing free-hand preparation");
-    const state=animation?.state;
-    const selected=animationId;
+    const previous=upperMode;
     upperMode=mode;
-    if(selected){
-      enterAnimation(selected);
-      if(state){
-        animation?.setSpeed(state.speed);
-        animation?.setLoop(state.loop);
-        animation?.seek(state.timeSeconds);
-        animation?.setPlaying(state.playing);
-      }
-    }
+    try{rebuildActiveAnimation();}
+    catch(error){upperMode=previous;throw error;}
   }
   function setUpperBodyWeight(weight:number):void {
     if(!Number.isFinite(weight)||weight<0||weight>1)
@@ -463,6 +471,12 @@ export function createStudioViewport(
         try{
           const accepted=preview.acceptWorkerPartial(draw,result);
           if(accepted){
+            // The validated worker result becomes the next source-authored
+            // upper-body snapshot; no corrected previous frame is reused.
+            if(animation&&upperMode==="equipment"){
+              capturedUpper=preview.captureUpperBodyPose();
+              applyUpperBodyLayers();
+            }
             refreshSword();
             onEditError("");
           }else{
@@ -545,13 +559,11 @@ export function createStudioViewport(
     updateMarkers();emitAnimation();
   }
   function setShieldStance(stance:ShieldStance):void{
-    stopAnimation();
     posePreview?.setShieldStance(stance);
-    if(isSwordShieldEquipment(equipment))refreshSword();
+    if(!rebuildActiveAnimation()&&isSwordShieldEquipment(equipment))refreshSword();
     updateMarkers();
   }
   function setArcheryState(state:ArcheryState):void{
-    stopAnimation();
     cancelBowWorker();
     archeryState=state;
     if(state==="partial"&&isBowEquipment(equipment)&&posePreview){
@@ -561,7 +573,7 @@ export function createStudioViewport(
     }
     try{
       posePreview?.setArcheryState(state);
-      if(isBowEquipment(equipment))refreshSword();
+      if(!rebuildActiveAnimation()&&isBowEquipment(equipment))refreshSword();
     }catch(error){
       clearSword();
       reportGripFailure(error);
@@ -570,7 +582,6 @@ export function createStudioViewport(
     updateMarkers();
   }
   function setArcheryDraw(value:number):void{
-    stopAnimation();
     if(!Number.isFinite(value)||value<0||value>1)
       throw new Error("Invalid archery draw");
     if(archeryDraw===value)return;
@@ -592,7 +603,6 @@ export function createStudioViewport(
     updateMarkers();
   }
   function setBowProfile(profile:BowProfile):void{
-    stopAnimation();
     if(profile!=="simple"&&profile!=="recurve")throw new Error("Unknown bow profile");
     bowProfile=profile;
     if(isBowEquipment(equipment))refreshSword();
