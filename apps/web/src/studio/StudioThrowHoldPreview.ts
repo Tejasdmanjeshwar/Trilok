@@ -92,7 +92,73 @@ export class StudioThrowHoldPreview {
     const center=palm.clone().addScaledVector(along,
       kind==="stone"?.008:kind==="boomerang"?.005:.025)
       .addScaledVector(normal,kind==="stone"?.008:.009);
-    const placement=new THREE.Matrix4().compose(center,orientation,
+    // Bounded one-time fit against the CURRENT skinned Kevin hand, never
+    // an animation-frame teleport. Preserve the authored wrist/shoulder,
+    // prop's rigid local orientation, and a single palm-relative socket offset.
+    // Small hand-sized search only: an obviously ungraspable pose is reported
+    // by measureSkinnedGrip, not hidden by shifting the actor or enlarging it.
+    const sampleRegions=sourceHandSamples(model,hand,24);
+    const mesh=model.human.mesh;
+    mesh.updateWorldMatrix(true,false);
+    const pads=new Map<string,THREE.Vector3[]>();
+    for(const region of ["thumb","index","middle","ring","little"]){
+      pads.set(region,(sampleRegions.get(region as
+        "thumb"|"index"|"middle"|"ring"|"little")??[]).map(i=>
+        mesh.getVertexPosition(i,new THREE.Vector3()).applyMatrix4(mesh.matrixWorld)));
+    }
+    const invRotation=orientation.clone().invert();
+    const surface=(point:THREE.Vector3):number=>{
+      if(kind==="stone")return point.length()-this.radiusMeters;
+      if(kind==="boomerang"){
+        let minimum=Infinity;
+        for(const side of [-1,1]){
+          const angle=side*.65,dx=-Math.sin(angle),dy=Math.cos(angle);
+          const alongArm=THREE.MathUtils.clamp(point.x*dx+point.y*dy,0,.22);
+          minimum=Math.min(minimum,Math.hypot(point.x-dx*alongArm,
+            point.y-dy*alongArm,point.z)-this.radiusMeters);
+        }
+        return minimum;
+      }
+      return signedFiniteCylinderDistance(point.x,point.y,point.z,
+        this.radiusMeters,this.shaftGripLengthMeters);
+    };
+    const score=(point:THREE.Vector3):number=>{
+      const local=new THREE.Vector3();
+      let value=0,support=0;
+      for(const [digit,positions] of pads){
+        let nearest=Infinity,penetration=0;
+        for(const skin of positions){
+          local.copy(skin).sub(point).applyQuaternion(invRotation).divideScalar(scale);
+          const signed=surface(local)*scale;
+          nearest=Math.min(nearest,Math.abs(signed));
+          penetration=Math.max(penetration,-signed);
+        }
+        if(nearest<.008)support++;
+        const weight=digit==="thumb"||digit==="index"?2:1;
+        value+=weight*Math.min(.035,nearest)**2+
+          6*Math.max(0,penetration-.0015)**2;
+      }
+      // A high contact count is physically preferable to a one-point touch.
+      return value+Math.max(0,3-support)*.00004;
+    };
+    let fitted=center.clone(),best=score(fitted);
+    for(const step of [.008,.003]){
+      const origin=fitted.clone();
+      for(const x of [-2,-1,0,1,2])
+        for(const y of [-1,0,1])
+          for(const z of [-2,-1,0,1,2]){
+            const proposed=origin.clone()
+              .addScaledVector(sideways,x*step)
+              .addScaledVector(along,y*step)
+              .addScaledVector(normal,z*step);
+            // Do not let fitting accumulate arbitrary movement from the
+            // anatomical center. Max offset is under 22 mm in any direction.
+            if(proposed.distanceTo(center)>.022)continue;
+            const candidate=score(proposed);
+            if(candidate+1e-12<best){best=candidate;fitted=proposed;}
+          }
+    }
+    const placement=new THREE.Matrix4().compose(fitted,orientation,
       new THREE.Vector3(scale,scale,scale));
     this.socketOffset=spike.character.socketWorld(this.socketId)
       .invert().multiply(placement);
