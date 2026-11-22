@@ -1,5 +1,6 @@
 import {describe,expect,it} from "vitest";
 import {existsSync,readFileSync,readdirSync} from "node:fs";
+import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
 
 /** Non-secret CI coverage for private licensed-bake integration. Actual
@@ -40,20 +41,44 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
   });
   it("validates complete game-integrated combat inventory whenever baked assets exist",()=>{
     const dir="assets/animations/studio-v1/kevin/c64";
-    if(!existsSync(dir))return;
+    expect(existsSync(dir)).toBe(true);
     const expected=catalog.packs.flatMap(p=>p.selectedMaleClips.filter(
       c=>c.stage==="C6.4").map(c=>c.id)).sort();
     const actual=readdirSync(dir).filter(f=>f.endsWith(".clip.json"))
       .map(f=>f.slice(0,-".clip.json".length)).sort();
     expect(actual).toEqual(expected);
-    for(const id of actual){
+    const manifest=JSON.parse(readFileSync(dir+"/manifest.json","utf8"));
+    expect(manifest.sourcePackCount).toBe(4);
+    expect(manifest.mappedJointCount).toBe(49);
+    expect(manifest.distinctSourceRetargetProfiles).toBe(2);
+    expect(manifest.distribution).toBe("game-integrated-canonical-motion-resources");
+    expect(manifest.browserDistributionApproved).toBe(true);
+    expect(manifest.standaloneClipExportAllowed).toBe(false);
+    const hash=(path:string)=>createHash("sha256").update(
+      readFileSync(path)).digest("hex");
+    const records=manifest.families.flatMap((family:{
+      pack:string;archiveSha256:string;profile:string;profileSha256:string;
+      entries:{id:string;bakeSha256:string;sourceSha256:string;keyCount:number}[];
+    })=>{
+      expect(catalog.packs.find(p=>p.id===family.pack)?.archiveSha256)
+        .toBe(family.archiveSha256);
+      expect(hash(dir+"/"+family.profile)).toBe(family.profileSha256);
+      return family.entries;
+    });
+    expect(records.map((x:{id:string})=>x.id).sort()).toEqual(expected);
+    for(const record of records){
+      const id=record.id;
+      expect(hash(dir+"/"+id+".clip.json")).toBe(record.bakeSha256);
       const clip=JSON.parse(readFileSync(dir+"/"+id+".clip.json","utf8"));
       expect(clip.id).toBe(id);
       expect(clip.source.creator).toBe("kevin-iglesias");
+      expect(clip.source.sha256).toBe(record.sourceSha256);
       expect(clip.rootMotion).toBe("locked");
       expect(clip.tracks.every((t:{channel:string})=>
         t.channel==="rotation")).toBe(true);
       expect(clip.tracks).toHaveLength(49);
+      expect(clip.tracks.every((t:{values:unknown[]})=>
+        t.values.length===record.keyCount)).toBe(true);
     }
   });
   it("keeps authored equipment defaults source-identified and handedness-safe",()=>{
