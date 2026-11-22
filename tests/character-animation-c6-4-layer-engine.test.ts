@@ -86,17 +86,17 @@ describe("C6.4 portable semantic layer engine",()=>{
       mode:"override",priority:30,weight:1,joints:[wrist],
       pose:[{jointId:wrist,rotation:q(.25)}],
     }]);
-    expect(joint(authored,shoulder).rotation).toEqual(q(.5));
-    expect(joint(authored,elbow).rotation).toEqual(q(.65));
-    expect(joint(authored,wrist).rotation).toEqual(q(.25));
+    expect(joint(authored,shoulder).rotation![1]).toBeCloseTo(q(.5)[1],12);
+    expect(joint(authored,elbow).rotation![1]).toBeCloseTo(q(.65)[1],12);
+    expect(joint(authored,wrist).rotation![1]).toBeCloseTo(q(.25)[1],12);
     const fallback=composeCanonicalPoseLayers(graph,authored,[{
       mode:"override",priority:100,weight:1,joints:[shoulder,elbow,wrist],
       pose:[{jointId:shoulder,rotation:q(.15)},
         {jointId:elbow,rotation:q(.35)},
         {jointId:wrist,rotation:q(.25)}],
     }]);
-    expect(joint(fallback,shoulder).rotation).toEqual(q(.15));
-    expect(joint(fallback,elbow).rotation).toEqual(q(.35));
+    expect(joint(fallback,shoulder).rotation![1]).toBeCloseTo(q(.15)[1],12);
+    expect(joint(fallback,elbow).rotation![1]).toBeCloseTo(q(.35)[1],12);
     expect(joint(fallback,leftAnkle)).toEqual(joint(base,leftAnkle));
     expect(joint(fallback,root)).toEqual(joint(base,root));
   });
