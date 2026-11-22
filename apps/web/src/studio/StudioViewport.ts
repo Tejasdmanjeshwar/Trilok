@@ -306,6 +306,13 @@ export function createStudioViewport(
           pose:capturedUpper.filter(p=>torso.includes(p.jointId))});
         layers.push({mode:"override",weight:1,priority:20,joints:arms,
           pose:capturedUpper.filter(p=>arms.includes(p.jointId))});
+        // The C5 bow solver counter-rotates neck/head against its aiming
+        // torso. Preserve that authored gaze along with its two grips.
+        if(isBowEquipment(equipment)){
+          const gaze=canonicalBodyMask(graph,"neck-head");
+          layers.push({mode:"override",weight:1,priority:30,joints:gaze,
+            pose:capturedUpper.filter(p=>gaze.includes(p.jointId))});
+        }
       }else{
         const mask=canonicalBodyMask(graph,"upper-body");
         layers.push({mode:"override",weight:visibleUpperWeight,priority:10,joints:mask,
@@ -539,7 +546,9 @@ export function createStudioViewport(
       "bow-left","bow-right"].includes(hand))throw new Error("Unknown equipment choice");
     cancelBowWorker();
     equipment=hand;
-    if(hand!=="none"&&upperMode!=="off")upperMode="equipment";
+    // Explicit equipment selection must reveal the actual C5 grip, even
+    // if a previous free-hand or locomotion-only layer mode was active.
+    if(hand!=="none")upperMode="equipment";
     try{
       if(currentAnimation){
         enterAnimation(currentAnimation);
