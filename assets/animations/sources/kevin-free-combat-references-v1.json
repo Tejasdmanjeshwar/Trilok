@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 1,
+  "kind": "licensed-source-reference",
+  "status": "owner-uploaded-source-reference-only",
+  "exposedToBrowser": false,
+  "sourceLicense": "Standard Unity Asset Store EULA per included publisher PDF; commercial use allowed; independent resale prohibited",
+  "sourceRightsNotice": "Archive, FBX data, source curve keyframes and baked derivatives are not included. Browser-delivered editable/extractable curves require a separate redistribution rights determination.",
+  "ingestPolicy": "Future C6.4/C6.5 developer-only ingest must validate each archive SHA, FBX 7300/7700, rest rig and sex-specific binds, C5 contact correctness, source provenance and visual quality before registering any playable clip.",
+  "dedupePolicy": "Several Archer/Throwing/Spellcasting running clips and shared source models have byte-identical FBX data. Compare per-FBX SHA-256 before any derived bake; deduplicate by source identity, not filename.",
+  "packs": [
+    {
+      "id": "kevin-free-melee-2",
+      "name": "Human Melee Animations FREE",
+      "sourceUrl": "https://kevdev.itch.io/human-melee-animatons-free",
+      "originalArchive": "Human Melee Animations FREE.zip",
+      "archiveSha256": "bcd47d323e40419d4dda188d51bd5d91021e6ca42d8dc0c30f1e5053401244f5",
+      "archiveBytes": 13524662,
+      "documentedAnimationFiles": 94,
+      "archiveFbxFiles": 102,
+      "animationFbxVersions": [
+        7700
+      ],
+      "selectedMaleClips": [
+        {
+          "id": "melee-combat-idle-1h",
+          "sourceFile": "Animations/Male/Combat/1H/HumanM@CombatIdle1H01.fbx",
+          "stage": "C6.4",
+          "role": "single-hand combat ready"
+        },
+        {
+          "id": "melee-combat-idle-2h",
+          "sourceFile": "Animations/Male/Combat/2H/HumanM@CombatIdle2H01.fbx",
+          "stage": "C6.4",
+          "role": "two-handed combat ready"
+        },
+        {
+          "id": "melee-combat-idle-polearm",
+          "sourceFile": "Animations/Male/Combat/Polearm/HumanM@CombatIdlePolearm01.fbx",
+          "stage": "C6.4",
+          "role": "staff/spear ready"
+        },
+        {
+          "id": "melee-weapon-hold-2h",
+          "sourceFile": "Animations/Masked Poses/HumanM@WeaponHold2H01.fbx",
+          "stage": "C6.4",
+          "role": "two-handed grip overlay"
+        },
+        {
+          "id": "melee-weapon-hold-polearm",
+          "sourceFile": "Animations/Masked Poses/HumanM@WeaponHoldPolearm01.fbx",
+          "stage": "C6.4",
+          "role": "polearm grip overlay"
+        },
+        {
+          "id": "melee-shoulder-carry-01",
+          "sourceFile": "Animations/Masked Poses/HumanM@ObjectGripShoulder01_R.fbx",
+          "stage": "C6.4",
+          "role": "shoulder carry overlay"
+        },
+        {
+          "id": "melee-shoulder-carry-02",
+          "sourceFile": "Animations/Masked Poses/HumanM@ObjectGripShoulder02_R.fbx",
+          "stage": "C6.4",
+          "role": "alternate shoulder carry overlay"
+        },
+        {
+          "id": "melee-attack-1h-right",
+          "sourceFile": "Animations/Male/Combat/1H/HumanM@Attack1H01_R.fbx",
+          "stage": "C6.5",
+          "role": "one-handed melee animation"
+        },
+        {
+          "id": "melee-attack-shield",
+          "sourceFile": "Animations/Male/Combat/Shield/HumanM@AttackShield01.fbx",
+          "stage": "C6.5",
+          "role": "shield strike"
+        }
+      ]
+    },
+    {
+      "id": "kevin-free-archer-2",
+      "name": "Human Archer Animations FREE",
+      "sourceUrl": "https://kevdev.itch.io/human-archer-animations-free",
+      "originalArchive": "Human Archer Animations FREE.zip",
+      "archiveSha256": "87565026f3a3b0aa8aeaadbcc155533ee58d927f5c443a6b2a11f396a461c904",
+      "archiveBytes": 17054887,
+      "documentedAnimationFiles": 136,
+      "archiveFbxFiles": 142,
+      "animationFbxVersions": [
+        7300
+      ],
+      "selectedMaleClips": [
+        {
+          "id": "archer-bow-idle-01",
+          "sourceFile": "Animations/Male/Combat/Bow/HumanM@BowIdle01.fbx",
+          "stage": "C6.4",
+          "role": "bow ready idle"
+        },
+        {
+          "id": "archer-bow-idle-02",
+          "sourceFile": "Animations/Male/Combat/Bow/HumanM@BowIdle02.fbx",
+          "stage": "C6.4",
+          "role": "alternative bow ready idle"
+        },
+        {
+          "id": "archer-bow-shot-hold",
+          "sourceFile": "Animations/Male/Combat/Bow/HumanM@BowShot01 - Hold.fbx",
+          "stage": "C6.4",
+          "role": "drawn bow aim hold"
+        },
+        {
+          "id": "archer-bow-shot-load",
+          "sourceFile": "Animations/Male/Combat/Bow/HumanM@BowShot01 - Load.fbx",
+          "stage": "C6.5",
+          "role": "bow draw/load transition"
+        },
+        {
+          "id": "archer-bow-shot-release",
+          "sourceFile": "Animations/Male/Combat/Bow/HumanM@BowShot01 - Release.fbx",
+          "stage": "C6.5",
+          "role": "bow release animation"
+        }
+      ]
+    },
+    {
+      "id": "kevin-free-spellcasting-2",
+      "name": "Human Spellcasting Animations FREE",
+      "sourceUrl": "https://kevdev.itch.io/human-spellcasting-animations-free",
+      "originalArchive": "Human Spellcasting Animations FREE.zip",
+      "archiveSha256": "974918920b0276f94e0c750fde5aeb8ea2aca2e2051a77f553289f85d8770a95",
+      "archiveBytes": 15922502,
+      "documentedAnimationFiles": 90,
+      "archiveFbxFiles": 102,
+      "animationFbxVersions": [
+        7300
+      ],
+      "selectedMaleClips": [
+        {
+          "id": "spellcasting-enter",
+          "sourceFile": "Human Spellcasting Animations FREE/Animations/Male/Combat/Spellcasting/HumanM@CastingEnter01.fbx",
+          "stage": "C6.4",
+          "role": "enter casting stance"
+        },
+        {
+          "id": "spellcasting-idle",
+          "sourceFile": "Human Spellcasting Animations FREE/Animations/Male/Combat/Spellcasting/HumanM@CastingIdle01.fbx",
+          "stage": "C6.4",
+          "role": "casting-ready idle overlay"
+        },
+        {
+          "id": "spellcasting-exit",
+          "sourceFile": "Human Spellcasting Animations FREE/Animations/Male/Combat/Spellcasting/HumanM@CastingExit01.fbx",
+          "stage": "C6.4",
+          "role": "exit casting stance"
+        },
+        {
+          "id": "spellcasting-book-right",
+          "sourceFile": "Human Spellcasting Animations FREE/Animations/Masked Poses/HumanM@ObjectBook01_R.fbx",
+          "stage": "C6.4",
+          "role": "held book pose"
+        },
+        {
+          "id": "spellcasting-directional-right-load",
+          "sourceFile": "Human Spellcasting Animations FREE/Animations/Male/Combat/Spellcasting/MagicAttacks/Directional/HumanM@MagicAttackDirect1H01_R - Load.fbx",
+          "stage": "C6.4",
+          "role": "charged right-hand spell pose candidate"
+        },
+        {
+          "id": "spellcasting-two-hand-load",
+          "sourceFile": "Human Spellcasting Animations FREE/Animations/Male/Combat/Spellcasting/MagicAttacks/Directional/HumanM@MagicAttackDirect2H01 - Load.fbx",
+          "stage": "C6.4",
+          "role": "charged two-handed spell pose candidate"
+        },
+        {
+          "id": "spellcasting-call-left-load",
+          "sourceFile": "Human Spellcasting Animations FREE/Animations/Male/Combat/Spellcasting/MagicAttacks/Call/HumanM@MagicAttackCall1H01_L - Load.fbx",
+          "stage": "C6.4",
+          "role": "call spell preparation pose candidate"
+        },
+        {
+          "id": "spellcasting-omni-load",
+          "sourceFile": "Human Spellcasting Animations FREE/Animations/Male/Combat/Spellcasting/MagicAttacks/Omnidirectional/HumanM@MagicAttackOmni01 - Load.fbx",
+          "stage": "C6.4",
+          "role": "area spell preparation pose candidate"
+        },
+        {
+          "id": "spellcasting-directional-right-cast",
+          "sourceFile": "Human Spellcasting Animations FREE/Animations/Male/Combat/Spellcasting/MagicAttacks/Directional/HumanM@MagicAttackDirect1H01_R - Cast.fbx",
+          "stage": "C6.5",
+          "role": "directional right-hand spell execution"
+        }
+      ]
+    },
+    {
+      "id": "kevin-free-throwing-2",
+      "name": "Human Throwing Animations FREE",
+      "sourceUrl": "https://kevdev.itch.io/human-throwing-animations-free",
+      "originalArchive": "Human Throwing Animations FREE.zip",
+      "archiveSha256": "0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf",
+      "archiveBytes": 14543364,
+      "documentedAnimationFiles": 103,
+      "archiveFbxFiles": 110,
+      "animationFbxVersions": [
+        7300
+      ],
+      "selectedMaleClips": [
+        {
+          "id": "throwing-combat-idle",
+          "sourceFile": "Animations/Male/Combat/HumanM@CombatIdle01.fbx",
+          "stage": "C6.4",
+          "role": "throw-ready idle"
+        },
+        {
+          "id": "throwing-spear-hold",
+          "sourceFile": "Animations/Male/Combat/Thrown/Weapon/Spear/HumanM@ThrowSpear01_R - Hold.fbx",
+          "stage": "C6.4",
+          "role": "right-handed spear throw wind-up hold"
+        },
+        {
+          "id": "throwing-weapon-hold",
+          "sourceFile": "Animations/Male/Combat/Thrown/Weapon/HumanM@ThrowWeapon01_R - Hold.fbx",
+          "stage": "C6.4",
+          "role": "right-handed thrown-weapon hold"
+        },
+        {
+          "id": "throwing-boomerang-hold",
+          "sourceFile": "Animations/Male/Combat/Thrown/Boomerang/HumanM@ThrowBoomerang01_R - Hold.fbx",
+          "stage": "C6.4",
+          "role": "right-handed boomerang hold"
+        },
+        {
+          "id": "throwing-ball-hold",
+          "sourceFile": "Animations/Male/Combat/Thrown/Ball/HumanM@ThrowBall01_R - Hold.fbx",
+          "stage": "C6.4",
+          "role": "right-handed stone/ball hold"
+        },
+        {
+          "id": "throwing-spear-release",
+          "sourceFile": "Animations/Male/Combat/Thrown/Weapon/Spear/HumanM@ThrowSpear01_R.fbx",
+          "stage": "C6.5",
+          "role": "spear throw action"
+        },
+        {
+          "id": "throwing-weapon-release",
+          "sourceFile": "Animations/Male/Combat/Thrown/Weapon/HumanM@ThrowWeapon01_R.fbx",
+          "stage": "C6.5",
+          "role": "small weapon throw action"
+        }
+      ]
+    }
+  ]
+}
