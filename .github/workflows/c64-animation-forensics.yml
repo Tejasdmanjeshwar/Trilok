@@ -2,11 +2,6 @@ name: C6.4 Rendered Animation Forensics
 
 # PR evidence is diagnostic, not a C6.4 acceptance gate. Owner approval is separate.
 on:
-  pull_request:
-    paths:
-      - 'apps/web/src/studio/**'
-      - 'e2e/studio-c64-forensics.spec.ts'
-      - '.github/workflows/c64-animation-forensics.yml'
   workflow_dispatch:
     inputs:
       full_morphology:
@@ -18,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: c64-rendered-forensics-${{ github.event.pull_request.number || github.ref }}
+  group: c64-rendered-forensics-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
