@@ -482,8 +482,8 @@ export class GroundedFootContacts {
         const distance=toTarget.length();
         // A strictly unreachable ankle goal is not an excuse to invert a
         // nearly straight knee; find the closest safe C5 configuration.
-        const maxReach=upper+lower-1e-4;
-        const minDistance=Math.abs(upper-lower)+1e-4;
+        const maxReach=upper+lower-.002;
+        const minDistance=Math.abs(upper-lower)+.002;
         if(distance<1e-8){kneeReachable=false;break;}
         if(distance>maxReach||distance<minDistance)
           target.copy(currentHip).addScaledVector(toTarget,
