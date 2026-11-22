@@ -6,9 +6,9 @@
  * node scripts/bake-c64-kevin.mjs --archive-dir "/private/Kevin FREE" \
  *   --output "/private/c64-bakes" --write
  *
- * Never run this baker as part of a public Vite build. Output consists of
- * licensed motion curves, intended for owner-only visual verification until
- * distribution/export rights and game-integrated publishing are confirmed.
+ * Never run this baker as part of a Vite browser build. Source archives remain
+ * local developer inputs; --game-integrated writes only C1 canonical gameplay
+ * motion resources, matching the approved Kevin Basic Motions release model.
  */
 import * as THREE from "three";
 import {FBXLoader} from "three/addons/loaders/FBXLoader.js";
@@ -34,14 +34,19 @@ function flag(name){
 const archiveDir=await realpath(flag("--archive-dir"));
 const destination=flag("--output");
 const write=process.argv.includes("--write");
-const protectedPaths=[
-  resolve(root,"assets"),resolve(root,"apps/web/public"),
-  resolve(root,"apps/web/dist"),resolve(root,"apps/web/src"),
-];
+const integrated=process.argv.includes("--game-integrated");
+const gameOutput=resolve(root,"assets/animations/studio-v1/kevin/c64");
 const isWithin=(file,parent)=>file===parent||file.startsWith(parent+sep);
-if(protectedPaths.some(p=>isWithin(destination,p))||isWithin(destination,root)&&
-   !isWithin(destination,resolve(root,".local")))
-  throw Error("Licensed Kevin output must stay in a private .local directory or outside the repository");
+const protectedPaths=[
+  resolve(root,"apps/web/public"),resolve(root,"apps/web/dist"),
+  resolve(root,"apps/web/src"),
+];
+if(integrated&&destination!==gameOutput)
+  throw Error("Game-integrated Kevin output must use the canonical c64 motion path");
+if(!integrated&&(isWithin(destination,resolve(root,"assets"))||
+    isWithin(destination,root)&&!isWithin(destination,resolve(root,".local")))||
+   protectedPaths.some(p=>isWithin(destination,p)))
+  throw Error("Invalid Kevin combat animation output directory");
 if(isWithin(archiveDir,resolve(root,"apps/web")))
   throw Error("Private archives cannot be placed under the browser source/build tree");
 const catalog=JSON.parse(await readFile(resolve(root,
@@ -274,8 +279,11 @@ try {
     }
     files["manifest.json"]=JSON.stringify({
       schemaVersion:1,kind:"private-c64-kevin-holding-bake",
-      license:"Unity Asset Store EULA",browserDistributionApproved:false,
-      privateSourceOnly:true,sourcePackCount:families.length,
+      license:"Unity Asset Store EULA",
+      distribution:integrated?"game-integrated-canonical-motion-resources":
+        "private-developer-source-review",
+      browserDistributionApproved:integrated,privateSourceOnly:!integrated,
+      standaloneClipExportAllowed:false,sourcePackCount:families.length,
       mappedJointCount:49,calibrationSha256,
       distinctSourceRetargetProfiles:calibratedFamilies.size,
       families:manifests,
@@ -292,7 +300,7 @@ try {
     console.log(JSON.stringify({
       result:write?"PRIVATE_BAKE_WRITTEN":"PRIVATE_BAKE_VERIFIED",
       packs:families.length,clips:manifests.flatMap(x=>x.entries.map(e=>e.id)),
-      output:destination,gameplayRootMoved:false,browserPublished:false,
+      output:destination,gameplayRootMoved:false,browserPublished:integrated,
     }));
   }finally{
     correctives.dispose();
