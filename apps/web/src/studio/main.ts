@@ -2,6 +2,7 @@ import {getBuildIdentity} from "../build-info";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,
   EXPERIMENTAL_KEVIN_C63_REVIEW} from "./StudioAnimationLibrary";
 import type {StudioAnimationState} from "./StudioViewport";
+import {availablePrivateC64HoldingPresets} from "./StudioPrivateC64Reference";
 import {availableStudioModules} from "./StudioAppearance";
 import "./studio.css";
 import {createStudioViewport} from "./StudioViewport";
@@ -150,11 +151,19 @@ host.innerHTML=String.raw`
             <select id="studio-upper-mode" aria-label="Upper-body pose">
               <option value="equipment">Equipped weapon ready stance</option>
               <option value="off">Off (locomotion only)</option>
+              ${availablePrivateC64HoldingPresets.length?
+                '<option value="authored">Private Kevin authored hold</option>':''}
               <option value="cast-one">One-hand spell preparation (procedural)</option>
               <option value="cast-two">Two-hand spell preparation (procedural)</option>
               <option value="throw-stone">Stone throw-ready (procedural)</option>
               <option value="throw-spear">Spear throw-ready (procedural, no prop)</option>
             </select>
+            ${availablePrivateC64HoldingPresets.length?String.raw`
+              <label class="studio-field-label" for="studio-private-upper-clip">Kevin authored source (local review only)</label>
+              <select id="studio-private-upper-clip" aria-label="Private Kevin authored upper-body clip">
+                <option value="">Choose an authored upper-body clip</option>
+              </select>
+              <p>Local development-only licensed source review; not part of public Studio or downloadable assets.</p>`:""}
             <label class="studio-field-label" for="studio-upper-weight">Torso / upper-body blend</label>
             <input id="studio-upper-weight" aria-label="Upper-body layer weight"
               type="range" min="0" max="1" step=".05" value="1" />
@@ -379,6 +388,32 @@ movementSpeed.addEventListener("input",()=>{
   }
 });
 const upperMode=element<HTMLSelectElement>("#studio-upper-mode");
+const privateUpperSelect=document.querySelector<HTMLSelectElement>("#studio-private-upper-clip");
+if(privateUpperSelect){
+  for(const [id,label] of availablePrivateC64HoldingPresets)
+    privateUpperSelect.add(new Option(label,id));
+  privateUpperSelect.addEventListener("change",()=>{
+    try{
+      const selected=availablePrivateC64HoldingPresets.find(x=>x[0]===privateUpperSelect.value);
+      if(selected){
+        swordSelect.value=selected[2];
+        swordSelect.dispatchEvent(new Event("change"));
+        if(!animationSelect.value){
+          animationSelect.value="locomotion-preview";
+          animationSelect.dispatchEvent(new Event("change"));
+        }
+        viewport.setPrivateUpperClip(selected[0]);
+        upperMode.value="authored";
+      }else{
+        viewport.setPrivateUpperClip(null);
+        upperMode.value="equipment";
+      }
+    }catch(error){
+      console.error("Private source holding pose unavailable",error);
+      privateUpperSelect.value="";
+    }
+  });
+}
 const upperWeight=element<HTMLInputElement>("#studio-upper-weight");
 const upperWeightValue=element<HTMLOutputElement>("#studio-upper-weight-value");
 upperMode.addEventListener("change",()=>{
