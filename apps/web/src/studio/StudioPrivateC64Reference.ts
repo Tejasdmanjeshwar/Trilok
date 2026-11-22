@@ -35,6 +35,23 @@ export const C64_HOLDING_PRESETS=Object.freeze([
   ["throwing-boomerang-hold","Boomerang prethrow hold — Kevin","none"],
   ["throwing-ball-hold","Stone/ball prethrow hold — Kevin","none"],
 ] as const);
+
+/** Default source-authored holding choices. A left-hand clip is never silently
+ * mirrored from a right-handed Kevin source: use the explicit C5 fallback
+ * until that handedness has its own validated calibration. */
+export const C64_DEFAULT_EQUIPMENT_CLIPS:Readonly<Record<string,string>>=Object.freeze({
+  right:"melee-combat-idle-1h",
+  "sword-shield-right":"melee-combat-idle-1h",
+  "longsword-right":"melee-combat-idle-2h",
+  "staff-right":"melee-combat-idle-polearm",
+  "bow-right":"archer-bow-idle-01",
+});
+export function preferredPrivateC64HoldingPreset(equipment:string):
+  (typeof C64_HOLDING_PRESETS)[number]|undefined {
+  const id=C64_DEFAULT_EQUIPMENT_CLIPS[equipment];
+  return availablePrivateC64HoldingPresets.find(p=>p[0]===id);
+}
+
 const CLIP_DIR="../../../../.local/kevin-c64/";
 export const availablePrivateC64HoldingPresets=PRIVATE_C64_REVIEW?
   C64_HOLDING_PRESETS.filter(([id])=>!!privateClips[CLIP_DIR+id+".clip.json"]):[];
