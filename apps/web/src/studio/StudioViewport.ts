@@ -29,6 +29,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
 import {StudioPerformance} from "./StudioPerformance";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
+import {createStudioTerrainSurface,studioTerrainMode} from "./StudioTerrainTestSurface";
 import type {TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
@@ -198,6 +199,9 @@ export function createStudioViewport(
   let expression:StudioExpression="neutral";
   let posePreview:StudioPosePreview|undefined;
   const groundMetricsRequested=new URLSearchParams(location.search).has("c63-ground-metrics");
+  const terrainParameter=new URLSearchParams(location.search).get("c63-terrain");
+  const terrainMode=studioTerrainMode(terrainParameter);
+  const terrainSurface=createStudioTerrainSurface(terrainMode);
   let animation:StudioAnimationPlayback|StudioLocomotionPlayback|undefined;
   let previewMovementSpeed=0;
   let previewMovementDirection:TravelDirection|"turn-left"|"turn-right"="forward";
@@ -267,7 +271,7 @@ export function createStudioViewport(
           const requested=new URLSearchParams(location.search).get("c63-contact-mode");
           return requested==="authored"||requested==="legacy"?requested:
             "animation-driven";
-        })());
+        })(),terrainSurface);
       animation.setMovement(...currentMovementComponents());
     }else{
       const clip=loadBakedStudioAnimation(source.id,active.human.spike.graph);
@@ -585,16 +589,32 @@ export function createStudioViewport(
   const rim=new THREE.DirectionalLight();
   key.position.set(3,5,4);fill.position.set(-3,2,2);rim.position.set(-2,4,-3);
   scene.add(ambient,key,fill,rim);
-  const ground=new THREE.Mesh(
-    new THREE.CircleGeometry(1.55,96),
-    new THREE.MeshBasicMaterial({color:0x0b1119,transparent:true,opacity:.23,depthWrite:false}));
-  ground.rotation.x=-Math.PI/2;ground.position.y=-.012;
+  // Review-only terrain mesh is generated from the SAME height function as
+  // skinned-foot queries; no invisible mismatch between support and rendering.
+  const terrainReview=terrainParameter!==null&&terrainMode!=="flat";
+  const groundGeometry:THREE.BufferGeometry=terrainReview?
+    new THREE.PlaneGeometry(3.1,3.1,96,96):new THREE.CircleGeometry(1.55,96);
+  if(terrainReview){
+    const points=groundGeometry.getAttribute("position");
+    for(let i=0;i<points.count;i++){
+      const x=points.getX(i),z=-points.getY(i);
+      points.setZ(i,terrainSurface.heightAt(x,z)??0);
+    }
+    points.needsUpdate=true;groundGeometry.computeVertexNormals();
+  }
+  const ground=new THREE.Mesh(groundGeometry,
+    new THREE.MeshStandardMaterial({color:terrainReview?0x627581:0x0b1119,
+      roughness:1,metalness:0,transparent:!terrainReview,
+      opacity:terrainReview?1:.23,depthWrite:terrainReview,
+      side:THREE.DoubleSide}));
+  ground.rotation.x=-Math.PI/2;ground.position.y=terrainReview?0:-.012;
   scene.add(ground);
   const orientation=new THREE.GridHelper(3.5,28,0x53616a,0x44515a);
   orientation.position.y=-.015;
   (orientation.material as THREE.Material).transparent=true;
   (orientation.material as THREE.Material).opacity=.16;
   scene.add(orientation);
+  if(terrainReview)orientation.visible=false;
   const target=()=>controls?.target.clone()??new THREE.Vector3(0,.95,0);
   const endMotion=()=>{transition=undefined;};
   function moveTo(position:THREE.Vector3,look:THREE.Vector3):void {
