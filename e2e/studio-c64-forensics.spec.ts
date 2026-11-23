@@ -23,6 +23,7 @@ type Snapshot={
   twoHandSourceGapMeters:number|null;
   twoHandContactErrorMeters:number|null;
   twoHandOrientationErrorDegrees:number|null;
+  twoHandBladeUpDot:number|null;
 };
 const groups={
   melee:["melee-combat-idle-1h","melee-combat-idle-2h",
@@ -117,6 +118,12 @@ function failures(sample:Snapshot,clip:string):string[]{
   if(["melee-combat-idle-2h","melee-combat-idle-polearm",
     "melee-weapon-hold-2h","melee-weapon-hold-polearm"].includes(clip)){
     if(sample.c5WholeArmFallback)issues.push("C5 whole-arm fallback displaced Kevin arms");
+    if(["melee-combat-idle-2h","melee-weapon-hold-2h"].includes(clip)&&
+      sample.sourceTimeSeconds===0&&
+      (sample.twoHandBladeUpDot===null||
+        !Number.isFinite(sample.twoHandBladeUpDot)||
+        sample.twoHandBladeUpDot<=0))
+      issues.push("source sword blade inverted relative to actor up");
     if(sample.twoHandSourceGapMeters===null||
       !Number.isFinite(sample.twoHandSourceGapMeters)||
       sample.twoHandContactErrorMeters===null||
