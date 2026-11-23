@@ -111,9 +111,12 @@ export class StudioPosePreview {
    * afterwards, so this temporary FK calibration never replaces authored arms.
    * The existing C5 finger contact profiles are reused rather than inventing
    * a parallel hand rig. */
-  captureThrowingFingerContact(hand:"left"|"right"):readonly SampledJointV1[] {
+  captureThrowingFingerContact(hand:"left"|"right",flexionFactor=1):readonly SampledJointV1[] {
+    if(!Number.isFinite(flexionFactor)||flexionFactor<.3||flexionFactor>1)
+      throw new Error("Invalid C5 throwing finger flexion factor");
     const commands=handContactTargets(this.model.human.spike.graph,hand,
-      "sword-handle",this.spreads[hand]);
+      "sword-handle",this.spreads[hand]).map(command=>
+      command.motion==="flexion"?{...command,radians:command.radians*flexionFactor}:command);
     this.fk.apply(commands);
     this.model.human.spike.character.root.updateWorldMatrix(true,true);
     const ids=new Set(commands.map(x=>x.jointId));
