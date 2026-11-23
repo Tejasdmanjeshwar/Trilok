@@ -642,23 +642,18 @@ Outstanding: (1) apply the original helper transform in the correctly converted 
 This is an implementation correction, not a completion claim. The current preview is stale for these changes.
 
 
+
 ### Wrist-space attachment frame correction — 2026-11-23
 
-A second transform audit found that the previous source-helper conversion applied
-only the source-to-target anatomical frame rotation. That omitted the actual
-source-anatomical retargeted rest orientation of the C1 wrist. In the existing
-retargeter, that rest orientation is
+The source helper is expressed in the source wrist's local bind basis. The target
+helper must therefore be converted into the target wrist's local bind basis,
+using the exact rest-frame basis change from the checked-in retarget profile:
 
-`Qhand = Fsource * inverse(Ftarget) * QtargetRest`.
+\`Qlocal = inverse(QtargetRest) * Ftarget * inverse(Fsource) * QsourceRest\`.
 
-The prop helper must therefore be expressed relative to that *retargeted hand*
-frame, not merely the target bind quaternion. The runtime conversion now uses
-
-`QhelperLocal = inverse(Qhand) * (Ftarget * inverse(Fsource)) * QsourceRest * QhelperLocalSource`,
-
-and applies the same leading inverse-hand transform to the helper translation.
-The source/target anatomical frame quaternions are retained alongside the
-original FBX helper evidence. This removes the mismatch between the prop's
-wrist-local transform and the wrist orientation produced by Trilok's actual
-`source-anatomical` retarget path. Exact-head CI and rendered validation are
-still required; this correction is not visual acceptance.
+The resulting quaternion is applied to both the helper's local rotation and
+translation before composing it under the runtime C1 wrist. This is a bind-basis
+conversion, not a conversion through the animated world wrist pose. The
+source/target anatomical frame quaternions are recorded with the original FBX
+helper evidence. Exact-head CI and rendered validation remain required; this
+correction is not visual acceptance.
