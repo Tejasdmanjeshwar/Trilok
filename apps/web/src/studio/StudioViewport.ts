@@ -497,18 +497,43 @@ export function createStudioViewport(
       sword.calibrateSourceAuthoredContact();
       applyUpperBodyLayers();
     }
-    // Prepare the C5 finger closure once, then immediately restore Kevin's
-    // genuine arm pose. This prevents open, ungrasping skinned fingers and
-    // calibrates the rigid prop against the composed post-FK hand.
+    // Calibrate the finger-only C5 source contact ONE TIME per selected Kevin
+    // throw clip against the real posed MakeHuman digits and rigid prop.
+    // Search anatomical finger curl, not root offsets/whole-arm replacements
+    // or a moving weapon socket. The same accepted static overlay is then
+    // composed with every genuine authored frame.
     if(equipment==="none"&&id.startsWith("throwing-")&&id!=="throwing-combat-idle"&&posePreview){
-      throwingFingerContact=posePreview.captureThrowingFingerContact("right");
-      applyUpperBodyLayers();
-    }
-    // The selected authored pose must be sampled BEFORE calibrating a held
-    // throwing object's palm frame. enterAnimation() necessarily rebuilds
-    // equipment from the previous neutral/C5 contact pose first.
-    if(equipment==="none"&&id.startsWith("throwing-"))
+      let best:{factor:number;cost:number}|undefined;
+      for(const factor of [1,.85,.7,.55,.4]){
+        throwingFingerContact=posePreview.captureThrowingFingerContact("right",factor);
+        applyUpperBodyLayers();
+        refreshSword();
+        if(!throwingProp)continue;
+        const contact=throwingProp.measureSkinnedGrip(32);
+        const penetration=contact.maximumPenetrationMeters;
+        const supported=contact.supportedDigits;
+        const nearest=Object.values(contact.nearestByRegionMeters);
+        if(!Number.isFinite(penetration)||!nearest.every(Number.isFinite))
+          continue;
+        // Retain the strict 3mm intrusion and at least two actual supported
+        // digits. When no candidate passes, prefer the least-penetrating
+        // legal finger closure without misrepresenting it as accepted.
+        const cost=Math.max(0,penetration-.003)*10+
+          Math.max(0,2-supported)*.1+
+          nearest.reduce((sum,d)=>sum+Math.min(d,.03),0)*.01+
+          (1-factor)*.00001;
+        if(!best||cost<best.cost)best={factor,cost};
+        if(penetration<=.003&&supported>=2)break;
+      }
+      if(best){
+        throwingFingerContact=posePreview.captureThrowingFingerContact(
+          "right",best.factor);
+        applyUpperBodyLayers();
+      }
       refreshSword();
+    }else if(equipment==="none"&&id.startsWith("throwing-")){
+      refreshSword();
+    }
   }
   function setUpperBodyWeight(weight:number):void {
     if(!Number.isFinite(weight)||weight<0||weight>1)
