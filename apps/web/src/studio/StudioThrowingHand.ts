@@ -48,6 +48,14 @@ export const C64_THROWING_SOURCE_ATTACHMENT = Object.freeze({
     0.48693426895730874, 0.5111837616585204,
   ] as const),
   targetHandRestWorldQuaternion: Object.freeze([0, 0, 0, 1] as const),
+  sourceAnatomicalFrameWorld: Object.freeze([
+    0.5326222269466035, -0.4707391533925025,
+    0.44839945829927086, 0.5419004877490621,
+  ] as const),
+  targetAnatomicalFrameWorld: Object.freeze([
+    0.7374243556223247, 0.09298694489227081,
+    0.49952614799962153, 0.44500828675347315,
+  ] as const),
   frameConversion: Object.freeze([
     -0.11425249843591016, 0.32447444718251683,
     0.4678134190476082, 0.814133468594517,
