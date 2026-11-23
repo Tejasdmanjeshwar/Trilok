@@ -248,6 +248,7 @@ export function createStudioViewport(
   let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|undefined;
   let shield:StudioShieldPreview|undefined;
   let throwingProp:StudioThrowHoldPreview|undefined;
+  let throwingFingerContact:readonly SampledJointV1[]=[];
   let c64FallbackLastFrame=false;
   let c64FallbackFrames=0;
   const reportGripFailure=(error?:unknown,
@@ -365,6 +366,14 @@ export function createStudioViewport(
       }
       layers.push({mode:"override",priority:10,weight:visibleUpperWeight,
         joints:mask,pose:source.filter(p=>mask.includes(p.jointId))});
+      // Kevin drives the throwing shoulder, elbow, wrist and hand trajectory.
+      // Only the existing C5 digit channels are overlaid to actually wrap
+      // the bundled prop; no whole-arm procedural pose is substituted.
+      if(equipment==="none"&&throwingFingerContact.length){
+        layers.push({mode:"override",priority:30,weight:1,
+          joints:throwingFingerContact.map(p=>p.jointId),
+          pose:throwingFingerContact});
+      }
       if(equipment!=="none"&&capturedUpper.length){
         // The Kevin shoulder/elbow/forearm stays the primary authored source.
         // Contact-bearing wrist, palm and digits retain their C5 calibration.
@@ -450,6 +459,7 @@ export function createStudioViewport(
   function setPrivateUpperClip(id:string|null):void {
     if(id===null){
       privateUpperClipId=null;privateUpperSampler=undefined;
+      throwingFingerContact=[];
       upperClipTransition=undefined;
       privateUpperSeconds=0;lastPrivateFrameMs=undefined;
       if(upperMode==="authored")setUpperBodyMode("equipment");
@@ -462,6 +472,7 @@ export function createStudioViewport(
       Math.min(privateUpperDuration,privateUpperSeconds)));
     const clip=loadPrivateC64HoldingClip(id,active.human.spike.graph);
     privateUpperClipId=id;
+    throwingFingerContact=[];
     privateUpperSampler=createAnimationSampler(clip,active.human.spike.graph);
     upperClipTransition=previous?{from:previous,startedMs:performance.now()}:undefined;
     privateUpperDuration=clip.durationSeconds;
@@ -484,6 +495,13 @@ export function createStudioViewport(
       }]);
       posePreview.applyAnimationSamples(calibrated);
       sword.calibrateSourceAuthoredContact();
+      applyUpperBodyLayers();
+    }
+    // Prepare the C5 finger closure once, then immediately restore Kevin's
+    // genuine arm pose. This prevents open, ungrasping skinned fingers and
+    // calibrates the rigid prop against the composed post-FK hand.
+    if(equipment==="none"&&id.startsWith("throwing-")&&id!=="throwing-combat-idle"&&posePreview){
+      throwingFingerContact=posePreview.captureThrowingFingerContact("right");
       applyUpperBodyLayers();
     }
     // The selected authored pose must be sampled BEFORE calibrating a held
