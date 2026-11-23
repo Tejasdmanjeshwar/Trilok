@@ -1,7 +1,20 @@
 name: C6.4 Throwing Grip Chromium
 
-# Focused, owner-invoked rendered evidence. Manual-only per repository CI policy.
+# Run rendered acceptance automatically for relevant PR changes; retain manual dispatch.
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/c64-throwing-grip-chromium.yml'
+      - 'apps/web/src/studio/**'
+      - 'e2e/studio-c64-forensics.spec.ts'
+      - 'tests/character-animation-c6-4-throwing-hand.test.ts'
+      - 'assets/animations/studio-v1/kevin/c64/**'
+      - 'packages/character-core/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - 'apps/web/package.json'
   workflow_dispatch:
     inputs:
       full_morphology:
@@ -29,7 +42,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-      - name: Verify exact dispatched source identity
+      - name: Verify exact tested source identity
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           echo "Throwing grip source SHA: $GITHUB_SHA"
