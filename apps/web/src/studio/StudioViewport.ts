@@ -967,6 +967,14 @@ export function createStudioViewport(
         sword.sourceContactErrorMeters:null,
       twoHandOrientationErrorDegrees:sword instanceof StudioTwoHandPreview?
         sword.sourceOrientationErrorDegrees:null,
+      // The sword's +Y is its blade, not an interchangeable shaft endpoint.
+      // Inspect the actual rendered weapon rather than inferring orientation
+      // from wrist/hand distance alone (which missed an inverted sword).
+      twoHandBladeUpDot:sword instanceof StudioTwoHandPreview&&
+        sword.descriptor.kind==="longsword"?
+        new THREE.Vector3(0,1,0).transformDirection(sword.object.matrixWorld)
+          .dot(new THREE.Vector3(0,1,0).applyQuaternion(
+            spike.character.root.getWorldQuaternion(new THREE.Quaternion()))):null,
     };
     window.dispatchEvent(new CustomEvent("trilok:studio:c64-forensic-result",{detail:details}));
   };
