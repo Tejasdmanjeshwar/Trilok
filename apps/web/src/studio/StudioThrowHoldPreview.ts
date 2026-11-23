@@ -103,7 +103,9 @@ export class StudioThrowHoldPreview {
     // prop's rigid local orientation, and a single palm-relative socket offset.
     // Small hand-sized search only: an obviously ungraspable pose is reported
     // by measureSkinnedGrip, not hidden by shifting the actor or enlarging it.
-    const sampleRegions=sourceHandSamples(model,hand,24);
+    // Fit against the same 32 source-vertex samples as the final acceptance
+    // diagnostics; otherwise an unscored finger can penetrate the prop.
+    const sampleRegions=sourceHandSamples(model,hand,32);
     const mesh=model.human.mesh;
     mesh.updateWorldMatrix(true,false);
     const pads=new Map<string,THREE.Vector3[]>();
@@ -142,7 +144,9 @@ export class StudioThrowHoldPreview {
         if(nearest<.008)support++;
         const weight=digit==="thumb"||digit==="index"?2:1;
         value+=weight*Math.min(.035,nearest)**2+
-          6*Math.max(0,penetration-.0015)**2;
+          // Contact is never purchased by pushing a rigid prop into skin.
+          // The original contact-fit proxy underweighted deep intrusion.
+          24*Math.max(0,penetration-.001)**2;
       }
       // A high contact count is physically preferable to a one-point touch.
       return value+Math.max(0,3-support)*.00004;
