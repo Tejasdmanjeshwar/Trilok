@@ -70,6 +70,18 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).not.toContain("TRILOK_C63_IMAGE_BASE64");
         continue;
       }
+      if(path==="c64-throwing-grip-chromium.yml"){
+        // The narrow throwing-only screenshot matrix is explicitly invoked;
+        // never install/run Chromium on each PR push.
+        expect(source).toMatch(/workflow_dispatch:/);
+        expect(source).not.toMatch(/^  pull_request:/m);
+        expect(source).not.toMatch(/^  push:/m);
+        expect(source).toContain("C64_FORENSICS_THROWING_ONLY");
+        expect(source).toContain("e2e/studio-c64-forensics.spec.ts");
+        expect(source).toContain("actions/upload-artifact@v4");
+        expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
+        continue;
+      }
       if(path==="c64-animation-forensics.yml"){
         // The expensive 23-clip source-skinned review is a manual-only
         // diagnostic, exactly like C6.3 source-backed owner acceptance.

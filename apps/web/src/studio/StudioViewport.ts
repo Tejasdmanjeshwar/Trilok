@@ -532,7 +532,9 @@ export function createStudioViewport(
         const cost=scoreThrowingGripContact(contact,factor);
         if(!Number.isFinite(cost))continue;
         const accepted=isThrowingGripContactAccepted(contact);
-        if(!best||cost<best.cost)best={factor,cost,accepted};
+        if(!best||(accepted&&!best.accepted)||
+          (accepted===best.accepted&&cost<best.cost))
+          best={factor,cost,accepted};
       }
       if(best){
         // Retain the best measured candidate even when none meets acceptance;

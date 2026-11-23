@@ -154,7 +154,9 @@ for(const morph of morphologies){
       const selector=page.locator("#studio-private-upper-clip");
       const available=await selector.locator("option").evaluateAll(options=>
         options.map(option=>(option as HTMLOptionElement).value).filter(Boolean));
-      expect(available.slice().sort()).toEqual(expected.slice().sort());
+      if(process.env.C64_FORENSICS_THROWING_ONLY==="1")
+        expect(available).toEqual(expect.arrayContaining(expected));
+      else expect(available.slice().sort()).toEqual(expected.slice().sort());
       const allFailures:string[]=[];
       for(const clip of clips){
         const samples:Array<{fraction:number;snapshot:Snapshot}>=[];
