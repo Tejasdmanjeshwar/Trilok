@@ -57,19 +57,24 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
       expect(()=>getC64ThrowingHandAssignment(entry.id)).not.toThrow();
       const assignment=getC64ThrowingHandAssignment(entry.id);
       expect(assignment.kind).toBe(entry.assignment.kind);
-      expect(getC64ThrowingContactHands(assignment)).toEqual(entry.assignment.holdingHands);
+      expect(assignment.holdingHands).toEqual(entry.assignment.holdingHands);
       expect(assignment.throwingHand).toBe(entry.assignment.throwingHand);
+      // Source-side .R is not a C1 runtime side: the checked-in throwing
+      // retarget profile maps B-hand.R to the C1 left wrist chain.
+      expect(getC64ThrowingContactHands(assignment)).toEqual(
+        entry.assignment.kind === "neutral" ? [] : ["left"]);
       expect(entry.sourceToCanonicalAngularResidualMaxDeg).toBeLessThan(.001);
     }
   });
-  it("identifies four right-hand prop holds and one explicitly neutral idle",()=>{
+  it("maps four source-right holds to the retargeted C1 left hand and one neutral idle",()=>{
     const holds=["throwing-spear-hold","throwing-weapon-hold",
       "throwing-boomerang-hold","throwing-ball-hold"];
     for(const id of holds){
       const assignment=getC64ThrowingHandAssignment(id);
       expect(assignment.kind).toBe("single");
-      expect(getC64ThrowingPrimaryHand(assignment)).toBe("right");
-      expect(getC64ThrowingContactHands(assignment)).toEqual(["right"]);
+      expect(assignment.holdingHands).toEqual(["right"]);
+      expect(getC64ThrowingPrimaryHand(assignment)).toBe("left");
+      expect(getC64ThrowingContactHands(assignment)).toEqual(["left"]);
     }
     const idle=getC64ThrowingHandAssignment("throwing-combat-idle");
     expect(idle.kind).toBe("neutral");
@@ -80,9 +85,11 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
   });
   it("represents bilateral contact explicitly without collapsing it to one hand",()=>{
     const bilateral={kind:"two-handed",holdingHands:["left","right"],
-      primaryHand:"right",throwingHand:"right"} as const;
+      primaryHand:"right",throwingHand:"right",
+      runtimeHoldingHands:["right","left"],runtimePrimaryHand:"left",
+      runtimeThrowingHand:"left"} as const;
     expect(getC64ThrowingContactHands(bilateral)).toEqual(["left","right"]);
-    expect(getC64ThrowingPrimaryHand(bilateral)).toBe("right");
+    expect(getC64ThrowingPrimaryHand(bilateral)).toBe("left");
   });
   it("matches source-audited head/neck tracks and keeps them unchanged by finger-only contact layers",()=>{
     const neckId=graph.joints.find(j=>j.role==="neck")!.id;
@@ -90,9 +97,9 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     const upper=canonicalBodyMask(graph,"upper-body");
     expect(upper).toContain(neckId);
     expect(upper).toContain(headId);
-    const rightFingerIds=graph.joints.filter(j=>
-      j.role.startsWith("finger_")&&j.id.includes("arm[right,0]")).map(j=>j.id);
-    expect(rightFingerIds.length).toBeGreaterThan(5);
+    const runtimeGripFingerIds=graph.joints.filter(j=>
+      j.role.startsWith("finger_")&&j.id.includes("arm[left,0]")).map(j=>j.id);
+    expect(runtimeGripFingerIds.length).toBeGreaterThan(5);
     for(const entry of audit.clips){
       const raw=JSON.parse(readFileSync(dir+"/"+entry.id+".clip.json","utf8")) as {
         durationSeconds:number;
@@ -109,10 +116,10 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
       const expectedHead=entry.canonicalHeadQuaternionAngleDeg[2]!;
       expect(angle(joint(source,neckId).rotation!)).toBeCloseTo(expectedNeck,1);
       expect(angle(joint(source,headId).rotation!)).toBeCloseTo(expectedHead,1);
-      const overlay=rightFingerIds.map(id=>({jointId:id,
+      const overlay=runtimeGripFingerIds.map(id=>({jointId:id,
         rotation:[0,Math.sin(.2/2),0,Math.cos(.2/2)] as const}));
       const composed=composeCanonicalPoseLayers(graph,source,[{
-        mode:"override",priority:30,weight:1,joints:rightFingerIds,pose:overlay,
+        mode:"override",priority:30,weight:1,joints:runtimeGripFingerIds,pose:overlay,
       }]);
       expect(joint(composed,neckId)).toEqual(joint(source,neckId));
       expect(joint(composed,headId)).toEqual(joint(source,headId));
