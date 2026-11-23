@@ -157,7 +157,11 @@ export class StudioThrowHoldPreview {
           1200*Math.max(0,penetration-.003)**2;
       }
       // A high contact count is physically preferable to a one-point touch.
-      return value+Math.max(0,3-support)*.00004;
+      return value+Math.max(0,3-support)*.00004+
+        // A throwable stone is only a valid hold with at least TWO real
+        // gripping digits. Prefer that physical support over a mathematically
+        // closer thumb-only stone perched against the palm of tall characters.
+        (kind==="stone"&&support<2?.004:0);
     };
     // A boomerang's grasp station is on one of its two rigid wings, not
     // necessarily in a fixed plane through the native palm. Calibrate a
@@ -170,7 +174,12 @@ export class StudioThrowHoldPreview {
         .multiply(orientation).normalize();
       const inverse=rotated.clone().invert();
       let fitted=center.clone(),best=score(fitted,inverse);
-      for(const step of [.008,.003,.0015,.0005]){
+      // Tall hands can spread the thumb and index more than the former 22 mm
+      // search neighborhood. A stone can move within that measured hand
+      // envelope ONCE; shafts keep their narrow, stable grip calibration.
+      const steps=kind==="stone"?[.016,.008,.003,.0015,.0005]:
+        [.008,.003,.0015,.0005];
+      for(const step of steps){
         const origin=fitted.clone();
         for(const x of [-2,-1,0,1,2])
           for(const y of [-1,0,1])
@@ -180,7 +189,8 @@ export class StudioThrowHoldPreview {
                 .addScaledVector(along,y*step)
                 .addScaledVector(normal,z*step);
               // Bounded 22 mm hand-sized search; no actor-root offsets.
-              if(proposed.distanceTo(center)>.022)continue;
+              if(proposed.distanceTo(center)>
+                (kind==="stone"?.05*scale:.022))continue;
               const candidate=score(proposed,inverse);
               if(candidate+1e-12<best){best=candidate;fitted=proposed;}
             }
