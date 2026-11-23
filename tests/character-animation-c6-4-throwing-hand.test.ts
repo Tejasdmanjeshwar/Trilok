@@ -82,7 +82,7 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
       expect(neck).toHaveLength(1);
       expect(head).toHaveLength(1);
       const source=raw.tracks.map(t=>({jointId:t.jointId,
-        rotation:t.values[Math.floor(t.values.length/2)] as
+        rotation:t.values[Math.floor(t.values.length/2)] as unknown as
           readonly [number,number,number,number]}));
       const expectedNeck=entry.canonicalNeckQuaternionAngleDeg[2]!;
       const expectedHead=entry.canonicalHeadQuaternionAngleDeg[2]!;
