@@ -1182,6 +1182,16 @@ export class StudioTwoHandPreview {
       dim.handleLength-2*dim.radius:dim.shaftLength*.65;
     const validSpan=Number.isFinite(distance)&&distance>=minimum&&distance<=maximum;
     if(distance>1e-5)axis.normalize();
+    // The source lead hand sits below the supporting hand in Kevin's
+    // longsword-ready stance. A rigid cylinder accepts either shaft sign,
+    // but a SWORD does not: +Y owns the blade, not the pommel. Select its
+    // original tip direction toward the actor's up hemisphere ONCE, without
+    // changing the source hand positions or either grip's physical station.
+    const actorUp=new THREE.Vector3(0,1,0).applyQuaternion(
+      this.model.human.spike.character.root.getWorldQuaternion(new THREE.Quaternion()));
+    const reversedSword=this.descriptor.kind==="longsword"&&
+      distance>1e-5&&axis.dot(actorUp)<0;
+    if(reversedSword)axis.negate();
     const leadAxisDot=distance>1e-5?palmFrame(this.model,lead).axis.dot(axis):NaN;
     const offAxisDot=distance>1e-5?palmFrame(this.model,off).axis.dot(axis):NaN;
     const threshold=this.descriptor.kind==="staff"?.85:.42;
@@ -1205,8 +1215,8 @@ export class StudioTwoHandPreview {
     // The primary/secondary stations are symmetric about the handle center.
     // Their absolute separation is now a fixed physical calibration for
     // this clip and morphology, not an acceptance-tolerance adjustment.
-    const stations={leadY:distance*.5,offY:-distance*.5,
-      separation:distance} as const;
+    const stations={leadY:distance*(reversedSword?-.5:.5),
+      offY:distance*(reversedSword?.5:-.5),separation:distance} as const;
     const center=a.clone().add(b).multiplyScalar(.5);
     const world=new THREE.Matrix4().compose(center,correctedRotation,
       new THREE.Vector3(1,1,1));
