@@ -86,7 +86,7 @@ jobs:
             if(files.length<24*(process.env.C64_FORENSICS_FULL==='1'?4:1))
               lines.push('**INCOMPLETE:** fewer than the requested clip/morphology records');
           }
-          appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\\n')+'\\n');
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\n')+'\n');
           EOF
       - name: Upload complete forensic matrix and rendered screenshots
         if: always()
