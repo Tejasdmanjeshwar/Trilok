@@ -517,7 +517,7 @@ export function createStudioViewport(
     // or a moving weapon socket. The same accepted static overlay is then
     // composed with every genuine authored frame.
     if(equipment==="none"&&handAssignment?.kind==="single"&&posePreview){
-      const hand=handAssignment.holdingHands[0];
+      const hand=handAssignment.runtimeHoldingHands[0];
       let best:{factor:number;cost:number}|undefined;
       for(const factor of [1,.85,.7,.55,.4]){
         throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
