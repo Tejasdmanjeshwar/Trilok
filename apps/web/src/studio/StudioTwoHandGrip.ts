@@ -1141,6 +1141,10 @@ export class StudioTwoHandPreview {
    * Kevin's native separation need not equal C5's procedural hand spacing.
    * Never recalibrate these stations from animation frames or stretch a shaft. */
   private sourceGripStations?:Readonly<{leadY:number;offY:number;separation:number}>;
+  private calibration:Readonly<{status:string;sourceSpanMeters:number;
+    legalMinMeters:number;legalMaxMeters:number;leadAxisDot:number;
+    offAxisDot:number}>|undefined;
+  get sourceCalibration(){return this.calibration;}
   private lastSourceGripGapMeters=Infinity;
   private lastSourceContactErrorMeters=Infinity;
   private lastSourceOrientationErrorDegrees=Infinity;
@@ -1176,12 +1180,17 @@ export class StudioTwoHandPreview {
     const minimum=dim.radius*4;
     const maximum=this.descriptor.kind==="longsword"?
       dim.handleLength-2*dim.radius:dim.shaftLength*.65;
-    if(!Number.isFinite(distance)||distance<minimum||distance>maximum)
-      return false;
-    axis.normalize();
+    const validSpan=Number.isFinite(distance)&&distance>=minimum&&distance<=maximum;
+    if(distance>1e-5)axis.normalize();
+    const leadAxisDot=distance>1e-5?palmFrame(this.model,lead).axis.dot(axis):NaN;
+    const offAxisDot=distance>1e-5?palmFrame(this.model,off).axis.dot(axis):NaN;
     const threshold=this.descriptor.kind==="staff"?.85:.42;
-    if(palmFrame(this.model,lead).axis.dot(axis)<=threshold||
-      palmFrame(this.model,off).axis.dot(axis)<=threshold)return false;
+    const orientationOk=leadAxisDot>threshold&&offAxisDot>threshold;
+    const status=!validSpan?"source-span-outside-rigid-handle":
+      !orientationOk?"source-wrist-axis-incompatible":"source-calibration-candidate";
+    this.calibration=Object.freeze({status,sourceSpanMeters:distance,
+      legalMinMeters:minimum,legalMaxMeters:maximum,leadAxisDot,offAxisDot});
+    if(!validSpan||!orientationOk)return false;
     const primarySocket=this.model.human.spike.character
       .socketWorld(this.descriptor.primarySocket);
     const nominal=primarySocket.clone().multiply(this.offset);
@@ -1201,7 +1210,11 @@ export class StudioTwoHandPreview {
     const previousStations=this.sourceGripStations;
     this.sourceOffset=primarySocket.clone().invert().multiply(world);
     this.sourceGripStations=stations;
-    if(this.trySourceAuthoredContact())return true;
+    if(this.trySourceAuthoredContact()){
+      this.calibration=Object.freeze({...this.calibration!,status:"source-contact-calibrated"});
+      return true;
+    }
+    this.calibration=Object.freeze({...this.calibration!,status:"calibrated-contact-rejected"});
     this.sourceOffset=previousOffset;
     this.sourceGripStations=previousStations;
     return false;
