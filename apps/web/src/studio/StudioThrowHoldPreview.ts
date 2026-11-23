@@ -109,7 +109,7 @@ export class StudioThrowHoldPreview {
     const mesh=model.human.mesh;
     mesh.updateWorldMatrix(true,false);
     const pads=new Map<string,THREE.Vector3[]>();
-    for(const region of ["thumb","index","middle","ring","little"]){
+    for(const region of ["palm","thumb","index","middle","ring","little"]){
       pads.set(region,(sampleRegions.get(region as
         "thumb"|"index"|"middle"|"ring"|"little")??[]).map(i=>
         mesh.getVertexPosition(i,new THREE.Vector3()).applyMatrix4(mesh.matrixWorld)));
@@ -142,12 +142,19 @@ export class StudioThrowHoldPreview {
         }
         // Fit to the SAME six-millimetre source-finger support gate
         // measured by the forensic acceptance report.
-        if(nearest<=.006)support++;
-        const weight=digit==="thumb"||digit==="index"?2:1;
+        if(digit!=="palm"&&nearest<=.006)support++;
+        // Fit against the SAME real palm and finger regions later sampled
+        // by measureSkinnedGrip. Ignoring palm penetration during fitting
+        // let broad muscular palms swallow the shaft/stone undetected.
+        // The palm is a collision constraint, not an extra gripping digit.
+        const weight=digit==="palm"?1.5:
+          digit==="thumb"||digit==="index"?2:1;
         value+=weight*Math.min(.035,nearest)**2+
-          // Contact is never purchased by pushing a rigid prop into skin.
-          // The original contact-fit proxy underweighted deep intrusion.
-          24*Math.max(0,penetration-.001)**2;
+          24*Math.max(0,penetration-.001)**2+
+          // Strongly prefer the unchanged strict 3 mm skin-intrusion gate.
+          // A distant but contactless prop is still penalized by two-digit
+          // support and surface-distance terms above.
+          90*Math.max(0,penetration-.003)**2;
       }
       // A high contact count is physically preferable to a one-point touch.
       return value+Math.max(0,3-support)*.00004;
