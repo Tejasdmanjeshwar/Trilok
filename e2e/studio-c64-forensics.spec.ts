@@ -42,12 +42,21 @@ const output="test-results/studio-c64-forensics";
 async function capture(page:Page,seconds?:number):Promise<Snapshot>{
   return page.evaluate(seconds=>new Promise<Snapshot>((resolve,reject)=>{
     const on=(event:Event)=>{
+      window.clearTimeout(timer);
       window.removeEventListener("trilok:studio:c64-forensic-result",on);
       resolve((event as CustomEvent<Snapshot>).detail);
     };
+    const timer=window.setTimeout(()=>{
+      window.removeEventListener("trilok:studio:c64-forensic-result",on);
+      reject(new Error("C6.4 source-skin capture event exceeded 15s"));
+    },15_000);
     window.addEventListener("trilok:studio:c64-forensic-result",on,{once:true});
     try{window.dispatchEvent(new CustomEvent("trilok:studio:c64-forensic-capture",{detail:{seconds}}));}
-    catch(error){window.removeEventListener("trilok:studio:c64-forensic-result",on);reject(error);}
+    catch(error){
+      window.clearTimeout(timer);
+      window.removeEventListener("trilok:studio:c64-forensic-result",on);
+      reject(error);
+    }
   }),seconds);
 }
 async function view(page:Page,angle:"front"|"side"|"three-quarter"):Promise<void>{
