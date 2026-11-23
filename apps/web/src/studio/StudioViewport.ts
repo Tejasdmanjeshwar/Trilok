@@ -954,6 +954,8 @@ export function createStudioViewport(
         metricKind:"joint-proxy-plus-real-makehuman-skin-contact",
         skinnedGrip:throwingProp.measureSkinnedGrip(),
       }:null,
+      twoHandCalibration:sword instanceof StudioTwoHandPreview?
+        sword.sourceCalibration??null:null,
       twoHandSourceGapMeters:sword instanceof StudioTwoHandPreview?
         sword.sourceGripGapMeters:null,
       twoHandContactErrorMeters:sword instanceof StudioTwoHandPreview?
