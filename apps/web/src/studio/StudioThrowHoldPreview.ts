@@ -31,18 +31,11 @@ export class StudioThrowHoldPreview {
     this.socketId=socket.id;
     spike.character.root.updateWorldMatrix(true,true);
     const position=(role:string)=>joint(role).getWorldPosition(new THREE.Vector3());
-    const wrist=position("wrist_"+hand),palm=position("palm_"+hand);
-    const middle=position("finger_middle_0"),index=position("finger_index_0");
+    const index=position("finger_index_0");
     const little=position("finger_little_0");
-    const forward=middle.clone().sub(wrist).normalize();
-    const span=index.clone().sub(little);
-    const width=span.length();
+    const width=index.distanceTo(little);
     if(!Number.isFinite(width)||width<.012||width>.20)
       throw Error("Unsupported throw-ready hand width");
-    const across=span.addScaledVector(forward,-span.dot(forward)).normalize();
-    const normal=forward.clone().cross(across).normalize();
-    if(across.lengthSq()<.8||normal.lengthSq()<.8)
-      throw Error("Degenerate throw-ready anatomical palm frame");
     const scale=THREE.MathUtils.clamp(width/.062,.7,1.2);
     this.radiusMeters=kind==="stone"?THREE.MathUtils.clamp(width*.275,.012,.027)/scale:
       kind==="boomerang"?.0115:kind==="spear"?.012:.0095;
