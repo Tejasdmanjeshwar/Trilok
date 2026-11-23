@@ -738,3 +738,63 @@ routine upload. The workflow remains manually dispatched and exact-SHA pinned.
 The new artifact size has **not yet been measured**; verify it on the next
 manual run. This packaging correction does not change grip geometry or make
 the failed rendered acceptance pass.
+
+
+## 2026-11-24 source-helper orientation correction — rendered retest pending
+
+The exact owner-supplied source archive was recovered privately and its SHA-256
+matches the catalog (`0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf`).
+The spear hold is `Animations/Male/Combat/Thrown/Weapon/Spear/HumanM@ThrowSpear01_R - Hold.fbx`;
+the throwing-weapon hold is `Animations/Male/Combat/Thrown/Weapon/HumanM@ThrowWeapon01_R - Hold.fbx`.
+Both are source-right holds. The existing 7300-family retarget profile maps
+`B-hand.R` to the C1 left wrist; this is a measured coordinate/forward
+conversion, not a handedness swap defect. Both source props are parented to
+the source `B-handProp.R` helper under `B-hand.R`.
+
+### Proven attachment transform defect
+
+The existing source-to-target wrist-local basis conversion is
+`C = inverse(targetRest) * frameConversion * sourceRest`.
+The helper translation is a vector in source wrist-local coordinates and is
+correctly transformed by `C`. The helper orientation is a local rotation
+operator, however, and must be transformed by conjugation:
+
+`targetHelperRotation = C * sourceHelperRotation * inverse(C)`.
+
+The previous implementation used only `C * sourceHelperRotation`. This
+does not preserve the same physical rotation when the source and target wrist
+bind bases differ. The generic C6.2 retarget engine independently uses the
+same conjugated frame conversion for rest-relative rotation deltas; the
+attachment path was the inconsistent part.
+
+### Focused correction
+
+- Added `retargetAttachmentLocalRotation` as a pure, non-mutating quaternion
+  basis conversion in the existing throwing preview module.
+- Replaced the one-sided quaternion multiplication with the conjugated
+  transform. Source helper translation, source Euler order (`ZYX`), source
+  wrist mapping, prop pivot (+90-degree X), prop scale, animation tracks and
+  C1 socket ownership are unchanged.
+- Added a regression test that expands the complete source/target wrist-basis
+  composition and proves equivalence to the conjugated helper rotation while
+  rejecting the previous one-sided composition.
+- Corrected the CI phase-gating assertion to match the already-scoped
+  throwing-only Chromium workflow: it runs on relevant pushes to the feature
+  branch and relevant PRs to main, and remains manually dispatchable. The
+  broad C6.4 source-forensics workflow remains manual-only.
+
+### Validation status
+
+The pre-correction desktop Chromium run for PR #137 (tested tree SHA
+`69f1e86bb2ca077cdf62aa5ed33f688c1c004ca1`) produced all four morphology
+captures but rejected source-skin contact: spear/axe/boomerang/ball penetration
+and support failures remained. Those results are not visual acceptance and
+must not be hidden by changing thresholds. Its Verify run also exposed the
+stale manual-only workflow assertion; 654/655 unit tests passed, with that
+single phase-gating test failing.
+
+**Pending:** rerun focused quaternion regression, full Verify, and desktop
+Chromium after this correction; inspect the new spear and throwing-weapon
+screenshots at all source-time stages and morphologies. The current screenshots
+are baseline-only. No source-vs-target visual parity, owner acceptance, merge,
+or deployment is claimed by this entry.
