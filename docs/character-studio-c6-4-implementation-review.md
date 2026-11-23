@@ -512,3 +512,102 @@ The single failing test was the separate live-transition harness, not a reported
 **Important metric boundary:** passing matrix assertions are not blanket evidence of contact-free animation. The retained metrics include nonzero two-hand contact residuals (up to about 21.4 mm across the tall morphology) and orientation residuals (up to about 29.7 degrees); these values were recorded but are not independently justified as visual acceptance thresholds. C5 fallback counters are not equivalent to the boolean whole-arm fallback gate and must not be interpreted as a measured failure count. Throwing finite-surface penetration remained below the test's 3 mm bound, with at least two supported digits. Selected screenshots were inspected: sword blade direction is upright in the sampled two-hand sword views, while bow/weapon/throwing presentation still needs owner review for naturalness, placement and clipping. This artifact does not contain owner visual approval.
 
 The transition failure was corrected in test setup at commit `198cd54195d3e6baca608fb4321ca3a97655e24c`; the resulting Verify run #45139108363 was observed in progress at documentation time. It must be checked against the final documentation commit as well. No verified Netlify preview is available, no production deployment occurred, and PR #136 remains draft/unmerged pending exact-head checks, fresh transition evidence, preview and owner acceptance.
+
+
+## C6.4 throwing-hand and head/neck source audit (2026-11-23)
+
+**Status: corrective implementation in progress; PR remains draft; owner visual
+acceptance is pending.** This audit used the original retained
+`Human Throwing Animations FREE.zip`, not clip names alone. The exact archive
+SHA-256 is `0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf`.
+The archive contains the five original male FBX 7300 files selected below.
+Per-file source hashes, normalized sample measurements, and the source
+assignment evidence are preserved in
+`assets/animations/sources/kevin-throwing-audit-v1.json`.
+
+### Original-source handedness
+
+| Clip | Source classification | Source evidence |
+| --- | --- | --- |
+| `throwing-combat-idle` | Neutral / unarmed | Both hands remain in a ready pose; no prop-hold finger pattern |
+| `throwing-spear-hold` | Right hand holds and throws | `B-handProp.R` attachment helper; right index/middle/ring/little first phalanges average 66.54° local-X midpoint rotation versus 10.19° on the left |
+| `throwing-weapon-hold` | Right hand holds and throws | Same right helper hierarchy; right first-phalanx mean 66.54° versus 9.58° left |
+| `throwing-boomerang-hold` | Right hand holds and throws | Same right helper hierarchy; right first-phalanx mean 66.54° versus 12.97° left |
+| `throwing-ball-hold` | Right hand holds and throws | Same right helper hierarchy; right first-phalanx mean 52.15° versus -5.95° left |
+
+The original FBX hierarchy places `B-handProp.R` beneath `B-hand.R`, and
+the hold clips' right digits exhibit the closed grasp while the left hand
+remains open. The archive catalog's `_R` suffix agrees with these actual
+curve/hierarchy measurements. The idle clip has no held prop and is not
+classified as two-handed. No source mirroring is used. All five assignments
+are now explicit in `StudioThrowingHand.ts`; an unknown clip throws a
+descriptive error instead of silently selecting the right hand. The prop
+constructor now requires an explicit hand, and the same assignment drives
+the C5 finger-contact calibration, prop attachment, and forensic hand
+landmarks. The metadata union also represents neutral and two-handed clips;
+a two-handed prop is deliberately rejected until a dual-socket physical
+calibration exists rather than being degraded to a single hand.
+
+### Head/neck source-versus-canonical audit
+
+The original FBX hierarchy is `B-chest -> B-neck -> B-head`; the canonical
+49-joint tracks map the same anatomical chain. The original source head local
+rotation is effectively static through these holds and represents about
+19.68 degrees in the source coordinate frame. The source neck is the
+intentional moving channel. Canonical baked neck quaternion angular
+magnitudes at normalized 0%, 25%, 50%, 75%, 100% are:
+
+| Clip | Canonical neck quaternion angle (degrees) |
+| --- | --- |
+| Combat idle | 36.74, 32.17, 35.69, 40.15, 36.74 |
+| Spear hold | 89.70, 88.05, 87.05, 88.61, 89.70 |
+| Weapon hold | 66.34, 66.35, 65.54, 65.52, 66.34 |
+| Boomerang hold | 86.10, 87.09, 87.79, 86.71, 86.10 |
+| Ball hold | 86.98, 87.02, 87.11, 86.89, 86.98 |
+
+The corresponding head-track angles remain approximately 19.68 degrees in
+all five clips. An independent source-hierarchy quaternion replay through
+the existing Archer/Throwing source-family rest-anatomical retarget calibration
+matches the checked-in canonical neck and head local quaternions at all five
+normalized samples; the maximum observed angular residual is below
+0.0001 degrees (the audit record conservatively records 0.0001 degrees).
+This is a numerical source-to-bake correspondence check, not a rendered
+morphology acceptance claim.
+
+The extreme neck orientation is already present in Kevin's original
+throwing FBX curves. It is not caused by a second head/neck overlay: the
+authored upper-body layer is applied once, and the throwing C5 overlay
+contains only finger joints. No arbitrary clamp, head pose replacement,
+or clip mirroring was introduced. The existing source-authored neck motion
+is preserved. Runtime final-pose and transition screenshots across all
+morphologies still require the dedicated Chromium/owner visual gate.
+
+### Runtime correction and regression coverage
+
+- Added explicit neutral/single/two-handed throwing assignment types and
+  validated per-clip metadata; unknown IDs fail closed.
+- Removed the right-hand default from `StudioThrowHoldPreview`.
+- Routed the assigned hand through prop socket creation, C5 finger-only
+  calibration, and hand-specific forensic palm/wrist/finger measurements.
+- Added `character-animation-c6-4-throwing-hand.test.ts` to verify all five
+  source hashes/assignments, neutral versus right-hand holds, explicit
+  two-hand representation, and that finger-only layer composition does not
+  change canonical head/neck samples.
+- Added source measurements and provenance to
+  `kevin-throwing-audit-v1.json`; original FBX files remain private and are
+  not included in the browser bundle.
+
+**Measured limitations:** the source helper-bone trajectories and finger
+flexion measurements are source-space evidence, not a direct comparison of
+the final rendered prop's world transform or triangle-continuous skin contact.
+The existing prop fitter still performs its own one-time real MakeHuman
+skinned-hand fit. Its accepted contact residuals, transitions, and morphology
+matrix must be captured by the C6.4 Chromium workflow before acceptance.
+The original source head/neck rotations are preserved rather than clamped.
+
+**Preview / verification:** no new preview has been generated from this
+corrective commit yet. Do not treat the previous PR preview as evidence for
+this change. The exact tested SHA, workflow run, fresh preview URL, and owner
+visual-acceptance status must be appended after the new CI and rendered
+forensics runs. PR #136 remains draft and unmerged; no production deployment
+is authorized.
