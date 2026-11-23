@@ -3,6 +3,35 @@ import type {StudioHumanModel} from "./StudioHumanModel";
 import {sourceHandSamples} from "./StudioSourceContact";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE} from "./StudioThrowingHand";
 
+/** Transform an object-space ray direction into a mesh-local direction.
+ * Points are transformed with the full inverse affine matrix; directions must
+ * use its linear part and be renormalized. Reusing the object-space direction
+ * in mesh-local coordinates gives incorrect ray parity whenever a prop mesh
+ * is rotated or scaled relative to the attachment root.
+ */
+export function transformContactRayDirection(
+  directionInObject:THREE.Vector3,
+  objectToMesh:THREE.Matrix4,
+):THREE.Vector3{
+  const transformed=directionInObject.clone().transformDirection(objectToMesh);
+  if(!Number.isFinite(transformed.x)||!Number.isFinite(transformed.y)||
+    !Number.isFinite(transformed.z)||transformed.lengthSq()<.999)
+    throw new Error("Invalid transformed throwing-contact ray direction");
+  return transformed;
+}
+
+/** Convert a closest point back into the attachment object's metric space
+ * before measuring distance. Local-space distances are not comparable when
+ * source prop parts have different scale transforms.
+ */
+export function contactDistanceInObjectSpace(
+  pointInObject:THREE.Vector3,
+  closestPointInMesh:THREE.Vector3,
+  meshToObject:THREE.Matrix4,
+):number{
+  return pointInObject.distanceTo(closestPointInMesh.clone().applyMatrix4(meshToObject));
+}
+
 /** Presentation-only prop attached to the EXISTING C1 primary hand socket.
  * Its geometry is authored by Trilok; no Kevin FBX/mesh is copied here.
  * A throwing release, trajectory or gameplay hit is NEVER created in C6.4.
@@ -195,7 +224,7 @@ export class StudioThrowHoldPreview {
       for(let i=0;i+2<count;i+=3)
         triangles.push(index?[index.getX(i),index.getX(i+1),index.getX(i+2)]:[i,i+1,i+2]);
       if(!triangles.length)throw Error("Throwing prop mesh has no triangles");
-      return {position,inverse,triangles};
+      return {position,relative,inverse,triangles};
     });
     const nearestByRegionMeters:Record<string,number>={};
     const contactVerticesByRegion:Record<string,number>={};
@@ -215,13 +244,15 @@ export class StudioThrowHoldPreview {
           local.copy(point).applyMatrix4(surface.inverse);
           let distance=Infinity;
           const intersections:number[]=[];
-          const ray=new THREE.Ray(local,direction);
+          const ray=new THREE.Ray(local,
+            transformContactRayDirection(direction,surface.inverse));
           for(const [ia,ib,ic] of surface.triangles){
             a.fromBufferAttribute(surface.position,ia);
             b.fromBufferAttribute(surface.position,ib);
             c.fromBufferAttribute(surface.position,ic);
             triangle.set(a,b,c);
-            const d=triangle.closestPointToPoint(local,closest).distanceTo(local);
+            triangle.closestPointToPoint(local,closest);
+            const d=contactDistanceInObjectSpace(point,closest,surface.relative);
             if(d<distance)distance=d;
             const hit=ray.intersectTriangle(a,b,c,false,rayHit);
             if(hit)intersections.push(hit.distanceTo(local));
@@ -235,7 +266,9 @@ export class StudioThrowHoldPreview {
         }
         const gap=Math.abs(nearestSigned);
         nearest=Math.min(nearest,gap);
-        if(gap<=.006)contactVertices++;
+        // A supported digit must have a genuine near-surface vertex.
+        // Deeply embedded vertices are penetration failures, not support.
+        if(nearestSigned>=-.003&&nearestSigned<=.003)contactVertices++;
         penetration=Math.max(penetration,-nearestSigned);
       }
       nearestByRegionMeters[region]=nearest;
