@@ -19,6 +19,8 @@ import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
+import {getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand,
+  type C64ThrowingHandAssignment} from "./StudioThrowingHand";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
   type ArcheryState} from "./StudioArchery";
 import {type BowProfile} from "./StudioBowGeometry";
@@ -248,6 +250,7 @@ export function createStudioViewport(
   let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|undefined;
   let shield:StudioShieldPreview|undefined;
   let throwingProp:StudioThrowHoldPreview|undefined;
+  let throwingHandAssignment:C64ThrowingHandAssignment|undefined;
   let throwingFingerContact:readonly SampledJointV1[]=[];
   let c64FallbackLastFrame=false;
   let c64FallbackFrames=0;
@@ -463,6 +466,7 @@ export function createStudioViewport(
   function setPrivateUpperClip(id:string|null):void {
     if(id===null){
       privateUpperClipId=null;privateUpperSampler=undefined;
+      throwingHandAssignment=undefined;
       throwingFingerContact=[];
       upperClipTransition=undefined;
       privateUpperSeconds=0;lastPrivateFrameMs=undefined;
@@ -475,7 +479,12 @@ export function createStudioViewport(
     const previous=privateUpperSampler?.sample(Math.max(0,
       Math.min(privateUpperDuration,privateUpperSeconds)));
     const clip=loadPrivateC64HoldingClip(id,active.human.spike.graph);
+    const handAssignment=id.startsWith("throwing-")?
+      getC64ThrowingHandAssignment(id):undefined;
+    if(handAssignment?.kind==="two-handed")
+      throw new Error("Two-handed throwing props require validated dual-socket calibration.");
     privateUpperClipId=id;
+    throwingHandAssignment=handAssignment;
     throwingFingerContact=[];
     privateUpperSampler=createAnimationSampler(clip,active.human.spike.graph);
     upperClipTransition=previous?{from:previous,startedMs:performance.now()}:undefined;
@@ -507,10 +516,11 @@ export function createStudioViewport(
     // Search anatomical finger curl, not root offsets/whole-arm replacements
     // or a moving weapon socket. The same accepted static overlay is then
     // composed with every genuine authored frame.
-    if(equipment==="none"&&id.startsWith("throwing-")&&id!=="throwing-combat-idle"&&posePreview){
+    if(equipment==="none"&&handAssignment?.kind==="single"&&posePreview){
+      const hand=handAssignment.holdingHands[0];
       let best:{factor:number;cost:number}|undefined;
       for(const factor of [1,.85,.7,.55,.4]){
-        throwingFingerContact=posePreview.captureThrowingFingerContact("right",factor);
+        throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
         applyUpperBodyLayers();
         refreshSword();
         if(!throwingProp)continue;
@@ -532,11 +542,11 @@ export function createStudioViewport(
       }
       if(best){
         throwingFingerContact=posePreview.captureThrowingFingerContact(
-          "right",best.factor);
+          hand,best.factor);
         applyUpperBodyLayers();
       }
       refreshSword();
-    }else if(equipment==="none"&&id.startsWith("throwing-")){
+    }else if(equipment==="none"&&handAssignment){
       refreshSword();
     }
   }
@@ -631,7 +641,9 @@ export function createStudioViewport(
         const kind=props[privateUpperClipId];
         if(kind){
           try{
-            const next=new StudioThrowHoldPreview(active,kind);
+            const hand=throwingHandAssignment&&getC64ThrowingPrimaryHand(throwingHandAssignment);
+            if(!hand)throw new Error("Throwing prop clip has no validated primary hand assignment.");
+            const next=new StudioThrowHoldPreview(active,kind,hand);
             scene.add(next.object);
             throwingProp=next;
           }catch(error){
@@ -934,12 +946,15 @@ export function createStudioViewport(
     const equipmentObject=throwingProp?.object??sword?.object;
     equipmentObject?.updateWorldMatrix(true,true);
     const origin=equipmentObject?.getWorldPosition(new THREE.Vector3());
-    const palm=at("palm_right"),wrist=at("wrist_right");
-    const midBone=spike.graph.joints.find(j=>j.role==="finger_middle_0"&&
-      j.id.includes("arm[right,0]"))?.id;
+    const diagnosticHand=throwingHandAssignment&&
+      getC64ThrowingPrimaryHand(throwingHandAssignment);
+    const palm=diagnosticHand?at("palm_"+diagnosticHand):undefined;
+    const wrist=diagnosticHand?at("wrist_"+diagnosticHand):undefined;
+    const midBone=diagnosticHand?spike.graph.joints.find(j=>j.role==="finger_middle_0"&&
+      j.id.includes("arm["+diagnosticHand+",0]"))?.id:undefined;
     const middle=midBone?spike.bones.get(midBone)?.getWorldPosition(new THREE.Vector3()):undefined;
-    const index=landmarks.finger_index_0_right;
-    const little=landmarks.finger_little_0_right;
+    const index=diagnosticHand?landmarks["finger_index_0_"+diagnosticHand]:undefined;
+    const little=diagnosticHand?landmarks["finger_little_0_"+diagnosticHand]:undefined;
     const forward=wrist&&middle?middle.clone().sub(wrist).normalize():undefined;
     const across=index&&little?new THREE.Vector3().fromArray(index).sub(new THREE.Vector3().fromArray(little)).normalize():undefined;
     const expectedAxis=forward; // All held throwing shapes use current palm-forward +Y.
@@ -950,7 +965,9 @@ export function createStudioViewport(
         spike.character.root.getWorldPosition(new THREE.Vector3()).toArray(),
       landmarks,orientations,c5WholeArmFallback:c64FallbackLastFrame,
       c5WholeArmFallbackCount:c64FallbackFrames,
+      throwingHandAssignment:throwingHandAssignment??null,
       throwingProp:throwingProp?{
+        hand:throwingProp.hand,
         originWorldMeters:origin?.toArray()??null,
         localYAxisWorld:propAxis?.toArray()??null,
         palmJointToPropOriginMeters:palm&&origin?palm.distanceTo(origin):null,
