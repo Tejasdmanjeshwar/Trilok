@@ -1,10 +1,7 @@
 name: C6.4 Throwing Grip Chromium
 
-# Focused, owner-invoked rendered evidence. The exact-message push is a one-shot
-# bootstrap for the requested owner acceptance run; future pushes are inert.
+# Focused, owner-invoked rendered evidence. Manual-only per repository CI policy.
 on:
-  push:
-    branches: [feat/c6-4-throwing-root-cause]
   workflow_dispatch:
     inputs:
       full_morphology:
