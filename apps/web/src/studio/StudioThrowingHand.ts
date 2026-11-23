@@ -10,7 +10,7 @@ export type C64ThrowingHandAssignment =
 
 const assignments: Readonly<Record<string, C64ThrowingHandAssignment>> = Object.freeze({
   "throwing-combat-idle": Object.freeze({
-    kind: "neutral", holdingHands: Object.freeze([]), throwingHand: null,
+    kind: "neutral", holdingHands: Object.freeze([] as const), throwingHand: null,
   }),
   "throwing-spear-hold": Object.freeze({
     kind: "single", holdingHands: Object.freeze(["right"] as const), throwingHand: "right",
