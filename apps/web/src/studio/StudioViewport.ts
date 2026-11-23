@@ -519,7 +519,7 @@ export function createStudioViewport(
     if(equipment==="none"&&handAssignment?.kind==="single"&&posePreview){
       const hand=handAssignment.runtimeHoldingHands[0];
       let best:{factor:number;cost:number}|undefined;
-      for(const factor of [1,.85,.7,.55,.4]){
+      for(const factor of [1,.95,.9,.85,.8,.75,.7,.65,.6,.55,.5,.45,.4]){
         throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
         applyUpperBodyLayers();
         refreshSword();
@@ -957,9 +957,14 @@ export function createStudioViewport(
     const little=diagnosticHand?landmarks["finger_little_0_"+diagnosticHand]:undefined;
     const forward=wrist&&middle?middle.clone().sub(wrist).normalize():undefined;
     const across=index&&little?new THREE.Vector3().fromArray(index).sub(new THREE.Vector3().fromArray(little)).normalize():undefined;
-    const expectedAxis=forward; // All held throwing shapes use current palm-forward +Y.
-    const propAxis=throwingProp?new THREE.Vector3(0,1,0)
+    // The prop mesh root applies +90 degrees around X: source local +Y
+    // becomes prop-object local +Z. Compare both finger and knuckle axes.
+    const propAxis=throwingProp?new THREE.Vector3(0,0,1)
       .transformDirection(throwingProp.object.matrixWorld).normalize():undefined;
+    const handleAxisToFingerAxisDegrees=propAxis&&forward?
+      THREE.MathUtils.radToDeg(propAxis.angleTo(forward)):null;
+    const handleAxisToKnuckleAxisDegrees=propAxis&&across?
+      THREE.MathUtils.radToDeg(propAxis.angleTo(across)):null;
     const details={clipId:privateUpperClipId,sourceTimeSeconds:privateUpperSeconds,
       sourceDurationSeconds:privateUpperDuration,actorRootPosition:
         spike.character.root.getWorldPosition(new THREE.Vector3()).toArray(),
@@ -969,11 +974,11 @@ export function createStudioViewport(
       throwingProp:throwingProp?{
         hand:throwingProp.hand,
         originWorldMeters:origin?.toArray()??null,
-        localYAxisWorld:propAxis?.toArray()??null,
+        localLongitudinalAxisWorld:propAxis?.toArray()??null,
         palmJointToPropOriginMeters:palm&&origin?palm.distanceTo(origin):null,
-        axisToAnatomicalHandDegrees:propAxis&&expectedAxis?
-          THREE.MathUtils.radToDeg(propAxis.angleTo(expectedAxis)):null,
-        metricKind:"joint-proxy-plus-real-makehuman-skin-contact",
+        axisToAnatomicalHandDegrees:handleAxisToFingerAxisDegrees,
+        handleAxisToFingerAxisDegrees,handleAxisToKnuckleAxisDegrees,
+        metricKind:"rendered-prop-local-Z-axis-plus-exact-triangle-surface-contact",
         skinnedGrip:throwingProp.measureSkinnedGrip(),
       }:null,
       twoHandCalibration:sword instanceof StudioTwoHandPreview?

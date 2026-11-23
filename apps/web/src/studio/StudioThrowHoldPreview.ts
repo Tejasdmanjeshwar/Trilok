@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type {StudioHumanModel} from "./StudioHumanModel";
-import {sourceHandSamples,signedFiniteCylinderDistance} from "./StudioSourceContact";
-import {C64_THROWING_SOURCE_ATTACHMENT} from "./StudioThrowingHand";
+import {sourceHandSamples} from "./StudioSourceContact";
+import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE} from "./StudioThrowingHand";
 
 /** Presentation-only prop attached to the EXISTING C1 primary hand socket.
  * Its geometry is authored by Trilok; no Kevin FBX/mesh is copied here.
@@ -12,8 +12,6 @@ export class StudioThrowHoldPreview {
   readonly object=new THREE.Group();
   private readonly socketId:string;
   private readonly socketOffset:THREE.Matrix4;
-  private readonly radiusMeters:number;
-  private readonly shaftGripLengthMeters:number;
   constructor(private readonly model:StudioHumanModel,readonly kind:ThrowHoldKind,
     readonly hand:"left"|"right"){
     const {spike}=model.human;
@@ -36,10 +34,6 @@ export class StudioThrowHoldPreview {
     const width=index.distanceTo(little);
     if(!Number.isFinite(width)||width<.012||width>.20)
       throw Error("Unsupported throw-ready hand width");
-    const scale=THREE.MathUtils.clamp(width/.062,.7,1.2);
-    this.radiusMeters=kind==="stone"?THREE.MathUtils.clamp(width*.275,.012,.027)/scale:
-      kind==="boomerang"?.0115:kind==="spear"?.012:.0095;
-    this.shaftGripLengthMeters=kind==="spear"?.15:kind==="weapon"?.19:.06;
     const material=new THREE.MeshStandardMaterial({color:0x75533a,roughness:.77});
     const metal=new THREE.MeshStandardMaterial({color:0xa9aeb2,metalness:.60,roughness:.36});
     const modelRoot=new THREE.Group();
@@ -74,22 +68,20 @@ export class StudioThrowHoldPreview {
     };
     if(kind==="spear"){
       // Source Javelin FBX: long, slender wood shaft and faceted metal head.
-      // The 1.66 m source length is retained; the grip lies on the shaft.
-      lathe([[.004,-.76],[.009,-.72],[.011,-.58],[.010,.52],
-        [.012,.68],[.014,.70],[.010,.72],[.006,.73]],material,12);
-      blade([[0,.68],[-.025,.75],[-.020,.91],[0,1.02],
-        [.020,.91],[.025,.75]],.012,metal,.0025);
-      lathe([[.012,.57],[.015,.58],[.015,.64],[.012,.65]],metal,12);
+      // Human_Javelin.fbx source bounds: Y=-0.522466 to +1.136143 m.
+      // The source model's +90-degree X pivot maps its local +Y shaft to
+      // runtime prop-object local +Z. Preserve its non-centred pivot.
+      const sourceMin=C64_THROWING_PROP_REFERENCE.spear.longitudinalMinMeters;
+      const sourceMax=C64_THROWING_PROP_REFERENCE.spear.longitudinalMaxMeters;
+      lathe([[.004,sourceMin],[.0137,-.49],[.0137,-.30],[.0137,.45],
+        [.014,.78],[.016,.92],[.012,1.02],[.006,sourceMax]],material,12);
+      blade([[0,1.00],[-.025,1.045],[-.020,1.105],[0,sourceMax],
+        [.020,1.105],[.025,1.045]],.012,metal,.0025);
+      lathe([[.012,.90],[.015,.91],[.015,.98],[.012,.99]],metal,12);
     }else if(kind==="stone"){
-      // Irregular faceted throwable rock, proportioned from the supplied
-      // Human_BigRock FBX (approximately 520 x 467 x 277 mm before hand fit).
-      const geometry=new THREE.DodecahedronGeometry(1,1);
-      const p=geometry.getAttribute("position");
-      for(let i=0;i<p.count;i++){
-        const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-        const noise=1+.12*Math.sin(i*12.9898)+.055*Math.cos(i*4.123);
-        p.setXYZ(i,x*noise*.021,y*noise*.015,z*noise*.019);
-      }
+      // Human_Baseball.fbx source bounds: 88.81 x 89.82 x 90.75 mm.
+      // The former 42 x 30 x 38 mm BigRock-derived proxy was the wrong asset.
+      const geometry=new THREE.IcosahedronGeometry(C64_THROWING_PROP_REFERENCE.ball.diameterMeters/2,3);
       geometry.computeVertexNormals();
       const rockMat=new THREE.MeshStandardMaterial({color:0x77766f,
         roughness:.96,metalness:.01,flatShading:true});
@@ -147,14 +139,16 @@ export class StudioThrowHoldPreview {
       ));
     const targetHelperRotation=sourceToTarget.clone()
       .multiply(helperRotation).normalize();
+    // The source helper is already expressed in meters. Preserve prop scale
+    // across body presets; adapt finger pose against the actual mesh instead.
     const helperPosition=new THREE.Vector3(...source.translationMeters)
-      .applyQuaternion(sourceToTarget).multiplyScalar(scale);
+      .applyQuaternion(sourceToTarget);
     const wristId=graph.joints.find(j=>j.role==="wrist_"+hand)?.id;
     const wrist=wristId&&spike.bones.get(wristId);
     if(!wrist)throw Error("Missing retargeted wrist for source prop helper");
     spike.character.root.updateWorldMatrix(true,true);
     const helperLocal=new THREE.Matrix4().compose(helperPosition,
-      targetHelperRotation,new THREE.Vector3(scale,scale,scale));
+      targetHelperRotation,new THREE.Vector3(1,1,1));
     const helperWorld=new THREE.Matrix4().multiplyMatrices(
       wrist.matrixWorld,helperLocal);
     // The existing C1 primary socket is only the attachment carrier. Its
@@ -171,59 +165,88 @@ export class StudioThrowHoldPreview {
       this.socketOffset);
     this.object.matrixWorldNeedsUpdate=true;
   }
-  /** Optional owner-forensics only. Probe the REAL posed MakeHuman skin in
-   * weapon-local meters: no synthetic hand collider, cached contact point,
-   * or frame-to-frame object repositioning. Zero means a sampled surface
-   * vertex lies on the physical prop surface; positive intrusion is explicit.
-   * This is not a complete triangle-continuous grasp quality gate. */
+  /** Measure rendered prop triangles against the posed MakeHuman hand.
+   * No cylinder/sphere/capsule surrogate is used. Signed penetration is
+   * determined by ray parity against each rendered prop mesh. */
   measureSkinnedGrip(maximumPerRegion=32):Readonly<{
     nearestByRegionMeters:Readonly<Record<string,number>>;
     maximumPenetrationMeters:number;
     supportedDigits:number;
+    thumbContact:boolean;
+    contactVerticesByRegion:Readonly<Record<string,number>>;
   }> {
     const samples=sourceHandSamples(this.model,this.hand,maximumPerRegion);
     const mesh=this.model.human.mesh;
     this.model.human.spike.character.root.updateWorldMatrix(true,true);
     mesh.updateWorldMatrix(true,false);
     this.object.updateWorldMatrix(true,true);
-    const inverse=this.object.matrixWorld.clone().invert();
-    const source=new THREE.Vector3();
+    const inverseObject=this.object.matrixWorld.clone().invert();
+    const props:THREE.Mesh[]=[];
+    this.object.traverse(node=>{if(node instanceof THREE.Mesh)props.push(node);});
+    if(props.length===0)throw Error("Throwing prop has no rendered surface geometry");
+    const surfaces=props.map(prop=>{
+      prop.updateWorldMatrix(true,false);
+      const relative=new THREE.Matrix4().multiplyMatrices(inverseObject,prop.matrixWorld);
+      const inverse=relative.clone().invert();
+      const position=prop.geometry.getAttribute("position");
+      const index=prop.geometry.getIndex();
+      const triangles:Array<readonly [number,number,number]>=[];
+      const count=index?index.count:position.count;
+      for(let i=0;i+2<count;i+=3)
+        triangles.push(index?[index.getX(i),index.getX(i+1),index.getX(i+2)]:[i,i+1,i+2]);
+      if(!triangles.length)throw Error("Throwing prop mesh has no triangles");
+      return {position,inverse,triangles};
+    });
     const nearestByRegionMeters:Record<string,number>={};
+    const contactVerticesByRegion:Record<string,number>={};
+    const point=new THREE.Vector3(),local=new THREE.Vector3();
+    const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
+    const closest=new THREE.Vector3(),rayHit=new THREE.Vector3();
+    const triangle=new THREE.Triangle();
+    const direction=new THREE.Vector3(1,.371,.127).normalize();
     let maximumPenetrationMeters=0,supportedDigits=0;
     for(const [region,indices] of samples){
-      let nearest=Infinity;
+      let nearest=Infinity,penetration=0,contactVertices=0;
       for(const vertex of indices){
-        mesh.getVertexPosition(vertex,source)
-          .applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
-        let signed:number;
-        if(this.kind==="stone"){
-          signed=source.length()-this.radiusMeters;
-        }else if(this.kind==="boomerang"){
-          // Closest surface of the two connected V arms, approximated as
-          // a finite capsule. Rounded edges are a diagnostic approximation.
-          let min=Infinity;
-          for(const side of [-1,1]){
-            const dy=Math.cos(.8),dz=side*Math.sin(.8);
-            const projection=THREE.MathUtils.clamp(
-              source.y*dy+source.z*dz,0,.15);
-            const distance=Math.hypot(source.x,source.y-dy*projection,
-              source.z-dz*projection)-this.radiusMeters;
-            min=Math.min(min,distance);
+        mesh.getVertexPosition(vertex,point)
+          .applyMatrix4(mesh.matrixWorld).applyMatrix4(inverseObject);
+        let nearestSigned=Infinity;
+        for(const surface of surfaces){
+          local.copy(point).applyMatrix4(surface.inverse);
+          let distance=Infinity;
+          const intersections:number[]=[];
+          const ray=new THREE.Ray(local,direction);
+          for(const [ia,ib,ic] of surface.triangles){
+            a.fromBufferAttribute(surface.position,ia);
+            b.fromBufferAttribute(surface.position,ib);
+            c.fromBufferAttribute(surface.position,ic);
+            triangle.set(a,b,c);
+            const d=triangle.closestPointToPoint(local,closest).distanceTo(local);
+            if(d<distance)distance=d;
+            const hit=ray.intersectTriangle(a,b,c,false,rayHit);
+            if(hit)intersections.push(hit.distanceTo(local));
           }
-          signed=min;
-        }else{
-          signed=signedFiniteCylinderDistance(
-            source.x,source.y,source.z,this.radiusMeters,
-            this.shaftGripLengthMeters);
+          intersections.sort((u,v)=>u-v);
+          let crossings=0,last=-Infinity;
+          for(const value of intersections)
+            if(value>1e-7&&value-last>1e-6){crossings++;last=value;}
+          const signed=(crossings&1)===1?-distance:distance;
+          if(signed<nearestSigned)nearestSigned=signed;
         }
-        nearest=Math.min(nearest,Math.abs(signed));
-        maximumPenetrationMeters=Math.max(maximumPenetrationMeters,-signed);
+        const gap=Math.abs(nearestSigned);
+        nearest=Math.min(nearest,gap);
+        if(gap<=.006)contactVertices++;
+        penetration=Math.max(penetration,-nearestSigned);
       }
       nearestByRegionMeters[region]=nearest;
-      if(region!=="palm"&&nearest<=.006)supportedDigits++;
+      contactVerticesByRegion[region]=contactVertices;
+      maximumPenetrationMeters=Math.max(maximumPenetrationMeters,penetration);
+      if(region!=="palm"&&contactVertices>=3)supportedDigits++;
     }
     return Object.freeze({nearestByRegionMeters:Object.freeze(nearestByRegionMeters),
-      maximumPenetrationMeters,supportedDigits});
+      maximumPenetrationMeters,supportedDigits,
+      thumbContact:(contactVerticesByRegion.thumb??0)>=3,
+      contactVerticesByRegion:Object.freeze(contactVerticesByRegion)});
   }
   dispose():void{
     this.object.removeFromParent();

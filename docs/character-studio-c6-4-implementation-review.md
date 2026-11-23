@@ -623,9 +623,9 @@ The original Human Throwing Animations FREE.zip was recovered from the owner's p
 
 The source helper B-handProp.R is a child of B-hand.R. The right finger chain shows the closed hold pose (mean first-phalanx local-X midpoint rotation 52.15–66.54 degrees across the four holds), while the left chain remains comparatively open. This establishes source-right classification, but not the C1 runtime side.
 
-The checked-in throwing-family retarget profile kevin-free-archer-2.profile.json maps B-shoulder.R -> C1 clavicle[left,0], B-upperArm.R -> C1 arm[left,0]/shoulder, B-forearm.R -> C1 arm[left,0]/elbow, and B-hand.R -> C1 arm[left,0]/wrist. Source-left maps symmetrically to C1 right. The previous implementation read source-right metadata but used that string directly as the C1 side. The prop and finger contact were therefore attached to C1 right while the retargeted closed source hand is C1 left. This is the identified handedness defect.
+The checked-in throwing-family retarget profile kevin-free-archer-2.profile.json maps B-shoulder.R -> C1 clavicle[left,0], B-upperArm.R -> C1 arm[left,0]/shoulder, B-forearm.R -> C1 arm[left,0]/elbow, and B-hand.R -> C1 arm[left,0]/wrist. Source-left maps symmetrically to C1 right. The source/runtime label difference is intentional and is not, by itself, a handedness defect. The C1 `left` identifier is a rig-space semantic label, not a screen-left/right assertion. The previous Chromium front-view capture shows the closed hand on the character's anatomical right (the viewer's left) while the prop is attached to C1 `arm[left,0]`. Thus the existing source-right -> C1-left mapping is consistent with rendered anatomy. Swapping this mapping based only on suffixes or runtime labels would move the prop to the wrong anatomical hand.
 
-Runtime assignment now carries separate source holdingHands and C1 runtimeHoldingHands fields. The primary runtime socket and finger-contact calibration use C1 left for the four source-right hold clips. Neutral remains unarmed. Unknown clips still fail closed. Regression assertions were updated to distinguish source and runtime hands.
+Runtime assignment carries separate source holdingHands and C1 runtimeHoldingHands fields. The four source-right hold clips resolve to C1 left; neutral remains unarmed. Unknown clips fail closed. Keep this mapping unless a new rendered skeleton-landmark capture demonstrates a real anatomical mismatch.
 
 ### Original source prop inspection
 
@@ -657,3 +657,43 @@ conversion, not a conversion through the animated world wrist pose. The
 source/target anatomical frame quaternions are recorded with the original FBX
 helper evidence. Exact-head CI and rendered validation remain required; this
 correction is not visual acceptance.
+
+
+### C6.4 root-cause correction — rendered prop frame and geometry
+
+The previous axis diagnostic read throwingProp.object local +Y. The rendered prop mesh
+root applies +90 degrees around X, so its source longitudinal +Y axis is runtime
+prop-object local +Z. The new report records the transformed +Z axis and reports
+both finger-ray and metacarpal-across-hand angles. The old 81-degree value was
+not a reliable weapon-to-hand alignment measurement.
+
+The old penetration routine measured a capped cylinder, sphere and capsules rather
+than rendered prop triangles. The replacement measures posed MakeHuman source
+vertices against the exact transformed triangles of each rendered prop mesh and
+uses ray parity for signed interior penetration. A digit counts as supported only
+when at least three sampled source vertices are within 6 mm of the rendered
+surface; thumb contact is reported separately and is required by Chromium tests.
+The 3 mm penetration threshold is unchanged.
+
+Prop scale was previously derived from index-to-little-finger width. This caused
+morphology-dependent global prop resizing. The source helper translation is
+already in meters, so runtime scale is now invariant and the existing C5
+finger-flexion search adapts the hand pose against actual prop surfaces.
+
+Source inspection found the ball preview had been based on Human_BigRock.fbx
+rather than Human_Baseball.fbx. The baseball source bounds are approximately
+88.81 x 89.82 x 90.75 mm; the old proxy was approximately 42 x 30 x 38 mm.
+The ball preview now uses a 45.4 mm radius sphere approximation. The spear
+preview preserves the Human_Javelin source's non-centred -0.522466 m to
++1.136143 m local-Y bounds (1.658609 m extent) and its +90-degree X pivot
+convention. These are source-derived dimensions, not byte-identical copies.
+
+The source catalog classifies spear and small-weapon release clips as C6.5,
+not C6.4. C6.4 currently bundles the four authored hold clips and neutral idle;
+it does not yet implement or validate the complete release/follow-through
+sequence. This remains an explicit limitation.
+
+**Validation status:** TypeScript, unit tests, production build, and the
+four-morphology Chromium workflow must pass on the exact resulting commit.
+The new workflow will run the full morphology matrix on pushes to this branch.
+Do not treat this change as accepted until fresh screenshots are inspected.

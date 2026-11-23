@@ -155,3 +155,14 @@ export function getC64ThrowingPrimaryHand(
   return assignment.kind === "single"
     ? assignment.runtimeHoldingHands[0] : assignment.runtimePrimaryHand;
 }
+
+
+/** Dimensions measured from the owner's SHA-verified private prop FBXs. */
+export const C64_THROWING_PROP_REFERENCE = Object.freeze({
+  spear:Object.freeze({sourceAsset:"Human_Javelin.fbx",
+    longitudinalAxis:"source-local-Y",runtimeLongitudinalAxis:"prop-object-local-Z",
+    longitudinalMinMeters:-.52246600,longitudinalMaxMeters:1.13614309,
+    longitudinalExtentMeters:1.65860909,shaftDiameterMeters:.0274}),
+  ball:Object.freeze({sourceAsset:"Human_Baseball.fbx",diameterMeters:.09075059}),
+  axe:Object.freeze({sourceAsset:"Human_ThrowingAxe.fbx",longitudinalExtentMeters:.42625902}),
+});

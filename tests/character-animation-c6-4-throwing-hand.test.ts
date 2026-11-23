@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
 import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
-import {C64_THROWING_SOURCE_ATTACHMENT,getC64ThrowingContactHands,
+import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
   getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand} from
   "../apps/web/src/studio/StudioThrowingHand";
 
@@ -70,6 +70,14 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
         entry.assignment.kind === "neutral" ? [] : ["left"]);
       expect(entry.sourceToCanonicalAngularResidualMaxDeg).toBeLessThan(.001);
     }
+  });
+
+  it("uses source-derived baseball and javelin dimensions without morphology scaling",()=>{
+    expect(C64_THROWING_PROP_REFERENCE.ball.sourceAsset).toBe("Human_Baseball.fbx");
+    expect(C64_THROWING_PROP_REFERENCE.ball.diameterMeters).toBeCloseTo(.0907506,5);
+    expect(C64_THROWING_PROP_REFERENCE.spear.sourceAsset).toBe("Human_Javelin.fbx");
+    expect(C64_THROWING_PROP_REFERENCE.spear.longitudinalExtentMeters).toBeCloseTo(1.658609,5);
+    expect(C64_THROWING_PROP_REFERENCE.spear.runtimeLongitudinalAxis).toBe("prop-object-local-Z");
   });
   it("retains the original FBX helper transform and its exact source provenance",()=>{
     expect(C64_THROWING_SOURCE_ATTACHMENT.sourceNode).toBe("B-handProp.R");

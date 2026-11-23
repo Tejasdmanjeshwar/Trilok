@@ -12,11 +12,12 @@ type Snapshot={
   actorRootPosition:number[];
   c5WholeArmFallback:boolean;c5WholeArmFallbackCount:number;
   throwingProp:null|{
-    originWorldMeters:number[]|null;localYAxisWorld:number[]|null;
+    originWorldMeters:number[]|null;localLongitudinalAxisWorld:number[]|null;
     palmJointToPropOriginMeters:number|null;
     axisToAnatomicalHandDegrees:number|null;metricKind:string;
     skinnedGrip:{nearestByRegionMeters:Record<string,number>;
-      maximumPenetrationMeters:number;supportedDigits:number};
+      maximumPenetrationMeters:number;supportedDigits:number;thumbContact:boolean;
+      contactVerticesByRegion:Record<string,number>};
   };
   twoHandCalibration:null|{status:string;sourceSpanMeters:number;
     legalMinMeters:number;legalMaxMeters:number;leadAxisDot:number;offAxisDot:number};
@@ -111,8 +112,12 @@ function failures(sample:Snapshot,clip:string):string[]{
     }else{
       if(skin.maximumPenetrationMeters>.003)
         issues.push("source-skin penetration "+(skin.maximumPenetrationMeters*1000).toFixed(1)+"mm (>3mm)");
-      if(skin.supportedDigits<2)
-        issues.push("insufficient source-skin finger support: "+skin.supportedDigits+" (<2)");
+      if(skin.supportedDigits<3)
+        issues.push("insufficient triangle-supported digits: "+skin.supportedDigits+" (<3)");
+      if(!skin.thumbContact)
+        issues.push("thumb opposition has no three-vertex contact patch");
+      if(Object.values(skin.contactVerticesByRegion).some(v=>!Number.isFinite(v)))
+        issues.push("non-finite triangle contact patch count");
     }
   }
   if(["melee-combat-idle-2h","melee-combat-idle-polearm",
