@@ -1185,7 +1185,11 @@ export class StudioTwoHandPreview {
     const leadAxisDot=distance>1e-5?palmFrame(this.model,lead).axis.dot(axis):NaN;
     const offAxisDot=distance>1e-5?palmFrame(this.model,off).axis.dot(axis):NaN;
     const threshold=this.descriptor.kind==="staff"?.85:.42;
-    const orientationOk=leadAxisDot>threshold&&offAxisDot>threshold;
+    // A cylinder is an *unoriented line* at the hand: the palm's
+    // index-to-little direction may oppose +Y without changing grip contact.
+    // Preserve exactly the existing angular tolerance via absolute dot.
+    const orientationOk=Math.abs(leadAxisDot)>threshold&&
+      Math.abs(offAxisDot)>threshold;
     const status=!validSpan?"source-span-outside-rigid-handle":
       !orientationOk?"source-wrist-axis-incompatible":"source-calibration-candidate";
     this.calibration=Object.freeze({status,sourceSpanMeters:distance,
@@ -1253,12 +1257,12 @@ export class StudioTwoHandPreview {
       palmFrame(this.model,off).axis.dot(axis),-1,1);
     this.lastSourceContactErrorMeters=Math.max(leadError,offError);
     this.lastSourceOrientationErrorDegrees=THREE.MathUtils.radToDeg(
-      Math.acos(Math.min(leadAlignment,offAlignment)));
+      Math.acos(Math.min(Math.abs(leadAlignment),Math.abs(offAlignment))));
     // A valid grip cannot be inferred from inter-palm separation alone:
     // both grips must lie at their OWN fixed shaft stations in world space.
     const valid=Number.isFinite(gap)&&separation>0&&distance>1e-5&&
       gap<=limit&&leadError<=limit&&offError<=limit&&
-      leadAlignment>threshold&&offAlignment>threshold;
+      Math.abs(leadAlignment)>threshold&&Math.abs(offAlignment)>threshold;
     this.sourceContactActive=valid;
     if(valid){
       this.object.matrixAutoUpdate=false;
