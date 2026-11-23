@@ -611,3 +611,32 @@ this change. The exact tested SHA, workflow run, fresh preview URL, and owner
 visual-acceptance status must be appended after the new CI and rendered
 forensics runs. PR #136 remains draft and unmerged; no production deployment
 is authorized.
+
+
+## C6.4 corrective forensic continuation — source/runtime side and original props
+
+**Current state: source/runtime handedness correction committed; original prop attachment and mesh integration remain in progress. This is not visual acceptance. PR #136 remains draft and unmerged.**
+
+### Source-side versus C1 runtime-side finding
+
+The original Human Throwing Animations FREE.zip was recovered from the owner's private Library and SHA-256 verified as 0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf. The five male FBX 7300 hold/idle files were parsed directly, including hierarchy connections, local transforms, animation curves, and source finger tracks.
+
+The source helper B-handProp.R is a child of B-hand.R. The right finger chain shows the closed hold pose (mean first-phalanx local-X midpoint rotation 52.15–66.54 degrees across the four holds), while the left chain remains comparatively open. This establishes source-right classification, but not the C1 runtime side.
+
+The checked-in throwing-family retarget profile kevin-free-archer-2.profile.json maps B-shoulder.R -> C1 clavicle[left,0], B-upperArm.R -> C1 arm[left,0]/shoulder, B-forearm.R -> C1 arm[left,0]/elbow, and B-hand.R -> C1 arm[left,0]/wrist. Source-left maps symmetrically to C1 right. The previous implementation read source-right metadata but used that string directly as the C1 side. The prop and finger contact were therefore attached to C1 right while the retargeted closed source hand is C1 left. This is the identified handedness defect.
+
+Runtime assignment now carries separate source holdingHands and C1 runtimeHoldingHands fields. The primary runtime socket and finger-contact calibration use C1 left for the four source-right hold clips. Neutral remains unarmed. Unknown clips still fail closed. Regression assertions were updated to distinguish source and runtime hands.
+
+### Original source prop inspection
+
+The private archive contains Human_Javelin.fbx (61 vertices; 165.86 cm Y extent), Human_ThrowingAxe.fbx (164 vertices; 42.63 cm Y extent), Human_BigRock.fbx (58 vertices; 51.96 cm X extent), Human_Baseball.fbx (263 vertices), and Human_Knife.fbx (73 vertices). The companion Blender 2.79 props project contains these five named objects and no boomerang mesh. The source color palette is also available. Original assets remain private and are not copied into the public bundle.
+
+The B-handProp.R helper is static to within 1.25 micrometers translation and 0.000083 degrees Euler-channel variation across retained holds. Its source-local transform from the spear hold FBX is translation [-0.0036502, 0.1164569, 0.0252369] metres and rotation [-0.1819033, -2.1184199, -85.0914001] degrees in FBXLoader ZYX Euler order, parented to B-hand.R. This is now recorded in StudioThrowingHand.ts as source evidence; it has not yet replaced the fitted C1 palm-socket transform. Applying it correctly requires anatomical frame conversion and direct wrist-space rendered validation.
+
+### Head/neck and outstanding work
+
+The extreme neck rotation is source-authored and reproduced by the canonical bake with a recorded maximum angular residual of 0.0001 degrees. The C5 throwing overlay changes only finger joints, not neck/head. No arbitrary clamp was introduced. This confirms provenance, not visual acceptability; rendered neck/head posture still requires inspection.
+
+Outstanding: (1) apply the original helper transform in the correctly converted C1 wrist frame and compare initial/mid/final source/runtime transforms; (2) replace primitive props with source-derived/custom finished meshes, preserving pivots, axes, scale, material references and disposal; create an original boomerang mesh because no boomerang FBX exists in the pack; (3) measure contact against actual prop surfaces rather than analytic proxy shapes; (4) run exact-head typecheck, tests, determinism, build and rendered Chromium tests, inspect screenshots across morphologies and transitions; (5) generate and verify a fresh Netlify draft preview. No Cloudflare production deployment is authorized.
+
+This is an implementation correction, not a completion claim. The current preview is stale for these changes.
