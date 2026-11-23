@@ -205,6 +205,11 @@ test("C6.4 default live clip transitions preserve finite source skin",async({pag
     ["archer-bow-idle-01","archer-bow-shot-hold"],
   ] as const;
   const rows:Array<{from:string;to:string;elapsedMs:number;observation:Snapshot}>=[];
+  // Static/default Studio has no active clip, so playback controls are disabled.
+  // Load the first authored source clip before starting the live transition run.
+  await selector.selectOption(transitions[0][0]);
+  await expect(page.locator("#studio-upper-mode")).toHaveValue("authored");
+  await expect(playback).toBeEnabled();
   if(await playback.innerText()==="Play")await playback.click();
   for(const [from,to] of transitions){
     await selector.selectOption(from);
