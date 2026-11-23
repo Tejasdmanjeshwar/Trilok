@@ -23,6 +23,27 @@ const graph=createAnatomyPreset({archetype:"human"});
 const joint=(pose:readonly SampledJointV1[],id:string)=>
   pose.find(p=>p.jointId===id)!;
 const angle=(q:readonly number[])=>2*Math.acos(Math.min(1,Math.abs(q[3]!)))*180/Math.PI;
+type Quaternion=readonly [number,number,number,number];
+function sampleQuaternion(times:number[],values:number[][],time:number):Quaternion{
+  let hi=times.findIndex(t=>t>=time);
+  if(hi<0)hi=times.length-1;
+  if(hi===0)return values[0] as unknown as Quaternion;
+  const lo=hi-1,a=Math.max(0,Math.min(1,(time-times[lo]!)/(times[hi]!-times[lo]!)));
+  const qa=values[lo] as unknown as Quaternion;
+  const qb0=values[hi] as unknown as Quaternion;
+  let dot=qa.reduce((sum,v,i)=>sum+v*qb0[i]!,0);
+  const qb=(dot<0?qb0.map(v=>-v):[...qb0]) as unknown as Quaternion;
+  dot=Math.abs(dot);
+  let out:number[];
+  if(dot>0.9995)out=qa.map((v,i)=>v+(qb[i]!-v)*a);
+  else{
+    const theta=Math.acos(Math.min(1,dot)),sinTheta=Math.sin(theta);
+    const wa=Math.sin((1-a)*theta)/sinTheta,wb=Math.sin(a*theta)/sinTheta;
+    out=qa.map((v,i)=>v*wa+qb[i]!*wb);
+  }
+  const length=Math.hypot(...out);
+  return out.map(v=>v/length) as unknown as Quaternion;
+}
 
 describe("C6.4 source-audited throwing hand assignments",()=>{
   it("binds every one of the five bundled clips to explicit source evidence",()=>{
@@ -81,9 +102,9 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
       const head=raw.tracks.filter(t=>t.jointId===headId);
       expect(neck).toHaveLength(1);
       expect(head).toHaveLength(1);
+      const sampleTime=raw.durationSeconds*0.5;
       const source=raw.tracks.map(t=>({jointId:t.jointId,
-        rotation:t.values[Math.floor(t.values.length/2)] as unknown as
-          readonly [number,number,number,number]}));
+        rotation:sampleQuaternion(t.timesSeconds,t.values,sampleTime)}));
       const expectedNeck=entry.canonicalNeckQuaternionAngleDeg[2]!;
       const expectedHead=entry.canonicalHeadQuaternionAngleDeg[2]!;
       expect(angle(joint(source,neckId).rotation!)).toBeCloseTo(expectedNeck,1);
