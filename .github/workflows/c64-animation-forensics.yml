@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      C64_FORENSICS_FULL: ${{ github.event_name == 'push' || inputs.full_morphology && '1' || '0' }}
+      C64_FORENSICS_FULL: ${{ (github.event_name == 'push' || inputs.full_morphology) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
