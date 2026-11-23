@@ -51,39 +51,42 @@ jobs:
           pnpm exec playwright test e2e/studio-c64-forensics.spec.ts \
             --project=desktop-chromium --workers=1 --retries=0 \
             --reporter=list --output=test-results/studio-c64-forensics/playwright
-      - name: Summarize source preservation and real finger contact
+      - name: Summarize bounded per-clip Chromium evidence
         if: always()
         shell: bash
         run: |
           node --input-type=module <<'EOF'
-          import {readFileSync,existsSync,appendFileSync} from 'node:fs';
-          const path='test-results/studio-c64-forensics/baseline-matrix.json';
-          const lines=[
-            '## C6.4 real-skinned forensic review',
-            '- Tested SHA: \`'+process.env.GITHUB_SHA+'\`',
-            '- This report does not certify owner visual acceptance.',
-          ];
-          if(!existsSync(path)){
-            lines.push('**FAIL / INCOMPLETE: no baseline-matrix.json was produced.**');
+          import {readdirSync,readFileSync,existsSync,appendFileSync} from 'node:fs';
+          const directory='test-results/studio-c64-forensics';
+          const lines=['## C6.4 source-skinned Chromium forensics',
+            '- Workflow SHA: `'+process.env.GITHUB_SHA+'`',
+            '- Clip measurements are partial-safe and never imply owner approval.'];
+          if(!existsSync(directory)){
+            lines.push('**INCOMPLETE:** no forensics output found');
           }else{
-            const report=JSON.parse(readFileSync(path,'utf8'));
-            lines.push('- Morphology matrix: '+(report.fullMorphology?'default / short / tall / muscular':'default only'));
-            lines.push('- Authored source-time frames: '+report.rows.length);
-            lines.push('- Live transition measurements: '+(report.transitions?.length??0));
-            lines.push('- Identified failures: '+report.failures.length);
-            lines.push('| Kevin motion | C5 fallback frames | Gap (mm) |');
-            lines.push('| --- | ---: | ---: |');
-            for(const [clip,metric] of Object.entries(report.sourcePreservation??{})){
-              const gap=Number.isFinite(metric.minGripGapMeters)&&Number.isFinite(metric.maxGripGapMeters)
-                ?(metric.minGripGapMeters*1000).toFixed(1)+'–'+(metric.maxGripGapMeters*1000).toFixed(1)
-                :'unavailable';
-              lines.push('| '+clip+' | '+metric.wholeArmFallbackFrames+'/'+metric.sampledFrames+' | '+gap+' |');
+            const files=readdirSync(directory).filter(f=>f.endsWith('--metrics.json'));
+            const cases=readdirSync(directory).filter(f=>f.endsWith('--summary.json'));
+            lines.push('- Completed clip records: '+files.length);
+            lines.push('- Completed group/morphology summaries: '+cases.length);
+            lines.push('| Morphology / clip | 2H C5 fallback | Max source grip error | Finger support | Problems |');
+            lines.push('| --- | ---: | ---: | ---: | --- |');
+            for(const file of files){
+              const report=JSON.parse(readFileSync(directory+'/'+file,'utf8'));
+              const snapshots=report.samples.map(x=>x.snapshot);
+              const fallback=snapshots.filter(x=>x.c5WholeArmFallback).length;
+              const contact=snapshots.map(x=>x.twoHandContactErrorMeters)
+                .filter(Number.isFinite);
+              const grips=snapshots.map(x=>x.throwingProp?.skinnedGrip?.supportedDigits)
+                .filter(Number.isFinite);
+              lines.push('| '+report.morphology+' / '+report.clip+' | '+fallback+'/'+snapshots.length+
+                ' | '+(contact.length?(Math.max(...contact)*1000).toFixed(1)+' mm':'n/a')+
+                ' | '+(grips.length?Math.min(...grips):'n/a')+
+                ' | '+report.issues.length+' |');
             }
-            if(report.failures.length)lines.push(
-              '**Unaccepted failures:**',...report.failures.slice(0,35).map(x=>'- '+x),
-              ...(report.failures.length>35?['- … more in artifact JSON']:[]));
+            if(files.length<24*(process.env.C64_FORENSICS_FULL==='1'?4:1))
+              lines.push('**INCOMPLETE:** fewer than the requested clip/morphology records');
           }
-          appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\n')+'\n');
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\\n')+'\\n');
           EOF
       - name: Upload complete forensic matrix and rendered screenshots
         if: always()
