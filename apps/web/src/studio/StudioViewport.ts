@@ -19,6 +19,7 @@ import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
+import {scoreThrowingGripContact,isThrowingGripContactAccepted} from "./StudioThrowingGripFit";
 import {getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand,
   type C64ThrowingHandAssignment} from "./StudioThrowingHand";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
