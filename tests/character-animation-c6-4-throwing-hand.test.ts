@@ -1,4 +1,5 @@
 import {describe,expect,it} from "vitest";
+import * as THREE from "three";
 import {readFileSync} from "node:fs";
 import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
@@ -56,19 +57,17 @@ function sampleQuaternion(times:number[],values:number[][],time:number):Quaterni
 
 describe("C6.4 prop-space contact geometry",()=>{
   it("transforms ray directions through each prop mesh inverse basis",()=>{
-    const direction=new (require("three").Vector3)(1,.371,.127).normalize();
-    const meshToObject=new (require("three").Matrix4)().compose(
-      new (require("three").Vector3)(.2,-.1,.3),
-      new (require("three").Quaternion)().setFromEuler(
-        new (require("three").Euler)(.4,-.7,.2)),
-      new (require("three").Vector3)(1.7,.65,1.2));
+    const direction=new THREE.Vector3(1,.371,.127).normalize();
+    const meshToObject=new THREE.Matrix4().compose(
+      new THREE.Vector3(.2,-.1,.3),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(.4,-.7,.2)),
+      new THREE.Vector3(1.7,.65,1.2));
     const objectToMesh=meshToObject.clone().invert();
     const local=transformContactRayDirection(direction,objectToMesh);
     const recovered=local.clone().transformDirection(meshToObject);
     expect(recovered.distanceTo(direction)).toBeLessThan(1e-10);
   });
   it("measures closest-point gaps after restoring mesh scale and rotation",()=>{
-    const THREE=require("three");
     const meshToObject=new THREE.Matrix4().compose(
       new THREE.Vector3(.2,-.1,.3),
       new THREE.Quaternion().setFromEuler(new THREE.Euler(.4,-.7,.2)),
