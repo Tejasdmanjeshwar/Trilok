@@ -44,7 +44,7 @@ export class StudioThrowHoldPreview {
       throw Error("Degenerate throw-ready anatomical palm frame");
     const scale=THREE.MathUtils.clamp(width/.062,.7,1.2);
     this.radiusMeters=kind==="stone"?THREE.MathUtils.clamp(width*.275,.012,.027)/scale:
-      kind==="boomerang"?.012:kind==="spear"?.012:.0095;
+      kind==="boomerang"?.0115:kind==="spear"?.012:.0095;
     this.shaftGripLengthMeters=kind==="spear"?.15:kind==="weapon"?.19:.06;
     const material=new THREE.MeshStandardMaterial({color:0x75533a,roughness:.77});
     const metal=new THREE.MeshStandardMaterial({color:0xa9aeb2,metalness:.60,roughness:.36});
@@ -75,7 +75,7 @@ export class StudioThrowHoldPreview {
       // 150 mm wings are proportionate to the visible 62 mm source hand.
       const armLength=.15,angle=.8;
       const arm=(direction:1|-1)=>{
-        const mesh=add(new THREE.BoxGeometry(.018,armLength,.018),material);
+        const mesh=add(new THREE.BoxGeometry(.017,armLength,.017),material);
         const axis=new THREE.Vector3(0,Math.cos(angle),
           direction*Math.sin(angle));
         mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis);
@@ -114,7 +114,6 @@ export class StudioThrowHoldPreview {
         "thumb"|"index"|"middle"|"ring"|"little")??[]).map(i=>
         mesh.getVertexPosition(i,new THREE.Vector3()).applyMatrix4(mesh.matrixWorld)));
     }
-    const invRotation=orientation.clone().invert();
     const surface=(point:THREE.Vector3):number=>{
       if(kind==="stone")return point.length()-this.radiusMeters;
       if(kind==="boomerang"){
@@ -130,7 +129,7 @@ export class StudioThrowHoldPreview {
       return signedFiniteCylinderDistance(point.x,point.y,point.z,
         this.radiusMeters,this.shaftGripLengthMeters);
     };
-    const score=(point:THREE.Vector3):number=>{
+    const score=(point:THREE.Vector3,invRotation:THREE.Quaternion):number=>{
       const local=new THREE.Vector3();
       let value=0,support=0;
       for(const [digit,positions] of pads){
@@ -141,7 +140,9 @@ export class StudioThrowHoldPreview {
           nearest=Math.min(nearest,Math.abs(signed));
           penetration=Math.max(penetration,-signed);
         }
-        if(nearest<.008)support++;
+        // Fit to the SAME six-millimetre source-finger support gate
+        // measured by the forensic acceptance report.
+        if(nearest<=.006)support++;
         const weight=digit==="thumb"||digit==="index"?2:1;
         value+=weight*Math.min(.035,nearest)**2+
           // Contact is never purchased by pushing a rigid prop into skin.
@@ -151,24 +152,37 @@ export class StudioThrowHoldPreview {
       // A high contact count is physically preferable to a one-point touch.
       return value+Math.max(0,3-support)*.00004;
     };
-    let fitted=center.clone(),best=score(fitted);
-    for(const step of [.008,.003]){
-      const origin=fitted.clone();
-      for(const x of [-2,-1,0,1,2])
-        for(const y of [-1,0,1])
-          for(const z of [-2,-1,0,1,2]){
-            const proposed=origin.clone()
-              .addScaledVector(sideways,x*step)
-              .addScaledVector(along,y*step)
-              .addScaledVector(normal,z*step);
-            // Do not let fitting accumulate arbitrary movement from the
-            // anatomical center. Max offset is under 22 mm in any direction.
-            if(proposed.distanceTo(center)>.022)continue;
-            const candidate=score(proposed);
-            if(candidate+1e-12<best){best=candidate;fitted=proposed;}
-          }
+    // A boomerang's grasp station is on one of its two rigid wings, not
+    // necessarily in a fixed plane through the native palm. Calibrate a
+    // bounded palm-forward roll ONCE against real skinned finger pads.
+    // Never track or rotate the prop in response to later animation frames.
+    const rolls=kind==="boomerang"?[-.4,-.2,0,.2,.4]:[0];
+    let chosen=center.clone(),chosenRotation=orientation,lowest=Infinity;
+    for(const roll of rolls){
+      const rotated=new THREE.Quaternion().setFromAxisAngle(along,roll)
+        .multiply(orientation).normalize();
+      const inverse=rotated.clone().invert();
+      let fitted=center.clone(),best=score(fitted,inverse);
+      for(const step of [.008,.003]){
+        const origin=fitted.clone();
+        for(const x of [-2,-1,0,1,2])
+          for(const y of [-1,0,1])
+            for(const z of [-2,-1,0,1,2]){
+              const proposed=origin.clone()
+                .addScaledVector(sideways,x*step)
+                .addScaledVector(along,y*step)
+                .addScaledVector(normal,z*step);
+              // Bounded 22 mm hand-sized search; no actor-root offsets.
+              if(proposed.distanceTo(center)>.022)continue;
+              const candidate=score(proposed,inverse);
+              if(candidate+1e-12<best){best=candidate;fitted=proposed;}
+            }
+      }
+      if(best+1e-12<lowest){
+        lowest=best;chosen=fitted;chosenRotation=rotated;
+      }
     }
-    const placement=new THREE.Matrix4().compose(fitted,orientation,
+    const placement=new THREE.Matrix4().compose(chosen,chosenRotation,
       new THREE.Vector3(scale,scale,scale));
     this.socketOffset=spike.character.socketWorld(this.socketId)
       .invert().multiply(placement);
