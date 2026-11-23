@@ -697,3 +697,25 @@ sequence. This remains an explicit limitation.
 four-morphology Chromium workflow must pass on the exact resulting commit.
 The new workflow will run the full morphology matrix on pushes to this branch.
 Do not treat this change as accepted until fresh screenshots are inspected.
+
+
+## C6.4 throwing grip candidate-selection correction (2026-11-23)
+
+The one-time finger-flexion fit previously stopped at two supported digits,
+although the rendered forensics gate requires three supported digits and
+explicit thumb opposition. Its score also did not penalize a missing thumb.
+This could select a finite, low-gap pose that the actual acceptance test
+correctly rejects.
+
+The fit now evaluates 25 bounded flexion candidates (1.00 to 0.40 in 0.025
+increments), scores candidates using the same three-digit/thumb/3mm contract
+as the rendered test, and chooses the lowest-cost measured candidate. If no
+candidate satisfies the physical thresholds, the best measured candidate is
+retained for diagnosis; it is not reported as accepted.
+
+A dedicated manual-only `C6.4 Throwing Grip Chromium` workflow runs only the
+throwing group (neutral idle plus four props), with front/side/three-quarter
+screenshots at start/mid/end, five source-time metric samples, and the
+default/short/tall/muscular morphology matrix. The workflow does not run the
+other 19 clips. This change is implementation only until the exact-head
+workflow and rendered PNGs are inspected.

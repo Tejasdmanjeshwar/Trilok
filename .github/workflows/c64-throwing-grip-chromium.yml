@@ -1,0 +1,110 @@
+name: C6.4 Throwing Grip Chromium
+
+# Focused, owner-invoked rendered evidence. Manual-only per repository CI policy.
+on:
+  workflow_dispatch:
+    inputs:
+      full_morphology:
+        description: "Capture default, short, tall and muscular"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c64-throwing-grip-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  throwing-grip:
+    name: Throwing grips / desktop Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      C64_FORENSICS_FULL: ${{ inputs.full_morphology && '1' || '0' }}
+      C64_FORENSICS_THROWING_ONLY: "1"
+      AUDITED_SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify exact dispatched source identity
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "Throwing grip source SHA: $GITHUB_SHA"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      - name: Reuse pinned MakeHuman assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/web/public/anatomy/makehuman-base.obj
+            apps/web/public/anatomy/makehuman-default.mhskel
+            apps/web/public/anatomy/makehuman-default_weights.mhw
+            apps/web/public/anatomy/makehuman-facial-v1.json
+            assets/cache/makehuman-body-v1.json
+          key: makehuman-pinned-v1-${{ runner.os }}-${{ hashFiles('assets/makehuman-core.json', 'assets/makehuman-body-v1.json', 'assets/makehuman-facial-v1.json', 'scripts/fetch-makehuman-*.mjs', 'scripts/fetch-pinned-source.mjs') }}
+      - name: Build and verify pinned source assets
+        run: |
+          pnpm build
+          node scripts/verify-build-identity.mjs
+          for file in apps/web/public/anatomy/makehuman-base.obj \
+            apps/web/public/anatomy/makehuman-default.mhskel \
+            apps/web/public/anatomy/makehuman-default_weights.mhw \
+            apps/web/public/anatomy/makehuman-facial-v1.json \
+            assets/cache/makehuman-body-v1.json; do
+            test -s "$file" || { echo "::error::Required asset missing: $file"; exit 1; }
+          done
+      - name: Install desktop Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Focused throwing contact regression
+        run: pnpm exec vitest run tests/character-animation-c6-4-throwing-hand.test.ts --pool=threads --maxWorkers=1
+      - name: Render only throwing holds in Chromium
+        run: |
+          pnpm exec playwright test e2e/studio-c64-forensics.spec.ts \
+            --project=desktop-chromium --workers=1 --retries=0 \
+            --reporter=list --output=test-results/c64-throwing-grip/playwright
+      - name: Summarize throwing-only evidence
+        if: always()
+        run: |
+          node --input-type=module <<'EOF'
+          import {readdirSync,readFileSync,existsSync,appendFileSync} from 'node:fs';
+          const directory='test-results/studio-c64-forensics';
+          const files=existsSync(directory)?readdirSync(directory).filter(f=>f.endsWith('--metrics.json')):[];
+          const summaries=existsSync(directory)?readdirSync(directory).filter(f=>f.endsWith('--summary.json')):[];
+          const lines=['## C6.4 throwing-only Chromium evidence',
+            '- Exact tested SHA: `'+process.env.GITHUB_SHA+'`',
+            '- Completed clip/morphology metrics: '+files.length,
+            '- Completed summaries: '+summaries.length,
+            '| Morphology / clip | Samples | Max penetration | Min supported digits | Thumb contact | Issues |',
+            '| --- | ---: | ---: | ---: | --- | ---: |'];
+          for(const file of files){
+            const report=JSON.parse(readFileSync(directory+'/'+file,'utf8'));
+            const samples=report.samples.map(x=>x.snapshot);
+            const penetration=samples.map(x=>x.throwingProp?.skinnedGrip?.maximumPenetrationMeters).filter(Number.isFinite);
+            const digits=samples.map(x=>x.throwingProp?.skinnedGrip?.supportedDigits).filter(Number.isFinite);
+            const thumbs=samples.map(x=>x.throwingProp?.skinnedGrip?.thumbContact);
+            lines.push('| '+report.morphology+' / '+report.clip+' | '+samples.length+
+              ' | '+(penetration.length?(Math.max(...penetration)*1000).toFixed(2)+' mm':'n/a')+
+              ' | '+(digits.length?Math.min(...digits):'n/a')+
+              ' | '+(thumbs.length&&thumbs.every(Boolean)?'yes':'no')+
+              ' | '+report.issues.length+' |');
+          }
+          if(files.length<5*(process.env.C64_FORENSICS_FULL==='1'?4:1))
+            lines.push('**INCOMPLETE:** expected 5 throwing clips per requested morphology.');
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\n')+'\n');
+          EOF
+      - name: Upload rendered throwing screenshots, metrics and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c64-throwing-grip-${{ github.sha }}
+          path: |
+            test-results/studio-c64-forensics/**
+            test-results/c64-throwing-grip/playwright/**
+          if-no-files-found: warn
+          retention-days: 14

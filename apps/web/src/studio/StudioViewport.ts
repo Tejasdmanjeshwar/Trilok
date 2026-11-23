@@ -518,29 +518,25 @@ export function createStudioViewport(
     // composed with every genuine authored frame.
     if(equipment==="none"&&handAssignment?.kind==="single"&&posePreview){
       const hand=handAssignment.runtimeHoldingHands[0];
-      let best:{factor:number;cost:number}|undefined;
-      for(const factor of [1,.95,.9,.85,.8,.75,.7,.65,.6,.55,.5,.45,.4]){
+      let best:{factor:number;cost:number;accepted:boolean}|undefined;
+      // Search the full bounded flexion range at 2.5% increments. The same
+      // three-digit, thumb-opposition and 3mm penetration contract as the
+      // rendered acceptance gate determines candidate quality.
+      for(let step=0;step<=24;step++){
+        const factor=1-step*.025;
         throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
         applyUpperBodyLayers();
         refreshSword();
         if(!throwingProp)continue;
         const contact=throwingProp.measureSkinnedGrip(32);
-        const penetration=contact.maximumPenetrationMeters;
-        const supported=contact.supportedDigits;
-        const nearest=Object.values(contact.nearestByRegionMeters);
-        if(!Number.isFinite(penetration)||!nearest.every(Number.isFinite))
-          continue;
-        // Retain the strict 3mm intrusion and at least two actual supported
-        // digits. When no candidate passes, prefer the least-penetrating
-        // legal finger closure without misrepresenting it as accepted.
-        const cost=Math.max(0,penetration-.003)*10+
-          Math.max(0,2-supported)*.1+
-          nearest.reduce((sum,d)=>sum+Math.min(d,.03),0)*.01+
-          (1-factor)*.00001;
-        if(!best||cost<best.cost)best={factor,cost};
-        if(penetration<=.003&&supported>=2)break;
+        const cost=scoreThrowingGripContact(contact,factor);
+        if(!Number.isFinite(cost))continue;
+        const accepted=isThrowingGripContactAccepted(contact);
+        if(!best||cost<best.cost)best={factor,cost,accepted};
       }
       if(best){
+        // Retain the best measured candidate even when none meets acceptance;
+        // the Chromium gate reports that honestly rather than masking it.
         throwingFingerContact=posePreview.captureThrowingFingerContact(
           hand,best.factor);
         applyUpperBodyLayers();

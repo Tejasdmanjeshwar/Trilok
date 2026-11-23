@@ -26,7 +26,10 @@ type Snapshot={
   twoHandOrientationErrorDegrees:number|null;
   twoHandBladeUpDot:number|null;
 };
-const groups={
+const groups=process.env.C64_FORENSICS_THROWING_ONLY==="1"?{
+  throwing:["throwing-combat-idle","throwing-spear-hold","throwing-weapon-hold",
+    "throwing-boomerang-hold","throwing-ball-hold"],
+}:{
   melee:["melee-combat-idle-1h","melee-combat-idle-2h",
     "melee-combat-idle-polearm","melee-shoulder-carry-01",
     "melee-shoulder-carry-02","melee-weapon-hold-2h",
@@ -202,7 +205,11 @@ test("C6.4 default live clip transitions preserve finite source skin",async({pag
   const selector=page.locator("#studio-private-upper-clip");
   const playback=page.locator("#studio-animation-play");
   const issues:string[]=[];
-  const transitions=[
+  const transitions=process.env.C64_FORENSICS_THROWING_ONLY==="1"?[
+    ["throwing-spear-hold","throwing-boomerang-hold"],
+    ["throwing-boomerang-hold","throwing-ball-hold"],
+    ["throwing-ball-hold","throwing-weapon-hold"],
+  ] as const:[
     ["melee-combat-idle-1h","melee-sword-shield-ready"],
     ["melee-sword-shield-ready","melee-combat-idle-2h"],
     ["melee-combat-idle-2h","melee-weapon-hold-2h"],

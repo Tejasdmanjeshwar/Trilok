@@ -2,6 +2,8 @@ import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
 import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
+import {scoreThrowingGripContact,isThrowingGripContactAccepted} from
+  "../apps/web/src/studio/StudioThrowingGripFit";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
   getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand} from
   "../apps/web/src/studio/StudioThrowingHand";
@@ -51,6 +53,23 @@ function sampleQuaternion(times:number[],values:number[][],time:number):Quaterni
 }
 
 describe("C6.4 source-audited throwing hand assignments",()=>{
+  it("ranks three-digit thumb-opposed contact above a weaker two-digit pose",()=>{
+    const weak={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.02,little:.02,palm:.002},
+      maximumPenetrationMeters:0,supportedDigits:2,thumbContact:false};
+    const valid={nearestByRegionMeters:{thumb:.002,index:.002,middle:.003,ring:.004,little:.02,palm:.002},
+      maximumPenetrationMeters:.001,supportedDigits:3,thumbContact:true};
+    expect(isThrowingGripContactAccepted(weak)).toBe(false);
+    expect(isThrowingGripContactAccepted(valid)).toBe(true);
+    expect(scoreThrowingGripContact(valid,.8)).toBeLessThan(scoreThrowingGripContact(weak,1));
+  });
+  it("rejects >3mm penetration and non-finite contact measurements",()=>{
+    expect(isThrowingGripContactAccepted({nearestByRegionMeters:{thumb:0,index:0,middle:0},
+      maximumPenetrationMeters:.00301,supportedDigits:4,thumbContact:true})).toBe(false);
+    expect(scoreThrowingGripContact({nearestByRegionMeters:{thumb:Number.NaN},
+      maximumPenetrationMeters:0,supportedDigits:4,thumbContact:true},1))
+      .toBe(Number.POSITIVE_INFINITY);
+  });
+
   it("binds every one of the five bundled clips to explicit source evidence",()=>{
     const throwing=manifest.families.find(f=>f.pack==="kevin-free-throwing-2")!;
     expect(throwing.archiveSha256).toBe(audit.archiveSha256);
