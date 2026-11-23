@@ -18,6 +18,8 @@ type Snapshot={
     skinnedGrip:{nearestByRegionMeters:Record<string,number>;
       maximumPenetrationMeters:number;supportedDigits:number};
   };
+  twoHandCalibration:null|{status:string;sourceSpanMeters:number;
+    legalMinMeters:number;legalMaxMeters:number;leadAxisDot:number;offAxisDot:number};
   twoHandSourceGapMeters:number|null;
   twoHandContactErrorMeters:number|null;
   twoHandOrientationErrorDegrees:number|null;
@@ -39,6 +41,7 @@ type Morph="default"|"short"|"tall"|"muscular";
 const morphologies:readonly Morph[]=process.env.C64_FORENSICS_FULL==="1"?
   ["default","short","tall","muscular"]:["default"];
 const output="test-results/studio-c64-forensics";
+const testedSha=process.env.AUDITED_SOURCE_SHA??process.env.GITHUB_SHA??"local";
 async function capture(page:Page,seconds?:number):Promise<Snapshot>{
   return page.evaluate(seconds=>new Promise<Snapshot>((resolve,reject)=>{
     const on=(event:Event)=>{
@@ -150,6 +153,9 @@ for(const morph of morphologies){
             const observation=fraction===0?first:
               await capture(page,first.sourceDurationSeconds*fraction);
             samples.push({fraction,snapshot:observation});
+            if(observation.actorRootPosition.some((value,i)=>
+              Math.abs(value-first.actorRootPosition[i]!)>1e-4))
+              issues.push("t="+fraction+" actor-root drift exceeds locked 0.1mm");
             for(const problem of failures(observation,clip))
               issues.push("t="+fraction+" "+problem);
             if(fraction===0||fraction===.5||fraction===1){
@@ -164,13 +170,13 @@ for(const morph of morphologies){
         }finally{
           // Durably preserve partial evidence on every completed/failed clip.
           persist(morph+"--"+clip+"--metrics",{
-            testedSha:process.env.GITHUB_SHA??"local",
+            testedSha:testedSha,
             morphology:morph,group,clip,samples,issues,browserErrors});
         }
         allFailures.push(...issues.map(issue=>clip+": "+issue));
       }
       persist(morph+"--"+group+"--summary",{
-        testedSha:process.env.GITHUB_SHA??"local",morphology:morph,
+        testedSha:testedSha,morphology:morph,
         group,clips,failures:allFailures,browserErrors});
       expect(browserErrors,"runtime Chromium errors").toEqual([]);
       expect(allFailures,group+"/"+morph+" contact or authored-source failures").toEqual([]);
@@ -204,7 +210,7 @@ test("C6.4 default live clip transitions preserve finite source skin",async({pag
       if(observation.clipId!==to||numericFailure(observation))
         issues.push(from+"->"+to+" @"+elapsedMs+"ms: invalid transition");
       persist("transitions",{
-        testedSha:process.env.GITHUB_SHA??"local",rows,issues});
+        testedSha:testedSha,rows,issues});
       if(elapsedMs===170){
         await view(page,"three-quarter");
         await screenshot(page,join(output,"transition--"+from+"--"+to+".png"));
