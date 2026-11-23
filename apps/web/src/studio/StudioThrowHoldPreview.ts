@@ -43,8 +43,8 @@ export class StudioThrowHoldPreview {
     if(across.lengthSq()<.8||normal.lengthSq()<.8)
       throw Error("Degenerate throw-ready anatomical palm frame");
     const scale=THREE.MathUtils.clamp(width/.062,.7,1.2);
-    this.radiusMeters=kind==="stone"?THREE.MathUtils.clamp(width*.30,.012,.030)/scale:
-      kind==="boomerang"?.018:kind==="spear"?.012:.0125;
+    this.radiusMeters=kind==="stone"?THREE.MathUtils.clamp(width*.275,.012,.027)/scale:
+      kind==="boomerang"?.012:kind==="spear"?.012:.0095;
     this.shaftGripLengthMeters=kind==="spear"?.15:kind==="weapon"?.19:.06;
     const material=new THREE.MeshStandardMaterial({color:0x75533a,roughness:.77});
     const metal=new THREE.MeshStandardMaterial({color:0xa9aeb2,metalness:.60,roughness:.36});
@@ -75,7 +75,7 @@ export class StudioThrowHoldPreview {
       // 150 mm wings are proportionate to the visible 62 mm source hand.
       const armLength=.15,angle=.8;
       const arm=(direction:1|-1)=>{
-        const mesh=add(new THREE.BoxGeometry(.024,armLength,.026),material);
+        const mesh=add(new THREE.BoxGeometry(.018,armLength,.018),material);
         const axis=new THREE.Vector3(0,Math.cos(angle),
           direction*Math.sin(angle));
         mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis);
@@ -83,7 +83,7 @@ export class StudioThrowHoldPreview {
       };
       arm(-1);arm(1);
     }else{
-      add(new THREE.CylinderGeometry(.012,.013,.24,10),material,-.07);
+      add(new THREE.CylinderGeometry(.009,.010,.24,10),material,-.07);
       add(new THREE.ConeGeometry(.038,.29,10),metal,.18);
     }
     // All shaft props and the boomerang use local +Y as their authored
