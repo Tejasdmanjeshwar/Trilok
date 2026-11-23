@@ -2,6 +2,7 @@ import {getBuildIdentity} from "../build-info";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,
   EXPERIMENTAL_KEVIN_C63_REVIEW} from "./StudioAnimationLibrary";
 import type {StudioAnimationState} from "./StudioViewport";
+import {availablePrivateC64HoldingPresets,preferredPrivateC64HoldingPreset} from "./StudioPrivateC64Reference";
 import {availableStudioModules} from "./StudioAppearance";
 import "./studio.css";
 import {createStudioViewport} from "./StudioViewport";
@@ -144,6 +145,29 @@ host.innerHTML=String.raw`
             <output id="studio-movement-speed-value">Standing</output>
             <p>${EXPERIMENTAL_KAYKIT_REVIEW?"Experimental KayKit directional source is unaccepted; anatomical fidelity is not proven.":"Owner-approved Kevin movement loads on demand. Backward sprint is not authored; turns play once and never change the gameplay actor heading."}</p>
           </div>
+          <fieldset class="studio-fieldset" id="studio-layer-controls">
+            <legend>Upper-body composition</legend>
+            <label class="studio-field-label" for="studio-upper-mode">Upper-body pose</label>
+            <select id="studio-upper-mode" aria-label="Upper-body pose">
+              <option value="equipment">Legacy contact-safe stance (fallback)</option>
+              <option value="off">Off (locomotion only)</option>
+              <option value="authored">Kevin authored combat stance</option>
+              <option value="cast-one">One-hand spell preparation (procedural)</option>
+              <option value="cast-two">Two-hand spell preparation (procedural)</option>
+              <option value="throw-stone">Stone throw-ready (procedural)</option>
+              <option value="throw-spear">Spear throw-ready (procedural, no prop)</option>
+            </select>
+            <label class="studio-field-label" for="studio-private-upper-clip">Kevin authored combat/preparation clip</label>
+            <select id="studio-private-upper-clip" aria-label="Kevin authored combat and preparation animation">
+              <option value="">No Kevin combat clip available — legacy fallback</option>
+            </select>
+            <p>All 23 Kevin combat, archery, spellcasting and throwing animations are included with Trilok. No files or external models are needed.</p>
+            <label class="studio-field-label" for="studio-upper-weight">Torso / upper-body blend</label>
+            <input id="studio-upper-weight" aria-label="Upper-body layer weight"
+              type="range" min="0" max="1" step=".05" value="1" />
+            <output id="studio-upper-weight-value">100%</output>
+            <p>Kevin-authored shoulder and elbow movement takes priority when loaded. Anatomical grip correction is applied per frame; the legacy full-arm pose remains a fallback when contact is unreachable. Procedural spell/throw modes are explicitly labelled fallback references.</p>
+          </fieldset>
           <div class="studio-action-pair studio-animation-actions">
             <button id="studio-animation-play" type="button" disabled aria-label="Play animation">Play</button>
             <button id="studio-animation-reset" type="button" disabled>Reset</button>
@@ -361,6 +385,56 @@ movementSpeed.addEventListener("input",()=>{
     console.error("Unsupported authored movement",error);
   }
 });
+const upperMode=element<HTMLSelectElement>("#studio-upper-mode");
+const privateUpperSelect=element<HTMLSelectElement>("#studio-private-upper-clip");
+function populateKevinC64Clips():void {
+  const selected=privateUpperSelect.value;
+  privateUpperSelect.replaceChildren(new Option("Choose an authored combat animation",""));
+  for(const [id,label] of availablePrivateC64HoldingPresets)
+    privateUpperSelect.add(new Option(label,id));
+  privateUpperSelect.value=selected&&availablePrivateC64HoldingPresets.some(p=>
+    p[0]===selected)?selected:"";
+}
+populateKevinC64Clips();
+let selectingAuthoredEquipment=false;
+if(privateUpperSelect){
+  privateUpperSelect.addEventListener("change",()=>{
+    try{
+      const selected=availablePrivateC64HoldingPresets.find(x=>x[0]===privateUpperSelect.value);
+      if(selected){
+        // Preserve deliberate casting, throwing, carry and alternate clip selection.
+        selectingAuthoredEquipment=true;
+        try{
+          swordSelect.value=selected[2];
+          swordSelect.dispatchEvent(new Event("change"));
+        }finally{selectingAuthoredEquipment=false;}
+        // A static pose has no animation clock. Start the bundled idle
+        // source immediately so the Kevin upper-body clip is visible without
+        // importing files, selecting a second animation or loading a new rig.
+        if(!animationSelect.value)viewport.selectAnimation("human-idle");
+        viewport.setPrivateUpperClip(selected[0]);
+        upperMode.value="authored";
+      }else{
+        viewport.setPrivateUpperClip(null);
+        upperMode.value="equipment";
+      }
+    }catch(error){
+      console.error("Kevin combat animation unavailable",error);
+      privateUpperSelect.value="";
+    }
+  });
+}
+const upperWeight=element<HTMLInputElement>("#studio-upper-weight");
+const upperWeightValue=element<HTMLOutputElement>("#studio-upper-weight-value");
+upperMode.addEventListener("change",()=>{
+  try{viewport.setUpperBodyMode(upperMode.value as Parameters<typeof viewport.setUpperBodyMode>[0]);}
+  catch(error){console.error("Invalid upper-body pose",error);upperMode.value="equipment";}
+});
+upperWeight.addEventListener("input",()=>{
+  const weight=Number(upperWeight.value);
+  viewport.setUpperBodyWeight(weight);
+  upperWeightValue.textContent=Math.round(weight*100)+"%";
+});
 const animationTime=element<HTMLInputElement>("#studio-animation-time");
 const animationPlay=element<HTMLButtonElement>("#studio-animation-play");
 const animationReset=element<HTMLButtonElement>("#studio-animation-reset");
@@ -445,10 +519,23 @@ swordSelect.addEventListener("change",()=>{
     "staff-left","staff-right","sword-shield-left","sword-shield-right",
     "bow-left","bow-right"].includes(hand))return;
   viewport.setEquipment(hand);
+  // The viewport switches to contact-safe equipment mode on equip; keep
+  // the visible selector truthful if the user was viewing free-hand poses.
+  if(hand!=="none")upperMode.value="equipment";
   swordFocus.disabled=hand==="none";
   const dual=isSwordShieldEquipment(hand);
   shieldPose.hidden=!dual;shieldFocus.hidden=!dual;
   archeryPose.hidden=!isBowEquipment(hand);
+  // Prefer available source-authored poses, never silently mirror an
+  // unvalidated right-handed source into left-handed equipment.
+  if(!selectingAuthoredEquipment){
+    const preferred=preferredPrivateC64HoldingPreset(hand);
+    const nextClip=preferred?.[0]??"";
+    if(preferred||privateUpperSelect.value!==nextClip){
+      privateUpperSelect.value=nextClip;
+      privateUpperSelect.dispatchEvent(new Event("change"));
+    }
+  }
 });
 shieldFocus.addEventListener("click",()=>{
   const mode=swordSelect.value as EquipmentChoice;

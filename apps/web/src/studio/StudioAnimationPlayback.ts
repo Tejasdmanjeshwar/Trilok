@@ -1,5 +1,6 @@
 import {
-  createAnimationSampler, type AnimationClipV1, type SampledJointV1,
+  createAnimationSampler,composeCanonicalPoseLayers,
+  type CanonicalPoseLayerV1,type AnimationClipV1,type SampledJointV1,
 } from "@trilok/character-core";
 import {CanonicalAnimationPose} from "../characters/runtime/CanonicalAnimationPose";
 import type {SemanticCharacter} from "../characters/runtime/SemanticCharacter";
@@ -8,6 +9,8 @@ import type {SemanticCharacter} from "../characters/runtime/SemanticCharacter";
  * character regeneration. All seek operations sample a deterministic baseline. */
 export class StudioAnimationPlayback {
   private readonly pose:CanonicalAnimationPose;
+  private layers:readonly CanonicalPoseLayerV1[]=[];
+  private readonly graph:SemanticCharacter["graph"];
   readonly durationSeconds:number;
   readonly clipId:string;
   private seconds=0;
@@ -21,7 +24,10 @@ export class StudioAnimationPlayback {
     applyCalibratedPose?: (samples: readonly SampledJointV1[]) => void){
     // Validate before creating a mutating adapter.
     createAnimationSampler(clip,character.graph);
-    this.pose=new CanonicalAnimationPose(character,clip,applyCalibratedPose);
+    this.graph=character.graph;
+    this.pose=new CanonicalAnimationPose(character,clip,
+      applyCalibratedPose? samples=>applyCalibratedPose(
+        composeCanonicalPoseLayers(this.graph,samples,this.layers)):undefined);
     this.durationSeconds=clip.durationSeconds;
     this.clipId=clip.id;
     // Source-authored jumps/transitions are one-shots, not implicit loops.
@@ -29,6 +35,14 @@ export class StudioAnimationPlayback {
     this.looping=clip.rootTrajectory?.behavior!=="one_shot" &&
       clip.rootTrajectory?.behavior!=="transition";
     this.pose.apply(0);
+  }
+  setPoseLayers(layers:readonly CanonicalPoseLayerV1[]):void {
+    this.live();
+    const copy=layers.map(l=>({...l,joints:[...l.joints],
+      pose:l.pose.map(j=>({...j})),referencePose:l.referencePose?.map(j=>({...j}))}));
+    composeCanonicalPoseLayers(this.graph,this.pose.sample(this.seconds),copy);
+    this.layers=copy;
+    this.pose.apply(this.seconds);
   }
   private live():void {if(this.disposed)throw new Error("Animation playback disposed");}
   get state(){

@@ -1,0 +1,309 @@
+#!/usr/bin/env node
+/**
+ * Private C6.4 Kevin FREE source baker. Uses the SAME semantic 49-joint
+ * retargeting and MakeHuman FK as C6.3; no second skeleton or animation engine.
+ *
+ * node scripts/bake-c64-kevin.mjs --archive-dir "/private/Kevin FREE" \
+ *   --output "/private/c64-bakes" --write
+ *
+ * Never run this baker as part of a Vite browser build. Source archives remain
+ * local developer inputs; --game-integrated writes only C1 canonical gameplay
+ * motion resources, matching the approved Kevin Basic Motions release model.
+ */
+import * as THREE from "three";
+import {FBXLoader} from "three/addons/loaders/FBXLoader.js";
+import {createServer} from "vite";
+import {createHash} from "node:crypto";
+import {readFile,writeFile,mkdir,realpath} from "node:fs/promises";
+import {execFileSync} from "node:child_process";
+import {resolve,dirname,isAbsolute,sep} from "node:path";
+import {fileURLToPath} from "node:url";
+import {
+  normalizeKevinFBXScene,originalKevinBoneName,verifyKevinCombatModelBind,
+} from "./lib/kevin-fbx-source.mjs";
+import {detachUnboundKevinFbx7300LayerCurves} from "./lib/kevin-fbx7300-sanitize.mjs";
+
+const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
+const sha=buffer=>createHash("sha256").update(buffer).digest("hex");
+function flag(name){
+  const index=process.argv.indexOf(name);
+  if(index<0||!process.argv[index+1]||process.argv[index+1].startsWith("--"))
+    throw Error("Expected "+name+" followed by a directory");
+  return resolve(process.argv[index+1]);
+}
+const archiveDir=await realpath(flag("--archive-dir"));
+const destination=flag("--output");
+const write=process.argv.includes("--write");
+const integrated=process.argv.includes("--game-integrated");
+const gameOutput=resolve(root,"assets/animations/studio-v1/kevin/c64");
+const isWithin=(file,parent)=>file===parent||file.startsWith(parent+sep);
+const protectedPaths=[
+  resolve(root,"apps/web/public"),resolve(root,"apps/web/dist"),
+  resolve(root,"apps/web/src"),
+];
+if(integrated&&destination!==gameOutput)
+  throw Error("Game-integrated Kevin output must use the canonical c64 motion path");
+if(!integrated&&(isWithin(destination,resolve(root,"assets"))||
+    isWithin(destination,root)&&!isWithin(destination,resolve(root,".local")))||
+   protectedPaths.some(p=>isWithin(destination,p)))
+  throw Error("Invalid Kevin combat animation output directory");
+if(isWithin(archiveDir,resolve(root,"apps/web")))
+  throw Error("Private archives cannot be placed under the browser source/build tree");
+const catalog=JSON.parse(await readFile(resolve(root,
+  "assets/animations/sources/kevin-free-combat-references-v1.json"),"utf8"));
+if(catalog.schemaVersion!==1||catalog.exposedToBrowser!==false||
+   catalog.kind!=="licensed-source-reference"||!Array.isArray(catalog.packs)||
+   catalog.packs.length!==4)
+  throw Error("Unexpected Kevin FREE catalog version or redistribution policy");
+const entryHash=new Map();
+const families=[];
+const readZipEntry=(archive,entry)=>execFileSync("python3",["-c",
+  "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);n=sys.argv[2];i=z.getinfo(n);"
+  +"assert not n.startswith('/') and '..' not in n.split('/') and i.file_size<8388608;"
+  +"sys.stdout.buffer.write(z.read(i))",archive,entry],{maxBuffer:9*1024*1024});
+const pos=bone=>bone.getWorldPosition(new THREE.Vector3()).toArray();
+const quat=bone=>bone.getWorldQuaternion(new THREE.Quaternion()).normalize().toArray();
+const restSnapshot=byName=>[...byName.values()].map(b=>({
+  name:originalKevinBoneName(b),
+  parent:b.parent?.isBone?originalKevinBoneName(b.parent):null,
+  position:pos(b),rotation:quat(b),
+})).sort((a,b)=>a.name.localeCompare(b.name));
+for(const pack of catalog.packs){
+  if(!/^[a-z0-9-]+$/.test(pack.id)||
+     !/^[a-f0-9]{64}$/.test(pack.archiveSha256)||
+     !Array.isArray(pack.selectedMaleClips))
+    throw Error("Invalid Kevin pack descriptor");
+  const archive=resolve(archiveDir,pack.originalArchive);
+  if(!isWithin(archive,archiveDir))throw Error("Archive traversal detected");
+  const zip=await readFile(archive);
+  if(sha(zip)!==pack.archiveSha256||zip.byteLength!==pack.archiveBytes)
+    throw Error("Kevin private archive hash mismatch: "+pack.id);
+  const unique=new Set();
+  const candidates=pack.selectedMaleClips.filter(c=>c.stage==="C6.4");
+  if(candidates.length===0)throw Error("No holding clips for "+pack.id);
+  const inputs=[];
+  for(const clipInfo of candidates){
+    if(!/^[a-z0-9-]+$/.test(clipInfo.id)||
+       !clipInfo.sourceFile.endsWith(".fbx")||
+       clipInfo.sourceFile.includes("..")||clipInfo.sourceFile.startsWith("/")||
+       unique.has(clipInfo.id)||entryHash.has(clipInfo.id))
+      throw Error("Invalid C6.4 licensed clip path or identity");
+    unique.add(clipInfo.id);
+    const bytes=readZipEntry(archive,clipInfo.sourceFile);
+    const version=bytes.readUInt32LE(23);
+    if(!pack.animationFbxVersions.includes(version)||![7300,7700].includes(version))
+      throw Error("Unexpected Kevin FBX version: "+clipInfo.id);
+    // Source-family normalization is explicitly shared across every member
+    // of a pack. Melee's external Rig parent is retained in the rest graph;
+    // it is NOT an excuse to rotate bones differently per clip.
+    // Three r180 FBXLoader dereferences unbound 7300 layer-only curve nodes.
+    // Detach only those invalid relationships, preserving all bound motion.
+    const inspected=version===7300?detachUnboundKevinFbx7300LayerCurves(bytes):
+      {bytes,detachedUnboundCurveNodes:0};
+    const sourceBytes=inspected.bytes;
+    const scene=new FBXLoader().parse(sourceBytes.buffer.slice(
+      sourceBytes.byteOffset,sourceBytes.byteOffset+sourceBytes.byteLength),"");
+    const byName=normalizeKevinFBXScene(scene,{fbxVersion:version});
+    const animation=scene.animations[0];
+    if(scene.animations.length!==1||!animation||
+       !Number.isFinite(animation.duration)||animation.duration<=0)
+      throw Error("Unusable Kevin animated FBX: "+clipInfo.id);
+    inputs.push({info:clipInfo,byName,scene,animation,
+      fbxVersion:version,sha256:sha(bytes),rest:restSnapshot(byName)});
+  }
+  const expectedRest=sha(JSON.stringify(inputs[0].rest));
+  if(inputs.some(x=>sha(JSON.stringify(x.rest))!==expectedRest))
+    throw Error("Per-clip rest calibration differs inside "+pack.id);
+  const modelPath=pack.id==="kevin-free-spellcasting-2"?
+    "Human Spellcasting Animations FREE/Models/HumanM_Model.fbx":
+    "Models/HumanM_Model.fbx";
+  const modelBytes=readZipEntry(archive,modelPath);
+  const sourceModel=new FBXLoader().parse(modelBytes.buffer.slice(
+    modelBytes.byteOffset,modelBytes.byteOffset+modelBytes.byteLength),"");
+  const bindEvidence=verifyKevinCombatModelBind(sourceModel,inputs[0].byName,{
+    modelBoneCount:pack.id==="kevin-free-melee-2"?55:52,
+    fbxVersion:pack.animationFbxVersions[0],
+  });
+  families.push({pack,inputs,modelSha256:sha(modelBytes),
+    restSha256:expectedRest,bindEvidence});
+  for(const input of inputs)entryHash.set(input.info.id,input.sha256);
+}
+const server=await createServer({root,appType:"custom",
+  server:{middlewareMode:true},configFile:false,logLevel:"error"});
+try {
+  const {createAnatomyPreset}=await server.ssrLoadModule(
+    "/packages/character-core/src/presets.ts");
+  const {canonicalRigIdentity,serializeAnimationClip,parseAnimationClip}=
+    await server.ssrLoadModule("/packages/character-core/src/animation.ts");
+  const {createRetargetProfile,retargetWorldPose}=await server.ssrLoadModule(
+    "/packages/character-core/src/retargeting.ts");
+  const {createHumanRestDescriptor}=await server.ssrLoadModule(
+    "/packages/character-core/src/retarget-human-frames.ts");
+  const {mapKevinMaleHumanoidJoints,validateKevinMaleRestLaterality}=
+    await server.ssrLoadModule(
+      "/apps/web/src/characters/animation/KevinHumanoidSkeletonAdapter.ts");
+  const {parseAnatomicalOBJ,bindTemplateToSemanticRig}=
+    await server.ssrLoadModule(
+      "/apps/web/src/characters/geometry/AnatomicalTemplate.ts");
+  const {AnatomicalFK}=await server.ssrLoadModule(
+    "/apps/web/src/characters/geometry/AnatomicalFK.ts");
+  const {HumanPoseCorrectives}=await server.ssrLoadModule(
+    "/apps/web/src/characters/geometry/HumanPoseCorrectives.ts");
+  const graph=createAnatomyPreset({archetype:"human"});
+  const rig=canonicalRigIdentity(graph);
+  const [objBytes,rigBytes,weightsBytes]=await Promise.all([
+    readFile(resolve(root,"apps/web/public/anatomy/makehuman-base.obj")),
+    readFile(resolve(root,"apps/web/public/anatomy/makehuman-default.mhskel")),
+    readFile(resolve(root,"apps/web/public/anatomy/makehuman-default_weights.mhw")),
+  ]);
+  const template=parseAnatomicalOBJ(objBytes.toString("utf8"),{
+    includeGroups:["body"]});
+  const human=bindTemplateToSemanticRig(template,{
+    rig:JSON.parse(rigBytes),weights:JSON.parse(weightsBytes)});
+  const spike=human.spike;
+  const calibrationSha256=sha(Buffer.concat([objBytes,rigBytes,weightsBytes]));
+  spike.character.root.updateMatrixWorld(true);
+  const targetRig=createHumanRestDescriptor(graph,calibrationSha256,
+    graph.joints.map(j=>({
+      targetJointId:j.id,nodeId:j.id,
+      worldPosition:pos(spike.bones.get(j.id)),
+      worldRotation:quat(spike.bones.get(j.id)),
+    })));
+  const fk=new AnatomicalFK(graph,spike.bones,{
+    jawTipWorldRest:human.jawTipWorldRest,
+    forearmSkinBones:spike.forearmSkinBones,
+    shoulderSkinBones:spike.shoulderSkinBones,
+  });
+  const correctives=new HumanPoseCorrectives(human);
+  const files={};
+  const manifests=[];
+  // Archer, Spellcasting and Throwing can share one calibration only if
+  // the imported (not merely named) 56-bone rest transforms agree exactly.
+  const calibratedFamilies=new Map();
+  try{
+    for(const family of families){
+      const {pack,inputs,restSha256,modelSha256,bindEvidence}=family;
+      const mappings=mapKevinMaleHumanoidJoints(graph,[...inputs[0].byName.keys()]);
+      validateKevinMaleRestLaterality(inputs[0].rest.map(x=>({
+        id:x.name,worldPosition:x.position})));
+      const sourceRig=createHumanRestDescriptor(graph,restSha256,
+        mappings.map(m=>({
+          targetJointId:m.targetId,nodeId:m.sourceId,
+          worldPosition:pos(inputs[0].byName.get(m.sourceId)),
+          worldRotation:quat(inputs[0].byName.get(m.sourceId)),
+        })),{sourceMapping:mappings});
+      const profile=createRetargetProfile(sourceRig,targetRig,mappings);
+      if(profile.calibrations.length!==49)throw Error("Incomplete C1 mapping");
+      const profileText=JSON.stringify(profile)+"\n";
+      const cached=calibratedFamilies.get(restSha256);
+      if(cached&&cached.text!==profileText)
+        throw Error("Shared Kevin rest has incompatible canonical calibration");
+      const profileName=cached?.filename??pack.id+".profile.json";
+      if(!cached){
+        calibratedFamilies.set(restSha256,{filename:profileName,text:profileText});
+        files[profileName]=profileText;
+      }
+      const entries=[];
+      for(const input of inputs){
+        const times=[...new Set([0,input.animation.duration,
+          ...input.animation.tracks.flatMap(t=>[...t.times]).map(t=>
+            Math.round(t*1e7)/1e7).filter(t=>t>=0&&t<input.animation.duration)])]
+          .sort((a,b)=>a-b);
+        if(times.length<2||times.length*49>50000)
+          throw Error("Invalid/oversized Kevin holding curve "+input.info.id);
+        const mixer=new THREE.AnimationMixer(input.scene);
+        const action=mixer.clipAction(input.animation);
+        action.play();
+        action.setLoop(THREE.LoopOnce,1);
+        action.clampWhenFinished=true;
+        const samples=new Map(mappings.map(m=>[m.targetId,[]]));
+        const skinEvidence=[];
+        for(let ti=0;ti<times.length;ti++){
+          mixer.setTime(times[ti]);
+          input.scene.updateMatrixWorld(true);
+          const rotations=new Map(mappings.map(m=>
+            [m.sourceId,quat(input.byName.get(m.sourceId))]));
+          const retargeted=retargetWorldPose(profile,targetRig,rotations,
+            sourceRig.identitySha256,"source-anatomical");
+          for(const pose of retargeted)
+            samples.get(pose.jointId).push([...pose.rotation]);
+          if([0,Math.floor(times.length/2),times.length-1].includes(ti)){
+            // Exactly the production C5 MakeHuman FK + C3 correction path.
+            fk.applyRestDeltas(retargeted);
+            correctives.applyAnimationSamples(retargeted);
+            spike.character.root.updateMatrixWorld(true);
+            human.mesh.skeleton.update();
+            const vertex=new THREE.Vector3(),base=new THREE.Vector3();
+            const position=human.mesh.geometry.getAttribute("position");
+            let invalid=0,maxOffsetMeters=0;
+            for(let i=0;i<position.count;i+=Math.max(1,Math.floor(position.count/800))){
+              base.fromBufferAttribute(position,i);
+              human.mesh.applyBoneTransform(i,vertex.copy(base));
+              if(!vertex.toArray().every(Number.isFinite)){invalid++;continue;}
+              maxOffsetMeters=Math.max(maxOffsetMeters,vertex.distanceTo(base));
+            }
+            if(invalid||maxOffsetMeters>2.5)
+              throw Error("Unacceptable skinned anatomical deformation "+input.info.id);
+            skinEvidence.push({timeSeconds:times[ti],maxOffsetMeters,invalid});
+          }
+        }
+        mixer.stopAllAction();
+        const tracks=mappings.map(m=>{
+          const values=samples.get(m.targetId);
+          for(let i=1;i<values.length;i++)if(
+            values[i-1].reduce((sum,n,j)=>sum+n*values[i][j],0)<0)
+            values[i]=values[i].map(n=>-n);
+          return {jointId:m.targetId,channel:"rotation",timesSeconds:times,values};
+        });
+        const clip={schemaVersion:1,id:input.info.id,rig,
+          durationSeconds:input.animation.duration,
+          source:{kind:"external",creator:"kevin-iglesias",
+            revision:"human-free-combat-holds-v1",
+            license:"Unity Asset Store EULA",sha256:input.sha256,
+            origin:pack.sourceUrl},
+          rootMotion:"locked",
+          layer:{mode:"base",jointMask:mappings.map(m=>m.targetId)},
+          retarget:{mode:"rest_delta",authoredBindPoseId:rig.bindPoseId},
+          tracks,contacts:[]};
+        const encoded=serializeAnimationClip(clip,graph)+"\n";
+        parseAnimationClip(encoded,graph);
+        files[input.info.id+".clip.json"]=encoded;
+        entries.push({id:input.info.id,sourceSha256:input.sha256,
+          bytes:Buffer.byteLength(encoded),bakeSha256:sha(encoded),
+          keyCount:times.length,skinEvidence});
+      }
+      manifests.push({pack:pack.id,archiveSha256:pack.archiveSha256,
+        sourceRestSha256:restSha256,sourceModelSha256:modelSha256,
+        profileSha256:sha(profileText),profile:profileName,
+        bindEvidence,entries});
+    }
+    files["manifest.json"]=JSON.stringify({
+      schemaVersion:1,kind:"private-c64-kevin-holding-bake",
+      license:"Unity Asset Store EULA",
+      distribution:integrated?"game-integrated-canonical-motion-resources":
+        "private-developer-source-review",
+      browserDistributionApproved:integrated,privateSourceOnly:!integrated,
+      standaloneClipExportAllowed:false,sourcePackCount:families.length,
+      mappedJointCount:49,calibrationSha256,
+      distinctSourceRetargetProfiles:calibratedFamilies.size,
+      families:manifests,
+    },null,2)+"\n";
+    if(write){
+      await mkdir(destination,{recursive:true});
+      for(const [file,data] of Object.entries(files))
+        await writeFile(resolve(destination,file),data);
+    }else{
+      for(const [file,data] of Object.entries(files))
+        if(await readFile(resolve(destination,file),"utf8")!==data)
+          throw Error("Private C6.4 Kevin bake drift: "+file);
+    }
+    console.log(JSON.stringify({
+      result:write?"PRIVATE_BAKE_WRITTEN":"PRIVATE_BAKE_VERIFIED",
+      packs:families.length,clips:manifests.flatMap(x=>x.entries.map(e=>e.id)),
+      output:destination,gameplayRootMoved:false,browserPublished:integrated,
+    }));
+  }finally{
+    correctives.dispose();
+    human.dispose();
+  }
+}finally{await server.close();}

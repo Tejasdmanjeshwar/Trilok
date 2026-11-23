@@ -38,11 +38,16 @@ export const kevinQuat4=q=>[q.x,q.y,q.z,q.w];
  * parsing and BEFORE measuring the source bind/rest or animation curves.
  * Fail if the loader upgrades/starts applying the conversion automatically.
  */
-export function normalizeKevinFBXScene(scene, {expectedBoneCount=56}={}) {
-  if(!scene?.isGroup || scene.quaternion.angleTo(new THREE.Quaternion())>1e-8 ||
+export function normalizeKevinFBXScene(scene, {expectedBoneCount=56,fbxVersion=7700}={}) {
+  const initial=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),
+    fbxVersion===7300?Math.PI/2:0);
+  if(!scene?.isGroup || scene.quaternion.angleTo(initial)>1e-8 ||
     scene.scale.distanceTo(new THREE.Vector3(1,1,1))>1e-8)
-    throw Error("Unexpected FBXLoader scene transform; re-audit Z-up conversion");
-  scene.rotation.set(-Math.PI/2,0,0);
+    throw Error("Unexpected FBXLoader scene transform for FBX "+fbxVersion);
+  // FBX r180 adds a +90° X wrapper to this 7300 animation family.
+  // Its source bone coordinates are already Y-up once that wrapper is removed.
+  // The 7700 Melee family retains the earlier Z-up -> Y-up convention.
+  scene.rotation.set(fbxVersion===7300?0:-Math.PI/2,0,0);
   scene.scale.setScalar(.01); // FBX UnitScaleFactor=1 (centimeter), C1 meter.
   scene.updateMatrixWorld(true);
   const byName=indexKevinBones(scene,expectedBoneCount);
@@ -109,4 +114,74 @@ export function verifyKevinModelBind(modelScene, modelBones, animatedBones) {
     throw Error("Source skin clusters disagree on bind space: "+maximumBindResidual);
   return {skinClusterCount:52,maximumBindResidual,
     maximumRestTranslationMeters,maximumRestAngleRadians};
+}
+
+
+/**
+ * The Kevin 7300 combat packs ship a DIFFERENT source display model from
+ * Basic Motions: 52 skeletal bones, omitting source control nodes B-root,
+ * B-spineProxy and B-handProp.L/R. The animated FBXs still carry all
+ * 56 semantic/control nodes. Verify shared local bind transforms and genuine
+ * inverse skin matrices rather than incorrectly requiring 55 model bones.
+ * Both 52/55 model families use the same C1 49-joint target retargeter.
+ */
+export function verifyKevinCombatModelBind(modelScene, animatedBones,
+  {modelBoneCount=52,fbxVersion=7300}={}) {
+  if(![52,55].includes(modelBoneCount))
+    throw Error("Unsupported Kevin combat male model variant");
+  // Unlike the 7300 animation scenes, separately exported display models
+  // carry no +90° wrapper. Validate that distinction before calibrating.
+  if(!modelScene?.isGroup||
+     modelScene.quaternion.angleTo(new THREE.Quaternion())>1e-8||
+     modelScene.scale.distanceTo(new THREE.Vector3(1,1,1))>1e-8)
+    throw Error("Unexpected Kevin combat model FBX "+fbxVersion+" axes");
+  modelScene.rotation.set(fbxVersion===7300?0:-Math.PI/2,0,0);
+  modelScene.scale.setScalar(.01);
+  modelScene.updateMatrixWorld(true);
+  const modelBones=indexKevinBones(modelScene,modelBoneCount);
+  const missing=[...animatedBones.keys()].filter(name=>!modelBones.has(name)).sort();
+  const expectedMissing=modelBoneCount===55?["B-spineProxy"]:
+    ["B-handProp.L","B-handProp.R","B-root","B-spineProxy"];
+  if(missing.length!==expectedMissing.length||
+     missing.some((name,i)=>name!==expectedMissing[i]))
+    throw Error("Kevin combat model animation bones differ: "+missing.join(","));
+  let maxLocalRestTranslationMeters=0,maxLocalRestAngleRadians=0;
+  for(const [name,bone] of modelBones) {
+    const source=animatedBones.get(name);
+    if(!source)throw Error("Missing source bone "+name);
+    // Only source-level control nodes may be absent from the source mesh.
+    // Every anatomical bone must agree with its animated source rest.
+    const modelLocal=bone.position.clone();
+    const sourceLocal=source.position.clone();
+    maxLocalRestTranslationMeters=Math.max(maxLocalRestTranslationMeters,
+      modelLocal.distanceTo(sourceLocal)*.01);
+    maxLocalRestAngleRadians=Math.max(maxLocalRestAngleRadians,
+      bone.quaternion.angleTo(source.quaternion));
+  }
+  // r180 FBXLoader's float32 source meshes may introduce millimetric
+  // errors before the unit conversion. Do not accept structural changes.
+  if(maxLocalRestTranslationMeters>1e-4||maxLocalRestAngleRadians>2e-3)
+    throw Error("Kevin combat model local rest differs from animation: "+
+      maxLocalRestTranslationMeters+"m / "+maxLocalRestAngleRadians+"rad");
+  const meshes=[];
+  modelScene.traverse(o=>{if(o.isSkinnedMesh)meshes.push(o);});
+  if(meshes.length!==1)
+    throw Error("Expected one Kevin male combat skin source mesh");
+  const skin=meshes[0].skeleton;
+  if(skin.bones.length<40||skin.bones.length>modelBoneCount||
+     skin.boneInverses.length!==skin.bones.length)
+    throw Error("Unexpected Kevin combat source skin clusters "+
+      skin.bones.length);
+  let bind=null,maxBindResidual=0;
+  for(let i=0;i<skin.bones.length;i++){
+    const matrix=skin.bones[i].matrixWorld.clone()
+      .multiply(skin.boneInverses[i]);
+    if(!bind)bind=matrix;
+    maxBindResidual=Math.max(maxBindResidual,maxDifference(matrix,bind));
+  }
+  if(!Number.isFinite(maxBindResidual)||maxBindResidual>1e-3)
+    throw Error("Kevin combat inverse bind-space residual "+maxBindResidual);
+  return {modelBoneCount,sourceSkinClusterCount:skin.bones.length,
+    maxBindResidual,maxLocalRestTranslationMeters,maxLocalRestAngleRadians,
+    expectedSourceOnlyControls:missing};
 }

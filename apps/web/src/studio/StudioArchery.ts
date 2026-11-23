@@ -1142,6 +1142,17 @@ export class StudioBowPreview {
       .invert().multiply(result.bowWorld);
     this.update();
   }
+  /** Source draw is accepted only if the *current* Kevin-posed hand reaches
+   * this bow's one canonical nock/string point. Otherwise C5 restores its
+   * previously validated bilateral contact solution; no arrow is detached. */
+  authoredNockGapMeters():number {
+    if(this.result.state==="rest"||this.result.state==="release")return 0;
+    const world=this.model.human.spike.character
+      .socketWorld(this.descriptor.socketId).multiply(this.socketOffset);
+    const goal=this.nockLocal.clone().applyMatrix4(world);
+    return drawingFingerContactWorld(this.model,
+      oppositeHand(this.descriptor.hand)).distanceTo(goal);
+  }
   update():void{
     this.object.matrixAutoUpdate=false;
     this.object.matrix.multiplyMatrices(this.model.human.spike.character

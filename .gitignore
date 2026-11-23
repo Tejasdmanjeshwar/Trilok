@@ -45,3 +45,6 @@ assets/animations/private/
 assets/animations/kevin-local/
 *.unitypackage
 Human Basic Motions FREE.zip
+
+# Licensed source motion stays private to the local developer workstation.
+.local/

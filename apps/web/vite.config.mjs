@@ -1,9 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+// Original FBX packs and developer-only .local bakes are excluded from builds.
+// Canonical game-integrated Kevin C6.4 clips follow the same release path as
+// existing Kevin Basic Motions. No independent animation export is provided.
+if(process.env.NODE_ENV==="production" &&
+  existsSync(new URL("../../.local/kevin-c64/",import.meta.url)))
+  throw Error("Remove developer-local Kevin C6.4 sources before production build");
 const version = JSON.parse(readFileSync(new URL("./build-version.json", import.meta.url), "utf8"));
 const thirdPartyNotices = readFileSync(new URL("../../THIRD_PARTY_NOTICES.md", import.meta.url), "utf8");
 
