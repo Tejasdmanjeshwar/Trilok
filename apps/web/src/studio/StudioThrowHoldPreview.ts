@@ -68,12 +68,18 @@ export class StudioThrowHoldPreview {
     }else if(kind==="boomerang"){
       // Both arms share one real apex at the grip origin. The previous two
       // full-length bars crossed into an X and placed the crossing above the palm.
-      const armLength=.22,angle=.65;
+      // The authored Kevin palm can be next to the lower torso. A V in
+      // the knuckle-span plane projects directly across the pelvis. Instead
+      // fold its two rigid wings in the palm-forward/volar plane, with the
+      // common apex at the grip socket and tips pointing away from the fist.
+      // 150 mm wings are proportionate to the visible 62 mm source hand.
+      const armLength=.15,angle=.8;
       const arm=(direction:1|-1)=>{
-        const mesh=add(new THREE.BoxGeometry(.028,armLength,.035),material);
-        mesh.rotation.z=direction*angle;
-        mesh.position.set(-Math.sin(direction*angle)*armLength*.5,
-          Math.cos(angle)*armLength*.5,0);
+        const mesh=add(new THREE.BoxGeometry(.024,armLength,.026),material);
+        const axis=new THREE.Vector3(0,Math.cos(angle),
+          direction*Math.sin(angle));
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis);
+        mesh.position.copy(axis.multiplyScalar(armLength*.5));
       };
       arm(-1);arm(1);
     }else{
@@ -112,10 +118,10 @@ export class StudioThrowHoldPreview {
       if(kind==="boomerang"){
         let minimum=Infinity;
         for(const side of [-1,1]){
-          const angle=side*.65,dx=-Math.sin(angle),dy=Math.cos(angle);
-          const alongArm=THREE.MathUtils.clamp(point.x*dx+point.y*dy,0,.22);
-          minimum=Math.min(minimum,Math.hypot(point.x-dx*alongArm,
-            point.y-dy*alongArm,point.z)-this.radiusMeters);
+          const dy=Math.cos(.8),dz=side*Math.sin(.8);
+          const alongArm=THREE.MathUtils.clamp(point.y*dy+point.z*dz,0,.15);
+          minimum=Math.min(minimum,Math.hypot(point.x,
+            point.y-dy*alongArm,point.z-dz*alongArm)-this.radiusMeters);
         }
         return minimum;
       }
@@ -203,10 +209,11 @@ export class StudioThrowHoldPreview {
           // a finite capsule. Rounded edges are a diagnostic approximation.
           let min=Infinity;
           for(const side of [-1,1]){
-            const angle=side*.65,dx=-Math.sin(angle),dy=Math.cos(angle);
-            const projection=THREE.MathUtils.clamp(source.x*dx+source.y*dy,0,.22);
-            const distance=Math.hypot(source.x-dx*projection,
-              source.y-dy*projection,source.z)-this.radiusMeters;
+            const dy=Math.cos(.8),dz=side*Math.sin(.8);
+            const projection=THREE.MathUtils.clamp(
+              source.y*dy+source.z*dz,0,.15);
+            const distance=Math.hypot(source.x,source.y-dy*projection,
+              source.z-dz*projection)-this.radiusMeters;
             min=Math.min(min,distance);
           }
           signed=min;
