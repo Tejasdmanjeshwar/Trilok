@@ -154,7 +154,7 @@ export class StudioThrowHoldPreview {
           // Strongly prefer the unchanged strict 3 mm skin-intrusion gate.
           // A distant but contactless prop is still penalized by two-digit
           // support and surface-distance terms above.
-          90*Math.max(0,penetration-.003)**2;
+          1200*Math.max(0,penetration-.003)**2;
       }
       // A high contact count is physically preferable to a one-point touch.
       return value+Math.max(0,3-support)*.00004;
@@ -170,7 +170,7 @@ export class StudioThrowHoldPreview {
         .multiply(orientation).normalize();
       const inverse=rotated.clone().invert();
       let fitted=center.clone(),best=score(fitted,inverse);
-      for(const step of [.008,.003]){
+      for(const step of [.008,.003,.0015,.0005]){
         const origin=fitted.clone();
         for(const x of [-2,-1,0,1,2])
           for(const y of [-1,0,1])
