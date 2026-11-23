@@ -379,7 +379,11 @@ export function createStudioViewport(
         // Contact-bearing wrist, palm and digits retain their C5 calibration.
         // A measurable failed multi-hand/bow contact invokes C5 whole-arm
         // fallback only for that frame in applyAuthoritativeC5Contact().
-        const contact=graph.joints.filter(j=>/^wrist_(left|right)$/.test(j.role)||
+        const contact=graph.joints.filter(j=>
+          // Two-hand Kevin authored wrists carry the grip-axis orientation.
+          // Forcing C5's unrelated procedural wrist pose on those authored
+          // shoulders/elbows creates a false antiparallel contact rejection.
+          (!isTwoHandEquipment(equipment)&&/^wrist_(left|right)$/.test(j.role))||
           j.role.startsWith("finger_")||j.role.startsWith("palm_")).map(j=>j.id);
         layers.push({mode:"override",priority:30,weight:1,joints:contact,
           pose:capturedUpper.filter(p=>contact.includes(p.jointId))});
@@ -486,7 +490,8 @@ export function createStudioViewport(
       // A subsequent authored frame is not allowed to move the shaft to fit.
       const graph=active.human.spike.graph;
       const source=privateUpperSampler.sample(0);
-      const distal=graph.joints.filter(j=>/^wrist_(left|right)$/.test(j.role)||
+      const distal=graph.joints.filter(j=>
+        (!isTwoHandEquipment(equipment)&&/^wrist_(left|right)$/.test(j.role))||
         j.role.startsWith("finger_")||j.role.startsWith("palm_"))
         .map(j=>j.id);
       const calibrated=composeCanonicalPoseLayers(graph,source,[{
