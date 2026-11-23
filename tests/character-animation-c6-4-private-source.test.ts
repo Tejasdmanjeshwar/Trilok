@@ -117,7 +117,10 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(viewport).toContain("sword.authoredNockGapMeters()");
     expect(viewport).not.toContain('const contact=dual?canonicalBodyMask(graph,"both-arms")');
     expect(twoHand).toContain("trySourceAuthoredContact():boolean");
-    expect(twoHand).toContain("this.lastSourceGripGapMeters=gap");
+    expect(twoHand).toContain("this.lastSourceGripGapMeters=state.gap");
+    expect(twoHand).toContain("this.lastSourceContactErrorMeters=Math.max(state.leadError,state.offError)");
+    expect(twoHand).toContain("this.sourceContactActive=state.valid");
+    expect(twoHand).toContain("return state.valid");
     expect(bow).toContain("authoredNockGapMeters():number");
   });
   it("uses bundled Kevin clips automatically with no player file/model upload",()=>{
