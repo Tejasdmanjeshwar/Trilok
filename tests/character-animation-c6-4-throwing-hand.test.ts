@@ -1,0 +1,100 @@
+import {describe,expect,it} from "vitest";
+import {readFileSync} from "node:fs";
+import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
+  type SampledJointV1} from "../packages/character-core/src/index";
+import {getC64ThrowingContactHands,getC64ThrowingHandAssignment,
+  getC64ThrowingPrimaryHand} from "../apps/web/src/studio/StudioThrowingHand";
+
+const dir="assets/animations/studio-v1/kevin/c64";
+const audit=JSON.parse(readFileSync(
+  "assets/animations/sources/kevin-throwing-audit-v1.json","utf8")) as {
+    archiveSha256:string;
+    samplingFractions:number[];
+    clips:{id:string;sourceSha256:string;
+      assignment:{kind:string;holdingHands:string[];throwingHand:string|null};
+      sourceToCanonicalAngularResidualMaxDeg:number;
+      canonicalNeckQuaternionAngleDeg:number[];
+      canonicalHeadQuaternionAngleDeg:number[]}[];
+  };
+const manifest=JSON.parse(readFileSync(dir+"/manifest.json","utf8")) as {
+  families:{pack:string;archiveSha256:string;entries:{id:string;sourceSha256:string}[]}[];
+};
+const graph=createAnatomyPreset({archetype:"human"});
+const joint=(pose:readonly SampledJointV1[],id:string)=>
+  pose.find(p=>p.jointId===id)!;
+const angle=(q:readonly number[])=>2*Math.acos(Math.min(1,Math.abs(q[3]!)))*180/Math.PI;
+
+describe("C6.4 source-audited throwing hand assignments",()=>{
+  it("binds every one of the five bundled clips to explicit source evidence",()=>{
+    const throwing=manifest.families.find(f=>f.pack==="kevin-free-throwing-2")!;
+    expect(throwing.archiveSha256).toBe(audit.archiveSha256);
+    expect(audit.samplingFractions).toEqual([0,.25,.5,.75,1]);
+    expect(audit.clips).toHaveLength(5);
+    for(const entry of audit.clips){
+      const source=throwing.entries.find(e=>e.id===entry.id);
+      expect(source?.sourceSha256).toBe(entry.sourceSha256);
+      expect(()=>getC64ThrowingHandAssignment(entry.id)).not.toThrow();
+      const assignment=getC64ThrowingHandAssignment(entry.id);
+      expect(assignment.kind).toBe(entry.assignment.kind);
+      expect(getC64ThrowingContactHands(assignment)).toEqual(entry.assignment.holdingHands);
+      expect(assignment.throwingHand).toBe(entry.assignment.throwingHand);
+      expect(entry.sourceToCanonicalAngularResidualMaxDeg).toBeLessThan(.001);
+    }
+  });
+  it("identifies four right-hand prop holds and one explicitly neutral idle",()=>{
+    const holds=["throwing-spear-hold","throwing-weapon-hold",
+      "throwing-boomerang-hold","throwing-ball-hold"];
+    for(const id of holds){
+      const assignment=getC64ThrowingHandAssignment(id);
+      expect(assignment.kind).toBe("single");
+      expect(getC64ThrowingPrimaryHand(assignment)).toBe("right");
+      expect(getC64ThrowingContactHands(assignment)).toEqual(["right"]);
+    }
+    const idle=getC64ThrowingHandAssignment("throwing-combat-idle");
+    expect(idle.kind).toBe("neutral");
+    expect(getC64ThrowingPrimaryHand(idle)).toBeUndefined();
+    expect(getC64ThrowingContactHands(idle)).toEqual([]);
+    expect(()=>getC64ThrowingHandAssignment("throwing-unregistered-hold"))
+      .toThrow(/Missing C6.4 throwing hand metadata/);
+  });
+  it("represents bilateral contact explicitly without collapsing it to one hand",()=>{
+    const bilateral={kind:"two-handed",holdingHands:["left","right"],
+      primaryHand:"right",throwingHand:"right"} as const;
+    expect(getC64ThrowingContactHands(bilateral)).toEqual(["left","right"]);
+    expect(getC64ThrowingPrimaryHand(bilateral)).toBe("right");
+  });
+  it("matches source-audited head/neck tracks and keeps them unchanged by finger-only contact layers",()=>{
+    const neckId=graph.joints.find(j=>j.role==="neck")!.id;
+    const headId=graph.joints.find(j=>j.role==="head")!.id;
+    const upper=canonicalBodyMask(graph,"upper-body");
+    expect(upper).toContain(neckId);
+    expect(upper).toContain(headId);
+    const rightFingerIds=graph.joints.filter(j=>
+      j.role.startsWith("finger_")&&j.id.includes("arm[right,0]")).map(j=>j.id);
+    expect(rightFingerIds.length).toBeGreaterThan(5);
+    for(const entry of audit.clips){
+      const raw=JSON.parse(readFileSync(dir+"/"+entry.id+".clip.json","utf8")) as {
+        durationSeconds:number;
+        tracks:{jointId:string;timesSeconds:number[];values:number[][]}[];
+      };
+      const neck=raw.tracks.filter(t=>t.jointId===neckId);
+      const head=raw.tracks.filter(t=>t.jointId===headId);
+      expect(neck).toHaveLength(1);
+      expect(head).toHaveLength(1);
+      const source=raw.tracks.map(t=>({jointId:t.jointId,
+        rotation:t.values[Math.floor(t.values.length/2)] as
+          readonly [number,number,number,number]}));
+      const expectedNeck=entry.canonicalNeckQuaternionAngleDeg[2]!;
+      const expectedHead=entry.canonicalHeadQuaternionAngleDeg[2]!;
+      expect(angle(joint(source,neckId).rotation!)).toBeCloseTo(expectedNeck,1);
+      expect(angle(joint(source,headId).rotation!)).toBeCloseTo(expectedHead,1);
+      const overlay=rightFingerIds.map(id=>({jointId:id,
+        rotation:[0,Math.sin(.2/2),0,Math.cos(.2/2)] as const}));
+      const composed=composeCanonicalPoseLayers(graph,source,[{
+        mode:"override",priority:30,weight:1,joints:rightFingerIds,pose:overlay,
+      }]);
+      expect(joint(composed,neckId)).toEqual(joint(source,neckId));
+      expect(joint(composed,headId)).toEqual(joint(source,headId));
+    }
+  });
+});
