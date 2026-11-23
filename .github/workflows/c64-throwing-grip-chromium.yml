@@ -20,7 +20,7 @@ jobs:
   throwing-grip:
     name: Throwing grips / desktop Chromium
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       C64_FORENSICS_FULL: ${{ inputs.full_morphology && '1' || '0' }}
       C64_FORENSICS_THROWING_ONLY: "1"

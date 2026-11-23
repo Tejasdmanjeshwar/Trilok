@@ -19,8 +19,11 @@ export function scoreThrowingGripContact(
   const digitGapCost=Object.entries(contact.nearestByRegionMeters)
     .filter(([region])=>region!=="palm")
     .reduce((sum,[,gap])=>sum+Math.min(Math.max(0,gap),0.03),0);
-  return penetrationExcess*100+supportDeficit*0.25+thumbDeficit*0.25+
-    digitGapCost*0.01+(1-flexionFactor)*0.00001;
+  // Lexicographic priority: any candidate satisfying every hard acceptance
+  // threshold outranks every candidate that violates even one threshold.
+  const acceptancePenalty=isThrowingGripContactAccepted(contact)?0:1;
+  return acceptancePenalty+penetrationExcess*100+supportDeficit*0.25+
+    thumbDeficit*0.25+digitGapCost*0.01+(1-flexionFactor)*0.00001;
 }
 
 export function isThrowingGripContactAccepted(
