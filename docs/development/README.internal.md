@@ -138,3 +138,8 @@ Rakshasa gains **Crosscut** (two independently defendable hits), **Deceiver** (f
 ### D14 — The Rakshasa's three-phase miniboss fight
 
 The guardian now evolves through **Sentinel** (100–65% HP), **Veil of Deceit** (65–30%) and **Unbound Fury** (30–0%). New phases alter the AI's fighting style, pattern allowlist, aggression, recognition and readable stage cues. Phase banners and audio occur strictly between combat actions, never inside an arrow flight, parry counter, or Crosscut combination. Boss phase changes cannot heal or recharge, cannot make attacks illegal in the domain legal, and never skip a phase. See [D14 design notes](docs/combat-v0.4D14-boss-phases.md).
+
+
+## Focused browser validation
+
+For assistant-run, small-scope Chromium checks and evidence requirements, see [Targeted Chromium validation](targeted-chromium-validation.md).
