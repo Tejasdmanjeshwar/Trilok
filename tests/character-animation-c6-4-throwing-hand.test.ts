@@ -111,7 +111,8 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
       primaryHand:"right",throwingHand:"right",
       runtimeHoldingHands:["right","left"],runtimePrimaryHand:"left",
       runtimeThrowingHand:"left"} as const;
-    expect(getC64ThrowingContactHands(bilateral)).toEqual(["left","right"]);
+    // Preserve source primary-hand ordering after side conversion.
+    expect(getC64ThrowingContactHands(bilateral)).toEqual(["right","left"]);
     expect(getC64ThrowingPrimaryHand(bilateral)).toBe("left");
   });
   it("matches source-audited head/neck tracks and keeps them unchanged by finger-only contact layers",()=>{
