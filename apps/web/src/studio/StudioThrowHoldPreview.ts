@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {sourceHandSamples,signedFiniteCylinderDistance} from "./StudioSourceContact";
+import {C64_THROWING_SOURCE_ATTACHMENT} from "./StudioThrowingHand";
 
 /** Presentation-only prop attached to the EXISTING C1 primary hand socket.
  * Its geometry is authored by Trilok; no Kevin FBX/mesh is copied here.
@@ -48,11 +49,13 @@ export class StudioThrowHoldPreview {
     this.shaftGripLengthMeters=kind==="spear"?.15:kind==="weapon"?.19:.06;
     const material=new THREE.MeshStandardMaterial({color:0x75533a,roughness:.77});
     const metal=new THREE.MeshStandardMaterial({color:0xa9aeb2,metalness:.60,roughness:.36});
+    const modelRoot=new THREE.Group();
+    this.object.add(modelRoot);
     const add=(geometry:THREE.BufferGeometry,mat:THREE.Material,
       y=0,angle=0)=>{
       const mesh=new THREE.Mesh(geometry,mat);
       mesh.position.y=y;mesh.rotation.z=angle;
-      mesh.castShadow=true;this.object.add(mesh);
+      mesh.castShadow=true;mesh.receiveShadow=true;modelRoot.add(mesh);
       return mesh;
     };
     const lathe=(profile:readonly (readonly [number,number])[],mat:THREE.Material,
@@ -72,7 +75,6 @@ export class StudioThrowHoldPreview {
         bevelSize:bevel,bevelThickness:bevel,curveSegments:8,
       });
       const mesh=add(geometry,mat);
-      mesh.rotation.x=Math.PI/2;
       mesh.position.y=0;
       mesh.castShadow=true;mesh.receiveShadow=true;
       return mesh;
@@ -118,7 +120,6 @@ export class StudioThrowHoldPreview {
         bevelEnabled:true,bevelSegments:3,steps:1,bevelSize:.003,
         bevelThickness:.003,curveSegments:12});
       const mesh=add(geometry,material);
-      mesh.rotation.x=Math.PI/2;
       mesh.castShadow=true;mesh.receiveShadow=true;
     }else{
       // Source ThrowingAxe FBX silhouette: shaped steel head and timber haft.
@@ -129,123 +130,38 @@ export class StudioThrowHoldPreview {
         [.010,.145]],.018,metal,.003);
       lathe([[.010,-.14],[.011,-.12],[.010,-.06],[.009,.02]],metal,12);
     }
-    // All shaft props and the boomerang use local +Y as their authored
-    // longitudinal/forward axis. Previously +Y mapped to the knuckle span,
-    // rotating the spear across the fingers despite a stable socket offset.
-    // Use a proper right-handed orthonormal frame from the CURRENT posed hand.
-    const along=forward;
-    const sideways=across;
-    const depth=sideways.clone().cross(along).normalize();
-    const orientation=new THREE.Quaternion().setFromRotationMatrix(
-      new THREE.Matrix4().makeBasis(sideways,along,depth));
-    const center=palm.clone().addScaledVector(along,
-      kind==="stone"?.008:kind==="boomerang"?.005:.025)
-      .addScaledVector(normal,kind==="stone"?.008:.009);
-    // Bounded one-time fit against the CURRENT skinned Kevin hand, never
-    // an animation-frame teleport. Preserve the authored wrist/shoulder,
-    // prop's rigid local orientation, and a single palm-relative socket offset.
-    // Small hand-sized search only: an obviously ungraspable pose is reported
-    // by measureSkinnedGrip, not hidden by shifting the actor or enlarging it.
-    // Fit against the same 32 source-vertex samples as the final acceptance
-    // diagnostics; otherwise an unscored finger can penetrate the prop.
-    const sampleRegions=sourceHandSamples(model,hand,32);
-    const mesh=model.human.mesh;
-    mesh.updateWorldMatrix(true,false);
-    const pads=new Map<string,THREE.Vector3[]>();
-    for(const region of ["palm","thumb","index","middle","ring","little"]){
-      pads.set(region,(sampleRegions.get(region as
-        "thumb"|"index"|"middle"|"ring"|"little")??[]).map(i=>
-        mesh.getVertexPosition(i,new THREE.Vector3()).applyMatrix4(mesh.matrixWorld)));
-    }
-    const surface=(point:THREE.Vector3):number=>{
-      if(kind==="stone")return point.length()-this.radiusMeters;
-      if(kind==="boomerang"){
-        let minimum=Infinity;
-        for(const side of [-1,1]){
-          const dy=Math.cos(.8),dz=side*Math.sin(.8);
-          const alongArm=THREE.MathUtils.clamp(point.y*dy+point.z*dz,0,.15);
-          minimum=Math.min(minimum,Math.hypot(point.x,
-            point.y-dy*alongArm,point.z-dz*alongArm)-this.radiusMeters);
-        }
-        return minimum;
-      }
-      return signedFiniteCylinderDistance(point.x,point.y,point.z,
-        this.radiusMeters,this.shaftGripLengthMeters);
-    };
-    const score=(point:THREE.Vector3,invRotation:THREE.Quaternion):number=>{
-      const local=new THREE.Vector3();
-      let value=0,support=0;
-      for(const [digit,positions] of pads){
-        let nearest=Infinity,penetration=0;
-        for(const skin of positions){
-          local.copy(skin).sub(point).applyQuaternion(invRotation).divideScalar(scale);
-          const signed=surface(local)*scale;
-          nearest=Math.min(nearest,Math.abs(signed));
-          penetration=Math.max(penetration,-signed);
-        }
-        // Fit to the SAME six-millimetre source-finger support gate
-        // measured by the forensic acceptance report.
-        if(digit!=="palm"&&nearest<=.006)support++;
-        // Fit against the SAME real palm and finger regions later sampled
-        // by measureSkinnedGrip. Ignoring palm penetration during fitting
-        // let broad muscular palms swallow the shaft/stone undetected.
-        // The palm is a collision constraint, not an extra gripping digit.
-        const weight=digit==="palm"?1.5:
-          digit==="thumb"||digit==="index"?2:1;
-        value+=weight*Math.min(.035,nearest)**2+
-          24*Math.max(0,penetration-.001)**2+
-          // Strongly prefer the unchanged strict 3 mm skin-intrusion gate.
-          // A distant but contactless prop is still penalized by two-digit
-          // support and surface-distance terms above.
-          1200*Math.max(0,penetration-.003)**2;
-      }
-      // A high contact count is physically preferable to a one-point touch.
-      return value+Math.max(0,3-support)*.00004+
-        // A throwable stone is only a valid hold with at least TWO real
-        // gripping digits. Prefer that physical support over a mathematically
-        // closer thumb-only stone perched against the palm of tall characters.
-        (kind==="stone"&&support<2?.004:0);
-    };
-    // A boomerang's grasp station is on one of its two rigid wings, not
-    // necessarily in a fixed plane through the native palm. Calibrate a
-    // bounded palm-forward roll ONCE against real skinned finger pads.
-    // Never track or rotate the prop in response to later animation frames.
-    const rolls=kind==="boomerang"?[-.4,-.2,0,.2,.4]:[0];
-    let chosen=center.clone(),chosenRotation=orientation,lowest=Infinity;
-    for(const roll of rolls){
-      const rotated=new THREE.Quaternion().setFromAxisAngle(along,roll)
-        .multiply(orientation).normalize();
-      const inverse=rotated.clone().invert();
-      let fitted=center.clone(),best=score(fitted,inverse);
-      // Tall hands can spread the thumb and index more than the former 22 mm
-      // search neighborhood. A stone can move within that measured hand
-      // envelope ONCE; shafts keep their narrow, stable grip calibration.
-      const steps=kind==="stone"?[.016,.008,.003,.0015,.0005]:
-        [.008,.003,.0015,.0005];
-      for(const step of steps){
-        const origin=fitted.clone();
-        for(const x of [-2,-1,0,1,2])
-          for(const y of [-1,0,1])
-            for(const z of [-2,-1,0,1,2]){
-              const proposed=origin.clone()
-                .addScaledVector(sideways,x*step)
-                .addScaledVector(along,y*step)
-                .addScaledVector(normal,z*step);
-              // Bounded 22 mm hand-sized search; no actor-root offsets.
-              if(proposed.distanceTo(center)>
-                (kind==="stone"?.05*scale:.022))continue;
-              const candidate=score(proposed,inverse);
-              if(candidate+1e-12<best){best=candidate;fitted=proposed;}
-            }
-      }
-      if(best+1e-12<lowest){
-        lowest=best;chosen=fitted;chosenRotation=rotated;
-      }
-    }
-    const placement=new THREE.Matrix4().compose(chosen,chosenRotation,
-      new THREE.Vector3(scale,scale,scale));
+    // Preserve the original FBX model transform (90-degree X rotation)
+    // separately from the animated B-handProp.R helper transform.
+    modelRoot.rotation.x=Math.PI/2;
+    modelRoot.updateMatrix();
+    const source=C64_THROWING_SOURCE_ATTACHMENT;
+    const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
+    const frameConversion=new THREE.Quaternion(...source.frameConversion);
+    const sourceToTarget=frameConversion.multiply(sourceRest).normalize();
+    const helperRotation=new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(
+        THREE.MathUtils.degToRad(source.rotationEulerDegrees[0]),
+        THREE.MathUtils.degToRad(source.rotationEulerDegrees[1]),
+        THREE.MathUtils.degToRad(source.rotationEulerDegrees[2]),
+        source.rotationOrder,
+      ));
+    const targetHelperRotation=sourceToTarget.clone()
+      .multiply(helperRotation).normalize();
+    const helperPosition=new THREE.Vector3(...source.translationMeters)
+      .applyQuaternion(sourceToTarget).multiplyScalar(scale);
+    const wristId=graph.joints.find(j=>j.role==="wrist_"+hand)?.id;
+    const wrist=wristId&&spike.bones.get(wristId);
+    if(!wrist)throw Error("Missing retargeted wrist for source prop helper");
+    spike.character.root.updateWorldMatrix(true,true);
+    const helperLocal=new THREE.Matrix4().compose(helperPosition,
+      targetHelperRotation,new THREE.Vector3(scale,scale,scale));
+    const helperWorld=new THREE.Matrix4().multiplyMatrices(
+      wrist.matrixWorld,helperLocal);
+    // The existing C1 primary socket is only the attachment carrier. Its
+    // local offset is derived from the source helper's wrist-space transform,
+    // not guessed from a palm-forward axis or a per-frame fit.
     this.socketOffset=spike.character.socketWorld(this.socketId)
-      .invert().multiply(placement);
+      .invert().multiply(helperWorld);
     this.update();
   }
   update():void{
