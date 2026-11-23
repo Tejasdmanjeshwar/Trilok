@@ -2,9 +2,6 @@ name: C6.4 Rendered Animation Forensics
 
 # PR evidence is diagnostic, not a C6.4 acceptance gate. Owner approval is separate.
 on:
-  push:
-    branches:
-      - feat/c6-4-throwing-root-cause
   workflow_dispatch:
     inputs:
       full_morphology:
