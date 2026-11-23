@@ -640,3 +640,25 @@ The extreme neck rotation is source-authored and reproduced by the canonical bak
 Outstanding: (1) apply the original helper transform in the correctly converted C1 wrist frame and compare initial/mid/final source/runtime transforms; (2) replace primitive props with source-derived/custom finished meshes, preserving pivots, axes, scale, material references and disposal; create an original boomerang mesh because no boomerang FBX exists in the pack; (3) measure contact against actual prop surfaces rather than analytic proxy shapes; (4) run exact-head typecheck, tests, determinism, build and rendered Chromium tests, inspect screenshots across morphologies and transitions; (5) generate and verify a fresh Netlify draft preview. No Cloudflare production deployment is authorized.
 
 This is an implementation correction, not a completion claim. The current preview is stale for these changes.
+
+
+### Wrist-space attachment frame correction — 2026-11-23
+
+A second transform audit found that the previous source-helper conversion applied
+only the source-to-target anatomical frame rotation. That omitted the actual
+source-anatomical retargeted rest orientation of the C1 wrist. In the existing
+retargeter, that rest orientation is
+
+`Qhand = Fsource * inverse(Ftarget) * QtargetRest`.
+
+The prop helper must therefore be expressed relative to that *retargeted hand*
+frame, not merely the target bind quaternion. The runtime conversion now uses
+
+`QhelperLocal = inverse(Qhand) * (Ftarget * inverse(Fsource)) * QsourceRest * QhelperLocalSource`,
+
+and applies the same leading inverse-hand transform to the helper translation.
+The source/target anatomical frame quaternions are retained alongside the
+original FBX helper evidence. This removes the mismatch between the prop's
+wrist-local transform and the wrist orientation produced by Trilok's actual
+`source-anatomical` retarget path. Exact-head CI and rendered validation are
+still required; this correction is not visual acceptance.
