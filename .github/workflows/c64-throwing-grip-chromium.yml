@@ -103,8 +103,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: c64-throwing-grip-${{ github.sha }}
+          # Keep reviewable evidence only. The full-resolution Playwright output
+          # and trace archives are intentionally excluded from routine artifacts.
           path: |
-            test-results/studio-c64-forensics/**
-            test-results/c64-throwing-grip/playwright/**
+            test-results/studio-c64-forensics/**/*.jpg
+            test-results/studio-c64-forensics/**/*--metrics.json
+            test-results/studio-c64-forensics/**/*--summary.json
+            test-results/studio-c64-forensics/transitions.json
+            test-results/c64-throwing-grip/playwright/**/test-failed-1.png
+            test-results/c64-throwing-grip/playwright/**/error-context.md
           if-no-files-found: warn
           retention-days: 14

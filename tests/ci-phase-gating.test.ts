@@ -79,6 +79,10 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).toContain("C64_FORENSICS_THROWING_ONLY");
         expect(source).toContain("e2e/studio-c64-forensics.spec.ts");
         expect(source).toContain("actions/upload-artifact@v4");
+        expect(source).toContain("test-results/studio-c64-forensics/**/*.jpg");
+        expect(source).toContain('type:"jpeg", quality:76');
+        expect(source).not.toContain("test-results/studio-c64-forensics/**\\n");
+        expect(source).not.toContain("test-results/c64-throwing-grip/playwright/**\\n");
         expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
         continue;
       }

@@ -75,7 +75,7 @@ async function view(page:Page,angle:"front"|"side"|"three-quarter"):Promise<void
 async function screenshot(page:Page,path:string):Promise<void>{
   // page.screenshot avoids Playwright's element stability wait, which can
   // hang indefinitely on the animated WebGL canvas.
-  await page.screenshot({path,animations:"disabled",timeout:12_000});
+  await page.screenshot({path, type:"jpeg", quality:76, animations:"disabled", timeout:12_000});
 }
 function persist(name:string,data:unknown):void{
   mkdirSync(output,{recursive:true});
@@ -178,7 +178,7 @@ for(const morph of morphologies){
             if(fraction===0||fraction===.5||fraction===1){
               for(const angle of ["front","side","three-quarter"] as const){
                 await view(page,angle);
-                await screenshot(page,join(output,morph+"--"+clip+"--"+fraction+"--"+angle+".png"));
+                await screenshot(page,join(output,morph+"--"+clip+"--"+fraction+"--"+angle+".jpg"));
               }
             }
           }
@@ -239,7 +239,7 @@ test("C6.4 default live clip transitions preserve finite source skin",async({pag
         testedSha:testedSha,rows,issues});
       if(elapsedMs===170){
         await view(page,"three-quarter");
-        await screenshot(page,join(output,"transition--"+from+"--"+to+".png"));
+        await screenshot(page,join(output,"transition--"+from+"--"+to+".jpg"));
       }
     }
   }

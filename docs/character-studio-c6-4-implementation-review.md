@@ -719,3 +719,22 @@ screenshots at start/mid/end, five source-time metric samples, and the
 default/short/tall/muscular morphology matrix. The workflow does not run the
 other 19 clips. This change is implementation only until the exact-head
 workflow and rendered PNGs are inspected.
+
+
+### Chromium evidence artifact size correction — 2026-11-23
+
+The first targeted desktop Chromium run uploaded a 328,515,693-byte artifact
+containing 220 files. The workflow had included the entire forensic output and
+Playwright output directories. That was unnecessarily broad: the forensic
+matrix produces nine view/time screenshots per prop clip and morphology,
+alongside JSON metrics, summaries, failure screenshots, and Playwright traces.
+
+The capture now stores the 1100×780 visual evidence as JPEG at quality 76.
+Routine artifacts include only those JPEGs, per-clip metrics, group summaries,
+the transition report, and Playwright failure screenshots/error contexts.
+Full Playwright trace archives and unrelated output are excluded from the
+routine upload. The workflow remains manually dispatched and exact-SHA pinned.
+
+The new artifact size has **not yet been measured**; verify it on the next
+manual run. This packaging correction does not change grip geometry or make
+the failed rendered acceptance pass.
