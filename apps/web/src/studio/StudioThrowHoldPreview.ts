@@ -32,6 +32,19 @@ export function contactDistanceInObjectSpace(
   return pointInObject.distanceTo(closestPointInMesh.clone().applyMatrix4(meshToObject));
 }
 
+/** Convert a source-wrist-local attachment rotation into the target
+ * wrist's actual local bind basis. A local rotation is a basis-relative
+ * operator, so it must be conjugated by the source-to-target basis change;
+ * left-multiplying alone rotates its axis but does not change its basis.
+ */
+export function retargetAttachmentLocalRotation(
+  sourceToTarget:THREE.Quaternion,
+  sourceLocalRotation:THREE.Quaternion,
+):THREE.Quaternion{
+  const basis=sourceToTarget.clone().normalize();
+  return basis.clone().multiply(sourceLocalRotation)
+    .multiply(basis.clone().invert()).normalize();
+}
 /** Presentation-only prop attached to the EXISTING C1 primary hand socket.
  * Its geometry is authored by Trilok; no Kevin FBX/mesh is copied here.
  * A throwing release, trajectory or gameplay hit is NEVER created in C6.4.
@@ -166,8 +179,8 @@ export class StudioThrowHoldPreview {
         THREE.MathUtils.degToRad(source.rotationEulerDegrees[2]),
         source.rotationOrder,
       ));
-    const targetHelperRotation=sourceToTarget.clone()
-      .multiply(helperRotation).normalize();
+    const targetHelperRotation=retargetAttachmentLocalRotation(
+      sourceToTarget,helperRotation);
     // The source helper is already expressed in meters. Preserve prop scale
     // across body presets; adapt finger pose against the actual mesh instead.
     const helperPosition=new THREE.Vector3(...source.translationMeters)
