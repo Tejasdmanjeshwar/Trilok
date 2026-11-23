@@ -37,6 +37,10 @@ jobs:
         with:
           node-version: '22'
       - run: pnpm install --frozen-lockfile
+      - name: TypeScript validation
+        run: pnpm typecheck
+      - name: Focused C6.4 throwing unit tests
+        run: pnpm exec vitest run tests/character-animation-c6-4-throwing-hand.test.ts --pool=threads --maxWorkers=1
       - uses: actions/cache@v4
         with:
           path: |
