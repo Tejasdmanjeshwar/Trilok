@@ -65,6 +65,7 @@ function persist(name:string,data:unknown):void{
   writeFileSync(join(output,name+".json"),JSON.stringify(data,null,2));
 }
 async function studio(page:Page,morph:Morph):Promise<void>{
+  mkdirSync(output,{recursive:true});
   await page.setViewportSize({width:1100,height:780});
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/studio/?c64-forensics");
