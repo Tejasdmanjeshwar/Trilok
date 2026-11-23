@@ -2,8 +2,9 @@ import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
 import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
-import {getC64ThrowingContactHands,getC64ThrowingHandAssignment,
-  getC64ThrowingPrimaryHand} from "../apps/web/src/studio/StudioThrowingHand";
+import {C64_THROWING_SOURCE_ATTACHMENT,getC64ThrowingContactHands,
+  getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand} from
+  "../apps/web/src/studio/StudioThrowingHand";
 
 const dir="assets/animations/studio-v1/kevin/c64";
 const audit=JSON.parse(readFileSync(
@@ -69,6 +70,14 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
         entry.assignment.kind === "neutral" ? [] : ["left"]);
       expect(entry.sourceToCanonicalAngularResidualMaxDeg).toBeLessThan(.001);
     }
+  });
+  it("retains the original FBX helper transform and its exact source provenance",()=>{
+    expect(C64_THROWING_SOURCE_ATTACHMENT.sourceNode).toBe("B-handProp.R");
+    expect(C64_THROWING_SOURCE_ATTACHMENT.sourceParent).toBe("B-hand.R");
+    expect(C64_THROWING_SOURCE_ATTACHMENT.sourceArchiveSha256).toBe(audit.archiveSha256);
+    expect(C64_THROWING_SOURCE_ATTACHMENT.translationMeters).toHaveLength(3);
+    expect(C64_THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees).toHaveLength(3);
+    expect(C64_THROWING_SOURCE_ATTACHMENT.rotationOrder).toBe("ZYX");
   });
   it("confirms the authored retarget profile maps source-right arm to C1 left",()=>{
     const target=(sourceId:string)=>retargetProfile.calibrations
