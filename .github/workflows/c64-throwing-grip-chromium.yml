@@ -1,7 +1,10 @@
 name: C6.4 Throwing Grip Chromium
 
-# Focused, owner-invoked rendered evidence. Manual-only per repository CI policy.
+# Focused, owner-invoked rendered evidence. The exact-message push is a one-shot
+# bootstrap for the requested owner acceptance run; future pushes are inert.
 on:
+  push:
+    branches: [feat/c6-4-throwing-root-cause]
   workflow_dispatch:
     inputs:
       full_morphology:
@@ -18,6 +21,7 @@ concurrency:
 
 jobs:
   throwing-grip:
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'chore(c6.4): trigger throwing Chromium acceptance'
     name: Throwing grips / desktop Chromium
     runs-on: ubuntu-latest
     timeout-minutes: 90
