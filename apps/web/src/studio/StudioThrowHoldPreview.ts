@@ -55,36 +55,79 @@ export class StudioThrowHoldPreview {
       mesh.castShadow=true;this.object.add(mesh);
       return mesh;
     };
+    const lathe=(profile:readonly (readonly [number,number])[],mat:THREE.Material,
+      segments=16,rotation=0,offsetY=0):THREE.Mesh=>{
+      const geometry=new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),segments);
+      const mesh=add(geometry,mat,offsetY,rotation);
+      return mesh;
+    };
+    const blade=(points:readonly (readonly [number,number])[],depth:number,
+      mat:THREE.Material,bevel=.002):THREE.Mesh=>{
+      const shape=new THREE.Shape();
+      shape.moveTo(points[0]![0],points[0]![1]);
+      for(let i=1;i<points.length;i++)shape.lineTo(points[i]![0],points[i]![1]);
+      shape.closePath();
+      const geometry=new THREE.ExtrudeGeometry(shape,{
+        depth,bevelEnabled:bevel>0,bevelSegments:2,steps:1,
+        bevelSize:bevel,bevelThickness:bevel,curveSegments:8,
+      });
+      const mesh=add(geometry,mat);
+      mesh.rotation.x=Math.PI/2;
+      mesh.position.y=0;
+      mesh.castShadow=true;mesh.receiveShadow=true;
+      return mesh;
+    };
     if(kind==="spear"){
-      add(new THREE.CylinderGeometry(.011,.013,1.50,10),material,-.12);
-      add(new THREE.ConeGeometry(.033,.19,12),metal,.72);
-      add(new THREE.CylinderGeometry(.016,.016,.06,10),metal,.58);
+      // Source Javelin FBX: long, slender wood shaft and faceted metal head.
+      // The 1.66 m source length is retained; the grip lies on the shaft.
+      lathe([[.004,-.76],[.009,-.72],[.011,-.58],[.010,.52],
+        [.012,.68],[.014,.70],[.010,.72],[.006,.73]],material,12);
+      blade([[0,.68],[-.025,.75],[-.020,.91],[0,1.02],
+        [.020,.91],[.025,.75]],.012,metal,.0025);
+      lathe([[.012,.57],[.015,.58],[.015,.64],[.012,.65]],metal,12);
     }else if(kind==="stone"){
-      // The old 104 mm stone diameter dwarfed the 62 mm default hand.
-      // Keep a finger-sized object across morphologies; geometry is in
-      // unscaled prop-local meters and the group carries the body scale.
-      add(new THREE.IcosahedronGeometry(this.radiusMeters,1),
-        new THREE.MeshStandardMaterial({color:0x807e75,roughness:.95}));
+      // Irregular faceted throwable rock, proportioned from the supplied
+      // Human_BigRock FBX (approximately 520 x 467 x 277 mm before hand fit).
+      const geometry=new THREE.DodecahedronGeometry(1,1);
+      const p=geometry.getAttribute("position");
+      for(let i=0;i<p.count;i++){
+        const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+        const noise=1+.12*Math.sin(i*12.9898)+.055*Math.cos(i*4.123);
+        p.setXYZ(i,x*noise*.021,y*noise*.015,z*noise*.019);
+      }
+      geometry.computeVertexNormals();
+      const rockMat=new THREE.MeshStandardMaterial({color:0x77766f,
+        roughness:.96,metalness:.01,flatShading:true});
+      const mesh=add(geometry,rockMat);
+      mesh.scale.set(1,1,1);
     }else if(kind==="boomerang"){
-      // Both arms share one real apex at the grip origin. The previous two
-      // full-length bars crossed into an X and placed the crossing above the palm.
-      // The authored Kevin palm can be next to the lower torso. A V in
-      // the knuckle-span plane projects directly across the pelvis. Instead
-      // fold its two rigid wings in the palm-forward/volar plane, with the
-      // common apex at the grip socket and tips pointing away from the fist.
-      // 150 mm wings are proportionate to the visible 62 mm source hand.
-      const armLength=.15,angle=.8;
-      const arm=(direction:1|-1)=>{
-        const mesh=add(new THREE.BoxGeometry(.017,armLength,.017),material);
-        const axis=new THREE.Vector3(0,Math.cos(angle),
-          direction*Math.sin(angle));
-        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis);
-        mesh.position.copy(axis.multiplyScalar(armLength*.5));
-      };
-      arm(-1);arm(1);
+      // The supplied FREE pack contains no boomerang mesh. Create an original
+      // curved aerodynamic V profile, not crossed bars or a box approximation.
+      const shape=new THREE.Shape();
+      shape.moveTo(-.012,0);
+      shape.quadraticCurveTo(-.078,.026,-.145,.135);
+      shape.quadraticCurveTo(-.153,.151,-.139,.157);
+      shape.quadraticCurveTo(-.128,.164,-.115,.148);
+      shape.quadraticCurveTo(-.066,.090,0,.052);
+      shape.quadraticCurveTo(.066,.090,.115,.148);
+      shape.quadraticCurveTo(.128,.164,.139,.157);
+      shape.quadraticCurveTo(.153,.151,.145,.135);
+      shape.quadraticCurveTo(.078,.026,.012,0);
+      shape.closePath();
+      const geometry=new THREE.ExtrudeGeometry(shape,{depth:.012,
+        bevelEnabled:true,bevelSegments:3,steps:1,bevelSize:.003,
+        bevelThickness:.003,curveSegments:12});
+      const mesh=add(geometry,material);
+      mesh.rotation.x=Math.PI/2;
+      mesh.castShadow=true;mesh.receiveShadow=true;
     }else{
-      add(new THREE.CylinderGeometry(.009,.010,.24,10),material,-.07);
-      add(new THREE.ConeGeometry(.038,.29,10),metal,.18);
+      // Source ThrowingAxe FBX silhouette: shaped steel head and timber haft.
+      lathe([[.003,-.15],[.008,-.14],[.009,.10],[.013,.13],
+        [.011,.15],[.006,.16]],material,12);
+      blade([[0,.075],[.018,.105],[.070,.155],[.108,.185],
+        [.125,.235],[.105,.258],[.065,.248],[.028,.205],
+        [.010,.145]],.018,metal,.003);
+      lathe([[.010,-.14],[.011,-.12],[.010,-.06],[.009,.02]],metal,12);
     }
     // All shaft props and the boomerang use local +Y as their authored
     // longitudinal/forward axis. Previously +Y mapped to the knuckle span,
