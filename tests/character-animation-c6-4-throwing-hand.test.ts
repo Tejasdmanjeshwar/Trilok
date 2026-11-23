@@ -5,7 +5,8 @@ import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
 import {scoreThrowingGripContact,isThrowingGripContactAccepted} from
   "../apps/web/src/studio/StudioThrowingGripFit";
-import {contactDistanceInObjectSpace,transformContactRayDirection} from
+import {contactDistanceInObjectSpace,retargetAttachmentLocalRotation,
+  transformContactRayDirection} from
   "../apps/web/src/studio/StudioThrowHoldPreview";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
   getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand} from
@@ -56,6 +57,31 @@ function sampleQuaternion(times:number[],values:number[][],time:number):Quaterni
 }
 
 describe("C6.4 prop-space contact geometry",()=>{
+  it("conjugates the source helper rotation into the target wrist-local basis",()=>{
+    const source=C64_THROWING_SOURCE_ATTACHMENT;
+    const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
+    const targetRest=new THREE.Quaternion(...source.targetHandRestWorldQuaternion);
+    const frameConversion=new THREE.Quaternion(...source.frameConversion);
+    const sourceToTarget=targetRest.clone().invert()
+      .multiply(frameConversion).multiply(sourceRest).normalize();
+    const helper=new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      THREE.MathUtils.degToRad(source.rotationEulerDegrees[0]),
+      THREE.MathUtils.degToRad(source.rotationEulerDegrees[1]),
+      THREE.MathUtils.degToRad(source.rotationEulerDegrees[2]),
+      source.rotationOrder,
+    ));
+    const converted=retargetAttachmentLocalRotation(sourceToTarget,helper);
+    const expanded=targetRest.clone().invert()
+      .multiply(frameConversion).multiply(sourceRest)
+      .multiply(helper)
+      .multiply(sourceRest.clone().invert())
+      .multiply(frameConversion.clone().invert())
+      .multiply(targetRest).normalize();
+    expect(converted.angleTo(expanded)).toBeLessThan(1e-10);
+    expect(converted.angleTo(sourceToTarget.clone().multiply(helper)))
+      .toBeGreaterThan(1e-3);
+    expect(Math.abs(converted.length()-1)).toBeLessThan(1e-10);
+  });
   it("transforms ray directions through each prop mesh inverse basis",()=>{
     const direction=new THREE.Vector3(1,.371,.127).normalize();
     const meshToObject=new THREE.Matrix4().compose(
