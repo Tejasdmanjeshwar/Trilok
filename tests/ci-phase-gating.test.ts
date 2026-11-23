@@ -71,10 +71,9 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         continue;
       }
       if(path==="c64-throwing-grip-chromium.yml"){
-        // One exact-message push bootstraps this requested owner run; future pushes are inert.
+        // One exact branch push bootstraps this requested owner run; remove the push trigger after it completes.
         expect(source).toMatch(/workflow_dispatch:/);
         expect(source).toMatch(/branches: \[feat\/c6-4-throwing-root-cause\]/);
-        expect(source).toMatch(/github\.event\.head_commit\.message == 'chore\(c6\.4\): trigger throwing Chromium acceptance'/);
         expect(source).not.toMatch(/^  pull_request:/m);
         expect(source).toContain("C64_FORENSICS_THROWING_ONLY");
         expect(source).toContain("e2e/studio-c64-forensics.spec.ts");

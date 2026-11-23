@@ -21,12 +21,11 @@ concurrency:
 
 jobs:
   throwing-grip:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'chore(c6.4): trigger throwing Chromium acceptance'
     name: Throwing grips / desktop Chromium
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      C64_FORENSICS_FULL: ${{ inputs.full_morphology && '1' || '0' }}
+      C64_FORENSICS_FULL: "1"
       C64_FORENSICS_THROWING_ONLY: "1"
       AUDITED_SOURCE_SHA: ${{ github.sha }}
     steps:
