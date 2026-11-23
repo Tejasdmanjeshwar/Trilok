@@ -1250,16 +1250,18 @@ export class StudioTwoHandPreview {
       this.sourceContactActive=false;
       return false;
     }
-    const nominal=this.model.human.spike.character
-      .socketWorld(this.descriptor.primarySocket).multiply(this.sourceOffset);
-    const leadGrip=new THREE.Vector3(0,stations.leadY,0).applyMatrix4(nominal);
-    const offGrip=new THREE.Vector3(0,stations.offY,0).applyMatrix4(nominal);
-    const axis=new THREE.Vector3(0,1,0).transformDirection(nominal).normalize();
     const scale=this.descriptor.dimensions.scale;
     const limit=Math.min(.023,.018*scale);
     const threshold=this.descriptor.kind==="staff"?.85:.42;
+    // Recompute from the PRIMARY source socket after any permitted wrist
+    // correction. Both grip targets remain fixed stations on that one shaft.
     const inspect=()=>{
       this.model.human.spike.character.root.updateWorldMatrix(true,true);
+      const nominal=this.model.human.spike.character
+        .socketWorld(this.descriptor.primarySocket).multiply(this.sourceOffset!);
+      const leadGrip=new THREE.Vector3(0,stations.leadY,0).applyMatrix4(nominal);
+      const offGrip=new THREE.Vector3(0,stations.offY,0).applyMatrix4(nominal);
+      const axis=new THREE.Vector3(0,1,0).transformDirection(nominal).normalize();
       const a=twoHandGripContactWorld(this.model,lead);
       const b=twoHandGripContactWorld(this.model,off);
       const distance=a.distanceTo(b);
@@ -1272,37 +1274,71 @@ export class StudioTwoHandPreview {
       const valid=Number.isFinite(gap)&&stations.separation>0&&distance>1e-5&&
         gap<=limit&&leadError<=limit&&offError<=limit&&
         Math.abs(leadAlignment)>threshold&&Math.abs(offAlignment)>threshold;
-      return {valid,gap,leadError,offError,leadAlignment,offAlignment};
+      return {valid,gap,leadError,offError,leadAlignment,offAlignment,
+        nominal,leadGrip,offGrip,a,b};
     };
     let state=inspect();
+    // Convert a bounded WORLD rotation into one source wrist's local frame.
+    // This leaves both original Kevin shoulders/elbows untouched and can
+    // never produce root drift or an accumulating previous-frame pose.
+    const rotateWrist=(wrist:THREE.Bone,baseline:THREE.Quaternion,
+      worldDelta:THREE.Quaternion):void=>{
+      if(!wrist.parent)throw Error("Detached source wrist");
+      const parentWorld=wrist.parent.getWorldQuaternion(new THREE.Quaternion());
+      const localDelta=parentWorld.clone().invert()
+        .multiply(worldDelta).multiply(parentWorld);
+      wrist.quaternion.copy(baseline).premultiply(localDelta).normalize();
+    };
+    const boundedSwing=(from:THREE.Vector3,to:THREE.Vector3,
+      degrees:number):THREE.Quaternion|undefined=>{
+      if(from.lengthSq()<=1e-8||to.lengthSq()<=1e-8)return undefined;
+      const q=new THREE.Quaternion().setFromUnitVectors(from.normalize(),to.normalize());
+      const angle=2*Math.acos(THREE.MathUtils.clamp(q.w,-1,1));
+      if(!Number.isFinite(angle))return undefined;
+      const maximum=THREE.MathUtils.degToRad(degrees);
+      return angle>maximum?new THREE.Quaternion().slerp(q,maximum/angle):q;
+    };
+    const offWrist=jointBone(this.model,"wrist_"+off,off);
+    const sourceOff=offWrist.quaternion.clone();
+    const tryOffhand=():boolean=>{
+      const origin=world(offWrist);
+      const swing=boundedSwing(state.b.clone().sub(origin),
+        state.offGrip.clone().sub(origin),15);
+      if(!swing)return false;
+      for(const fraction of [.25,.5,.75,1]){
+        rotateWrist(offWrist,sourceOff,
+          new THREE.Quaternion().slerp(swing,fraction));
+        state=inspect();
+        if(state.valid)return true;
+      }
+      offWrist.quaternion.copy(sourceOff);
+      state=inspect();
+      return false;
+    };
     if(!state.valid&&state.leadError<=limit&&
-      state.offError<=.04*scale&&state.gap<=.04*scale){
-      const wrist=jointBone(this.model,"wrist_"+off,off);
-      const origin=world(wrist);
-      const from=twoHandGripContactWorld(this.model,off).sub(origin);
-      const to=offGrip.clone().sub(origin);
-      if(from.lengthSq()>1e-8&&to.lengthSq()>1e-8&&wrist.parent){
-        const parentWorld=wrist.parent.getWorldQuaternion(new THREE.Quaternion());
-        const full=new THREE.Quaternion().setFromUnitVectors(
-          from.normalize(),to.normalize());
-        const angle=2*Math.acos(THREE.MathUtils.clamp(full.w,-1,1));
-        const maximum=THREE.MathUtils.degToRad(15);
-        const bounded=angle>maximum?
-          new THREE.Quaternion().slerp(full,maximum/angle):full;
-        const sourceWrist=wrist.quaternion.clone();
-        // Try the smallest legal correction first. The original rotation is
-        // restored for rejected candidates and for the C5 fallback path.
-        for(const fraction of [.25,.5,.75,1]){
-          const worldDelta=new THREE.Quaternion().slerp(bounded,fraction);
-          const localDelta=parentWorld.clone().invert()
-            .multiply(worldDelta).multiply(parentWorld);
-          wrist.quaternion.copy(sourceWrist).premultiply(localDelta).normalize();
-          state=inspect();
-          if(state.valid)break;
-        }
-        if(!state.valid){
-          wrist.quaternion.copy(sourceWrist);
-          state=inspect();
+      state.offError<=.05*scale&&state.gap<=.05*scale){
+      if(!tryOffhand()){
+        // On broad/short upper bodies the fixed primary shaft can drift from
+        // the free supporting hand more than the secondary wrist alone can
+        // reach. A bounded PRIMARY wrist swing adjusts the sword's genuine
+        // attached orientation (not its position, station lengths or scale).
+        // Only then may the secondary wrist close the remaining contact.
+        const leadWrist=jointBone(this.model,"wrist_"+lead,lead);
+        const sourceLead=leadWrist.quaternion.clone();
+        const swing=boundedSwing(state.offGrip.clone().sub(state.leadGrip),
+          state.b.clone().sub(state.a),16);
+        if(swing){
+          for(const fraction of [.25,.5,.75,1]){
+            rotateWrist(leadWrist,sourceLead,
+              new THREE.Quaternion().slerp(swing,fraction));
+            state=inspect();
+            if(state.valid||tryOffhand())break;
+          }
+          if(!state.valid){
+            leadWrist.quaternion.copy(sourceLead);
+            offWrist.quaternion.copy(sourceOff);
+            state=inspect();
+          }
         }
       }
     }
@@ -1313,7 +1349,7 @@ export class StudioTwoHandPreview {
     this.sourceContactActive=state.valid;
     if(state.valid){
       this.object.matrixAutoUpdate=false;
-      this.object.matrix.copy(nominal);
+      this.object.matrix.copy(state.nominal);
       this.object.matrixWorldNeedsUpdate=true;
     }
     return state.valid;
