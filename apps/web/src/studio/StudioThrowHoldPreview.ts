@@ -14,7 +14,7 @@ export class StudioThrowHoldPreview {
   private readonly radiusMeters:number;
   private readonly shaftGripLengthMeters:number;
   constructor(private readonly model:StudioHumanModel,readonly kind:ThrowHoldKind,
-    readonly hand:"left"|"right"="right"){
+    readonly hand:"left"|"right"){
     const {spike}=model.human;
     const graph=spike.graph;
     const joint=(role:string)=>{
