@@ -1223,53 +1223,90 @@ export class StudioTwoHandPreview {
     this.sourceGripStations=previousStations;
     return false;
   }
-  /** Keep one physical shaft attached to its calibrated primary source socket.
-   * NEVER re-center or reorient it independently from two moving wrist points:
-   * that former path snapped whenever the inter-hand vector crossed a threshold.
-   * The authored pose is admitted only if BOTH real hand landmarks reach this
-   * same rigid object's two designated grip stations. Failed contact uses the
-   * existing bounded C5 fallback without inventing an extra weapon or motion. */
+  /** Source-authored two-hand clips can move the *offhand* a few millimetres
+   * off a rigid shaft while their original shoulders and elbows remain correct.
+   * Preserve that authored motion and the source-calibrated, PRIMARY-attached
+   * weapon. A bounded frame-local secondary wrist rotation is the only repair:
+   * no arm IK, no root translation, no shaft rescaling, and no moving stations.
+   * On failure the caller's existing C5 fallback remains authoritative.
+   *
+   * Each frame starts from an uncorrected Kevin sample (StudioPosePreview's
+   * applyRestDeltas); the correction is never used as the next frame's input. */
   trySourceAuthoredContact():boolean {
     const lead=this.descriptor.primary,off=this.descriptor.secondary;
     this.model.human.spike.character.root.updateWorldMatrix(true,true);
-    const a=twoHandGripContactWorld(this.model,lead);
-    const b=twoHandGripContactWorld(this.model,off);
     const stations=this.sourceGripStations;
-    if(!stations||!this.sourceOffset)return false;
-    const separation=stations.separation;
-    const distance=a.distanceTo(b);
-    const gap=Math.abs(distance-separation);
-    this.lastSourceGripGapMeters=gap;
+    if(!stations||!this.sourceOffset){
+      this.sourceContactActive=false;
+      return false;
+    }
     const nominal=this.model.human.spike.character
       .socketWorld(this.descriptor.primarySocket).multiply(this.sourceOffset);
-    const leadGrip=new THREE.Vector3(0,stations.leadY,0)
-      .applyMatrix4(nominal);
-    const offGrip=new THREE.Vector3(0,stations.offY,0)
-      .applyMatrix4(nominal);
+    const leadGrip=new THREE.Vector3(0,stations.leadY,0).applyMatrix4(nominal);
+    const offGrip=new THREE.Vector3(0,stations.offY,0).applyMatrix4(nominal);
     const axis=new THREE.Vector3(0,1,0).transformDirection(nominal).normalize();
     const scale=this.descriptor.dimensions.scale;
     const limit=Math.min(.023,.018*scale);
     const threshold=this.descriptor.kind==="staff"?.85:.42;
-    const leadError=a.distanceTo(leadGrip),offError=b.distanceTo(offGrip);
-    const leadAlignment=THREE.MathUtils.clamp(
-      palmFrame(this.model,lead).axis.dot(axis),-1,1);
-    const offAlignment=THREE.MathUtils.clamp(
-      palmFrame(this.model,off).axis.dot(axis),-1,1);
-    this.lastSourceContactErrorMeters=Math.max(leadError,offError);
+    const inspect=()=>{
+      this.model.human.spike.character.root.updateWorldMatrix(true,true);
+      const a=twoHandGripContactWorld(this.model,lead);
+      const b=twoHandGripContactWorld(this.model,off);
+      const distance=a.distanceTo(b);
+      const gap=Math.abs(distance-stations.separation);
+      const leadError=a.distanceTo(leadGrip),offError=b.distanceTo(offGrip);
+      const leadAlignment=THREE.MathUtils.clamp(
+        palmFrame(this.model,lead).axis.dot(axis),-1,1);
+      const offAlignment=THREE.MathUtils.clamp(
+        palmFrame(this.model,off).axis.dot(axis),-1,1);
+      const valid=Number.isFinite(gap)&&stations.separation>0&&distance>1e-5&&
+        gap<=limit&&leadError<=limit&&offError<=limit&&
+        Math.abs(leadAlignment)>threshold&&Math.abs(offAlignment)>threshold;
+      return {valid,gap,leadError,offError,leadAlignment,offAlignment};
+    };
+    let state=inspect();
+    if(!state.valid&&state.leadError<=limit&&
+      state.offError<=.04*scale&&state.gap<=.04*scale){
+      const wrist=jointBone(this.model,"wrist_"+off,off);
+      const origin=world(wrist);
+      const from=twoHandGripContactWorld(this.model,off).sub(origin);
+      const to=offGrip.clone().sub(origin);
+      if(from.lengthSq()>1e-8&&to.lengthSq()>1e-8&&wrist.parent){
+        const parentWorld=wrist.parent.getWorldQuaternion(new THREE.Quaternion());
+        const full=new THREE.Quaternion().setFromUnitVectors(
+          from.normalize(),to.normalize());
+        const angle=2*Math.acos(THREE.MathUtils.clamp(full.w,-1,1));
+        const maximum=THREE.MathUtils.degToRad(15);
+        const bounded=angle>maximum?
+          new THREE.Quaternion().slerp(full,maximum/angle):full;
+        const sourceWrist=wrist.quaternion.clone();
+        // Try the smallest legal correction first. The original rotation is
+        // restored for rejected candidates and for the C5 fallback path.
+        for(const fraction of [.25,.5,.75,1]){
+          const worldDelta=new THREE.Quaternion().slerp(bounded,fraction);
+          const localDelta=parentWorld.clone().invert()
+            .multiply(worldDelta).multiply(parentWorld);
+          wrist.quaternion.copy(sourceWrist).premultiply(localDelta).normalize();
+          state=inspect();
+          if(state.valid)break;
+        }
+        if(!state.valid){
+          wrist.quaternion.copy(sourceWrist);
+          state=inspect();
+        }
+      }
+    }
+    this.lastSourceGripGapMeters=state.gap;
+    this.lastSourceContactErrorMeters=Math.max(state.leadError,state.offError);
     this.lastSourceOrientationErrorDegrees=THREE.MathUtils.radToDeg(
-      Math.acos(Math.min(Math.abs(leadAlignment),Math.abs(offAlignment))));
-    // A valid grip cannot be inferred from inter-palm separation alone:
-    // both grips must lie at their OWN fixed shaft stations in world space.
-    const valid=Number.isFinite(gap)&&separation>0&&distance>1e-5&&
-      gap<=limit&&leadError<=limit&&offError<=limit&&
-      Math.abs(leadAlignment)>threshold&&Math.abs(offAlignment)>threshold;
-    this.sourceContactActive=valid;
-    if(valid){
+      Math.acos(Math.min(Math.abs(state.leadAlignment),Math.abs(state.offAlignment))));
+    this.sourceContactActive=state.valid;
+    if(state.valid){
       this.object.matrixAutoUpdate=false;
       this.object.matrix.copy(nominal);
       this.object.matrixWorldNeedsUpdate=true;
     }
-    return valid;
+    return state.valid;
   }
   useC5Fallback():void {
     this.sourceContactActive=false;
