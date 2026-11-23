@@ -1,7 +1,10 @@
 name: C6.4 Rendered Animation Forensics
 
 # PR evidence is diagnostic, not a C6.4 acceptance gate. Owner approval is separate.
+# Run the complete four-morphology matrix automatically on the C6.4 feature branch.
 on:
+  push:
+    branches: [feat/c6-4-studio-weapon-layers]
   workflow_dispatch:
     inputs:
       full_morphology:
@@ -21,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      C64_FORENSICS_FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full_morphology && '1' || '0' }}
+      C64_FORENSICS_FULL: ${{ github.event_name == 'push' || inputs.full_morphology && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
