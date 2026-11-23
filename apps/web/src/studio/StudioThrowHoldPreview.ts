@@ -130,7 +130,17 @@ export class StudioThrowHoldPreview {
     const source=C64_THROWING_SOURCE_ATTACHMENT;
     const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
     const frameConversion=new THREE.Quaternion(...source.frameConversion);
-    const sourceToTarget=frameConversion.multiply(sourceRest).normalize();
+    // Retargeting does not leave the source hand at the raw C1 bind pose:
+    // in source-anatomical mode its rest world orientation is
+    // sourceFrame * inverse(targetFrame) * targetRest. Convert the helper
+    // through that actual retargeted wrist frame before attaching it to C1.
+    const sourceFrame=new THREE.Quaternion(...source.sourceAnatomicalFrameWorld);
+    const targetFrame=new THREE.Quaternion(...source.targetAnatomicalFrameWorld);
+    const targetRest=new THREE.Quaternion(...source.targetHandRestWorldQuaternion);
+    const retargetedHandRest=sourceFrame.clone()
+      .multiply(targetFrame.clone().invert()).multiply(targetRest).normalize();
+    const sourceToTarget=retargetedHandRest.clone().invert()
+      .multiply(frameConversion).multiply(sourceRest).normalize();
     const helperRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(
         THREE.MathUtils.degToRad(source.rotationEulerDegrees[0]),
