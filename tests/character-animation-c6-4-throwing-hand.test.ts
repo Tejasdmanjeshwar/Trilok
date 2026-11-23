@@ -4,6 +4,8 @@ import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
 import {scoreThrowingGripContact,isThrowingGripContactAccepted} from
   "../apps/web/src/studio/StudioThrowingGripFit";
+import {contactDistanceInObjectSpace,transformContactRayDirection} from
+  "../apps/web/src/studio/StudioThrowHoldPreview";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
   getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand} from
   "../apps/web/src/studio/StudioThrowingHand";
@@ -51,6 +53,33 @@ function sampleQuaternion(times:number[],values:number[][],time:number):Quaterni
   const length=Math.hypot(...out);
   return out.map(v=>v/length) as unknown as Quaternion;
 }
+
+describe("C6.4 prop-space contact geometry",()=>{
+  it("transforms ray directions through each prop mesh inverse basis",()=>{
+    const direction=new (require("three").Vector3)(1,.371,.127).normalize();
+    const meshToObject=new (require("three").Matrix4)().compose(
+      new (require("three").Vector3)(.2,-.1,.3),
+      new (require("three").Quaternion)().setFromEuler(
+        new (require("three").Euler)(.4,-.7,.2)),
+      new (require("three").Vector3)(1.7,.65,1.2));
+    const objectToMesh=meshToObject.clone().invert();
+    const local=transformContactRayDirection(direction,objectToMesh);
+    const recovered=local.clone().transformDirection(meshToObject);
+    expect(recovered.distanceTo(direction)).toBeLessThan(1e-10);
+  });
+  it("measures closest-point gaps after restoring mesh scale and rotation",()=>{
+    const THREE=require("three");
+    const meshToObject=new THREE.Matrix4().compose(
+      new THREE.Vector3(.2,-.1,.3),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(.4,-.7,.2)),
+      new THREE.Vector3(2,.5,1.5));
+    const closestLocal=new THREE.Vector3(.1,.2,-.3);
+    const closestObject=closestLocal.clone().applyMatrix4(meshToObject);
+    const pointObject=closestObject.clone().add(new THREE.Vector3(.003,0,0));
+    expect(contactDistanceInObjectSpace(pointObject,closestLocal,
+      meshToObject)).toBeCloseTo(.003,10);
+  });
+});
 
 describe("C6.4 source-audited throwing hand assignments",()=>{
   it("ranks three-digit thumb-opposed contact above a weaker two-digit pose",()=>{
