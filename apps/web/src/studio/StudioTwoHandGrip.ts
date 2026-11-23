@@ -1342,6 +1342,33 @@ export class StudioTwoHandPreview {
         }
       }
     }
+    if(!state.valid&&state.leadError<=limit&&
+      state.offError<=.07*scale&&state.gap<=.07*scale){
+      // A tall character's Kevin idle sometimes separates the fixed rigid
+      // two-hand stations beyond the reachable WRIST arc (~56 mm). Replace
+      // neither authored arm with C5: apply at most 12 degrees of fresh,
+      // frame-local source-shoulder swing to approach the secondary station.
+      // Recheck both original contact/axis gates; restore unchanged source
+      // shoulder+wrist if none passes. No source elbow, root or shaft edits.
+      const shoulder=jointBone(this.model,"shoulder_"+off,off);
+      const sourceShoulder=shoulder.quaternion.clone();
+      const origin=world(shoulder);
+      const swing=boundedSwing(state.b.clone().sub(origin),
+        state.offGrip.clone().sub(origin),12);
+      if(swing){
+        for(const fraction of [.25,.5,.75,1]){
+          rotateWrist(shoulder,sourceShoulder,
+            new THREE.Quaternion().slerp(swing,fraction));
+          state=inspect();
+          if(state.valid||tryOffhand())break;
+        }
+        if(!state.valid){
+          shoulder.quaternion.copy(sourceShoulder);
+          offWrist.quaternion.copy(sourceOff);
+          state=inspect();
+        }
+      }
+    }
     this.lastSourceGripGapMeters=state.gap;
     this.lastSourceContactErrorMeters=Math.max(state.leadError,state.offError);
     this.lastSourceOrientationErrorDegrees=THREE.MathUtils.radToDeg(
