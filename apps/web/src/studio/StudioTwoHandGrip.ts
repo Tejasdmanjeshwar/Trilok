@@ -1135,6 +1135,7 @@ export class StudioTwoHandPreview {
   readonly descriptor:TwoHandGripV1;
   readonly object:THREE.Group;
   private readonly offset:THREE.Matrix4;
+  private sourceOffset?:THREE.Matrix4;
   private sourceContactActive=false;
   /** One-shot source-calibrated stations on the SAME rigid, finite handle.
    * Kevin's native separation need not equal C5's procedural hand spacing.
@@ -1196,12 +1197,12 @@ export class StudioTwoHandPreview {
     const center=a.clone().add(b).multiplyScalar(.5);
     const world=new THREE.Matrix4().compose(center,correctedRotation,
       new THREE.Vector3(1,1,1));
-    const originalOffset=this.offset.clone();
+    const previousOffset=this.sourceOffset;
     const previousStations=this.sourceGripStations;
-    this.offset.copy(primarySocket.clone().invert().multiply(world));
+    this.sourceOffset=primarySocket.clone().invert().multiply(world);
     this.sourceGripStations=stations;
     if(this.trySourceAuthoredContact())return true;
-    this.offset.copy(originalOffset);
+    this.sourceOffset=previousOffset;
     this.sourceGripStations=previousStations;
     return false;
   }
@@ -1217,13 +1218,13 @@ export class StudioTwoHandPreview {
     const a=twoHandGripContactWorld(this.model,lead);
     const b=twoHandGripContactWorld(this.model,off);
     const stations=this.sourceGripStations;
-    if(!stations)return false;
+    if(!stations||!this.sourceOffset)return false;
     const separation=stations.separation;
     const distance=a.distanceTo(b);
     const gap=Math.abs(distance-separation);
     this.lastSourceGripGapMeters=gap;
     const nominal=this.model.human.spike.character
-      .socketWorld(this.descriptor.primarySocket).multiply(this.offset);
+      .socketWorld(this.descriptor.primarySocket).multiply(this.sourceOffset);
     const leadGrip=new THREE.Vector3(0,stations.leadY,0)
       .applyMatrix4(nominal);
     const offGrip=new THREE.Vector3(0,stations.offY,0)
@@ -1263,7 +1264,7 @@ export class StudioTwoHandPreview {
     this.object.matrixAutoUpdate=false;
     this.object.matrix.multiplyMatrices(
       this.model.human.spike.character.socketWorld(this.descriptor.primarySocket),
-      this.offset);
+      this.sourceContactActive&&this.sourceOffset?this.sourceOffset:this.offset);
     this.object.matrixWorldNeedsUpdate=true;
   }
   dispose():void {
