@@ -1136,6 +1136,10 @@ export class StudioTwoHandPreview {
   readonly object:THREE.Group;
   private readonly offset:THREE.Matrix4;
   private sourceContactActive=false;
+  /** One-shot source-calibrated stations on the SAME rigid, finite handle.
+   * Kevin's native separation need not equal C5's procedural hand spacing.
+   * Never recalibrate these stations from animation frames or stretch a shaft. */
+  private sourceGripStations?:Readonly<{leadY:number;offY:number;separation:number}>;
   private lastSourceGripGapMeters=Infinity;
   private lastSourceContactErrorMeters=Infinity;
   private lastSourceOrientationErrorDegrees=Infinity;
@@ -1162,10 +1166,17 @@ export class StudioTwoHandPreview {
     const a=twoHandGripContactWorld(this.model,lead);
     const b=twoHandGripContactWorld(this.model,off);
     const axis=a.clone().sub(b);
-    const distance=axis.length(),separation=this.descriptor.separationMeters;
-    const limit=Math.min(.023,.018*this.descriptor.dimensions.scale);
-    if(!Number.isFinite(distance)||distance<1e-5||separation<=0||
-      Math.abs(distance-separation)>limit)return false;
+    const distance=axis.length();
+    const dim=this.descriptor.dimensions;
+    // Source 7700 two-hand authored holds have a native hand separation
+    // different from C5's procedural reference. A continuous rigid sword
+    // handle or staff permits different fixed grip stations; determine them
+    // once at source t=0, never by chasing an animated second palm.
+    const minimum=dim.radius*4;
+    const maximum=this.descriptor.kind==="longsword"?
+      dim.handleLength-2*dim.radius:dim.shaftLength*.65;
+    if(!Number.isFinite(distance)||distance<minimum||distance>maximum)
+      return false;
     axis.normalize();
     const threshold=this.descriptor.kind==="staff"?.85:.42;
     if(palmFrame(this.model,lead).axis.dot(axis)<=threshold||
@@ -1177,12 +1188,22 @@ export class StudioTwoHandPreview {
     const nominalRotation=new THREE.Quaternion().setFromRotationMatrix(nominal);
     const correctedRotation=new THREE.Quaternion().setFromUnitVectors(
       nominalAxis,axis).multiply(nominalRotation).normalize();
-    const center=a.clone().addScaledVector(axis,
-      -this.descriptor.dimensions.primaryGripY);
+    // The primary/secondary stations are symmetric about the handle center.
+    // Their absolute separation is now a fixed physical calibration for
+    // this clip and morphology, not an acceptance-tolerance adjustment.
+    const stations={leadY:distance*.5,offY:-distance*.5,
+      separation:distance} as const;
+    const center=a.clone().add(b).multiplyScalar(.5);
     const world=new THREE.Matrix4().compose(center,correctedRotation,
       new THREE.Vector3(1,1,1));
+    const originalOffset=this.offset.clone();
+    const previousStations=this.sourceGripStations;
     this.offset.copy(primarySocket.clone().invert().multiply(world));
-    return this.trySourceAuthoredContact();
+    this.sourceGripStations=stations;
+    if(this.trySourceAuthoredContact())return true;
+    this.offset.copy(originalOffset);
+    this.sourceGripStations=previousStations;
+    return false;
   }
   /** Keep one physical shaft attached to its calibrated primary source socket.
    * NEVER re-center or reorient it independently from two moving wrist points:
@@ -1195,15 +1216,17 @@ export class StudioTwoHandPreview {
     this.model.human.spike.character.root.updateWorldMatrix(true,true);
     const a=twoHandGripContactWorld(this.model,lead);
     const b=twoHandGripContactWorld(this.model,off);
-    const separation=this.descriptor.separationMeters;
+    const stations=this.sourceGripStations;
+    if(!stations)return false;
+    const separation=stations.separation;
     const distance=a.distanceTo(b);
     const gap=Math.abs(distance-separation);
     this.lastSourceGripGapMeters=gap;
     const nominal=this.model.human.spike.character
       .socketWorld(this.descriptor.primarySocket).multiply(this.offset);
-    const leadGrip=new THREE.Vector3(0,this.descriptor.dimensions.primaryGripY,0)
+    const leadGrip=new THREE.Vector3(0,stations.leadY,0)
       .applyMatrix4(nominal);
-    const offGrip=new THREE.Vector3(0,this.descriptor.dimensions.secondaryGripY,0)
+    const offGrip=new THREE.Vector3(0,stations.offY,0)
       .applyMatrix4(nominal);
     const axis=new THREE.Vector3(0,1,0).transformDirection(nominal).normalize();
     const scale=this.descriptor.dimensions.scale;
