@@ -89,6 +89,7 @@ describe("Kevin retarget audit instrumentation", () => {
     const profile = createRetargetProfile(sourceRig, targetRig, mappings);
     const report = buildKevinJointCorrespondenceReport({
       sourceBones: source,
+      sourceFrameJoints: sourceRig.joints,
       targetJoints: target,
       mappings,
       profile,
@@ -106,6 +107,8 @@ describe("Kevin retarget audit instrumentation", () => {
       parentCorrespondence: "matched",
       sourceBoneLengthMeters: 0.2,
       targetBoneLengthMeters: 0.2,
+      sourceShaftWorld: [0, 1, 0],
+      targetShaftWorld: [0, 1, 0],
     });
     expect(report.sourceOnly[0]).toMatchObject({
       sourceId: "B-root",
