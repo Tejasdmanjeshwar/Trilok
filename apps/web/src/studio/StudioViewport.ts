@@ -18,6 +18,8 @@ import {STUDIO_FOCUS,DEFAULT_INSPECTION,previewExpression,focusPosition,
 import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
+import {StudioPropAttachmentPreview,createThrowingSpearDiagnosticProxy} from "./StudioPropAttachmentPreview";
+import kevinThrowingAttachmentProfile from "../../../../assets/animations/studio-v1/kevin/throwing/prop-attachments.v1.json";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
   type ArcheryState} from "./StudioArchery";
 import {type BowProfile} from "./StudioBowGeometry";
@@ -28,7 +30,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
 import {StudioPerformance} from "./StudioPerformance";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
-import type {TravelDirection} from "@trilok/character-core";
+import type {TravelDirection,PropAttachmentProfileV1} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
@@ -221,7 +223,7 @@ export function createStudioViewport(
   let archeryDraw=1;
   let bowWorker:StudioArcheryWorkerClient|undefined;
   let currentRecipe:StudioRecipeV1=initialStudioRecipe();
-  let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|undefined;
+  let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|StudioPropAttachmentPreview|undefined;
   let shield:StudioShieldPreview|undefined;
   const reportGripFailure=(error?:unknown,
     attemptedRecipe:StudioRecipeV1=currentRecipe,
@@ -344,6 +346,12 @@ export function createStudioViewport(
         const next=new StudioTwoHandPreview(active,twoHandKind(equipment),
           primaryHand(equipment)!,solved);
         scene.add(next.object);sword=next;
+      }else if(equipment==="throwing-right"){
+        const next=new StudioPropAttachmentPreview(active,
+          kevinThrowingAttachmentProfile as PropAttachmentProfileV1,
+          "kevin-throw-spear-right",createThrowingSpearDiagnosticProxy(),
+          {disposePropObject:true});
+        sword=next;
       }else if(isSwordShieldEquipment(equipment)){
         const swordHand=equipment.endsWith("right")?"right":"left";
         if(!posePreview?.shieldPoseResult?.reachable)
@@ -446,7 +454,7 @@ export function createStudioViewport(
     stopAnimation();
     if(!["none","left","right","longsword-left","longsword-right",
       "staff-left","staff-right","sword-shield-left","sword-shield-right",
-      "bow-left","bow-right"].includes(hand))throw new Error("Unknown equipment choice");
+      "bow-left","bow-right","throwing-right"].includes(hand))throw new Error("Unknown equipment choice");
     cancelBowWorker();
     equipment=hand;
     try{
