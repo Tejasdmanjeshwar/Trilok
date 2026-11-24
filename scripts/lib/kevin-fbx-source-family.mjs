@@ -74,8 +74,17 @@ function maxDifference(a,b) {
  */
 export function verifyKevinModelBind(modelScene, modelBones, animatedBones, { compareNames = null } = {}) {
   const absent=[...animatedBones.keys()].filter(name=>!modelBones.has(name));
-  if(absent.length!==1||absent[0]!=="B-spineProxy" || modelBones.size!==55)
-    throw Error("Kevin model/source hierarchy mismatch (expected only B-spineProxy omitted)");
+  const unexpected=[...modelBones.keys()].filter(name=>!animatedBones.has(name));
+  // The archived model variants legitimately occur with either 55 joints
+  // (animation-only B-spineProxy omitted) or all 56 joints. Do not infer the
+  // count from the mesh's skin-cluster list; validate the named hierarchy.
+  const validHierarchy =
+    (modelBones.size===55 && absent.length===1 && absent[0]==="B-spineProxy") ||
+    (modelBones.size===56 && absent.length===0);
+  if(!validHierarchy || unexpected.length!==0)
+    throw Error("Kevin model/source hierarchy mismatch: model="+modelBones.size+
+      ", animation="+animatedBones.size+", absent="+absent.join(",")+
+      ", unexpected="+unexpected.join(","));
   let maximumRestTranslationMeters=0,maximumRestAngleRadians=0;
   const comparedNames = compareNames ? new Set(compareNames) : null;
   for(const [name,bone] of modelBones) {
