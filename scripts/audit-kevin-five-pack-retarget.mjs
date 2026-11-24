@@ -496,7 +496,6 @@ try {
     const propSamples = [];
     const motionSamples = [];
     const clipIndependentFidelitySamples = [];
-    let independentClipReference = null;
     let evaluatedSamples = 0;
     for (const timeSeconds of sampleTimes) {
       mixer.setTime(timeSeconds);
@@ -540,16 +539,10 @@ try {
       });
       // This evaluator uses only sampled world transforms and immutable rest
       // data. It does not receive the profile, calibration or retarget outputs.
-      independentClipReference ??= {
-        source: sourceBones,
-        target: targetCurrent,
-      };
       const independentSample = measureKevinIndependentFidelity({
         timeSeconds,
         sourceCurrent: sourceBones,
         targetCurrent,
-        sourceReference: independentClipReference.source,
-        targetReference: independentClipReference.target,
         sourceRest: rest,
         targetRest: targetRestSamples.map(joint => ({
           targetJointId: joint.id,
@@ -559,7 +552,7 @@ try {
           secondaryWorld: joint.secondaryWorld,
         })),
         sourceRestFrames: family.sourceRig.joints.map(joint => ({
-          sourceId: joint.nodeId,
+          sourceId: joint.id,
           shaftWorld: joint.shaftWorld,
           secondaryWorld: joint.secondaryWorld,
         })),
