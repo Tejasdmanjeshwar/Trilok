@@ -313,8 +313,9 @@ try {
       ...auditMidpointTimes,...auditSampleTimes])]
       .sort((a,b)=>a-b);
     if(times[0]!==0||times.at(-1)!==input.clip.duration ||
-      times.length*49>8192)
-      throw Error("Source exceeds canonical key budget; do not decimate "+input.id);
+      (auditReportPath?times.length>4096:times.length*49>8192))
+      throw Error("Source exceeds safe "+(auditReportPath?"audit sample":"canonical key")+
+        " budget for "+input.id+": "+times.length+" synchronized samples");
     const mixer=new THREE.AnimationMixer(input.scene);
     const offsets=[],fullWorldOffsets=[],trajectoryRotations=[];let firstPelvis,firstSourceRoot,firstHipRotation;
     const sourceRootBone=input.byName.get("B-root");
@@ -420,7 +421,7 @@ try {
       const degrees=2*Math.acos(dot)*180/Math.PI;
       seams.push({jointId:m.targetId,seamDegrees:degrees});
       // No replacement of source endpoints, and no per-clip bone fix.
-      tracks.push({jointId:m.targetId,channel:"rotation",
+      if(!auditReportPath)tracks.push({jointId:m.targetId,channel:"rotation",
         timesSeconds:times,values:keys});
     }
     const locked=input.rootMotion==="locked";
@@ -442,6 +443,7 @@ try {
         firstToLastPoseAngularDisplacementDegrees:Math.max(...seams.map(s=>s.seamDegrees)),
       });
     }
+    if(!auditReportPath){
     if(!locked&&!referenceOnly)tracks.push({jointId:rig.rootJointId,channel:"translation",
       timesSeconds:times,values:offsets});
     const clip={schemaVersion:1,id:input.id,rig,
@@ -478,8 +480,9 @@ try {
       maxSeamDegrees:Math.max(...seams.map(s=>s.seamDegrees)),
       sampledRealMakeHumanSkin:skinnedSourceSamples,
       worstSeams:seams.sort((a,b)=>b.seamDegrees-a.seamDegrees).slice(0,6)});
+    }
   }
-  generated["manifest.json"]=JSON.stringify({schemaVersion:1,
+  if(!auditReportPath)  generated["manifest.json"]=JSON.stringify({schemaVersion:1,
     sourceArchiveSha256:catalog.archiveSha256,developerInputSha256:archiveHash,sourceFamilyMaleClipCount:malePaths.length,
     immutableSourceRestSha256:source.restSha256,
     sourceModelSha256:hash(maleFBX),sourceBindEvidence,
