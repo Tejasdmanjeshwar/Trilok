@@ -22,6 +22,7 @@ import {
   buildKevinJointCorrespondenceReport,
   inspectKevinAnimationTracks,
   measureKevinRetargetSample,
+  measureKevinRestMotionDecomposition,
   summarizeKevinRetargetSamples,
 } from "./lib/kevin-retarget-audit.mjs";
 
@@ -325,6 +326,7 @@ try {
     const values=new Map(mappings.map(m=>[m.targetId,[]]));
     const skinnedSourceSamples=[];
     const residualSamples=[];
+    const restMotionDecompositionSamples=[];
     for(const t of times){
       mixer.setTime(t);
       input.scene.updateMatrixWorld(true);
@@ -390,6 +392,11 @@ try {
               sourceRest:input.rest,targetRest:targetRig.joints,
               mappings,profile,
             }));
+            restMotionDecompositionSamples.push(measureKevinRestMotionDecomposition({
+              timeSeconds:t,sourceCurrent,targetCurrent,
+              sourceRest:input.rest,targetRest:targetRig.joints,
+              sourceFrameJoints:sourceRig.joints,mappings,profile,
+            }));
           }
         } catch(cause) {
           const rootNow=getWorldPos(sourceRootBone);
@@ -438,6 +445,7 @@ try {
         },
         sampledResiduals:residualSamples,
         residualSummary:summarizeKevinRetargetSamples(residualSamples),
+        restMotionDecomposition:restMotionDecompositionSamples,
         sourceTrackAudit:input.trackAudit,
         sampledRealMakeHumanSkin:skinnedSourceSamples,
         firstToLastPoseAngularDisplacementDegrees:Math.max(...seams.map(s=>s.seamDegrees)),
@@ -520,6 +528,7 @@ try {
         endpointResidualMeters:"source and target joint positions relative to their respective pelvis positions",
         boneDirectionResidualDegrees:"source and target equivalent mapped-ancestor-to-joint world segment direction; target-only palm/foot helper joints are traversed before comparison",
         firstToLastPoseAngularDisplacementDegrees:"endpoint pose displacement only; not a loop seam unless behavior is explicitly loop",
+        restMotionDecomposition:"independently compares source/target rest offsets, pelvis-relative animated translation deltas, segment-length-normalized translation, and rest-relative angular deltas in their respective calibrated anatomical frames; does not call production retargetWorldPose",
       },
       limitations:[
         "Source/target mesh silhouette correspondence is not measured by this report.",
