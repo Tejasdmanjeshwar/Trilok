@@ -154,6 +154,45 @@ export function validatePropAttachmentProfile(
  * Returns null at/after the source handoff cue so the authoritative projectile
  * presentation can take over. This function never launches or simulates a projectile.
  */
+export interface HeldPropAttachmentSamplerV1 {
+  readonly action: PropAttachmentActionV1;
+  sample(seconds: number): HeldPropAttachmentSampleV1 | null;
+}
+
+/** Validate once at load time and reuse this sampler from the render/update loop. */
+export function createHeldPropAttachmentSampler(
+  profile: PropAttachmentProfileV1,
+  graph: AnatomicalGraphV1,
+  actionId: string,
+  expectedTargetRigSha256?: string,
+): HeldPropAttachmentSamplerV1 {
+  validatePropAttachmentProfile(profile, graph, expectedTargetRigSha256);
+  const action = profile.actions.find(entry => entry.id === actionId);
+  if (!action) throw new Error("Unknown prop attachment action " + actionId);
+  const frame = profile.frames.find(entry => entry.id === action.frameId)!;
+  return {
+    action,
+    sample(seconds: number): HeldPropAttachmentSampleV1 | null {
+      if (!Number.isFinite(seconds) || seconds < 0)
+        throw new Error("Invalid prop attachment sample time");
+      if (seconds >= action.releaseAtSeconds) return null;
+      return {
+        parentJointId: frame.parentJointId,
+        positionMeters: frame.positionMeters,
+        rotation: frame.rotation,
+        sourceBoneId: frame.sourceBoneId,
+        targetCanonicalSide: frame.targetCanonicalSide,
+        physicalSide: frame.physicalSide,
+        releaseAtSeconds: action.releaseAtSeconds,
+      };
+    },
+  };
+}
+
+/**
+ * One-shot convenience helper. Runtime loops should use
+ * createHeldPropAttachmentSampler so profile validation is not repeated per frame.
+ */
 export function sampleHeldPropAttachment(
   profile: PropAttachmentProfileV1,
   graph: AnatomicalGraphV1,
@@ -161,20 +200,7 @@ export function sampleHeldPropAttachment(
   seconds: number,
   expectedTargetRigSha256?: string,
 ): HeldPropAttachmentSampleV1 | null {
-  validatePropAttachmentProfile(profile, graph, expectedTargetRigSha256);
-  if (!Number.isFinite(seconds) || seconds < 0)
-    throw new Error("Invalid prop attachment sample time");
-  const action = profile.actions.find(entry => entry.id === actionId);
-  if (!action) throw new Error("Unknown prop attachment action " + actionId);
-  if (seconds >= action.releaseAtSeconds) return null;
-  const frame = profile.frames.find(entry => entry.id === action.frameId)!;
-  return {
-    parentJointId: frame.parentJointId,
-    positionMeters: frame.positionMeters,
-    rotation: frame.rotation,
-    sourceBoneId: frame.sourceBoneId,
-    targetCanonicalSide: frame.targetCanonicalSide,
-    physicalSide: frame.physicalSide,
-    releaseAtSeconds: action.releaseAtSeconds,
-  };
+  return createHeldPropAttachmentSampler(
+    profile, graph, actionId, expectedTargetRigSha256,
+  ).sample(seconds);
 }
