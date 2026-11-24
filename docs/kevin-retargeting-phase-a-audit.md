@@ -291,7 +291,7 @@ mapped deform-joint local translations where measured and approved, and
 as a target bone translation would be incorrect; dropping every translation
 is also incorrect.
 
-### 5.3 Latest rendered C6.4 throwing smoke — run #38
+### 5.3 Latest rendered C6.4 throwing smoke — run #39
 
 The automatic default-morphology desktop Chromium workflow completed on
 2026-11-24 (tested commit `f6f870878e4f665d9bf711b4122637bb6b8fd981`).
@@ -317,7 +317,7 @@ This run exercises the currently checked-in C6.4 clip JSON. The new
 source-pelvis translation baker change in PR #137 has not yet been used to
 regenerate those JSON assets, so this run does not validate that correction.
 The run is a default-morphology smoke only, not four-morphology acceptance.
-Artifact: https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/45375441766
+Artifact: https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/45376814862
 
 ### 5.4 Confirmed C6.4 pelvis-translation channel loss
 
