@@ -40,11 +40,17 @@ export const kevinQuat4=q=>[q.x,q.y,q.z,q.w];
  * Fail if the loader upgrades/starts applying the conversion automatically.
  */
 export function normalizeKevinFBXScene(scene, {expectedBoneCount=56,validateLandmarks=true}={}) {
-  if(!scene?.isGroup || scene.quaternion.angleTo(new THREE.Quaternion())>1e-8 ||
-    scene.scale.distanceTo(new THREE.Vector3(1,1,1))>1e-8)
-    throw Error("Unexpected FBXLoader scene transform; re-audit Z-up conversion: "+JSON.stringify({rotation:[scene.rotation.x,scene.rotation.y,scene.rotation.z],quaternion:[scene.quaternion.x,scene.quaternion.y,scene.quaternion.z,scene.quaternion.w],scale:[scene.scale.x,scene.scale.y,scene.scale.z]}));
-  scene.rotation.set(-Math.PI/2,0,0);
-  scene.scale.setScalar(.01); // FBX UnitScaleFactor=1 (centimeter), C1 meter.
+  if(!scene?.isGroup)
+    throw Error("Unexpected FBXLoader scene root; expected Group");
+  // Preserve the FBX-authored root/model transform. Pre-multiply the one
+  // source-to-engine coordinate transform instead of overwriting scene.rotation:
+  // some archived clips carry an authored +90-degree root transform while
+  // others are identity. Replacing that transform destroys bind correspondence.
+  scene.updateMatrix();
+  const sourceToEngine = new THREE.Matrix4()
+    .makeRotationX(-Math.PI/2)
+    .scale(new THREE.Vector3(.01,.01,.01)); // centimeters -> C1 meters, Z-up -> Y-up.
+  scene.applyMatrix4(sourceToEngine);
   scene.updateMatrixWorld(true);
   const byName=indexKevinBones(scene,expectedBoneCount);
   if(validateLandmarks) {
