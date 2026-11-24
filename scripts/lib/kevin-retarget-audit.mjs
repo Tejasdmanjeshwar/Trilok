@@ -169,6 +169,7 @@ export function buildKevinJointCorrespondenceReport({
   const sourceFramesById = new Map(sourceFrameJoints.map(joint => [joint.id, joint]));
   const targetById = new Map(targetJoints.map(joint => [joint.id, joint]));
   const sourceToTarget = new Map(mappings.map(mapping => [mapping.sourceId, mapping.targetId]));
+  const targetToSource = new Map(mappings.map(mapping => [mapping.targetId, mapping.sourceId]));
   const calibrationByTarget = new Map(
     (profile?.calibrations ?? []).map(calibration => [calibration.targetId, calibration]),
   );
@@ -179,16 +180,36 @@ export function buildKevinJointCorrespondenceReport({
       "Kevin correspondence references missing joint " + mapping.sourceId + " -> " + mapping.targetId,
     );
     const sourceParent = source.parent ? sourceByName.get(source.parent) : null;
-    const targetParent = target.parentId ? targetById.get(target.parentId) : null;
     const sourceParentTargetId = source.parent ? sourceToTarget.get(source.parent) ?? null : null;
+    const sourceBoneLength = sourceParent
+      ? distance3(source.position, sourceParent.position) : null;
+    let targetCursor = target;
+    let targetParentHelperPath = [];
+    let targetBoneLength = 0;
+    let nearestMappedTargetAncestorId = null;
+    while (targetCursor.parentId) {
+      const parent = targetById.get(targetCursor.parentId);
+      if (!parent) break;
+      targetBoneLength += distance3(targetCursor.restWorldPosition, parent.restWorldPosition);
+      if (targetToSource.has(parent.id)) {
+        nearestMappedTargetAncestorId = parent.id;
+        break;
+      }
+      targetParentHelperPath.push(parent.id);
+      targetCursor = parent;
+    }
+    const targetDirectParent = target.parentId ? targetById.get(target.parentId) : null;
+    const targetDirectBoneLength = targetDirectParent
+      ? distance3(target.restWorldPosition, targetDirectParent.restWorldPosition) : null;
+    const targetParentMappedSourceId = nearestMappedTargetAncestorId
+      ? targetToSource.get(nearestMappedTargetAncestorId) : null;
     let parentCorrespondence = "matched";
     if (source.parent === null && target.parentId === null) parentCorrespondence = "matched-root";
     else if (!sourceParentTargetId) parentCorrespondence = "source-parent-unmapped";
-    else if (sourceParentTargetId !== target.parentId) parentCorrespondence = "parent-mismatch";
-    const sourceBoneLength = sourceParent
-      ? distance3(source.position, sourceParent.position) : null;
-    const targetBoneLength = targetParent
-      ? distance3(target.restWorldPosition, targetParent.restWorldPosition) : null;
+    else if (sourceParentTargetId !== nearestMappedTargetAncestorId)
+      parentCorrespondence = "parent-mismatch";
+    else if (targetParentHelperPath.length)
+      parentCorrespondence = "matched-through-target-helper";
     const calibration = calibrationByTarget.get(mapping.targetId);
     const sourceFrame = sourceFramesById.get(mapping.sourceId);
     return {
@@ -197,6 +218,9 @@ export function buildKevinJointCorrespondenceReport({
       sourceParentId: source.parent,
       targetParentId: target.parentId,
       sourceParentMappedTargetId: sourceParentTargetId,
+      targetParentMappedSourceId,
+      targetParentMappedTargetId: nearestMappedTargetAncestorId,
+      targetParentHelperPath,
       parentCorrespondence,
       sourceRestWorldPosition: source.position,
       targetRestWorldPosition: target.restWorldPosition,
@@ -207,9 +231,12 @@ export function buildKevinJointCorrespondenceReport({
       targetShaftWorld: target.shaftWorld,
       targetSecondaryWorld: target.secondaryWorld,
       sourceBoneLengthMeters: sourceBoneLength,
-      targetBoneLengthMeters: targetBoneLength,
-      targetToSourceBoneLengthRatio: sourceBoneLength > 1e-9 && targetBoneLength !== null
+      targetBoneLengthMeters: nearestMappedTargetAncestorId ? targetBoneLength : null,
+      targetDirectBoneLengthMeters: targetDirectBoneLength,
+      targetToSourceBoneLengthRatio: sourceBoneLength > 1e-9 && nearestMappedTargetAncestorId
         ? targetBoneLength / sourceBoneLength : null,
+      targetDirectToSourceBoneLengthRatio: sourceBoneLength > 1e-9 && targetDirectBoneLength !== null
+        ? targetDirectBoneLength / sourceBoneLength : null,
       sourceAnatomicalFrameWorld: calibration?.sourceAnatomicalFrameWorld ?? null,
       targetAnatomicalFrameWorld: calibration?.targetAnatomicalFrameWorld ?? null,
       sourceAnatomicalTransferFrame: calibration ? {
@@ -218,8 +245,9 @@ export function buildKevinJointCorrespondenceReport({
       } : null,
       restRelativeFrameConversionQuaternion: calibration?.frameConversion ?? null,
       mappingConfidence: parentCorrespondence === "matched" ||
-        parentCorrespondence === "matched-root"
-        ? "explicit-semantic-map-and-parent-match"
+        parentCorrespondence === "matched-root" ||
+        parentCorrespondence === "matched-through-target-helper"
+        ? "explicit-semantic-map-and-effective-parent-match"
         : "explicit-semantic-map; hierarchy-difference-requires-review",
     };
   });
@@ -229,6 +257,12 @@ export function buildKevinJointCorrespondenceReport({
     sourceParentId: joint.parent,
     reason: SOURCE_ONLY_REASONS[joint.name] ?? "unmapped source node; classify from source semantics",
   }));
+  const targetHelperUsers = new Map();
+  for (const joint of joints) for (const helperId of joint.targetParentHelperPath) {
+    const users = targetHelperUsers.get(helperId) ?? [];
+    users.push(joint.sourceId);
+    targetHelperUsers.set(helperId, users);
+  }
   return {
     sourceJointCount: sourceBones.length,
     mappedJointCount: joints.length,
@@ -237,6 +271,11 @@ export function buildKevinJointCorrespondenceReport({
       joint.parentCorrespondence === "parent-mismatch").length,
     sourceParentUnmappedCount: joints.filter(joint =>
       joint.parentCorrespondence === "source-parent-unmapped").length,
+    targetParentHelperMappingCount: joints.filter(joint =>
+      joint.targetParentHelperPath.length > 0).length,
+    targetOnlyParentHelpers: [...targetHelperUsers].map(([id, usedBySourceJoints]) => ({
+      id, usedBySourceJoints,
+    })),
     joints,
     sourceOnly,
   };
@@ -251,6 +290,7 @@ export function measureKevinRetargetSample({
   const targetById = new Map(targetCurrent.map(joint => [joint.id, joint]));
   const sourceRestByName = new Map(sourceRest.map(joint => [joint.name, joint]));
   const targetRestById = new Map(targetRest.map(joint => [joint.id, joint]));
+  const targetToSource = new Map(mappings.map(mapping => [mapping.targetId, mapping.sourceId]));
   const calibrationByTarget = new Map(
     (profile?.calibrations ?? []).map(calibration => [calibration.targetId, calibration]),
   );
@@ -286,12 +326,20 @@ export function measureKevinRetargetSample({
       sourceRelativeToPelvis, targetRelativeToPelvis,
     );
     const sourceParent = sourceBind.parent ? sourceByName.get(sourceBind.parent) : null;
-    // Compare the actual parents on each hierarchy. Do not substitute the
-    // source parent's mapped ID here; that would conceal a parent mismatch.
-    const targetParent = targetBind.parentId
-      ? targetById.get(targetBind.parentId) : null;
+    let targetParentBind = targetBind.parentId
+      ? targetRestById.get(targetBind.parentId) : null;
+    const targetParentHelperPath = [];
+    while (targetParentBind && !targetToSource.has(targetParentBind.id)) {
+      targetParentHelperPath.push(targetParentBind.id);
+      targetParentBind = targetParentBind.parentId
+        ? targetRestById.get(targetParentBind.parentId) : null;
+    }
+    const targetParent = targetParentBind
+      ? targetById.get(targetParentBind.id) : null;
     let boneDirectionResidualDegrees = null;
     if (sourceParent && targetParent) {
+      // Compare equivalent mapped segments. The target may insert non-deforming
+      // palm/foot helpers between a mapped wrist/ankle and its child.
       const sourceDirection = normalize3(subtract3(source.position, sourceParent.position));
       const targetDirection = normalize3(subtract3(target.position, targetParent.position));
       if (sourceDirection && targetDirection) {
@@ -306,11 +354,11 @@ export function measureKevinRetargetSample({
       angularResidualDegrees,
       endpointResidualMeters,
       boneDirectionResidualDegrees,
+      targetParentHelperPath,
     };
   });
   return { timeSeconds, joints };
 }
-
 
 /** Preserve worst local failures; never average a bad joint away. */
 function summarizeResidualValues(values) {
