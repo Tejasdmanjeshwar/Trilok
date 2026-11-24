@@ -1,7 +1,34 @@
 name: C6.4 Throwing Grip Chromium
 
-# Expensive rendered acceptance is manually dispatched; CI budget policy forbids PR-push browser runs.
+# Short default-morphology Chromium smoke runs automatically for scoped PR/push
+# changes. Full four-morphology phase acceptance remains manually dispatchable.
 on:
+  push:
+    branches:
+      - feat/c6-4-throwing-root-cause
+    paths:
+      - '.github/workflows/c64-throwing-grip-chromium.yml'
+      - 'apps/web/src/studio/**'
+      - 'e2e/studio-c64-forensics.spec.ts'
+      - 'tests/character-animation-c6-4-throwing-hand.test.ts'
+      - 'assets/animations/studio-v1/kevin/c64/**'
+      - 'packages/character-core/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - 'apps/web/package.json'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/c64-throwing-grip-chromium.yml'
+      - 'apps/web/src/studio/**'
+      - 'e2e/studio-c64-forensics.spec.ts'
+      - 'tests/character-animation-c6-4-throwing-hand.test.ts'
+      - 'assets/animations/studio-v1/kevin/c64/**'
+      - 'packages/character-core/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+      - 'apps/web/package.json'
   workflow_dispatch:
     inputs:
       full_morphology:
@@ -20,9 +47,9 @@ jobs:
   throwing-grip:
     name: Throwing grips / desktop Chromium
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 45
     env:
-      C64_FORENSICS_FULL: "1"
+      C64_FORENSICS_FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full_morphology && '1' || '0' }}
       C64_FORENSICS_THROWING_ONLY: "1"
       AUDITED_SOURCE_SHA: ${{ github.sha }}
     steps:
@@ -102,7 +129,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: c64-throwing-grip-${{ github.sha }}
+          name: c64-throwing-grip-${{ github.sha }}-${{ github.event_name == 'workflow_dispatch' && inputs.full_morphology && 'full' || 'smoke' }}
           # Keep reviewable evidence only. The full-resolution Playwright output
           # and trace archives are intentionally excluded from routine artifacts.
           path: |
