@@ -181,8 +181,6 @@ export function measureKevinIndependentFidelity({
   timeSeconds,
   sourceCurrent,
   targetCurrent,
-  sourceReference,
-  targetReference,
   sourceRest,
   targetRest,
   sourceRestFrames,
@@ -197,8 +195,6 @@ export function measureKevinIndependentFidelity({
     throw new Error("Independent fidelity: invalid sample metadata");
   const sourceNow = mapById(sourceCurrent, value => value.id, "source current joint");
   const targetNow = mapById(targetCurrent, value => value.id, "target current joint");
-  const sourceStart = mapById(sourceReference, value => value.id, "source reference joint");
-  const targetStart = mapById(targetReference, value => value.id, "target reference joint");
   const sourceBind = mapById(sourceRest, value => value.name, "source rest joint");
   const normalizedTargetRest = targetRest.map(value => ({
     ...value,
@@ -208,54 +204,65 @@ export function measureKevinIndependentFidelity({
   for (const value of normalizedTargetRest) {
     finiteVector(value.position, 3, "target rest position");
     normalizeQuaternion(value.rotation, "target rest rotation");
+    finiteVector(value.shaftWorld, 3, "target rest shaft");
+    finiteVector(value.secondaryWorld, 3, "target rest secondary cue");
   }
   const targetBind = mapById(normalizedTargetRest, value => value.targetJointId, "target rest joint");
   const targetNodes = mapById(targetHierarchy, value => value.id, "target hierarchy joint");
+  const sourceFrames = mapById(sourceRestFrames, value => value.sourceId, "source anatomical frame");
+  for (const mapping of mappings) {
+    if (!sourceBind.has(mapping.sourceId) || !sourceFrames.has(mapping.sourceId) ||
+        !targetBind.has(mapping.targetId) || !targetNodes.has(mapping.targetId))
+      throw new Error("Independent fidelity: missing mapped joint " +
+        mapping.sourceId + " -> " + mapping.targetId);
+  }
+
+  // Reconstruct the target's source-anatomical reference pose from measured
+  // shaft/twist cues using this module's independent frame/FK implementation.
+  // It does not consume the production profile, calibration matrices or output.
+  const independentTargetRest = buildIndependentTargetRestPose(
+    targetBind, targetNodes, sourceFrames, mappings,
+  );
   const sourceHeight = torsoHeight(sourceBind, sourcePelvisId, sourceNeckId, "source");
-  const targetHeight = torsoHeight(targetBind, targetPelvisId, targetNeckId, "target", "worldPosition");
+  const targetHeight = torsoHeight(targetBind, targetPelvisId, targetNeckId, "target");
   const sourcePelvisNow = sourceNow.get(sourcePelvisId);
   const targetPelvisNow = targetNow.get(targetPelvisId);
-  const sourcePelvisStart = sourceStart.get(sourcePelvisId);
-  const targetPelvisStart = targetStart.get(targetPelvisId);
-  if (!sourcePelvisNow || !targetPelvisNow || !sourcePelvisStart || !targetPelvisStart)
-    throw new Error("Independent fidelity: missing current/reference pelvis");
-  const sourcePelvisMotion = subtract(sourcePelvisNow.position, sourcePelvisStart.position);
-  const targetPelvisMotion = subtract(targetPelvisNow.position, targetPelvisStart.position);
+  const sourcePelvisRest = sourceBind.get(sourcePelvisId);
+  const targetPelvisRest = independentTargetRest.get(targetPelvisId);
+  if (!sourcePelvisNow || !targetPelvisNow || !sourcePelvisRest || !targetPelvisRest)
+    throw new Error("Independent fidelity: missing current/rest pelvis");
+  const sourcePelvisMotion = subtract(sourcePelvisNow.position, sourcePelvisRest.position);
+  const targetPelvisMotion = subtract(targetPelvisNow.position, targetPelvisRest.position);
   const pelvisTranslationResidualMeters = distance(sourcePelvisMotion, targetPelvisMotion);
   const pelvisTranslationResidualNormalized = distance(
     scale(sourcePelvisMotion, 1 / sourceHeight),
     scale(targetPelvisMotion, 1 / targetHeight),
   );
 
-  const sourceToTarget = new Map(mappings.map(mapping => [mapping.sourceId, mapping.targetId]));
   const targetToSource = new Map(mappings.map(mapping => [mapping.targetId, mapping.sourceId]));
   const rows = [];
   for (const mapping of mappings) {
     const source = sourceNow.get(mapping.sourceId);
     const target = targetNow.get(mapping.targetId);
-    const sourceStartJoint = sourceStart.get(mapping.sourceId);
-    const targetStartJoint = targetStart.get(mapping.targetId);
-    if (!source || !target || !sourceStartJoint || !targetStartJoint)
-      throw new Error("Independent fidelity: missing mapped joint " +
+    const sourceRestJoint = sourceBind.get(mapping.sourceId);
+    const targetRestJoint = independentTargetRest.get(mapping.targetId);
+    if (!source || !target || !sourceRestJoint || !targetRestJoint)
+      throw new Error("Independent fidelity: missing mapped pose " +
         mapping.sourceId + " -> " + mapping.targetId);
 
-    // Compare authored trajectory changes from the first synchronized sample,
-    // not raw A-pose/T-pose rest orientations. The target's source-anatomical
-    // reference pose intentionally differs from its MakeHuman graph rest pose.
     const sourceMotion = subtract(
-      subtract(source.position, sourceStartJoint.position), sourcePelvisMotion);
+      subtract(source.position, sourceRestJoint.position), sourcePelvisMotion);
     const targetMotion = subtract(
-      subtract(target.position, targetStartJoint.position), targetPelvisMotion);
+      subtract(target.position, targetRestJoint.position), targetPelvisMotion);
     const sourceNormalizedMotion = scale(sourceMotion, 1 / sourceHeight);
     const targetNormalizedMotion = scale(targetMotion, 1 / targetHeight);
     const normalizedEndpointResidual = distance(sourceNormalizedMotion, targetNormalizedMotion);
-    const sourceDelta = restDelta(source.rotation, sourceStartJoint.rotation);
-    const targetDelta = restDelta(target.rotation, targetStartJoint.rotation);
+    const sourceDelta = restDelta(source.rotation, sourceRestJoint.rotation);
+    const targetDelta = restDelta(target.rotation, targetRestJoint.rotation);
     const angularResidualRadians = quaternionAngle(sourceDelta, targetDelta);
 
-    // Compare each segment's animated length relative to its own rest length.
-    // Parent correspondence follows the target canonical hierarchy, then
-    // resolves to the mapped source ancestor; unmapped helper bones are skipped.
+    // Compare each segment's animated length/direction change from its own
+    // independently measured source or reconstructed target rest geometry.
     let parent = targetNodes.get(mapping.targetId)?.parentId ?? null;
     while (parent && !targetToSource.has(parent))
       parent = targetNodes.get(parent)?.parentId ?? null;
@@ -264,20 +271,20 @@ export function measureKevinIndependentFidelity({
     if (parent) {
       const sourceParentId = targetToSource.get(parent);
       const sourceParentNow = sourceNow.get(sourceParentId);
-      const sourceParentStart = sourceStart.get(sourceParentId);
+      const sourceParentRest = sourceBind.get(sourceParentId);
       const targetParentNow = targetNow.get(parent);
-      const targetParentStart = targetStart.get(parent);
-      if (sourceParentNow && sourceParentStart && targetParentNow && targetParentStart) {
-        const sourceStartLength = distance(sourceStartJoint.position, sourceParentStart.position);
-        const targetStartLength = distance(targetStartJoint.position, targetParentStart.position);
+      const targetParentRest = independentTargetRest.get(parent);
+      if (sourceParentNow && sourceParentRest && targetParentNow && targetParentRest) {
+        const sourceRestLength = distance(sourceRestJoint.position, sourceParentRest.position);
+        const targetRestLength = distance(targetRestJoint.position, targetParentRest.position);
         const sourceCurrentLength = distance(source.position, sourceParentNow.position);
         const targetCurrentLength = distance(target.position, targetParentNow.position);
-        if (sourceStartLength > EPSILON && targetStartLength > EPSILON) {
-          const sourceRatio = sourceCurrentLength / sourceStartLength;
-          const targetRatio = targetCurrentLength / targetStartLength;
-          segmentLengthRatioResidual = Math.abs(sourceRatio - targetRatio);
-          const sourceStartDirection = subtract(sourceStartJoint.position, sourceParentStart.position);
-          const targetStartDirection = subtract(targetStartJoint.position, targetParentStart.position);
+        if (sourceRestLength > EPSILON && targetRestLength > EPSILON) {
+          segmentLengthRatioResidual = Math.abs(
+            sourceCurrentLength / sourceRestLength - targetCurrentLength / targetRestLength,
+          );
+          const sourceRestDirection = subtract(sourceRestJoint.position, sourceParentRest.position);
+          const targetRestDirection = subtract(targetRestJoint.position, targetParentRest.position);
           const sourceDirection = subtract(source.position, sourceParentNow.position);
           const targetDirection = subtract(target.position, targetParentNow.position);
           const directionAngle = (a, b) => {
@@ -288,8 +295,8 @@ export function measureKevinIndependentFidelity({
               (aLength * bLength)));
             return Math.acos(cosine);
           };
-          const sourceDirectionMotion = directionAngle(sourceStartDirection, sourceDirection);
-          const targetDirectionMotion = directionAngle(targetStartDirection, targetDirection);
+          const sourceDirectionMotion = directionAngle(sourceRestDirection, sourceDirection);
+          const targetDirectionMotion = directionAngle(targetRestDirection, targetDirection);
           if (sourceDirectionMotion !== null && targetDirectionMotion !== null)
             segmentDirectionMotionMagnitudeResidualRadians =
               Math.abs(sourceDirectionMotion - targetDirectionMotion);
