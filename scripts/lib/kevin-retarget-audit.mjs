@@ -625,8 +625,19 @@ export function measureKevinGripFrameCorrespondence({ sourceSample, targetFrames
     const targetLocalPosition = rotateVectorByQuaternion(
       subtract3(socketWorldPosition, target.wristWorldPosition), wristInverse);
     const targetLocalRotation = normalizeQuat(multiplyQuat(wristInverse, socketWorldRotation));
-    if (!targetLocalPosition || !targetLocalRotation)
-      throw new Error("Invalid target primary-grip frame for " + targetSide);
+    // The two wrist rigs do not share a local anatomical basis. Convert the
+    // source hand-local prop transform through the *current* world wrist
+    // frames before comparing; raw local XYZ/quaternions are not comparable.
+    const sourceToTargetLocalRotation = normalizeQuat(multiplyQuat(
+      wristInverse, source.handWorldRotation));
+    const sourceLocalPositionInTargetFrame = rotateVectorByQuaternion(
+      source.handLocalPositionMeters, sourceToTargetLocalRotation);
+    const sourceLocalRotationInTargetFrame = normalizeQuat(multiplyQuat(
+      multiplyQuat(sourceToTargetLocalRotation, source.handLocalRotation),
+      inverseQuat(sourceToTargetLocalRotation)));
+    if (!targetLocalPosition || !targetLocalRotation ||
+      !sourceLocalPositionInTargetFrame || !sourceLocalRotationInTargetFrame)
+      throw new Error("Invalid source/target primary-grip frame for " + targetSide);
     return {
       sourceSide: source.side, targetSide, available: true,
       sourceHandId: source.handId, sourcePropId: source.propId,
@@ -634,12 +645,14 @@ export function measureKevinGripFrameCorrespondence({ sourceSample, targetFrames
       targetSocketId: target.socketId,
       sourceParentId: source.sourceParentId,
       sourceLocalPositionMeters: source.handLocalPositionMeters,
+      sourceLocalPositionInTargetFrameMeters: sourceLocalPositionInTargetFrame,
       targetLocalPositionMeters: targetLocalPosition,
-      positionResidualMeters: distance3(source.handLocalPositionMeters, targetLocalPosition),
+      positionResidualMeters: distance3(sourceLocalPositionInTargetFrame, targetLocalPosition),
       sourceLocalRotation: source.handLocalRotation,
+      sourceLocalRotationInTargetFrame: sourceLocalRotationInTargetFrame,
       targetLocalRotation,
       orientationResidualDegrees: quaternionAngleDegrees(
-        source.handLocalRotation, targetLocalRotation),
+        sourceLocalRotationInTargetFrame, targetLocalRotation),
     };
   });
   return { timeSeconds: sourceSample.timeSeconds, hands: results };
