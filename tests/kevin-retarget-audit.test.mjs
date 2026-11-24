@@ -152,9 +152,9 @@ describe("Kevin retarget audit instrumentation", () => {
       targetParentHelperPath: ["palm"],
       sourceBoneLengthMeters: 0.1,
       targetBoneLengthMeters: 0.1,
-      targetDirectBoneLengthMeters: 0.06,
       targetToSourceBoneLengthRatio: 1,
     });
+    expect(report.joints[1].targetDirectBoneLengthMeters).toBeCloseTo(0.06, 12);
     expect(report.targetOnlyParentHelpers).toEqual([
       { id: "palm", usedBySourceJoints: ["B-finger"] },
     ]);
