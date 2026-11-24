@@ -126,7 +126,9 @@ export function validatePropAttachmentProfile(
   for (const action of profile.actions) {
     requireValid(action !== null && typeof action === "object" &&
       validId(action.id) && !actionIds.has(action.id) &&
-      validId(action.sourceClipId) && frames.has(action.frameId) &&
+      typeof action.sourceClipId === "string" &&
+      /^[a-zA-Z0-9][a-zA-Z0-9_.:@-]{0,119}$/.test(action.sourceClipId) &&
+      frames.has(action.frameId) &&
       typeof action.sourceFile === "string" && action.sourceFile.length <= 512 &&
       !action.sourceFile.startsWith("/") &&
       !action.sourceFile.split("/").includes("..") &&
