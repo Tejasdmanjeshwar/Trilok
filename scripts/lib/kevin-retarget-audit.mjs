@@ -356,7 +356,6 @@ export function measureKevinRetargetSample({
       angularResidualDegrees,
       endpointResidualMeters,
       boneDirectionResidualDegrees,
-      targetParentHelperPath,
     };
   });
   return { timeSeconds, joints };
