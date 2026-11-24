@@ -403,7 +403,9 @@ describe("Kevin retarget audit instrumentation", () => {
         { id: "B-handProp.R", parentId: "B-hand.R", position: [-1.2, 2.1, 3.3], rotation: [0, 0, Math.sin(Math.PI/4), Math.cos(Math.PI/4)] },
       ],
     });
-    expect(sample.helpers[0].handLocalPositionMeters).toEqual([0.1, 0.2, 0.3]);
+    expect(sample.helpers[0].handLocalPositionMeters[0]).toBeCloseTo(0.1, 10);
+    expect(sample.helpers[0].handLocalPositionMeters[1]).toBeCloseTo(0.2, 10);
+    expect(sample.helpers[0].handLocalPositionMeters[2]).toBeCloseTo(0.3, 10);
     expect(sample.helpers[0].handLocalRotation).toEqual(identity);
     expect(sample.helpers[1].handLocalPositionMeters[0]).toBeCloseTo(0.1, 10);
     expect(sample.helpers[1].handLocalPositionMeters[1]).toBeCloseTo(0.2, 10);
