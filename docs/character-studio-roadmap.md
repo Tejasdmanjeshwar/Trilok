@@ -380,3 +380,8 @@ A further source-only hand-prop audit samples B-handProp.L/R world transforms an
 Regression fixtures cover intentionally defective shoulder, wrist, hand, thumb/finger, foot and pelvis motion, plus left/right hand-prop relative transforms. The numerical source audit still targets the SHA-pinned 58 male Basic Motions FBX 7700 subset. All-pack male/female 7300/7700 normalization, target attachment comparison, and synchronized source-versus-target Chromium acceptance remain outstanding.
 
 The first integrated decomposition run exposed report serialization overflow (RangeError: Invalid string length) because raw sample objects were included in the report. The report now stores compact distributions/worst cases instead. Fresh Verify, source audit and Chromium runs are required for the latest commits; no acceptance is claimed until those runs complete and the new artifact is inspected.
+
+
+### Target grip-frame correspondence added
+
+The audit now compares each source B-handProp helper's hand-local transform with the target's actual semantic primary_grip socket, composed from the current target palm transform and expressed in the mapped wrist-local frame. The source suffix mapping is explicit: Kevin .R corresponds to Trilok left and .L to right. Per-side distributions retain position and orientation residuals and worst sample/time records. This is a geometric attachment-frame comparison only; it does not yet measure source/target skinned finger contact, handle penetration, grip pressure, or rendered weapon appearance. No production socket offset or retarget transform has been changed.
