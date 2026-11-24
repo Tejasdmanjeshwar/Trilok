@@ -4,6 +4,8 @@ import {
   inspectKevinAnimationTracks,
   measureKevinRetargetSample,
   measureKevinRestMotionDecomposition,
+  measureKevinHandPropSample,
+  summarizeKevinHandPropSamples,
   summarizeKevinRestMotionDecomposition,
   summarizeKevinRetargetSamples,
 } from "../scripts/lib/kevin-retarget-audit.mjs";
@@ -19,37 +21,6 @@ const joint = (id, parentId, restWorldPosition,
   shaftWorld = [0, 1, 0], secondaryWorld = [0, 0, 1]) => ({
   id, parentId, restWorldPosition, restWorldRotation: identity,
   shaftWorld, secondaryWorld,
-
-  it("measures source hand-prop attachment transforms in the deforming hand frame", () => {
-    const sample = measureKevinHandPropSample({
-      timeSeconds: 0.5,
-      sourceBones: [
-        { id: "B-hand.L", position: [1, 2, 3], rotation: identity },
-        { id: "B-handProp.L", parentId: "B-hand.L", position: [1.1, 2.2, 3.3], rotation: identity },
-        { id: "B-hand.R", position: [-1, 2, 3], rotation: [0, 0, Math.sin(Math.PI/4), Math.cos(Math.PI/4)] },
-        { id: "B-handProp.R", parentId: "B-hand.R", position: [-1.2, 2.1, 3.3], rotation: [0, 0, Math.sin(Math.PI/4), Math.cos(Math.PI/4)] },
-      ],
-    });
-    expect(sample.helpers[0].handLocalPositionMeters).toEqual([0.1, 0.2, 0.3]);
-    expect(sample.helpers[0].handLocalRotation).toEqual(identity);
-    expect(sample.helpers[1].handLocalPositionMeters[0]).toBeCloseTo(0.1, 10);
-    expect(sample.helpers[1].handLocalPositionMeters[1]).toBeCloseTo(0.2, 10);
-    expect(sample.helpers[1].handLocalPositionMeters[2]).toBeCloseTo(0.3, 10);
-    const summary = summarizeKevinHandPropSamples([sample]);
-    expect(summary.L).toMatchObject({ available: true, sampleCount: 1,
-      sourceParentId: "B-hand.L" });
-    expect(summary.R).toMatchObject({ available: true, sampleCount: 1,
-      sourceParentId: "B-hand.R" });
-  });
-
-  it("rejects missing source hand-prop attachment transforms as unavailable evidence", () => {
-    const sample = measureKevinHandPropSample({
-      timeSeconds: 0,
-      sourceBones: [{ id: "B-hand.L", position: [0, 0, 0], rotation: identity }],
-    });
-    expect(sample.helpers[0].available).toBe(false);
-    expect(summarizeKevinHandPropSamples([sample]).L.available).toBe(false);
-  });
 
 });
 const rig = (sha, joints) => ({
@@ -420,6 +391,37 @@ describe("Kevin retarget audit instrumentation", () => {
     expect(summary.jointsWithMissingBoneDirection).toBe(1);
     expect(summary.byRegion["root-pelvis"].boneDirectionResidualDegrees.count).toBe(0);
     expect(summary.byJoint["B-root -> root"].boneDirectionResidualDegrees.count).toBe(0);
+  });
+
+  it("measures source hand-prop attachment transforms in the deforming hand frame", () => {
+    const sample = measureKevinHandPropSample({
+      timeSeconds: 0.5,
+      sourceBones: [
+        { id: "B-hand.L", position: [1, 2, 3], rotation: identity },
+        { id: "B-handProp.L", parentId: "B-hand.L", position: [1.1, 2.2, 3.3], rotation: identity },
+        { id: "B-hand.R", position: [-1, 2, 3], rotation: [0, 0, Math.sin(Math.PI/4), Math.cos(Math.PI/4)] },
+        { id: "B-handProp.R", parentId: "B-hand.R", position: [-1.2, 2.1, 3.3], rotation: [0, 0, Math.sin(Math.PI/4), Math.cos(Math.PI/4)] },
+      ],
+    });
+    expect(sample.helpers[0].handLocalPositionMeters).toEqual([0.1, 0.2, 0.3]);
+    expect(sample.helpers[0].handLocalRotation).toEqual(identity);
+    expect(sample.helpers[1].handLocalPositionMeters[0]).toBeCloseTo(0.1, 10);
+    expect(sample.helpers[1].handLocalPositionMeters[1]).toBeCloseTo(0.2, 10);
+    expect(sample.helpers[1].handLocalPositionMeters[2]).toBeCloseTo(0.3, 10);
+    const summary = summarizeKevinHandPropSamples([sample]);
+    expect(summary.L).toMatchObject({ available: true, sampleCount: 1,
+      sourceParentId: "B-hand.L" });
+    expect(summary.R).toMatchObject({ available: true, sampleCount: 1,
+      sourceParentId: "B-hand.R" });
+  });
+
+  it("rejects missing source hand-prop attachment transforms as unavailable evidence", () => {
+    const sample = measureKevinHandPropSample({
+      timeSeconds: 0,
+      sourceBones: [{ id: "B-hand.L", position: [0, 0, 0], rotation: identity }],
+    });
+    expect(sample.helpers[0].available).toBe(false);
+    expect(summarizeKevinHandPropSamples([sample]).L.available).toBe(false);
   });
 
 });
