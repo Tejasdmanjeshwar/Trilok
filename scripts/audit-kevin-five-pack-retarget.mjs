@@ -258,12 +258,11 @@ try {
     try { byName = normalizeKevinFBXScene(parsed, { expectedBoneCount: 56 }); }
     catch (error) { throw new Error("Kevin source clip normalization failed for "+record.paths[0].path+": "+(error instanceof Error?error.message:String(error)),{cause:error}); }
     const clip = parsed.animations[0];
+    if (parsed.animations.length !== 1 || !clip || !(clip.duration > 0) || !Number.isFinite(clip.duration))
+      throw new Error("Expected one valid animation clip: " + record.paths[0].path);
     const coalescedDuplicateKeys = coalesceIdenticalDuplicateTrackKeys(
       clip, record.paths[0].path,
     );
-
-    if (parsed.animations.length !== 1 || !clip || !(clip.duration > 0) || !Number.isFinite(clip.duration))
-      throw new Error("Expected one valid animation clip: " + record.paths[0].path);
     const topology = [...byName.values()].map(bone => ({
       name: originalKevinBoneName(bone),
       parent: bone.parent?.isBone ? originalKevinBoneName(bone.parent) : null,
