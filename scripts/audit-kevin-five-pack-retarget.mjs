@@ -555,6 +555,13 @@ try {
           targetJointId: joint.id,
           worldPosition: joint.restWorldPosition,
           worldRotation: joint.restWorldRotation,
+          shaftWorld: joint.shaftWorld,
+          secondaryWorld: joint.secondaryWorld,
+        })),
+        sourceRestFrames: family.sourceRig.joints.map(joint => ({
+          sourceId: joint.nodeId,
+          shaftWorld: joint.shaftWorld,
+          secondaryWorld: joint.secondaryWorld,
         })),
         mappings: family.mappings,
         targetHierarchy: graph.joints,
