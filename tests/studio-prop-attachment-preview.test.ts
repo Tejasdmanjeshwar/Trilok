@@ -3,7 +3,7 @@ import {describe,expect,it,vi} from "vitest";
 import {
   canonicalRigIdentity,createAnatomyPreset,
   type PropAttachmentProfileV1,
-} from "@trilok/character-core";
+} from "../packages/character-core/src/index";
 import type {StudioHumanModel} from "../apps/web/src/studio/StudioHumanModel";
 import {primaryHand} from "../apps/web/src/studio/StudioTwoHandGrip";
 import {
@@ -23,10 +23,10 @@ function fixture() {
     frames:[
       {id:"right-helper-to-left-canonical",sourceBoneId:"B-handProp.R",
         parentJointId:left,targetCanonicalSide:"left",physicalSide:"right",
-        positionMeters:[-0.013,-0.092,0.075],rotation:[0,0,0,1]},
+        positionMeters:[-0.013,-0.092,0.075] as const,rotation:[0,0,0,1] as const},
       {id:"left-helper-to-right-canonical",sourceBoneId:"B-handProp.L",
         parentJointId:right,targetCanonicalSide:"right",physicalSide:"left",
-        positionMeters:[0.013,-0.092,0.075],rotation:[0,0,0,1]},
+        positionMeters:[0.013,-0.092,0.075] as const,rotation:[0,0,0,1] as const},
     ],
     actions:[{id:"kevin-throw-spear-right",sourceClipId:"HumanM@ThrowSpear01_R",
       sourceFile:"Animations/Male/Combat/Thrown/Weapon/Spear/HumanM@ThrowSpear01_R.fbx",
