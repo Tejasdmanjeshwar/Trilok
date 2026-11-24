@@ -956,10 +956,9 @@ export function createStudioViewport(
     const little=diagnosticHand?landmarks["finger_little_0_"+diagnosticHand]:undefined;
     const forward=wrist&&middle?middle.clone().sub(wrist).normalize():undefined;
     const across=index&&little?new THREE.Vector3().fromArray(index).sub(new THREE.Vector3().fromArray(little)).normalize():undefined;
-    // The prop mesh root applies +90 degrees around X: source local +Y
-    // becomes prop-object local +Z. Compare both finger and knuckle axes.
-    const propAxis=throwingProp?new THREE.Vector3(0,0,1)
-      .transformDirection(throwingProp.object.matrixWorld).normalize():undefined;
+    // Measure the source FBX +Y shaft axis after its model-node transform
+    // and source-to-target basis conversion; do not assume runtime local +Z.
+    const propAxis=throwingProp?.getLongitudinalAxisWorld().normalize();
     const handleAxisToFingerAxisDegrees=propAxis&&forward?
       THREE.MathUtils.radToDeg(propAxis.angleTo(forward)):null;
     const handleAxisToKnuckleAxisDegrees=propAxis&&across?
