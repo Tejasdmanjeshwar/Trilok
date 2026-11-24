@@ -1,0 +1,281 @@
+const SOURCE_ONLY_REASONS = Object.freeze({
+  "B-root": "actor-root semantics; evaluated separately from deform joints",
+  "B-spineProxy": "source animation control/helper",
+  "B-jaw": "no independent C1 jaw deform-joint mapping in this adapter",
+  "B-handProp.L": "left prop attachment helper, not a deform joint",
+  "B-handProp.R": "right prop attachment helper, not a deform joint",
+  "B-thumb03.L": "third source thumb phalanx has no independent C1 counterpart",
+  "B-thumb03.R": "third source thumb phalanx has no independent C1 counterpart",
+});
+
+function finiteArray(value) {
+  return Array.isArray(value) || ArrayBuffer.isView(value);
+}
+function vecLength(v) {
+  return Math.hypot(v[0], v[1], v[2]);
+}
+function distance3(a, b) {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+function subtract3(a, b) {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+function normalize3(v) {
+  const length = vecLength(v);
+  return length > 1e-12 ? v.map(x => x / length) : null;
+}
+function dot3(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+function multiplyQuat(a, b) {
+  return [
+    a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+    a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+    a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+    a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  ];
+}
+function normalizeQuat(q) {
+  const length = Math.hypot(q[0], q[1], q[2], q[3]);
+  if (!(length > 1e-12) || !Number.isFinite(length)) return null;
+  return q.map(x => x / length);
+}
+function inverseQuat(q) {
+  return [-q[0], -q[1], -q[2], q[3]];
+}
+function quaternionAngleDegrees(a, b) {
+  const qa = normalizeQuat(a), qb = normalizeQuat(b);
+  if (!qa || !qb) return null;
+  const dot = Math.min(1, Math.abs(
+    qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3],
+  ));
+  return 2 * Math.acos(dot) * 180 / Math.PI;
+}
+
+/** Aggregate FBXLoader-evaluated key tracks without retaining licensed curve values. */
+export function inspectKevinAnimationTracks(clip) {
+  const tracks = (clip?.tracks ?? []).map(track => {
+    const match = /^(.*)\.(position|quaternion|rotation|scale)$/.exec(track.name ?? "");
+    const nodeName = match?.[1] ?? null;
+    const channel = match?.[2] ?? "unknown";
+    const times = Array.from(track.times ?? []);
+    const values = Array.from(track.values ?? []);
+    const valueSize = typeof track.getValueSize === "function"
+      ? track.getValueSize() : 0;
+    const componentMin = Array(valueSize).fill(Infinity);
+    const componentMax = Array(valueSize).fill(-Infinity);
+    let finiteValues = true;
+    for (let i = 0; i < values.length; i++) {
+      const value = values[i];
+      if (!Number.isFinite(value)) finiteValues = false;
+      const component = valueSize ? i % valueSize : 0;
+      componentMin[component] = Math.min(componentMin[component], value);
+      componentMax[component] = Math.max(componentMax[component], value);
+    }
+    const duplicateTimes = [];
+    const nonMonotonicTimes = [];
+    for (let i = 1; i < times.length; i++) {
+      if (times[i] === times[i - 1]) duplicateTimes.push(times[i]);
+      if (times[i] < times[i - 1]) nonMonotonicTimes.push(i);
+    }
+    let maximumAdjacentQuaternionDegrees = null;
+    let firstToLastQuaternionDegrees = null;
+    if ((channel === "quaternion" || channel === "rotation") &&
+        valueSize === 4 && times.length > 0 && values.length === times.length * 4) {
+      maximumAdjacentQuaternionDegrees = 0;
+      for (let i = 1; i < times.length; i++) {
+        const a = values.slice((i - 1) * 4, i * 4);
+        const b = values.slice(i * 4, (i + 1) * 4);
+        maximumAdjacentQuaternionDegrees = Math.max(
+          maximumAdjacentQuaternionDegrees, quaternionAngleDegrees(a, b) ?? 0,
+        );
+      }
+      firstToLastQuaternionDegrees = quaternionAngleDegrees(
+        values.slice(0, 4), values.slice(-4),
+      );
+    }
+    let maximumVectorDeltaFromFirst = null;
+    if (valueSize === 3 && times.length > 0 && values.length === times.length * 3) {
+      maximumVectorDeltaFromFirst = 0;
+      const first = values.slice(0, 3);
+      for (let i = 1; i < times.length; i++) {
+        maximumVectorDeltaFromFirst = Math.max(
+          maximumVectorDeltaFromFirst,
+          distance3(first, values.slice(i * 3, i * 3 + 3)),
+        );
+      }
+    }
+    const interpolation = typeof track.getInterpolation === "function"
+      ? track.getInterpolation() : null;
+    return {
+      trackName: track.name ?? "",
+      nodeName,
+      channel,
+      valueType: track.ValueTypeName ?? track.constructor?.name ?? "unknown",
+      valueSize,
+      interpolation: interpolation?.name || "unknown",
+      keyCount: times.length,
+      startTimeSeconds: times.length ? times[0] : null,
+      endTimeSeconds: times.length ? times[times.length - 1] : null,
+      duplicateTimeCount: duplicateTimes.length,
+      nonMonotonicTimeCount: nonMonotonicTimes.length,
+      finiteValues,
+      componentMin: componentMin.map(v => Number.isFinite(v) ? v : null),
+      componentMax: componentMax.map(v => Number.isFinite(v) ? v : null),
+      maximumVectorDeltaFromFirstTrackUnits: maximumVectorDeltaFromFirst,
+      maximumAdjacentQuaternionDegrees,
+      firstToLastQuaternionDegrees,
+    };
+  });
+  const channelCounts = {};
+  const animatedNodes = new Set();
+  for (const track of tracks) {
+    channelCounts[track.channel] = (channelCounts[track.channel] ?? 0) + 1;
+    if (track.nodeName) animatedNodes.add(track.nodeName);
+  }
+  return {
+    clipName: clip?.name ?? "",
+    durationSeconds: Number.isFinite(clip?.duration) ? clip.duration : null,
+    trackCount: tracks.length,
+    channelCounts,
+    animatedNodeCount: animatedNodes.size,
+    animatedNodes: [...animatedNodes].sort(),
+    tracks,
+  };
+}
+
+/** Compare the explicit semantic map and both bind hierarchies, without guessing offsets. */
+export function buildKevinJointCorrespondenceReport({
+  sourceBones, targetJoints, mappings, profile,
+}) {
+  const sourceByName = new Map(sourceBones.map(joint => [joint.name, joint]));
+  const targetById = new Map(targetJoints.map(joint => [joint.id, joint]));
+  const sourceToTarget = new Map(mappings.map(mapping => [mapping.sourceId, mapping.targetId]));
+  const calibrationByTarget = new Map(
+    (profile?.calibrations ?? []).map(calibration => [calibration.targetId, calibration]),
+  );
+  const joints = mappings.map(mapping => {
+    const source = sourceByName.get(mapping.sourceId);
+    const target = targetById.get(mapping.targetId);
+    if (!source || !target) throw new Error(
+      "Kevin correspondence references missing joint " + mapping.sourceId + " -> " + mapping.targetId,
+    );
+    const sourceParent = source.parent ? sourceByName.get(source.parent) : null;
+    const targetParent = target.parentId ? targetById.get(target.parentId) : null;
+    const sourceParentTargetId = source.parent ? sourceToTarget.get(source.parent) ?? null : null;
+    let parentCorrespondence = "matched";
+    if (source.parent === null && target.parentId === null) parentCorrespondence = "matched-root";
+    else if (!sourceParentTargetId) parentCorrespondence = "source-parent-unmapped";
+    else if (sourceParentTargetId !== target.parentId) parentCorrespondence = "parent-mismatch";
+    const sourceBoneLength = sourceParent
+      ? distance3(source.position, sourceParent.position) : null;
+    const targetBoneLength = targetParent
+      ? distance3(target.restWorldPosition, targetParent.restWorldPosition) : null;
+    const calibration = calibrationByTarget.get(mapping.targetId);
+    return {
+      sourceId: mapping.sourceId,
+      targetId: mapping.targetId,
+      sourceParentId: source.parent,
+      targetParentId: target.parentId,
+      sourceParentMappedTargetId: sourceParentTargetId,
+      parentCorrespondence,
+      sourceRestWorldPosition: source.position,
+      targetRestWorldPosition: target.restWorldPosition,
+      sourceRestWorldRotation: source.rotation,
+      targetRestWorldRotation: target.restWorldRotation,
+      sourceBoneLengthMeters: sourceBoneLength,
+      targetBoneLengthMeters: targetBoneLength,
+      targetToSourceBoneLengthRatio: sourceBoneLength > 1e-9 && targetBoneLength !== null
+        ? targetBoneLength / sourceBoneLength : null,
+      sourceAnatomicalFrameWorld: calibration?.sourceAnatomicalFrameWorld ?? null,
+      targetAnatomicalFrameWorld: calibration?.targetAnatomicalFrameWorld ?? null,
+      retargetCorrectionQuaternion: calibration?.frameConversion ?? null,
+      mappingConfidence: parentCorrespondence === "matched" ||
+        parentCorrespondence === "matched-root"
+        ? "explicit-semantic-map-and-parent-match"
+        : "explicit-semantic-map; hierarchy-difference-requires-review",
+    };
+  });
+  const mapped = new Set(mappings.map(mapping => mapping.sourceId));
+  const sourceOnly = sourceBones.filter(joint => !mapped.has(joint.name)).map(joint => ({
+    sourceId: joint.name,
+    sourceParentId: joint.parent,
+    reason: SOURCE_ONLY_REASONS[joint.name] ?? "unmapped source node; classify from source semantics",
+  }));
+  return {
+    sourceJointCount: sourceBones.length,
+    mappedJointCount: joints.length,
+    unmappedSourceJointCount: sourceOnly.length,
+    parentMismatchCount: joints.filter(joint =>
+      joint.parentCorrespondence === "parent-mismatch").length,
+    sourceParentUnmappedCount: joints.filter(joint =>
+      joint.parentCorrespondence === "source-parent-unmapped").length,
+    joints,
+    sourceOnly,
+  };
+}
+
+/** Measure source-vs-target residuals at a synchronized timestamp after the production FK pose is applied. */
+export function measureKevinRetargetSample({
+  timeSeconds, sourceCurrent, targetCurrent, sourceRest, targetRest,
+  mappings, profile,
+}) {
+  const sourceByName = new Map(sourceCurrent.map(joint => [joint.id, joint]));
+  const targetById = new Map(targetCurrent.map(joint => [joint.id, joint]));
+  const sourceRestByName = new Map(sourceRest.map(joint => [joint.name, joint]));
+  const targetRestById = new Map(targetRest.map(joint => [joint.id, joint]));
+  const sourceToTarget = new Map(mappings.map(mapping => [mapping.sourceId, mapping.targetId]));
+  const calibrationByTarget = new Map(
+    (profile?.calibrations ?? []).map(calibration => [calibration.targetId, calibration]),
+  );
+  const sourcePelvis = sourceByName.get("B-hips");
+  const pelvisMapping = mappings.find(mapping => mapping.sourceId === "B-hips");
+  const targetPelvis = pelvisMapping ? targetById.get(pelvisMapping.targetId) : null;
+  if (!sourcePelvis || !targetPelvis) throw new Error("Kevin sample is missing mapped pelvis");
+  const joints = mappings.map(mapping => {
+    const source = sourceByName.get(mapping.sourceId);
+    const target = targetById.get(mapping.targetId);
+    const sourceBind = sourceRestByName.get(mapping.sourceId);
+    const targetBind = targetRestById.get(mapping.targetId);
+    const calibration = calibrationByTarget.get(mapping.targetId);
+    if (!source || !target || !sourceBind || !targetBind || !calibration)
+      throw new Error("Kevin sample is missing mapped pose data " + mapping.sourceId);
+    const sourceDelta = multiplyQuat(
+      source.rotation, inverseQuat(sourceBind.rotation),
+    );
+    const expectedTargetWorld = normalizeQuat(multiplyQuat(
+      multiplyQuat(
+        multiplyQuat(calibration.frameConversion, sourceDelta),
+        inverseQuat(calibration.frameConversion),
+      ),
+      targetBind.restWorldRotation,
+    ));
+    const angularResidualDegrees = expectedTargetWorld
+      ? quaternionAngleDegrees(expectedTargetWorld, target.rotation) : null;
+    const sourceRelativeToPelvis = subtract3(source.position, sourcePelvis.position);
+    const targetRelativeToPelvis = subtract3(target.position, targetPelvis.position);
+    const endpointResidualMeters = distance3(
+      sourceRelativeToPelvis, targetRelativeToPelvis,
+    );
+    const sourceParent = sourceBind.parent ? sourceByName.get(sourceBind.parent) : null;
+    const targetParentId = sourceBind.parent ? sourceToTarget.get(sourceBind.parent) : null;
+    const targetParent = targetParentId ? targetById.get(targetParentId) : null;
+    let boneDirectionResidualDegrees = null;
+    if (sourceParent && targetParent) {
+      const sourceDirection = normalize3(subtract3(source.position, sourceParent.position));
+      const targetDirection = normalize3(subtract3(target.position, targetParent.position));
+      if (sourceDirection && targetDirection) {
+        const cosine = Math.max(-1, Math.min(1, dot3(sourceDirection, targetDirection)));
+        boneDirectionResidualDegrees = Math.acos(cosine) * 180 / Math.PI;
+      }
+    }
+    return {
+      sourceId: mapping.sourceId,
+      targetId: mapping.targetId,
+      angularResidualDegrees,
+      endpointResidualMeters,
+      boneDirectionResidualDegrees,
+    };
+  });
+  return { timeSeconds, joints };
+}
