@@ -261,10 +261,9 @@ try {
       }));
     return {nonfinite,maxDeformedDistanceMeters,lowestVertexMeters};
   };
-  const checkSkinnedPose=pose=>{
+  const applySkinnedPose=pose=>{
     fk.applyRestDeltas(pose);
     correctives.applyAnimationSamples(pose);
-    return sampleMesh();
   };
   // Source mesh is used for numerical validation; canonical baked clips ship.
   // Freeze all nested quaternions/frames once. All three animation stacks
@@ -298,12 +297,20 @@ try {
   for(const input of inputs){
     // FBXLoader owns pre/post rotations, Euler order and axis/unit conversion.
     // Sample every distinct authored key time rather than inventing sinusoids.
-    const nativeTimes=input.clip.tracks.flatMap(track=>[...track.times]);
+    const nativeTimes=input.clip.tracks.flatMap(track=>[...track.times])
+      .map(t=>Math.round(t*1e7)/1e7)
+      .filter(t=>t>=0&&t<input.clip.duration);
+    const distinctNativeTimes=[...new Set(nativeTimes)].sort((a,b)=>a-b);
     const auditSampleTimes=auditReportPath
       ?[0,0.25,0.5,0.75,1].map(fraction=>input.clip.duration*fraction):[];
-    const times=[...new Set([0,input.clip.duration,...nativeTimes
-      .map(t=>Math.round(t*1e7)/1e7)
-      .filter(t=>t>=0&&t<input.clip.duration),...auditSampleTimes])]
+    // Independent acceptance samples every authored key boundary and every
+    // adjacent-key midpoint, plus normalized timeline landmarks. The five
+    // skinned-mesh samples remain a separate, bounded deformation check.
+    const auditMidpointTimes=auditReportPath
+      ?distinctNativeTimes.slice(1).map((time,index)=>
+        (distinctNativeTimes[index]+time)/2):[];
+    const times=[...new Set([0,input.clip.duration,...distinctNativeTimes,
+      ...auditMidpointTimes,...auditSampleTimes])]
       .sort((a,b)=>a-b);
     if(times[0]!==0||times.at(-1)!==input.clip.duration ||
       times.length*49>8192)
@@ -353,13 +360,19 @@ try {
         ?auditSampleTimes.some(sampleTime=>Math.abs(sampleTime-t)<1e-7)
         :[0,Math.floor(times.length/4),Math.floor(times.length/2),
           Math.floor(3*times.length/4),times.length-1].includes(times.indexOf(t));
-      if(shouldSampleForSkin){
-        // Apply the SAME presentation root offset that Studio will receive.
+      // Residuals are evaluated at every authored key and every adjacent-key
+      // midpoint, not only at five normalized samples. This keeps the
+      // independent motion report sensitive to short wrist/finger/contact
+      // events while bounding expensive skinned-surface sampling separately.
+      if(auditReportPath||shouldSampleForSkin){
         const sampledPose=pose.map(p=>p.jointId===rig.rootJointId &&
           !referenceOnly && input.rootMotion!=="locked"?{...p,translation:offset}:p);
         try {
-          const actual=checkSkinnedPose(sampledPose);
-          skinnedSourceSamples.push({timeSeconds:t,...actual});
+          applySkinnedPose(sampledPose);
+          if(shouldSampleForSkin){
+            const actual=sampleMesh();
+            skinnedSourceSamples.push({timeSeconds:t,...actual});
+          }
           if(auditReportPath){
             const sourceCurrent=mappings.map(mapping=>{
               const bone=input.byName.get(mapping.sourceId);
@@ -417,6 +430,11 @@ try {
         durationSeconds:input.clip.duration,rootMotion:input.rootMotion,
         behavior:input.behavior ?? "unclassified",
         sampledKeyCount:times.length,
+        residualSampling:{
+          strategy:"all distinct FBX key times plus adjacent-key midpoints and normalized 0/25/50/75/100 percent landmarks",
+          residualSampleCount:residualSamples.length,
+          skinnedSurfaceSampleCount:skinnedSourceSamples.length,
+        },
         sampledResiduals:residualSamples,
         residualSummary:summarizeKevinRetargetSamples(residualSamples),
         sourceTrackAudit:input.trackAudit,
