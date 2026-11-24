@@ -19,10 +19,10 @@ function fixture(){
     license:"Unity Asset Store EULA",
     coordinates:"trilok-y-up-z-forward-meters",
     frames:[
-      {id:"source-right",sourceBoneId:"B-handProp.R",targetSide:"left",
+      {id:"source-right",sourceBoneId:"B-handProp.R",targetCanonicalSide:"left",physicalSide:"right",
         parentJointId:left,positionMeters:[-.013,-.092,.075],
         rotation:[0.49489081090084974,0.5602321308868721,0.1013556048960603,0.6564678866205168]},
-      {id:"source-left",sourceBoneId:"B-handProp.L",targetSide:"right",
+      {id:"source-left",sourceBoneId:"B-handProp.L",targetCanonicalSide:"right",physicalSide:"left",
         parentJointId:right,positionMeters:[.013,-.092,.075],
         rotation:[0.49488661970874476,-0.5602319835317707,-0.10135940968210291,0.6564705845125169]},
     ],
@@ -42,7 +42,7 @@ describe("source-backed prop attachment profiles",()=>{
     const {graph,profile,left}=fixture();
     validatePropAttachmentProfile(profile,graph,"b".repeat(64));
     expect(sampleHeldPropAttachment(profile,graph,"throw-spear-right",0)).toMatchObject({
-      parentJointId:left,sourceBoneId:"B-handProp.R",targetSide:"left",
+      parentJointId:left,sourceBoneId:"B-handProp.R",targetCanonicalSide:"left",physicalSide:"right",
       releaseAtSeconds:1.1,
     });
     expect(sampleHeldPropAttachment(profile,graph,"throw-spear-right",1.099)).not.toBeNull();
@@ -52,10 +52,10 @@ describe("source-backed prop attachment profiles",()=>{
 
   it("preserves the source-to-target mirrored side mapping",()=>{
     const {graph,profile,left,right}=fixture();
-    expect(profile.frames.map(frame=>[frame.sourceBoneId,frame.targetSide,frame.parentJointId]))
+    expect(profile.frames.map(frame=>[frame.sourceBoneId,frame.targetCanonicalSide,frame.physicalSide,frame.parentJointId]))
       .toEqual([
-        ["B-handProp.R","left",left],
-        ["B-handProp.L","right",right],
+        ["B-handProp.R","left","right",left],
+        ["B-handProp.L","right","left",right],
       ]);
     validatePropAttachmentProfile(profile,graph);
   });
