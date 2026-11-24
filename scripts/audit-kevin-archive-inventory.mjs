@@ -119,10 +119,11 @@ export function summarizeKevinArchiveInventory(packRecords) {
       });
     }
   }
-  const animationFiles = files.filter(file =>
-    ["male", "female", "other"].includes(file.kind));
+  // Every FBX path participates in generation/path accounting, including
+  // source models and prop/weapon meshes. Male/female uniqueness remains
+  // scoped to the corresponding animation directories.
   const byHash = new Map();
-  for (const file of animationFiles) {
+  for (const file of files) {
     const group = byHash.get(file.sha256) ?? [];
     group.push({ pack: file.pack, path: file.path, kind: file.kind });
     byHash.set(file.sha256, group);
@@ -131,7 +132,7 @@ export function summarizeKevinArchiveInventory(packRecords) {
     .filter(([, paths]) => paths.length > 1)
     .map(([sha256, paths]) => ({ sha256, pathCount: paths.length, paths }))
     .sort((a, b) => a.sha256.localeCompare(b.sha256));
-  const count = predicate => animationFiles.filter(predicate).length;
+  const count = predicate => files.filter(predicate).length;
   const unique = kind => new Set(files
     .filter(file => file.kind === kind).map(file => file.sha256)).size;
   const versionCounts = {};
@@ -149,10 +150,10 @@ export function summarizeKevinArchiveInventory(packRecords) {
     kind: "kevin-five-pack-source-inventory",
     scope: "archive-and-FBX-integrity-only; not-retarget-or-visual-acceptance",
     totals: {
-      animationPaths: animationFiles.length,
+      totalFbxPaths: files.length,
       malePaths: count(file => file.kind === "male"),
       femalePaths: count(file => file.kind === "female"),
-      otherAnimationPaths: count(file => file.kind === "other"),
+      otherFbxPaths: count(file => file.kind !== "male" && file.kind !== "female"),
       maleUniqueByteHashes: unique("male"),
       femaleUniqueByteHashes: unique("female"),
       versionCounts,
@@ -187,10 +188,10 @@ export function summarizeKevinArchiveInventory(packRecords) {
 
 export function validateKevinArchiveInventory(report) {
   const expectedTotals = {
-    animationPaths: 514,
+    totalFbxPaths: 576,
     malePaths: 257,
     femalePaths: 257,
-    otherAnimationPaths: 62,
+    otherFbxPaths: 62,
     maleUniqueByteHashes: 200,
     femaleUniqueByteHashes: 199,
   };
@@ -235,11 +236,12 @@ async function main() {
     const output = execFileSync("python3", ["-c", PYTHON_INVENTORY,
       resolve(archivePath)], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
     const files = JSON.parse(output);
-    const animationFiles = files.filter(file =>
-      file.path.startsWith("Animations/"));
+    const sexedAnimationFiles = files.filter(file =>
+      file.path.startsWith("Animations/Male/") ||
+      file.path.startsWith("Animations/Female/"));
     const versionCounts = Object.fromEntries([7300, 7700].map(version =>
       [String(version), files.filter(file => file.version === version).length]));
-    if (animationFiles.length !== expected.animationPaths ||
+    if (sexedAnimationFiles.length !== expected.animationPaths ||
         files.length !== expected.animationPaths + expected.other ||
         versionCounts["7300"] !== expected.versions["7300"] ||
         versionCounts["7700"] !== expected.versions["7700"])
