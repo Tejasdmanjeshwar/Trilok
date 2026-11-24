@@ -263,17 +263,17 @@ try {
     if (!model) throw new Error("Missing matching source model variant for " + familyKey);
 
     // Calibrate ONE rigid root-space alignment per sex/model family from the
-    // supplied skinned model's B-root bind to the representative animation
-    // rig's B-root rest. Apply the same matrix to every clip in that family;
+    // supplied skinned model's B-hips bind to the representative animation
+    // rig's B-hips rest. Apply the same matrix to every clip in that family;
     // reject clips that need their own correction. This handles exporter-level
     // root transforms without fitting per-clip offsets or altering joint motion.
     model.parsed.updateMatrixWorld(true);
-    const modelRoot = model.bones.get("B-root");
-    if (!modelRoot) throw new Error("Source model has no B-root: " + familyKey);
+    const modelRoot = model.bones.get("B-hips");
+    if (!modelRoot) throw new Error("Source model has no B-hips: " + familyKey);
     const rootAlignmentFor = item => {
       item.parsed.updateMatrixWorld(true);
-      const animationRoot = item.byName.get("B-root");
-      if (!animationRoot) throw new Error("Source animation has no B-root: " + item.record.paths[0].path);
+      const animationRoot = item.byName.get("B-hips");
+      if (!animationRoot) throw new Error("Source animation has no B-hips: " + item.record.paths[0].path);
       return modelRoot.matrixWorld.clone().multiply(
         animationRoot.matrixWorld.clone().invert(),
       );
