@@ -299,9 +299,12 @@ try {
     // FBXLoader owns pre/post rotations, Euler order and axis/unit conversion.
     // Sample every distinct authored key time rather than inventing sinusoids.
     const nativeTimes=input.clip.tracks.flatMap(track=>[...track.times]);
+    const auditSampleTimes=auditReportPath
+      ?[0,0.25,0.5,0.75,1].map(fraction=>input.clip.duration*fraction):[];
     const times=[...new Set([0,input.clip.duration,...nativeTimes
       .map(t=>Math.round(t*1e7)/1e7)
-      .filter(t=>t>=0&&t<input.clip.duration)])].sort((a,b)=>a-b);
+      .filter(t=>t>=0&&t<input.clip.duration),...auditSampleTimes])]
+      .sort((a,b)=>a-b);
     if(times[0]!==0||times.at(-1)!==input.clip.duration ||
       times.length*49>8192)
       throw Error("Source exceeds canonical key budget; do not decimate "+input.id);
@@ -346,8 +349,11 @@ try {
       const offset=[delta.x,delta.y,0]; // Z travel remains gameplay-authoritative.
       offsets.push(offset);
       fullWorldOffsets.push(delta.toArray());
-      if([0,Math.floor(times.length/4),Math.floor(times.length/2),
-          Math.floor(3*times.length/4),times.length-1].includes(times.indexOf(t))){
+      const shouldSampleForSkin=auditReportPath
+        ?auditSampleTimes.some(sampleTime=>Math.abs(sampleTime-t)<1e-7)
+        :[0,Math.floor(times.length/4),Math.floor(times.length/2),
+          Math.floor(3*times.length/4),times.length-1].includes(times.indexOf(t));
+      if(shouldSampleForSkin){
         // Apply the SAME presentation root offset that Studio will receive.
         const sampledPose=pose.map(p=>p.jointId===rig.rootJointId &&
           !referenceOnly && input.rootMotion!=="locked"?{...p,translation:offset}:p);
