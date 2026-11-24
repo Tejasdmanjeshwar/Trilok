@@ -885,3 +885,32 @@ contact thresholds are unchanged. Exact-head Verify and the automatic
 default-morphology Chromium smoke are running for this correction. The
 correction is not considered visually accepted until the new rendered
 screenshots and measured contact report are inspected.
+
+## 2026-11-24 Kevin spear shaft-axis basis correction
+
+The previous "source model-node rotation through the source-to-target basis"
+composition was incomplete. It converted the Model-node rotation by
+left-multiplying the source-to-target quaternion, even though the result was
+then parented under the already-converted `B-handProp.R` helper. That mixes a
+target-space orientation with a source-local child transform.
+
+For the source javelin, the FBX 7700 scene-axis normalization (-90 degrees X)
+and the Model-node rotation (+90 degrees X) cancel in the prop-local frame.
+The correct complete prop-local rotation is therefore identity. Converting
+that local operator into the target wrist-local basis must use the same
+basis-conjugation rule as the helper:
+`C * R_local * inverse(C)`. It remains identity; the source-local +Y shaft
+must not be rotated by the source-to-target wrist basis a second time.
+
+The old implementation instead left-multiplied the identity product by
+`C`, rotating the source +Y shaft by approximately 57.6 degrees in the
+helper-local frame. This is a direct transform-composition error and is
+independent of finger-flexion fitting. The runtime now conjugates the complete
+scene/model local rotation, and a focused regression proves both that the
+source scene/model transforms cancel and that the former composition rotates
+the shaft away from the expected axis.
+
+This is an implementation correction, **not visual acceptance**. The new
+exact-head Chromium run must be inspected for shaft-to-fist alignment and
+source-skin penetration at every captured time. Keep PR #137 draft and
+unmerged until that rendered evidence passes.
