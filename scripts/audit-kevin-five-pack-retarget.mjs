@@ -372,10 +372,18 @@ try {
   const clipReports = [];
   for (const [hash, item] of parsedClips) {
     const { record, parsed, byName, clip, rest, trackAudit } = item;
-    if (trackAudit.trackCount === 0 ||
-        trackAudit.tracks.some(track => !track.finiteValues ||
-          track.duplicateTimeCount > 0 || track.nonMonotonicTimeCount > 0))
-      throw new Error("Invalid or non-monotonic animation tracks: " + record.paths[0].path);
+    const invalidTracks = trackAudit.tracks.filter(track => !track.finiteValues ||
+      track.duplicateTimeCount > 0 || track.nonMonotonicTimeCount > 0);
+    if (trackAudit.trackCount === 0 || invalidTracks.length > 0)
+      throw new Error("Invalid or non-monotonic animation tracks: " + record.paths[0].path +
+        " " + JSON.stringify({ trackCount: trackAudit.trackCount,
+          invalidTracks: invalidTracks.slice(0, 24).map(track => ({
+            trackName: track.trackName, channel: track.channel, keyCount: track.keyCount,
+            duplicateTimeCount: track.duplicateTimeCount,
+            nonMonotonicTimeCount: track.nonMonotonicTimeCount,
+            finiteValues: track.finiteValues,
+            startTimeSeconds: track.startTimeSeconds, endTimeSeconds: track.endTimeSeconds,
+          })) }));
     const familyKey = record.sex + ":" + record.variant;
     const family = familyProfiles[familyKey];
     if (!family) throw new Error("No calibrated source family " + familyKey);
