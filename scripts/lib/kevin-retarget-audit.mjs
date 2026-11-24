@@ -525,6 +525,119 @@ function summarizeResidualValues(values) {
   };
 }
 
+const KEVIN_MOTION_DECOMPOSITION_METRICS = [
+  "restPositionResidualMeters",
+  "restAnatomicalFrameResidualDegrees",
+  "animatedAngularMotionResidualDegrees",
+  "animatedPositionMotionResidualMeters",
+  "normalizedAnimatedPositionMotionResidual",
+  "sourceSegmentLengthMeters",
+  "targetSegmentLengthMeters",
+  "segmentLengthRatio",
+];
+
+/**
+ * Compact the independent rest/motion audit without discarding distributions
+ * or worst cases. Raw per-sample transforms are intentionally not serialized.
+ */
+export function summarizeKevinRestMotionDecomposition(samples) {
+  const makeValues = () => Object.fromEntries(
+    KEVIN_MOTION_DECOMPOSITION_METRICS.map(field => [field, []]),
+  );
+  const makeBucket = () => ({
+    sampleCount: 0,
+    values: makeValues(),
+    worst: Object.fromEntries(
+      KEVIN_MOTION_DECOMPOSITION_METRICS.map(field => [field, null]),
+    ),
+  });
+  const overall = makeBucket();
+  const regions = new Map();
+  const joints = new Map();
+  const parentCorrespondenceCounts = {};
+  const pelvisRootTranslationValues = [];
+  let jointSampleCount = 0;
+  const collect = (bucket, joint, timeSeconds) => {
+    bucket.sampleCount++;
+    for (const field of KEVIN_MOTION_DECOMPOSITION_METRICS) {
+      const value = joint[field];
+      if (!Number.isFinite(value)) continue;
+      bucket.values[field].push(value);
+      const previous = bucket.worst[field];
+      if (!previous || Math.abs(value - (field === "segmentLengthRatio" ? 1 : 0))
+          > Math.abs(previous.value - (field === "segmentLengthRatio" ? 1 : 0))) {
+        bucket.worst[field] = {
+          value,
+          sourceId: joint.sourceId,
+          targetId: joint.targetId,
+          region: joint.region,
+          timeSeconds,
+        };
+      }
+    }
+  };
+  for (const sample of samples) {
+    if (Number.isFinite(sample.pelvisRootTranslationMotionResidualMeters)) {
+      pelvisRootTranslationValues.push(sample.pelvisRootTranslationMotionResidualMeters);
+    }
+    for (const joint of sample.joints ?? []) {
+      jointSampleCount++;
+      collect(overall, joint, sample.timeSeconds);
+      const region = regions.get(joint.region) ?? makeBucket();
+      collect(region, joint, sample.timeSeconds);
+      regions.set(joint.region, region);
+      const key = joint.sourceId + " -> " + joint.targetId;
+      const perJoint = joints.get(key) ?? {
+        sourceId: joint.sourceId,
+        targetId: joint.targetId,
+        region: joint.region,
+        ...makeBucket(),
+      };
+      collect(perJoint, joint, sample.timeSeconds);
+      joints.set(key, perJoint);
+      const correspondence = joint.parentCorrespondence ?? "unknown";
+      parentCorrespondenceCounts[correspondence] =
+        (parentCorrespondenceCounts[correspondence] ?? 0) + 1;
+    }
+  }
+  const distributions = values => Object.fromEntries(
+    KEVIN_MOTION_DECOMPOSITION_METRICS.map(field => [
+      field, summarizeResidualValues(values[field]),
+    ]),
+  );
+  const summarizeBucket = bucket => ({
+    jointSampleCount: bucket.sampleCount,
+    ...distributions(bucket.values),
+    worst: bucket.worst,
+  });
+  const worstSamples = Object.fromEntries(
+    KEVIN_MOTION_DECOMPOSITION_METRICS.map(field => [
+      field,
+      [...joints.values()]
+        .map(bucket => bucket.worst[field])
+        .filter(Boolean)
+        .sort((a, b) => Math.abs(b.value - (field === "segmentLengthRatio" ? 1 : 0))
+          - Math.abs(a.value - (field === "segmentLengthRatio" ? 1 : 0)))
+        .slice(0, 10),
+    ]),
+  );
+  return {
+    sampleCount: samples.length,
+    jointSampleCount,
+    pelvisRootTranslationMotionResidualMeters:
+      summarizeResidualValues(pelvisRootTranslationValues),
+    parentCorrespondenceCounts,
+    overall: distributions(overall.values),
+    byRegion: Object.fromEntries([...regions].map(([name, bucket]) => [
+      name, summarizeBucket(bucket),
+    ])),
+    byJoint: Object.fromEntries([...joints].map(([key, bucket]) => [
+      key, summarizeBucket(bucket),
+    ])),
+    worstSamples,
+  };
+}
+
 /** Preserve worst local failures and full distributions; never average a bad joint away. */
 export function summarizeKevinRetargetSamples(samples) {
   const regions = new Map();
