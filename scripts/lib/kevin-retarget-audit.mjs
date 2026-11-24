@@ -43,6 +43,15 @@ function normalizeQuat(q) {
 function inverseQuat(q) {
   return [-q[0], -q[1], -q[2], q[3]];
 }
+function classifyKevinRegion(sourceId) {
+  if (/^(B-root|B-hips)$/.test(sourceId)) return "root-pelvis";
+  if (/^(B-spine|B-spineProxy|B-chest|B-neck|B-head|B-jaw)$/.test(sourceId))
+    return "spine-head";
+  if (/^(B-shoulder|B-upperArm|B-forearm|B-hand|B-handProp|B-(thumb|indexFinger|middleFinger|ringFinger|pinky))/.test(sourceId))
+    return "arms-hands";
+  if (/^(B-thigh|B-shin|B-foot|B-toe)/.test(sourceId)) return "legs-feet";
+  return "other";
+}
 function quaternionAngleDegrees(a, b) {
   const qa = normalizeQuat(a), qb = normalizeQuat(b);
   if (!qa || !qb) return null;
@@ -280,10 +289,69 @@ export function measureKevinRetargetSample({
     return {
       sourceId: mapping.sourceId,
       targetId: mapping.targetId,
+      region: classifyKevinRegion(mapping.sourceId),
       angularResidualDegrees,
       endpointResidualMeters,
       boneDirectionResidualDegrees,
     };
   });
   return { timeSeconds, joints };
+}
+
+
+/** Preserve worst local failures; never average a bad joint away. */
+export function summarizeKevinRetargetSamples(samples) {
+  const regions = new Map();
+  const all = {
+    sampleCount: samples.length,
+    maximumAngularResidualDegrees: 0,
+    maximumEndpointResidualMeters: 0,
+    maximumBoneDirectionResidualDegrees: 0,
+    jointsWithMissingBoneDirection: 0,
+  };
+  for (const sample of samples) {
+    for (const joint of sample.joints) {
+      const region = regions.get(joint.region) ?? {
+        sampleCount: 0,
+        maximumAngularResidualDegrees: 0,
+        maximumEndpointResidualMeters: 0,
+        maximumBoneDirectionResidualDegrees: 0,
+        worstAngularJoint: null,
+        worstEndpointJoint: null,
+        worstBoneDirectionJoint: null,
+      };
+      region.sampleCount++;
+      if (joint.angularResidualDegrees !== null &&
+          joint.angularResidualDegrees >= region.maximumAngularResidualDegrees) {
+        region.maximumAngularResidualDegrees = joint.angularResidualDegrees;
+        region.worstAngularJoint = { sourceId: joint.sourceId,
+          targetId: joint.targetId, timeSeconds: sample.timeSeconds };
+      }
+      if (joint.endpointResidualMeters !== null &&
+          joint.endpointResidualMeters >= region.maximumEndpointResidualMeters) {
+        region.maximumEndpointResidualMeters = joint.endpointResidualMeters;
+        region.worstEndpointJoint = { sourceId: joint.sourceId,
+          targetId: joint.targetId, timeSeconds: sample.timeSeconds };
+      }
+      if (joint.boneDirectionResidualDegrees === null) {
+        all.jointsWithMissingBoneDirection++;
+      } else if (joint.boneDirectionResidualDegrees >=
+          region.maximumBoneDirectionResidualDegrees) {
+        region.maximumBoneDirectionResidualDegrees = joint.boneDirectionResidualDegrees;
+        region.worstBoneDirectionJoint = { sourceId: joint.sourceId,
+          targetId: joint.targetId, timeSeconds: sample.timeSeconds };
+      }
+      all.maximumAngularResidualDegrees = Math.max(
+        all.maximumAngularResidualDegrees, joint.angularResidualDegrees ?? 0,
+      );
+      all.maximumEndpointResidualMeters = Math.max(
+        all.maximumEndpointResidualMeters, joint.endpointResidualMeters ?? 0,
+      );
+      all.maximumBoneDirectionResidualDegrees = Math.max(
+        all.maximumBoneDirectionResidualDegrees, joint.boneDirectionResidualDegrees ?? 0,
+      );
+      regions.set(joint.region, region);
+    }
+  }
+  return { ...all, byRegion: Object.fromEntries(regions) };
 }
