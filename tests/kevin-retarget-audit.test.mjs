@@ -4,6 +4,7 @@ import {
   inspectKevinAnimationTracks,
   measureKevinRetargetSample,
   measureKevinRestMotionDecomposition,
+  summarizeKevinRestMotionDecomposition,
   summarizeKevinRetargetSamples,
 } from "../scripts/lib/kevin-retarget-audit.mjs";
 import {
@@ -79,6 +80,15 @@ describe("Kevin rest-motion decomposition", () => {
     const defectiveShoulder = defective.joints.find(value => value.sourceId === "B-shoulder.L");
     expect(defectiveShoulder.restPositionResidualMeters).toBeCloseTo(0.05, 8);
     expect(defectiveShoulder.animatedAngularMotionResidualDegrees).toBeGreaterThan(44.9);
+
+    const summary = summarizeKevinRestMotionDecomposition([clean, defective]);
+    expect(summary.sampleCount).toBe(2);
+    expect(summary.jointSampleCount).toBe(clean.joints.length + defective.joints.length);
+    expect(summary.overall.animatedAngularMotionResidualDegrees.maximum).toBeGreaterThan(44.9);
+    expect(summary.byJoint["B-shoulder.L -> shoulder_left"]
+      .animatedAngularMotionResidualDegrees.maximum).toBeGreaterThan(44.9);
+    expect(summary.worstSamples.animatedAngularMotionResidualDegrees[0].sourceId)
+      .toBe("B-shoulder.L");
   });
 
   it("detects independent wrist/hand/finger and pelvis/foot motion defects", () => {
