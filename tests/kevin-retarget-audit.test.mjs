@@ -105,11 +105,11 @@ describe("Kevin retarget audit instrumentation", () => {
       sourceId: "B-spine",
       targetId: "spine",
       parentCorrespondence: "matched",
-      sourceBoneLengthMeters: 0.2,
-      targetBoneLengthMeters: 0.2,
       sourceShaftWorld: [0, 1, 0],
       targetShaftWorld: [0, 1, 0],
     });
+    expect(report.joints[1].sourceBoneLengthMeters).toBeCloseTo(0.2, 12);
+    expect(report.joints[1].targetBoneLengthMeters).toBeCloseTo(0.2, 12);
     expect(report.sourceOnly[0]).toMatchObject({
       sourceId: "B-root",
       reason: "actor-root semantics; evaluated separately from deform joints",
