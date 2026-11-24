@@ -27,7 +27,7 @@ function makeFixture() {
       files.push({ path: `Animations/Female/Clip-${index}.fbx`,
         sha256: hash(100000 + index % 199), sizeBytes: 100, version: 7700 });
     }
-    for (let i = 0; i < definition.other; i++) {
+    for (let i = 0; i < definition.other - (definition.models ? 2 : 0);) {
       const index = otherIndex++;
       files.push({ path: `Animations/Other/Prop-${index}.fbx`,
         sha256: hash(200000 + index), sizeBytes: 100, version: 7700 });
@@ -52,10 +52,10 @@ describe("Kevin five-pack source inventory", () => {
     const report = validateKevinArchiveInventory(
       summarizeKevinArchiveInventory(makeFixture()));
     expect(report.totals).toMatchObject({
-      animationPaths: 514,
+      totalFbxPaths: 576,
       malePaths: 257,
       femalePaths: 257,
-      otherAnimationPaths: 62,
+      otherFbxPaths: 62,
       maleUniqueByteHashes: 200,
       femaleUniqueByteHashes: 199,
       versionCounts: { 7300: 329, 7700: 247 },
