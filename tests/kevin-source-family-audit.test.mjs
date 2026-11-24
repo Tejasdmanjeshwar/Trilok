@@ -96,5 +96,9 @@ describe("Kevin source-family archive manifest", () => {
     const wrongCount = fixture();
     wrongCount[0].entries.pop();
     expect(() => buildKevinSourceFamilyManifest(wrongCount, specs)).toThrow(/path\/sex\/version counts/);
+    const missingRig = fixture();
+    missingRig[0].entries = missingRig[0].entries.filter(entry =>
+      !entry.path.endsWith("Models/HumanF_Model.fbx"));
+    expect(() => buildKevinSourceFamilyManifest(missingRig, specs)).toThrow(/source-rig pair/);
   });
 });
