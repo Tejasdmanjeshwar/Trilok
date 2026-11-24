@@ -24,6 +24,10 @@ import {
 } from "./lib/kevin-source-family-audit.mjs";
 import { patchThreeFBXLoader } from "./lib/patch-three-fbx-loader.mjs";
 import {
+  measureKevinIndependentFidelity,
+  summarizeKevinIndependentFidelity,
+} from "./lib/kevin-independent-fidelity.mjs";
+import {
   normalizeKevinFBXScene,
   originalKevinBoneName,
   verifyKevinModelBind,
@@ -455,6 +459,7 @@ try {
   }
 
   const clipReports = [];
+  const independentFidelitySamples = [];
   for (const [hash, item] of parsedClips) {
     const { record, parsed, byName, clip, rest, trackAudit } = item;
     const invalidTracks = trackAudit.tracks.filter(track => !track.finiteValues ||
@@ -525,8 +530,22 @@ try {
         const bone = spike.bones.get(joint.id);
         const p = bone.getWorldPosition(new THREE.Vector3());
         const q = bone.getWorldQuaternion(new THREE.Quaternion()).normalize();
-        return { id: joint.id, position: [p.x, p.y, p.z], rotation: [q.x, q.y, q.z, q.w] };
+        return {
+          id: joint.id, parentId: joint.parentId,
+          position: [p.x, p.y, p.z], rotation: [q.x, q.y, q.z, q.w],
+        };
       });
+      // This evaluator uses only sampled world transforms and immutable rest
+      // data. It does not receive the profile, calibration or retarget outputs.
+      independentFidelitySamples.push(measureKevinIndependentFidelity({
+        timeSeconds,
+        sourceCurrent: sourceBones,
+        targetCurrent,
+        sourceRest: rest,
+        targetRest: targetRestSamples,
+        mappings: family.mappings,
+        targetHierarchy: graph.joints,
+      }));
       const motionSample = measureKevinRestMotionDecomposition({
         timeSeconds,
         sourceCurrent: sourceBones,
@@ -595,12 +614,14 @@ try {
       evaluatedRetargetPoseSamples: clipReports.reduce((sum, clip) => sum + clip.evaluatedRetargetPoseSamples, 0),
     },
     clips: clipReports,
+    independentSourceTargetFidelity: summarizeKevinIndependentFidelity(independentFidelitySamples),
     acceptance: {
       archiveIntegrity: true,
       binaryFbxAndVersionValidation: true,
       skeletonTopologyAndMappedRestValidation: true,
       fourIndependentSexAndModelProfiles: Object.keys(familyProfiles).length === 4,
       allUniqueClipsParsedAndRetargetEvaluated: clipReports.length === 399,
+      independentWorldTransformFidelity: "MEASURED_FROM_SOURCE_AND_TARGET_WORLD_TRANSFORMS_WITHOUT_RETARGET_PROFILE_INPUT",
       sourceVsTargetRenderedFidelity: "NOT_EVALUATED",
       productionTransferMotionConsistency: "MEASURED_WITH_PRODUCTION_RETARGET_AND_STUDIO_FK; NOT_INDEPENDENT_FIDELITY_PROOF",
       independentEndEffectorAndSkinSurfaceFidelity: "NOT_EVALUATED",
