@@ -444,7 +444,8 @@ try {
           residualSampleCount:residualSamples.length,
           skinnedSurfaceSampleCount:skinnedSourceSamples.length,
         },
-        sampledResiduals:residualSamples,
+        // Keep only distributions and worst-joint evidence in the report.
+        // Raw samples remain transient and are not redundantly serialized.
         residualSummary:summarizeKevinRetargetSamples(residualSamples),
         restMotionDecomposition:summarizeKevinRestMotionDecomposition(restMotionDecompositionSamples),
         sourceTrackAudit:input.trackAudit,
