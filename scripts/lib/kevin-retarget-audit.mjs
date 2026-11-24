@@ -187,7 +187,9 @@ export function buildKevinJointCorrespondenceReport({
     let targetParentHelperPath = [];
     let targetBoneLength = 0;
     let nearestMappedTargetAncestorId = null;
-    while (targetCursor.parentId) {
+    // Only traverse target-only helpers when the source has a mapped parent.
+    // Otherwise a target root is not a helper substitute for an unmapped source root.
+    if (sourceParentTargetId) while (targetCursor.parentId) {
       const parent = targetById.get(targetCursor.parentId);
       if (!parent) break;
       targetBoneLength += distance3(targetCursor.restWorldPosition, parent.restWorldPosition);
