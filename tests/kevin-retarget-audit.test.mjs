@@ -3,6 +3,7 @@ import {
   buildKevinJointCorrespondenceReport,
   inspectKevinAnimationTracks,
   measureKevinRetargetSample,
+  measureKevinRestMotionDecomposition,
   summarizeKevinRetargetSamples,
 } from "../scripts/lib/kevin-retarget-audit.mjs";
 import {
@@ -17,7 +18,15 @@ const joint = (id, parentId, restWorldPosition,
   shaftWorld = [0, 1, 0], secondaryWorld = [0, 0, 1]) => ({
   id, parentId, restWorldPosition, restWorldRotation: identity,
   shaftWorld, secondaryWorld,
+});
+const rig = (sha, joints) => ({
+  schemaVersion: 1,
+  identitySha256: identityHash(sha),
+  coordinates: "trilok-y-up-z-forward-meters",
+  joints,
+});
 
+describe("Kevin rest-motion decomposition", () => {
   it("separates rest-pose offsets from independently measured animated motion", () => {
     const sourceRest = [
       { name: "B-root", parent: null, position: [0, 0, 0], rotation: identity },
@@ -109,12 +118,6 @@ const joint = (id, parentId, restWorldPosition,
     expect(pelvisBroken.pelvisRootTranslationMotionResidualMeters).toBeGreaterThan(0.09);
   });
 
-});
-const rig = (sha, joints) => ({
-  schemaVersion: 1,
-  identitySha256: identityHash(sha),
-  coordinates: "trilok-y-up-z-forward-meters",
-  joints,
 });
 
 describe("Kevin retarget audit instrumentation", () => {
