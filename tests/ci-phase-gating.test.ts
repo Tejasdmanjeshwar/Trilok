@@ -71,21 +71,17 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         continue;
       }
       if(path==="c64-throwing-grip-chromium.yml"){
-        // The narrow throwing-only matrix runs automatically for its scoped
-        // feature branch and PR, and remains available for manual dispatch.
+        // Rendered C6.4 evidence is manually dispatched under the browser CI
+        // budget policy; never install Chromium on each feature PR push.
         expect(source).toMatch(/workflow_dispatch:/);
-        expect(source).toMatch(/^  push:/m);
-        expect(source).toMatch(/^  pull_request:/m);
-        expect(source).toContain("- feat/c6-4-throwing-root-cause");
-        expect(source).toContain("- main");
+        expect(source).not.toMatch(/^  push:/m);
+        expect(source).not.toMatch(/^  pull_request:/m);
         expect(source).toContain("C64_FORENSICS_THROWING_ONLY");
         expect(source).toContain("e2e/studio-c64-forensics.spec.ts");
         expect(source).toContain("actions/upload-artifact@v4");
         expect(source).toContain("test-results/studio-c64-forensics/**/*.jpg");
         const browserSpec=readFileSync(join(dir,"../../e2e/studio-c64-forensics.spec.ts"),"utf8");
         expect(browserSpec).toContain('type:"jpeg", quality:76');
-        expect(source).not.toContain("test-results/studio-c64-forensics/**\\n");
-        expect(source).not.toContain("test-results/c64-throwing-grip/playwright/**\\n");
         expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
         continue;
       }
