@@ -143,7 +143,7 @@ export function measureKevinIndependentFidelity({
     while (parent && !targetToSource.has(parent))
       parent = targetNodes.get(parent)?.parentId ?? null;
     let segmentLengthRatioResidual = null;
-    let segmentDirectionResidualRadians = null;
+    let segmentDirectionMotionMagnitudeResidualRadians = null;
     if (parent) {
       const sourceParentId = targetToSource.get(parent);
       const sourceParentNow = sourceNow.get(sourceParentId);
@@ -159,18 +159,23 @@ export function measureKevinIndependentFidelity({
           const sourceRatio = sourceCurrentLength / sourceRestLength;
           const targetRatio = targetCurrentLength / targetRestLength;
           segmentLengthRatioResidual = Math.abs(sourceRatio - targetRatio);
+          const sourceRestDirection = subtract(sourceRestJoint.position, sourceParentRest.position);
+          const targetRestDirection = subtract(targetRestJoint.worldPosition, targetParentRest.worldPosition);
           const sourceDirection = subtract(source.position, sourceParentNow.position);
           const targetDirection = subtract(target.position, targetParentNow.position);
-          const sourceDirectionLength = length(sourceDirection);
-          const targetDirectionLength = length(targetDirection);
-          if (sourceDirectionLength > EPSILON && targetDirectionLength > EPSILON) {
+          const directionAngle = (a, b) => {
+            const aLength = length(a), bLength = length(b);
+            if (aLength < EPSILON || bLength < EPSILON) return null;
             const cosine = Math.max(-1, Math.min(1,
-              (sourceDirection[0] * targetDirection[0] +
-               sourceDirection[1] * targetDirection[1] +
-               sourceDirection[2] * targetDirection[2]) /
-              (sourceDirectionLength * targetDirectionLength)));
-            segmentDirectionResidualRadians = Math.acos(cosine);
-          }
+              (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) /
+              (aLength * bLength)));
+            return Math.acos(cosine);
+          };
+          const sourceDirectionMotion = directionAngle(sourceRestDirection, sourceDirection);
+          const targetDirectionMotion = directionAngle(targetRestDirection, targetDirection);
+          if (sourceDirectionMotion !== null && targetDirectionMotion !== null)
+            segmentDirectionMotionMagnitudeResidualRadians =
+              Math.abs(sourceDirectionMotion - targetDirectionMotion);
         }
       }
     }
@@ -203,7 +208,7 @@ export function summarizeKevinIndependentFidelity(samples) {
     "endpointResidualMetersAtTargetScale",
     "angularResidualDegrees",
     "segmentLengthRatioResidual",
-    "segmentDirectionResidualDegrees",
+    "segmentDirectionMotionMagnitudeResidualDegrees",
   ];
   const summarize = values => {
     const sorted = [...values].filter(Number.isFinite).sort((a, b) => a - b);
