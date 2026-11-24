@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { resolve, dirname } from "node:path";
 import {
   buildKevinSourceFamilyManifest,
   normalizeKevinArchivePath,
@@ -45,6 +48,12 @@ function fixture() {
 }
 
 describe("Kevin source-family archive manifest", () => {
+  it("keeps the private FBX audit entrypoint syntactically valid", () => {
+    const testDir = dirname(fileURLToPath(import.meta.url));
+    execFileSync(process.execPath, ["--check",
+      resolve(testDir, "../scripts/audit-kevin-five-pack-retarget.mjs")]);
+  });
+
   it("deduplicates 514 sexed paths into 399 unique clips and four model families", () => {
     const report = buildKevinSourceFamilyManifest(fixture(), specs);
     expect(report.totals).toEqual({
