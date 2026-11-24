@@ -851,7 +851,8 @@ its screenshots are reviewed.
 Do not make every Chromium workflow manual-only. Keep two execution levels:
 
 - **Short lifecycle smoke:** automatically run the throwing-only C6.4 browser matrix
-  for scoped changes on the feature branch and relevant PRs. It uses the default
+  for scoped pull-request changes targeting main (the push trigger is intentionally
+  omitted to avoid running the same smoke twice for a PR commit). It uses the default
   morphology only (five throwing clips, five temporal samples each), retains
   screenshots/metrics on failure, and should complete within the bounded
   45-minute job timeout. This is routine integration feedback, not phase sign-off.
