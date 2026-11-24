@@ -79,9 +79,24 @@ export function inspectKevinAnimationTracks(clip) {
       componentMax[component] = Math.max(componentMax[component], value);
     }
     const duplicateTimes = [];
+    const duplicateKeySamples = [];
     const nonMonotonicTimes = [];
     for (let i = 1; i < times.length; i++) {
-      if (times[i] === times[i - 1]) duplicateTimes.push(times[i]);
+      if (times[i] === times[i - 1]) {
+        duplicateTimes.push(times[i]);
+        const previous = values.slice((i - 1) * valueSize, i * valueSize);
+        const current = values.slice(i * valueSize, (i + 1) * valueSize);
+        let valueDelta = 0;
+        if (channel === "quaternion" && valueSize === 4) {
+          const a = previous, b = current;
+          const dot = Math.min(1, Math.abs(a.reduce((sum, v, j) => sum + v * b[j], 0)));
+          valueDelta = 2 * Math.acos(dot);
+        } else {
+          valueDelta = Math.max(0, ...previous.map((v, j) => Math.abs(v - current[j])));
+        }
+        duplicateKeySamples.push({ index: i, timeSeconds: times[i],
+          previousValue: previous, currentValue: current, valueDelta });
+      }
       if (times[i] < times[i - 1]) nonMonotonicTimes.push(i);
     }
     let maximumAdjacentQuaternionDegrees = null;
@@ -135,6 +150,7 @@ export function inspectKevinAnimationTracks(clip) {
       startTimeSeconds: times.length ? times[0] : null,
       endTimeSeconds: times.length ? times[times.length - 1] : null,
       duplicateTimeCount: duplicateTimes.length,
+      duplicateKeySamples,
       nonMonotonicTimeCount: nonMonotonicTimes.length,
       finiteValues,
       componentMin: componentMin.map(v => Number.isFinite(v) ? v : null),
