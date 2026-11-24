@@ -420,6 +420,7 @@ try {
             duplicateTimeCount: track.duplicateTimeCount,
             duplicateKeySamples: track.duplicateKeySamples,
             nonMonotonicTimeCount: track.nonMonotonicTimeCount,
+            nonMonotonicKeySamples: track.nonMonotonicKeySamples,
             finiteValues: track.finiteValues,
             startTimeSeconds: track.startTimeSeconds, endTimeSeconds: track.endTimeSeconds,
           })) }));
