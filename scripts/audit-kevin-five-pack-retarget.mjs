@@ -545,9 +545,9 @@ try {
         targetCurrent,
         sourceRest: rest,
         targetRest: targetRestSamples.map(joint => ({
-          targetJointId: joint.targetJointId,
-          worldPosition: joint.worldPosition,
-          worldRotation: joint.worldRotation,
+          targetJointId: joint.id,
+          worldPosition: joint.restWorldPosition,
+          worldRotation: joint.restWorldRotation,
         })),
         mappings: family.mappings,
         targetHierarchy: graph.joints,
