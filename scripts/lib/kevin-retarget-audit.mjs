@@ -378,89 +378,125 @@ function scale3(v, s) { return [v[0]*s, v[1]*s, v[2]*s]; }
  * anatomical frame; it never predicts a target pose with the production
  * retargetWorldPose equation.
  */
+function buildRetargetedTargetRestPose(targetRest, mappings, profile) {
+  const byId = new Map(targetRest.map(joint => [joint.id, joint]));
+  const targetToSource = new Map(mappings.map(mapping => [mapping.targetId, mapping.sourceId]));
+  const calibrations = new Map((profile?.calibrations ?? [])
+    .map(entry => [entry.targetId, entry]));
+  const result = new Map();
+  const pending = new Set(byId.keys());
+  while (pending.size) {
+    let progressed = false;
+    for (const id of [...pending]) {
+      const joint = byId.get(id);
+      const parent = joint.parentId ? byId.get(joint.parentId) : null;
+      if (joint.parentId && !parent) throw new Error("Target rest pose has missing parent " + joint.parentId);
+      if (parent && !result.has(parent.id)) continue;
+      let position = joint.restWorldPosition;
+      let rotation = joint.restWorldRotation;
+      if (parent) {
+        const parentRetargeted = result.get(parent.id);
+        const parentRestInverse = inverseQuat(parent.restWorldRotation);
+        const localPosition = rotateVectorByQuaternion(
+          subtract3(joint.restWorldPosition, parent.restWorldPosition), parentRestInverse);
+        const localRotation = multiplyQuat(parentRestInverse, joint.restWorldRotation);
+        position = add3(parentRetargeted.position,
+          rotateVectorByQuaternion(localPosition, parentRetargeted.rotation));
+        rotation = multiplyQuat(parentRetargeted.rotation, localRotation);
+      }
+      const frame = calibrations.get(id);
+      if (frame) {
+        rotation = multiplyQuat(
+          multiplyQuat(frame.sourceAnatomicalFrameWorld,
+            inverseQuat(frame.targetAnatomicalFrameWorld)),
+          joint.restWorldRotation);
+      } else if (targetToSource.has(id)) {
+        throw new Error("Target rest pose is missing retarget calibration " + id);
+      }
+      result.set(id, {
+        position: position.slice(),
+        rotation: normalizeQuat(rotation),
+      });
+      pending.delete(id);
+      progressed = true;
+    }
+    if (!progressed) throw new Error("Target rest pose hierarchy is cyclic or disconnected");
+  }
+  return result;
+}
+
+/**
+ * Independent motion decomposition. The target reference is its retargeted
+ * source-rest pose, not the unretargeted graph bind pose; this prevents static
+ * anatomical-axis corrections from being misreported as animated error.
+ */
 export function measureKevinRestMotionDecomposition({
   timeSeconds, sourceCurrent, targetCurrent, sourceRest, targetRest,
-  sourceFrameJoints, mappings, profile,
+  mappings, profile,
 }) {
   const sourceNow = new Map(sourceCurrent.map(joint => [joint.id, joint]));
   const targetNow = new Map(targetCurrent.map(joint => [joint.id, joint]));
   const sourceBind = new Map(sourceRest.map(joint => [joint.name, joint]));
   const targetBind = new Map(targetRest.map(joint => [joint.id, joint]));
-  const sourceFrames = new Map(sourceFrameJoints.map(joint => [joint.id, joint]));
   const targetToSource = new Map(mappings.map(mapping => [mapping.targetId, mapping.sourceId]));
-  const calibration = new Map((profile?.calibrations ?? [])
-    .map(entry => [entry.targetId, entry]));
+  const targetRetargetedRest = buildRetargetedTargetRestPose(targetRest, mappings, profile);
   const pelvisMapping = mappings.find(mapping => mapping.sourceId === "B-hips");
   if (!pelvisMapping) throw new Error("Kevin decomposition requires mapped B-hips");
   const sourcePelvisBind = sourceBind.get("B-hips");
   const sourcePelvisNow = sourceNow.get("B-hips");
-  const targetPelvisBind = targetBind.get(pelvisMapping.targetId);
   const targetPelvisNow = targetNow.get(pelvisMapping.targetId);
-  if (!sourcePelvisBind || !sourcePelvisNow || !targetPelvisBind || !targetPelvisNow)
+  const targetPelvisRetargetedRest = targetRetargetedRest.get(pelvisMapping.targetId);
+  if (!sourcePelvisBind || !sourcePelvisNow || !targetPelvisNow || !targetPelvisRetargetedRest)
     throw new Error("Kevin decomposition is missing pelvis pose data");
-  const sourceToPelvis = inverseQuat(sourcePelvisBind.rotation);
-  const targetToPelvis = inverseQuat(targetPelvisBind.restWorldRotation);
+
   const sourcePelvisDelta = subtract3(sourcePelvisNow.position, sourcePelvisBind.position);
-  const targetPelvisDelta = subtract3(targetPelvisNow.position, targetPelvisBind.restWorldPosition);
-  const pelvisRootTranslationMotionResidualMeters = distance3(
-    rotateVectorByQuaternion(sourcePelvisDelta, sourceToPelvis),
-    rotateVectorByQuaternion(targetPelvisDelta, targetToPelvis),
-  );
+  const targetPelvisDelta = subtract3(targetPelvisNow.position, targetPelvisRetargetedRest.position);
+  const pelvisRootTranslationMotionResidualMeters = distance3(sourcePelvisDelta, targetPelvisDelta);
+
   const joints = mappings.map(mapping => {
     const s = sourceNow.get(mapping.sourceId), t = targetNow.get(mapping.targetId);
     const sr = sourceBind.get(mapping.sourceId), tr = targetBind.get(mapping.targetId);
-    const frame = calibration.get(mapping.targetId);
-    const sourceFrame = sourceFrames.get(mapping.sourceId);
-    if (!s || !t || !sr || !tr || !frame || !sourceFrame)
-      throw new Error("Kevin decomposition is missing mapped frame/pose " + mapping.sourceId);
+    const targetRestPose = targetRetargetedRest.get(mapping.targetId);
+    if (!s || !t || !sr || !tr || !targetRestPose)
+      throw new Error("Kevin decomposition is missing mapped pose " + mapping.sourceId);
 
-    const sourceRestRelative = rotateVectorByQuaternion(
-      subtract3(sr.position, sourcePelvisBind.position), sourceToPelvis);
-    const targetRestRelative = rotateVectorByQuaternion(
-      subtract3(tr.restWorldPosition, targetPelvisBind.restWorldPosition), targetToPelvis);
+    const sourceRestRelative = subtract3(sr.position, sourcePelvisBind.position);
+    const targetRestRelative = subtract3(
+      targetRestPose.position, targetPelvisRetargetedRest.position);
     const restPositionResidualMeters = distance3(sourceRestRelative, targetRestRelative);
 
     const sourceCurrentRelative = subtract3(s.position, sourcePelvisNow.position);
     const targetCurrentRelative = subtract3(t.position, targetPelvisNow.position);
-    const sourceRestRelativeRaw = subtract3(sr.position, sourcePelvisBind.position);
-    const targetRestRelativeRaw = subtract3(tr.restWorldPosition, targetPelvisBind.restWorldPosition);
-    const sourceMotionLocal = rotateVectorByQuaternion(
-      subtract3(sourceCurrentRelative, sourceRestRelativeRaw), sourceToPelvis);
-    const targetMotionLocal = rotateVectorByQuaternion(
-      subtract3(targetCurrentRelative, targetRestRelativeRaw), targetToPelvis);
-    const animatedPositionMotionResidualMeters = distance3(sourceMotionLocal, targetMotionLocal);
-
-    const sourceFrameRest = normalizeQuat(multiplyQuat(
-      inverseQuat(frame.sourceAnatomicalFrameWorld), sr.rotation));
-    const targetFrameRest = normalizeQuat(multiplyQuat(
-      inverseQuat(frame.targetAnatomicalFrameWorld), tr.restWorldRotation));
-    const restAnatomicalFrameResidualDegrees = quaternionAngleDegrees(sourceFrameRest, targetFrameRest);
+    const sourceMotionWorldPosition = subtract3(sourceCurrentRelative, sourceRestRelative);
+    const targetMotionWorldPosition = subtract3(targetCurrentRelative, targetRestRelative);
+    const animatedPositionMotionResidualMeters = distance3(
+      sourceMotionWorldPosition, targetMotionWorldPosition);
 
     const sourceMotionWorld = multiplyQuat(s.rotation, inverseQuat(sr.rotation));
-    const targetMotionWorld = multiplyQuat(t.rotation, inverseQuat(tr.restWorldRotation));
-    const sourceMotionAnatomical = normalizeQuat(multiplyQuat(
-      multiplyQuat(inverseQuat(frame.sourceAnatomicalFrameWorld), sourceMotionWorld),
-      frame.sourceAnatomicalFrameWorld));
-    const targetMotionAnatomical = normalizeQuat(multiplyQuat(
-      multiplyQuat(inverseQuat(frame.targetAnatomicalFrameWorld), targetMotionWorld),
-      frame.targetAnatomicalFrameWorld));
+    const targetMotionWorld = multiplyQuat(t.rotation, inverseQuat(targetRestPose.rotation));
     const animatedAngularMotionResidualDegrees = quaternionAngleDegrees(
-      sourceMotionAnatomical, targetMotionAnatomical);
+      sourceMotionWorld, targetMotionWorld);
+    const restWorldRotationResidualDegrees = quaternionAngleDegrees(
+      sr.rotation, targetRestPose.rotation);
+    const retargetRestAlignmentCorrectionDegrees = quaternionAngleDegrees(
+      tr.restWorldRotation, targetRestPose.rotation);
 
     const sourceParent = sr.parent ? sourceBind.get(sr.parent) : null;
     let targetParent = tr.parentId ? targetBind.get(tr.parentId) : null;
     while (targetParent && !targetToSource.has(targetParent.id))
       targetParent = targetParent.parentId ? targetBind.get(targetParent.parentId) : null;
+    const targetParentRestPose = targetParent
+      ? targetRetargetedRest.get(targetParent.id) : null;
     const sourceSegmentLengthMeters = sourceParent
       ? distance3(sr.position, sourceParent.position) : null;
-    const targetSegmentLengthMeters = targetParent
-      ? distance3(tr.restWorldPosition, targetParent.restWorldPosition) : null;
+    const targetSegmentLengthMeters = targetParentRestPose
+      ? distance3(targetRestPose.position, targetParentRestPose.position) : null;
     const segmentLengthRatio = sourceSegmentLengthMeters > 1e-9 && targetSegmentLengthMeters !== null
       ? targetSegmentLengthMeters / sourceSegmentLengthMeters : null;
     const sourceNormalizedMotion = sourceSegmentLengthMeters > 1e-9
-      ? scale3(sourceMotionLocal, 1 / sourceSegmentLengthMeters) : null;
+      ? scale3(sourceMotionWorldPosition, 1 / sourceSegmentLengthMeters) : null;
     const targetNormalizedMotion = targetSegmentLengthMeters > 1e-9
-      ? scale3(targetMotionLocal, 1 / targetSegmentLengthMeters) : null;
+      ? scale3(targetMotionWorldPosition, 1 / targetSegmentLengthMeters) : null;
     const normalizedAnimatedPositionMotionResidual = sourceNormalizedMotion && targetNormalizedMotion
       ? distance3(sourceNormalizedMotion, targetNormalizedMotion) : null;
 
@@ -469,18 +505,19 @@ export function measureKevinRestMotionDecomposition({
       targetId: mapping.targetId,
       region: classifyKevinRegion(mapping.sourceId),
       sourceRestWorldPosition: sr.position,
-      targetRestWorldPosition: tr.restWorldPosition,
+      targetGraphRestWorldPosition: tr.restWorldPosition,
+      targetRetargetedRestWorldPosition: targetRestPose.position,
       sourceRestWorldRotation: sr.rotation,
-      targetRestWorldRotation: tr.restWorldRotation,
-      sourceRestAnatomicalFrameWorld: frame.sourceAnatomicalFrameWorld,
-      targetRestAnatomicalFrameWorld: frame.targetAnatomicalFrameWorld,
+      targetGraphRestWorldRotation: tr.restWorldRotation,
+      targetRetargetedRestWorldRotation: targetRestPose.rotation,
       restPositionResidualMeters,
-      restAnatomicalFrameResidualDegrees,
+      restWorldRotationResidualDegrees,
+      retargetRestAlignmentCorrectionDegrees,
       sourceMotionDeltaWorld: sourceMotionWorld,
       targetMotionDeltaWorld: targetMotionWorld,
       animatedAngularMotionResidualDegrees,
-      sourcePelvisRelativeMotionMeters: sourceMotionLocal,
-      targetPelvisRelativeMotionMeters: targetMotionLocal,
+      sourcePelvisRelativeMotionMeters: sourceMotionWorldPosition,
+      targetPelvisRelativeMotionMeters: targetMotionWorldPosition,
       animatedPositionMotionResidualMeters,
       normalizedAnimatedPositionMotionResidual,
       sourceSegmentLengthMeters,
