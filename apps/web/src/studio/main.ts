@@ -179,6 +179,9 @@ host.innerHTML=String.raw`
           <label class="studio-field-label" for="studio-sword-hand">Weapon and grip</label>
           <select id="studio-sword-hand" aria-label="Reference weapon and gripping hand">
             <option value="none">None</option>
+            <optgroup label="Throwing prop diagnostic">
+              <option value="throwing-right">Right-hand spear (source frame proxy)</option>
+            </optgroup>
             <optgroup label="One-handed sword">
               <option value="right">Right hand</option>
               <option value="left">Left hand</option>
@@ -443,7 +446,7 @@ swordSelect.addEventListener("change",()=>{
   const hand=swordSelect.value as EquipmentChoice;
   if(!["none","left","right","longsword-left","longsword-right",
     "staff-left","staff-right","sword-shield-left","sword-shield-right",
-    "bow-left","bow-right"].includes(hand))return;
+    "bow-left","bow-right","throwing-right"].includes(hand))return;
   viewport.setEquipment(hand);
   swordFocus.disabled=hand==="none";
   const dual=isSwordShieldEquipment(hand);
