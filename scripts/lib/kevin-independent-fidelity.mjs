@@ -65,10 +65,10 @@ function mapById(values, idOf, label) {
   }
   return map;
 }
-function torsoHeight(rest, pelvisId, neckId, label) {
+function torsoHeight(rest, pelvisId, neckId, label, positionField = "position") {
   const pelvis = rest.get(pelvisId), neck = rest.get(neckId);
   if (!pelvis || !neck) throw new Error("Independent fidelity: missing " + label + " torso landmarks");
-  const height = distance(pelvis.position, neck.position);
+  const height = distance(pelvis[positionField], neck[positionField]);
   if (!Number.isFinite(height) || height < 0.2)
     throw new Error("Independent fidelity: invalid " + label + " torso height");
   return height;
@@ -99,7 +99,7 @@ export function measureKevinIndependentFidelity({
   const targetBind = mapById(targetRest, value => value.targetJointId, "target rest joint");
   const targetNodes = mapById(targetHierarchy, value => value.id, "target hierarchy joint");
   const sourceHeight = torsoHeight(sourceBind, sourcePelvisId, sourceNeckId, "source");
-  const targetHeight = torsoHeight(targetBind, targetPelvisId, targetNeckId, "target");
+  const targetHeight = torsoHeight(targetBind, targetPelvisId, targetNeckId, "target", "worldPosition");
   const sourcePelvisNow = sourceNow.get(sourcePelvisId);
   const targetPelvisNow = targetNow.get(targetPelvisId);
   const sourcePelvisRest = sourceBind.get(sourcePelvisId);
