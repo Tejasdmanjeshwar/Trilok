@@ -42,15 +42,21 @@ export const kevinQuat4=q=>[q.x,q.y,q.z,q.w];
 export function normalizeKevinFBXScene(scene, {expectedBoneCount=56,validateLandmarks=true}={}) {
   if(!scene?.isGroup)
     throw Error("Unexpected FBXLoader scene root; expected Group");
-  // Preserve the FBX-authored root/model transform. Pre-multiply the one
-  // source-to-engine coordinate transform instead of overwriting scene.rotation:
-  // some archived clips carry an authored +90-degree root transform while
-  // others are identity. Replacing that transform destroys bind correspondence.
-  scene.updateMatrix();
-  const sourceToEngine = new THREE.Matrix4()
-    .makeRotationX(-Math.PI/2)
-    .scale(new THREE.Vector3(.01,.01,.01)); // centimeters -> C1 meters, Z-up -> Y-up.
-  scene.applyMatrix4(sourceToEngine);
+  // Keep coordinate conversion OUTSIDE the animated FBX root. Some source
+  // clips animate the root Group itself; placing conversion on that Group lets
+  // AnimationMixer overwrite it and silently reintroduces centimeter/Z-up data.
+  // The wrapper preserves the authored root transform and remains untouched by
+  // FBX tracks. Family bind alignment is composed onto this same wrapper.
+  if (scene.userData.kevinSourceFrameApplied)
+    throw Error("Kevin FBX source coordinate frame was applied more than once");
+  const sourceFrame = new THREE.Group();
+  sourceFrame.name = "__KevinSourceToEngine";
+  sourceFrame.rotation.set(-Math.PI/2,0,0);
+  sourceFrame.scale.setScalar(.01); // centimeters -> C1 meters, Z-up -> Y-up.
+  scene.parent?.remove(scene);
+  sourceFrame.add(scene);
+  scene.userData.kevinSourceFrameApplied = true;
+  sourceFrame.updateMatrixWorld(true);
   scene.updateMatrixWorld(true);
   const byName=indexKevinBones(scene,expectedBoneCount);
   if(validateLandmarks) {
