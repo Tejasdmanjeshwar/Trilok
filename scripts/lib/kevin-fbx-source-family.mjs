@@ -68,9 +68,9 @@ function maxDifference(a,b) {
   return Math.max(...a.elements.map((n,i)=>Math.abs(n-b.elements[i])));
 }
 
-/** The separately supplied male source mesh has 52 real clusters.
+/** Validate one sex/model-family source mesh against its matching animation rig.
  * Source model has 55 bones: B-spineProxy is an animation-only control.
- * Check actual skin inverse binds and rest agreement before calibration.
+ * Skin-cluster count is measured per model; it is not assumed across variants.
  */
 export function verifyKevinModelBind(modelScene, modelBones, animatedBones, { compareNames = null } = {}) {
   const absent=[...animatedBones.keys()].filter(name=>!modelBones.has(name));
