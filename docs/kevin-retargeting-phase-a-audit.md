@@ -60,6 +60,66 @@ The C6.4 baker writes a 49-track rotation-only canonical clip for each candidate
 - **Rendered source-versus-target coverage:** not established for every clip and every required timestamp/morphology.
 - **Authoritative complete count:** still requires regenerating a single deduplicated inventory from all current manifests and the original archive manifests. Do not add family totals blindly.
 
+
+## 2.4 Recovered five-pack source archive structural audit (2026-11-24)
+
+The five original owner-supplied ZIPs were recovered from the project Library,
+materialized read-only for this audit, and SHA-256 verified against the C6.4
+source catalog where that catalog contains the archive identity. The original
+archives remain outside the repository and are not included in this report.
+
+| Original male source pack | Archive SHA-256 | Male FBX files | FBX version |
+|---|---|---:|---:|
+| Human Basic Motions FREE | `063d5e1822f85549d14035ef342b1feae45bac37962499a8b478c7eb997200cd` | 58 | 7700 |
+| Human Melee Animations FREE | `bcd47d323e40419d4dda188d51bd5d91021e6ca42d8dc0c30f1e5053401244f5` | 40 | 7700 |
+| Human Archer Animations FREE | `87565026f3a3b0aa8aeaadbcc155533ee58d927f5c443a6b2a11f396a461c904` | 67 | 7300 |
+| Human Spellcasting Animations FREE | `974918920b0276f94e0c750fde5aeb8ea2aca2e2051a77f553289f85d8770a95` | 42 | 7300 |
+| Human Throwing Animations FREE | `0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf` | 50 | 7300 |
+| **Total** | | **257** | **7700 / 7300** |
+
+A binary FBX structural parser was run against every male animation entry in
+all five ZIPs. It checked the FBX header/version, enumerated all model nodes
+of type `LimbNode`, reconstructed the `OO` parent links, and inventoried
+model-bound animation curve connections. Findings:
+
+- All **257/257** files parsed as binary FBX and had the pack's expected version.
+- All **257/257** animation files contained **56 named limb nodes**.
+- Every clip within each pack had the same 56-node name set and identical
+  parent hierarchy; no per-clip skeleton topology outlier was found.
+- Within each pack, the local rest-property signatures were identical across
+  every clip.
+- Across 7300 packs (Archer, Spellcasting, Throwing), the sampled local rest
+  properties matched exactly. Across 7700 packs (Basic Motions, Melee), they
+  matched to the serialized binary floating-point precision.
+- The 7300 versus 7700 root representation differs: the 7300 FBXLoader scene
+  has a +90° X wrapper that the existing source adapter removes; the 7700
+  family has an explicit +90° X rotation on `B-root` after its scene-level
+  -90° X normalization. The existing C6.4 source adapter accounts for these
+  distinct representations. This is a family-level transform contract, not
+  permission to apply a per-clip rotation.
+- The five archives contain **257 file paths but 200 unique FBX byte hashes**:
+  41 SHA groups are duplicated across packs, accounting for 57 repeated
+  archive entries. Future cross-pack inventories/bakes must deduplicate by
+  source-file SHA, not by filename or pack count.
+
+**Evidence boundary:** this is a binary-structure and source-identity audit,
+not a Three.js FBXLoader evaluation, source-to-target retarget measurement,
+or visual acceptance. It does not yet validate FBX pre/post-rotation
+evaluation, interpolation behavior, all animated channel semantics, source
+skin deformation, target surface correspondence, or the 49-joint residuals.
+The 257 clips must not be described as retargeted or accepted on the basis of
+this structural pass.
+
+### Implication for the full retarget audit
+
+The previously recorded 58-file Basic Motion audit is only one family. The
+recovered five-pack source set is 257 files / 200 unique FBX assets. The
+existing 23 C6.4 candidate list is a selected holding/preparation subset, not
+a complete source library. The next source-vs-target harness must consume the
+deduplicated 200-file identity set, retain each clip's source pack/version,
+use the correct 7300 or 7700 scene normalization, and explicitly report
+unmapped/helper nodes and every omitted TRS channel.
+
 ## 3. Skeleton and anatomical correspondence
 
 ### 3.1 Current mapping
