@@ -5,8 +5,8 @@ import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
 import {scoreThrowingGripContact,isThrowingGripContactAccepted} from
   "../apps/web/src/studio/StudioThrowingGripFit";
-import {contactDistanceInObjectSpace,retargetAttachmentLocalRotation,
-  transformContactRayDirection} from
+import {contactDistanceInObjectSpace,retargetAttachmentGeometryRotation,
+  retargetAttachmentLocalRotation,transformContactRayDirection} from
   "../apps/web/src/studio/StudioThrowHoldPreview";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
   getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand} from
@@ -152,29 +152,44 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(C64_THROWING_PROP_REFERENCE.spear.longitudinalExtentMeters).toBeCloseTo(1.658609,5);
     expect(C64_THROWING_PROP_REFERENCE.spear.runtimeLongitudinalAxis).toBe("source-model-node-transform-then-source-to-target-basis");
   });
-  it("conjugates the complete javelin scene/model transform into the helper basis",()=>{
+  it("maps Kevin's source shaft and palm-width axis through the retarget basis",()=>{
     const source=C64_THROWING_SOURCE_ATTACHMENT;
     const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
     const targetRest=new THREE.Quaternion(...source.targetHandRestWorldQuaternion);
     const frameConversion=new THREE.Quaternion(...source.frameConversion);
     const sourceToTarget=targetRest.clone().invert()
       .multiply(frameConversion).multiply(sourceRest).normalize();
+    const helper=new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      ...source.rotationEulerDegrees.map(THREE.MathUtils.degToRad) as
+        [number,number,number],source.rotationOrder));
+    const sourceAxis=new THREE.Vector3(0,1,0);
+    const sourceShaft=sourceAxis.clone().applyQuaternion(helper).normalize();
+    const sourcePalmWidth=new THREE.Vector3(...source.sourcePalmWidthAxisHandLocal).normalize();
+    const sourceAxisError=Math.acos(Math.min(1,Math.abs(sourceShaft.dot(sourcePalmWidth))));
+    expect(sourceAxisError).toBeLessThan(THREE.MathUtils.degToRad(5));
+
     const sceneConversion=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(-Math.PI/2,0,0,"XYZ"));
     const sourceModelRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(Math.PI/2,0,0,"XYZ"));
     const sourcePropLocal=sceneConversion.clone().multiply(sourceModelRotation).normalize();
-    const targetModelRotation=retargetAttachmentLocalRotation(
-      sourceToTarget,sourcePropLocal);
-    const shaft=new THREE.Vector3(0,1,0);
-    const actual=shaft.clone().applyQuaternion(targetModelRotation).normalize();
-    // The source scene-axis and Model-node rotations cancel. Once converted
-    // as a local operator, they must not apply the wrist basis a second time.
     expect(sourcePropLocal.angleTo(new THREE.Quaternion())).toBeLessThan(1e-10);
-    expect(targetModelRotation.angleTo(new THREE.Quaternion())).toBeLessThan(1e-10);
-    expect(actual.distanceTo(shaft)).toBeLessThan(1e-10);
-    const incorrect=sourceToTarget.clone().multiply(sourcePropLocal).normalize();
-    expect(shaft.clone().applyQuaternion(incorrect).distanceTo(actual)).toBeGreaterThan(0.5);
+
+    const targetHelper=retargetAttachmentLocalRotation(sourceToTarget,helper);
+    const targetGeometry=retargetAttachmentGeometryRotation(sourceToTarget,sourcePropLocal);
+    const actual=sourceAxis.clone().applyQuaternion(targetGeometry)
+      .applyQuaternion(targetHelper).normalize();
+    const expected=sourceShaft.clone().applyQuaternion(sourceToTarget).normalize();
+    expect(actual.distanceTo(expected)).toBeLessThan(1e-10);
+    const targetPalmWidth=sourcePalmWidth.clone().applyQuaternion(sourceToTarget).normalize();
+    const targetAxisError=Math.acos(Math.min(1,Math.abs(actual.dot(targetPalmWidth))));
+    expect(targetAxisError).toBeLessThan(THREE.MathUtils.degToRad(5));
+
+    // The previous identity geometry frame was ~57.6 degrees off after
+    // conjugating the helper, despite the helper transform test passing.
+    const incorrect=sourceAxis.clone().applyQuaternion(targetHelper).normalize();
+    const regressionAngle=Math.acos(Math.min(1,Math.abs(actual.dot(incorrect))));
+    expect(regressionAngle).toBeGreaterThan(THREE.MathUtils.degToRad(50));
   });
   it("retains the original FBX helper transform and its exact source provenance",()=>{
     expect(C64_THROWING_SOURCE_ATTACHMENT.sourceNode).toBe("B-handProp.R");
@@ -182,9 +197,8 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(C64_THROWING_SOURCE_ATTACHMENT.sourceArchiveSha256).toBe(audit.archiveSha256);
     expect(C64_THROWING_SOURCE_ATTACHMENT.translationMeters).toHaveLength(3);
     expect(C64_THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees).toHaveLength(3);
-    // Original FBX 7300 FbxNode template: RotationOrder enum 0 = XYZ.
-    // ZYX produces a materially different (~114 deg) helper rotation here.
-    expect(C64_THROWING_SOURCE_ATTACHMENT.rotationOrder).toBe("XYZ");
+    // Three.js FBXLoader maps missing FBX RotationOrder (enum 0) to ZYX.
+    expect(C64_THROWING_SOURCE_ATTACHMENT.rotationOrder).toBe("ZYX");
     const xyz=new THREE.Quaternion().setFromEuler(new THREE.Euler(
       ...C64_THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees.map(
         THREE.MathUtils.degToRad) as [number,number,number], "XYZ"));
