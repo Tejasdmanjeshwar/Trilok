@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import { resolve, dirname } from "node:path";
 import { readFile } from "node:fs/promises";
 import { patchThreeFBXLoaderSource } from "../scripts/lib/patch-three-fbx-loader.mjs";
@@ -9,6 +10,7 @@ import {
   normalizeKevinArchivePath,
 } from "../scripts/lib/kevin-source-family-audit.mjs";
 
+const require = createRequire(import.meta.url);
 const hash = n => n.toString(16).padStart(64, "0").slice(-64);
 const specs = [
   { name: "Human Archer Animations FREE.zip", sha256: hash(1), fbxCount: 142, maleCount: 67, femaleCount: 67, otherCount: 8, version7300: 136, version7700: 6, variant: "A" },
@@ -51,7 +53,7 @@ function fixture() {
 
 describe("pinned Three.js FBXLoader compatibility", () => {
   it("skips only unbound curve nodes instead of dereferencing a missing parent", async () => {
-    const loaderPath = fileURLToPath(import.meta.resolve("three/addons/loaders/FBXLoader.js"));
+    const loaderPath = require.resolve("three/addons/loaders/FBXLoader.js");
     const source = await readFile(loaderPath, "utf8");
     const patched = patchThreeFBXLoaderSource(source);
     expect(patched).toContain("modelConnection?.parents.find");
