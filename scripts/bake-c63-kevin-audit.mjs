@@ -23,6 +23,7 @@ import {
   inspectKevinAnimationTracks,
   measureKevinRetargetSample,
   measureKevinRestMotionDecomposition,
+  summarizeKevinRestMotionDecomposition,
   summarizeKevinRetargetSamples,
 } from "./lib/kevin-retarget-audit.mjs";
 
@@ -445,7 +446,7 @@ try {
         },
         sampledResiduals:residualSamples,
         residualSummary:summarizeKevinRetargetSamples(residualSamples),
-        restMotionDecomposition:restMotionDecompositionSamples,
+        restMotionDecomposition:summarizeKevinRestMotionDecomposition(restMotionDecompositionSamples),
         sourceTrackAudit:input.trackAudit,
         sampledRealMakeHumanSkin:skinnedSourceSamples,
         firstToLastPoseAngularDisplacementDegrees:Math.max(...seams.map(s=>s.seamDegrees)),
