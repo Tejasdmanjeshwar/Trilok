@@ -10,8 +10,14 @@ const sourceRest = [
   { name: "B-neck", position: [0, 1, 0], rotation: identity },
 ];
 const targetRest = [
-  { targetJointId: "pelvis", worldPosition: [0, 0, 0], worldRotation: identity },
-  { targetJointId: "neck", worldPosition: [0, 1, 0], worldRotation: identity },
+  { targetJointId: "pelvis", worldPosition: [0, 0, 0], worldRotation: identity,
+    shaftWorld: [0, 1, 0], secondaryWorld: [0, 0, 1] },
+  { targetJointId: "neck", worldPosition: [0, 1, 0], worldRotation: identity,
+    shaftWorld: [0, 1, 0], secondaryWorld: [0, 0, 1] },
+];
+const sourceRestFrames = [
+  { sourceId: "B-hips", shaftWorld: [0, 1, 0], secondaryWorld: [0, 0, 1] },
+  { sourceId: "B-neck", shaftWorld: [0, 1, 0], secondaryWorld: [0, 0, 1] },
 ];
 const mappings = [
   { sourceId: "B-hips", targetId: "pelvis" },
@@ -38,7 +44,7 @@ describe("independent Kevin source/target fidelity oracle", () => {
     const sample = measureKevinIndependentFidelity({
       timeSeconds: 0.5, ...current,
       sourceReference: current.sourceCurrent, targetReference: current.targetCurrent,
-      sourceRest, targetRest, mappings, targetHierarchy: hierarchy,
+      sourceRest, targetRest, sourceRestFrames, mappings, targetHierarchy: hierarchy,
     });
     expect(sample.pelvisTranslationResidualMetersAtTargetScale).toBe(0);
     expect(sample.joints[1].normalizedEndpointResidual).toBe(0);
@@ -53,7 +59,7 @@ describe("independent Kevin source/target fidelity oracle", () => {
     const sample = measureKevinIndependentFidelity({
       timeSeconds: 0.75, ...current,
       sourceReference: reference.sourceCurrent, targetReference: reference.targetCurrent,
-      sourceRest, targetRest, mappings, targetHierarchy: hierarchy,
+      sourceRest, targetRest, sourceRestFrames, mappings, targetHierarchy: hierarchy,
     });
     expect(sample.joints[1].normalizedEndpointResidual).toBeGreaterThan(0.1);
     expect(sample.joints[1].angularResidualDegrees).toBeCloseTo(90, 5);
@@ -69,14 +75,14 @@ describe("independent Kevin source/target fidelity oracle", () => {
     expect(() => measureKevinIndependentFidelity({
       timeSeconds: 0, ...current,
       sourceReference: current.sourceCurrent, targetReference: current.targetCurrent,
-      sourceRest, targetRest, mappings: [{ sourceId: "missing", targetId: "neck" }],
+      sourceRest, targetRest, sourceRestFrames, mappings: [{ sourceId: "missing", targetId: "neck" }],
       targetHierarchy: hierarchy,
-    })).toThrow(/missing mapped joint/);
+    })).toThrow(/missing source anatomical frame/);
     expect(() => measureKevinIndependentFidelity({
       timeSeconds: 0, ...current,
       sourceCurrent: [...current.sourceCurrent, current.sourceCurrent[0]],
       sourceReference: current.sourceCurrent, targetReference: current.targetCurrent,
-      targetRest, sourceRest, mappings, targetHierarchy: hierarchy,
+      targetRest, sourceRest, sourceRestFrames, mappings, targetHierarchy: hierarchy,
     })).toThrow(/duplicate\/missing source current joint/);
   });
 });
