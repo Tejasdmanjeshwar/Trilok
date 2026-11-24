@@ -69,9 +69,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      KEVIN_ARCHIVES_DIR: ${{ github.workspace }}/assets
+      KEVIN_ARCHIVES_DIR: ${{ github.workspace }}/.kevin-source-assets/assets
     steps:
       - uses: actions/checkout@v4
+      # PR #141 is stacked on older feature branches; source ZIPs landed on
+      # main independently. Fetch only the pinned game-asset inputs from main.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: .kevin-source-assets
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
