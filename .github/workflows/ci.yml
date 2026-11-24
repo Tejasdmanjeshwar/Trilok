@@ -61,6 +61,59 @@ jobs:
           if-no-files-found: error
 
 
+  # The five original ZIPs are private Library inputs. They must be mounted on
+  # an isolated, repository-owned runner; never copy them into Git or artifacts.
+  kevin-five-pack-source-audit:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/kevin-five-pack-fbx-family-audit' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, trilok-private-kevin]
+    timeout-minutes: 120
+    env:
+      KEVIN_ARCHIVES_DIR: /mnt/trilok-private/kevin-archives
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify private source archive mount
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$KEVIN_ARCHIVES_DIR"
+          for archive in \
+            "Human Archer Animations FREE.zip" \
+            "Human Basic Motions FREE(1).zip" \
+            "Human Melee Animations FREE.zip" \
+            "Human Spellcasting Animations FREE.zip" \
+            "Human Throwing Animations FREE.zip"; do
+            test -s "$KEVIN_ARCHIVES_DIR/$archive"
+          done
+      - run: pnpm install --frozen-lockfile
+      - name: Fetch pinned MakeHuman anatomical rig
+        run: node scripts/fetch-makehuman-core.mjs --anatomical-rig-only
+      - name: Parse all 399 unique clips and calibrate four source families
+        run: node scripts/audit-kevin-five-pack-retarget.mjs --archives-dir "$KEVIN_ARCHIVES_DIR" --report "$RUNNER_TEMP/kevin-five-pack-retarget.json"
+      - name: Verify complete audit acceptance counts
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { readFile } from "node:fs/promises";
+          const report = JSON.parse(await readFile(process.env.RUNNER_TEMP + "/kevin-five-pack-retarget.json", "utf8"));
+          const expected = { archiveCount: 5, fbxPaths: 576, maleUniqueClips: 200, femaleUniqueClips: 199, sourceModelVariantsParsed: 4, calibratedSourceFamilies: 4 };
+          const actual = { archiveCount: report.source.archiveCount, fbxPaths: report.source.totals.fbxPaths, maleUniqueClips: report.totals.parsedMaleUniqueClips, femaleUniqueClips: report.totals.parsedFemaleUniqueClips, sourceModelVariantsParsed: report.totals.sourceModelVariantsParsed, calibratedSourceFamilies: report.totals.calibratedSourceFamilies };
+          for (const [key, value] of Object.entries(expected)) if (actual[key] !== value) throw new Error("Kevin audit " + key + ": expected " + value + ", got " + actual[key]);
+          console.log(JSON.stringify({ actual, acceptance: report.acceptance }, null, 2));
+          NODE
+      - name: Upload private numerical audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: kevin-five-pack-retarget-${{ github.sha }}
+          path: ${{ runner.temp }}/kevin-five-pack-retarget.json
+          retention-days: 14
+          if-no-files-found: error
+
+
   kevin-source-audit:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'feat/kevin-retarget-audit-instrumentation'
     runs-on: ubuntu-latest
