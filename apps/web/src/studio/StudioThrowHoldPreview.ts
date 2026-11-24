@@ -45,6 +45,20 @@ export function retargetAttachmentLocalRotation(
   return basis.clone().multiply(sourceLocalRotation)
     .multiply(basis.clone().invert()).normalize();
 }
+/** Convert a prop geometry frame that is still stored in source-local
+ * coordinates into the target wrist-local basis. Unlike an operator acting
+ * inside the helper frame (which is conjugated), the geometry frame itself
+ * is left-multiplied by the source-to-target basis. The custom runtime spear
+ * geometry uses the same local +Y axis as Human_Javelin.fbx, so omitting this
+ * conversion leaves the shaft ~57.6 degrees off the source-authored axis.
+ */
+export function retargetAttachmentGeometryRotation(
+  sourceToTarget:THREE.Quaternion,
+  sourcePropLocalRotation:THREE.Quaternion,
+):THREE.Quaternion{
+  return sourceToTarget.clone().normalize()
+    .multiply(sourcePropLocalRotation).normalize();
+}
 /** Presentation-only prop attached to the EXISTING C1 primary hand socket.
  * Its geometry is authored by Trilok; no Kevin FBX/mesh is copied here.
  * A throwing release, trajectory or gameplay hit is NEVER created in C6.4.
@@ -182,16 +196,16 @@ export class StudioThrowHoldPreview {
       new THREE.Euler(-Math.PI/2,0,0,"XYZ"));
     const sourceModelNodeRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(Math.PI/2,0,0,"XYZ"));
-    // The complete source prop-local transform must be converted as a
-    // basis-relative operator, exactly like the B-handProp.R helper. The
-    // FBX scene conversion and Model rotation cancel (+/-90 degrees about X),
-    // so the source prop's +Y shaft remains +Y in the helper's local frame.
-    // Left-multiplying sourceToTarget here (the previous implementation)
-    // applied the wrist basis a second time and rotated the shaft ~57.6
-    // degrees away from Kevin's authored hand/prop axis.
+    // FBXLoader's Z-up scene normalization (-90 degrees X) and the
+    // Human_Javelin Model-node rotation (+90 degrees X) cancel. The raw
+    // runtime geometry therefore retains the source-local +Y shaft axis.
     const sourcePropLocalRotation=sourceSceneAxisConversion.clone()
       .multiply(sourceModelNodeRotation).normalize();
-    this.modelRoot.quaternion.copy(retargetAttachmentLocalRotation(
+    // The helper transform is an operator in its own frame, so it is
+    // conjugated above. The mesh vertices, however, remain in the source prop
+    // coordinate basis; convert that geometry frame exactly once with C.
+    // Using identity here leaves the shaft 57.6 degrees off Kevin's axis.
+    this.modelRoot.quaternion.copy(retargetAttachmentGeometryRotation(
       sourceToTarget,sourcePropLocalRotation));
     const helperRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(
