@@ -48,38 +48,59 @@ function flag(name) {
 const archivesDir = flag("--archives-dir");
 const reportPath = flag("--report");
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
-function coalesceIdenticalDuplicateTrackKeys(clip, label) {
-  let removed = 0;
+function normalizeSourceTrackKeyOrder(clip, label) {
+  let reorderedKeys = 0;
+  let coalescedDuplicateKeys = 0;
   for (const track of clip.tracks) {
     const times = Array.from(track.times);
     const values = Array.from(track.values);
     const valueSize = track.getValueSize();
+    if (times.some(time => !Number.isFinite(time)) ||
+        values.some(value => !Number.isFinite(value)))
+      throw new Error("Kevin source track contains non-finite keys: " + label + " " + track.name);
+    const entries = times.map((time, index) => ({
+      time, index, value: values.slice(index * valueSize, (index + 1) * valueSize),
+    }));
+    const sorted = [...entries].sort((a, b) => a.time - b.time || a.index - b.index);
+    for (let index = 0; index < sorted.length; index++)
+      if (sorted[index].index !== index) reorderedKeys++;
+
     const nextTimes = [];
     const nextValues = [];
-    let trackRemoved = 0;
-    for (let index = 0; index < times.length; index++) {
-      const value = values.slice(index * valueSize, (index + 1) * valueSize);
-      if (nextTimes.length && times[index] === nextTimes[nextTimes.length - 1]) {
+    let trackChanged = false;
+    for (const entry of sorted) {
+      if (nextTimes.length && entry.time === nextTimes[nextTimes.length - 1]) {
         const previous = nextValues.slice(-valueSize);
-        const delta = Math.max(...value.map((component, i) =>
-          Math.abs(component - previous[i])));
-        if (delta > 1e-7)
+        let valueDelta;
+        if (track.name.endsWith(".quaternion") && valueSize === 4) {
+          const dot = Math.abs(previous.reduce((sum, component, i) =>
+            sum + component * entry.value[i], 0));
+          const previousLength = Math.hypot(...previous);
+          const currentLength = Math.hypot(...entry.value);
+          const cosine = previousLength > 0 && currentLength > 0
+            ? Math.min(1, dot / (previousLength * currentLength)) : 0;
+          valueDelta = 2 * Math.acos(cosine);
+        } else {
+          valueDelta = Math.max(0, ...entry.value.map((component, i) =>
+            Math.abs(component - previous[i])));
+        }
+        if (valueDelta > 1e-7)
           throw new Error("Kevin source has non-identical values at duplicate key time: " +
-            label + " " + track.name + " t=" + times[index] +
-            " valueDelta=" + delta);
-        removed++;
-        trackRemoved++;
+            label + " " + track.name + " t=" + entry.time +
+            " valueDelta=" + valueDelta);
+        coalescedDuplicateKeys++;
+        trackChanged = true;
         continue;
       }
-      nextTimes.push(times[index]);
-      nextValues.push(...value);
+      nextTimes.push(entry.time);
+      nextValues.push(...entry.value);
     }
-    if (trackRemoved > 0) {
+    if (trackChanged || sorted.some((entry, index) => entry.index !== index)) {
       track.times = new Float32Array(nextTimes);
       track.values = new Float32Array(nextValues);
     }
   }
-  return removed;
+  return { reorderedKeys, coalescedDuplicateKeys };
 }
 
 const expected = [
@@ -260,7 +281,7 @@ try {
     const clip = parsed.animations[0];
     if (parsed.animations.length !== 1 || !clip || !(clip.duration > 0) || !Number.isFinite(clip.duration))
       throw new Error("Expected one valid animation clip: " + record.paths[0].path);
-    const coalescedDuplicateKeys = coalesceIdenticalDuplicateTrackKeys(
+    const trackNormalization = normalizeSourceTrackKeyOrder(
       clip, record.paths[0].path,
     );
     const topology = [...byName.values()].map(bone => ({
@@ -282,7 +303,7 @@ try {
     parsedClips.set(record.sha256, {
       record, parsed, byName, clip, rest, restByName, topologyHash,
       trackAudit: inspectKevinAnimationTracks(clip),
-      coalescedDuplicateKeys,
+      trackNormalization,
     });
   }
 
@@ -512,7 +533,7 @@ try {
       sampleCount: sampleTimes.length,
       evaluatedRetargetPoseSamples: evaluatedSamples,
       trackAudit,
-      coalescedIdenticalDuplicateKeys: item.coalescedDuplicateKeys,
+      sourceTrackKeyNormalization: item.trackNormalization,
       sourceHandPropTrajectory: summarizeKevinHandPropSamples(propSamples),
       productionTransferMotionConsistency: summarizeKevinRestMotionDecomposition(motionSamples),
       restSignatureSha256: sha256(Buffer.from(JSON.stringify(rest.filter(joint =>
