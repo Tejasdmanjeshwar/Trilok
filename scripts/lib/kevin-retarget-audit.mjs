@@ -163,9 +163,10 @@ export function inspectKevinAnimationTracks(clip) {
 
 /** Compare the explicit semantic map and both bind hierarchies, without guessing offsets. */
 export function buildKevinJointCorrespondenceReport({
-  sourceBones, targetJoints, mappings, profile,
+  sourceBones, sourceFrameJoints = [], targetJoints, mappings, profile,
 }) {
   const sourceByName = new Map(sourceBones.map(joint => [joint.name, joint]));
+  const sourceFramesById = new Map(sourceFrameJoints.map(joint => [joint.id, joint]));
   const targetById = new Map(targetJoints.map(joint => [joint.id, joint]));
   const sourceToTarget = new Map(mappings.map(mapping => [mapping.sourceId, mapping.targetId]));
   const calibrationByTarget = new Map(
@@ -189,6 +190,7 @@ export function buildKevinJointCorrespondenceReport({
     const targetBoneLength = targetParent
       ? distance3(target.restWorldPosition, targetParent.restWorldPosition) : null;
     const calibration = calibrationByTarget.get(mapping.targetId);
+    const sourceFrame = sourceFramesById.get(mapping.sourceId);
     return {
       sourceId: mapping.sourceId,
       targetId: mapping.targetId,
@@ -200,13 +202,21 @@ export function buildKevinJointCorrespondenceReport({
       targetRestWorldPosition: target.restWorldPosition,
       sourceRestWorldRotation: source.rotation,
       targetRestWorldRotation: target.restWorldRotation,
+      sourceShaftWorld: sourceFrame?.shaftWorld ?? null,
+      sourceSecondaryWorld: sourceFrame?.secondaryWorld ?? null,
+      targetShaftWorld: target.shaftWorld,
+      targetSecondaryWorld: target.secondaryWorld,
       sourceBoneLengthMeters: sourceBoneLength,
       targetBoneLengthMeters: targetBoneLength,
       targetToSourceBoneLengthRatio: sourceBoneLength > 1e-9 && targetBoneLength !== null
         ? targetBoneLength / sourceBoneLength : null,
       sourceAnatomicalFrameWorld: calibration?.sourceAnatomicalFrameWorld ?? null,
       targetAnatomicalFrameWorld: calibration?.targetAnatomicalFrameWorld ?? null,
-      retargetCorrectionQuaternion: calibration?.frameConversion ?? null,
+      sourceAnatomicalTransferFrame: calibration ? {
+        sourceFrameWorld: calibration.sourceAnatomicalFrameWorld,
+        inverseTargetFrameWorld: inverseQuat(calibration.targetAnatomicalFrameWorld),
+      } : null,
+      restRelativeFrameConversionQuaternion: calibration?.frameConversion ?? null,
       mappingConfidence: parentCorrespondence === "matched" ||
         parentCorrespondence === "matched-root"
         ? "explicit-semantic-map-and-parent-match"
