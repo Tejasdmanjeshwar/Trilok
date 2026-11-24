@@ -4,7 +4,7 @@
  * Bake canonical game-integrated resources for normal runtime loading.
  *
  * node scripts/bake-c63-kevin-audit.mjs --archive "/path/Human Basic Motions FREE.zip" --all --audit-report /private/path/report.json
- * Add --write only for normal canonical asset baking; audit mode is read-only.
+ * The command is audit-only and never writes canonical animation assets.
  */
 import * as THREE from "three";
 import {FBXLoader} from "three/addons/loaders/FBXLoader.js";
@@ -40,8 +40,8 @@ const all=process.argv.includes("--all");
 const c63=process.argv.includes("--c63");
 const auditReportPath=flag("--audit-report",null);
 if(all&&c63)throw Error("Choose --all or --c63, not both");
-if(auditReportPath&&(!all||write||c63))
-  throw Error("--audit-report requires --all and cannot be combined with --write or --c63");
+if(!auditReportPath||!all||write||c63)
+  throw Error("Audit-only command requires --all --audit-report and forbids --write/--c63");
 const destination=resolve(root,flag("--output",c63?
   "assets/animations/studio-v1/kevin/c63":"assets/animations/studio-v1/kevin"));
 const referenceOnly=all||c63;
