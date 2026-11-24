@@ -116,6 +116,50 @@ describe("Kevin retarget audit instrumentation", () => {
     });
   });
 
+  it("matches mapped parent segments through target-only palm helpers", () => {
+    const sourceBones = [
+      { name: "B-root", parent: null, position: [0, 0, 0], rotation: identity },
+      { name: "B-hand", parent: "B-root", position: [0, 0, 0], rotation: identity },
+      { name: "B-finger", parent: "B-hand", position: [0, 0.1, 0], rotation: identity },
+    ];
+    const sourceRig = rig("a", sourceBones.map(value =>
+      joint(value.name, value.parent, value.position)));
+    const targetRig = rig("b", [
+      joint("root", null, [0, 0, 0]),
+      joint("wrist", "root", [0, 0, 0]),
+      joint("palm", "wrist", [0, 0.04, 0]),
+      joint("finger", "palm", [0, 0.1, 0]),
+    ]);
+    const mappings = [
+      { sourceId: "B-hand", targetId: "wrist" },
+      { sourceId: "B-finger", targetId: "finger" },
+    ];
+    const profile = createRetargetProfile(sourceRig, targetRig, mappings);
+    const report = buildKevinJointCorrespondenceReport({
+      sourceBones,
+      sourceFrameJoints: sourceRig.joints,
+      targetJoints: targetRig.joints,
+      mappings,
+      profile,
+    });
+    expect(report.parentMismatchCount).toBe(0);
+    expect(report.targetParentHelperMappingCount).toBe(1);
+    expect(report.joints[1]).toMatchObject({
+      sourceId: "B-finger",
+      targetId: "finger",
+      parentCorrespondence: "matched-through-target-helper",
+      targetParentMappedTargetId: "wrist",
+      targetParentHelperPath: ["palm"],
+      sourceBoneLengthMeters: 0.1,
+      targetBoneLengthMeters: 0.1,
+      targetDirectBoneLengthMeters: 0.06,
+      targetToSourceBoneLengthRatio: 1,
+    });
+    expect(report.targetOnlyParentHelpers).toEqual([
+      { id: "palm", usedBySourceJoints: ["B-finger"] },
+    ]);
+  });
+
   it("measures source-anatomical angular and pelvis-relative endpoint residuals", () => {
     const sourceRest = rig("a", [
       joint("B-hips", null, [0, 1, 0]),
