@@ -96,11 +96,21 @@ function parseFlags(argv) {
   return values;
 }
 
+function normalizeArchivePath(path) {
+  if (path.startsWith("Animations/") || path.startsWith("Models/")) return path;
+  for (const marker of ["/Animations/", "/Models/"]) {
+    const index = path.indexOf(marker);
+    if (index >= 0) return path.slice(index + 1);
+  }
+  return path;
+}
+
 function classifyPath(path) {
-  if (path.startsWith("Animations/Male/")) return "male";
-  if (path.startsWith("Animations/Female/")) return "female";
-  if (path.startsWith("Animations/")) return "other";
-  if (path.startsWith("Models/")) return "model-or-prop";
+  const normalized = normalizeArchivePath(path);
+  if (normalized.startsWith("Animations/Male/")) return "male";
+  if (normalized.startsWith("Animations/Female/")) return "female";
+  if (normalized.startsWith("Animations/")) return "other";
+  if (normalized.startsWith("Models/")) return "model-or-prop";
   return "other";
 }
 
@@ -140,9 +150,10 @@ export function summarizeKevinArchiveInventory(packRecords) {
     versionCounts[version] = count(file => file.version === version);
   const sourceModelHashes = { male: new Set(), female: new Set() };
   for (const file of files) {
-    if (file.path === "Models/HumanM_Model.fbx")
+    const path = normalizeArchivePath(file.path);
+    if (path === "Models/HumanM_Model.fbx")
       sourceModelHashes.male.add(file.sha256);
-    if (file.path === "Models/HumanF_Model.fbx")
+    if (path === "Models/HumanF_Model.fbx")
       sourceModelHashes.female.add(file.sha256);
   }
   return {
@@ -175,7 +186,7 @@ export function summarizeKevinArchiveInventory(packRecords) {
         "7300": pack.files.filter(file => file.version === 7300).length,
         "7700": pack.files.filter(file => file.version === 7700).length,
       },
-      modelFiles: pack.files.filter(file => file.path.startsWith("Models/"))
+      modelFiles: pack.files.filter(file => normalizeArchivePath(file.path).startsWith("Models/"))
         .map(file => ({ path: file.path, sha256: file.sha256, version: file.version })),
     })),
     duplicateByteGroups: duplicates,
@@ -237,8 +248,7 @@ async function main() {
       resolve(archivePath)], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
     const files = JSON.parse(output);
     const sexedAnimationFiles = files.filter(file =>
-      file.path.startsWith("Animations/Male/") ||
-      file.path.startsWith("Animations/Female/"));
+      ["male", "female"].includes(classifyPath(file.path)));
     const versionCounts = Object.fromEntries([7300, 7700].map(version =>
       [String(version), files.filter(file => file.version === version).length]));
     if (sexedAnimationFiles.length !== expected.animationPaths ||
