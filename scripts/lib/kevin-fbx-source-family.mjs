@@ -72,12 +72,14 @@ function maxDifference(a,b) {
  * Source model has 55 bones: B-spineProxy is an animation-only control.
  * Check actual skin inverse binds and rest agreement before calibration.
  */
-export function verifyKevinModelBind(modelScene, modelBones, animatedBones) {
+export function verifyKevinModelBind(modelScene, modelBones, animatedBones, { compareNames = null } = {}) {
   const absent=[...animatedBones.keys()].filter(name=>!modelBones.has(name));
   if(absent.length!==1||absent[0]!=="B-spineProxy" || modelBones.size!==55)
     throw Error("Kevin model/source hierarchy mismatch (expected only B-spineProxy omitted)");
   let maximumRestTranslationMeters=0,maximumRestAngleRadians=0;
+  const comparedNames = compareNames ? new Set(compareNames) : null;
   for(const [name,bone] of modelBones) {
+    if(comparedNames && !comparedNames.has(name)) continue;
     const match=animatedBones.get(name);
     if(!match)throw Error("Missing Kevin animated bone "+name);
     maximumRestTranslationMeters=Math.max(maximumRestTranslationMeters,
