@@ -194,7 +194,7 @@ try {
     const modelPath = join(extracted.get(model.pack), ...model.path.split("/"));
     const bytes = await readFile(modelPath);
     const parsed = loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "");
-    const bones = normalizeKevinFBXScene(parsed, { expectedBoneCount: 55 });
+    const bones = normalizeKevinFBXScene(parsed, { expectedBoneCount: 56 });
     const meshes = [];
     parsed.traverse(object => { if (object.isSkinnedMesh) meshes.push(object); });
     if (meshes.length !== 1)
