@@ -867,50 +867,48 @@ wait for the run/artifacts. If it does not, use the automatic scoped PR/push smo
 as immediate feedback and clearly report the dispatch limitation; never tell the
 user to run Chromium locally or claim phase acceptance from the smoke run alone.
 
-## 2026-11-24 Kevin spear helper Euler-order correction
+## 2026-11-24 Kevin source helper and prop-basis reconstruction
 
-A second direct inspection of the SHA-verified original FBX 7300 hierarchy found
-that the `B-handProp.R` model has no per-node `RotationOrder` override. The
-FBX `FbxNode` property template declares `RotationOrder` enum `0`, which is
-XYZ. The recorded helper Euler channels were previously interpreted as ZYX.
-For the source values (-0.1819033°, -2.1184199°, -85.0914001°), the XYZ and
-ZYX rotations differ by approximately **2.88°** under Three.js' Euler convention. This was a source-convention
-error, not a guessed visual offset.
+The original SHA-verified `HumanM@ThrowSpear01_R - Hold.fbx` is FBX 7300,
+Z-up, and contains the complete source skeleton, animated joint channels, and
+the `B-handProp.R` helper parented to `B-hand.R`. It does **not** contain a
+skinned character body mesh. The separate `Human_Javelin.fbx` is FBX 7700,
+Z-up, with its source mesh longitudinal axis along local +Y and a Model-node
+rotation of +90 degrees about X.
 
-The runtime attachment metadata now records XYZ and the focused regression
-asserts both the source convention and a material angular separation from the
-incorrect ZYX interpretation. The original helper parent remains
-`B-hand.R`; the source-right to C1-left retarget mapping and 3 mm rendered
-contact thresholds are unchanged. Exact-head Verify and the automatic
-default-morphology Chromium smoke are running for this correction. The
-correction is not considered visually accepted until the new rendered
-screenshots and measured contact report are inspected.
+The earlier assumption that a missing per-node `RotationOrder` means
+Three.js Euler XYZ was incorrect. Three.js FBXLoader explicitly maps FBX
+RotationOrder enum 0 to Three.js intrinsic `ZYX` (the FBX XYZ-extrinsic
+convention). The source helper channels (-0.1819033°, -2.1184199°,
+-85.0914001°) must be evaluated as ZYX. The XYZ interpretation differs by
+about 2.88 degrees. Runtime metadata and tests now use ZYX.
 
-## 2026-11-24 Kevin spear shaft-axis basis correction
+The source prop asset is normalized from FBX Z-up to Trilok Y-up at the asset
+scene boundary (-90 degrees X); that conversion cancels the prop Model-node
++90 degrees X rotation. The raw runtime spear geometry therefore retains the
+source prop's local +Y longitudinal axis.
 
-The previous "source model-node rotation through the source-to-target basis"
-composition was incomplete. It converted the Model-node rotation by
-left-multiplying the source-to-target quaternion, even though the result was
-then parented under the already-converted `B-handProp.R` helper. That mixes a
-target-space orientation with a source-local child transform.
+A second, more consequential basis error was found in the runtime attachment.
+The helper rotation is an operator expressed in the helper's source-local
+frame, so it is correctly converted by conjugation:
+`C * R_helper * inverse(C)`. The custom spear vertices themselves remain in
+the source prop-local basis, however. Their frame must be converted once:
+`C * R_prop`, not conjugated and not left as identity. With the previous
+identity geometry frame, the conjugated helper rotated the +Y shaft about
+**57.6 degrees away** from the source-authored direction. The runtime now
+uses a separate geometry-frame conversion for this reason.
 
-For the source javelin, the FBX 7700 scene-axis normalization (-90 degrees X)
-and the Model-node rotation (+90 degrees X) cancel in the prop-local frame.
-The correct complete prop-local rotation is therefore identity. Converting
-that local operator into the target wrist-local basis must use the same
-basis-conjugation rule as the helper:
-`C * R_local * inverse(C)`. It remains identity; the source-local +Y shaft
-must not be rotated by the source-to-target wrist basis a second time.
+The source FBX transform reconstruction measures the helper-driven shaft
+axis at **4.1 degrees** from the source hand's index-to-pinky palm-width axis.
+The new regression asserts this source alignment, maps both vectors through
+the exact source-to-C1 wrist basis, and rejects the prior 57.6-degree geometry
+frame error. The existing source-right to C1-left assignment remains as
+specified by the checked-in retarget profile.
 
-The old implementation instead left-multiplied the identity product by
-`C`, rotating the source +Y shaft by approximately 57.6 degrees in the
-helper-local frame. This is a direct transform-composition error and is
-independent of finger-flexion fitting. The runtime now conjugates the complete
-scene/model local rotation, and a focused regression proves both that the
-source scene/model transforms cancel and that the former composition rotates
-the shaft away from the expected axis.
-
-This is an implementation correction, **not visual acceptance**. The new
-exact-head Chromium run must be inspected for shaft-to-fist alignment and
-source-skin penetration at every captured time. Keep PR #137 draft and
-unmerged until that rendered evidence passes.
+A source-rig preview was generated from the original animated FBX hierarchy
+and the original javelin mesh. Because the archive does not include Kevin's
+skinned character mesh, the preview intentionally shows the source skeleton
+and prop rather than inventing a body mesh. This correction is not visually
+accepted until fresh Chromium captures show the spear aligned through the
+runtime fist and the rendered contact metrics pass. Keep PR #137 draft and
+unmerged until that evidence passes.
