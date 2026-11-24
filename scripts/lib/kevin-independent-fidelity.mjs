@@ -96,7 +96,16 @@ export function measureKevinIndependentFidelity({
   const sourceNow = mapById(sourceCurrent, value => value.id, "source current joint");
   const targetNow = mapById(targetCurrent, value => value.id, "target current joint");
   const sourceBind = mapById(sourceRest, value => value.name, "source rest joint");
-  const targetBind = mapById(targetRest, value => value.targetJointId, "target rest joint");
+  const normalizedTargetRest = targetRest.map(value => ({
+    ...value,
+    position: value.position ?? value.worldPosition,
+    rotation: value.rotation ?? value.worldRotation,
+  }));
+  for (const value of normalizedTargetRest) {
+    finiteVector(value.position, 3, "target rest position");
+    normalizeQuaternion(value.rotation, "target rest rotation");
+  }
+  const targetBind = mapById(normalizedTargetRest, value => value.targetJointId, "target rest joint");
   const targetNodes = mapById(targetHierarchy, value => value.id, "target hierarchy joint");
   const sourceHeight = torsoHeight(sourceBind, sourcePelvisId, sourceNeckId, "source");
   const targetHeight = torsoHeight(targetBind, targetPelvisId, targetNeckId, "target", "worldPosition");
@@ -133,7 +142,7 @@ export function measureKevinIndependentFidelity({
     const targetNormalizedMotion = scale(targetMotion, 1 / targetHeight);
     const normalizedEndpointResidual = distance(sourceNormalizedMotion, targetNormalizedMotion);
     const sourceDelta = restDelta(source.rotation, sourceRestJoint.rotation);
-    const targetDelta = restDelta(target.rotation, targetRestJoint.worldRotation);
+    const targetDelta = restDelta(target.rotation, targetRestJoint.rotation);
     const angularResidualRadians = quaternionAngle(sourceDelta, targetDelta);
 
     // Compare each segment's animated length relative to its own rest length.
@@ -152,7 +161,7 @@ export function measureKevinIndependentFidelity({
       const targetParentRest = targetBind.get(parent);
       if (sourceParentNow && sourceParentRest && targetParentNow && targetParentRest) {
         const sourceRestLength = distance(sourceRestJoint.position, sourceParentRest.position);
-        const targetRestLength = distance(targetRestJoint.worldPosition, targetParentRest.worldPosition);
+        const targetRestLength = distance(targetRestJoint.position, targetParentRest.position);
         const sourceCurrentLength = distance(source.position, sourceParentNow.position);
         const targetCurrentLength = distance(target.position, targetParentNow.position);
         if (sourceRestLength > EPSILON && targetRestLength > EPSILON) {
@@ -160,7 +169,7 @@ export function measureKevinIndependentFidelity({
           const targetRatio = targetCurrentLength / targetRestLength;
           segmentLengthRatioResidual = Math.abs(sourceRatio - targetRatio);
           const sourceRestDirection = subtract(sourceRestJoint.position, sourceParentRest.position);
-          const targetRestDirection = subtract(targetRestJoint.worldPosition, targetParentRest.worldPosition);
+          const targetRestDirection = subtract(targetRestJoint.position, targetParentRest.position);
           const sourceDirection = subtract(source.position, sourceParentNow.position);
           const targetDirection = subtract(target.position, targetParentNow.position);
           const directionAngle = (a, b) => {
