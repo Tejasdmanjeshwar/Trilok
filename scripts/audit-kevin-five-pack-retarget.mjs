@@ -48,6 +48,40 @@ function flag(name) {
 const archivesDir = flag("--archives-dir");
 const reportPath = flag("--report");
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+function coalesceIdenticalDuplicateTrackKeys(clip, label) {
+  let removed = 0;
+  for (const track of clip.tracks) {
+    const times = Array.from(track.times);
+    const values = Array.from(track.values);
+    const valueSize = track.getValueSize();
+    const nextTimes = [];
+    const nextValues = [];
+    let trackRemoved = 0;
+    for (let index = 0; index < times.length; index++) {
+      const value = values.slice(index * valueSize, (index + 1) * valueSize);
+      if (nextTimes.length && times[index] === nextTimes[nextTimes.length - 1]) {
+        const previous = nextValues.slice(-valueSize);
+        const delta = Math.max(...value.map((component, i) =>
+          Math.abs(component - previous[i])));
+        if (delta > 1e-7)
+          throw new Error("Kevin source has non-identical values at duplicate key time: " +
+            label + " " + track.name + " t=" + times[index] +
+            " valueDelta=" + delta);
+        removed++;
+        trackRemoved++;
+        continue;
+      }
+      nextTimes.push(times[index]);
+      nextValues.push(...value);
+    }
+    if (trackRemoved > 0) {
+      track.times = new Float32Array(nextTimes);
+      track.values = new Float32Array(nextValues);
+    }
+  }
+  return removed;
+}
+
 const expected = [
   { name: "Human Archer Animations FREE.zip", sha256: "87565026f3a3b0aa8aeaadbcc155533ee58d927f5c443a6b2a11f396a461c904", fbxCount: 142, maleCount: 67, femaleCount: 67, otherCount: 8, version7300: 136, version7700: 6 },
   { name: "Human Basic Motions FREE.zip", sha256: "063d5e1822f85549d14035ef342b1feae45bac37962499a8b478c7eb997200cd", fbxCount: 120, maleCount: 58, femaleCount: 58, otherCount: 4, version7300: 0, version7700: 120 },
@@ -224,6 +258,10 @@ try {
     try { byName = normalizeKevinFBXScene(parsed, { expectedBoneCount: 56 }); }
     catch (error) { throw new Error("Kevin source clip normalization failed for "+record.paths[0].path+": "+(error instanceof Error?error.message:String(error)),{cause:error}); }
     const clip = parsed.animations[0];
+    const coalescedDuplicateKeys = coalesceIdenticalDuplicateTrackKeys(
+      clip, record.paths[0].path,
+    );
+
     if (parsed.animations.length !== 1 || !clip || !(clip.duration > 0) || !Number.isFinite(clip.duration))
       throw new Error("Expected one valid animation clip: " + record.paths[0].path);
     const topology = [...byName.values()].map(bone => ({
@@ -245,6 +283,7 @@ try {
     parsedClips.set(record.sha256, {
       record, parsed, byName, clip, rest, restByName, topologyHash,
       trackAudit: inspectKevinAnimationTracks(clip),
+      coalescedDuplicateKeys,
     });
   }
 
@@ -472,6 +511,7 @@ try {
       sampleCount: sampleTimes.length,
       evaluatedRetargetPoseSamples: evaluatedSamples,
       trackAudit,
+      coalescedIdenticalDuplicateKeys: item.coalescedDuplicateKeys,
       sourceHandPropTrajectory: summarizeKevinHandPropSamples(propSamples),
       productionTransferMotionConsistency: summarizeKevinRestMotionDecomposition(motionSamples),
       restSignatureSha256: sha256(Buffer.from(JSON.stringify(rest.filter(joint =>
