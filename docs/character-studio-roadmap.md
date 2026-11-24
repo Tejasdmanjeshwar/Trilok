@@ -470,3 +470,21 @@ The source coordinate conversion is now held by a non-animated parent wrapper, s
 **Still required before retarget acceptance:** independent end-effector and finger/grip-axis comparison; source-vs-target skinned surface/deformation comparison; target morphology calibration against Kevin proportions; weapon contact and release-frame acceptance; and synchronized Chromium source-vs-target previews with captured visual evidence for locomotion, melee, bow, throwing and spellcasting.
 
 The original ZIPs are already tracked game assets under `assets/`; hosted CI reads them from `main`. No private runner, additional archive transfer, merge, or deployment is required for this parser phase. Do not claim final retarget acceptance until the remaining rendered/contact gates pass.
+
+
+## Kevin independent world-transform fidelity oracle — 2026-11-24
+
+PR #141 now includes `scripts/lib/kevin-independent-fidelity.mjs`, an independent evaluator that does not import, receive, or call the production retarget profile. For every synchronized authored-key and midpoint sample, it consumes only the source and target world transforms, immutable rest transforms, explicit joint correspondences, and target hierarchy.
+
+It reports per-joint and aggregate distributions for:
+- pelvis/root translation residual normalized by each rig's measured pelvis-to-neck height;
+- pelvis-relative endpoint displacement residual, normalized for differing torso scale and also expressed in target-scale metres;
+- world-space rest-relative quaternion angular residual;
+- segment length-ratio change relative to each rig's own rest length;
+- segment direction-change magnitude residual relative to each rig's own rest direction.
+
+The independent evaluator retains p95, maximum, per-joint distributions, and worst sample times. It intentionally does not compare absolute A-pose/T-pose rest directions as if they were animation error. A separate synthetic test verifies zero error for matching motion, detects injected endpoint/orientation/segment distortion, and rejects missing mappings/duplicate transforms.
+
+The parser report now includes `independentSourceTargetFidelity`; the existing production transfer consistency metrics remain separate and are not used as the independent oracle. Rendered source-vs-target fidelity, actual source/target skin-surface deformation, finger/weapon contact, and Chromium visual acceptance remain open gates.
+
+The audit also records exact source-model and animation hierarchy names and the animation-only joints omitted by each source model. The 52-bone variants are accepted only when every mapped anatomical joint is present; the report's omitted-joint inventory must be reviewed before declaring hierarchy acceptance.
