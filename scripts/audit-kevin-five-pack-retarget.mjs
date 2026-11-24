@@ -418,6 +418,7 @@ try {
           invalidTracks: invalidTracks.slice(0, 24).map(track => ({
             trackName: track.trackName, channel: track.channel, keyCount: track.keyCount,
             duplicateTimeCount: track.duplicateTimeCount,
+            duplicateKeySamples: track.duplicateKeySamples,
             nonMonotonicTimeCount: track.nonMonotonicTimeCount,
             finiteValues: track.finiteValues,
             startTimeSeconds: track.startTimeSeconds, endTimeSeconds: track.endTimeSeconds,
