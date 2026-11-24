@@ -3,6 +3,7 @@ import {
   buildKevinJointCorrespondenceReport,
   inspectKevinAnimationTracks,
   measureKevinRetargetSample,
+  summarizeKevinRetargetSamples,
 } from "../scripts/lib/kevin-retarget-audit.mjs";
 import {
   createRetargetProfile,
@@ -140,5 +141,15 @@ describe("Kevin retarget audit instrumentation", () => {
     expect(sample.joints[0].angularResidualDegrees).toBeLessThan(1e-5);
     expect(sample.joints[0].endpointResidualMeters).toBeLessThan(1e-9);
     expect(sample.joints[0].boneDirectionResidualDegrees).toBeNull();
+    expect(sample.joints[0].region).toBe("root-pelvis");
+    const summary = summarizeKevinRetargetSamples([sample]);
+    expect(summary.sampleCount).toBe(1);
+    expect(summary.byRegion["root-pelvis"].maximumAngularResidualDegrees)
+      .toBeLessThan(1e-5);
+    expect(summary.byRegion["root-pelvis"].worstAngularJoint).toMatchObject({
+      sourceId: "B-hips",
+      targetId: "pelvis",
+      timeSeconds: 0.5,
+    });
   });
 });
