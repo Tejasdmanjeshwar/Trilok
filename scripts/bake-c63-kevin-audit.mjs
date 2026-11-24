@@ -135,6 +135,10 @@ for(const {id,sourceFile:path,rootMotion,behavior} of sourcePaths){
   inputs.push({id,path,rootMotion,behavior,scene:parsed,bones,byName,clip,rest,
     trackAudit:inspectKevinAnimationTracks(clip),
     restSha256:hash(JSON.stringify(rest)),fbxSha256:hash(fbx)});
+  sourceTrackAudit.push({
+    id,sourceFile:path,sourceSha256:hash(fbx),
+    ...inspectKevinAnimationTracks(clip),
+  });
 }
 if(new Set(inputs.map(s=>s.restSha256)).size!==1)
   throw Error("Kevin rig rest transform differs between clips; refuse per-clip calibration");
