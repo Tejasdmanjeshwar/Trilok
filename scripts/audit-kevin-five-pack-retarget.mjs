@@ -552,7 +552,7 @@ try {
           secondaryWorld: joint.secondaryWorld,
         })),
         sourceRestFrames: family.sourceRig.joints.map(joint => ({
-          sourceId: joint.nodeId,
+          sourceId: joint.id,
           shaftWorld: joint.shaftWorld,
           secondaryWorld: joint.secondaryWorld,
         })),
