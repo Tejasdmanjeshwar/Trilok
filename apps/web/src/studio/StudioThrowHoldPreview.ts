@@ -49,8 +49,9 @@ export function retargetAttachmentLocalRotation(
  * coordinates into the target wrist-local basis. Unlike an operator acting
  * inside the helper frame (which is conjugated), the geometry frame itself
  * is left-multiplied by the source-to-target basis. The custom runtime spear
- * geometry uses the same local +Y axis as Human_Javelin.fbx, so omitting this
- * conversion leaves the shaft ~57.6 degrees off the source-authored axis.
+ * geometry uses the same local +Y axis as Human_Javelin.fbx. Omitting this
+ * conversion leaves the shaft 48.50 degrees off under the source-correct ZYX
+ * helper convention (measured by the regression test).
  */
 export function retargetAttachmentGeometryRotation(
   sourceToTarget:THREE.Quaternion,
