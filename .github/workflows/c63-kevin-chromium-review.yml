@@ -1,11 +1,14 @@
 name: C6.3 Kevin rendered Chromium review
-# Explicitly manual rendered inspection. Never consume browser CI on each PR.
+# Manual by default; the Kevin audit PR opts into the exact Chromium review suite.
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
   chromium-review:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.ref == 'feat/kevin-retarget-audit-instrumentation'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
