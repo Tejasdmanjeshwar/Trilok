@@ -54,6 +54,7 @@ export class StudioThrowHoldPreview {
   readonly object=new THREE.Group();
   private readonly socketId:string;
   private readonly socketOffset:THREE.Matrix4;
+  private readonly modelRoot=new THREE.Group();
   constructor(private readonly model:StudioHumanModel,readonly kind:ThrowHoldKind,
     readonly hand:"left"|"right"){
     const {spike}=model.human;
@@ -78,13 +79,12 @@ export class StudioThrowHoldPreview {
       throw Error("Unsupported throw-ready hand width");
     const material=new THREE.MeshStandardMaterial({color:0x75533a,roughness:.77});
     const metal=new THREE.MeshStandardMaterial({color:0xa9aeb2,metalness:.60,roughness:.36});
-    const modelRoot=new THREE.Group();
-    this.object.add(modelRoot);
+    this.object.add(this.modelRoot);
     const add=(geometry:THREE.BufferGeometry,mat:THREE.Material,
       y=0,angle=0)=>{
       const mesh=new THREE.Mesh(geometry,mat);
       mesh.position.y=y;mesh.rotation.z=angle;
-      mesh.castShadow=true;mesh.receiveShadow=true;modelRoot.add(mesh);
+      mesh.castShadow=true;mesh.receiveShadow=true;this.modelRoot.add(mesh);
       return mesh;
     };
     const lathe=(profile:readonly (readonly [number,number])[],mat:THREE.Material,
@@ -157,10 +157,6 @@ export class StudioThrowHoldPreview {
         [.010,.145]],.018,metal,.003);
       lathe([[.010,-.14],[.011,-.12],[.010,-.06],[.009,.02]],metal,12);
     }
-    // Preserve the original FBX model transform (90-degree X rotation)
-    // separately from the animated B-handProp.R helper transform.
-    modelRoot.rotation.x=Math.PI/2;
-    modelRoot.updateMatrix();
     const source=C64_THROWING_SOURCE_ATTACHMENT;
     const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
     const frameConversion=new THREE.Quaternion(...source.frameConversion);
@@ -172,6 +168,14 @@ export class StudioThrowHoldPreview {
     const targetRest=new THREE.Quaternion(...source.targetHandRestWorldQuaternion);
     const sourceToTarget=targetRest.clone().invert()
       .multiply(frameConversion).multiply(sourceRest).normalize();
+    // Human_Javelin.fbx stores vertices along source-local +Y and its Model
+    // node carries Lcl Rotation=(90,0,0). Convert that model transform into
+    // the target wrist-local basis before composing it under the converted
+    // B-handProp.R helper. The vertices and non-centred pivot remain intact.
+    const sourceModelRotation=new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(Math.PI/2,0,0,"XYZ"));
+    this.modelRoot.quaternion.copy(sourceToTarget)
+      .multiply(sourceModelRotation).normalize();
     const helperRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(
         THREE.MathUtils.degToRad(source.rotationEulerDegrees[0]),
@@ -199,6 +203,12 @@ export class StudioThrowHoldPreview {
     this.socketOffset=spike.character.socketWorld(this.socketId)
       .invert().multiply(helperWorld);
     this.update();
+  }
+  /** Actual source-local +Y shaft axis after model-node and basis transforms. */
+  getLongitudinalAxisWorld():THREE.Vector3{
+    this.object.updateWorldMatrix(true,true);
+    const axisInProp=new THREE.Vector3(0,1,0).applyQuaternion(this.modelRoot.quaternion);
+    return axisInProp.transformDirection(this.object.matrixWorld);
   }
   update():void{
     this.object.matrixAutoUpdate=false;
