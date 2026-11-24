@@ -43,7 +43,7 @@ describe("independent Kevin source/target fidelity oracle", () => {
     expect(sample.joints[1].normalizedEndpointResidual).toBe(0);
     expect(sample.joints[1].angularResidualDegrees).toBe(0);
     expect(sample.joints[1].segmentLengthRatioResidual).toBe(0);
-    expect(sample.joints[1].segmentDirectionResidualDegrees).toBe(0);
+    expect(sample.joints[1].segmentDirectionMotionMagnitudeResidualDegrees).toBe(0);
   });
 
   it("detects endpoint, orientation and segment distortion without a retarget profile", () => {
