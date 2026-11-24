@@ -1,14 +1,6 @@
 name: C6.4 Throwing Grip Chromium
 
-# Run rendered acceptance automatically for relevant PR changes; retain manual dispatch.
-on:
-  workflow_dispatch:
-    inputs:
-      full_morphology:
-        description: "Capture default, short, tall and muscular"
-        type: boolean
-        default: true
-
+# Expensive rendered acceptance is manually dispatched; CI budget policy forbids PR-push browser runs.
 on:
   workflow_dispatch:
     inputs:
