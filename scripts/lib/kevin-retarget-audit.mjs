@@ -81,6 +81,7 @@ export function inspectKevinAnimationTracks(clip) {
     const duplicateTimes = [];
     const duplicateKeySamples = [];
     const nonMonotonicTimes = [];
+    const nonMonotonicKeySamples = [];
     for (let i = 1; i < times.length; i++) {
       if (times[i] === times[i - 1]) {
         duplicateTimes.push(times[i]);
@@ -97,7 +98,12 @@ export function inspectKevinAnimationTracks(clip) {
         duplicateKeySamples.push({ index: i, timeSeconds: times[i],
           previousValue: previous, currentValue: current, valueDelta });
       }
-      if (times[i] < times[i - 1]) nonMonotonicTimes.push(i);
+      if (times[i] < times[i - 1]) {
+        nonMonotonicTimes.push(i);
+        nonMonotonicKeySamples.push({ index: i, previousTimeSeconds: times[i - 1],
+          timeSeconds: times[i], previousValue: values.slice((i - 1) * valueSize, i * valueSize),
+          currentValue: values.slice(i * valueSize, (i + 1) * valueSize) });
+      }
     }
     let maximumAdjacentQuaternionDegrees = null;
     let firstToLastQuaternionDegrees = null;
@@ -152,6 +158,7 @@ export function inspectKevinAnimationTracks(clip) {
       duplicateTimeCount: duplicateTimes.length,
       duplicateKeySamples,
       nonMonotonicTimeCount: nonMonotonicTimes.length,
+      nonMonotonicKeySamples,
       finiteValues,
       componentMin: componentMin.map(v => Number.isFinite(v) ? v : null),
       componentMax: componentMax.map(v => Number.isFinite(v) ? v : null),
