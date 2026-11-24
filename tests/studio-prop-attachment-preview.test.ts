@@ -5,6 +5,7 @@ import {
   type PropAttachmentProfileV1,
 } from "@trilok/character-core";
 import type {StudioHumanModel} from "../apps/web/src/studio/StudioHumanModel";
+import {primaryHand} from "../apps/web/src/studio/StudioTwoHandGrip";
 import {
   StudioPropAttachmentPreview,createThrowingSpearDiagnosticProxy,
 } from "../apps/web/src/studio/StudioPropAttachmentPreview";
@@ -41,6 +42,9 @@ function fixture() {
 }
 
 describe("StudioPropAttachmentPreview",()=>{
+  it("focuses the canonical wrist used by the physical right-hand source throw",()=>{
+    expect(primaryHand("throwing-right")).toBe("left");
+  });
   it("attaches beneath the source wrist frame without overwriting prop-local transforms",()=>{
     const {model,wrist,profile}=fixture();
     const prop=new THREE.Group(); prop.rotation.x=Math.PI/2;
