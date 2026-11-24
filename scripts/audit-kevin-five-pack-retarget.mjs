@@ -642,6 +642,28 @@ try {
     });
   }
 
+  const restProportionEvidenceByFamily = Object.fromEntries(
+    Object.keys(familyProfiles).map(familyKey => {
+      const representative = clipReports.find(clip => clip.familyKey === familyKey);
+      if (!representative)
+        throw new Error("Missing representative clip for rest proportion evidence " + familyKey);
+      const evidence = Object.fromEntries(
+        Object.entries(representative.productionTransferMotionConsistency.byJoint).map(([key, joint]) => [
+          key,
+          {
+            sourceId: joint.sourceId,
+            targetId: joint.targetId,
+            sourceSegmentLengthMeters: joint.sourceSegmentLengthMeters.mean,
+            targetSegmentLengthMeters: joint.targetSegmentLengthMeters.mean,
+            targetToSourceSegmentLengthRatio: joint.segmentLengthRatio.mean,
+            restPositionResidualMeters: joint.restPositionResidualMeters.mean,
+            restWorldRotationResidualDegrees: joint.restWorldRotationResidualDegrees.mean,
+          },
+        ]),
+      );
+      return [familyKey, evidence];
+    }),
+  );
   const report = {
     schemaVersion: 1,
     kind: "kevin-five-pack-source-retarget-audit",
@@ -670,6 +692,7 @@ try {
       evaluatedRetargetPoseSamples: clipReports.reduce((sum, clip) => sum + clip.evaluatedRetargetPoseSamples, 0),
     },
     clips: clipReports,
+    restProportionEvidenceByFamily,
     independentSourceTargetFidelity: summarizeKevinIndependentFidelity(independentFidelitySamples),
     independentSourceTargetFidelityByFamily: Object.fromEntries(
       [...independentFidelityByFamily].map(([key, samples]) =>
