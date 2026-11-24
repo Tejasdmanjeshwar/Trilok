@@ -22,6 +22,7 @@ import {
   normalizeKevinFBXScene,originalKevinBoneName,verifyKevinCombatModelBind,
 } from "./lib/kevin-fbx-source.mjs";
 import {detachUnboundKevinFbx7300LayerCurves} from "./lib/kevin-fbx7300-sanitize.mjs";
+import {deriveVisualPelvisOffsets} from "./lib/kevin-visual-pelvis-offsets.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const sha=buffer=>createHash("sha256").update(buffer).digest("hex");
@@ -217,37 +218,49 @@ try {
         action.setLoop(THREE.LoopOnce,1);
         action.clampWhenFinished=true;
         const samples=new Map(mappings.map(m=>[m.targetId,[]]));
-        const skinEvidence=[];
+        const retargetedSamples=[];
+        const sourcePelvisPositions=[];
+        const sourceRoot=input.byName.get("B-root");
+        const sourcePelvis=input.byName.get("B-hips");
+        if(!sourceRoot||!sourcePelvis||
+          !mappings.some(m=>m.sourceId==="B-hips"&&m.targetId===rig.rootJointId))
+          throw Error("Kevin source root/pelvis mapping is incomplete: "+input.info.id);
+        let firstSourceRootPosition;
+        let firstSourceRootRotation;
         for(let ti=0;ti<times.length;ti++){
           mixer.setTime(times[ti]);
           input.scene.updateMatrixWorld(true);
+          const rootPosition=pos(sourceRoot);
+          const rootRotation=quat(sourceRoot);
+          if(ti===0){
+            firstSourceRootPosition=rootPosition;
+            firstSourceRootRotation=rootRotation;
+          }else{
+            const rootPositionDelta=new THREE.Vector3(...rootPosition)
+              .distanceTo(new THREE.Vector3(...firstSourceRootPosition));
+            const rootRotationDelta=new THREE.Quaternion(...rootRotation)
+              .angleTo(new THREE.Quaternion(...firstSourceRootRotation));
+            // B-hips is a deform-root pose offset only while B-root remains
+            // stationary. Never smuggle actor travel into a visual pose track.
+            if(rootPositionDelta>1e-5||rootRotationDelta>1e-5)
+              throw Error("C6.4 source B-root moves; actor-root semantics need a separate bake: "+
+                input.info.id+" at "+times[ti]+"s");
+          }
+          sourcePelvisPositions.push(pos(sourcePelvis));
           const rotations=new Map(mappings.map(m=>
             [m.sourceId,quat(input.byName.get(m.sourceId))]));
           const retargeted=retargetWorldPose(profile,targetRig,rotations,
             sourceRig.identitySha256,"source-anatomical");
+          retargetedSamples.push(retargeted);
           for(const pose of retargeted)
             samples.get(pose.jointId).push([...pose.rotation]);
-          if([0,Math.floor(times.length/2),times.length-1].includes(ti)){
-            // Exactly the production C5 MakeHuman FK + C3 correction path.
-            fk.applyRestDeltas(retargeted);
-            correctives.applyAnimationSamples(retargeted);
-            spike.character.root.updateMatrixWorld(true);
-            human.mesh.skeleton.update();
-            const vertex=new THREE.Vector3(),base=new THREE.Vector3();
-            const position=human.mesh.geometry.getAttribute("position");
-            let invalid=0,maxOffsetMeters=0;
-            for(let i=0;i<position.count;i+=Math.max(1,Math.floor(position.count/800))){
-              base.fromBufferAttribute(position,i);
-              human.mesh.applyBoneTransform(i,vertex.copy(base));
-              if(!vertex.toArray().every(Number.isFinite)){invalid++;continue;}
-              maxOffsetMeters=Math.max(maxOffsetMeters,vertex.distanceTo(base));
-            }
-            if(invalid||maxOffsetMeters>2.5)
-              throw Error("Unacceptable skinned anatomical deformation "+input.info.id);
-            skinEvidence.push({timeSeconds:times[ti],maxOffsetMeters,invalid});
-          }
         }
         mixer.stopAllAction();
+        // The selected combat/hold FBXs keep B-root fixed but animate B-hips
+        // by centimeters. Those are authored pelvis pose shifts, not gameplay
+        // travel. Preserve their full canonical XYZ as a visual-only C1 root
+        // translation; the actor/world simulation remains authoritative.
+        const pelvisMotion=deriveVisualPelvisOffsets(sourcePelvisPositions);
         const tracks=mappings.map(m=>{
           const values=samples.get(m.targetId);
           for(let i=1;i<values.length;i++)if(
@@ -255,13 +268,44 @@ try {
             values[i]=values[i].map(n=>-n);
           return {jointId:m.targetId,channel:"rotation",timesSeconds:times,values};
         });
+        if(pelvisMotion.hasMotion)tracks.push({
+          jointId:rig.rootJointId,channel:"translation",
+          timesSeconds:times,values:pelvisMotion.offsets,
+        });
+        const skinEvidence=[];
+        for(const ti of [0,Math.floor(times.length/2),times.length-1]){
+          const sourcePose=retargetedSamples[ti];
+          const sampledPose=pelvisMotion.hasMotion
+            ?sourcePose.map(p=>p.jointId===rig.rootJointId
+              ?{...p,translation:pelvisMotion.offsets[ti]}:p)
+            :sourcePose;
+          // Exactly the production C5 MakeHuman FK + C3 correction path,
+          // including the same presentation pelvis offset that is serialized.
+          fk.applyRestDeltas(sampledPose);
+          correctives.applyAnimationSamples(sourcePose);
+          spike.character.root.updateMatrixWorld(true);
+          human.mesh.skeleton.update();
+          const vertex=new THREE.Vector3(),base=new THREE.Vector3();
+          const position=human.mesh.geometry.getAttribute("position");
+          let invalid=0,maxOffsetMeters=0;
+          for(let i=0;i<position.count;i+=Math.max(1,Math.floor(position.count/800))){
+            base.fromBufferAttribute(position,i);
+            human.mesh.applyBoneTransform(i,vertex.copy(base));
+            if(!vertex.toArray().every(Number.isFinite)){invalid++;continue;}
+            maxOffsetMeters=Math.max(maxOffsetMeters,vertex.distanceTo(base));
+          }
+          if(invalid||maxOffsetMeters>2.5)
+            throw Error("Unacceptable skinned anatomical deformation "+input.info.id);
+          skinEvidence.push({timeSeconds:times[ti],maxOffsetMeters,invalid,
+            pelvisOffsetMeters:pelvisMotion.offsets[ti]});
+        }
         const clip={schemaVersion:1,id:input.info.id,rig,
           durationSeconds:input.animation.duration,
           source:{kind:"external",creator:"kevin-iglesias",
             revision:"human-free-combat-holds-v1",
             license:"Unity Asset Store EULA",sha256:input.sha256,
             origin:pack.sourceUrl},
-          rootMotion:"locked",
+          rootMotion:pelvisMotion.hasMotion?"visual_only":"locked",
           layer:{mode:"base",jointMask:mappings.map(m=>m.targetId)},
           retarget:{mode:"rest_delta",authoredBindPoseId:rig.bindPoseId},
           tracks,contacts:[]};
@@ -270,7 +314,12 @@ try {
         files[input.info.id+".clip.json"]=encoded;
         entries.push({id:input.info.id,sourceSha256:input.sha256,
           bytes:Buffer.byteLength(encoded),bakeSha256:sha(encoded),
-          keyCount:times.length,skinEvidence});
+          keyCount:times.length,
+          rootMotion:clip.rootMotion,
+          preservedPelvisTranslation:pelvisMotion.hasMotion,
+          pelvisTranslationMaxDisplacementMeters:pelvisMotion.maxDisplacementMeters,
+          pelvisTranslationMaxAbsComponentMeters:pelvisMotion.maxAbsComponentMeters,
+          skinEvidence});
       }
       manifests.push({pack:pack.id,archiveSha256:pack.archiveSha256,
         sourceRestSha256:restSha256,sourceModelSha256:modelSha256,
