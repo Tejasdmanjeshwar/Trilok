@@ -25,6 +25,8 @@ import {
   measureKevinRestMotionDecomposition,
   measureKevinHandPropSample,
   summarizeKevinHandPropSamples,
+  measureKevinGripFrameCorrespondence,
+  summarizeKevinGripFrameCorrespondence,
   summarizeKevinRestMotionDecomposition,
   summarizeKevinRetargetSamples,
 } from "./lib/kevin-retarget-audit.mjs";
@@ -331,6 +333,7 @@ try {
     const residualSamples=[];
     const restMotionDecompositionSamples=[];
     const handPropSamples=[];
+    const gripFrameSamples=[];
     for(const t of times){
       mixer.setTime(t);
       input.scene.updateMatrixWorld(true);
@@ -411,8 +414,30 @@ try {
                   rotation: getWorldQuat(bone),
                 } : null;
               }).filter(Boolean);
-            handPropSamples.push(measureKevinHandPropSample({
+            const handPropSample=measureKevinHandPropSample({
               timeSeconds:t,sourceBones:sourcePropBones,
+            });
+            handPropSamples.push(handPropSample);
+            const targetGripFrames=["left","right"].map(targetSide=>{
+              const wristJoint=graph.joints.find(j=>j.role==="wrist_"+targetSide);
+              const palmJoint=graph.joints.find(j=>j.role==="palm_"+targetSide);
+              const socket=graph.sockets.find(s=>s.purpose==="primary_grip"&&
+                s.parentJointId===palmJoint?.id);
+              const wrist=wristJoint&&spike.bones.get(wristJoint.id);
+              const palm=palmJoint&&spike.bones.get(palmJoint.id);
+              return wrist&&palm&&socket?{
+                targetSide,wristId:wristJoint.id,palmId:palmJoint.id,
+                socketId:socket.id,
+                wristWorldPosition:getWorldPos(wrist),
+                wristWorldRotation:getWorldQuat(wrist),
+                palmWorldPosition:getWorldPos(palm),
+                palmWorldRotation:getWorldQuat(palm),
+                socketLocalPosition:socket.localTranslation,
+                socketLocalRotation:socket.localQuaternion,
+              }:null;
+            }).filter(Boolean);
+            gripFrameSamples.push(measureKevinGripFrameCorrespondence({
+              sourceSample:handPropSample,targetFrames:targetGripFrames,
             }));
           }
         } catch(cause) {
@@ -465,6 +490,7 @@ try {
         residualSummary:summarizeKevinRetargetSamples(residualSamples),
         restMotionDecomposition:summarizeKevinRestMotionDecomposition(restMotionDecompositionSamples),
         sourceHandPropTrajectory:summarizeKevinHandPropSamples(handPropSamples),
+        targetPrimaryGripFrameCorrespondence:summarizeKevinGripFrameCorrespondence(gripFrameSamples),
         sourceTrackAudit:input.trackAudit,
         sampledRealMakeHumanSkin:skinnedSourceSamples,
         firstToLastPoseAngularDisplacementDegrees:Math.max(...seams.map(s=>s.seamDegrees)),
@@ -548,7 +574,8 @@ try {
         boneDirectionResidualDegrees:"source and target equivalent mapped-ancestor-to-joint world segment direction; target-only palm/foot helper joints are traversed before comparison",
         firstToLastPoseAngularDisplacementDegrees:"endpoint pose displacement only; not a loop seam unless behavior is explicitly loop",
         restMotionDecomposition:"independently compares source and target motion deltas relative to the retargeted source-rest baseline, pelvis-relative world-space translation deltas, rest-position and world-rotation residuals, and segment-length-normalized translation; does not call production retargetWorldPose",
-        sourceHandPropTrajectory:"source B-handProp.L/R world transforms expressed relative to the corresponding deforming hand; records local position ranges and local orientation drift; target grip correspondence is not yet asserted",
+        sourceHandPropTrajectory:"source B-handProp.L/R world transforms expressed relative to the corresponding deforming hand; records local position ranges and local orientation drift",
+        targetPrimaryGripFrameCorrespondence:"source hand-prop local frames compared with target primary_grip semantic sockets expressed in the mapped wrist-local frame; Kevin .R maps to Trilok left and .L maps to right; numerical frame correspondence only, not skinned finger contact or rendered acceptance",
       },
       limitations:[
         "Source/target mesh silhouette correspondence is not measured by this report.",
