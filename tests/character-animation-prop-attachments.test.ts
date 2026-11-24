@@ -21,10 +21,10 @@ function fixture(){
     frames:[
       {id:"source-right",sourceBoneId:"B-handProp.R",targetSide:"left",
         parentJointId:left,positionMeters:[-.013,-.092,.075],
-        rotation:[.495,.56,.101,.656]},
+        rotation:[0.49489081090084974,0.5602321308868721,0.1013556048960603,0.6564678866205168]},
       {id:"source-left",sourceBoneId:"B-handProp.L",targetSide:"right",
         parentJointId:right,positionMeters:[.013,-.092,.075],
-        rotation:[.495,-.56,-.101,.656]},
+        rotation:[0.49488661970874476,-0.5602319835317707,-0.10135940968210291,0.6564705845125169]},
     ],
     actions:[{
       id:"throw-spear-right",sourceClipId:"kevin-throw-spear-right",
