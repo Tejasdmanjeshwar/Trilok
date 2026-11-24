@@ -312,6 +312,15 @@ dedicated retarget harness.
   the 0.1% audit threshold. This still needs a bind-relative check before
   classifying it as authored squash versus exporter noise.
 
+The female 257-file TRS pass shows the same broad root/prop pattern: animated
+`B-hips` and `B-spineProxy` channels in every pack, `B-root` translation in
+84/257 clips, and separate `B-handProp.R` trajectories in the four throwing
+release clips. Unlike the male 7700 set, the female files show no mapped
+non-pelvis translation above 0.1 mm and no scale variation above 0.1%. This
+reinforces the need for sex-specific source-rest profiles and sex-specific
+channel reports rather than assuming the two animation sets are interchangeable.
+
+
 **Full-library implication:** a source-faithful pipeline needs distinct
 channels for (1) gameplay-authoritative actor root trajectories, (2)
 presentation-only pelvis offsets for locked-root combat/hold poses, (3)
