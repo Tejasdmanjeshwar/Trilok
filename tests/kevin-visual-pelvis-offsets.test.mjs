@@ -13,8 +13,12 @@ describe("Kevin visual pelvis translation preservation",()=>{
     ]);
     expect(result.hasMotion).toBe(true);
     expect(result.offsets[0]).toEqual([0,0,0]);
-    expect(result.offsets[1]).toEqual([.03,-.02,.02]);
-    expect(result.offsets[2]).toEqual([.01,.01,-.01]);
+    expect(result.offsets[1][0]).toBeCloseTo(.03,12);
+    expect(result.offsets[1][1]).toBeCloseTo(-.02,12);
+    expect(result.offsets[1][2]).toBeCloseTo(.02,12);
+    expect(result.offsets[2][0]).toBeCloseTo(.01,12);
+    expect(result.offsets[2][1]).toBeCloseTo(.01,12);
+    expect(result.offsets[2][2]).toBeCloseTo(-.01,12);
     expect(result.maxDisplacementMeters).toBeCloseTo(Math.hypot(.03,.02,.02),12);
   });
 
