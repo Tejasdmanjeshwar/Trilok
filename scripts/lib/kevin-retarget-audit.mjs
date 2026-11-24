@@ -602,6 +602,69 @@ export function measureKevinHandPropSample({ timeSeconds, sourceBones }) {
   return { timeSeconds, helpers };
 }
 
+
+/**
+ * Compare source B-handProp frames against the real target primary-grip socket.
+ * Kevin .R is Trilok semantic left and .L is semantic right (mirrored naming).
+ * Both frames are expressed in their mapped wrist's local coordinates.
+ */
+export function measureKevinGripFrameCorrespondence({ sourceSample, targetFrames }) {
+  const targetBySide = new Map(targetFrames.map(frame => [frame.targetSide, frame]));
+  const results = sourceSample.helpers.map(source => {
+    const targetSide = source.side === "R" ? "left" : "right";
+    const target = targetBySide.get(targetSide);
+    if (!source.available || !target) return {
+      sourceSide: source.side, targetSide, available: false,
+      reason: !source.available ? "source-prop-helper-unavailable" : "target-primary-grip-socket-unavailable",
+    };
+    const wristInverse = inverseQuat(target.wristWorldRotation);
+    const socketWorldPosition = add3(target.palmWorldPosition,
+      rotateVectorByQuaternion(target.socketLocalPosition, target.palmWorldRotation));
+    const socketWorldRotation = normalizeQuat(multiplyQuat(
+      target.palmWorldRotation, target.socketLocalRotation));
+    const targetLocalPosition = rotateVectorByQuaternion(
+      subtract3(socketWorldPosition, target.wristWorldPosition), wristInverse);
+    const targetLocalRotation = normalizeQuat(multiplyQuat(wristInverse, socketWorldRotation));
+    if (!targetLocalPosition || !targetLocalRotation)
+      throw new Error("Invalid target primary-grip frame for " + targetSide);
+    return {
+      sourceSide: source.side, targetSide, available: true,
+      sourceHandId: source.handId, sourcePropId: source.propId,
+      targetWristId: target.wristId, targetPalmId: target.palmId,
+      targetSocketId: target.socketId,
+      sourceParentId: source.sourceParentId,
+      sourceLocalPositionMeters: source.handLocalPositionMeters,
+      targetLocalPositionMeters: targetLocalPosition,
+      positionResidualMeters: distance3(source.handLocalPositionMeters, targetLocalPosition),
+      sourceLocalRotation: source.handLocalRotation,
+      targetLocalRotation,
+      orientationResidualDegrees: quaternionAngleDegrees(
+        source.handLocalRotation, targetLocalRotation),
+    };
+  });
+  return { timeSeconds: sourceSample.timeSeconds, hands: results };
+}
+
+/** Preserve each hand's full residual distribution and worst clip/time. */
+export function summarizeKevinGripFrameCorrespondence(samples) {
+  return Object.fromEntries(["left", "right"].map(targetSide => {
+    const values = samples.flatMap(sample => sample.hands.filter(
+      hand => hand.targetSide === targetSide && hand.available));
+    if (!values.length) return [targetSide, { available: false, sampleCount: 0 }];
+    const distribution = field => summarizeResidualValues(values.map(value => value[field]));
+    const worst = field => values.reduce((best, value) =>
+      !best || value[field] > best[field] ? value : best, null);
+    return [targetSide, {
+      available: true,
+      sampleCount: values.length,
+      positionResidualMeters: distribution("positionResidualMeters"),
+      orientationResidualDegrees: distribution("orientationResidualDegrees"),
+      worstPosition: worst("positionResidualMeters"),
+      worstOrientation: worst("orientationResidualDegrees"),
+    }];
+  }));
+}
+
 /** Compact prop-helper trajectories while preserving axis ranges and orientation drift. */
 export function summarizeKevinHandPropSamples(samples) {
   const sides = ["L", "R"];
