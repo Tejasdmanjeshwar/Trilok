@@ -369,3 +369,14 @@ manual exact-SHA C2 acceptance workflow remain outstanding. C2 remains open.
 
 
 **C4.7 owner-directed revision:** The approved UI is one-click Random character, replacing the previously merged style/lock/seed panel. Broad source-supported body/facial randomization is implemented in the focused follow-up; final visual inspection is still required. See [generator record](character-studio-c4-7-generator.md).
+
+
+## C6.3 Kevin source-retarget audit — Phase A/B instrumentation follow-up (PR #139)
+
+The Kevin audit instrumentation now separates the target's source-rest-aligned baseline from animated deltas rather than comparing only the production retarget equation with itself. Per mapped joint it reports rest-position and rest-world-rotation residuals, retarget-rest alignment correction, animated angular and pelvis-relative position motion residuals, normalized translation motion, segment lengths/ratios, and hierarchy correspondence. A compact summary preserves distributions and worst joint/time evidence; raw per-sample transform objects are not serialized into the private report.
+
+A further source-only hand-prop audit samples B-handProp.L/R world transforms and expresses them relative to the corresponding deforming hand. It reports per-side local position ranges, orientation drift, and source parent identity. This establishes the source attachment trajectory evidence needed to map weapon grips to target equipment anchors; it does not yet assert target grip-axis equivalence, finger contact, weapon contact, or visual acceptance.
+
+Regression fixtures cover intentionally defective shoulder, wrist, hand, thumb/finger, foot and pelvis motion, plus left/right hand-prop relative transforms. The numerical source audit still targets the SHA-pinned 58 male Basic Motions FBX 7700 subset. All-pack male/female 7300/7700 normalization, target attachment comparison, and synchronized source-versus-target Chromium acceptance remain outstanding.
+
+The first integrated decomposition run exposed report serialization overflow (RangeError: Invalid string length) because raw sample objects were included in the report. The report now stores compact distributions/worst cases instead. Fresh Verify, source audit and Chromium runs are required for the latest commits; no acceptance is claimed until those runs complete and the new artifact is inspected.
