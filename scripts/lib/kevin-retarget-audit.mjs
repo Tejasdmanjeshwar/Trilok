@@ -564,7 +564,8 @@ function summarizeResidualValues(values) {
 
 const KEVIN_MOTION_DECOMPOSITION_METRICS = [
   "restPositionResidualMeters",
-  "restAnatomicalFrameResidualDegrees",
+  "restWorldRotationResidualDegrees",
+  "retargetRestAlignmentCorrectionDegrees",
   "animatedAngularMotionResidualDegrees",
   "animatedPositionMotionResidualMeters",
   "normalizedAnimatedPositionMotionResidual",
