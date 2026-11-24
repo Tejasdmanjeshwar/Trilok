@@ -234,7 +234,7 @@ dedicated retarget harness.
   curves. The 7700 Basic/Melee and 7300 Archer/Spellcasting/Throwing families
   therefore cannot be treated as rotation-only source data.
 - `B-root` translation is animated in **84/257** clips, with very large
-  ranges in locomotion clips (up to 416.57 cm in the inspected source values).
+  ranges in locomotion clips (up to 520.83 cm in the Basic Motion source values).
   These are actor-root trajectories and must remain separate from the
   presentation pose; the existing C6.3 root-trajectory/reference-only policy
   is the correct authority boundary for locomotion.
@@ -250,7 +250,7 @@ dedicated retarget harness.
   therefore appropriate for those holds; it is not sufficient for the
   release clips above.
 - The 7700 Basic/Melee families contain small mapped finger-joint translation
-  curves in 60 unique source files (32 Basic, 28 Melee), reaching about
+  curves in 60 archive entries (32 Basic, 28 Melee), reaching about
   **1.10 mm** on a finger segment. The 7300 families show no non-pelvis mapped
   translation above 0.1 mm. The 23 integrated C6.4 clips likewise have no
   non-pelvis mapped translation above 0.1 mm. This is a residual for the
