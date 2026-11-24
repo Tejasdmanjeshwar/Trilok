@@ -8,7 +8,6 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { buildKevinArchiveInventory } from "./lib/kevin-archive-inventory.mjs";
 
 function flag(name) {
