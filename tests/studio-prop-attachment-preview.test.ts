@@ -31,7 +31,8 @@ function fixture() {
     actions:[{id:"kevin-throw-spear-right",sourceClipId:"HumanM@ThrowSpear01_R",
       sourceFile:"Animations/Male/Combat/Thrown/Weapon/Spear/HumanM@ThrowSpear01_R.fbx",
       sourceClipSha256:"d".repeat(64),frameId:"right-helper-to-left-canonical",
-      durationSeconds:2.4,releaseAtSeconds:1.1,sourcePropResetAtEnd:true}],
+      durationSeconds:2.4,releaseAtSeconds:1.1,releaseDetectionThresholdMeters:0.01,
+      sourcePropResetAtEnd:true}],
     license:"Unity Asset Store EULA",
   };
   const wrist = new THREE.Bone();
