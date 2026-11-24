@@ -389,8 +389,25 @@ try {
       scale: [alignmentScale.x, alignmentScale.y, alignmentScale.z],
       maximumAcrossFamilyMatrixResidual,
     };
+    const modelJointNames = [...model.bones.keys()].sort();
+    const animationJointNames = [...first.byName.keys()].sort();
+    const omittedAnimationJoints = animationJointNames.filter(name => !model.bones.has(name));
+    const omittedMappedJoints = mappings
+      .map(mapping => mapping.sourceId)
+      .filter(name => !model.bones.has(name));
+    if (omittedMappedJoints.length !== 0)
+      throw new Error("Kevin source model omits mapped anatomical joints: " +
+        familyKey + " " + omittedMappedJoints.join(", "));
     sourceModelEvidence[familyKey] = {
       modelSha256: modelHash,
+      modelHierarchy: {
+        modelJointCount: modelJointNames.length,
+        animationJointCount: animationJointNames.length,
+        modelJointNames,
+        animationJointNames,
+        omittedAnimationJoints,
+        omittedMappedJoints,
+      },
       sourceMeshVertexCount: model.mesh.geometry.getAttribute("position").count,
       sourceSkinClusterCount: bindEvidence.skinClusterCount,
       maximumBindResidual: bindEvidence.maximumBindResidual,
