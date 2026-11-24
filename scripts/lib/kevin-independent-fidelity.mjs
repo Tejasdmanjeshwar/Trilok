@@ -190,6 +190,7 @@ export function measureKevinIndependentFidelity({
   targetPelvisId = "pelvis",
   sourceNeckId = "B-neck",
   targetNeckId = "neck",
+  sourceRootId = "B-root",
 }) {
   if (!Number.isFinite(timeSeconds) || !mappings.length)
     throw new Error("Independent fidelity: invalid sample metadata");
@@ -231,13 +232,13 @@ export function measureKevinIndependentFidelity({
   const targetPelvisRest = independentTargetRest.get(targetPelvisId);
   if (!sourcePelvisNow || !targetPelvisNow || !sourcePelvisRest || !targetPelvisRest)
     throw new Error("Independent fidelity: missing current/rest pelvis");
+  const sourceRootNow = sourceNow.get(sourceRootId);
+  const sourceRootRest = sourceBind.get(sourceRootId);
+  if (!sourceRootNow || !sourceRootRest)
+    throw new Error("Independent fidelity: missing authored source root " + sourceRootId);
+  const sourceRootTranslationDelta = subtract(sourceRootNow.position, sourceRootRest.position);
   const sourcePelvisMotion = subtract(sourcePelvisNow.position, sourcePelvisRest.position);
   const targetPelvisMotion = subtract(targetPelvisNow.position, targetPelvisRest.position);
-  const pelvisTranslationResidualMeters = distance(sourcePelvisMotion, targetPelvisMotion);
-  const pelvisTranslationResidualNormalized = distance(
-    scale(sourcePelvisMotion, 1 / sourceHeight),
-    scale(targetPelvisMotion, 1 / targetHeight),
-  );
 
   const targetToSource = new Map(mappings.map(mapping => [mapping.targetId, mapping.sourceId]));
   const rows = [];
@@ -319,9 +320,10 @@ export function measureKevinIndependentFidelity({
     timeSeconds,
     sourceTorsoHeightMeters: sourceHeight,
     targetTorsoHeightMeters: targetHeight,
-    pelvisTranslationResidualMeters,
-    pelvisTranslationResidualNormalized,
-    pelvisTranslationResidualMetersAtTargetScale: pelvisTranslationResidualMeters,
+    sourceRootTranslationDeltaMeters: sourceRootTranslationDelta,
+    sourceRootTrajectoryDistanceMeters: length(sourceRootTranslationDelta),
+    sourcePelvisWorldTranslationMeters: length(sourcePelvisMotion),
+    targetSkeletonPelvisWorldTranslationMeters: length(targetPelvisMotion),
     joints: rows,
   };
 }
@@ -366,11 +368,12 @@ export function summarizeKevinIndependentFidelity(samples) {
       ...fields.map(field => [field, summarize(bucket.values[field])]),
     ]),
   ]));
-  const pelvis = summarize(samples.map(sample => sample.pelvisTranslationResidualMeters));
   return {
     sampleCount: samples.length,
     jointSampleCount: samples.reduce((sum, sample) => sum + sample.joints.length, 0),
-    pelvisTranslationResidualMeters: pelvis,
+    sourceRootTrajectoryMeters: summarize(samples.map(sample => sample.sourceRootTrajectoryDistanceMeters)),
+    sourcePelvisWorldTranslationMeters: summarize(samples.map(sample => sample.sourcePelvisWorldTranslationMeters)),
+    targetSkeletonPelvisWorldTranslationMeters: summarize(samples.map(sample => sample.targetSkeletonPelvisWorldTranslationMeters)),
     overall: all,
     byJoint: joints,
     worstSamples: Object.fromEntries(fields.map(field => [field,
