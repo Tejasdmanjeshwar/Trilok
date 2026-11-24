@@ -183,4 +183,20 @@ describe("Kevin retarget audit instrumentation", () => {
       value: 100, sourceId: "B-hand.R", targetId: "wrist_left", timeSeconds: 1,
     });
   });
+
+  it("counts missing bone-direction evidence once per joint sample", () => {
+    const sample = {
+      timeSeconds: 0,
+      joints: [{
+        sourceId: "B-root", targetId: "root", region: "root-pelvis",
+        angularResidualDegrees: 0, endpointResidualMeters: 0,
+        boneDirectionResidualDegrees: null,
+      }],
+    };
+    const summary = summarizeKevinRetargetSamples([sample]);
+    expect(summary.jointsWithMissingBoneDirection).toBe(1);
+    expect(summary.byRegion["root-pelvis"].boneDirectionResidualDegrees.count).toBe(0);
+    expect(summary.byJoint["B-root -> root"].boneDirectionResidualDegrees.count).toBe(0);
+  });
+
 });
