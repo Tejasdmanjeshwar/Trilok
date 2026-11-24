@@ -148,7 +148,7 @@ describe("Kevin retarget audit instrumentation", () => {
     expect(sample.joints[0].region).toBe("root-pelvis");
     const summary = summarizeKevinRetargetSamples([sample]);
     expect(summary.sampleCount).toBe(1);
-    expect(summary.byRegion["root-pelvis"].maximumAngularResidualDegrees)
+    expect(summary.byRegion["root-pelvis"].angularResidualDegrees.maximum)
       .toBeLessThan(1e-5);
     expect(summary.byRegion["root-pelvis"].worstAngularJoint).toMatchObject({
       sourceId: "B-hips",
@@ -174,8 +174,9 @@ describe("Kevin retarget audit instrumentation", () => {
     const region = summary.byRegion["arms-hands"];
     const joint = summary.byJoint["B-hand.R -> wrist_left"];
     expect(summary.overall.angularResidualDegrees).toMatchObject({
-      count: 5, minimum: 1, mean: 22, median: 3, p95: 80.8, maximum: 100,
+      count: 5, minimum: 1, mean: 22, median: 3, maximum: 100,
     });
+    expect(summary.overall.angularResidualDegrees.p95).toBeCloseTo(80.8, 12);
     expect(region.angularResidualDegrees).toEqual(summary.overall.angularResidualDegrees);
     expect(joint.angularResidualDegrees).toEqual(summary.overall.angularResidualDegrees);
     expect(joint.sampleCount).toBe(5);
