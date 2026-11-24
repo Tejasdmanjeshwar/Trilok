@@ -156,4 +156,31 @@ describe("Kevin retarget audit instrumentation", () => {
       timeSeconds: 0.5,
     });
   });
+
+  it("reports per-joint and per-region maximum, mean, median and p95 residuals", () => {
+    const angular = [1, 2, 3, 4, 100];
+    const samples = angular.map((value, index) => ({
+      timeSeconds: index / 4,
+      joints: [{
+        sourceId: "B-hand.R",
+        targetId: "wrist_left",
+        region: "arms-hands",
+        angularResidualDegrees: value,
+        endpointResidualMeters: value / 1000,
+        boneDirectionResidualDegrees: value * 2,
+      }],
+    }));
+    const summary = summarizeKevinRetargetSamples(samples);
+    const region = summary.byRegion["arms-hands"];
+    const joint = summary.byJoint["B-hand.R -> wrist_left"];
+    expect(summary.overall.angularResidualDegrees).toMatchObject({
+      count: 5, minimum: 1, mean: 22, median: 3, p95: 80.8, maximum: 100,
+    });
+    expect(region.angularResidualDegrees).toEqual(summary.overall.angularResidualDegrees);
+    expect(joint.angularResidualDegrees).toEqual(summary.overall.angularResidualDegrees);
+    expect(joint.sampleCount).toBe(5);
+    expect(joint.worst.angularResidualDegrees).toMatchObject({
+      value: 100, sourceId: "B-hand.R", targetId: "wrist_left", timeSeconds: 1,
+    });
+  });
 });
