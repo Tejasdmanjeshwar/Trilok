@@ -10,6 +10,7 @@ export function buildKevinArchiveInventory(archives, expected) {
   const archiveNames = new Set();
   const allSexed = [];
   const summaries = [];
+  const modelVariants = { Male: new Set(), Female: new Set() };
 
   for (const spec of expected) {
     const archive = archives.find(value => value.name === spec.name);
@@ -50,8 +51,10 @@ export function buildKevinArchiveInventory(archives, expected) {
         sexCounts.Female !== spec.femaleCount ||
         sexCounts.other !== spec.otherCount)
       throw new Error("Kevin archive inventory counts differ from the pinned manifest: " + spec.name);
-    if (!modelHashes["Models/HumanM_Model.fbx"] || !modelHashes["Models/HumanF_Model.fbx"])
-      throw new Error("Missing male/female source model pair in " + spec.name);
+    if (modelHashes["Models/HumanM_Model.fbx"])
+      modelVariants.Male.add(modelHashes["Models/HumanM_Model.fbx"]);
+    if (modelHashes["Models/HumanF_Model.fbx"])
+      modelVariants.Female.add(modelHashes["Models/HumanF_Model.fbx"]);
     summaries.push({
       name: spec.name, fbxCount: paths.size, ...sexCounts,
       versions, modelHashes,
@@ -75,6 +78,8 @@ export function buildKevinArchiveInventory(archives, expected) {
   }
   if (bySex.Male.pathCount !== bySex.Female.pathCount)
     throw new Error("Kevin male/female source inventory is unbalanced");
+  if (modelVariants.Male.size !== 2 || modelVariants.Female.size !== 2)
+    throw new Error("Expected exactly two distinct source model variants per sex");
 
   // Preserve every path and its hash; duplicate clips are evidence, not noise.
   const duplicateGroups = new Map();
@@ -91,6 +96,10 @@ export function buildKevinArchiveInventory(archives, expected) {
     totalFbxPathCount: summaries.reduce((sum, item) => sum + item.fbxCount, 0),
     totalSexedAnimationPathCount: allSexed.length,
     bySex,
+    sourceModelVariantCounts: {
+      Male: modelVariants.Male.size,
+      Female: modelVariants.Female.size,
+    },
     archives: summaries,
     duplicateByteGroups: [...duplicateGroups.entries()]
       .filter(([, paths]) => paths.length > 1)
