@@ -35,9 +35,14 @@ jobs:
       - name: Install Chromium software renderer
         run: pnpm exec playwright install --with-deps chromium
       - name: Test source-backed Kevin and approved UAL1 skinned playback
-        run: pnpm exec playwright test e2e/studio-animation-c6-3-integrated.spec.ts e2e/studio-animation-c6-2.spec.ts --project=desktop-chromium
+        run: pnpm exec playwright test e2e/studio-animation-c6-3-integrated.spec.ts e2e/studio-animation-c6-2.spec.ts --project=desktop-chromium --output=test-results/.playwright-c6-3
       - name: Render approved Kevin 2D locomotion in desktop and touch Chromium
-        run: pnpm exec playwright test e2e/studio-animation-c6-3-locomotion-preview.spec.ts --project=desktop-chromium --project=touch-chromium
+        run: pnpm exec playwright test e2e/studio-animation-c6-3-locomotion-preview.spec.ts --project=desktop-chromium --project=touch-chromium --output=test-results/.playwright-locomotion
+      - name: Verify retained 3D, morphology and locomotion screenshots
+        run: |
+          test "$(find test-results/studio-c6-3 -type f -name '*.jpg' | wc -l)" -ge 42
+          test "$(find test-results/studio-c6-2 -type f -name '*.png' | wc -l)" -ge 27
+          test "$(find test-results/studio-c6-3-locomotion -type f -name '*.jpg' | wc -l)" -eq 40
       - name: Archive actual skin screenshots and failure traces
         if: always()
         uses: actions/upload-artifact@v4
