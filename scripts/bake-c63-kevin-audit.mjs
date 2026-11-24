@@ -511,13 +511,14 @@ try {
         normalization:"one scene-level -90 degree X rotation and 0.01 scale before source pose evaluation",
       },
       sourceSkeleton:source.rest,
+      targetSkeleton:targetRig.joints,
       jointCorrespondence:jointCorrespondenceReport,
       sourceClipTrackInventory:sourceTrackAudit,
       clips:clipAuditEntries,
       metricDefinitions:{
         angularResidualDegrees:"source-anatomical expected target world orientation versus actual target FK world orientation",
         endpointResidualMeters:"source and target joint positions relative to their respective pelvis positions",
-        boneDirectionResidualDegrees:"source and target mapped parent-to-joint world direction; null where source parent has no target mapping",
+        boneDirectionResidualDegrees:"source and target equivalent mapped-ancestor-to-joint world segment direction; target-only palm/foot helper joints are traversed before comparison",
         firstToLastPoseAngularDisplacementDegrees:"endpoint pose displacement only; not a loop seam unless behavior is explicitly loop",
       },
       limitations:[
