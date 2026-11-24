@@ -74,9 +74,8 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         // Short default-morphology smoke is automatic; four-morphology
         // phase acceptance is explicitly selectable through workflow_dispatch.
         expect(source).toMatch(/workflow_dispatch:/);
-        expect(source).toMatch(/^  push:/m);
+        expect(source).not.toMatch(/^  push:/m);
         expect(source).toMatch(/^  pull_request:/m);
-        expect(source).toContain("- feat/c6-4-throwing-root-cause");
         expect(source).toContain("- main");
         expect(source).toContain("inputs.full_morphology");
         expect(source).toContain("C64_FORENSICS_THROWING_ONLY");
