@@ -56,6 +56,105 @@ function restDelta(current, rest) {
     "rest-relative rotation",
   );
 }
+function rotateVectorByQuaternion(vector, quaternion) {
+  const q = normalizeQuaternion(quaternion, "vector rotation");
+  const value = [vector[0], vector[1], vector[2], 0];
+  return multiplyQuaternion(multiplyQuaternion(q, value), inverseQuaternion(q)).slice(0, 3);
+}
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function cross(a, b) {
+  return [a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0]];
+}
+function unitVector(value, label) {
+  finiteVector(value, 3, label);
+  const magnitude = length(value);
+  if (magnitude < EPSILON) throw new Error("Independent fidelity: zero " + label);
+  return scale(value, 1 / magnitude);
+}
+function quaternionFromBasis(x, y, z) {
+  const m00=x[0],m01=y[0],m02=z[0];
+  const m10=x[1],m11=y[1],m12=z[1];
+  const m20=x[2],m21=y[2],m22=z[2];
+  const trace=m00+m11+m22;
+  let q;
+  if (trace > 0) {
+    const s=2*Math.sqrt(trace+1);
+    q=[(m21-m12)/s,(m02-m20)/s,(m10-m01)/s,s/4];
+  } else if (m00>m11 && m00>m22) {
+    const s=2*Math.sqrt(1+m00-m11-m22);
+    q=[s/4,(m01+m10)/s,(m02+m20)/s,(m21-m12)/s];
+  } else if (m11>m22) {
+    const s=2*Math.sqrt(1+m11-m00-m22);
+    q=[(m01+m10)/s,s/4,(m12+m21)/s,(m02-m20)/s];
+  } else {
+    const s=2*Math.sqrt(1+m22-m00-m11);
+    q=[(m02+m20)/s,(m12+m21)/s,s/4,(m10-m01)/s];
+  }
+  return normalizeQuaternion(q, "independent anatomical frame");
+}
+/** Independently reconstruct the anatomical frame from immutable shaft/twist cues. */
+function independentAnatomicalFrame(shaft, secondary) {
+  const y=unitVector(shaft,"source/target shaft");
+  const cue=unitVector(secondary,"source/target secondary cue");
+  const projection=dot(y,cue);
+  const projected=subtract(cue,scale(y,projection));
+  if (length(projected)<1e-4)
+    throw new Error("Independent fidelity: collinear shaft and twist cues");
+  const z=unitVector(projected,"projected secondary cue");
+  const x=unitVector(cross(y,z),"anatomical lateral");
+  return quaternionFromBasis(x,y,cross(x,y));
+}
+function buildIndependentTargetRestPose(targetBind, targetNodes, sourceFrames, mappings) {
+  const mappedByTarget=new Map(mappings.map(mapping=>[mapping.targetId,mapping.sourceId]));
+  const result=new Map();
+  const pending=new Set(targetNodes.keys());
+  while (pending.size) {
+    let progressed=false;
+    for (const id of [...pending]) {
+      const node=targetNodes.get(id);
+      const joint=targetBind.get(id);
+      if (!node || !joint)
+        throw new Error("Independent fidelity: missing target rest hierarchy joint " + id);
+      const parentId=node.parentId ?? null;
+      const parent=parentId ? targetBind.get(parentId) : null;
+      if (parentId && !parent)
+        throw new Error("Independent fidelity: missing target rest parent " + parentId);
+      if (parentId && !result.has(parentId)) continue;
+      let position=joint.position.slice();
+      let rotation=joint.rotation.slice();
+      if (parent) {
+        const parentPose=result.get(parentId);
+        const parentInverse=inverseQuaternion(parent.rotation);
+        const localPosition=rotateVectorByQuaternion(
+          subtract(joint.position,parent.position),parentInverse);
+        const localRotation=multiplyQuaternion(parentInverse,joint.rotation);
+        position=add(parentPose.position,
+          rotateVectorByQuaternion(localPosition,parentPose.rotation));
+        rotation=multiplyQuaternion(parentPose.rotation,localRotation);
+      }
+      const sourceId=mappedByTarget.get(id);
+      if (sourceId) {
+        const sourceFrame=sourceFrames.get(sourceId);
+        if (!sourceFrame)
+          throw new Error("Independent fidelity: missing source anatomical frame " + sourceId);
+        const sourceFrameWorld=independentAnatomicalFrame(
+          sourceFrame.shaftWorld,sourceFrame.secondaryWorld);
+        const targetFrameWorld=independentAnatomicalFrame(
+          joint.shaftWorld,joint.secondaryWorld);
+        rotation=multiplyQuaternion(multiplyQuaternion(
+          sourceFrameWorld,inverseQuaternion(targetFrameWorld)),joint.rotation);
+      }
+      result.set(id,{position,rotation:normalizeQuaternion(rotation,"independent target rest rotation")});
+      pending.delete(id);
+      progressed=true;
+    }
+    if (!progressed)
+      throw new Error("Independent fidelity: target hierarchy is cyclic or disconnected");
+  }
+  return result;
+}
 function mapById(values, idOf, label) {
   const map = new Map();
   for (const value of values) {
@@ -86,6 +185,7 @@ export function measureKevinIndependentFidelity({
   targetReference,
   sourceRest,
   targetRest,
+  sourceRestFrames,
   mappings,
   targetHierarchy,
   sourcePelvisId = "B-hips",
