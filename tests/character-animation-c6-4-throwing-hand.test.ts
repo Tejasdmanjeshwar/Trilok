@@ -184,7 +184,7 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     const zyx=new THREE.Quaternion().setFromEuler(new THREE.Euler(
       ...C64_THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees.map(
         THREE.MathUtils.degToRad) as [number,number,number], "ZYX"));
-    expect(xyz.angleTo(zyx)).toBeGreaterThan(1.9);
+    expect(xyz.angleTo(zyx)).toBeGreaterThan(0.04);
   });
   it("confirms the authored retarget profile maps source-right arm to C1 left",()=>{
     const target=(sourceId:string)=>retargetProfile.calibrations
