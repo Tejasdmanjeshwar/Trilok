@@ -194,7 +194,7 @@ describe("Kevin retarget audit instrumentation", () => {
     });
     const spine = sample.joints.find(value => value.sourceId === "B-spine");
     expect(spine.angularResidualDegrees).toBeLessThan(1e-5);
-    expect(spine.endpointResidualMeters).toBeCloseTo(1, 10);
+    expect(spine.endpointResidualMeters).toBeCloseTo(Math.SQRT2, 10);
     expect(spine.boneDirectionResidualDegrees).toBeCloseTo(90, 8);
   });
 
