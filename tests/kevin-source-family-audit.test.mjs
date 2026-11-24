@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
+import { readFile } from "node:fs/promises";
+import { patchThreeFBXLoaderSource } from "../scripts/lib/patch-three-fbx-loader.mjs";
 import {
   buildKevinSourceFamilyManifest,
   normalizeKevinArchivePath,
@@ -46,6 +48,18 @@ function fixture() {
     return { name: spec.name, sha256: spec.sha256, entries };
   });
 }
+
+describe("pinned Three.js FBXLoader compatibility", () => {
+  it("skips only unbound curve nodes instead of dereferencing a missing parent", async () => {
+    const loaderPath = fileURLToPath(import.meta.resolve("three/addons/loaders/FBXLoader.js"));
+    const source = await readFile(loaderPath, "utf8");
+    const patched = patchThreeFBXLoaderSource(source);
+    expect(patched).toContain("modelConnection?.parents.find");
+    expect(patched).toContain("Ignoring unbound animation curve node.");
+    expect(patched).not.toContain("} )[ 0 ].ID;");
+    expect(patchThreeFBXLoaderSource(patched)).toBe(patched);
+  });
+});
 
 describe("Kevin source-family archive manifest", () => {
   it("keeps the private FBX audit entrypoint syntactically valid", () => {
