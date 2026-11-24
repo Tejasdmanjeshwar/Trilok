@@ -157,6 +157,47 @@ describe("Kevin retarget audit instrumentation", () => {
     });
   });
 
+  it("independently detects endpoint and anatomical-axis errors even when rotations match", () => {
+    const sourceRest = rig("a", [
+      joint("B-hips", null, [0, 1, 0]),
+      joint("B-spine", "B-hips", [0, 2, 0]),
+    ]);
+    const targetRest = rig("b", [
+      joint("pelvis", null, [0, 1, 0]),
+      joint("spine", "pelvis", [0, 2, 0]),
+    ]);
+    const mappings = [
+      { sourceId: "B-hips", targetId: "pelvis" },
+      { sourceId: "B-spine", targetId: "spine" },
+    ];
+    const profile = createRetargetProfile(sourceRest, targetRest, mappings);
+    const sample = measureKevinRetargetSample({
+      timeSeconds: 0.25,
+      sourceCurrent: [
+        { id: "B-hips", position: [0, 1, 0], rotation: identity },
+        { id: "B-spine", position: [0, 2, 0], rotation: identity },
+      ],
+      targetCurrent: [
+        { id: "pelvis", position: [0, 1, 0], rotation: identity },
+        { id: "spine", position: [1, 1, 0], rotation: identity },
+      ],
+      sourceRest: [
+        { name: "B-hips", parent: null, position: [0, 1, 0], rotation: identity },
+        { name: "B-spine", parent: "B-hips", position: [0, 2, 0], rotation: identity },
+      ],
+      targetRest: [
+        { id: "pelvis", parentId: null, restWorldPosition: [0, 1, 0], restWorldRotation: identity },
+        { id: "spine", parentId: "pelvis", restWorldPosition: [0, 2, 0], restWorldRotation: identity },
+      ],
+      mappings,
+      profile,
+    });
+    const spine = sample.joints.find(value => value.sourceId === "B-spine");
+    expect(spine.angularResidualDegrees).toBeLessThan(1e-5);
+    expect(spine.endpointResidualMeters).toBeCloseTo(1, 10);
+    expect(spine.boneDirectionResidualDegrees).toBeCloseTo(90, 8);
+  });
+
   it("reports per-joint and per-region maximum, mean, median and p95 residuals", () => {
     const angular = [1, 2, 3, 4, 100];
     const samples = angular.map((value, index) => ({
