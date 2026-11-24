@@ -71,15 +71,19 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         continue;
       }
       if(path==="c64-throwing-grip-chromium.yml"){
-        // Rendered C6.4 evidence is manually dispatched under the browser CI
-        // budget policy; never install Chromium on each feature PR push.
+        // Short default-morphology smoke is automatic; four-morphology
+        // phase acceptance is explicitly selectable through workflow_dispatch.
         expect(source).toMatch(/workflow_dispatch:/);
-        expect(source).not.toMatch(/^  push:/m);
-        expect(source).not.toMatch(/^  pull_request:/m);
+        expect(source).toMatch(/^  push:/m);
+        expect(source).toMatch(/^  pull_request:/m);
+        expect(source).toContain("- feat/c6-4-throwing-root-cause");
+        expect(source).toContain("- main");
+        expect(source).toContain("inputs.full_morphology");
         expect(source).toContain("C64_FORENSICS_THROWING_ONLY");
         expect(source).toContain("e2e/studio-c64-forensics.spec.ts");
         expect(source).toContain("actions/upload-artifact@v4");
         expect(source).toContain("test-results/studio-c64-forensics/**/*.jpg");
+        expect(source).toContain("timeout-minutes: 45");
         const browserSpec=readFileSync(join(dir,"../../e2e/studio-c64-forensics.spec.ts"),"utf8");
         expect(browserSpec).toContain('type:"jpeg", quality:76');
         expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
