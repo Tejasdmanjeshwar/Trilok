@@ -706,6 +706,7 @@ try {
       fourIndependentSexAndModelProfiles: Object.keys(familyProfiles).length === 4,
       allUniqueClipsParsedAndRetargetEvaluated: clipReports.length === 399,
       independentWorldTransformFidelity: "MEASURED_FROM_SOURCE_AND_TARGET_WORLD_TRANSFORMS_WITHOUT_RETARGET_PROFILE_INPUT",
+      sourceRootTrajectory: "SOURCE_B-ROOT_TRAJECTORY_MEASURED; TARGET_ACTOR_ROOT_TRAJECTORY_NOT_EVALUATED",
       sourceVsTargetRenderedFidelity: "NOT_EVALUATED",
       productionTransferMotionConsistency: "MEASURED_WITH_PRODUCTION_RETARGET_AND_STUDIO_FK; NOT_INDEPENDENT_FIDELITY_PROOF",
       independentEndEffectorAndSkinSurfaceFidelity: "NOT_EVALUATED",
