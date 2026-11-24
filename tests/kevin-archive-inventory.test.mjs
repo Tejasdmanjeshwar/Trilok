@@ -27,7 +27,7 @@ function makeFixture() {
       files.push({ path: `Animations/Female/Clip-${index}.fbx`,
         sha256: hash(100000 + index % 199), sizeBytes: 100, version: 7700 });
     }
-    for (let i = 0; i < definition.other - (definition.models ? 2 : 0);) {
+    for (let i = 0; i < definition.other - (definition.models ? 2 : 0); i++) {
       const index = otherIndex++;
       files.push({ path: `Animations/Other/Prop-${index}.fbx`,
         sha256: hash(200000 + index), sizeBytes: 100, version: 7700 });
