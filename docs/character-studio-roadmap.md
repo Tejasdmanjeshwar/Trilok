@@ -451,7 +451,7 @@ The next audit implementation is isolated in [PR #141](https://github.com/Tejasd
 
 ## 2026-11-24 Kevin five-pack private execution gate
 
-The five owner-supplied source ZIPs are already tracked in `assets/`. The audit job now runs on the standard GitHub-hosted `ubuntu-latest` runner, verifies the exact five SHA-256 pins, parses all 576 FBX paths and 399 unique sexed animation payloads, validates four source model variants, and builds four independent source-family profiles. No separate runner provisioning or repository variable is required.
+The five owner-supplied source ZIPs are already tracked in `assets/`. The audit job now runs on the standard GitHub-hosted `ubuntu-latest` runner, verifies the exact five SHA-256 pins, parses all 576 FBX paths and 399 unique sexed animation payloads, validates four source model variants, and builds four independent source-family profiles, including validated 52/55/56-joint source model variants. No separate runner provisioning or repository variable is required.
 
 The workflow uploads the numerical audit report as a short-lived workflow artifact. This establishes parser/profile execution only; independent grip/contact, source-vs-target deformation and rendered Chromium acceptance remain separate gates.
 
