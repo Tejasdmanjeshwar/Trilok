@@ -186,8 +186,9 @@ export function measureKevinIndependentFidelity({
       endpointResidualMetersAtTargetScale: normalizedEndpointResidual * targetHeight,
       angularResidualDegrees: angularResidualRadians * 180 / Math.PI,
       segmentLengthRatioResidual,
-      segmentDirectionResidualDegrees: segmentDirectionResidualRadians === null
-        ? null : segmentDirectionResidualRadians * 180 / Math.PI,
+      segmentDirectionMotionMagnitudeResidualDegrees:
+        segmentDirectionMotionMagnitudeResidualRadians === null
+          ? null : segmentDirectionMotionMagnitudeResidualRadians * 180 / Math.PI,
     });
   }
   return {
