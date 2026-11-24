@@ -529,7 +529,7 @@ try {
         endpointResidualMeters:"source and target joint positions relative to their respective pelvis positions",
         boneDirectionResidualDegrees:"source and target equivalent mapped-ancestor-to-joint world segment direction; target-only palm/foot helper joints are traversed before comparison",
         firstToLastPoseAngularDisplacementDegrees:"endpoint pose displacement only; not a loop seam unless behavior is explicitly loop",
-        restMotionDecomposition:"independently compares source/target rest offsets, pelvis-relative animated translation deltas, segment-length-normalized translation, and rest-relative angular deltas in their respective calibrated anatomical frames; does not call production retargetWorldPose",
+        restMotionDecomposition:"independently compares source and target motion deltas relative to the retargeted source-rest baseline, pelvis-relative world-space translation deltas, rest-position and world-rotation residuals, and segment-length-normalized translation; does not call production retargetWorldPose",
       },
       limitations:[
         "Source/target mesh silhouette correspondence is not measured by this report.",
