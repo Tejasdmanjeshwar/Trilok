@@ -328,7 +328,7 @@ export function measureKevinRetargetSample({
       sourceRelativeToPelvis, targetRelativeToPelvis,
     );
     const sourceParent = sourceBind.parent ? sourceByName.get(sourceBind.parent) : null;
-    let targetParentBind = targetBind.parentId
+    let targetParentBind = sourceParent && targetBind.parentId
       ? targetRestById.get(targetBind.parentId) : null;
     const targetParentHelperPath = [];
     while (targetParentBind && !targetToSource.has(targetParentBind.id)) {
