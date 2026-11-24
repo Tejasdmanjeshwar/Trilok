@@ -90,10 +90,33 @@ jobs:
         run: node scripts/fetch-makehuman-core.mjs --anatomical-rig-only
       - name: Audit every authored key and inter-key midpoint
         run: node scripts/bake-c63-kevin-audit.mjs --archive "$RUNNER_TEMP/kevin-male.zip" --all --audit-report "$RUNNER_TEMP/kevin-basic-motions-audit.json"
+      - name: Print compact numerical audit summary
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from "node:fs/promises";
+          const report = JSON.parse(await readFile(process.env.RUNNER_TEMP + "/kevin-basic-motions-audit.json", "utf8"));
+          const max = (field) => Math.max(...report.clips.map(clip => clip.residualSummary[field]));
+          const regions = {};
+          for (const clip of report.clips) for (const [region, metrics] of Object.entries(clip.residualSummary.byRegion)) {
+            const bucket = regions[region] ??= { angularResidualDegrees: 0, endpointResidualMeters: 0, boneDirectionResidualDegrees: 0 };
+            bucket.angularResidualDegrees = Math.max(bucket.angularResidualDegrees, metrics.angularResidualDegrees.maximum ?? 0);
+            bucket.endpointResidualMeters = Math.max(bucket.endpointResidualMeters, metrics.endpointResidualMeters.maximum ?? 0);
+            bucket.boneDirectionResidualDegrees = Math.max(bucket.boneDirectionResidualDegrees, metrics.boneDirectionResidualDegrees.maximum ?? 0);
+          }
+          console.log(JSON.stringify({
+            sourceClipCount: report.clips.length,
+            synchronizedResidualSamples: report.clips.reduce((sum, clip) => sum + clip.residualSampling.residualSampleCount, 0),
+            mappedJointCount: report.canonicalMappedJointCount,
+            maximumAngularResidualDegrees: max("maximumAngularResidualDegrees"),
+            maximumEndpointResidualMeters: max("maximumEndpointResidualMeters"),
+            maximumBoneDirectionResidualDegrees: max("maximumBoneDirectionResidualDegrees"),
+            worstByRegion: regions,
+          }, null, 2));
+          NODE
       - name: Upload private numerical audit report
         uses: actions/upload-artifact@v4
         with:
           name: kevin-basic-motions-audit-${{ github.sha }}
-          path: "$RUNNER_TEMP/kevin-basic-motions-audit.json"
+          path: ${{ runner.temp }}/kevin-basic-motions-audit.json
           retention-days: 14
           if-no-files-found: error
