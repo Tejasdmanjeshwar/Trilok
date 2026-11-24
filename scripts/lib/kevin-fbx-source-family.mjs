@@ -42,7 +42,7 @@ export const kevinQuat4=q=>[q.x,q.y,q.z,q.w];
 export function normalizeKevinFBXScene(scene, {expectedBoneCount=56,validateLandmarks=true}={}) {
   if(!scene?.isGroup || scene.quaternion.angleTo(new THREE.Quaternion())>1e-8 ||
     scene.scale.distanceTo(new THREE.Vector3(1,1,1))>1e-8)
-    throw Error("Unexpected FBXLoader scene transform; re-audit Z-up conversion");
+    throw Error("Unexpected FBXLoader scene transform; re-audit Z-up conversion: "+JSON.stringify({rotation:[scene.rotation.x,scene.rotation.y,scene.rotation.z],quaternion:[scene.quaternion.x,scene.quaternion.y,scene.quaternion.z,scene.quaternion.w],scale:[scene.scale.x,scene.scale.y,scene.scale.z]}));
   scene.rotation.set(-Math.PI/2,0,0);
   scene.scale.setScalar(.01); // FBX UnitScaleFactor=1 (centimeter), C1 meter.
   scene.updateMatrixWorld(true);
