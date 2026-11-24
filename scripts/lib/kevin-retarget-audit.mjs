@@ -241,7 +241,6 @@ export function measureKevinRetargetSample({
   const targetById = new Map(targetCurrent.map(joint => [joint.id, joint]));
   const sourceRestByName = new Map(sourceRest.map(joint => [joint.name, joint]));
   const targetRestById = new Map(targetRest.map(joint => [joint.id, joint]));
-  const sourceToTarget = new Map(mappings.map(mapping => [mapping.sourceId, mapping.targetId]));
   const calibrationByTarget = new Map(
     (profile?.calibrations ?? []).map(calibration => [calibration.targetId, calibration]),
   );
@@ -277,8 +276,10 @@ export function measureKevinRetargetSample({
       sourceRelativeToPelvis, targetRelativeToPelvis,
     );
     const sourceParent = sourceBind.parent ? sourceByName.get(sourceBind.parent) : null;
-    const targetParentId = sourceBind.parent ? sourceToTarget.get(sourceBind.parent) : null;
-    const targetParent = targetParentId ? targetById.get(targetParentId) : null;
+    // Compare the actual parents on each hierarchy. Do not substitute the
+    // source parent's mapped ID here; that would conceal a parent mismatch.
+    const targetParent = targetBind.parentId
+      ? targetById.get(targetBind.parentId) : null;
     let boneDirectionResidualDegrees = null;
     if (sourceParent && targetParent) {
       const sourceDirection = normalize3(subtract3(source.position, sourceParent.position));
@@ -314,7 +315,7 @@ export function summarizeKevinRetargetSamples(samples) {
   for (const sample of samples) {
     for (const joint of sample.joints) {
       const region = regions.get(joint.region) ?? {
-        sampleCount: 0,
+        jointSampleCount: 0,
         maximumAngularResidualDegrees: 0,
         maximumEndpointResidualMeters: 0,
         maximumBoneDirectionResidualDegrees: 0,
@@ -322,7 +323,7 @@ export function summarizeKevinRetargetSamples(samples) {
         worstEndpointJoint: null,
         worstBoneDirectionJoint: null,
       };
-      region.sampleCount++;
+      region.jointSampleCount++;
       if (joint.angularResidualDegrees !== null &&
           joint.angularResidualDegrees >= region.maximumAngularResidualDegrees) {
         region.maximumAngularResidualDegrees = joint.angularResidualDegrees;
