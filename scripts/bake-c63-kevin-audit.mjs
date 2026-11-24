@@ -140,7 +140,8 @@ for(const {id,sourceFile:path,rootMotion,behavior} of sourcePaths){
     trackAudit:inspectKevinAnimationTracks(clip),
     restSha256:hash(JSON.stringify(rest)),fbxSha256:hash(fbx)});
   sourceTrackAudit.push({
-    id,sourceFile:path,sourceSha256:hash(fbx),
+    id,sourceFile:path,sourceSha256:hash(fbx),rootMotion,
+    behavior:behavior ?? "unclassified",
     ...inspectKevinAnimationTracks(clip),
   });
 }
@@ -171,6 +172,8 @@ for(const path of malePaths){
     id:catalogEntry?.id ?? path,
     sourceFile:path,
     sourceSha256:hash(fbx),
+    rootMotion:catalogEntry?.rootMotion ?? "unclassified",
+    behavior:catalogEntry?.behavior ?? "unclassified",
     ...inspectKevinAnimationTracks(clip),
   });
 }
