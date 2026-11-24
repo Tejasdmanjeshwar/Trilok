@@ -89,14 +89,19 @@ model-bound animation curve connections. Findings:
 - Within each pack, the local rest-property signatures were identical across
   every clip.
 - Across 7300 packs (Archer, Spellcasting, Throwing), the sampled local rest
-  properties matched exactly. Across 7700 packs (Basic Motions, Melee), they
-  matched to the serialized binary floating-point precision.
+  properties matched exactly. Across 7700 packs (Basic Motions, Melee), the
+  shared anatomical local-rest properties matched within 4.7e-13 in the raw
+  serialized values; the one expected representation difference is the
+  explicit `B-root` local X rotation in 7700, absent as a property (identity)
+  in 7300.
 - The 7300 versus 7700 root representation differs: the 7300 FBXLoader scene
-  has a +90° X wrapper that the existing source adapter removes; the 7700
-  family has an explicit +90° X rotation on `B-root` after its scene-level
-  -90° X normalization. The existing C6.4 source adapter accounts for these
-  distinct representations. This is a family-level transform contract, not
-  permission to apply a per-clip rotation.
+  has a +90° X wrapper that the existing source adapter removes; its `Rig`
+  model carries +90° X and `B-root` has identity local rotation. The 7700
+  scene starts identity, is normalized by -90° X, and its `Rig` and `B-root`
+  each carry +90° X. The resulting normalized world-root orientation is
+  consistent across the two families. The existing C6.4 source adapter
+  accounts for these distinct representations. This is a family-level
+  transform contract, not permission to apply a per-clip rotation.
 - The five archives contain **257 file paths but 200 unique FBX byte hashes**:
   41 SHA groups are duplicated across packs, accounting for 57 repeated
   archive entries. Future cross-pack inventories/bakes must deduplicate by
