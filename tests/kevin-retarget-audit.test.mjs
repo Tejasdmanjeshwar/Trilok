@@ -11,6 +11,7 @@ import {
 } from "../packages/character-core/src/retargeting.ts";
 
 const identityHash = digit => digit.repeat(64);
+function InterpolantFactoryMethodLinear() {}
 const identity = [0, 0, 0, 1];
 const joint = (id, parentId, restWorldPosition,
   shaftWorld = [0, 1, 0], secondaryWorld = [0, 0, 1]) => ({
@@ -34,7 +35,7 @@ describe("Kevin retarget audit instrumentation", () => {
         ValueTypeName: "vector",
         constructor: { name: "VectorKeyframeTrack" },
         getValueSize: () => 3,
-        getInterpolation: () => 2301,
+        getInterpolation: () => InterpolantFactoryMethodLinear,
       },
       {
         name: "B-hand.R.quaternion",
