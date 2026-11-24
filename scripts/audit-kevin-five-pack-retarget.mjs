@@ -393,9 +393,41 @@ try {
       scale: [alignmentScale.x, alignmentScale.y, alignmentScale.z],
       maximumAcrossFamilyMatrixResidual,
     };
-    const modelJointNames = [...model.bones.keys()].sort();
+    const skinClusterBoneNames = new Set(
+      model.mesh.skeleton.bones.map(bone => originalKevinBoneName(bone)),
+    );
+    const modelJointHierarchy = [...model.bones.values()].map(bone => {
+      const name = originalKevinBoneName(bone);
+      return {
+        name,
+        parent: bone.parent?.isBone ? originalKevinBoneName(bone.parent) : null,
+        skinClusterMember: skinClusterBoneNames.has(name),
+      };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    const modelJointNames = modelJointHierarchy.map(joint => joint.name);
     const animationJointNames = [...first.byName.keys()].sort();
     const omittedAnimationJoints = animationJointNames.filter(name => !model.bones.has(name));
+    const omittedAnimationJointEvidence = omittedAnimationJoints.map(name => {
+      const bone = first.byName.get(name);
+      const trackUses = records.flatMap(value =>
+        parsedClips.get(value.record.sha256).trackAudit.tracks
+          .filter(track => track.nodeName === name)
+          .map(track => ({ clipSha256: value.record.sha256, channel: track.channel })),
+      );
+      return {
+        name,
+        parent: bone?.parent?.isBone ? originalKevinBoneName(bone.parent) : null,
+        modelSkinClusterMember: skinClusterBoneNames.has(name),
+        mappedAnatomicalJoint: mappings.some(mapping => mapping.sourceId === name),
+        animationTrackCount: trackUses.length,
+        animationClipCount: new Set(trackUses.map(track => track.clipSha256)).size,
+        animatedChannels: Object.fromEntries(
+          [...new Set(trackUses.map(track => track.channel))].sort().map(channel => [
+            channel, trackUses.filter(track => track.channel === channel).length,
+          ]),
+        ),
+      };
+    });
     const omittedMappedJoints = mappings
       .map(mapping => mapping.sourceId)
       .filter(name => !model.bones.has(name));
@@ -408,8 +440,11 @@ try {
         modelJointCount: modelJointNames.length,
         animationJointCount: animationJointNames.length,
         modelJointNames,
+        modelJointHierarchy,
+        skinClusterBoneNames: [...skinClusterBoneNames].sort(),
         animationJointNames,
         omittedAnimationJoints,
+        omittedAnimationJointEvidence,
         omittedMappedJoints,
       },
       sourceMeshVertexCount: model.mesh.geometry.getAttribute("position").count,
