@@ -47,23 +47,24 @@ export function normalizeKevinFBXScene(scene, {expectedBoneCount=56,validateLand
   scene.scale.setScalar(.01); // FBX UnitScaleFactor=1 (centimeter), C1 meter.
   scene.updateMatrixWorld(true);
   const byName=indexKevinBones(scene,expectedBoneCount);
-  const named=name=>{
-    const bone=byName.get(name);
-    if(!bone)throw Error("Missing source landmark "+name);
-    return getKevinWorldPosition(bone);
-  };
-  const hips=named("B-hips"),head=named("B-head");
-  const handL=named("B-hand.L"),handR=named("B-hand.R");
-  const footL=named("B-foot.L");
-  // These are intentionally broad REAL-METER/side sanity bounds for this
-  // archived human skeletons, not fitted rotational offsets.
-  if(validateLandmarks && !(hips.y>.8&&hips.y<1.2 && head.y>hips.y+.35 &&
-    handL.y>hips.y && handR.y>hips.y &&
-    handL.x>.5 && handR.x<-.5 &&
-    footL.y>0&&footL.y<.3))
-    throw Error("Kevin FBXLoader source axes/units or rest layout do not match archived bind pose: "+
-      JSON.stringify({hips:kevinVec3(hips),head:kevinVec3(head),handL:kevinVec3(handL),
-        handR:kevinVec3(handR),footL:kevinVec3(footL),boneCount:byName.size}));
+  if(validateLandmarks) {
+    const named=name=>{
+      const bone=byName.get(name);
+      if(!bone)throw Error("Missing source landmark "+name);
+      return getKevinWorldPosition(bone);
+    };
+    const hips=named("B-hips"),head=named("B-head");
+    const handL=named("B-hand.L"),handR=named("B-hand.R");
+    const footL=named("B-foot.L");
+    // Broad real-meter/side sanity bounds for animation source rigs.
+    if(!(hips.y>.8&&hips.y<1.2 && head.y>hips.y+.35 &&
+      handL.y>hips.y && handR.y>hips.y &&
+      handL.x>.5 && handR.x<-.5 &&
+      footL.y>0&&footL.y<.3))
+      throw Error("Kevin FBXLoader source axes/units or rest layout do not match archived bind pose: "+
+        JSON.stringify({hips:kevinVec3(hips),head:kevinVec3(head),handL:kevinVec3(handL),
+          handR:kevinVec3(handR),footL:kevinVec3(footL),boneCount:byName.size}));
+  }
   return byName;
 }
 
