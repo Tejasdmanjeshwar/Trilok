@@ -182,9 +182,17 @@ export class StudioThrowHoldPreview {
       new THREE.Euler(-Math.PI/2,0,0,"XYZ"));
     const sourceModelNodeRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(Math.PI/2,0,0,"XYZ"));
-    this.modelRoot.quaternion.copy(sourceToTarget)
-      .multiply(sourceSceneAxisConversion)
+    // The complete source prop-local transform must be converted as a
+    // basis-relative operator, exactly like the B-handProp.R helper. The
+    // FBX scene conversion and Model rotation cancel (+/-90 degrees about X),
+    // so the source prop's +Y shaft remains +Y in the helper's local frame.
+    // Left-multiplying sourceToTarget here (the previous implementation)
+    // applied the wrist basis a second time and rotated the shaft ~57.6
+    // degrees away from Kevin's authored hand/prop axis.
+    const sourcePropLocalRotation=sourceSceneAxisConversion.clone()
       .multiply(sourceModelNodeRotation).normalize();
+    this.modelRoot.quaternion.copy(retargetAttachmentLocalRotation(
+      sourceToTarget,sourcePropLocalRotation));
     const helperRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(
         THREE.MathUtils.degToRad(source.rotationEulerDegrees[0]),
