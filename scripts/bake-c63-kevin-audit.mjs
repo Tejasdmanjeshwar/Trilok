@@ -23,6 +23,8 @@ import {
   inspectKevinAnimationTracks,
   measureKevinRetargetSample,
   measureKevinRestMotionDecomposition,
+  measureKevinHandPropSample,
+  summarizeKevinHandPropSamples,
   summarizeKevinRestMotionDecomposition,
   summarizeKevinRetargetSamples,
 } from "./lib/kevin-retarget-audit.mjs";
@@ -328,6 +330,7 @@ try {
     const skinnedSourceSamples=[];
     const residualSamples=[];
     const restMotionDecompositionSamples=[];
+    const handPropSamples=[];
     for(const t of times){
       mixer.setTime(t);
       input.scene.updateMatrixWorld(true);
@@ -398,6 +401,19 @@ try {
               sourceRest:input.rest,targetRest:targetRig.joints,
               sourceFrameJoints:sourceRig.joints,mappings,profile,
             }));
+            const sourcePropBones = ["B-hand.L", "B-hand.R", "B-handProp.L", "B-handProp.R"]
+              .map(id => {
+                const bone = input.byName.get(id);
+                return bone ? {
+                  id,
+                  parentId: bone.parent?.isBone ? originalKevinBoneName(bone.parent) : null,
+                  position: getWorldPos(bone),
+                  rotation: getWorldQuat(bone),
+                } : null;
+              }).filter(Boolean);
+            handPropSamples.push(measureKevinHandPropSample({
+              timeSeconds:t,sourceBones:sourcePropBones,
+            }));
           }
         } catch(cause) {
           const rootNow=getWorldPos(sourceRootBone);
@@ -448,6 +464,7 @@ try {
         // Raw samples remain transient and are not redundantly serialized.
         residualSummary:summarizeKevinRetargetSamples(residualSamples),
         restMotionDecomposition:summarizeKevinRestMotionDecomposition(restMotionDecompositionSamples),
+        sourceHandPropTrajectory:summarizeKevinHandPropSamples(handPropSamples),
         sourceTrackAudit:input.trackAudit,
         sampledRealMakeHumanSkin:skinnedSourceSamples,
         firstToLastPoseAngularDisplacementDegrees:Math.max(...seams.map(s=>s.seamDegrees)),
@@ -531,6 +548,7 @@ try {
         boneDirectionResidualDegrees:"source and target equivalent mapped-ancestor-to-joint world segment direction; target-only palm/foot helper joints are traversed before comparison",
         firstToLastPoseAngularDisplacementDegrees:"endpoint pose displacement only; not a loop seam unless behavior is explicitly loop",
         restMotionDecomposition:"independently compares source and target motion deltas relative to the retargeted source-rest baseline, pelvis-relative world-space translation deltas, rest-position and world-rotation residuals, and segment-length-normalized translation; does not call production retargetWorldPose",
+        sourceHandPropTrajectory:"source B-handProp.L/R world transforms expressed relative to the corresponding deforming hand; records local position ranges and local orientation drift; target grip correspondence is not yet asserted",
       },
       limitations:[
         "Source/target mesh silhouette correspondence is not measured by this report.",
