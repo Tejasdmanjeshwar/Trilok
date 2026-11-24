@@ -43,7 +43,6 @@ describe("independent Kevin source/target fidelity oracle", () => {
     const current = pose();
     const sample = measureKevinIndependentFidelity({
       timeSeconds: 0.5, ...current,
-      sourceReference: current.sourceCurrent, targetReference: current.targetCurrent,
       sourceRest, targetRest, sourceRestFrames, mappings, targetHierarchy: hierarchy,
     });
     expect(sample.pelvisTranslationResidualMetersAtTargetScale).toBe(0);
@@ -54,11 +53,9 @@ describe("independent Kevin source/target fidelity oracle", () => {
   });
 
   it("detects endpoint, orientation and segment distortion without a retarget profile", () => {
-    const reference = pose();
     const current = pose([0.2, 1, 0], [0, 0, Math.SQRT1_2, Math.SQRT1_2]);
     const sample = measureKevinIndependentFidelity({
       timeSeconds: 0.75, ...current,
-      sourceReference: reference.sourceCurrent, targetReference: reference.targetCurrent,
       sourceRest, targetRest, sourceRestFrames, mappings, targetHierarchy: hierarchy,
     });
     expect(sample.joints[1].normalizedEndpointResidual).toBeGreaterThan(0.1);
@@ -74,14 +71,12 @@ describe("independent Kevin source/target fidelity oracle", () => {
     const current = pose();
     expect(() => measureKevinIndependentFidelity({
       timeSeconds: 0, ...current,
-      sourceReference: current.sourceCurrent, targetReference: current.targetCurrent,
       sourceRest, targetRest, sourceRestFrames, mappings: [{ sourceId: "missing", targetId: "neck" }],
       targetHierarchy: hierarchy,
-    })).toThrow(/missing source anatomical frame/);
+    })).toThrow(/missing mapped joint/);
     expect(() => measureKevinIndependentFidelity({
       timeSeconds: 0, ...current,
       sourceCurrent: [...current.sourceCurrent, current.sourceCurrent[0]],
-      sourceReference: current.sourceCurrent, targetReference: current.targetCurrent,
       targetRest, sourceRest, sourceRestFrames, mappings, targetHierarchy: hierarchy,
     })).toThrow(/duplicate\/missing source current joint/);
   });
