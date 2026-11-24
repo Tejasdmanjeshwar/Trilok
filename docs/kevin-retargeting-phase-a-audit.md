@@ -242,6 +242,35 @@ cannot be proven from these FBXs alone. The source-to-target mapping is
 therefore structurally complete for the current 49-joint C1 graph, but not
 yet proven visually lossless for facial/jaw and distal-thumb behavior.
 
+### 2.4.2 Female source-set structural baseline
+
+The same five ZIPs contain a matching **257 female FBX paths**. All 257 parse,
+use the corresponding pack's 7300/7700 version, and have the same 56 bone
+names and parent hierarchy as the male files. Female entries contain 199
+unique byte hashes (58 repeated archive entries). Thus the combined male and
+female source inventory is 514 file paths / 399 unique FBX byte hashes.
+
+The female skeleton cannot reuse the male retarget calibration unchanged.
+Representative male/female bind-local comparisons show anatomical differences:
+maximum local translation delta **6.657 cm** at `B-chest`, with further
+differences at `B-spine` (4.196 cm), upper arms (3.964 cm), and pelvis
+(1.200 cm); mapped-joint local rotation differences reach **6.05°** at the
+thigh. These are rest-pose/proportion differences, not merely Euler wrapping.
+The 49-joint mapping topology is reusable, but the female source-rest
+descriptor and calibration profile must be built and measured separately.
+
+Within each female pack, every clip shares one rest signature except the
+Throwing pack, which has two. The three outlier files are female CombatIdle,
+CombatDamage, and CombatDeath; their only measured differences from the other
+47 files are the source-only `B-handProp.L/R` helper rotations. The mapped
+49-joint anatomical rest transforms remain consistent. Those no-prop clips
+must not force a different anatomical retarget profile, but their helper
+transform convention must be recorded if the helper is used.
+
+**Scope boundary:** the current C6.4 baker and 49-joint profile remain male
+only. Female source-to-target residuals, skinned deformation, and rendered
+acceptance have not been run.
+
 ## 2.5 Cross-library translation, scale and prop-helper channel audit
 
 A second binary-curve pass classified model-bound `Lcl Translation` and
