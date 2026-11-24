@@ -78,10 +78,14 @@ if(malePaths.length!==catalog.expectedMaleClipCount||
   throw Error("Kevin source inventory changed: "+malePaths.length);
 const sourcePaths=c63?[...initial,...c63Candidates]:all?[...initial,...malePaths
   .filter(path=>!initial.some(c=>c.sourceFile===path))
-  .map(path=>({id:"human-kevin-"+path.slice("Animations/Male/".length)
-    .replace(/\.fbx$/,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/-$/,""),
-    sourceFile:path,rootMotion:(path.includes("/Idles/")||path.includes("/Social/"))?
-      "locked":"visual_only"}))]:initial;
+  .map(path=>{
+    const review=c63Candidates.find(candidate=>candidate.sourceFile===path);
+    if(review)return review;
+    return {id:"human-kevin-"+path.slice("Animations/Male/".length)
+      .replace(/\.fbx$/,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/-$/,""),
+      sourceFile:path,rootMotion:(path.includes("/Idles/")||path.includes("/Social/"))?
+        "locked":"visual_only"};
+  })]:initial;
 if(new Set(sourcePaths.map(c=>c.id)).size!==sourcePaths.length||
    new Set(sourcePaths.map(c=>c.sourceFile)).size!==sourcePaths.length ||
    c63&&c63Candidates.some(c=>!malePaths.includes(c.sourceFile)||
