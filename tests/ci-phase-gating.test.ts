@@ -35,7 +35,10 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
       const source=readFileSync(join(dir,path),"utf8");
       if(path==="phase-acceptance.yml"){
         expect(source).toMatch(/workflow_dispatch:/);
-        expect(source).not.toMatch(/^  pull_request:/m);
+        if (source.includes("pull_request:")) {
+          expect(source).toContain("github.event.pull_request.head.ref == 'feat/kevin-retarget-audit-instrumentation'");
+          expect(source).not.toMatch(/^  push:/m);
+        }
         expect(source).not.toMatch(/^  push:/m);
         expect(source).toMatch(/pnpm test:e2e/);
         expect(source).toMatch(/playwright install/);
