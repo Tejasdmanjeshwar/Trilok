@@ -27,10 +27,11 @@ export type C64ThrowingHandAssignment =
  * Source-to-target retarget profile evidence:
  *   B-hand.R -> arm[left,0]/wrist
  *   B-hand.L -> arm[right,0]/wrist
- * FBX 7300 FbxNode property template declares RotationOrder enum 0 (XYZ).
- * B-handProp.R has no per-node RotationOrder override, so its Lcl Rotation
- * channels MUST be evaluated as XYZ, not ZYX. Swapping the order changes this
- * helper orientation by ~2.88 degrees for the recorded source Euler values.
+ * B-handProp.R has no per-node RotationOrder override. Three.js FBXLoader
+ * maps FBX RotationOrder enum 0 to its intrinsic Euler order ZYX (the FBX
+ * XYZ-extrinsic convention). Its helper Lcl Rotation channels MUST therefore
+ * be evaluated as ZYX, not XYZ. Swapping the order changes this helper
+ * orientation by ~2.88 degrees for the recorded source Euler values.
  * Source helper curves are effectively static across the five retained clips:
  * max observed translation deviation 1.25 micrometers and max Euler-channel
  * deviation 0.000083 degrees. The source helper is a child of B-hand.R.
@@ -46,7 +47,11 @@ export const C64_THROWING_SOURCE_ATTACHMENT = Object.freeze({
   rotationEulerDegrees: Object.freeze([
     -0.18190330266952515, -2.118419885635376, -85.09140014648438,
   ] as const),
-  rotationOrder: "XYZ" as const,
+  /** Source FBX index-to-pinky direction in B-hand.R local coordinates. */
+  sourcePalmWidthAxisHandLocal: Object.freeze([
+    -0.98771262, -0.15626210, -0.00243481,
+  ] as const),
+  rotationOrder: "ZYX" as const,
   sourceHandRestWorldQuaternion: Object.freeze([
     0.5305140760669629, -0.46919185268552277,
     0.48693426895730874, 0.5111837616585204,
