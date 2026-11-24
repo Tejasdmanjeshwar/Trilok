@@ -385,3 +385,6 @@ The first integrated decomposition run exposed report serialization overflow (Ra
 ### Target grip-frame correspondence added
 
 The audit now compares each source B-handProp helper's hand-local transform with the target's actual semantic primary_grip socket, composed from the current target palm transform and expressed in the mapped wrist-local frame. The source suffix mapping is explicit: Kevin .R corresponds to Trilok left and .L to right. Per-side distributions retain position and orientation residuals and worst sample/time records. This is a geometric attachment-frame comparison only; it does not yet measure source/target skinned finger contact, handle penetration, grip pressure, or rendered weapon appearance. No production socket offset or retarget transform has been changed.
+
+
+The first target-socket comparison exposed an important coordinate-frame issue: source and target wrist-local axes are not directly comparable. The comparator was corrected to transform the source hand-local prop position/orientation through the per-sample source-to-target wrist world-frame rotation before computing residuals. Any residuals from the earlier raw-local comparison are invalid and must not be used as acceptance evidence. The corrected comparator is awaiting a fresh full CI/source-audit/Chromium run.
