@@ -165,7 +165,9 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(source).toContain("normalizeKevinFBXScene");
     expect(source).toContain("createRetargetProfile");
     expect(source).toContain("retargetWorldPose");
-    expect(source).toContain('rootMotion:"locked"');
+    expect(source).toContain('rootMotion:pelvisMotion.hasMotion?"visual_only":"locked"');
+    expect(source).toContain("deriveVisualPelvisOffsets");
+    expect(source).toContain("source B-root moves; actor-root semantics need a separate bake");
     expect(source).toContain('resolve(root,"apps/web/public")');
     expect(source).toContain('resolve(root,"assets")');
     const library=readFileSync("apps/web/src/studio/StudioAnimationLibrary.ts","utf8");
