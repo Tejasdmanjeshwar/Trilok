@@ -1,0 +1,417 @@
+/**
+ * Full private Kevin five-pack source-family parser and retarget-profile audit.
+ *
+ * node scripts/audit-kevin-five-pack-retarget.mjs \
+ *   --archives-dir /private/kevin-archives --report /private/kevin-five-pack-retarget.json
+ *
+ * Original ZIPs and the report stay outside the repository. This command
+ * parses each unique male/female clip once, validates both FBX generations,
+ * calibrates four independent sex/model source profiles, and evaluates
+ * deterministic source-to-target rotations at every authored key/midpoint.
+ * It is not a rendered source-vs-target acceptance test.
+ */
+import * as THREE from "three";
+import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
+import { createServer } from "vite";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFile, writeFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve, dirname, join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  buildKevinSourceFamilyManifest,
+  normalizeKevinArchivePath,
+} from "./lib/kevin-source-family-audit.mjs";
+import {
+  normalizeKevinFBXScene,
+  originalKevinBoneName,
+  verifyKevinModelBind,
+} from "./lib/kevin-fbx-source-family.mjs";
+import {
+  inspectKevinAnimationTracks,
+  measureKevinHandPropSample,
+  summarizeKevinHandPropSamples,
+} from "./lib/kevin-retarget-audit.mjs";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+function flag(name) {
+  const index = process.argv.indexOf(name);
+  if (index < 0 || !process.argv[index + 1] || process.argv[index + 1].startsWith("--"))
+    throw new Error("Requires " + name);
+  return resolve(process.argv[index + 1]);
+}
+const archivesDir = flag("--archives-dir");
+const reportPath = flag("--report");
+const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+const expected = [
+  { name: "Human Archer Animations FREE.zip", sha256: "87565026f3a3b0aa8aeaadbcc155533ee58d927f5c443a6b2a11f396a461c904", fbxCount: 142, maleCount: 67, femaleCount: 67, otherCount: 8, version7300: 136, version7700: 6 },
+  { name: "Human Basic Motions FREE(1).zip", sha256: "063d5e1822f85549d14035ef342b1feae45bac37962499a8b478c7eb997200cd", fbxCount: 120, maleCount: 58, femaleCount: 58, otherCount: 4, version7300: 0, version7700: 120 },
+  { name: "Human Melee Animations FREE.zip", sha256: "bcd47d323e40419d4dda188d51bd5d91021e6ca42d8dc0c30f1e5053401244f5", fbxCount: 102, maleCount: 40, femaleCount: 40, otherCount: 22, version7300: 0, version7700: 102 },
+  { name: "Human Spellcasting Animations FREE.zip", sha256: "974918920b0276f94e0c750fde5aeb8ea2aca2e2051a77f553289f85d8770a95", fbxCount: 102, maleCount: 42, femaleCount: 42, otherCount: 18, version7300: 90, version7700: 12 },
+  { name: "Human Throwing Animations FREE.zip", sha256: "0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf", fbxCount: 110, maleCount: 50, femaleCount: 50, otherCount: 10, version7300: 103, version7700: 7 },
+];
+const packVariant = new Map(expected.map(spec => [
+  spec.name,
+  ["Human Basic Motions FREE(1).zip", "Human Melee Animations FREE.zip"].includes(spec.name)
+    ? "B" : "A",
+]));
+const tempRoot = await mkdtemp(join(tmpdir(), "trilok-kevin-five-pack-"));
+const extracted = new Map();
+let server;
+try {
+  const archives = [];
+  for (const spec of expected) {
+    const archivePath = join(archivesDir, spec.name);
+    const archiveBytes = await readFile(archivePath);
+    const archiveHash = sha256(archiveBytes);
+    if (archiveHash !== spec.sha256)
+      throw new Error("Kevin source archive SHA-256 mismatch: " + spec.name);
+    execFileSync("unzip", ["-tq", archivePath], { stdio: "pipe" });
+    const names = execFileSync("unzip", ["-Z1", archivePath], {
+      encoding: "utf8", maxBuffer: 4 * 1024 * 1024,
+    }).split("\n").filter(name => name.toLowerCase().endsWith(".fbx"));
+    const destination = join(tempRoot, String(archives.length));
+    await mkdir(destination, { recursive: true });
+    // Safe exact-name extraction; never treat literal [RM] as a wildcard.
+    const extractor = [
+      "import pathlib,sys,zipfile",
+      "archive=zipfile.ZipFile(sys.argv[1]); root=pathlib.Path(sys.argv[2]).resolve()",
+      "for info in archive.infolist():",
+      " p=pathlib.PurePosixPath(info.filename)",
+      " if info.is_dir() or p.suffix.lower()!='.fbx': continue",
+      " if p.is_absolute() or '..' in p.parts: raise SystemExit('unsafe ZIP path: '+info.filename)",
+      " out=(root / pathlib.Path(*p.parts)).resolve()",
+      " if root not in out.parents: raise SystemExit('ZIP traversal: '+info.filename)",
+      " out.parent.mkdir(parents=True,exist_ok=True); out.write_bytes(archive.read(info))",
+    ].join("\n");
+    execFileSync("python3", ["-c", extractor, archivePath, destination], { stdio: "pipe" });
+    const entries = [];
+    for (const path of names) {
+      const bytes = await readFile(join(destination, ...path.split("/")));
+      if (bytes.length < 27 || bytes.subarray(0, 18).toString("ascii") !== "Kaydara FBX Binary")
+        throw new Error("Invalid binary FBX signature: " + spec.name + " " + path);
+      entries.push({ path, sha256: sha256(bytes), fbxVersion: bytes.readUInt32LE(23) });
+    }
+    archives.push({ name: spec.name, sha256: archiveHash, entries });
+    extracted.set(spec.name, destination);
+  }
+
+  const manifest = buildKevinSourceFamilyManifest(archives, expected);
+  const entryByPackPath = new Map();
+  for (const archive of archives) {
+    for (const entry of archive.entries) {
+      entryByPackPath.set(archive.name + "\n" + entry.path, {
+        ...entry, pack: archive.name, variant: packVariant.get(archive.name),
+        normalizedPath: normalizeKevinArchivePath(entry.path),
+      });
+    }
+  }
+  const packModelHash = new Map();
+  for (const model of manifest.modelSources) {
+    const key = model.pack + ":" + model.sex;
+    const previous = packModelHash.get(key);
+    if (previous && previous !== model.sha256)
+      throw new Error("A source pack contains conflicting model variants: " + key);
+    packModelHash.set(key, model.sha256);
+  }
+
+  const clipRecords = manifest.uniqueClips.map(clip => {
+    const variants = new Set(clip.paths.map(path => {
+      const entry = entryByPackPath.get(path.pack + "\n" + path.path);
+      return packModelHash.get(path.pack + ":" + clip.sex);
+    }));
+    if (variants.size !== 1 || variants.has(undefined))
+      throw new Error("Byte-identical clip crosses incompatible source model families: " + clip.sha256);
+    const variant = [...variants][0];
+    const path = clip.paths[0];
+    return {
+      ...clip,
+      variant,
+      familyId: clip.sex.toLowerCase() + "-" +
+        (packVariant.get(path.pack) ?? "unknown") + "-" + variant.slice(0, 12),
+      archivePath: join(extracted.get(path.pack), ...path.path.split("/")),
+    };
+  });
+
+  server = await createServer({
+    root, server: { middlewareMode: true }, appType: "custom",
+    logLevel: "error", configFile: false,
+  });
+  const { createAnatomyPreset } = await server.ssrLoadModule("/packages/character-core/src/presets.ts");
+  const { createHumanRestDescriptor } = await server.ssrLoadModule("/packages/character-core/src/retarget-human-frames.ts");
+  const { createRetargetProfile, retargetWorldPose } = await server.ssrLoadModule("/packages/character-core/src/retargeting.ts");
+  const { mapKevinHumanoidJoints, validateKevinRestLaterality } = await server.ssrLoadModule("/apps/web/src/characters/animation/KevinHumanoidSkeletonAdapter.ts");
+  const { parseAnatomicalOBJ, bindTemplateToSemanticRig } = await server.ssrLoadModule("/apps/web/src/characters/geometry/AnatomicalTemplate.ts");
+
+  const graph = createAnatomyPreset({ archetype: "human" });
+  const { obj, skeleton, weights } = await (async () => {
+    const [obj, skeleton, weights] = await Promise.all([
+      readFile(resolve(root, "apps/web/public/anatomy/makehuman-base.obj")),
+      readFile(resolve(root, "apps/web/public/anatomy/makehuman-default.mhskel")),
+      readFile(resolve(root, "apps/web/public/anatomy/makehuman-default_weights.mhw")),
+    ]);
+    return { obj, skeleton, weights };
+  })();
+  const template = parseAnatomicalOBJ(obj.toString("utf8"), { includeGroups: ["body"] });
+  const human = bindTemplateToSemanticRig(template, {
+    rig: JSON.parse(skeleton.toString("utf8")),
+    weights: JSON.parse(weights.toString("utf8")),
+  });
+  const spike = human.spike;
+  spike.character.root.updateMatrixWorld(true);
+  const targetRigHash = sha256(Buffer.concat([obj, skeleton, weights]));
+  const targetRig = createHumanRestDescriptor(graph, targetRigHash,
+    graph.joints.map(joint => ({
+      targetJointId: joint.id, nodeId: joint.id,
+      worldPosition: (() => {
+        const p = spike.bones.get(joint.id).getWorldPosition(new THREE.Vector3());
+        return [p.x, p.y, p.z];
+      })(),
+      worldRotation: (() => {
+        const q = spike.bones.get(joint.id).getWorldQuaternion(new THREE.Quaternion()).normalize();
+        return [q.x, q.y, q.z, q.w];
+      })(),
+    })));
+
+  const loader = new FBXLoader();
+  const parsedModels = new Map();
+  for (const model of manifest.modelSources) {
+    if (parsedModels.has(model.sha256)) continue;
+    const modelPath = join(extracted.get(model.pack), ...model.path.split("/"));
+    const bytes = await readFile(modelPath);
+    const parsed = loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "");
+    const bones = normalizeKevinFBXScene(parsed, { expectedBoneCount: 55 });
+    const meshes = [];
+    parsed.traverse(object => { if (object.isSkinnedMesh) meshes.push(object); });
+    if (meshes.length !== 1)
+      throw new Error("Expected exactly one skinned source mesh for " + model.sex + " model " + model.sha256);
+    parsedModels.set(model.sha256, { parsed, bones, mesh: meshes[0] });
+  }
+
+  const parsedClips = new Map();
+  const familyGroups = new Map();
+  for (const record of clipRecords) {
+    const bytes = await readFile(record.archivePath);
+    if (sha256(bytes) !== record.sha256)
+      throw new Error("Extracted clip content hash changed: " + record.sha256);
+    if (bytes.readUInt32LE(23) !== record.fbxVersion)
+      throw new Error("FBX version changed after extraction: " + record.sha256);
+    const parsed = loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "");
+    const byName = normalizeKevinFBXScene(parsed, { expectedBoneCount: 56 });
+    const clip = parsed.animations[0];
+    if (parsed.animations.length !== 1 || !clip || !(clip.duration > 0) || !Number.isFinite(clip.duration))
+      throw new Error("Expected one valid animation clip: " + record.paths[0].path);
+    const topology = [...byName.values()].map(bone => ({
+      name: originalKevinBoneName(bone),
+      parent: bone.parent?.isBone ? originalKevinBoneName(bone.parent) : null,
+    })).sort((a, b) => a.name.localeCompare(b.name));
+    const rest = [...byName.values()].map(bone => ({
+      name: originalKevinBoneName(bone),
+      parent: bone.parent?.isBone ? originalKevinBoneName(bone.parent) : null,
+      position: (() => { const p = bone.getWorldPosition(new THREE.Vector3()); return [p.x,p.y,p.z]; })(),
+      rotation: (() => { const q = bone.getWorldQuaternion(new THREE.Quaternion()).normalize(); return [q.x,q.y,q.z,q.w]; })(),
+    })).sort((a, b) => a.name.localeCompare(b.name));
+    const restByName = new Map(rest.map(joint => [joint.name, joint]));
+    const topologyHash = sha256(Buffer.from(JSON.stringify(topology)));
+    const familyKey = record.sex + ":" + record.variant;
+    const family = familyGroups.get(familyKey) ?? [];
+    family.push({ record, parsed, byName, clip, rest, restByName, topologyHash });
+    familyGroups.set(familyKey, family);
+    parsedClips.set(record.sha256, {
+      record, parsed, byName, clip, rest, restByName, topologyHash,
+      trackAudit: inspectKevinAnimationTracks(clip),
+    });
+  }
+
+  const familyProfiles = {};
+  const sourceModelEvidence = {};
+  const mappedSourceNames = [];
+  for (const [familyKey, records] of familyGroups) {
+    const [sex, variant] = familyKey.split(":");
+    const first = records[0];
+    if (records.some(value => value.topologyHash !== first.topologyHash))
+      throw new Error("Source skeleton topology differs within " + familyKey);
+    const mappings = mapKevinHumanoidJoints(graph, [...first.byName.keys()]);
+    if (mappings.length !== 49) throw new Error("Expected 49 semantic mappings in " + familyKey);
+    validateKevinRestLaterality(first.rest.map(joint => ({
+      id: joint.name, worldPosition: joint.position,
+    })));
+    const modelHash = first.record.variant;
+    const model = parsedModels.get(modelHash);
+    if (!model) throw new Error("Missing matching source model variant for " + familyKey);
+    const bindEvidence = verifyKevinModelBind(
+      model.parsed, model.bones, first.byName,
+      { compareNames: mappings.map(mapping => mapping.sourceId) },
+    );
+    sourceModelEvidence[familyKey] = {
+      modelSha256: modelHash,
+      sourceMeshVertexCount: model.mesh.geometry.getAttribute("position").count,
+      sourceSkinClusterCount: bindEvidence.skinClusterCount,
+      maximumBindResidual: bindEvidence.maximumBindResidual,
+      maximumMappedRestTranslationMeters: bindEvidence.maximumRestTranslationMeters,
+      maximumMappedRestAngleRadians: bindEvidence.maximumRestAngleRadians,
+    };
+    const sourceRig = createHumanRestDescriptor(graph,
+      sha256(Buffer.from(JSON.stringify(first.rest.filter(joint =>
+        mappings.some(mapping => mapping.sourceId === joint.name))))),
+      mappings.map(mapping => {
+        const sourceJoint = first.restByName.get(mapping.sourceId);
+        return {
+          targetJointId: mapping.targetId, nodeId: mapping.sourceId,
+          worldPosition: sourceJoint.position, worldRotation: sourceJoint.rotation,
+        };
+      }), { sourceMapping: mappings });
+    const profile = createRetargetProfile(sourceRig, targetRig, mappings);
+    if (profile.calibrations.length !== 49)
+      throw new Error("Incomplete source anatomical profile for " + familyKey);
+    familyProfiles[familyKey] = {
+      profile, sourceRig, mappings, representative: first,
+      calibrationCount: profile.calibrations.length,
+      sourceRestSha256: sourceRig.identitySha256,
+      targetRestSha256: targetRig.identitySha256,
+    };
+    mappedSourceNames.push(...mappings.map(mapping => mapping.sourceId));
+
+    // Compare every unique clip's mapped rest to its independent family rig.
+    for (const item of records) {
+      for (const mapping of mappings) {
+        const expectedRest = first.restByName.get(mapping.sourceId);
+        const actualRest = item.restByName.get(mapping.sourceId);
+        const positionError = Math.hypot(...expectedRest.position.map((v, i) => v - actualRest.position[i]));
+        const qa = expectedRest.rotation, qb = actualRest.rotation;
+        const dot = Math.min(1, Math.abs(qa.reduce((sum, v, i) => sum + v * qb[i], 0)));
+        const angle = 2 * Math.acos(dot);
+        if (positionError > 1e-4 || angle > 2e-3)
+          throw new Error("Mapped source rest differs within " + familyKey + ": " +
+            item.record.paths[0].path + " -> " + mapping.sourceId +
+            " (" + positionError + "m, " + angle + "rad)");
+      }
+    }
+  }
+
+  const clipReports = [];
+  for (const [hash, item] of parsedClips) {
+    const { record, parsed, byName, clip, rest, trackAudit } = item;
+    const familyKey = record.sex + ":" + record.variant;
+    const family = familyProfiles[familyKey];
+    if (!family) throw new Error("No calibrated source family " + familyKey);
+    const nativeTimes = clip.tracks.flatMap(track => Array.from(track.times))
+      .filter(time => Number.isFinite(time) && time >= 0 && time <= clip.duration)
+      .map(time => Math.round(time * 1e7) / 1e7);
+    const distinctTimes = [...new Set(nativeTimes)].sort((a, b) => a - b);
+    const midpoints = distinctTimes.slice(1).map((time, index) =>
+      (distinctTimes[index] + time) / 2);
+    const sampleTimes = [...new Set([0, clip.duration, ...distinctTimes, ...midpoints])]
+      .sort((a, b) => a - b);
+    if (sampleTimes.length > 4096)
+      throw new Error("Source key/midpoint sample budget exceeded: " + record.paths[0].path);
+    const mixer = new THREE.AnimationMixer(parsed);
+    const action = mixer.clipAction(clip);
+    action.play(); action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true;
+    const propSamples = [];
+    let evaluatedSamples = 0;
+    for (const timeSeconds of sampleTimes) {
+      mixer.setTime(timeSeconds);
+      parsed.updateMatrixWorld(true);
+      const sourceRotations = new Map(family.mappings.map(mapping => {
+        const q = byName.get(mapping.sourceId).getWorldQuaternion(new THREE.Quaternion()).normalize();
+        return [mapping.sourceId, [q.x, q.y, q.z, q.w]];
+      }));
+      const pose = retargetWorldPose(
+        family.profile, targetRig, sourceRotations,
+        family.sourceRig.identitySha256, "source-anatomical",
+      );
+      if (pose.length !== 49 || pose.some(joint =>
+        !joint.rotation || joint.rotation.length !== 4 ||
+        joint.rotation.some(value => !Number.isFinite(value))))
+        throw new Error("Non-finite retargeted pose: " + record.paths[0].path);
+      const sourceBones = [...byName.values()].map(bone => {
+        const p = bone.getWorldPosition(new THREE.Vector3());
+        const q = bone.getWorldQuaternion(new THREE.Quaternion()).normalize();
+        return {
+          id: originalKevinBoneName(bone),
+          parentId: bone.parent?.isBone ? originalKevinBoneName(bone.parent) : null,
+          position: [p.x, p.y, p.z],
+          rotation: [q.x, q.y, q.z, q.w],
+        };
+      });
+      propSamples.push(measureKevinHandPropSample({ timeSeconds, sourceBones }));
+      evaluatedSamples++;
+    }
+    mixer.stopAllAction();
+    mixer.uncacheClip(clip);
+    mixer.uncacheRoot(parsed);
+    clipReports.push({
+      sha256: hash,
+      sex: record.sex,
+      modelVariantSha256: record.variant,
+      familyKey,
+      paths: record.paths,
+      fbxVersion: record.fbxVersion,
+      durationSeconds: clip.duration,
+      sampleCount: sampleTimes.length,
+      evaluatedRetargetPoseSamples: evaluatedSamples,
+      trackAudit,
+      sourceHandPropTrajectory: summarizeKevinHandPropSamples(propSamples),
+      restSignatureSha256: sha256(Buffer.from(JSON.stringify(rest.filter(joint =>
+        family.mappings.some(mapping => mapping.sourceId === joint.name))))),
+    });
+  }
+
+  const report = {
+    schemaVersion: 1,
+    kind: "kevin-five-pack-source-retarget-audit",
+    generatedAt: new Date().toISOString(),
+    source: {
+      archiveCount: archives.length,
+      archiveSha256: archives.map(archive => ({ name: archive.name, sha256: archive.sha256 })),
+      ...manifest,
+    },
+    sourceModelEvidence,
+    familyProfiles: Object.fromEntries(Object.entries(familyProfiles).map(([key, value]) => [
+      key, {
+        calibrationCount: value.calibrationCount,
+        sourceRestSha256: value.sourceRestSha256,
+        targetRestSha256: value.targetRestSha256,
+        modelEvidence: sourceModelEvidence[key],
+      },
+    ])),
+    totals: {
+      uniqueAnimationClipsParsed: clipReports.length,
+      parsedMaleUniqueClips: clipReports.filter(clip => clip.sex === "Male").length,
+      parsedFemaleUniqueClips: clipReports.filter(clip => clip.sex === "Female").length,
+      sourceModelVariantsParsed: parsedModels.size,
+      calibratedSourceFamilies: Object.keys(familyProfiles).length,
+      synchronizedSourceRetargetSamples: clipReports.reduce((sum, clip) => sum + clip.sampleCount, 0),
+      evaluatedRetargetPoseSamples: clipReports.reduce((sum, clip) => sum + clip.evaluatedRetargetPoseSamples, 0),
+    },
+    clips: clipReports,
+    acceptance: {
+      archiveIntegrity: true,
+      binaryFbxAndVersionValidation: true,
+      skeletonTopologyAndMappedRestValidation: true,
+      fourIndependentSexAndModelProfiles: Object.keys(familyProfiles).length === 4,
+      allUniqueClipsParsedAndRetargetEvaluated: clipReports.length === 399,
+      sourceVsTargetRenderedFidelity: "NOT_EVALUATED",
+      independentEndEffectorAndSkinSurfaceFidelity: "NOT_EVALUATED",
+      weaponContactAndReleaseAcceptance: "NOT_EVALUATED",
+    },
+  };
+  await mkdir(dirname(reportPath), { recursive: true });
+  await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
+  console.log(JSON.stringify({
+    reportPath,
+    archives: archives.length,
+    fbxPaths: manifest.totals.fbxPaths,
+    uniqueMaleClips: report.totals.parsedMaleUniqueClips,
+    uniqueFemaleClips: report.totals.parsedFemaleUniqueClips,
+    sourceModelVariantsParsed: report.totals.sourceModelVariantsParsed,
+    calibratedSourceFamilies: report.totals.calibratedSourceFamilies,
+    evaluatedRetargetPoseSamples: report.totals.evaluatedRetargetPoseSamples,
+    acceptance: report.acceptance,
+  }, null, 2));
+} finally {
+  if (server) await server.close();
+  await rm(tempRoot, { recursive: true, force: true });
+}
