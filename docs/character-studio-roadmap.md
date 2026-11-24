@@ -503,3 +503,6 @@ The report now adds each model joint's parent and skin-cluster membership, plus 
 The independent report also separates the authored `B-root` trajectory from skeletal FK pelvis motion. The target actor root trajectory is not present in this FK-only audit and remains a separate integration gate; its absence must not be misreported as a skeletal joint retarget error.
 
 The measured source-to-target rest segment ratios show substantial morphology differences in the default MakeHuman target. The current report includes all 49 mapped joint segment lengths/ratios per family, so these are visible rather than hidden by global scale or per-clip corrections. The current source-faithful angular motion residual is near floating-point tolerance, while endpoint displacement differs where the target anatomy has different segment lengths. Grip/contact acceptance therefore requires actual target morphology/contact IK and rendered hand/prop evidence, not rotation metrics alone.
+
+
+The pinned FBXLoader compatibility regression test resolves the installed Three.js loader through Node's `createRequire().resolve()`, which is supported by Vitest's transformed ESM environment. Its assertion now checks that the exact unsafe unbound-parent dereference is removed, rather than rejecting unrelated occurrences of the same token elsewhere in Three.js source.
