@@ -222,6 +222,47 @@ For every source clip, report:
 
 Do not add translations to the runtime until the authority boundary and canonical root/pelvis semantics are explicit. First measure and preserve the source evidence in the audit output.
 
+
+### 5.4 Confirmed C6.4 pelvis-translation channel loss
+
+A raw binary-curve audit of all 23 selected C6.4 candidate clips found a
+material omission in the current rotation-only baker:
+
+- **18/23** candidates animate source `B-hips` local translation. Their
+  maximum sampled displacement from the first source key ranges from
+  **1.49 cm to 7.00 cm** after evaluating the source translation curves.
+- The five static hold poses (two Melee weapon holds, two shoulder grips and
+  the Spellcasting book hold) have no measurable `B-hips` translation.
+- **All 23/23** selected files keep `B-root` translation and rotation curves
+  constant. The moving `B-hips` is therefore a deform-root/pelvis pose shift,
+  not actor travel in these candidates.
+- The previous C6.4 baker emitted only the 49 mapped rotation tracks and set
+  `rootMotion: "locked"`. It consequently discarded the measured
+  `B-hips` translation in those 18 clips. This is a confirmed source-channel
+  loss, not a visual guess.
+
+The canonical animation contract already distinguishes visual presentation
+root translation from authoritative gameplay/world displacement:
+`rootMotion: "visual_only"` permits a bounded root-joint translation track,
+and `AnatomicalFK.applyRestDeltas` applies it only to the presentation rig.
+The C6.4 baker has now been changed on PR #137's branch to:
+
+1. Require the exact `B-hips` -> canonical pelvis/root mapping.
+2. Verify the source `B-root` world transform remains static at every sampled
+   time; fail closed if actor-root motion is present.
+3. Sample source `B-hips` world positions at the union of authored source key
+   times and preserve the full canonical XYZ delta from the first key.
+4. Emit a root-joint translation track and `rootMotion: "visual_only"` only
+   when displacement exceeds 0.1 mm; static holds remain `locked`.
+5. Apply the same offset in the real MakeHuman skin-evidence samples and
+   record maximum displacement in the private bake manifest.
+
+A focused deterministic helper test and a CI syntax test for the C6.4 baker
+have been added. **The updated private source bake and its CI results are
+still pending**; no new canonical clip hashes or rendered acceptance are
+claimed yet. This correction preserves the existing gameplay authority
+boundary; it does not move the simulated actor.
+
 ## 6. Hand, finger, prop and target-skin findings
 
 - The 49-joint mapping includes individual finger joints; it does not treat the hand as one rigid transform.
