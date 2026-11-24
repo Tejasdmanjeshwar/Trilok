@@ -39,7 +39,7 @@ export const kevinQuat4=q=>[q.x,q.y,q.z,q.w];
  * parsing and BEFORE measuring the source bind/rest or animation curves.
  * Fail if the loader upgrades/starts applying the conversion automatically.
  */
-export function normalizeKevinFBXScene(scene, {expectedBoneCount=56}={}) {
+export function normalizeKevinFBXScene(scene, {expectedBoneCount=56,validateLandmarks=true}={}) {
   if(!scene?.isGroup || scene.quaternion.angleTo(new THREE.Quaternion())>1e-8 ||
     scene.scale.distanceTo(new THREE.Vector3(1,1,1))>1e-8)
     throw Error("Unexpected FBXLoader scene transform; re-audit Z-up conversion");
@@ -57,7 +57,7 @@ export function normalizeKevinFBXScene(scene, {expectedBoneCount=56}={}) {
   const footL=named("B-foot.L");
   // These are intentionally broad REAL-METER/side sanity bounds for this
   // archived human skeletons, not fitted rotational offsets.
-  if(!(hips.y>.8&&hips.y<1.2 && head.y>hips.y+.35 &&
+  if(validateLandmarks && !(hips.y>.8&&hips.y<1.2 && head.y>hips.y+.35 &&
     handL.y>hips.y && handR.y>hips.y &&
     handL.x>.5 && handR.x<-.5 &&
     footL.y>0&&footL.y<.3))
