@@ -289,9 +289,11 @@ try {
 
     const maxMatrixDifference = (a, b) =>
       Math.max(...a.elements.map((value, index) => Math.abs(value - b.elements[index])));
+    let maximumAcrossFamilyMatrixResidual = 0;
     for (const item of records) {
       const itemAlignment = rootAlignmentFor(item);
       const alignmentResidual = maxMatrixDifference(rootAlignment, itemAlignment);
+      maximumAcrossFamilyMatrixResidual = Math.max(maximumAcrossFamilyMatrixResidual, alignmentResidual);
       if (alignmentResidual > 1e-4)
         throw new Error("Kevin clip requires a different root correction within " + familyKey +
           ": " + item.record.paths[0].path + " (matrix residual " + alignmentResidual + ")");
@@ -317,8 +319,7 @@ try {
       translationMeters: [alignmentPosition.x, alignmentPosition.y, alignmentPosition.z],
       rotationQuaternion: [alignmentRotation.x, alignmentRotation.y, alignmentRotation.z, alignmentRotation.w],
       scale: [alignmentScale.x, alignmentScale.y, alignmentScale.z],
-      maximumAcrossFamilyMatrixResidual: Math.max(...records.map(item =>
-        maxMatrixDifference(rootAlignment, rootAlignmentFor(item)))),
+      maximumAcrossFamilyMatrixResidual,
     };
     sourceModelEvidence[familyKey] = {
       modelSha256: modelHash,
