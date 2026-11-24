@@ -562,6 +562,76 @@ function summarizeResidualValues(values) {
   };
 }
 
+
+/** Capture source prop-helper transforms in the deforming hand's local frame. */
+export function measureKevinHandPropSample({ timeSeconds, sourceBones }) {
+  const bones = new Map(sourceBones.map(bone => [bone.id, bone]));
+  const hands = [
+    { side: "L", handId: "B-hand.L", propId: "B-handProp.L" },
+    { side: "R", handId: "B-hand.R", propId: "B-handProp.R" },
+  ];
+  const helpers = [];
+  for (const { side, handId, propId } of hands) {
+    const hand = bones.get(handId);
+    const prop = bones.get(propId);
+    if (!hand || !prop) {
+      helpers.push({ side, available: false, missing: [!hand ? handId : null, !prop ? propId : null].filter(Boolean) });
+      continue;
+    }
+    const inverseHandRotation = inverseQuat(hand.rotation);
+    const relativePositionMeters = rotateVectorByQuaternion(
+      subtract3(prop.position, hand.position), inverseHandRotation);
+    const relativeRotation = normalizeQuat(multiplyQuat(
+      inverseHandRotation, prop.rotation));
+    if (!relativePositionMeters || !relativeRotation)
+      throw new Error("Invalid source hand-prop transform for side " + side);
+    helpers.push({
+      side,
+      available: true,
+      handId,
+      propId,
+      sourceParentId: prop.parentId ?? null,
+      handWorldPosition: hand.position,
+      handWorldRotation: hand.rotation,
+      propWorldPosition: prop.position,
+      propWorldRotation: prop.rotation,
+      handLocalPositionMeters: relativePositionMeters,
+      handLocalRotation: relativeRotation,
+    });
+  }
+  return { timeSeconds, helpers };
+}
+
+/** Compact prop-helper trajectories while preserving axis ranges and orientation drift. */
+export function summarizeKevinHandPropSamples(samples) {
+  const sides = ["L", "R"];
+  return Object.fromEntries(sides.map(side => {
+    const values = samples.flatMap(sample => sample.helpers.filter(
+      helper => helper.side === side && helper.available));
+    if (!values.length) return [side, { sampleCount: 0, available: false }];
+    const first = values[0].handLocalRotation;
+    const axes = ["x", "y", "z"];
+    const position = Object.fromEntries(axes.map((axis, index) => {
+      const series = values.map(value => value.handLocalPositionMeters[index]);
+      return [axis, { minimum: Math.min(...series), maximum: Math.max(...series) }];
+    }));
+    const orientationDriftDegrees = values.map(value =>
+      quaternionAngleDegrees(first, value.handLocalRotation));
+    return [side, {
+      sampleCount: values.length,
+      available: true,
+      sourceParentId: values[0].sourceParentId,
+      handLocalPositionMeters: position,
+      handLocalOrientationDriftDegrees: {
+        maximum: Math.max(...orientationDriftDegrees),
+        mean: orientationDriftDegrees.reduce((sum, value) => sum + value, 0) / orientationDriftDegrees.length,
+      },
+      firstHandLocalPositionMeters: values[0].handLocalPositionMeters,
+      lastHandLocalPositionMeters: values.at(-1).handLocalPositionMeters,
+    }];
+  }));
+}
+
 const KEVIN_MOTION_DECOMPOSITION_METRICS = [
   "restPositionResidualMeters",
   "restWorldRotationResidualDegrees",
