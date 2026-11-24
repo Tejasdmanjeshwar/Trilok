@@ -115,6 +115,7 @@ export class StudioPosePreview {
     const commands=resolveAnatomicalPose(anatomicalPoseById(id),
       human.spike.graph,this.fk);
     const dual=isSwordShieldEquipment(this.grip);
+    const singleHand:HandSide=this.grip==="right"?"right":"left";
     const grip=this.grip==="none"||isTwoHandEquipment(this.grip)||isBowEquipment(this.grip)?[]:
       isSwordShieldEquipment(this.grip)?(()=>{
         const swordSide=this.grip.endsWith("right")?"right":"left";
@@ -122,7 +123,6 @@ export class StudioPosePreview {
         return [...swordGripTargets(human.spike.graph,swordSide,this.spreads[swordSide]),
           ...swordGripTargets(human.spike.graph,offhand,this.spreads[offhand])];
       })():swordGripTargets(human.spike.graph,singleHand,this.spreads[singleHand]);
-    const singleHand:HandSide=this.grip==="right"?"right":"left";
     const covered=new Set(grip.map(c=>c.jointId+"/"+c.motion));
     const composed=[...commands.filter(c=>!covered.has(c.jointId+"/"+c.motion)),...grip];
     const jaw=human.spike.graph.joints.find(j=>j.role==="jaw")?.id;
