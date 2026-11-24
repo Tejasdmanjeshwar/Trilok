@@ -36,7 +36,7 @@ function fixture() {
   };
   const wrist = new THREE.Bone();
   const root = new THREE.Group(); root.add(wrist); root.updateMatrixWorld(true);
-  const model = {human:{spike:{graph,bones:new Map([[left,wrist]])}}}
+  const model = ({human:{spike:{graph,bones:new Map([[left,wrist]])}}})
     as unknown as StudioHumanModel;
   return {graph,left,wrist,root,model,profile};
 }
