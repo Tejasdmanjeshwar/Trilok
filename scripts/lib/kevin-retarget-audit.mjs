@@ -415,15 +415,15 @@ export function summarizeKevinRetargetSamples(samples) {
   const byRegion = Object.fromEntries([...regions].map(([name, bucket]) => [name, {
     jointSampleCount: bucket.sampleCount,
     ...distributions(bucket.values),
-    worstAngularJoint: bucket.worst.angularResidualDegrees.value > 0
+    worstAngularJoint: bucket.worst.angularResidualDegrees.sourceId !== null
       ? { sourceId: bucket.worst.angularResidualDegrees.sourceId,
           targetId: bucket.worst.angularResidualDegrees.targetId,
           timeSeconds: bucket.worst.angularResidualDegrees.timeSeconds } : null,
-    worstEndpointJoint: bucket.worst.endpointResidualMeters.value > 0
+    worstEndpointJoint: bucket.worst.endpointResidualMeters.sourceId !== null
       ? { sourceId: bucket.worst.endpointResidualMeters.sourceId,
           targetId: bucket.worst.endpointResidualMeters.targetId,
           timeSeconds: bucket.worst.endpointResidualMeters.timeSeconds } : null,
-    worstBoneDirectionJoint: bucket.worst.boneDirectionResidualDegrees.value > 0
+    worstBoneDirectionJoint: bucket.worst.boneDirectionResidualDegrees.sourceId !== null
       ? { sourceId: bucket.worst.boneDirectionResidualDegrees.sourceId,
           targetId: bucket.worst.boneDirectionResidualDegrees.targetId,
           timeSeconds: bucket.worst.boneDirectionResidualDegrees.timeSeconds } : null,
@@ -435,11 +435,11 @@ export function summarizeKevinRetargetSamples(samples) {
     sampleCount: bucket.sampleCount,
     ...distributions(bucket.values),
     worst: {
-      angularResidualDegrees: bucket.worst.angularResidualDegrees.value > 0
+      angularResidualDegrees: bucket.worst.angularResidualDegrees.sourceId !== null
         ? bucket.worst.angularResidualDegrees : null,
-      endpointResidualMeters: bucket.worst.endpointResidualMeters.value > 0
+      endpointResidualMeters: bucket.worst.endpointResidualMeters.sourceId !== null
         ? bucket.worst.endpointResidualMeters : null,
-      boneDirectionResidualDegrees: bucket.worst.boneDirectionResidualDegrees.value > 0
+      boneDirectionResidualDegrees: bucket.worst.boneDirectionResidualDegrees.sourceId !== null
         ? bucket.worst.boneDirectionResidualDegrees : null,
     },
   }]));
