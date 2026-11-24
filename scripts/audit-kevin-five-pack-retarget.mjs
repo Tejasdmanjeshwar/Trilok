@@ -210,7 +210,14 @@ try {
       throw new Error("Extracted clip content hash changed: " + record.sha256);
     if (bytes.readUInt32LE(23) !== record.fbxVersion)
       throw new Error("FBX version changed after extraction: " + record.sha256);
-    const parsed = loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "");
+    let parsed;
+    try {
+      parsed = loader.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), "");
+    } catch (error) {
+      throw new Error("Kevin FBXLoader failed for " + record.sex + " clip " + record.sha256 +
+        " from " + record.paths.map(path => path.pack + ":" + path.path).join(" | ") +
+        ": " + (error instanceof Error ? error.message : String(error)), { cause: error });
+    }
     const byName = normalizeKevinFBXScene(parsed, { expectedBoneCount: 56 });
     const clip = parsed.animations[0];
     if (parsed.animations.length !== 1 || !clip || !(clip.duration > 0) || !Number.isFinite(clip.duration))
