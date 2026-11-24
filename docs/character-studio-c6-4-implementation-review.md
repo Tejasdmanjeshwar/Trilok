@@ -895,13 +895,13 @@ frame, so it is correctly converted by conjugation:
 the source prop-local basis, however. Their frame must be converted once:
 `C * R_prop`, not conjugated and not left as identity. With the previous
 identity geometry frame, the conjugated helper rotated the +Y shaft about
-**57.6 degrees away** from the source-authored direction. The runtime now
+**48.50 degrees away** under the source-correct ZYX helper convention. The runtime now
 uses a separate geometry-frame conversion for this reason.
 
 The source FBX transform reconstruction measures the helper-driven shaft
 axis at **4.1 degrees** from the source hand's index-to-pinky palm-width axis.
 The new regression asserts this source alignment, maps both vectors through
-the exact source-to-C1 wrist basis, and rejects the prior 57.6-degree geometry
+the exact source-to-C1 wrist basis, and rejects the prior 48.50-degree geometry
 frame error. The existing source-right to C1-left assignment remains as
 specified by the checked-in retarget profile.
 
