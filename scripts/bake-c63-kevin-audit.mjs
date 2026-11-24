@@ -279,7 +279,8 @@ try {
   const profile=deepFreeze(createRetargetProfile(sourceRig,targetRig,mappings));
   if(profile.calibrations.length!==49)throw Error("Incomplete Kevin profile");
   const jointCorrespondenceReport=buildKevinJointCorrespondenceReport({
-    sourceBones:source.rest,targetJoints:targetRig.joints,mappings,profile,
+    sourceBones:source.rest,sourceFrameJoints:sourceRig.joints,
+    targetJoints:targetRig.joints,mappings,profile,
   });
   const clipAuditEntries=[];
   const immutableProfile=JSON.stringify(profile)+"\n";
