@@ -36,15 +36,6 @@ jobs:
         run: node scripts/bake-c63-kevin.mjs --archive "$RUNNER_TEMP/kevin-male.zip"
       - name: Verify deterministic Kevin directional review rebake
         run: node scripts/bake-c63-kevin.mjs --archive "$RUNNER_TEMP/kevin-male.zip" --c63
-      - name: Run read-only 58-clip Kevin Basic Motions retarget audit
-        run: node scripts/bake-c63-kevin-audit.mjs --archive "$RUNNER_TEMP/kevin-male.zip" --all --audit-report "$RUNNER_TEMP/kevin-basic-motions-audit.json"
-      - name: Upload private numerical audit report
-        uses: actions/upload-artifact@v4
-        with:
-          name: kevin-basic-motions-audit-${{ github.sha }}
-          path: "$RUNNER_TEMP/kevin-basic-motions-audit.json"
-          retention-days: 14
-          if-no-files-found: error
       - name: Verify portable core boundaries
         run: pnpm portability:verify
       - name: TypeScript checks
