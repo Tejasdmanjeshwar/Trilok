@@ -17,6 +17,98 @@ const joint = (id, parentId, restWorldPosition,
   shaftWorld = [0, 1, 0], secondaryWorld = [0, 0, 1]) => ({
   id, parentId, restWorldPosition, restWorldRotation: identity,
   shaftWorld, secondaryWorld,
+
+  it("separates rest-pose offsets from independently measured animated motion", () => {
+    const sourceRest = [
+      { name: "B-root", parent: null, position: [0, 0, 0], rotation: identity },
+      { name: "B-hips", parent: "B-root", position: [0, 1, 0], rotation: identity },
+      { name: "B-shoulder.L", parent: "B-hips", position: [-0.2, 1.5, 0], rotation: identity },
+      { name: "B-forearm.L", parent: "B-shoulder.L", position: [-0.4, 1.2, 0], rotation: identity },
+    ];
+    const targetRest = [
+      joint("root", null, [0, 0, 0]),
+      joint("pelvis", "root", [0, 1, 0]),
+      joint("shoulder_left", "pelvis", [-0.25, 1.5, 0]),
+      joint("forearm_left", "shoulder_left", [-0.45, 1.2, 0]),
+    ];
+    const mappings = [
+      { sourceId: "B-hips", targetId: "pelvis" },
+      { sourceId: "B-shoulder.L", targetId: "shoulder_left" },
+      { sourceId: "B-forearm.L", targetId: "forearm_left" },
+    ];
+    const sourceRig = rig("a", sourceRest.map(value =>
+      joint(value.name, value.parent, value.position)));
+    const targetRig = rig("b", targetRest);
+    const profile = createRetargetProfile(sourceRig, targetRig, mappings);
+    const sourceCurrent = [
+      { id: "B-hips", position: [0, 1, 0], rotation: identity },
+      { id: "B-shoulder.L", position: [-0.2, 1.5, 0], rotation: [0, 0, Math.sin(Math.PI/8), Math.cos(Math.PI/8)] },
+      { id: "B-forearm.L", position: [-0.4, 1.2, 0], rotation: [0, 0, Math.sin(Math.PI/8), Math.cos(Math.PI/8)] },
+    ];
+    const targetCurrent = [
+      { id: "pelvis", position: [0, 1, 0], rotation: identity },
+      { id: "shoulder_left", position: [-0.25, 1.5, 0], rotation: [0, 0, Math.sin(Math.PI/8), Math.cos(Math.PI/8)] },
+      { id: "forearm_left", position: [-0.45, 1.2, 0], rotation: [0, 0, Math.sin(Math.PI/8), Math.cos(Math.PI/8)] },
+    ];
+    const frames = sourceRig.joints;
+    const clean = measureKevinRestMotionDecomposition({
+      timeSeconds: 0.5, sourceCurrent, targetCurrent, sourceRest,
+      targetRest, sourceFrameJoints: frames, mappings, profile,
+    });
+    const shoulder = clean.joints.find(value => value.sourceId === "B-shoulder.L");
+    expect(shoulder.restPositionResidualMeters).toBeCloseTo(0.05, 8);
+    expect(shoulder.animatedAngularMotionResidualDegrees).toBeLessThan(1e-5);
+    expect(shoulder.animatedPositionMotionResidualMeters).toBeLessThan(1e-8);
+
+    const defective = measureKevinRestMotionDecomposition({
+      timeSeconds: 0.5, sourceCurrent, targetCurrent: targetCurrent.map(value =>
+        value.id === "shoulder_left"
+          ? { ...value, rotation: [0, 0, Math.sin(Math.PI/4), Math.cos(Math.PI/4)] }
+          : value),
+      sourceRest, targetRest, sourceFrameJoints: frames, mappings, profile,
+    });
+    const defectiveShoulder = defective.joints.find(value => value.sourceId === "B-shoulder.L");
+    expect(defectiveShoulder.restPositionResidualMeters).toBeCloseTo(0.05, 8);
+    expect(defectiveShoulder.animatedAngularMotionResidualDegrees).toBeGreaterThan(44.9);
+  });
+
+  it("detects independent wrist/hand/finger and pelvis/foot motion defects", () => {
+    const ids = ["B-wrist.R", "B-hand.R", "B-thumb01.R", "B-foot.R"];
+    const sourceRest = [{ name: "B-hips", parent: null, position: [0, 1, 0], rotation: identity },
+      ...ids.map((name, index) => ({ name, parent: "B-hips",
+        position: [index * 0.1, 1.2, 0], rotation: identity }))];
+    const targetIds = ["pelvis", "wrist_right", "hand_right", "thumb01_right", "foot_right"];
+    const targetRest = targetIds.map((id, index) =>
+      joint(id, index === 0 ? null : "pelvis", [index * 0.1, index === 0 ? 1 : 1.2, 0]));
+    const mappings = [{ sourceId: "B-hips", targetId: "pelvis" },
+      ...ids.map((sourceId, index) => ({ sourceId, targetId: targetIds[index + 1] }))];
+    const sourceRig = rig("c", sourceRest.map(value =>
+      joint(value.name, value.parent, value.position)));
+    const targetRig = rig("d", targetRest);
+    const profile = createRetargetProfile(sourceRig, targetRig, mappings);
+    const sourceCurrent = sourceRest.map(value => ({ id: value.name,
+      position: value.position, rotation: identity }));
+    const targetCurrent = targetRest.map(value => ({ id: value.id,
+      position: value.restWorldPosition, rotation: identity }));
+    const frames = sourceRig.joints;
+    for (const targetId of ["wrist_right", "hand_right", "thumb01_right", "foot_right"]) {
+      const broken = measureKevinRestMotionDecomposition({
+        timeSeconds: 0.25, sourceCurrent, targetCurrent: targetCurrent.map(value =>
+          value.id === targetId ? { ...value, rotation: [0, 0, Math.sin(Math.PI/6), Math.cos(Math.PI/6)] } : value),
+        sourceRest, targetRest, sourceFrameJoints: frames, mappings, profile,
+      });
+      const sourceId = mappings.find(value => value.targetId === targetId).sourceId;
+      expect(broken.joints.find(value => value.sourceId === sourceId)
+        .animatedAngularMotionResidualDegrees).toBeGreaterThan(29.9);
+    }
+    const pelvisBroken = measureKevinRestMotionDecomposition({
+      timeSeconds: 0.25, sourceCurrent, targetCurrent: targetCurrent.map(value =>
+        value.id === "pelvis" ? { ...value, position: [0.1, 1, 0] } : value),
+      sourceRest, targetRest, sourceFrameJoints: frames, mappings, profile,
+    });
+    expect(pelvisBroken.pelvisRootTranslationMotionResidualMeters).toBeGreaterThan(0.09);
+  });
+
 });
 const rig = (sha, joints) => ({
   schemaVersion: 1,
