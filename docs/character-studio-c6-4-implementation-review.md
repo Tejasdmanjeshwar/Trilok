@@ -798,3 +798,49 @@ Chromium after this correction; inspect the new spear and throwing-weapon
 screenshots at all source-time stages and morphologies. The current screenshots
 are baseline-only. No source-vs-target visual parity, owner acceptance, merge,
 or deployment is claimed by this entry.
+
+
+## 2026-11-24 original javelin model-node transform correction
+
+**Source evidence:** the owner Library archive `Human Throwing Animations FREE.zip`
+was materialized and SHA-256 matched to the retained source audit
+`0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf`.
+The exact male hold clip is
+`Animations/Male/Combat/Thrown/Weapon/Spear/HumanM@ThrowSpear01_R - Hold.fbx`
+(FBX 7300). Its hierarchy contains `B-handProp.R` as a child of
+`B-hand.R`; the prop helper local translation is approximately
+(-0.3649394, 11.6456276, 2.5236835) source centimeters and its local
+Euler channels are approximately (-0.181887, -2.118427, -85.091398) degrees.
+The source javelin asset `Models/Props/Human_Javelin.fbx` is FBX 7700,
+Y-up, front -Y, unit scale 1. Its Geometry is parented to Model
+`Human_Javelin`, whose Properties70 contains `Lcl Rotation=(90,0,0)`;
+mesh vertices are authored along local +Y. Its measured longitudinal bounds
+are -0.52246600 to +1.13614309 m, so its origin is intentionally non-centred.
+
+**Root cause in Trilok:** the procedural mesh reproduced the source +90° X
+Model rotation, but left that rotation in the source basis while the parent
+`B-handProp.R` helper rotation had already been converted into the target
+wrist-local basis. The code therefore composed transforms from two different
+coordinate bases. The forensic diagnostic compounded this by assuming the
+shaft was always prop-object +Z, which was no longer a valid invariant after
+basis conversion.
+
+**Correction:** retain the original +Y geometry and non-centred pivot; compute
+the source-to-target basis from the existing source/target rest calibration;
+compose the source model-node rotation as
+`R_targetModel = C_sourceToTarget * R_sourceModel` before attaching it under
+the already-converted helper. This is a coordinate-basis conversion, not a
+new guessed Euler adjustment. The hand helper remains independently composed
+through its existing conjugated local rotation. Chromium axis diagnostics now
+query the actual transformed source +Y shaft axis from the prop representation
+rather than hard-coding prop-local +Z. Regression coverage verifies the
+composed source +Y axis against the mathematical source-model then basis
+conversion and rejects the former fixed-axis assumption.
+
+**Verification status:** the prior exact-head Chromium run #9 failed the
+3 mm signed source-skin penetration gate for the spear on all four morphologies
+(8.0 mm default, 8.8 mm short, 10.3 mm tall, 8.1 mm muscular). The previous
+run's screenshots and metrics were retrieved and inspected. The correction
+above requires fresh unit/type/build and four-morphology Chromium evidence;
+no passing result or visual acceptance is claimed until that run completes and
+its screenshots are reviewed.
