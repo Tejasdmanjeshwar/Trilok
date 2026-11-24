@@ -545,12 +545,14 @@ try {
         targetCurrent,
         sourceRest: rest,
         targetRest: targetRestSamples.map(joint => ({
-          targetJointId: joint.id,
-          worldPosition: joint.restWorldPosition,
-          worldRotation: joint.restWorldRotation,
+          targetJointId: joint.targetJointId,
+          worldPosition: joint.worldPosition,
+          worldRotation: joint.worldRotation,
         })),
         mappings: family.mappings,
         targetHierarchy: graph.joints,
+        targetPelvisId: graph.joints.find(joint => joint.role === "pelvis")?.id,
+        targetNeckId: graph.joints.find(joint => joint.role === "neck")?.id,
       });
       independentFidelitySamples.push(independentSample);
       clipIndependentFidelitySamples.push(independentSample);
