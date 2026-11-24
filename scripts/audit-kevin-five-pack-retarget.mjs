@@ -542,7 +542,11 @@ try {
         sourceCurrent: sourceBones,
         targetCurrent,
         sourceRest: rest,
-        targetRest: targetRestSamples,
+        targetRest: targetRestSamples.map(joint => ({
+          targetJointId: joint.id,
+          worldPosition: joint.restWorldPosition,
+          worldRotation: joint.restWorldRotation,
+        })),
         mappings: family.mappings,
         targetHierarchy: graph.joints,
       }));
