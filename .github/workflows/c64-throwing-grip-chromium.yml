@@ -35,6 +35,14 @@ on:
         type: boolean
         default: true
 
+on:
+  workflow_dispatch:
+    inputs:
+      full_morphology:
+        description: "Capture default, short, tall and muscular"
+        type: boolean
+        default: true
+
 permissions:
   contents: read
 
