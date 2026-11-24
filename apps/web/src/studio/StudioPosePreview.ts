@@ -67,11 +67,12 @@ export class StudioPosePreview {
   }
   get twoHandResult():TwoHandIKResult|undefined{return this.result;}
   setGrip(hand:EquipmentChoice):void{
-    if(hand!==this.grip){
+    const canonicalHand=hand==="throwing-right"?"left":hand;
+    if(canonicalHand!==this.grip){
       this.archeryGuide=undefined;
       this.archeryEndpointsAttempted=undefined;
     }
-    this.grip=hand;
+    this.grip=canonicalHand;
     this.setPose(this.current);
   }
   constructor(private readonly model:StudioHumanModel,
