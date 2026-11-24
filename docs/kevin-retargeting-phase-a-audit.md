@@ -223,6 +223,25 @@ For every source clip, report:
 Do not add translations to the runtime until the authority boundary and canonical root/pelvis semantics are explicit. First measure and preserve the source evidence in the audit output.
 
 
+### 2.4.1 Exact 56-to-49 source mapping difference
+
+The 56 source `LimbNode` names minus the 49 mapped source IDs leave exactly
+seven nodes:
+
+| Source node | Current treatment | Remaining validation |
+|---|---|---|
+| `B-root` | Source hierarchy/root transform; not a C1 deform-joint mapping | Compose with B-hips for root/pelvis trajectory analysis |
+| `B-spineProxy` | Source control/helper; not mapped to a C1 deform joint | Confirm no source skin weights or constraint-driven effect is lost |
+| `B-handProp.L`, `B-handProp.R` | Separate prop attachment helpers, not deform joints | Preserve animated helper trajectories for release/catch clips |
+| `B-jaw` | Not mapped to the C1 49-joint skeleton | Compare source jaw motion with the C1 facial corrective/morph system |
+| `B-thumb03.L`, `B-thumb03.R` | No direct C1 joint mapping; C1 currently has two thumb phalange joints | Verify whether these source distal nodes carry skin weights or are tip/helpers; do not add bones blindly |
+
+The animation-only source packs do not contain Kevin's skinned body mesh, so
+the skin-weight status of `B-jaw`, `B-spineProxy`, and the distal thumb nodes
+cannot be proven from these FBXs alone. The source-to-target mapping is
+therefore structurally complete for the current 49-joint C1 graph, but not
+yet proven visually lossless for facial/jaw and distal-thumb behavior.
+
 ## 2.5 Cross-library translation, scale and prop-helper channel audit
 
 A second binary-curve pass classified model-bound `Lcl Translation` and
