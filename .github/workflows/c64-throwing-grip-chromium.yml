@@ -1,7 +1,7 @@
 name: C6.4 Throwing Grip Chromium
 
-# Short default-morphology Chromium smoke runs automatically for scoped PR/push
-# changes. Full four-morphology phase acceptance remains manually dispatchable.
+# Short default-morphology Chromium smoke runs automatically for scoped PR changes.
+# Full four-morphology phase acceptance remains manually dispatchable.
 on:
   pull_request:
     branches:
