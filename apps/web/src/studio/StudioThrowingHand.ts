@@ -30,7 +30,7 @@ export type C64ThrowingHandAssignment =
  * FBX 7300 FbxNode property template declares RotationOrder enum 0 (XYZ).
  * B-handProp.R has no per-node RotationOrder override, so its Lcl Rotation
  * channels MUST be evaluated as XYZ, not ZYX. Swapping the order changes this
- * helper orientation by ~114 degrees for the recorded source Euler values.
+ * helper orientation by ~2.88 degrees for the recorded source Euler values.
  * Source helper curves are effectively static across the five retained clips:
  * max observed translation deviation 1.25 micrometers and max Euler-channel
  * deviation 0.000083 degrees. The source helper is a child of B-hand.R.
