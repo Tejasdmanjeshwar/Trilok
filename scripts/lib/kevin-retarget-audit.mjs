@@ -359,8 +359,6 @@ export function summarizeKevinRetargetSamples(samples) {
             value, sourceId: joint.sourceId, targetId: joint.targetId, timeSeconds,
           };
         }
-      } else if (field === "boneDirectionResidualDegrees") {
-        jointsWithMissingBoneDirection++;
       }
     }
   };
@@ -398,6 +396,9 @@ export function summarizeKevinRetargetSamples(samples) {
       };
       collect(region, joint, sample.timeSeconds);
       collect(perJoint, joint, sample.timeSeconds);
+      if (!Number.isFinite(joint.boneDirectionResidualDegrees)) {
+        jointsWithMissingBoneDirection++;
+      }
       for (const field of Object.keys(allValues)) {
         const value = joint[field];
         if (Number.isFinite(value)) allValues[field].push(value);
