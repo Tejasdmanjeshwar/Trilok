@@ -313,58 +313,146 @@ export function measureKevinRetargetSample({
 
 
 /** Preserve worst local failures; never average a bad joint away. */
+function summarizeResidualValues(values) {
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return {
+    count: 0, minimum: null, mean: null, median: null, p95: null, maximum: null,
+  };
+  const quantile = p => {
+    const position = (sorted.length - 1) * p;
+    const lower = Math.floor(position);
+    const upper = Math.ceil(position);
+    const fraction = position - lower;
+    return sorted[lower] * (1 - fraction) + sorted[upper] * fraction;
+  };
+  return {
+    count: sorted.length,
+    minimum: sorted[0],
+    mean: sorted.reduce((sum, value) => sum + value, 0) / sorted.length,
+    median: quantile(0.5),
+    p95: quantile(0.95),
+    maximum: sorted[sorted.length - 1],
+  };
+}
+
+/** Preserve worst local failures and full distributions; never average a bad joint away. */
 export function summarizeKevinRetargetSamples(samples) {
   const regions = new Map();
-  const all = {
-    sampleCount: samples.length,
-    maximumAngularResidualDegrees: 0,
-    maximumEndpointResidualMeters: 0,
-    maximumBoneDirectionResidualDegrees: 0,
-    jointsWithMissingBoneDirection: 0,
+  const joints = new Map();
+  const allValues = {
+    angularResidualDegrees: [],
+    endpointResidualMeters: [],
+    boneDirectionResidualDegrees: [],
+  };
+  let jointsWithMissingBoneDirection = 0;
+  const collect = (bucket, joint, timeSeconds) => {
+    bucket.sampleCount++;
+    for (const [field, value] of [
+      ["angularResidualDegrees", joint.angularResidualDegrees],
+      ["endpointResidualMeters", joint.endpointResidualMeters],
+      ["boneDirectionResidualDegrees", joint.boneDirectionResidualDegrees],
+    ]) {
+      if (Number.isFinite(value)) {
+        bucket.values[field].push(value);
+        if (value >= bucket.worst[field].value) {
+          bucket.worst[field] = {
+            value, sourceId: joint.sourceId, targetId: joint.targetId, timeSeconds,
+          };
+        }
+      } else if (field === "boneDirectionResidualDegrees") {
+        jointsWithMissingBoneDirection++;
+      }
+    }
   };
   for (const sample of samples) {
     for (const joint of sample.joints) {
       const region = regions.get(joint.region) ?? {
-        jointSampleCount: 0,
-        maximumAngularResidualDegrees: 0,
-        maximumEndpointResidualMeters: 0,
-        maximumBoneDirectionResidualDegrees: 0,
-        worstAngularJoint: null,
-        worstEndpointJoint: null,
-        worstBoneDirectionJoint: null,
+        sampleCount: 0,
+        values: {
+          angularResidualDegrees: [],
+          endpointResidualMeters: [],
+          boneDirectionResidualDegrees: [],
+        },
+        worst: {
+          angularResidualDegrees: { value: 0, sourceId: null, targetId: null, timeSeconds: null },
+          endpointResidualMeters: { value: 0, sourceId: null, targetId: null, timeSeconds: null },
+          boneDirectionResidualDegrees: { value: 0, sourceId: null, targetId: null, timeSeconds: null },
+        },
       };
-      region.jointSampleCount++;
-      if (joint.angularResidualDegrees !== null &&
-          joint.angularResidualDegrees >= region.maximumAngularResidualDegrees) {
-        region.maximumAngularResidualDegrees = joint.angularResidualDegrees;
-        region.worstAngularJoint = { sourceId: joint.sourceId,
-          targetId: joint.targetId, timeSeconds: sample.timeSeconds };
+      const jointKey = joint.sourceId + " -> " + joint.targetId;
+      const perJoint = joints.get(jointKey) ?? {
+        sourceId: joint.sourceId,
+        targetId: joint.targetId,
+        region: joint.region,
+        sampleCount: 0,
+        values: {
+          angularResidualDegrees: [],
+          endpointResidualMeters: [],
+          boneDirectionResidualDegrees: [],
+        },
+        worst: {
+          angularResidualDegrees: { value: 0, timeSeconds: null },
+          endpointResidualMeters: { value: 0, timeSeconds: null },
+          boneDirectionResidualDegrees: { value: 0, timeSeconds: null },
+        },
+      };
+      collect(region, joint, sample.timeSeconds);
+      collect(perJoint, joint, sample.timeSeconds);
+      for (const field of Object.keys(allValues)) {
+        const value = joint[field];
+        if (Number.isFinite(value)) allValues[field].push(value);
       }
-      if (joint.endpointResidualMeters !== null &&
-          joint.endpointResidualMeters >= region.maximumEndpointResidualMeters) {
-        region.maximumEndpointResidualMeters = joint.endpointResidualMeters;
-        region.worstEndpointJoint = { sourceId: joint.sourceId,
-          targetId: joint.targetId, timeSeconds: sample.timeSeconds };
-      }
-      if (joint.boneDirectionResidualDegrees === null) {
-        all.jointsWithMissingBoneDirection++;
-      } else if (joint.boneDirectionResidualDegrees >=
-          region.maximumBoneDirectionResidualDegrees) {
-        region.maximumBoneDirectionResidualDegrees = joint.boneDirectionResidualDegrees;
-        region.worstBoneDirectionJoint = { sourceId: joint.sourceId,
-          targetId: joint.targetId, timeSeconds: sample.timeSeconds };
-      }
-      all.maximumAngularResidualDegrees = Math.max(
-        all.maximumAngularResidualDegrees, joint.angularResidualDegrees ?? 0,
-      );
-      all.maximumEndpointResidualMeters = Math.max(
-        all.maximumEndpointResidualMeters, joint.endpointResidualMeters ?? 0,
-      );
-      all.maximumBoneDirectionResidualDegrees = Math.max(
-        all.maximumBoneDirectionResidualDegrees, joint.boneDirectionResidualDegrees ?? 0,
-      );
       regions.set(joint.region, region);
+      joints.set(jointKey, perJoint);
     }
   }
-  return { ...all, byRegion: Object.fromEntries(regions) };
+  const distributions = values => ({
+    angularResidualDegrees: summarizeResidualValues(values.angularResidualDegrees),
+    endpointResidualMeters: summarizeResidualValues(values.endpointResidualMeters),
+    boneDirectionResidualDegrees: summarizeResidualValues(values.boneDirectionResidualDegrees),
+  });
+  const byRegion = Object.fromEntries([...regions].map(([name, bucket]) => [name, {
+    jointSampleCount: bucket.sampleCount,
+    ...distributions(bucket.values),
+    worstAngularJoint: bucket.worst.angularResidualDegrees.value > 0
+      ? { sourceId: bucket.worst.angularResidualDegrees.sourceId,
+          targetId: bucket.worst.angularResidualDegrees.targetId,
+          timeSeconds: bucket.worst.angularResidualDegrees.timeSeconds } : null,
+    worstEndpointJoint: bucket.worst.endpointResidualMeters.value > 0
+      ? { sourceId: bucket.worst.endpointResidualMeters.sourceId,
+          targetId: bucket.worst.endpointResidualMeters.targetId,
+          timeSeconds: bucket.worst.endpointResidualMeters.timeSeconds } : null,
+    worstBoneDirectionJoint: bucket.worst.boneDirectionResidualDegrees.value > 0
+      ? { sourceId: bucket.worst.boneDirectionResidualDegrees.sourceId,
+          targetId: bucket.worst.boneDirectionResidualDegrees.targetId,
+          timeSeconds: bucket.worst.boneDirectionResidualDegrees.timeSeconds } : null,
+  }]));
+  const byJoint = Object.fromEntries([...joints].map(([key, bucket]) => [key, {
+    sourceId: bucket.sourceId,
+    targetId: bucket.targetId,
+    region: bucket.region,
+    sampleCount: bucket.sampleCount,
+    ...distributions(bucket.values),
+    worst: {
+      angularResidualDegrees: bucket.worst.angularResidualDegrees.value > 0
+        ? bucket.worst.angularResidualDegrees : null,
+      endpointResidualMeters: bucket.worst.endpointResidualMeters.value > 0
+        ? bucket.worst.endpointResidualMeters : null,
+      boneDirectionResidualDegrees: bucket.worst.boneDirectionResidualDegrees.value > 0
+        ? bucket.worst.boneDirectionResidualDegrees : null,
+    },
+  }]));
+  return {
+    sampleCount: samples.length,
+    maximumAngularResidualDegrees: allValues.angularResidualDegrees.length
+      ? Math.max(...allValues.angularResidualDegrees) : 0,
+    maximumEndpointResidualMeters: allValues.endpointResidualMeters.length
+      ? Math.max(...allValues.endpointResidualMeters) : 0,
+    maximumBoneDirectionResidualDegrees: allValues.boneDirectionResidualDegrees.length
+      ? Math.max(...allValues.boneDirectionResidualDegrees) : 0,
+    jointsWithMissingBoneDirection,
+    overall: distributions(allValues),
+    byRegion,
+    byJoint,
+  };
 }
