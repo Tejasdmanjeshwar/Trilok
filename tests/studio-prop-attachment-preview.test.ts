@@ -1,0 +1,86 @@
+import * as THREE from "three";
+import {describe,expect,it,vi} from "vitest";
+import {
+  canonicalRigIdentity,createAnatomyPreset,
+  type PropAttachmentProfileV1,
+} from "@trilok/character-core";
+import type {StudioHumanModel} from "../apps/web/src/studio/StudioHumanModel";
+import {
+  StudioPropAttachmentPreview,createThrowingSpearDiagnosticProxy,
+} from "../apps/web/src/studio/StudioPropAttachmentPreview";
+
+function fixture() {
+  const graph = createAnatomyPreset({archetype:"human"});
+  const left = "root/humanoid[0]/arm[left,0]/wrist/joint";
+  const right = "root/humanoid[0]/arm[right,0]/wrist/joint";
+  const profile: PropAttachmentProfileV1 = {
+    schemaVersion:1,id:"kevin-throwing-prop-attachments-v1",
+    sourcePack:"Human Throwing Animations FREE",
+    sourceArchiveSha256:"a".repeat(64),sourceRigSha256:"b".repeat(64),
+    targetRigSha256:"c".repeat(64),coordinates:"trilok-y-up-z-forward-meters",
+    rig:canonicalRigIdentity(graph),
+    frames:[
+      {id:"right-helper-to-left-canonical",sourceBoneId:"B-handProp.R",
+        parentJointId:left,targetCanonicalSide:"left",physicalSide:"right",
+        positionMeters:[-0.013,-0.092,0.075],rotation:[0,0,0,1]},
+      {id:"left-helper-to-right-canonical",sourceBoneId:"B-handProp.L",
+        parentJointId:right,targetCanonicalSide:"right",physicalSide:"left",
+        positionMeters:[0.013,-0.092,0.075],rotation:[0,0,0,1]},
+    ],
+    actions:[{id:"kevin-throw-spear-right",sourceClipId:"HumanM@ThrowSpear01_R",
+      sourceFile:"Animations/Male/Combat/Thrown/Weapon/Spear/HumanM@ThrowSpear01_R.fbx",
+      sourceClipSha256:"d".repeat(64),frameId:"right-helper-to-left-canonical",
+      durationSeconds:2.4,releaseAtSeconds:1.1,sourcePropResetAtEnd:true}],
+    license:"Unity Asset Store EULA",
+  };
+  const wrist = new THREE.Bone();
+  const root = new THREE.Group(); root.add(wrist); root.updateMatrixWorld(true);
+  const model = {human:{spike:{graph,bones:new Map([[left,wrist]])}}}
+    as unknown as StudioHumanModel;
+  return {graph,left,wrist,root,model,profile};
+}
+
+describe("StudioPropAttachmentPreview",()=>{
+  it("attaches beneath the source wrist frame without overwriting prop-local transforms",()=>{
+    const {model,wrist,profile}=fixture();
+    const prop=new THREE.Group(); prop.rotation.x=Math.PI/2;
+    const preview=new StudioPropAttachmentPreview(model,profile,
+      "kevin-throw-spear-right",prop,{expectedTargetRigSha256:"c".repeat(64)});
+    expect(preview.object.parent).toBe(wrist);
+    expect(preview.object.position.toArray()).toEqual([-0.013,-0.092,0.075]);
+    expect(preview.targetCanonicalSide).toBe("left");
+    expect(preview.physicalSide).toBe("right");
+    expect(prop.parent).toBe(preview.object);
+    expect(prop.rotation.x).toBeCloseTo(Math.PI/2,12);
+    preview.update(); preview.dispose();
+    expect(preview.object.parent).toBeNull();
+    expect(prop.rotation.x).toBeCloseTo(Math.PI/2,12);
+  });
+
+  it("hides at release, rewinds, and disposes owned resources exactly once",()=>{
+    const {model,profile}=fixture();
+    const prop=new THREE.Group();
+    const geometry=new THREE.BoxGeometry();
+    const material=new THREE.MeshBasicMaterial();
+    prop.add(new THREE.Mesh(geometry,material));
+    const geometryDispose=vi.spyOn(geometry,"dispose");
+    const materialDispose=vi.spyOn(material,"dispose");
+    const preview=new StudioPropAttachmentPreview(model,profile,
+      "kevin-throw-spear-right",prop,{disposePropObject:true});
+    expect(preview.setTime(1.099)).toBe(true);
+    expect(preview.setTime(1.1)).toBe(false);
+    expect(preview.object.visible).toBe(false);
+    expect(preview.setTime(0.5)).toBe(true);
+    expect(preview.object.visible).toBe(true);
+    preview.dispose(); preview.dispose();
+    expect(geometryDispose).toHaveBeenCalledTimes(1);
+    expect(materialDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates a source-axis spear diagnostic proxy",()=>{
+    const prop=createThrowingSpearDiagnosticProxy();
+    expect(prop.rotation.x).toBeCloseTo(Math.PI/2,12);
+    expect(prop.children.some(child=>child instanceof THREE.AxesHelper)).toBe(true);
+    expect(prop.children.filter(child=>child instanceof THREE.Mesh)).toHaveLength(4);
+  });
+});
