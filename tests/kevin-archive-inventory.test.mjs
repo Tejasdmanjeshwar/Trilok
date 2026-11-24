@@ -29,10 +29,17 @@ function makeFixture() {
       files.push({ path: `${prefix}Animations/Female/Clip-${index}.fbx`,
         sha256: hash(100000 + index % 199), sizeBytes: 100, version: 7700 });
     }
-    for (let i = 0; i < definition.other - (definition.models ? 2 : 0); i++) {
+    const otherModelAssets = definition.key === "spellcasting" ? 12 : 0;
+    for (let i = 0; i < definition.other - (definition.models ? 2 : 0) - otherModelAssets; i++) {
       const index = otherIndex++;
       files.push({ path: `${prefix}Animations/Other/Prop-${index}.fbx`,
         sha256: hash(200000 + index), sizeBytes: 100, version: 7700 });
+    }
+    if (otherModelAssets) {
+      for (let i = 0; i < otherModelAssets; i++) {
+        files.push({ path: `${prefix}Models/Spellcasting-Asset-${i}.fbx`,
+          sha256: hash(450000 + i), sizeBytes: 100, version: 7700 });
+      }
     }
     if (definition.models) {
       files.push({ path: "Models/HumanM_Model.fbx",
@@ -65,7 +72,7 @@ describe("Kevin five-pack source inventory", () => {
     });
     expect(report.packs).toHaveLength(5);
     expect(report.duplicateByteGroups.length).toBeGreaterThan(0);
-    expect(report.packs.find(pack => pack.key === "spellcasting").modelFiles).toEqual([]);
+    expect(report.packs.find(pack => pack.key === "spellcasting").modelFiles).toHaveLength(12);
   });
 
   it("retains duplicate paths and their pack provenance", () => {
