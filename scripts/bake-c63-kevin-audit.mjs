@@ -3,8 +3,8 @@
  * Same C6.2 source-anatomical rig retargeter, no per-animation correction.
  * Bake canonical game-integrated resources for normal runtime loading.
  *
- * node scripts/bake-c63-kevin.mjs --archive "/path/Human Basic Motions FREE.zip" --write
- * Omit --write to verify deterministic baked bytes; use --all for all male clips.\n * Add --all --audit-report /private/path/report.json for source/target metrics only.
+ * node scripts/bake-c63-kevin-audit.mjs --archive "/path/Human Basic Motions FREE.zip" --all --audit-report /private/path/report.json
+ * Add --write only for normal canonical asset baking; audit mode is read-only.
  */
 import * as THREE from "three";
 import {FBXLoader} from "three/addons/loaders/FBXLoader.js";
@@ -494,7 +494,7 @@ try {
       ],
     };
     await mkdir(dirname(reportPath),{recursive:true});
-    await writeFile(reportPath,JSON.stringify(auditReport,null,2)+"\\n");
+    await writeFile(reportPath,JSON.stringify(auditReport,null,2)+"\n");
     console.log(JSON.stringify({
       auditReport:reportPath,sourceClipCount:sourceTrackAudit.length,
       retargetedClipCount:clipAuditEntries.length,
@@ -512,7 +512,7 @@ try {
   }
   correctives.dispose();
   human.dispose();
-  console.log(JSON.stringify({profileSha256,mappedJointCount:49,
+  if(!auditReportPath)console.log(JSON.stringify({profileSha256,mappedJointCount:49,
     clips:entries.map(({id,keyCount,maxSeamDegrees})=>({id,keyCount,maxSeamDegrees})),
     output:destination,verified:!write,gameIntegrated:true}));
 }finally{await server.close();}
