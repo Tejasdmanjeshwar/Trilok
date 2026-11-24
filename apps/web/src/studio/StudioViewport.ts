@@ -30,7 +30,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
 import {StudioPerformance} from "./StudioPerformance";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
-import type {TravelDirection,PropAttachmentProfileV1} from "@trilok/character-core";
+import {validatePropAttachmentProfile,type TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
@@ -347,8 +347,10 @@ export function createStudioViewport(
           primaryHand(equipment)!,solved);
         scene.add(next.object);sword=next;
       }else if(equipment==="throwing-right"){
+        validatePropAttachmentProfile(kevinThrowingAttachmentProfile,
+          active.human.spike.graph,kevinThrowingAttachmentProfile.targetRigSha256);
         const next=new StudioPropAttachmentPreview(active,
-          kevinThrowingAttachmentProfile as PropAttachmentProfileV1,
+          kevinThrowingAttachmentProfile,
           "kevin-throw-spear-right",createThrowingSpearDiagnosticProxy(),
           {disposePropObject:true});
         sword=next;
