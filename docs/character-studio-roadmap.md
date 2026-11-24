@@ -395,3 +395,21 @@ The first target-socket comparison exposed an important coordinate-frame issue: 
 Workflow artifact from head `0fea1074c3dd744683691d410e9608b9879e6392` contains 58/58 clips and 4,951 synchronized sample times per hand. After converting source prop frames through the per-sample source/target wrist world-frame basis, the source `B-handProp` frame and target `primary_grip` socket remain consistently separated by about 32.7 mm on semantic left and 33.1 mm on semantic right. Mean orientation residual is about 85.12 degrees on both sides; per-clip maxima are 32.79/33.35 mm and 85.14/85.22 degrees respectively. These values are stable across the 58 clips, indicating a predominantly static attachment-frame calibration discrepancy rather than a clip-specific retargeting fluctuation.
 
 This is a **diagnostic finding, not yet a production correction**. The source prop helper's asset-axis convention and the intended weapon-local grip origin must be confirmed against the actual Throwing pack clips/props before changing the target socket or weapon offset. The 58 Basic Motions clips do not constitute the Throwing pack acceptance set. No hand-contact, weapon-surface penetration, release-frame or rendered throwing acceptance is claimed.
+
+
+## C6.4 throwing prop attachment — source evidence and first target profile
+
+The owner-provided Human Throwing Animations FREE archive was inspected independently of the 7700 Basic Motions audit. It contains 100 FBX animation files (50 male, 50 female). Eight throw actions animate the non-deforming B-handProp helper (four male and four female counterparts); the male right-hand actions are:
+
+- ThrowWeapon01_R: 1.5667 s clip; prop helper begins departing the hand at 0.6333 s; maximum source-local displacement 10.99 m.
+- ThrowBall01_R: 1.5000 s clip; departure 0.7667 s; maximum displacement 11.79 m.
+- ThrowBoomerang01_R: 2.8333 s clip; departure 0.8667 s; maximum displacement 2.46 m.
+- ThrowSpear01_R: 2.4000 s clip; departure 1.1000 s; maximum displacement 16.55 m.
+
+The helper is parented to B-hand.R and carries the actual prop transform. It is not a deform joint and is absent from the current 49-joint C1 mapping. Every throw clip also resets the helper to its bind transform on its final FBX key. Therefore the helper must not be treated as an ordinary hand joint or looped as a projectile trajectory. The presentation must detach/handoff at the measured release cue; gameplay remains authoritative for projectile spawn, trajectory and hit resolution.
+
+The FBX 7300 source rest hand frame matches the accepted 7700 source rig calibration within 0.000003 degrees. After the same source-anatomical wrist mapping, the held prop frame is stable before release across the four male actions (maximum position drift below 1.9 micrometres and orientation drift below 0.00023 degrees). Its common target-wrist-local transform is position [-0.01324588, -0.09208599, 0.07454678] m and quaternion [0.49489081, 0.56023213, 0.10135560, 0.65646789]. Source B-handProp.R maps spatially to the C1 left wrist; B-handProp.L maps to the C1 right wrist. This preserves the repository's measured source/target laterality mapping rather than trusting the FBX suffix as a player-facing label.
+
+The generic target primary_grip socket is not the source prop attachment frame: its wrist-local transform is approximately [0.002336, -0.065455, 0.063930] m with identity rotation. The measured source prop frame differs by 32.63 mm and 97.94 degrees. The generic C1 socket is deliberately left unchanged; a separate hash-pinned source-family attachment profile is added at `assets/animations/studio-v1/kevin/throwing/prop-attachments.v1.json`. The reusable PropAttachmentProfileV1 contract validates target rig identity and exposes the held transform only before release, returning null at the handoff boundary. It cannot launch or simulate projectiles.
+
+This is the first data/contract correction, not visual acceptance. Runtime weapon-object integration, actual source prop mesh-origin verification, female target calibration, and desktop/touch Chromium inspection of the rendered throwing sequence remain outstanding. Only derived transform data, source hashes and timing evidence are committed; original FBX and Blender source bytes are not.
