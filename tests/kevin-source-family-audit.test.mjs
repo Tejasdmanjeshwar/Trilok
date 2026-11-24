@@ -99,6 +99,10 @@ describe("Kevin source-family archive manifest", () => {
     const missingRig = fixture();
     missingRig[0].entries = missingRig[0].entries.filter(entry =>
       !entry.path.endsWith("Models/HumanF_Model.fbx"));
+    missingRig[0].entries.push({
+      path: "Animations/Masked Poses/ReplacementAsset.fbx",
+      sha256: hash(987654), fbxVersion: 7700,
+    });
     expect(() => buildKevinSourceFamilyManifest(missingRig, specs)).toThrow(/source-rig pair/);
   });
 });
