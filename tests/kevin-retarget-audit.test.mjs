@@ -6,6 +6,8 @@ import {
   measureKevinRestMotionDecomposition,
   measureKevinHandPropSample,
   summarizeKevinHandPropSamples,
+  measureKevinGripFrameCorrespondence,
+  summarizeKevinGripFrameCorrespondence,
   summarizeKevinRestMotionDecomposition,
   summarizeKevinRetargetSamples,
 } from "../scripts/lib/kevin-retarget-audit.mjs";
@@ -425,5 +427,43 @@ describe("Kevin retarget audit instrumentation", () => {
     expect(sample.helpers[0].available).toBe(false);
     expect(summarizeKevinHandPropSamples([sample]).L.available).toBe(false);
   });
+
+
+  it("compares mirrored source prop frames with target primary grip sockets in wrist-local space", () => {
+    const sourceSample = measureKevinHandPropSample({
+      timeSeconds: 0.25,
+      sourceBones: [
+        { id: "B-hand.L", position: [1, 2, 3], rotation: identity },
+        { id: "B-handProp.L", parentId: "B-hand.L", position: [1, 2.1, 3.2], rotation: identity },
+        { id: "B-hand.R", position: [-1, 2, 3], rotation: identity },
+        { id: "B-handProp.R", parentId: "B-hand.R", position: [-1, 2.1, 3.2], rotation: identity },
+      ],
+    });
+    const targetFrames = [
+      { targetSide: "right", wristId: "wrist_right", palmId: "palm_right",
+        socketId: "right/primary", wristWorldPosition: [1, 2, 3], wristWorldRotation: identity,
+        palmWorldPosition: [1, 2, 3], palmWorldRotation: identity,
+        socketLocalPosition: [0, 0.1, 0.2], socketLocalRotation: identity },
+      { targetSide: "left", wristId: "wrist_left", palmId: "palm_left",
+        socketId: "left/primary", wristWorldPosition: [-1, 2, 3], wristWorldRotation: identity,
+        palmWorldPosition: [-1, 2, 3], palmWorldRotation: identity,
+        socketLocalPosition: [0, 0.1, 0.2], socketLocalRotation: identity },
+    ];
+    const measured = measureKevinGripFrameCorrespondence({ sourceSample, targetFrames });
+    expect(measured.hands.map(hand => hand.targetSide)).toEqual(["right", "left"]);
+    expect(measured.hands[0].positionResidualMeters).toBeCloseTo(0, 10);
+    expect(measured.hands[1].positionResidualMeters).toBeCloseTo(0, 10);
+    expect(measured.hands[0].orientationResidualDegrees).toBeCloseTo(0, 10);
+    const shifted = measureKevinGripFrameCorrespondence({
+      sourceSample,
+      targetFrames: targetFrames.map(frame => frame.targetSide === "right"
+        ? { ...frame, socketLocalPosition: [0.03, 0.1, 0.2] } : frame),
+    });
+    expect(shifted.hands[0].positionResidualMeters).toBeCloseTo(0.03, 10);
+    const summary = summarizeKevinGripFrameCorrespondence([measured, shifted]);
+    expect(summary.right.positionResidualMeters.maximum).toBeCloseTo(0.03, 10);
+    expect(summary.left.positionResidualMeters.maximum).toBeCloseTo(0, 10);
+  });
+
 
 });
