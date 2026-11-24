@@ -223,6 +223,34 @@ For every source clip, report:
 Do not add translations to the runtime until the authority boundary and canonical root/pelvis semantics are explicit. First measure and preserve the source evidence in the audit output.
 
 
+### 5.3 Latest rendered C6.4 throwing smoke — run #38
+
+The automatic default-morphology desktop Chromium workflow completed on
+2026-11-24 (tested commit `f6f870878e4f665d9bf711b4122637bb6b8fd981`).
+The focused contact regression passed, but the rendered contact matrix failed.
+The artifact screenshots and metrics were downloaded and inspected.
+
+| Clip | Maximum rendered skin penetration | Contact finding |
+|---|---:|---|
+| Spear hold | 6.58 mm | Only 2 triangle-supported digits; required 3 |
+| Weapon hold | 9.83 mm | Thumb has no three-vertex contact patch |
+| Boomerang hold | 7.52 mm | 3 supported digits and thumb contact, but penetration exceeds 3 mm |
+| Ball hold | 28.64 mm | Penetration substantially exceeds 3 mm |
+| Combat idle | n/a | No prop-contact test |
+
+Across prop samples, the shaft diagnostic measured approximately 81.08° to
+the finger-longitudinal axis and 5.37° to the knuckle axis. This is consistent
+with a shaft crossing the palm rather than running along the fingers; rotating
+the shaft to align with the finger axis would be the wrong corrective action.
+The remaining rendered failure is skin penetration and inadequate thumb/digit
+contact, not evidence that the shaft should be aligned to the finger axis.
+
+This run exercises the currently checked-in C6.4 clip JSON. The new
+source-pelvis translation baker change in PR #137 has not yet been used to
+regenerate those JSON assets, so this run does not validate that correction.
+The run is a default-morphology smoke only, not four-morphology acceptance.
+Artifact: https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/45375441766
+
 ### 5.4 Confirmed C6.4 pelvis-translation channel loss
 
 A raw binary-curve audit of all 23 selected C6.4 candidate clips found a
