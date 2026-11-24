@@ -488,3 +488,18 @@ The independent evaluator reconstructs the target's source-anatomical reference 
 The parser report now includes `independentSourceTargetFidelity`; the existing production transfer consistency metrics remain separate and are not used as the independent oracle. Rendered source-vs-target fidelity, actual source/target skin-surface deformation, finger/weapon contact, and Chromium visual acceptance remain open gates.
 
 The audit also records exact source-model and animation hierarchy names and the animation-only joints omitted by each source model. The 52-bone variants are accepted only when every mapped anatomical joint is present; the report's omitted-joint inventory must be reviewed before declaring hierarchy acceptance.
+
+
+### Source hierarchy and morphology findings
+
+The first complete hierarchy inventory found no omitted mapped anatomical joints in any of the four source-model variants. Animation-only joints are:
+- Female 55-joint family: `B-spineProxy`
+- Female 56-joint family: none
+- Male 52-joint family: `B-handProp.L`, `B-handProp.R`, `B-root`, `B-spineProxy`
+- Male 55-joint family: `B-spineProxy`
+
+The report now adds each model joint's parent and skin-cluster membership, plus per-omission animation-track counts/channels and clip counts. The names alone are not treated as proof that omitted nodes are harmless. In particular, `B-root` and `B-spineProxy` are animated control/helper nodes and require hierarchy/trajectory interpretation even though neither is a mapped anatomical skin joint.
+
+The independent report also separates the authored `B-root` trajectory from skeletal FK pelvis motion. The target actor root trajectory is not present in this FK-only audit and remains a separate integration gate; its absence must not be misreported as a skeletal joint retarget error.
+
+The measured source-to-target rest segment ratios show substantial morphology differences in the default MakeHuman target. The current report includes all 49 mapped joint segment lengths/ratios per family, so these are visible rather than hidden by global scale or per-clip corrections. The current source-faithful angular motion residual is near floating-point tolerance, while endpoint displacement differs where the target anatomy has different segment lengths. Grip/contact acceptance therefore requires actual target morphology/contact IK and rendered hand/prop evidence, not rotation metrics alone.
