@@ -483,7 +483,7 @@ It reports per-joint and aggregate distributions for:
 - segment length-ratio change relative to each rig's own rest length;
 - segment direction-change magnitude residual relative to each rig's own rest direction.
 
-The independent evaluator retains p95, maximum, per-joint distributions, and worst sample times. It intentionally does not compare absolute A-pose/T-pose rest directions as if they were animation error. A separate synthetic test verifies zero error for matching motion, detects injected endpoint/orientation/segment distortion, and rejects missing mappings/duplicate transforms.
+The independent evaluator reconstructs the target's source-anatomical reference pose from the immutable source/target shaft and signed secondary cues using its own frame construction and forward-kinematics implementation. It does not receive the production profile, calibration matrices, or retargeted output. It then compares source and target world-space animation deltas against their respective source-anatomical rest poses, rather than incorrectly comparing the Kevin T-pose directly with the MakeHuman graph A-pose. It retains p95, maximum, per-joint distributions, and worst sample times. A separate synthetic test verifies zero error for matching motion, detects injected endpoint/orientation/segment distortion, and rejects missing mappings/duplicate transforms.
 
 The parser report now includes `independentSourceTargetFidelity`; the existing production transfer consistency metrics remain separate and are not used as the independent oracle. Rendered source-vs-target fidelity, actual source/target skin-surface deformation, finger/weapon contact, and Chromium visual acceptance remain open gates.
 
