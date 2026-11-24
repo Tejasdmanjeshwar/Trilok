@@ -3,9 +3,8 @@ import {existsSync,readdirSync,readFileSync} from "node:fs";
 import {join} from "node:path";
 
 /**
- * Full desktop/touch Chromium belongs to manually dispatched C0-C9 phase acceptance.
- * An accidental PR-triggered browser workflow consumes the owner's limited
- * GitHub-hosted runner allowance on every C3 subphase commit.
+ * Full desktop/touch Chromium is manual by default. One source-retarget audit
+ * branch may explicitly opt into its scoped visual review; all other subphase PRs stay excluded.
  */
 describe("Trilok CI budget and phase acceptance policy",()=>{
   const dir=".github/workflows";
@@ -30,7 +29,7 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
     expect(policy).toContain("end of each major Character Studio phase");
     expect(policy).toContain("Do not weaken, delete or skip regression tests");
   });
-  it("reserves Chromium and Playwright to explicitly manual scoped workflows",()=>{
+  it("keeps Chromium manual except the explicitly opted-in Kevin audit branch",()=>{
     expect(paths).toContain("phase-acceptance.yml");
     for(const path of paths){
       const source=readFileSync(join(dir,path),"utf8");
@@ -64,7 +63,9 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         // rather than coupling it to a merged historical branch.
         expect(source).toMatch(/workflow_dispatch:/);
         expect(source).not.toMatch(/^  push:/m);
-        expect(source).not.toMatch(/^  pull_request:/m);
+        expect(source).toMatch(/^  pull_request:/m);
+        expect(source).toContain("branches: [main]");
+        expect(source).toContain("github.event.pull_request.head.ref == 'feat/kevin-retarget-audit-instrumentation'");
         expect(source).toContain("e2e/studio-animation-c6-3-integrated.spec.ts");
         expect(source).toContain("actions/upload-artifact@v4");
         expect(source).not.toContain("TRILOK_C63_IMAGE_BASE64");
