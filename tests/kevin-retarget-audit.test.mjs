@@ -24,6 +24,27 @@ const joint = (id, parentId, restWorldPosition,
   id, parentId, restWorldPosition, restWorldRotation: identity,
   shaftWorld, secondaryWorld,
 
+  it("converts prop orientation into target wrist coordinates without conjugating it", () => {
+    const half = Math.SQRT1_2;
+    const quarterTurn = [0, 0, half, half];
+    const halfTurn = [0, 0, 1, 0];
+    const sourceSample = measureKevinHandPropSample({
+      timeSeconds: 0.25,
+      sourceBones: [
+        { id: "B-hand.L", position: [0, 0, 0], rotation: quarterTurn },
+        { id: "B-handProp.L", parentId: "B-hand.L", position: [0, 1, 0], rotation: halfTurn },
+      ],
+    });
+    const targetFrames = [{
+      targetSide: "right", wristId: "wrist_right", palmId: "palm_right",
+      socketId: "right/primary", wristWorldPosition: [0, 0, 0], wristWorldRotation: identity,
+      palmWorldPosition: [0, 0, 0], palmWorldRotation: identity,
+      socketLocalPosition: [0, 0, 0], socketLocalRotation: halfTurn,
+    }];
+    const measured = measureKevinGripFrameCorrespondence({ sourceSample, targetFrames });
+    expect(measured.hands[0].orientationResidualDegrees).toBeCloseTo(0, 8);
+  });
+
 });
 const rig = (sha, joints) => ({
   schemaVersion: 1,

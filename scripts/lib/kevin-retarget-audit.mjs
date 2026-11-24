@@ -632,9 +632,12 @@ export function measureKevinGripFrameCorrespondence({ sourceSample, targetFrames
       wristInverse, source.handWorldRotation));
     const sourceLocalPositionInTargetFrame = rotateVectorByQuaternion(
       source.handLocalPositionMeters, sourceToTargetLocalRotation);
+    // handLocalRotation is the prop's orientation in the source hand frame.
+    // Express that orientation in target-wrist coordinates by left-multiplying
+    // the source-hand-to-target-wrist frame conversion; conjugation would
+    // transform a rotation operator, not the prop's orientation.
     const sourceLocalRotationInTargetFrame = normalizeQuat(multiplyQuat(
-      multiplyQuat(sourceToTargetLocalRotation, source.handLocalRotation),
-      inverseQuat(sourceToTargetLocalRotation)));
+      sourceToTargetLocalRotation, source.handLocalRotation));
     if (!targetLocalPosition || !targetLocalRotation ||
       !sourceLocalPositionInTargetFrame || !sourceLocalRotationInTargetFrame)
       throw new Error("Invalid source/target primary-grip frame for " + targetSide);
