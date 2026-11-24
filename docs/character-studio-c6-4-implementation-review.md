@@ -844,3 +844,24 @@ run's screenshots and metrics were retrieved and inspected. The correction
 above requires fresh unit/type/build and four-morphology Chromium evidence;
 no passing result or visual acceptance is claimed until that run completes and
 its screenshots are reviewed.
+
+
+## Chromium lifecycle policy — smoke versus phase acceptance
+
+Do not make every Chromium workflow manual-only. Keep two execution levels:
+
+- **Short lifecycle smoke:** automatically run the throwing-only C6.4 browser matrix
+  for scoped changes on the feature branch and relevant PRs. It uses the default
+  morphology only (five throwing clips, five temporal samples each), retains
+  screenshots/metrics on failure, and should complete within the bounded
+  45-minute job timeout. This is routine integration feedback, not phase sign-off.
+- **Phase acceptance:** explicitly dispatch the same workflow with
+  `full_morphology=true` to test default, short, tall, and muscular. This is the
+  expensive acceptance matrix and must be run before declaring C6.4 visually
+  accepted or merging the phase.
+
+Manual dispatch must remain a real, usable trigger, not merely a YAML declaration.
+When connected GitHub tooling exposes workflow dispatch, invoke it directly and
+wait for the run/artifacts. If it does not, use the automatic scoped PR/push smoke
+as immediate feedback and clearly report the dispatch limitation; never tell the
+user to run Chromium locally or claim phase acceptance from the smoke run alone.
