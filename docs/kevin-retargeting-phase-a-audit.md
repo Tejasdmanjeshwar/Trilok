@@ -223,6 +223,53 @@ For every source clip, report:
 Do not add translations to the runtime until the authority boundary and canonical root/pelvis semantics are explicit. First measure and preserve the source evidence in the audit output.
 
 
+## 2.5 Cross-library translation, scale and prop-helper channel audit
+
+A second binary-curve pass classified model-bound `Lcl Translation` and
+`Lcl Scaling` channels across all 257 male FBXs. This is source-curve
+inventory; FBXLoader interpolation and target deformation still require the
+dedicated retarget harness.
+
+- Every pack contains animated `B-hips` and `B-spineProxy` translation
+  curves. The 7700 Basic/Melee and 7300 Archer/Spellcasting/Throwing families
+  therefore cannot be treated as rotation-only source data.
+- `B-root` translation is animated in **84/257** clips, with very large
+  ranges in locomotion clips (up to 416.57 cm in the inspected source values).
+  These are actor-root trajectories and must remain separate from the
+  presentation pose; the existing C6.3 root-trajectory/reference-only policy
+  is the correct authority boundary for locomotion.
+- The throwing release FBXs animate the source-only `B-handProp.R` helper
+  independently of the hand: source translation ranges reach 1,972.54 cm
+  (spear), 1,165.66 cm (ball), 1,158.91 cm (weapon), and 212.36 cm
+  (boomerang). Those curves describe the prop's release trajectory and cannot
+  be reconstructed from the 49 deform-joint rotations alone. They need a
+  separate prop-attachment trajectory in the release phase.
+- In the 23 currently integrated C6.4 hold/preparation clips, the
+  `B-handProp.L/R` helper translation/rotation curves are effectively static
+  (sub-0.1 mm / sub-0.13° variation). Static attachment calibration is
+  therefore appropriate for those holds; it is not sufficient for the
+  release clips above.
+- The 7700 Basic/Melee families contain small mapped finger-joint translation
+  curves in 60 unique source files (32 Basic, 28 Melee), reaching about
+  **1.10 mm** on a finger segment. The 7300 families show no non-pelvis mapped
+  translation above 0.1 mm. The 23 integrated C6.4 clips likewise have no
+  non-pelvis mapped translation above 0.1 mm. This is a residual for the
+  broader 7700 library: the current canonical clip contract only allows
+  translation on the root joint, so these small finger offsets are not yet
+  representable.
+- Meaningful scale variation is rare: only two Basic Motion files show
+  `B-thumb01.L` scale variation, approximately 0.14%; no other pack crosses
+  the 0.1% audit threshold. This still needs a bind-relative check before
+  classifying it as authored squash versus exporter noise.
+
+**Full-library implication:** a source-faithful pipeline needs distinct
+channels for (1) gameplay-authoritative actor root trajectories, (2)
+presentation-only pelvis offsets for locked-root combat/hold poses, (3)
+mapped deform-joint local translations where measured and approved, and
+(4) source-only prop-helper trajectories. Applying every source translation
+as a target bone translation would be incorrect; dropping every translation
+is also incorrect.
+
 ### 5.3 Latest rendered C6.4 throwing smoke — run #38
 
 The automatic default-morphology desktop Chromium workflow completed on
@@ -262,8 +309,9 @@ material omission in the current rotation-only baker:
 - The five static hold poses (two Melee weapon holds, two shoulder grips and
   the Spellcasting book hold) have no measurable `B-hips` translation.
 - **All 23/23** selected files keep `B-root` translation and rotation curves
-  constant. The moving `B-hips` is therefore a deform-root/pelvis pose shift,
-  not actor travel in these candidates.
+  constant. These selected C6.4 entries are locked-root combat/hold/preparation
+  clips, so the C6.4 contract treats their `B-hips` motion as a visual pelvis
+  pose offset. The baker separately fails closed if `B-root` itself moves.
 - The previous C6.4 baker emitted only the 49 mapped rotation tracks and set
   `rootMotion: "locked"`. It consequently discarded the measured
   `B-hips` translation in those 18 clips. This is a confirmed source-channel
