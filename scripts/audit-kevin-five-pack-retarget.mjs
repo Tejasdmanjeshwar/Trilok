@@ -258,16 +258,68 @@ try {
       throw new Error("Source skeleton topology differs within " + familyKey);
     const mappings = mapKevinHumanoidJoints(graph, [...first.byName.keys()]);
     if (mappings.length !== 49) throw new Error("Expected 49 semantic mappings in " + familyKey);
-    validateKevinRestLaterality(first.rest.map(joint => ({
-      id: joint.name, worldPosition: joint.position,
-    })));
     const modelHash = first.record.variant;
     const model = parsedModels.get(modelHash);
     if (!model) throw new Error("Missing matching source model variant for " + familyKey);
+
+    // Calibrate ONE rigid root-space alignment per sex/model family from the
+    // supplied skinned model's B-root bind to the representative animation
+    // rig's B-root rest. Apply the same matrix to every clip in that family;
+    // reject clips that need their own correction. This handles exporter-level
+    // root transforms without fitting per-clip offsets or altering joint motion.
+    model.parsed.updateMatrixWorld(true);
+    const modelRoot = model.bones.get("B-root");
+    if (!modelRoot) throw new Error("Source model has no B-root: " + familyKey);
+    const rootAlignmentFor = item => {
+      item.parsed.updateMatrixWorld(true);
+      const animationRoot = item.byName.get("B-root");
+      if (!animationRoot) throw new Error("Source animation has no B-root: " + item.record.paths[0].path);
+      return modelRoot.matrixWorld.clone().multiply(
+        animationRoot.matrixWorld.clone().invert(),
+      );
+    };
+    const rootAlignment = rootAlignmentFor(first);
+    const alignmentPosition = new THREE.Vector3();
+    const alignmentRotation = new THREE.Quaternion();
+    const alignmentScale = new THREE.Vector3();
+    rootAlignment.decompose(alignmentPosition, alignmentRotation, alignmentScale);
+    if (Math.max(Math.abs(alignmentScale.x - 1), Math.abs(alignmentScale.y - 1),
+      Math.abs(alignmentScale.z - 1)) > 1e-4)
+      throw new Error("Kevin family root alignment is not rigid: " + familyKey);
+
+    const maxMatrixDifference = (a, b) =>
+      Math.max(...a.elements.map((value, index) => Math.abs(value - b.elements[index])));
+    for (const item of records) {
+      const itemAlignment = rootAlignmentFor(item);
+      const alignmentResidual = maxMatrixDifference(rootAlignment, itemAlignment);
+      if (alignmentResidual > 1e-4)
+        throw new Error("Kevin clip requires a different root correction within " + familyKey +
+          ": " + item.record.paths[0].path + " (matrix residual " + alignmentResidual + ")");
+      item.parsed.applyMatrix4(rootAlignment);
+      item.parsed.updateMatrixWorld(true);
+      item.rest = [...item.byName.values()].map(bone => ({
+        name: originalKevinBoneName(bone),
+        parent: bone.parent?.isBone ? originalKevinBoneName(bone.parent) : null,
+        position: (() => { const p = bone.getWorldPosition(new THREE.Vector3()); return [p.x,p.y,p.z]; })(),
+        rotation: (() => { const q = bone.getWorldQuaternion(new THREE.Quaternion()).normalize(); return [q.x,q.y,q.z,q.w]; })(),
+      })).sort((a, b) => a.name.localeCompare(b.name));
+      item.restByName = new Map(item.rest.map(joint => [joint.name, joint]));
+    }
+
+    validateKevinRestLaterality(first.rest.map(joint => ({
+      id: joint.name, worldPosition: joint.position,
+    })));
     const bindEvidence = verifyKevinModelBind(
       model.parsed, model.bones, first.byName,
       { compareNames: mappings.map(mapping => mapping.sourceId) },
     );
+    const rootAlignmentEvidence = {
+      translationMeters: [alignmentPosition.x, alignmentPosition.y, alignmentPosition.z],
+      rotationQuaternion: [alignmentRotation.x, alignmentRotation.y, alignmentRotation.z, alignmentRotation.w],
+      scale: [alignmentScale.x, alignmentScale.y, alignmentScale.z],
+      maximumAcrossFamilyMatrixResidual: Math.max(...records.map(item =>
+        maxMatrixDifference(rootAlignment, rootAlignmentFor(item)))),
+    };
     sourceModelEvidence[familyKey] = {
       modelSha256: modelHash,
       sourceMeshVertexCount: model.mesh.geometry.getAttribute("position").count,
@@ -275,6 +327,7 @@ try {
       maximumBindResidual: bindEvidence.maximumBindResidual,
       maximumMappedRestTranslationMeters: bindEvidence.maximumRestTranslationMeters,
       maximumMappedRestAngleRadians: bindEvidence.maximumRestAngleRadians,
+      familyRootAlignment: rootAlignmentEvidence,
     };
     const sourceRig = createHumanRestDescriptor(graph,
       sha256(Buffer.from(JSON.stringify(first.rest.filter(joint =>
@@ -294,6 +347,7 @@ try {
       calibrationCount: profile.calibrations.length,
       sourceRestSha256: sourceRig.identitySha256,
       targetRestSha256: targetRig.identitySha256,
+      rootAlignment: rootAlignmentEvidence,
     };
     mappedSourceNames.push(...mappings.map(mapping => mapping.sourceId));
 
