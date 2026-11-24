@@ -15,9 +15,9 @@ import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { createServer } from "vite";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFile, writeFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { readFile, writeFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve, dirname, join, relative, sep } from "node:path";
+import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   buildKevinSourceFamilyManifest,
@@ -32,6 +32,8 @@ import {
   inspectKevinAnimationTracks,
   measureKevinHandPropSample,
   summarizeKevinHandPropSamples,
+  measureKevinRestMotionDecomposition,
+  summarizeKevinRestMotionDecomposition,
 } from "./lib/kevin-retarget-audit.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -173,6 +175,17 @@ try {
         return [q.x, q.y, q.z, q.w];
       })(),
     })));
+  const { AnatomicalFK } = await server.ssrLoadModule(
+    "/apps/web/src/characters/geometry/AnatomicalFK.ts");
+  const { HumanPoseCorrectives } = await server.ssrLoadModule(
+    "/apps/web/src/characters/geometry/HumanPoseCorrectives.ts");
+  const fk = new AnatomicalFK(graph, spike.bones, {
+    jawTipWorldRest: human.jawTipWorldRest,
+    forearmSkinBones: spike.forearmSkinBones,
+    shoulderSkinBones: spike.shoulderSkinBones,
+  });
+  const correctives = new HumanPoseCorrectives(human);
+  const targetRestSamples = targetRig.joints;
 
   const loader = new FBXLoader();
   const parsedModels = new Map();
@@ -310,6 +323,7 @@ try {
     const action = mixer.clipAction(clip);
     action.play(); action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true;
     const propSamples = [];
+    const motionSamples = [];
     let evaluatedSamples = 0;
     for (const timeSeconds of sampleTimes) {
       mixer.setTime(timeSeconds);
@@ -337,6 +351,26 @@ try {
         };
       });
       propSamples.push(measureKevinHandPropSample({ timeSeconds, sourceBones }));
+      // Run the exact production Studio FK + pose-corrective path before
+      // comparing pelvis-relative animated motion against source transforms.
+      fk.applyRestDeltas(pose);
+      correctives.applyAnimationSamples(pose);
+      spike.character.root.updateMatrixWorld(true);
+      const targetCurrent = graph.joints.map(joint => {
+        const bone = spike.bones.get(joint.id);
+        const p = bone.getWorldPosition(new THREE.Vector3());
+        const q = bone.getWorldQuaternion(new THREE.Quaternion()).normalize();
+        return { id: joint.id, position: [p.x, p.y, p.z], rotation: [q.x, q.y, q.z, q.w] };
+      });
+      motionSamples.push(measureKevinRestMotionDecomposition({
+        timeSeconds,
+        sourceCurrent: sourceBones,
+        targetCurrent,
+        sourceRest: rest,
+        targetRest: targetRestSamples,
+        mappings: family.mappings,
+        profile: family.profile,
+      }));
       evaluatedSamples++;
     }
     mixer.stopAllAction();
@@ -354,6 +388,7 @@ try {
       evaluatedRetargetPoseSamples: evaluatedSamples,
       trackAudit,
       sourceHandPropTrajectory: summarizeKevinHandPropSamples(propSamples),
+      productionTransferMotionConsistency: summarizeKevinRestMotionDecomposition(motionSamples),
       restSignatureSha256: sha256(Buffer.from(JSON.stringify(rest.filter(joint =>
         family.mappings.some(mapping => mapping.sourceId === joint.name))))),
     });
@@ -394,6 +429,7 @@ try {
       fourIndependentSexAndModelProfiles: Object.keys(familyProfiles).length === 4,
       allUniqueClipsParsedAndRetargetEvaluated: clipReports.length === 399,
       sourceVsTargetRenderedFidelity: "NOT_EVALUATED",
+      productionTransferMotionConsistency: "MEASURED_WITH_PRODUCTION_RETARGET_AND_STUDIO_FK; NOT_INDEPENDENT_FIDELITY_PROOF",
       independentEndEffectorAndSkinSurfaceFidelity: "NOT_EVALUATED",
       weaponContactAndReleaseAcceptance: "NOT_EVALUATED",
     },
