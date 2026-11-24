@@ -175,7 +175,16 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(C64_THROWING_SOURCE_ATTACHMENT.sourceArchiveSha256).toBe(audit.archiveSha256);
     expect(C64_THROWING_SOURCE_ATTACHMENT.translationMeters).toHaveLength(3);
     expect(C64_THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees).toHaveLength(3);
-    expect(C64_THROWING_SOURCE_ATTACHMENT.rotationOrder).toBe("ZYX");
+    // Original FBX 7300 FbxNode template: RotationOrder enum 0 = XYZ.
+    // ZYX produces a materially different (~114 deg) helper rotation here.
+    expect(C64_THROWING_SOURCE_ATTACHMENT.rotationOrder).toBe("XYZ");
+    const xyz=new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      ...C64_THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees.map(
+        THREE.MathUtils.degToRad) as [number,number,number], "XYZ"));
+    const zyx=new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      ...C64_THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees.map(
+        THREE.MathUtils.degToRad) as [number,number,number], "ZYX"));
+    expect(xyz.angleTo(zyx)).toBeGreaterThan(1.9);
   });
   it("confirms the authored retarget profile maps source-right arm to C1 left",()=>{
     const target=(sourceId:string)=>retargetProfile.calibrations
