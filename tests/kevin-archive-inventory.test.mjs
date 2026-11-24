@@ -1,67 +1,89 @@
 import { describe, expect, it } from "vitest";
-import { buildKevinArchiveInventory } from "../scripts/lib/kevin-archive-inventory.mjs";
+import {
+  summarizeKevinArchiveInventory,
+  validateKevinArchiveInventory,
+} from "../scripts/audit-kevin-archive-inventory.mjs";
 
-const digest = character => character.repeat(64);
-const expected = [
-  { name: "Pack A.zip", sha256: digest("a"), fbxCount: 4,
-    maleCount: 1, femaleCount: 1, otherCount: 2, version7300: 2, version7700: 2 },
-  { name: "Pack B.zip", sha256: digest("b"), fbxCount: 4,
-    maleCount: 1, femaleCount: 1, otherCount: 2, version7300: 0, version7700: 4 },
-];
-const archives = [
-  { name: "Pack A.zip", sha256: digest("a"), entries: [
-    { path: "Animations/Male/Walk.fbx", sha256: digest("c"), fbxVersion: 7300 },
-    { path: "Animations/Female/Walk.fbx", sha256: digest("d"), fbxVersion: 7300 },
-    { path: "Models/HumanM_Model.fbx", sha256: digest("e"), fbxVersion: 7700 },
-    { path: "Models/HumanF_Model.fbx", sha256: digest("f"), fbxVersion: 7700 },
-  ] },
-  { name: "Pack B.zip", sha256: digest("b"), entries: [
-    { path: "Animations/Male/Walk.fbx", sha256: digest("c"), fbxVersion: 7700 },
-    { path: "Animations/Female/Walk.fbx", sha256: digest("d"), fbxVersion: 7700 },
-    { path: "Models/HumanM_Model.fbx", sha256: digest("1"), fbxVersion: 7700 },
-    { path: "Models/HumanF_Model.fbx", sha256: digest("2"), fbxVersion: 7700 },
-  ] },
-];
+const hash = value => value.toString(16).padStart(64, "0").slice(-64);
 
-describe("Kevin five-pack archive inventory", () => {
-  it("preserves paths while grouping duplicate animation bytes by sex", () => {
-    const result = buildKevinArchiveInventory(archives, expected);
-    expect(result.totalFbxPathCount).toBe(8);
-    expect(result.totalSexedAnimationPathCount).toBe(4);
-    expect(result.bySex.Male).toMatchObject({
-      pathCount: 2, uniqueByteHashCount: 1, duplicatePathCount: 1,
-      fbxVersions: { "7300": 1, "7700": 1 },
+function makeFixture() {
+  const definitions = [
+    { key: "archer", label: "Archer", male: 67, female: 67, other: 8, v7300: 136, models: "A" },
+    { key: "basic", label: "Basic Motions", male: 58, female: 58, other: 4, v7300: 0, models: "B" },
+    { key: "melee", label: "Melee", male: 40, female: 40, other: 22, v7300: 0, models: "B" },
+    { key: "spellcasting", label: "Spellcasting", male: 42, female: 42, other: 18, v7300: 90, models: null },
+    { key: "throwing", label: "Throwing", male: 50, female: 50, other: 10, v7300: 103, models: "A" },
+  ];
+  let maleIndex = 0, femaleIndex = 0, otherIndex = 0;
+  return definitions.map((definition, packIndex) => {
+    const files = [];
+    for (let i = 0; i < definition.male; i++) {
+      const index = maleIndex++;
+      files.push({ path: `Animations/Male/Clip-${index}.fbx`,
+        sha256: hash(1000 + index % 200), sizeBytes: 100, version: 7700 });
+    }
+    for (let i = 0; i < definition.female; i++) {
+      const index = femaleIndex++;
+      files.push({ path: `Animations/Female/Clip-${index}.fbx`,
+        sha256: hash(100000 + index % 199), sizeBytes: 100, version: 7700 });
+    }
+    for (let i = 0; i < definition.other; i++) {
+      const index = otherIndex++;
+      files.push({ path: `Animations/Other/Prop-${index}.fbx`,
+        sha256: hash(200000 + index), sizeBytes: 100, version: 7700 });
+    }
+    if (definition.models) {
+      files.push({ path: "Models/HumanM_Model.fbx",
+        sha256: hash(definition.models === "A" ? 300001 : 300002),
+        sizeBytes: 100, version: 7700 });
+      files.push({ path: "Models/HumanF_Model.fbx",
+        sha256: hash(definition.models === "A" ? 400001 : 400002),
+        sizeBytes: 100, version: 7700 });
+    }
+    files.forEach((file, index) => {
+      file.version = index < definition.v7300 ? 7300 : 7700;
     });
-    expect(result.bySex.Female).toMatchObject({
-      pathCount: 2, uniqueByteHashCount: 1, duplicatePathCount: 1,
+    return { ...definition, archiveSha256: hash(500000 + packIndex), files };
+  });
+}
+
+describe("Kevin five-pack source inventory", () => {
+  it("validates all 514 sexed paths, FBX generations and both model variants", () => {
+    const report = validateKevinArchiveInventory(
+      summarizeKevinArchiveInventory(makeFixture()));
+    expect(report.totals).toMatchObject({
+      animationPaths: 514,
+      malePaths: 257,
+      femalePaths: 257,
+      otherAnimationPaths: 62,
+      maleUniqueByteHashes: 200,
+      femaleUniqueByteHashes: 199,
+      versionCounts: { 7300: 329, 7700: 247 },
+      sourceModelVariantCounts: { male: 2, female: 2 },
     });
-    expect(result.duplicateByteGroups).toHaveLength(2);
-    expect(result.duplicateByteGroups[0].paths).toHaveLength(2);
+    expect(report.packs).toHaveLength(5);
+    expect(report.duplicateByteGroups.length).toBeGreaterThan(0);
+    expect(report.packs.find(pack => pack.key === "spellcasting").modelFiles).toEqual([]);
   });
 
-  it("rejects incomplete, mismatched and duplicate archive sets", () => {
-    expect(() => buildKevinArchiveInventory(archives.slice(0, 1), expected))
-      .toThrow(/complete expected archive set/);
-    expect(() => buildKevinArchiveInventory(
-      archives.map((archive, index) => index ? archive : { ...archive, sha256: digest("9") }),
-      expected,
-    )).toThrow(/SHA-256 mismatch/);
-    expect(() => buildKevinArchiveInventory([archives[0], archives[0]], expected))
-      .toThrow(/Missing or duplicate/);
+  it("retains duplicate paths and their pack provenance", () => {
+    const report = summarizeKevinArchiveInventory(makeFixture());
+    const maleDuplicate = report.duplicateByteGroups.find(group =>
+      group.paths.some(path => path.kind === "male"));
+    expect(maleDuplicate.pathCount).toBeGreaterThan(1);
+    expect(maleDuplicate.paths.every(path => path.pack && path.path)).toBe(true);
   });
 
-  it("rejects wrong counts, unsupported FBX generations and missing source models", () => {
-    const wrongVersion = archives.map((archive, index) => index ? archive : ({
-      ...archive, entries: archive.entries.map(entry => entry.path.includes("Walk")
-        ? { ...entry, fbxVersion: 7400 } : entry),
-    }));
-    expect(() => buildKevinArchiveInventory(wrongVersion, expected))
-      .toThrow(/Unsupported FBX version/);
-    const missingModel = archives.map((archive, index) => index ? archive : ({
-      ...archive, entries: archive.entries.filter(entry =>
-        entry.path !== "Models/HumanF_Model.fbx"),
-    }));
-    expect(() => buildKevinArchiveInventory(missingModel, expected))
-      .toThrow(/counts differ/);
+  it("rejects changed source counts, FBX generations and model families", () => {
+    const fixture = makeFixture();
+    const wrongSexCount = summarizeKevinArchiveInventory(fixture.slice(0, 4));
+    expect(() => validateKevinArchiveInventory(wrongSexCount)).toThrow(/malePaths/);
+    const wrongGeneration = summarizeKevinArchiveInventory(fixture);
+    wrongGeneration.totals.versionCounts[7300]--;
+    expect(() => validateKevinArchiveInventory(wrongGeneration)).toThrow(/generation counts/);
+    const wrongModels = summarizeKevinArchiveInventory(fixture.map(pack => ({
+      ...pack, files: pack.files.filter(file => file.path !== "Models/HumanF_Model.fbx"),
+    })));
+    expect(() => validateKevinArchiveInventory(wrongModels)).toThrow(/model variants/);
   });
 });
