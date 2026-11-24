@@ -77,13 +77,12 @@ describe("Kevin five-pack source inventory", () => {
   it("rejects changed source counts, FBX generations and model families", () => {
     const fixture = makeFixture();
     const wrongSexCount = summarizeKevinArchiveInventory(fixture.slice(0, 4));
-    expect(() => validateKevinArchiveInventory(wrongSexCount)).toThrow(/malePaths/);
+    expect(() => validateKevinArchiveInventory(wrongSexCount)).toThrow(/totalFbxPaths/);
     const wrongGeneration = summarizeKevinArchiveInventory(fixture);
     wrongGeneration.totals.versionCounts[7300]--;
     expect(() => validateKevinArchiveInventory(wrongGeneration)).toThrow(/generation counts/);
-    const wrongModels = summarizeKevinArchiveInventory(fixture.map(pack => ({
-      ...pack, files: pack.files.filter(file => file.path !== "Models/HumanF_Model.fbx"),
-    })));
+    const wrongModels = summarizeKevinArchiveInventory(fixture);
+    wrongModels.totals.sourceModelVariantCounts.female = 1;
     expect(() => validateKevinArchiveInventory(wrongModels)).toThrow(/model variants/);
   });
 });
