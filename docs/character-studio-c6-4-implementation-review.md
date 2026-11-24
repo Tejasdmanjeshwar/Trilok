@@ -874,7 +874,7 @@ that the `B-handProp.R` model has no per-node `RotationOrder` override. The
 FBX `FbxNode` property template declares `RotationOrder` enum `0`, which is
 XYZ. The recorded helper Euler channels were previously interpreted as ZYX.
 For the source values (-0.1819033°, -2.1184199°, -85.0914001°), the XYZ and
-ZYX rotations differ by approximately **114.04°**. This was a source-convention
+ZYX rotations differ by approximately **2.88°** under Three.js' Euler convention. This was a source-convention
 error, not a guessed visual offset.
 
 The runtime attachment metadata now records XYZ and the focused regression
