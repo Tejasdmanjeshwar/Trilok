@@ -47,6 +47,9 @@ export function buildKevinSourceFamilyManifest(archives, expected) {
     throw new Error("Kevin source audit requires the complete five-pack set");
 
   const seenArchives = new Set();
+  if (new Set(archives.map(item => item.name)).size !== archives.length ||
+      expected.some(spec => !archives.some(item => item.name === spec.name)))
+    throw new Error("Kevin archive set contains duplicate or unexpected names");
   const allEntries = [];
   const packs = [];
   for (const spec of expected) {
@@ -57,6 +60,7 @@ export function buildKevinSourceFamilyManifest(archives, expected) {
     if (archive.sha256 !== spec.sha256) throw new Error("Kevin archive SHA-256 mismatch " + spec.name);
     if (!Array.isArray(archive.entries)) throw new Error("Missing FBX entries " + spec.name);
     const paths = new Set();
+    const modelHashes = { Male: [], Female: [] };
     const versions = { "7300": 0, "7700": 0 };
     const counts = { Male: 0, Female: 0, Other: 0 };
     for (const entry of archive.entries) {
@@ -66,14 +70,19 @@ export function buildKevinSourceFamilyManifest(archives, expected) {
         throw new Error("Invalid or duplicate FBX entry in " + spec.name);
       paths.add(entry.path);
       versions[String(entry.fbxVersion)]++;
+      const normalizedPath = normalizeKevinArchivePath(entry.path);
+      if (normalizedPath === "Models/HumanM_Model.fbx") modelHashes.Male.push(entry.sha256);
+      if (normalizedPath === "Models/HumanF_Model.fbx") modelHashes.Female.push(entry.sha256);
       const sex = classifyKevinArchivePath(entry.path);
       counts[sex]++;
-      allEntries.push({ ...entry, pack: spec.name, normalizedPath: normalizeKevinArchivePath(entry.path), sex });
+      allEntries.push({ ...entry, pack: spec.name, normalizedPath, sex });
     }
     if (paths.size !== spec.fbxCount || counts.Male !== spec.maleCount ||
         counts.Female !== spec.femaleCount || counts.Other !== spec.otherCount ||
         versions["7300"] !== spec.version7300 || versions["7700"] !== spec.version7700)
       throw new Error("Kevin archive path/sex/version counts differ: " + spec.name);
+    if (modelHashes.Male.length !== 1 || modelHashes.Female.length !== 1)
+      throw new Error("Kevin archive is missing its male/female source-rig pair: " + spec.name);
     packs.push({ name: spec.name, fbxPaths: paths.size, ...counts, versionCounts: versions });
   }
 
