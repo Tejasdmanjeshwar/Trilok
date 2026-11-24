@@ -22,6 +22,7 @@ import {
   buildKevinSourceFamilyManifest,
   normalizeKevinArchivePath,
 } from "./lib/kevin-source-family-audit.mjs";
+import { patchThreeFBXLoader } from "./lib/patch-three-fbx-loader.mjs";
 import {
   normalizeKevinFBXScene,
   originalKevinBoneName,
