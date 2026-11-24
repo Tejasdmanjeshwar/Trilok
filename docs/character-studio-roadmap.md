@@ -419,7 +419,7 @@ The Studio now exposes a diagnostic-only **Right-hand spear (source attachment f
 
 ## Kevin five-pack source inventory — 2026-11-24
 
-The five owner-supplied animation ZIPs were recovered from the private Project Library, SHA-256 checked, and passed ZIP integrity checks. A read-only inventory command is now available at `scripts/audit-kevin-archive-inventory.mjs`; it verifies each archive against its pinned SHA, reads exact ZIP member names (including literal bracket characters), checks binary FBX signatures and version headers, and emits a private JSON inventory without copying licensed source bytes into the repository.
+The five owner-supplied animation ZIPs are tracked under `assets/` as game assets. Their pinned SHA-256 values and ZIP integrity are verified by the read-only inventory command at `scripts/audit-kevin-archive-inventory.mjs`; it verifies each archive against its pinned SHA, reads exact ZIP member names (including literal bracket characters), checks binary FBX signatures and version headers, and emits a private JSON inventory without copying licensed source bytes into the repository.
 
 Verified archive-level inventory:
 
@@ -445,17 +445,13 @@ The next audit implementation is isolated in [PR #141](https://github.com/Tejasd
 - `scripts/lib/kevin-fbx-source-family.mjs` retains the existing male path and generalizes bind validation to all four source model variants, measuring skin cluster counts instead of assuming 52 for every source model.
 - The source adapter now exposes sex-neutral aliases for the shared male/female 56-bone naming and laterality mapping; the existing production male exports remain unchanged.
 
-**Execution requirements:** run `node scripts/audit-kevin-five-pack-retarget.mjs --archives-dir /private/kevin-archives --report /private/kevin-five-pack-retarget.json` in an environment with the repository's pinned dependencies, the five SHA-pinned private ZIPs, and the pinned MakeHuman rig files. The archives and report are not committed. The current execution environment has no installed Three.js dependencies and cannot reach npm; the command is therefore submitted for CI syntax/type/test verification but its full 399-clip parse and numerical report are not yet claimed.
+**Execution requirements:** run `node scripts/audit-kevin-five-pack-retarget.mjs --archives-dir assets --report /tmp/kevin-five-pack-retarget.json` with the repository's pinned dependencies and pinned MakeHuman rig files. The five archives are already tracked game assets; the generated numerical report remains a CI artifact and is not committed.
 
 **Acceptance boundary:** a valid profile and finite retargeted rotations are necessary parser/retarget execution checks, not independent proof of source-to-target motion fidelity. Source skin surface comparison, independent end-effector/contact/weapon-axis residuals, full finger articulation and synchronized source-vs-target Chromium renders remain separate acceptance gates. Do not merge this phase or claim retarget completion until those reports and rendered evidence exist.
 
 ## 2026-11-24 Kevin five-pack private execution gate
 
-The five owner-supplied source ZIPs were recovered outside Git and independently rechecked in the engineering session: all five SHA-256 values match the pinned values, ZIP CRC validation passes, all 576 FBX entries have valid binary signatures and supported 7300/7700 headers, and the manifest contains 200 unique male plus 199 unique female animation payloads and two source model variants per sex.
+The five owner-supplied source ZIPs are already tracked in `assets/`. The audit job now runs on the standard GitHub-hosted `ubuntu-latest` runner, verifies the exact five SHA-256 pins, parses all 576 FBX paths and 399 unique sexed animation payloads, validates four source model variants, and builds four independent source-family profiles. No separate runner provisioning or repository variable is required.
 
-The full FBXLoader retarget audit has **not** yet executed. The PR Verify workflow currently runs on GitHub-hosted `ubuntu-latest`; its prior successful run skipped the legacy source-audit job because that job is hard-coded to PR #139's branch. The 399-payload audit cannot run on a GitHub-hosted runner until the private ZIPs are made available through an approved private delivery mechanism. The ZIPs must not be committed, uploaded as public artifacts, or embedded in workflow logs.
-
-A dedicated `kevin-five-pack-source-audit` job is now defined in `.github/workflows/ci.yml`. It is gated by repository variable `KEVIN_PRIVATE_RUNNER_ENABLED=true` and requires an isolated self-hosted runner with labels `self-hosted, linux, x64, trilok-private-kevin`, pinned pnpm dependencies, and the five archives mounted read-only at `/mnt/trilok-private/kevin-archives`. Provisioning that runner and setting the repository variable are external administrative actions; until then the job intentionally skips rather than queueing indefinitely or claiming a false pass.
-
-The job verifies the mounted inputs, installs the lockfile-pinned dependencies, fetches the pinned MakeHuman anatomical rig, executes `animation:audit:kevin:all`, asserts 200 male + 199 female clips and four independent source families, and uploads only the numerical JSON report as a short-lived private workflow artifact. This is still parser/profile acceptance only; independent grip/contact, source-vs-target deformation and rendered Chromium acceptance remain separate gates.
+The workflow uploads the numerical audit report as a short-lived workflow artifact. This establishes parser/profile execution only; independent grip/contact, source-vs-target deformation and rendered Chromium acceptance remain separate gates.
 
