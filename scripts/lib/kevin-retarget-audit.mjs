@@ -105,15 +105,21 @@ export function inspectKevinAnimationTracks(clip) {
         );
       }
     }
-    const interpolation = typeof track.getInterpolation === "function"
+    const interpolationCode = typeof track.getInterpolation === "function"
       ? track.getInterpolation() : null;
+    const interpolation = ({
+      2300: "discrete",
+      2301: "linear",
+      2302: "smooth",
+    })[interpolationCode] ?? "unknown";
     return {
       trackName: track.name ?? "",
       nodeName,
       channel,
       valueType: track.ValueTypeName ?? track.constructor?.name ?? "unknown",
       valueSize,
-      interpolation: interpolation?.name || "unknown",
+      interpolation,
+      interpolationCode,
       keyCount: times.length,
       startTimeSeconds: times.length ? times[0] : null,
       endTimeSeconds: times.length ? times[times.length - 1] : null,
@@ -243,10 +249,12 @@ export function measureKevinRetargetSample({
     const sourceDelta = multiplyQuat(
       source.rotation, inverseQuat(sourceBind.rotation),
     );
+    // Match retargetWorldPose(..., "source-anatomical") exactly:
+    // Qtarget = QsourceMotion * Fsource * inverse(Ftarget) * QtargetRest.
     const expectedTargetWorld = normalizeQuat(multiplyQuat(
       multiplyQuat(
-        multiplyQuat(calibration.frameConversion, sourceDelta),
-        inverseQuat(calibration.frameConversion),
+        multiplyQuat(sourceDelta, calibration.sourceAnatomicalFrameWorld),
+        inverseQuat(calibration.targetAnatomicalFrameWorld),
       ),
       targetBind.restWorldRotation,
     ));
