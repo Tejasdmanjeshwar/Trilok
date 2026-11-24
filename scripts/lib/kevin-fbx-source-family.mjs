@@ -61,7 +61,9 @@ export function normalizeKevinFBXScene(scene, {expectedBoneCount=56}={}) {
     handL.y>hips.y && handR.y>hips.y &&
     handL.x>.5 && handR.x<-.5 &&
     footL.y>0&&footL.y<.3))
-    throw Error("Kevin FBXLoader source axes/units or rest layout do not match the archived bind pose");
+    throw Error("Kevin FBXLoader source axes/units or rest layout do not match archived bind pose: "+
+      JSON.stringify({hips:kevinVec3(hips),head:kevinVec3(head),handL:kevinVec3(handL),
+        handR:kevinVec3(handR),footL:kevinVec3(footL),boneCount:byName.size}));
   return byName;
 }
 
