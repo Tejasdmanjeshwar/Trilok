@@ -17,19 +17,21 @@ function makeFixture() {
   let maleIndex = 0, femaleIndex = 0, otherIndex = 0;
   return definitions.map((definition, packIndex) => {
     const files = [];
+    const prefix = definition.key === "spellcasting"
+      ? "Human Spellcasting Animations FREE/" : "";
     for (let i = 0; i < definition.male; i++) {
       const index = maleIndex++;
-      files.push({ path: `Animations/Male/Clip-${index}.fbx`,
+      files.push({ path: `${prefix}Animations/Male/Clip-${index}.fbx`,
         sha256: hash(1000 + index % 200), sizeBytes: 100, version: 7700 });
     }
     for (let i = 0; i < definition.female; i++) {
       const index = femaleIndex++;
-      files.push({ path: `Animations/Female/Clip-${index}.fbx`,
+      files.push({ path: `${prefix}Animations/Female/Clip-${index}.fbx`,
         sha256: hash(100000 + index % 199), sizeBytes: 100, version: 7700 });
     }
     for (let i = 0; i < definition.other - (definition.models ? 2 : 0); i++) {
       const index = otherIndex++;
-      files.push({ path: `Animations/Other/Prop-${index}.fbx`,
+      files.push({ path: `${prefix}Animations/Other/Prop-${index}.fbx`,
         sha256: hash(200000 + index), sizeBytes: 100, version: 7700 });
     }
     if (definition.models) {
