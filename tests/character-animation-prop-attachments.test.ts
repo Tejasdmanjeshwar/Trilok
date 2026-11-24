@@ -1,6 +1,7 @@
+import {readFileSync} from "node:fs";
 import {describe,expect,it} from "vitest";
 import {
-  canonicalRigIdentity,createAnatomyPreset,
+  canonicalRigIdentity,createAnatomyPreset,createHeldPropAttachmentSampler,
   sampleHeldPropAttachment,validatePropAttachmentProfile,
   type PropAttachmentProfileV1,
 } from "../packages/character-core/src/index";
@@ -58,6 +59,30 @@ describe("source-backed prop attachment profiles",()=>{
         ["B-handProp.L","right","left",right],
       ]);
     validatePropAttachmentProfile(profile,graph);
+  });
+
+  it("validates the checked-in hash-pinned Kevin throwing profile",()=>{
+    const graph=createAnatomyPreset({archetype:"human"});
+    const committed=JSON.parse(readFileSync(new URL(
+      "../assets/animations/studio-v1/kevin/throwing/prop-attachments.v1.json",
+      import.meta.url,
+    ),"utf8")) as PropAttachmentProfileV1;
+    validatePropAttachmentProfile(committed,graph,
+      "b39395b69f4e7fa33b63fb6788978d5a9890e000ac373c4f2c7ff92efd8f96b3");
+    expect(committed.actions.map(action=>action.releaseAtSeconds)).toEqual([
+      0.6333333333333333,0.7666666666666667,0.8666666666666667,1.1,
+    ]);
+    expect(committed.frames[0]).toMatchObject({
+      sourceBoneId:"B-handProp.R",targetCanonicalSide:"left",physicalSide:"right",
+    });
+  });
+
+  it("validates once when creating a sampler and returns null at release",()=>{
+    const {graph,profile,left}=fixture();
+    const sampler=createHeldPropAttachmentSampler(profile,graph,"throw-spear-right","b".repeat(64));
+    expect(sampler.sample(0)?.parentJointId).toBe(left);
+    expect(sampler.sample(1.099)).not.toBeNull();
+    expect(sampler.sample(1.1)).toBeNull();
   });
 
   it("rejects stale target calibration and malformed transforms",()=>{
