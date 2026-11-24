@@ -449,9 +449,24 @@ The next audit implementation is isolated in [PR #141](https://github.com/Tejasd
 
 **Acceptance boundary:** a valid profile and finite retargeted rotations are necessary parser/retarget execution checks, not independent proof of source-to-target motion fidelity. Source skin surface comparison, independent end-effector/contact/weapon-axis residuals, full finger articulation and synchronized source-vs-target Chromium renders remain separate acceptance gates. Do not merge this phase or claim retarget completion until those reports and rendered evidence exist.
 
-## 2026-11-24 Kevin five-pack private execution gate
+## 2026-11-24 Kevin five-pack hosted parser/profile execution
 
-The five owner-supplied source ZIPs are already tracked in `assets/`. The audit job now runs on the standard GitHub-hosted `ubuntu-latest` runner, verifies the exact five SHA-256 pins, parses all 576 FBX paths and 399 unique sexed animation payloads, validates four source model variants, and builds four independent source-family profiles, including validated 52/55/56-joint source model variants. No separate runner provisioning or repository variable is required.
+The hosted `kevin-five-pack-source-audit` job passed on workflow run #2400 (commit `03cd7be6391733fb38e6aca6393322372a5bc67e`). It reads the five tracked game archives from `main`, independently verifies each pinned SHA-256 and ZIP integrity, and produced the following verified result:
 
-The workflow uploads the numerical audit report as a short-lived workflow artifact. This establishes parser/profile execution only; independent grip/contact, source-vs-target deformation and rendered Chromium acceptance remain separate gates.
+- 5/5 archives verified; 576/576 FBX paths inventoried.
+- 200 unique male + 199 unique female animation payloads parsed.
+- All four source model variants parsed and bind-checked.
+- Four independent sex/model source-anatomical profiles calibrated.
+- 32,744 retarget pose samples evaluated across authored keys and adjacent-key midpoints.
+- All 49 mapped anatomical joints validated against each matching source model.
+- Maximum skin-bind matrix residual: 0.000578; maximum mapped rest translation residual: 0.0000019 m.
+- One male source family uses a fixed -90° X bind-frame alignment derived from the matched model's B-hips anchor; the same matrix is applied to every clip in that family, with zero across-family alignment residual. Other source families use identity alignment.
+- Source track normalization deterministically reordered 1,140 out-of-order keys and coalesced 3,812 identical duplicate-time keys. Non-identical duplicate values remain fatal.
 
+The source coordinate conversion is now held by a non-animated parent wrapper, so FBX animation tracks cannot overwrite the unit/axis conversion. Family bind alignment is composed onto that wrapper, and the report uses the post-alignment rest pose for all motion comparisons.
+
+**Motion measurement boundary:** the production retarget + Studio FK consistency measurement has a weighted mean angular motion residual of approximately 0.00000057° and mean pelvis-relative animated position residual of 0.063 m across 1,604,456 joint samples. The target/source segment-length ratio median is 0.846, showing a material default target morphology difference from the Kevin source. These are diagnostic consistency measurements, not independent fidelity proof.
+
+**Still required before retarget acceptance:** independent end-effector and finger/grip-axis comparison; source-vs-target skinned surface/deformation comparison; target morphology calibration against Kevin proportions; weapon contact and release-frame acceptance; and synchronized Chromium source-vs-target previews with captured visual evidence for locomotion, melee, bow, throwing and spellcasting.
+
+The original ZIPs are already tracked game assets under `assets/`; hosted CI reads them from `main`. No private runner, additional archive transfer, merge, or deployment is required for this parser phase. Do not claim final retarget acceptance until the remaining rendered/contact gates pass.
