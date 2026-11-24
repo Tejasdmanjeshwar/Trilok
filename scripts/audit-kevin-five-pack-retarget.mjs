@@ -306,6 +306,10 @@ try {
   const clipReports = [];
   for (const [hash, item] of parsedClips) {
     const { record, parsed, byName, clip, rest, trackAudit } = item;
+    if (trackAudit.trackCount === 0 ||
+        trackAudit.tracks.some(track => !track.finiteValues ||
+          track.duplicateTimeCount > 0 || track.nonMonotonicTimeCount > 0))
+      throw new Error("Invalid or non-monotonic animation tracks: " + record.paths[0].path);
     const familyKey = record.sex + ":" + record.variant;
     const family = familyProfiles[familyKey];
     if (!family) throw new Error("No calibrated source family " + familyKey);
@@ -362,7 +366,7 @@ try {
         const q = bone.getWorldQuaternion(new THREE.Quaternion()).normalize();
         return { id: joint.id, position: [p.x, p.y, p.z], rotation: [q.x, q.y, q.z, q.w] };
       });
-      motionSamples.push(measureKevinRestMotionDecomposition({
+      const motionSample = measureKevinRestMotionDecomposition({
         timeSeconds,
         sourceCurrent: sourceBones,
         targetCurrent,
@@ -370,7 +374,14 @@ try {
         targetRest: targetRestSamples,
         mappings: family.mappings,
         profile: family.profile,
-      }));
+      });
+      if (!Number.isFinite(motionSample.pelvisRootTranslationMotionResidualMeters) ||
+          motionSample.joints.some(joint =>
+            !Number.isFinite(joint.animatedAngularMotionResidualDegrees) ||
+            !Number.isFinite(joint.animatedPositionMotionResidualMeters) ||
+            !Number.isFinite(joint.restPositionResidualMeters)))
+        throw new Error("Non-finite source/target motion decomposition: " + record.paths[0].path);
+      motionSamples.push(motionSample);
       evaluatedSamples++;
     }
     mixer.stopAllAction();
