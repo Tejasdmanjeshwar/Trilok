@@ -152,22 +152,29 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(C64_THROWING_PROP_REFERENCE.spear.longitudinalExtentMeters).toBeCloseTo(1.658609,5);
     expect(C64_THROWING_PROP_REFERENCE.spear.runtimeLongitudinalAxis).toBe("source-model-node-transform-then-source-to-target-basis");
   });
-  it("composes the original javelin Model rotation through the source-to-target basis",()=>{
+  it("conjugates the complete javelin scene/model transform into the helper basis",()=>{
     const source=C64_THROWING_SOURCE_ATTACHMENT;
     const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
     const targetRest=new THREE.Quaternion(...source.targetHandRestWorldQuaternion);
     const frameConversion=new THREE.Quaternion(...source.frameConversion);
     const sourceToTarget=targetRest.clone().invert()
       .multiply(frameConversion).multiply(sourceRest).normalize();
+    const sceneConversion=new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(-Math.PI/2,0,0,"XYZ"));
     const sourceModelRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(Math.PI/2,0,0,"XYZ"));
-    const targetModelRotation=sourceToTarget.clone().multiply(sourceModelRotation).normalize();
-    const sourceShaft=new THREE.Vector3(0,1,0);
-    const expected=sourceShaft.clone().applyQuaternion(sourceModelRotation)
-      .applyQuaternion(sourceToTarget).normalize();
-    const actual=sourceShaft.clone().applyQuaternion(targetModelRotation).normalize();
-    expect(actual.distanceTo(expected)).toBeLessThan(1e-10);
-    expect(actual.distanceTo(new THREE.Vector3(0,0,1))).toBeGreaterThan(0.1);
+    const sourcePropLocal=sceneConversion.clone().multiply(sourceModelRotation).normalize();
+    const targetModelRotation=retargetAttachmentLocalRotation(
+      sourceToTarget,sourcePropLocal);
+    const shaft=new THREE.Vector3(0,1,0);
+    const actual=shaft.clone().applyQuaternion(targetModelRotation).normalize();
+    // The source scene-axis and Model-node rotations cancel. Once converted
+    // as a local operator, they must not apply the wrist basis a second time.
+    expect(sourcePropLocal.angleTo(new THREE.Quaternion())).toBeLessThan(1e-10);
+    expect(targetModelRotation.angleTo(new THREE.Quaternion())).toBeLessThan(1e-10);
+    expect(actual.distanceTo(shaft)).toBeLessThan(1e-10);
+    const incorrect=sourceToTarget.clone().multiply(sourcePropLocal).normalize();
+    expect(shaft.clone().applyQuaternion(incorrect).distanceTo(actual)).toBeGreaterThan(0.5);
   });
   it("retains the original FBX helper transform and its exact source provenance",()=>{
     expect(C64_THROWING_SOURCE_ATTACHMENT.sourceNode).toBe("B-handProp.R");
