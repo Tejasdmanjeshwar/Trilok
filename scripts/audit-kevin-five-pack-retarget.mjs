@@ -356,7 +356,11 @@ try {
       if (alignmentResidual > 1e-4)
         throw new Error("Kevin clip requires a different root correction within " + familyKey +
           ": " + item.record.paths[0].path + " (matrix residual " + alignmentResidual + ")");
-      item.parsed.applyMatrix4(rootAlignment);
+      const sourceFrame = item.parsed.parent;
+      if (!sourceFrame || sourceFrame.name !== "__KevinSourceToEngine")
+        throw new Error("Kevin source coordinate wrapper is missing: " + item.record.paths[0].path);
+      sourceFrame.applyMatrix4(rootAlignment);
+      sourceFrame.updateMatrixWorld(true);
       item.parsed.updateMatrixWorld(true);
       item.rest = [...item.byName.values()].map(bone => ({
         name: originalKevinBoneName(bone),
@@ -365,6 +369,11 @@ try {
         rotation: (() => { const q = bone.getWorldQuaternion(new THREE.Quaternion()).normalize(); return [q.x,q.y,q.z,q.w]; })(),
       })).sort((a, b) => a.name.localeCompare(b.name));
       item.restByName = new Map(item.rest.map(joint => [joint.name, joint]));
+      const parsedItem = parsedClips.get(item.record.sha256);
+      if (parsedItem) {
+        parsedItem.rest = item.rest;
+        parsedItem.restByName = item.restByName;
+      }
     }
 
     validateKevinRestLaterality(first.rest.map(joint => ({
