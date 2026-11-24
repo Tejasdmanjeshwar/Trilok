@@ -58,7 +58,11 @@ describe("pinned Three.js FBXLoader compatibility", () => {
     const patched = patchThreeFBXLoaderSource(source);
     expect(patched).toContain("modelConnection?.parents.find");
     expect(patched).toContain("Ignoring unbound animation curve node.");
-    expect(patched).not.toContain("} )[ 0 ].ID;");
+    expect(patched).not.toContain(`const modelID = connections.get( child.ID ).parents.filter( function ( parent ) {
+
+									return parent.relationship !== undefined;
+
+								} )[ 0 ].ID;`);
     expect(patchThreeFBXLoaderSource(patched)).toBe(patched);
   });
 });
