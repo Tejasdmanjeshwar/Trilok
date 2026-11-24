@@ -132,7 +132,7 @@ export function summarizeKevinArchiveInventory(packRecords) {
     .map(([sha256, paths]) => ({ sha256, pathCount: paths.length, paths }))
     .sort((a, b) => a.sha256.localeCompare(b.sha256));
   const count = predicate => animationFiles.filter(predicate).length;
-  const unique = kind => new Set(animationFiles
+  const unique = kind => new Set(files
     .filter(file => file.kind === kind).map(file => file.sha256)).size;
   const versionCounts = {};
   for (const version of [7300, 7700])
@@ -170,7 +170,7 @@ export function summarizeKevinArchiveInventory(packRecords) {
       sexAndVersionCounts: {
         male: pack.files.filter(file => classifyPath(file.path) === "male").length,
         female: pack.files.filter(file => classifyPath(file.path) === "female").length,
-        other: pack.files.filter(file => classifyPath(file.path) === "other").length,
+        other: pack.files.filter(file => ["other", "model-or-prop"].includes(classifyPath(file.path))).length,
         "7300": pack.files.filter(file => file.version === 7300).length,
         "7700": pack.files.filter(file => file.version === 7700).length,
       },
