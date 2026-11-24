@@ -75,7 +75,7 @@ describe("Kevin rest-motion decomposition", () => {
         value.id === "shoulder_left"
           ? { ...value, rotation: [0, 0, Math.sin(Math.PI/4), Math.cos(Math.PI/4)] }
           : value),
-      sourceRest, targetRest, sourceFrameJoints: frames, mappings, profile,
+      sourceRest, targetRest, mappings, profile,
     });
     const defectiveShoulder = defective.joints.find(value => value.sourceId === "B-shoulder.L");
     expect(defectiveShoulder.restPositionResidualMeters).toBeCloseTo(0.05, 8);
