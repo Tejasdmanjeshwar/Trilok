@@ -137,6 +137,13 @@ export function summarizeKevinArchiveInventory(packRecords) {
   const versionCounts = {};
   for (const version of [7300, 7700])
     versionCounts[version] = count(file => file.version === version);
+  const sourceModelHashes = { male: new Set(), female: new Set() };
+  for (const file of files) {
+    if (file.path === "Models/HumanM_Model.fbx")
+      sourceModelHashes.male.add(file.sha256);
+    if (file.path === "Models/HumanF_Model.fbx")
+      sourceModelHashes.female.add(file.sha256);
+  }
   return {
     schemaVersion: 1,
     kind: "kevin-five-pack-source-inventory",
@@ -150,6 +157,10 @@ export function summarizeKevinArchiveInventory(packRecords) {
       femaleUniqueByteHashes: unique("female"),
       versionCounts,
       duplicateByteGroups: duplicates.length,
+      sourceModelVariantCounts: {
+        male: sourceModelHashes.male.size,
+        female: sourceModelHashes.female.size,
+      },
     },
     packs: packRecords.map(pack => ({
       key: pack.key,
@@ -191,6 +202,9 @@ export function validateKevinArchiveInventory(report) {
   if (report.totals.versionCounts[7300] !== 329 ||
       report.totals.versionCounts[7700] !== 247)
     throw new Error("Kevin inventory FBX generation counts changed");
+  if (report.totals.sourceModelVariantCounts?.male !== 2 ||
+      report.totals.sourceModelVariantCounts?.female !== 2)
+    throw new Error("Kevin inventory must contain two distinct model variants per sex");
   for (const key of Object.keys(PACKS)) {
     const pack = report.packs.find(item => item.key === key);
     const expected = PACKS[key];
