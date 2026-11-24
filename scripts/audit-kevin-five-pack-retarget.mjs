@@ -11,7 +11,6 @@
  * It is not a rendered source-vs-target acceptance test.
  */
 import * as THREE from "three";
-import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { createServer } from "vite";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -37,6 +36,8 @@ import {
 } from "./lib/kevin-retarget-audit.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+await patchThreeFBXLoader();
+const { FBXLoader } = await import("three/addons/loaders/FBXLoader.js");
 function flag(name) {
   const index = process.argv.indexOf(name);
   if (index < 0 || !process.argv[index + 1] || process.argv[index + 1].startsWith("--"))
