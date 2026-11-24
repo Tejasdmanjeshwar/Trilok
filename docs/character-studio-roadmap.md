@@ -388,3 +388,10 @@ The audit now compares each source B-handProp helper's hand-local transform with
 
 
 The first target-socket comparison exposed an important coordinate-frame issue: source and target wrist-local axes are not directly comparable. The comparator was corrected to transform the source hand-local prop position/orientation through the per-sample source-to-target wrist world-frame rotation before computing residuals. Any residuals from the earlier raw-local comparison are invalid and must not be used as acceptance evidence. The corrected comparator is awaiting a fresh full CI/source-audit/Chromium run.
+
+
+### First corrected source-to-target grip-frame measurements (58 male Basic Motions clips)
+
+Workflow artifact from head `0fea1074c3dd744683691d410e9608b9879e6392` contains 58/58 clips and 4,951 synchronized sample times per hand. After converting source prop frames through the per-sample source/target wrist world-frame basis, the source `B-handProp` frame and target `primary_grip` socket remain consistently separated by about 32.7 mm on semantic left and 33.1 mm on semantic right. Mean orientation residual is about 85.12 degrees on both sides; per-clip maxima are 32.79/33.35 mm and 85.14/85.22 degrees respectively. These values are stable across the 58 clips, indicating a predominantly static attachment-frame calibration discrepancy rather than a clip-specific retargeting fluctuation.
+
+This is a **diagnostic finding, not yet a production correction**. The source prop helper's asset-axis convention and the intended weapon-local grip origin must be confirmed against the actual Throwing pack clips/props before changing the target socket or weapon offset. The 58 Basic Motions clips do not constitute the Throwing pack acceptance set. No hand-contact, weapon-surface penetration, release-frame or rendered throwing acceptance is claimed.
