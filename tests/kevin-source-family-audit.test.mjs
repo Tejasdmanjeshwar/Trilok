@@ -10,7 +10,7 @@ import {
 const hash = n => n.toString(16).padStart(64, "0").slice(-64);
 const specs = [
   { name: "Human Archer Animations FREE.zip", sha256: hash(1), fbxCount: 142, maleCount: 67, femaleCount: 67, otherCount: 8, version7300: 136, version7700: 6, variant: "A" },
-  { name: "Human Basic Motions FREE(1).zip", sha256: hash(2), fbxCount: 120, maleCount: 58, femaleCount: 58, otherCount: 4, version7300: 0, version7700: 120, variant: "B" },
+  { name: "Human Basic Motions FREE.zip", sha256: hash(2), fbxCount: 120, maleCount: 58, femaleCount: 58, otherCount: 4, version7300: 0, version7700: 120, variant: "B" },
   { name: "Human Melee Animations FREE.zip", sha256: hash(3), fbxCount: 102, maleCount: 40, femaleCount: 40, otherCount: 22, version7300: 0, version7700: 102, variant: "B" },
   { name: "Human Spellcasting Animations FREE.zip", sha256: hash(4), fbxCount: 102, maleCount: 42, femaleCount: 42, otherCount: 18, version7300: 90, version7700: 12, variant: "A", nested: true },
   { name: "Human Throwing Animations FREE.zip", sha256: hash(5), fbxCount: 110, maleCount: 50, femaleCount: 50, otherCount: 10, version7300: 103, version7700: 7, variant: "A" },
