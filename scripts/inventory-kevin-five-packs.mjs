@@ -6,12 +6,11 @@
  */
 import { createHash } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { basename, resolve, dirname } from "node:path";
+import { resolve, dirname } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildKevinArchiveInventory } from "./lib/kevin-archive-inventory.mjs";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 function flag(name) {
   const index = process.argv.indexOf(name);
   if (index < 0 || !process.argv[index + 1] || process.argv[index + 1].startsWith("--"))
@@ -43,9 +42,11 @@ for (const spec of expected) {
   }).split("\n").filter(name => name.toLowerCase().endsWith(".fbx"));
   const entries = [];
   for (const entryPath of names) {
-    const fbx = execFileSync("unzip", ["-p", path, entryPath], {
-      maxBuffer: 64 * 1024 * 1024,
-    });
+    // ZIP paths may contain literal brackets (e.g. [RM]); unzip -p treats
+    // these as glob syntax. Python zipfile reads the exact archive member.
+    const fbx = execFileSync("python3", ["-c",
+      "import sys,zipfile;sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))",
+      path, entryPath], { maxBuffer: 64 * 1024 * 1024 });
     if (fbx.length < 27 || fbx.subarray(0, 18).toString("ascii") !== "Kaydara FBX Binary")
       throw new Error("Invalid binary FBX signature: " + spec.name + " " + entryPath);
     entries.push({
