@@ -912,3 +912,33 @@ and prop rather than inventing a body mesh. This correction is not visually
 accepted until fresh Chromium captures show the spear aligned through the
 runtime fist and the rendered contact metrics pass. Keep PR #137 draft and
 unmerged until that evidence passes.
+
+
+## 2026-11-24 source pelvis channel preservation
+
+A binary source-curve pass over the 23 C6.4 integrated combat/hold/preparation
+clips found that 18 clips animate `B-hips` local translation by 1.49–7.00 cm,
+while all 23 keep the source `B-root` world transform static. The previous
+C6.4 baker wrote only the 49 mapped rotations and marked every clip
+`rootMotion: "locked"`, so it discarded those pelvis offsets.
+
+The baker now samples `B-hips` world position at the union of authored key
+times. It first verifies that `B-root` remains stationary; if not, it fails
+closed rather than mixing actor-root motion into a pose track. For the
+locked-root C6.4 candidates, it emits the full canonical XYZ pelvis offset as
+a C1 root-joint translation track with `rootMotion: "visual_only"` when the
+maximum displacement exceeds 0.1 mm. Static holds remain locked. The same
+offset is included in MakeHuman FK/skin evidence and recorded in the private
+manifest. The actor's authoritative world transform is not changed.
+
+Unit tests cover full XYZ conversion, static/noise suppression, finite input,
+and the 25 cm FK limit. A CI syntax test parses the C6.4 source baker. The
+private source bake has not yet been rerun, and the 23 checked-in C6.4 clip
+JSON files have not yet been regenerated; this code change is not yet visible
+in the current Studio screenshots.
+
+**Latest verification:** exact-head Verify run #2271 is pending. The latest
+default-morphology Chromium smoke #39 still fails the existing rendered
+contact gates (spear 6.58 mm, weapon 9.83 mm, boomerang 7.52 mm, ball 28.64 mm).
+Those screenshots use the old checked-in clip JSON, not the new pelvis-offset
+bake. Four-morphology acceptance remains outstanding.
