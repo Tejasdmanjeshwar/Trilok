@@ -150,7 +150,24 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(C64_THROWING_PROP_REFERENCE.ball.diameterMeters).toBeCloseTo(.0907506,5);
     expect(C64_THROWING_PROP_REFERENCE.spear.sourceAsset).toBe("Human_Javelin.fbx");
     expect(C64_THROWING_PROP_REFERENCE.spear.longitudinalExtentMeters).toBeCloseTo(1.658609,5);
-    expect(C64_THROWING_PROP_REFERENCE.spear.runtimeLongitudinalAxis).toBe("prop-object-local-Z");
+    expect(C64_THROWING_PROP_REFERENCE.spear.runtimeLongitudinalAxis).toBe("source-model-node-transform-then-source-to-target-basis");
+  });
+  it("composes the original javelin Model rotation through the source-to-target basis",()=>{
+    const source=C64_THROWING_SOURCE_ATTACHMENT;
+    const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
+    const targetRest=new THREE.Quaternion(...source.targetHandRestWorldQuaternion);
+    const frameConversion=new THREE.Quaternion(...source.frameConversion);
+    const sourceToTarget=targetRest.clone().invert()
+      .multiply(frameConversion).multiply(sourceRest).normalize();
+    const sourceModelRotation=new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(Math.PI/2,0,0,"XYZ"));
+    const targetModelRotation=sourceToTarget.clone().multiply(sourceModelRotation).normalize();
+    const sourceShaft=new THREE.Vector3(0,1,0);
+    const expected=sourceShaft.clone().applyQuaternion(sourceModelRotation)
+      .applyQuaternion(sourceToTarget).normalize();
+    const actual=sourceShaft.clone().applyQuaternion(targetModelRotation).normalize();
+    expect(actual.distanceTo(expected)).toBeLessThan(1e-10);
+    expect(actual.distanceTo(new THREE.Vector3(0,0,1))).toBeGreaterThan(0.1);
   });
   it("retains the original FBX helper transform and its exact source provenance",()=>{
     expect(C64_THROWING_SOURCE_ATTACHMENT.sourceNode).toBe("B-handProp.R");
