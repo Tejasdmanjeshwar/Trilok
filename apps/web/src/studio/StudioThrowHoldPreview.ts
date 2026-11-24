@@ -172,10 +172,19 @@ export class StudioThrowHoldPreview {
     // node carries Lcl Rotation=(90,0,0). Convert that model transform into
     // the target wrist-local basis before composing it under the converted
     // B-handProp.R helper. The vertices and non-centred pivot remain intact.
-    const sourceModelRotation=new THREE.Quaternion().setFromEuler(
+    // Human_Javelin.fbx is FBX 7700 with GlobalSettings UpAxis=Z.
+    // FBXLoader leaves this 7700 scene in source axes, so the source scene
+    // must be normalized to Trilok Y-up (-90° X) before applying the Model
+    // node's authored +90° X rotation. These two source transforms cancel for
+    // the source-local +Y shaft; omitting the scene conversion rotates the
+    // javelin 90° away from Kevin's actual grip/hold axis.
+    const sourceSceneAxisConversion=new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(-Math.PI/2,0,0,"XYZ"));
+    const sourceModelNodeRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(Math.PI/2,0,0,"XYZ"));
     this.modelRoot.quaternion.copy(sourceToTarget)
-      .multiply(sourceModelRotation).normalize();
+      .multiply(sourceSceneAxisConversion)
+      .multiply(sourceModelNodeRotation).normalize();
     const helperRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(
         THREE.MathUtils.degToRad(source.rotationEulerDegrees[0]),
