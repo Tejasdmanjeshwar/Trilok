@@ -8,9 +8,6 @@ const SOURCE_ONLY_REASONS = Object.freeze({
   "B-thumb03.R": "third source thumb phalanx has no independent C1 counterpart",
 });
 
-function finiteArray(value) {
-  return Array.isArray(value) || ArrayBuffer.isView(value);
-}
 function vecLength(v) {
   return Math.hypot(v[0], v[1], v[2]);
 }
@@ -114,13 +111,18 @@ export function inspectKevinAnimationTracks(clip) {
         );
       }
     }
-    const interpolationCode = typeof track.getInterpolation === "function"
+    const interpolationValue = typeof track.getInterpolation === "function"
       ? track.getInterpolation() : null;
-    const interpolation = ({
-      2300: "discrete",
-      2301: "linear",
-      2302: "smooth",
-    })[interpolationCode] ?? "unknown";
+    const interpolationName = typeof interpolationValue === "function"
+      ? interpolationValue.name.toLowerCase() : "";
+    const interpolationCode = typeof interpolationValue === "number"
+      ? interpolationValue : null;
+    const interpolation = interpolationName.includes("discrete") || interpolationCode === 2300
+      ? "discrete"
+      : interpolationName.includes("smooth") || interpolationCode === 2302
+        ? "smooth"
+        : interpolationName.includes("linear") || interpolationCode === 2301
+          ? "linear" : "unknown";
     return {
       trackName: track.name ?? "",
       nodeName,
