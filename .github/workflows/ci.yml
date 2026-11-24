@@ -80,11 +80,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for archive in \\
-            "Human Archer Animations FREE.zip" \\
-            "Human Basic Motions FREE.zip" \\
-            "Human Melee Animations FREE.zip" \\
-            "Human Spellcasting Animations FREE.zip" \\
+          for archive in \
+            "Human Archer Animations FREE.zip" \
+            "Human Basic Motions FREE.zip" \
+            "Human Melee Animations FREE.zip" \
+            "Human Spellcasting Animations FREE.zip" \
             "Human Throwing Animations FREE.zip"; do
             test -s "$KEVIN_ARCHIVES_DIR/$archive"
           done
