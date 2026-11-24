@@ -866,3 +866,22 @@ When connected GitHub tooling exposes workflow dispatch, invoke it directly and
 wait for the run/artifacts. If it does not, use the automatic scoped PR/push smoke
 as immediate feedback and clearly report the dispatch limitation; never tell the
 user to run Chromium locally or claim phase acceptance from the smoke run alone.
+
+## 2026-11-24 Kevin spear helper Euler-order correction
+
+A second direct inspection of the SHA-verified original FBX 7300 hierarchy found
+that the `B-handProp.R` model has no per-node `RotationOrder` override. The
+FBX `FbxNode` property template declares `RotationOrder` enum `0`, which is
+XYZ. The recorded helper Euler channels were previously interpreted as ZYX.
+For the source values (-0.1819033°, -2.1184199°, -85.0914001°), the XYZ and
+ZYX rotations differ by approximately **114.04°**. This was a source-convention
+error, not a guessed visual offset.
+
+The runtime attachment metadata now records XYZ and the focused regression
+asserts both the source convention and a material angular separation from the
+incorrect ZYX interpretation. The original helper parent remains
+`B-hand.R`; the source-right to C1-left retarget mapping and 3 mm rendered
+contact thresholds are unchanged. Exact-head Verify and the automatic
+default-morphology Chromium smoke are running for this correction. The
+correction is not considered visually accepted until the new rendered
+screenshots and measured contact report are inspected.
