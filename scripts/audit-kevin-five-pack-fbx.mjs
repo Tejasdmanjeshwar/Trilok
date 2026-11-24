@@ -37,7 +37,7 @@ const reportPath = resolve(flag("--report"));
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
 const expected = [
   { name: "Human Archer Animations FREE.zip", sha256: "87565026f3a3b0aa8aeaadbcc155533ee58d927f5c443a6b2a11f396a461c904", fbxCount: 142, maleCount: 67, femaleCount: 67, otherCount: 8, version7300: 136, version7700: 6 },
-  { name: "Human Basic Motions FREE(1).zip", sha256: "063d5e1822f85549d14035ef342b1feae45bac37962499a8b478c7eb997200cd", fbxCount: 120, maleCount: 58, femaleCount: 58, otherCount: 4, version7300: 0, version7700: 120 },
+  { name: "Human Basic Motions FREE.zip", sha256: "063d5e1822f85549d14035ef342b1feae45bac37962499a8b478c7eb997200cd", fbxCount: 120, maleCount: 58, femaleCount: 58, otherCount: 4, version7300: 0, version7700: 120 },
   { name: "Human Melee Animations FREE.zip", sha256: "bcd47d323e40419d4dda188d51bd5d91021e6ca42d8dc0c30e1f5053401244f5", fbxCount: 102, maleCount: 40, femaleCount: 40, otherCount: 22, version7300: 0, version7700: 102 },
   { name: "Human Spellcasting Animations FREE.zip", sha256: "974918920b0276f94e0c750fde5aeb8ea2aca2e2051a77f553289f85d8770a95", fbxCount: 102, maleCount: 42, femaleCount: 42, otherCount: 18, version7300: 90, version7700: 12 },
   { name: "Human Throwing Animations FREE.zip", sha256: "0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf", fbxCount: 110, maleCount: 50, femaleCount: 50, otherCount: 10, version7300: 103, version7700: 7 },
