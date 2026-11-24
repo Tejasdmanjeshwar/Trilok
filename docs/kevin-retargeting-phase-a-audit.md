@@ -233,11 +233,13 @@ dedicated retarget harness.
 - Every pack contains animated `B-hips` and `B-spineProxy` translation
   curves. The 7700 Basic/Melee and 7300 Archer/Spellcasting/Throwing families
   therefore cannot be treated as rotation-only source data.
-- `B-root` translation is animated in **84/257** clips, with very large
-  ranges in locomotion clips (up to 520.83 cm in the Basic Motion source values).
-  These are actor-root trajectories and must remain separate from the
-  presentation pose; the existing C6.3 root-trajectory/reference-only policy
-  is the correct authority boundary for locomotion.
+- `B-root` translation is animated in **84/257** clips, with ranges up to
+  520.83 cm in the Basic Motion source values. `B-root` is a parent control;
+  its transform must be composed with `B-hips` to recover the deform-root
+  trajectory. The existing C6.3 reference trajectory is sampled from the
+  `B-hips` world position, so the full audit must separate parent-root and
+  pelvis-local contributions before changing that policy. Do not apply the
+  `B-root` channel directly to the target root.
 - The throwing release FBXs animate the source-only `B-handProp.R` helper
   independently of the hand: source translation ranges reach 1,972.54 cm
   (spear), 1,165.66 cm (ball), 1,158.91 cm (weapon), and 212.36 cm
