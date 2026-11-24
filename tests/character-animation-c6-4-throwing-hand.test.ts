@@ -185,11 +185,12 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     const targetAxisError=Math.acos(Math.min(1,Math.abs(actual.dot(targetPalmWidth))));
     expect(targetAxisError).toBeLessThan(THREE.MathUtils.degToRad(5));
 
-    // The previous identity geometry frame was ~57.6 degrees off after
-    // conjugating the helper, despite the helper transform test passing.
+    // The previous identity geometry frame is 48.50 degrees off under the
+    // source-correct ZYX helper convention. Keep this measured regression
+    // distinct from the 4.1-degree source shaft-to-palm alignment check.
     const incorrect=sourceAxis.clone().applyQuaternion(targetHelper).normalize();
     const regressionAngle=Math.acos(Math.min(1,Math.abs(actual.dot(incorrect))));
-    expect(regressionAngle).toBeGreaterThan(THREE.MathUtils.degToRad(50));
+    expect(THREE.MathUtils.radToDeg(regressionAngle)).toBeCloseTo(48.5,1);
   });
   it("retains the original FBX helper transform and its exact source provenance",()=>{
     expect(C64_THROWING_SOURCE_ATTACHMENT.sourceNode).toBe("B-handProp.R");
