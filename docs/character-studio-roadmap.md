@@ -416,3 +416,22 @@ This is the first data/contract correction, not visual acceptance. Runtime weapo
 
 
 The Studio now exposes a diagnostic-only **Right-hand spear (source attachment frame proxy)** equipment choice. It uses `StudioPropAttachmentPreview` to parent a proxy prop beneath the hash-pinned wrist helper frame while preserving the prop asset's own local transform. The preview hides at the measured release cue and never creates a projectile. Its desktop Chromium screenshot is a required C6.3 review artifact; this is a rendered attachment-frame check, not acceptance of the complete throwing animation or a production weapon mesh.
+
+## Kevin five-pack source inventory — 2026-11-24
+
+The five owner-supplied animation ZIPs were recovered from the private Project Library, SHA-256 checked, and passed ZIP integrity checks. A read-only inventory command is now available at `scripts/inventory-kevin-five-packs.mjs`; it verifies each archive against its pinned SHA, reads exact ZIP member names (including literal bracket characters), checks binary FBX signatures and version headers, and emits a private JSON inventory without copying licensed source bytes into the repository.
+
+Verified archive-level inventory:
+
+| Pack | FBX paths | Male | Female | Other | FBX 7300 | FBX 7700 |
+|---|---:|---:|---:|---:|---:|---:|
+| Archer | 142 | 67 | 67 | 8 | 136 | 6 |
+| Basic Motions | 120 | 58 | 58 | 4 | 0 | 120 |
+| Melee | 102 | 40 | 40 | 22 | 0 | 102 |
+| Spellcasting | 102 | 42 | 42 | 18 | 90 | 12 |
+| Throwing | 110 | 50 | 50 | 10 | 103 | 7 |
+| **Total** | **576** | **257** | **257** | **62** | **329** | **247** |
+
+The new pure inventory module preserves every source path and SHA-256 while grouping duplicate byte-identical clips separately by sex. It also validates that the source archive set contains exactly two distinct male and two distinct female model variants across the pack family; the Spellcasting archive itself has no model FBX entries.
+
+**Important scope boundary:** this work validates archive identity, ZIP integrity, FBX binary signatures/version headers, path counts, and duplicate bytes. It does not parse or retarget all 514 sexed clips, validate either source model's skeleton/bind matrices, or prove rendered animation fidelity. The executable source-to-target audit remains the 58-clip male Basic Motions 7700 subset. Next work must extend the parser/rig adapter across both FBX generations, both model variants, and male/female rest calibrations before any source-faithful acceptance claim.
