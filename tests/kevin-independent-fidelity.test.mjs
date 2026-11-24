@@ -6,6 +6,7 @@ import {
 
 const identity = [0, 0, 0, 1];
 const sourceRest = [
+  { name: "B-root", position: [0, 0, 0], rotation: identity },
   { name: "B-hips", position: [0, 0, 0], rotation: identity },
   { name: "B-neck", position: [0, 1, 0], rotation: identity },
 ];
@@ -29,6 +30,7 @@ const hierarchy = [
 ];
 const pose = (neckPosition = [0, 1, 0], neckRotation = identity) => ({
   sourceCurrent: [
+    { id: "B-root", position: [0, 0, 0], rotation: identity },
     { id: "B-hips", position: [0, 0, 0], rotation: identity },
     { id: "B-neck", position: [0, 1, 0], rotation: identity },
   ],
@@ -45,7 +47,7 @@ describe("independent Kevin source/target fidelity oracle", () => {
       timeSeconds: 0.5, ...current,
       sourceRest, targetRest, sourceRestFrames, mappings, targetHierarchy: hierarchy,
     });
-    expect(sample.pelvisTranslationResidualMetersAtTargetScale).toBe(0);
+    expect(sample.sourceRootTrajectoryDistanceMeters).toBe(0);
     expect(sample.joints[1].normalizedEndpointResidual).toBe(0);
     expect(sample.joints[1].angularResidualDegrees).toBe(0);
     expect(sample.joints[1].segmentLengthRatioResidual).toBe(0);
