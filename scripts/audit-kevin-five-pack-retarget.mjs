@@ -460,6 +460,7 @@ try {
 
   const clipReports = [];
   const independentFidelitySamples = [];
+  const independentFidelityByFamily = new Map();
   for (const [hash, item] of parsedClips) {
     const { record, parsed, byName, clip, rest, trackAudit } = item;
     const invalidTracks = trackAudit.tracks.filter(track => !track.finiteValues ||
@@ -494,6 +495,7 @@ try {
     action.play(); action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true;
     const propSamples = [];
     const motionSamples = [];
+    const clipIndependentFidelitySamples = [];
     let evaluatedSamples = 0;
     for (const timeSeconds of sampleTimes) {
       mixer.setTime(timeSeconds);
@@ -537,7 +539,7 @@ try {
       });
       // This evaluator uses only sampled world transforms and immutable rest
       // data. It does not receive the profile, calibration or retarget outputs.
-      independentFidelitySamples.push(measureKevinIndependentFidelity({
+      const independentSample = measureKevinIndependentFidelity({
         timeSeconds,
         sourceCurrent: sourceBones,
         targetCurrent,
@@ -549,7 +551,12 @@ try {
         })),
         mappings: family.mappings,
         targetHierarchy: graph.joints,
-      }));
+      });
+      independentFidelitySamples.push(independentSample);
+      clipIndependentFidelitySamples.push(independentSample);
+      const familySamples = independentFidelityByFamily.get(familyKey) ?? [];
+      familySamples.push(independentSample);
+      independentFidelityByFamily.set(familyKey, familySamples);
       const motionSample = measureKevinRestMotionDecomposition({
         timeSeconds,
         sourceCurrent: sourceBones,
@@ -585,6 +592,7 @@ try {
       sourceTrackKeyNormalization: item.trackNormalization,
       sourceHandPropTrajectory: summarizeKevinHandPropSamples(propSamples),
       productionTransferMotionConsistency: summarizeKevinRestMotionDecomposition(motionSamples),
+      independentSourceTargetFidelity: summarizeKevinIndependentFidelity(clipIndependentFidelitySamples),
       restSignatureSha256: sha256(Buffer.from(JSON.stringify(rest.filter(joint =>
         family.mappings.some(mapping => mapping.sourceId === joint.name))))),
     });
@@ -619,6 +627,11 @@ try {
     },
     clips: clipReports,
     independentSourceTargetFidelity: summarizeKevinIndependentFidelity(independentFidelitySamples),
+    independentSourceTargetFidelityByFamily: Object.fromEntries(
+      [...independentFidelityByFamily].map(([key, samples]) =>
+        [key, summarizeKevinIndependentFidelity(samples)],
+      ),
+    ),
     acceptance: {
       archiveIntegrity: true,
       binaryFbxAndVersionValidation: true,
