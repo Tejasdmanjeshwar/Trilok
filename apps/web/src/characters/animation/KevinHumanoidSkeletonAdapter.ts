@@ -122,3 +122,12 @@ export function validateKevinMaleRestLaterality(
       throw Error("Kevin source right/left orientation not measured: "+role);
   }
 }
+
+
+/**
+ * The male and female FBX families share the same 56-name hierarchy and
+ * anatomical laterality convention. Keep historic male exports for production
+ * call sites; expose sex-neutral aliases for offline family audit.
+ */
+export const mapKevinHumanoidJoints = mapKevinMaleHumanoidJoints;
+export const validateKevinRestLaterality = validateKevinMaleRestLaterality;
