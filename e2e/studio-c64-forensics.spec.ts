@@ -202,9 +202,8 @@ for(const morph of morphologies){
               await capture(page,first.sourceDurationSeconds*fraction);
             samples.push({fraction,snapshot:observation});
             if(clip.startsWith("throwing-")&&clip!=="throwing-combat-idle"){
-              if(observation.throwingGripFit!==undefined||
-                observation.throwingGripFitCandidates!==undefined)
-                issues.push("retired C5 throwing grip fitter is still active");
+              if(observation.throwingProp?.attachmentOffsetMeters!==0)
+                issues.push("Kevin prop attachment offset is not the fixed source calibration");
               if(observation.c5WholeArmFallback)
                 issues.push("C5 whole-arm fallback modified Kevin's throwing pose");
             }
