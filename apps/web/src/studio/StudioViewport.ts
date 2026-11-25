@@ -258,6 +258,8 @@ export function createStudioViewport(
   let throwingGripFitSource:"authored"|"c5"|null=null;
   let throwingGripFitFactor:number|null=null;
   let throwingGripFitAccepted:boolean|null=null;
+  let throwingGripFitCandidates:readonly Readonly<{source:"authored"|"c5";
+    flexionFactor:number;contact:ReturnType<StudioThrowHoldPreview["measureSkinnedGrip"]>}>[]=[];
   let c64FallbackLastFrame=false;
   let c64FallbackFrames=0;
   const reportGripFailure=(error?:unknown,
@@ -574,6 +576,10 @@ export function createStudioViewport(
         candidates.push({source:"c5",flexionFactor:factor,
           contact:throwingProp.measureSkinnedGrip(32)});
       }
+      throwingGripFitCandidates=candidates.map(candidate=>Object.freeze({
+        source:candidate.source,flexionFactor:candidate.flexionFactor,
+        contact:candidate.contact,
+      }));
       const best=chooseBestThrowingGripFitCandidate(candidates);
       throwingGripFitSource=best?.source??null;
       throwingGripFitFactor=best?.flexionFactor??null;
@@ -1018,6 +1024,7 @@ export function createStudioViewport(
       throwingHandAssignment:throwingHandAssignment??null,
       throwingGripFit:{source:throwingGripFitSource,
         flexionFactor:throwingGripFitFactor,accepted:throwingGripFitAccepted},
+      throwingGripFitCandidates,
       throwingProp:throwingProp?{
         hand:throwingProp.hand,
         originWorldMeters:origin?.toArray()??null,
