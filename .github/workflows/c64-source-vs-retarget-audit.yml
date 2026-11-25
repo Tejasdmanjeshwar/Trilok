@@ -1,4 +1,4 @@
-name: C6.4 Full Source vs Retarget Audit (scale repair)
+name: C6.4 Full Source vs Retarget Audit
 
 on:
   push:
@@ -10,6 +10,7 @@ on:
       - 'assets/animations/sources/**'
       - 'assets/animations/studio-v1/kevin/c64/**'
       - 'e2e/studio-c64-forensics.spec.ts'
+      - 'tests/character-animation-c6-4-*.test.*'
       - 'packages/character-core/**'
       - 'pnpm-lock.yaml'
       - 'package.json'
@@ -49,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      C64_FORENSICS_FULL: ${{ inputs.full_morphology && '1' || '0' }}
+      C64_FORENSICS_FULL: ${{ github.event_name != 'workflow_dispatch' || inputs.full_morphology }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -166,7 +167,7 @@ jobs:
           pnpm typecheck
           pnpm exec vitest run tests/character-animation-c6-4-retarget-forensics.test.ts tests/character-animation-c6-4-throwing-hand.test.ts tests/character-animation-c6-4-fbx-unit-scale.test.mjs --pool=threads --maxWorkers=1
       - name: Build the freshly rebaked runtime assets
-        if: inputs.rendered_matrix
+        if: github.event_name != 'workflow_dispatch' || inputs.rendered_matrix
         run: |
           pnpm build
           node scripts/verify-build-identity.mjs
