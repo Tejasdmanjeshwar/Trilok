@@ -39,7 +39,7 @@ sys.stdout.buffer.write(z.read(hits[0]))
     }
     scene.updateMatrixWorld(true);
     const model=scene.getObjectByName("Model")??scene;
-    const axis=new THREE.Vector3(0,1,0).transformDirection(model.matrixWorld).normalize();
+    const axis=new THREE.Vector3(0,1,0);
     const meshes: {name:string;path:string;vertices:number;min:number[];max:number[]}[]=[];
     const points:THREE.Vector3[]=[];
     scene.traverse(object=>{
@@ -56,7 +56,10 @@ sys.stdout.buffer.write(z.read(hits[0]))
       meshes.push({name:mesh.name,path:path.join("/"),vertices:position.count,
         min:min.toArray(),max:max.toArray()});
       for(let i=0;i<position.count;i++){
-        const p=new THREE.Vector3().fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
+        // Inspect mesh-local vertices: the source mesh's longitudinal axis
+        // is local Y. World-space radial distances require an axis line
+        // transformed with this mesh, not the FBX scene root.
+        const p=new THREE.Vector3().fromBufferAttribute(position,i);
         points.push(p);
       }
     });
@@ -75,7 +78,7 @@ sys.stdout.buffer.write(z.read(hits[0]))
     }
     for(const b of bins)if(b.count)b.meanRadius/=b.count;
     const report={source:"Human_Javelin.fbx",modelName:model.name,
-      modelWorldMatrix:model.matrixWorld.toArray(),axisWorld:axis.toArray(),
+      modelWorldMatrix:model.matrixWorld.toArray(),axisMeshLocal:axis.toArray(),meshWorldMatrices:meshes.map(m=>m.path),
       longitudinalMin:lo,longitudinalMax:hi,longitudinalExtent:extent,
       meshes,bins};
     console.info("C64_SOURCE_JAVELIN_GEOMETRY "+JSON.stringify(report));
