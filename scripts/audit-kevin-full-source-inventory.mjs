@@ -253,19 +253,21 @@ try{
     let sourceToTargetResiduals=null;
     if(file.sex==="male"){
       validateKevinMaleRestLaterality(rest.map(j=>({id:j.name,worldPosition:j.position})));
-      let profile=maleProfilesByRest.get(restSha256);
-      if(!profile){
+      let profileRecord=maleProfilesByRest.get(restSha256);
+      if(!profileRecord){
         const sourceRestByName=new Map(rest.map(j=>[j.name,j]));
         const sourceRig=createHumanRestDescriptor(graph,restSha256,
           mappings.map(mapping=>({targetJointId:mapping.targetId,nodeId:mapping.sourceId,
             worldPosition:sourceRestByName.get(mapping.sourceId).position,
             worldRotation:sourceRestByName.get(mapping.sourceId).rotation})),
           {sourceMapping:mappings});
-        profile=createRetargetProfile(sourceRig,targetRig,mappings);
+        const profile=createRetargetProfile(sourceRig,targetRig,mappings);
         if(profile.calibrations.length!==49)
           throw new Error("Incomplete full-source Kevin C1 retarget profile");
-        maleProfilesByRest.set(restSha256,profile);
+        profileRecord={profile,sourceRigSha256:sourceRig.identitySha256};
+        maleProfilesByRest.set(restSha256,profileRecord);
       }
+      const {profile,sourceRigSha256}=profileRecord;
       let rootTranslations=times.map(()=>[0,0,0]);
       let rootTranslationPolicy="actor-root-motion-not-folded-into-visual-pelvis";
       let pelvisOffsetError=null;
@@ -283,7 +285,8 @@ try{
         const rotations=new Map(mappings.map(mapping=>[
           mapping.targetId,sourceJoints.get(mapping.sourceId).rotation,
         ]));
-        const targetSamples=retargetWorldPose(profile,targetRig,rotations);
+        const targetSamples=retargetWorldPose(profile,targetRig,rotations,
+          sourceRigSha256,"source-anatomical");
         const residual=measureKevinSourceTargetResiduals({sourceJoints,sourceParents,
           targetRig,mappings,calibrations:profile.calibrations,
           samples:targetSamples,rootTranslation:rootTranslations[ti]});
