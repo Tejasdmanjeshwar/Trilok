@@ -56,11 +56,10 @@ permissions:
   contents: read
 
 concurrency:
-  # Key by the audited source commit, not the moving branch ref. A long-running
-  # morphology matrix must not block the newest fix behind an obsolete SHA;
-  # push and pull_request events for the same head still share one group.
-  group: c64-source-retarget-audit-${{ github.event.pull_request.head.sha || github.sha }}
-  cancel-in-progress: false
+  # Keep only the newest audit for a branch. Push and pull_request events for
+  # the same head share one group, and newer fixes supersede obsolete matrices.
+  group: c64-source-retarget-audit-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   source-retarget:

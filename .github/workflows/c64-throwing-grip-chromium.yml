@@ -40,8 +40,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: c64-throwing-grip-${{ github.ref }}
-  cancel-in-progress: false
+  group: c64-throwing-grip-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   throwing-grip:
