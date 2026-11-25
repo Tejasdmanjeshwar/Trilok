@@ -260,12 +260,12 @@ for(const morph of morphologies){
         testedSha:testedSha,morphology:morph,
         group,clips,failures:allFailures,browserErrors});
       expect(browserErrors,"runtime Chromium errors").toEqual([]);
-      expect(allFailures,group+"/"+morph+" contact or authored-source failures").toEqual([]);
+      expect(allFailures,group+"/"+morph+" authored-pose or prop-transform failures").toEqual([]);
     });
   }
 }
 
-test("C6.4 default live clip transitions preserve finite source skin",async({page})=>{
+test("C6.4 default live clip transitions preserve finite authored pose",async({page})=>{
   test.setTimeout(240_000);
   await studio(page,"default");
   const selector=page.locator("#studio-private-upper-clip");
