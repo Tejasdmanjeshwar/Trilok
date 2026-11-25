@@ -40,7 +40,9 @@ sys.stdout.buffer.write(z.read(hits[0]))
     scene.updateMatrixWorld(true);
     const model=scene.getObjectByName("Model")??scene;
     const axis=new THREE.Vector3(0,1,0);
-    const meshes: {name:string;path:string;vertices:number;min:number[];max:number[]}[]=[];
+    const meshes: {name:string;path:string;vertices:number;min:number[];max:number[];
+      meshLocalMatrix:number[];meshWorldMatrix:number[];
+      parentTransforms:unknown[]}[]=[];
     const points:THREE.Vector3[]=[];
     scene.traverse(object=>{
       if(!(object instanceof THREE.Mesh))return;
@@ -84,8 +86,10 @@ sys.stdout.buffer.write(z.read(hits[0]))
     const bins=Array.from({length:20},(_,i)=>({i,from:lo+extent*i/20,to:lo+extent*(i+1)/20,
       maxRadius:0,meanRadius:0,count:0}));
     for(const p of points){
-      const s=p.dot(axis),i=Math.min(19,Math.max(0,Math.floor((s-lo)/extent*20)));
-      const radial=p.clone().addScaledVector(axis,-s).length();
+      const relative=p.clone().sub(worldAxisOrigin);
+      const s=relative.dot(worldAxis);
+      const i=Math.min(19,Math.max(0,Math.floor((s-lo)/extent*20)));
+      const radial=relative.addScaledVector(worldAxis,-s).length();
       const b=bins[i]!;
       b.maxRadius=Math.max(b.maxRadius,radial);b.meanRadius+=radial;b.count++;
     }
