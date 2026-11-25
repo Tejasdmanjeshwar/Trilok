@@ -24,7 +24,8 @@ type Snapshot={
       contactVerticesByRegion:Record<string,number>;
     }}>;
   throwingProp:null|{
-    originWorldMeters:number[]|null;localLongitudinalAxisWorld:number[]|null;
+    attachmentOffsetMeters:number;originWorldMeters:number[]|null;
+    localLongitudinalAxisWorld:number[]|null;
     palmJointToPropOriginMeters:number|null;
     axisToAnatomicalHandDegrees:number|null;metricKind:string;
     skinnedGrip:{nearestByRegionMeters:Record<string,number>;
@@ -201,6 +202,10 @@ for(const morph of morphologies){
               if(!fit||fit.attachmentOffsetMeters===null||
                 Math.abs(fit.attachmentOffsetMeters)>.025+1e-8)
                 issues.push("missing or out-of-bound throwing contact correction");
+              const appliedOffset=observation.throwingProp?.attachmentOffsetMeters;
+              if(appliedOffset===undefined||fit?.attachmentOffsetMeters===null||
+                Math.abs(appliedOffset-fit.attachmentOffsetMeters)>1e-6)
+                issues.push("measured prop does not use the selected contact correction");
               if(observation.throwingGripFitCandidates?.length!==45||
                 observation.throwingGripFitCandidates.some(candidate=>
                   Math.abs(candidate.attachmentOffsetMeters)>.025+1e-8))

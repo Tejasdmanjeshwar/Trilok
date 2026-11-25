@@ -1042,6 +1042,7 @@ export function createStudioViewport(
       throwingGripFitCandidates,
       throwingProp:throwingProp?{
         hand:throwingProp.hand,
+        attachmentOffsetMeters:throwingProp.getAttachmentOffsetMeters(),
         originWorldMeters:origin?.toArray()??null,
         localLongitudinalAxisWorld:propAxis?.toArray()??null,
         palmJointToPropOriginMeters:palm&&origin?palm.distanceTo(origin):null,
