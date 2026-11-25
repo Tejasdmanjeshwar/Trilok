@@ -50,7 +50,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      C64_FORENSICS_FULL: ${{ github.event_name != 'workflow_dispatch' || inputs.full_morphology }}
+      C64_FORENSICS_FULL: ${{ (github.event_name != 'workflow_dispatch' || inputs.full_morphology) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -172,10 +172,10 @@ jobs:
           pnpm build
           node scripts/verify-build-identity.mjs
       - name: Install desktop Chromium
-        if: inputs.rendered_matrix
+        if: github.event_name != 'workflow_dispatch' || inputs.rendered_matrix
         run: pnpm exec playwright install --with-deps chromium
       - name: Render the rebaked clips on real MakeHuman skin across requested morphologies
-        if: inputs.rendered_matrix
+        if: github.event_name != 'workflow_dispatch' || inputs.rendered_matrix
         run: |
           pnpm exec playwright test e2e/studio-c64-forensics.spec.ts \
             --project=desktop-chromium --workers=1 --retries=0 \
