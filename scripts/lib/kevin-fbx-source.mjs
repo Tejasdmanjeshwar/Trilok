@@ -38,7 +38,9 @@ export const kevinQuat4=q=>[q.x,q.y,q.z,q.w];
  * parsing and BEFORE measuring the source bind/rest or animation curves.
  * Fail if the loader upgrades/starts applying the conversion automatically.
  */
-export function normalizeKevinFBXScene(scene, {expectedBoneCount=56,fbxVersion=7700}={}) {
+export function normalizeKevinFBXScene(scene, {
+  expectedBoneCount=56,fbxVersion=7700,validateMaleRest=true,
+}={}) {
   const initial=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),
     fbxVersion===7300?Math.PI/2:0);
   if(!scene?.isGroup || scene.quaternion.angleTo(initial)>1e-8 ||
@@ -51,21 +53,23 @@ export function normalizeKevinFBXScene(scene, {expectedBoneCount=56,fbxVersion=7
   scene.scale.setScalar(.01); // FBX UnitScaleFactor=1 (centimeter), C1 meter.
   scene.updateMatrixWorld(true);
   const byName=indexKevinBones(scene,expectedBoneCount);
-  const named=name=>{
-    const bone=byName.get(name);
-    if(!bone)throw Error("Missing source landmark "+name);
-    return getKevinWorldPosition(bone);
-  };
-  const hips=named("B-hips"),head=named("B-head");
-  const handL=named("B-hand.L"),handR=named("B-hand.R");
-  const footL=named("B-foot.L");
-  // These are intentionally broad REAL-METER/side sanity bounds for this
-  // exact archived male skeleton, not fitted rotational offsets.
-  if(!(hips.y>.8&&hips.y<1.2 && head.y>hips.y+.35 &&
-    handL.y>hips.y && handR.y>hips.y &&
-    handL.x>.5 && handR.x<-.5 &&
-    footL.y>0&&footL.y<.3))
-    throw Error("Kevin FBXLoader source axes/units or rest layout do not match original bind pose");
+  if(validateMaleRest){
+    const named=name=>{
+      const bone=byName.get(name);
+      if(!bone)throw Error("Missing source landmark "+name);
+      return getKevinWorldPosition(bone);
+    };
+    const hips=named("B-hips"),head=named("B-head");
+    const handL=named("B-hand.L"),handR=named("B-hand.R");
+    const footL=named("B-foot.L");
+    // These are intentionally broad REAL-METER/side sanity bounds for this
+    // exact archived male skeleton, not fitted rotational offsets.
+    if(!(hips.y>.8&&hips.y<1.2 && head.y>hips.y+.35 &&
+      handL.y>hips.y && handR.y>hips.y &&
+      handL.x>.5 && handR.x<-.5 &&
+      footL.y>0&&footL.y<.3))
+      throw Error("Kevin FBXLoader source axes/units or rest layout do not match original bind pose");
+  }
   return byName;
 }
 
