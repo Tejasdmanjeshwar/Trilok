@@ -1,7 +1,7 @@
 import {describe,expect,it} from "vitest";
 import {createAnatomyPreset} from "../packages/character-core/src/presets";
 import type {SampledJointV1} from "../packages/character-core/src/animation";
-import {blendStudioVisualRootPose,withStudioVisualRootOffset} from "../apps/web/src/studio/StudioVisualRootPose";
+import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose} from "../apps/web/src/studio/StudioVisualRootPose";
 
 describe("Studio visual-root pose transitions",()=>{
   const graph=createAnatomyPreset({archetype:"human"});
@@ -60,5 +60,25 @@ describe("Studio visual-root offset composition",()=>{
     const pose:SampledJointV1[]=[{jointId:root,translation:[0,.2,0]}];
     expect(()=>withStudioVisualRootOffset(graph,pose,[0,.06,0]))
       .toThrow(/0.25m bound/);
+  });
+});
+
+
+describe("Studio authored visual-root sample",()=>{
+  const graph=createAnatomyPreset({archetype:"human"});
+  const root=graph.joints.find(j=>j.parentId===null)!.id;
+  const torso=graph.joints.find(j=>j.parentId!==null)!.id;
+  it("preserves authored pelvis rotation and translation outside pose layers",()=>{
+    const rotation=[0,Math.sin(.31),0,Math.cos(.31)] as const;
+    const sourceRoot:SampledJointV1={jointId:root,rotation,translation:[.01,.04,-.02]};
+    const base:SampledJointV1[]=[
+      {jointId:root,rotation:[0,0,0,1],translation:[0,0,0]},
+      {jointId:torso,rotation:[0,0,0,1]},
+    ];
+    const result=withStudioVisualRootPose(graph,base,sourceRoot);
+    expect(result.find(j=>j.jointId===root)?.rotation).toEqual(rotation);
+    expect(result.find(j=>j.jointId===root)?.translation).toEqual([.01,.04,-.02]);
+    expect(result.find(j=>j.jointId===torso)).toEqual(base[1]);
+    expect(base[0]?.rotation).toEqual([0,0,0,1]);
   });
 });
