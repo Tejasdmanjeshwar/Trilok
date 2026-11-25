@@ -549,12 +549,11 @@ export function createStudioViewport(
       // without replacing the retained Kevin sampler. Restore the authored
       // layer in-place: rebuilding the base animation here needlessly resets
       // its clock and can re-enter unrelated equipment/pose setup.
-      if(upperMode!=="authored"){
-        const previousMode=upperMode;
-        upperMode="authored";
-        try{applyUpperBodyLayers();}
-        catch(error){upperMode=previousMode;throw error;}
-      }
+      const previousMode=upperMode;
+      upperMode="authored";
+      throwingFingerContact=[];
+      try{applyUpperBodyLayers();}
+      catch(error){upperMode=previousMode;throw error;}
       if(equipment==="none")refreshSword();
       fitThrowingGrip();
       return;
