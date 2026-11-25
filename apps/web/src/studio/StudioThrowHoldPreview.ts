@@ -60,6 +60,40 @@ export function retargetAttachmentGeometryRotation(
   return sourceToTarget.clone().normalize()
     .multiply(sourcePropLocalRotation).normalize();
 }
+/** Reverse a prop's directed longitudinal tip only when it points away from
+ * the character's forward axis. The half-turn axis is perpendicular to both
+ * the current shaft and actor-forward vectors, so the shaft centerline is
+ * preserved exactly while the non-centred source pivot stays fixed.
+ *
+ * This is deliberately a direction test, not an unsigned shaft-alignment test:
+ * a spear can be perfectly aligned with the hand and still have its blade at
+ * the trailing end. The correction is evaluated in the animated attachment
+ * frame at the selected clip's first authored pose.
+ */
+export function orientPropTipTowardActorForward(
+  geometryLocalRotation:THREE.Quaternion,
+  attachmentWorldRotation:THREE.Quaternion,
+  actorWorldRotation:THREE.Quaternion,
+):THREE.Quaternion{
+  const shaftWorld=new THREE.Vector3(0,1,0)
+    .applyQuaternion(geometryLocalRotation)
+    .applyQuaternion(attachmentWorldRotation).normalize();
+  const actorForward=new THREE.Vector3(0,0,1)
+    .applyQuaternion(actorWorldRotation).normalize();
+  if(shaftWorld.dot(actorForward)>=0)
+    return geometryLocalRotation.clone().normalize();
+  const flipAxisWorld=new THREE.Vector3().crossVectors(shaftWorld,actorForward);
+  if(flipAxisWorld.lengthSq()<1e-8){
+    const actorUp=new THREE.Vector3(0,1,0).applyQuaternion(actorWorldRotation);
+    flipAxisWorld.copy(actorUp)
+      .addScaledVector(shaftWorld,-actorUp.dot(shaftWorld));
+  }
+  if(flipAxisWorld.lengthSq()<1e-8)
+    throw new Error("Cannot determine a stable spearhead-forward correction axis");
+  flipAxisWorld.normalize().applyQuaternion(attachmentWorldRotation.clone().invert()).normalize();
+  const flip=new THREE.Quaternion().setFromAxisAngle(flipAxisWorld,Math.PI);
+  return flip.multiply(geometryLocalRotation).normalize();
+}
 /** Presentation-only prop attached to the EXISTING C1 primary hand socket.
  * Its geometry is authored by Trilok; no Kevin FBX/mesh is copied here.
  * A throwing release, trajectory or gameplay hit is NEVER created in C6.4.
@@ -208,8 +242,8 @@ export class StudioThrowHoldPreview {
     // conjugated above. The mesh vertices, however, remain in the source prop
     // coordinate basis; convert that geometry frame exactly once with C.
     // Using identity here leaves the shaft 57.6 degrees off Kevin's axis.
-    this.modelRoot.quaternion.copy(retargetAttachmentGeometryRotation(
-      sourceToTarget,sourcePropLocalRotation));
+    const sourceGeometryRotation=retargetAttachmentGeometryRotation(
+      sourceToTarget,sourcePropLocalRotation);
     const helperRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(
         THREE.MathUtils.degToRad(source.rotationEulerDegrees[0]),
@@ -231,6 +265,21 @@ export class StudioThrowHoldPreview {
       targetHelperRotation,new THREE.Vector3(1,1,1));
     const helperWorld=new THREE.Matrix4().multiplyMatrices(
       wrist.matrixWorld,helperLocal);
+    const attachmentWorldPosition=new THREE.Vector3();
+    const attachmentWorldRotation=new THREE.Quaternion();
+    const attachmentWorldScale=new THREE.Vector3();
+    helperWorld.decompose(attachmentWorldPosition,attachmentWorldRotation,
+      attachmentWorldScale);
+    const actorWorldRotation=spike.character.root.getWorldQuaternion(
+      new THREE.Quaternion());
+    // The source javelin's +Y endpoint contains the actual point. The source
+    // hold's animated wrist currently carries that point away from C1 +Z.
+    // Reverse only the spear's directed tip around the shaft pivot; the
+    // shaft line, source dimensions, helper transform and hand contact remain.
+    this.modelRoot.quaternion.copy(kind==="spear"
+      ?orientPropTipTowardActorForward(sourceGeometryRotation,
+        attachmentWorldRotation,actorWorldRotation)
+      :sourceGeometryRotation);
     // The existing C1 primary socket is only the attachment carrier. Its
     // local offset is derived from the source helper's wrist-space transform,
     // not guessed from a palm-forward axis or a per-frame fit.
