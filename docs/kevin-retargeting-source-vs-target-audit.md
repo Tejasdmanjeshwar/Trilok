@@ -36,9 +36,27 @@ Run **Actions → C6.4 Full Source vs Retarget Audit → Run workflow** on this 
 4. Expand the same source inventory and measurement ledger from the 23 selected clips to the deduplicated 200 male and 199 female unique FBX identities.
 5. Keep the four-morphology browser matrix as an independent acceptance gate.
 
-## Current finding carried forward
+## Current findings — 2026-11-25
 
-The source-channel audit recorded authored B-hips translation in 18/23 selected clips, while the previous rotation-only bake omitted it. The current branch's baker contains the visual-only pelvis-offset path. This workflow exists to freshly regenerate those clips from the original ZIPs and measure the resulting runtime, rather than assuming the existing JSON has been updated.
+### FBXLoader wrapper-scale defect identified and repaired
+
+The first source rebake exposed a false 2.57 m pelvis displacement in `archer-bow-idle-01`. The source FBX's non-bone `Rig` node has an imported rest scale of `(0.01, 0.01, 0.01)`, while FBXLoader exposes a constant `Rig.scale` animation curve of `(1, 1, 1)`. Playing that curve overwrote the imported centimetre wrapper scale and inflated the source hierarchy during sampling. The B-root position and rotation checks alone did not detect this scale mutation.
+
+The baker now strips only the exact `Rig.scale` curve when the target is a non-bone `Rig` with a 0.01 rest scale and every keyed value is exactly unit scale. Non-constant curves are rejected, and the sampled B-root world scale is now required to remain fixed. A focused Vitest suite covers the eligible, rejected, and unaffected cases. The 25 cm canonical pelvis limit was not changed.
+
+### Fresh source rebake result
+
+The runner successfully re-imported all **23 selected male C6.4 clips** from the four SHA-256-verified archives, regenerated 49 mapped rotation tracks per clip, and serialized visual-only pelvis translation where the authored B-hips motion is within the canonical bound.
+
+- 23/23 clips freshly rebaked.
+- 19/23 regenerated clip hashes differ from the checked-in baseline; 4 remain byte-identical.
+- 18/23 clips carry source-derived pelvis translation; maximum sampled displacement is approximately 70.04 mm.
+- All four separate male source display models passed their 52-cluster skin bind checks. Maximum bind residuals: Melee 1.10e-6; Archer, Spellcasting and Throwing 5.78e-4 (acceptance bound 1e-3).
+- TypeScript check, focused Vitest regressions, and production build passed on run `45561793966`.
+
+These results establish a successful source import, canonical retarget bake and build. They do **not** establish contact acceptance or source-to-target surface equivalence. The Chromium matrix is running separately; its final metrics and screenshots must be reviewed before visual acceptance. The skin sample `maxOffsetMeters` values in the ledger are displacement magnitudes from target rest, not source-vs-target residuals.
+
+The wider 257 male / 257 female archive-path inventory and matched-time source-FK-to-target-FK endpoint/angular residuals remain outstanding.
 
 
 ## Repository operating rule — source assets and audit execution
