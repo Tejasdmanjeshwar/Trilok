@@ -482,9 +482,15 @@ export function createStudioViewport(
     if(!preset||!active)throw new Error("Bundled Kevin combat animation is unavailable");
     if(privateUpperClipId===id&&privateUpperSampler){
       // Equipment changes can deliberately select the contact-safe C5 mode
-      // without replacing the retained Kevin sampler. Re-selecting that same
-      // source clip must restore authored mode instead of silently no-oping.
-      if(upperMode!=="authored")setUpperBodyMode("authored");
+      // without replacing the retained Kevin sampler. Restore the authored
+      // layer in-place: rebuilding the base animation here needlessly resets
+      // its clock and can re-enter unrelated equipment/pose setup.
+      if(upperMode!=="authored"){
+        const previousMode=upperMode;
+        upperMode="authored";
+        try{applyUpperBodyLayers();}
+        catch(error){upperMode=previousMode;throw error;}
+      }
       return;
     }
     const previous=privateUpperSampler?.sample(Math.max(0,
@@ -502,7 +508,13 @@ export function createStudioViewport(
     privateUpperDuration=clip.durationSeconds;
     privateUpperSeconds=0;
     lastPrivateFrameMs=undefined;
-    setUpperBodyMode("authored");
+    // Install the Kevin source as a presentation layer on the existing
+    // playback instance. Do not call setUpperBodyMode(): that rebuilds the
+    // base clip and resets playback while this sampler is being switched.
+    const previousMode=upperMode;
+    upperMode="authored";
+    try{applyUpperBodyLayers();}
+    catch(error){upperMode=previousMode;throw error;}
     if(sword instanceof StudioTwoHandPreview&&posePreview&&active&&capturedUpper.length){
       // The C5 reference weapon was built before Kevin was sampled. Calibrate
       // the ONE physical weapon once using current Kevin shoulders/elbows and
