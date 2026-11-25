@@ -40,6 +40,7 @@ import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
   from "./StudioPrivateC64Reference";
 import type {TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
+import {blendStudioVisualRootPose} from "./StudioVisualRootPose";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
 
@@ -367,7 +368,7 @@ export function createStudioViewport(
         const progress=Math.min(1,Math.max(0,
           (performance.now()-upperClipTransition.startedMs)/250));
         const eased=progress*progress*(3-2*progress);
-        source=blendCanonicalSampledPoses(graph,upperClipTransition.from,
+        source=blendStudioVisualRootPose(graph,upperClipTransition.from,
           source,eased);
         if(progress===1)upperClipTransition=undefined;
       }
