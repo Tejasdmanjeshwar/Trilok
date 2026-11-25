@@ -140,6 +140,12 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(selected?.source).toBe("c5");
     expect(selected?.accepted).toBe(true);
   });
+  it("allows a neutral C5 finger pose but rejects out-of-range flexion",()=>{
+    const contact={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
+      maximumPenetrationMeters:.002,supportedDigits:3,thumbContact:true};
+    expect(Number.isFinite(scoreThrowingGripContact(contact,0))).toBe(true);
+    expect(scoreThrowingGripContact(contact,-.001)).toBe(Number.POSITIVE_INFINITY);
+  });
   it("rejects >3mm penetration and non-finite contact measurements",()=>{
     expect(isThrowingGripContactAccepted({nearestByRegionMeters:{thumb:0,index:0,middle:0},
       maximumPenetrationMeters:.00301,supportedDigits:4,thumbContact:true})).toBe(false);
