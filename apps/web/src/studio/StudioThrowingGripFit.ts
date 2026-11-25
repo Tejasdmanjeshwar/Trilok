@@ -7,8 +7,10 @@ export type ThrowingGripContactMetrics = Readonly<{
 
 export function scoreThrowingGripContact(
   contact: ThrowingGripContactMetrics, flexionFactor: number,
+  attachmentOffsetMeters=0,
 ): number {
   if (!Number.isFinite(flexionFactor) || flexionFactor < 0 || flexionFactor > 1 ||
+      !Number.isFinite(attachmentOffsetMeters)||Math.abs(attachmentOffsetMeters)>.025+1e-8 ||
       !Number.isFinite(contact.maximumPenetrationMeters) ||
       !Number.isFinite(contact.supportedDigits) ||
       !Object.values(contact.nearestByRegionMeters).every(Number.isFinite))
@@ -23,7 +25,8 @@ export function scoreThrowingGripContact(
   // threshold outranks every candidate that violates even one threshold.
   const acceptancePenalty=isThrowingGripContactAccepted(contact)?0:1;
   return acceptancePenalty+penetrationExcess*100+supportDeficit*0.25+
-    thumbDeficit*0.25+digitGapCost*0.01+(1-flexionFactor)*0.00001;
+    thumbDeficit*0.25+digitGapCost*0.01+(1-flexionFactor)*0.00001+
+    Math.abs(attachmentOffsetMeters)*0.01;
 }
 
 export function isThrowingGripContactAccepted(
@@ -38,6 +41,7 @@ export function isThrowingGripContactAccepted(
 export type ThrowingGripFitCandidate = Readonly<{
   source: "authored" | "c5";
   flexionFactor: number;
+  attachmentOffsetMeters:number;
   contact: ThrowingGripContactMetrics;
 }>;
 
@@ -55,7 +59,7 @@ export function chooseBestThrowingGripFitCandidate(
   for (const candidate of candidates) {
     const accepted = isThrowingGripContactAccepted(candidate.contact);
     const cost = scoreThrowingGripContact(candidate.contact,
-      candidate.flexionFactor);
+      candidate.flexionFactor,candidate.attachmentOffsetMeters);
     if (!Number.isFinite(cost)) continue;
     if (!best || (accepted && !best.accepted) ||
         (accepted === best.accepted && cost < best.cost)) {

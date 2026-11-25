@@ -69,6 +69,8 @@ export class StudioThrowHoldPreview {
   readonly object=new THREE.Group();
   private readonly socketId:string;
   private readonly socketOffset:THREE.Matrix4;
+  private readonly sourceSocketOffset=new THREE.Matrix4();
+  private attachmentOffsetMeters=0;
   private readonly modelRoot=new THREE.Group();
   constructor(private readonly model:StudioHumanModel,readonly kind:ThrowHoldKind,
     readonly hand:"left"|"right"){
@@ -234,8 +236,23 @@ export class StudioThrowHoldPreview {
     // not guessed from a palm-forward axis or a per-frame fit.
     this.socketOffset=spike.character.socketWorld(this.socketId)
       .invert().multiply(helperWorld);
+    this.sourceSocketOffset.copy(this.socketOffset);
     this.update();
   }
+  /** Apply a bounded presentation-only correction along the source helper's
+   * palm-to-prop vector. Positive values move away from the palm; negative
+   * values move toward it. Source prop scale/orientation remain unchanged. */
+  setAttachmentOffsetMeters(offsetMeters:number):void{
+    if(!Number.isFinite(offsetMeters)||Math.abs(offsetMeters)>.025+1e-8)
+      throw Error("Throwing prop contact offset exceeds the 25 mm calibration bound");
+    this.attachmentOffsetMeters=offsetMeters;
+    const position=new THREE.Vector3().setFromMatrixPosition(this.sourceSocketOffset);
+    const palmToProp=position.clone().normalize();
+    position.addScaledVector(palmToProp,offsetMeters);
+    this.socketOffset.copy(this.sourceSocketOffset).setPosition(position);
+    this.update();
+  }
+  getAttachmentOffsetMeters():number{return this.attachmentOffsetMeters;}
   /** Actual source-local +Y shaft axis after model-node and basis transforms. */
   getLongitudinalAxisWorld():THREE.Vector3{
     this.object.updateWorldMatrix(true,true);

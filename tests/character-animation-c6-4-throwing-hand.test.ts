@@ -144,6 +144,8 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     const contact={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
       maximumPenetrationMeters:.002,supportedDigits:3,thumbContact:true};
     expect(Number.isFinite(scoreThrowingGripContact(contact,0))).toBe(true);
+    expect(Number.isFinite(scoreThrowingGripContact(contact,0,.02))).toBe(true);
+    expect(scoreThrowingGripContact(contact,0,.026)).toBe(Number.POSITIVE_INFINITY);
     expect(scoreThrowingGripContact(contact,-.001)).toBe(Number.POSITIVE_INFINITY);
   });
   it("rejects >3mm penetration and non-finite contact measurements",()=>{

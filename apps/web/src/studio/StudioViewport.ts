@@ -258,8 +258,10 @@ export function createStudioViewport(
   let throwingGripFitSource:"authored"|"c5"|null=null;
   let throwingGripFitFactor:number|null=null;
   let throwingGripFitAccepted:boolean|null=null;
+  let throwingGripFitOffsetMeters:number|null=null;
   let throwingGripFitCandidates:readonly Readonly<{source:"authored"|"c5";
-    flexionFactor:number;contact:ThrowingGripContactMetrics}>[]=[];
+    flexionFactor:number;attachmentOffsetMeters:number;
+    contact:ThrowingGripContactMetrics}>[]=[];
   let c64FallbackLastFrame=false;
   let c64FallbackFrames=0;
   const reportGripFailure=(error?:unknown,
@@ -492,32 +494,35 @@ export function createStudioViewport(
     if(equipment==="none"&&throwingHandAssignment?.kind==="single"&&posePreview&&throwingProp){
       const hand=throwingHandAssignment.runtimeHoldingHands[0];
       const candidates:{source:"authored"|"c5";flexionFactor:number;
+        attachmentOffsetMeters:number;
         contact:ReturnType<StudioThrowHoldPreview["measureSkinnedGrip"]>}[]=[];
-      // First measure Kevin's untouched authored hand and helper-attached prop.
-      // It is a first-class candidate, not overwritten by a generic fist before
-      // the source-faithful relationship has been tested against real triangles.
-      if(throwingProp){
-        candidates.push({source:"authored",flexionFactor:1,
-          contact:throwingProp.measureSkinnedGrip(32)});
-      }
-      // Search bounded C5 finger-only corrections as alternatives. The source
-      // arm/wrist and the helper-derived prop transform remain unchanged.
-      for(let step=0;step<=40;step++){
-        const factor=1-step*.025;
-        throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
+      const flexionFactors=[0,.05,.1,.2,.4,.6,.8,1] as const;
+      const attachmentOffsets=[-.02,-.01,0,.01,.02] as const;
+      // Search source-authored fingers and C5 finger-only corrections against
+      // a bounded local socket translation. The source helper remains the
+      // baseline; only a measured, per-character contact correction is allowed.
+      for(const attachmentOffsetMeters of attachmentOffsets){
+        throwingFingerContact=[];
         applyUpperBodyLayers();
-        throwingProp?.update();
-        if(!throwingProp)continue;
-        candidates.push({source:"c5",flexionFactor:factor,
+        throwingProp.setAttachmentOffsetMeters(attachmentOffsetMeters);
+        candidates.push({source:"authored",flexionFactor:1,attachmentOffsetMeters,
           contact:throwingProp.measureSkinnedGrip(32)});
+        for(const factor of flexionFactors){
+          throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
+          applyUpperBodyLayers();
+          throwingProp.setAttachmentOffsetMeters(attachmentOffsetMeters);
+          candidates.push({source:"c5",flexionFactor:factor,attachmentOffsetMeters,
+            contact:throwingProp.measureSkinnedGrip(32)});
+        }
       }
       throwingGripFitCandidates=candidates.map(candidate=>Object.freeze({
         source:candidate.source,flexionFactor:candidate.flexionFactor,
-        contact:candidate.contact,
+        attachmentOffsetMeters:candidate.attachmentOffsetMeters,contact:candidate.contact,
       }));
       const best=chooseBestThrowingGripFitCandidate(candidates);
       throwingGripFitSource=best?.source??null;
       throwingGripFitFactor=best?.flexionFactor??null;
+      throwingGripFitOffsetMeters=best?.attachmentOffsetMeters??null;
       throwingGripFitAccepted=best?.accepted??null;
       if(best?.source==="c5"){
         throwingFingerContact=posePreview.captureThrowingFingerContact(
@@ -527,7 +532,8 @@ export function createStudioViewport(
         throwingFingerContact=[];
       }
       applyUpperBodyLayers();
-      throwingProp?.update();
+      if(best)throwingProp.setAttachmentOffsetMeters(best.attachmentOffsetMeters);
+      throwingProp.update();
     }
   }
   function setPrivateUpperClip(id:string|null):void {
@@ -680,7 +686,7 @@ export function createStudioViewport(
     shield?.dispose();shield=undefined;
     throwingProp?.dispose();throwingProp=undefined;
     throwingGripFitSource=null;throwingGripFitFactor=null;throwingGripFitAccepted=null;
-    throwingGripFitCandidates=[];
+    throwingGripFitOffsetMeters=null;throwingGripFitCandidates=[];
   }
   function refreshSword():void{
     clearSword();
@@ -1030,7 +1036,9 @@ export function createStudioViewport(
       c5WholeArmFallbackCount:c64FallbackFrames,
       throwingHandAssignment:throwingHandAssignment??null,
       throwingGripFit:{source:throwingGripFitSource,
-        flexionFactor:throwingGripFitFactor,accepted:throwingGripFitAccepted},
+        flexionFactor:throwingGripFitFactor,
+        attachmentOffsetMeters:throwingGripFitOffsetMeters,
+        accepted:throwingGripFitAccepted},
       throwingGripFitCandidates,
       throwingProp:throwingProp?{
         hand:throwingProp.hand,
