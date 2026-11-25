@@ -7,6 +7,11 @@ on:
     paths:
       - '.github/workflows/c64-source-vs-retarget-audit.yml'
       - 'scripts/bake-c64-kevin.mjs'
+      - 'scripts/audit-kevin-full-source-inventory.mjs'
+      - 'scripts/lib/kevin-fbx-source.mjs'
+      - 'scripts/lib/kevin-fbx7300-sanitize.mjs'
+      - 'scripts/lib/kevin-source-target-residuals.mjs'
+      - 'tests/kevin-source-target-residuals.test.mjs'
       - 'assets/animations/sources/**'
       - 'assets/animations/studio-v1/kevin/c64/**'
       - 'e2e/studio-c64-forensics.spec.ts'
@@ -24,6 +29,11 @@ on:
     paths:
       - '.github/workflows/c64-source-vs-retarget-audit.yml'
       - 'scripts/bake-c64-kevin.mjs'
+      - 'scripts/audit-kevin-full-source-inventory.mjs'
+      - 'scripts/lib/kevin-fbx-source.mjs'
+      - 'scripts/lib/kevin-fbx7300-sanitize.mjs'
+      - 'scripts/lib/kevin-source-target-residuals.mjs'
+      - 'tests/kevin-source-target-residuals.test.mjs'
       - 'assets/animations/sources/**'
       - 'assets/animations/studio-v1/kevin/c64/**'
       - 'e2e/studio-c64-forensics.spec.ts'
@@ -78,6 +88,7 @@ jobs:
           echo "C6.4 code SHA: $GITHUB_SHA"
           echo "Authoritative main asset SHA: $(git -C source-archives rev-parse HEAD)"
           for f in \
+            "source-archives/assets/Human Basic Motions FREE.zip" \
             "source-archives/assets/Human Melee Animations FREE.zip" \
             "source-archives/assets/Human Archer Animations FREE.zip" \
             "source-archives/assets/Human Spellcasting Animations FREE.zip" \
@@ -111,6 +122,11 @@ jobs:
             --archive-dir "$GITHUB_WORKSPACE/source-archives/assets" \
             --output "$GITHUB_WORKSPACE/assets/animations/studio-v1/kevin/c64" \
             --game-integrated --write
+      - name: Audit all male/female Kevin source FBXs and animation channels
+        run: |
+          node scripts/audit-kevin-full-source-inventory.mjs \
+            --archive-dir "$GITHUB_WORKSPACE/source-archives/assets" \
+            --output "$RUNNER_TEMP/c64-audit/kevin-full-source-inventory.json"
       - name: Produce source-to-runtime audit ledger
         shell: bash
         run: |
@@ -120,6 +136,7 @@ jobs:
           const dir='assets/animations/studio-v1/kevin/c64/';
           const before=JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/c64-audit/checked-in-manifest.json','utf8'));
           const after=JSON.parse(readFileSync(dir+'manifest.json','utf8'));
+          const fullInventory=JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/c64-audit/kevin-full-source-inventory.json','utf8'));
           const flatten=m=>m.families.flatMap(f=>f.entries.map(e=>({...e,pack:f.pack,
             archiveSha256:f.archiveSha256,sourceRestSha256:f.sourceRestSha256,
             profileSha256:f.profileSha256,bindEvidence:f.bindEvidence})));
@@ -140,6 +157,8 @@ jobs:
               removedUnitScaleTracks:x.removedUnitScaleTracks??[],
               pelvisTranslationPreserved:x.preservedPelvisTranslation??false,
               pelvisMaxDisplacementMeters:x.pelvisTranslationMaxDisplacementMeters??0,
+              sourceChannelInventory:x.sourceChannelInventory??null,
+              sourceToTargetResiduals:x.sourceToTargetResiduals??null,
               skinSamples:skin,checkedInBakeSha256:prior?.bakeSha256??null,
               regeneratedBakeSha256:x.bakeSha256,
               changedFromCheckedIn:prior?.bakeSha256!==x.bakeSha256};
@@ -150,7 +169,7 @@ jobs:
               sourceRestSha256:f.sourceRestSha256,profileSha256:f.profileSha256,
               bindEvidence:f.bindEvidence})),
             clipCount:clips.length,changedClipCount:clips.filter(c=>c.changedFromCheckedIn).length,
-            clips};
+            fullSourceInventory:fullInventory.totals,clips};
           if(clips.length!==23)throw Error('Expected 23 C6.4 source clips; got '+clips.length);
           if(clips.some(c=>c.rotationTrackCount!==49))throw Error('A clip does not contain all 49 mapped rotation tracks');
           writeFileSync(process.env.RUNNER_TEMP+'/c64-audit/source-vs-runtime.json',JSON.stringify(report,null,2)+'\n');
@@ -159,6 +178,9 @@ jobs:
             '- Original source FBXs re-imported and rebaked: '+clips.length,
             '- Canonical clip hashes changed from checked-in baseline: '+report.changedClipCount,
             '- All clips have 49 mapped rotation tracks: yes',
+            '- Full source inventory: '+fullInventory.totals.maleAnimationPaths+' male paths / '+fullInventory.totals.maleUniqueSourceHashes+' unique; '+fullInventory.totals.femaleAnimationPaths+' female paths / '+fullInventory.totals.femaleUniqueSourceHashes+' unique',
+            '- Max matched-time target FK orientation residual: '+Math.max(...clips.map(c=>c.sourceToTargetResiduals?.maxWorldOrientationResidualDegrees??0)).toFixed(5)+' degrees',
+            '- Female inventory uses source-name correspondence only; no male retarget profile applied',
             '| Pack / clip | Source keys | Pelvis offset | Root policy | Bind residual | Skin max offset | Re-bake changed |',
             '| --- | ---: | ---: | --- | ---: | ---: | --- |'];
           for(const c of clips){
@@ -195,6 +217,8 @@ jobs:
           name: c64-source-vs-retarget-${{ github.sha }}
           path: |
             ${{ runner.temp }}/c64-audit/source-vs-runtime.json
+            ${{ runner.temp }}/c64-audit/kevin-full-source-inventory.json
+            ${{ runner.temp }}/c64-audit/kevin-full-source-inventory.md
             assets/animations/studio-v1/kevin/c64/manifest.json
             test-results/studio-c64-forensics/**
             test-results/c64-source-retarget/**
