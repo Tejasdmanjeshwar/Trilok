@@ -16,6 +16,8 @@ import {
   normalizeKevinFBXScene,originalKevinBoneName,stripKevinUnitScaleWrapperTrack,
 } from "./lib/kevin-fbx-source.mjs";
 import {detachUnboundKevinFbx7300LayerCurves} from "./lib/kevin-fbx7300-sanitize.mjs";
+import {deriveVisualPelvisOffsets} from "./lib/kevin-visual-pelvis-offsets.mjs";
+import {measureKevinSourceTargetResiduals} from "./lib/kevin-source-target-residuals.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const args=process.argv.slice(2);
@@ -75,9 +77,32 @@ const server=await createServer({root,appType:"custom",
 try{
   const {createAnatomyPreset}=await server.ssrLoadModule(
     "/packages/character-core/src/presets.ts");
-  const {mapKevinMaleHumanoidJoints}=await server.ssrLoadModule(
-    "/apps/web/src/characters/animation/KevinHumanoidSkeletonAdapter.ts");
+  const {mapKevinMaleHumanoidJoints,validateKevinMaleRestLaterality}=
+    await server.ssrLoadModule(
+      "/apps/web/src/characters/animation/KevinHumanoidSkeletonAdapter.ts");
+  const {createHumanRestDescriptor}=await server.ssrLoadModule(
+    "/packages/character-core/src/retarget-human-frames.ts");
+  const {createRetargetProfile,retargetWorldPose}=await server.ssrLoadModule(
+    "/packages/character-core/src/retargeting.ts");
+  const {parseAnatomicalOBJ,bindTemplateToSemanticRig}=
+    await server.ssrLoadModule(
+      "/apps/web/src/characters/geometry/AnatomicalTemplate.ts");
   const graph=createAnatomyPreset({archetype:"human"});
+  const [objBytes,rigBytes,weightsBytes]=await Promise.all([
+    readFile(resolve(root,"apps/web/public/anatomy/makehuman-base.obj")),
+    readFile(resolve(root,"apps/web/public/anatomy/makehuman-default.mhskel")),
+    readFile(resolve(root,"apps/web/public/anatomy/makehuman-default_weights.mhw")),
+  ]);
+  const template=parseAnatomicalOBJ(objBytes.toString("utf8"),{includeGroups:["body"]});
+  const human=bindTemplateToSemanticRig(template,{
+    rig:JSON.parse(rigBytes),weights:JSON.parse(weightsBytes)});
+  const spike=human.spike;spike.character.root.updateMatrixWorld(true);
+  const targetCalibrationSha256=hash(Buffer.concat([objBytes,rigBytes,weightsBytes]));
+  const targetRig=createHumanRestDescriptor(graph,targetCalibrationSha256,
+    graph.joints.map(j=>({targetJointId:j.id,nodeId:j.id,
+      worldPosition:pos(spike.bones.get(j.id)),
+      worldRotation:rot(spike.bones.get(j.id))})));
+  const maleProfilesByRest=new Map();
   const combat=JSON.parse(await readFile(resolve(root,
     "assets/animations/sources/kevin-free-combat-references-v1.json"),"utf8"));
   const basic=JSON.parse(await readFile(resolve(root,
@@ -165,6 +190,11 @@ try{
     const firstPack=file.paths[0].pack;
     if(!restRepresentatives[file.sex].has(firstPack))
       restRepresentatives[file.sex].set(firstPack,{rest,restSha256});
+    const sourceParents=new Map([...byName].map(([name,bone])=>[
+      name,bone.parent?.isBone?originalKevinBoneName(bone.parent):null,
+    ]));
+    const sourceTransformSamples=[];
+    const sourceRootPositions=[],sourcePelvisPositions=[];
     const trackInventory=animation.tracks.map(track=>
       inventoryTrack(track,scene,new Set(mappings.map(m=>m.sourceId)),file.sex));
     const channelCounts=trackInventory.reduce((counts,track)=>{
@@ -189,6 +219,14 @@ try{
     action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;
     for(const time of times){
       mixer.setTime(time);scene.updateMatrixWorld(true);
+      if(file.sex==="male"){
+        sourceTransformSamples.push(new Map(mappings.map(mapping=>{
+          const bone=byName.get(mapping.sourceId);
+          return [mapping.sourceId,{position:pos(bone),rotation:rot(bone)}];
+        })));
+        sourceRootPositions.push(pos(byName.get("B-root")));
+        sourcePelvisPositions.push(pos(byName.get("B-hips")));
+      }
       for(const [name,bone] of byName){
         const restPose=restByName.get(name);
         const stats=boneStats.get(name);
@@ -212,6 +250,99 @@ try{
     const rootMotionPolicy=rootMoves?"actor-root-motion":
       pelvis&&pelvis.maxWorldPositionDisplacementMeters>.0001?
         "visual-pelvis-motion":"locked";
+    let sourceToTargetResiduals=null;
+    if(file.sex==="male"){
+      validateKevinMaleRestLaterality(rest.map(j=>({id:j.name,worldPosition:j.position})));
+      let profile=maleProfilesByRest.get(restSha256);
+      if(!profile){
+        const sourceRestByName=new Map(rest.map(j=>[j.name,j]));
+        const sourceRig=createHumanRestDescriptor(graph,restSha256,
+          mappings.map(mapping=>({targetJointId:mapping.targetId,nodeId:mapping.sourceId,
+            worldPosition:sourceRestByName.get(mapping.sourceId).position,
+            worldRotation:sourceRestByName.get(mapping.sourceId).rotation})),
+          {sourceMapping:mappings});
+        profile=createRetargetProfile(sourceRig,targetRig,mappings);
+        if(profile.calibrations.length!==49)
+          throw new Error("Incomplete full-source Kevin C1 retarget profile");
+        maleProfilesByRest.set(restSha256,profile);
+      }
+      let rootTranslations=times.map(()=>[0,0,0]);
+      let rootTranslationPolicy="actor-root-motion-not-folded-into-visual-pelvis";
+      let pelvisOffsetError=null;
+      if(!rootMoves){
+        try{
+          const derived=deriveVisualPelvisOffsets(sourcePelvisPositions);
+          rootTranslations=derived.offsets;
+          rootTranslationPolicy=derived.hasMotion?"visual-pelvis-offset-derived":"locked";
+        }catch(error){
+          pelvisOffsetError=String(error?.message??error);
+          rootTranslationPolicy="not-applied-over-canonical-0.25m-bound";
+        }
+      }
+      const residualRows=sourceTransformSamples.map((sourceJoints,ti)=>{
+        const rotations=new Map(mappings.map(mapping=>[
+          mapping.targetId,sourceJoints.get(mapping.sourceId).rotation,
+        ]));
+        const targetSamples=retargetWorldPose(profile,targetRig,rotations);
+        const residual=measureKevinSourceTargetResiduals({sourceJoints,sourceParents,
+          targetRig,mappings,calibrations:profile.calibrations,
+          samples:targetSamples,rootTranslation:rootTranslations[ti]});
+        return {timeSeconds:times[ti],...residual};
+      });
+      const allJoints=residualRows.flatMap(row=>row.joints);
+      const maxOf=values=>values.length?Math.max(...values):null;
+      const maxWorldOrientationResidualDegrees=maxOf(allJoints
+        .map(j=>j.worldOrientationResidualDegrees).filter(Number.isFinite));
+      const maxSegmentAxisResidualDegrees=maxOf(allJoints
+        .map(j=>j.segmentAxisResidualDegrees).filter(Number.isFinite));
+      const maxAbsSegmentLengthDeltaMeters=maxOf(allJoints
+        .map(j=>j.segmentLengthDeltaMeters).filter(Number.isFinite).map(Math.abs));
+      if(maxWorldOrientationResidualDegrees===null||
+        maxWorldOrientationResidualDegrees>0.01)
+        throw new Error("Full male source-to-target orientation residual exceeds 0.01deg: "+
+          file.paths[0].file+" ("+maxWorldOrientationResidualDegrees+")");
+      const hierarchyMismatches=[...new Map(residualRows
+        .flatMap(row=>row.hierarchyMismatches)
+        .map(m=>[m.sourceId+"/"+m.targetId,m])).values()];
+      const jointAggregates=new Map();
+      for(const row of residualRows)for(const joint of row.joints){
+        let aggregate=jointAggregates.get(joint.targetId);
+        if(!aggregate){aggregate={sourceId:joint.sourceId,targetId:joint.targetId,
+          sourceParentId:joint.sourceParentId,targetParentId:joint.targetParentId,
+          parentMappingConsistent:joint.parentMappingConsistent,sampleCount:0,
+          maxWorldOrientationResidualDegrees:0,maxSegmentAxisResidualDegrees:null,
+          maxAbsSegmentLengthDeltaMeters:null,meanSegmentLengthDeltaMeters:null,
+          segmentLengthDeltaSumMeters:0};jointAggregates.set(joint.targetId,aggregate);}
+        aggregate.sampleCount++;
+        aggregate.maxWorldOrientationResidualDegrees=Math.max(
+          aggregate.maxWorldOrientationResidualDegrees,joint.worldOrientationResidualDegrees);
+        if(Number.isFinite(joint.segmentAxisResidualDegrees))
+          aggregate.maxSegmentAxisResidualDegrees=Math.max(
+            aggregate.maxSegmentAxisResidualDegrees??0,joint.segmentAxisResidualDegrees);
+        if(Number.isFinite(joint.segmentLengthDeltaMeters)){
+          aggregate.maxAbsSegmentLengthDeltaMeters=Math.max(
+            aggregate.maxAbsSegmentLengthDeltaMeters??0,Math.abs(joint.segmentLengthDeltaMeters));
+          aggregate.segmentLengthDeltaSumMeters+=joint.segmentLengthDeltaMeters;
+        }
+      }
+      for(const aggregate of jointAggregates.values()){
+        const segmentSamples=allJoints.filter(j=>j.targetId===aggregate.targetId&&
+          Number.isFinite(j.segmentLengthDeltaMeters)).length;
+        aggregate.meanSegmentLengthDeltaMeters=segmentSamples?
+          aggregate.segmentLengthDeltaSumMeters/segmentSamples:null;
+        delete aggregate.segmentLengthDeltaSumMeters;
+      }
+      sourceToTargetResiduals={sampleCount:residualRows.length,
+        sampling:"all-distinct-source-key-times",rootTranslationPolicy,pelvisOffsetError,
+        maxWorldOrientationResidualDegrees,maxSegmentAxisResidualDegrees,
+        maxAbsSegmentLengthDeltaMeters,hierarchyMismatches,
+        joints:[...jointAggregates.values()],
+        sampleMaxima:residualRows.map(row=>({timeSeconds:row.timeSeconds,
+          maxWorldOrientationResidualDegrees:row.maxWorldOrientationResidualDegrees,
+          maxSegmentAxisResidualDegrees:row.maxSegmentAxisResidualDegrees,
+          maxAbsSegmentLengthDeltaMeters:row.maxAbsSegmentLengthDeltaMeters,
+          hierarchyMismatchCount:row.hierarchyMismatches.length}))};
+    }
     records.push({
       sex:file.sex,sourceSha256:file.sourceSha256,fbxVersion:version,
       sourcePaths:file.paths,restSha256,sourceBoneCount:byName.size,
@@ -223,7 +354,7 @@ try{
       nonRotationTrackCount:trackInventory.filter(t=>!["quaternion","rotation"].includes(t.channel)).length,
       unmappedAnimatedNodes,removedUnitScaleTracks:repair.removed,
       detachedUnbound7300CurveNodes:inspected.detachedUnboundCurveNodes,
-      rootMotionPolicy,
+      rootMotionPolicy,sourceToTargetResiduals,
       controlNodeMotion:{
         root,pelvis,spineProxy:byRole("B-spineProxy"),
         handPropLeft:byRole("B-handProp.L"),handPropRight:byRole("B-handProp.R"),
@@ -281,6 +412,14 @@ try{
       femaleAnimationPaths:pathCounts.female,femaleUniqueSourceHashes:femaleFiles.length,
       uniqueFBXFilesParsed:records.length},
     archives,uniqueRestProfiles,restComparisons,
+    maleRetargetProfileCount:maleProfilesByRest.size,
+    maleSourceToTargetResiduals:{sampledUniqueClips:records.filter(r=>r.sex==="male"&&r.sourceToTargetResiduals).length,
+      maxWorldOrientationResidualDegrees:Math.max(...records.filter(r=>r.sourceToTargetResiduals)
+        .map(r=>r.sourceToTargetResiduals.maxWorldOrientationResidualDegrees)),
+      maxSegmentAxisResidualDegrees:Math.max(...records.filter(r=>r.sourceToTargetResiduals)
+        .map(r=>r.sourceToTargetResiduals.maxSegmentAxisResidualDegrees??0)),
+      maxAbsSegmentLengthDeltaMeters:Math.max(...records.filter(r=>r.sourceToTargetResiduals)
+        .map(r=>r.sourceToTargetResiduals.maxAbsSegmentLengthDeltaMeters??0))},
     sourceNodeSemantics:{
       mappedAnatomicalNameCount:49,
       unmappedSourceNodes:["B-root","B-spineProxy","B-handProp.L","B-handProp.R",
