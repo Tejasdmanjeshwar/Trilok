@@ -19,7 +19,7 @@ import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
-import {scoreThrowingGripContact,isThrowingGripContactAccepted} from "./StudioThrowingGripFit";
+import {chooseBestThrowingGripFitCandidate} from "./StudioThrowingGripFit";
 import {getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand,
   type C64ThrowingHandAssignment} from "./StudioThrowingHand";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
@@ -519,31 +519,34 @@ export function createStudioViewport(
     // composed with every genuine authored frame.
     if(equipment==="none"&&handAssignment?.kind==="single"&&posePreview){
       const hand=handAssignment.runtimeHoldingHands[0];
-      let best:{factor:number;cost:number;accepted:boolean}|undefined;
-      // Search the full bounded flexion range at 2.5% increments. The same
-      // three-digit, thumb-opposition and 3mm penetration contract as the
-      // rendered acceptance gate determines candidate quality.
+      const candidates:Parameters<typeof chooseBestThrowingGripFitCandidate>[0][number][]=[];
+      // First measure Kevin's untouched authored hand and helper-attached prop.
+      // It is a first-class candidate, not overwritten by a generic fist before
+      // the source-faithful relationship has been tested against real triangles.
+      if(throwingProp){
+        candidates.push({source:"authored",flexionFactor:1,
+          contact:throwingProp.measureSkinnedGrip(32)});
+      }
+      // Search bounded C5 finger-only corrections as alternatives. The source
+      // arm/wrist and the helper-derived prop transform remain unchanged.
       for(let step=0;step<=24;step++){
         const factor=1-step*.025;
         throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
         applyUpperBodyLayers();
         refreshSword();
         if(!throwingProp)continue;
-        const contact=throwingProp.measureSkinnedGrip(32);
-        const cost=scoreThrowingGripContact(contact,factor);
-        if(!Number.isFinite(cost))continue;
-        const accepted=isThrowingGripContactAccepted(contact);
-        if(!best||(accepted&&!best.accepted)||
-          (accepted===best.accepted&&cost<best.cost))
-          best={factor,cost,accepted};
+        candidates.push({source:"c5",flexionFactor:factor,
+          contact:throwingProp.measureSkinnedGrip(32)});
       }
-      if(best){
-        // Retain the best measured candidate even when none meets acceptance;
-        // the Chromium gate reports that honestly rather than masking it.
+      const best=chooseBestThrowingGripFitCandidate(candidates);
+      if(best?.source==="c5"){
         throwingFingerContact=posePreview.captureThrowingFingerContact(
-          hand,best.factor);
-        applyUpperBodyLayers();
+          hand,best.flexionFactor);
+      }else{
+        // Preserve the source-authored finger tracks when they are best.
+        throwingFingerContact=[];
       }
+      applyUpperBodyLayers();
       refreshSword();
     }else if(equipment==="none"&&handAssignment){
       refreshSword();
