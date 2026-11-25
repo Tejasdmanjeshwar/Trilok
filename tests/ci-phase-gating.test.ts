@@ -90,6 +90,10 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(browserSpec).toContain("C64_FORENSICS_TARGETS");
         const targets=JSON.parse(readFileSync(join(dir,"../../e2e/chromium-targets.json"),"utf8"));
         expect(targets.clips.length).toBeGreaterThan(0);
+        // Evidence is force-pushed as one replaced latest/ folder, never merged.
+        expect(source).toContain("refs/heads/ci/chromium-evidence");
+        expect(source).toContain("push -f");
+        expect(source).toContain("head.repo.full_name == github.repository");
         expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
         continue;
       }
