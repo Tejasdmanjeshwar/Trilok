@@ -92,7 +92,6 @@ per-character attachment offset and live actor-forward spearhead flip have
 been removed. A regression test checks that revisiting an identical wrist
 matrix and helper calibration reproduces the exact same world matrix.
 
-This change does not alter gameplay simulation or release authority. It is not
-a claim that the rendered grip or spearhead appearance has passed review.
+The authored pelvis/root FK rotation and bounded visual-only translation are preserved separately from the upper-body layer; actor/world movement remains simulation-owned. This change does not alter gameplay simulation or release authority. It is not a claim that the rendered grip or spearhead appearance has passed review.
 The exact-head CI and new Chromium side/three-quarter captures remain the
 acceptance evidence required before visual approval.
