@@ -283,7 +283,7 @@ try{
       }
       const residualRows=sourceTransformSamples.map((sourceJoints,ti)=>{
         const rotations=new Map(mappings.map(mapping=>[
-          mapping.targetId,sourceJoints.get(mapping.sourceId).rotation,
+          mapping.sourceId,sourceJoints.get(mapping.sourceId).rotation,
         ]));
         const targetSamples=retargetWorldPose(profile,targetRig,rotations,
           sourceRigSha256,"source-anatomical");
