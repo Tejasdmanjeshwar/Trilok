@@ -60,6 +60,7 @@ jobs:
           ref: main
           path: source-archives
       - name: Verify exact code checkout and main archive presence
+
         # Triggered audit rerun after adding clip-specific pelvis diagnostics.
         shell: bash
         run: |
