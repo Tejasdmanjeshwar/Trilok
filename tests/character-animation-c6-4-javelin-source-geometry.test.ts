@@ -19,8 +19,24 @@ hits=[n for n in z.namelist() if n.lower().endswith("/human_javelin.fbx") or n.l
 if len(hits)!=1: raise SystemExit("Expected exactly one Human_Javelin.fbx, found: "+repr(hits))
 sys.stdout.buffer.write(z.read(hits[0]))
 `],{input:archive,maxBuffer:16*1024*1024});
-    const scene=new FBXLoader().parse(fbx.buffer.slice(
-      fbx.byteOffset,fbx.byteOffset+fbx.byteLength),"");
+    // FBXLoader creates image elements for referenced textures even though
+    // this source-only diagnostic never renders them. Supply the smallest
+    // inert image-element shim so geometry parsing remains Node-compatible.
+    const previousDocument=globalThis.document;
+    Object.defineProperty(globalThis,"document",{configurable:true,value:{
+      createElementNS:()=>({
+        addEventListener:()=>{},removeEventListener:()=>{},
+        set src(_value:string){},
+      }),
+    }});
+    let scene:THREE.Group;
+    try{
+      scene=new FBXLoader().parse(fbx.buffer.slice(
+        fbx.byteOffset,fbx.byteOffset+fbx.byteLength),"");
+    }finally{
+      if(previousDocument===undefined)delete (globalThis as {document?:Document}).document;
+      else Object.defineProperty(globalThis,"document",{configurable:true,value:previousDocument});
+    }
     scene.updateMatrixWorld(true);
     const model=scene.getObjectByName("Model")??scene;
     const axis=new THREE.Vector3(0,1,0).transformDirection(model.matrixWorld).normalize();
