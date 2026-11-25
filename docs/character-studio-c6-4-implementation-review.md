@@ -942,3 +942,31 @@ default-morphology Chromium smoke #39 still fails the existing rendered
 contact gates (spear 6.58 mm, weapon 9.83 mm, boomerang 7.52 mm, ball 28.64 mm).
 Those screenshots use the old checked-in clip JSON, not the new pelvis-offset
 bake. Four-morphology acceptance remains outstanding.
+
+
+## 2026-11-25 authored-hand candidate preservation
+
+The previous throwing fitter applied the generic C5 `sword-handle` finger
+profile before evaluating the source-authored hand. This replaced Kevin's
+closed source digit tracks with a generic four-finger fist and then searched
+only scalar flexion variants of that replacement. It could therefore never
+select the original authored grasp, even if the source fingers produced a
+better triangle-supported contact result. The rendered spear still failed at
+6.58 mm maximum penetration and two supported digits; this is a real failure,
+not a threshold issue.
+
+The fitter now measures the untouched authored hand/prop candidate first,
+then measures the existing bounded C5 finger-only candidates against the same
+rendered prop triangles. It selects the best candidate under the unchanged
+3 mm / three-supported-digit / thumb-patch contract. Exact ties prefer the
+authored source candidate. If C5 is genuinely better, only its finger overlay
+is used; the authored shoulder, elbow, wrist and helper-driven prop transform
+remain unchanged. If the authored pose is best, no generic finger overlay is
+applied. This avoids automatically destroying source finger intent while
+retaining a measured correction path.
+
+Regression tests cover source-candidate tie preference and selection of an
+accepted C5 alternative over a failing authored candidate. This change is
+implementation only until the exact-head desktop Chromium smoke is inspected.
+The full default/short/tall/muscular manual workflow remains required; no
+visual acceptance or merge is claimed.
