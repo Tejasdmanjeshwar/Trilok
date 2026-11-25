@@ -159,29 +159,18 @@ export class StudioThrowHoldPreview {
     const targetRest=new THREE.Quaternion(...source.targetHandRestWorldQuaternion);
     const sourceToTarget=targetRest.clone().invert()
       .multiply(frameConversion).multiply(sourceRest).normalize();
-    // Human_Javelin.fbx stores vertices along source-local +Y and its Model
-    // node carries Lcl Rotation=(90,0,0). Convert that model transform into
-    // the target wrist-local basis before composing it under the converted
-    // B-handProp.R helper. The vertices and non-centred pivot remain intact.
-    // Human_Javelin.fbx is FBX 7700 with GlobalSettings UpAxis=Z.
-    // FBXLoader leaves this 7700 scene in source axes, so the source scene
-    // must be normalized to Trilok Y-up (-90° X) before applying the Model
-    // node's authored +90° X rotation. These two source transforms cancel for
-    // the source-local +Y shaft; omitting the scene conversion rotates the
-    // javelin 90° away from Kevin's actual grip/hold axis.
-    const sourceSceneAxisConversion=new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(-Math.PI/2,0,0,"XYZ"));
+    // FBXLoader preserves the FBX Model-node transform. The parsed
+    // Human_Javelin mesh itself has Lcl Rotation=(90,0,0): its source-local
+    // +Y shaft/blade axis is therefore +Z in the loaded source scene.
+    // Do NOT apply an additional Z-up scene conversion here: the actual
+    // parsed mesh matrix already contains the Model-node rotation.
     const sourceModelNodeRotation=new THREE.Quaternion().setFromEuler(
       new THREE.Euler(Math.PI/2,0,0,"XYZ"));
-    // FBXLoader's Z-up scene normalization (-90 degrees X) and the
-    // Human_Javelin Model-node rotation (+90 degrees X) cancel. The raw
-    // runtime geometry therefore retains the source-local +Y shaft axis.
-    const sourcePropLocalRotation=sourceSceneAxisConversion.clone()
-      .multiply(sourceModelNodeRotation).normalize();
-    // The helper transform is an operator in its own frame, so it is
-    // conjugated above. The mesh vertices, however, remain in the source prop
-    // coordinate basis; convert that geometry frame exactly once with C.
-    // Using identity here leaves the shaft 57.6 degrees off Kevin's axis.
+    const sourcePropLocalRotation=sourceModelNodeRotation;
+    // Geometry vertices remain in mesh-local coordinates. Apply the actual
+    // FBX mesh-node basis exactly once, then map that basis into the target
+    // wrist bind frame. The source helper remains a separate conjugated
+    // wrist-local operator below.
     const sourceGeometryRotation=retargetAttachmentGeometryRotation(
       sourceToTarget,sourcePropLocalRotation);
     const helperRotation=new THREE.Quaternion().setFromEuler(
