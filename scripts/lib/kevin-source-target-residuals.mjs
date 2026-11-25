@@ -14,7 +14,7 @@ export function measureKevinSourceTargetResiduals({
   sourceJoints,sourceParents,targetRig,mappings,calibrations,samples,
   rootTranslation=[0,0,0],
 }) {
-  if(!Array.isArray(mappings)||mappings.length!==49||
+  if(!Array.isArray(mappings)||mappings.length===0||mappings.length>49||
     !Array.isArray(targetRig?.joints)||!Array.isArray(calibrations)||
     !Array.isArray(samples)||rootTranslation.length!==3||
     !rootTranslation.every(Number.isFinite))
