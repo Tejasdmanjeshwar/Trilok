@@ -1,4 +1,4 @@
-name: C6.4 Full Source vs Retarget Audit (forensic rerun)
+name: C6.4 Full Source vs Retarget Audit (ancestor transform rerun)
 
 on:
   push:
