@@ -39,7 +39,7 @@ import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
   from "./StudioPrivateC64Reference";
 import type {TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
-import {blendStudioVisualRootPose,withStudioVisualRootOffset} from "./StudioVisualRootPose";
+import {blendStudioVisualRootPose,withStudioVisualRootPose} from "./StudioVisualRootPose";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
 
@@ -236,7 +236,7 @@ export function createStudioViewport(
   let privateUpperSampler:AnimationSampler|undefined;
   let privateUpperDuration=1;
   let privateUpperSeconds=0;
-  let privateUpperVisualRootOffset:readonly [number,number,number]=[0,0,0];
+  let privateUpperVisualRootPose:SampledJointV1|undefined;
   let lastPrivateFrameMs:number|undefined;
   // Blend source-local C1 rotations rather than snapping on authored clip
   // changes. Never blend corrected C5 skin poses from a previous frame.
@@ -328,8 +328,8 @@ export function createStudioViewport(
   function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
     if(!posePreview||!active)return;
     const poseSamples=upperMode==="authored"&&privateUpperSampler
-      ?withStudioVisualRootOffset(active.human.spike.graph,samples,
-        privateUpperVisualRootOffset)
+      ?withStudioVisualRootPose(active.human.spike.graph,samples,
+        privateUpperVisualRootPose)
       :samples;
     posePreview.applyAnimationSamples(poseSamples);
     if(isKevinAuthoredThrowingClip()){
@@ -381,9 +381,7 @@ export function createStudioViewport(
         if(progress===1)upperClipTransition=undefined;
       }
       const rootId=graph.joints.find(j=>j.parentId===null)?.id;
-      const rootOffset=rootId&&source.find(j=>j.jointId===rootId)?.translation;
-      privateUpperVisualRootOffset=rootOffset
-        ?[rootOffset[0],rootOffset[1],rootOffset[2]]:[0,0,0];
+      privateUpperVisualRootPose=rootId?source.find(j=>j.jointId===rootId):undefined;
       layers.push({mode:"override",priority:10,weight:isKevinAuthoredThrowingClip()?1:visibleUpperWeight,
         joints:mask,pose:source.filter(p=>mask.includes(p.jointId))});
       if(!isKevinAuthoredThrowingClip()&&equipment!=="none"&&capturedUpper.length){
@@ -419,7 +417,7 @@ export function createStudioViewport(
         }
       }
     }else if(enabled){
-      privateUpperVisualRootOffset=[0,0,0];
+      privateUpperVisualRootPose=undefined;
       if(upperMode==="equipment"&&equipment!=="none"){
         const torso=canonicalBodyMask(graph,"torso");
         const arms=canonicalBodyMask(graph,"both-arms");
@@ -479,7 +477,7 @@ export function createStudioViewport(
       throwingHandAssignment=undefined;
       upperClipTransition=undefined;
       privateUpperSeconds=0;lastPrivateFrameMs=undefined;
-      privateUpperVisualRootOffset=[0,0,0];
+      privateUpperVisualRootPose=undefined;
       if(upperMode==="authored")setUpperBodyMode("equipment");
       if(equipment==="none")refreshSword();
       return;
@@ -963,7 +961,7 @@ export function createStudioViewport(
       pelvisWorldPosition:pelvis?.toArray()??null,
       actorRootQuaternion:spike.character.root.getWorldQuaternion(new THREE.Quaternion()).toArray(),
       actorRootScale:spike.character.root.getWorldScale(new THREE.Vector3()).toArray(),
-      sourcePelvisOffsetMeters:[...privateUpperVisualRootOffset],
+      sourcePelvisOffsetMeters:privateUpperVisualRootPose?.translation??[0,0,0],
       landmarks,orientations,c5WholeArmFallback:c64FallbackLastFrame,
       c5WholeArmFallbackCount:c64FallbackFrames,
       throwingHandAssignment:throwingHandAssignment??null,
