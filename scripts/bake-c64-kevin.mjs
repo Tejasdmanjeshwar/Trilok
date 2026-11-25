@@ -298,7 +298,14 @@ try {
           const ancestorTracks=input.animation.tracks.filter(t=>{
             let node=sourcePelvis;while(node){if(t.name.startsWith(node.name+"."))return true;node=node.parent;}
             return false;
-          }).map(t=>({name:t.name,valueCount:t.values.length}));
+          }).map(t=>{
+            const values=Array.from(t.values),stride=t.getValueSize(),ranges=[];
+            for(let axis=0;axis<stride;axis++){
+              const channel=values.filter((_,i)=>i%stride===axis);
+              ranges.push({min:Math.min(...channel),max:Math.max(...channel)});
+            }
+            return {name:t.name,valueCount:values.length,ranges};
+          });
           const rootTracks=input.animation.tracks.filter(t=>/B-root/i.test(t.name)).map(t=>{
             const values=Array.from(t.values),stride=t.getValueSize(),ranges=[];
             for(let axis=0;axis<stride;axis++){
