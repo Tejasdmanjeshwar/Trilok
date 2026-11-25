@@ -185,3 +185,27 @@ export function verifyKevinCombatModelBind(modelScene, animatedBones,
     maxBindResidual,maxLocalRestTranslationMeters,maxLocalRestAngleRadians,
     expectedSourceOnlyControls:missing};
 }
+/** Remove FBXLoader's constant unit-scale wrapper curve when it would
+ * overwrite the imported Rig node's centimeter-to-meter rest scale.
+ * This is a loader representation mismatch, not authored character scaling.
+ * Only an exact non-bone Rig.scale track of constant (1,1,1) is eligible.
+ */
+export function stripKevinUnitScaleWrapperTrack(animation, scene) {
+  const rig=scene.getObjectByName("Rig");
+  if(!rig||rig.isBone||rig.scale.distanceTo(new THREE.Vector3(.01,.01,.01))>1e-7)
+    return {animation,removed:[]};
+  const removed=[],kept=[];
+  for(const track of animation.tracks){
+    if(track.name!=="Rig.scale"){kept.push(track);continue;}
+    const values=Array.from(track.values);
+    if(values.length===0||values.length%3!==0||
+       values.some((value,index)=>Math.abs(value-1)>1e-7)){
+      throw Error("Kevin Rig.scale curve is not a constant unit-scale wrapper: "+track.name);
+    }
+    removed.push({track:track.name,keyCount:values.length/3,
+      importedRestScale:rig.scale.toArray()});
+  }
+  if(removed.length===0)return {animation,removed};
+  return {animation:new THREE.AnimationClip(animation.name,
+    animation.duration,kept,animation.blendMode),removed};
+}
