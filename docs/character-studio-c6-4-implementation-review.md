@@ -1000,3 +1000,18 @@ the shaft line remains collinear, and a second application is idempotent.
 correction; inspect the new spear screenshots and all four other prop captures.
 The prior run is diagnostic baseline only, not evidence for the correction.
 No visual acceptance, merge, or deployment is claimed.
+
+
+## 2026-11-25 visual-review correction — actor forward basis
+
+The first spearhead-direction correction used actor-local +Z as forward. A
+fresh inspection of the actual Chromium side and three-quarter screenshots
+showed that this was the Studio humanoid's rear axis: the metal spearhead still
+sat behind the extended throwing arm. The earlier screenshot was therefore
+not accepted as proof of correct orientation.
+
+The direction test now uses the Studio humanoid's authored local -Z forward
+axis. Its focused unit fixture starts with the +Y spear tip pointing backward
+(+Z), then verifies the corrected tip points along -Z while preserving the
+shaft centerline and pivot. A new Chromium capture is required before visual
+acceptance; the prior artifact remains a failed visual baseline.
