@@ -220,6 +220,7 @@ try {
         const samples=new Map(mappings.map(m=>[m.targetId,[]]));
         const retargetedSamples=[];
         const sourcePelvisPositions=[];
+        const sourcePelvisLocalPositions=[];
         const sourceRoot=input.byName.get("B-root");
         const sourcePelvis=input.byName.get("B-hips");
         if(!sourceRoot||!sourcePelvis||
@@ -247,6 +248,7 @@ try {
                 input.info.id+" at "+times[ti]+"s");
           }
           sourcePelvisPositions.push(pos(sourcePelvis));
+          sourcePelvisLocalPositions.push(sourcePelvis.position.toArray());
           const rotations=new Map(mappings.map(m=>
             [m.sourceId,quat(input.byName.get(m.sourceId))]));
           const retargeted=retargetWorldPose(profile,targetRig,rotations,
@@ -287,9 +289,16 @@ try {
           });
           const chain=[];
           for(let node=sourcePelvis;node;node=node.parent){
-            if(node.isBone)chain.push({name:originalKevinBoneName(node),local:node.position.toArray(),
-              scale:node.scale.toArray(),world:pos(node)});
+            chain.push({name:node.name,isBone:!!node.isBone,local:node.position.toArray(),
+              scale:node.scale.toArray(),world:pos(node),
+              worldScale:node.getWorldScale(new THREE.Vector3()).toArray()});
           }
+          const sampleLocal=sourcePelvisLocalPositions[peak.index];
+          const sampleWorld=sourcePelvisPositions[peak.index];
+          const ancestorTracks=input.animation.tracks.filter(t=>{
+            let node=sourcePelvis;while(node){if(t.name.startsWith(node.name+"."))return true;node=node.parent;}
+            return false;
+          }).map(t=>({name:t.name,valueCount:t.values.length}));
           const rootTracks=input.animation.tracks.filter(t=>/B-root/i.test(t.name)).map(t=>{
             const values=Array.from(t.values),stride=t.getValueSize(),ranges=[];
             for(let axis=0;axis<stride;axis++){
@@ -298,7 +307,7 @@ try {
             }
             return {name:t.name,times:Array.from(t.times),ranges};
           });
-          throw new Error(`C6.4 pelvis offset rejected: clip=${input.info.id}; maxDistanceMeters=${peak.distanceMeters}; maxComponent=${JSON.stringify(peakComponent)}; sampleCount=${samples.length}; localRest=${JSON.stringify(sourcePelvis.position.toArray())}; hipsTracks=${JSON.stringify(hipsTracks)}; boneParentChain=${JSON.stringify(chain)}; rootTracks=${JSON.stringify(rootTracks)}; cause=${error.message}`);
+          throw new Error(`C6.4 pelvis offset rejected: clip=${input.info.id}; maxDistanceMeters=${peak.distanceMeters}; maxComponent=${JSON.stringify(peakComponent)}; sampleCount=${samples.length}; localRest=${JSON.stringify(sourcePelvis.position.toArray())}; hipsTracks=${JSON.stringify(hipsTracks)}; boneParentChain=${JSON.stringify(chain)}; peakLocal=${JSON.stringify(sampleLocal)}; peakWorld=${JSON.stringify(sampleWorld)}; ancestorTracks=${JSON.stringify(ancestorTracks)}; rootTracks=${JSON.stringify(rootTracks)}; cause=${error.message}`);
         }
         const tracks=mappings.map(m=>{
           const values=samples.get(m.targetId);
