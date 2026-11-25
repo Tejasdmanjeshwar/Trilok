@@ -70,6 +70,22 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).not.toContain("TRILOK_C63_IMAGE_BASE64");
         continue;
       }
+      if(path==="c64-source-vs-retarget-audit.yml"){
+        // This is the one integrated source-reimport workflow: PR/push runs
+        // rebuild the original 23 clips and render the runtime matrix; manual
+        // dispatch can independently select full morphology and rendered work.
+        expect(source).toMatch(/^  push:/m);
+        expect(source).toMatch(/^  pull_request:/m);
+        expect(source).toMatch(/workflow_dispatch:/);
+        expect(source).toContain("source-archives/assets/Human Throwing Animations FREE.zip");
+        expect(source).toContain("node scripts/bake-c64-kevin.mjs");
+        expect(source).toContain("pnpm typecheck");
+        expect(source).toContain("pnpm exec playwright install --with-deps chromium");
+        expect(source).toContain("pnpm exec playwright test e2e/studio-c64-forensics.spec.ts");
+        expect(source).toContain("actions/upload-artifact@v4");
+        expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
+        continue;
+      }
       if(path==="c64-throwing-grip-chromium.yml"){
         // Short default-morphology smoke is automatic; four-morphology
         // phase acceptance is explicitly selectable through workflow_dispatch.
