@@ -168,9 +168,10 @@ for(const morph of morphologies){
       const selector=page.locator("#studio-private-upper-clip");
       const available=await selector.locator("option").evaluateAll(options=>
         options.map(option=>(option as HTMLOptionElement).value).filter(Boolean));
-      // Match the authoritative 23-entry C6.4 manifest: 7 melee, 3 archery,
-      // 8 spellcasting and 5 throwing. Never invent selector IDs.
-      expect(expected).toHaveLength(23);
+      // Full matrix: 23 manifest entries (7 melee, 3 archery, 8 spellcasting,
+      // 5 throwing). Throwing-only smoke deliberately selects the 5-item subset.
+      const throwingOnly=process.env.C64_FORENSICS_THROWING_ONLY==="1";
+      expect(expected).toHaveLength(throwingOnly?5:23);
       if(process.env.C64_FORENSICS_THROWING_ONLY==="1")
         expect(available).toEqual(expect.arrayContaining(expected));
       else expect(available.slice().sort()).toEqual(expected.slice().sort());
