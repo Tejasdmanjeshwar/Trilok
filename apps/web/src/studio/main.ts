@@ -405,14 +405,22 @@ if(privateUpperSelect){
         // Preserve deliberate casting, throwing, carry and alternate clip selection.
         selectingAuthoredEquipment=true;
         try{
-          swordSelect.value=selected[2];
-          swordSelect.dispatchEvent(new Event("change"));
+          // Only rebuild the equipment/contact rig when the equipment actually
+          // changes. Re-dispatching an unchanged value can reset the active
+          // source animation while the user is selecting another Kevin clip.
+          if(swordSelect.value!==selected[2]){
+            swordSelect.value=selected[2];
+            swordSelect.dispatchEvent(new Event("change"));
+          }
         }finally{selectingAuthoredEquipment=false;}
         // A static pose has no animation clock. Start the bundled idle
         // source immediately so the Kevin upper-body clip is visible without
         // importing files, selecting a second animation or loading a new rig.
         if(!animationSelect.value)viewport.selectAnimation("human-idle");
         viewport.setPrivateUpperClip(selected[0]);
+        // Keep the visible control and viewport state synchronized. The
+        // viewport validates that the selected clip has a live sampler.
+        viewport.setUpperBodyMode("authored");
         upperMode.value="authored";
       }else{
         viewport.setPrivateUpperClip(null);
