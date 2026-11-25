@@ -103,6 +103,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$APPROVED_PR_NUMBER" --jq .head.sha)"
+          if [[ "$latest" != "$APPROVED_SOURCE_SHA" ]]; then
+            echo "::error::PR moved since Verify resolution; rerun with current verified head"; exit 1
+          fi
           gh api --paginate --slurp \
             "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
             > "$RUNNER_TEMP/open-preview-prs-latest.json"
