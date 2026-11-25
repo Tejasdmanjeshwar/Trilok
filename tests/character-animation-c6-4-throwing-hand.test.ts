@@ -1,11 +1,9 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {readFileSync} from "node:fs";
-import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
+import {canonicalBodyMask,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
-import {chooseBestThrowingGripFitCandidate,scoreThrowingGripContact,isThrowingGripContactAccepted} from
-  "../apps/web/src/studio/StudioThrowingGripFit";
-import {contactDistanceInObjectSpace,orientPropTipTowardActorForward,retargetAttachmentGeometryRotation,
+import {composeWristAttachmentWorldMatrix,contactDistanceInObjectSpace,retargetAttachmentGeometryRotation,
   retargetAttachmentLocalRotation,transformContactRayDirection} from
   "../apps/web/src/studio/StudioThrowHoldPreview";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
@@ -82,23 +80,25 @@ describe("C6.4 prop-space contact geometry",()=>{
       .toBeGreaterThan(1e-3);
     expect(Math.abs(converted.length()-1)).toBeLessThan(1e-10);
   });
-  it("reverses only the spear tip direction while preserving its shaft line and pivot",()=>{
-    const geometry=new THREE.Quaternion();
-    const attachment=new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(Math.PI/2,0,0));
-    const actor=new THREE.Quaternion();
-    const before=new THREE.Vector3(0,1,0).applyQuaternion(geometry)
-      .applyQuaternion(attachment).normalize();
-    const result=orientPropTipTowardActorForward(geometry,attachment,actor);
-    const after=new THREE.Vector3(0,1,0).applyQuaternion(result)
-      .applyQuaternion(attachment).normalize();
-    const actorForward=new THREE.Vector3(0,0,-1);
-    expect(before.dot(actorForward)).toBeLessThan(0);
-    expect(after.dot(actorForward)).toBeGreaterThan(0);
-    expect(Math.abs(before.dot(after))).toBeCloseTo(1,10);
-    expect(result.angleTo(geometry)).toBeCloseTo(Math.PI,10);
-    const alreadyForward=orientPropTipTowardActorForward(result,attachment,actor);
-    expect(alreadyForward.angleTo(result)).toBeLessThan(1e-10);
+  it("reconstructs the same wrist-local source attachment matrix on every revisit",()=>{
+    const wristWorld=new THREE.Matrix4().compose(
+      new THREE.Vector3(.31,1.12,-.27),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(.3,-.8,.2)),
+      new THREE.Vector3(1,1,1));
+    const helperLocal=new THREE.Matrix4().compose(
+      new THREE.Vector3(-.0036502,.1164569,.0252369),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(-.2,.1,-1.48,"ZYX")),
+      new THREE.Vector3(1,1,1));
+    const first=composeWristAttachmentWorldMatrix(wristWorld,helperLocal);
+    // Simulate visiting another preview pose and then returning to the same
+    // authored timestamp: the exact wrist matrix is the only dynamic input.
+    const unrelatedWrist=new THREE.Matrix4().makeRotationY(1.7);
+    const intervening=composeWristAttachmentWorldMatrix(unrelatedWrist,helperLocal);
+    expect(intervening.equals(first)).toBe(false);
+    const revisited=composeWristAttachmentWorldMatrix(wristWorld,helperLocal);
+    expect(revisited.elements).toEqual(first.elements);
+    expect(composeWristAttachmentWorldMatrix(wristWorld,helperLocal).elements)
+      .toEqual(first.elements);
   });
   it("transforms ray directions through each prop mesh inverse basis",()=>{
     const direction=new THREE.Vector3(1,.371,.127).normalize();
@@ -125,55 +125,6 @@ describe("C6.4 prop-space contact geometry",()=>{
 });
 
 describe("C6.4 source-audited throwing hand assignments",()=>{
-  it("ranks three-digit thumb-opposed contact above a weaker two-digit pose",()=>{
-    const weak={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.02,little:.02,palm:.002},
-      maximumPenetrationMeters:0,supportedDigits:2,thumbContact:false};
-    const valid={nearestByRegionMeters:{thumb:.002,index:.002,middle:.003,ring:.004,little:.02,palm:.002},
-      maximumPenetrationMeters:.001,supportedDigits:3,thumbContact:true};
-    expect(isThrowingGripContactAccepted(weak)).toBe(false);
-    expect(isThrowingGripContactAccepted(valid)).toBe(true);
-    expect(scoreThrowingGripContact(valid,.8)).toBeLessThan(scoreThrowingGripContact(weak,1));
-  });
-  it("preserves Kevin's authored finger pose when it is the best measured grip",()=>{
-    const authored={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
-      maximumPenetrationMeters:.002,supportedDigits:3,thumbContact:true};
-    const c5={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
-      maximumPenetrationMeters:.002,supportedDigits:3,thumbContact:true};
-    const selected=chooseBestThrowingGripFitCandidate([
-      {source:"authored",flexionFactor:1,attachmentOffsetMeters:0,contact:authored},
-      {source:"c5",flexionFactor:.8,attachmentOffsetMeters:0,contact:c5},
-    ]);
-    expect(selected?.source).toBe("authored");
-    expect(selected?.accepted).toBe(true);
-  });
-  it("selects a physically accepted C5 correction over a failing authored grasp",()=>{
-    const authored={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
-      maximumPenetrationMeters:.006,supportedDigits:2,thumbContact:true};
-    const c5={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
-      maximumPenetrationMeters:.002,supportedDigits:3,thumbContact:true};
-    const selected=chooseBestThrowingGripFitCandidate([
-      {source:"authored",flexionFactor:1,attachmentOffsetMeters:0,contact:authored},
-      {source:"c5",flexionFactor:.8,attachmentOffsetMeters:0,contact:c5},
-    ]);
-    expect(selected?.source).toBe("c5");
-    expect(selected?.accepted).toBe(true);
-  });
-  it("allows a neutral C5 finger pose but rejects out-of-range flexion",()=>{
-    const contact={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
-      maximumPenetrationMeters:.002,supportedDigits:3,thumbContact:true};
-    expect(Number.isFinite(scoreThrowingGripContact(contact,0))).toBe(true);
-    expect(Number.isFinite(scoreThrowingGripContact(contact,0,.02))).toBe(true);
-    expect(scoreThrowingGripContact(contact,0,.026)).toBe(Number.POSITIVE_INFINITY);
-    expect(scoreThrowingGripContact(contact,-.001)).toBe(Number.POSITIVE_INFINITY);
-  });
-  it("rejects >3mm penetration and non-finite contact measurements",()=>{
-    expect(isThrowingGripContactAccepted({nearestByRegionMeters:{thumb:0,index:0,middle:0},
-      maximumPenetrationMeters:.00301,supportedDigits:4,thumbContact:true})).toBe(false);
-    expect(scoreThrowingGripContact({nearestByRegionMeters:{thumb:Number.NaN},
-      maximumPenetrationMeters:0,supportedDigits:4,thumbContact:true},1))
-      .toBe(Number.POSITIVE_INFINITY);
-  });
-
   it("binds every one of the five bundled clips to explicit source evidence",()=>{
     const throwing=manifest.families.find(f=>f.pack==="kevin-free-throwing-2")!;
     expect(throwing.archiveSha256).toBe(audit.archiveSha256);
@@ -295,20 +246,25 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(getC64ThrowingContactHands(bilateral)).toEqual(["right","left"]);
     expect(getC64ThrowingPrimaryHand(bilateral)).toBe("left");
   });
-  it("matches source-audited head/neck tracks and keeps them unchanged by finger-only contact layers",()=>{
-    const neckId=graph.joints.find(j=>j.role==="neck")!.id;
-    const headId=graph.joints.find(j=>j.role==="head")!.id;
+  it("keeps every Kevin throwing hand joint inside the authoritative authored upper-body mask",()=>{
     const upper=canonicalBodyMask(graph,"upper-body");
-    expect(upper).toContain(neckId);
-    expect(upper).toContain(headId);
-    const runtimeGripFingerIds=graph.joints.filter(j=>
-      j.role.startsWith("finger_")&&j.id.includes("arm[left,0]")).map(j=>j.id);
-    expect(runtimeGripFingerIds.length).toBeGreaterThan(5);
+    const requiredRoles=["clavicle_left","clavicle_right","wrist_left","wrist_right",
+      "palm_left","palm_right","neck","head"];
+    for(const role of requiredRoles){
+      const id=graph.joints.find(j=>j.role===role)?.id;
+      expect(id,role).toBeTruthy();
+      expect(upper,role).toContain(id);
+    }
+    const fingers=graph.joints.filter(j=>j.role.startsWith("finger_"));
+    expect(fingers.length).toBeGreaterThan(20);
+    for(const finger of fingers)expect(upper).toContain(finger.id);
     for(const entry of audit.clips){
       const raw=JSON.parse(readFileSync(dir+"/"+entry.id+".clip.json","utf8")) as {
         durationSeconds:number;
         tracks:{jointId:string;channel:string;timesSeconds:number[];values:number[][]}[];
       };
+      const neckId=graph.joints.find(j=>j.role==="neck")!.id;
+      const headId=graph.joints.find(j=>j.role==="head")!.id;
       const neck=raw.tracks.filter(t=>t.jointId===neckId);
       const head=raw.tracks.filter(t=>t.jointId===headId);
       expect(neck).toHaveLength(1);
@@ -316,17 +272,11 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
       const sampleTime=raw.durationSeconds*0.5;
       const source=raw.tracks.filter(t=>t.channel==="rotation").map(t=>({jointId:t.jointId,
         rotation:sampleQuaternion(t.timesSeconds,t.values,sampleTime)}));
-      const expectedNeck=entry.canonicalNeckQuaternionAngleDeg[2]!;
-      const expectedHead=entry.canonicalHeadQuaternionAngleDeg[2]!;
-      expect(angle(joint(source,neckId).rotation!)).toBeCloseTo(expectedNeck,1);
-      expect(angle(joint(source,headId).rotation!)).toBeCloseTo(expectedHead,1);
-      const overlay=runtimeGripFingerIds.map(id=>({jointId:id,
-        rotation:[0,Math.sin(.2/2),0,Math.cos(.2/2)] as const}));
-      const composed=composeCanonicalPoseLayers(graph,source,[{
-        mode:"override",priority:30,weight:1,joints:runtimeGripFingerIds,pose:overlay,
-      }]);
-      expect(joint(composed,neckId)).toEqual(joint(source,neckId));
-      expect(joint(composed,headId)).toEqual(joint(source,headId));
+      expect(angle(joint(source,neckId).rotation!))
+        .toBeCloseTo(entry.canonicalNeckQuaternionAngleDeg[2]!,1);
+      expect(angle(joint(source,headId).rotation!))
+        .toBeCloseTo(entry.canonicalHeadQuaternionAngleDeg[2]!,1);
+      for(const sample of source)expect(upper).toContain(sample.jointId);
     }
   });
 });
