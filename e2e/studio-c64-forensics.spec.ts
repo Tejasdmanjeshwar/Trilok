@@ -245,12 +245,14 @@ test("C6.4 default live clip transitions preserve finite source skin",async({pag
     ["throwing-boomerang-hold","throwing-ball-hold"],
     ["throwing-ball-hold","throwing-weapon-hold"],
   ] as const:[
-    ["melee-combat-idle-1h","melee-sword-shield-ready"],
-    ["melee-sword-shield-ready","melee-combat-idle-2h"],
+    ["melee-combat-idle-1h","melee-combat-idle-2h"],
     ["melee-combat-idle-2h","melee-weapon-hold-2h"],
+    ["melee-weapon-hold-2h","melee-combat-idle-polearm"],
     ["throwing-spear-hold","throwing-boomerang-hold"],
     ["archer-bow-idle-01","archer-bow-shot-hold"],
   ] as const;
+  const allC64ClipIds=Object.values(groups).flat();
+  expect(transitions.flat().every(id=>allC64ClipIds.includes(id))).toBe(true);
   const rows:Array<{from:string;to:string;elapsedMs:number;observation:Snapshot}>=[];
   // Static/default Studio has no active clip, so playback controls are disabled.
   // Load the first authored source clip before starting the live transition run.
