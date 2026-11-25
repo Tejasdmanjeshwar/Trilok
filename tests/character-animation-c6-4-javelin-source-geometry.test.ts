@@ -54,18 +54,29 @@ sys.stdout.buffer.write(z.read(hits[0]))
       const path:string[]=[];
       for(let node:THREE.Object3D|null=mesh;node;node=node.parent)path.unshift(node.name||node.type);
       meshes.push({name:mesh.name,path:path.join("/"),vertices:position.count,
-        min:min.toArray(),max:max.toArray()});
+        min:min.toArray(),max:max.toArray(),
+        meshLocalMatrix:mesh.matrix.toArray(),
+        meshWorldMatrix:mesh.matrixWorld.toArray(),
+        parentTransforms:(()=>{const chain:unknown[]=[];
+          for(let node:THREE.Object3D|null=mesh;node;node=node.parent)
+            chain.push({name:node.name||node.type,position:node.position.toArray(),
+              quaternion:node.quaternion.toArray(),scale:node.scale.toArray(),
+              matrix:node.matrix.toArray()});
+          return chain;
+        })()});
       for(let i=0;i<position.count;i++){
-        // Inspect mesh-local vertices: the source mesh's longitudinal axis
-        // is local Y. World-space radial distances require an axis line
-        // transformed with this mesh, not the FBX scene root.
+        // Preserve mesh-local coordinates and also compute source-world
+        // vertices after every FBX parent/model transform.
         const p=new THREE.Vector3().fromBufferAttribute(position,i);
-        points.push(p);
+        points.push(p.applyMatrix4(mesh.matrixWorld));
       }
     });
     expect(meshes.length).toBeGreaterThan(0);
     expect(points.length).toBeGreaterThan(0);
-    const projections=points.map(p=>p.dot(axis));
+    const worldAxis=new THREE.Vector3(0,1,0).transformDirection(
+      meshes.length===1?new THREE.Matrix4().fromArray(
+        (scene.getObjectByName("Human_Javelin") as THREE.Mesh).matrixWorld.toArray()):new THREE.Matrix4());
+    const projections=points.map(p=>p.dot(worldAxis));
     const lo=Math.min(...projections),hi=Math.max(...projections);
     const extent=hi-lo;
     const bins=Array.from({length:20},(_,i)=>({i,from:lo+extent*i/20,to:lo+extent*(i+1)/20,
