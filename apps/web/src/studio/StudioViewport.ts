@@ -1010,6 +1010,8 @@ export function createStudioViewport(
       sourceDurationSeconds:privateUpperDuration,actorRootPosition:
         spike.character.root.getWorldPosition(new THREE.Vector3()).toArray(),
       pelvisWorldPosition:pelvis?.toArray()??null,
+      actorRootQuaternion:spike.character.root.getWorldQuaternion(new THREE.Quaternion()).toArray(),
+      actorRootScale:spike.character.root.getWorldScale(new THREE.Vector3()).toArray(),
       sourcePelvisOffsetMeters:[...privateUpperVisualRootOffset],
       landmarks,orientations,c5WholeArmFallback:c64FallbackLastFrame,
       c5WholeArmFallbackCount:c64FallbackFrames,

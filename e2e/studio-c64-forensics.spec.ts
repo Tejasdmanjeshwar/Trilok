@@ -11,6 +11,8 @@ type Snapshot={
   orientations:Record<string,number[]|null>;
   actorRootPosition:number[];
   pelvisWorldPosition:number[]|null;
+  actorRootQuaternion:number[];
+  actorRootScale:number[];
   sourcePelvisOffsetMeters:number[];
   c5WholeArmFallback:boolean;c5WholeArmFallbackCount:number;
   throwingProp:null|{
@@ -99,7 +101,7 @@ async function studio(page:Page,morph:Morph):Promise<void>{
 }
 function numericFailure(sample:Snapshot):string|null{
   const numbers=[...sample.actorRootPosition,...(sample.pelvisWorldPosition??[]),
-    ...sample.sourcePelvisOffsetMeters,
+    ...sample.actorRootQuaternion,...sample.actorRootScale,...sample.sourcePelvisOffsetMeters,
     ...Object.values(sample.landmarks).flatMap(v=>v??[]),
     ...Object.values(sample.orientations).flatMap(v=>v??[])];
   return numbers.every(Number.isFinite)?null:"non-finite canonical transform";
@@ -188,8 +190,14 @@ for(const morph of morphologies){
             if(observation.pelvisWorldPosition&&first.pelvisWorldPosition){
               const actual=observation.pelvisWorldPosition.map((value,i)=>
                 value-first.pelvisWorldPosition![i]!);
-              const expected=observation.sourcePelvisOffsetMeters.map((value,i)=>
+              const localOffset=observation.sourcePelvisOffsetMeters.map((value,i)=>
                 value-first.sourcePelvisOffsetMeters[i]!);
+              const [x,y,z]=localOffset;
+              const [qx,qy,qz,qw]=first.actorRootQuaternion;
+              const tx=2*(qy*z-qz*y),ty=2*(qz*x-qx*z),tz=2*(qx*y-qy*x);
+              const rotated=[x+qw*tx+(qy*tz-qz*ty),
+                y+qw*ty+(qz*tx-qx*tz),z+qw*tz+(qx*ty-qy*tx)];
+              const expected=rotated.map((value,i)=>value*first.actorRootScale[i]!);
               const error=Math.hypot(...actual.map((value,i)=>value-expected[i]!));
               if(error>.001)issues.push("t="+fraction+
                 " visual pelvis offset residual "+(error*1000).toFixed(2)+"mm (>1mm)");
