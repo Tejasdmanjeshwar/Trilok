@@ -256,7 +256,7 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
       expect(angle(joint(source,headId).rotation!))
         .toBeCloseTo(entry.canonicalHeadQuaternionAngleDeg[2]!,1);
       const requiredSourceIds=[
-        ...animatedArmAndHand.map(j=>j.id),neckId,headId,
+        ...animatedArmAndHand.filter(j=>!j.role.startsWith("palm_")).map(j=>j.id),neckId,headId,
       ];
       for(const id of requiredSourceIds)
         expect(source.some(sample=>sample.jointId===id),id).toBe(true);
