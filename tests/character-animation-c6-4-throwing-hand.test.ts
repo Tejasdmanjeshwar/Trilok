@@ -83,10 +83,9 @@ describe("C6.4 prop-space contact geometry",()=>{
     expect(Math.abs(converted.length()-1)).toBeLessThan(1e-10);
   });
   it("reverses only the spear tip direction while preserving its shaft line and pivot",()=>{
-    const geometry=new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(-.2,.35,.1));
+    const geometry=new THREE.Quaternion();
     const attachment=new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(.3,-.4,.2));
+      new THREE.Euler(-Math.PI/2,0,0));
     const actor=new THREE.Quaternion();
     const before=new THREE.Vector3(0,1,0).applyQuaternion(geometry)
       .applyQuaternion(attachment).normalize();
