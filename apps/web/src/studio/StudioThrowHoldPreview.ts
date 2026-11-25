@@ -60,6 +60,16 @@ export function retargetAttachmentGeometryRotation(
   return sourceToTarget.clone().normalize()
     .multiply(sourcePropLocalRotation).normalize();
 }
+/** Compose the source-calibrated helper under the animated wrist.
+ * This is the sole world transform for a Kevin-authored throwing prop. */
+export function composeWristAttachmentWorldMatrix(
+  wristWorld:THREE.Matrix4,
+  helperLocal:THREE.Matrix4,
+  target=new THREE.Matrix4(),
+):THREE.Matrix4{
+  return target.multiplyMatrices(wristWorld,helperLocal);
+}
+
 /** Presentation-only prop attached to the EXISTING C1 primary hand socket.
  * Its geometry is authored by Trilok; no Kevin FBX/mesh is copied here.
  * A throwing release, trajectory or gameplay hit is NEVER created in C6.4.
@@ -237,7 +247,7 @@ export class StudioThrowHoldPreview {
   update():void{
     this.model.human.spike.character.root.updateWorldMatrix(true,true);
     this.object.matrixAutoUpdate=false;
-    this.object.matrix.multiplyMatrices(this.wrist.matrixWorld,this.helperLocal);
+    composeWristAttachmentWorldMatrix(this.wrist.matrixWorld,this.helperLocal,this.object.matrix);
     this.object.matrixWorldNeedsUpdate=true;
   }
   /** Measure rendered prop triangles against the posed MakeHuman hand.
