@@ -1022,3 +1022,30 @@ commit before the matching regression-fixture update had landed, so its unit
 failure is stale and does not test the current branch tree. A fresh exact-head
 Verify and Chromium run are required; no screenshot from that stale run is
 accepted as evidence.
+
+
+## 2026-11-25 spearhead direction — rendered owner-review evidence
+
+The exact-head default-morphology desktop Chromium run for branch head
+`7bbd4e273b2cde6115ebb87592f4843cd81b958b` captured the spear hold at start,
+midpoint and end from front, side and three-quarter views. The first framing
+attempt applied camera zoom before selecting each view preset, which reset the
+zoom; the follow-up capture now applies the review-only zoom after each view
+preset so the complete spear silhouette is visible.
+
+The fresh side and three-quarter captures show the spear point at the distal
+left end, in the direction of Kevin's extended throwing arm. **Spearhead
+direction is visually corrected in the default throwing hold.** This is a
+presentation-only correction; it does not alter gameplay or release behavior.
+
+Evidence artifact: [C6.4 throwing Chromium run
+45598236145](https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/45598236145),
+artifact `15014537127`. The source screenshot files are
+`default--throwing-spear-hold--0--side.jpg` and
+`default--throwing-spear-hold--0--three-quarter.jpg`.
+
+The overall throwing contact test remains failed for separate grip/contact
+reasons: spear one supported digit; weapon 5.3 mm penetration and no thumb
+patch; boomerang 7.5 mm penetration; ball 16.6 mm penetration. Browser errors:
+none. Those contact failures do not negate the observed spearhead direction,
+and grip correction is tracked separately from this visual direction fix.
