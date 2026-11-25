@@ -73,10 +73,16 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
       expect(clip.id).toBe(id);
       expect(clip.source.creator).toBe("kevin-iglesias");
       expect(clip.source.sha256).toBe(record.sourceSha256);
-      expect(clip.rootMotion).toBe("locked");
-      expect(clip.tracks.every((t:{channel:string})=>
-        t.channel==="rotation")).toBe(true);
-      expect(clip.tracks).toHaveLength(49);
+      // Authored B-hips pose shifts are kept as ONE bounded visual-only
+      // pelvis translation track; the actor/world root is never moved.
+      expect(["locked","visual_only"]).toContain(clip.rootMotion);
+      const rotations=clip.tracks.filter((t:{channel:string})=>t.channel==="rotation");
+      const translations=clip.tracks.filter((t:{channel:string})=>t.channel==="translation");
+      expect(rotations).toHaveLength(49);
+      expect(translations).toHaveLength(clip.rootMotion==="visual_only"?1:0);
+      for(const track of translations)
+        expect(track.jointId).toBe(clip.rig.rootJointId);
+      expect(clip.tracks).toHaveLength(49+translations.length);
       expect(clip.tracks.every((t:{values:unknown[]})=>
         t.values.length===record.keyCount)).toBe(true);
     }
