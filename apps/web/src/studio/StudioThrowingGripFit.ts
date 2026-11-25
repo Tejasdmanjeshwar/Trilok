@@ -34,3 +34,33 @@ export function isThrowingGripContactAccepted(
     contact.thumbContact &&
     Object.values(contact.nearestByRegionMeters).every(Number.isFinite);
 }
+
+export type ThrowingGripFitCandidate = Readonly<{
+  source: "authored" | "c5";
+  flexionFactor: number;
+  contact: ThrowingGripContactMetrics;
+}>;
+
+export type SelectedThrowingGripFitCandidate = ThrowingGripFitCandidate &
+  Readonly<{ accepted: boolean; cost: number }>;
+
+/** Select the best measured grip without discarding Kevin's authored fingers.
+ * The source-authored pose is supplied first and wins exact ties; a C5
+ * finger-only correction is selected only when its measured contact is better.
+ */
+export function chooseBestThrowingGripFitCandidate(
+  candidates: readonly ThrowingGripFitCandidate[],
+): SelectedThrowingGripFitCandidate | undefined {
+  let best: SelectedThrowingGripFitCandidate | undefined;
+  for (const candidate of candidates) {
+    const accepted = isThrowingGripContactAccepted(candidate.contact);
+    const cost = scoreThrowingGripContact(candidate.contact,
+      candidate.flexionFactor);
+    if (!Number.isFinite(cost)) continue;
+    if (!best || (accepted && !best.accepted) ||
+        (accepted === best.accepted && cost < best.cost)) {
+      best = Object.freeze({ ...candidate, accepted, cost });
+    }
+  }
+  return best;
+}
