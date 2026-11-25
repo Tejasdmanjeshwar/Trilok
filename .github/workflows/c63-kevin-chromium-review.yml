@@ -1,11 +1,14 @@
 name: C6.3 Kevin rendered Chromium review
-# Explicitly manual rendered inspection. Never consume browser CI on each PR.
+# Manual by default; the Kevin audit PR opts into the exact Chromium review suite.
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
   chromium-review:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.ref == 'feat/kevin-retarget-audit-instrumentation'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -32,9 +35,17 @@ jobs:
       - name: Install Chromium software renderer
         run: pnpm exec playwright install --with-deps chromium
       - name: Test source-backed Kevin and approved UAL1 skinned playback
-        run: pnpm exec playwright test e2e/studio-animation-c6-3-integrated.spec.ts e2e/studio-animation-c6-2.spec.ts --project=desktop-chromium
+        run: pnpm exec playwright test e2e/studio-animation-c6-3-integrated.spec.ts e2e/studio-animation-c6-2.spec.ts --project=desktop-chromium --output=test-results/.playwright-c6-3
       - name: Render approved Kevin 2D locomotion in desktop and touch Chromium
-        run: pnpm exec playwright test e2e/studio-animation-c6-3-locomotion-preview.spec.ts --project=desktop-chromium --project=touch-chromium
+        run: pnpm exec playwright test e2e/studio-animation-c6-3-locomotion-preview.spec.ts --project=desktop-chromium --project=touch-chromium --output=test-results/.playwright-locomotion
+      - name: Render source-backed throwing prop attachment in desktop Chromium
+        run: pnpm exec playwright test e2e/studio-throwing-prop-attachment.spec.ts --project=desktop-chromium --output=test-results/.playwright-throwing-prop
+      - name: Verify retained 3D, morphology and locomotion screenshots
+        run: |
+          test "$(find test-results/studio-c6-3 -type f -name '*.jpg' | wc -l)" -ge 42
+          test "$(find test-results/studio-c6-2 -type f -name '*.png' | wc -l)" -ge 27
+          test "$(find test-results/studio-c6-3-locomotion -type f -name '*.jpg' | wc -l)" -eq 40
+          test "$(find test-results/studio-throwing-prop -type f -name '*.png' | wc -l)" -ge 1
       - name: Archive actual skin screenshots and failure traces
         if: always()
         uses: actions/upload-artifact@v4
@@ -44,6 +55,7 @@ jobs:
             test-results/studio-c6-3/
             test-results/studio-c6-3-locomotion/
             test-results/studio-c6-2/
+            test-results/studio-throwing-prop/
             test-results/**/trace.zip
           if-no-files-found: warn
           retention-days: 14

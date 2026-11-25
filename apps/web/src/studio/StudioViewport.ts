@@ -21,6 +21,8 @@ import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
 import {getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand,
   type C64ThrowingHandAssignment} from "./StudioThrowingHand";
+import {StudioPropAttachmentPreview,createThrowingSpearDiagnosticProxy} from "./StudioPropAttachmentPreview";
+import kevinThrowingAttachmentProfile from "../../../../assets/animations/studio-v1/kevin/throwing/prop-attachments.v1.json";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
   type ArcheryState} from "./StudioArchery";
 import {type BowProfile} from "./StudioBowGeometry";
@@ -37,7 +39,7 @@ import {canonicalBodyMask,createAnimationSampler,
   type AnimationSampler} from "@trilok/character-core";
 import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
   from "./StudioPrivateC64Reference";
-import type {TravelDirection} from "@trilok/character-core";
+import {validatePropAttachmentProfile,type TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {blendStudioVisualRootPose,withStudioVisualRootPose} from "./StudioVisualRootPose";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
@@ -249,7 +251,7 @@ export function createStudioViewport(
   let archeryDraw=1;
   let bowWorker:StudioArcheryWorkerClient|undefined;
   let currentRecipe:StudioRecipeV1=initialStudioRecipe();
-  let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|undefined;
+  let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|StudioPropAttachmentPreview|undefined;
   let shield:StudioShieldPreview|undefined;
   let throwingProp:StudioThrowHoldPreview|undefined;
   let throwingHandAssignment:C64ThrowingHandAssignment|undefined;
@@ -667,6 +669,14 @@ export function createStudioViewport(
         const next=new StudioTwoHandPreview(active,twoHandKind(equipment),
           primaryHand(equipment)!,solved);
         scene.add(next.object);sword=next;
+      }else if(equipment==="throwing-right"){
+        validatePropAttachmentProfile(kevinThrowingAttachmentProfile,
+          active.human.spike.graph,kevinThrowingAttachmentProfile.targetRigSha256);
+        const next=new StudioPropAttachmentPreview(active,
+          kevinThrowingAttachmentProfile,
+          "kevin-throw-spear-right",createThrowingSpearDiagnosticProxy(),
+          {disposePropObject:true});
+        sword=next;
       }else if(isSwordShieldEquipment(equipment)){
         const swordHand=equipment.endsWith("right")?"right":"left";
         if(!posePreview?.shieldPoseResult?.reachable)
@@ -778,7 +788,7 @@ export function createStudioViewport(
     else stopAnimation();
     if(!["none","left","right","longsword-left","longsword-right",
       "staff-left","staff-right","sword-shield-left","sword-shield-right",
-      "bow-left","bow-right"].includes(hand))throw new Error("Unknown equipment choice");
+      "bow-left","bow-right","throwing-right"].includes(hand))throw new Error("Unknown equipment choice");
     cancelBowWorker();
     equipment=hand;
     // Explicit equipment selection must reveal the actual C5 grip, even

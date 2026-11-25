@@ -5,7 +5,7 @@ import {HumanPoseCorrectives} from "../characters/geometry/HumanPoseCorrectives"
 import {coordinateFacialJawPose} from "../characters/geometry/MakeHumanFacialTargets";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {calibrateGripSpreads,swordGripTargets,type GripSpreads} from "./StudioWeaponGrip";
-import {isTwoHandEquipment,primaryHand,twoHandKind,solveTwoHandIK,type EquipmentChoice,
+import {isTwoHandEquipment,primaryHand,twoHandKind,solveTwoHandIK,type EquipmentChoice,type HandSide,
   type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {STUDIO_POSES,type StudioPose} from "./StudioInspection";
 import {solveArcheryPose,isBowEquipment,type ArcheryPoseResult,
@@ -68,11 +68,12 @@ export class StudioPosePreview {
   }
   get twoHandResult():TwoHandIKResult|undefined{return this.result;}
   setGrip(hand:EquipmentChoice):void{
-    if(hand!==this.grip){
+    const canonicalHand=hand==="throwing-right"?"left":hand;
+    if(canonicalHand!==this.grip){
       this.archeryGuide=undefined;
       this.archeryEndpointsAttempted=undefined;
     }
-    this.grip=hand;
+    this.grip=canonicalHand;
     this.setPose(this.current);
   }
   constructor(private readonly model:StudioHumanModel,
@@ -162,13 +163,14 @@ export class StudioPosePreview {
     const commands=resolveAnatomicalPose(anatomicalPoseById(id),
       human.spike.graph,this.fk);
     const dual=isSwordShieldEquipment(this.grip);
+    const singleHand:HandSide=this.grip==="right"?"right":"left";
     const grip=this.grip==="none"||isTwoHandEquipment(this.grip)||isBowEquipment(this.grip)?[]:
       isSwordShieldEquipment(this.grip)?(()=>{
         const swordSide=this.grip.endsWith("right")?"right":"left";
         const offhand=shieldHand(swordSide);
         return [...swordGripTargets(human.spike.graph,swordSide,this.spreads[swordSide]),
           ...swordGripTargets(human.spike.graph,offhand,this.spreads[offhand])];
-      })():swordGripTargets(human.spike.graph,this.grip,this.spreads[this.grip]);
+      })():swordGripTargets(human.spike.graph,singleHand,this.spreads[singleHand]);
     const covered=new Set(grip.map(c=>c.jointId+"/"+c.motion));
     const composed=[...commands.filter(c=>!covered.has(c.jointId+"/"+c.motion)),...grip];
     const jaw=human.spike.graph.joints.find(j=>j.role==="jaw")?.id;

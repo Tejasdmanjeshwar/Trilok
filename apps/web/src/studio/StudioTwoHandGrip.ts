@@ -12,11 +12,12 @@ export type TwoHandWeapon="longsword"|"staff";
 export type TwoHandEquipment =
   "longsword-right"|"longsword-left"|"staff-right"|"staff-left";
 export type EquipmentChoice="none"|"left"|"right"|TwoHandEquipment|
-  "sword-shield-right"|"sword-shield-left"|"bow-right"|"bow-left";
+  "sword-shield-right"|"sword-shield-left"|"bow-right"|"bow-left"|"throwing-right";
 export const isTwoHandEquipment=(value:EquipmentChoice):
   value is TwoHandEquipment=>value.startsWith("longsword-")||value.startsWith("staff-");
 export function primaryHand(mode:EquipmentChoice):HandSide|undefined{
   if(mode==="none")return undefined;
+  if(mode==="throwing-right")return "left";
   return mode.endsWith("right")?"right":"left";
 }
 export function twoHandKind(mode:TwoHandEquipment):TwoHandWeapon{
