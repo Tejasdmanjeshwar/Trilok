@@ -479,7 +479,13 @@ export function createStudioViewport(
     }
     const preset=availablePrivateC64HoldingPresets.find(p=>p[0]===id);
     if(!preset||!active)throw new Error("Bundled Kevin combat animation is unavailable");
-    if(privateUpperClipId===id&&privateUpperSampler)return;
+    if(privateUpperClipId===id&&privateUpperSampler){
+      // Equipment changes can deliberately select the contact-safe C5 mode
+      // without replacing the retained Kevin sampler. Re-selecting that same
+      // source clip must restore authored mode instead of silently no-oping.
+      if(upperMode!=="authored")setUpperBodyMode("authored");
+      return;
+    }
     const previous=privateUpperSampler?.sample(Math.max(0,
       Math.min(privateUpperDuration,privateUpperSeconds)));
     const clip=loadPrivateC64HoldingClip(id,active.human.spike.graph);
