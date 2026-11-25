@@ -10,6 +10,8 @@ type Snapshot={
   landmarks:Record<string,number[]|null>;
   orientations:Record<string,number[]|null>;
   actorRootPosition:number[];
+  pelvisWorldPosition:number[]|null;
+  sourcePelvisOffsetMeters:number[];
   c5WholeArmFallback:boolean;c5WholeArmFallbackCount:number;
   throwingProp:null|{
     originWorldMeters:number[]|null;localLongitudinalAxisWorld:number[]|null;
@@ -96,7 +98,8 @@ async function studio(page:Page,morph:Morph):Promise<void>{
   await page.locator('[data-section="pose"]').click();
 }
 function numericFailure(sample:Snapshot):string|null{
-  const numbers=[...sample.actorRootPosition,
+  const numbers=[...sample.actorRootPosition,...(sample.pelvisWorldPosition??[]),
+    ...sample.sourcePelvisOffsetMeters,
     ...Object.values(sample.landmarks).flatMap(v=>v??[]),
     ...Object.values(sample.orientations).flatMap(v=>v??[])];
   return numbers.every(Number.isFinite)?null:"non-finite canonical transform";
@@ -105,6 +108,8 @@ function failures(sample:Snapshot,clip:string):string[]{
   const issues:string[]=[];
   const numeric=numericFailure(sample);
   if(numeric)issues.push(numeric);
+  if(!sample.pelvisWorldPosition||sample.sourcePelvisOffsetMeters.length!==3)
+    issues.push("missing source/target pelvis translation evidence");
   if(clip.startsWith("throwing-")&&clip!=="throwing-combat-idle"&&!sample.throwingProp)
     issues.push("missing visible throwing prop");
   if(sample.throwingProp){
@@ -180,6 +185,15 @@ for(const morph of morphologies){
             if(observation.actorRootPosition.some((value,i)=>
               Math.abs(value-first.actorRootPosition[i]!)>1e-4))
               issues.push("t="+fraction+" actor-root drift exceeds locked 0.1mm");
+            if(observation.pelvisWorldPosition&&first.pelvisWorldPosition){
+              const actual=observation.pelvisWorldPosition.map((value,i)=>
+                value-first.pelvisWorldPosition![i]!);
+              const expected=observation.sourcePelvisOffsetMeters.map((value,i)=>
+                value-first.sourcePelvisOffsetMeters[i]!);
+              const error=Math.hypot(...actual.map((value,i)=>value-expected[i]!));
+              if(error>.001)issues.push("t="+fraction+
+                " visual pelvis offset residual "+(error*1000).toFixed(2)+"mm (>1mm)");
+            }
             for(const problem of failures(observation,clip))
               issues.push("t="+fraction+" "+problem);
             if(fraction===0||fraction===.5||fraction===1){
