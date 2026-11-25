@@ -13,6 +13,8 @@ on:
       - 'docs/kevin-retargeting-source-vs-target-audit.md'
       - 'apps/web/src/studio/**'
       - 'tests/character-animation-c6-4-*.test.*'
+      - 'tests/kevin-source-target-residuals.test.mjs'
+      - 'scripts/lib/kevin-source-target-residuals.mjs'
       - 'packages/character-core/**'
       - 'pnpm-lock.yaml'
       - 'package.json'
@@ -171,7 +173,7 @@ jobs:
       - name: TypeScript and focused retarget regression
         run: |
           pnpm typecheck
-          pnpm exec vitest run tests/character-animation-c6-4-retarget-forensics.test.ts tests/character-animation-c6-4-throwing-hand.test.ts tests/character-animation-c6-4-fbx-unit-scale.test.mjs tests/character-animation-c6-4-visual-pelvis-runtime.test.ts tests/studio-visual-root-pose-blend.test.ts --pool=threads --maxWorkers=1
+          pnpm exec vitest run tests/character-animation-c6-4-retarget-forensics.test.ts tests/character-animation-c6-4-throwing-hand.test.ts tests/character-animation-c6-4-fbx-unit-scale.test.mjs tests/character-animation-c6-4-visual-pelvis-runtime.test.ts tests/studio-visual-root-pose-blend.test.ts tests/kevin-source-target-residuals.test.mjs --pool=threads --maxWorkers=1
       - name: Build the freshly rebaked runtime assets
         if: github.event_name != 'workflow_dispatch' || inputs.rendered_matrix
         run: |
