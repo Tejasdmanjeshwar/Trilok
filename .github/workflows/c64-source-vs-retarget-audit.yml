@@ -1,46 +1,6 @@
 name: C6.4 Full Source vs Retarget Audit — Runtime Integration
 
 on:
-  push:
-    branches:
-      - audit/c64-source-vs-retarget-runner
-    paths:
-      - '.github/workflows/c64-source-vs-retarget-audit.yml'
-      - 'scripts/bake-c64-kevin.mjs'
-      - 'scripts/audit-kevin-full-source-inventory.mjs'
-      - 'scripts/lib/kevin-fbx-source.mjs'
-      - 'scripts/lib/kevin-fbx7300-sanitize.mjs'
-      - 'scripts/lib/kevin-source-target-residuals.mjs'
-      - 'tests/kevin-source-target-residuals.test.mjs'
-      - 'assets/animations/sources/**'
-      - 'assets/animations/studio-v1/kevin/c64/**'
-      - 'e2e/studio-c64-forensics.spec.ts'
-      - 'docs/kevin-retargeting-source-vs-target-audit.md'
-      - 'apps/web/src/studio/**'
-      - 'tests/character-animation-c6-4-*.test.*'
-      - 'tests/kevin-source-target-residuals.test.mjs'
-      - 'scripts/lib/kevin-source-target-residuals.mjs'
-      - 'packages/character-core/**'
-      - 'pnpm-lock.yaml'
-      - 'package.json'
-  pull_request:
-    branches:
-      - main
-    paths:
-      - '.github/workflows/c64-source-vs-retarget-audit.yml'
-      - 'scripts/bake-c64-kevin.mjs'
-      - 'scripts/audit-kevin-full-source-inventory.mjs'
-      - 'scripts/lib/kevin-fbx-source.mjs'
-      - 'scripts/lib/kevin-fbx7300-sanitize.mjs'
-      - 'scripts/lib/kevin-source-target-residuals.mjs'
-      - 'tests/kevin-source-target-residuals.test.mjs'
-      - 'assets/animations/sources/**'
-      - 'assets/animations/studio-v1/kevin/c64/**'
-      - 'e2e/studio-c64-forensics.spec.ts'
-      - 'apps/web/src/studio/**'
-      - 'packages/character-core/**'
-      - 'pnpm-lock.yaml'
-      - 'package.json'
   workflow_dispatch:
     inputs:
       full_morphology:
@@ -56,8 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Keep only the newest audit for a branch. Push and pull_request events for
-  # the same head share one group, and newer fixes supersede obsolete matrices.
+  # Manual SHA-pinned source audits avoid consuming hosted runners on every subphase commit.
   group: c64-source-retarget-audit-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
