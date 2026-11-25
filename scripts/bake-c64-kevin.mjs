@@ -287,9 +287,18 @@ try {
           });
           const chain=[];
           for(let node=sourcePelvis;node;node=node.parent){
-            if(node.isBone)chain.push({name:originalKevinBoneName(node),local:node.position.toArray()});
+            if(node.isBone)chain.push({name:originalKevinBoneName(node),local:node.position.toArray(),
+              scale:node.scale.toArray(),world:pos(node)});
           }
-          throw new Error(`C6.4 pelvis offset rejected: clip=${input.info.id}; maxDistanceMeters=${peak.distanceMeters}; maxComponent=${JSON.stringify(peakComponent)}; sampleCount=${samples.length}; localRest=${JSON.stringify(sourcePelvis.position.toArray())}; hipsTracks=${JSON.stringify(hipsTracks)}; boneParentChain=${JSON.stringify(chain)}; cause=${error.message}`);
+          const rootTracks=input.animation.tracks.filter(t=>/B-root/i.test(t.name)).map(t=>{
+            const values=Array.from(t.values),stride=t.getValueSize(),ranges=[];
+            for(let axis=0;axis<stride;axis++){
+              const channel=values.filter((_,i)=>i%stride===axis);
+              ranges.push({min:Math.min(...channel),max:Math.max(...channel)});
+            }
+            return {name:t.name,times:Array.from(t.times),ranges};
+          });
+          throw new Error(`C6.4 pelvis offset rejected: clip=${input.info.id}; maxDistanceMeters=${peak.distanceMeters}; maxComponent=${JSON.stringify(peakComponent)}; sampleCount=${samples.length}; localRest=${JSON.stringify(sourcePelvis.position.toArray())}; hipsTracks=${JSON.stringify(hipsTracks)}; boneParentChain=${JSON.stringify(chain)}; rootTracks=${JSON.stringify(rootTracks)}; cause=${error.message}`);
         }
         const tracks=mappings.map(m=>{
           const values=samples.get(m.targetId);
