@@ -10,6 +10,7 @@ on:
       - 'assets/animations/sources/**'
       - 'assets/animations/studio-v1/kevin/c64/**'
       - 'e2e/studio-c64-forensics.spec.ts'
+      - 'docs/kevin-retargeting-source-vs-target-audit.md'
       - 'apps/web/src/studio/**'
       - 'tests/character-animation-c6-4-*.test.*'
       - 'packages/character-core/**'
