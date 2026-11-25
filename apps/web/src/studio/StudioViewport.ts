@@ -40,7 +40,7 @@ import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
   from "./StudioPrivateC64Reference";
 import type {TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
-import {blendStudioVisualRootPose} from "./StudioVisualRootPose";
+import {blendStudioVisualRootPose,withStudioVisualRootOffset} from "./StudioVisualRootPose";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
 
@@ -237,6 +237,7 @@ export function createStudioViewport(
   let privateUpperSampler:AnimationSampler|undefined;
   let privateUpperDuration=1;
   let privateUpperSeconds=0;
+  let privateUpperVisualRootOffset:readonly [number,number,number]=[0,0,0];
   let lastPrivateFrameMs:number|undefined;
   // Blend source-local C1 rotations rather than snapping on authored clip
   // changes. Never blend corrected C5 skin poses from a previous frame.
@@ -329,7 +330,14 @@ export function createStudioViewport(
    * The failed and accepted branches both start from this frame's samples. */
   function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
     if(!posePreview||!active)return;
-    posePreview.applyAnimationSamples(samples);
+    // The canonical upper-body compositor intentionally rejects root tracks.
+    // Apply the independently sampled Kevin pelvis offset only after layer
+    // composition, to the preview FK pelvis bone—not the gameplay actor root.
+    const poseSamples=upperMode==="authored"&&privateUpperSampler
+      ?withStudioVisualRootOffset(active.human.spike.graph,samples,
+        privateUpperVisualRootOffset)
+      :samples;
+    posePreview.applyAnimationSamples(poseSamples);
     if(upperMode!=="authored"||!privateUpperSampler||
       equipment==="none"||capturedUpper.length===0)return;
     let fallback=false;
@@ -349,7 +357,7 @@ export function createStudioViewport(
     c64FallbackFrames++;
     const arms=canonicalBodyMask(active.human.spike.graph,"both-arms");
     const corrected=composeCanonicalPoseLayers(active.human.spike.graph,
-      samples,[{mode:"override",priority:100,weight:1,joints:arms,
+      poseSamples,[{mode:"override",priority:100,weight:1,joints:arms,
         pose:capturedUpper.filter(j=>arms.includes(j.jointId))}]);
     posePreview.applyAnimationSamples(corrected);
     if(sword instanceof StudioTwoHandPreview)sword.useC5Fallback();
@@ -372,6 +380,10 @@ export function createStudioViewport(
           source,eased);
         if(progress===1)upperClipTransition=undefined;
       }
+      const rootId=graph.joints.find(j=>j.parentId===null)?.id;
+      const rootOffset=rootId&&source.find(j=>j.jointId===rootId)?.translation;
+      privateUpperVisualRootOffset=rootOffset
+        ?[rootOffset[0],rootOffset[1],rootOffset[2]]:[0,0,0];
       layers.push({mode:"override",priority:10,weight:visibleUpperWeight,
         joints:mask,pose:source.filter(p=>mask.includes(p.jointId))});
       // Kevin drives the throwing shoulder, elbow, wrist and hand trajectory.
@@ -415,6 +427,7 @@ export function createStudioViewport(
         }
       }
     }else if(enabled){
+      privateUpperVisualRootOffset=[0,0,0];
       if(upperMode==="equipment"&&equipment!=="none"){
         const torso=canonicalBodyMask(graph,"torso");
         const arms=canonicalBodyMask(graph,"both-arms");
@@ -475,6 +488,7 @@ export function createStudioViewport(
       throwingFingerContact=[];
       upperClipTransition=undefined;
       privateUpperSeconds=0;lastPrivateFrameMs=undefined;
+      privateUpperVisualRootOffset=[0,0,0];
       if(upperMode==="authored")setUpperBodyMode("equipment");
       return;
     }
