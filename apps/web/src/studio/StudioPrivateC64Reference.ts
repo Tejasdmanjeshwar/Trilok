@@ -61,6 +61,22 @@ export const C64_PRESET_SOURCE:Readonly<Record<string,string>>=Object.freeze({
 export const resolveC64PresetClip=(presetId:string):string=>
   C64_PRESET_SOURCE[presetId]??presetId;
 const permittedIds=new Set<string>(C64_HOLDING_PRESETS.map(p=>resolveC64PresetClip(p[0])));
+/** Kevin's pelvis track is a presentation-only offset on the Studio
+ * character's visual root. The gameplay actor/root remains simulation-owned.
+ * Rotation pose layers never include this channel; the base sampled pose does.
+ */
+export function validateC64VisualRootTranslation(clip:AnimationClipV1):void {
+  const translations=clip.tracks.filter(t=>t.channel==="translation");
+  if(clip.rootMotion==="locked"&&translations.length!==0)
+    throw Error("Locked Kevin clip contains root translation");
+  if(clip.rootMotion==="visual_only"&&translations.length!==1)
+    throw Error("Visual-only Kevin clip requires exactly one root translation track");
+  for(const track of translations){
+    if(track.jointId!==clip.rig.rootJointId||
+      track.values.some(value=>Math.hypot(...value)>.25+1e-8))
+      throw Error("Kevin visual pelvis translation exceeds the 25 cm presentation bound");
+  }
+}
 function validatedC64Clip(clip:AnimationClipV1,graph:AnatomicalGraphV1):
   AnimationClipV1 {
   if(!permittedIds.has(clip.id)||clip.source.kind!=="external"||
@@ -71,8 +87,7 @@ function validatedC64Clip(clip:AnimationClipV1,graph:AnatomicalGraphV1):
     throw Error("Unrecognized Kevin C6.4 clip provenance");
   validateAnimationClip(clip,graph);
   createAnimationSampler(clip,graph);
-  if(clip.rootMotion!=="locked"||clip.tracks.some(t=>t.channel==="translation"))
-    throw Error("Kevin upper-body clip attempted root displacement");
+  validateC64VisualRootTranslation(clip);
   return clip;
 }
 /** All 23 gameplay-authored Kevin clips are included at build time.
