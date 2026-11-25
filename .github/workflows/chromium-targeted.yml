@@ -6,8 +6,8 @@ name: Chromium targeted quick check
 # not an acceptance gate.
 #
 # Full 23-clip x 4-body-type matrix: run this workflow manually with
-# "full matrix" ticked, or push a PR head commit whose message contains
-# [chromium-full].
+# "full matrix" ticked, or push a PR head commit whose SUBJECT line contains
+# [chromium-full] (the commit body is ignored).
 on:
   pull_request:
     branches: [main]
@@ -57,8 +57,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          message="$(git log -1 --format=%B "$HEAD_SHA" 2>/dev/null || true)"
-          if [[ "$DISPATCH_FULL" == "true" || "$message" == *"[chromium-full]"* ]]; then
+          subject="$(git log -1 --format=%s "$HEAD_SHA" 2>/dev/null || true)"
+          if [[ "$DISPATCH_FULL" == "true" || "$subject" == *"[chromium-full]"* ]]; then
             echo "mode=full" >> "$GITHUB_OUTPUT"
             echo "C64_FORENSICS_FULL=1" >> "$GITHUB_ENV"
           else
