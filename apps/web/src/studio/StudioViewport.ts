@@ -539,6 +539,7 @@ export function createStudioViewport(
       privateUpperSeconds=0;lastPrivateFrameMs=undefined;
       privateUpperVisualRootOffset=[0,0,0];
       if(upperMode==="authored")setUpperBodyMode("equipment");
+      if(equipment==="none")refreshSword();
       return;
     }
     const preset=availablePrivateC64HoldingPresets.find(p=>p[0]===id);
@@ -554,7 +555,7 @@ export function createStudioViewport(
         try{applyUpperBodyLayers();}
         catch(error){upperMode=previousMode;throw error;}
       }
-      if(equipment==="none"&&throwingHandAssignment)refreshSword();
+      if(equipment==="none")refreshSword();
       fitThrowingGrip();
       return;
     }
@@ -599,7 +600,7 @@ export function createStudioViewport(
       sword.calibrateSourceAuthoredContact();
       applyUpperBodyLayers();
     }
-    if(equipment==="none"&&handAssignment)refreshSword();
+    if(equipment==="none")refreshSword();
     fitThrowingGrip();
   }
   function setUpperBodyWeight(weight:number):void {
