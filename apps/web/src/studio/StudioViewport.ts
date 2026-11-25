@@ -674,6 +674,7 @@ export function createStudioViewport(
     sword?.dispose();sword=undefined;
     shield?.dispose();shield=undefined;
     throwingProp?.dispose();throwingProp=undefined;
+    throwingGripFitCandidates=[];
   }
   function refreshSword():void{
     clearSword();
