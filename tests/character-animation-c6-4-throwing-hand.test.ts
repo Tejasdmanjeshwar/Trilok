@@ -5,7 +5,7 @@ import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
 import {chooseBestThrowingGripFitCandidate,scoreThrowingGripContact,isThrowingGripContactAccepted} from
   "../apps/web/src/studio/StudioThrowingGripFit";
-import {contactDistanceInObjectSpace,retargetAttachmentGeometryRotation,
+import {contactDistanceInObjectSpace,orientPropTipTowardActorForward,retargetAttachmentGeometryRotation,
   retargetAttachmentLocalRotation,transformContactRayDirection} from
   "../apps/web/src/studio/StudioThrowHoldPreview";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
@@ -81,6 +81,24 @@ describe("C6.4 prop-space contact geometry",()=>{
     expect(converted.angleTo(sourceToTarget.clone().multiply(helper)))
       .toBeGreaterThan(1e-3);
     expect(Math.abs(converted.length()-1)).toBeLessThan(1e-10);
+  });
+  it("reverses only the spear tip direction while preserving its shaft line and pivot",()=>{
+    const geometry=new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(-.2,.35,.1));
+    const attachment=new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(.3,-.4,.2));
+    const actor=new THREE.Quaternion();
+    const before=new THREE.Vector3(0,1,0).applyQuaternion(geometry)
+      .applyQuaternion(attachment).normalize();
+    const result=orientPropTipTowardActorForward(geometry,attachment,actor);
+    const after=new THREE.Vector3(0,1,0).applyQuaternion(result)
+      .applyQuaternion(attachment).normalize();
+    expect(before.dot(new THREE.Vector3(0,0,1))).toBeLessThan(0);
+    expect(after.dot(new THREE.Vector3(0,0,1))).toBeGreaterThan(0);
+    expect(Math.abs(before.dot(after))).toBeCloseTo(1,10);
+    expect(result.angleTo(geometry)).toBeCloseTo(Math.PI,10);
+    const alreadyForward=orientPropTipTowardActorForward(result,attachment,actor);
+    expect(alreadyForward.angleTo(result)).toBeLessThan(1e-10);
   });
   it("transforms ray directions through each prop mesh inverse basis",()=>{
     const direction=new THREE.Vector3(1,.371,.127).normalize();
