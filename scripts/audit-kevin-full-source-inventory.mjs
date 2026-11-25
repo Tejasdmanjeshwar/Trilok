@@ -314,7 +314,10 @@ try{
     "",
     "This is source inventory and transform-channel evidence, not skinned-surface or weapon-contact acceptance.",
   ];
-  await writeFile(output.replace(/\.json$/,".md"),summary.join("\n")+"\n");
+  const summaryText=summary.join("\n")+"\n";
+  await writeFile(output.replace(/\.json$/,".md"),summaryText);
+  if(process.env.GITHUB_STEP_SUMMARY)
+    await writeFile(process.env.GITHUB_STEP_SUMMARY,summaryText,{flag:"a"});
   console.log(JSON.stringify({result:"KEVIN_FULL_SOURCE_INVENTORY_WRITTEN",
     output,totals:report.totals,restComparisons:restComparisons.length}));
 }finally{
