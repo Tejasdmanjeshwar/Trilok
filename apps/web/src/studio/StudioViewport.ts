@@ -19,7 +19,6 @@ import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
-import {chooseBestThrowingGripFitCandidate,type ThrowingGripContactMetrics} from "./StudioThrowingGripFit";
 import {getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand,
   type C64ThrowingHandAssignment} from "./StudioThrowingHand";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
@@ -254,14 +253,6 @@ export function createStudioViewport(
   let shield:StudioShieldPreview|undefined;
   let throwingProp:StudioThrowHoldPreview|undefined;
   let throwingHandAssignment:C64ThrowingHandAssignment|undefined;
-  let throwingFingerContact:readonly SampledJointV1[]=[];
-  let throwingGripFitSource:"authored"|"c5"|null=null;
-  let throwingGripFitFactor:number|null=null;
-  let throwingGripFitAccepted:boolean|null=null;
-  let throwingGripFitOffsetMeters:number|null=null;
-  let throwingGripFitCandidates:readonly Readonly<{source:"authored"|"c5";
-    flexionFactor:number;attachmentOffsetMeters:number;
-    contact:ThrowingGripContactMetrics}>[]=[];
   let c64FallbackLastFrame=false;
   let c64FallbackFrames=0;
   const reportGripFailure=(error?:unknown,
@@ -395,14 +386,6 @@ export function createStudioViewport(
         ?[rootOffset[0],rootOffset[1],rootOffset[2]]:[0,0,0];
       layers.push({mode:"override",priority:10,weight:visibleUpperWeight,
         joints:mask,pose:source.filter(p=>mask.includes(p.jointId))});
-      // Kevin drives the throwing shoulder, elbow, wrist and hand trajectory.
-      // Only the existing C5 digit channels are overlaid to actually wrap
-      // the bundled prop; no whole-arm procedural pose is substituted.
-      if(!isKevinAuthoredThrowingClip()&&equipment==="none"&&throwingFingerContact.length){
-        layers.push({mode:"override",priority:30,weight:1,
-          joints:throwingFingerContact.map(p=>p.jointId),
-          pose:throwingFingerContact});
-      }
       if(!isKevinAuthoredThrowingClip()&&equipment!=="none"&&capturedUpper.length){
         // The Kevin shoulder/elbow/forearm stays the primary authored source.
         // Contact-bearing wrist, palm and digits retain their C5 calibration.
@@ -494,7 +477,6 @@ export function createStudioViewport(
     if(id===null){
       privateUpperClipId=null;privateUpperSampler=undefined;
       throwingHandAssignment=undefined;
-      throwingFingerContact=[];
       upperClipTransition=undefined;
       privateUpperSeconds=0;lastPrivateFrameMs=undefined;
       privateUpperVisualRootOffset=[0,0,0];
@@ -511,7 +493,6 @@ export function createStudioViewport(
       // its clock and can re-enter unrelated equipment/pose setup.
       const previousMode=upperMode;
       upperMode="authored";
-      throwingFingerContact=[];
       try{applyUpperBodyLayers();}
       catch(error){upperMode=previousMode;throw error;}
       if(equipment==="none")refreshSword();
@@ -527,7 +508,6 @@ export function createStudioViewport(
       throw new Error("Two-handed throwing props require validated dual-socket calibration.");
     privateUpperClipId=id;
     throwingHandAssignment=handAssignment;
-    throwingFingerContact=[];
     privateUpperSampler=createAnimationSampler(clip,active.human.spike.graph);
     upperClipTransition=previous?{from:previous,startedMs:performance.now()}:undefined;
     privateUpperDuration=clip.durationSeconds;
@@ -639,8 +619,6 @@ export function createStudioViewport(
     sword?.dispose();sword=undefined;
     shield?.dispose();shield=undefined;
     throwingProp?.dispose();throwingProp=undefined;
-    throwingGripFitSource=null;throwingGripFitFactor=null;throwingGripFitAccepted=null;
-    throwingGripFitOffsetMeters=null;throwingGripFitCandidates=[];
   }
   function refreshSword():void{
     clearSword();
@@ -989,14 +967,10 @@ export function createStudioViewport(
       landmarks,orientations,c5WholeArmFallback:c64FallbackLastFrame,
       c5WholeArmFallbackCount:c64FallbackFrames,
       throwingHandAssignment:throwingHandAssignment??null,
-      throwingGripFit:{source:throwingGripFitSource,
-        flexionFactor:throwingGripFitFactor,
-        attachmentOffsetMeters:throwingGripFitOffsetMeters,
-        accepted:throwingGripFitAccepted},
-      throwingGripFitCandidates,
+      throwingGripFit:null,
       throwingProp:throwingProp?{
         hand:throwingProp.hand,
-        attachmentOffsetMeters:throwingProp.getAttachmentOffsetMeters(),
+        attachmentOffsetMeters:0,
         originWorldMeters:origin?.toArray()??null,
         localLongitudinalAxisWorld:propAxis?.toArray()??null,
         palmJointToPropOriginMeters:palm&&origin?palm.distanceTo(origin):null,
