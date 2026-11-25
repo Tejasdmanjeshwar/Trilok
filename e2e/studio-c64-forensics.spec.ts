@@ -172,9 +172,9 @@ for(const morph of morphologies){
       // 5 throwing). Throwing-only smoke deliberately selects the 5-item subset.
       const throwingOnly=process.env.C64_FORENSICS_THROWING_ONLY==="1";
       expect(expected).toHaveLength(throwingOnly?5:23);
-      if(process.env.C64_FORENSICS_THROWING_ONLY==="1")
-        expect(available).toEqual(expect.arrayContaining(expected));
-      else expect(available.slice().sort()).toEqual(expected.slice().sort());
+      // The selector also exposes the C5-backed sword+shield preset, which
+      // aliases melee-combat-idle-1h and is not a 24th source-baked clip.
+      expect(available).toEqual(expect.arrayContaining(expected));
       const allFailures:string[]=[];
       for(const clip of clips){
         const samples:Array<{fraction:number;snapshot:Snapshot}>=[];
@@ -245,14 +245,15 @@ test("C6.4 default live clip transitions preserve finite source skin",async({pag
     ["throwing-boomerang-hold","throwing-ball-hold"],
     ["throwing-ball-hold","throwing-weapon-hold"],
   ] as const:[
-    ["melee-combat-idle-1h","melee-combat-idle-2h"],
+    ["melee-combat-idle-1h","melee-sword-shield-ready"],
+    ["melee-sword-shield-ready","melee-combat-idle-2h"],
     ["melee-combat-idle-2h","melee-weapon-hold-2h"],
-    ["melee-weapon-hold-2h","melee-combat-idle-polearm"],
     ["throwing-spear-hold","throwing-boomerang-hold"],
     ["archer-bow-idle-01","archer-bow-shot-hold"],
   ] as const;
-  const allC64ClipIds=Object.values(groups).flat();
-  expect(transitions.flat().every(id=>allC64ClipIds.includes(id))).toBe(true);
+  const available=await selector.locator("option").evaluateAll(options=>
+    options.map(option=>(option as HTMLOptionElement).value).filter(Boolean));
+  expect(transitions.flat().every(id=>available.includes(id))).toBe(true);
   const rows:Array<{from:string;to:string;elapsedMs:number;observation:Snapshot}>=[];
   // Static/default Studio has no active clip, so playback controls are disabled.
   // Load the first authored source clip before starting the live transition run.
