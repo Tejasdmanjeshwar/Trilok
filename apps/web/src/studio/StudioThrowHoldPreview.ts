@@ -1,36 +1,6 @@
 import * as THREE from "three";
 import type {StudioHumanModel} from "./StudioHumanModel";
-import {sourceHandSamples} from "./StudioSourceContact";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE} from "./StudioThrowingHand";
-
-/** Transform an object-space ray direction into a mesh-local direction.
- * Points are transformed with the full inverse affine matrix; directions must
- * use its linear part and be renormalized. Reusing the object-space direction
- * in mesh-local coordinates gives incorrect ray parity whenever a prop mesh
- * is rotated or scaled relative to the attachment root.
- */
-export function transformContactRayDirection(
-  directionInObject:THREE.Vector3,
-  objectToMesh:THREE.Matrix4,
-):THREE.Vector3{
-  const transformed=directionInObject.clone().transformDirection(objectToMesh);
-  if(!Number.isFinite(transformed.x)||!Number.isFinite(transformed.y)||
-    !Number.isFinite(transformed.z)||transformed.lengthSq()<.999)
-    throw new Error("Invalid transformed throwing-contact ray direction");
-  return transformed;
-}
-
-/** Convert a closest point back into the attachment object's metric space
- * before measuring distance. Local-space distances are not comparable when
- * source prop parts have different scale transforms.
- */
-export function contactDistanceInObjectSpace(
-  pointInObject:THREE.Vector3,
-  closestPointInMesh:THREE.Vector3,
-  meshToObject:THREE.Matrix4,
-):number{
-  return pointInObject.distanceTo(closestPointInMesh.clone().applyMatrix4(meshToObject));
-}
 
 /** Convert a source-wrist-local attachment rotation into the target
  * wrist's actual local bind basis. A local rotation is a basis-relative
@@ -249,93 +219,6 @@ export class StudioThrowHoldPreview {
     this.object.matrixAutoUpdate=false;
     composeWristAttachmentWorldMatrix(this.wrist.matrixWorld,this.helperLocal,this.object.matrix);
     this.object.matrixWorldNeedsUpdate=true;
-  }
-  /** Measure rendered prop triangles against the posed MakeHuman hand.
-   * No cylinder/sphere/capsule surrogate is used. Signed penetration is
-   * determined by ray parity against each rendered prop mesh. */
-  measureSkinnedGrip(maximumPerRegion=32):Readonly<{
-    nearestByRegionMeters:Readonly<Record<string,number>>;
-    maximumPenetrationMeters:number;
-    supportedDigits:number;
-    thumbContact:boolean;
-    contactVerticesByRegion:Readonly<Record<string,number>>;
-  }> {
-    const samples=sourceHandSamples(this.model,this.hand,maximumPerRegion);
-    const mesh=this.model.human.mesh;
-    this.model.human.spike.character.root.updateWorldMatrix(true,true);
-    mesh.updateWorldMatrix(true,false);
-    this.object.updateWorldMatrix(true,true);
-    const inverseObject=this.object.matrixWorld.clone().invert();
-    const props:THREE.Mesh[]=[];
-    this.object.traverse(node=>{if(node instanceof THREE.Mesh)props.push(node);});
-    if(props.length===0)throw Error("Throwing prop has no rendered surface geometry");
-    const surfaces=props.map(prop=>{
-      prop.updateWorldMatrix(true,false);
-      const relative=new THREE.Matrix4().multiplyMatrices(inverseObject,prop.matrixWorld);
-      const inverse=relative.clone().invert();
-      const position=prop.geometry.getAttribute("position");
-      const index=prop.geometry.getIndex();
-      const triangles:Array<readonly [number,number,number]>=[];
-      const count=index?index.count:position.count;
-      for(let i=0;i+2<count;i+=3)
-        triangles.push(index?[index.getX(i),index.getX(i+1),index.getX(i+2)]:[i,i+1,i+2]);
-      if(!triangles.length)throw Error("Throwing prop mesh has no triangles");
-      return {position,relative,inverse,triangles};
-    });
-    const nearestByRegionMeters:Record<string,number>={};
-    const contactVerticesByRegion:Record<string,number>={};
-    const point=new THREE.Vector3(),local=new THREE.Vector3();
-    const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
-    const closest=new THREE.Vector3(),rayHit=new THREE.Vector3();
-    const triangle=new THREE.Triangle();
-    const direction=new THREE.Vector3(1,.371,.127).normalize();
-    let maximumPenetrationMeters=0,supportedDigits=0;
-    for(const [region,indices] of samples){
-      let nearest=Infinity,penetration=0,contactVertices=0;
-      for(const vertex of indices){
-        mesh.getVertexPosition(vertex,point)
-          .applyMatrix4(mesh.matrixWorld).applyMatrix4(inverseObject);
-        let nearestSigned=Infinity;
-        for(const surface of surfaces){
-          local.copy(point).applyMatrix4(surface.inverse);
-          let distance=Infinity;
-          const intersections:number[]=[];
-          const ray=new THREE.Ray(local,
-            transformContactRayDirection(direction,surface.inverse));
-          for(const [ia,ib,ic] of surface.triangles){
-            a.fromBufferAttribute(surface.position,ia);
-            b.fromBufferAttribute(surface.position,ib);
-            c.fromBufferAttribute(surface.position,ic);
-            triangle.set(a,b,c);
-            triangle.closestPointToPoint(local,closest);
-            const d=contactDistanceInObjectSpace(point,closest,surface.relative);
-            if(d<distance)distance=d;
-            const hit=ray.intersectTriangle(a,b,c,false,rayHit);
-            if(hit)intersections.push(hit.distanceTo(local));
-          }
-          intersections.sort((u,v)=>u-v);
-          let crossings=0,last=-Infinity;
-          for(const value of intersections)
-            if(value>1e-7&&value-last>1e-6){crossings++;last=value;}
-          const signed=(crossings&1)===1?-distance:distance;
-          if(signed<nearestSigned)nearestSigned=signed;
-        }
-        const gap=Math.abs(nearestSigned);
-        nearest=Math.min(nearest,gap);
-        // A supported digit must have a genuine near-surface vertex.
-        // Deeply embedded vertices are penetration failures, not support.
-        if(nearestSigned>=-.003&&nearestSigned<=.003)contactVertices++;
-        penetration=Math.max(penetration,-nearestSigned);
-      }
-      nearestByRegionMeters[region]=nearest;
-      contactVerticesByRegion[region]=contactVertices;
-      maximumPenetrationMeters=Math.max(maximumPenetrationMeters,penetration);
-      if(region!=="palm"&&contactVertices>=3)supportedDigits++;
-    }
-    return Object.freeze({nearestByRegionMeters:Object.freeze(nearestByRegionMeters),
-      maximumPenetrationMeters,supportedDigits,
-      thumbContact:(contactVerticesByRegion.thumb??0)>=3,
-      contactVerticesByRegion:Object.freeze(contactVerticesByRegion)});
   }
   dispose():void{
     this.object.removeFromParent();
