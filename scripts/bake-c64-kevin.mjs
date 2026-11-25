@@ -260,7 +260,25 @@ try {
         // by centimeters. Those are authored pelvis pose shifts, not gameplay
         // travel. Preserve their full canonical XYZ as a visual-only C1 root
         // translation; the actor/world simulation remains authoritative.
-        const pelvisMotion=deriveVisualPelvisOffsets(sourcePelvisPositions);
+        let pelvisMotion;
+        try {
+          pelvisMotion=deriveVisualPelvisOffsets(sourcePelvisPositions);
+        } catch(error) {
+          const origin=sourcePelvisPositions[0];
+          const samples=sourcePelvisPositions.map((v,i)=>({
+            index:i,timeSeconds:times[i],
+            offsetMeters:v.map((n,axis)=>Number((n-origin[axis]).toFixed(6))),
+            distanceMeters:Number(Math.hypot(...v.map((n,axis)=>n-origin[axis])).toFixed(6)),
+          }));
+          const peak=samples.reduce((a,b)=>b.distanceMeters>a.distanceMeters?b:a,samples[0]);
+          const peakComponent=samples.reduce((best,sample)=>{
+            sample.offsetMeters.forEach((value,axis)=>{
+              if(Math.abs(value)>best.abs)best={axis:"XYZ"[axis],value,abs:Math.abs(value),index:sample.index,timeSeconds:sample.timeSeconds};
+            });
+            return best;
+          },{axis:null,value:0,abs:0,index:0,timeSeconds:0});
+          throw new Error(`C6.4 pelvis offset rejected: clip=${input.info.id}; maxDistanceMeters=${peak.distanceMeters}; maxComponent=${JSON.stringify(peakComponent)}; sampleCount=${samples.length}; cause=${error.message}`);
+        }
         const tracks=mappings.map(m=>{
           const values=samples.get(m.targetId);
           for(let i=1;i<values.length;i++)if(
