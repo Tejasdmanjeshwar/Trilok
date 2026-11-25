@@ -54,19 +54,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-      - name: Verify exact source checkout and archive presence
+      - name: Check out authoritative main source archives
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: source-archives
+      - name: Verify exact code checkout and main archive presence
         shell: bash
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "C6.4 code SHA: $GITHUB_SHA"
+          echo "Authoritative main asset SHA: $(git -C source-archives rev-parse HEAD)"
           for f in \
-            "assets/Human Melee Animations FREE.zip" \
-            "assets/Human Archer Animations FREE.zip" \
-            "assets/Human Spellcasting Animations FREE.zip" \
-            "assets/Human Throwing Animations FREE.zip"; do
-            test -s "$f" || { echo "::error::Missing original source archive: $f"; exit 1; }
+            "source-archives/assets/Human Melee Animations FREE.zip" \
+            "source-archives/assets/Human Archer Animations FREE.zip" \
+            "source-archives/assets/Human Spellcasting Animations FREE.zip" \
+            "source-archives/assets/Human Throwing Animations FREE.zip"; do
+            test -s "$f" || { echo "::error::Missing original source archive on main: $f"; exit 1; }
           done
-          echo "Auditing repository source SHA: $GITHUB_SHA"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -91,7 +97,7 @@ jobs:
       - name: Re-import all 23 original FBXs and rebake the real canonical runtime clips
         run: |
           node scripts/bake-c64-kevin.mjs \
-            --archive-dir "$GITHUB_WORKSPACE/assets" \
+            --archive-dir "$GITHUB_WORKSPACE/source-archives/assets" \
             --output "$GITHUB_WORKSPACE/assets/animations/studio-v1/kevin/c64" \
             --game-integrated --write
       - name: Produce source-to-runtime audit ledger
