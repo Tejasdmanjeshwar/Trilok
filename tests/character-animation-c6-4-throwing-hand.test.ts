@@ -248,16 +248,17 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
   });
   it("keeps every Kevin throwing hand joint inside the authoritative authored upper-body mask",()=>{
     const upper=canonicalBodyMask(graph,"upper-body");
-    const requiredRoles=["clavicle_left","clavicle_right","wrist_left","wrist_right",
-      "palm_left","palm_right","neck","head"];
-    for(const role of requiredRoles){
+    for(const role of ["wrist_left","wrist_right","palm_left","palm_right","neck","head"]){
       const id=graph.joints.find(j=>j.role===role)?.id;
       expect(id,role).toBeTruthy();
       expect(upper,role).toContain(id);
     }
+    const animatedArmAndHand=graph.joints.filter(j=>
+      /^(clavicle|shoulder|elbow|wrist|palm|finger)_/.test(j.role));
+    expect(animatedArmAndHand.length).toBeGreaterThan(30);
+    for(const joint of animatedArmAndHand)expect(upper).toContain(joint.id);
     const fingers=graph.joints.filter(j=>j.role.startsWith("finger_"));
     expect(fingers.length).toBeGreaterThan(20);
-    for(const finger of fingers)expect(upper).toContain(finger.id);
     for(const entry of audit.clips){
       const raw=JSON.parse(readFileSync(dir+"/"+entry.id+".clip.json","utf8")) as {
         durationSeconds:number;
