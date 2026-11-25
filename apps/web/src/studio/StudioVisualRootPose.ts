@@ -58,3 +58,25 @@ export function withStudioVisualRootOffset(
   if(current)return pose.map(j=>j.jointId===root?{...j,translation}:j);
   return [...pose,{jointId:root,translation}];
 }
+
+
+/** Preserve the complete authored pelvis/root FK sample outside pose layers.
+ * Translation remains visual-only and bounded; rotation is applied to the
+ * preview pelvis bone, never to the authoritative actor/world transform.
+ */
+export function withStudioVisualRootPose(
+  graph:AnatomicalGraphV1,
+  pose:readonly SampledJointV1[],
+  sourceRoot:SampledJointV1|undefined,
+):readonly SampledJointV1[]{
+  if(!sourceRoot)return pose;
+  const offset=sourceRoot.translation??[0,0,0] as const;
+  const translated=withStudioVisualRootOffset(graph,pose,offset);
+  if(!sourceRoot.rotation)return translated;
+  const root=graph.joints.find(j=>j.parentId===null)?.id;
+  if(!root)throw new Error("Studio graph has no presentation root");
+  const current=translated.find(j=>j.jointId===root);
+  if(current)return translated.map(j=>j.jointId===root
+    ?{...j,rotation:sourceRoot.rotation}:j);
+  return [...translated,{jointId:root,rotation:sourceRoot.rotation}];
+}
