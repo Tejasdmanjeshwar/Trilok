@@ -77,3 +77,22 @@ The wider 257 male / 257 female archive-path inventory and matched-time source-F
 PR #145's audit branch has been synchronized with the exact current `main` commit `d2575f76167a0b0db68121b69ddc16f6888a6241` using a two-parent merge commit (`0d0e049cae2359c0c9cec672b870adea785d01ac`). The merge preserves the audit branch implementation while importing the 13 commits that had landed on main since the shared base, including all five original animation archives and the current Netlify preview workflow/scripts/tests. The `.gitignore` resolution retains main's tracked-archive policy and the branch's `.local/` private-input exclusion.
 
 The PR now has no commits behind main. GitHub reports the branch as mergeable but blocked pending review/check requirements; it remains draft and unmerged. This synchronization is not a validation result. The Studio clip-switch correction is under Chromium verification on the exact pre-merge code commit `c0187f44f37deecc8133465d420885a1e54296ce` (workflow run [45569286516](https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/45569286516)); that run's results are pending. The complete audit remains unaccepted until the exact synchronized PR head has passed its checks and its rendered evidence has been inspected.
+
+## 2026-11-25 authored throwing determinism correction
+
+The Studio throwing presentation now follows the retargeted Kevin clip without
+secondary hand-pose authoring. Kevin throwing clips are sampled at their exact
+source timestamp at full weight, with no history-dependent clip transition.
+C5 wrist/palm/finger overrides, finger-contact reconstruction, and the
+runtime grip-fitting search are bypassed for this path.
+
+The prop is transformed directly from the animated wrist using the fixed
+source-derived helper-local matrix. The previous palm-socket carrier,
+per-character attachment offset and live actor-forward spearhead flip have
+been removed. A regression test checks that revisiting an identical wrist
+matrix and helper calibration reproduces the exact same world matrix.
+
+This change does not alter gameplay simulation or release authority. It is not
+a claim that the rendered grip or spearhead appearance has passed review.
+The exact-head CI and new Chromium side/three-quarter captures remain the
+acceptance evidence required before visual approval.
