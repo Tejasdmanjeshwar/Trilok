@@ -332,6 +332,7 @@ export function createStudioViewport(
         privateUpperVisualRootPose)
       :samples;
     posePreview.applyAnimationSamples(poseSamples);
+    c64FallbackLastFrame=false;
     if(isKevinAuthoredThrowingClip()){
       // The weapon is a read-only child of the animated wrist. Updating it
       // cannot write back to the wrist, palm, fingers, or authored clip.
@@ -341,7 +342,6 @@ export function createStudioViewport(
     if(upperMode!=="authored"||!privateUpperSampler||
       equipment==="none"||capturedUpper.length===0)return;
     let fallback=false;
-    c64FallbackLastFrame=false;
     if(isTwoHandEquipment(equipment)){
       if(sword instanceof StudioTwoHandPreview)
         fallback=!sword.trySourceAuthoredContact();
