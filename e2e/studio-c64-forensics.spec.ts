@@ -92,8 +92,8 @@ async function zoomOutForLongProp(page:Page):Promise<void>{
   await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
   // The humanoid framing clips the long spear's distal head. Pull back only
   // the review camera so the complete prop silhouette is visible in evidence.
-  await page.mouse.wheel(0,480);
-  await page.waitForTimeout(250);
+  await page.mouse.wheel(0,1200);
+  await page.waitForTimeout(350);
 }
 async function screenshot(page:Page,path:string):Promise<void>{
   // page.screenshot avoids Playwright's element stability wait, which can
@@ -242,10 +242,10 @@ for(const morph of morphologies){
             for(const problem of failures(observation,clip))
               issues.push("t="+fraction+" "+problem);
             if(fraction===0||fraction===.5||fraction===1){
-              if(clip==="throwing-spear-hold"&&fraction===0)
-                await zoomOutForLongProp(page);
               for(const angle of ["front","side","three-quarter"] as const){
                 await view(page,angle);
+                if(clip==="throwing-spear-hold")
+                  await zoomOutForLongProp(page);
                 await screenshot(page,join(output,morph+"--"+clip+"--"+fraction+"--"+angle+".jpg"));
               }
             }
