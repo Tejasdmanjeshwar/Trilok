@@ -44,6 +44,10 @@ The first source rebake exposed a false 2.57 m pelvis displacement in `archer-bo
 
 The baker now strips only the exact `Rig.scale` curve when the target is a non-bone `Rig` with a 0.01 rest scale and every keyed value is exactly unit scale. Non-constant curves are rejected, and the sampled B-root world scale is now required to remain fixed. A focused Vitest suite covers the eligible, rejected, and unaffected cases. The 25 cm canonical pelvis limit was not changed.
 
+### Studio runtime integration
+
+The first Chromium run exposed a second, independent integration gap: `StudioPrivateC64Reference` still rejected every `visual_only` clip, even though the C1 animation schema and `AnatomicalFK.applyRestDeltas` already support a bounded presentation-only root offset. The runtime validator now accepts exactly one root-joint translation track only when `rootMotion: "visual_only"`, enforces the same 25 cm bound, and keeps locked clips translation-free. The root sample remains in the canonical base pose; it is never placed in a pose layer (pose layers explicitly forbid actor-root mutation). In Studio it is applied to the preview character's visual FK root only; gameplay actor movement remains simulation-owned. A focused Vitest suite covers locked clips, valid visual offsets, missing tracks and over-bound offsets.
+
 ### Fresh source rebake result
 
 The runner successfully re-imported all **23 selected male C6.4 clips** from the four SHA-256-verified archives, regenerated 49 mapped rotation tracks per clip, and serialized visual-only pelvis translation where the authored B-hips motion is within the canonical bound.
