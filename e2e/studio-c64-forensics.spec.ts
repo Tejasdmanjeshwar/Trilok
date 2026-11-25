@@ -150,6 +150,13 @@ for(const morph of morphologies){
       test.setTimeout(720_000);
       const browserErrors:string[]=[];
       page.on("pageerror",e=>browserErrors.push(e.message));
+      // The Studio handler intentionally catches failed source loads. Capture
+      // its console diagnostic as well, otherwise the forensic clip id can
+      // misleadingly remain on the previous successfully loaded sampler.
+      page.on("console",message=>{
+        if(message.type()==="error"&&/Kevin combat animation unavailable|Invalid Studio upper-body pose/.test(message.text()))
+          browserErrors.push(message.text());
+      });
       await studio(page,morph);
       const selector=page.locator("#studio-private-upper-clip");
       const available=await selector.locator("option").evaluateAll(options=>
