@@ -936,24 +936,7 @@ export function createStudioViewport(
     const equipmentObject=throwingProp?.object??sword?.object;
     equipmentObject?.updateWorldMatrix(true,true);
     const origin=equipmentObject?.getWorldPosition(new THREE.Vector3());
-    const diagnosticHand=throwingHandAssignment&&
-      getC64ThrowingPrimaryHand(throwingHandAssignment);
-    const palm=diagnosticHand?at("palm_"+diagnosticHand):undefined;
-    const wrist=diagnosticHand?at("wrist_"+diagnosticHand):undefined;
-    const midBone=diagnosticHand?spike.graph.joints.find(j=>j.role==="finger_middle_0"&&
-      j.id.includes("arm["+diagnosticHand+",0]"))?.id:undefined;
-    const middle=midBone?spike.bones.get(midBone)?.getWorldPosition(new THREE.Vector3()):undefined;
-    const index=diagnosticHand?landmarks["finger_index_0_"+diagnosticHand]:undefined;
-    const little=diagnosticHand?landmarks["finger_little_0_"+diagnosticHand]:undefined;
-    const forward=wrist&&middle?middle.clone().sub(wrist).normalize():undefined;
-    const across=index&&little?new THREE.Vector3().fromArray(index).sub(new THREE.Vector3().fromArray(little)).normalize():undefined;
-    // Measure the source FBX +Y shaft axis after its model-node transform
-    // and source-to-target basis conversion; do not assume runtime local +Z.
     const propAxis=throwingProp?.getLongitudinalAxisWorld().normalize();
-    const handleAxisToFingerAxisDegrees=propAxis&&forward?
-      THREE.MathUtils.radToDeg(propAxis.angleTo(forward)):null;
-    const handleAxisToKnuckleAxisDegrees=propAxis&&across?
-      THREE.MathUtils.radToDeg(propAxis.angleTo(across)):null;
     const pelvis=at("pelvis");
     const details={clipId:privateUpperClipId,sourceTimeSeconds:privateUpperSeconds,
       sourceDurationSeconds:privateUpperDuration,actorRootPosition:
@@ -965,16 +948,11 @@ export function createStudioViewport(
       landmarks,orientations,c5WholeArmFallback:c64FallbackLastFrame,
       c5WholeArmFallbackCount:c64FallbackFrames,
       throwingHandAssignment:throwingHandAssignment??null,
-      throwingGripFit:null,
       throwingProp:throwingProp?{
         hand:throwingProp.hand,
         attachmentOffsetMeters:0,
         originWorldMeters:origin?.toArray()??null,
         localLongitudinalAxisWorld:propAxis?.toArray()??null,
-        palmJointToPropOriginMeters:palm&&origin?palm.distanceTo(origin):null,
-        axisToAnatomicalHandDegrees:handleAxisToFingerAxisDegrees,
-        handleAxisToFingerAxisDegrees,handleAxisToKnuckleAxisDegrees,
-        metricKind:"rendered-prop-local-Z-axis-plus-exact-triangle-surface-contact",
       }:null,
       twoHandCalibration:sword instanceof StudioTwoHandPreview?
         sword.sourceCalibration??null:null,
