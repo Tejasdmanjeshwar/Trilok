@@ -328,20 +328,25 @@ export function createStudioViewport(
     if(upperMode==="authored"&&equipment==="none")refreshSword();
     updateMarkers();emitAnimation();
   }
-  /** Frame-local C5 correction, never a second skeleton or a persistent
-   * corrected-pose cache. Kevin is sampled into C1 first; only failed physical
-   * contact may replace authored arm joints with the calibrated C5 solution.
-   * The failed and accepted branches both start from this frame's samples. */
+  /** Kevin-authored throwing clips own every sampled upper-body joint.
+   * C5 contact solvers remain available to unrelated equipment previews only. */
+  function isKevinAuthoredThrowingClip():boolean {
+    return upperMode==="authored"&&privateUpperSampler!==undefined&&
+      privateUpperClipId?.startsWith("throwing-")===true;
+  }
   function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
     if(!posePreview||!active)return;
-    // The canonical upper-body compositor intentionally rejects root tracks.
-    // Apply the independently sampled Kevin pelvis offset only after layer
-    // composition, to the preview FK pelvis bone—not the gameplay actor root.
     const poseSamples=upperMode==="authored"&&privateUpperSampler
       ?withStudioVisualRootOffset(active.human.spike.graph,samples,
         privateUpperVisualRootOffset)
       :samples;
     posePreview.applyAnimationSamples(poseSamples);
+    if(isKevinAuthoredThrowingClip()){
+      // The weapon is a read-only child of the animated wrist. Updating it
+      // cannot write back to the wrist, palm, fingers, or authored clip.
+      throwingProp?.update();
+      return;
+    }
     if(upperMode!=="authored"||!privateUpperSampler||
       equipment==="none"||capturedUpper.length===0)return;
     let fallback=false;
@@ -393,12 +398,12 @@ export function createStudioViewport(
       // Kevin drives the throwing shoulder, elbow, wrist and hand trajectory.
       // Only the existing C5 digit channels are overlaid to actually wrap
       // the bundled prop; no whole-arm procedural pose is substituted.
-      if(equipment==="none"&&throwingFingerContact.length){
+      if(!isKevinAuthoredThrowingClip()&&equipment==="none"&&throwingFingerContact.length){
         layers.push({mode:"override",priority:30,weight:1,
           joints:throwingFingerContact.map(p=>p.jointId),
           pose:throwingFingerContact});
       }
-      if(equipment!=="none"&&capturedUpper.length){
+      if(!isKevinAuthoredThrowingClip()&&equipment!=="none"&&capturedUpper.length){
         // The Kevin shoulder/elbow/forearm stays the primary authored source.
         // Contact-bearing wrist, palm and digits retain their C5 calibration.
         // A measurable failed multi-hand/bow contact invokes C5 whole-arm
@@ -455,7 +460,7 @@ export function createStudioViewport(
       }
     }
     animation.setPoseLayers(layers);
-    sword?.update();shield?.update();
+    sword?.update();shield?.update();throwingProp?.update();
   }
   /** Rebuild from the current source-owned C5 pose; never keep a previously
    * corrected rendering pose or drop the user's animation clock on edit. */
@@ -485,57 +490,6 @@ export function createStudioViewport(
     try{rebuildActiveAnimation();}
     catch(error){upperMode=previous;throw error;}
   }
-  function fitThrowingGrip():void{
-    // Calibrate the finger-only C5 source contact ONE TIME per selected Kevin
-    // throw clip against the real posed MakeHuman digits and rigid prop.
-    // Search anatomical finger curl and a bounded palm-axis socket correction,
-    // never root offsets or whole-arm replacements. The selected finger overlay
-    // and local contact correction are composed with each genuine authored frame.
-    if(equipment==="none"&&throwingHandAssignment?.kind==="single"&&posePreview&&throwingProp){
-      const hand=throwingHandAssignment.runtimeHoldingHands[0];
-      const candidates:{source:"authored"|"c5";flexionFactor:number;
-        attachmentOffsetMeters:number;
-        contact:ReturnType<StudioThrowHoldPreview["measureSkinnedGrip"]>}[]=[];
-      const flexionFactors=[0,.05,.1,.2,.4,.6,.8,1] as const;
-      const attachmentOffsets=[-.02,-.01,0,.01,.02] as const;
-      // Search source-authored fingers and C5 finger-only corrections against
-      // a bounded local socket translation. The source helper remains the
-      // baseline; only a measured, per-character contact correction is allowed.
-      for(const attachmentOffsetMeters of attachmentOffsets){
-        throwingFingerContact=[];
-        applyUpperBodyLayers();
-        throwingProp.setAttachmentOffsetMeters(attachmentOffsetMeters);
-        candidates.push({source:"authored",flexionFactor:1,attachmentOffsetMeters,
-          contact:throwingProp.measureSkinnedGrip(32)});
-        for(const factor of flexionFactors){
-          throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
-          applyUpperBodyLayers();
-          throwingProp.setAttachmentOffsetMeters(attachmentOffsetMeters);
-          candidates.push({source:"c5",flexionFactor:factor,attachmentOffsetMeters,
-            contact:throwingProp.measureSkinnedGrip(32)});
-        }
-      }
-      throwingGripFitCandidates=candidates.map(candidate=>Object.freeze({
-        source:candidate.source,flexionFactor:candidate.flexionFactor,
-        attachmentOffsetMeters:candidate.attachmentOffsetMeters,contact:candidate.contact,
-      }));
-      const best=chooseBestThrowingGripFitCandidate(candidates);
-      throwingGripFitSource=best?.source??null;
-      throwingGripFitFactor=best?.flexionFactor??null;
-      throwingGripFitOffsetMeters=best?.attachmentOffsetMeters??null;
-      throwingGripFitAccepted=best?.accepted??null;
-      if(best?.source==="c5"){
-        throwingFingerContact=posePreview.captureThrowingFingerContact(
-          hand,best.flexionFactor);
-      }else{
-        // Preserve the source-authored finger tracks when they are best.
-        throwingFingerContact=[];
-      }
-      applyUpperBodyLayers();
-      if(best)throwingProp.setAttachmentOffsetMeters(best.attachmentOffsetMeters);
-      throwingProp.update();
-    }
-  }
   function setPrivateUpperClip(id:string|null):void {
     if(id===null){
       privateUpperClipId=null;privateUpperSampler=undefined;
@@ -561,7 +515,7 @@ export function createStudioViewport(
       try{applyUpperBodyLayers();}
       catch(error){upperMode=previousMode;throw error;}
       if(equipment==="none")refreshSword();
-      fitThrowingGrip();
+      throwingProp?.update();
       return;
     }
     const previous=privateUpperSampler?.sample(Math.max(0,
@@ -606,7 +560,7 @@ export function createStudioViewport(
       applyUpperBodyLayers();
     }
     if(equipment==="none")refreshSword();
-    fitThrowingGrip();
+    throwingProp?.update();
   }
   function setUpperBodyWeight(weight:number):void {
     if(!Number.isFinite(weight)||weight<0||weight>1)
