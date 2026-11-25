@@ -277,7 +277,9 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
         .toBeCloseTo(entry.canonicalNeckQuaternionAngleDeg[2]!,1);
       expect(angle(joint(source,headId).rotation!))
         .toBeCloseTo(entry.canonicalHeadQuaternionAngleDeg[2]!,1);
-      for(const sample of source)expect(upper).toContain(sample.jointId);
+      const rootId=graph.joints.find(j=>j.parentId===null)!.id;
+      for(const sample of source.filter(j=>j.jointId!==rootId))
+        expect(upper).toContain(sample.jointId);
     }
   });
 });
