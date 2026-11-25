@@ -85,15 +85,16 @@ describe("C6.4 prop-space contact geometry",()=>{
   it("reverses only the spear tip direction while preserving its shaft line and pivot",()=>{
     const geometry=new THREE.Quaternion();
     const attachment=new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(-Math.PI/2,0,0));
+      new THREE.Euler(Math.PI/2,0,0));
     const actor=new THREE.Quaternion();
     const before=new THREE.Vector3(0,1,0).applyQuaternion(geometry)
       .applyQuaternion(attachment).normalize();
     const result=orientPropTipTowardActorForward(geometry,attachment,actor);
     const after=new THREE.Vector3(0,1,0).applyQuaternion(result)
       .applyQuaternion(attachment).normalize();
-    expect(before.dot(new THREE.Vector3(0,0,1))).toBeLessThan(0);
-    expect(after.dot(new THREE.Vector3(0,0,1))).toBeGreaterThan(0);
+    const actorForward=new THREE.Vector3(0,0,-1);
+    expect(before.dot(actorForward)).toBeLessThan(0);
+    expect(after.dot(actorForward)).toBeGreaterThan(0);
     expect(Math.abs(before.dot(after))).toBeCloseTo(1,10);
     expect(result.angleTo(geometry)).toBeCloseTo(Math.PI,10);
     const alreadyForward=orientPropTipTowardActorForward(result,attachment,actor);
