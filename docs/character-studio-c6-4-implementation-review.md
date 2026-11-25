@@ -1071,9 +1071,7 @@ pose as authoritative. For clips whose IDs begin with `throwing-`:
   uses a palm socket, per-character socket offset, live actor-forward spear
   flip, or runtime attachment fitting.
 
-The fixed prop geometry basis remains source-derived. Animation sampling is
-read-only with respect to the prop: the prop follows the wrist and never writes
-back to any character joint. The regression suite now checks repeatable wrist
+The complete authored pelvis/root FK sample (rotation and visual-only translation) is also preserved outside canonical upper-body layers; actor/world movement remains simulation-owned. The fixed prop geometry basis remains source-derived. Animation sampling is read-only with respect to the prop: the prop follows the wrist and never writes back to any character joint. The regression suite now checks repeatable wrist
 matrix composition and confirms all required shoulder, wrist, palm, finger,
 neck and head joints are in the authored upper-body mask.
 
