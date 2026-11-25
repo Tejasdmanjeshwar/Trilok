@@ -68,13 +68,25 @@ export function withStudioVisualRootPose(
   graph:AnatomicalGraphV1,
   pose:readonly SampledJointV1[],
   sourceRoot:SampledJointV1|undefined,
+  preserveRootRotation=true,
 ):readonly SampledJointV1[]{
   if(!sourceRoot)return pose;
-  const offset=sourceRoot.translation??[0,0,0] as const;
-  const translated=withStudioVisualRootOffset(graph,pose,offset);
-  if(!sourceRoot.rotation)return translated;
   const root=graph.joints.find(j=>j.parentId===null)?.id;
   if(!root)throw new Error("Studio graph has no presentation root");
+  // The C1 humanoid pelvis is also the FK hierarchy root. Applying an
+  // authored Kevin B-hips orientation here rotates every descendant and
+  // changes the character's world-facing/body-up axes. Throwing holds are
+  // upper-body overlays, so preserve their local articulation and visual
+  // pelvis translation without allowing that source root basis to reorient
+  // the complete Trilok character.
+  const base=preserveRootRotation?pose:pose.map(j=>{
+    if(j.jointId!==root||!j.rotation)return j;
+    const {rotation:_rotation,...withoutRotation}=j;
+    return withoutRotation;
+  });
+  const offset=sourceRoot.translation??[0,0,0] as const;
+  const translated=withStudioVisualRootOffset(graph,base,offset);
+  if(!preserveRootRotation||!sourceRoot.rotation)return translated;
   const current=translated.find(j=>j.jointId===root);
   if(current)return translated.map(j=>j.jointId===root
     ?{...j,rotation:sourceRoot.rotation}:j);
