@@ -281,14 +281,14 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     for(const entry of audit.clips){
       const raw=JSON.parse(readFileSync(dir+"/"+entry.id+".clip.json","utf8")) as {
         durationSeconds:number;
-        tracks:{jointId:string;timesSeconds:number[];values:number[][]}[];
+        tracks:{jointId:string;channel:string;timesSeconds:number[];values:number[][]}[];
       };
       const neck=raw.tracks.filter(t=>t.jointId===neckId);
       const head=raw.tracks.filter(t=>t.jointId===headId);
       expect(neck).toHaveLength(1);
       expect(head).toHaveLength(1);
       const sampleTime=raw.durationSeconds*0.5;
-      const source=raw.tracks.map(t=>({jointId:t.jointId,
+      const source=raw.tracks.filter(t=>t.channel==="rotation").map(t=>({jointId:t.jointId,
         rotation:sampleQuaternion(t.timesSeconds,t.values,sampleTime)}));
       const expectedNeck=entry.canonicalNeckQuaternionAngleDeg[2]!;
       const expectedHead=entry.canonicalHeadQuaternionAngleDeg[2]!;
