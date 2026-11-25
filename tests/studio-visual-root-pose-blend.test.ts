@@ -1,7 +1,7 @@
 import {describe,expect,it} from "vitest";
 import {createAnatomyPreset} from "../packages/character-core/src/presets";
 import type {SampledJointV1} from "../packages/character-core/src/animation";
-import {blendStudioVisualRootPose} from "../apps/web/src/studio/StudioVisualRootPose";
+import {blendStudioVisualRootPose,withStudioVisualRootOffset} from "../apps/web/src/studio/StudioVisualRootPose";
 
 describe("Studio visual-root pose transitions",()=>{
   const graph=createAnatomyPreset({archetype:"human"});
