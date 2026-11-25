@@ -11,6 +11,7 @@ on:
       - 'apps/web/src/studio/**'
       - 'e2e/studio-c64-forensics.spec.ts'
       - 'tests/character-animation-c6-4-throwing-hand.test.ts'
+      - 'tests/character-animation-c6-4-javelin-source-geometry.test.ts'
       - 'assets/animations/studio-v1/kevin/c64/**'
       - 'packages/character-core/**'
       - 'pnpm-lock.yaml'
@@ -77,6 +78,8 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - name: Focused deterministic authored-pose regression
         run: pnpm exec vitest run tests/character-animation-c6-4-throwing-hand.test.ts --pool=threads --maxWorkers=1
+      - name: Inspect original Kevin javelin mesh and blade endpoint
+        run: pnpm exec vitest run tests/character-animation-c6-4-javelin-source-geometry.test.ts --pool=threads --maxWorkers=1
       - name: Render only throwing holds in Chromium
         run: |
           pnpm exec playwright test e2e/studio-c64-forensics.spec.ts \
