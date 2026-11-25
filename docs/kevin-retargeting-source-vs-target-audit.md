@@ -39,3 +39,12 @@ Run **Actions → C6.4 Full Source vs Retarget Audit → Run workflow** on this 
 ## Current finding carried forward
 
 The source-channel audit recorded authored B-hips translation in 18/23 selected clips, while the previous rotation-only bake omitted it. The current branch's baker contains the visual-only pelvis-offset path. This workflow exists to freshly regenerate those clips from the original ZIPs and measure the resulting runtime, rather than assuming the existing JSON has been updated.
+
+
+## Repository operating rule — source assets and audit execution
+
+- Before requesting any source archive from the owner, inspect the current `main` tree and the asset manifests. Do not infer that an archive is absent because it is not present on a feature branch.
+- The four original C6.4 ZIPs are authoritative assets on `main`. The audit workflow checks out the C6.4 code branch and `main` separately, then reads the original archives from `source-archives/assets/`. This distinction is intentional: the C6.4 implementation branch does not need to carry duplicate binary archives.
+- When a required workflow does not exist, create and commit it, add a push/PR trigger so it actually runs, open/update the PR, and inspect its run logs. Do not stop after describing a manual-dispatch limitation when a push/PR-triggered workflow can execute the task.
+- Never claim an audit started until a GitHub Actions run ID exists. Never claim it passed until the relevant job and artifacts have been inspected.
+- If the first run exposes an incorrect repository/branch assumption, fix the workflow and rerun it; do not ask the owner to upload assets already present on `main`.
