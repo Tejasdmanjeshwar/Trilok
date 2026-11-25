@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import type {AnimationClipV1} from "@trilok/character-core";
+import type {AnimationClipV1} from "../packages/character-core/src/animation";
 import {validateC64VisualRootTranslation} from "../apps/web/src/studio/StudioPrivateC64Reference";
 
 const clip=(rootMotion:"locked"|"visual_only",values?:number[][])=>
