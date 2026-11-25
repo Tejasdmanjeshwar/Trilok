@@ -134,8 +134,8 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     const c5={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
       maximumPenetrationMeters:.002,supportedDigits:3,thumbContact:true};
     const selected=chooseBestThrowingGripFitCandidate([
-      {source:"authored",flexionFactor:1,contact:authored},
-      {source:"c5",flexionFactor:.8,contact:c5},
+      {source:"authored",flexionFactor:1,attachmentOffsetMeters:0,contact:authored},
+      {source:"c5",flexionFactor:.8,attachmentOffsetMeters:0,contact:c5},
     ]);
     expect(selected?.source).toBe("c5");
     expect(selected?.accepted).toBe(true);
