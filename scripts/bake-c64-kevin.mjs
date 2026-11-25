@@ -235,17 +235,45 @@ try {
         let firstSourceRootPosition;
         let firstSourceRootRotation;
         let firstSourceRootScale;
+        // B-root is the stationary actor root. Its animated world frame may
+        // differ from its bind/rest frame by a constant coordinate wrapper
+        // (the FBX 7300 family's non-bone "Rig" node is keyed in a different
+        // up-axis basis than its bind pose). That basis is not pose: express
+        // every sampled source transform relative to the animated B-root and
+        // re-anchor it on B-root's rest frame, the same frame the profile was
+        // calibrated in. For a source whose animated root equals its rest
+        // (FBX 7700 Melee) the correction is the identity.
+        const restRoot=input.rest.find(x=>x.name==="B-root");
+        if(!restRoot)throw Error("Kevin rest snapshot lacks B-root: "+input.info.id);
+        const rootRestRotation=new THREE.Quaternion(...restRoot.rotation);
+        const rootRestPosition=new THREE.Vector3(...restRoot.position);
+        let basisCorrection;
+        let basisCorrectionDegrees=0;
+        const corrected=bone=>{
+          const q=basisCorrection.clone().multiply(
+            bone.getWorldQuaternion(new THREE.Quaternion())).normalize();
+          const p=bone.getWorldPosition(new THREE.Vector3())
+            .sub(new THREE.Vector3(...firstSourceRootPosition))
+            .applyQuaternion(basisCorrection).add(rootRestPosition);
+          return {position:p.toArray(),rotation:q.toArray()};
+        };
         for(let ti=0;ti<times.length;ti++){
           mixer.setTime(times[ti]);
           input.scene.updateMatrixWorld(true);
-          sourceTransformSamples.push(new Map([...input.byName].map(([name,bone])=>[
-            name,{position:pos(bone),rotation:quat(bone)},
-          ])));
           const rootPosition=pos(sourceRoot);
           const rootRotation=quat(sourceRoot);
+          if(ti===0){
+            basisCorrection=rootRestRotation.clone().multiply(
+              new THREE.Quaternion(...rootRotation).invert()).normalize();
+            basisCorrectionDegrees=THREE.MathUtils.radToDeg(
+              2*Math.acos(Math.min(1,Math.abs(basisCorrection.w))));
+            firstSourceRootPosition=rootPosition;
+          }
+          sourceTransformSamples.push(new Map([...input.byName].map(([name,bone])=>[
+            name,corrected(bone),
+          ])));
           const rootScale=sourceRoot.getWorldScale(new THREE.Vector3()).toArray();
           if(ti===0){
-            firstSourceRootPosition=rootPosition;
             firstSourceRootRotation=rootRotation;
             firstSourceRootScale=rootScale;
           }else{
@@ -260,10 +288,20 @@ try {
               throw Error("C6.4 source B-root moves; actor-root semantics need a separate bake: "+
                 input.info.id+" at "+times[ti]+"s (scale delta "+rootScaleDelta+")");
           }
-          sourcePelvisPositions.push(pos(sourcePelvis));
+          const pelvisNow=corrected(sourcePelvis);
+          sourcePelvisPositions.push(pelvisNow.position);
           sourcePelvisLocalPositions.push(sourcePelvis.position.toArray());
+          // Holding/preparation poses keep the pelvis broadly upright. A
+          // ~90 degree pitch here means an uncorrected source axis basis.
+          const pelvisUp=new THREE.Vector3(0,1,0).applyQuaternion(
+            new THREE.Quaternion(...pelvisNow.rotation).multiply(
+              new THREE.Quaternion(...inputs[0].rest.find(x=>x.name==="B-hips").rotation).invert()));
+          if(pelvisUp.y<Math.cos(THREE.MathUtils.degToRad(45)))
+            throw Error("Kevin pelvis is not upright after root-basis correction: "+
+              input.info.id+" t="+times[ti]+"s up="+JSON.stringify(pelvisUp.toArray().map(v=>+v.toFixed(3)))+
+              " correction="+basisCorrectionDegrees.toFixed(3)+"deg");
           const rotations=new Map(mappings.map(m=>
-            [m.sourceId,quat(input.byName.get(m.sourceId))]));
+            [m.sourceId,corrected(input.byName.get(m.sourceId)).rotation]));
           const retargeted=retargetWorldPose(profile,targetRig,rotations,
             sourceRig.identitySha256,"source-anatomical");
           retargetedSamples.push(retargeted);
@@ -432,7 +470,11 @@ try {
         const encoded=serializeAnimationClip(clip,graph)+"\n";
         parseAnimationClip(encoded,graph);
         files[input.info.id+".clip.json"]=encoded;
+        console.log("::notice title=Kevin root basis::"+input.info.id+
+          " (FBX "+input.fbxVersion+") animated-to-rest B-root correction "+
+          basisCorrectionDegrees.toFixed(4)+" deg");
         entries.push({id:input.info.id,sourceSha256:input.sha256,
+          rootBasisCorrectionDegrees:Number(basisCorrectionDegrees.toFixed(6)),
           removedUnitScaleTracks:input.removedUnitScaleTracks,
           bytes:Buffer.byteLength(encoded),bakeSha256:sha(encoded),
           keyCount:times.length,

@@ -25,6 +25,10 @@ jobs:
     name: Original FBX → 49-joint retarget → MakeHuman → Chromium
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    # Write is used only to force-push freshly rebaked clips to ci/c64-rebake
+    # for review; nothing is pushed to a development branch automatically.
+    permissions:
+      contents: write
     env:
       C64_FORENSICS_FULL: ${{ inputs.full_morphology && '1' || '0' }}
     steps:
@@ -78,6 +82,25 @@ jobs:
             --archive-dir "$GITHUB_WORKSPACE/source-archives/assets" \
             --output "$GITHUB_WORKSPACE/assets/animations/studio-v1/kevin/c64" \
             --game-integrated --write
+      - name: Publish rebaked canonical clips to ci/c64-rebake (replaced each run)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$(mktemp -d)"
+          mkdir -p "$out/c64"
+          cp assets/animations/studio-v1/kevin/c64/* "$out/c64/"
+          printf '{"sourceSha":"%s","runId":"%s"}\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$out/RUN.json"
+          cd "$out"
+          git init -q -b ci/c64-rebake
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "C6.4 Kevin rebake from $GITHUB_SHA (run $GITHUB_RUN_ID)"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push -f -q \
+            "https://github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/ci/c64-rebake
       - name: Audit all male/female Kevin source FBXs and animation channels
         run: |
           node scripts/audit-kevin-full-source-inventory.mjs \
