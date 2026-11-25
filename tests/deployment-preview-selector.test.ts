@@ -21,7 +21,7 @@ function runSelector(options:{
   const pr={
     number,state:options.prState??"open",
     head:{sha:head,ref,repo:{full_name:options.fork?"another/repo":repository}},
-    base:{ref:"main",repo:{full_name:repository}},
+    base:{ref:"main",sha:"c".repeat(40),repo:{full_name:repository}},
   };
   const valid={
     id:345,run_number:11,name:"Verify",workflow_id:777,
@@ -29,10 +29,11 @@ function runSelector(options:{
     repository:{full_name:repository},head_sha:head,head_branch:ref,
     pull_requests:[{number}],
   };
-  const paths = [join(dir,"pr.json"),join(dir,"workflow.txt"),join(dir,"runs.json")] as const;
+  const paths = [join(dir,"pr.json"),join(dir,"workflow.txt"),join(dir,"runs.json"),join(dir,"open-prs.json")] as const;
   writeFileSync(paths[0],JSON.stringify(pr));
   writeFileSync(paths[1],"777");
   writeFileSync(paths[2],JSON.stringify({workflow_runs:options.runs??[valid]}));
+  writeFileSync(paths[3],JSON.stringify([pr]));
   const envPath=join(dir,"env");
   const result=spawnSync(process.execPath,[script,...paths],{
     encoding:"utf8",timeout:5000,
