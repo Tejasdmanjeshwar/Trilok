@@ -571,7 +571,7 @@ export function createStudioViewport(
         const factor=1-step*.025;
         throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
         applyUpperBodyLayers();
-        refreshSword();
+        throwingProp?.update();
         if(!throwingProp)continue;
         candidates.push({source:"c5",flexionFactor:factor,
           contact:throwingProp.measureSkinnedGrip(32)});
@@ -592,7 +592,7 @@ export function createStudioViewport(
         throwingFingerContact=[];
       }
       applyUpperBodyLayers();
-      refreshSword();
+      throwingProp?.update();
     }else if(equipment==="none"&&handAssignment){
       refreshSword();
     }
