@@ -1,4 +1,4 @@
-name: C6.4 Full Source vs Retarget Audit
+name: C6.4 Full Source vs Retarget Audit — Runtime Integration
 
 on:
   push:
