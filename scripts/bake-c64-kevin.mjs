@@ -277,7 +277,12 @@ try {
             });
             return best;
           },{axis:null,value:0,abs:0,index:0,timeSeconds:0});
-          throw new Error(`C6.4 pelvis offset rejected: clip=${input.info.id}; maxDistanceMeters=${peak.distanceMeters}; maxComponent=${JSON.stringify(peakComponent)}; sampleCount=${samples.length}; cause=${error.message}`);
+          const hipsTracks=input.animation.tracks.filter(t=>/B-hips/i.test(t.name)).map(t=>({
+            name:t.name,times:Array.from(t.times),
+            values:Array.from(t.values).slice(0,Math.min(t.values.length,60)),
+            valueCount:t.values.length,
+          }));
+          throw new Error(`C6.4 pelvis offset rejected: clip=${input.info.id}; maxDistanceMeters=${peak.distanceMeters}; maxComponent=${JSON.stringify(peakComponent)}; sampleCount=${samples.length}; localRest=${JSON.stringify(sourcePelvis.position.toArray())}; hipsTracks=${JSON.stringify(hipsTracks)}; cause=${error.message}`);
         }
         const tracks=mappings.map(m=>{
           const values=samples.get(m.targetId);
