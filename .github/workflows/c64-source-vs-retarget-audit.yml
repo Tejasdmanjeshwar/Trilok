@@ -1,6 +1,30 @@
 name: C6.4 Full Source vs Retarget Audit
 
 on:
+  push:
+    branches:
+      - audit/c64-source-vs-retarget-runner
+    paths:
+      - '.github/workflows/c64-source-vs-retarget-audit.yml'
+      - 'scripts/bake-c64-kevin.mjs'
+      - 'assets/animations/sources/**'
+      - 'assets/animations/studio-v1/kevin/c64/**'
+      - 'e2e/studio-c64-forensics.spec.ts'
+      - 'packages/character-core/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/c64-source-vs-retarget-audit.yml'
+      - 'scripts/bake-c64-kevin.mjs'
+      - 'assets/animations/sources/**'
+      - 'assets/animations/studio-v1/kevin/c64/**'
+      - 'e2e/studio-c64-forensics.spec.ts'
+      - 'packages/character-core/**'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
   workflow_dispatch:
     inputs:
       full_morphology:
