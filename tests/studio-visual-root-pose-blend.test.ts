@@ -81,4 +81,26 @@ describe("Studio authored visual-root sample",()=>{
     expect(result.find(j=>j.jointId===torso)).toEqual(base[1]);
     expect(base[0]?.rotation).toEqual([0,0,0,1]);
   });
+
+  it("keeps Kevin throwing root orientation out of the full-character FK root",()=>{
+    const sourceRotation=[Math.sin(Math.PI/4),0,0,Math.cos(Math.PI/4)] as const;
+    const authoredChild=[0,Math.sin(.2),0,Math.cos(.2)] as const;
+    const base:SampledJointV1[]=[
+      {jointId:root,rotation:identity,translation:[0,0,0]},
+      {jointId:torso,rotation:identity},
+    ];
+    const sourceRoot:SampledJointV1={
+      jointId:root,rotation:sourceRotation,translation:[.01,.04,-.02],
+    };
+    const authoredPose:SampledJointV1[]=[
+      {jointId:root,rotation:sourceRotation,translation:[.01,.04,-.02]},
+      {jointId:torso,rotation:authoredChild},
+    ];
+    const result=withStudioVisualRootPose(graph,authoredPose,sourceRoot,false);
+    expect(result.find(j=>j.jointId===root)?.rotation).toBeUndefined();
+    expect(result.find(j=>j.jointId===root)?.translation).toEqual([.01,.04,-.02]);
+    expect(result.find(j=>j.jointId===torso)?.rotation).toEqual(authoredChild);
+    expect(authoredPose.find(j=>j.jointId===root)?.rotation).toEqual(sourceRotation);
+  });
+
 });
