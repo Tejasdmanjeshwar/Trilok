@@ -23,6 +23,7 @@ export function blendStudioVisualRootPose(
   const a=from.find(j=>j.jointId===root)?.translation;
   const b=to.find(j=>j.jointId===root)?.translation;
   if(!a&&!b)return blended;
+  if((!b&&alpha===1)||(!a&&alpha===0))return blended;
   const start=a??[0,0,0] as const,end=b??[0,0,0] as const;
   const translation:[number,number,number]=[
     start[0]+(end[0]-start[0])*alpha,
