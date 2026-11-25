@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {canonicalBodyMask,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
 import {composeWristAttachmentWorldMatrix,retargetAttachmentGeometryRotation,
-  retargetAttachmentLocalRotation,transformContactRayDirection} from
+  retargetAttachmentLocalRotation} from
   "../apps/web/src/studio/StudioThrowHoldPreview";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
   getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand} from
