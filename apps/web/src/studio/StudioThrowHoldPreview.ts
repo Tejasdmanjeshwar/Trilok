@@ -61,9 +61,10 @@ export function retargetAttachmentGeometryRotation(
     .multiply(sourcePropLocalRotation).normalize();
 }
 /** Reverse a prop's directed longitudinal tip only when it points away from
- * the character's forward axis. The half-turn axis is perpendicular to both
- * the current shaft and actor-forward vectors, so the shaft centerline is
- * preserved exactly while the non-centred source pivot stays fixed.
+ * the Studio humanoid's authored forward axis (-Z in actor-local space).
+ * The half-turn axis is perpendicular to both the current shaft and forward
+ * vectors, so the shaft centerline is preserved exactly while the non-centred
+ * source pivot stays fixed.
  *
  * This is deliberately a direction test, not an unsigned shaft-alignment test:
  * a spear can be perfectly aligned with the hand and still have its blade at
@@ -78,7 +79,7 @@ export function orientPropTipTowardActorForward(
   const shaftWorld=new THREE.Vector3(0,1,0)
     .applyQuaternion(geometryLocalRotation)
     .applyQuaternion(attachmentWorldRotation).normalize();
-  const actorForward=new THREE.Vector3(0,0,1)
+  const actorForward=new THREE.Vector3(0,0,-1)
     .applyQuaternion(actorWorldRotation).normalize();
   if(shaftWorld.dot(actorForward)>=0)
     return geometryLocalRotation.clone().normalize();
@@ -272,10 +273,11 @@ export class StudioThrowHoldPreview {
       attachmentWorldScale);
     const actorWorldRotation=spike.character.root.getWorldQuaternion(
       new THREE.Quaternion());
-    // The source javelin's +Y endpoint contains the actual point. The source
-    // hold's animated wrist currently carries that point away from C1 +Z.
-    // Reverse only the spear's directed tip around the shaft pivot; the
-    // shaft line, source dimensions, helper transform and hand contact remain.
+    // The source javelin's +Y endpoint contains the actual point. Compare it
+    // with the Studio humanoid's authored local -Z forward direction (not +Z,
+    // which is the rear axis for this character). Reverse only the spear tip
+    // around the shaft pivot; shaft line, source dimensions, helper transform
+    // and hand contact remain.
     this.modelRoot.quaternion.copy(kind==="spear"
       ?orientPropTipTowardActorForward(sourceGeometryRotation,
         attachmentWorldRotation,actorWorldRotation)
