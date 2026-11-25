@@ -85,6 +85,16 @@ async function view(page:Page,angle:"front"|"side"|"three-quarter"):Promise<void
   await page.locator('[data-view="'+angle+'"]').click();
   await page.locator('[data-section="pose"]').click();
 }
+async function zoomOutForLongProp(page:Page):Promise<void>{
+  const canvas=page.locator("canvas").first();
+  const bounds=await canvas.boundingBox();
+  if(!bounds)throw new Error("Studio WebGL canvas is not visible for prop framing");
+  await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+  // The humanoid framing clips the long spear's distal head. Pull back only
+  // the review camera so the complete prop silhouette is visible in evidence.
+  await page.mouse.wheel(0,480);
+  await page.waitForTimeout(250);
+}
 async function screenshot(page:Page,path:string):Promise<void>{
   // page.screenshot avoids Playwright's element stability wait, which can
   // hang indefinitely on the animated WebGL canvas.
@@ -232,6 +242,8 @@ for(const morph of morphologies){
             for(const problem of failures(observation,clip))
               issues.push("t="+fraction+" "+problem);
             if(fraction===0||fraction===.5||fraction===1){
+              if(clip==="throwing-spear-hold"&&fraction===0)
+                await zoomOutForLongProp(page);
               for(const angle of ["front","side","three-quarter"] as const){
                 await view(page,angle);
                 await screenshot(page,join(output,morph+"--"+clip+"--"+fraction+"--"+angle+".jpg"));
