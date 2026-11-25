@@ -56,14 +56,22 @@ describe("C6.4 audited source-family retarget calibration",()=>{
       expect(createHash("sha256").update(raw).digest("hex")).toBe(entry.bakeSha256);
       const clip=JSON.parse(raw.toString("utf8")) as {
         rootMotion:string;
+        rig:{rootJointId:string};
         tracks:{jointId:string;channel:string;timesSeconds:number[];
-          values:Quaternion[]}[];
+          values:Quaternion[]|number[][]}[];
       };
-      expect(clip.rootMotion).toBe("locked");
-      expect(new Set(clip.tracks.map(t=>t.jointId)).size).toBe(49);
-      expect(clip.tracks).toHaveLength(49);
-      for(const track of clip.tracks){
-        expect(track.channel).toBe("rotation");
+      const rotations=clip.tracks.filter(t=>t.channel==="rotation");
+      const translations=clip.tracks.filter(t=>t.channel==="translation");
+      expect(rotations).toHaveLength(49);
+      expect(new Set(rotations.map(t=>t.jointId)).size).toBe(49);
+      expect(translations.length).toBeLessThanOrEqual(1);
+      expect(clip.rootMotion).toBe(translations.length?"visual_only":"locked");
+      if(translations.length){
+        expect(translations[0]!.jointId).toBe(clip.rig.rootJointId);
+        for(const offset of translations[0]!.values as number[][])
+          expect(Math.hypot(...offset)).toBeLessThanOrEqual(.25+1e-8);
+      }
+      for(const track of rotations){
         expect(track.values).toHaveLength(track.timesSeconds.length);
         for(let i=0;i<track.values.length;i++){
           const q=track.values[i]!;
