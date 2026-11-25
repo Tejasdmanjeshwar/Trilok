@@ -567,7 +567,7 @@ export function createStudioViewport(
       }
       // Search bounded C5 finger-only corrections as alternatives. The source
       // arm/wrist and the helper-derived prop transform remain unchanged.
-      for(let step=0;step<=24;step++){
+      for(let step=0;step<=40;step++){
         const factor=1-step*.025;
         throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
         applyUpperBodyLayers();

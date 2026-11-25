@@ -112,7 +112,7 @@ export class StudioPosePreview {
    * The existing C5 finger contact profiles are reused rather than inventing
    * a parallel hand rig. */
   captureThrowingFingerContact(hand:"left"|"right",flexionFactor=1):readonly SampledJointV1[] {
-    if(!Number.isFinite(flexionFactor)||flexionFactor<.3||flexionFactor>1)
+    if(!Number.isFinite(flexionFactor)||flexionFactor<0||flexionFactor>1)
       throw new Error("Invalid C5 throwing finger flexion factor");
     const commands=handContactTargets(this.model.human.spike.graph,hand,
       "sword-handle",this.spreads[hand]).map(command=>

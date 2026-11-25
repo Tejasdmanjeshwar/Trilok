@@ -8,7 +8,7 @@ export type ThrowingGripContactMetrics = Readonly<{
 export function scoreThrowingGripContact(
   contact: ThrowingGripContactMetrics, flexionFactor: number,
 ): number {
-  if (!Number.isFinite(flexionFactor) || flexionFactor < 0.3 || flexionFactor > 1 ||
+  if (!Number.isFinite(flexionFactor) || flexionFactor < 0 || flexionFactor > 1 ||
       !Number.isFinite(contact.maximumPenetrationMeters) ||
       !Number.isFinite(contact.supportedDigits) ||
       !Object.values(contact.nearestByRegionMeters).every(Number.isFinite))
