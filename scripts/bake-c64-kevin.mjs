@@ -141,6 +141,8 @@ try {
     await server.ssrLoadModule("/packages/character-core/src/animation.ts");
   const {createRetargetProfile,retargetWorldPose}=await server.ssrLoadModule(
     "/packages/character-core/src/retargeting.ts");
+  const {measureKevinSourceTargetResiduals}=await server.ssrLoadModule(
+    "/scripts/lib/kevin-source-target-residuals.mjs");
   const {createHumanRestDescriptor}=await server.ssrLoadModule(
     "/packages/character-core/src/retarget-human-frames.ts");
   const {mapKevinMaleHumanoidJoints,validateKevinMaleRestLaterality}=
@@ -224,6 +226,7 @@ try {
         const retargetedSamples=[];
         const sourcePelvisPositions=[];
         const sourcePelvisLocalPositions=[];
+        const sourceTransformSamples=[];
         const sourceRoot=input.byName.get("B-root");
         const sourcePelvis=input.byName.get("B-hips");
         if(!sourceRoot||!sourcePelvis||
@@ -235,6 +238,9 @@ try {
         for(let ti=0;ti<times.length;ti++){
           mixer.setTime(times[ti]);
           input.scene.updateMatrixWorld(true);
+          sourceTransformSamples.push(new Map([...input.byName].map(([name,bone])=>[
+            name,{position:pos(bone),rotation:quat(bone)},
+          ])));
           const rootPosition=pos(sourceRoot);
           const rootRotation=quat(sourceRoot);
           const rootScale=sourceRoot.getWorldScale(new THREE.Vector3()).toArray();
@@ -323,6 +329,58 @@ try {
           });
           throw new Error(`C6.4 pelvis offset rejected: clip=${input.info.id}; maxDistanceMeters=${peak.distanceMeters}; maxComponent=${JSON.stringify(peakComponent)}; sampleCount=${samples.length}; localRest=${JSON.stringify(sourcePelvis.position.toArray())}; hipsTracks=${JSON.stringify(hipsTracks)}; boneParentChain=${JSON.stringify(chain)}; peakLocal=${JSON.stringify(sampleLocal)}; peakWorld=${JSON.stringify(sampleWorld)}; ancestorTracks=${JSON.stringify(ancestorTracks)}; rootTracks=${JSON.stringify(rootTracks)}; cause=${error.message}`);
         }
+        const sourceParents=new Map([...input.byName].map(([name,bone])=>[
+          name,bone.parent?.isBone?originalKevinBoneName(bone.parent):null,
+        ]));
+        const sourceToTargetSamples=sourceTransformSamples.map((sourceJoints,ti)=>({
+          timeSeconds:times[ti],
+          ...measureKevinSourceTargetResiduals({sourceJoints,sourceParents,
+            targetRig,mappings,calibrations:profile.calibrations,
+            samples:retargetedSamples[ti],rootTranslation:pelvisMotion.offsets[ti]}),
+        }));
+        const residualJointRows=sourceToTargetSamples.flatMap(sample=>sample.joints);
+        const maxOf=values=>values.length?Math.max(...values):null;
+        const maxWorldOrientationResidualDegrees=maxOf(residualJointRows
+          .map(j=>j.worldOrientationResidualDegrees).filter(Number.isFinite));
+        const maxSegmentAxisResidualDegrees=maxOf(residualJointRows
+          .map(j=>j.segmentAxisResidualDegrees).filter(Number.isFinite));
+        const maxAbsSegmentLengthDeltaMeters=maxOf(residualJointRows
+          .map(j=>j.segmentLengthDeltaMeters).filter(Number.isFinite).map(Math.abs));
+        if(maxWorldOrientationResidualDegrees===null||
+          maxWorldOrientationResidualDegrees>0.01)
+          throw Error("Kevin source/target world-orientation residual exceeds 0.01deg: "+
+            input.info.id+" ("+maxWorldOrientationResidualDegrees+")");
+        const hierarchyMismatches=[...new Map(sourceToTargetSamples
+          .flatMap(sample=>sample.hierarchyMismatches)
+          .map(m=>[m.sourceId+"/"+m.targetId, m])).values()];
+        const sourceTrackInventory=input.animation.tracks.map(track=>{
+          const split=track.name.lastIndexOf(".");
+          const rawNodeName=split>0?track.name.slice(0,split):track.name;
+          const channel=split>0?track.name.slice(split+1):"unknown";
+          const node=input.scene.getObjectByName(rawNodeName);
+          const sourceNode=node?.isBone?originalKevinBoneName(node):rawNodeName;
+          const mapping=mappings.find(m=>m.sourceId===sourceNode);
+          const stride=track.getValueSize();
+          const values=Array.from(track.values);
+          const componentRanges=Array.from({length:stride},(_,axis)=>{
+            const component=values.filter((_,index)=>index%stride===axis);
+            const first=component[0]??0;
+            return {min:Math.min(...component),max:Math.max(...component),first,
+              maxAbsDeltaFromFirst:Math.max(0,...component.map(value=>Math.abs(value-first)))};
+          });
+          return {trackName:track.name,sourceNode,channel,keyCount:track.times.length,
+            startTimeSeconds:track.times[0]??0,
+            endTimeSeconds:track.times[track.times.length-1]??0,
+            valueSize:stride,componentRanges,
+            sourceNodeKind:node?.isBone?(mapping?"mapped-deform-bone":"unmapped-source-bone"):
+              "non-bone-or-unresolved",targetJointId:mapping?.targetId??null};
+        });
+        const sourceChannelCounts=sourceTrackInventory.reduce((counts,track)=>{
+          counts[track.channel]=(counts[track.channel]??0)+1;return counts;
+        },{});
+        const unmappedAnimatedNodes=[...new Set(sourceTrackInventory
+          .filter(track=>track.sourceNodeKind==="unmapped-source-bone")
+          .map(track=>track.sourceNode))].sort();
         const tracks=mappings.map(m=>{
           const values=samples.get(m.targetId);
           for(let i=1;i<values.length;i++)if(
@@ -382,6 +440,14 @@ try {
           preservedPelvisTranslation:pelvisMotion.hasMotion,
           pelvisTranslationMaxDisplacementMeters:pelvisMotion.maxDisplacementMeters,
           pelvisTranslationMaxAbsComponentMeters:pelvisMotion.maxAbsComponentMeters,
+          sourceChannelInventory:{trackCount:sourceTrackInventory.length,
+            channelCounts:sourceChannelCounts,unmappedAnimatedNodes,
+            tracks:sourceTrackInventory},
+          sourceToTargetResiduals:{sampleCount:sourceToTargetSamples.length,
+            sampling:"all-distinct-source-key-times",
+            maxWorldOrientationResidualDegrees,maxSegmentAxisResidualDegrees,
+            maxAbsSegmentLengthDeltaMeters,hierarchyMismatches,
+            samples:sourceToTargetSamples},
           skinEvidence});
       }
       manifests.push({pack:pack.id,archiveSha256:pack.archiveSha256,
