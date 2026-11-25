@@ -35,10 +35,7 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
       const source=readFileSync(join(dir,path),"utf8");
       if(path==="phase-acceptance.yml"){
         expect(source).toMatch(/workflow_dispatch:/);
-        if (source.includes("pull_request:")) {
-          expect(source).toContain("github.event.pull_request.head.ref == 'feat/kevin-retarget-audit-instrumentation'");
-          expect(source).not.toMatch(/^  push:/m);
-        }
+        expect(source).not.toMatch(/^  pull_request:/m);
         expect(source).not.toMatch(/^  push:/m);
         expect(source).toMatch(/pnpm test:e2e/);
         expect(source).toMatch(/playwright install/);
@@ -76,21 +73,23 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
         continue;
       }
-      if(path==="c64-throwing-grip-chromium.yml"){
-        // Short default-morphology smoke is automatic; four-morphology
-        // phase acceptance is explicitly selectable through workflow_dispatch.
+      if(path==="chromium-targeted.yml"){
+        // Fast targeted review evidence runs automatically on scoped PRs; the
+        // full matrix needs manual dispatch or an explicit [chromium-full] marker.
         expect(source).toMatch(/workflow_dispatch:/);
         expect(source).not.toMatch(/^  push:/m);
         expect(source).toMatch(/^  pull_request:/m);
-        expect(source).toContain("- main");
-        expect(source).toContain("inputs.full_morphology");
-        expect(source).toContain("C64_FORENSICS_THROWING_ONLY");
+        expect(source).toContain("inputs.full_matrix");
+        expect(source).toContain("[chromium-full]");
+        expect(source).toContain("C64_FORENSICS_TARGETS=e2e/chromium-targets.json");
         expect(source).toContain("e2e/studio-c64-forensics.spec.ts");
         expect(source).toContain("actions/upload-artifact@v4");
         expect(source).toContain("test-results/studio-c64-forensics/**/*.jpg");
-        expect(source).toContain("timeout-minutes: 45");
         const browserSpec=readFileSync(join(dir,"../../e2e/studio-c64-forensics.spec.ts"),"utf8");
         expect(browserSpec).toContain('type:"jpeg", quality:76');
+        expect(browserSpec).toContain("C64_FORENSICS_TARGETS");
+        const targets=JSON.parse(readFileSync(join(dir,"../../e2e/chromium-targets.json"),"utf8"));
+        expect(targets.clips.length).toBeGreaterThan(0);
         expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
         continue;
       }
@@ -111,7 +110,7 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
     }
   });
   it("retires completed C5.5 and C6.3 one-off workflows",()=>{
-    for(const retired of ["c55-controlled-solver-comparison.yml",
+    for(const retired of ["c64-throwing-grip-chromium.yml","c55-controlled-solver-comparison.yml",
       "c63-kevin-chromium-review.yml","c63-kevin-owner-bake.yml","c63-turn-source-probe.yml"])
       expect(paths,retired).not.toContain(retired);
     // Reusable C6.3 sources remain available through package scripts.

@@ -1,5 +1,5 @@
 import {test,expect,type Page} from "@playwright/test";
-import {mkdirSync,writeFileSync} from "node:fs";
+import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 
 /** Bounded source-SHA forensic cases. Every clip writes evidence BEFORE any
@@ -26,7 +26,7 @@ type Snapshot={
   twoHandOrientationErrorDegrees:number|null;
   twoHandBladeUpDot:number|null;
 };
-const groups=process.env.C64_FORENSICS_THROWING_ONLY==="1"?{
+const fullGroups=process.env.C64_FORENSICS_THROWING_ONLY==="1"?{
   throwing:["throwing-combat-idle","throwing-spear-hold","throwing-weapon-hold",
     "throwing-boomerang-hold","throwing-ball-hold"],
 }:{
@@ -43,8 +43,22 @@ const groups=process.env.C64_FORENSICS_THROWING_ONLY==="1"?{
     "throwing-weapon-hold","throwing-boomerang-hold","throwing-ball-hold"],
 } as const;
 type Morph="default"|"short"|"tall"|"muscular";
+type Angle="front"|"side"|"three-quarter";
+/** Optional targeted quick check (e2e/chromium-targets.json). It narrows the
+ * clips, body types, screenshot frames, angles and live transitions to the
+ * issue under investigation. C64_FORENSICS_FULL still forces all body types. */
+type Targets={clips:string[];morphologies:Morph[];screenshotFractions:number[];
+  angles:Angle[];transitions:Array<[string,string]>};
+const targets:Targets|undefined=process.env.C64_FORENSICS_TARGETS?
+  JSON.parse(readFileSync(process.env.C64_FORENSICS_TARGETS,"utf8")) as Targets:undefined;
+if(targets&&(!targets.clips?.length||!targets.morphologies?.length||!targets.angles?.length||
+  !Array.isArray(targets.screenshotFractions)||!Array.isArray(targets.transitions)))
+  throw new Error("chromium-targets.json needs clips, morphologies, angles, screenshotFractions and transitions");
+const groups:Readonly<Record<string,readonly string[]>>=targets?{targeted:targets.clips}:fullGroups;
 const morphologies:readonly Morph[]=process.env.C64_FORENSICS_FULL==="1"?
-  ["default","short","tall","muscular"]:["default"];
+  ["default","short","tall","muscular"]:targets?targets.morphologies:["default"];
+const screenshotFractions:readonly number[]=targets?targets.screenshotFractions:[0,.5,1];
+const angles:readonly Angle[]=targets?targets.angles:["front","side","three-quarter"];
 const output="test-results/studio-c64-forensics";
 const testedSha=process.env.AUDITED_SOURCE_SHA??process.env.GITHUB_SHA??"local";
 async function capture(page:Page,seconds?:number):Promise<Snapshot>{
@@ -184,7 +198,7 @@ for(const morph of morphologies){
       // Full matrix: 23 manifest entries (7 melee, 3 archery, 8 spellcasting,
       // 5 throwing). Throwing-only smoke deliberately selects the 5-item subset.
       const throwingOnly=process.env.C64_FORENSICS_THROWING_ONLY==="1";
-      expect(expected).toHaveLength(throwingOnly?5:23);
+      expect(expected).toHaveLength(targets?targets.clips.length:throwingOnly?5:23);
       // The selector also exposes the C5-backed sword+shield preset, which
       // aliases melee-combat-idle-1h and is not a 24th source-baked clip.
       expect(available).toEqual(expect.arrayContaining(expected));
@@ -227,8 +241,8 @@ for(const morph of morphologies){
             }
             for(const problem of failures(observation,clip))
               issues.push("t="+fraction+" "+problem);
-            if(fraction===0||fraction===.5||fraction===1){
-              for(const angle of ["front","side","three-quarter"] as const){
+            if(screenshotFractions.includes(fraction)){
+              for(const angle of angles){
                 await view(page,angle);
                 if(clip==="throwing-spear-hold")
                   await zoomOutForLongProp(page);
@@ -266,12 +280,13 @@ for(const morph of morphologies){
 }
 
 test("C6.4 default live clip transitions preserve finite authored pose",async({page})=>{
+  test.skip(targets!==undefined&&targets.transitions.length===0,"no transitions targeted");
   test.setTimeout(240_000);
   await studio(page,"default");
   const selector=page.locator("#studio-private-upper-clip");
   const playback=page.locator("#studio-animation-play");
   const issues:string[]=[];
-  const transitions=process.env.C64_FORENSICS_THROWING_ONLY==="1"?[
+  const transitions=targets?targets.transitions:process.env.C64_FORENSICS_THROWING_ONLY==="1"?[
     ["throwing-spear-hold","throwing-boomerang-hold"],
     ["throwing-boomerang-hold","throwing-ball-hold"],
     ["throwing-ball-hold","throwing-weapon-hold"],
@@ -288,7 +303,9 @@ test("C6.4 default live clip transitions preserve finite authored pose",async({p
   const rows:Array<{from:string;to:string;elapsedMs:number;observation:Snapshot}>=[];
   // Static/default Studio has no active clip, so playback controls are disabled.
   // Load the first authored source clip before starting the live transition run.
-  await selector.selectOption(transitions[0][0]);
+  const firstClip=transitions[0]?.[0];
+  if(!firstClip)throw new Error("No live transitions selected");
+  await selector.selectOption(firstClip);
   await expect(page.locator("#studio-upper-mode")).toHaveValue("authored");
   await expect(playback).toBeEnabled();
   if(await playback.innerText()==="Play")await playback.click();

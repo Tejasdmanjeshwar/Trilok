@@ -1,0 +1,8 @@
+{
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these.",
+  "clips": ["throwing-spear-hold", "throwing-weapon-hold", "throwing-boomerang-hold", "throwing-ball-hold"],
+  "morphologies": ["default"],
+  "screenshotFractions": [0, 0.5, 1],
+  "angles": ["front", "side", "three-quarter"],
+  "transitions": []
+}

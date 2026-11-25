@@ -1,0 +1,131 @@
+name: Chromium targeted quick check
+
+# Fast, automatic review evidence: screenshots and measurements for the clips,
+# body types, frames and angles listed in e2e/chromium-targets.json. Edit that
+# file to point at the issue under investigation. This is evidence for review,
+# not an acceptance gate.
+#
+# Full 23-clip x 4-body-type matrix: run this workflow manually with
+# "full matrix" ticked, or push a PR head commit whose message contains
+# [chromium-full].
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/chromium-targeted.yml'
+      - 'e2e/chromium-targets.json'
+      - 'e2e/studio-c64-forensics.spec.ts'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'assets/animations/**'
+      - 'tests/character-animation-c6-4-throwing-hand.test.ts'
+      - 'tests/character-animation-c6-4-javelin-source-geometry.test.ts'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+  workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: "Render all 23 clips on default, short, tall and muscular (slow)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chromium-targeted-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  chromium:
+    name: Targeted Chromium evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      AUDITED_SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+      - name: Choose targeted or full matrix
+        id: mode
+        shell: bash
+        env:
+          DISPATCH_FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full_matrix }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          message="$(git log -1 --format=%B "$HEAD_SHA" 2>/dev/null || true)"
+          if [[ "$DISPATCH_FULL" == "true" || "$message" == *"[chromium-full]"* ]]; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "C64_FORENSICS_FULL=1" >> "$GITHUB_ENV"
+          else
+            echo "mode=targeted" >> "$GITHUB_OUTPUT"
+            echo "C64_FORENSICS_TARGETS=e2e/chromium-targets.json" >> "$GITHUB_ENV"
+          fi
+          echo "Source SHA: $GITHUB_SHA (PR head $HEAD_SHA)"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pnpm install --frozen-lockfile
+      - name: Reuse pinned MakeHuman assets
+        uses: actions/cache@v4
+        with:
+          path: |
+            apps/web/public/anatomy/makehuman-base.obj
+            apps/web/public/anatomy/makehuman-default.mhskel
+            apps/web/public/anatomy/makehuman-default_weights.mhw
+            apps/web/public/anatomy/makehuman-facial-v1.json
+            assets/cache/makehuman-body-v1.json
+          key: makehuman-pinned-v1-${{ runner.os }}-${{ hashFiles('assets/makehuman-core.json', 'assets/makehuman-body-v1.json', 'assets/makehuman-facial-v1.json', 'scripts/fetch-makehuman-*.mjs', 'scripts/fetch-pinned-source.mjs') }}
+      - name: Build and verify pinned source assets
+        run: |
+          pnpm build
+          node scripts/verify-build-identity.mjs
+      - name: Install desktop Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Focused throwing and javelin unit checks
+        run: pnpm exec vitest run tests/character-animation-c6-4-throwing-hand.test.ts tests/character-animation-c6-4-javelin-source-geometry.test.ts --pool=threads --maxWorkers=1
+      - name: Render ${{ steps.mode.outputs.mode }} clips in Chromium
+        run: |
+          pnpm exec playwright test e2e/studio-c64-forensics.spec.ts \
+            --project=desktop-chromium --workers=1 --retries=0 \
+            --reporter=list --output=test-results/chromium-targeted/playwright
+      - name: Summarize evidence
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          import {readdirSync,readFileSync,existsSync,appendFileSync} from 'node:fs';
+          const directory='test-results/studio-c64-forensics';
+          const files=existsSync(directory)?readdirSync(directory).filter(f=>f.endsWith('--metrics.json')):[];
+          const images=existsSync(directory)?readdirSync(directory).filter(f=>f.endsWith('.jpg')).length:0;
+          const lines=['## Chromium '+'${{ steps.mode.outputs.mode }}'+' evidence',
+            '- Source SHA: `'+process.env.GITHUB_SHA+'`',
+            '- Clip/body-type captures: '+files.length+'; screenshots: '+images,
+            '| Body type / clip | Samples | C5 fallback frames | Issues |',
+            '| --- | ---: | ---: | ---: |'];
+          for(const file of files){
+            const report=JSON.parse(readFileSync(directory+'/'+file,'utf8'));
+            const samples=report.samples.map(x=>x.snapshot);
+            lines.push('| '+report.morphology+' / '+report.clip+' | '+samples.length+
+              ' | '+samples.filter(x=>x.c5WholeArmFallback).length+' | '+report.issues.length+' |');
+          }
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\n')+'\n');
+          NODE
+      - name: Upload screenshots and measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chromium-${{ steps.mode.outputs.mode }}-${{ github.sha }}
+          path: |
+            test-results/studio-c64-forensics/**/*.jpg
+            test-results/studio-c64-forensics/**/*--metrics.json
+            test-results/studio-c64-forensics/**/*--summary.json
+            test-results/studio-c64-forensics/transitions.json
+            test-results/chromium-targeted/playwright/**/test-failed-1.png
+            test-results/chromium-targeted/playwright/**/error-context.md
+          if-no-files-found: warn
+          retention-days: 14

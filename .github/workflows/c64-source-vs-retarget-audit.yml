@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   # Manual SHA-pinned source audits avoid consuming hosted runners on every subphase commit.
-  group: c64-source-retarget-audit-${{ github.event.pull_request.head.ref || github.ref_name }}
+  group: c64-source-retarget-audit-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      C64_FORENSICS_FULL: ${{ (github.event_name != 'workflow_dispatch' || inputs.full_morphology) && '1' || '0' }}
+      C64_FORENSICS_FULL: ${{ inputs.full_morphology && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,8 +37,6 @@ jobs:
           ref: main
           path: source-archives
       - name: Verify exact code checkout and main archive presence
-
-        # Triggered audit rerun after adding clip-specific pelvis diagnostics.
         shell: bash
         run: |
           set -euo pipefail
@@ -155,15 +153,15 @@ jobs:
           pnpm typecheck
           pnpm exec vitest run tests/character-animation-c6-4-retarget-forensics.test.ts tests/character-animation-c6-4-throwing-hand.test.ts tests/character-animation-c6-4-fbx-unit-scale.test.mjs tests/character-animation-c6-4-visual-pelvis-runtime.test.ts tests/studio-visual-root-pose-blend.test.ts tests/kevin-source-target-residuals.test.mjs --pool=threads --maxWorkers=1
       - name: Build the freshly rebaked runtime assets
-        if: github.event_name != 'workflow_dispatch' || inputs.rendered_matrix
+        if: inputs.rendered_matrix
         run: |
           pnpm build
           node scripts/verify-build-identity.mjs
       - name: Install desktop Chromium
-        if: github.event_name != 'workflow_dispatch' || inputs.rendered_matrix
+        if: inputs.rendered_matrix
         run: pnpm exec playwright install --with-deps chromium
       - name: Render the rebaked clips on real MakeHuman skin across requested morphologies
-        if: github.event_name != 'workflow_dispatch' || inputs.rendered_matrix
+        if: inputs.rendered_matrix
         run: |
           pnpm exec playwright test e2e/studio-c64-forensics.spec.ts \
             --project=desktop-chromium --workers=1 --retries=0 \
