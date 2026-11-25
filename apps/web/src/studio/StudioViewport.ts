@@ -329,7 +329,7 @@ export function createStudioViewport(
     if(!posePreview||!active)return;
     const poseSamples=upperMode==="authored"&&privateUpperSampler
       ?withStudioVisualRootPose(active.human.spike.graph,samples,
-        privateUpperVisualRootPose)
+        privateUpperVisualRootPose,!isKevinAuthoredThrowingClip())
       :samples;
     posePreview.applyAnimationSamples(poseSamples);
     c64FallbackLastFrame=false;
