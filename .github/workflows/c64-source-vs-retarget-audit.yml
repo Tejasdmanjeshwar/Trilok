@@ -81,7 +81,8 @@ jobs:
           node scripts/bake-c64-kevin.mjs \
             --archive-dir "$GITHUB_WORKSPACE/source-archives/assets" \
             --output "$GITHUB_WORKSPACE/assets/animations/studio-v1/kevin/c64" \
-            --game-integrated --write
+            --game-integrated --write \
+            --compare-out "$RUNNER_TEMP/c64-compare"
       - name: Publish rebaked canonical clips to ci/c64-rebake (replaced each run)
         shell: bash
         env:
@@ -91,6 +92,8 @@ jobs:
           out="$(mktemp -d)"
           mkdir -p "$out/c64"
           cp assets/animations/studio-v1/kevin/c64/* "$out/c64/"
+          mkdir -p "$out/compare"
+          cp "$RUNNER_TEMP"/c64-compare/* "$out/compare/"
           printf '{"sourceSha":"%s","runId":"%s"}\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$out/RUN.json"
           cd "$out"
           git init -q -b ci/c64-rebake

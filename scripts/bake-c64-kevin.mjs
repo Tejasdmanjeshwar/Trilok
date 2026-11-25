@@ -24,6 +24,7 @@ import {
 } from "./lib/kevin-fbx-source.mjs";
 import {detachUnboundKevinFbx7300LayerCurves} from "./lib/kevin-fbx7300-sanitize.mjs";
 import {deriveVisualPelvisOffsets} from "./lib/kevin-visual-pelvis-offsets.mjs";
+import {compareKevinPose,renderKevinPoseSvg} from "./lib/kevin-pose-compare.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const sha=buffer=>createHash("sha256").update(buffer).digest("hex");
@@ -36,6 +37,8 @@ function flag(name){
 const archiveDir=await realpath(flag("--archive-dir"));
 const destination=flag("--output");
 const write=process.argv.includes("--write");
+const compareIndex=process.argv.indexOf("--compare-out");
+const compareDir=compareIndex>=0?resolve(process.argv[compareIndex+1]):null;
 const integrated=process.argv.includes("--game-integrated");
 const gameOutput=resolve(root,"assets/animations/studio-v1/kevin/c64");
 const isWithin=(file,parent)=>file===parent||file.startsWith(parent+sep);
@@ -183,6 +186,8 @@ try {
   const correctives=new HumanPoseCorrectives(human);
   const files={};
   const manifests=[];
+  const comparisons=[];
+  const compareFiles={};
   // Archer, Spellcasting and Throwing can share one calibration only if
   // the imported (not merely named) 56-bone rest transforms agree exactly.
   const calibratedFamilies=new Map();
@@ -443,6 +448,17 @@ try {
           correctives.applyAnimationSamples(sourcePose);
           spike.character.root.updateMatrixWorld(true);
           human.mesh.skeleton.update();
+          if(compareDir){
+            const targetPositions=new Map(graph.joints.map(j=>[j.id,pos(spike.bones.get(j.id))]));
+            const sourceJoints=sourceTransformSamples[ti];
+            const metrics=compareKevinPose({graph,mappings,sourceJoints,targetPositions});
+            const label=ti===0?"start":ti===times.length-1?"end":"mid";
+            const stem=input.info.id+"--"+label;
+            comparisons.push({clip:input.info.id,frame:label,timeSeconds:times[ti],...metrics});
+            compareFiles[stem+".svg"]=renderKevinPoseSvg({
+              title:input.info.id+" · "+label+" (t="+times[ti].toFixed(2)+"s)",
+              graph,mappings,sourceJoints,sourceParents,targetPositions,metrics});
+          }
           const vertex=new THREE.Vector3(),base=new THREE.Vector3();
           const position=human.mesh.geometry.getAttribute("position");
           let invalid=0,maxOffsetMeters=0;
@@ -508,6 +524,15 @@ try {
       distinctSourceRetargetProfiles:calibratedFamilies.size,
       families:manifests,
     },null,2)+"\n";
+    if(compareDir){
+      await mkdir(compareDir,{recursive:true});
+      for(const [file,data] of Object.entries(compareFiles))
+        await writeFile(resolve(compareDir,file),data);
+      await writeFile(resolve(compareDir,"comparison.json"),
+        JSON.stringify({schemaVersion:1,kind:"kevin-source-vs-runtime-pose",
+          note:"Chest-to-landmark direction angles between normalized Kevin source joints and runtime MakeHuman bones after production FK.",
+          comparisons},null,2)+"\n");
+    }
     if(write){
       await mkdir(destination,{recursive:true});
       for(const [file,data] of Object.entries(files))
