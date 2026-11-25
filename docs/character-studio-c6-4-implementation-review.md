@@ -1049,3 +1049,35 @@ reasons: spear one supported digit; weapon 5.3 mm penetration and no thumb
 patch; boomerang 7.5 mm penetration; ball 16.6 mm penetration. Browser errors:
 none. Those contact failures do not negate the observed spearhead direction,
 and grip correction is tracked separately from this visual direction fix.
+
+## 2026-11-25 deterministic Kevin throwing pose and wrist attachment
+
+The Kevin-authored throwing preview now treats the sampled retargeted upper-body
+pose as authoritative. For clips whose IDs begin with `throwing-`:
+
+- The authored upper-body layer is applied at weight 1.0.
+- Clip-switch blending is disabled; the result at a given source timestamp
+  cannot depend on the previously visited clip or elapsed wall-clock time.
+- C5 wrist, palm and finger overlays are bypassed. The separate C5 whole-arm
+  contact fallback returns immediately after applying the authored throwing
+  sample.
+- The C5 finger-contact capture and the 8-factor / 5-offset grip fitter have
+  been removed from this runtime path. No contact score or penetration metric
+  is allowed to rewrite Kevin's hand pose.
+- The prop world transform is evaluated as
+  `animatedWrist.matrixWorld * sourceCalibratedHelperLocal`. The helper local
+  translation and rotation are derived from the audited `B-handProp.R`
+  source metadata and source-to-C1 bind-basis conversion. The prop no longer
+  uses a palm socket, per-character socket offset, live actor-forward spear
+  flip, or runtime attachment fitting.
+
+The fixed prop geometry basis remains source-derived. Animation sampling is
+read-only with respect to the prop: the prop follows the wrist and never writes
+back to any character joint. The regression suite now checks repeatable wrist
+matrix composition and confirms all required shoulder, wrist, palm, finger,
+neck and head joints are in the authored upper-body mask.
+
+**Verification boundary:** implementation and regression changes are committed
+on the C6.4 audit branch. Exact-head TypeScript/unit/build and fresh Chromium
+screenshots still need to complete and be inspected. No visual acceptance,
+merge, or deployment is claimed by this entry.
