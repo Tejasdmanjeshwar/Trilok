@@ -32,7 +32,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
 import {StudioPerformance} from "./StudioPerformance";
 import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
-import {canonicalBodyMask,createAnimationSampler,blendCanonicalSampledPoses,
+import {canonicalBodyMask,createAnimationSampler,
   composeCanonicalPoseLayers,
   type CanonicalPoseLayerV1,type SampledJointV1,
   type AnimationSampler} from "@trilok/character-core";
