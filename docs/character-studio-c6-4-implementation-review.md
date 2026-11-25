@@ -970,3 +970,33 @@ accepted C5 alternative over a failing authored candidate. This change is
 implementation only until the exact-head desktop Chromium smoke is inspected.
 The full default/short/tall/muscular manual workflow remains required; no
 visual acceptance or merge is claimed.
+
+
+## 2026-11-25 rendered spearhead direction correction — Chromium retest pending
+
+The latest retrieved default-morphology Chromium artifact (workflow run
+[#45580993291](https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/45580993291),
+tested tree `cf47b1eba821b0acf62a5d06e8f775152c4b07ea`) was inspected at
+start/middle/end and front/side/three-quarter views for all five throwing
+clips. The spear screenshots showed the tip at the trailing end relative to
+the character's forward direction. The signed rendered shaft vector was
+approximately 160.1 degrees from actor +Z, despite its unsigned knuckle-axis
+alignment being about 5.4 degrees. The unsigned alignment check alone had
+therefore concealed the directional defect.
+
+The source geometry and source `B-handProp.R` helper remain unchanged. The
+runtime now evaluates the directed source +Y tip axis after geometry-basis and
+helper transforms at the selected hold's first authored pose. If it points
+away from actor +Z, it applies a 180-degree local rotation around an axis
+perpendicular to the shaft and forward vectors. This reverses which endpoint
+is the tip while preserving the shaft centerline, source non-centred pivot,
+helper position, and hand attachment. Other throwing props are unchanged.
+The correction is isolated to the presentation prop; it does not modify
+animation tracks, handedness, combat authority, or release behavior.
+
+A focused regression checks that a backward-facing tip becomes forward-facing,
+the shaft line remains collinear, and a second application is idempotent.
+**Pending:** exact-head Verify and fresh Chromium run/artifact after this
+correction; inspect the new spear screenshots and all four other prop captures.
+The prior run is diagnostic baseline only, not evidence for the correction.
+No visual acceptance, merge, or deployment is claimed.
