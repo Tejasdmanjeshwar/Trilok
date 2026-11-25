@@ -417,10 +417,9 @@ if(privateUpperSelect){
         // source immediately so the Kevin upper-body clip is visible without
         // importing files, selecting a second animation or loading a new rig.
         if(!animationSelect.value)viewport.selectAnimation("human-idle");
+        // setPrivateUpperClip owns the authored-mode transition. Do not
+        // rebuild the active animation a second time after installing its sampler.
         viewport.setPrivateUpperClip(selected[0]);
-        // Keep the visible control and viewport state synchronized. The
-        // viewport validates that the selected clip has a live sampler.
-        viewport.setUpperBodyMode("authored");
         upperMode.value="authored";
       }else{
         viewport.setPrivateUpperClip(null);
