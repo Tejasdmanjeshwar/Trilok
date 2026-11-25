@@ -1075,7 +1075,12 @@ The complete authored pelvis/root FK sample (rotation and visual-only translatio
 matrix composition and confirms all required shoulder, wrist, palm, finger,
 neck and head joints are in the authored upper-body mask.
 
-**Verification boundary:** implementation and regression changes are committed
-on the C6.4 audit branch. Exact-head TypeScript/unit/build and fresh Chromium
-screenshots still need to complete and be inspected. No visual acceptance,
-merge, or deployment is claimed by this entry.
+**Verification completed on code commit `f603bb45fed68c1cbd83055b0a5451ae8077ca73`:**
+
+- GitHub Actions Verify: typecheck, full unit suite, production build, build identity and release-artifact sealing all passed
+  (`https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/45608230507`)
+- Desktop Chromium: all five throwing clips rendered successfully; front, side and three-quarter screenshots captured at 0%, 50% and 100%; exact-timestamp revisit comparisons passed; no browser errors or authored-pose/prop-transform failures
+  (`https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/45608230502`)
+- The evidence archive contains 45 stills plus transition captures and per-clip summaries. Each clip records five sampled timestamps and an empty failure list.
+
+Representative rendered inspection confirms the wrist-carried props remain attached through the sampled poses and the spear grip retains the authored hand shape. This is a technical visual check, not a claim of final art-direction approval. The PR remains open; no merge or deployment is claimed.
