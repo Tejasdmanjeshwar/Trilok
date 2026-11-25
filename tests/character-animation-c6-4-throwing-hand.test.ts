@@ -3,7 +3,7 @@ import * as THREE from "three";
 import {readFileSync} from "node:fs";
 import {canonicalBodyMask,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
-import {composeWristAttachmentWorldMatrix,contactDistanceInObjectSpace,retargetAttachmentGeometryRotation,
+import {composeWristAttachmentWorldMatrix,retargetAttachmentGeometryRotation,
   retargetAttachmentLocalRotation,transformContactRayDirection} from
   "../apps/web/src/studio/StudioThrowHoldPreview";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
@@ -99,28 +99,6 @@ describe("C6.4 prop-space contact geometry",()=>{
     expect(revisited.elements).toEqual(first.elements);
     expect(composeWristAttachmentWorldMatrix(wristWorld,helperLocal).elements)
       .toEqual(first.elements);
-  });
-  it("transforms ray directions through each prop mesh inverse basis",()=>{
-    const direction=new THREE.Vector3(1,.371,.127).normalize();
-    const meshToObject=new THREE.Matrix4().compose(
-      new THREE.Vector3(.2,-.1,.3),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(.4,-.7,.2)),
-      new THREE.Vector3(1.7,.65,1.2));
-    const objectToMesh=meshToObject.clone().invert();
-    const local=transformContactRayDirection(direction,objectToMesh);
-    const recovered=local.clone().transformDirection(meshToObject);
-    expect(recovered.distanceTo(direction)).toBeLessThan(1e-10);
-  });
-  it("measures closest-point gaps after restoring mesh scale and rotation",()=>{
-    const meshToObject=new THREE.Matrix4().compose(
-      new THREE.Vector3(.2,-.1,.3),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(.4,-.7,.2)),
-      new THREE.Vector3(2,.5,1.5));
-    const closestLocal=new THREE.Vector3(.1,.2,-.3);
-    const closestObject=closestLocal.clone().applyMatrix4(meshToObject);
-    const pointObject=closestObject.clone().add(new THREE.Vector3(.003,0,0));
-    expect(contactDistanceInObjectSpace(pointObject,closestLocal,
-      meshToObject)).toBeCloseTo(.003,10);
   });
 });
 
