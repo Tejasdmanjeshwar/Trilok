@@ -1084,3 +1084,32 @@ neck and head joints are in the authored upper-body mask.
 - The evidence archive contains 45 stills plus transition captures and per-clip summaries. Each clip records five sampled timestamps and an empty failure list.
 
 Representative rendered inspection confirms the wrist-carried props remain attached through the sampled poses and the spear grip retains the authored hand shape. This is a technical visual check, not a claim of final art-direction approval. The PR remains open; no merge or deployment is claimed.
+
+## 2026-11-25 throwing character-orientation correction — pending rendered verification
+
+Owner review of the five-clip front/side/three-quarter montage identified a
+shared defect: the complete preview character is rolled onto its side across
+all five Kevin throwing holds. This is not a prop attachment or camera issue.
+
+The source B-hips mapping targets the C1 pelvis joint, which is also the
+top-level FK joint of the generated humanoid. Applying its sampled rotation
+there changes the world orientation of every descendant. For the throwing
+upper-body overlay, the Studio preview now preserves the sampled pelvis
+translation but omits the source pelvis rotation from that top-level FK root.
+All authored child-joint rotations, including shoulder, elbow, wrist, palm,
+finger, neck and head, remain untouched; the throwing prop continues to follow
+the animated wrist. This is a presentation-boundary correction only and does
+not modify the baked Kevin clips or gameplay actor/world transforms.
+
+A regression test verifies that the throwing-specific path drops only the
+top-level root rotation, preserves its visual translation, and retains the
+authored child-joint rotation. The generic visual-root helper retains its
+previous default behavior for non-throwing clips.
+
+**Not yet verified:** the new code has not yet passed CI or Chromium, and no
+post-fix screenshot has been visually inspected. The source-vs-retarget audit
+must still establish whether the approximately quarter-turn root sample is
+authored in the original FBX or introduced by retargeting. Do not merge or
+deploy this correction until the exact-head tests and rendered screenshots
+confirm the character's global orientation is correct without damaging
+authored local body articulation or wrist-to-prop attachment.
