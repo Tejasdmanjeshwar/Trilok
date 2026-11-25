@@ -372,7 +372,7 @@ export function createStudioViewport(
       const mask=canonicalBodyMask(graph,"upper-body");
       let source=privateUpperSampler.sample(
         Math.max(0,Math.min(privateUpperDuration,privateUpperSeconds)));
-      if(upperClipTransition){
+      if(upperClipTransition&&!isKevinAuthoredThrowingClip()){
         const progress=Math.min(1,Math.max(0,
           (performance.now()-upperClipTransition.startedMs)/250));
         const eased=progress*progress*(3-2*progress);
@@ -384,7 +384,7 @@ export function createStudioViewport(
       const rootOffset=rootId&&source.find(j=>j.jointId===rootId)?.translation;
       privateUpperVisualRootOffset=rootOffset
         ?[rootOffset[0],rootOffset[1],rootOffset[2]]:[0,0,0];
-      layers.push({mode:"override",priority:10,weight:visibleUpperWeight,
+      layers.push({mode:"override",priority:10,weight:isKevinAuthoredThrowingClip()?1:visibleUpperWeight,
         joints:mask,pose:source.filter(p=>mask.includes(p.jointId))});
       if(!isKevinAuthoredThrowingClip()&&equipment!=="none"&&capturedUpper.length){
         // The Kevin shoulder/elbow/forearm stays the primary authored source.
@@ -509,7 +509,7 @@ export function createStudioViewport(
     privateUpperClipId=id;
     throwingHandAssignment=handAssignment;
     privateUpperSampler=createAnimationSampler(clip,active.human.spike.graph);
-    upperClipTransition=previous?{from:previous,startedMs:performance.now()}:undefined;
+    upperClipTransition=handAssignment?undefined:(previous?{from:previous,startedMs:performance.now()}:undefined);
     privateUpperDuration=clip.durationSeconds;
     privateUpperSeconds=0;
     lastPrivateFrameMs=undefined;
