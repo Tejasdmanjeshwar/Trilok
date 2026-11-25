@@ -19,7 +19,7 @@ import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
-import {chooseBestThrowingGripFitCandidate} from "./StudioThrowingGripFit";
+import {chooseBestThrowingGripFitCandidate,type ThrowingGripContactMetrics} from "./StudioThrowingGripFit";
 import {getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand,
   type C64ThrowingHandAssignment} from "./StudioThrowingHand";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
@@ -259,7 +259,7 @@ export function createStudioViewport(
   let throwingGripFitFactor:number|null=null;
   let throwingGripFitAccepted:boolean|null=null;
   let throwingGripFitCandidates:readonly Readonly<{source:"authored"|"c5";
-    flexionFactor:number;contact:ReturnType<StudioThrowHoldPreview["measureSkinnedGrip"]>}>[]=[];
+    flexionFactor:number;contact:ThrowingGripContactMetrics}>[]=[];
   let c64FallbackLastFrame=false;
   let c64FallbackFrames=0;
   const reportGripFailure=(error?:unknown,
