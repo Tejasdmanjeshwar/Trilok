@@ -99,7 +99,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
   it("keeps authored clip transitions canonical and avoids overwriting motion source",()=>{
     const viewport=readFileSync("apps/web/src/studio/StudioViewport.ts","utf8");
     const controls=readFileSync("apps/web/src/studio/main.ts","utf8");
-    expect(viewport).toContain("blendCanonicalSampledPoses(");
+    expect(viewport).toContain("blendStudioVisualRootPose(graph,");
     expect(viewport).toContain("upperClipTransition");
     expect(viewport).toContain("status.loop?next%privateUpperDuration");
     expect(controls).toContain("preferredPrivateC64HoldingPreset(hand)");
@@ -110,7 +110,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     const twoHand=readFileSync("apps/web/src/studio/StudioTwoHandGrip.ts","utf8");
     const bow=readFileSync("apps/web/src/studio/StudioArchery.ts","utf8");
     expect(viewport).toContain("function applyAuthoritativeC5Contact(");
-    expect(viewport).toContain("posePreview.applyAnimationSamples(samples)");
+    expect(viewport).toContain("posePreview.applyAnimationSamples(poseSamples)");
     expect(viewport).toContain("posePreview.applyAnimationSamples(corrected)");
     expect(viewport).toContain('const arms=canonicalBodyMask(active.human.spike.graph,"both-arms")');
     expect(viewport).toContain("sword.trySourceAuthoredContact()");
