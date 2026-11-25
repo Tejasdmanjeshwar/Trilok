@@ -1,4 +1,4 @@
-name: C6.4 Throwing Grip Chromium
+name: C6.4 Deterministic Throwing Pose Chromium
 
 # Short default-morphology Chromium smoke runs automatically for scoped PR changes.
 # Full four-morphology phase acceptance remains manually dispatchable.
@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   throwing-grip:
-    name: Throwing grips / desktop Chromium
+    name: Authored throwing pose / desktop Chromium
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -75,7 +75,7 @@ jobs:
           done
       - name: Install desktop Chromium
         run: pnpm exec playwright install --with-deps chromium
-      - name: Focused throwing contact regression
+      - name: Focused deterministic authored-pose regression
         run: pnpm exec vitest run tests/character-animation-c6-4-throwing-hand.test.ts --pool=threads --maxWorkers=1
       - name: Render only throwing holds in Chromium
         run: |
@@ -90,23 +90,19 @@ jobs:
           const directory='test-results/studio-c64-forensics';
           const files=existsSync(directory)?readdirSync(directory).filter(f=>f.endsWith('--metrics.json')):[];
           const summaries=existsSync(directory)?readdirSync(directory).filter(f=>f.endsWith('--summary.json')):[];
-          const lines=['## C6.4 throwing-only Chromium evidence',
+          const lines=['## C6.4 authored throwing-pose Chromium evidence',
             '- Exact tested SHA: `'+process.env.GITHUB_SHA+'`',
-            '- Completed clip/morphology metrics: '+files.length,
+            '- Completed clip/morphology captures: '+files.length,
             '- Completed summaries: '+summaries.length,
-            '| Morphology / clip | Samples | Max penetration | Min supported digits | Thumb contact | Issues |',
-            '| --- | ---: | ---: | ---: | --- | ---: |'];
+            '| Morphology / clip | Samples | Prop transforms | C5 fallback frames | Issues |',
+            '| --- | ---: | ---: | ---: | ---: |'];
           for(const file of files){
             const report=JSON.parse(readFileSync(directory+'/'+file,'utf8'));
             const samples=report.samples.map(x=>x.snapshot);
-            const penetration=samples.map(x=>x.throwingProp?.skinnedGrip?.maximumPenetrationMeters).filter(Number.isFinite);
-            const digits=samples.map(x=>x.throwingProp?.skinnedGrip?.supportedDigits).filter(Number.isFinite);
-            const thumbs=samples.map(x=>x.throwingProp?.skinnedGrip?.thumbContact);
+            const props=samples.filter(x=>x.throwingProp?.originWorldMeters?.every(Number.isFinite)).length;
+            const fallback=samples.filter(x=>x.c5WholeArmFallback).length;
             lines.push('| '+report.morphology+' / '+report.clip+' | '+samples.length+
-              ' | '+(penetration.length?(Math.max(...penetration)*1000).toFixed(2)+' mm':'n/a')+
-              ' | '+(digits.length?Math.min(...digits):'n/a')+
-              ' | '+(thumbs.length&&thumbs.every(Boolean)?'yes':'no')+
-              ' | '+report.issues.length+' |');
+              ' | '+props+' | '+fallback+' | '+report.issues.length+' |');
           }
           if(files.length<5*(process.env.C64_FORENSICS_FULL==='1'?4:1))
             lines.push('**INCOMPLETE:** expected 5 throwing clips per requested morphology.');
@@ -116,7 +112,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: c64-throwing-grip-${{ github.sha }}-${{ github.event_name == 'workflow_dispatch' && inputs.full_morphology && 'full' || 'smoke' }}
+          name: c64-throwing-pose-${{ github.sha }}-${{ github.event_name == 'workflow_dispatch' && inputs.full_morphology && 'full' || 'smoke' }}
           # Keep reviewable evidence only. The full-resolution Playwright output
           # and trace archives are intentionally excluded from routine artifacts.
           path: |
