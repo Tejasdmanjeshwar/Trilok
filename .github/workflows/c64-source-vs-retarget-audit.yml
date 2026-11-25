@@ -1,4 +1,4 @@
-name: C6.4 Full Source vs Retarget Audit (animated scale curve rerun)
+name: C6.4 Full Source vs Retarget Audit (scale repair)
 
 on:
   push:
@@ -128,6 +128,7 @@ jobs:
               profileSha256:x.profileSha256,bindResidual:x.bindEvidence?.maxBindResidual,
               sourceKeyCount:x.keyCount,rotationTrackCount:rotations.length,
               translationTrackCount:translations.length,rootMotion:parsed.rootMotion,
+              removedUnitScaleTracks:x.removedUnitScaleTracks??[],
               pelvisTranslationPreserved:x.preservedPelvisTranslation??false,
               pelvisMaxDisplacementMeters:x.pelvisTranslationMaxDisplacementMeters??0,
               skinSamples:skin,checkedInBakeSha256:prior?.bakeSha256??null,
@@ -163,7 +164,7 @@ jobs:
       - name: TypeScript and focused retarget regression
         run: |
           pnpm typecheck
-          pnpm exec vitest run tests/character-animation-c6-4-retarget-forensics.test.ts tests/character-animation-c6-4-throwing-hand.test.ts --pool=threads --maxWorkers=1
+          pnpm exec vitest run tests/character-animation-c6-4-retarget-forensics.test.ts tests/character-animation-c6-4-throwing-hand.test.ts tests/character-animation-c6-4-fbx-unit-scale.test.mjs --pool=threads --maxWorkers=1
       - name: Build the freshly rebaked runtime assets
         if: inputs.rendered_matrix
         run: |
