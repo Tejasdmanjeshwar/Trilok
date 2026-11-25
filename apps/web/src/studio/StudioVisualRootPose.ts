@@ -32,3 +32,29 @@ export function blendStudioVisualRootPose(
   ];
   return blended.map(j=>j.jointId===root?{...j,translation}:j);
 }
+
+
+/** Compose the authored source pelvis offset after canonical layer blending.
+ * Root translation is forbidden inside upper-body pose layers; this applies it
+ * only to the preview FK root while keeping the actor/world root untouched.
+ */
+export function withStudioVisualRootOffset(
+  graph:AnatomicalGraphV1,
+  pose:readonly SampledJointV1[],
+  offset:readonly [number,number,number],
+):readonly SampledJointV1[]{
+  if(offset.length!==3||!offset.every(Number.isFinite))
+    throw new Error("Invalid Studio visual-root offset");
+  const root=graph.joints.find(j=>j.parentId===null)?.id;
+  if(!root)throw new Error("Studio graph has no presentation root");
+  const current=pose.find(j=>j.jointId===root);
+  const base=current?.translation??[0,0,0] as const;
+  const translation:[number,number,number]=[
+    base[0]+offset[0],base[1]+offset[1],base[2]+offset[2],
+  ];
+  if(translation.some(value=>Math.abs(value)>.25))
+    throw new Error("Studio visual-root offset exceeds canonical 0.25m bound");
+  if(!translation.some(value=>Math.abs(value)>1e-12))return pose;
+  if(current)return pose.map(j=>j.jointId===root?{...j,translation}:j);
+  return [...pose,{jointId:root,translation}];
+}
