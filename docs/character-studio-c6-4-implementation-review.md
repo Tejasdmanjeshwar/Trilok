@@ -1015,3 +1015,10 @@ axis. Its focused unit fixture starts with the +Y spear tip pointing backward
 (+Z), then verifies the corrected tip points along -Z while preserving the
 shaft centerline and pivot. A new Chromium capture is required before visual
 acceptance; the prior artifact remains a failed visual baseline.
+
+
+The first automated run after this correction checked the intermediate source
+commit before the matching regression-fixture update had landed, so its unit
+failure is stale and does not test the current branch tree. A fresh exact-head
+Verify and Chromium run are required; no screenshot from that stale run is
+accepted as evidence.
