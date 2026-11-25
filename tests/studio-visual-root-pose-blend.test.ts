@@ -93,7 +93,7 @@ describe("Studio authored visual-root sample",()=>{
       jointId:root,rotation:sourceRotation,translation:[.01,.04,-.02],
     };
     const authoredPose:SampledJointV1[]=[
-      {jointId:root,rotation:sourceRotation,translation:[.01,.04,-.02]},
+      {jointId:root,rotation:sourceRotation},
       {jointId:torso,rotation:authoredChild},
     ];
     const result=withStudioVisualRootPose(graph,authoredPose,sourceRoot,false);
