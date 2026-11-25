@@ -975,7 +975,6 @@ export function createStudioViewport(
         axisToAnatomicalHandDegrees:handleAxisToFingerAxisDegrees,
         handleAxisToFingerAxisDegrees,handleAxisToKnuckleAxisDegrees,
         metricKind:"rendered-prop-local-Z-axis-plus-exact-triangle-surface-contact",
-        skinnedGrip:throwingProp.measureSkinnedGrip(),
       }:null,
       twoHandCalibration:sword instanceof StudioTwoHandPreview?
         sword.sourceCalibration??null:null,
