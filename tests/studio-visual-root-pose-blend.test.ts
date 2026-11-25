@@ -34,3 +34,31 @@ describe("Studio visual-root pose transitions",()=>{
       .toBeUndefined();
   });
 });
+
+
+describe("Studio visual-root offset composition",()=>{
+  const graph=createAnatomyPreset({archetype:"human"});
+  const root=graph.joints.find(j=>j.parentId===null)!.id;
+  const torso=graph.joints.find(j=>j.parentId!==null)!.id;
+  it("adds the authored pelvis offset after upper-body layer composition",()=>{
+    const pose:SampledJointV1[]=[
+      {jointId:root,rotation:[0,0,0,1],translation:[.01,0,0]},
+      {jointId:torso,rotation:[0,0,0,1]},
+    ];
+    const result=withStudioVisualRootOffset(graph,pose,[0,.035,-.01]);
+    expect(result.find(j=>j.jointId===root)?.translation).toEqual([.01,.035,-.01]);
+    expect(result.find(j=>j.jointId===torso)).toEqual(pose[1]);
+    expect(pose[0]!.translation).toEqual([.01,0,0]);
+  });
+  it("adds a root sample when the base animation has none",()=>{
+    const pose:SampledJointV1[]=[{jointId:torso,rotation:[0,0,0,1]}];
+    expect(withStudioVisualRootOffset(graph,pose,[0,.02,0])).toContainEqual({
+      jointId:root,translation:[0,.02,0],
+    });
+  });
+  it("rejects a composed offset outside the canonical visual bound",()=>{
+    const pose:SampledJointV1[]=[{jointId:root,translation:[0,.2,0]}];
+    expect(()=>withStudioVisualRootOffset(graph,pose,[0,.06,0]))
+      .toThrow(/0.25m bound/);
+  });
+});
