@@ -3,7 +3,7 @@ import * as THREE from "three";
 import {readFileSync} from "node:fs";
 import {canonicalBodyMask,composeCanonicalPoseLayers,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
-import {scoreThrowingGripContact,isThrowingGripContactAccepted} from
+import {chooseBestThrowingGripFitCandidate,scoreThrowingGripContact,isThrowingGripContactAccepted} from
   "../apps/web/src/studio/StudioThrowingGripFit";
 import {contactDistanceInObjectSpace,retargetAttachmentGeometryRotation,
   retargetAttachmentLocalRotation,transformContactRayDirection} from
@@ -115,6 +115,30 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(isThrowingGripContactAccepted(weak)).toBe(false);
     expect(isThrowingGripContactAccepted(valid)).toBe(true);
     expect(scoreThrowingGripContact(valid,.8)).toBeLessThan(scoreThrowingGripContact(weak,1));
+  });
+  it("preserves Kevin's authored finger pose when it is the best measured grip",()=>{
+    const authored={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
+      maximumPenetrationMeters:.002,supportedDigits:3,thumbContact:true};
+    const c5={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
+      maximumPenetrationMeters:.002,supportedDigits:3,thumbContact:true};
+    const selected=chooseBestThrowingGripFitCandidate([
+      {source:"authored",flexionFactor:1,contact:authored},
+      {source:"c5",flexionFactor:.8,contact:c5},
+    ]);
+    expect(selected?.source).toBe("authored");
+    expect(selected?.accepted).toBe(true);
+  });
+  it("selects a physically accepted C5 correction over a failing authored grasp",()=>{
+    const authored={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
+      maximumPenetrationMeters:.006,supportedDigits:2,thumbContact:true};
+    const c5={nearestByRegionMeters:{thumb:.001,index:.001,middle:.001,ring:.001,little:.001},
+      maximumPenetrationMeters:.002,supportedDigits:3,thumbContact:true};
+    const selected=chooseBestThrowingGripFitCandidate([
+      {source:"authored",flexionFactor:1,contact:authored},
+      {source:"c5",flexionFactor:.8,contact:c5},
+    ]);
+    expect(selected?.source).toBe("c5");
+    expect(selected?.accepted).toBe(true);
   });
   it("rejects >3mm penetration and non-finite contact measurements",()=>{
     expect(isThrowingGripContactAccepted({nearestByRegionMeters:{thumb:0,index:0,middle:0},
