@@ -15,22 +15,9 @@ type Snapshot={
   actorRootScale:number[];
   sourcePelvisOffsetMeters:number[];
   c5WholeArmFallback:boolean;c5WholeArmFallbackCount:number;
-  throwingGripFit?:{source:"authored"|"c5"|null;flexionFactor:number|null;
-    attachmentOffsetMeters:number|null;accepted:boolean|null};
-  throwingGripFitCandidates?:ReadonlyArray<{source:"authored"|"c5";
-    flexionFactor:number;attachmentOffsetMeters:number;contact:{
-      nearestByRegionMeters:Record<string,number>;maximumPenetrationMeters:number;
-      supportedDigits:number;thumbContact:boolean;
-      contactVerticesByRegion:Record<string,number>;
-    }}>;
   throwingProp:null|{
-    attachmentOffsetMeters:number;originWorldMeters:number[]|null;
-    localLongitudinalAxisWorld:number[]|null;
-    palmJointToPropOriginMeters:number|null;
-    axisToAnatomicalHandDegrees:number|null;metricKind:string;
-    skinnedGrip:{nearestByRegionMeters:Record<string,number>;
-      maximumPenetrationMeters:number;supportedDigits:number;thumbContact:boolean;
-      contactVerticesByRegion:Record<string,number>};
+    hand:"left"|"right";attachmentOffsetMeters:number;
+    originWorldMeters:number[]|null;localLongitudinalAxisWorld:number[]|null;
   };
   twoHandCalibration:null|{status:string;sourceSpanMeters:number;
     legalMinMeters:number;legalMaxMeters:number;leadAxisDot:number;offAxisDot:number};
@@ -125,6 +112,22 @@ function numericFailure(sample:Snapshot):string|null{
     ...Object.values(sample.orientations).flatMap(v=>v??[])];
   return numbers.every(Number.isFinite)?null:"non-finite canonical transform";
 }
+function poseSignature(sample:Snapshot):string{
+  return JSON.stringify({
+    landmarks:sample.landmarks,orientations:sample.orientations,
+    actorRootPosition:sample.actorRootPosition,
+    pelvisWorldPosition:sample.pelvisWorldPosition,
+    actorRootQuaternion:sample.actorRootQuaternion,
+    actorRootScale:sample.actorRootScale,
+    sourcePelvisOffsetMeters:sample.sourcePelvisOffsetMeters,
+    throwingProp:sample.throwingProp?{
+      hand:sample.throwingProp.hand,
+      attachmentOffsetMeters:sample.throwingProp.attachmentOffsetMeters,
+      originWorldMeters:sample.throwingProp.originWorldMeters,
+      localLongitudinalAxisWorld:sample.throwingProp.localLongitudinalAxisWorld,
+    }:null,
+  });
+}
 function failures(sample:Snapshot,clip:string):string[]{
   const issues:string[]=[];
   const numeric=numericFailure(sample);
@@ -134,20 +137,11 @@ function failures(sample:Snapshot,clip:string):string[]{
   if(clip.startsWith("throwing-")&&clip!=="throwing-combat-idle"&&!sample.throwingProp)
     issues.push("missing visible throwing prop");
   if(sample.throwingProp){
-    const skin=sample.throwingProp.skinnedGrip;
-    if(!skin||!Object.values(skin.nearestByRegionMeters).every(Number.isFinite)||
-      !Number.isFinite(skin.maximumPenetrationMeters)){
-      issues.push("invalid source-skinned contact measurements");
-    }else{
-      if(skin.maximumPenetrationMeters>.003)
-        issues.push("source-skin penetration "+(skin.maximumPenetrationMeters*1000).toFixed(1)+"mm (>3mm)");
-      if(skin.supportedDigits<3)
-        issues.push("insufficient triangle-supported digits: "+skin.supportedDigits+" (<3)");
-      if(!skin.thumbContact)
-        issues.push("thumb opposition has no three-vertex contact patch");
-      if(Object.values(skin.contactVerticesByRegion).some(v=>!Number.isFinite(v)))
-        issues.push("non-finite triangle contact patch count");
-    }
+    const propNumbers=[...(sample.throwingProp.originWorldMeters??[]),
+      ...(sample.throwingProp.localLongitudinalAxisWorld??[])];
+    if(sample.throwingProp.attachmentOffsetMeters!==0||
+      propNumbers.length!==6||!propNumbers.every(Number.isFinite))
+      issues.push("invalid or non-static authored wrist attachment transform");
   }
   if(["melee-combat-idle-2h","melee-combat-idle-polearm",
     "melee-weapon-hold-2h","melee-weapon-hold-polearm"].includes(clip)){
@@ -172,7 +166,7 @@ const expected=Object.values(groups).flat();
 
 for(const morph of morphologies){
   for(const [group,clips] of Object.entries(groups)){
-    test("C6.4 "+group+" / "+morph+" rendered contact matrix",async({page})=>{
+    test("C6.4 "+group+" / "+morph+" authored pose and prop matrix",async({page})=>{
       test.setTimeout(720_000);
       const browserErrors:string[]=[];
       page.on("pageerror",e=>browserErrors.push(e.message));
@@ -208,18 +202,11 @@ for(const morph of morphologies){
               await capture(page,first.sourceDurationSeconds*fraction);
             samples.push({fraction,snapshot:observation});
             if(clip.startsWith("throwing-")&&clip!=="throwing-combat-idle"){
-              const fit=observation.throwingGripFit;
-              if(!fit||fit.attachmentOffsetMeters===null||
-                Math.abs(fit.attachmentOffsetMeters)>.025+1e-8)
-                issues.push("missing or out-of-bound throwing contact correction");
-              const appliedOffset=observation.throwingProp?.attachmentOffsetMeters;
-              if(appliedOffset===undefined||fit?.attachmentOffsetMeters===null||
-                Math.abs(appliedOffset-fit.attachmentOffsetMeters)>1e-6)
-                issues.push("measured prop does not use the selected contact correction");
-              if(observation.throwingGripFitCandidates?.length!==45||
-                observation.throwingGripFitCandidates.some(candidate=>
-                  Math.abs(candidate.attachmentOffsetMeters)>.025+1e-8))
-                issues.push("incomplete or out-of-bound grip fit candidate ledger");
+              if(observation.throwingGripFit!==undefined||
+                observation.throwingGripFitCandidates!==undefined)
+                issues.push("retired C5 throwing grip fitter is still active");
+              if(observation.c5WholeArmFallback)
+                issues.push("C5 whole-arm fallback modified Kevin's throwing pose");
             }
             if(observation.actorRootPosition.some((value,i)=>
               Math.abs(value-first.actorRootPosition[i]!)>1e-4))
@@ -250,6 +237,16 @@ for(const morph of morphologies){
               }
             }
           }
+          // Visit a different source clip, then return to the exact same
+          // authored timestamp. All sampled joints and the attached prop must
+          // reproduce byte-for-byte; no previous-preview state may leak in.
+          const revisitClip=clips.find(candidate=>candidate!==clip)??"throwing-combat-idle";
+          await selector.selectOption(revisitClip);
+          await capture(page,0);
+          await selector.selectOption(clip);
+          const revisited=await capture(page,0);
+          if(poseSignature(revisited)!==poseSignature(first))
+            issues.push("pose or prop transform changed after identical-timestamp revisit");
         }catch(error){
           issues.push("clip failed: "+String(error));
         }finally{
