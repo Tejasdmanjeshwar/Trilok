@@ -73,10 +73,12 @@ sys.stdout.buffer.write(z.read(hits[0]))
     });
     expect(meshes.length).toBeGreaterThan(0);
     expect(points.length).toBeGreaterThan(0);
-    const worldAxis=new THREE.Vector3(0,1,0).transformDirection(
-      meshes.length===1?new THREE.Matrix4().fromArray(
-        (scene.getObjectByName("Human_Javelin") as THREE.Mesh).matrixWorld.toArray()):new THREE.Matrix4());
-    const projections=points.map(p=>p.dot(worldAxis));
+    const sourceMesh=scene.getObjectByName("Human_Javelin") as THREE.Mesh|undefined;
+    expect(sourceMesh).toBeTruthy();
+    const meshWorld=sourceMesh!.matrixWorld;
+    const worldAxis=new THREE.Vector3(0,1,0).transformDirection(meshWorld);
+    const worldAxisOrigin=new THREE.Vector3().setFromMatrixPosition(meshWorld);
+    const projections=points.map(p=>p.clone().sub(worldAxisOrigin).dot(worldAxis));
     const lo=Math.min(...projections),hi=Math.max(...projections);
     const extent=hi-lo;
     const bins=Array.from({length:20},(_,i)=>({i,from:lo+extent*i/20,to:lo+extent*(i+1)/20,
