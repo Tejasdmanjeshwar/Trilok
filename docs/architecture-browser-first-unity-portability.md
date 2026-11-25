@@ -1,7 +1,7 @@
 # ADR — Browser-first development and future Unity portability
 
 **Decision:** Approved on 2026-11-21 by the project owner. **Status:** active architecture policy; **Unity implementation is deferred**.  
-**Source of truth:** current `main`, [architecture](architecture.md), [Character Studio roadmap](character-studio-roadmap.md), [C6 plan](character-studio-c6-plan.md), and [C6.3 record](character-studio-c6-3-locomotion.md). Historical phase/commit references in those records remain historical.
+**Source of truth:** current `main`, [architecture](architecture.md), [Character Studio roadmap](character-studio-roadmap.md), [C6 plan](character-studio-c6-plan.md), and [C6.3 record](archive/character-studio-c6-3-locomotion.md). Historical phase/commit references in those records remain historical.
 
 ## Intent and ownership
 
@@ -49,6 +49,6 @@ The browser has two first-class purposes:
 
 ## Current repository hygiene and acceptance
 
-The companion [migration-readiness audit](migration-readiness-cleanup-audit-2026-11-21.md) records **evidence-backed** immediate cleanup, retained bridges and deferred changes. Small boundary checks run in ordinary fast Verify, while full Chromium remains explicit/manual and production deployment requires separate authorization. A future Unity CI workflow is not added until an actual Unity project and reproducible licensed runner exist.
+The companion [migration-readiness audit](archive/migration-readiness-cleanup-audit-2026-11-21.md) records **evidence-backed** immediate cleanup, retained bridges and deferred changes. Small boundary checks run in ordinary fast Verify, while full Chromium remains explicit/manual and production deployment requires separate authorization. A future Unity CI workflow is not added until an actual Unity project and reproducible licensed runner exist.
 
 **Decision review triggers:** migration tooling becomes available; a specific Unity feature proves a better production approach; C6 or C9 acceptance exposes a portability gap; a saved recipe schema changes; or significant third-party licensing/runtime compatibility changes.

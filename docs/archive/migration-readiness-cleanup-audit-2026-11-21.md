@@ -3,7 +3,7 @@
 **Audit date:** 2026-11-21  
 **Baseline main (inspected):** `dcfb5e1bc06f3519300d27c21f85e6fcc28a62de` (PR #123 merged).  
 **Scope:** low-risk architectural, documentation and CI cleanup **before** C6.3 Steps 2–5. This is **not** the major **Phase: C6** closeout cleanup report and does not declare C6.3 accepted.  
-**Architecture decision:** [browser-first future-Unity ADR](architecture-browser-first-unity-portability.md).
+**Architecture decision:** [browser-first future-Unity ADR](../architecture-browser-first-unity-portability.md).
 
 ## Actual implementation inventory
 

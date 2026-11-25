@@ -2,7 +2,7 @@
 
 **Status:** C0 specification for review; no character generator, asset adoption, runtime change or new combat behavior in this PR.  
 **Baseline audited:** main `cc4203a5c585da3e4500d35c50f713b34cd516c4` (D14 + merged planning PR #10).  
-**Related:** [C0–C9 roadmap](character-studio-roadmap.md), [C0 handoff](character-studio-c0-handoff.md), [architecture](architecture.md), [D14](combat-v0.4D14-boss-phases.md), [build verification](build-verification.md).
+**Related:** [C0–C9 roadmap](../character-studio-roadmap.md), [C0 handoff](character-studio-c0-handoff.md), [architecture](../architecture.md), [D14](combat-v0.4D14-boss-phases.md), [build verification](../build-verification.md).
 
 ## 1. Evidence from the current implementation
 

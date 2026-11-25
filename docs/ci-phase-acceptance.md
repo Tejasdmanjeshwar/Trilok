@@ -40,13 +40,13 @@ later phase), and must be present in the exact checkout being tested.
 The workflow validates this before expensive TypeScript/build/browser work.
 Retrospective C0–C5 acceptance remains valid under the policy in
 [phase closeout cleanup](phase-closeout-cleanup-policy.md) and the
-[November 2026 cleanup audit](repository-cleanup-audit-2026-11-18.md).
+[November 2026 cleanup audit](archive/repository-cleanup-audit-2026-11-18.md).
 **Passing this check is not sufficient for acceptance:** all existing
 deterministic, desktop/touch visual and owner review gates remain.
 
 Production and manual Phase Acceptance both build the supported Game and
 Studio entrypoints. The old C2 Character Lab and `TRILOK_INCLUDE_LAB` switch
-were retired in the [test crosswalk and migration](cleanup-2026-11-18-lab-retirement.md).
+were retired in the [test crosswalk and migration](archive/cleanup-2026-11-18-lab-retirement.md).
 Numeric source/pose invariants stay in headless tests; browser checks use the
 actual maintained Studio, rather than a superseded research-only route.
 Normal `Verify` asserts the legacy HTML entrypoint is absent. Keep full

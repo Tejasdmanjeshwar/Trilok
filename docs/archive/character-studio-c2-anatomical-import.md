@@ -9,7 +9,7 @@
 - Exact file: `makehuman/data/3dobjs/base.obj` (1,749,303 bytes)
 - Full original asset SHA-256 (verified from GitHub Actions workflow run 43180257937): `8e761e6624b8f54536409135d1636da63b32486a90d4897f84e121d144f6fb4c`; enforced on every web build.
 - Git object blob SHA-1 from upstream GitHub contents: `d26635e9326e3cca30778fd7b9c00062b03cce09` (checks over canonical `blob <length>\\0<bytes>` object)
-- Human-readable manifest: [assets/makehuman-core.json](../assets/makehuman-core.json)
+- Human-readable manifest: [assets/makehuman-core.json](../../assets/makehuman-core.json)
 - Rights: original MakeHuman bundled core geometry is explicitly CC0 under upstream [LICENSE.md](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.md); the bundled `base.mhclo` independently includes a CC0 attribution notice listing Data Collection AB, Joel Palmius and Jonas Hauquier. This approval applies only to core bundled graphical assets, **not** AGPL MakeHuman application logic nor third-party contributed libraries or asset repositories. No MakeHuman code is imported.
 - Immutable URL: `https://raw.githubusercontent.com/makehumancommunity/makehuman/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj`
 - **Integrity:** `node scripts/fetch-makehuman-core.mjs` verifies byte count and Git blob SHA-1 **before** publishing the asset into `apps/web/public/anatomy/`; it verifies the recorded SHA-256 in `assets/makehuman-core.json` (in addition to the Git blob hash) and logs the measured digest. Failing any checksum blocks the production build. Development environments without network may use a previously verified cache. The downloaded 1.75 MB asset is ignored in Git and copied into Vite output.

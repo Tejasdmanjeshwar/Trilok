@@ -61,19 +61,6 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).not.toMatch(/pnpm test:e2e/);
         continue;
       }
-      if(path==="c63-kevin-chromium-review.yml"){
-        // Keep source-backed visual regression available by manual dispatch,
-        // rather than coupling it to a merged historical branch.
-        expect(source).toMatch(/workflow_dispatch:/);
-        expect(source).not.toMatch(/^  push:/m);
-        expect(source).toMatch(/^  pull_request:/m);
-        expect(source).toContain("branches: [main]");
-        expect(source).toContain("github.event.pull_request.head.ref == 'feat/kevin-retarget-audit-instrumentation'");
-        expect(source).toContain("e2e/studio-animation-c6-3-integrated.spec.ts");
-        expect(source).toContain("actions/upload-artifact@v4");
-        expect(source).not.toContain("TRILOK_C63_IMAGE_BASE64");
-        continue;
-      }
       if(path==="c64-source-vs-retarget-audit.yml"){
         // The integrated 23-clip source re-import is expensive and therefore
         // runs only on explicit manual dispatch, not on subphase PR/push commits.
@@ -123,17 +110,13 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         .not.toMatch(/playwright\s+(install|test)|pnpm\s+(test:e2e|exec\s+playwright)|chromium/i);
     }
   });
-  it("keeps source-backed C6.3 verification manual, read-only, and available after merging",()=>{
-    expect(paths).not.toContain("c63-turn-source-probe.yml");
-    const source=readFileSync(join(dir,"c63-kevin-owner-bake.yml"),"utf8");
-    expect(source).toMatch(/workflow_dispatch:/);
-    expect(source).not.toMatch(/^  push:/m);
-    expect(source).not.toMatch(/^  pull_request:/m);
-    expect(source).toContain("contents: read");
-    expect(source).not.toContain("git push origin");
-    expect(source).not.toContain("--write");
-    expect(source).toContain("--c63");
-    expect(source).toContain("--archive");
+  it("retires completed C5.5 and C6.3 one-off workflows",()=>{
+    for(const retired of ["c55-controlled-solver-comparison.yml",
+      "c63-kevin-chromium-review.yml","c63-kevin-owner-bake.yml","c63-turn-source-probe.yml"])
+      expect(paths,retired).not.toContain(retired);
+    // Reusable C6.3 sources remain available through package scripts.
+    expect(readFileSync("package.json","utf8")).toContain("animation:bake:kevin");
+    expect(existsSync("e2e/studio-animation-c6-3-integrated.spec.ts")).toBe(true);
   });
   it("enforces engine-independent imports without a Unity editor dependency",()=>{
     const command=readFileSync("package.json","utf8");
@@ -200,15 +183,6 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
     expect(manifest).toContain("bench:studio");
     expect(readFileSync(join(dir,"studio-solver-benchmark.yml"),"utf8"))
       .toMatch(/workflow_dispatch:/);
-  });
-  it("runs expensive C5 paired solver comparisons only by explicit SHA-pinned request",()=>{
-    const workflow=readFileSync(join(dir,"c55-controlled-solver-comparison.yml"),"utf8");
-    expect(workflow).toContain("workflow_dispatch:");
-    expect(workflow).not.toContain("  pull_request:");
-    expect(workflow).toContain("baseline_sha:");
-    expect(workflow).toContain("candidate_sha:");
-    expect(workflow).toContain('[[ "$BASELINE_SHA" =~ ^[0-9a-f]{40}$ ]]');
-    expect(workflow).toContain('[[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]');
   });
   it("uses committed and frozen pnpm dependency resolutions in all workflows",()=>{
     const manifest=readFileSync("package.json","utf8");

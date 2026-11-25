@@ -14,7 +14,7 @@
 ## Actioned in the hygiene PR
 
 1. Remove the **experimental Character Lab navigation** from the playable Combat header and update its navigation check to use supported Character Studio instead. Exclude `c2-lab.html` and its dependency tree from default production Vite build output using an explicit `TRILOK_INCLUDE_LAB=1` opt-in. Full manual Phase Acceptance opts in to retain unique C2/C3 Lab E2E coverage until migrated; normal `verify` asserts the Lab entrypoint is not emitted. The Lab source remains tracked and isolated; no claim is made that all source bloat is gone.
-2. Record and enforce [mandatory phase-end cleanup policy](phase-closeout-cleanup-policy.md), with an explicit report gate for newly closing C6–C9 phases. C0–C5 historical acceptance is not retroactively invalidated.
+2. Record and enforce [mandatory phase-end cleanup policy](../phase-closeout-cleanup-policy.md), with an explicit report gate for newly closing C6–C9 phases. C0–C5 historical acceptance is not retroactively invalidated.
 3. Leave gameplay, combat timings, source anatomy, normal Verify, C5 equipment, and the existing Lab test matrix untouched. This is a staged deprecation and audit PR, **not** a claim of complete repository bloat elimination.
 
 ## Workflow inventory and decisions
