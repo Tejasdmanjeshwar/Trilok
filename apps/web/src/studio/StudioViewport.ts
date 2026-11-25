@@ -557,7 +557,8 @@ export function createStudioViewport(
     // composed with every genuine authored frame.
     if(equipment==="none"&&handAssignment?.kind==="single"&&posePreview){
       const hand=handAssignment.runtimeHoldingHands[0];
-      const candidates:Parameters<typeof chooseBestThrowingGripFitCandidate>[0][number][]=[];
+      const candidates:{source:"authored"|"c5";flexionFactor:number;
+        contact:ReturnType<StudioThrowHoldPreview["measureSkinnedGrip"]>}[]=[];
       // First measure Kevin's untouched authored hand and helper-attached prop.
       // It is a first-class candidate, not overwritten by a generic fist before
       // the source-faithful relationship has been tested against real triangles.
