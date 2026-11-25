@@ -330,8 +330,10 @@ export function createStudioViewport(
   function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
     if(!posePreview||!active)return;
     const poseSamples=upperMode==="authored"&&privateUpperSampler
+      // Kevin's upper-body locals are relative to Kevin's own pelvis, so the
+      // authored pelvis orientation (stance twist and tilt) is always kept.
       ?withStudioVisualRootPose(active.human.spike.graph,samples,
-        privateUpperVisualRootPose,!isKevinAuthoredThrowingClip())
+        privateUpperVisualRootPose)
       :samples;
     posePreview.applyAnimationSamples(poseSamples);
     c64FallbackLastFrame=false;

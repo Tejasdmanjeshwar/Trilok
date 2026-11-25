@@ -27,7 +27,9 @@ export function canonicalBodyMask(graph:AnatomicalGraphV1,
     const right=j.id.includes("arm[right,")||role.endsWith("_right");
     const arm=/^(clavicle|shoulder|elbow|wrist|palm)_(left|right)$/.test(role)||
       role.startsWith("finger_")&&(left||right);
-    const torso=role==="spine"||role==="chest";
+    // C1 names the lower spine "spine_lower"; omitting it silently dropped
+    // authored lower-torso twist from every upper-body overlay.
+    const torso=role==="spine_lower"||role==="chest";
     const neckHead=["neck","head","jaw"].includes(role);
     switch(kind){
       case "upper-body":return torso||arm||neckHead;

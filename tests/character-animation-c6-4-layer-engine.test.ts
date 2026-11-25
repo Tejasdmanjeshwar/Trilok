@@ -22,6 +22,9 @@ describe("C6.4 portable semantic layer engine",()=>{
   it("selects complete C1 torso and arm hierarchy while isolating grounded FK feet",()=>{
     const upper=canonicalBodyMask(graph,"upper-body");
     expect(upper).toContain(chest);
+    expect(upper).toContain(byRole("spine_lower"));
+    expect(canonicalBodyMask(graph,"torso")).toEqual(
+      expect.arrayContaining([byRole("spine_lower"),chest]));
     expect(upper).toContain(elbow);
     expect(upper).not.toContain(root);
     expect(upper).not.toContain(leftAnkle);
