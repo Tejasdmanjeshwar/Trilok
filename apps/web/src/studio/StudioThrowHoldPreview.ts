@@ -60,41 +60,6 @@ export function retargetAttachmentGeometryRotation(
   return sourceToTarget.clone().normalize()
     .multiply(sourcePropLocalRotation).normalize();
 }
-/** Reverse a prop's directed longitudinal tip only when it points away from
- * the Studio humanoid's authored forward axis (-Z in actor-local space).
- * The half-turn axis is perpendicular to both the current shaft and forward
- * vectors, so the shaft centerline is preserved exactly while the non-centred
- * source pivot stays fixed.
- *
- * This is deliberately a direction test, not an unsigned shaft-alignment test:
- * a spear can be perfectly aligned with the hand and still have its blade at
- * the trailing end. The correction is evaluated in the animated attachment
- * frame at the selected clip's first authored pose.
- */
-export function orientPropTipTowardActorForward(
-  geometryLocalRotation:THREE.Quaternion,
-  attachmentWorldRotation:THREE.Quaternion,
-  actorWorldRotation:THREE.Quaternion,
-):THREE.Quaternion{
-  const shaftWorld=new THREE.Vector3(0,1,0)
-    .applyQuaternion(geometryLocalRotation)
-    .applyQuaternion(attachmentWorldRotation).normalize();
-  const actorForward=new THREE.Vector3(0,0,-1)
-    .applyQuaternion(actorWorldRotation).normalize();
-  if(shaftWorld.dot(actorForward)>=0)
-    return geometryLocalRotation.clone().normalize();
-  const flipAxisWorld=new THREE.Vector3().crossVectors(shaftWorld,actorForward);
-  if(flipAxisWorld.lengthSq()<1e-8){
-    const actorUp=new THREE.Vector3(0,1,0).applyQuaternion(actorWorldRotation);
-    flipAxisWorld.copy(actorUp)
-      .addScaledVector(shaftWorld,-actorUp.dot(shaftWorld));
-  }
-  if(flipAxisWorld.lengthSq()<1e-8)
-    throw new Error("Cannot determine a stable spearhead-forward correction axis");
-  flipAxisWorld.normalize().applyQuaternion(attachmentWorldRotation.clone().invert()).normalize();
-  const flip=new THREE.Quaternion().setFromAxisAngle(flipAxisWorld,Math.PI);
-  return flip.multiply(geometryLocalRotation).normalize();
-}
 /** Presentation-only prop attached to the EXISTING C1 primary hand socket.
  * Its geometry is authored by Trilok; no Kevin FBX/mesh is copied here.
  * A throwing release, trajectory or gameplay hit is NEVER created in C6.4.
@@ -102,10 +67,8 @@ export function orientPropTipTowardActorForward(
 export type ThrowHoldKind="spear"|"stone"|"boomerang"|"weapon";
 export class StudioThrowHoldPreview {
   readonly object=new THREE.Group();
-  private readonly socketId:string;
-  private readonly socketOffset:THREE.Matrix4;
-  private readonly sourceSocketOffset=new THREE.Matrix4();
-  private attachmentOffsetMeters=0;
+  private readonly wrist:THREE.Bone;
+  private readonly helperLocal:THREE.Matrix4;
   private readonly modelRoot=new THREE.Group();
   constructor(private readonly model:StudioHumanModel,readonly kind:ThrowHoldKind,
     readonly hand:"left"|"right"){
@@ -118,10 +81,6 @@ export class StudioThrowHoldPreview {
       if(!bone)throw Error("Missing throw-ready anatomical hand landmark "+role);
       return bone;
     };
-    const socket=graph.sockets.find(s=>s.purpose==="primary_grip"&&
-      graph.joints.some(j=>j.id===s.parentJointId&&j.role==="palm_"+hand));
-    if(!socket)throw Error("Missing canonical throw-ready hand socket");
-    this.socketId=socket.id;
     spike.character.root.updateWorldMatrix(true,true);
     const position=(role:string)=>joint(role).getWorldPosition(new THREE.Vector3());
     const index=position("finger_index_0");
@@ -261,49 +220,14 @@ export class StudioThrowHoldPreview {
     const wristId=graph.joints.find(j=>j.role==="wrist_"+hand)?.id;
     const wrist=wristId&&spike.bones.get(wristId);
     if(!wrist)throw Error("Missing retargeted wrist for source prop helper");
-    spike.character.root.updateWorldMatrix(true,true);
-    const helperLocal=new THREE.Matrix4().compose(helperPosition,
+    this.wrist=wrist;
+    this.helperLocal=new THREE.Matrix4().compose(helperPosition,
       targetHelperRotation,new THREE.Vector3(1,1,1));
-    const helperWorld=new THREE.Matrix4().multiplyMatrices(
-      wrist.matrixWorld,helperLocal);
-    const attachmentWorldPosition=new THREE.Vector3();
-    const attachmentWorldRotation=new THREE.Quaternion();
-    const attachmentWorldScale=new THREE.Vector3();
-    helperWorld.decompose(attachmentWorldPosition,attachmentWorldRotation,
-      attachmentWorldScale);
-    const actorWorldRotation=spike.character.root.getWorldQuaternion(
-      new THREE.Quaternion());
-    // The source javelin's +Y endpoint contains the actual point. Compare it
-    // with the Studio humanoid's authored local -Z forward direction (not +Z,
-    // which is the rear axis for this character). Reverse only the spear tip
-    // around the shaft pivot; shaft line, source dimensions, helper transform
-    // and hand contact remain.
-    this.modelRoot.quaternion.copy(kind==="spear"
-      ?orientPropTipTowardActorForward(sourceGeometryRotation,
-        attachmentWorldRotation,actorWorldRotation)
-      :sourceGeometryRotation);
-    // The existing C1 primary socket is only the attachment carrier. Its
-    // local offset is derived from the source helper's wrist-space transform,
-    // not guessed from a palm-forward axis or a per-frame fit.
-    this.socketOffset=spike.character.socketWorld(this.socketId)
-      .invert().multiply(helperWorld);
-    this.sourceSocketOffset.copy(this.socketOffset);
+    // Geometry orientation is calibrated once from source FBX basis metadata.
+    // It is never flipped based on a live wrist/actor pose.
+    this.modelRoot.quaternion.copy(sourceGeometryRotation);
     this.update();
   }
-  /** Apply a bounded presentation-only correction along the source helper's
-   * palm-to-prop vector. Positive values move away from the palm; negative
-   * values move toward it. Source prop scale/orientation remain unchanged. */
-  setAttachmentOffsetMeters(offsetMeters:number):void{
-    if(!Number.isFinite(offsetMeters)||Math.abs(offsetMeters)>.025+1e-8)
-      throw Error("Throwing prop contact offset exceeds the 25 mm calibration bound");
-    this.attachmentOffsetMeters=offsetMeters;
-    const position=new THREE.Vector3().setFromMatrixPosition(this.sourceSocketOffset);
-    const palmToProp=position.clone().normalize();
-    position.addScaledVector(palmToProp,offsetMeters);
-    this.socketOffset.copy(this.sourceSocketOffset).setPosition(position);
-    this.update();
-  }
-  getAttachmentOffsetMeters():number{return this.attachmentOffsetMeters;}
   /** Actual source-local +Y shaft axis after model-node and basis transforms. */
   getLongitudinalAxisWorld():THREE.Vector3{
     this.object.updateWorldMatrix(true,true);
@@ -311,10 +235,9 @@ export class StudioThrowHoldPreview {
     return axisInProp.transformDirection(this.object.matrixWorld);
   }
   update():void{
+    this.model.human.spike.character.root.updateWorldMatrix(true,true);
     this.object.matrixAutoUpdate=false;
-    this.object.matrix.multiplyMatrices(
-      this.model.human.spike.character.socketWorld(this.socketId),
-      this.socketOffset);
+    this.object.matrix.multiplyMatrices(this.wrist.matrixWorld,this.helperLocal);
     this.object.matrixWorldNeedsUpdate=true;
   }
   /** Measure rendered prop triangles against the posed MakeHuman hand.
