@@ -4,7 +4,7 @@ import {anatomicalPoseById,resolveAnatomicalPose} from "../characters/geometry/A
 import {HumanPoseCorrectives} from "../characters/geometry/HumanPoseCorrectives";
 import {coordinateFacialJawPose} from "../characters/geometry/MakeHumanFacialTargets";
 import type {StudioHumanModel} from "./StudioHumanModel";
-import {calibrateGripSpreads,swordGripTargets,handContactTargets,type GripSpreads} from "./StudioWeaponGrip";
+import {calibrateGripSpreads,swordGripTargets,type GripSpreads} from "./StudioWeaponGrip";
 import {isTwoHandEquipment,primaryHand,twoHandKind,solveTwoHandIK,type EquipmentChoice,
   type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {STUDIO_POSES,type StudioPose} from "./StudioInspection";
@@ -104,23 +104,6 @@ export class StudioPosePreview {
     this.fk.applyRestDeltas(samples);
     this.correctives.applyAnimationSamples(samples);
     this.model.human.spike.character.root.updateWorldMatrix(true, true);
-  }
-  /** Compute a canonical C5 finger-only gripping overlay for an authored Kevin
-   * throwing pose. No shoulder, elbow, wrist or gameplay/root channels are
-   * changed. The caller resamples the genuine source animation immediately
-   * afterwards, so this temporary FK calibration never replaces authored arms.
-   * The existing C5 finger contact profiles are reused rather than inventing
-   * a parallel hand rig. */
-  captureThrowingFingerContact(hand:"left"|"right",flexionFactor=1):readonly SampledJointV1[] {
-    if(!Number.isFinite(flexionFactor)||flexionFactor<0||flexionFactor>1)
-      throw new Error("Invalid C5 throwing finger flexion factor");
-    const commands=handContactTargets(this.model.human.spike.graph,hand,
-      "sword-handle",this.spreads[hand]).map(command=>
-      command.motion==="flexion"?{...command,radians:command.radians*flexionFactor}:command);
-    this.fk.apply(commands);
-    this.model.human.spike.character.root.updateWorldMatrix(true,true);
-    const ids=new Set(commands.map(x=>x.jointId));
-    return this.captureUpperBodyPose().filter(j=>ids.has(j.jointId));
   }
   /** Capture the already C5-constrained pose as canonical local rest deltas.
    * Contact solvers run once per equipment/character change, not per frame.
