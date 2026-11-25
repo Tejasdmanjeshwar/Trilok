@@ -71,12 +71,11 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         continue;
       }
       if(path==="c64-source-vs-retarget-audit.yml"){
-        // This is the one integrated source-reimport workflow: PR/push runs
-        // rebuild the original 23 clips and render the runtime matrix; manual
-        // dispatch can independently select full morphology and rendered work.
-        expect(source).toMatch(/^  push:/m);
-        expect(source).toMatch(/^  pull_request:/m);
-        expect(source).toMatch(/workflow_dispatch:/);
+        // The integrated 23-clip source re-import is expensive and therefore
+        // runs only on explicit manual dispatch, not on subphase PR/push commits.
+        expect(source).toMatch(/^on:\s*\n  workflow_dispatch:/m);
+        expect(source).not.toMatch(/^  push:/m);
+        expect(source).not.toMatch(/^  pull_request:/m);
         expect(source).toContain("source-archives/assets/Human Throwing Animations FREE.zip");
         expect(source).toContain("node scripts/bake-c64-kevin.mjs");
         expect(source).toContain("pnpm typecheck");
