@@ -1005,9 +1005,12 @@ export function createStudioViewport(
       THREE.MathUtils.radToDeg(propAxis.angleTo(forward)):null;
     const handleAxisToKnuckleAxisDegrees=propAxis&&across?
       THREE.MathUtils.radToDeg(propAxis.angleTo(across)):null;
+    const pelvis=at("pelvis");
     const details={clipId:privateUpperClipId,sourceTimeSeconds:privateUpperSeconds,
       sourceDurationSeconds:privateUpperDuration,actorRootPosition:
         spike.character.root.getWorldPosition(new THREE.Vector3()).toArray(),
+      pelvisWorldPosition:pelvis?.toArray()??null,
+      sourcePelvisOffsetMeters:[...privateUpperVisualRootOffset],
       landmarks,orientations,c5WholeArmFallback:c64FallbackLastFrame,
       c5WholeArmFallbackCount:c64FallbackFrames,
       throwingHandAssignment:throwingHandAssignment??null,
