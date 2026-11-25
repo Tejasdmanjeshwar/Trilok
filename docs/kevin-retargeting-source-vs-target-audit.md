@@ -70,3 +70,10 @@ The wider 257 male / 257 female archive-path inventory and matched-time source-F
 - When a required workflow does not exist, create and commit it, add a push/PR trigger so it actually runs, open/update the PR, and inspect its run logs. Do not stop after describing a manual-dispatch limitation when a push/PR-triggered workflow can execute the task.
 - Never claim an audit started until a GitHub Actions run ID exists. Never claim it passed until the relevant job and artifacts have been inspected.
 - If the first run exposes an incorrect repository/branch assumption, fix the workflow and rerun it; do not ask the owner to upload assets already present on `main`.
+
+
+## 2026-11-25 current-main integration sync
+
+PR #145's audit branch has been synchronized with the exact current `main` commit `d2575f76167a0b0db68121b69ddc16f6888a6241` using a two-parent merge commit (`0d0e049cae2359c0c9cec672b870adea785d01ac`). The merge preserves the audit branch implementation while importing the 13 commits that had landed on main since the shared base, including all five original animation archives and the current Netlify preview workflow/scripts/tests. The `.gitignore` resolution retains main's tracked-archive policy and the branch's `.local/` private-input exclusion.
+
+The PR now has no commits behind main. GitHub reports the branch as mergeable but blocked pending review/check requirements; it remains draft and unmerged. This synchronization is not a validation result. The Studio clip-switch correction is under Chromium verification on the exact pre-merge code commit `c0187f44f37deecc8133465d420885a1e54296ce` (workflow run [45569286516](https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/45569286516)); that run's results are pending. The complete audit remains unaccepted until the exact synchronized PR head has passed its checks and its rendered evidence has been inspected.
