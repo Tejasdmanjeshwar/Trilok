@@ -43,7 +43,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: c64-source-retarget-audit-${{ github.ref }}
+  # Key by the audited source commit, not the moving branch ref. A long-running
+  # morphology matrix must not block the newest fix behind an obsolete SHA;
+  # push and pull_request events for the same head still share one group.
+  group: c64-source-retarget-audit-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
