@@ -483,6 +483,53 @@ export function createStudioViewport(
     try{rebuildActiveAnimation();}
     catch(error){upperMode=previous;throw error;}
   }
+  function fitThrowingGrip():void{
+    // Calibrate the finger-only C5 source contact ONE TIME per selected Kevin
+    // throw clip against the real posed MakeHuman digits and rigid prop.
+    // Search anatomical finger curl, not root offsets/whole-arm replacements
+    // or a moving weapon socket. The same accepted static overlay is then
+    // composed with every genuine authored frame.
+    if(equipment==="none"&&throwingHandAssignment?.kind==="single"&&posePreview&&throwingProp){
+      const hand=throwingHandAssignment.runtimeHoldingHands[0];
+      const candidates:{source:"authored"|"c5";flexionFactor:number;
+        contact:ReturnType<StudioThrowHoldPreview["measureSkinnedGrip"]>}[]=[];
+      // First measure Kevin's untouched authored hand and helper-attached prop.
+      // It is a first-class candidate, not overwritten by a generic fist before
+      // the source-faithful relationship has been tested against real triangles.
+      if(throwingProp){
+        candidates.push({source:"authored",flexionFactor:1,
+          contact:throwingProp.measureSkinnedGrip(32)});
+      }
+      // Search bounded C5 finger-only corrections as alternatives. The source
+      // arm/wrist and the helper-derived prop transform remain unchanged.
+      for(let step=0;step<=40;step++){
+        const factor=1-step*.025;
+        throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
+        applyUpperBodyLayers();
+        throwingProp?.update();
+        if(!throwingProp)continue;
+        candidates.push({source:"c5",flexionFactor:factor,
+          contact:throwingProp.measureSkinnedGrip(32)});
+      }
+      throwingGripFitCandidates=candidates.map(candidate=>Object.freeze({
+        source:candidate.source,flexionFactor:candidate.flexionFactor,
+        contact:candidate.contact,
+      }));
+      const best=chooseBestThrowingGripFitCandidate(candidates);
+      throwingGripFitSource=best?.source??null;
+      throwingGripFitFactor=best?.flexionFactor??null;
+      throwingGripFitAccepted=best?.accepted??null;
+      if(best?.source==="c5"){
+        throwingFingerContact=posePreview.captureThrowingFingerContact(
+          hand,best.flexionFactor);
+      }else{
+        // Preserve the source-authored finger tracks when they are best.
+        throwingFingerContact=[];
+      }
+      applyUpperBodyLayers();
+      throwingProp?.update();
+    }
+  }
   function setPrivateUpperClip(id:string|null):void {
     if(id===null){
       privateUpperClipId=null;privateUpperSampler=undefined;
@@ -507,6 +554,8 @@ export function createStudioViewport(
         try{applyUpperBodyLayers();}
         catch(error){upperMode=previousMode;throw error;}
       }
+      if(equipment==="none"&&throwingHandAssignment)refreshSword();
+      fitThrowingGrip();
       return;
     }
     const previous=privateUpperSampler?.sample(Math.max(0,
@@ -550,53 +599,8 @@ export function createStudioViewport(
       sword.calibrateSourceAuthoredContact();
       applyUpperBodyLayers();
     }
-    // Calibrate the finger-only C5 source contact ONE TIME per selected Kevin
-    // throw clip against the real posed MakeHuman digits and rigid prop.
-    // Search anatomical finger curl, not root offsets/whole-arm replacements
-    // or a moving weapon socket. The same accepted static overlay is then
-    // composed with every genuine authored frame.
-    if(equipment==="none"&&handAssignment?.kind==="single"&&posePreview){
-      const hand=handAssignment.runtimeHoldingHands[0];
-      const candidates:{source:"authored"|"c5";flexionFactor:number;
-        contact:ReturnType<StudioThrowHoldPreview["measureSkinnedGrip"]>}[]=[];
-      // First measure Kevin's untouched authored hand and helper-attached prop.
-      // It is a first-class candidate, not overwritten by a generic fist before
-      // the source-faithful relationship has been tested against real triangles.
-      if(throwingProp){
-        candidates.push({source:"authored",flexionFactor:1,
-          contact:throwingProp.measureSkinnedGrip(32)});
-      }
-      // Search bounded C5 finger-only corrections as alternatives. The source
-      // arm/wrist and the helper-derived prop transform remain unchanged.
-      for(let step=0;step<=40;step++){
-        const factor=1-step*.025;
-        throwingFingerContact=posePreview.captureThrowingFingerContact(hand,factor);
-        applyUpperBodyLayers();
-        throwingProp?.update();
-        if(!throwingProp)continue;
-        candidates.push({source:"c5",flexionFactor:factor,
-          contact:throwingProp.measureSkinnedGrip(32)});
-      }
-      throwingGripFitCandidates=candidates.map(candidate=>Object.freeze({
-        source:candidate.source,flexionFactor:candidate.flexionFactor,
-        contact:candidate.contact,
-      }));
-      const best=chooseBestThrowingGripFitCandidate(candidates);
-      throwingGripFitSource=best?.source??null;
-      throwingGripFitFactor=best?.flexionFactor??null;
-      throwingGripFitAccepted=best?.accepted??null;
-      if(best?.source==="c5"){
-        throwingFingerContact=posePreview.captureThrowingFingerContact(
-          hand,best.flexionFactor);
-      }else{
-        // Preserve the source-authored finger tracks when they are best.
-        throwingFingerContact=[];
-      }
-      applyUpperBodyLayers();
-      throwingProp?.update();
-    }else if(equipment==="none"&&handAssignment){
-      refreshSword();
-    }
+    if(equipment==="none"&&handAssignment)refreshSword();
+    fitThrowingGrip();
   }
   function setUpperBodyWeight(weight:number):void {
     if(!Number.isFinite(weight)||weight<0||weight>1)
@@ -675,6 +679,7 @@ export function createStudioViewport(
     sword?.dispose();sword=undefined;
     shield?.dispose();shield=undefined;
     throwingProp?.dispose();throwingProp=undefined;
+    throwingGripFitSource=null;throwingGripFitFactor=null;throwingGripFitAccepted=null;
     throwingGripFitCandidates=[];
   }
   function refreshSword():void{
