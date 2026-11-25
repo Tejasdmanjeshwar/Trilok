@@ -20,6 +20,7 @@ import {resolve,dirname,isAbsolute,sep} from "node:path";
 import {fileURLToPath} from "node:url";
 import {
   normalizeKevinFBXScene,originalKevinBoneName,verifyKevinCombatModelBind,
+  stripKevinUnitScaleWrapperTrack,
 } from "./lib/kevin-fbx-source.mjs";
 import {detachUnboundKevinFbx7300LayerCurves} from "./lib/kevin-fbx7300-sanitize.mjs";
 import {deriveVisualPelvisOffsets} from "./lib/kevin-visual-pelvis-offsets.mjs";
@@ -105,11 +106,13 @@ for(const pack of catalog.packs){
     const scene=new FBXLoader().parse(sourceBytes.buffer.slice(
       sourceBytes.byteOffset,sourceBytes.byteOffset+sourceBytes.byteLength),"");
     const byName=normalizeKevinFBXScene(scene,{fbxVersion:version});
-    const animation=scene.animations[0];
-    if(scene.animations.length!==1||!animation||
-       !Number.isFinite(animation.duration)||animation.duration<=0)
+    const importedAnimation=scene.animations[0];
+    if(scene.animations.length!==1||!importedAnimation||
+       !Number.isFinite(importedAnimation.duration)||importedAnimation.duration<=0)
       throw Error("Unusable Kevin animated FBX: "+clipInfo.id);
-    inputs.push({info:clipInfo,byName,scene,animation,
+    const scaleRepair=stripKevinUnitScaleWrapperTrack(importedAnimation,scene);
+    inputs.push({info:clipInfo,byName,scene,animation:scaleRepair.animation,
+      removedUnitScaleTracks:scaleRepair.removed,
       fbxVersion:version,sha256:sha(bytes),rest:restSnapshot(byName)});
   }
   const expectedRest=sha(JSON.stringify(inputs[0].rest));
@@ -228,24 +231,28 @@ try {
           throw Error("Kevin source root/pelvis mapping is incomplete: "+input.info.id);
         let firstSourceRootPosition;
         let firstSourceRootRotation;
+        let firstSourceRootScale;
         for(let ti=0;ti<times.length;ti++){
           mixer.setTime(times[ti]);
           input.scene.updateMatrixWorld(true);
           const rootPosition=pos(sourceRoot);
           const rootRotation=quat(sourceRoot);
+          const rootScale=sourceRoot.getWorldScale(new THREE.Vector3()).toArray();
           if(ti===0){
             firstSourceRootPosition=rootPosition;
             firstSourceRootRotation=rootRotation;
+            firstSourceRootScale=rootScale;
           }else{
             const rootPositionDelta=new THREE.Vector3(...rootPosition)
               .distanceTo(new THREE.Vector3(...firstSourceRootPosition));
             const rootRotationDelta=new THREE.Quaternion(...rootRotation)
               .angleTo(new THREE.Quaternion(...firstSourceRootRotation));
+            const rootScaleDelta=Math.max(...rootScale.map((v,i)=>Math.abs(v-firstSourceRootScale[i])));
             // B-hips is a deform-root pose offset only while B-root remains
             // stationary. Never smuggle actor travel into a visual pose track.
-            if(rootPositionDelta>1e-5||rootRotationDelta>1e-5)
+            if(rootPositionDelta>1e-5||rootRotationDelta>1e-5||rootScaleDelta>1e-5)
               throw Error("C6.4 source B-root moves; actor-root semantics need a separate bake: "+
-                input.info.id+" at "+times[ti]+"s");
+                input.info.id+" at "+times[ti]+"s (scale delta "+rootScaleDelta+")");
           }
           sourcePelvisPositions.push(pos(sourcePelvis));
           sourcePelvisLocalPositions.push(sourcePelvis.position.toArray());
@@ -368,6 +375,7 @@ try {
         parseAnimationClip(encoded,graph);
         files[input.info.id+".clip.json"]=encoded;
         entries.push({id:input.info.id,sourceSha256:input.sha256,
+          removedUnitScaleTracks:input.removedUnitScaleTracks,
           bytes:Buffer.byteLength(encoded),bakeSha256:sha(encoded),
           keyCount:times.length,
           rootMotion:clip.rootMotion,
