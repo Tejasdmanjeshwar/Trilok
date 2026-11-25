@@ -15,6 +15,14 @@ type Snapshot={
   actorRootScale:number[];
   sourcePelvisOffsetMeters:number[];
   c5WholeArmFallback:boolean;c5WholeArmFallbackCount:number;
+  throwingGripFit?:{source:"authored"|"c5"|null;flexionFactor:number|null;
+    attachmentOffsetMeters:number|null;accepted:boolean|null};
+  throwingGripFitCandidates?:ReadonlyArray<{source:"authored"|"c5";
+    flexionFactor:number;attachmentOffsetMeters:number;contact:{
+      nearestByRegionMeters:Record<string,number>;maximumPenetrationMeters:number;
+      supportedDigits:number;thumbContact:boolean;
+      contactVerticesByRegion:Record<string,number>;
+    }}>;
   throwingProp:null|{
     originWorldMeters:number[]|null;localLongitudinalAxisWorld:number[]|null;
     palmJointToPropOriginMeters:number|null;
@@ -188,6 +196,16 @@ for(const morph of morphologies){
             const observation=fraction===0?first:
               await capture(page,first.sourceDurationSeconds*fraction);
             samples.push({fraction,snapshot:observation});
+            if(clip.startsWith("throwing-")&&clip!=="throwing-combat-idle"){
+              const fit=observation.throwingGripFit;
+              if(!fit||fit.attachmentOffsetMeters===null||
+                Math.abs(fit.attachmentOffsetMeters)>.025+1e-8)
+                issues.push("missing or out-of-bound throwing contact correction");
+              if(observation.throwingGripFitCandidates?.length!==45||
+                observation.throwingGripFitCandidates.some(candidate=>
+                  Math.abs(candidate.attachmentOffsetMeters)>.025+1e-8))
+                issues.push("incomplete or out-of-bound grip fit candidate ledger");
+            }
             if(observation.actorRootPosition.some((value,i)=>
               Math.abs(value-first.actorRootPosition[i]!)>1e-4))
               issues.push("t="+fraction+" actor-root drift exceeds locked 0.1mm");

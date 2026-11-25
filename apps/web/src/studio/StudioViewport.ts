@@ -488,9 +488,9 @@ export function createStudioViewport(
   function fitThrowingGrip():void{
     // Calibrate the finger-only C5 source contact ONE TIME per selected Kevin
     // throw clip against the real posed MakeHuman digits and rigid prop.
-    // Search anatomical finger curl, not root offsets/whole-arm replacements
-    // or a moving weapon socket. The same accepted static overlay is then
-    // composed with every genuine authored frame.
+    // Search anatomical finger curl and a bounded palm-axis socket correction,
+    // never root offsets or whole-arm replacements. The selected finger overlay
+    // and local contact correction are composed with each genuine authored frame.
     if(equipment==="none"&&throwingHandAssignment?.kind==="single"&&posePreview&&throwingProp){
       const hand=throwingHandAssignment.runtimeHoldingHands[0];
       const candidates:{source:"authored"|"c5";flexionFactor:number;
