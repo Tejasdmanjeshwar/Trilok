@@ -34,8 +34,8 @@
           "sourceSha256": "ae68cd21d054aabd779a2559e41aa7a7db5ec488a52ccdaf7c29c73d60e7a1cf",
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
-          "bytes": 255185,
-          "bakeSha256": "40eaaba3f77279a8a7cf4b5ecef56690c130338814a08b5481f2c9b45cfe5d80",
+          "bytes": 255124,
+          "bakeSha256": "0cf42bc1b07a98873976f2bc627e6e7894fc26e929442c676c1f13560b0fc8e8",
           "keyCount": 55,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -104,8 +104,8 @@
           "sourceSha256": "b02e1510b1b1cb1a675e9e282473e28bb981f926c58ffdad0d66a44e17598e6c",
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
-          "bytes": 255725,
-          "bakeSha256": "d871adde2d665c294514d76b46b56d8dfe4d9e9fddaf95c1bb7391f5dc412f2b",
+          "bytes": 255646,
+          "bakeSha256": "f1abd63686653d188f327e439aafa7f9528752c6434e2173f7b4139f2578f27a",
           "keyCount": 55,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -174,8 +174,8 @@
           "sourceSha256": "30420b8cae4cbe679f64807a538d45bc18c76201df73114bc3a5cca0674d2840",
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
-          "bytes": 264381,
-          "bakeSha256": "a36bbb002c019e843c93fe76290ff19f240d9973336fecae346d48e6aa8c5927",
+          "bytes": 264306,
+          "bakeSha256": "d5439cbea973bf73da7cee0cdaf48d3d79e3411dfd756750a9c19eee374e51a2",
           "keyCount": 57,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -244,8 +244,8 @@
           "sourceSha256": "1b4dec024ed4009d403e35ef241792c64facb76a53c635da3a8f0920fc6ce4fd",
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
-          "bytes": 62200,
-          "bakeSha256": "13785e47bcdf6e80783251fbad28807899bc0a1fb26a165eac74e41878f471f9",
+          "bytes": 62166,
+          "bakeSha256": "bc9357dd032b6acbedb938fc0768c0898225e150e8551ccaa1d99e0d9282f9dc",
           "keyCount": 12,
           "rootMotion": "locked",
           "preservedPelvisTranslation": false,
@@ -314,8 +314,8 @@
           "sourceSha256": "1a0a18af0e7c3365c94d462a3f729c647df9c4bedb81b52017ee4758bfb75bb2",
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
-          "bytes": 62213,
-          "bakeSha256": "7377e3ce6d618ad0a1c64f7cea1dc9391aa17b0c10ee973678506e2658176df3",
+          "bytes": 62211,
+          "bakeSha256": "2066d9df9df124ec149637023fa98937dbf3c90432da365e96b18a19993fb02a",
           "keyCount": 12,
           "rootMotion": "locked",
           "preservedPelvisTranslation": false,
@@ -384,8 +384,8 @@
           "sourceSha256": "5a749269a68ba81df21ff9a3b4e19bfc86cf7a81f67772e71ecf946252acc76a",
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
-          "bytes": 62431,
-          "bakeSha256": "577563346f6735a1b391da74ac2b5577a8fc81495d502d25f50364127c18489d",
+          "bytes": 62417,
+          "bakeSha256": "d44f9851630968431726976aa88d901c45e19bdb0a7dec2e8cd393a4a822f198",
           "keyCount": 12,
           "rootMotion": "locked",
           "preservedPelvisTranslation": false,
@@ -454,8 +454,8 @@
           "sourceSha256": "40203e85864a8680c409ce6a775412eed49ad4b037ee05cba14594e15bb3eaff",
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
-          "bytes": 62350,
-          "bakeSha256": "29d02d16aae4ed920aa5c31dc79a413e47b3823f7544399bc84b3499b284e28b",
+          "bytes": 62335,
+          "bakeSha256": "3199d7546b217ed60373d65c6f83a4d934f6d5ac05b73117e55641afd519da60",
           "keyCount": 12,
           "rootMotion": "locked",
           "preservedPelvisTranslation": false,
@@ -557,8 +557,8 @@
               ]
             }
           ],
-          "bytes": 267148,
-          "bakeSha256": "976c0c1a05d683383689e1556102c996b56714298b1e8dedd0c96a879c25ebeb",
+          "bytes": 267081,
+          "bakeSha256": "b3432090cb0500b29cd3515928e1079f8c645adfb7233d4c40f83077c8a1266e",
           "keyCount": 57,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -636,8 +636,8 @@
               ]
             }
           ],
-          "bytes": 290765,
-          "bakeSha256": "ff5e5d0fd90418ca62e8592dec6b3a50ee284404a67d728773a1c71ed6d6ff88",
+          "bytes": 290667,
+          "bakeSha256": "2a6801e78e738b09f9e42cec32565a176ff88e6f7cc684dcba3d288e948ba270",
           "keyCount": 63,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -715,8 +715,8 @@
               ]
             }
           ],
-          "bytes": 193452,
-          "bakeSha256": "a4c6447eff7eb18f5b10c522d675b36dd5a1be4c44448f73de5cd568eda12919",
+          "bytes": 193407,
+          "bakeSha256": "5e4034bb8e6a1f2e9b1b0f94faac7024571ae0ded6afa5484d410e7e19c2c4ce",
           "keyCount": 41,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -817,8 +817,8 @@
               ]
             }
           ],
-          "bytes": 157884,
-          "bakeSha256": "18601807b1108b87648013c60a5d2a2c21296b3ade0264a8427bf969e2f87f47",
+          "bytes": 157863,
+          "bakeSha256": "3899e04f21619e45086c8c20df6e238b31f91e3ac02bf531f892242ccb63524d",
           "keyCount": 33,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -896,8 +896,8 @@
               ]
             }
           ],
-          "bytes": 278651,
-          "bakeSha256": "a982dae31b4be4163cc2784e69e00ecc985064b061a4a6973a5d650cef0e870c",
+          "bytes": 278600,
+          "bakeSha256": "870c51714ea1aeb666f0b6e827a3ef9bd326a38619c10bf69a5c90f43e1ad359",
           "keyCount": 60,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -975,8 +975,8 @@
               ]
             }
           ],
-          "bytes": 228080,
-          "bakeSha256": "ffcaf807038a69616423043ebd8866272573cae3dedb990271c135213a47f13e",
+          "bytes": 228038,
+          "bakeSha256": "12d20eca325145fcd7111d171048adcb18bdd6a01cce257dd56ba70bb6646242",
           "keyCount": 49,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1054,8 +1054,8 @@
               ]
             }
           ],
-          "bytes": 58504,
-          "bakeSha256": "3ec08af014098073f218e8b82b6ef6f069241913825d8d40d8752c7c0f96abcd",
+          "bytes": 58471,
+          "bakeSha256": "bbaed989b1b04775c3f563567b8c874270a147b5919624e8527cfb8d42b54319",
           "keyCount": 11,
           "rootMotion": "locked",
           "preservedPelvisTranslation": false,
@@ -1133,8 +1133,8 @@
               ]
             }
           ],
-          "bytes": 295636,
-          "bakeSha256": "7b05f85dfa81720acc569dd7ff34ee8995c39a675690512d9c9dfb3ecd6d83a5",
+          "bytes": 295582,
+          "bakeSha256": "2c061707b12a0bd8e2d91cdc5387cf734720ac5e9a72adf27b59445f0e0072c4",
           "keyCount": 63,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1212,8 +1212,8 @@
               ]
             }
           ],
-          "bytes": 280477,
-          "bakeSha256": "9002f39adfff933f8261dd3975d3ea2708b350f52cd998e52e1b57a6e039a178",
+          "bytes": 280369,
+          "bakeSha256": "4c219dc1c40c96ddff7295bebebdbdd09e761203a53613a7f8739ad774db48e2",
           "keyCount": 60,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1291,8 +1291,8 @@
               ]
             }
           ],
-          "bytes": 244109,
-          "bakeSha256": "1dcad1ce8b79ea7eb16fba5139d1abd101ab91016f3110a2bf6b9c28486d2cbf",
+          "bytes": 244045,
+          "bakeSha256": "3394335b73a11a07c1974c4e413ecc38ce5e83cd495530892a501b3fdb049e33",
           "keyCount": 52,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1370,8 +1370,8 @@
               ]
             }
           ],
-          "bytes": 272618,
-          "bakeSha256": "96463b141e0d71f8dd0285fe705cf4962a7977a8fb7826cfb42552269a01eae5",
+          "bytes": 272537,
+          "bakeSha256": "b50b9ff53e24456c8cb4abea443e28a095179ceed6f0517ba63d2ed4ddd8cb77",
           "keyCount": 59,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1472,8 +1472,8 @@
               ]
             }
           ],
-          "bytes": 276185,
-          "bakeSha256": "b7bd8d0bc041ee9ce1b6840545b370c66e8065606a6358a20a23f120776dee56",
+          "bytes": 276131,
+          "bakeSha256": "0def7e2c077cbf725c1bec27fc63eb217dba122dc010b05a78a6916540de5250",
           "keyCount": 59,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1551,8 +1551,8 @@
               ]
             }
           ],
-          "bytes": 408656,
-          "bakeSha256": "444a7b44846fa62764657edf75c0bfed11db35b7630088d1a4548bc85dc0e1fe",
+          "bytes": 408535,
+          "bakeSha256": "bea6657185cf5c210206072b2fd3e144ca94d2ad9d0e3d52dd92a232aa0b342f",
           "keyCount": 89,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1630,8 +1630,8 @@
               ]
             }
           ],
-          "bytes": 382592,
-          "bakeSha256": "535c81f2c6b763ca5e6d69ac7c7eb6911e739b54f3252113b5b46ac0eb820e97",
+          "bytes": 382516,
+          "bakeSha256": "2e05a2b42b0f1fc71182e726974349c599c0bc744d8602e30035f25a60e67df7",
           "keyCount": 83,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1709,8 +1709,8 @@
               ]
             }
           ],
-          "bytes": 336960,
-          "bakeSha256": "be583fcd9ff2612c99d8710c3c96b1007b06777d4c3211b4218c62e0dbb4c930",
+          "bytes": 336873,
+          "bakeSha256": "6b55c08ec53b0256f43cdd0e77ce61714a07a83f6ddf4725eff0842fcc823234",
           "keyCount": 73,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1788,8 +1788,8 @@
               ]
             }
           ],
-          "bytes": 345980,
-          "bakeSha256": "02c85f1cf8771c2f11d9a17fe23a27a8eefe38b91ee6559f0e71ff6baa06b727",
+          "bytes": 345847,
+          "bakeSha256": "2b9c2c8b9ac02d03dd25a62f5d1bb303423ef3512f04dfafb08382280c4a7d7e",
           "keyCount": 75,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
