@@ -43,6 +43,7 @@ import {validatePropAttachmentProfile,type TravelDirection} from "@trilok/charac
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose} from "./StudioVisualRootPose";
 import {footGroundingShiftMeters} from "./StudioFootGrounding";
+import {compensateUpperBodyForBasePelvis} from "./StudioUpperBodyPelvisCompensation";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
 
@@ -338,12 +339,17 @@ export function createStudioViewport(
   }
   function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
     if(!posePreview||!active)return;
-    const poseSamples=upperMode==="authored"&&privateUpperSampler
-      // Kevin's upper-body locals are relative to Kevin's own pelvis, so the
-      // authored pelvis orientation (stance twist and tilt) is always kept.
-      ?withStudioVisualRootPose(active.human.spike.graph,samples,
-        privateUpperVisualRootPose)
-      :samples;
+    // Kevin's upper-body locals are relative to Kevin's own pelvis. On a
+    // stationary base Kevin owns the whole body, pelvis included. Over
+    // locomotion the gait keeps its pelvis (it parents the legs and travel
+    // direction) and Kevin's pelvis turn/tilt is folded into the lower spine.
+    const poseSamples=!(upperMode==="authored"&&privateUpperSampler)?samples:
+      isStationaryAuthoredHold()
+        ?withStudioVisualRootPose(active.human.spike.graph,samples,
+          privateUpperVisualRootPose)
+        :compensateUpperBodyForBasePelvis(active.human.spike.graph,
+          posePreview.animationFrames,samples,privateUpperVisualRootPose,
+          isKevinAuthoredThrowingClip()?1:visibleUpperWeight);
     posePreview.applyAnimationSamples(poseSamples);
     lastFootGroundingShift=0;
     lastFootGroundingClamped=false;
