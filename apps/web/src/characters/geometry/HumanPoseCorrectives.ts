@@ -30,7 +30,7 @@ export class HumanPoseCorrectives {
   private readonly spikeBones: ReadonlyMap<string, THREE.Bone>;
   /** C6.4 Studio default, from the raised-arm diagnosis (shoulder-cap
    * sinking measured on CPU-skinned Kevin holds). */
-  static readonly STUDIO_ELEVATION_FILL_METERS = .075;
+  static readonly STUDIO_ELEVATION_FILL_METERS = .06;
   constructor(human: AnatomicalHuman,
     options: { readonly elevationFill?: { readonly amplitudeMeters: number } } = {}) {
     const {mesh, spike, template} = human;
