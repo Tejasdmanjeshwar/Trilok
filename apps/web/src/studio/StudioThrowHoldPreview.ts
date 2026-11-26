@@ -1,6 +1,7 @@
 import * as THREE from "three";
+import {createKevinPropMesh,KEVIN_PROP_MESH_TO_HAND_PROP} from "./StudioKevinPropMeshes";
 import type {StudioHumanModel} from "./StudioHumanModel";
-import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE} from "./StudioThrowingHand";
+import {C64_THROWING_SOURCE_ATTACHMENT} from "./StudioThrowingHand";
 
 /** Convert a source-wrist-local attachment rotation into the target
  * wrist's actual local bind basis. A local rotation is a basis-relative
@@ -69,7 +70,6 @@ export class StudioThrowHoldPreview {
     if(!Number.isFinite(width)||width<.012||width>.20)
       throw Error("Unsupported throw-ready hand width");
     const material=new THREE.MeshStandardMaterial({color:0x75533a,roughness:.77});
-    const metal=new THREE.MeshStandardMaterial({color:0xa9aeb2,metalness:.60,roughness:.36});
     this.object.add(this.modelRoot);
     const add=(geometry:THREE.BufferGeometry,mat:THREE.Material,
       y=0,angle=0)=>{
@@ -78,48 +78,12 @@ export class StudioThrowHoldPreview {
       mesh.castShadow=true;mesh.receiveShadow=true;this.modelRoot.add(mesh);
       return mesh;
     };
-    const lathe=(profile:readonly (readonly [number,number])[],mat:THREE.Material,
-      segments=16,rotation=0,offsetY=0):THREE.Mesh=>{
-      const geometry=new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),segments);
-      const mesh=add(geometry,mat,offsetY,rotation);
-      return mesh;
-    };
-    const blade=(points:readonly (readonly [number,number])[],depth:number,
-      mat:THREE.Material,bevel=.002):THREE.Mesh=>{
-      const shape=new THREE.Shape();
-      shape.moveTo(points[0]![0],points[0]![1]);
-      for(let i=1;i<points.length;i++)shape.lineTo(points[i]![0],points[i]![1]);
-      shape.closePath();
-      const geometry=new THREE.ExtrudeGeometry(shape,{
-        depth,bevelEnabled:bevel>0,bevelSegments:2,steps:1,
-        bevelSize:bevel,bevelThickness:bevel,curveSegments:8,
-      });
-      const mesh=add(geometry,mat);
-      mesh.position.y=0;
-      mesh.castShadow=true;mesh.receiveShadow=true;
-      return mesh;
-    };
     if(kind==="spear"){
-      // Source Javelin FBX: long, slender wood shaft and faceted metal head.
-      // Human_Javelin.fbx source bounds: Y=-0.522466 to +1.136143 m.
-      // The source model's +90-degree X pivot maps its local +Y shaft to
-      // runtime prop-object local +Z. Preserve its non-centred pivot.
-      const sourceMin=C64_THROWING_PROP_REFERENCE.spear.longitudinalMinMeters;
-      const sourceMax=C64_THROWING_PROP_REFERENCE.spear.longitudinalMaxMeters;
-      lathe([[.004,sourceMin],[.0137,-.49],[.0137,-.30],[.0137,.45],
-        [.014,.78],[.016,.92],[.012,1.02],[.006,sourceMax]],material,12);
-      blade([[0,1.00],[-.025,1.045],[-.020,1.105],[0,sourceMax],
-        [.020,1.105],[.025,1.045]],.012,metal,.0025);
-      lathe([[.012,.90],[.015,.91],[.015,.98],[.012,.99]],metal,12);
+      // Kevin Human_Javelin mesh (1.659 m, grip 0.522 m from the butt).
+      this.modelRoot.add(createKevinPropMesh("javelin"));
     }else if(kind==="stone"){
-      // Human_Baseball.fbx source bounds: 88.81 x 89.82 x 90.75 mm.
-      // The former 42 x 30 x 38 mm BigRock-derived proxy was the wrong asset.
-      const geometry=new THREE.IcosahedronGeometry(C64_THROWING_PROP_REFERENCE.ball.diameterMeters/2,3);
-      geometry.computeVertexNormals();
-      const rockMat=new THREE.MeshStandardMaterial({color:0x77766f,
-        roughness:.96,metalness:.01,flatShading:true});
-      const mesh=add(geometry,rockMat);
-      mesh.scale.set(1,1,1);
+      // Kevin Human_Baseball mesh (90.8 mm), the ball used by ThrowBall01.
+      this.modelRoot.add(createKevinPropMesh("baseball"));
     }else if(kind==="boomerang"){
       // The supplied FREE pack contains no boomerang mesh. Create an original
       // curved aerodynamic V profile, not crossed bars or a box approximation.
@@ -137,16 +101,16 @@ export class StudioThrowHoldPreview {
       const geometry=new THREE.ExtrudeGeometry(shape,{depth:.012,
         bevelEnabled:true,bevelSegments:3,steps:1,bevelSize:.003,
         bevelThickness:.003,curveSegments:12});
+      geometry.translate(0,0,-.006); // centre the plate on the grip plane
       const mesh=add(geometry,material);
+      // The original V is drawn in shape XY and extruded along +Z. Kevin's
+      // boomerang spins flat about the prop-plane normal (mesh +X), with the
+      // arms toward mesh +Y; rotate the extrusion normal from +Z to +X.
+      mesh.rotation.set(0,Math.PI/2,0);
       mesh.castShadow=true;mesh.receiveShadow=true;
     }else{
-      // Source ThrowingAxe FBX silhouette: shaped steel head and timber haft.
-      lathe([[.003,-.15],[.008,-.14],[.009,.10],[.013,.13],
-        [.011,.15],[.006,.16]],material,12);
-      blade([[0,.075],[.018,.105],[.070,.155],[.108,.185],
-        [.125,.235],[.105,.258],[.065,.248],[.028,.205],
-        [.010,.145]],.018,metal,.003);
-      lathe([[.010,-.14],[.011,-.12],[.010,-.06],[.009,.02]],metal,12);
+      // Kevin Human_ThrowingAxe mesh, used by ThrowWeapon01.
+      this.modelRoot.add(createKevinPropMesh("throwing-axe"));
     }
     const source=C64_THROWING_SOURCE_ATTACHMENT;
     const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
@@ -159,18 +123,10 @@ export class StudioThrowHoldPreview {
     const targetRest=new THREE.Quaternion(...source.targetHandRestWorldQuaternion);
     const sourceToTarget=targetRest.clone().invert()
       .multiply(frameConversion).multiply(sourceRest).normalize();
-    // FBXLoader preserves the FBX Model-node transform. The parsed
-    // Human_Javelin mesh itself has Lcl Rotation=(90,0,0): its source-local
-    // +Y shaft/blade axis is therefore +Z in the loaded source scene.
-    // Do NOT apply an additional Z-up scene conversion here: the actual
-    // parsed mesh matrix already contains the Model-node rotation.
-    const sourceModelNodeRotation=new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(Math.PI/2,0,0,"XYZ"));
-    const sourcePropLocalRotation=sourceModelNodeRotation;
-    // Geometry vertices remain in mesh-local coordinates. Apply the actual
-    // FBX mesh-node basis exactly once, then map that basis into the target
-    // wrist bind frame. The source helper remains a separate conjugated
-    // wrist-local operator below.
+    // Kevin prop meshes are mesh-local; map them into B-handProp with the
+    // rotation measured from Kevin's own throw flights (see
+    // KEVIN_PROP_MESH_TO_HAND_PROP), then into the target wrist bind frame.
+    const sourcePropLocalRotation=new THREE.Quaternion(...KEVIN_PROP_MESH_TO_HAND_PROP);
     const sourceGeometryRotation=retargetAttachmentGeometryRotation(
       sourceToTarget,sourcePropLocalRotation);
     const helperRotation=new THREE.Quaternion().setFromEuler(

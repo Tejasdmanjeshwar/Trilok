@@ -3,6 +3,7 @@ import * as THREE from "three";
 import {readFileSync} from "node:fs";
 import {canonicalBodyMask,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
+import {KEVIN_PROP_MESH_TO_HAND_PROP} from "../apps/web/src/studio/StudioKevinPropMeshes";
 import {composeWristAttachmentWorldMatrix,retargetAttachmentGeometryRotation,
   retargetAttachmentLocalRotation} from
   "../apps/web/src/studio/StudioThrowHoldPreview";
@@ -129,7 +130,7 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(C64_THROWING_PROP_REFERENCE.ball.diameterMeters).toBeCloseTo(.0907506,5);
     expect(C64_THROWING_PROP_REFERENCE.spear.sourceAsset).toBe("Human_Javelin.fbx");
     expect(C64_THROWING_PROP_REFERENCE.spear.longitudinalExtentMeters).toBeCloseTo(1.658609,5);
-    expect(C64_THROWING_PROP_REFERENCE.spear.runtimeLongitudinalAxis).toBe("source-model-node-transform-then-source-to-target-basis");
+    expect(C64_THROWING_PROP_REFERENCE.spear.runtimeLongitudinalAxis).toBe("kevin-flight-calibrated-mesh-to-handprop-then-source-to-target-basis");
   });
   it("maps Kevin's source shaft and palm-width axis through the retarget basis",()=>{
     const source=C64_THROWING_SOURCE_ATTACHMENT;
@@ -147,29 +148,30 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     const sourceAxisError=Math.acos(Math.min(1,Math.abs(sourceShaft.dot(sourcePalmWidth))));
     expect(sourceAxisError).toBeLessThan(THREE.MathUtils.degToRad(5));
 
-    const sceneConversion=new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(-Math.PI/2,0,0,"XYZ"));
-    const sourceModelRotation=new THREE.Quaternion().setFromEuler(
-      new THREE.Euler(Math.PI/2,0,0,"XYZ"));
-    const sourcePropLocal=sceneConversion.clone().multiply(sourceModelRotation).normalize();
-    expect(sourcePropLocal.angleTo(new THREE.Quaternion())).toBeLessThan(1e-10);
+    // Kevin prop mesh-local axes -> B-handProp, measured from Kevin's own
+    // throw flights: javelin tip flies along -Y; axe spins about +Z with the
+    // blade edge (+Z mesh) leading along +X.
+    const sourcePropLocal=new THREE.Quaternion(...KEVIN_PROP_MESH_TO_HAND_PROP);
+    const mapped=(v:[number,number,number])=>new THREE.Vector3(...v).applyQuaternion(sourcePropLocal);
+    expect(mapped([0,1,0]).distanceTo(new THREE.Vector3(0,-1,0))).toBeLessThan(1e-12);
+    expect(mapped([1,0,0]).distanceTo(new THREE.Vector3(0,0,1))).toBeLessThan(1e-12);
+    expect(mapped([0,0,1]).distanceTo(new THREE.Vector3(1,0,0))).toBeLessThan(1e-12);
+    // The FBX model-node +90 X rotation would send the tip across the palm
+    // plane, 90 degrees from Kevin's flight direction.
+    const nodeRotation=new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI/2,0,0,"XYZ"));
+    expect(new THREE.Vector3(0,1,0).applyQuaternion(nodeRotation)
+      .angleTo(mapped([0,1,0]))).toBeCloseTo(Math.PI/2,10);
 
     const targetHelper=retargetAttachmentLocalRotation(sourceToTarget,helper);
     const targetGeometry=retargetAttachmentGeometryRotation(sourceToTarget,sourcePropLocal);
+    // Production composes object=K*H*K^-1 with geometry=K*G, i.e. K*H*G.
     const actual=sourceAxis.clone().applyQuaternion(targetGeometry)
       .applyQuaternion(targetHelper).normalize();
-    const expected=sourceShaft.clone().applyQuaternion(sourceToTarget).normalize();
+    const expected=sourceShaft.clone().negate().applyQuaternion(sourceToTarget).normalize();
     expect(actual.distanceTo(expected)).toBeLessThan(1e-10);
     const targetPalmWidth=sourcePalmWidth.clone().applyQuaternion(sourceToTarget).normalize();
     const targetAxisError=Math.acos(Math.min(1,Math.abs(actual.dot(targetPalmWidth))));
     expect(targetAxisError).toBeLessThan(THREE.MathUtils.degToRad(5));
-
-    // The previous identity geometry frame is 48.50 degrees off under the
-    // source-correct ZYX helper convention. Keep this measured regression
-    // distinct from the 4.1-degree source shaft-to-palm alignment check.
-    const incorrect=sourceAxis.clone().applyQuaternion(targetHelper).normalize();
-    const regressionAngle=Math.acos(Math.min(1,Math.abs(actual.dot(incorrect))));
-    expect(THREE.MathUtils.radToDeg(regressionAngle)).toBeCloseTo(48.5,1);
   });
   it("retains the original FBX helper transform and its exact source provenance",()=>{
     expect(C64_THROWING_SOURCE_ATTACHMENT.sourceNode).toBe("B-handProp.R");

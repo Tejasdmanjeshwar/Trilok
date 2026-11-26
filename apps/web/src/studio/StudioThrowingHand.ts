@@ -169,7 +169,7 @@ export function getC64ThrowingPrimaryHand(
 /** Dimensions measured from the owner's SHA-verified private prop FBXs. */
 export const C64_THROWING_PROP_REFERENCE = Object.freeze({
   spear:Object.freeze({sourceAsset:"Human_Javelin.fbx",
-    longitudinalAxis:"source-local-Y",runtimeLongitudinalAxis:"source-model-node-transform-then-source-to-target-basis",
+    longitudinalAxis:"source-local-Y",runtimeLongitudinalAxis:"kevin-flight-calibrated-mesh-to-handprop-then-source-to-target-basis",
     longitudinalMinMeters:-.52246600,longitudinalMaxMeters:1.13614309,
     longitudinalExtentMeters:1.65860909,shaftDiameterMeters:.0274}),
   ball:Object.freeze({sourceAsset:"Human_Baseball.fbx",diameterMeters:.09075059}),
