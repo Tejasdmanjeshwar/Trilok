@@ -21,7 +21,7 @@ const asset=(name:string)=>readFileSync(
   new URL("../apps/web/public/anatomy/"+name,import.meta.url),"utf8");
 const CLIPS=["throwing-weapon-hold","throwing-spear-hold","throwing-ball-hold",
   "spellcasting-two-hand-load","archer-bow-shot-hold"] as const;
-const SHARES=[.35,.5,.65,.8] as const;
+const FILLS=[0,.012,.025,.04] as const;
 
 function regionTriangles(human:ReturnType<typeof bindTemplateToSemanticRig>,
   weights:SourceWeights,suffix:".L"|".R"){
@@ -31,18 +31,19 @@ function regionTriangles(human:ReturnType<typeof bindTemplateToSemanticRig>,
   const ids=human.template.sourceVertexIds;
   const index=human.mesh.geometry.getIndex()!;
   const position=human.mesh.geometry.getAttribute("position");
-  const out:{render:[number,number,number];area:number}[]=[];
+  const out:{render:[number,number,number];area:number;centroid:THREE.Vector3}[]=[];
   for(let i=0;i<index.count;i+=3){
     const render:[number,number,number]=[index.getX(i),index.getX(i+1),index.getX(i+2)];
     if(!render.some(v=>owners.has(ids[v]!)))continue;
     const [a,b,c]=render.map(v=>new THREE.Vector3().fromBufferAttribute(position,v));
     const area=b!.clone().sub(a!).cross(c!.clone().sub(a!)).length()/2;
-    if(area>1e-12)out.push({render,area});
+    if(area>1e-12)out.push({render,area,centroid:a!.clone().add(b!).add(c!).divideScalar(3)});
   }
   return out;
 }
+type Tri={render:[number,number,number];area:number;centroid:THREE.Vector3};
 function measure(human:ReturnType<typeof bindTemplateToSemanticRig>,
-  region:readonly {render:[number,number,number];area:number}[]){
+  region:readonly Tri[],joint?:THREE.Vector3,where?:Map<string,number>){
   let min=Infinity,below50=0,below20=0;
   const cache=new Map<number,THREE.Vector3>();
   const at=(i:number)=>{let p=cache.get(i);
@@ -51,14 +52,22 @@ function measure(human:ReturnType<typeof bindTemplateToSemanticRig>,
     const [a,b,c]=t.render.map(at);
     const ratio=b!.clone().sub(a!).cross(c!.clone().sub(a!)).length()/2/t.area;
     min=Math.min(min,ratio);
-    if(ratio<.5)below50++;
+    if(ratio<.5){
+      below50++;
+      if(joint&&where){
+        const d=t.centroid.clone().sub(joint);
+        const key=(d.y>.02?"superior":d.y<-.02?"inferior":"level")+"/"+
+          (d.z>.02?"anterior":d.z<-.02?"posterior":"mid");
+        where.set(key,(where.get(key)??0)+1);
+      }
+    }
     if(ratio<.2)below20++;
   }
   return {min,below50,below20};
 }
 
-describe("C6.4 raised-arm shoulder connector diagnosis",()=>{
-  it("measures shoulder triangle collapse for candidate connector shares",()=>{
+describe("C6.4 raised-arm shoulder skin diagnosis",()=>{
+  it("locates shoulder triangle collapse and measures shoulder-top fill strengths",()=>{
     const template=parseAnatomicalOBJ(asset("makehuman-base.obj"),{includeGroups:["body"]});
     const rig=JSON.parse(asset("makehuman-default.mhskel")) as SourceRig;
     const weights=JSON.parse(asset("makehuman-default_weights.mhw")) as SourceWeights;
@@ -68,19 +77,24 @@ describe("C6.4 raised-arm shoulder connector diagnosis",()=>{
       forearmSkinBones:human.spike.forearmSkinBones,
       shoulderSkinBones:human.spike.shoulderSkinBones,
     });
-    const correctives=new HumanPoseCorrectives(human);
-    try{
-      const regions={left:regionTriangles(human,weights,".R"),
-        right:regionTriangles(human,weights,".L")};
-      expect(regions.left.length).toBeGreaterThan(300);
-      expect(regions.right.length).toBeGreaterThan(300);
-      const dir=new URL("../assets/animations/studio-v1/kevin/c64/",import.meta.url);
-      const rows:string[]=[];
-      const totals=new Map<number,{below50:number;below20:number;min:number}>();
-      for(const share of SHARES){
-        fk.setShoulderConnectorShare(share);
+    const regions={left:regionTriangles(human,weights,".R"),
+      right:regionTriangles(human,weights,".L")};
+    expect(regions.left.length).toBeGreaterThan(300);
+    expect(regions.right.length).toBeGreaterThan(300);
+    human.spike.character.root.updateMatrixWorld(true);
+    const jointAt=(role:string)=>human.spike.bones.get(
+      human.spike.graph.joints.find(j=>j.role===role)!.id)!.getWorldPosition(new THREE.Vector3());
+    const joints={left:jointAt("shoulder_left"),right:jointAt("shoulder_right")};
+    const dir=new URL("../assets/animations/studio-v1/kevin/c64/",import.meta.url);
+    const rows:string[]=[];
+    for(const amplitude of FILLS){
+      const correctives=new HumanPoseCorrectives(human,
+        amplitude>0?{elevationFill:{amplitudeMeters:amplitude}}:{});
+      try{
         const total={below50:0,below20:0,min:Infinity};
+        const where=new Map<string,number>();
         const perClip:string[]=[];
+        let maxInfluence=0;
         for(const id of CLIPS){
           const clip=JSON.parse(readFileSync(new URL(id+".clip.json",dir),"utf8")) as AnimationClipV1;
           const sampler=createAnimationSampler(clip,human.spike.graph);
@@ -89,8 +103,10 @@ describe("C6.4 raised-arm shoulder connector diagnosis",()=>{
             const samples=sampler.sample(clip.durationSeconds*fraction);
             fk.applyRestDeltas(samples);
             correctives.applyAnimationSamples(samples);
+            const inf=human.mesh.morphTargetInfluences??[];
+            for(let i=4;i<inf.length;i++)maxInfluence=Math.max(maxInfluence,inf[i]!);
             for(const side of ["left","right"] as const){
-              const m=measure(human,regions[side]);
+              const m=measure(human,regions[side],amplitude===0&&fraction===.5?joints[side]:undefined,where);
               expect(Number.isFinite(m.min)).toBe(true);
               worst={below50:Math.max(worst.below50,m.below50),
                 below20:Math.max(worst.below20,m.below20),min:Math.min(worst.min,m.min)};
@@ -99,17 +115,17 @@ describe("C6.4 raised-arm shoulder connector diagnosis",()=>{
           total.below50+=worst.below50;total.below20+=worst.below20;
           total.min=Math.min(total.min,worst.min);
           perClip.push(id.replace(/^(throwing|spellcasting|archer)-/,"")+
-            " min="+worst.min.toFixed(2)+" <.5:"+worst.below50+" <.2:"+worst.below20);
+            " <.5:"+worst.below50+" <.2:"+worst.below20);
         }
-        totals.set(share,total);
-        rows.push("share "+share+" TOTAL min="+total.min.toFixed(3)+" <.5:"+total.below50+
-          " <.2:"+total.below20+" | "+perClip.join(" | "));
-      }
-      for(const row of rows)console.log("::notice title=C64 shoulder connector::"+row);
-      fk.setShoulderConnectorShare(.5);
-      fk.applyRestDeltas([]);
-      correctives.applyAnimationSamples([]);
-      expect(measure(human,regions.left).min).toBeCloseTo(1,4);
-    }finally{correctives.dispose();human.dispose();}
+        rows.push("fill "+amplitude+" TOTAL min="+total.min.toFixed(3)+" <.5:"+total.below50+
+          " <.2:"+total.below20+" maxInfluence="+maxInfluence.toFixed(2)+" | "+perClip.join(" | ")+
+          (where.size?" | collapsed@mid: "+[...where].sort((x,y)=>y[1]-x[1])
+            .map(([k,v])=>k+"="+v).join(" "):""));
+      }finally{correctives.dispose();}
+    }
+    for(const row of rows)console.log("::notice title=C64 shoulder fill::"+row);
+    fk.applyRestDeltas([]);
+    expect(measure(human,regions.left).min).toBeCloseTo(1,4);
+    human.dispose();
   },180_000);
 });

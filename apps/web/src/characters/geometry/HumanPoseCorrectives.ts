@@ -16,7 +16,20 @@ export class HumanPoseCorrectives {
   private readonly originalRelative: boolean;
   private disposed = false;
 
-  constructor(human: AnatomicalHuman) {
+  /** Optional C6.4 shoulder-top fill (issue #121 family). When enabled, two
+   * extra morph targets (left, right) lift the superior shoulder surface as
+   * the upper arm rises above the shoulder, countering the linear-blend
+   * collapse between clavicle and deltoid. Off by default: the C3.3 four-
+   * target contract is unchanged unless a caller opts in. */
+  private readonly elevation: readonly {
+    readonly side: "left" | "right"; readonly shoulderId: string;
+    readonly elbowId: string; readonly chestId: string;
+    /** Bind-pose world down, expressed in the chest's bind frame. */
+    readonly downChest: THREE.Vector3;
+  }[];
+  private readonly spikeBones: ReadonlyMap<string, THREE.Bone>;
+  constructor(human: AnatomicalHuman,
+    options: { readonly elevationFill?: { readonly amplitudeMeters: number } } = {}) {
     const {mesh, spike, template} = human;
     const geom = mesh.geometry;
     if (geom !== template.geometry || geom.morphAttributes.position?.length)
@@ -97,7 +110,55 @@ export class HumanPoseCorrectives {
       }
       targets.push(new THREE.Float32BufferAttribute(data,3));
     }
+    const elevation: {side:"left"|"right";shoulderId:string;elbowId:string;
+      chestId:string;downChest:THREE.Vector3}[] = [];
+    const fill = options.elevationFill;
+    if (fill) {
+      if (!Number.isFinite(fill.amplitudeMeters) || fill.amplitudeMeters < 0 ||
+          fill.amplitudeMeters > .05)
+        throw new Error("Invalid shoulder elevation fill amplitude");
+      const chest = spike.graph.joints.find(j => j.role === "chest");
+      if (!chest) throw new Error("Missing chest for shoulder elevation fill");
+      const chestBone = spike.bones.get(chest.id)!;
+      const chestRestInverse = chestBone.getWorldQuaternion(new THREE.Quaternion()).invert();
+      for (const side of ["left", "right"] as const) {
+        const role: CorrectiveJointRole = side === "left" ? "shoulder_left" : "shoulder_right";
+        const shoulderId = this.roleJointIds.get(role)!;
+        const elbow = spike.graph.joints.find(j => j.role === "elbow_" + side)!;
+        const center = centers.get(role)!;
+        const armRest = distal.get(role)!.clone().sub(center).normalize();
+        const jointIndex = indices.get(role)!;
+        const clavicleIndex = spike.graph.joints.findIndex(j => j.role === "clavicle_" + side);
+        const data = new Float32Array(positions.count * 3);
+        const radius = .11;
+        for (let i = 0; i < positions.count; i++) {
+          const rel = new THREE.Vector3().fromBufferAttribute(positions, i).sub(center);
+          const distance = rel.length();
+          // Superior shoulder cap only: above the joint, not the armpit, and
+          // not far down the arm (the arm's own surface moves rigidly).
+          if (distance > radius || rel.y <= 0 || rel.dot(armRest) > .06) continue;
+          let ownership = 0;
+          for (let k = 0; k < 4; k++) {
+            const index = skinIndices.getComponent(i, k);
+            if (index === jointIndex || index === clavicleIndex ||
+                (index >= spike.graph.joints.length && spike.skeleton.bones[index]?.name ===
+                  "C2_SKIN_SHOULDER_CONNECTOR_" + side.toUpperCase()))
+              ownership += skinWeights.getComponent(i, k);
+          }
+          if (ownership <= 0) continue;
+          const u = distance / radius;
+          const envelope = (1 - u * u) ** 2 * Math.min(1, ownership) *
+            THREE.MathUtils.smoothstep(rel.y, 0, .04);
+          data[i * 3 + 1] = fill.amplitudeMeters * envelope;
+        }
+        targets.push(new THREE.Float32BufferAttribute(data, 3));
+        elevation.push({side, shoulderId, elbowId: elbow.id, chestId: chest.id,
+          downChest: new THREE.Vector3(0, -1, 0).applyQuaternion(chestRestInverse)});
+      }
+    }
+    this.elevation = elevation;
     this.mesh = mesh;
+    this.spikeBones = spike.bones;
     this.originalTargets = geom.morphAttributes.position ?? [];
     this.originalRelative = geom.morphTargetsRelative;
     geom.morphTargetsRelative = true;
@@ -110,7 +171,7 @@ export class HumanPoseCorrectives {
   apply(targets: readonly JointTarget[]): void {
     if (this.disposed) throw new Error("Disposed C3.3 pose correctives");
     const influences = this.mesh.morphTargetInfluences;
-    if (!influences || influences.length !== ROLES.length)
+    if (!influences || influences.length !== ROLES.length + this.elevation.length)
       throw new Error("Missing C3.3 morph influences");
     const strength = new Map<string, number>();
     for (const target of targets) {
@@ -121,6 +182,7 @@ export class HumanPoseCorrectives {
     }
     for (let i = 0; i < ROLES.length; i++)
       influences[i] = strength.get(this.roleJointIds.get(ROLES[i]!)!) ?? 0;
+    this.applyElevation(influences, targets.length > 0);
   }
   /** React to sampled skeletal motion through the existing C3 morph targets.
    * This is driven by actual retargeted quaternion displacement, not guessed
@@ -139,10 +201,32 @@ export class HumanPoseCorrectives {
       strengths.set(sample.jointId, THREE.MathUtils.clamp(angle / 1.45, 0, 1));
     }
     const influences = this.mesh.morphTargetInfluences;
-    if (!influences || influences.length !== ROLES.length)
+    if (!influences || influences.length !== ROLES.length + this.elevation.length)
       throw new Error("Missing C3.3 morph influences");
     for (let i = 0; i < ROLES.length; i++)
       influences[i] = strengths.get(this.roleJointIds.get(ROLES[i]!)!) ?? 0;
+    this.applyElevation(influences, samples.length > 0);
+  }
+  /** Drive the shoulder-top fill from the CURRENT posed skeleton (call after
+   * FK): upper-arm direction measured against bind-pose down in the chest
+   * frame. 0 below ~95 degrees of elevation, full by ~160 (arm overhead). */
+  private applyElevation(influences: number[], posed: boolean): void {
+    for (let i = 0; i < this.elevation.length; i++) {
+      const e = this.elevation[i]!;
+      let value = 0;
+      if (posed) {
+        const shoulder = this.spikeBones.get(e.shoulderId)!.getWorldPosition(new THREE.Vector3());
+        const elbow = this.spikeBones.get(e.elbowId)!.getWorldPosition(new THREE.Vector3());
+        const chest = this.spikeBones.get(e.chestId)!.getWorldQuaternion(new THREE.Quaternion());
+        const arm = elbow.sub(shoulder);
+        if (arm.lengthSq() > 1e-10) {
+          const degrees = THREE.MathUtils.radToDeg(
+            arm.normalize().applyQuaternion(chest.invert()).angleTo(e.downChest));
+          value = THREE.MathUtils.smoothstep(degrees, 95, 160);
+        }
+      }
+      influences[ROLES.length + i] = value;
+    }
   }
   dispose(): void {
     if (this.disposed) return;
