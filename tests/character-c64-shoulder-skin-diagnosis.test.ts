@@ -21,7 +21,7 @@ const asset=(name:string)=>readFileSync(
   new URL("../apps/web/public/anatomy/"+name,import.meta.url),"utf8");
 const CLIPS=["throwing-weapon-hold","throwing-spear-hold","throwing-ball-hold",
   "spellcasting-two-hand-load","archer-bow-shot-hold"] as const;
-const FILLS=[0,.015,.03,.045] as const;
+const FILLS=[0,.06,.075,.09] as const;
 
 function regionTriangles(human:ReturnType<typeof bindTemplateToSemanticRig>,
   weights:SourceWeights,suffix:".L"|".R"){

@@ -2,6 +2,9 @@ import {AnatomicalFK,type JointTarget} from "../characters/geometry/AnatomicalFK
 import {canonicalBodyMask,type SampledJointV1} from "@trilok/character-core";
 import {anatomicalPoseById,resolveAnatomicalPose} from "../characters/geometry/AnatomicalPoseMatrix";
 import {HumanPoseCorrectives} from "../characters/geometry/HumanPoseCorrectives";
+/** Studio enables the C6.4 shoulder-cap fill for raised-arm poses. */
+const STUDIO_CORRECTIVES={elevationFill:{
+  amplitudeMeters:HumanPoseCorrectives.STUDIO_ELEVATION_FILL_METERS}} as const;
 import {coordinateFacialJawPose} from "../characters/geometry/MakeHumanFacialTargets";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {calibrateGripSpreads,swordGripTargets,type GripSpreads} from "./StudioWeaponGrip";
@@ -101,7 +104,7 @@ export class StudioPosePreview {
     readonly rotation?: readonly [number, number, number, number];
     readonly translation?: readonly [number, number, number];
   }[]): void {
-    if (!this.correctives) this.correctives = new HumanPoseCorrectives(this.model.human);
+    if (!this.correctives) this.correctives = new HumanPoseCorrectives(this.model.human,STUDIO_CORRECTIVES);
     this.fk.applyRestDeltas(samples);
     this.correctives.applyAnimationSamples(samples);
     this.model.human.spike.character.root.updateWorldMatrix(true, true);
@@ -178,7 +181,7 @@ export class StudioPosePreview {
     if(!this.correctives&&(isTwoHandEquipment(this.grip)||dual||isBowEquipment(this.grip)||
       id!=="neutral"&&commands.some(c=>human.spike.graph.joints.some(j=>
         j.id===c.jointId&&/^(shoulder|hip)_/.test(j.role))))){
-      this.correctives=new HumanPoseCorrectives(human);
+      this.correctives=new HumanPoseCorrectives(human,STUDIO_CORRECTIVES);
     }
     // C3 presentation morphs must not change source geometry while C5
     // re-solves authoritative anatomical FK/contact. A preceding aim state

@@ -28,6 +28,9 @@ export class HumanPoseCorrectives {
     readonly downChest: THREE.Vector3;
   }[];
   private readonly spikeBones: ReadonlyMap<string, THREE.Bone>;
+  /** C6.4 Studio default, from the raised-arm diagnosis (shoulder-cap
+   * sinking measured on CPU-skinned Kevin holds). */
+  static readonly STUDIO_ELEVATION_FILL_METERS = .075;
   constructor(human: AnatomicalHuman,
     options: { readonly elevationFill?: { readonly amplitudeMeters: number } } = {}) {
     const {mesh, spike, template} = human;
@@ -123,7 +126,7 @@ export class HumanPoseCorrectives {
     const fill = options.elevationFill;
     if (fill) {
       if (!Number.isFinite(fill.amplitudeMeters) || fill.amplitudeMeters < 0 ||
-          fill.amplitudeMeters > .05)
+          fill.amplitudeMeters > .12)
         throw new Error("Invalid shoulder elevation fill amplitude");
       const chest = spike.graph.joints.find(j => j.role === "chest");
       if (!chest) throw new Error("Missing chest for shoulder elevation fill");
