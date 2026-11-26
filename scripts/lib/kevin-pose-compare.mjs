@@ -42,7 +42,42 @@ export function compareKevinPose({graph,mappings,sourceJoints,targetPositions}) 
       sourceDistanceMeters:len(sv),targetDistanceMeters:len(tv)});
   }
   const angles=rows.map(r=>r.directionAngleDegrees).filter(Number.isFinite);
-  return {maxDirectionAngleDegrees:angles.length?Math.max(...angles):null,landmarks:rows};
+  // Bone directions: every C1 segment whose parent and child joints are both
+  // mapped, compared with the segment between the matching Kevin joints.
+  // Independent of body proportions, unlike chest-to-landmark directions.
+  const segments=[];
+  for(const joint of graph.joints){
+    if(!joint.parentId)continue;
+    const childSource=byTarget.get(joint.id),parentSource=byTarget.get(joint.parentId);
+    const sc=childSource&&sourceJoints.get(childSource)?.position;
+    const sp=parentSource&&sourceJoints.get(parentSource)?.position;
+    const tc=targetPositions.get(joint.id),tp=targetPositions.get(joint.parentId);
+    if(!sc||!sp||!tc||!tp)continue;
+    const angle=angleDegrees(sub(sc,sp),sub(tc,tp));
+    if(angle===null)continue;
+    segments.push({segment:joint.parentId.split("humanoid[0]/").pop()+" -> "+
+      joint.id.split("/").slice(-2).join("/"),sourceId:childSource,
+      directionAngleDegrees:angle});
+  }
+  segments.sort((a,b)=>b.directionAngleDegrees-a.directionAngleDegrees);
+  return {maxDirectionAngleDegrees:angles.length?Math.max(...angles):null,landmarks:rows,
+    maxBoneDirectionAngleDegrees:segments.length?segments[0].directionAngleDegrees:null,
+    worstBoneDirections:segments.slice(0,8)};
+}
+
+/** Rest-pose hand shape: hand shaft (wrist->middle knuckle) vs forearm. */
+export function describeRestHands(graph,positions) {
+  const roleId=(role,side)=>graph.joints.find(j=>j.role===role&&
+    (side===undefined||j.id.includes("arm["+side+",0]")))?.id;
+  return ["left","right"].map(side=>{
+    const p=role=>positions.get(roleId(role,role.startsWith("finger_")?side:undefined));
+    const elbow=p("elbow_"+side),wrist=p("wrist_"+side),middle=p("finger_middle_0");
+    const index=p("finger_index_0"),little=p("finger_little_0");
+    if(!elbow||!wrist||!middle||!index||!little)return {side,error:"missing landmark"};
+    return {side,elbow,wrist,middleKnuckle:middle,indexKnuckle:index,littleKnuckle:little,
+      handToForearmAngleDegrees:angleDegrees(sub(middle,wrist),sub(wrist,elbow)),
+      wristToMiddleKnuckleMeters:len(sub(middle,wrist))};
+  });
 }
 
 /** Two overlaid views (front: X/Y, side: -Z/Y), both pelvis-aligned, same scale. */
@@ -56,7 +91,7 @@ export function renderKevinPoseSvg({title,graph,mappings,sourceJoints,sourcePare
   const segments=[];
   for(const [name,joint] of sourceJoints){
     const parent=sourceParents.get(name);
-    if(!parent||!mapped.has(name)||!sourceJoints.has(parent))continue;
+    if(!parent||!mapped.has(name)||!mapped.has(parent)||!sourceJoints.has(parent))continue;
     segments.push({who:"source",a:sub(sourceJoints.get(parent).position,s0),b:sub(joint.position,s0)});
   }
   for(const joint of graph.joints){
@@ -79,9 +114,9 @@ export function renderKevinPoseSvg({title,graph,mappings,sourceJoints,sourcePare
       body+=`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${color[who]}" stroke-width="${who==="source"?4:2}" stroke-linecap="round" opacity="${who==="source"?.75:1}"/>`;
     }
   });
-  const worst=metrics.landmarks.filter(r=>Number.isFinite(r.directionAngleDegrees)).sort((a,b)=>b.directionAngleDegrees-a.directionAngleDegrees)
-    .slice(0,4).map(r=>r.role+" "+r.directionAngleDegrees.toFixed(1)+"°").join("   ");
+  const worst=metrics.worstBoneDirections.slice(0,3)
+    .map(r=>r.segment.split("/").slice(-3).join("/")+" "+r.directionAngleDegrees.toFixed(1)+"°").join("   ");
   body+=`<text x="12" y="${H+24}" fill="#e8e8e8" font-size="15" font-family="sans-serif">${title}</text>`;
-  body+=`<text x="12" y="${H+46}" font-size="13" font-family="sans-serif"><tspan fill="${color.source}">■ Kevin source</tspan><tspan fill="${color.target}" dx="14">■ Trilok runtime</tspan><tspan fill="#cfd6de" dx="14">worst chest→landmark direction: ${worst}</tspan></text>`;
+  body+=`<text x="12" y="${H+46}" font-size="13" font-family="sans-serif"><tspan fill="${color.source}">■ Kevin source</tspan><tspan fill="${color.target}" dx="14">■ Trilok runtime</tspan><tspan fill="#cfd6de" dx="14">worst bone direction: ${worst}</tspan></text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${2*W}" height="${H+60}" viewBox="0 0 ${2*W} ${H+60}"><rect width="100%" height="100%" fill="#11151a"/>${body}</svg>\n`;
 }

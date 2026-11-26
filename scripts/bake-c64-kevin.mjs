@@ -24,7 +24,7 @@ import {
 } from "./lib/kevin-fbx-source.mjs";
 import {detachUnboundKevinFbx7300LayerCurves} from "./lib/kevin-fbx7300-sanitize.mjs";
 import {deriveVisualPelvisOffsets} from "./lib/kevin-visual-pelvis-offsets.mjs";
-import {compareKevinPose,renderKevinPoseSvg} from "./lib/kevin-pose-compare.mjs";
+import {compareKevinPose,describeRestHands,renderKevinPoseSvg} from "./lib/kevin-pose-compare.mjs";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const sha=buffer=>createHash("sha256").update(buffer).digest("hex");
@@ -178,6 +178,7 @@ try {
       worldPosition:pos(spike.bones.get(j.id)),
       worldRotation:quat(spike.bones.get(j.id)),
     })));
+  const restTargetPositions=new Map(graph.joints.map(j=>[j.id,pos(spike.bones.get(j.id))]));
   const fk=new AnatomicalFK(graph,spike.bones,{
     jawTipWorldRest:human.jawTipWorldRest,
     forearmSkinBones:spike.forearmSkinBones,
@@ -262,6 +263,33 @@ try {
             .applyQuaternion(basisCorrection).add(rootRestPosition);
           return {position:p.toArray(),rotation:q.toArray()};
         };
+        // C1 has two thumb segments, Kevin has three. The distal C1 thumb
+        // segment carries BOTH Kevin's proximal (thumb02) and distal (thumb03)
+        // phalanges, so drive it with the half-way motion between them; using
+        // thumb02 alone discards the whole interphalangeal curl of a grip.
+        const restRotation=name=>{
+          const r=input.rest.find(x=>x.name===name);
+          if(!r)throw Error("Kevin rest snapshot lacks "+name+": "+input.info.id);
+          return new THREE.Quaternion(...r.rotation);
+        };
+        const thumbBlend=new Map(["L","R"].map(side=>["B-thumb02."+side,{
+          distal:"B-thumb03."+side,
+          proximalRest:restRotation("B-thumb02."+side),
+          distalRest:restRotation("B-thumb03."+side),
+        }]));
+        const effective=(name,bone)=>{
+          const sample=corrected(bone);
+          const blend=thumbBlend.get(name);
+          if(!blend)return sample;
+          const proximalMotion=new THREE.Quaternion(...sample.rotation)
+            .multiply(blend.proximalRest.clone().invert());
+          const distalMotion=new THREE.Quaternion(
+            ...corrected(input.byName.get(blend.distal)).rotation)
+            .multiply(blend.distalRest.clone().invert());
+          const motion=proximalMotion.slerp(distalMotion,.5);
+          return {position:sample.position,
+            rotation:motion.multiply(blend.proximalRest).normalize().toArray()};
+        };
         for(let ti=0;ti<times.length;ti++){
           mixer.setTime(times[ti]);
           input.scene.updateMatrixWorld(true);
@@ -275,7 +303,7 @@ try {
             firstSourceRootPosition=rootPosition;
           }
           sourceTransformSamples.push(new Map([...input.byName].map(([name,bone])=>[
-            name,corrected(bone),
+            name,effective(name,bone),
           ])));
           const rootScale=sourceRoot.getWorldScale(new THREE.Vector3()).toArray();
           if(ti===0){
@@ -306,7 +334,7 @@ try {
               input.info.id+" t="+times[ti]+"s up="+JSON.stringify(pelvisUp.toArray().map(v=>+v.toFixed(3)))+
               " correction="+basisCorrectionDegrees.toFixed(3)+"deg");
           const rotations=new Map(mappings.map(m=>
-            [m.sourceId,corrected(input.byName.get(m.sourceId)).rotation]));
+            [m.sourceId,effective(m.sourceId,input.byName.get(m.sourceId)).rotation]));
           const retargeted=retargetWorldPose(profile,targetRig,rotations,
             sourceRig.identitySha256,"source-anatomical");
           retargetedSamples.push(retargeted);
@@ -530,7 +558,8 @@ try {
         await writeFile(resolve(compareDir,file),data);
       await writeFile(resolve(compareDir,"comparison.json"),
         JSON.stringify({schemaVersion:1,kind:"kevin-source-vs-runtime-pose",
-          note:"Chest-to-landmark direction angles between normalized Kevin source joints and runtime MakeHuman bones after production FK.",
+          note:"Bone-direction and chest-to-landmark angles between normalized Kevin source joints and runtime MakeHuman bones after production FK.",
+          restTargetHands:describeRestHands(graph,restTargetPositions),
           comparisons},null,2)+"\n");
     }
     if(write){

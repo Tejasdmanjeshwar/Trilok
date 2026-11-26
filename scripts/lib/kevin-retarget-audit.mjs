@@ -4,8 +4,8 @@ const SOURCE_ONLY_REASONS = Object.freeze({
   "B-jaw": "no independent C1 jaw deform-joint mapping in this adapter",
   "B-handProp.L": "left prop attachment helper, not a deform joint",
   "B-handProp.R": "right prop attachment helper, not a deform joint",
-  "B-thumb03.L": "third source thumb phalanx has no independent C1 counterpart",
-  "B-thumb03.R": "third source thumb phalanx has no independent C1 counterpart",
+  "B-thumb03.L": "third source thumb phalanx has no independent C1 joint; C6.4 blends half its motion into the C1 distal thumb",
+  "B-thumb03.R": "third source thumb phalanx has no independent C1 joint; C6.4 blends half its motion into the C1 distal thumb",
 });
 
 function vecLength(v) {
