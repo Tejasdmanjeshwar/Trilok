@@ -40,8 +40,18 @@ export class HumanPoseCorrectives {
     if (!positions || !skinIndices || !skinWeights ||
         skinIndices.itemSize !== 4 || skinWeights.itemSize !== 4)
       throw new Error("Invalid C3.3 surface ownership");
-    spike.character.root.updateMatrixWorld(true);
-    const inverseRoot = spike.character.root.matrixWorld.clone().invert();
+    // Joint centres come from the skeleton's BIND data (bindMatrix and bone
+    // inverses), the same space as the source vertices. Reading live bone
+    // world positions made the targets depend on whatever pose the skeleton
+    // held when correctives were first created (Studio creates them lazily).
+    const bindMatrix = (bone: THREE.Bone) => {
+      const index = spike.skeleton.bones.indexOf(bone);
+      const inverse = spike.skeleton.boneInverses[index];
+      if (index < 0 || !inverse) throw new Error("Missing C3.3 bind data");
+      return new THREE.Matrix4().copy(inverse).invert().premultiply(mesh.bindMatrix);
+    };
+    const bindPosition = (bone: THREE.Bone) =>
+      new THREE.Vector3().setFromMatrixPosition(bindMatrix(bone));
     const centers = new Map<CorrectiveJointRole, THREE.Vector3>();
     const distal = new Map<CorrectiveJointRole, THREE.Vector3>();
     const indices = new Map<CorrectiveJointRole, number>();
@@ -53,10 +63,8 @@ export class HumanPoseCorrectives {
       const nextJoint = spike.graph.joints.find(j =>
         j.role === nextRole + role.slice(role.indexOf("_")));
       if (!nextJoint) throw new Error("Missing C3.3 distal joint " + role);
-      centers.set(role, spike.bones.get(id)!.getWorldPosition(new THREE.Vector3())
-        .applyMatrix4(inverseRoot));
-      distal.set(role, spike.bones.get(nextJoint.id)!.getWorldPosition(new THREE.Vector3())
-        .applyMatrix4(inverseRoot));
+      centers.set(role, bindPosition(spike.bones.get(id)!));
+      distal.set(role, bindPosition(spike.bones.get(nextJoint.id)!));
       indices.set(role, jointIndex);
       this.roleJointIds.set(role, id);
     }
@@ -120,7 +128,8 @@ export class HumanPoseCorrectives {
       const chest = spike.graph.joints.find(j => j.role === "chest");
       if (!chest) throw new Error("Missing chest for shoulder elevation fill");
       const chestBone = spike.bones.get(chest.id)!;
-      const chestRestInverse = chestBone.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const chestRestInverse = new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().extractRotation(bindMatrix(chestBone))).invert();
       for (const side of ["left", "right"] as const) {
         const role: CorrectiveJointRole = side === "left" ? "shoulder_left" : "shoulder_right";
         const shoulderId = this.roleJointIds.get(role)!;

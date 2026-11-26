@@ -88,6 +88,8 @@ describe("C6.4 raised-arm shoulder skin diagnosis",()=>{
     const dir=new URL("../assets/animations/studio-v1/kevin/c64/",import.meta.url);
     const rows:string[]=[];
     for(const amplitude of FILLS){
+      // Correctives measure joint centres at construction: build from bind.
+      fk.applyRestDeltas([]);
       const correctives=new HumanPoseCorrectives(human,
         amplitude>0?{elevationFill:{amplitudeMeters:amplitude}}:{});
       try{
