@@ -5,6 +5,7 @@ import type {StudioAnimationState} from "./StudioViewport";
 import {availableCombatHoldPresets,preferredCombatHoldPreset} from "./StudioCombatClips";
 import {availableStudioModules} from "./StudioAppearance";
 import "./studio.css";
+import {installPoseWorkspace} from "./StudioPoseWorkspace";
 import {createStudioViewport} from "./StudioViewport";
 import {serializeStudioGripFailure,type StudioGripFailureReport} from "./StudioGripDiagnostics";
 import {primaryHand,type EquipmentChoice} from "./StudioTwoHandGrip";
@@ -73,6 +74,25 @@ host.innerHTML=String.raw`
         <p id="studio-error-message"></p>
         <button id="studio-retry" type="button">Try again</button>
       </div>
+      <div id="studio-transport" class="studio-transport" role="group" aria-label="Animation playback" hidden>
+        <button id="studio-animation-play" type="button" disabled aria-label="Play animation">Play</button>
+        <button id="studio-animation-reset" type="button" disabled>Reset</button>
+        <button id="studio-animation-back" type="button" disabled aria-label="Previous animation frame">◀<span class="studio-visually-hidden"> Previous frame</span></button>
+        <button id="studio-animation-next" type="button" disabled aria-label="Next animation frame">▶<span class="studio-visually-hidden"> Next frame</span></button>
+        <label class="studio-visually-hidden" for="studio-animation-time">Timeline</label>
+        <input id="studio-animation-time" type="range" min="0" max="1" step=".001" value="0"
+          aria-label="Animation timeline in seconds" disabled />
+        <output id="studio-animation-clock" for="studio-animation-time">0.00 / 0.00 s</output>
+        <label class="studio-visually-hidden" for="studio-animation-speed">Playback speed</label>
+        <select id="studio-animation-speed" aria-label="Animation playback speed">
+          <option value=".5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1.5×</option>
+          <option value="2">2×</option>
+        </select>
+        <label class="studio-switch studio-transport-loop"><input type="checkbox" id="studio-animation-loop" checked /> Loop</label>
+        <button id="studio-animation-static" type="button" disabled>Return to static pose</button>
+      </div>
       <div class="studio-stage-bottom">
         <div class="studio-hint">Drag to turn <span aria-hidden="true">·</span> Double-tap a body area to focus <span aria-hidden="true">·</span> Scroll or pinch to zoom <span aria-hidden="true">·</span> Two fingers to move</div>
         <button type="button" id="studio-reset" aria-label="Reset camera to three-quarter view">Reset view ↺</button>
@@ -115,15 +135,41 @@ host.innerHTML=String.raw`
           </div>
         </fieldset>
       </div>
-      <div id="studio-pose-panel" class="studio-extra-panel" hidden>
-        <fieldset class="studio-fieldset studio-animation-panel">
-          <legend>Animations</legend>
-          <p>Preview motion on your character. Shape and equipment settings are preserved.</p>
+      <div id="studio-pose-panel" class="studio-extra-panel" data-pose-mode="animate" hidden>
+        <div class="studio-segmented" role="group" aria-label="Pose workspace mode" id="studio-pose-modes">
+          <button type="button" data-pose-mode-button="pose" aria-pressed="false">Pose</button>
+          <button type="button" data-pose-mode-button="animate" aria-pressed="true">Animate</button>
+          <button type="button" data-pose-mode-button="transition" aria-pressed="false">Transition</button>
+        </div>
+        <p class="studio-mode-hint" id="studio-pose-mode-hint">Stack layers from the body up. Playback controls sit under the preview.</p>
+
+        <fieldset class="studio-fieldset studio-layer" data-layer="base" data-modes="animate transition">
+          <legend><span class="studio-layer-tag">1</span> Base · body motion</legend>
+          <div class="studio-chips" role="group" aria-label="Filter body motions" data-chip-target="studio-animation-select">
+            <button type="button" data-chip="all" aria-pressed="true">All</button>
+            <button type="button" data-chip="idle" aria-pressed="false">Idle</button>
+            <button type="button" data-chip="move" aria-pressed="false">Move</button>
+            <button type="button" data-chip="alt" aria-pressed="false">Alt set</button>
+          </div>
           <label class="studio-field-label" for="studio-animation-select">Animation</label>
           <select id="studio-animation-select" aria-label="Studio animation">
             <option value="">Static pose</option>
           </select>
           <div id="studio-movement-settings" hidden>
+            <div class="studio-dpad" role="group" aria-label="Movement direction pad">
+              <button type="button" data-direction="forward-left" aria-label="Forward-left">↖</button>
+              <button type="button" data-direction="forward" aria-label="Forward">↑</button>
+              <button type="button" data-direction="forward-right" aria-label="Forward-right">↗</button>
+              <button type="button" data-direction="left" aria-label="Strafe left">←</button>
+              <button type="button" data-direction="stop" aria-label="Stand still">●</button>
+              <button type="button" data-direction="right" aria-label="Strafe right">→</button>
+              <button type="button" data-direction="backward-left" aria-label="Backward-left">↙</button>
+              <button type="button" data-direction="backward" aria-label="Backward">↓</button>
+              <button type="button" data-direction="backward-right" aria-label="Backward-right">↘</button>
+              <button type="button" data-direction="turn-left" aria-label="Turn left (one-shot)">⟲</button>
+              <span aria-hidden="true"></span>
+              <button type="button" data-direction="turn-right" aria-label="Turn right (one-shot)">⟳</button>
+            </div>
             <label class="studio-field-label" for="studio-movement-direction">Movement direction</label>
             <select id="studio-movement-direction" aria-label="Movement direction">
               <option value="forward">Forward</option>
@@ -140,63 +186,49 @@ host.innerHTML=String.raw`
             <label class="studio-field-label" for="studio-movement-speed">Movement pace</label>
             <input id="studio-movement-speed" type="range" min="0" max="1" step=".01" value="0" />
             <output id="studio-movement-speed-value">Standing</output>
-            <p>Directional movement loads on demand. Backward sprint is not authored; turns play once and never change the gameplay actor heading.</p>
+            <p>Backward sprint is not authored. Turns play once and never change the gameplay actor heading.</p>
           </div>
-          <fieldset class="studio-fieldset" id="studio-layer-controls">
-            <legend>Upper-body composition</legend>
-            <label class="studio-field-label" for="studio-upper-mode">Upper-body pose</label>
-            <select id="studio-upper-mode" aria-label="Upper-body pose">
-              <option value="authored">Authored combat stance</option>
-              <option value="equipment" selected>Weapon-ready pose (procedural)</option>
-              <option value="off">Off (locomotion only)</option>
-              <option value="cast-one" data-dev-tool>Dev · one-hand spell (procedural)</option>
-              <option value="cast-two" data-dev-tool>Dev · two-hand spell (procedural)</option>
-              <option value="throw-stone" data-dev-tool>Dev · stone throw-ready (procedural)</option>
-              <option value="throw-spear" data-dev-tool>Dev · spear throw-ready (procedural, no prop)</option>
-            </select>
-            <label class="studio-field-label" for="studio-private-upper-clip">Combat / preparation clip</label>
-            <select id="studio-private-upper-clip" aria-label="Authored combat and preparation animation">
-              <option value="">No authored clip — weapon-ready pose</option>
-            </select>
-            <p>All 23 combat, archery, spellcasting and throwing animations are included with Trilok. No files or external models are needed.</p>
-            <label class="studio-field-label" for="studio-upper-weight">Torso / upper-body blend</label>
-            <input id="studio-upper-weight" aria-label="Upper-body layer weight"
-              type="range" min="0" max="1" step=".05" value="1" />
-            <output id="studio-upper-weight-value">100%</output>
-            <p>Authored shoulder and elbow motion takes priority; grip correction runs every frame. The procedural weapon-ready pose is used only when no authored clip fits.</p>
-          </fieldset>
-          <div class="studio-action-pair studio-animation-actions">
-            <button id="studio-animation-play" type="button" disabled aria-label="Play animation">Play</button>
-            <button id="studio-animation-reset" type="button" disabled>Reset</button>
-          </div>
-          <label class="studio-field-label" for="studio-animation-time">Timeline</label>
-          <input id="studio-animation-time" type="range" min="0" max="1" step=".001" value="0"
-            aria-label="Animation timeline in seconds" disabled />
-          <output id="studio-animation-clock" for="studio-animation-time">0.00 / 0.00 s</output>
-          <div class="studio-action-pair studio-animation-actions">
-            <button id="studio-animation-back" type="button" disabled aria-label="Previous animation frame">Previous frame</button>
-            <button id="studio-animation-next" type="button" disabled aria-label="Next animation frame">Next frame</button>
-          </div>
-          <label class="studio-field-label" for="studio-animation-speed">Playback speed</label>
-          <select id="studio-animation-speed" aria-label="Animation playback speed">
-            <option value=".5">Half speed</option>
-            <option value="1" selected>Normal</option>
-            <option value="1.5">1.5× faster</option>
-            <option value="2">Double speed</option>
-          </select>
-          <label class="studio-switch"><input type="checkbox" id="studio-animation-loop" checked /> Loop animation</label>
-          <button id="studio-animation-static" type="button" disabled>Return to static pose</button>
         </fieldset>
-        <div class="studio-rule"></div>
-        <fieldset class="studio-fieldset">
-          <legend>Body pose</legend>
-          <p>Preview how the character moves without changing your design.</p>
+
+        <fieldset class="studio-fieldset studio-layer" data-layer="body-pose" data-modes="pose animate">
+          <legend><span class="studio-layer-tag">1</span> Base · static body pose</legend>
           <label class="studio-field-label" for="studio-pose-select">Position</label>
           <select id="studio-pose-select"></select>
         </fieldset>
-        <div class="studio-rule"></div>
-        <fieldset class="studio-fieldset">
-          <legend>Equipment</legend>
+
+        <fieldset class="studio-fieldset studio-layer" id="studio-layer-controls" data-layer="stance" data-modes="pose animate transition">
+          <legend><span class="studio-layer-tag">2</span> Stance · upper body</legend>
+          <div class="studio-chips" role="group" aria-label="Filter stances" data-chip-target="studio-private-upper-clip">
+            <button type="button" data-chip="all" aria-pressed="true">All</button>
+            <button type="button" data-chip="melee" aria-pressed="false">Melee</button>
+            <button type="button" data-chip="bow" aria-pressed="false">Bow</button>
+            <button type="button" data-chip="spell" aria-pressed="false">Spell</button>
+            <button type="button" data-chip="throw" aria-pressed="false">Throw</button>
+          </div>
+          <label class="studio-field-label" for="studio-private-upper-clip">Stance clip</label>
+          <select id="studio-private-upper-clip" aria-label="Authored combat and preparation animation">
+            <option value="">No authored clip — weapon-ready pose</option>
+          </select>
+          <label class="studio-field-label" for="studio-upper-mode">Stance source</label>
+          <select id="studio-upper-mode" aria-label="Upper-body pose">
+            <option value="equipment" selected>Weapon-ready pose (procedural)</option>
+            <option value="off">Off (body motion only)</option>
+            <option value="authored">Authored stance clip</option>
+            <option value="cast-one" data-dev-tool>Dev · one-hand spell (procedural)</option>
+            <option value="cast-two" data-dev-tool>Dev · two-hand spell (procedural)</option>
+            <option value="throw-stone" data-dev-tool>Dev · stone throw-ready (procedural)</option>
+            <option value="throw-spear" data-dev-tool>Dev · spear throw-ready (procedural, no prop)</option>
+          </select>
+          <label class="studio-field-label" for="studio-upper-weight">Stance weight</label>
+          <input id="studio-upper-weight" aria-label="Upper-body layer weight"
+            type="range" min="0" max="1" step=".05" value="1" />
+          <output id="studio-upper-weight-value">100%</output>
+          <p>All 23 combat, archery, spellcasting and throwing animations are included with Trilok. No files or external models are needed. Grip correction runs every frame.</p>
+        </fieldset>
+
+        <fieldset class="studio-fieldset studio-layer" data-layer="prop" data-modes="pose animate">
+          <legend><span class="studio-layer-tag">3</span> Prop · held item</legend>
+          <p>Picking a stance clip equips its weapon. Change it here to inspect grip and fit.</p>
           <label class="studio-field-label" for="studio-sword-hand">Weapon and grip</label>
           <select id="studio-sword-hand" aria-label="Reference weapon and gripping hand">
             <option value="none">None</option>
@@ -249,19 +281,48 @@ host.innerHTML=String.raw`
               <option value="parry">Parry preview</option>
             </select>
           </div>
-          <p>Inspect each weapon's hand contact and fit. Your character design stays unchanged.</p>
           <div class="studio-action-pair studio-weapon-focus">
             <button id="studio-sword-focus" type="button">Focus on gripping hand</button>
             <button id="studio-shield-focus" type="button" hidden>Focus on shield hand</button>
           </div>
         </fieldset>
-        <div class="studio-rule"></div>
-        <fieldset class="studio-fieldset">
-          <legend>Facial expression</legend>
-          <p>Try a temporary expression. Your facial shaping stays intact.</p>
+
+        <fieldset class="studio-fieldset studio-layer" data-layer="face" data-modes="pose animate">
+          <legend><span class="studio-layer-tag">4</span> Face · expression</legend>
           <label class="studio-field-label" for="studio-expression-select">Expression</label>
           <select id="studio-expression-select"></select>
         </fieldset>
+
+        <fieldset class="studio-fieldset studio-layer" data-layer="transition" data-modes="transition">
+          <legend>Stance transition A → B</legend>
+          <p>Plays stance A, then blends into stance B. Use the Base layer above for gait and direction blends.</p>
+          <label class="studio-field-label" for="studio-transition-from">From (A)</label>
+          <select id="studio-transition-from" aria-label="Transition start stance"></select>
+          <label class="studio-field-label" for="studio-transition-to">To (B)</label>
+          <select id="studio-transition-to" aria-label="Transition end stance"></select>
+          <label class="studio-field-label" for="studio-transition-hold">Hold A for</label>
+          <input id="studio-transition-hold" type="range" min=".25" max="3" step=".25" value="1" aria-label="Seconds to hold stance A" />
+          <output id="studio-transition-hold-value">1.00 s</output>
+          <label class="studio-field-label" for="studio-transition-blend">Blend time</label>
+          <input id="studio-transition-blend" type="range" min="0" max="1" step=".05" value=".25" aria-label="Blend seconds from A to B" />
+          <output id="studio-transition-blend-value">0.25 s</output>
+          <label class="studio-switch"><input type="checkbox" id="studio-transition-repeat" /> Repeat A → B</label>
+          <div class="studio-action-pair">
+            <button id="studio-transition-run" type="button">Play A → B</button>
+            <button id="studio-transition-stop" type="button" disabled>Stop</button>
+          </div>
+        </fieldset>
+
+        <details class="studio-dev-drawer" id="studio-dev-drawer">
+          <summary>Developer tools</summary>
+          <label class="studio-switch"><input type="checkbox" id="studio-dev-show" /> Show procedural reference poses and source-frame checks</label>
+          <p>Diagnostic views open in a new tab:</p>
+          <ul>
+            <li><a href="?dev" target="_blank" rel="noopener">Studio with developer options</a></li>
+            <li><a href="?pose-forensics" target="_blank" rel="noopener">Pose forensics capture</a></li>
+            <li><a href="?all-directional-clips" target="_blank" rel="noopener">Every directional clip as its own entry</a></li>
+          </ul>
+        </details>
       </div>
       <div id="studio-inspection-panel" class="studio-extra-panel" hidden>
         <p>These optional tools reveal the structure beneath the character. Turn them off to return to a clean preview.</p>
@@ -499,6 +560,7 @@ animationNext.addEventListener("click",()=>viewport.stepAnimation(1));
 animationStatic.addEventListener("click",()=>viewport.selectAnimation(null));
 animationSpeed.addEventListener("change",()=>viewport.setAnimationSpeed(Number(animationSpeed.value)));
 animationLoop.addEventListener("change",()=>viewport.setAnimationLoop(animationLoop.checked));
+const poseWorkspace=installPoseWorkspace(host,viewport,()=>animationPlay.textContent==="Pause");
 const poseSelect=element<HTMLSelectElement>("#studio-pose-select");
 const expressionSelect=element<HTMLSelectElement>("#studio-expression-select");
 const swordSelect=element<HTMLSelectElement>("#studio-sword-hand");
@@ -714,6 +776,7 @@ host.querySelectorAll<HTMLButtonElement>("[data-section]").forEach(button=>
     element("#studio-editor").hidden=!editing;
     element(".studio-settings").hidden=editing||id==="pose"||id==="inspection"||id==="generate";
     element("#studio-pose-panel").hidden=id!=="pose";
+    poseWorkspace.setSectionVisible(id==="pose");
     element("#studio-inspection-panel").hidden=id!=="inspection";
     element("#studio-generate-editor").hidden=id!=="generate";
     if(editing)morphEditor.show(id);
@@ -724,7 +787,7 @@ host.querySelectorAll<HTMLButtonElement>("[data-section]").forEach(button=>
 void viewport.load();
 window.addEventListener("pagehide",()=>{
   window.removeEventListener("keydown",keyboardHistory);
-  generatorPanel?.dispose();morphEditor.dispose();viewport.dispose();
+  generatorPanel?.dispose();morphEditor.dispose();poseWorkspace.dispose();viewport.dispose();
 },{once:true});
 
 }

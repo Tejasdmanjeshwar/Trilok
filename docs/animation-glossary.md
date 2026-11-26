@@ -39,3 +39,12 @@ Each folder keeps its own `manifest.json` (hashes, provenance) and `profile.json
 - **Asset IDs** stay as they are, so manifest hashes and rebake comparisons keep working.
 - **Source-rig code** (`KevinHumanoidSkeletonAdapter`, `bake-c64-kevin.mjs`, `scripts/lib/kevin-*`) parses that vendor's FBX rig. The name describes the input format.
 - **Test file names** keep their phase prefixes as history. New tests use descriptive names.
+
+## Studio Pose workspace
+
+- **Modes:** *Pose* holds one frame (no playback bar). *Animate* is the full layer stack. *Transition* adds the stance A → B tester and keeps the base motion card for gait and direction blends.
+- **Layer stack:** 1 Base (body motion, or a static body pose), 2 Stance (upper-body clip, source and weight), 3 Prop (picked automatically by the stance clip; change it here to inspect fit), 4 Face.
+- **Chips** filter the base list (Idle, Move, Alt set) and the stance list (Melee, Bow, Spell, Throw).
+- **Direction pad** sets movement direction and starts walking; the centre button stops.
+- **Transport bar** under the preview: play, reset, frame step, timeline, speed, loop, return to static pose. The canvas shrinks above it, so it never covers the feet.
+- **Developer tools** drawer: shows procedural reference poses and links to `?dev`, `?pose-forensics` and `?all-directional-clips`.

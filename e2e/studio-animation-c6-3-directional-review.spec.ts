@@ -16,7 +16,7 @@ test("C6.3 Kevin 24 directional source clips render and seek on real WebGL",asyn
   await page.locator('[data-section="pose"]').click();
   const prefix="test-results/studio-c6-3-directional/"+info.project.name;
   mkdirSync(prefix,{recursive:true});
-  for(const {id,family} of catalog.directionalClips){
+  for(const {id,family} of catalog.c63ReviewClips){
     const option=page.locator('#studio-animation-select option[value="'+id+'"]');
     await expect(option).toHaveCount(1);
     await page.locator("#studio-animation-select").selectOption(id);
@@ -51,7 +51,7 @@ test("C6.3 directional review clips do not appear in ordinary Studio",async({pag
   await page.goto("/studio/");
   await expect(page.locator("html")).toHaveAttribute("data-studio-ready","true",
     {timeout:180_000});
-  for(const entry of catalog.directionalClips)
+  for(const entry of catalog.c63ReviewClips)
     await expect(page.locator('#studio-animation-select option[value="'+entry.id+'"]'))
       .toHaveCount(0);
 });

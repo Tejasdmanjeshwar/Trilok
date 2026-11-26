@@ -165,7 +165,7 @@ describe("C6.3 authored directional locomotion",()=>{
   it("lazy-promotes approved Kevin direction clips without bloating ordinary solo menus",()=>{
     const before=STUDIO_ANIMATIONS.map(option=>option.id);
     expect(before).not.toContain("human-kevin-walk-backward");
-    registerDirectionalLocomotion(kevinCatalog.directionalClips.map(entry=>({
+    registerDirectionalLocomotion(kevinCatalog.c63ReviewClips.map(entry=>({
       id:entry.id,label:entry.label,
       clip:JSON.parse(readFileSync(
         "assets/animations/library/locomotion/directional/"+entry.id+".clip.json","utf8")),

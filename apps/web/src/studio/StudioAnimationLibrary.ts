@@ -17,7 +17,7 @@ export function registerDirectionalLocomotion(entries:readonly {id:string;label:
   if(directionalClips.size||entries.length!==24||
     new Set(entries.map(e=>e.id)).size!==24)
     throw new Error("Invalid C6.3 review registration");
-  const selected=new Set(basicMotionsCatalog.directionalClips.map(e=>e.id));
+  const selected=new Set(basicMotionsCatalog.c63ReviewClips.map(e=>e.id));
   for(const entry of entries)if(!selected.has(entry.id)||entry.clip.id!==entry.id)
     throw new Error("Unexpected directional clip "+entry.id);
   for(const entry of entries)directionalClips.set(entry.id,entry.clip);

@@ -13,9 +13,9 @@ export function installDirectionalLocomotion():void{
   if(installed)return;
   if(manifest.schemaVersion!==1||manifest.selection!=="c63-directional-review"||
     manifest.entries.length!==24||
-    manifest.entries.some((entry,i)=>entry.id!==catalog.directionalClips[i]?.id))
+    manifest.entries.some((entry,i)=>entry.id!==catalog.c63ReviewClips[i]?.id))
     throw new Error("Invalid directional locomotion manifest");
-  registerDirectionalLocomotion(catalog.directionalClips.map(({id,label})=>{
+  registerDirectionalLocomotion(catalog.c63ReviewClips.map(({id,label})=>{
     const path="../../../../assets/animations/library/locomotion/directional/"+id+".clip.json";
     const clip=bakes[path]?.default;
     if(!clip||clip.id!==id||clip.tracks.length!==49)

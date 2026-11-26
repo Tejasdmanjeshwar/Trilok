@@ -73,6 +73,7 @@ export interface StudioViewport {
   setAnimationLoop(loop:boolean):void;
   setUpperBodyMode(mode:StudioUpperBodyMode):void;
   setPrivateUpperClip(id:string|null):void;
+  setStanceTransitionSeconds(seconds:number):void;
   setUpperBodyWeight(weight:number):void;
   setMovementPreviewSpeed(speed:number):void;
   setMovementPreviewDirection(direction:TravelDirection|"turn-left"|"turn-right"):void;
@@ -246,6 +247,8 @@ export function createStudioViewport(
   // Blend source-local C1 rotations rather than snapping on authored clip
   // changes. Never blend corrected C5 skin poses from a previous frame.
   let upperClipTransition:{from:readonly SampledJointV1[];startedMs:number}|undefined;
+  /** Stance A→B blend length; the transition tester can change it. */
+  let stanceTransitionMs=250;
   let visibleUpperWeight=1;
   let upperFade:{startMs:number;from:number;to:number}|undefined;
   let capturedUpper:readonly SampledJointV1[]=[];
@@ -416,7 +419,8 @@ export function createStudioViewport(
         Math.max(0,Math.min(privateUpperDuration,privateUpperSeconds)));
       if(upperClipTransition&&!isAuthoredThrowingClip()){
         const progress=Math.min(1,Math.max(0,
-          (performance.now()-upperClipTransition.startedMs)/250));
+          stanceTransitionMs<=0?1:
+          (performance.now()-upperClipTransition.startedMs)/stanceTransitionMs));
         const eased=progress*progress*(3-2*progress);
         source=blendStudioVisualRootPose(graph,upperClipTransition.from,
           source,eased);
@@ -512,6 +516,11 @@ export function createStudioViewport(
     upperMode=mode;
     try{rebuildActiveAnimation();}
     catch(error){upperMode=previous;throw error;}
+  }
+  function setStanceTransitionSeconds(seconds:number):void {
+    if(!Number.isFinite(seconds)||seconds<0||seconds>2)
+      throw new Error("Stance transition must be 0-2 seconds");
+    stanceTransitionMs=seconds*1000;
   }
   function setPrivateUpperClip(requested:string|null):void {
     // Accept product IDs (throw.spear.ready) as well as baked asset IDs.
@@ -1592,5 +1601,5 @@ export function createStudioViewport(
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
     setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,
-    setUpperBodyWeight,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
+    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
 }

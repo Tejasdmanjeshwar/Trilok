@@ -13,7 +13,7 @@ describe("Kevin C6.3 directional review",()=>{
     expect(review.immutableSourceRestSha256).toBe(base.immutableSourceRestSha256);
     expect(review.targetCalibrationSha256).toBe(base.targetCalibrationSha256);
     const graph=createAnatomyPreset({archetype:"human"});
-    for(const [i,c] of catalog.directionalClips.entries()){
+    for(const [i,c] of catalog.c63ReviewClips.entries()){
       const entry=review.entries[i]!;
       expect(entry.id).toBe(c.id);
       expect(entry.sourceFile).toBe(c.sourceFile);

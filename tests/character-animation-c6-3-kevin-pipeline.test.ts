@@ -16,7 +16,7 @@ describe("C6.3 Kevin build-time integration",()=>{
     ]);
   });
   it("pins only the selected 24 non-RM C6.3 directions",()=>{
-    const entries=catalog.directionalClips;
+    const entries=catalog.c63ReviewClips;
     expect(entries).toHaveLength(24);
     expect(new Set(entries.map(e=>e.id)).size).toBe(24);
     expect(new Set(entries.map(e=>e.sourceFile)).size).toBe(24);

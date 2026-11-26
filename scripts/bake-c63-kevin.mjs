@@ -49,9 +49,9 @@ const initial=catalog.clips.map(c=>{
     throw Error("Invalid Kevin catalog entry "+JSON.stringify(c));
   return c;
 });
-if(!Array.isArray(catalog.directionalClips)||catalog.directionalClips.length!==24)
+if(!Array.isArray(catalog.c63ReviewClips)||catalog.c63ReviewClips.length!==24)
   throw Error("Expected exactly 24 new Kevin C6.3 review animations");
-const c63Candidates=catalog.directionalClips.map(c=>{
+const c63Candidates=catalog.c63ReviewClips.map(c=>{
   if(!/^[a-z0-9-]+$/.test(c.id)||!c.id.startsWith("human-kevin-")||
      !/^Animations\/Male\/[^.]+\.fbx$/.test(c.sourceFile)||
      !["idle","walk","run","sprint","turn"].includes(c.family)||

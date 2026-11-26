@@ -150,7 +150,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(ui).not.toContain("importOwnerC64Clips");
     expect(viewport).not.toContain("importOwnerC64Clips");
     expect(ui).toContain("Weapon-ready pose (procedural)");
-    expect(ui).toContain("Authored combat stance");
+    expect(ui).toContain("Authored stance clip");
     expect(ui).toContain("[data-dev-tool]");
   });
   it("parses the private baker and source bind adapter using the installed Node engine",()=>{

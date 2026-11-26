@@ -1178,3 +1178,7 @@ attachment calibration and thumb/hand landmark verification.
 - Animations have **product IDs** and labels from `StudioAnimationCatalog.ts` (for example `throw.spear.ready`, "Spear · ready to throw"). Labels no longer carry vendor or phase names. Baked asset IDs are unchanged, so hashes still match; every Studio entry point accepts either ID or an old alias. See the [glossary](animation-glossary.md).
 - Assets moved from `studio-v1/kevin/{c63,c64,throwing}` into `assets/animations/library/{locomotion/base,locomotion/directional,locomotion/alt,combat,props}`.
 - Studio modules renamed: `StudioCombatClips`, `StudioDirectionalLocomotion`, `StudioPropMeshes`. The forensics spec is `e2e/studio-pose-forensics.spec.ts` (`?pose-forensics`, `POSE_FORENSICS_TARGETS`). The full directional review URL is `?all-directional-clips`; the old flag still works.
+
+## Pose workspace redesign — 2026-11-27
+
+Pose / Animate / Transition modes, a numbered layer stack (Base, Stance, Prop, Face), category chips, a direction pad, a stance A → B tester with adjustable hold and blend (viewport `setStanceTransitionSeconds`, default 0.25 s), a transport bar under the preview and a collapsed developer drawer. All existing control IDs are kept, so earlier e2e specs still apply; `e2e/studio-pose-workspace.spec.ts` covers the new behaviour and runs in the quick Chromium check. Details: [glossary](animation-glossary.md#studio-pose-workspace).
