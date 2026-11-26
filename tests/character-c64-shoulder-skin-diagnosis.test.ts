@@ -95,6 +95,12 @@ describe("C6.4 raised-arm shoulder skin diagnosis",()=>{
         const where=new Map<string,number>();
         const perClip:string[]=[];
         let maxInfluence=0;
+        const fillTargets=(human.mesh.geometry.morphAttributes.position??[]).slice(4);
+        let filledVertices=0,maxFill=0;
+        for(const target of fillTargets)for(let i=0;i<target.count;i++){
+          const y=Math.abs(target.getY(i));
+          if(y>1e-6){filledVertices++;maxFill=Math.max(maxFill,y);}
+        }
         for(const id of CLIPS){
           const clip=JSON.parse(readFileSync(new URL(id+".clip.json",dir),"utf8")) as AnimationClipV1;
           const sampler=createAnimationSampler(clip,human.spike.graph);
@@ -118,12 +124,15 @@ describe("C6.4 raised-arm shoulder skin diagnosis",()=>{
             " <.5:"+worst.below50+" <.2:"+worst.below20);
         }
         rows.push("fill "+amplitude+" TOTAL min="+total.min.toFixed(3)+" <.5:"+total.below50+
-          " <.2:"+total.below20+" maxInfluence="+maxInfluence.toFixed(2)+" | "+perClip.join(" | ")+
+          " <.2:"+total.below20+" maxInfluence="+maxInfluence.toFixed(2)+" filledVertices="+filledVertices+
+          " maxFill="+maxFill.toFixed(4)+" | "+perClip.join(" | ")+
           (where.size?" | collapsed@mid: "+[...where].sort((x,y)=>y[1]-x[1])
             .map(([k,v])=>k+"="+v).join(" "):""));
       }finally{correctives.dispose();}
     }
-    for(const row of rows)console.log("::notice title=C64 shoulder fill::"+row);
+    // One notice: GitHub drops the first line vitest prints for a test.
+    console.log("C64 shoulder diagnosis follows");
+    console.log("::notice title=C64 shoulder fill::"+rows.join(" ## "));
     fk.applyRestDeltas([]);
     expect(measure(human,regions.left).min).toBeCloseTo(1,4);
     human.dispose();
