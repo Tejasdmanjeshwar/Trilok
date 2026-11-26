@@ -1,5 +1,5 @@
 import {getBuildIdentity} from "../build-info";
-import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,
+import {STUDIO_ANIMATIONS,
   EXPERIMENTAL_KEVIN_C63_REVIEW} from "./StudioAnimationLibrary";
 import type {StudioAnimationState} from "./StudioViewport";
 import {availablePrivateC64HoldingPresets,preferredPrivateC64HoldingPreset} from "./StudioPrivateC64Reference";
@@ -127,7 +127,7 @@ host.innerHTML=String.raw`
             <label class="studio-field-label" for="studio-movement-direction">Movement direction</label>
             <select id="studio-movement-direction" aria-label="Movement direction">
               <option value="forward">Forward</option>
-              ${!EXPERIMENTAL_KAYKIT_REVIEW?String.raw`<option value="forward-left">Forward-left</option>
+              <option value="forward-left">Forward-left</option>
               <option value="forward-right">Forward-right</option>
               <option value="backward">Backward</option>
               <option value="backward-left">Backward-left</option>
@@ -135,38 +135,35 @@ host.innerHTML=String.raw`
               <option value="left">Strafe left</option>
               <option value="right">Strafe right</option>
               <option value="turn-left">Turn left (one-shot)</option>
-              <option value="turn-right">Turn right (one-shot)</option>`:
-                String.raw`<option value="backward">Backward (unaccepted KayKit)</option>
-              <option value="left">Strafe left (unaccepted KayKit)</option>
-              <option value="right">Strafe right (unaccepted KayKit)</option>`}
+              <option value="turn-right">Turn right (one-shot)</option>
             </select>
             <label class="studio-field-label" for="studio-movement-speed">Movement pace</label>
             <input id="studio-movement-speed" type="range" min="0" max="1" step=".01" value="0" />
             <output id="studio-movement-speed-value">Standing</output>
-            <p>${EXPERIMENTAL_KAYKIT_REVIEW?"Experimental KayKit directional source is unaccepted; anatomical fidelity is not proven.":"Owner-approved Kevin movement loads on demand. Backward sprint is not authored; turns play once and never change the gameplay actor heading."}</p>
+            <p>Directional movement loads on demand. Backward sprint is not authored; turns play once and never change the gameplay actor heading.</p>
           </div>
           <fieldset class="studio-fieldset" id="studio-layer-controls">
             <legend>Upper-body composition</legend>
             <label class="studio-field-label" for="studio-upper-mode">Upper-body pose</label>
             <select id="studio-upper-mode" aria-label="Upper-body pose">
-              <option value="equipment">Legacy contact-safe stance (fallback)</option>
+              <option value="authored">Authored combat stance</option>
+              <option value="equipment" selected>Weapon-ready pose (procedural)</option>
               <option value="off">Off (locomotion only)</option>
-              <option value="authored">Kevin authored combat stance</option>
-              <option value="cast-one">One-hand spell preparation (procedural)</option>
-              <option value="cast-two">Two-hand spell preparation (procedural)</option>
-              <option value="throw-stone">Stone throw-ready (procedural)</option>
-              <option value="throw-spear">Spear throw-ready (procedural, no prop)</option>
+              <option value="cast-one" data-dev-tool>Dev · one-hand spell (procedural)</option>
+              <option value="cast-two" data-dev-tool>Dev · two-hand spell (procedural)</option>
+              <option value="throw-stone" data-dev-tool>Dev · stone throw-ready (procedural)</option>
+              <option value="throw-spear" data-dev-tool>Dev · spear throw-ready (procedural, no prop)</option>
             </select>
-            <label class="studio-field-label" for="studio-private-upper-clip">Kevin authored combat/preparation clip</label>
-            <select id="studio-private-upper-clip" aria-label="Kevin authored combat and preparation animation">
-              <option value="">No Kevin combat clip available — legacy fallback</option>
+            <label class="studio-field-label" for="studio-private-upper-clip">Combat / preparation clip</label>
+            <select id="studio-private-upper-clip" aria-label="Authored combat and preparation animation">
+              <option value="">No authored clip — weapon-ready pose</option>
             </select>
-            <p>All 23 Kevin combat, archery, spellcasting and throwing animations are included with Trilok. No files or external models are needed.</p>
+            <p>All 23 combat, archery, spellcasting and throwing animations are included with Trilok. No files or external models are needed.</p>
             <label class="studio-field-label" for="studio-upper-weight">Torso / upper-body blend</label>
             <input id="studio-upper-weight" aria-label="Upper-body layer weight"
               type="range" min="0" max="1" step=".05" value="1" />
             <output id="studio-upper-weight-value">100%</output>
-            <p>Kevin-authored shoulder and elbow movement takes priority when loaded. Anatomical grip correction is applied per frame; the legacy full-arm pose remains a fallback when contact is unreachable. Procedural spell/throw modes are explicitly labelled fallback references.</p>
+            <p>Authored shoulder and elbow motion takes priority; grip correction runs every frame. The procedural weapon-ready pose is used only when no authored clip fits.</p>
           </fieldset>
           <div class="studio-action-pair studio-animation-actions">
             <button id="studio-animation-play" type="button" disabled aria-label="Play animation">Play</button>
@@ -203,8 +200,8 @@ host.innerHTML=String.raw`
           <label class="studio-field-label" for="studio-sword-hand">Weapon and grip</label>
           <select id="studio-sword-hand" aria-label="Reference weapon and gripping hand">
             <option value="none">None</option>
-            <optgroup label="Throwing prop diagnostic">
-              <option value="throwing-right">Right-hand spear (source frame proxy)</option>
+            <optgroup label="Developer tools" data-dev-tool>
+              <option value="throwing-right" data-dev-tool>Right-hand spear (source-frame check)</option>
             </optgroup>
             <optgroup label="One-handed sword">
               <option value="right">Right hand</option>
@@ -358,7 +355,7 @@ movementDirection.addEventListener("change",()=>{
   // Keep the requested slider value available for directions that support it.
   const prior=movementDirection.dataset.previous??"forward";
   try{
-    if(!EXPERIMENTAL_KAYKIT_REVIEW&&selected.startsWith("backward") &&
+    if(selected.startsWith("backward") &&
       Number(movementSpeed.value)>.65){
       viewport.setMovementPreviewSpeed(.65);
       movementSpeed.value=".65";
@@ -378,7 +375,7 @@ movementSpeed.addEventListener("input",()=>{
   const requested=Number(movementSpeed.value);
   const direction=movementDirection.value;
   // No backward-sprint source in the approved 27-clip inventory.
-  const speed=!EXPERIMENTAL_KAYKIT_REVIEW && direction.startsWith("backward")?
+  const speed=direction.startsWith("backward")?
     Math.min(.65,requested):requested;
   try{
     viewport.setMovementPreviewSpeed(speed);
@@ -388,6 +385,11 @@ movementSpeed.addEventListener("input",()=>{
     console.error("Unsupported authored movement",error);
   }
 });
+// Procedural references and source-frame checks are developer tools: kept for
+// diagnosis and e2e coverage, hidden from the normal menu unless ?dev is set.
+const STUDIO_DEV_TOOLS=new URLSearchParams(location.search).has("dev");
+if(!STUDIO_DEV_TOOLS)for(const node of document.querySelectorAll<HTMLElement>("[data-dev-tool]"))
+  node.hidden=true;
 const upperMode=element<HTMLSelectElement>("#studio-upper-mode");
 const privateUpperSelect=element<HTMLSelectElement>("#studio-private-upper-clip");
 function populateKevinC64Clips():void {
@@ -477,7 +479,7 @@ animationSelect.addEventListener("change",async()=>{
   try{
     // Do not preload 4.54MB of approved directional poses on Studio startup.
     // Demand-load only when the user enters the locomotion mixer.
-    if(requested==="locomotion-preview"&&!EXPERIMENTAL_KAYKIT_REVIEW){
+    if(requested==="locomotion-preview"){
       const {installKevinC63Review}=await import("./StudioKevinC63ReviewLibrary");
       installKevinC63Review();
     }

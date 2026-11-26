@@ -1,5 +1,7 @@
 # Trilok — security, intellectual-property, and public-repository readiness audit
 
+> **Current state (2026-11-27):** the repository is public. Sections below are the original 2026-11-14 readiness review and describe the pre-publication plan; draft PRs #56–#58 and the "Chromium only at phase acceptance" CI rule are historical. Current CI is described in [ci-phase-acceptance.md](ci-phase-acceptance.md) (fast Verify, automatic targeted Chromium, manual full matrix). Asset credits live in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
 **Status: NOT CLEARED FOR PUBLICATION.** This is an advisory review of the current GitHub repository, not permission to change visibility or a license grant. 
 **Audit date:** 2026-11-14. **Reference main:** `9ef46d99011cff7dcfcc8d50b429f912a76b97a1`. **Open development:** draft C3.6 PR #56; keep it separate from publication decisions.
 

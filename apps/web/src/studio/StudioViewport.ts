@@ -31,7 +31,7 @@ import {StudioShieldPreview,isSwordShieldEquipment,shieldHand,type ShieldStance}
 import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
-import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
 import {canonicalBodyMask,createAnimationSampler,
   composeCanonicalPoseLayers,
@@ -309,7 +309,7 @@ export function createStudioViewport(
     if(equipment!=="none"&&(upperMode==="equipment"||upperMode==="authored"))refreshSword();
     if(id==="locomotion-preview"){
       animation=new StudioLocomotionPlayback(active.human.spike.character,
-        loadStudioLocomotionLibrary(active.human.spike.graph,EXPERIMENTAL_KAYKIT_REVIEW),
+        loadStudioLocomotionLibrary(active.human.spike.graph),
         samples=>applyAuthoritativeC5Contact(samples),
         posePreview.animationFrames);
       animation.setMovement(...currentMovementComponents());
@@ -611,9 +611,6 @@ export function createStudioViewport(
     const valid=["forward","forward-right","right","backward-right",
       "backward","backward-left","left","forward-left","turn-left","turn-right"];
     if(!valid.includes(direction))throw Error("Unsupported movement preview direction");
-    if(EXPERIMENTAL_KAYKIT_REVIEW &&
-      !["forward","backward","left","right"].includes(direction))
-      throw Error("Only KayKit diagnostic directions are available in KayKit review");
     // Validate against available authored gait coverage before updating preview selection.
     // Unsupported backward sprint is rejected; no fake reversed forward clip.
     const previous=previewMovementDirection;

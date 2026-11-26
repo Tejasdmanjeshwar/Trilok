@@ -1165,3 +1165,10 @@ attachment calibration and thumb/hand landmark verification.
   6 cm, lifts cap sinking from 0.66/0.74 (min/p10 of bind distance) to
   0.79/0.87 and plateaus beyond 6 cm; the visible notch is only slightly
   reduced. Remaining work needs skin-weight or skinning-method changes.
+
+## Repository cleanup — 2026-11-27
+
+- **KayKit removed.** The C6.3 KayKit backward/strafe experiment (failed owner review) is gone: extraction and bake scripts, source JSON, the three derived clips, its manifest/profile, the `c63-kaykit-review` URL diagnostic, its UI labels and tests, and the `animation:bake:directional` script. Kevin's authored eight-way set covers those directions.
+- **UAL kept** as the secondary clip library (idle, walk, jog, sprint), with `pnpm animation:extract:ual` for re-extraction.
+- **Developer tools.** Procedural spell/throw reference poses and the spear source-frame check are hidden from the normal Pose menu; add `?dev` to the Studio URL to show them. The weapon-ready procedural pose stays visible because equipping a weapon selects it automatically.
+- **Docs.** The roadmap now opens with one current-status line; older banners and per-slice logs moved to `docs/archive/character-studio-roadmap-history.md`. The C6.3 closure record moved to the archive. CI policy documents the automatic targeted Chromium run.

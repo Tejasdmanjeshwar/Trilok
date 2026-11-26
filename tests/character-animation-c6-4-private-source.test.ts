@@ -140,7 +140,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(source).not.toContain("ownerClips");
     expect(source).not.toContain("importOwnerC64Clips");
     expect(source).not.toContain(".local/kevin-c64");
-    expect(ui).toContain("All 23 Kevin combat, archery, spellcasting and throwing animations are included");
+    expect(ui).toContain("All 23 combat, archery, spellcasting and throwing animations are included");
     expect(ui).toContain('id="studio-private-upper-clip"');
     expect(ui).toContain("populateKevinC64Clips()");
     expect(ui).toContain('viewport.selectAnimation("human-idle")');
@@ -149,8 +149,9 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(ui).not.toContain("ownerC64Files");
     expect(ui).not.toContain("importOwnerC64Clips");
     expect(viewport).not.toContain("importOwnerC64Clips");
-    expect(ui).toContain("Legacy contact-safe stance (fallback)");
-    expect(ui).toContain("Kevin authored combat stance");
+    expect(ui).toContain("Weapon-ready pose (procedural)");
+    expect(ui).toContain("Authored combat stance");
+    expect(ui).toContain("[data-dev-tool]");
   });
   it("parses the private baker and source bind adapter using the installed Node engine",()=>{
     for(const path of ["scripts/bake-c64-kevin.mjs",

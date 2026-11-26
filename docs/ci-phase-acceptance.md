@@ -31,6 +31,16 @@ Repeated pushes to the same PR cancel superseded fast runs; after merging,
 the `main` verification still runs. Feature-branch push and pull-request events
 are no longer both scheduled for the same changes.
 
+## Automatic targeted Chromium
+
+`.github/workflows/chromium-targeted.yml` runs on pull requests into `main` that
+touch Studio, character packages or animation assets. It renders only the clips listed in
+`e2e/chromium-targets.json` (about 3 minutes) and force-pushes the images and
+metrics to the `ci/chromium-evidence` branch under a single `latest/` folder,
+replaced on every run. Put `[chromium-full]` in the PR head **commit subject** (not
+the body), or dispatch it manually with "full matrix", to run the full forensics matrix instead. This is review evidence,
+not phase acceptance.
+
 ## Mandatory major-phase cleanup before acceptance
 
 Starting with C6, `Phase Acceptance` requires a committed, phase-specific

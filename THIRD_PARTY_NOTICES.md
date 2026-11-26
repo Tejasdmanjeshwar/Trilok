@@ -55,7 +55,7 @@ credits above are retained voluntarily for provenance and transparency.
 Neither CC0 nor any of the other licenses listed here is overridden by
 the Trilok proprietary notice.
 
-## Quaternius Universal Animation Library 1 — CC0-1.0 (C6.2 approved motion set)
+## Quaternius Universal Animation Library 1 — CC0-1.0 (secondary clip library)
 
 - **Creator:** Quaternius
 - **Source:** https://quaternius.itch.io/universal-animation-library
@@ -64,14 +64,16 @@ the Trilok proprietary notice.
 - **Source GLB:** `Unreal-Godot/UAL1_Standard.glb` (non-root-motion), SHA-256 `69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997`
 - **Redistributed derivative data:** deterministic canonical motion samples of `Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, in `assets/animations/studio-v1/`. The source GLB and archive are not bundled in the browser.
 - **Reproduction:** `scripts/extract-quaternius-ual1.mjs`, `scripts/bake-studio-animations.mjs`; source/target rig identities, 49-joint profile, byte hashes and source rights in `assets/animations/studio-v1/manifest.json` and `profile.json`.
+- **Role:** kept as a second, independently retargeted clip library alongside the Kevin Iglesias packs, to diversify motion. Re-extract with `pnpm animation:extract:ual`.
 - **Status:** Visually accepted by owner for reviewed human morphologies (2026-11-19); not a claim of contact perfection, broad archetype compatibility, production deployment or C6-wide approval.
 
 Quaternius's CC0 dedication does not confer exclusive Trilok ownership over the underlying motion data. Attribution is retained voluntarily.
 
 ## Rejected experiments and C6.3 licensed game animation integration
 
+- **KayKit Adventurers directional locomotion (CC0):** evaluated in C6.3 as backward/strafe coverage, failed owner review, and was removed from the repository on 2026-11-27 (scripts, source extraction, derived clips and the `c63-kaykit-review` diagnostic). Kevin's authored eight-way set replaces it.
 - **100STYLE:** Ian Mason / Mason, Starke and Komura (2022), [original dataset](https://www.ianxmason.com/100style/), CC BY 4.0. This source was experimentally evaluated and rejected for Trilok retargeting; its source files, derived clips and preview selector are not part of the runtime. No license claims are made over the former experimental output.
-- **Kevin Iglesias Human Basic Motions FREE:** [original product](https://assetstore.unity.com/packages/3d/animations/human-basic-motions-free-154271), Standard Unity Asset Store EULA per the previously inspected creator documentation. Both user-provided archives were privately audited for compatibility; **the original FBX ZIP and Unity package are developer-time inputs, not player requirements**. The C6.3 developer baker produces canonical game-integrated motion resources using a reusable male rig-family calibration. Incorporation of licensed assets into a game differs from resale of the original pack as a standalone animation product. The Standard Unity Asset Store EULA and applicable third-party terms remain in force. The C6.3 PR is still unaccepted: generated resources, actual deformation review and SHA-matched preview have not yet been verified. This notice does not assert standalone asset resale rights.
+- **Kevin Iglesias Human Basic Motions FREE:** [original product](https://assetstore.unity.com/packages/3d/animations/human-basic-motions-free-154271), Standard Unity Asset Store EULA per the previously inspected creator documentation. Both user-provided archives were privately audited for compatibility; **the original FBX ZIP and Unity package are developer-time inputs, not player requirements**. The C6.3 developer baker produces canonical game-integrated motion resources using a reusable male rig-family calibration. Incorporation of licensed assets into a game differs from resale of the original pack as a standalone animation product. The Standard Unity Asset Store EULA and applicable third-party terms remain in force. C6.3 is closed (2026-11-22); its 27 locomotion clips are the primary Studio movement set. This notice does not assert standalone asset resale rights.
 
 ## Kevin Iglesias FREE combat and preparation animations — game-integrated C6.4
 

@@ -1,6 +1,6 @@
 # C6.4 — Original Source vs Retarget Audit Runner
 
-**Status:** runner added; execution and evidence pending. This document does not claim the audit has passed.
+**Status (2026-11-27):** executed. The rebake found and fixed a 90° FBX 7300 root-basis error in the Archer, Spellcasting and Throwing packs, plus a thumb-segment mapping gap; independent source-vs-retarget pose comparison now agrees within 1°. Results and fixes are recorded in the [C6.4 implementation review](character-studio-c6-4-implementation-review.md). The manual workflow now also publishes SVG overlays to the `ci/c64-rebake` branch (`compare/` folder).
 
 ## Purpose
 
