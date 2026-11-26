@@ -139,26 +139,38 @@ export class HumanPoseCorrectives {
         const jointIndex = indices.get(role)!;
         const clavicleIndex = spike.graph.joints.findIndex(j => j.role === "clavicle_" + side);
         const data = new Float32Array(positions.count * 3);
-        const radius = .11;
+        const radius = .12;
         for (let i = 0; i < positions.count; i++) {
           const rel = new THREE.Vector3().fromBufferAttribute(positions, i).sub(center);
           const distance = rel.length();
-          // Superior shoulder cap only: above the joint, not the armpit, and
-          // not far down the arm (the arm's own surface moves rigidly).
-          if (distance > radius || rel.y <= 0 || rel.dot(armRest) > .06) continue;
-          let ownership = 0;
+          // Shoulder cap around and above the joint; not the armpit and not
+          // the rigid upper-arm surface further down the limb.
+          if (distance < 1e-5 || distance > radius || rel.y < -.01 ||
+              rel.dot(armRest) > .06) continue;
+          // Linear blend collapses vertices SHARED between the static
+          // clavicle/torso and the rising arm towards the joint. Push those
+          // outward radially, most where the split is closest to even.
+          let arm = 0, total = 0;
           for (let k = 0; k < 4; k++) {
             const index = skinIndices.getComponent(i, k);
-            if (index === jointIndex || index === clavicleIndex ||
-                (index >= spike.graph.joints.length && spike.skeleton.bones[index]?.name ===
+            const w = skinWeights.getComponent(i, k);
+            total += w;
+            if (index === jointIndex || (index >= spike.graph.joints.length &&
+                spike.skeleton.bones[index]?.name ===
                   "C2_SKIN_SHOULDER_CONNECTOR_" + side.toUpperCase()))
-              ownership += skinWeights.getComponent(i, k);
+              arm += w;
           }
-          if (ownership <= 0) continue;
+          if (total <= 0 || clavicleIndex < 0) continue;
+          const share = arm / total;
+          const mixed = 4 * share * (1 - share);
+          if (mixed <= 1e-3) continue;
           const u = distance / radius;
-          const envelope = (1 - u * u) ** 2 * Math.min(1, ownership) *
-            THREE.MathUtils.smoothstep(rel.y, 0, .04);
-          data[i * 3 + 1] = fill.amplitudeMeters * envelope;
+          const envelope = (1 - u * u) ** 2 * mixed *
+            THREE.MathUtils.smoothstep(rel.y, -.01, .03);
+          const offset = rel.multiplyScalar(fill.amplitudeMeters * envelope / distance);
+          data[i * 3] = offset.x;
+          data[i * 3 + 1] = offset.y;
+          data[i * 3 + 2] = offset.z;
         }
         targets.push(new THREE.Float32BufferAttribute(data, 3));
         elevation.push({side, shoulderId, elbowId: elbow.id, chestId: chest.id,
