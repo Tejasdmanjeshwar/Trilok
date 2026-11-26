@@ -15,7 +15,7 @@ export interface CanonicalPoseLayerV1 {
 }
 
 export type CanonicalBodyMaskV1="upper-body"|"torso"|"left-arm"|"right-arm"|
-  "both-arms"|"hands"|"neck-head";
+  "both-arms"|"hands"|"neck-head"|"full-body";
 
 /** Roles, not path fragments or a duplicated skeleton, define reusable masks.
  * C1 spine/chest is intentionally shared by both shoulders. */
@@ -33,6 +33,8 @@ export function canonicalBodyMask(graph:AnatomicalGraphV1,
     const neckHead=["neck","head","jaw"].includes(role);
     switch(kind){
       case "upper-body":return torso||arm||neckHead;
+      // Every non-root joint; the root/pelvis pose is applied separately.
+      case "full-body":return j.parentId!==null;
       case "torso":return torso;
       case "left-arm":return arm&&left;
       case "right-arm":return arm&&right;

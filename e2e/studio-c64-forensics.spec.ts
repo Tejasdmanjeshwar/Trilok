@@ -14,6 +14,7 @@ type Snapshot={
   actorRootQuaternion:number[];
   actorRootScale:number[];
   sourcePelvisOffsetMeters:number[];
+  footGroundingShiftMeters?:number;
   c5WholeArmFallback:boolean;c5WholeArmFallbackCount:number;
   throwingProp:null|{
     hand:"left"|"right";attachmentOffsetMeters:number;
@@ -229,6 +230,10 @@ for(const morph of morphologies){
                 value-first.pelvisWorldPosition![i]!);
               const localOffset=observation.sourcePelvisOffsetMeters.map((value,i)=>
                 value-first.sourcePelvisOffsetMeters[i]!);
+              // Stationary full-body holds also lower the pelvis by the foot
+              // grounding shift that keeps Kevin's bent stance on the floor.
+              localOffset[1]=localOffset[1]!-((observation.footGroundingShiftMeters??0)-
+                (first.footGroundingShiftMeters??0));
               const [x,y,z]=localOffset;
               const [qx,qy,qz,qw]=first.actorRootQuaternion;
               const tx=2*(qy*z-qz*y),ty=2*(qz*x-qx*z),tz=2*(qx*y-qy*x);

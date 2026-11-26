@@ -23,6 +23,13 @@ describe("C6.4 portable semantic layer engine",()=>{
     const upper=canonicalBodyMask(graph,"upper-body");
     expect(upper).toContain(chest);
     expect(upper).toContain(byRole("spine_lower"));
+    // Stationary authored holds use Kevin's whole body; the root pose is
+    // applied separately and is never a layer joint.
+    const full=canonicalBodyMask(graph,"full-body");
+    expect(full).toHaveLength(graph.joints.length-1);
+    expect(full).not.toContain(graph.joints.find(j=>j.parentId===null)!.id);
+    for(const role of ["knee_left","ankle_right","toe_left","spine_lower","head"])
+      expect(full,role).toContain(byRole(role));
     expect(canonicalBodyMask(graph,"torso")).toEqual(
       expect.arrayContaining([byRole("spine_lower"),chest]));
     expect(upper).toContain(elbow);

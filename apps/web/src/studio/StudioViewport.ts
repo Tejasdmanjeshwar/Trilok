@@ -41,7 +41,8 @@ import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
   from "./StudioPrivateC64Reference";
 import {validatePropAttachmentProfile,type TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
-import {blendStudioVisualRootPose,withStudioVisualRootPose} from "./StudioVisualRootPose";
+import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose} from "./StudioVisualRootPose";
+import {footGroundingShiftMeters} from "./StudioFootGrounding";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
 
@@ -323,6 +324,13 @@ export function createStudioViewport(
   }
   /** Kevin-authored throwing clips own every sampled upper-body joint.
    * C5 contact solvers remain available to unrelated equipment previews only. */
+  /** Base clips with no travel: an authored Kevin hold owns the whole body
+   * (legs and stance included) instead of riding on the idle legs. */
+  let lastFootGroundingShift=0;
+  function isStationaryAuthoredHold():boolean {
+    return upperMode==="authored"&&privateUpperSampler!==undefined&&
+      (animationId==="human-idle"||animationId==="human-kevin-idle");
+  }
   function isKevinAuthoredThrowingClip():boolean {
     return upperMode==="authored"&&privateUpperSampler!==undefined&&
       privateUpperClipId?.startsWith("throwing-")===true;
@@ -336,6 +344,19 @@ export function createStudioViewport(
         privateUpperVisualRootPose)
       :samples;
     posePreview.applyAnimationSamples(poseSamples);
+    lastFootGroundingShift=0;
+    if(isStationaryAuthoredHold()){
+      // Kevin's legs bend into the stance; keep the lowest foot on the floor.
+      // Bounded by the canonical visual-root limit; never fail the frame.
+      const shift=Math.max(-.2,Math.min(.2,footGroundingShiftMeters(active.human.spike)));
+      if(Math.abs(shift)>1e-4){
+        try{
+          posePreview.applyAnimationSamples(withStudioVisualRootOffset(
+            active.human.spike.graph,poseSamples,[0,-shift,0]));
+          lastFootGroundingShift=shift;
+        }catch{posePreview.applyAnimationSamples(poseSamples);}
+      }
+    }
     c64FallbackLastFrame=false;
     if(isKevinAuthoredThrowingClip()){
       // The weapon is a read-only child of the animated wrist. Updating it
@@ -373,7 +394,8 @@ export function createStudioViewport(
     const enabled=upperMode!=="off"&&capturedUpper.length>0;
     const layers:CanonicalPoseLayerV1[]=[];
     if(upperMode==="authored"&&privateUpperSampler){
-      const mask=canonicalBodyMask(graph,"upper-body");
+      const mask=canonicalBodyMask(graph,
+        isStationaryAuthoredHold()?"full-body":"upper-body");
       let source=privateUpperSampler.sample(
         Math.max(0,Math.min(privateUpperDuration,privateUpperSeconds)));
       if(upperClipTransition&&!isKevinAuthoredThrowingClip()){
@@ -957,6 +979,7 @@ export function createStudioViewport(
       actorRootQuaternion:spike.character.root.getWorldQuaternion(new THREE.Quaternion()).toArray(),
       actorRootScale:spike.character.root.getWorldScale(new THREE.Vector3()).toArray(),
       sourcePelvisOffsetMeters:privateUpperVisualRootPose?.translation??[0,0,0],
+      footGroundingShiftMeters:lastFootGroundingShift,
       landmarks,orientations,c5WholeArmFallback:c64FallbackLastFrame,
       c5WholeArmFallbackCount:c64FallbackFrames,
       throwingHandAssignment:throwingHandAssignment??null,
