@@ -14,6 +14,7 @@ test("pose workspace modes, chips, pad and A→B transition",async({page})=>{
   test.setTimeout(240_000);
   const errors:string[]=[];
   page.on("pageerror",e=>errors.push(e.message));
+  page.on("console",m=>{if(m.type()==="error")console.log("[studio console error]",m.text());});
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.goto("/studio/");
   await expect(page.locator("html")).toHaveAttribute("data-studio-ready","true",{timeout:180_000});
@@ -35,6 +36,15 @@ test("pose workspace modes, chips, pad and A→B transition",async({page})=>{
   }).toBe(true);
   await shot(page,"01-animate");
 
+  // Direction pad drives the movement mixer.
+  await page.locator("#studio-animation-select").selectOption("locomotion-preview");
+  await expect(page.locator("#studio-movement-settings")).toBeVisible({timeout:60_000});
+  await page.locator('.studio-dpad [data-direction="left"]').click();
+  await expect(page.locator("#studio-movement-direction")).toHaveValue("left");
+  await expect(page.locator("#studio-movement-speed-value")).not.toHaveText("Standing");
+  await page.locator('.studio-dpad [data-direction="stop"]').click();
+  await expect(page.locator("#studio-movement-speed-value")).toHaveText("Standing");
+
   // Stance chips filter the clip list.
   const stance=page.locator("#studio-private-upper-clip");
   await page.locator('[data-chip-target="studio-private-upper-clip"] [data-chip="throw"]').click();
@@ -44,16 +54,8 @@ test("pose workspace modes, chips, pad and A→B transition",async({page})=>{
   expect(visible.filter(c=>c==="throw").length).toBe(5);
   await stance.selectOption("throwing-spear-hold");
   await expect(page.locator("#studio-upper-mode")).toHaveValue("authored");
+  await expect(page.locator("#studio-animation-select")).toHaveValue("locomotion-preview");
   await shot(page,"02-throw-chip-spear");
-
-  // Direction pad drives the movement mixer.
-  await page.locator("#studio-animation-select").selectOption("locomotion-preview");
-  await expect(page.locator("#studio-animation-play")).toBeEnabled({timeout:60_000});
-  await page.locator('.studio-dpad [data-direction="left"]').click();
-  await expect(page.locator("#studio-movement-direction")).toHaveValue("left");
-  await expect(page.locator("#studio-movement-speed-value")).not.toHaveText("Standing");
-  await page.locator('.studio-dpad [data-direction="stop"]').click();
-  await expect(page.locator("#studio-movement-speed-value")).toHaveText("Standing");
 
   // Pose mode hides playback and the base motion card.
   await page.locator('[data-pose-mode-button="pose"]').click();

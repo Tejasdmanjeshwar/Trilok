@@ -34,7 +34,7 @@ describe("C6.3 Kevin build-time integration",()=>{
     const library=readFileSync("apps/web/src/studio/StudioAnimationLibrary.ts","utf8");
     expect(viewport).not.toMatch(/importKevinArchive|KevinLocalRetarget|localKevinFile/);
     expect(main).not.toMatch(/studio-kevin-file|c63-kevin-local-review|\.zip/);
-    expect(library).toContain("kevinCatalog.clips");
+    expect(library).toContain("basicMotionsCatalog.clips");
     expect(library).toContain("import.meta.glob");
     expect(library).not.toMatch(/FBXLoader|DecompressionStream|importOwnedKevinZip/);
   });

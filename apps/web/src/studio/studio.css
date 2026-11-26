@@ -384,10 +384,10 @@ h1{font-size:19px;letter-spacing:-.035em;margin:0;line-height:1.2}
 .studio-transport input[type=range]{flex:1 1 140px;min-width:110px;accent-color:#e1bf81}
 .studio-transport output{min-width:86px;font-variant-numeric:tabular-nums}
 .studio-transport .studio-switch{min-height:38px;gap:6px}
-.studio-stage:has(.studio-transport:not([hidden])) .studio-stage-bottom{margin-bottom:var(--studio-transport-height)}
+.studio-stage:has(.studio-transport:not([hidden])) .studio-stage-bottom{margin-bottom:var(--studio-transport-height);background:none;border-top:0;justify-content:flex-end}
+.studio-stage:has(.studio-transport:not([hidden])) .studio-hint{display:none}
 @media(max-width:500px){
   .studio-transport{gap:6px;padding:7px 8px}
   .studio-transport button,.studio-transport select{min-height:44px;padding:0 8px}
-  .studio-transport #studio-animation-static{flex-basis:100%}
 }
 @media(forced-colors:active){.studio-layer,.studio-segmented,.studio-chips button,.studio-dpad button{border:1px solid CanvasText}}

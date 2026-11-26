@@ -91,7 +91,7 @@ host.innerHTML=String.raw`
           <option value="2">2×</option>
         </select>
         <label class="studio-switch studio-transport-loop"><input type="checkbox" id="studio-animation-loop" checked /> Loop</label>
-        <button id="studio-animation-static" type="button" disabled>Return to static pose</button>
+        <button id="studio-animation-static" type="button" disabled aria-label="Return to static pose">Static</button>
       </div>
       <div class="studio-stage-bottom">
         <div class="studio-hint">Drag to turn <span aria-hidden="true">·</span> Double-tap a body area to focus <span aria-hidden="true">·</span> Scroll or pinch to zoom <span aria-hidden="true">·</span> Two fingers to move</div>
