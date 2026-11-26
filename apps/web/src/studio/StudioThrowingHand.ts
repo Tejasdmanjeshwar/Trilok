@@ -5,7 +5,7 @@ export type ThrowingHandSide = "left" | "right";
  * +Z. The measured source-to-C1 profile therefore maps source .R to runtime
  * left and source .L to runtime right. Never pass a source suffix directly to
  * a C1 socket or finger-contact API. */
-export type C64ThrowingHandAssignment =
+export type ThrowingHandAssignment =
   | Readonly<{ kind: "neutral"; holdingHands: readonly []; throwingHand: null;
       runtimeHoldingHands: readonly []; runtimeThrowingHand: null }>
   | Readonly<{ kind: "single"; holdingHands: readonly [ThrowingHandSide];
@@ -36,7 +36,7 @@ export type C64ThrowingHandAssignment =
  * max observed translation deviation 1.25 micrometers and max Euler-channel
  * deviation 0.000083 degrees. The source helper is a child of B-hand.R.
  */
-export const C64_THROWING_SOURCE_ATTACHMENT = Object.freeze({
+export const THROWING_SOURCE_ATTACHMENT = Object.freeze({
   sourceNode: "B-handProp.R",
   sourceParent: "B-hand.R",
   sourceHand: "right" as const,
@@ -77,7 +77,7 @@ export const C64_THROWING_SOURCE_ATTACHMENT = Object.freeze({
 });
 
 /** All actual C1 contact hands, in stable primary-then-secondary order. */
-const assignments: Readonly<Record<string, C64ThrowingHandAssignment>> = Object.freeze({
+const assignments: Readonly<Record<string, ThrowingHandAssignment>> = Object.freeze({
   "throwing-combat-idle": Object.freeze({
     kind: "neutral", holdingHands: Object.freeze([] as const), throwingHand: null,
     runtimeHoldingHands: Object.freeze([] as const), runtimeThrowingHand: null,
@@ -105,7 +105,7 @@ function validSide(value: unknown): value is ThrowingHandSide {
 }
 
 /** Resolve and validate one exact bundled clip assignment. No default hand. */
-export function getC64ThrowingHandAssignment(clipId: string): C64ThrowingHandAssignment {
+export function getThrowingHandAssignment(clipId: string): ThrowingHandAssignment {
   const assignment = assignments[clipId];
   if (!assignment) throw new Error("Missing C6.4 throwing hand metadata: " + clipId);
   if (assignment.kind === "neutral") {
@@ -139,30 +139,30 @@ export function getC64ThrowingHandAssignment(clipId: string): C64ThrowingHandAss
 }
 
 /** Source anatomical hands from the original Kevin FBX naming convention. */
-export function getC64ThrowingSourceHands(
-  assignment: C64ThrowingHandAssignment,
+export function getThrowingSourceHands(
+  assignment: ThrowingHandAssignment,
 ): readonly ThrowingHandSide[] {
   return assignment.holdingHands;
 }
 
 /** Actual C1 runtime contact hands; use these for sockets and finger overlays. */
-export function getC64ThrowingContactHands(
-  assignment: C64ThrowingHandAssignment,
+export function getThrowingContactHands(
+  assignment: ThrowingHandAssignment,
 ): readonly ThrowingHandSide[] {
   return assignment.runtimeHoldingHands;
 }
 
 /** Source hand owning the original prop helper, for audit/reporting only. */
-export function getC64ThrowingSourcePrimaryHand(
-  assignment: C64ThrowingHandAssignment,
+export function getThrowingSourcePrimaryHand(
+  assignment: ThrowingHandAssignment,
 ): ThrowingHandSide | undefined {
   if (assignment.kind === "neutral") return undefined;
   return assignment.kind === "single" ? assignment.holdingHands[0] : assignment.primaryHand;
 }
 
 /** C1 hand owning the rigid prop socket. Never return a source-side label. */
-export function getC64ThrowingPrimaryHand(
-  assignment: C64ThrowingHandAssignment,
+export function getThrowingPrimaryHand(
+  assignment: ThrowingHandAssignment,
 ): ThrowingHandSide | undefined {
   if (assignment.kind === "neutral") return undefined;
   return assignment.kind === "single"
@@ -171,7 +171,7 @@ export function getC64ThrowingPrimaryHand(
 
 
 /** Dimensions measured from the owner's SHA-verified private prop FBXs. */
-export const C64_THROWING_PROP_REFERENCE = Object.freeze({
+export const THROWING_PROP_REFERENCE = Object.freeze({
   spear:Object.freeze({sourceAsset:"Human_Javelin.fbx",
     longitudinalAxis:"source-local-Y",runtimeLongitudinalAxis:"kevin-flight-calibrated-mesh-to-handprop-then-source-to-target-basis",
     longitudinalMinMeters:-.52246600,longitudinalMaxMeters:1.13614309,

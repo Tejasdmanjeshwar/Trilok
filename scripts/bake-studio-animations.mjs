@@ -21,7 +21,7 @@ function flag(name,defaultValue){
 }
 const sourcePath=resolve(root,flag("--source",
   "assets/animations/sources/ual1-standard-locomotion-v1.json"));
-const output=resolve(root,flag("--output","assets/animations/studio-v1"));
+const output=resolve(root,flag("--output","assets/animations/library/locomotion/alt"));
 const write=process.argv.includes("--write");
 const emit=process.argv.includes("--emit");
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");

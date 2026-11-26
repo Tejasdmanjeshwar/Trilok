@@ -5,7 +5,7 @@ import {createHash} from "node:crypto";
 /** Verify the BONE calibration evidence preserved in game-integrated assets,
  * without pretending that successful quaternion math proves rendered contact.
  * No owner ZIP, FBX, second skeleton or independent animation is published. */
-const dir="assets/animations/studio-v1/kevin/c64";
+const dir="assets/animations/library/combat";
 type Quaternion=readonly [number,number,number,number];
 interface Calibration {
   sourceId:string;targetId:string;

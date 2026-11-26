@@ -40,7 +40,7 @@ const write=process.argv.includes("--write");
 const compareIndex=process.argv.indexOf("--compare-out");
 const compareDir=compareIndex>=0?resolve(process.argv[compareIndex+1]):null;
 const integrated=process.argv.includes("--game-integrated");
-const gameOutput=resolve(root,"assets/animations/studio-v1/kevin/c64");
+const gameOutput=resolve(root,"assets/animations/library/combat");
 const isWithin=(file,parent)=>file===parent||file.startsWith(parent+sep);
 const protectedPaths=[
   resolve(root,"apps/web/public"),resolve(root,"apps/web/dist"),

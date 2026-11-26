@@ -14,11 +14,11 @@ const graph=createAnatomyPreset({archetype:"human"});
 const library=loadStudioLocomotionLibrary(graph);
 describe("C6.3 locomotion foundation",()=>{
   it("keeps all four C6.2 baked motion assets and manifest hash identities immutable",()=>{
-    const manifest=JSON.parse(readFileSync("assets/animations/studio-v1/manifest.json","utf8")) as
+    const manifest=JSON.parse(readFileSync("assets/animations/library/locomotion/alt/manifest.json","utf8")) as
       {entries:{filename:string;artifactSha256:string}[]};
     expect(manifest.entries).toHaveLength(4);
     for(const entry of manifest.entries)
-      expect(createHash("sha256").update(readFileSync("assets/animations/studio-v1/"+
+      expect(createHash("sha256").update(readFileSync("assets/animations/library/locomotion/alt/"+
         entry.filename)).digest("hex")).toBe(entry.artifactSha256);
   });
   it("blends speed bands without discontinuously resetting phase or translating the actor",()=>{

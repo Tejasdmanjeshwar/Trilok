@@ -62,8 +62,8 @@ the Trilok proprietary notice.
 - **Licensed asset:** Universal Animation Library 1, Standard edition; included `License.txt` confirms Creative Commons CC0 1.0 Universal
 - **Original archive:** `UAL1-Standard.zip`, 15,904,933 bytes; SHA-256 `cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724`
 - **Source GLB:** `Unreal-Godot/UAL1_Standard.glb` (non-root-motion), SHA-256 `69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997`
-- **Redistributed derivative data:** deterministic canonical motion samples of `Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, in `assets/animations/studio-v1/`. The source GLB and archive are not bundled in the browser.
-- **Reproduction:** `scripts/extract-quaternius-ual1.mjs`, `scripts/bake-studio-animations.mjs`; source/target rig identities, 49-joint profile, byte hashes and source rights in `assets/animations/studio-v1/manifest.json` and `profile.json`.
+- **Redistributed derivative data:** deterministic canonical motion samples of `Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, in `assets/animations/library/locomotion/alt/`. The source GLB and archive are not bundled in the browser.
+- **Reproduction:** `scripts/extract-quaternius-ual1.mjs`, `scripts/bake-studio-animations.mjs`; source/target rig identities, 49-joint profile, byte hashes and source rights in `assets/animations/library/locomotion/alt/manifest.json` and `profile.json`.
 - **Role:** kept as a second, independently retargeted clip library alongside the Kevin Iglesias packs, to diversify motion. Re-extract with `pnpm animation:extract:ual`.
 - **Status:** Visually accepted by owner for reviewed human morphologies (2026-11-19); not a claim of contact perfection, broad archetype compatibility, production deployment or C6-wide approval.
 
@@ -86,13 +86,13 @@ Quaternius's CC0 dedication does not confer exclusive Trilok ownership over the 
   ownership is asserted.
 - **Trilok derivatives:** 23 canonical 49-joint motion clips baked through
   `scripts/bake-c64-kevin.mjs --game-integrated` into
-  `assets/animations/studio-v1/kevin/c64/`: seven melee holds/carries,
+  `assets/animations/library/combat/`: seven melee holds/carries,
   three bow idles/holds, eight spell preparations, five throw holds/idles.
 - **Reproducibility:** Exact source ZIP SHA-256 values are recorded in
   `assets/animations/sources/kevin-free-combat-references-v1.json`.
   Output SHA-256 values, source clip hashes, source-family calibration
   profiles, bind-space validation and provenance are recorded in
-  `assets/animations/studio-v1/kevin/c64/manifest.json`.
+  `assets/animations/library/combat/manifest.json`.
   The 23-clip source bake and a second non-writing byte-for-byte comparison
   both passed.
 - **Distribution:** Canonical motion is an embedded animation component of

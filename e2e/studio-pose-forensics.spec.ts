@@ -28,7 +28,7 @@ type Snapshot={
   twoHandOrientationErrorDegrees:number|null;
   twoHandBladeUpDot:number|null;
 };
-const fullGroups=process.env.C64_FORENSICS_THROWING_ONLY==="1"?{
+const fullGroups=process.env.POSE_FORENSICS_THROWING_ONLY==="1"?{
   throwing:["throwing-combat-idle","throwing-spear-hold","throwing-weapon-hold",
     "throwing-boomerang-hold","throwing-ball-hold"],
 }:{
@@ -51,8 +51,8 @@ type Angle="front"|"side"|"three-quarter";
  * issue under investigation. C64_FORENSICS_FULL still forces all body types. */
 type Targets={clips:string[];morphologies:Morph[];screenshotFractions:number[];
   angles:Angle[];transitions:Array<[string,string]>};
-const targets:Targets|undefined=process.env.C64_FORENSICS_TARGETS?
-  JSON.parse(readFileSync(process.env.C64_FORENSICS_TARGETS,"utf8")) as Targets:undefined;
+const targets:Targets|undefined=process.env.POSE_FORENSICS_TARGETS?
+  JSON.parse(readFileSync(process.env.POSE_FORENSICS_TARGETS,"utf8")) as Targets:undefined;
 if(targets&&(!targets.clips?.length||!targets.morphologies?.length||!targets.angles?.length||
   !Array.isArray(targets.screenshotFractions)||!Array.isArray(targets.transitions)))
   throw new Error("chromium-targets.json needs clips, morphologies, angles, screenshotFractions and transitions");
@@ -61,24 +61,24 @@ const morphologies:readonly Morph[]=process.env.C64_FORENSICS_FULL==="1"?
   ["default","short","tall","muscular"]:targets?targets.morphologies:["default"];
 const screenshotFractions:readonly number[]=targets?targets.screenshotFractions:[0,.5,1];
 const angles:readonly Angle[]=targets?targets.angles:["front","side","three-quarter"];
-const output="test-results/studio-c64-forensics";
+const output="test-results/studio-pose-forensics";
 const testedSha=process.env.AUDITED_SOURCE_SHA??process.env.GITHUB_SHA??"local";
 async function capture(page:Page,seconds?:number):Promise<Snapshot>{
   return page.evaluate(seconds=>new Promise<Snapshot>((resolve,reject)=>{
     const on=(event:Event)=>{
       window.clearTimeout(timer);
-      window.removeEventListener("trilok:studio:c64-forensic-result",on);
+      window.removeEventListener("trilok:studio:pose-forensic-result",on);
       resolve((event as CustomEvent<Snapshot>).detail);
     };
     const timer=window.setTimeout(()=>{
-      window.removeEventListener("trilok:studio:c64-forensic-result",on);
+      window.removeEventListener("trilok:studio:pose-forensic-result",on);
       reject(new Error("C6.4 source-skin capture event exceeded 15s"));
     },15_000);
-    window.addEventListener("trilok:studio:c64-forensic-result",on,{once:true});
-    try{window.dispatchEvent(new CustomEvent("trilok:studio:c64-forensic-capture",{detail:{seconds}}));}
+    window.addEventListener("trilok:studio:pose-forensic-result",on,{once:true});
+    try{window.dispatchEvent(new CustomEvent("trilok:studio:pose-forensic-capture",{detail:{seconds}}));}
     catch(error){
       window.clearTimeout(timer);
-      window.removeEventListener("trilok:studio:c64-forensic-result",on);
+      window.removeEventListener("trilok:studio:pose-forensic-result",on);
       reject(error);
     }
   }),seconds);
@@ -111,7 +111,7 @@ async function studio(page:Page,morph:Morph):Promise<void>{
   mkdirSync(output,{recursive:true});
   await page.setViewportSize({width:1100,height:780});
   await page.emulateMedia({reducedMotion:"reduce"});
-  await page.goto("/studio/?c64-forensics");
+  await page.goto("/studio/?pose-forensics");
   await expect(page.locator("html")).toHaveAttribute("data-studio-ready","true",
     {timeout:180_000});
   if(morph!=="default"){
@@ -190,7 +190,7 @@ for(const morph of morphologies){
       // its console diagnostic as well, otherwise the forensic clip id can
       // misleadingly remain on the previous successfully loaded sampler.
       page.on("console",message=>{
-        if(message.type()==="error"&&/Kevin combat animation unavailable|Invalid Studio upper-body pose/.test(message.text()))
+        if(message.type()==="error"&&/Combat animation unavailable|Invalid Studio upper-body pose/.test(message.text()))
           browserErrors.push(message.text());
       });
       await studio(page,morph);
@@ -199,7 +199,7 @@ for(const morph of morphologies){
         options.map(option=>(option as HTMLOptionElement).value).filter(Boolean));
       // Full matrix: 23 manifest entries (7 melee, 3 archery, 8 spellcasting,
       // 5 throwing). Throwing-only smoke deliberately selects the 5-item subset.
-      const throwingOnly=process.env.C64_FORENSICS_THROWING_ONLY==="1";
+      const throwingOnly=process.env.POSE_FORENSICS_THROWING_ONLY==="1";
       expect(expected).toHaveLength(targets?targets.clips.length:throwingOnly?5:23);
       // The selector also exposes the C5-backed sword+shield preset, which
       // aliases melee-combat-idle-1h and is not a 24th source-baked clip.
@@ -294,7 +294,7 @@ test("C6.4 default live clip transitions preserve finite authored pose",async({p
   const selector=page.locator("#studio-private-upper-clip");
   const playback=page.locator("#studio-animation-play");
   const issues:string[]=[];
-  const transitions=targets?targets.transitions:process.env.C64_FORENSICS_THROWING_ONLY==="1"?[
+  const transitions=targets?targets.transitions:process.env.POSE_FORENSICS_THROWING_ONLY==="1"?[
     ["throwing-spear-hold","throwing-boomerang-hold"],
     ["throwing-boomerang-hold","throwing-ball-hold"],
     ["throwing-ball-hold","throwing-weapon-hold"],

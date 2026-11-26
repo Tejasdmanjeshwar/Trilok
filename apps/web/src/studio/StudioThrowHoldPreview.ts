@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import {createKevinPropMesh,KEVIN_PROP_MESH_TO_HAND_PROP} from "./StudioKevinPropMeshes";
+import {createThrowingPropMesh,PROP_MESH_TO_HAND_PROP} from "./StudioPropMeshes";
 import type {StudioHumanModel} from "./StudioHumanModel";
-import {C64_THROWING_SOURCE_ATTACHMENT} from "./StudioThrowingHand";
+import {THROWING_SOURCE_ATTACHMENT} from "./StudioThrowingHand";
 
 /** Convert a source-wrist-local attachment rotation into the target
  * wrist's actual local bind basis. A local rotation is a basis-relative
@@ -88,10 +88,10 @@ export class StudioThrowHoldPreview {
     };
     if(kind==="spear"){
       // Kevin Human_Javelin mesh (1.659 m, grip 0.522 m from the butt).
-      this.modelRoot.add(createKevinPropMesh("javelin"));
+      this.modelRoot.add(createThrowingPropMesh("javelin"));
     }else if(kind==="stone"){
       // Kevin Human_Baseball mesh (90.8 mm), the ball used by ThrowBall01.
-      this.modelRoot.add(createKevinPropMesh("baseball"));
+      this.modelRoot.add(createThrowingPropMesh("baseball"));
     }else if(kind==="boomerang"){
       // The supplied FREE pack contains no boomerang mesh. Create an original
       // curved aerodynamic V profile, not crossed bars or a box approximation.
@@ -118,9 +118,9 @@ export class StudioThrowHoldPreview {
       mesh.castShadow=true;mesh.receiveShadow=true;
     }else{
       // Kevin Human_ThrowingAxe mesh, used by ThrowWeapon01.
-      this.modelRoot.add(createKevinPropMesh("throwing-axe"));
+      this.modelRoot.add(createThrowingPropMesh("throwing-axe"));
     }
-    const source=C64_THROWING_SOURCE_ATTACHMENT;
+    const source=THROWING_SOURCE_ATTACHMENT;
     const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
     const frameConversion=new THREE.Quaternion(...source.frameConversion);
     // Convert a transform expressed in the source wrist's local bind basis
@@ -133,8 +133,8 @@ export class StudioThrowHoldPreview {
       .multiply(frameConversion).multiply(sourceRest).normalize();
     // Kevin prop meshes are mesh-local; map them into B-handProp with the
     // rotation measured from Kevin's own throw flights (see
-    // KEVIN_PROP_MESH_TO_HAND_PROP), then into the target wrist bind frame.
-    const sourcePropLocalRotation=new THREE.Quaternion(...KEVIN_PROP_MESH_TO_HAND_PROP);
+    // PROP_MESH_TO_HAND_PROP), then into the target wrist bind frame.
+    const sourcePropLocalRotation=new THREE.Quaternion(...PROP_MESH_TO_HAND_PROP);
     const sourceGeometryRotation=retargetAttachmentGeometryRotation(
       sourceToTarget,sourcePropLocalRotation);
     const helperRotation=new THREE.Quaternion().setFromEuler(

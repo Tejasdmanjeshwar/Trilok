@@ -3,15 +3,15 @@ import * as THREE from "three";
 import {readFileSync} from "node:fs";
 import {canonicalBodyMask,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
-import {KEVIN_PROP_MESH_TO_HAND_PROP} from "../apps/web/src/studio/StudioKevinPropMeshes";
+import {PROP_MESH_TO_HAND_PROP} from "../apps/web/src/studio/StudioPropMeshes";
 import {composeWristAttachmentWorldMatrix,retargetAttachmentGeometryRotation,throwingGripScale,
   retargetAttachmentLocalRotation} from
   "../apps/web/src/studio/StudioThrowHoldPreview";
-import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
-  getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand} from
+import {THROWING_SOURCE_ATTACHMENT,THROWING_PROP_REFERENCE,getThrowingContactHands,
+  getThrowingHandAssignment,getThrowingPrimaryHand} from
   "../apps/web/src/studio/StudioThrowingHand";
 
-const dir="assets/animations/studio-v1/kevin/c64";
+const dir="assets/animations/library/combat";
 const audit=JSON.parse(readFileSync(
   "assets/animations/sources/kevin-throwing-audit-v1.json","utf8")) as {
     archiveSha256:string;
@@ -57,7 +57,7 @@ function sampleQuaternion(times:number[],values:number[][],time:number):Quaterni
 
 describe("C6.4 prop-space contact geometry",()=>{
   it("conjugates the source helper rotation into the target wrist-local basis",()=>{
-    const source=C64_THROWING_SOURCE_ATTACHMENT;
+    const source=THROWING_SOURCE_ATTACHMENT;
     const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
     const targetRest=new THREE.Quaternion(...source.targetHandRestWorldQuaternion);
     const frameConversion=new THREE.Quaternion(...source.frameConversion);
@@ -112,28 +112,28 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     for(const entry of audit.clips){
       const source=throwing.entries.find(e=>e.id===entry.id);
       expect(source?.sourceSha256).toBe(entry.sourceSha256);
-      expect(()=>getC64ThrowingHandAssignment(entry.id)).not.toThrow();
-      const assignment=getC64ThrowingHandAssignment(entry.id);
+      expect(()=>getThrowingHandAssignment(entry.id)).not.toThrow();
+      const assignment=getThrowingHandAssignment(entry.id);
       expect(assignment.kind).toBe(entry.assignment.kind);
       expect(assignment.holdingHands).toEqual(entry.assignment.holdingHands);
       expect(assignment.throwingHand).toBe(entry.assignment.throwingHand);
       // Source-side .R is not a C1 runtime side: the checked-in throwing
       // retarget profile maps B-hand.R to the C1 left wrist chain.
-      expect(getC64ThrowingContactHands(assignment)).toEqual(
+      expect(getThrowingContactHands(assignment)).toEqual(
         entry.assignment.kind === "neutral" ? [] : ["left"]);
       expect(entry.sourceToCanonicalAngularResidualMaxDeg).toBeLessThan(.001);
     }
   });
 
   it("uses source-derived baseball and javelin dimensions without morphology scaling",()=>{
-    expect(C64_THROWING_PROP_REFERENCE.ball.sourceAsset).toBe("Human_Baseball.fbx");
-    expect(C64_THROWING_PROP_REFERENCE.ball.diameterMeters).toBeCloseTo(.0907506,5);
-    expect(C64_THROWING_PROP_REFERENCE.spear.sourceAsset).toBe("Human_Javelin.fbx");
-    expect(C64_THROWING_PROP_REFERENCE.spear.longitudinalExtentMeters).toBeCloseTo(1.658609,5);
-    expect(C64_THROWING_PROP_REFERENCE.spear.runtimeLongitudinalAxis).toBe("kevin-flight-calibrated-mesh-to-handprop-then-source-to-target-basis");
+    expect(THROWING_PROP_REFERENCE.ball.sourceAsset).toBe("Human_Baseball.fbx");
+    expect(THROWING_PROP_REFERENCE.ball.diameterMeters).toBeCloseTo(.0907506,5);
+    expect(THROWING_PROP_REFERENCE.spear.sourceAsset).toBe("Human_Javelin.fbx");
+    expect(THROWING_PROP_REFERENCE.spear.longitudinalExtentMeters).toBeCloseTo(1.658609,5);
+    expect(THROWING_PROP_REFERENCE.spear.runtimeLongitudinalAxis).toBe("kevin-flight-calibrated-mesh-to-handprop-then-source-to-target-basis");
   });
   it("maps Kevin's source shaft and palm-width axis through the retarget basis",()=>{
-    const source=C64_THROWING_SOURCE_ATTACHMENT;
+    const source=THROWING_SOURCE_ATTACHMENT;
     const sourceRest=new THREE.Quaternion(...source.sourceHandRestWorldQuaternion);
     const targetRest=new THREE.Quaternion(...source.targetHandRestWorldQuaternion);
     const frameConversion=new THREE.Quaternion(...source.frameConversion);
@@ -151,7 +151,7 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     // Kevin prop mesh-local axes -> B-handProp, measured from Kevin's own
     // throw flights: javelin tip flies along -Y; axe spins about +Z with the
     // blade edge (+Z mesh) leading along +X.
-    const sourcePropLocal=new THREE.Quaternion(...KEVIN_PROP_MESH_TO_HAND_PROP);
+    const sourcePropLocal=new THREE.Quaternion(...PROP_MESH_TO_HAND_PROP);
     const mapped=(v:[number,number,number])=>new THREE.Vector3(...v).applyQuaternion(sourcePropLocal);
     expect(mapped([0,1,0]).distanceTo(new THREE.Vector3(0,-1,0))).toBeLessThan(1e-12);
     expect(mapped([1,0,0]).distanceTo(new THREE.Vector3(0,0,1))).toBeLessThan(1e-12);
@@ -174,7 +174,7 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(targetAxisError).toBeLessThan(THREE.MathUtils.degToRad(5));
   });
   it("places the grip point at the same fraction of a smaller hand",()=>{
-    const source=C64_THROWING_SOURCE_ATTACHMENT;
+    const source=THROWING_SOURCE_ATTACHMENT;
     expect(source.sourceWristToMiddleKnuckleMeters).toBeCloseTo(.14641,5);
     const along=Math.hypot(...source.translationMeters);
     // Kevin's grip point is ~81% of his wrist-to-knuckle length (11.9/14.6 cm).
@@ -185,18 +185,18 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     expect(()=>throwingGripScale(.03,source.sourceWristToMiddleKnuckleMeters)).toThrow();
   });
   it("retains the original FBX helper transform and its exact source provenance",()=>{
-    expect(C64_THROWING_SOURCE_ATTACHMENT.sourceNode).toBe("B-handProp.R");
-    expect(C64_THROWING_SOURCE_ATTACHMENT.sourceParent).toBe("B-hand.R");
-    expect(C64_THROWING_SOURCE_ATTACHMENT.sourceArchiveSha256).toBe(audit.archiveSha256);
-    expect(C64_THROWING_SOURCE_ATTACHMENT.translationMeters).toHaveLength(3);
-    expect(C64_THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees).toHaveLength(3);
+    expect(THROWING_SOURCE_ATTACHMENT.sourceNode).toBe("B-handProp.R");
+    expect(THROWING_SOURCE_ATTACHMENT.sourceParent).toBe("B-hand.R");
+    expect(THROWING_SOURCE_ATTACHMENT.sourceArchiveSha256).toBe(audit.archiveSha256);
+    expect(THROWING_SOURCE_ATTACHMENT.translationMeters).toHaveLength(3);
+    expect(THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees).toHaveLength(3);
     // Three.js FBXLoader maps missing FBX RotationOrder (enum 0) to ZYX.
-    expect(C64_THROWING_SOURCE_ATTACHMENT.rotationOrder).toBe("ZYX");
+    expect(THROWING_SOURCE_ATTACHMENT.rotationOrder).toBe("ZYX");
     const xyz=new THREE.Quaternion().setFromEuler(new THREE.Euler(
-      ...C64_THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees.map(
+      ...THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees.map(
         THREE.MathUtils.degToRad) as [number,number,number], "XYZ"));
     const zyx=new THREE.Quaternion().setFromEuler(new THREE.Euler(
-      ...C64_THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees.map(
+      ...THROWING_SOURCE_ATTACHMENT.rotationEulerDegrees.map(
         THREE.MathUtils.degToRad) as [number,number,number], "ZYX"));
     expect(xyz.angleTo(zyx)).toBeGreaterThan(0.04);
     expect(xyz.angleTo(zyx)).toBeLessThan(0.06);
@@ -215,17 +215,17 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     const holds=["throwing-spear-hold","throwing-weapon-hold",
       "throwing-boomerang-hold","throwing-ball-hold"];
     for(const id of holds){
-      const assignment=getC64ThrowingHandAssignment(id);
+      const assignment=getThrowingHandAssignment(id);
       expect(assignment.kind).toBe("single");
       expect(assignment.holdingHands).toEqual(["right"]);
-      expect(getC64ThrowingPrimaryHand(assignment)).toBe("left");
-      expect(getC64ThrowingContactHands(assignment)).toEqual(["left"]);
+      expect(getThrowingPrimaryHand(assignment)).toBe("left");
+      expect(getThrowingContactHands(assignment)).toEqual(["left"]);
     }
-    const idle=getC64ThrowingHandAssignment("throwing-combat-idle");
+    const idle=getThrowingHandAssignment("throwing-combat-idle");
     expect(idle.kind).toBe("neutral");
-    expect(getC64ThrowingPrimaryHand(idle)).toBeUndefined();
-    expect(getC64ThrowingContactHands(idle)).toEqual([]);
-    expect(()=>getC64ThrowingHandAssignment("throwing-unregistered-hold"))
+    expect(getThrowingPrimaryHand(idle)).toBeUndefined();
+    expect(getThrowingContactHands(idle)).toEqual([]);
+    expect(()=>getThrowingHandAssignment("throwing-unregistered-hold"))
       .toThrow(/Missing C6.4 throwing hand metadata/);
   });
   it("represents bilateral contact explicitly without collapsing it to one hand",()=>{
@@ -234,8 +234,8 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
       runtimeHoldingHands:["right","left"],runtimePrimaryHand:"left",
       runtimeThrowingHand:"left"} as const;
     // Preserve source primary-hand ordering after side conversion.
-    expect(getC64ThrowingContactHands(bilateral)).toEqual(["right","left"]);
-    expect(getC64ThrowingPrimaryHand(bilateral)).toBe("left");
+    expect(getThrowingContactHands(bilateral)).toEqual(["right","left"]);
+    expect(getThrowingPrimaryHand(bilateral)).toBe("left");
   });
   it("keeps every Kevin throwing hand joint inside the authoritative authored upper-body mask",()=>{
     const upper=canonicalBodyMask(graph,"upper-body");

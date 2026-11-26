@@ -62,7 +62,7 @@ carry a +90° X source wrapper absent from the 7700 scenes and 7300 display
 models; source-family validation now handles both without clip-specific hacks.
 
 The successful local development bake output is **private** and not in
-GitHub. `apps/web/src/studio/StudioPrivateC64Reference.ts` and the existing
+GitHub. `apps/web/src/studio/StudioCombatClips.ts` and the existing
 Studio layer playback provide a source-backed holding clip selector **only**
 when run under the Vite dev server with `?c64-private-review` and the
 gitignored `.local/kevin-c64/*.clip.json` inputs. No Kevin combat-pack
@@ -175,7 +175,7 @@ a single **canonical, game-integrated motion** distribution target:
 - Original ZIPs and FBX files remain build-time developer inputs, excluded
   from the website and GitHub source.
 - Use `scripts/bake-c64-kevin.mjs --archive-dir <private-folder>
-  --output assets/animations/studio-v1/kevin/c64 --game-integrated --write`
+  --output assets/animations/library/combat --game-integrated --write`
   to generate the 23 canonical combat clips. The same command without
   `--write` byte-verifies existing output.
 - The normal Studio animation player reads these game-integrated clips first,
@@ -188,7 +188,7 @@ a single **canonical, game-integrated motion** distribution target:
 original Kevin FREE archives were processed using the exact C6.4 baker, the
 repository's existing Three.js 0.180.0 / Vite / MakeHuman calibration, and
 the `--game-integrated --write` option. All **23 canonical source-authored
-clips** were emitted to `assets/animations/studio-v1/kevin/c64/` and committed
+clips** were emitted to `assets/animations/library/combat/` and committed
 with **two reusable retarget calibration profiles** plus a SHA-256
 `manifest.json` (26 files in total). A separate non-writing run reproduced
 all 26 output files byte-for-byte. Each clip contains 49 canonical local
@@ -208,7 +208,7 @@ exact-head Studio preview and owner visual approval.
 The normal `/studio/` production interface **never asks users to upload a
 model, animation clip or archive**. All 23 Kevin combat/archery/spellcasting/
 throwing preparation clips are bundled as canonical game resources in
-`assets/animations/studio-v1/kevin/c64/`, just as Kevin Basic Motions are.
+`assets/animations/library/combat/`, just as Kevin Basic Motions are.
 
 The temporary owner-local `<input type="file">` animation picker and its
 associated viewport import API and runtime registry have been removed.
@@ -271,8 +271,8 @@ world-space pose correspondence or physically plausible grips.
   radius, and construct a V-shaped boomerang with a common grip apex.
 - `StudioViewport.ts`: resample the selected authored upper-body pose
   before constructing the held throwing prop.
-- `StudioViewport.ts` developer-only `?c64-forensics` capture events and
-  `e2e/studio-c64-forensics.spec.ts` collect all 23 source identities,
+- `StudioViewport.ts` developer-only `?pose-forensics` capture events and
+  `e2e/studio-pose-forensics.spec.ts` collect all 23 source identities,
   five source-time samples, anatomy joint/rotation landmarks and front,
   side, three-quarter real-skinned Chromium screenshots. The optional
   `C64_FORENSICS_FULL=1` covers default, short, tall and muscular.
@@ -413,7 +413,7 @@ shaft placement, bowstring coherence, asymmetric morphology and transitions.
 
 ### Acceptance gate improved; current rendered work blocked
 
-`e2e/studio-c64-forensics.spec.ts` now fails on **any** C5 whole-arm
+`e2e/studio-pose-forensics.spec.ts` now fails on **any** C5 whole-arm
 fallback in the four above clips rather than accepting a positive finite
 transform and a rendered PNG. It also rejects sampled source-skinned
 throwing-object penetration greater than 3 mm and preparations with fewer
@@ -487,7 +487,7 @@ Recovered and inspected the 323 MB artifact from failed [Chromium run #450703615
 Corrective changes in this feature branch:
 - `StudioPosePreview.captureThrowingFingerContact()` obtains canonical C5 finger-only grip rotations from the existing source-calibrated hand-contact implementation. `StudioViewport` overlays only those digits on the genuine Kevin throwing source motion and resamples the composed source before fitting the rigid held prop. It does not override Kevin shoulders, elbows or wrists.
 - `StudioThrowHoldPreview` builds the boomerang's connected wings in the palm-forward/depth plane rather than projecting the V laterally across the pelvis; its physical finite-surface diagnostics use the same local arm geometry. No gameplay projectile release or actor-root offset is added.
-- `e2e/studio-c64-forensics.spec.ts` now runs bounded melee, archery, spellcasting and throwing cases separately per morphology, records five deterministic source-time samples, and saves three camera angles at 0/50/100% source time. It uses bounded viewport screenshots instead of animated canvas element screenshots, writes one JSON per clip in `finally`, and separately captures five live transitions.
+- `e2e/studio-pose-forensics.spec.ts` now runs bounded melee, archery, spellcasting and throwing cases separately per morphology, records five deterministic source-time samples, and saves three camera angles at 0/50/100% source time. It uses bounded viewport screenshots instead of animated canvas element screenshots, writes one JSON per clip in `finally`, and separately captures five live transitions.
 - The manually dispatched full-morphology workflow summarizes partial files instead of expecting a monolithic `baseline-matrix.json`. A separate isolated audit branch has a one-time, PR-SHA-pinned throwing-only Chromium trigger to validate the candidate before broadening its acceptance matrix.
 
 **Acceptance remains blocked** until the newly committed code has successful exact-head Verify, full current-head Chromium evidence for all morphologies and all clip groups, source-preservation measurements showing zero unacceptable whole-arm fallback, continuous physically reasonable hand and finger contacts, owner screenshot review and verified development-only Netlify preview. Historical older-source fallback counts are not current-source measurements. No production deployment or PR merge was authorized.
@@ -1172,3 +1172,9 @@ attachment calibration and thumb/hand landmark verification.
 - **UAL kept** as the secondary clip library (idle, walk, jog, sprint), with `pnpm animation:extract:ual` for re-extraction.
 - **Developer tools.** Procedural spell/throw reference poses and the spear source-frame check are hidden from the normal Pose menu; add `?dev` to the Studio URL to show them. The weapon-ready procedural pose stays visible because equipping a weapon selects it automatically.
 - **Docs.** The roadmap now opens with one current-status line; older banners and per-slice logs moved to `docs/archive/character-studio-roadmap-history.md`. The C6.3 closure record moved to the archive. CI policy documents the automatic targeted Chromium run.
+
+## Naming migration — 2026-11-27
+
+- Animations have **product IDs** and labels from `StudioAnimationCatalog.ts` (for example `throw.spear.ready`, "Spear · ready to throw"). Labels no longer carry vendor or phase names. Baked asset IDs are unchanged, so hashes still match; every Studio entry point accepts either ID or an old alias. See the [glossary](animation-glossary.md).
+- Assets moved from `studio-v1/kevin/{c63,c64,throwing}` into `assets/animations/library/{locomotion/base,locomotion/directional,locomotion/alt,combat,props}`.
+- Studio modules renamed: `StudioCombatClips`, `StudioDirectionalLocomotion`, `StudioPropMeshes`. The forensics spec is `e2e/studio-pose-forensics.spec.ts` (`?pose-forensics`, `POSE_FORENSICS_TARGETS`). The full directional review URL is `?all-directional-clips`; the old flag still works.

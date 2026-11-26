@@ -19,7 +19,7 @@ describe("C6.2 verified Quaternius source-backed motion",()=>{
       sourceArchiveSha256:string;sourceGlbSha256:string;license:string;
       clips:{id:string;sourceName:string;timesSeconds:number[]}[];
     };
-    const manifest=JSON.parse(readFileSync("assets/animations/studio-v1/manifest.json","utf8")) as {
+    const manifest=JSON.parse(readFileSync("assets/animations/library/locomotion/alt/manifest.json","utf8")) as {
       sourceArchiveSha256:string;sourceGlbSha256:string;sourceInputSha256:string;
       entries:{id:string;sourceClip:string;filename:string;artifactSha256:string;bytes:number}[];
     };
@@ -31,7 +31,7 @@ describe("C6.2 verified Quaternius source-backed motion",()=>{
     expect(manifest.sourceGlbSha256).toBe(source.sourceGlbSha256);
     expect(manifest.sourceInputSha256).toBe(hash(raw));
     expect(manifest.entries.map(e=>e.id).sort()).toEqual(["human-idle","human-walk","human-run","human-sprint"].sort());
-    expect(STUDIO_ANIMATIONS.slice(0,4).map(e=>e.label)).toEqual(["Idle","Walk","Jog","Sprint"]);
+    expect(STUDIO_ANIMATIONS.slice(0,4).map(e=>e.label)).toEqual(["Idle (alt)","Walk (alt)","Jog (alt)","Sprint (alt)"]);
     expect(STUDIO_ANIMATIONS.at(-1)).toEqual({id:"locomotion-preview",label:"Movement transitions"});
     expect(STUDIO_ANIMATIONS.slice(0,4).map(e=>e.id)).toEqual([...expectedIds]);
     expect(resolveStudioAnimationId("human-run-calibrated")).toBe("human-jog");
@@ -41,7 +41,7 @@ describe("C6.2 verified Quaternius source-backed motion",()=>{
     expect(source.clips.map(c=>c.sourceName).sort()).toEqual([
       "Idle_Loop","Walk_Loop","Jog_Fwd_Loop","Sprint_Loop"].sort());
     for(const entry of manifest.entries){
-      const content=readFileSync("assets/animations/studio-v1/"+entry.filename,"utf8");
+      const content=readFileSync("assets/animations/library/locomotion/alt/"+entry.filename,"utf8");
       const clip=parseAnimationClip(content,graph);
       expect(hash(content)).toBe(entry.artifactSha256);
       expect(Buffer.byteLength(content)).toBe(entry.bytes);

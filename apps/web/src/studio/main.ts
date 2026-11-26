@@ -1,8 +1,8 @@
 import {getBuildIdentity} from "../build-info";
 import {STUDIO_ANIMATIONS,
-  EXPERIMENTAL_KEVIN_C63_REVIEW} from "./StudioAnimationLibrary";
+  SHOW_ALL_DIRECTIONAL_CLIPS} from "./StudioAnimationLibrary";
 import type {StudioAnimationState} from "./StudioViewport";
-import {availablePrivateC64HoldingPresets,preferredPrivateC64HoldingPreset} from "./StudioPrivateC64Reference";
+import {availableCombatHoldPresets,preferredCombatHoldPreset} from "./StudioCombatClips";
 import {availableStudioModules} from "./StudioAppearance";
 import "./studio.css";
 import {createStudioViewport} from "./StudioViewport";
@@ -19,9 +19,9 @@ import {STUDIO_FOCUS,STUDIO_POSES,STUDIO_EXPRESSIONS,
   from "./StudioInspection";
 
 async function bootstrapStudio():Promise<void>{
-if(EXPERIMENTAL_KEVIN_C63_REVIEW){
-  const {installKevinC63Review}=await import("./StudioKevinC63ReviewLibrary");
-  installKevinC63Review();
+if(SHOW_ALL_DIRECTIONAL_CLIPS){
+  const {installDirectionalLocomotion}=await import("./StudioDirectionalLocomotion");
+  installDirectionalLocomotion();
 }
 const studioBuild=getBuildIdentity();
 const host=document.querySelector<HTMLElement>("#studio-app");
@@ -392,20 +392,20 @@ if(!STUDIO_DEV_TOOLS)for(const node of document.querySelectorAll<HTMLElement>("[
   node.hidden=true;
 const upperMode=element<HTMLSelectElement>("#studio-upper-mode");
 const privateUpperSelect=element<HTMLSelectElement>("#studio-private-upper-clip");
-function populateKevinC64Clips():void {
+function populateCombatClips():void {
   const selected=privateUpperSelect.value;
   privateUpperSelect.replaceChildren(new Option("Choose an authored combat animation",""));
-  for(const [id,label] of availablePrivateC64HoldingPresets)
+  for(const [id,label] of availableCombatHoldPresets)
     privateUpperSelect.add(new Option(label,id));
-  privateUpperSelect.value=selected&&availablePrivateC64HoldingPresets.some(p=>
+  privateUpperSelect.value=selected&&availableCombatHoldPresets.some(p=>
     p[0]===selected)?selected:"";
 }
-populateKevinC64Clips();
+populateCombatClips();
 let selectingAuthoredEquipment=false;
 if(privateUpperSelect){
   privateUpperSelect.addEventListener("change",()=>{
     try{
-      const selected=availablePrivateC64HoldingPresets.find(x=>x[0]===privateUpperSelect.value);
+      const selected=availableCombatHoldPresets.find(x=>x[0]===privateUpperSelect.value);
       if(selected){
         // Preserve deliberate casting, throwing, carry and alternate clip selection.
         selectingAuthoredEquipment=true;
@@ -431,7 +431,7 @@ if(privateUpperSelect){
         upperMode.value="equipment";
       }
     }catch(error){
-      console.error("Kevin combat animation unavailable",error);
+      console.error("Combat animation unavailable",error);
       privateUpperSelect.value="";
     }
   });
@@ -480,8 +480,8 @@ animationSelect.addEventListener("change",async()=>{
     // Do not preload 4.54MB of approved directional poses on Studio startup.
     // Demand-load only when the user enters the locomotion mixer.
     if(requested==="locomotion-preview"){
-      const {installKevinC63Review}=await import("./StudioKevinC63ReviewLibrary");
-      installKevinC63Review();
+      const {installDirectionalLocomotion}=await import("./StudioDirectionalLocomotion");
+      installDirectionalLocomotion();
     }
     // An asynchronous import must not restore a stale user selection.
     if((animationSelect.value||null)!==requested)return;
@@ -541,7 +541,7 @@ swordSelect.addEventListener("change",()=>{
   // Prefer available source-authored poses, never silently mirror an
   // unvalidated right-handed source into left-handed equipment.
   if(!selectingAuthoredEquipment){
-    const preferred=preferredPrivateC64HoldingPreset(hand);
+    const preferred=preferredCombatHoldPreset(hand);
     const nextClip=preferred?.[0]??"";
     if(preferred||privateUpperSelect.value!==nextClip){
       privateUpperSelect.value=nextClip;

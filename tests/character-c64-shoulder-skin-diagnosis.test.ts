@@ -105,7 +105,7 @@ describe("C6.4 raised-arm shoulder skin diagnosis",()=>{
         .distanceTo(joint)/v.rest).sort((a,b)=>a-b);
       return {min:ratios[0]!,p10:ratios[Math.floor(ratios.length*.1)]!};
     };
-    const dir=new URL("../assets/animations/studio-v1/kevin/c64/",import.meta.url);
+    const dir=new URL("../assets/animations/library/combat/",import.meta.url);
     const rows:string[]=[];
     for(const amplitude of FILLS){
       // Correctives measure joint centres at construction: build from bind.

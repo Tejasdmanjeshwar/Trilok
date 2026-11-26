@@ -52,16 +52,16 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - name: Capture bundled Kevin frames on real MakeHuman skin
         run: |
-          pnpm exec playwright test e2e/studio-c64-forensics.spec.ts \
+          pnpm exec playwright test e2e/studio-pose-forensics.spec.ts \
             --project=desktop-chromium --workers=1 --retries=0 \
-            --reporter=list --output=test-results/studio-c64-forensics/playwright
+            --reporter=list --output=test-results/studio-pose-forensics/playwright
       - name: Summarize bounded per-clip Chromium evidence
         if: always()
         shell: bash
         run: |
           node --input-type=module <<'EOF'
           import {readdirSync,readFileSync,existsSync,appendFileSync} from 'node:fs';
-          const directory='test-results/studio-c64-forensics';
+          const directory='test-results/studio-pose-forensics';
           const lines=['## C6.4 source-skinned Chromium forensics',
             '- Workflow SHA: `'+process.env.GITHUB_SHA+'`',
             '- Clip measurements are partial-safe and never imply owner approval.'];
@@ -98,6 +98,6 @@ jobs:
         with:
           name: c64-rendered-forensics-${{ github.sha }}
           path: |
-            test-results/studio-c64-forensics/**
+            test-results/studio-pose-forensics/**
           if-no-files-found: warn
           retention-days: 14

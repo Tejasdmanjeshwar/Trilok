@@ -14,7 +14,7 @@ on:
     paths:
       - '.github/workflows/chromium-targeted.yml'
       - 'e2e/chromium-targets.json'
-      - 'e2e/studio-c64-forensics.spec.ts'
+      - 'e2e/studio-pose-forensics.spec.ts'
       - 'apps/web/**'
       - 'packages/**'
       - 'assets/animations/**'
@@ -66,7 +66,7 @@ jobs:
             echo "C64_FORENSICS_FULL=1" >> "$GITHUB_ENV"
           else
             echo "mode=targeted" >> "$GITHUB_OUTPUT"
-            echo "C64_FORENSICS_TARGETS=e2e/chromium-targets.json" >> "$GITHUB_ENV"
+            echo "POSE_FORENSICS_TARGETS=e2e/chromium-targets.json" >> "$GITHUB_ENV"
           fi
           echo "Source SHA: $GITHUB_SHA (PR head $HEAD_SHA)"
       - uses: pnpm/action-setup@v4
@@ -94,7 +94,7 @@ jobs:
         run: pnpm exec vitest run tests/character-animation-c6-4-throwing-hand.test.ts tests/character-animation-c6-4-javelin-source-geometry.test.ts --pool=threads --maxWorkers=1
       - name: Render ${{ steps.mode.outputs.mode }} clips in Chromium
         run: |
-          pnpm exec playwright test e2e/studio-c64-forensics.spec.ts \
+          pnpm exec playwright test e2e/studio-pose-forensics.spec.ts \
             --project=desktop-chromium --workers=1 --retries=0 \
             --reporter=list --output=test-results/chromium-targeted/playwright
       - name: Summarize evidence
@@ -102,7 +102,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import {readdirSync,readFileSync,existsSync,appendFileSync} from 'node:fs';
-          const directory='test-results/studio-c64-forensics';
+          const directory='test-results/studio-pose-forensics';
           const files=existsSync(directory)?readdirSync(directory).filter(f=>f.endsWith('--metrics.json')):[];
           const images=existsSync(directory)?readdirSync(directory).filter(f=>f.endsWith('.jpg')).length:0;
           const lines=['## Chromium '+'${{ steps.mode.outputs.mode }}'+' evidence',
@@ -124,10 +124,10 @@ jobs:
         with:
           name: chromium-${{ steps.mode.outputs.mode }}-${{ github.sha }}
           path: |
-            test-results/studio-c64-forensics/**/*.jpg
-            test-results/studio-c64-forensics/**/*--metrics.json
-            test-results/studio-c64-forensics/**/*--summary.json
-            test-results/studio-c64-forensics/transitions.json
+            test-results/studio-pose-forensics/**/*.jpg
+            test-results/studio-pose-forensics/**/*--metrics.json
+            test-results/studio-pose-forensics/**/*--summary.json
+            test-results/studio-pose-forensics/transitions.json
             test-results/chromium-targeted/playwright/**/test-failed-1.png
             test-results/chromium-targeted/playwright/**/error-context.md
           if-no-files-found: warn
@@ -142,7 +142,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          src="$GITHUB_WORKSPACE/test-results/studio-c64-forensics"
+          src="$GITHUB_WORKSPACE/test-results/studio-pose-forensics"
           if [[ ! -d "$src" ]]; then echo "No evidence produced"; exit 0; fi
           out="$(mktemp -d)"
           mkdir -p "$out/latest"

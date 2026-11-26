@@ -40,7 +40,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(ids.size).toBe(23);
   });
   it("validates complete game-integrated combat inventory whenever baked assets exist",()=>{
-    const dir="assets/animations/studio-v1/kevin/c64";
+    const dir="assets/animations/library/combat";
     expect(existsSync(dir)).toBe(true);
     const expected=catalog.packs.flatMap(p=>p.selectedMaleClips.filter(
       c=>c.stage==="C6.4").map(c=>c.id)).sort();
@@ -88,7 +88,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     }
   });
   it("keeps authored equipment defaults source-identified and handedness-safe",()=>{
-    const source=readFileSync("apps/web/src/studio/StudioPrivateC64Reference.ts","utf8");
+    const source=readFileSync("apps/web/src/studio/StudioCombatClips.ts","utf8");
     const presets=new Set(catalog.packs.flatMap(pack=>pack.selectedMaleClips
       .filter(clip=>clip.stage==="C6.4").map(clip=>clip.id)));
     for(const clip of ["melee-combat-idle-1h","melee-combat-idle-2h",
@@ -96,7 +96,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
       expect(presets.has(clip)).toBe(true);
       expect(source).toContain(clip);
     }
-    expect(source).toContain("C64_DEFAULT_EQUIPMENT_CLIPS");
+    expect(source).toContain("COMBAT_DEFAULT_EQUIPMENT_CLIPS");
     expect(source).toContain('"sword-shield-right":"melee-sword-shield-ready"');
     expect(source).toContain('"melee-sword-shield-ready":"melee-combat-idle-1h"');
     expect(source).not.toMatch(/"longsword-left"\s*:\s*"melee-combat-idle-2h"/);
@@ -108,7 +108,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(viewport).toContain("blendStudioVisualRootPose(graph,");
     expect(viewport).toContain("upperClipTransition");
     expect(viewport).toContain("status.loop?next%privateUpperDuration");
-    expect(controls).toContain("preferredPrivateC64HoldingPreset(hand)");
+    expect(controls).toContain("preferredCombatHoldPreset(hand)");
     expect(controls).toContain("selectingAuthoredEquipment");
   });
   it("composes authored arms before bounded C5 grip fallback on the current frame",()=>{
@@ -130,21 +130,21 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(bow).toContain("authoredNockGapMeters():number");
   });
   it("uses bundled Kevin clips automatically with no player file/model upload",()=>{
-    const source=readFileSync("apps/web/src/studio/StudioPrivateC64Reference.ts","utf8");
+    const source=readFileSync("apps/web/src/studio/StudioCombatClips.ts","utf8");
     const ui=readFileSync("apps/web/src/studio/main.ts","utf8");
     const viewport=readFileSync("apps/web/src/studio/StudioViewport.ts","utf8");
     expect(source).toContain("const clip=gameClip(resolved)");
-    expect(source).toContain("resolveC64PresetClip(id)");
-    expect(source).toContain('assets/animations/studio-v1/kevin/c64/*.clip.json');
-    expect(source).toContain("validatedC64Clip(");
+    expect(source).toContain("resolveCombatPresetClip(id)");
+    expect(source).toContain('assets/animations/library/combat/*.clip.json');
+    expect(source).toContain("validatedCombatClip(");
     expect(source).not.toContain("ownerClips");
     expect(source).not.toContain("importOwnerC64Clips");
     expect(source).not.toContain(".local/kevin-c64");
     expect(ui).toContain("All 23 combat, archery, spellcasting and throwing animations are included");
     expect(ui).toContain('id="studio-private-upper-clip"');
-    expect(ui).toContain("populateKevinC64Clips()");
+    expect(ui).toContain("populateCombatClips()");
     expect(ui).toContain('viewport.selectAnimation("human-idle")');
-    expect(ui).toContain("preferredPrivateC64HoldingPreset(hand)");
+    expect(ui).toContain("preferredCombatHoldPreset(hand)");
     expect(ui).not.toContain('type="file"');
     expect(ui).not.toContain("ownerC64Files");
     expect(ui).not.toContain("importOwnerC64Clips");
@@ -168,7 +168,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(source).toContain("privateSourceOnly:!integrated");
     expect(source).toContain('standaloneClipExportAllowed:false');
     expect(source).toContain('process.argv.includes("--game-integrated")');
-    expect(source).toContain('assets/animations/studio-v1/kevin/c64');
+    expect(source).toContain('assets/animations/library/combat');
     expect(source).toContain("normalizeKevinFBXScene");
     expect(source).toContain("createRetargetProfile");
     expect(source).toContain("retargetWorldPose");
@@ -178,12 +178,12 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(source).toContain('resolve(root,"apps/web/public")');
     expect(source).toContain('resolve(root,"assets")');
     const library=readFileSync("apps/web/src/studio/StudioAnimationLibrary.ts","utf8");
-    const reference=readFileSync("apps/web/src/studio/StudioPrivateC64Reference.ts","utf8");
+    const reference=readFileSync("apps/web/src/studio/StudioCombatClips.ts","utf8");
     const vite=readFileSync("apps/web/vite.config.mjs","utf8");
     expect(library).not.toMatch(/kevin-free-combat-references-v1|bake-c64-kevin/);
-    expect(reference).toContain('assets/animations/studio-v1/kevin/c64/*.clip.json');
+    expect(reference).toContain('assets/animations/library/combat/*.clip.json');
     expect(reference).toContain("const clip=gameClip(resolved)");
-    expect(reference).toContain("resolveC64PresetClip(id)");
-    expect(vite).not.toContain('existsSync(new URL("../../assets/animations/studio-v1/kevin/c64/"');
+    expect(reference).toContain("resolveCombatPresetClip(id)");
+    expect(vite).not.toContain('existsSync(new URL("../../assets/animations/library/combat/"');
   });
 });

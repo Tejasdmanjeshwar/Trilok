@@ -1,25 +1,25 @@
 import type {AnimationClipV1} from "@trilok/character-core";
-import {registerKevinC63Review} from "./StudioAnimationLibrary";
+import {registerDirectionalLocomotion} from "./StudioAnimationLibrary";
 import catalog from "../../../../assets/animations/sources/kevin-basic-motions-v1.json";
-import manifest from "../../../../assets/animations/studio-v1/kevin/c63/manifest.json";
+import manifest from "../../../../assets/animations/library/locomotion/directional/manifest.json";
 
 /** Separate code-split review chunk, never requested by normal Studio. */
 const bakes=import.meta.glob<{default:AnimationClipV1}>(
-  "../../../../assets/animations/studio-v1/kevin/c63/*.clip.json",{eager:true});
+  "../../../../assets/animations/library/locomotion/directional/*.clip.json",{eager:true});
 let installed=false;
 /** Idempotent lazy installation: the review route and normal movement
  * selector may both request this same code-split source library. */
-export function installKevinC63Review():void{
+export function installDirectionalLocomotion():void{
   if(installed)return;
   if(manifest.schemaVersion!==1||manifest.selection!=="c63-directional-review"||
     manifest.entries.length!==24||
-    manifest.entries.some((entry,i)=>entry.id!==catalog.c63ReviewClips[i]?.id))
-    throw new Error("Invalid Kevin C6.3 review manifest");
-  registerKevinC63Review(catalog.c63ReviewClips.map(({id,label})=>{
-    const path="../../../../assets/animations/studio-v1/kevin/c63/"+id+".clip.json";
+    manifest.entries.some((entry,i)=>entry.id!==catalog.directionalClips[i]?.id))
+    throw new Error("Invalid directional locomotion manifest");
+  registerDirectionalLocomotion(catalog.directionalClips.map(({id,label})=>{
+    const path="../../../../assets/animations/library/locomotion/directional/"+id+".clip.json";
     const clip=bakes[path]?.default;
     if(!clip||clip.id!==id||clip.tracks.length!==49)
-      throw new Error("Kevin C6.3 review clip missing: "+id);
+      throw new Error("Directional locomotion clip missing: "+id);
     return {id,label,clip};
   }));
   installed=true;

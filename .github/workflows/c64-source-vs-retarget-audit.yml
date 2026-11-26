@@ -75,12 +75,12 @@ jobs:
       - name: Preserve checked-in C6.4 baseline before source rebake
         run: |
           mkdir -p "$RUNNER_TEMP/c64-audit"
-          cp assets/animations/studio-v1/kevin/c64/manifest.json "$RUNNER_TEMP/c64-audit/checked-in-manifest.json"
+          cp assets/animations/library/combat/manifest.json "$RUNNER_TEMP/c64-audit/checked-in-manifest.json"
       - name: Re-import all 23 original FBXs and rebake the real canonical runtime clips
         run: |
           node scripts/bake-c64-kevin.mjs \
             --archive-dir "$GITHUB_WORKSPACE/source-archives/assets" \
-            --output "$GITHUB_WORKSPACE/assets/animations/studio-v1/kevin/c64" \
+            --output "$GITHUB_WORKSPACE/assets/animations/library/combat" \
             --game-integrated --write \
             --compare-out "$RUNNER_TEMP/c64-compare"
       - name: Publish rebaked canonical clips to ci/c64-rebake (replaced each run)
@@ -91,7 +91,7 @@ jobs:
           set -euo pipefail
           out="$(mktemp -d)"
           mkdir -p "$out/c64"
-          cp assets/animations/studio-v1/kevin/c64/* "$out/c64/"
+          cp assets/animations/library/combat/* "$out/c64/"
           mkdir -p "$out/compare"
           cp "$RUNNER_TEMP"/c64-compare/* "$out/compare/"
           printf '{"sourceSha":"%s","runId":"%s"}\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$out/RUN.json"
@@ -115,7 +115,7 @@ jobs:
           node --input-type=module <<'EOF'
           import {readFileSync,writeFileSync} from 'node:fs';
           import {createHash} from 'node:crypto';
-          const dir='assets/animations/studio-v1/kevin/c64/';
+          const dir='assets/animations/library/combat/';
           const before=JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/c64-audit/checked-in-manifest.json','utf8'));
           const after=JSON.parse(readFileSync(dir+'manifest.json','utf8'));
           const fullInventory=JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/c64-audit/kevin-full-source-inventory.json','utf8'));
@@ -189,7 +189,7 @@ jobs:
       - name: Render the rebaked clips on real MakeHuman skin across requested morphologies
         if: inputs.rendered_matrix
         run: |
-          pnpm exec playwright test e2e/studio-c64-forensics.spec.ts \
+          pnpm exec playwright test e2e/studio-pose-forensics.spec.ts \
             --project=desktop-chromium --workers=1 --retries=0 \
             --reporter=list --output=test-results/c64-source-retarget/playwright
       - name: Upload source ledger, regenerated canonical clips and Chromium evidence
@@ -201,8 +201,8 @@ jobs:
             ${{ runner.temp }}/c64-audit/source-vs-runtime.json
             ${{ runner.temp }}/c64-audit/kevin-full-source-inventory.json
             ${{ runner.temp }}/c64-audit/kevin-full-source-inventory.md
-            assets/animations/studio-v1/kevin/c64/manifest.json
-            test-results/studio-c64-forensics/**
+            assets/animations/library/combat/manifest.json
+            test-results/studio-pose-forensics/**
             test-results/c64-source-retarget/**
           if-no-files-found: warn
           retention-days: 21

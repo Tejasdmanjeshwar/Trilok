@@ -21,11 +21,11 @@ export class LegacyCanonicalLegProjection {
     this.hips=hips;
   }
   static async load():Promise<LegacyCanonicalLegProjection>{
-    const [{installKevinC63Review},{loadStudioLocomotionLibrary}]=await Promise.all([
-      import("../studio/StudioKevinC63ReviewLibrary"),
+    const [{installDirectionalLocomotion},{loadStudioLocomotionLibrary}]=await Promise.all([
+      import("../studio/StudioDirectionalLocomotion"),
       import("../studio/StudioAnimationLibrary"),
     ]);
-    installKevinC63Review();
+    installDirectionalLocomotion();
     const graph=createAnatomyPreset({archetype:"human"});
     const left=graph.joints.find(j=>j.role==="hip_left")?.id;
     const right=graph.joints.find(j=>j.role==="hip_right")?.id;

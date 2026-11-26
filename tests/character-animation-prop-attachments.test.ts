@@ -64,7 +64,7 @@ describe("source-backed prop attachment profiles",()=>{
   it("validates the checked-in hash-pinned Kevin throwing profile",()=>{
     const graph=createAnatomyPreset({archetype:"human"});
     const committed=JSON.parse(readFileSync(new URL(
-      "../assets/animations/studio-v1/kevin/throwing/prop-attachments.v1.json",
+      "../assets/animations/library/props/prop-attachments.v1.json",
       import.meta.url,
     ),"utf8")) as PropAttachmentProfileV1;
     validatePropAttachmentProfile(committed,graph,

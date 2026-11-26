@@ -19,10 +19,10 @@ import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
-import {getC64ThrowingHandAssignment,getC64ThrowingPrimaryHand,
-  type C64ThrowingHandAssignment} from "./StudioThrowingHand";
+import {getThrowingHandAssignment,getThrowingPrimaryHand,
+  type ThrowingHandAssignment} from "./StudioThrowingHand";
 import {StudioPropAttachmentPreview,createThrowingSpearDiagnosticProxy} from "./StudioPropAttachmentPreview";
-import kevinThrowingAttachmentProfile from "../../../../assets/animations/studio-v1/kevin/throwing/prop-attachments.v1.json";
+import throwingAttachmentProfile from "../../../../assets/animations/library/props/prop-attachments.v1.json";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
   type ArcheryState} from "./StudioArchery";
 import {type BowProfile} from "./StudioBowGeometry";
@@ -31,14 +31,15 @@ import {StudioShieldPreview,isSwordShieldEquipment,shieldHand,type ShieldStance}
 import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
+import {assetIdFor} from "./StudioAnimationCatalog";
 import {STUDIO_ANIMATIONS,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
 import {canonicalBodyMask,createAnimationSampler,
   composeCanonicalPoseLayers,
   type CanonicalPoseLayerV1,type SampledJointV1,
   type AnimationSampler} from "@trilok/character-core";
-import {availablePrivateC64HoldingPresets,loadPrivateC64HoldingClip}
-  from "./StudioPrivateC64Reference";
+import {availableCombatHoldPresets,loadCombatHoldClip}
+  from "./StudioCombatClips";
 import {validatePropAttachmentProfile,type TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose} from "./StudioVisualRootPose";
@@ -256,9 +257,9 @@ export function createStudioViewport(
   let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|StudioPropAttachmentPreview|undefined;
   let shield:StudioShieldPreview|undefined;
   let throwingProp:StudioThrowHoldPreview|undefined;
-  let throwingHandAssignment:C64ThrowingHandAssignment|undefined;
-  let c64FallbackLastFrame=false;
-  let c64FallbackFrames=0;
+  let throwingHandAssignment:ThrowingHandAssignment|undefined;
+  let combatFallbackLastFrame=false;
+  let combatFallbackFrames=0;
   const reportGripFailure=(error?:unknown,
     attemptedRecipe:StudioRecipeV1=currentRecipe,
     result?:TwoHandIKResult|ArcheryPoseResult):void=>{
@@ -333,7 +334,7 @@ export function createStudioViewport(
     return upperMode==="authored"&&privateUpperSampler!==undefined&&
       (animationId==="human-idle"||animationId==="human-kevin-idle");
   }
-  function isKevinAuthoredThrowingClip():boolean {
+  function isAuthoredThrowingClip():boolean {
     return upperMode==="authored"&&privateUpperSampler!==undefined&&
       privateUpperClipId?.startsWith("throwing-")===true;
   }
@@ -349,7 +350,7 @@ export function createStudioViewport(
           privateUpperVisualRootPose)
         :compensateUpperBodyForBasePelvis(active.human.spike.graph,
           posePreview.animationFrames,samples,privateUpperVisualRootPose,
-          isKevinAuthoredThrowingClip()?1:visibleUpperWeight);
+          isAuthoredThrowingClip()?1:visibleUpperWeight);
     posePreview.applyAnimationSamples(poseSamples);
     lastFootGroundingShift=0;
     lastFootGroundingClamped=false;
@@ -372,8 +373,8 @@ export function createStudioViewport(
         }catch{posePreview.applyAnimationSamples(poseSamples);}
       }
     }
-    c64FallbackLastFrame=false;
-    if(isKevinAuthoredThrowingClip()){
+    combatFallbackLastFrame=false;
+    if(isAuthoredThrowingClip()){
       // The weapon is a read-only child of the animated wrist. Updating it
       // cannot write back to the wrist, palm, fingers, or authored clip.
       throwingProp?.update();
@@ -393,8 +394,8 @@ export function createStudioViewport(
       }else fallback=true;
     }
     if(!fallback)return;
-    c64FallbackLastFrame=true;
-    c64FallbackFrames++;
+    combatFallbackLastFrame=true;
+    combatFallbackFrames++;
     const arms=canonicalBodyMask(active.human.spike.graph,"both-arms");
     const corrected=composeCanonicalPoseLayers(active.human.spike.graph,
       poseSamples,[{mode:"override",priority:100,weight:1,joints:arms,
@@ -413,7 +414,7 @@ export function createStudioViewport(
         isStationaryAuthoredHold()?"full-body":"upper-body");
       let source=privateUpperSampler.sample(
         Math.max(0,Math.min(privateUpperDuration,privateUpperSeconds)));
-      if(upperClipTransition&&!isKevinAuthoredThrowingClip()){
+      if(upperClipTransition&&!isAuthoredThrowingClip()){
         const progress=Math.min(1,Math.max(0,
           (performance.now()-upperClipTransition.startedMs)/250));
         const eased=progress*progress*(3-2*progress);
@@ -423,9 +424,9 @@ export function createStudioViewport(
       }
       const rootId=graph.joints.find(j=>j.parentId===null)?.id;
       privateUpperVisualRootPose=rootId?source.find(j=>j.jointId===rootId):undefined;
-      layers.push({mode:"override",priority:10,weight:isKevinAuthoredThrowingClip()?1:visibleUpperWeight,
+      layers.push({mode:"override",priority:10,weight:isAuthoredThrowingClip()?1:visibleUpperWeight,
         joints:mask,pose:source.filter(p=>mask.includes(p.jointId))});
-      if(!isKevinAuthoredThrowingClip()&&equipment!=="none"&&capturedUpper.length){
+      if(!isAuthoredThrowingClip()&&equipment!=="none"&&capturedUpper.length){
         // The Kevin shoulder/elbow/forearm stays the primary authored source.
         // Contact-bearing wrist, palm and digits retain their C5 calibration.
         // A measurable failed multi-hand/bow contact invokes C5 whole-arm
@@ -506,13 +507,15 @@ export function createStudioViewport(
     if(!["equipment","off","authored"].includes(mode)&&equipment!=="none")
       throw new Error("Remove equipped weapon before choosing free-hand preparation");
     if(mode==="authored"&&!privateUpperSampler)
-      throw new Error("Select a bundled Kevin combat animation first");
+      throw new Error("Select a bundled combat animation first");
     const previous=upperMode;
     upperMode=mode;
     try{rebuildActiveAnimation();}
     catch(error){upperMode=previous;throw error;}
   }
-  function setPrivateUpperClip(id:string|null):void {
+  function setPrivateUpperClip(requested:string|null):void {
+    // Accept product IDs (throw.spear.ready) as well as baked asset IDs.
+    const id=requested===null?null:assetIdFor(requested);
     if(id===null){
       privateUpperClipId=null;privateUpperSampler=undefined;
       throwingHandAssignment=undefined;
@@ -523,8 +526,8 @@ export function createStudioViewport(
       if(equipment==="none")refreshSword();
       return;
     }
-    const preset=availablePrivateC64HoldingPresets.find(p=>p[0]===id);
-    if(!preset||!active)throw new Error("Bundled Kevin combat animation is unavailable");
+    const preset=availableCombatHoldPresets.find(p=>p[0]===id);
+    if(!preset||!active)throw new Error("Bundled combat animation is unavailable");
     if(privateUpperClipId===id&&privateUpperSampler){
       // Equipment changes can deliberately select the contact-safe C5 mode
       // without replacing the retained Kevin sampler. Restore the authored
@@ -540,9 +543,9 @@ export function createStudioViewport(
     }
     const previous=privateUpperSampler?.sample(Math.max(0,
       Math.min(privateUpperDuration,privateUpperSeconds)));
-    const clip=loadPrivateC64HoldingClip(id,active.human.spike.graph);
+    const clip=loadCombatHoldClip(id,active.human.spike.graph);
     const handAssignment=id.startsWith("throwing-")?
-      getC64ThrowingHandAssignment(id):undefined;
+      getThrowingHandAssignment(id):undefined;
     if(handAssignment?.kind==="two-handed")
       throw new Error("Two-handed throwing props require validated dual-socket calibration.");
     privateUpperClipId=id;
@@ -669,7 +672,7 @@ export function createStudioViewport(
         const kind=props[privateUpperClipId];
         if(kind){
           try{
-            const hand=throwingHandAssignment&&getC64ThrowingPrimaryHand(throwingHandAssignment);
+            const hand=throwingHandAssignment&&getThrowingPrimaryHand(throwingHandAssignment);
             if(!hand)throw new Error("Throwing prop clip has no validated primary hand assignment.");
             const next=new StudioThrowHoldPreview(active,kind,hand);
             scene.add(next.object);
@@ -706,10 +709,10 @@ export function createStudioViewport(
           primaryHand(equipment)!,solved);
         scene.add(next.object);sword=next;
       }else if(equipment==="throwing-right"){
-        validatePropAttachmentProfile(kevinThrowingAttachmentProfile,
-          active.human.spike.graph,kevinThrowingAttachmentProfile.targetRigSha256);
+        validatePropAttachmentProfile(throwingAttachmentProfile,
+          active.human.spike.graph,throwingAttachmentProfile.targetRigSha256);
         const next=new StudioPropAttachmentPreview(active,
-          kevinThrowingAttachmentProfile,
+          throwingAttachmentProfile,
           "kevin-throw-spear-right",createThrowingSpearDiagnosticProxy(),
           {disposePropObject:true});
         sword=next;
@@ -942,9 +945,9 @@ export function createStudioViewport(
   // Developer opt-in only: deterministic source-time snapshots from the REAL
   // MakeHuman skinned C1 scene. No extra mixer/skeleton or gameplay authority.
   // Hand-to-prop distances below are joint-origin PROXIES, not skin contact.
-  const c64ForensicsEnabled=new URLSearchParams(location.search).has("c64-forensics");
-  const c64Forensics=(event:Event):void=>{
-    if(!c64ForensicsEnabled||!active||!posePreview||!animation||!privateUpperSampler)return;
+  const poseForensicsEnabled=new URLSearchParams(location.search).has("pose-forensics");
+  const poseForensics=(event:Event):void=>{
+    if(!poseForensicsEnabled||!active||!posePreview||!animation||!privateUpperSampler)return;
     const requested=(event as CustomEvent<{seconds?:number}>).detail?.seconds;
     if(requested!==undefined){
       if(!Number.isFinite(requested)||requested<0||requested>privateUpperDuration)
@@ -993,8 +996,8 @@ export function createStudioViewport(
       sourcePelvisOffsetMeters:privateUpperVisualRootPose?.translation??[0,0,0],
       footGroundingShiftMeters:lastFootGroundingShift,
       footGroundingClamped:lastFootGroundingClamped,
-      landmarks,orientations,c5WholeArmFallback:c64FallbackLastFrame,
-      c5WholeArmFallbackCount:c64FallbackFrames,
+      landmarks,orientations,c5WholeArmFallback:combatFallbackLastFrame,
+      c5WholeArmFallbackCount:combatFallbackFrames,
       throwingHandAssignment:throwingHandAssignment??null,
       throwingProp:throwingProp?{
         hand:throwingProp.hand,
@@ -1019,10 +1022,10 @@ export function createStudioViewport(
           .dot(new THREE.Vector3(0,1,0).applyQuaternion(
             spike.character.root.getWorldQuaternion(new THREE.Quaternion()))):null,
     };
-    window.dispatchEvent(new CustomEvent("trilok:studio:c64-forensic-result",{detail:details}));
+    window.dispatchEvent(new CustomEvent("trilok:studio:pose-forensic-result",{detail:details}));
   };
-  if(c64ForensicsEnabled)
-    window.addEventListener("trilok:studio:c64-forensic-capture",c64Forensics);
+  if(poseForensicsEnabled)
+    window.addEventListener("trilok:studio:pose-forensic-capture",poseForensics);
   const visibilityChanged=():void=>{
     performanceMonitor.setSuspended(document.hidden);
     if(document.hidden){
@@ -1563,8 +1566,8 @@ export function createStudioViewport(
     resize?.disconnect();
     document.removeEventListener("visibilitychange",visibilityChanged);
     window.removeEventListener("trilok:studio:request-metrics",requestMetrics);
-    if(c64ForensicsEnabled)
-      window.removeEventListener("trilok:studio:c64-forensic-capture",c64Forensics);
+    if(poseForensicsEnabled)
+      window.removeEventListener("trilok:studio:pose-forensic-capture",poseForensics);
     controls?.dispose();
     clearTap();pointers.clear();
     disposeInspection();

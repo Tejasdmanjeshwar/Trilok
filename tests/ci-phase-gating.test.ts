@@ -68,7 +68,7 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).toContain("node scripts/bake-c64-kevin.mjs");
         expect(source).toContain("pnpm typecheck");
         expect(source).toContain("pnpm exec playwright install --with-deps chromium");
-        expect(source).toContain("pnpm exec playwright test e2e/studio-c64-forensics.spec.ts");
+        expect(source).toContain("pnpm exec playwright test e2e/studio-pose-forensics.spec.ts");
         expect(source).toContain("actions/upload-artifact@v4");
         expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
         continue;
@@ -81,13 +81,13 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).toMatch(/^  pull_request:/m);
         expect(source).toContain("inputs.full_matrix");
         expect(source).toContain("[chromium-full]");
-        expect(source).toContain("C64_FORENSICS_TARGETS=e2e/chromium-targets.json");
-        expect(source).toContain("e2e/studio-c64-forensics.spec.ts");
+        expect(source).toContain("POSE_FORENSICS_TARGETS=e2e/chromium-targets.json");
+        expect(source).toContain("e2e/studio-pose-forensics.spec.ts");
         expect(source).toContain("actions/upload-artifact@v4");
-        expect(source).toContain("test-results/studio-c64-forensics/**/*.jpg");
-        const browserSpec=readFileSync(join(dir,"../../e2e/studio-c64-forensics.spec.ts"),"utf8");
+        expect(source).toContain("test-results/studio-pose-forensics/**/*.jpg");
+        const browserSpec=readFileSync(join(dir,"../../e2e/studio-pose-forensics.spec.ts"),"utf8");
         expect(browserSpec).toContain('type:"jpeg", quality:76');
-        expect(browserSpec).toContain("C64_FORENSICS_TARGETS");
+        expect(browserSpec).toContain("POSE_FORENSICS_TARGETS");
         const targets=JSON.parse(readFileSync(join(dir,"../../e2e/chromium-targets.json"),"utf8"));
         expect(targets.clips.length).toBeGreaterThan(0);
         // Evidence is force-pushed as one replaced latest/ folder, never merged.
@@ -104,7 +104,7 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).toMatch(/workflow_dispatch:/);
         expect(source).not.toMatch(/^  pull_request:/m);
         expect(source).not.toMatch(/^  push:/m);
-        expect(source).toContain("e2e/studio-c64-forensics.spec.ts");
+        expect(source).toContain("e2e/studio-pose-forensics.spec.ts");
         expect(source).toContain("actions/upload-artifact@v4");
         expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
         continue;
