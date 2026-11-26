@@ -31,6 +31,14 @@ export function retargetAttachmentGeometryRotation(
   return sourceToTarget.clone().normalize()
     .multiply(sourcePropLocalRotation).normalize();
 }
+/** Ratio placing Kevin's grip point at the same fraction of this hand. */
+export function throwingGripScale(targetWristToKnuckleMeters:number,
+  sourceWristToKnuckleMeters:number):number{
+  const scale=targetWristToKnuckleMeters/sourceWristToKnuckleMeters;
+  if(!Number.isFinite(scale)||scale<.5||scale>1.5)
+    throw new Error("Unsupported throwing hand proportions");
+  return scale;
+}
 /** Compose the source-calibrated helper under the animated wrist.
  * This is the sole world transform for a Kevin-authored throwing prop. */
 export function composeWristAttachmentWorldMatrix(
@@ -138,10 +146,14 @@ export class StudioThrowHoldPreview {
       ));
     const targetHelperRotation=retargetAttachmentLocalRotation(
       sourceToTarget,helperRotation);
-    // The source helper is already expressed in meters. Preserve prop scale
-    // across body presets; adapt finger pose against the actual mesh instead.
+    // The prop mesh keeps its real size, but the grip POINT is anatomical:
+    // Kevin's B-handProp offset is scaled by this hand's wrist-to-middle-
+    // knuckle length so it stays inside the fist (an unscaled 11.4 cm lands
+    // past a 10.9 cm Trilok hand's knuckles).
     const helperPosition=new THREE.Vector3(...source.translationMeters)
-      .applyQuaternion(sourceToTarget);
+      .applyQuaternion(sourceToTarget)
+      .multiplyScalar(throwingGripScale(position("wrist_"+hand).distanceTo(
+        position("finger_middle_0")),source.sourceWristToMiddleKnuckleMeters));
     const wristId=graph.joints.find(j=>j.role==="wrist_"+hand)?.id;
     const wrist=wristId&&spike.bones.get(wristId);
     if(!wrist)throw Error("Missing retargeted wrist for source prop helper");

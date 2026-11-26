@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {canonicalBodyMask,createAnatomyPreset,
   type SampledJointV1} from "../packages/character-core/src/index";
 import {KEVIN_PROP_MESH_TO_HAND_PROP} from "../apps/web/src/studio/StudioKevinPropMeshes";
-import {composeWristAttachmentWorldMatrix,retargetAttachmentGeometryRotation,
+import {composeWristAttachmentWorldMatrix,retargetAttachmentGeometryRotation,throwingGripScale,
   retargetAttachmentLocalRotation} from
   "../apps/web/src/studio/StudioThrowHoldPreview";
 import {C64_THROWING_SOURCE_ATTACHMENT,C64_THROWING_PROP_REFERENCE,getC64ThrowingContactHands,
@@ -172,6 +172,17 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     const targetPalmWidth=sourcePalmWidth.clone().applyQuaternion(sourceToTarget).normalize();
     const targetAxisError=Math.acos(Math.min(1,Math.abs(actual.dot(targetPalmWidth))));
     expect(targetAxisError).toBeLessThan(THREE.MathUtils.degToRad(5));
+  });
+  it("places the grip point at the same fraction of a smaller hand",()=>{
+    const source=C64_THROWING_SOURCE_ATTACHMENT;
+    expect(source.sourceWristToMiddleKnuckleMeters).toBeCloseTo(.14641,5);
+    const along=Math.hypot(...source.translationMeters);
+    // Kevin's grip point is ~81% of his wrist-to-knuckle length (11.9/14.6 cm).
+    expect(along/source.sourceWristToMiddleKnuckleMeters).toBeCloseTo(.814,2);
+    const scale=throwingGripScale(.109,source.sourceWristToMiddleKnuckleMeters);
+    expect(scale).toBeCloseTo(.7445,3);
+    expect(along*scale/.109).toBeCloseTo(along/source.sourceWristToMiddleKnuckleMeters,10);
+    expect(()=>throwingGripScale(.03,source.sourceWristToMiddleKnuckleMeters)).toThrow();
   });
   it("retains the original FBX helper transform and its exact source provenance",()=>{
     expect(C64_THROWING_SOURCE_ATTACHMENT.sourceNode).toBe("B-handProp.R");

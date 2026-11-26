@@ -52,6 +52,10 @@ export const C64_THROWING_SOURCE_ATTACHMENT = Object.freeze({
     -0.98771262, -0.15626210, -0.00243481,
   ] as const),
   rotationOrder: "ZYX" as const,
+  /** Kevin B-hand.R to B-middleFinger01.R (wrist to middle knuckle), from
+   * the Throwing pack hold FBXs. B-handProp sits at 78% of this length,
+   * 3.3 cm toward the palm: inside the closed fist. */
+  sourceWristToMiddleKnuckleMeters: 0.14641075,
   sourceHandRestWorldQuaternion: Object.freeze([
     0.5305140760669629, -0.46919185268552277,
     0.48693426895730874, 0.5111837616585204,

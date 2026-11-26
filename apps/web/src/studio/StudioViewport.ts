@@ -327,6 +327,7 @@ export function createStudioViewport(
   /** Base clips with no travel: an authored Kevin hold owns the whole body
    * (legs and stance included) instead of riding on the idle legs. */
   let lastFootGroundingShift=0;
+  let lastFootGroundingClamped=false;
   function isStationaryAuthoredHold():boolean {
     return upperMode==="authored"&&privateUpperSampler!==undefined&&
       (animationId==="human-idle"||animationId==="human-kevin-idle");
@@ -345,14 +346,22 @@ export function createStudioViewport(
       :samples;
     posePreview.applyAnimationSamples(poseSamples);
     lastFootGroundingShift=0;
+    lastFootGroundingClamped=false;
     if(isStationaryAuthoredHold()){
       // Kevin's legs bend into the stance; keep the lowest foot on the floor.
-      // Bounded by the canonical visual-root limit; never fail the frame.
-      const shift=Math.max(-.2,Math.min(.2,footGroundingShiftMeters(active.human.spike)));
+      // Use whatever room the canonical 0.25 m visual-root bound leaves after
+      // Kevin's own pelvis offset, and report when that bound limits it.
+      const graph=active.human.spike.graph;
+      const rootId=graph.joints.find(j=>j.parentId===null)?.id;
+      const baseY=poseSamples.find(j=>j.jointId===rootId)?.translation?.[1]??0;
+      const wanted=footGroundingShiftMeters(active.human.spike);
+      const limit=.2499;
+      const shift=Math.max(baseY-limit,Math.min(baseY+limit,wanted));
+      lastFootGroundingClamped=Math.abs(shift-wanted)>1e-4;
       if(Math.abs(shift)>1e-4){
         try{
           posePreview.applyAnimationSamples(withStudioVisualRootOffset(
-            active.human.spike.graph,poseSamples,[0,-shift,0]));
+            graph,poseSamples,[0,-shift,0]));
           lastFootGroundingShift=shift;
         }catch{posePreview.applyAnimationSamples(poseSamples);}
       }
@@ -980,6 +989,7 @@ export function createStudioViewport(
       actorRootScale:spike.character.root.getWorldScale(new THREE.Vector3()).toArray(),
       sourcePelvisOffsetMeters:privateUpperVisualRootPose?.translation??[0,0,0],
       footGroundingShiftMeters:lastFootGroundingShift,
+      footGroundingClamped:lastFootGroundingClamped,
       landmarks,orientations,c5WholeArmFallback:c64FallbackLastFrame,
       c5WholeArmFallbackCount:c64FallbackFrames,
       throwingHandAssignment:throwingHandAssignment??null,

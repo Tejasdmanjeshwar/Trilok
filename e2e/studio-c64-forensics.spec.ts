@@ -15,6 +15,7 @@ type Snapshot={
   actorRootScale:number[];
   sourcePelvisOffsetMeters:number[];
   footGroundingShiftMeters?:number;
+  footGroundingClamped?:boolean;
   c5WholeArmFallback:boolean;c5WholeArmFallbackCount:number;
   throwingProp:null|{
     hand:"left"|"right";attachmentOffsetMeters:number;
@@ -222,6 +223,8 @@ for(const morph of morphologies){
               if(observation.c5WholeArmFallback)
                 issues.push("C5 whole-arm fallback modified Kevin's throwing pose");
             }
+            if(observation.footGroundingClamped)
+              issues.push("t="+fraction+" foot grounding limited by the 0.25 m visual-root bound");
             if(observation.actorRootPosition.some((value,i)=>
               Math.abs(value-first.actorRootPosition[i]!)>1e-4))
               issues.push("t="+fraction+" actor-root drift exceeds locked 0.1mm");
