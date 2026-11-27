@@ -340,7 +340,6 @@ h1{font-size:19px;letter-spacing:-.035em;margin:0;line-height:1.2}
 .studio-animation-panel button { min-height:42px; }
 .studio-animation-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
 .studio-animation-panel .studio-switch { margin-block:12px; }
-#studio-animation-static { width:100%; }
 
 /* Opt-in local timing diagnostics: visible to the owner, never uploaded. */
 .studio-generator-diagnostics{border-top:1px solid #42515c;padding-top:12px;
@@ -383,6 +382,7 @@ h1{font-size:19px;letter-spacing:-.035em;margin:0;line-height:1.2}
 .studio-transport button:disabled{opacity:.45}
 .studio-transport input[type=range]{flex:1 1 140px;min-width:110px;accent-color:#e1bf81}
 .studio-transport output{min-width:86px;font-variant-numeric:tabular-nums}
+.studio-transport button{flex:0 0 auto;white-space:nowrap}
 .studio-transport .studio-switch{min-height:38px;gap:6px}
 .studio-stage:has(.studio-transport:not([hidden])) .studio-stage-bottom{margin-bottom:var(--studio-transport-height);background:none;border-top:0;justify-content:flex-end}
 .studio-stage:has(.studio-transport:not([hidden])) .studio-hint{display:none}

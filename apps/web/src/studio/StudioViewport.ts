@@ -42,7 +42,7 @@ import {availableCombatHoldPresets,loadCombatHoldClip}
   from "./StudioCombatClips";
 import {validatePropAttachmentProfile,type TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
-import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose} from "./StudioVisualRootPose";
+import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose,STUDIO_VISUAL_ROOT_BOUND_METERS} from "./StudioVisualRootPose";
 import {footGroundingShiftMeters} from "./StudioFootGrounding";
 import {compensateUpperBodyForBasePelvis} from "./StudioUpperBodyPelvisCompensation";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
@@ -359,13 +359,13 @@ export function createStudioViewport(
     lastFootGroundingClamped=false;
     if(isStationaryAuthoredHold()){
       // Kevin's legs bend into the stance; keep the lowest foot on the floor.
-      // Use whatever room the canonical 0.25 m visual-root bound leaves after
+      // Use whatever room the canonical visual-root bound leaves after
       // Kevin's own pelvis offset, and report when that bound limits it.
       const graph=active.human.spike.graph;
       const rootId=graph.joints.find(j=>j.parentId===null)?.id;
       const baseY=poseSamples.find(j=>j.jointId===rootId)?.translation?.[1]??0;
       const wanted=footGroundingShiftMeters(active.human.spike);
-      const limit=.2499;
+      const limit=STUDIO_VISUAL_ROOT_BOUND_METERS-1e-4;
       const shift=Math.max(baseY-limit,Math.min(baseY+limit,wanted));
       lastFootGroundingClamped=Math.abs(shift-wanted)>1e-4;
       if(Math.abs(shift)>1e-4){
@@ -1335,6 +1335,10 @@ export function createStudioViewport(
       orthographic.right=half*width/height;
       orthographic.updateProjectionMatrix();
     }
+    // setSize clears the WebGL drawing buffer. ResizeObserver runs after this
+    // frame's draw(), so without an immediate redraw the browser composites an
+    // empty canvas for one frame (seen when the playback bar shows or hides).
+    if(element.clientWidth>0&&element.clientHeight>0)renderer.render(scene,camera);
   }
   function onLost(event:Event):void {
     event.preventDefault();

@@ -1,5 +1,6 @@
 import {test,expect,type Page} from "@playwright/test";
 import {mkdirSync} from "node:fs";
+import {renderedScreenshot} from "./rendered-canvas";
 
 /** Pose workspace layout: modes, layer stack, chips, direction pad, stance
  * transition tester and the transport bar under the preview. Screenshots go
@@ -7,7 +8,7 @@ import {mkdirSync} from "node:fs";
 const output="test-results/studio-pose-forensics";
 async function shot(page:Page,name:string):Promise<void>{
   mkdirSync(output,{recursive:true});
-  await page.screenshot({path:`${output}/ui-${name}.jpg`,type:"jpeg",quality:80});
+  await renderedScreenshot(page,`${output}/ui-${name}.jpg`,{quality:80});
 }
 
 test("pose workspace modes, chips, pad and A→B transition",async({page})=>{
@@ -34,6 +35,12 @@ test("pose workspace modes, chips, pad and A→B transition",async({page})=>{
     const bar=await transport.boundingBox();
     return !!canvas&&!!bar&&canvas.y+canvas.height<=bar.y+1;
   }).toBe(true);
+  // Desktop transport is one row: Static sits beside Play (it used to wrap
+  // onto its own full-width row).
+  const play=await page.locator("#studio-animation-play").boundingBox();
+  const still=await page.locator("#studio-animation-static").boundingBox();
+  if((page.viewportSize()?.width??0)>=900)
+    expect(play&&still&&Math.abs(play.y-still.y)<4,"Static wraps below Play").toBe(true);
   await shot(page,"01-animate");
 
   // Direction pad drives the movement mixer.
@@ -55,6 +62,8 @@ test("pose workspace modes, chips, pad and A→B transition",async({page})=>{
   await stance.selectOption("throwing-spear-hold");
   await expect(page.locator("#studio-upper-mode")).toHaveValue("authored");
   await expect(page.locator("#studio-animation-select")).toHaveValue("locomotion-preview");
+  // The preview header names what is playing, not the old static pose.
+  await expect(page.locator("#studio-scene-label")).toHaveText("Human · Spear · ready to throw");
   await shot(page,"02-throw-chip-spear");
 
   // Pose mode hides playback and the base motion card.

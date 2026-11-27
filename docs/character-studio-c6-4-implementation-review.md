@@ -1182,3 +1182,18 @@ attachment calibration and thumb/hand landmark verification.
 ## Pose workspace redesign — 2026-11-27
 
 Pose / Animate / Transition modes, a numbered layer stack (Base, Stance, Prop, Face), category chips, a direction pad, a stance A → B tester with adjustable hold and blend (viewport `setStanceTransitionSeconds`, default 0.25 s), a transport bar under the preview and a collapsed developer drawer. All existing control IDs are kept, so earlier e2e specs still apply; `e2e/studio-pose-workspace.spec.ts` covers the new behaviour and runs in the quick Chromium check. Details: [glossary](animation-glossary.md#studio-pose-workspace).
+
+## Closing batch — 2026-11-28
+
+Audited on `7a2c438` using the targeted Chromium evidence (run 45893985188) and the last full run (6cd241d).
+
+- **Empty preview frames.** 49 of 72 targeted images were byte-identical empty stages, yet the run passed. Cause: switching the Studio section shows or hides the playback bar, which changes `--studio-transport-height` and resizes the canvas. `renderer.setSize` clears the WebGL buffer, and ResizeObserver runs after that frame's draw, so one empty frame is composited (a real one-frame flash for users too). The spear captures were always fine because their zoom step waits 350 ms. Fix: `measure()` redraws immediately after resizing. Guard: `e2e/rendered-canvas.ts` makes every evidence screenshot fail on an empty stage (see the CI policy).
+- **Tall-body pelvis bound.** The last full run failed only `melee / tall` and `throwing / tall`: foot grounding was limited by the 0.25 m visual-root bound. Owner decision: raise it to 0.35 m. One constant, `STUDIO_VISUAL_ROOT_BOUND_METERS`, now drives both the hard check and the grounding limit.
+- **Flat bow in the drawn-bow hold.** Selecting "Bow · full draw hold" left the procedural bow stage at `rest`, so the hanging-bow socket frame (and no arrow) was attached to Kevin's aiming hand, and the nock-gap check never ran. Bow clips now set their stage (`COMBAT_ARCHERY_STATE`: idles at rest, shot hold at full draw). If Kevin's draw hand misses the nock by more than 8 mm, the existing per-frame C5 whole-arm fallback still applies; the forensics metrics record how often.
+- **Preview header** now names the stance clip, base motion or static pose instead of staying on "Neutral pose".
+- **Transport bar.** A leftover `#studio-animation-static {width:100%}` rule from the old side panel pushed Static onto its own row. Removed; transport buttons no longer stretch.
+- **Shoulder notch.** Kept as a known limitation: the 6 cm cap fill has plateaued, and a full fix needs skin-weight or skinning-method work after C6.4.
+- **Cleanup record.** The phase-closeout policy requires a cleanup record for C6 as a whole, not per sub-phase. The 2026-11-27 cleanup above covers C6.4; the C6 record is due before C6 Phase Acceptance.
+
+**Pending:** a clean `[chromium-full]` run with visual review, the Netlify preview and owner approval before merging PR #147.
+

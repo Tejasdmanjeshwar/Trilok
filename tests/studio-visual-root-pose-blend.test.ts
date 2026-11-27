@@ -57,9 +57,11 @@ describe("Studio visual-root offset composition",()=>{
     });
   });
   it("rejects a composed offset outside the canonical visual bound",()=>{
-    const pose:SampledJointV1[]=[{jointId:root,translation:[0,.2,0]}];
+    const pose:SampledJointV1[]=[{jointId:root,translation:[0,.3,0]}];
     expect(()=>withStudioVisualRootOffset(graph,pose,[0,.06,0]))
-      .toThrow(/0.25m bound/);
+      .toThrow(/0.35m bound/);
+    // 0.25-0.35 m is now allowed so tall bodies can ground deep stances.
+    expect(()=>withStudioVisualRootOffset(graph,pose,[0,.04,0])).not.toThrow();
   });
 });
 

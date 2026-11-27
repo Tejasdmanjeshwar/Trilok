@@ -34,6 +34,11 @@ export function blendStudioVisualRootPose(
 }
 
 
+/** Largest presentation-only pelvis offset per axis, in metres. Raised from
+ * 0.25 m so tall bodies can ground Kevin-depth stances (owner decision,
+ * 2026-11-28); still tight enough to flag a runaway root. */
+export const STUDIO_VISUAL_ROOT_BOUND_METERS=.35;
+
 /** Compose the authored source pelvis offset after canonical layer blending.
  * Root translation is forbidden inside upper-body pose layers; this applies it
  * only to the preview FK root while keeping the actor/world root untouched.
@@ -52,8 +57,9 @@ export function withStudioVisualRootOffset(
   const translation:[number,number,number]=[
     base[0]+offset[0],base[1]+offset[1],base[2]+offset[2],
   ];
-  if(translation.some(value=>Math.abs(value)>.25))
-    throw new Error("Studio visual-root offset exceeds canonical 0.25m bound");
+  if(translation.some(value=>Math.abs(value)>STUDIO_VISUAL_ROOT_BOUND_METERS))
+    throw new Error("Studio visual-root offset exceeds canonical "+
+      STUDIO_VISUAL_ROOT_BOUND_METERS+"m bound");
   if(!translation.some(value=>Math.abs(value)>1e-12))return pose;
   if(current)return pose.map(j=>j.jointId===root?{...j,translation}:j);
   return [...pose,{jointId:root,translation}];

@@ -44,6 +44,15 @@ export const COMBAT_DEFAULT_EQUIPMENT_CLIPS:Readonly<Record<string,string>>=Obje
   "staff-right":"melee-combat-idle-polearm",
   "bow-right":"archer-bow-idle-01",
 });
+/** The C5 bow frame (socket offset, string and arrow) must match the stage of
+ * the authored bow clip. Leaving the C5 bow at "rest" while Kevin raises the
+ * bow arm to full draw attached the hanging-bow frame to an aiming hand, so the
+ * bow lay flat with no arrow. Bow clips not listed here hold the bow at rest. */
+export const COMBAT_ARCHERY_STATE:Readonly<Record<string,"rest"|"aim">>=Object.freeze({
+  "archer-bow-idle-01":"rest",
+  "archer-bow-idle-02":"rest",
+  "archer-bow-shot-hold":"aim",
+});
 export function preferredCombatHoldPreset(equipment:string):
   (typeof COMBAT_HOLD_PRESETS)[number]|undefined {
   const id=COMBAT_DEFAULT_EQUIPMENT_CLIPS[equipment];

@@ -1,6 +1,7 @@
 import {test,expect,type Page} from "@playwright/test";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {renderedScreenshot} from "./rendered-canvas";
 
 /** Bounded source-SHA forensic cases. Every clip writes evidence BEFORE any
  * subsequent clip is attempted. Viewport screenshots do not wait for an
@@ -98,10 +99,14 @@ async function zoomOutForLongProp(page:Page):Promise<void>{
   await page.mouse.wheel(0,1200);
   await page.waitForTimeout(350);
 }
-async function screenshot(page:Page,path:string):Promise<void>{
-  // page.screenshot avoids Playwright's element stability wait, which can
-  // hang indefinitely on the animated WebGL canvas.
-  await page.screenshot({path, type:"jpeg", quality:76, animations:"disabled", timeout:12_000});
+/** Evidence screenshot that fails when the preview is empty (a cleared
+ * WebGL buffer once passed 49 of 72 captures without any error). */
+async function screenshot(page:Page,path:string,issues?:string[]):Promise<void>{
+  try{await renderedScreenshot(page,path);}
+  catch(error){
+    if(!issues)throw error;
+    issues.push(String(error instanceof Error?error.message:error));
+  }
 }
 function persist(name:string,data:unknown):void{
   mkdirSync(output,{recursive:true});
@@ -224,7 +229,7 @@ for(const morph of morphologies){
                 issues.push("C5 whole-arm fallback modified Kevin's throwing pose");
             }
             if(observation.footGroundingClamped)
-              issues.push("t="+fraction+" foot grounding limited by the 0.25 m visual-root bound");
+              issues.push("t="+fraction+" foot grounding limited by the 0.35 m visual-root bound");
             if(observation.actorRootPosition.some((value,i)=>
               Math.abs(value-first.actorRootPosition[i]!)>1e-4))
               issues.push("t="+fraction+" actor-root drift exceeds locked 0.1mm");
@@ -254,7 +259,7 @@ for(const morph of morphologies){
                 await view(page,angle);
                 if(clip==="throwing-spear-hold")
                   await zoomOutForLongProp(page);
-                await screenshot(page,join(output,morph+"--"+clip+"--"+fraction+"--"+angle+".jpg"));
+                await screenshot(page,join(output,morph+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);
               }
             }
           }
@@ -331,7 +336,7 @@ test("C6.4 default live clip transitions preserve finite authored pose",async({p
         testedSha:testedSha,rows,issues});
       if(elapsedMs===170){
         await view(page,"three-quarter");
-        await screenshot(page,join(output,"transition--"+from+"--"+to+".jpg"));
+        await screenshot(page,join(output,"transition--"+from+"--"+to+".jpg"),issues);
       }
     }
   }

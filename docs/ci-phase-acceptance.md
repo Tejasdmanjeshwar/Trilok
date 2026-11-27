@@ -41,6 +41,14 @@ replaced on every run. Put `[chromium-full]` in the PR head **commit subject** (
 the body), or dispatch it manually with "full matrix", to run the full forensics matrix instead. This is review evidence,
 not phase acceptance.
 
+**Blank-capture guard (2026-11-28).** Every forensics and pose-workspace
+screenshot goes through `e2e/rendered-canvas.ts`: it waits two animation
+frames, decodes a PNG of the canvas box in the page and requires at least
+0.5% lit pixels. If it fails once more after 400 ms, the image is still written
+and the clip records a "blank Studio preview" issue, so the run fails. Before
+this guard, 49 of 72 targeted images on `7a2c438` were empty while the run
+reported no failures.
+
 ## Mandatory major-phase cleanup before acceptance
 
 Starting with C6, `Phase Acceptance` requires a committed, phase-specific

@@ -2,7 +2,7 @@ import {getBuildIdentity} from "../build-info";
 import {STUDIO_ANIMATIONS,
   SHOW_ALL_DIRECTIONAL_CLIPS} from "./StudioAnimationLibrary";
 import type {StudioAnimationState} from "./StudioViewport";
-import {availableCombatHoldPresets,preferredCombatHoldPreset} from "./StudioCombatClips";
+import {availableCombatHoldPresets,preferredCombatHoldPreset,COMBAT_ARCHERY_STATE} from "./StudioCombatClips";
 import {availableStudioModules} from "./StudioAppearance";
 import "./studio.css";
 import {installPoseWorkspace} from "./StudioPoseWorkspace";
@@ -55,7 +55,7 @@ host.innerHTML=String.raw`
     </nav>
     <section class="studio-stage" aria-label="Character preview">
       <div class="studio-stage-top">
-        <div><span class="studio-indicator" aria-hidden="true"></span> <span id="studio-scene-label">Human · Neutral pose</span></div>
+        <div><span class="studio-indicator" aria-hidden="true"></span> <span id="studio-scene-label">Human · Relaxed</span></div>
         <div class="studio-stage-meta">
           <span class="studio-stage-note">CHARACTER PREVIEW</span>
           <a class="studio-build-revision" href="/build-info.json" target="_blank"
@@ -479,6 +479,13 @@ if(privateUpperSelect){
             swordSelect.dispatchEvent(new Event("change"));
           }
         }finally{selectingAuthoredEquipment=false;}
+        // Match the bow frame to the clip's stage before the clip is layered.
+        const bowStage=COMBAT_ARCHERY_STATE[selected[0]];
+        const stageSelect=document.querySelector<HTMLSelectElement>("#studio-archery-state");
+        if(bowStage&&stageSelect&&stageSelect.value!==bowStage){
+          stageSelect.value=bowStage;
+          viewport.setArcheryState(bowStage);
+        }
         // A static pose has no animation clock. Start the bundled idle
         // source immediately so the Kevin upper-body clip is visible without
         // importing files, selecting a second animation or loading a new rig.
@@ -491,9 +498,11 @@ if(privateUpperSelect){
         viewport.setPrivateUpperClip(null);
         upperMode.value="equipment";
       }
+      updateSceneLabel();
     }catch(error){
       console.error("Combat animation unavailable",error);
       privateUpperSelect.value="";
+      updateSceneLabel();
     }
   });
 }
@@ -518,6 +527,21 @@ const animationClock=element<HTMLOutputElement>("#studio-animation-clock");
 const animationSpeed=element<HTMLSelectElement>("#studio-animation-speed");
 const animationLoop=element<HTMLInputElement>("#studio-animation-loop");
 for(const clip of STUDIO_ANIMATIONS)animationSelect.add(new Option(clip.label,clip.id));
+/** One header label for the visible preview: the stance clip when one is
+ * layered, otherwise the moving base, otherwise the static pose. It looks
+ * controls up lazily because the viewport can report state during setup. */
+function updateSceneLabel():void {
+  const label=document.querySelector<HTMLElement>("#studio-scene-label");
+  if(!label)return;
+  const picked=(id:string):string=>{
+    const select=document.querySelector<HTMLSelectElement>(id);
+    return select&&select.value?select.selectedOptions[0]?.textContent?.trim()??"":"";
+  };
+  const pose=document.querySelector<HTMLSelectElement>("#studio-pose-select")?.value;
+  const text=picked("#studio-private-upper-clip")||picked("#studio-animation-select")||
+    (pose&&Object.hasOwn(STUDIO_POSES,pose)?STUDIO_POSES[pose as StudioPose]:STUDIO_POSES.neutral);
+  label.textContent="Human · "+text;
+}
 function syncAnimation(state:StudioAnimationState|undefined):void {
   const active=!!state;
   animationSelect.value=state?.clipId??"";
@@ -533,6 +557,10 @@ function syncAnimation(state:StudioAnimationState|undefined):void {
   if(state){
     animationSpeed.value=String(state.speed);
     animationLoop.checked=state.loop;
+  }
+  if(animationSelect.dataset.labelled!==animationSelect.value){
+    animationSelect.dataset.labelled=animationSelect.value;
+    updateSceneLabel();
   }
 }
 animationSelect.addEventListener("change",async()=>{
@@ -666,7 +694,7 @@ poseSelect.addEventListener("change",()=>{
   const id=poseSelect.value as StudioPose;
   if(!Object.hasOwn(STUDIO_POSES,id))return;
   viewport.setPose(id);
-  element("#studio-scene-label").textContent="Human · "+STUDIO_POSES[id];
+  updateSceneLabel();
 });
 expressionSelect.addEventListener("change",()=>{
   const id=expressionSelect.value as StudioExpression;
