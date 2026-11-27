@@ -86,7 +86,10 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).toContain("actions/upload-artifact@v4");
         expect(source).toContain("test-results/studio-pose-forensics/**/*.jpg");
         const browserSpec=readFileSync(join(dir,"../../e2e/studio-pose-forensics.spec.ts"),"utf8");
-        expect(browserSpec).toContain('type:"jpeg", quality:76');
+        // Compressed JPEG evidence, taken through the blank-stage guard.
+        expect(browserSpec).toContain("renderedScreenshot");
+        const guard=readFileSync(join(dir,"../../e2e/rendered-canvas.ts"),"utf8");
+        expect(guard).toContain('type:"jpeg",quality:options.quality??76');
         expect(browserSpec).toContain("POSE_FORENSICS_TARGETS");
         const targets=JSON.parse(readFileSync(join(dir,"../../e2e/chromium-targets.json"),"utf8"));
         expect(targets.clips.length).toBeGreaterThan(0);
