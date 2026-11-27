@@ -37,10 +37,18 @@ test("pose workspace modes, chips, pad and A→B transition",async({page})=>{
   }).toBe(true);
   // Desktop transport is one row: Static sits beside Play (it used to wrap
   // onto its own full-width row).
-  const play=await page.locator("#studio-animation-play").boundingBox();
-  const still=await page.locator("#studio-animation-static").boundingBox();
-  if((page.viewportSize()?.width??0)>=900)
-    expect(play&&still&&Math.abs(play.y-still.y)<4,"Static wraps below Play").toBe(true);
+  // Checked at the 1100 px evidence width too, where the preview is narrowest.
+  if((page.viewportSize()?.width??0)>=900){
+    const before=page.viewportSize()!;
+    for(const width of [before.width,1100]){
+      await page.setViewportSize({width,height:before.height});
+      await page.waitForTimeout(150);
+      const play=await page.locator("#studio-animation-play").boundingBox();
+      const still=await page.locator("#studio-animation-static").boundingBox();
+      expect(play&&still&&Math.abs(play.y-still.y)<4,"Static wraps below Play at "+width+"px").toBe(true);
+    }
+    await page.setViewportSize(before);
+  }
   await shot(page,"01-animate");
 
   // Direction pad drives the movement mixer.

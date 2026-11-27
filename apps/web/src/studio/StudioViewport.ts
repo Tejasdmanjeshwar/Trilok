@@ -355,6 +355,9 @@ export function createStudioViewport(
           posePreview.animationFrames,samples,privateUpperVisualRootPose,
           isAuthoredThrowingClip()?1:visibleUpperWeight);
     posePreview.applyAnimationSamples(poseSamples);
+    // The pose actually shown after foot grounding. A C5 fallback below must
+    // start from this, or it lifts the feet off the floor for that frame.
+    let shownSamples=poseSamples;
     lastFootGroundingShift=0;
     lastFootGroundingClamped=false;
     if(isStationaryAuthoredHold()){
@@ -370,8 +373,8 @@ export function createStudioViewport(
       lastFootGroundingClamped=Math.abs(shift-wanted)>1e-4;
       if(Math.abs(shift)>1e-4){
         try{
-          posePreview.applyAnimationSamples(withStudioVisualRootOffset(
-            graph,poseSamples,[0,-shift,0]));
+          shownSamples=withStudioVisualRootOffset(graph,poseSamples,[0,-shift,0]);
+          posePreview.applyAnimationSamples(shownSamples);
           lastFootGroundingShift=shift;
         }catch{posePreview.applyAnimationSamples(poseSamples);}
       }
@@ -401,7 +404,7 @@ export function createStudioViewport(
     combatFallbackFrames++;
     const arms=canonicalBodyMask(active.human.spike.graph,"both-arms");
     const corrected=composeCanonicalPoseLayers(active.human.spike.graph,
-      poseSamples,[{mode:"override",priority:100,weight:1,joints:arms,
+      shownSamples,[{mode:"override",priority:100,weight:1,joints:arms,
         pose:capturedUpper.filter(j=>arms.includes(j.jointId))}]);
     posePreview.applyAnimationSamples(corrected);
     if(sword instanceof StudioTwoHandPreview)sword.useC5Fallback();

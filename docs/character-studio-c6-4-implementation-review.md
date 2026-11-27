@@ -1195,5 +1195,10 @@ Audited on `7a2c438` using the targeted Chromium evidence (run 45893985188) and 
 - **Shoulder notch.** Kept as a known limitation: the 6 cm cap fill has plateaued, and a full fix needs skin-weight or skinning-method work after C6.4.
 - **Cleanup record.** The phase-closeout policy requires a cleanup record for C6 as a whole, not per sub-phase. The 2026-11-27 cleanup above covers C6.4; the C6 record is due before C6 Phase Acceptance.
 
+**Full run on `99282de` (run 46055494931): 16/18 passed.** No blank captures; tall-body melee and throwing pass at 0.35 m; the drawn-bow hold renders upright with a nocked arrow. Two follow-ups:
+
+- The drawn-bow hold uses the C5 whole-arm fallback on every sampled frame (Kevin's draw hand misses the nock by more than 8 mm). That fallback rebuilt the arms from the pose before foot grounding, lifting the pelvis 1.5–4.5 mm on short and tall bodies. It now starts from the grounded pose. A Kevin-arm bow draw needs its own nock calibration later.
+- Static still wrapped at the 1100 px evidence width. The timeline slider can now shrink to 60 px, and the workspace test checks 1100 px too.
+
 **Pending:** a clean `[chromium-full]` run with visual review, the Netlify preview and owner approval before merging PR #147.
 

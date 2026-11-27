@@ -380,8 +380,8 @@ h1{font-size:19px;letter-spacing:-.035em;margin:0;line-height:1.2}
 .studio-transport[hidden]{display:none}
 .studio-transport button,.studio-transport select{min-height:38px;border:1px solid #ffffff45;border-radius:8px;background:#1b2530;color:#eee4d2;padding:0 11px}
 .studio-transport button:disabled{opacity:.45}
-.studio-transport input[type=range]{flex:1 1 140px;min-width:110px;accent-color:#e1bf81}
-.studio-transport output{min-width:86px;font-variant-numeric:tabular-nums}
+.studio-transport input[type=range]{flex:1 1 120px;min-width:60px;accent-color:#e1bf81}
+.studio-transport output{min-width:78px;font-variant-numeric:tabular-nums}
 .studio-transport button{flex:0 0 auto;white-space:nowrap}
 .studio-transport .studio-switch{min-height:38px;gap:6px}
 .studio-stage:has(.studio-transport:not([hidden])) .studio-stage-bottom{margin-bottom:var(--studio-transport-height);background:none;border-top:0;justify-content:flex-end}
