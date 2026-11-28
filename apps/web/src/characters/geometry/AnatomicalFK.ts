@@ -58,6 +58,12 @@ function fingerId(graph: AnatomicalGraphV1, side: "left" | "right",
     fingerSide(j.id) === side)?.id;
 }
 
+/** Largest presentation-only pelvis offset per axis, in metres. One limit for
+ * the FK layer and the Studio visual-root pose: raised from 0.25 m so tall
+ * bodies can ground deep stances (owner decision, 2026-11-28). A separate
+ * 0.25 m cap here once rejected offsets the Studio allowed. */
+export const MAX_PRESENTATION_PELVIS_OFFSET_METERS = .35;
+
 export class AnatomicalFK {
   readonly frames: ReadonlyMap<string, JointFrame>;
   /** Immutable bind-pose orientation reference for coordinate-safe bilateral
@@ -322,7 +328,7 @@ export class AnatomicalFK {
       if (sample.translation &&
           (sample.jointId !== this.graph.joints[0]!.id ||
            !sample.translation.every(Number.isFinite) ||
-           sample.translation.some(v => Math.abs(v) > .25)))
+           sample.translation.some(v => Math.abs(v) > MAX_PRESENTATION_PELVIS_OFFSET_METERS)))
         throw new Error("Invalid presentation pelvis offset " + sample.jointId);
       updates.set(sample.jointId, sample);
     }

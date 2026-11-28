@@ -43,3 +43,9 @@ Audit: the notch is MakeHuman's own linear-blend collapse. `SourceSkinningFideli
 - **Framing:** reference stature is now the default body (1.88 m) with 12% headroom for every body (`STUDIO_FRAMING_HEADROOM`). 8% was agreed, but the tall body's arms are longer relative to its height and would still reach about 1.004 of the frame at 8%; 12% fits all four bodies with margin.
 - **Shoulder (owner decision: keep, relax gate):** collapsed triangles and the worst area ratio must not get worse; the 10th-percentile area may drop by at most 5%.
 - **Targeted check:** default and tall, spear hold, full-draw bow and two-hand spell charge at 50%, three-quarter view plus both shoulder close-ups, smoothed versus `shoulder-smoothing=off`.
+
+### Batch 2 results (`1daa266`) and fix
+
+- Verify passed (shoulder gate included). Targeted run 46152021355: default passed in both variants. On the tall body the full-draw bow failed to load: "Invalid presentation pelvis offset". `AnatomicalFK.applyRestDeltas` still enforced its own 0.25 m pelvis-offset cap, so the owner-approved 0.35 m Studio bound was only half applied. It surfaced here because the targeted run loads the bow clip after the spear hold on one page, while full runs start archery fresh. Fix: one constant, `MAX_PRESENTATION_PELVIS_OFFSET_METERS` (0.35 m), in the FK layer, reused by the Studio. Gameplay FK uses the same looser limit.
+- Shoulder close-ups (default, two-hand spell charge): with smoothing the raised-arm junction and the shoulder outline are slightly rounder; the difference is subtle from the frontal focus camera.
+

@@ -1,7 +1,8 @@
 import {describe,expect,it} from "vitest";
 import {createAnatomyPreset} from "../packages/character-core/src/presets";
 import type {SampledJointV1} from "../packages/character-core/src/animation";
-import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose} from "../apps/web/src/studio/StudioVisualRootPose";
+import {STUDIO_VISUAL_ROOT_BOUND_METERS,blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose} from "../apps/web/src/studio/StudioVisualRootPose";
+import {MAX_PRESENTATION_PELVIS_OFFSET_METERS} from "../apps/web/src/characters/geometry/AnatomicalFK";
 
 describe("Studio visual-root pose transitions",()=>{
   const graph=createAnatomyPreset({archetype:"human"});
@@ -60,6 +61,8 @@ describe("Studio visual-root offset composition",()=>{
     const pose:SampledJointV1[]=[{jointId:root,translation:[0,.3,0]}];
     expect(()=>withStudioVisualRootOffset(graph,pose,[0,.06,0]))
       .toThrow(/0.35m bound/);
+    // The FK layer enforces the same limit (it once kept a separate 0.25 m cap).
+    expect(STUDIO_VISUAL_ROOT_BOUND_METERS).toBe(MAX_PRESENTATION_PELVIS_OFFSET_METERS);
     // 0.25-0.35 m is now allowed so tall bodies can ground deep stances.
     expect(()=>withStudioVisualRootOffset(graph,pose,[0,.04,0])).not.toThrow();
   });

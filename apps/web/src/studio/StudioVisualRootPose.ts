@@ -2,6 +2,7 @@ import {
   blendCanonicalSampledPoses,
   type AnatomicalGraphV1,type SampledJointV1,
 } from "@trilok/character-core";
+import {MAX_PRESENTATION_PELVIS_OFFSET_METERS} from "../characters/geometry/AnatomicalFK";
 
 /** Crossfade the Studio preview's presentation-only root offset separately
  * from pose layers. Canonical layer composition intentionally forbids actor
@@ -34,10 +35,9 @@ export function blendStudioVisualRootPose(
 }
 
 
-/** Largest presentation-only pelvis offset per axis, in metres. Raised from
- * 0.25 m so tall bodies can ground Kevin-depth stances (owner decision,
- * 2026-11-28); still tight enough to flag a runaway root. */
-export const STUDIO_VISUAL_ROOT_BOUND_METERS=.35;
+/** Largest presentation-only pelvis offset per axis, in metres. Shared with
+ * the FK layer so both enforce the same 0.35 m owner-approved limit. */
+export const STUDIO_VISUAL_ROOT_BOUND_METERS=MAX_PRESENTATION_PELVIS_OFFSET_METERS;
 
 /** Compose the authored source pelvis offset after canonical layer blending.
  * Root translation is forbidden inside upper-body pose layers; this applies it
