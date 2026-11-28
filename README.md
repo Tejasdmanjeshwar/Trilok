@@ -14,8 +14,11 @@ Trilok currently uses Three.js/TypeScript as its **active**, browser-accessible 
 
 - [Architecture and current engine boundaries](docs/architecture.md)
 - [Browser-first and future-Unity architecture decision](docs/architecture-browser-first-unity-portability.md)
-- [Migration-readiness structural/CI audit](docs/migration-readiness-cleanup-audit-2026-11-21.md)
+- [Migration-readiness structural/CI audit](docs/archive/migration-readiness-cleanup-audit-2026-11-21.md)
 - [Character Studio roadmap (C0–C9)](docs/character-studio-roadmap.md)
-- [C6.3 locomotion implementation record](docs/character-studio-c6-3-locomotion.md)
+- [Animation glossary and naming](docs/animation-glossary.md)
+- [C6.4 implementation review (current phase)](docs/character-studio-c6-4-implementation-review.md)
+- [CI verification, targeted Chromium and phase acceptance](docs/ci-phase-acceptance.md)
+- [C6.3 locomotion implementation record](docs/archive/character-studio-c6-3-locomotion.md)
 
 Engine-independent packages are checked with `pnpm portability:verify`; this is an import-boundary gate, not evidence of a working Unity port.

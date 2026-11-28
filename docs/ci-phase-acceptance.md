@@ -31,6 +31,24 @@ Repeated pushes to the same PR cancel superseded fast runs; after merging,
 the `main` verification still runs. Feature-branch push and pull-request events
 are no longer both scheduled for the same changes.
 
+## Automatic targeted Chromium
+
+`.github/workflows/chromium-targeted.yml` runs on pull requests into `main` that
+touch Studio, character packages or animation assets. It renders only the clips listed in
+`e2e/chromium-targets.json` (about 3 minutes) and force-pushes the images and
+metrics to the `ci/chromium-evidence` branch under a single `latest/` folder,
+replaced on every run. Put `[chromium-full]` in the PR head **commit subject** (not
+the body), or dispatch it manually with "full matrix", to run the full forensics matrix instead. This is review evidence,
+not phase acceptance.
+
+**Blank-capture guard (2026-11-28).** Every forensics and pose-workspace
+screenshot goes through `e2e/rendered-canvas.ts`: it waits two animation
+frames, decodes a PNG of the canvas box in the page and requires at least
+0.5% lit pixels. If it fails once more after 400 ms, the image is still written
+and the clip records a "blank Studio preview" issue, so the run fails. Before
+this guard, 49 of 72 targeted images on `7a2c438` were empty while the run
+reported no failures.
+
 ## Mandatory major-phase cleanup before acceptance
 
 Starting with C6, `Phase Acceptance` requires a committed, phase-specific
@@ -40,13 +58,13 @@ later phase), and must be present in the exact checkout being tested.
 The workflow validates this before expensive TypeScript/build/browser work.
 Retrospective C0–C5 acceptance remains valid under the policy in
 [phase closeout cleanup](phase-closeout-cleanup-policy.md) and the
-[November 2026 cleanup audit](repository-cleanup-audit-2026-11-18.md).
+[November 2026 cleanup audit](archive/repository-cleanup-audit-2026-11-18.md).
 **Passing this check is not sufficient for acceptance:** all existing
 deterministic, desktop/touch visual and owner review gates remain.
 
 Production and manual Phase Acceptance both build the supported Game and
 Studio entrypoints. The old C2 Character Lab and `TRILOK_INCLUDE_LAB` switch
-were retired in the [test crosswalk and migration](cleanup-2026-11-18-lab-retirement.md).
+were retired in the [test crosswalk and migration](archive/cleanup-2026-11-18-lab-retirement.md).
 Numeric source/pose invariants stay in headless tests; browser checks use the
 actual maintained Studio, rather than a superseded research-only route.
 Normal `Verify` asserts the legacy HTML entrypoint is absent. Keep full

@@ -12,11 +12,12 @@ export type TwoHandWeapon="longsword"|"staff";
 export type TwoHandEquipment =
   "longsword-right"|"longsword-left"|"staff-right"|"staff-left";
 export type EquipmentChoice="none"|"left"|"right"|TwoHandEquipment|
-  "sword-shield-right"|"sword-shield-left"|"bow-right"|"bow-left";
+  "sword-shield-right"|"sword-shield-left"|"bow-right"|"bow-left"|"throwing-right";
 export const isTwoHandEquipment=(value:EquipmentChoice):
   value is TwoHandEquipment=>value.startsWith("longsword-")||value.startsWith("staff-");
 export function primaryHand(mode:EquipmentChoice):HandSide|undefined{
   if(mode==="none")return undefined;
+  if(mode==="throwing-right")return "left";
   return mode.endsWith("right")?"right":"left";
 }
 export function twoHandKind(mode:TwoHandEquipment):TwoHandWeapon{
@@ -1135,6 +1136,22 @@ export class StudioTwoHandPreview {
   readonly descriptor:TwoHandGripV1;
   readonly object:THREE.Group;
   private readonly offset:THREE.Matrix4;
+  private sourceOffset?:THREE.Matrix4;
+  private sourceContactActive=false;
+  /** One-shot source-calibrated stations on the SAME rigid, finite handle.
+   * Kevin's native separation need not equal C5's procedural hand spacing.
+   * Never recalibrate these stations from animation frames or stretch a shaft. */
+  private sourceGripStations?:Readonly<{leadY:number;offY:number;separation:number}>;
+  private calibration:Readonly<{status:string;sourceSpanMeters:number;
+    legalMinMeters:number;legalMaxMeters:number;leadAxisDot:number;
+    offAxisDot:number}>|undefined;
+  get sourceCalibration(){return this.calibration;}
+  private lastSourceGripGapMeters=Infinity;
+  private lastSourceContactErrorMeters=Infinity;
+  private lastSourceOrientationErrorDegrees=Infinity;
+  get sourceGripGapMeters():number{return this.lastSourceGripGapMeters;}
+  get sourceContactErrorMeters():number{return this.lastSourceContactErrorMeters;}
+  get sourceOrientationErrorDegrees():number{return this.lastSourceOrientationErrorDegrees;}
   constructor(private readonly model:StudioHumanModel,kind:TwoHandWeapon,
     primary:HandSide,solved:TwoHandIKResult){
     if(!solved.reachable)throw new Error("Unable to reach both weapon grips");
@@ -1145,11 +1162,237 @@ export class StudioTwoHandPreview {
       .socketWorld(this.descriptor.primarySocket).invert().multiply(solved.weaponWorld);
     this.update();
   }
+  /** One-shot calibration in the selected Kevin start pose (after distal C5
+   * grip channels are composed). The source pair defines one rigid shaft; its
+   * socket-local offset is then IMMUTABLE until equipment/clip regeneration.
+   * Do not adjust each animation frame from a changing wrist-to-wrist vector. */
+  calibrateSourceAuthoredContact():boolean {
+    this.model.human.spike.character.root.updateWorldMatrix(true,true);
+    const lead=this.descriptor.primary,off=this.descriptor.secondary;
+    const a=twoHandGripContactWorld(this.model,lead);
+    const b=twoHandGripContactWorld(this.model,off);
+    const axis=a.clone().sub(b);
+    const distance=axis.length();
+    const dim=this.descriptor.dimensions;
+    // Source 7700 two-hand authored holds have a native hand separation
+    // different from C5's procedural reference. A continuous rigid sword
+    // handle or staff permits different fixed grip stations; determine them
+    // once at source t=0, never by chasing an animated second palm.
+    const minimum=dim.radius*4;
+    const maximum=this.descriptor.kind==="longsword"?
+      dim.handleLength-2*dim.radius:dim.shaftLength*.65;
+    const validSpan=Number.isFinite(distance)&&distance>=minimum&&distance<=maximum;
+    if(distance>1e-5)axis.normalize();
+    // The source lead hand sits below the supporting hand in Kevin's
+    // longsword-ready stance. A rigid cylinder accepts either shaft sign,
+    // but a SWORD does not: +Y owns the blade, not the pommel. Select its
+    // original tip direction toward the actor's up hemisphere ONCE, without
+    // changing the source hand positions or either grip's physical station.
+    const actorUp=new THREE.Vector3(0,1,0).applyQuaternion(
+      this.model.human.spike.character.root.getWorldQuaternion(new THREE.Quaternion()));
+    const reversedSword=this.descriptor.kind==="longsword"&&
+      distance>1e-5&&axis.dot(actorUp)<0;
+    if(reversedSword)axis.negate();
+    const leadAxisDot=distance>1e-5?palmFrame(this.model,lead).axis.dot(axis):NaN;
+    const offAxisDot=distance>1e-5?palmFrame(this.model,off).axis.dot(axis):NaN;
+    const threshold=this.descriptor.kind==="staff"?.85:.42;
+    // A cylinder is an *unoriented line* at the hand: the palm's
+    // index-to-little direction may oppose +Y without changing grip contact.
+    // Preserve exactly the existing angular tolerance via absolute dot.
+    const orientationOk=Math.abs(leadAxisDot)>threshold&&
+      Math.abs(offAxisDot)>threshold;
+    const status=!validSpan?"source-span-outside-rigid-handle":
+      !orientationOk?"source-wrist-axis-incompatible":"source-calibration-candidate";
+    this.calibration=Object.freeze({status,sourceSpanMeters:distance,
+      legalMinMeters:minimum,legalMaxMeters:maximum,leadAxisDot,offAxisDot});
+    if(!validSpan||!orientationOk)return false;
+    const primarySocket=this.model.human.spike.character
+      .socketWorld(this.descriptor.primarySocket);
+    const nominal=primarySocket.clone().multiply(this.offset);
+    const nominalAxis=new THREE.Vector3(0,1,0).transformDirection(nominal).normalize();
+    const nominalRotation=new THREE.Quaternion().setFromRotationMatrix(nominal);
+    const correctedRotation=new THREE.Quaternion().setFromUnitVectors(
+      nominalAxis,axis).multiply(nominalRotation).normalize();
+    // The primary/secondary stations are symmetric about the handle center.
+    // Their absolute separation is now a fixed physical calibration for
+    // this clip and morphology, not an acceptance-tolerance adjustment.
+    const stations={leadY:distance*(reversedSword?-.5:.5),
+      offY:distance*(reversedSword?.5:-.5),separation:distance} as const;
+    const center=a.clone().add(b).multiplyScalar(.5);
+    const world=new THREE.Matrix4().compose(center,correctedRotation,
+      new THREE.Vector3(1,1,1));
+    const previousOffset=this.sourceOffset;
+    const previousStations=this.sourceGripStations;
+    this.sourceOffset=primarySocket.clone().invert().multiply(world);
+    this.sourceGripStations=stations;
+    if(this.trySourceAuthoredContact()){
+      this.calibration=Object.freeze({...this.calibration!,status:"source-contact-calibrated"});
+      return true;
+    }
+    this.calibration=Object.freeze({...this.calibration!,status:"calibrated-contact-rejected"});
+    this.sourceOffset=previousOffset;
+    this.sourceGripStations=previousStations;
+    return false;
+  }
+  /** Source-authored two-hand clips can move the *offhand* a few millimetres
+   * off a rigid shaft while their original shoulders and elbows remain correct.
+   * Preserve that authored motion and the source-calibrated, PRIMARY-attached
+   * weapon. A bounded frame-local secondary wrist rotation is the only repair:
+   * no arm IK, no root translation, no shaft rescaling, and no moving stations.
+   * On failure the caller's existing C5 fallback remains authoritative.
+   *
+   * Each frame starts from an uncorrected Kevin sample (StudioPosePreview's
+   * applyRestDeltas); the correction is never used as the next frame's input. */
+  trySourceAuthoredContact():boolean {
+    const lead=this.descriptor.primary,off=this.descriptor.secondary;
+    this.model.human.spike.character.root.updateWorldMatrix(true,true);
+    const stations=this.sourceGripStations;
+    if(!stations||!this.sourceOffset){
+      this.sourceContactActive=false;
+      return false;
+    }
+    const scale=this.descriptor.dimensions.scale;
+    const limit=Math.min(.023,.018*scale);
+    const threshold=this.descriptor.kind==="staff"?.85:.42;
+    // Recompute from the PRIMARY source socket after any permitted wrist
+    // correction. Both grip targets remain fixed stations on that one shaft.
+    const inspect=()=>{
+      this.model.human.spike.character.root.updateWorldMatrix(true,true);
+      const nominal=this.model.human.spike.character
+        .socketWorld(this.descriptor.primarySocket).multiply(this.sourceOffset!);
+      const leadGrip=new THREE.Vector3(0,stations.leadY,0).applyMatrix4(nominal);
+      const offGrip=new THREE.Vector3(0,stations.offY,0).applyMatrix4(nominal);
+      const axis=new THREE.Vector3(0,1,0).transformDirection(nominal).normalize();
+      const a=twoHandGripContactWorld(this.model,lead);
+      const b=twoHandGripContactWorld(this.model,off);
+      const distance=a.distanceTo(b);
+      const gap=Math.abs(distance-stations.separation);
+      const leadError=a.distanceTo(leadGrip),offError=b.distanceTo(offGrip);
+      const leadAlignment=THREE.MathUtils.clamp(
+        palmFrame(this.model,lead).axis.dot(axis),-1,1);
+      const offAlignment=THREE.MathUtils.clamp(
+        palmFrame(this.model,off).axis.dot(axis),-1,1);
+      const valid=Number.isFinite(gap)&&stations.separation>0&&distance>1e-5&&
+        gap<=limit&&leadError<=limit&&offError<=limit&&
+        Math.abs(leadAlignment)>threshold&&Math.abs(offAlignment)>threshold;
+      return {valid,gap,leadError,offError,leadAlignment,offAlignment,
+        nominal,leadGrip,offGrip,a,b};
+    };
+    let state=inspect();
+    // Convert a bounded WORLD rotation into one source wrist's local frame.
+    // This leaves both original Kevin shoulders/elbows untouched and can
+    // never produce root drift or an accumulating previous-frame pose.
+    const rotateWrist=(wrist:THREE.Bone,baseline:THREE.Quaternion,
+      worldDelta:THREE.Quaternion):void=>{
+      if(!wrist.parent)throw Error("Detached source wrist");
+      const parentWorld=wrist.parent.getWorldQuaternion(new THREE.Quaternion());
+      const localDelta=parentWorld.clone().invert()
+        .multiply(worldDelta).multiply(parentWorld);
+      wrist.quaternion.copy(baseline).premultiply(localDelta).normalize();
+    };
+    const boundedSwing=(from:THREE.Vector3,to:THREE.Vector3,
+      degrees:number):THREE.Quaternion|undefined=>{
+      if(from.lengthSq()<=1e-8||to.lengthSq()<=1e-8)return undefined;
+      const q=new THREE.Quaternion().setFromUnitVectors(from.normalize(),to.normalize());
+      const angle=2*Math.acos(THREE.MathUtils.clamp(q.w,-1,1));
+      if(!Number.isFinite(angle))return undefined;
+      const maximum=THREE.MathUtils.degToRad(degrees);
+      return angle>maximum?new THREE.Quaternion().slerp(q,maximum/angle):q;
+    };
+    const offWrist=jointBone(this.model,"wrist_"+off,off);
+    const sourceOff=offWrist.quaternion.clone();
+    const tryOffhand=():boolean=>{
+      const origin=world(offWrist);
+      const swing=boundedSwing(state.b.clone().sub(origin),
+        state.offGrip.clone().sub(origin),15);
+      if(!swing)return false;
+      for(const fraction of [.25,.5,.75,1]){
+        rotateWrist(offWrist,sourceOff,
+          new THREE.Quaternion().slerp(swing,fraction));
+        state=inspect();
+        if(state.valid)return true;
+      }
+      offWrist.quaternion.copy(sourceOff);
+      state=inspect();
+      return false;
+    };
+    if(!state.valid&&state.leadError<=limit&&
+      state.offError<=.05*scale&&state.gap<=.05*scale){
+      if(!tryOffhand()){
+        // On broad/short upper bodies the fixed primary shaft can drift from
+        // the free supporting hand more than the secondary wrist alone can
+        // reach. A bounded PRIMARY wrist swing adjusts the sword's genuine
+        // attached orientation (not its position, station lengths or scale).
+        // Only then may the secondary wrist close the remaining contact.
+        const leadWrist=jointBone(this.model,"wrist_"+lead,lead);
+        const sourceLead=leadWrist.quaternion.clone();
+        const swing=boundedSwing(state.offGrip.clone().sub(state.leadGrip),
+          state.b.clone().sub(state.a),16);
+        if(swing){
+          for(const fraction of [.25,.5,.75,1]){
+            rotateWrist(leadWrist,sourceLead,
+              new THREE.Quaternion().slerp(swing,fraction));
+            state=inspect();
+            if(state.valid||tryOffhand())break;
+          }
+          if(!state.valid){
+            leadWrist.quaternion.copy(sourceLead);
+            offWrist.quaternion.copy(sourceOff);
+            state=inspect();
+          }
+        }
+      }
+    }
+    if(!state.valid&&state.leadError<=limit&&
+      state.offError<=.07*scale&&state.gap<=.07*scale){
+      // A tall character's Kevin idle sometimes separates the fixed rigid
+      // two-hand stations beyond the reachable WRIST arc (~56 mm). Replace
+      // neither authored arm with C5: apply at most 12 degrees of fresh,
+      // frame-local source-shoulder swing to approach the secondary station.
+      // Recheck both original contact/axis gates; restore unchanged source
+      // shoulder+wrist if none passes. No source elbow, root or shaft edits.
+      const shoulder=jointBone(this.model,"shoulder_"+off,off);
+      const sourceShoulder=shoulder.quaternion.clone();
+      const origin=world(shoulder);
+      const swing=boundedSwing(state.b.clone().sub(origin),
+        state.offGrip.clone().sub(origin),12);
+      if(swing){
+        for(const fraction of [.25,.5,.75,1]){
+          rotateWrist(shoulder,sourceShoulder,
+            new THREE.Quaternion().slerp(swing,fraction));
+          state=inspect();
+          if(state.valid||tryOffhand())break;
+        }
+        if(!state.valid){
+          shoulder.quaternion.copy(sourceShoulder);
+          offWrist.quaternion.copy(sourceOff);
+          state=inspect();
+        }
+      }
+    }
+    this.lastSourceGripGapMeters=state.gap;
+    this.lastSourceContactErrorMeters=Math.max(state.leadError,state.offError);
+    this.lastSourceOrientationErrorDegrees=THREE.MathUtils.radToDeg(
+      Math.acos(Math.min(Math.abs(state.leadAlignment),Math.abs(state.offAlignment))));
+    this.sourceContactActive=state.valid;
+    if(state.valid){
+      this.object.matrixAutoUpdate=false;
+      this.object.matrix.copy(state.nominal);
+      this.object.matrixWorldNeedsUpdate=true;
+    }
+    return state.valid;
+  }
+  useC5Fallback():void {
+    this.sourceContactActive=false;
+    this.update();
+  }
   update():void {
+    // The current canonical sample + C5 contact has already been applied.
+    // One socket-relative immutable offset owns every physical weapon frame.
     this.object.matrixAutoUpdate=false;
     this.object.matrix.multiplyMatrices(
       this.model.human.spike.character.socketWorld(this.descriptor.primarySocket),
-      this.offset);
+      this.sourceContactActive&&this.sourceOffset?this.sourceOffset:this.offset);
     this.object.matrixWorldNeedsUpdate=true;
   }
   dispose():void {

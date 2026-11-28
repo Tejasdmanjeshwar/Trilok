@@ -1,0 +1,1858 @@
+{
+  "schemaVersion": 1,
+  "kind": "private-c64-kevin-holding-bake",
+  "license": "Unity Asset Store EULA",
+  "distribution": "game-integrated-canonical-motion-resources",
+  "browserDistributionApproved": true,
+  "privateSourceOnly": false,
+  "standaloneClipExportAllowed": false,
+  "sourcePackCount": 4,
+  "mappedJointCount": 49,
+  "calibrationSha256": "b39395b69f4e7fa33b63fb6788978d5a9890e000ac373c4f2c7ff92efd8f96b3",
+  "distinctSourceRetargetProfiles": 2,
+  "families": [
+    {
+      "pack": "kevin-free-melee-2",
+      "archiveSha256": "bcd47d323e40419d4dda188d51bd5d91021e6ca42d8dc0c30f1e5053401244f5",
+      "sourceRestSha256": "20e77d7c21a0e49dba2365be8539dc3cd15cfd4959a7796fdecc91625756c4e6",
+      "sourceModelSha256": "88fd0684f0b3331cc4056b2ddafebf506d52c21c32e18884fd28214c0a8d75cb",
+      "profileSha256": "d05d75dd34dfab2245e98a7cdebb9fd174f8bef866a94dd12da63a40e33deace",
+      "profile": "kevin-free-melee-2.profile.json",
+      "bindEvidence": {
+        "modelBoneCount": 55,
+        "sourceSkinClusterCount": 52,
+        "maxBindResidual": 0.000001104651144273952,
+        "maxLocalRestTranslationMeters": 0,
+        "maxLocalRestAngleRadians": 0.0010504093194040908,
+        "expectedSourceOnlyControls": [
+          "B-spineProxy"
+        ]
+      },
+      "entries": [
+        {
+          "id": "melee-combat-idle-1h",
+          "sourceSha256": "ae68cd21d054aabd779a2559e41aa7a7db5ec488a52ccdaf7c29c73d60e7a1cf",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 255124,
+          "bakeSha256": "0cf42bc1b07a98873976f2bc627e6e7894fc26e929442c676c1f13560b0fc8e8",
+          "keyCount": 55,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.07003547730876669,
+          "pelvisTranslationMaxAbsComponentMeters": 0.0699999974480876,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 55,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+            "maxSegmentAxisResidualDegrees": 39.9034251617518,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379065880769824,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.5682119936596367,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6333333,
+              "maxOffsetMeters": 0.5708081585060342,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.003309000759223976,
+                -0.0696140256598724,
+                0.0016320001655328875
+              ]
+            },
+            {
+              "timeSeconds": 1.3333333730697632,
+              "maxOffsetMeters": 0.5682119936596367,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "melee-combat-idle-2h",
+          "sourceSha256": "b02e1510b1b1cb1a675e9e282473e28bb981f926c58ffdad0d66a44e17598e6c",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 255646,
+          "bakeSha256": "f1abd63686653d188f327e439aafa7f9528752c6434e2173f7b4139f2578f27a",
+          "keyCount": 55,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.07003547730876669,
+          "pelvisTranslationMaxAbsComponentMeters": 0.0699999974480876,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 55,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+            "maxSegmentAxisResidualDegrees": 39.90348548210837,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379065880767948,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.863530466415907,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6333333,
+              "maxOffsetMeters": 0.856021289262705,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.003309000759223976,
+                -0.0696140256598724,
+                0.0016320001655328875
+              ]
+            },
+            {
+              "timeSeconds": 1.3333333730697632,
+              "maxOffsetMeters": 0.863530466415907,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "melee-combat-idle-polearm",
+          "sourceSha256": "30420b8cae4cbe679f64807a538d45bc18c76201df73114bc3a5cca0674d2840",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 264306,
+          "bakeSha256": "d5439cbea973bf73da7cee0cdaf48d3d79e3411dfd756750a9c19eee374e51a2",
+          "keyCount": 57,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.07003547730876669,
+          "pelvisTranslationMaxAbsComponentMeters": 0.0699999974480876,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 57,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+            "maxSegmentAxisResidualDegrees": 39.90348548210837,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379065880767948,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.7572987940118737,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6333333,
+              "maxOffsetMeters": 0.7442020154358557,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.003309000759223976,
+                -0.0696140256598724,
+                0.0016320001655328875
+              ]
+            },
+            {
+              "timeSeconds": 1.3333333730697632,
+              "maxOffsetMeters": 0.7572987940118737,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "melee-weapon-hold-2h",
+          "sourceSha256": "1b4dec024ed4009d403e35ef241792c64facb76a53c635da3a8f0920fc6ce4fd",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 62166,
+          "bakeSha256": "bc9357dd032b6acbedb938fc0768c0898225e150e8551ccaa1d99e0d9282f9dc",
+          "keyCount": 12,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": false,
+          "pelvisTranslationMaxDisplacementMeters": 0,
+          "pelvisTranslationMaxAbsComponentMeters": 0,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 12,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90348255238207,
+            "maxAbsSegmentLengthDeltaMeters": 0.09378961978909758,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.759955394127262,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.2,
+              "maxOffsetMeters": 0.759955394127262,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333432674408,
+              "maxOffsetMeters": 0.759955394127262,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "melee-weapon-hold-polearm",
+          "sourceSha256": "1a0a18af0e7c3365c94d462a3f729c647df9c4bedb81b52017ee4758bfb75bb2",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 62211,
+          "bakeSha256": "2066d9df9df124ec149637023fa98937dbf3c90432da365e96b18a19993fb02a",
+          "keyCount": 12,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": false,
+          "pelvisTranslationMaxDisplacementMeters": 0,
+          "pelvisTranslationMaxAbsComponentMeters": 0,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 12,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000017075472925031877,
+            "maxSegmentAxisResidualDegrees": 39.903482552382094,
+            "maxAbsSegmentLengthDeltaMeters": 0.09378961978909758,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.6170863881419948,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.2,
+              "maxOffsetMeters": 0.6170863881419948,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333432674408,
+              "maxOffsetMeters": 0.6170863881419948,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "melee-shoulder-carry-01",
+          "sourceSha256": "5a749269a68ba81df21ff9a3b4e19bfc86cf7a81f67772e71ecf946252acc76a",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 62417,
+          "bakeSha256": "d44f9851630968431726976aa88d901c45e19bdb0a7dec2e8cd393a4a822f198",
+          "keyCount": 12,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": false,
+          "pelvisTranslationMaxDisplacementMeters": 0,
+          "pelvisTranslationMaxAbsComponentMeters": 0,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 12,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.903269661794106,
+            "maxAbsSegmentLengthDeltaMeters": 0.0937897771512406,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.42144113485920975,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.2,
+              "maxOffsetMeters": 0.42144113485920975,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333432674408,
+              "maxOffsetMeters": 0.42144113485920975,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "melee-shoulder-carry-02",
+          "sourceSha256": "40203e85864a8680c409ce6a775412eed49ad4b037ee05cba14594e15bb3eaff",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 62335,
+          "bakeSha256": "3199d7546b217ed60373d65c6f83a4d934f6d5ac05b73117e55641afd519da60",
+          "keyCount": 12,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": false,
+          "pelvisTranslationMaxDisplacementMeters": 0,
+          "pelvisTranslationMaxAbsComponentMeters": 0,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 12,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.903269661794106,
+            "maxAbsSegmentLengthDeltaMeters": 0.0937897771512406,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.49565713514674264,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.2,
+              "maxOffsetMeters": 0.49565713514674264,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333432674408,
+              "maxOffsetMeters": 0.49565713514674264,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pack": "kevin-free-archer-2",
+      "archiveSha256": "87565026f3a3b0aa8aeaadbcc155533ee58d927f5c443a6b2a11f396a461c904",
+      "sourceRestSha256": "932b9143dae6021f38a11c5563ff60cedeffa3f8ea76ffdd7eece8f853e35208",
+      "sourceModelSha256": "23c21d030341aa335b4dfbcab1fac9a81ac5f21a513bfb2b49ab97084c4be4b5",
+      "profileSha256": "eee9f8199adecfe955a8569a2c40feb1a71bca4cbeb705e0fb3853b6d00084d8",
+      "profile": "kevin-free-archer-2.profile.json",
+      "bindEvidence": {
+        "modelBoneCount": 52,
+        "sourceSkinClusterCount": 52,
+        "maxBindResidual": 0.0005776442763918942,
+        "maxLocalRestTranslationMeters": 5.0174854425619144e-8,
+        "maxLocalRestAngleRadians": 0.0007427516710727911,
+        "expectedSourceOnlyControls": [
+          "B-handProp.L",
+          "B-handProp.R",
+          "B-root",
+          "B-spineProxy"
+        ]
+      },
+      "entries": [
+        {
+          "id": "archer-bow-idle-01",
+          "sourceSha256": "49628ff4be58d7c624fec3ceab2cad305ae53d69bf0d54dd4d4c149feae65664",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 41,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 267081,
+          "bakeSha256": "b3432090cb0500b29cd3515928e1079f8c645adfb7233d4c40f83077c8a1266e",
+          "keyCount": 57,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.025694484911547986,
+          "pelvisTranslationMaxAbsComponentMeters": 0.02010597147238491,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 57,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.903512748800324,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379048525948014,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.5204935305222413,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6333333,
+              "maxOffsetMeters": 0.5128968474130309,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.00035900124627169603,
+                -0.02010597147238491,
+                0.014645998646819036
+              ]
+            },
+            {
+              "timeSeconds": 1.3333333730697632,
+              "maxOffsetMeters": 0.5204935305222413,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "archer-bow-idle-02",
+          "sourceSha256": "14493784388324b1d4cd945ecd829520e792e1dd2891334113466d3aad332e1c",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 41,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 290667,
+          "bakeSha256": "2a6801e78e738b09f9e42cec32565a176ff88e6f7cc684dcba3d288e948ba270",
+          "keyCount": 63,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.015843079565096882,
+          "pelvisTranslationMaxAbsComponentMeters": 0.012960967544849877,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 63,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+            "maxSegmentAxisResidualDegrees": 39.90348508962096,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379060017418187,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.6002664232219104,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6833333,
+              "maxOffsetMeters": 0.599286284746761,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.000310499271115006,
+                -0.01292495691359552,
+                0.00806049992270208
+              ]
+            },
+            {
+              "timeSeconds": 1.3333333730697632,
+              "maxOffsetMeters": 0.6002664232219104,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "archer-bow-shot-hold",
+          "sourceSha256": "3b28447e5d5f65da36cf220dfbc5db64479db48628924c2aed4dbe3f6b624f3d",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 41,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 193407,
+          "bakeSha256": "5e4034bb8e6a1f2e9b1b0f94faac7024571ae0ded6afa5484d410e7e19c2c4ce",
+          "keyCount": 41,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.014947841502041155,
+          "pelvisTranslationMaxAbsComponentMeters": 0.012885999133353532,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 41,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90341390717176,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379059964950895,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.072125790059481,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6666667,
+              "maxOffsetMeters": 1.0822239090128116,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0018290001102379341,
+                -0.0073609921635352515,
+                0.007859999244384075
+              ]
+            },
+            {
+              "timeSeconds": 1.3333333730697632,
+              "maxOffsetMeters": 1.072125790059481,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pack": "kevin-free-spellcasting-2",
+      "archiveSha256": "974918920b0276f94e0c750fde5aeb8ea2aca2e2051a77f553289f85d8770a95",
+      "sourceRestSha256": "932b9143dae6021f38a11c5563ff60cedeffa3f8ea76ffdd7eece8f853e35208",
+      "sourceModelSha256": "23c21d030341aa335b4dfbcab1fac9a81ac5f21a513bfb2b49ab97084c4be4b5",
+      "profileSha256": "eee9f8199adecfe955a8569a2c40feb1a71bca4cbeb705e0fb3853b6d00084d8",
+      "profile": "kevin-free-archer-2.profile.json",
+      "bindEvidence": {
+        "modelBoneCount": 52,
+        "sourceSkinClusterCount": 52,
+        "maxBindResidual": 0.0005776442763918942,
+        "maxLocalRestTranslationMeters": 5.0174854425619144e-8,
+        "maxLocalRestAngleRadians": 0.0007427516710727911,
+        "expectedSourceOnlyControls": [
+          "B-handProp.L",
+          "B-handProp.R",
+          "B-root",
+          "B-spineProxy"
+        ]
+      },
+      "entries": [
+        {
+          "id": "spellcasting-enter",
+          "sourceSha256": "136a9c473cc3d3675f7a74d45b5a8c96a072c2f1ffad6e2c9670156844dc28c3",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 22,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 157863,
+          "bakeSha256": "3899e04f21619e45086c8c20df6e238b31f91e3ac02bf531f892242ccb63524d",
+          "keyCount": 33,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.036840430746838855,
+          "pelvisTranslationMaxAbsComponentMeters": 0.03633299780470616,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 33,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90340594888283,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379059972682466,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.45286021533066856,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3166667,
+              "maxOffsetMeters": 0.27779815180688516,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.021080505296453902,
+                -0.004123496843263852,
+                0.0006340021321727951
+              ]
+            },
+            {
+              "timeSeconds": 0.699999988079071,
+              "maxOffsetMeters": 0.41935726428563763,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.01673200011253357,
+                -0.009587020545873681,
+                -0.014629998898421537
+              ]
+            }
+          ]
+        },
+        {
+          "id": "spellcasting-idle",
+          "sourceSha256": "e25bf1c0c49be264676992ffc1ca5fca8b57649416352aa1e6049d6694475ce9",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 51,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 278600,
+          "bakeSha256": "870c51714ea1aeb666f0b6e827a3ef9bd326a38619c10bf69a5c90f43e1ad359",
+          "keyCount": 60,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.04658128680725098,
+          "pelvisTranslationMaxAbsComponentMeters": 0.04396699885442194,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 60,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+            "maxSegmentAxisResidualDegrees": 39.90347683273253,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379079042425892,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.44297346202736726,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.8333333,
+              "maxOffsetMeters": 0.272863750879179,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.027037998771786587,
+                -0.02935798584078675,
+                0.007189999654297341
+              ]
+            },
+            {
+              "timeSeconds": 1.6666666269302368,
+              "maxOffsetMeters": 0.442846904772131,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "spellcasting-exit",
+          "sourceSha256": "38e65b602b4acdafe84e0713bad3886aa3c5a5c03ff8ce0c63f411851ca690c0",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 37,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 228038,
+          "bakeSha256": "12d20eca325145fcd7111d171048adcb18bdd6a01cce257dd56ba70bb6646242",
+          "keyCount": 49,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.035204576719186115,
+          "pelvisTranslationMaxAbsComponentMeters": 0.027885970002371696,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 49,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90349124601042,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379069501317822,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.44297346202736726,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6,
+              "maxOffsetMeters": 0.2803362723767656,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.01885199889969838,
+                -0.009427035085567748,
+                0.0273549984731164
+              ]
+            },
+            {
+              "timeSeconds": 1.2000000476837158,
+              "maxOffsetMeters": 0.4290333953731691,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.01673200011253357,
+                0.009587020545873681,
+                0.014629998898421537
+              ]
+            }
+          ]
+        },
+        {
+          "id": "spellcasting-book-right",
+          "sourceSha256": "3b9d52e232c1f1ca0aa3b71f2708f9e1239edf061a5e803e1aec2634ee20efc3",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 10,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 58471,
+          "bakeSha256": "bbaed989b1b04775c3f563567b8c874270a147b5919624e8527cfb8d42b54319",
+          "keyCount": 11,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": false,
+          "pelvisTranslationMaxDisplacementMeters": 0,
+          "pelvisTranslationMaxAbsComponentMeters": 0,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 11,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000017075472925031877,
+            "maxSegmentAxisResidualDegrees": 39.9029694372872,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379008470884437,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.5944137180392578,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.1666667,
+              "maxOffsetMeters": 0.5944137180392578,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.30000001192092896,
+              "maxOffsetMeters": 0.5944137180392578,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "spellcasting-directional-right-load",
+          "sourceSha256": "bb15e36577f8ffd95deb72586ac655e8c9d9d4feced937a97be9d37cb57ea424",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 51,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 295582,
+          "bakeSha256": "2c061707b12a0bd8e2d91cdc5387cf734720ac5e9a72adf27b59445f0e0072c4",
+          "keyCount": 63,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.06997997122873144,
+          "pelvisTranslationMaxAbsComponentMeters": 0.06090400454693701,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 63,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90348299405761,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379069491567948,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.5575957369524225,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.8666667,
+              "maxOffsetMeters": 0.616175102159788,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.038393000936251365,
+                -0.057322994553226425,
+                -0.0021619994698700573
+              ]
+            },
+            {
+              "timeSeconds": 1.6666666269302368,
+              "maxOffsetMeters": 0.5575957369524225,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "spellcasting-two-hand-load",
+          "sourceSha256": "3699860b08ee77b53717d69c747fdc370b88f29a615c1029de4211e4d88d3889",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 51,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 280369,
+          "bakeSha256": "4c219dc1c40c96ddff7295bebebdbdd09e761203a53613a7f8739ad774db48e2",
+          "keyCount": 60,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.055881295484482646,
+          "pelvisTranslationMaxAbsComponentMeters": 0.054506986582154915,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 60,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90348492910353,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379059975658977,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.335782204429583,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.8666667,
+              "maxOffsetMeters": 1.2956904806037057,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.012077999801176128,
+                -0.054315030658152685,
+                -0.0051689989776342316
+              ]
+            },
+            {
+              "timeSeconds": 1.6666666269302368,
+              "maxOffsetMeters": 1.3357821861397108,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "spellcasting-call-left-load",
+          "sourceSha256": "785138d7f7edf911db996ccf1c31d5f49dfee978a92360e0e3de0c624b244371",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 51,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 244045,
+          "bakeSha256": "3394335b73a11a07c1974c4e413ecc38ce5e83cd495530892a501b3fdb049e33",
+          "keyCount": 52,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.06897206081870723,
+          "pelvisTranslationMaxAbsComponentMeters": 0.0683920263702763,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 52,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90346933803561,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379048571320658,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.9416182660758833,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.8666667,
+              "maxOffsetMeters": 1.0431765842521443,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.002626001013177919,
+                -0.06815101334821239,
+                0.009944997267167244
+              ]
+            },
+            {
+              "timeSeconds": 1.6666666269302368,
+              "maxOffsetMeters": 0.9416182660758833,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "spellcasting-omni-load",
+          "sourceSha256": "0abb1973732b372af94f252445b822a961bdaec0730cc07bcf1648710e2fe4cf",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 50,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 272537,
+          "bakeSha256": "b50b9ff53e24456c8cb4abea443e28a095179ceed6f0517ba63d2ed4ddd8cb77",
+          "keyCount": 59,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.043917366483361295,
+          "pelvisTranslationMaxAbsComponentMeters": 0.04279205169692457,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 59,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.903425720051075,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379069452255018,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.9562004013697977,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.8166667,
+              "maxOffsetMeters": 0.9399030464073753,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.009684496460035594,
+                -0.042716520923742785,
+                -0.0006560018216985597
+              ]
+            },
+            {
+              "timeSeconds": 1.6333333253860474,
+              "maxOffsetMeters": 0.9557797843868282,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.0016529989242553694,
+                -0.0001499938913502863,
+                -0.001312000706587546
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pack": "kevin-free-throwing-2",
+      "archiveSha256": "0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf",
+      "sourceRestSha256": "932b9143dae6021f38a11c5563ff60cedeffa3f8ea76ffdd7eece8f853e35208",
+      "sourceModelSha256": "23c21d030341aa335b4dfbcab1fac9a81ac5f21a513bfb2b49ab97084c4be4b5",
+      "profileSha256": "eee9f8199adecfe955a8569a2c40feb1a71bca4cbeb705e0fb3853b6d00084d8",
+      "profile": "kevin-free-archer-2.profile.json",
+      "bindEvidence": {
+        "modelBoneCount": 52,
+        "sourceSkinClusterCount": 52,
+        "maxBindResidual": 0.0005776442763918942,
+        "maxLocalRestTranslationMeters": 5.0174854425619144e-8,
+        "maxLocalRestAngleRadians": 0.0007427516710727911,
+        "expectedSourceOnlyControls": [
+          "B-handProp.L",
+          "B-handProp.R",
+          "B-root",
+          "B-spineProxy"
+        ]
+      },
+      "entries": [
+        {
+          "id": "throwing-combat-idle",
+          "sourceSha256": "a174e73625e76c7185ae4cd76a688d36eb48787f50f7aae16530cfc992299490",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 41,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 276131,
+          "bakeSha256": "0def7e2c077cbf725c1bec27fc63eb217dba122dc010b05a78a6916540de5250",
+          "keyCount": 59,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.07003547730876636,
+          "pelvisTranslationMaxAbsComponentMeters": 0.06999999744808727,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 59,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.903500497031274,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379048555852884,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.5682094012671729,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.7166666,
+              "maxOffsetMeters": 0.5701347204633358,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0005570022981527664,
+                -0.06903102878622469,
+                -0.002423496479308951
+              ]
+            },
+            {
+              "timeSeconds": 1.3333333730697632,
+              "maxOffsetMeters": 0.5682100836406228,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "throwing-spear-hold",
+          "sourceSha256": "141c5abb038cb5fb71d2d62cd6143cb60f341e1e3963774f7b76b395d5d60be5",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 61,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 408535,
+          "bakeSha256": "bea6657185cf5c210206072b2fd3e144ca94d2ad9d0e3d52dd92a232aa0b342f",
+          "keyCount": 89,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.02909061277977437,
+          "pelvisTranslationMaxAbsComponentMeters": 0.022754000395446013,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 89,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.9034276309259,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379088564270607,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.1784399645735169,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.8666667,
+              "maxOffsetMeters": 1.1980142580265158,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.02008699940505697,
+                -0.019209975802261692,
+                0.004219998403519276
+              ]
+            },
+            {
+              "timeSeconds": 2,
+              "maxOffsetMeters": 1.1784399645735169,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "throwing-weapon-hold",
+          "sourceSha256": "67e34a4434851c21e4aa523074ab4a6fa9938aaa69bb41519ecac9c93ceb7a03",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 61,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 382516,
+          "bakeSha256": "2e05a2b42b0f1fc71182e726974349c599c0bc744d8602e30035f25a60e67df7",
+          "keyCount": 83,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.0210095195310159,
+          "pelvisTranslationMaxAbsComponentMeters": 0.019999999315429062,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 83,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.903523567158395,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379048523040098,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.255689862032514,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.9666666,
+              "maxOffsetMeters": 1.2377483838137209,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.006457000425354615,
+                -0.01995101843170366,
+                -0.0010909973406557638
+              ]
+            },
+            {
+              "timeSeconds": 2,
+              "maxOffsetMeters": 1.255689862032514,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "throwing-boomerang-hold",
+          "sourceSha256": "d1e350d0e28a03a8f16fae8e9138178b925edd92c8edd9951578eb16fa082818",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 61,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 336873,
+          "bakeSha256": "6b55c08ec53b0256f43cdd0e77ce61714a07a83f6ddf4725eff0842fcc823234",
+          "keyCount": 73,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.03763259255360681,
+          "pelvisTranslationMaxAbsComponentMeters": 0.02999999897314376,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 73,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+            "maxSegmentAxisResidualDegrees": 39.90343393584566,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379069540905371,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.0005592956765548,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 1.1333333,
+              "maxOffsetMeters": 0.9998283257155871,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.006135999934020014,
+                -0.02881500185114816,
+                0.021343001882003887
+              ]
+            },
+            {
+              "timeSeconds": 2,
+              "maxOffsetMeters": 1.0005593032442572,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "throwing-ball-hold",
+          "sourceSha256": "95bed55be28bcfb54e41438e10c116a8d1879515c9a9ed5650dfb61bda681c76",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 61,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 345847,
+          "bakeSha256": "2b9c2c8b9ac02d03dd25a62f5d1bb303423ef3512f04dfafb08382280c4a7d7e",
+          "keyCount": 75,
+          "rootMotion": "visual_only",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.04039597818654426,
+          "pelvisTranslationMaxAbsComponentMeters": 0.03332504158394167,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 75,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90348516363617,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379069519237782,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.1125738699464096,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.9666666,
+              "maxOffsetMeters": 1.1517942868728859,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.011222000206903596,
+                -0.033244017130104275,
+                -0.019357005127839222
+              ]
+            },
+            {
+              "timeSeconds": 2,
+              "maxOffsetMeters": 1.1125738699464096,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

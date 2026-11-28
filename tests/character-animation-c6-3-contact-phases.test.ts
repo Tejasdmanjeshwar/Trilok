@@ -16,7 +16,7 @@ import type {SourceRig,SourceWeights} from
 const source=(name:string)=>readFileSync(
   "apps/web/public/anatomy/"+name,"utf8");
 const mapping=JSON.parse(readFileSync(
-  "assets/animations/studio-v1/kevin/c63/locomotion-map.json","utf8")) as {
+  "assets/animations/library/locomotion/directional/locomotion-map.json","utf8")) as {
     phaseBaselines:Record<string,{leftPhase:number;rightPhase:number;sampleCount:number}>;
     motions:{id:string;gait:string;direction:string;
       phaseReference:{leftPhase:number;rightPhase:number;sampleCount:number}}[];
@@ -48,8 +48,8 @@ describe("C6.3 source-measured gait phase diagnostics",()=>{
       ];
       for(const record of records){
         const path=record.id==="human-kevin-walk"||record.id==="human-kevin-run"?
-          "assets/animations/studio-v1/kevin/":
-          "assets/animations/studio-v1/kevin/c63/";
+          "assets/animations/library/locomotion/base/":
+          "assets/animations/library/locomotion/directional/";
         const clip=parseAnimationClip(readFileSync(path+record.id+".clip.json","utf8"),
           human.spike.graph);
         const sampler=createAnimationSampler(clip,human.spike.graph);

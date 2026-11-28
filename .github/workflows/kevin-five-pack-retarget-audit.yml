@@ -1,0 +1,59 @@
+name: Kevin five-pack retarget audit (399 clips)
+
+# Manual numerical audit: parse every unique Kevin clip across the five tracked
+# source archives and calibrate the four source rig families against the
+# MakeHuman anatomical rig. No browser is used.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      KEVIN_ARCHIVES_DIR: ${{ github.workspace }}/assets
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify tracked source archive assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for archive in \
+            "Human Archer Animations FREE.zip" \
+            "Human Basic Motions FREE.zip" \
+            "Human Melee Animations FREE.zip" \
+            "Human Spellcasting Animations FREE.zip" \
+            "Human Throwing Animations FREE.zip"; do
+            test -s "$KEVIN_ARCHIVES_DIR/$archive"
+          done
+      - run: pnpm install --frozen-lockfile
+      - name: Fetch pinned MakeHuman anatomical rig
+        run: node scripts/fetch-makehuman-core.mjs --anatomical-rig-only
+      - name: Parse all 399 unique clips and calibrate four source families
+        run: node scripts/audit-kevin-five-pack-retarget.mjs --archives-dir "$KEVIN_ARCHIVES_DIR" --report "$RUNNER_TEMP/kevin-five-pack-retarget.json"
+      - name: Verify complete audit acceptance counts
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { readFile } from "node:fs/promises";
+          const report = JSON.parse(await readFile(process.env.RUNNER_TEMP + "/kevin-five-pack-retarget.json", "utf8"));
+          const expected = { archiveCount: 5, fbxPaths: 576, maleUniqueClips: 200, femaleUniqueClips: 199, sourceModelVariantsParsed: 4, calibratedSourceFamilies: 4 };
+          const actual = { archiveCount: report.source.archiveCount, fbxPaths: report.source.totals.fbxPaths, maleUniqueClips: report.totals.parsedMaleUniqueClips, femaleUniqueClips: report.totals.parsedFemaleUniqueClips, sourceModelVariantsParsed: report.totals.sourceModelVariantsParsed, calibratedSourceFamilies: report.totals.calibratedSourceFamilies };
+          for (const [key, value] of Object.entries(expected)) if (actual[key] !== value) throw new Error("Kevin audit " + key + ": expected " + value + ", got " + actual[key]);
+          console.log(JSON.stringify({ actual, acceptance: report.acceptance }, null, 2));
+          NODE
+      - name: Upload numerical audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: kevin-five-pack-retarget-${{ github.sha }}
+          path: ${{ runner.temp }}/kevin-five-pack-retarget.json
+          retention-days: 14
+          if-no-files-found: error

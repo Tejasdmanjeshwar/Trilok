@@ -1,14 +1,14 @@
 import {describe,expect,it} from "vitest";
 import {createAnatomyPreset,CanonicalLocomotionMixer,
   type LocomotionPhaseReferenceV1,type LocomotionGait} from "../packages/character-core/src/index";
-import {loadStudioLocomotionLibrary,loadBakedStudioAnimation,registerKevinC63Review,STUDIO_ANIMATIONS} from "../apps/web/src/studio/StudioAnimationLibrary";
+import {loadStudioLocomotionLibrary,loadBakedStudioAnimation,registerDirectionalLocomotion,STUDIO_ANIMATIONS} from "../apps/web/src/studio/StudioAnimationLibrary";
 import kevinCatalog from "../assets/animations/sources/kevin-basic-motions-v1.json";
 import {readFileSync} from "node:fs";
 
 const graph=createAnatomyPreset({archetype:"human"});
 const original=loadStudioLocomotionLibrary(graph);
 const mapping=JSON.parse(readFileSync(
-  "assets/animations/studio-v1/kevin/c63/locomotion-map.json","utf8")) as {
+  "assets/animations/library/locomotion/directional/locomotion-map.json","utf8")) as {
   schemaVersion:number;phaseBaselines:Record<string,LocomotionPhaseReferenceV1>;
   motions:{id:string;gait:"walk"|"jog"|"sprint";direction:string;
     phaseReference:LocomotionPhaseReferenceV1}[];
@@ -18,11 +18,11 @@ const motions=mapping.motions.map(m=>({
   gait:m.gait,direction:m.direction as "forward"|"backward"|"left"|"right"|
     "forward-left"|"forward-right"|"backward-left"|"backward-right",
   phaseReference:m.phaseReference,
-  clip:JSON.parse(readFileSync("assets/animations/studio-v1/kevin/c63/"+m.id+".clip.json","utf8")),
+  clip:JSON.parse(readFileSync("assets/animations/library/locomotion/directional/"+m.id+".clip.json","utf8")),
 }));
 const turns=mapping.turns.map(t=>({
   direction:t.direction,
-  clip:JSON.parse(readFileSync("assets/animations/studio-v1/kevin/c63/"+t.id+".clip.json","utf8")),
+  clip:JSON.parse(readFileSync("assets/animations/library/locomotion/directional/"+t.id+".clip.json","utf8")),
 }));
 const canonicalLibrary={
   idle:loadBakedStudioAnimation("human-kevin-idle",graph),
@@ -165,10 +165,10 @@ describe("C6.3 authored directional locomotion",()=>{
   it("lazy-promotes approved Kevin direction clips without bloating ordinary solo menus",()=>{
     const before=STUDIO_ANIMATIONS.map(option=>option.id);
     expect(before).not.toContain("human-kevin-walk-backward");
-    registerKevinC63Review(kevinCatalog.c63ReviewClips.map(entry=>({
+    registerDirectionalLocomotion(kevinCatalog.c63ReviewClips.map(entry=>({
       id:entry.id,label:entry.label,
       clip:JSON.parse(readFileSync(
-        "assets/animations/studio-v1/kevin/c63/"+entry.id+".clip.json","utf8")),
+        "assets/animations/library/locomotion/directional/"+entry.id+".clip.json","utf8")),
     })));
     expect(STUDIO_ANIMATIONS.map(option=>option.id)).toEqual(before);
     const promoted=loadStudioLocomotionLibrary(graph);

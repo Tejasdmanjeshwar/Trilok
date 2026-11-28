@@ -18,6 +18,11 @@ import {STUDIO_FOCUS,DEFAULT_INSPECTION,previewExpression,focusPosition,
 import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
+import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
+import {getThrowingHandAssignment,getThrowingPrimaryHand,
+  type ThrowingHandAssignment} from "./StudioThrowingHand";
+import {StudioPropAttachmentPreview,createThrowingSpearDiagnosticProxy} from "./StudioPropAttachmentPreview";
+import throwingAttachmentProfile from "../../../../assets/animations/library/props/prop-attachments.v1.json";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
   type ArcheryState} from "./StudioArchery";
 import {type BowProfile} from "./StudioBowGeometry";
@@ -26,10 +31,20 @@ import {StudioShieldPreview,isSwordShieldEquipment,shieldHand,type ShieldStance}
 import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
-import {STUDIO_ANIMATIONS,EXPERIMENTAL_KAYKIT_REVIEW,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
+import {assetIdFor} from "./StudioAnimationCatalog";
+import {STUDIO_ANIMATIONS,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
-import type {TravelDirection} from "@trilok/character-core";
+import {canonicalBodyMask,createAnimationSampler,
+  composeCanonicalPoseLayers,
+  type CanonicalPoseLayerV1,type SampledJointV1,
+  type AnimationSampler} from "@trilok/character-core";
+import {availableCombatHoldPresets,loadCombatHoldClip}
+  from "./StudioCombatClips";
+import {validatePropAttachmentProfile,type TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
+import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose,STUDIO_VISUAL_ROOT_BOUND_METERS} from "./StudioVisualRootPose";
+import {footGroundingShiftMeters} from "./StudioFootGrounding";
+import {compensateUpperBodyForBasePelvis} from "./StudioUpperBodyPelvisCompensation";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
 
@@ -46,6 +61,9 @@ export interface StudioViewport {
   setEquipment(hand:EquipmentChoice):void;
   setShieldStance(stance:ShieldStance):void;
   setArcheryState(state:ArcheryState):void;
+  /** Sets the bow stage an authored bow clip needs, stepping down
+   * (aim → nock → rest) when the body cannot reach it. Returns the stage used. */
+  setAuthoredBowStage(preferred:ArcheryState):ArcheryState;
   setArcheryDraw(value:number):void;
   setBowProfile(profile:BowProfile):void;
   setExpression(expression:StudioExpression):Promise<boolean>;
@@ -56,12 +74,17 @@ export interface StudioViewport {
   seekAnimation(seconds:number):void;
   setAnimationSpeed(speed:number):void;
   setAnimationLoop(loop:boolean):void;
+  setUpperBodyMode(mode:StudioUpperBodyMode):void;
+  setPrivateUpperClip(id:string|null):void;
+  setStanceTransitionSeconds(seconds:number):void;
+  setUpperBodyWeight(weight:number):void;
   setMovementPreviewSpeed(speed:number):void;
   setMovementPreviewDirection(direction:TravelDirection|"turn-left"|"turn-right"):void;
   stepAnimation(direction:-1|1):void;
   resetAnimation():void;
   dispose():void;
 }
+export type StudioUpperBodyMode="off"|"equipment"|"authored"|"cast-one"|"cast-two"|"throw-stone"|"throw-spear";
 export interface StudioAnimationState {
   readonly clipId:string;
   readonly timeSeconds:number;
@@ -216,13 +239,33 @@ export function createStudioViewport(
   }
   let animationId:string|null=null;
   let equipment:EquipmentChoice="none";
+  let upperMode:StudioUpperBodyMode="equipment";
+  let upperWeight=1;
+  let privateUpperClipId:string|null=null;
+  let privateUpperSampler:AnimationSampler|undefined;
+  let privateUpperDuration=1;
+  let privateUpperSeconds=0;
+  let privateUpperVisualRootPose:SampledJointV1|undefined;
+  let lastPrivateFrameMs:number|undefined;
+  // Blend source-local C1 rotations rather than snapping on authored clip
+  // changes. Never blend corrected C5 skin poses from a previous frame.
+  let upperClipTransition:{from:readonly SampledJointV1[];startedMs:number}|undefined;
+  /** Stance A→B blend length; the transition tester can change it. */
+  let stanceTransitionMs=250;
+  let visibleUpperWeight=1;
+  let upperFade:{startMs:number;from:number;to:number}|undefined;
+  let capturedUpper:readonly SampledJointV1[]=[];
   let bowProfile:BowProfile="recurve";
   let archeryState:ArcheryState="rest";
   let archeryDraw=1;
   let bowWorker:StudioArcheryWorkerClient|undefined;
   let currentRecipe:StudioRecipeV1=initialStudioRecipe();
-  let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|undefined;
+  let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|StudioPropAttachmentPreview|undefined;
   let shield:StudioShieldPreview|undefined;
+  let throwingProp:StudioThrowHoldPreview|undefined;
+  let throwingHandAssignment:ThrowingHandAssignment|undefined;
+  let combatFallbackLastFrame=false;
+  let combatFallbackFrames=0;
   const reportGripFailure=(error?:unknown,
     attemptedRecipe:StudioRecipeV1=currentRecipe,
     result?:TwoHandIKResult|ArcheryPoseResult):void=>{
@@ -239,6 +282,7 @@ export function createStudioViewport(
   function stopAnimation():void {
     if(!animation&&!animationId)return;
     animation?.dispose();animation=undefined;animationId=null;
+    capturedUpper=[];
     posePreview?.setGrip(equipment);
     posePreview?.setPose(pose);
     refreshSword();
@@ -250,23 +294,318 @@ export function createStudioViewport(
     if(!active||!posePreview)throw new Error("Character is not ready for animation");
     animation?.dispose();animation=undefined;
     cancelBowWorker();clearSword();
-    // Static FK/IK and source correctives must be removed before capturing rest.
-    // Retain Studio pose/equipment choices for restoring when animation stops.
-    posePreview.setGrip("none");
-    posePreview.setPose("neutral");
+    // Every upper body frame derives from the SAME calibrated C5 FK skeleton.
+    // Resolve contact once on the actual morphed skin, then sample locomotion
+    // from rest every frame. C5 contacts take priority over animated arms.
+    if(upperMode==="off"){
+      posePreview.setGrip("none");
+      posePreview.setPose("neutral");
+      capturedUpper=[];
+    }else if(upperMode==="authored"){
+      // Same calibrated character as locomotion and C5 contact constraints.
+      posePreview.setGrip(equipment);
+      posePreview.setPose("neutral");
+      capturedUpper=equipment==="none"?[]:posePreview.captureUpperBodyPose();
+    }else if(upperMode==="equipment"){
+      posePreview.setGrip(equipment);
+      posePreview.setPose("neutral");
+      capturedUpper=equipment==="none"?[]:posePreview.captureUpperBodyPose();
+    }else{
+      capturedUpper=posePreview.prepareCastingOrThrowing(upperMode);
+    }
+    if(equipment!=="none"&&(upperMode==="equipment"||upperMode==="authored"))refreshSword();
     if(id==="locomotion-preview"){
       animation=new StudioLocomotionPlayback(active.human.spike.character,
-        loadStudioLocomotionLibrary(active.human.spike.graph,EXPERIMENTAL_KAYKIT_REVIEW),
-        samples=>posePreview!.applyAnimationSamples(samples),
+        loadStudioLocomotionLibrary(active.human.spike.graph),
+        samples=>applyAuthoritativeC5Contact(samples),
         posePreview.animationFrames);
       animation.setMovement(...currentMovementComponents());
     }else{
       const clip=loadBakedStudioAnimation(source.id,active.human.spike.graph);
       animation=new StudioAnimationPlayback(active.human.spike.character,clip,
-        samples=>posePreview!.applyAnimationSamples(samples));
+        samples=>applyAuthoritativeC5Contact(samples));
     }
     animationId=id;
+    applyUpperBodyLayers();
+    if(upperMode==="authored"&&equipment==="none")refreshSword();
     updateMarkers();emitAnimation();
+  }
+  /** Kevin-authored throwing clips own every sampled upper-body joint.
+   * C5 contact solvers remain available to unrelated equipment previews only. */
+  /** Base clips with no travel: an authored Kevin hold owns the whole body
+   * (legs and stance included) instead of riding on the idle legs. */
+  let lastFootGroundingShift=0;
+  let lastFootGroundingClamped=false;
+  function isStationaryAuthoredHold():boolean {
+    return upperMode==="authored"&&privateUpperSampler!==undefined&&
+      (animationId==="human-idle"||animationId==="human-kevin-idle");
+  }
+  function isAuthoredThrowingClip():boolean {
+    return upperMode==="authored"&&privateUpperSampler!==undefined&&
+      privateUpperClipId?.startsWith("throwing-")===true;
+  }
+  function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
+    if(!posePreview||!active)return;
+    // Kevin's upper-body locals are relative to Kevin's own pelvis. On a
+    // stationary base Kevin owns the whole body, pelvis included. Over
+    // locomotion the gait keeps its pelvis (it parents the legs and travel
+    // direction) and Kevin's pelvis turn/tilt is folded into the lower spine.
+    const poseSamples=!(upperMode==="authored"&&privateUpperSampler)?samples:
+      isStationaryAuthoredHold()
+        ?withStudioVisualRootPose(active.human.spike.graph,samples,
+          privateUpperVisualRootPose)
+        :compensateUpperBodyForBasePelvis(active.human.spike.graph,
+          posePreview.animationFrames,samples,privateUpperVisualRootPose,
+          isAuthoredThrowingClip()?1:visibleUpperWeight);
+    posePreview.applyAnimationSamples(poseSamples);
+    // The pose actually shown after foot grounding. A C5 fallback below must
+    // start from this, or it lifts the feet off the floor for that frame.
+    let shownSamples=poseSamples;
+    lastFootGroundingShift=0;
+    lastFootGroundingClamped=false;
+    if(isStationaryAuthoredHold()){
+      // Kevin's legs bend into the stance; keep the lowest foot on the floor.
+      // Use whatever room the canonical visual-root bound leaves after
+      // Kevin's own pelvis offset, and report when that bound limits it.
+      const graph=active.human.spike.graph;
+      const rootId=graph.joints.find(j=>j.parentId===null)?.id;
+      const baseY=poseSamples.find(j=>j.jointId===rootId)?.translation?.[1]??0;
+      const wanted=footGroundingShiftMeters(active.human.spike);
+      const limit=STUDIO_VISUAL_ROOT_BOUND_METERS-1e-4;
+      const shift=Math.max(baseY-limit,Math.min(baseY+limit,wanted));
+      lastFootGroundingClamped=Math.abs(shift-wanted)>1e-4;
+      if(Math.abs(shift)>1e-4){
+        try{
+          shownSamples=withStudioVisualRootOffset(graph,poseSamples,[0,-shift,0]);
+          posePreview.applyAnimationSamples(shownSamples);
+          lastFootGroundingShift=shift;
+        }catch{posePreview.applyAnimationSamples(poseSamples);}
+      }
+    }
+    combatFallbackLastFrame=false;
+    if(isAuthoredThrowingClip()){
+      // The weapon is a read-only child of the animated wrist. Updating it
+      // cannot write back to the wrist, palm, fingers, or authored clip.
+      throwingProp?.update();
+      return;
+    }
+    if(upperMode!=="authored"||!privateUpperSampler||
+      equipment==="none"||capturedUpper.length===0)return;
+    let fallback=false;
+    if(isTwoHandEquipment(equipment)){
+      if(sword instanceof StudioTwoHandPreview)
+        fallback=!sword.trySourceAuthoredContact();
+      else fallback=true;
+    }else if(isBowEquipment(equipment)){
+      if(sword instanceof StudioBowPreview){
+        const gap=sword.authoredNockGapMeters();
+        fallback=!Number.isFinite(gap)||gap>.008;
+      }else fallback=true;
+    }
+    if(!fallback)return;
+    combatFallbackLastFrame=true;
+    combatFallbackFrames++;
+    const arms=canonicalBodyMask(active.human.spike.graph,"both-arms");
+    const corrected=composeCanonicalPoseLayers(active.human.spike.graph,
+      shownSamples,[{mode:"override",priority:100,weight:1,joints:arms,
+        pose:capturedUpper.filter(j=>arms.includes(j.jointId))}]);
+    posePreview.applyAnimationSamples(corrected);
+    if(sword instanceof StudioTwoHandPreview)sword.useC5Fallback();
+  }
+  function applyUpperBodyLayers():void{
+    if(!animation)return;
+    const graph=active?.human.spike.graph;
+    if(!graph)return;
+    const enabled=upperMode!=="off"&&capturedUpper.length>0;
+    const layers:CanonicalPoseLayerV1[]=[];
+    if(upperMode==="authored"&&privateUpperSampler){
+      const mask=canonicalBodyMask(graph,
+        isStationaryAuthoredHold()?"full-body":"upper-body");
+      let source=privateUpperSampler.sample(
+        Math.max(0,Math.min(privateUpperDuration,privateUpperSeconds)));
+      if(upperClipTransition&&!isAuthoredThrowingClip()){
+        const progress=Math.min(1,Math.max(0,
+          stanceTransitionMs<=0?1:
+          (performance.now()-upperClipTransition.startedMs)/stanceTransitionMs));
+        const eased=progress*progress*(3-2*progress);
+        source=blendStudioVisualRootPose(graph,upperClipTransition.from,
+          source,eased);
+        if(progress===1)upperClipTransition=undefined;
+      }
+      const rootId=graph.joints.find(j=>j.parentId===null)?.id;
+      privateUpperVisualRootPose=rootId?source.find(j=>j.jointId===rootId):undefined;
+      layers.push({mode:"override",priority:10,weight:isAuthoredThrowingClip()?1:visibleUpperWeight,
+        joints:mask,pose:source.filter(p=>mask.includes(p.jointId))});
+      if(!isAuthoredThrowingClip()&&equipment!=="none"&&capturedUpper.length){
+        // The Kevin shoulder/elbow/forearm stays the primary authored source.
+        // Contact-bearing wrist, palm and digits retain their C5 calibration.
+        // A measurable failed multi-hand/bow contact invokes C5 whole-arm
+        // fallback only for that frame in applyAuthoritativeC5Contact().
+        const contact=graph.joints.filter(j=>
+          // Two-hand Kevin authored wrists carry the grip-axis orientation.
+          // Forcing C5's unrelated procedural wrist pose on those authored
+          // shoulders/elbows creates a false antiparallel contact rejection.
+          (!isTwoHandEquipment(equipment)&&/^wrist_(left|right)$/.test(j.role))||
+          j.role.startsWith("finger_")||j.role.startsWith("palm_")).map(j=>j.id);
+        layers.push({mode:"override",priority:30,weight:1,joints:contact,
+          pose:capturedUpper.filter(p=>contact.includes(p.jointId))});
+        if(isSwordShieldEquipment(equipment)){
+          // Kevin 1H authentic source provides the sword hand's artistic
+          // motion, not a separately authored shield guard. Keep that
+          // primary shoulder/elbow untouched while C5 positions ONLY the
+          // offhand's full calibrated guard behind its actual forearm shield.
+          // Without this distinct offhand layer the shield could dangle
+          // with the unarmed Kevin free arm despite valid grip sockets.
+          const shieldArm=canonicalBodyMask(graph,
+            equipment==="sword-shield-right"?"left-arm":"right-arm");
+          layers.push({mode:"override",priority:35,weight:1,
+            joints:shieldArm,
+            pose:capturedUpper.filter(p=>shieldArm.includes(p.jointId))});
+        }
+        if(isBowEquipment(equipment)){
+          const gaze=canonicalBodyMask(graph,"neck-head");
+          layers.push({mode:"override",priority:40,weight:1,joints:gaze,
+            pose:capturedUpper.filter(p=>gaze.includes(p.jointId))});
+        }
+      }
+    }else if(enabled){
+      privateUpperVisualRootPose=undefined;
+      if(upperMode==="equipment"&&equipment!=="none"){
+        const torso=canonicalBodyMask(graph,"torso");
+        const arms=canonicalBodyMask(graph,"both-arms");
+        // All C5 contact-bearing arm joints remain authoritative at full weight
+        // regardless of torso blend; partial arm blending would detach grips.
+        layers.push({mode:"override",weight:visibleUpperWeight,priority:10,joints:torso,
+          pose:capturedUpper.filter(p=>torso.includes(p.jointId))});
+        layers.push({mode:"override",weight:1,priority:20,joints:arms,
+          pose:capturedUpper.filter(p=>arms.includes(p.jointId))});
+        // The C5 bow solver counter-rotates neck/head against its aiming
+        // torso. Preserve that authored gaze along with its two grips.
+        if(isBowEquipment(equipment)){
+          const gaze=canonicalBodyMask(graph,"neck-head");
+          layers.push({mode:"override",weight:1,priority:30,joints:gaze,
+            pose:capturedUpper.filter(p=>gaze.includes(p.jointId))});
+        }
+      }else{
+        const mask=canonicalBodyMask(graph,"upper-body");
+        layers.push({mode:"override",weight:visibleUpperWeight,priority:10,joints:mask,
+          pose:capturedUpper});
+      }
+    }
+    animation.setPoseLayers(layers);
+    sword?.update();shield?.update();throwingProp?.update();
+  }
+  /** Rebuild from the current source-owned C5 pose; never keep a previously
+   * corrected rendering pose or drop the user's animation clock on edit. */
+  function rebuildActiveAnimation():boolean {
+    const selected=animationId;
+    if(!selected)return false;
+    const state=animation?.state;
+    enterAnimation(selected);
+    if(state){
+      animation?.setSpeed(state.speed);
+      animation?.setLoop(state.loop);
+      animation?.seek(state.timeSeconds);
+      animation?.setPlaying(state.playing);
+    }
+    emitAnimation();
+    return true;
+  }
+  function setUpperBodyMode(mode:StudioUpperBodyMode):void {
+    if(!["off","equipment","authored","cast-one","cast-two","throw-stone","throw-spear"].includes(mode))
+      throw new Error("Unknown Studio upper-body mode");
+    if(!["equipment","off","authored"].includes(mode)&&equipment!=="none")
+      throw new Error("Remove equipped weapon before choosing free-hand preparation");
+    if(mode==="authored"&&!privateUpperSampler)
+      throw new Error("Select a bundled combat animation first");
+    const previous=upperMode;
+    upperMode=mode;
+    try{rebuildActiveAnimation();}
+    catch(error){upperMode=previous;throw error;}
+  }
+  function setStanceTransitionSeconds(seconds:number):void {
+    if(!Number.isFinite(seconds)||seconds<0||seconds>2)
+      throw new Error("Stance transition must be 0-2 seconds");
+    stanceTransitionMs=seconds*1000;
+  }
+  function setPrivateUpperClip(requested:string|null):void {
+    // Accept product IDs (throw.spear.ready) as well as baked asset IDs.
+    const id=requested===null?null:assetIdFor(requested);
+    if(id===null){
+      privateUpperClipId=null;privateUpperSampler=undefined;
+      throwingHandAssignment=undefined;
+      upperClipTransition=undefined;
+      privateUpperSeconds=0;lastPrivateFrameMs=undefined;
+      privateUpperVisualRootPose=undefined;
+      if(upperMode==="authored")setUpperBodyMode("equipment");
+      if(equipment==="none")refreshSword();
+      return;
+    }
+    const preset=availableCombatHoldPresets.find(p=>p[0]===id);
+    if(!preset||!active)throw new Error("Bundled combat animation is unavailable");
+    if(privateUpperClipId===id&&privateUpperSampler){
+      // Equipment changes can deliberately select the contact-safe C5 mode
+      // without replacing the retained Kevin sampler. Restore the authored
+      // layer in-place: rebuilding the base animation here needlessly resets
+      // its clock and can re-enter unrelated equipment/pose setup.
+      const previousMode=upperMode;
+      upperMode="authored";
+      try{applyUpperBodyLayers();}
+      catch(error){upperMode=previousMode;throw error;}
+      if(equipment==="none")refreshSword();
+      throwingProp?.update();
+      return;
+    }
+    const previous=privateUpperSampler?.sample(Math.max(0,
+      Math.min(privateUpperDuration,privateUpperSeconds)));
+    const clip=loadCombatHoldClip(id,active.human.spike.graph);
+    const handAssignment=id.startsWith("throwing-")?
+      getThrowingHandAssignment(id):undefined;
+    if(handAssignment?.kind==="two-handed")
+      throw new Error("Two-handed throwing props require validated dual-socket calibration.");
+    privateUpperClipId=id;
+    throwingHandAssignment=handAssignment;
+    privateUpperSampler=createAnimationSampler(clip,active.human.spike.graph);
+    upperClipTransition=handAssignment?undefined:(previous?{from:previous,startedMs:performance.now()}:undefined);
+    privateUpperDuration=clip.durationSeconds;
+    privateUpperSeconds=0;
+    lastPrivateFrameMs=undefined;
+    // Install the Kevin source as a presentation layer on the existing
+    // playback instance. Do not call setUpperBodyMode(): that rebuilds the
+    // base clip and resets playback while this sampler is being switched.
+    const previousMode=upperMode;
+    upperMode="authored";
+    try{applyUpperBodyLayers();}
+    catch(error){upperMode=previousMode;throw error;}
+    if(sword instanceof StudioTwoHandPreview&&posePreview&&active&&capturedUpper.length){
+      // The C5 reference weapon was built before Kevin was sampled. Calibrate
+      // the ONE physical weapon once using current Kevin shoulders/elbows and
+      // the same distal C5 contact rotations the live layer will apply.
+      // A subsequent authored frame is not allowed to move the shaft to fit.
+      const graph=active.human.spike.graph;
+      const source=privateUpperSampler.sample(0);
+      const distal=graph.joints.filter(j=>
+        (!isTwoHandEquipment(equipment)&&/^wrist_(left|right)$/.test(j.role))||
+        j.role.startsWith("finger_")||j.role.startsWith("palm_"))
+        .map(j=>j.id);
+      const calibrated=composeCanonicalPoseLayers(graph,source,[{
+        mode:"override",priority:30,weight:1,joints:distal,
+        pose:capturedUpper.filter(j=>distal.includes(j.jointId)),
+      }]);
+      posePreview.applyAnimationSamples(calibrated);
+      sword.calibrateSourceAuthoredContact();
+      applyUpperBodyLayers();
+    }
+    if(equipment==="none")refreshSword();
+    throwingProp?.update();
+  }
+  function setUpperBodyWeight(weight:number):void {
+    if(!Number.isFinite(weight)||weight<0||weight>1)
+      throw new Error("Invalid upper-body layer weight");
+    upperWeight=weight;
+    upperFade={startMs:performance.now(),from:visibleUpperWeight,to:weight};
+    if(!animation){visibleUpperWeight=weight;upperFade=undefined;}
+    applyUpperBodyLayers();
   }
   function selectAnimation(id:string|null):void {
     if(id===null){stopAnimation();return;}
@@ -275,16 +614,21 @@ export function createStudioViewport(
     enterAnimation(resolved);
   }
   function playAnimation(playing:boolean):void{animation?.setPlaying(playing);emitAnimation();}
-  function seekAnimation(seconds:number):void{animation?.seek(seconds);updateMarkers();emitAnimation();}
+  function seekAnimation(seconds:number):void{
+    animation?.seek(seconds);
+    if(privateUpperSampler){
+      privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,seconds));
+      upperClipTransition=undefined;
+      lastPrivateFrameMs=undefined;applyUpperBodyLayers();
+    }
+    updateMarkers();emitAnimation();
+  }
   function setAnimationSpeed(speed:number):void{animation?.setSpeed(speed);emitAnimation();}
   function setAnimationLoop(loop:boolean):void{animation?.setLoop(loop);emitAnimation();}
   function setMovementPreviewDirection(direction:TravelDirection|"turn-left"|"turn-right"):void{
     const valid=["forward","forward-right","right","backward-right",
       "backward","backward-left","left","forward-left","turn-left","turn-right"];
     if(!valid.includes(direction))throw Error("Unsupported movement preview direction");
-    if(EXPERIMENTAL_KAYKIT_REVIEW &&
-      !["forward","backward","left","right"].includes(direction))
-      throw Error("Only KayKit diagnostic directions are available in KayKit review");
     // Validate against available authored gait coverage before updating preview selection.
     // Unsupported backward sprint is rejected; no fake reversed forward clip.
     const previous=previewMovementDirection;
@@ -311,15 +655,50 @@ export function createStudioViewport(
     }
     updateMarkers();emitAnimation();
   }
-  function stepAnimation(direction:-1|1):void{animation?.step(direction);updateMarkers();emitAnimation();}
-  function resetAnimation():void{animation?.reset();updateMarkers();emitAnimation();}
+  function stepAnimation(direction:-1|1):void{
+    animation?.step(direction);
+    if(privateUpperSampler&&animation){
+      privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,animation.state.timeSeconds));
+      upperClipTransition=undefined;
+      lastPrivateFrameMs=undefined;applyUpperBodyLayers();
+    }
+    updateMarkers();emitAnimation();
+  }
+  function resetAnimation():void{
+    animation?.reset();privateUpperSeconds=0;lastPrivateFrameMs=undefined;
+    upperClipTransition=undefined;
+    applyUpperBodyLayers();updateMarkers();emitAnimation();
+  }
   function clearSword():void{
     sword?.dispose();sword=undefined;
     shield?.dispose();shield=undefined;
+    throwingProp?.dispose();throwingProp=undefined;
   }
   function refreshSword():void{
     clearSword();
     if(equipment==="none"){
+      if(upperMode==="authored"&&privateUpperClipId&&active){
+        const props:Readonly<Record<string,ThrowHoldKind>>={
+          "throwing-spear-hold":"spear",
+          "throwing-ball-hold":"stone",
+          "throwing-boomerang-hold":"boomerang",
+          "throwing-weapon-hold":"weapon",
+        };
+        const kind=props[privateUpperClipId];
+        if(kind){
+          try{
+            const hand=throwingHandAssignment&&getThrowingPrimaryHand(throwingHandAssignment);
+            if(!hand)throw new Error("Throwing prop clip has no validated primary hand assignment.");
+            const next=new StudioThrowHoldPreview(active,kind,hand);
+            scene.add(next.object);
+            throwingProp=next;
+          }catch(error){
+            reportGripFailure(error);
+            onEditError("The held object could not be fitted to this hand.");
+            return;
+          }
+        }
+      }
       onGripFailure?.(undefined);
       onEditError("");return;
     }
@@ -344,6 +723,14 @@ export function createStudioViewport(
         const next=new StudioTwoHandPreview(active,twoHandKind(equipment),
           primaryHand(equipment)!,solved);
         scene.add(next.object);sword=next;
+      }else if(equipment==="throwing-right"){
+        validatePropAttachmentProfile(throwingAttachmentProfile,
+          active.human.spike.graph,throwingAttachmentProfile.targetRigSha256);
+        const next=new StudioPropAttachmentPreview(active,
+          throwingAttachmentProfile,
+          "kevin-throw-spear-right",createThrowingSpearDiagnosticProxy(),
+          {disposePropObject:true});
+        sword=next;
       }else if(isSwordShieldEquipment(equipment)){
         const swordHand=equipment.endsWith("right")?"right":"left";
         if(!posePreview?.shieldPoseResult?.reachable)
@@ -390,6 +777,12 @@ export function createStudioViewport(
         try{
           const accepted=preview.acceptWorkerPartial(draw,result);
           if(accepted){
+            // The validated worker result becomes the next source-authored
+            // upper-body snapshot; no corrected previous frame is reused.
+            if(animation&&upperMode==="equipment"){
+              capturedUpper=preview.captureUpperBodyPose();
+              applyUpperBodyLayers();
+            }
             refreshSword();
             onEditError("");
           }else{
@@ -443,30 +836,42 @@ export function createStudioViewport(
     }
   }
   function setEquipment(hand:EquipmentChoice):void{
-    stopAnimation();
+    const currentAnimation=animationId;
+    const playbackState=animation?.state;
+    if(currentAnimation){animation?.dispose();animation=undefined;}
+    else stopAnimation();
     if(!["none","left","right","longsword-left","longsword-right",
       "staff-left","staff-right","sword-shield-left","sword-shield-right",
-      "bow-left","bow-right"].includes(hand))throw new Error("Unknown equipment choice");
+      "bow-left","bow-right","throwing-right"].includes(hand))throw new Error("Unknown equipment choice");
     cancelBowWorker();
     equipment=hand;
+    // Explicit equipment selection must reveal the actual C5 grip, even
+    // if a previous free-hand or locomotion-only layer mode was active.
+    if(hand!=="none"&&upperMode!=="authored")upperMode="equipment";
     try{
-      posePreview?.setGrip(hand);
-      refreshSword();
+      if(currentAnimation){
+        enterAnimation(currentAnimation);
+        if(playbackState){
+          animation?.setSpeed(playbackState.speed);
+          animation?.setLoop(playbackState.loop);
+          animation?.seek(playbackState.timeSeconds);
+          animation?.setPlaying(playbackState.playing);
+        }
+      }else posePreview?.setGrip(hand);
+      if(!currentAnimation)refreshSword();
     }catch(error){
       clearSword();
       reportGripFailure(error);
       onEditError("The selected weapon cannot be held comfortably in this pose.");
     }
-    updateMarkers();
+    updateMarkers();emitAnimation();
   }
   function setShieldStance(stance:ShieldStance):void{
-    stopAnimation();
     posePreview?.setShieldStance(stance);
-    if(isSwordShieldEquipment(equipment))refreshSword();
+    if(!rebuildActiveAnimation()&&isSwordShieldEquipment(equipment))refreshSword();
     updateMarkers();
   }
   function setArcheryState(state:ArcheryState):void{
-    stopAnimation();
     cancelBowWorker();
     archeryState=state;
     if(state==="partial"&&isBowEquipment(equipment)&&posePreview){
@@ -476,7 +881,7 @@ export function createStudioViewport(
     }
     try{
       posePreview?.setArcheryState(state);
-      if(isBowEquipment(equipment))refreshSword();
+      if(!rebuildActiveAnimation()&&isBowEquipment(equipment))refreshSword();
     }catch(error){
       clearSword();
       reportGripFailure(error);
@@ -484,8 +889,28 @@ export function createStudioViewport(
     }
     updateMarkers();
   }
+  let authoredBowStageFallback:string|null=null;
+  function setAuthoredBowStage(preferred:ArcheryState):ArcheryState{
+    const chain:ArcheryState[]=preferred==="aim"?["aim","nock","rest"]:[preferred];
+    const rejected:string[]=[];
+    let chosen=chain[chain.length-1]!;
+    if(isBowEquipment(equipment)&&posePreview){
+      for(const state of chain){
+        let reason="unknown";
+        try{
+          posePreview.setArcheryState(state);
+          const result=posePreview.bowPoseResult;
+          if(result?.reachable){chosen=state;break;}
+          reason=result?.reason??"no-result";
+        }catch(error){reason=error instanceof Error?error.message:String(error);}
+        rejected.push(state+": "+reason);
+      }
+    }else chosen=preferred;
+    authoredBowStageFallback=chosen===preferred?null:rejected.join("; ");
+    setArcheryState(chosen);
+    return chosen;
+  }
   function setArcheryDraw(value:number):void{
-    stopAnimation();
     if(!Number.isFinite(value)||value<0||value>1)
       throw new Error("Invalid archery draw");
     if(archeryDraw===value)return;
@@ -507,7 +932,6 @@ export function createStudioViewport(
     updateMarkers();
   }
   function setBowProfile(profile:BowProfile):void{
-    stopAnimation();
     if(profile!=="simple"&&profile!=="recurve")throw new Error("Unknown bow profile");
     bowProfile=profile;
     if(isBowEquipment(equipment))refreshSword();
@@ -554,6 +978,92 @@ export function createStudioViewport(
     }));
   };
   window.addEventListener("trilok:studio:request-metrics",requestMetrics);
+  // Developer opt-in only: deterministic source-time snapshots from the REAL
+  // MakeHuman skinned C1 scene. No extra mixer/skeleton or gameplay authority.
+  // Hand-to-prop distances below are joint-origin PROXIES, not skin contact.
+  const poseForensicsEnabled=new URLSearchParams(location.search).has("pose-forensics");
+  const poseForensics=(event:Event):void=>{
+    if(!poseForensicsEnabled||!active||!posePreview||!animation||!privateUpperSampler)return;
+    const requested=(event as CustomEvent<{seconds?:number}>).detail?.seconds;
+    if(requested!==undefined){
+      if(!Number.isFinite(requested)||requested<0||requested>privateUpperDuration)
+        throw Error("Invalid C6.4 forensic source timestamp");
+      animation.setPlaying(false);
+      privateUpperSeconds=requested;
+      upperClipTransition=undefined;
+      lastPrivateFrameMs=undefined;
+      applyUpperBodyLayers();
+    }
+    const spike=active.human.spike;
+    spike.character.root.updateWorldMatrix(true,true);
+    sword?.update();shield?.update();throwingProp?.update();
+    const joint=(role:string):THREE.Bone|undefined=>{
+      const id=spike.graph.joints.find(j=>j.role===role)?.id;
+      return id?spike.bones.get(id):undefined;
+    };
+    const at=(role:string):THREE.Vector3|undefined=>
+      joint(role)?.getWorldPosition(new THREE.Vector3());
+    const landmarks:Record<string,readonly number[]|null>={};
+    const orientations:Record<string,readonly number[]|null>={};
+    for(const side of ["left","right"] as const){
+      for(const name of ["shoulder","elbow","wrist","palm"]){
+        const role=name+"_"+side;
+        landmarks[role]=at(role)?.toArray()??null;
+        orientations[role]=joint(role)?.getWorldQuaternion(new THREE.Quaternion()).toArray()??null;
+      }
+      for(const digit of ["index","middle","little"]){
+        const role="finger_"+digit+"_0";
+        const id=spike.graph.joints.find(j=>j.role===role&&
+          j.id.includes("arm["+side+",0]"))?.id;
+        landmarks[role+"_"+side]=id?spike.bones.get(id)?.getWorldPosition(new THREE.Vector3()).toArray()??null:null;
+      }
+    }
+    const equipmentObject=throwingProp?.object??sword?.object;
+    equipmentObject?.updateWorldMatrix(true,true);
+    const origin=equipmentObject?.getWorldPosition(new THREE.Vector3());
+    const propAxis=throwingProp?.getLongitudinalAxisWorld().normalize();
+    const pelvis=at("pelvis");
+    const details={clipId:privateUpperClipId,sourceTimeSeconds:privateUpperSeconds,
+      sourceDurationSeconds:privateUpperDuration,actorRootPosition:
+        spike.character.root.getWorldPosition(new THREE.Vector3()).toArray(),
+      pelvisWorldPosition:pelvis?.toArray()??null,
+      actorRootQuaternion:spike.character.root.getWorldQuaternion(new THREE.Quaternion()).toArray(),
+      actorRootScale:spike.character.root.getWorldScale(new THREE.Vector3()).toArray(),
+      sourcePelvisOffsetMeters:privateUpperVisualRootPose?.translation??[0,0,0],
+      footGroundingShiftMeters:lastFootGroundingShift,
+      footGroundingClamped:lastFootGroundingClamped,
+      landmarks,orientations,c5WholeArmFallback:combatFallbackLastFrame,
+      c5WholeArmFallbackCount:combatFallbackFrames,
+      bowVisible:sword instanceof StudioBowPreview,
+      archeryState,authoredBowStageFallback,
+      throwingHandAssignment:throwingHandAssignment??null,
+      throwingProp:throwingProp?{
+        hand:throwingProp.hand,
+        attachmentOffsetMeters:0,
+        originWorldMeters:origin?.toArray()??null,
+        localLongitudinalAxisWorld:propAxis?.toArray()??null,
+      }:null,
+      twoHandCalibration:sword instanceof StudioTwoHandPreview?
+        sword.sourceCalibration??null:null,
+      twoHandSourceGapMeters:sword instanceof StudioTwoHandPreview?
+        sword.sourceGripGapMeters:null,
+      twoHandContactErrorMeters:sword instanceof StudioTwoHandPreview?
+        sword.sourceContactErrorMeters:null,
+      twoHandOrientationErrorDegrees:sword instanceof StudioTwoHandPreview?
+        sword.sourceOrientationErrorDegrees:null,
+      // The sword's +Y is its blade, not an interchangeable shaft endpoint.
+      // Inspect the actual rendered weapon rather than inferring orientation
+      // from wrist/hand distance alone (which missed an inverted sword).
+      twoHandBladeUpDot:sword instanceof StudioTwoHandPreview&&
+        sword.descriptor.kind==="longsword"?
+        new THREE.Vector3(0,1,0).transformDirection(sword.object.matrixWorld)
+          .dot(new THREE.Vector3(0,1,0).applyQuaternion(
+            spike.character.root.getWorldQuaternion(new THREE.Quaternion()))):null,
+    };
+    window.dispatchEvent(new CustomEvent("trilok:studio:pose-forensic-result",{detail:details}));
+  };
+  if(poseForensicsEnabled)
+    window.addEventListener("trilok:studio:pose-forensic-capture",poseForensics);
   const visibilityChanged=():void=>{
     performanceMonitor.setSuspended(document.hidden);
     if(document.hidden){
@@ -811,7 +1321,30 @@ export function createStudioViewport(
       if(t>=1)transition=undefined;
     }
     controls.update();
-    if(animation){animation.update(performance.now());emitAnimation();}
+    if(animation){
+      const now=performance.now();
+      animation.update(now);
+      if(upperMode==="authored"&&privateUpperSampler){
+        const status=animation.state;
+        if(status.playing&&lastPrivateFrameMs!==undefined){
+          const next=privateUpperSeconds+
+            Math.min(.10,Math.max(0,(now-lastPrivateFrameMs)/1000))*status.speed;
+          privateUpperSeconds=status.loop?next%privateUpperDuration:
+            Math.min(next,privateUpperDuration);
+        }
+        lastPrivateFrameMs=status.playing?now:undefined;
+      }
+      if(upperFade){
+        const alpha=Math.min(1,Math.max(0,(now-upperFade.startMs)/250));
+        const smooth=alpha*alpha*(3-2*alpha);
+        visibleUpperWeight=upperFade.from+(upperFade.to-upperFade.from)*smooth;
+        if(alpha===1)upperFade=undefined;
+        applyUpperBodyLayers();
+      }
+      if(upperMode==="authored"&&privateUpperSampler)applyUpperBodyLayers();
+      sword?.update();shield?.update();throwingProp?.update();
+      emitAnimation();
+    }
     updateMarkers();
     if(element.clientWidth>0 && element.clientHeight>0) {
       renderer.render(scene,camera);
@@ -831,6 +1364,10 @@ export function createStudioViewport(
       orthographic.right=half*width/height;
       orthographic.updateProjectionMatrix();
     }
+    // setSize clears the WebGL drawing buffer. ResizeObserver runs after this
+    // frame's draw(), so without an immediate redraw the browser composites an
+    // empty canvas for one frame (seen when the playback bar shows or hides).
+    if(element.clientWidth>0&&element.clientHeight>0)renderer.render(scene,camera);
   }
   function onLost(event:Event):void {
     event.preventDefault();
@@ -1071,6 +1608,8 @@ export function createStudioViewport(
     resize?.disconnect();
     document.removeEventListener("visibilitychange",visibilityChanged);
     window.removeEventListener("trilok:studio:request-metrics",requestMetrics);
+    if(poseForensicsEnabled)
+      window.removeEventListener("trilok:studio:pose-forensic-capture",poseForensics);
     controls?.dispose();
     clearTap();pointers.clear();
     disposeInspection();
@@ -1094,5 +1633,6 @@ export function createStudioViewport(
   }
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
-    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
+    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,
+    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
 }

@@ -44,3 +44,6 @@ service-account*.json
 assets/animations/private/
 assets/animations/kevin-local/
 *.unitypackage
+
+# Local licensed source archives and private developer inputs
+.local/

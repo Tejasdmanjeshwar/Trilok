@@ -74,8 +74,12 @@ export class AnatomicalFK {
   constructor(graph: AnatomicalGraphV1, bones: ReadonlyMap<string, THREE.Bone>,
     options: { readonly jawTipWorldRest?: THREE.Vector3;
       readonly forearmSkinBones?: ReadonlyMap<"left" | "right", THREE.Bone>;
-      readonly shoulderSkinBones?: ReadonlyMap<"left" | "right", THREE.Bone> } = {}) {
+      readonly shoulderSkinBones?: ReadonlyMap<"left" | "right", THREE.Bone>;
+      /** Fraction of the shoulder's rest-relative rotation given to the
+       * skin-only shoulder01 connector (default 0.5, issue #121 tuning). */
+      readonly shoulderConnectorShare?: number } = {}) {
     this.graph = graph;
+    this.setShoulderConnectorShare(options.shoulderConnectorShare ?? 0.5);
     this.bones = bones;
     const helpers = new Map<string, THREE.Bone>();
     for (const side of ["left", "right"] as const) {
@@ -355,12 +359,19 @@ export class AnatomicalFK {
 
   private readonly restRootPosition: THREE.Vector3 = new THREE.Vector3();
 
+  private shoulderConnectorShare = 0.5;
+  /** Presentation-only skin tuning; never changes semantic joints. */
+  setShoulderConnectorShare(share: number): void {
+    if (!Number.isFinite(share) || share < 0 || share > 1)
+      throw new Error("Invalid shoulder connector share");
+    this.shoulderConnectorShare = share;
+  }
   private syncShoulderConnector(id: string, shoulder: THREE.Bone): void {
     const skin = this.shoulderConnectorSkin.get(id);
     if (!skin) return;
     const frame = this.frames.get(id)!;
     const localDelta = frame.rest.clone().invert().multiply(shoulder.quaternion);
-    const partial = new THREE.Quaternion().slerp(localDelta, 0.5);
+    const partial = new THREE.Quaternion().slerp(localDelta, this.shoulderConnectorShare);
     skin.bone.quaternion.copy(skin.rest).multiply(partial);
     const offset = skin.shoulderRestPosition.clone().sub(skin.restPosition);
     const rotated = offset.clone().applyQuaternion(partial);

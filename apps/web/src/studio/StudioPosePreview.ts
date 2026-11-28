@@ -1,10 +1,14 @@
-import {AnatomicalFK} from "../characters/geometry/AnatomicalFK";
+import {AnatomicalFK,type JointTarget} from "../characters/geometry/AnatomicalFK";
+import {canonicalBodyMask,type SampledJointV1} from "@trilok/character-core";
 import {anatomicalPoseById,resolveAnatomicalPose} from "../characters/geometry/AnatomicalPoseMatrix";
 import {HumanPoseCorrectives} from "../characters/geometry/HumanPoseCorrectives";
+/** Studio enables the C6.4 shoulder-cap fill for raised-arm poses. */
+const STUDIO_CORRECTIVES={elevationFill:{
+  amplitudeMeters:HumanPoseCorrectives.STUDIO_ELEVATION_FILL_METERS}} as const;
 import {coordinateFacialJawPose} from "../characters/geometry/MakeHumanFacialTargets";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {calibrateGripSpreads,swordGripTargets,type GripSpreads} from "./StudioWeaponGrip";
-import {isTwoHandEquipment,primaryHand,twoHandKind,solveTwoHandIK,type EquipmentChoice,
+import {isTwoHandEquipment,primaryHand,twoHandKind,solveTwoHandIK,type EquipmentChoice,type HandSide,
   type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {STUDIO_POSES,type StudioPose} from "./StudioInspection";
 import {solveArcheryPose,isBowEquipment,type ArcheryPoseResult,
@@ -67,11 +71,12 @@ export class StudioPosePreview {
   }
   get twoHandResult():TwoHandIKResult|undefined{return this.result;}
   setGrip(hand:EquipmentChoice):void{
-    if(hand!==this.grip){
+    const canonicalHand=hand==="throwing-right"?"left":hand;
+    if(canonicalHand!==this.grip){
       this.archeryGuide=undefined;
       this.archeryEndpointsAttempted=undefined;
     }
-    this.grip=hand;
+    this.grip=canonicalHand;
     this.setPose(this.current);
   }
   constructor(private readonly model:StudioHumanModel,
@@ -99,10 +104,57 @@ export class StudioPosePreview {
     readonly rotation?: readonly [number, number, number, number];
     readonly translation?: readonly [number, number, number];
   }[]): void {
-    if (!this.correctives) this.correctives = new HumanPoseCorrectives(this.model.human);
+    if (!this.correctives) this.correctives = new HumanPoseCorrectives(this.model.human,STUDIO_CORRECTIVES);
     this.fk.applyRestDeltas(samples);
     this.correctives.applyAnimationSamples(samples);
     this.model.human.spike.character.root.updateWorldMatrix(true, true);
+  }
+  /** Capture the already C5-constrained pose as canonical local rest deltas.
+   * Contact solvers run once per equipment/character change, not per frame.
+   * Reuse the actual FK bones and the same skinned contact-calibrated sockets. */
+  captureUpperBodyPose():readonly SampledJointV1[] {
+    const graph=this.model.human.spike.graph;
+    const allowed=new Set(canonicalBodyMask(graph,"upper-body"));
+    return graph.joints.filter(j=>allowed.has(j.id)).map(j=>{
+      const frame=this.fk.frames.get(j.id);
+      const bone=this.model.human.spike.bones.get(j.id);
+      if(!frame||!bone)throw new Error("Missing upper-body FK landmark "+j.id);
+      const q=frame.rest.clone().invert().multiply(bone.quaternion).normalize();
+      return {jointId:j.id,rotation:[q.x,q.y,q.z,q.w] as const};
+    });
+  }
+  /** Rights-cleared internal procedural preparation reference, not a Kevin FBX.
+   * All controls stay within existing calibrated C5 FK limits. */
+  prepareCastingOrThrowing(kind:"cast-one"|"cast-two"|"throw-stone"|"throw-spear",
+    hand:"left"|"right"="right"):readonly SampledJointV1[]{
+    this.setGrip("none");
+    this.setPose("neutral");
+    const controls:JointTarget[]=[];
+    const add=(side:"left"|"right",role:string,motion:JointTarget["motion"],angle:number)=>{
+      const joint=this.model.human.spike.graph.joints.find(j=>j.role===role+"_"+side);
+      const freedom=joint&&this.fk.frames.get(joint.id)?.freedoms.get(motion);
+      if(!joint||!freedom)throw new Error("Missing preparation FK freedom "+role);
+      controls.push({jointId:joint.id,motion,
+        radians:Math.max(freedom.min,Math.min(freedom.max,angle))});
+    };
+    const mirrored=(side:"left"|"right")=>side==="right"?1:-1;
+    const both=kind==="cast-two";
+    const throwing=kind.startsWith("throw-");
+    for(const side of ["left","right"] as const){
+      const active=side===hand||both;
+      if(!active)continue;
+      const sign=mirrored(side);
+      add(side,"clavicle","flexion",throwing?.12:.16);
+      add(side,"shoulder","abduction",throwing?.47:.40);
+      add(side,"shoulder","flexion",throwing?-.36:.75);
+      add(side,"shoulder","rotation",sign*(throwing?.32:.22));
+      add(side,"elbow","flexion",throwing?1.35:1.08);
+      add(side,"wrist","flexion",throwing?-.12:.16);
+    }
+    this.fk.apply(controls);
+    this.correctives?.apply(controls);
+    this.model.human.spike.character.root.updateWorldMatrix(true,true);
+    return this.captureUpperBodyPose();
   }
   setPose(id:StudioPose):void{
     if(!Object.hasOwn(STUDIO_POSES,id))throw new Error("Unknown preview pose");
@@ -114,13 +166,14 @@ export class StudioPosePreview {
     const commands=resolveAnatomicalPose(anatomicalPoseById(id),
       human.spike.graph,this.fk);
     const dual=isSwordShieldEquipment(this.grip);
+    const singleHand:HandSide=this.grip==="right"?"right":"left";
     const grip=this.grip==="none"||isTwoHandEquipment(this.grip)||isBowEquipment(this.grip)?[]:
       isSwordShieldEquipment(this.grip)?(()=>{
         const swordSide=this.grip.endsWith("right")?"right":"left";
         const offhand=shieldHand(swordSide);
         return [...swordGripTargets(human.spike.graph,swordSide,this.spreads[swordSide]),
           ...swordGripTargets(human.spike.graph,offhand,this.spreads[offhand])];
-      })():swordGripTargets(human.spike.graph,this.grip,this.spreads[this.grip]);
+      })():swordGripTargets(human.spike.graph,singleHand,this.spreads[singleHand]);
     const covered=new Set(grip.map(c=>c.jointId+"/"+c.motion));
     const composed=[...commands.filter(c=>!covered.has(c.jointId+"/"+c.motion)),...grip];
     const jaw=human.spike.graph.joints.find(j=>j.role==="jaw")?.id;
@@ -128,7 +181,7 @@ export class StudioPosePreview {
     if(!this.correctives&&(isTwoHandEquipment(this.grip)||dual||isBowEquipment(this.grip)||
       id!=="neutral"&&commands.some(c=>human.spike.graph.joints.some(j=>
         j.id===c.jointId&&/^(shoulder|hip)_/.test(j.role))))){
-      this.correctives=new HumanPoseCorrectives(human);
+      this.correctives=new HumanPoseCorrectives(human,STUDIO_CORRECTIVES);
     }
     // C3 presentation morphs must not change source geometry while C5
     // re-solves authoritative anatomical FK/contact. A preceding aim state

@@ -1,0 +1,32 @@
+import * as THREE from "three";
+import type {SkinningSpike} from "../characters/geometry/SkinningSpike";
+
+const CONTACT_ROLES=["ankle_left","ankle_right","toe_left","toe_right"] as const;
+
+/**
+ * Vertical shift (meters, mesh-local) that puts the lowest foot contact joint
+ * back at its bind-pose height. Kevin full-body holds bend the knees into a
+ * stance; without this the bent legs lift the feet off the Studio floor
+ * because the pelvis height comes from Kevin's visual offset, not from the
+ * legs. Positive means the feet are above their bind height (move down).
+ */
+export function footGroundingShiftMeters(spike:SkinningSpike):number{
+  spike.character.root.updateWorldMatrix(true,true);
+  const mesh=spike.mesh;
+  const inverseMesh=new THREE.Matrix4().copy(mesh.matrixWorld).invert();
+  let shift=Infinity;
+  for(const role of CONTACT_ROLES){
+    const id=spike.graph.joints.find(j=>j.role===role)?.id;
+    const bone=id&&spike.bones.get(id);
+    if(!bone)continue;
+    const index=spike.skeleton.bones.indexOf(bone);
+    const inverse=spike.skeleton.boneInverses[index];
+    if(index<0||!inverse)continue;
+    const rest=new THREE.Vector3().applyMatrix4(
+      new THREE.Matrix4().copy(inverse).invert().premultiply(mesh.bindMatrix));
+    const current=bone.getWorldPosition(new THREE.Vector3()).applyMatrix4(inverseMesh);
+    shift=Math.min(shift,current.y-rest.y);
+  }
+  if(!Number.isFinite(shift))throw new Error("Missing foot contact joints for grounding");
+  return shift;
+}

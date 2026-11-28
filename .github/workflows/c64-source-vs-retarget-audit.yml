@@ -1,0 +1,208 @@
+name: C6.4 Full Source vs Retarget Audit — Runtime Integration
+
+on:
+  workflow_dispatch:
+    inputs:
+      full_morphology:
+        description: "Run all 23 source clips on default, short, tall and muscular morphologies"
+        type: boolean
+        default: true
+      rendered_matrix:
+        description: "Run the Chromium rendered matrix after rebuilding from the original source archives"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  # Manual SHA-pinned source audits avoid consuming hosted runners on every subphase commit.
+  group: c64-source-retarget-audit-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  source-retarget:
+    name: Original FBX → 49-joint retarget → MakeHuman → Chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # Write is used only to force-push freshly rebaked clips to ci/c64-rebake
+    # for review; nothing is pushed to a development branch automatically.
+    permissions:
+      contents: write
+    env:
+      C64_FORENSICS_FULL: ${{ inputs.full_morphology && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Check out authoritative main source archives
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: source-archives
+      - name: Verify exact code checkout and main archive presence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "C6.4 code SHA: $GITHUB_SHA"
+          echo "Authoritative main asset SHA: $(git -C source-archives rev-parse HEAD)"
+          for f in \
+            "source-archives/assets/Human Basic Motions FREE.zip" \
+            "source-archives/assets/Human Melee Animations FREE.zip" \
+            "source-archives/assets/Human Archer Animations FREE.zip" \
+            "source-archives/assets/Human Spellcasting Animations FREE.zip" \
+            "source-archives/assets/Human Throwing Animations FREE.zip"; do
+            test -s "$f" || { echo "::error::Missing original source archive on main: $f"; exit 1; }
+          done
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: |
+            apps/web/public/anatomy/makehuman-base.obj
+            apps/web/public/anatomy/makehuman-default.mhskel
+            apps/web/public/anatomy/makehuman-default_weights.mhw
+            apps/web/public/anatomy/makehuman-facial-v1.json
+            assets/cache/makehuman-body-v1.json
+          key: makehuman-pinned-v1-${{ runner.os }}-${{ hashFiles('assets/makehuman-core.json', 'assets/makehuman-body-v1.json', 'assets/makehuman-facial-v1.json', 'scripts/fetch-makehuman-*.mjs', 'scripts/fetch-pinned-source.mjs') }}
+      - name: Fetch and verify pinned MakeHuman target skin
+        run: node scripts/fetch-makehuman-core.mjs
+      - name: Preserve checked-in C6.4 baseline before source rebake
+        run: |
+          mkdir -p "$RUNNER_TEMP/c64-audit"
+          cp assets/animations/library/combat/manifest.json "$RUNNER_TEMP/c64-audit/checked-in-manifest.json"
+      - name: Re-import all 23 original FBXs and rebake the real canonical runtime clips
+        run: |
+          node scripts/bake-c64-kevin.mjs \
+            --archive-dir "$GITHUB_WORKSPACE/source-archives/assets" \
+            --output "$GITHUB_WORKSPACE/assets/animations/library/combat" \
+            --game-integrated --write \
+            --compare-out "$RUNNER_TEMP/c64-compare"
+      - name: Publish rebaked canonical clips to ci/c64-rebake (replaced each run)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$(mktemp -d)"
+          mkdir -p "$out/c64"
+          cp assets/animations/library/combat/* "$out/c64/"
+          mkdir -p "$out/compare"
+          cp "$RUNNER_TEMP"/c64-compare/* "$out/compare/"
+          printf '{"sourceSha":"%s","runId":"%s"}\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$out/RUN.json"
+          cd "$out"
+          git init -q -b ci/c64-rebake
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "C6.4 Kevin rebake from $GITHUB_SHA (run $GITHUB_RUN_ID)"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push -f -q \
+            "https://github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/ci/c64-rebake
+      - name: Audit all male/female Kevin source FBXs and animation channels
+        run: |
+          node scripts/audit-kevin-full-source-inventory.mjs \
+            --archive-dir "$GITHUB_WORKSPACE/source-archives/assets" \
+            --output "$RUNNER_TEMP/c64-audit/kevin-full-source-inventory.json"
+      - name: Produce source-to-runtime audit ledger
+        shell: bash
+        run: |
+          node --input-type=module <<'EOF'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          const dir='assets/animations/library/combat/';
+          const before=JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/c64-audit/checked-in-manifest.json','utf8'));
+          const after=JSON.parse(readFileSync(dir+'manifest.json','utf8'));
+          const fullInventory=JSON.parse(readFileSync(process.env.RUNNER_TEMP+'/c64-audit/kevin-full-source-inventory.json','utf8'));
+          const flatten=m=>m.families.flatMap(f=>f.entries.map(e=>({...e,pack:f.pack,
+            archiveSha256:f.archiveSha256,sourceRestSha256:f.sourceRestSha256,
+            profileSha256:f.profileSha256,bindEvidence:f.bindEvidence})));
+          const old=flatten(before),fresh=flatten(after);
+          const byId=new Map(old.map(x=>[x.id,x]));
+          const clips=fresh.map(x=>{
+            const prior=byId.get(x.id);
+            const raw=readFileSync(dir+x.id+'.clip.json');
+            const parsed=JSON.parse(raw);
+            const translations=parsed.tracks.filter(t=>t.channel==='translation');
+            const rotations=parsed.tracks.filter(t=>t.channel==='rotation');
+            const skin=x.skinEvidence??[];
+            return {id:x.id,pack:x.pack,sourceSha256:x.sourceSha256,
+              archiveSha256:x.archiveSha256,sourceRestSha256:x.sourceRestSha256,
+              profileSha256:x.profileSha256,bindResidual:x.bindEvidence?.maxBindResidual,
+              sourceKeyCount:x.keyCount,rotationTrackCount:rotations.length,
+              translationTrackCount:translations.length,rootMotion:parsed.rootMotion,
+              removedUnitScaleTracks:x.removedUnitScaleTracks??[],
+              pelvisTranslationPreserved:x.preservedPelvisTranslation??false,
+              pelvisMaxDisplacementMeters:x.pelvisTranslationMaxDisplacementMeters??0,
+              sourceChannelInventory:x.sourceChannelInventory??null,
+              sourceToTargetResiduals:x.sourceToTargetResiduals??null,
+              skinSamples:skin,checkedInBakeSha256:prior?.bakeSha256??null,
+              regeneratedBakeSha256:x.bakeSha256,
+              changedFromCheckedIn:prior?.bakeSha256!==x.bakeSha256};
+          });
+          const report={schemaVersion:1,kind:'c64-source-vs-retarget-audit',
+            repositorySha:process.env.GITHUB_SHA,generatedAt:new Date().toISOString(),
+            sourceArchives:after.families.map(f=>({pack:f.pack,archiveSha256:f.archiveSha256,
+              sourceRestSha256:f.sourceRestSha256,profileSha256:f.profileSha256,
+              bindEvidence:f.bindEvidence})),
+            clipCount:clips.length,changedClipCount:clips.filter(c=>c.changedFromCheckedIn).length,
+            fullSourceInventory:fullInventory.totals,clips};
+          if(clips.length!==23)throw Error('Expected 23 C6.4 source clips; got '+clips.length);
+          if(clips.some(c=>c.rotationTrackCount!==49))throw Error('A clip does not contain all 49 mapped rotation tracks');
+          writeFileSync(process.env.RUNNER_TEMP+'/c64-audit/source-vs-runtime.json',JSON.stringify(report,null,2)+'\n');
+          const lines=['## C6.4 original-source retarget audit',
+            '- Repository SHA: `'+process.env.GITHUB_SHA+'`',
+            '- Original source FBXs re-imported and rebaked: '+clips.length,
+            '- Canonical clip hashes changed from checked-in baseline: '+report.changedClipCount,
+            '- All clips have 49 mapped rotation tracks: yes',
+            '- Full source inventory: '+fullInventory.totals.maleAnimationPaths+' male paths / '+fullInventory.totals.maleUniqueSourceHashes+' unique; '+fullInventory.totals.femaleAnimationPaths+' female paths / '+fullInventory.totals.femaleUniqueSourceHashes+' unique',
+            '- Max matched-time target FK orientation residual: '+Math.max(...clips.map(c=>c.sourceToTargetResiduals?.maxWorldOrientationResidualDegrees??0)).toFixed(5)+' degrees',
+            '- Female inventory uses source-name correspondence only; no male retarget profile applied',
+            '| Pack / clip | Source keys | Pelvis offset | Root policy | Bind residual | Skin max offset | Re-bake changed |',
+            '| --- | ---: | ---: | --- | ---: | ---: | --- |'];
+          for(const c of clips){
+            const skinMax=Math.max(0,...c.skinSamples.map(s=>s.maxOffsetMeters??0));
+            lines.push('| '+c.pack+' / '+c.id+' | '+c.sourceKeyCount+
+              ' | '+(c.pelvisMaxDisplacementMeters*1000).toFixed(2)+' mm | '+c.rootMotion+
+              ' | '+Number(c.bindResidual??0).toExponential(2)+' | '+(skinMax*1000).toFixed(1)+' mm | '+(c.changedFromCheckedIn?'yes':'no')+' |');
+          }
+          lines.push('','This is a fresh source re-import and canonical rebake. Skin offsets are sampled deformation magnitudes, not source-vs-target surface residuals or proof of visual acceptance.');
+          writeFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\n')+'\n',{flag:'a'});
+          EOF
+      - name: TypeScript and focused retarget regression
+        run: |
+          pnpm typecheck
+          pnpm exec vitest run tests/character-animation-c6-4-retarget-forensics.test.ts tests/character-animation-c6-4-throwing-hand.test.ts tests/character-animation-c6-4-fbx-unit-scale.test.mjs tests/character-animation-c6-4-visual-pelvis-runtime.test.ts tests/studio-visual-root-pose-blend.test.ts tests/kevin-source-target-residuals.test.mjs --pool=threads --maxWorkers=1
+      - name: Build the freshly rebaked runtime assets
+        if: inputs.rendered_matrix
+        run: |
+          pnpm build
+          node scripts/verify-build-identity.mjs
+      - name: Install desktop Chromium
+        if: inputs.rendered_matrix
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Render the rebaked clips on real MakeHuman skin across requested morphologies
+        if: inputs.rendered_matrix
+        run: |
+          pnpm exec playwright test e2e/studio-pose-forensics.spec.ts \
+            --project=desktop-chromium --workers=1 --retries=0 \
+            --reporter=list --output=test-results/c64-source-retarget/playwright
+      - name: Upload source ledger, regenerated canonical clips and Chromium evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: c64-source-vs-retarget-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/c64-audit/source-vs-runtime.json
+            ${{ runner.temp }}/c64-audit/kevin-full-source-inventory.json
+            ${{ runner.temp }}/c64-audit/kevin-full-source-inventory.md
+            assets/animations/library/combat/manifest.json
+            test-results/studio-pose-forensics/**
+            test-results/c64-source-retarget/**
+          if-no-files-found: warn
+          retention-days: 21

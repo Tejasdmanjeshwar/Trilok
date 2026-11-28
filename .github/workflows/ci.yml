@@ -42,7 +42,6 @@ jobs:
       - name: Verify engine-independent package imports
         run: pnpm portability:verify
       - run: pnpm typecheck
-      # Includes the existing 1,000-seed deterministic combat replay.
       - run: pnpm test
       - run: pnpm build
       - name: Verify production build excludes retired diagnostic Lab
@@ -59,4 +58,3 @@ jobs:
           include-hidden-files: false
           retention-days: 7
           if-no-files-found: error
-

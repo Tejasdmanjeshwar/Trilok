@@ -1,6 +1,6 @@
 # Mandatory major-phase repository cleanup gate
 
-**Decision (2026-11-18):** The owner requires repository hygiene at the **end of each major Character Studio phase (C0, C1, …, C9)** and subsequently at each major game-engine phase. This applies to C6 as a whole, **not** every C6.x implementation PR. Retrospective C0–C5 debt is tracked in [the source-truth audit](repository-cleanup-audit-2026-11-18.md).
+**Decision (2026-11-18):** The owner requires repository hygiene at the **end of each major Character Studio phase (C0, C1, …, C9)** and subsequently at each major game-engine phase. This applies to C6 as a whole, **not** every C6.x implementation PR. Retrospective C0–C5 debt is tracked in [the source-truth audit](archive/repository-cleanup-audit-2026-11-18.md).
 
 ## Closure policy
 
@@ -18,9 +18,9 @@ Before any phase may be signed off:
 
 ## Past phases and cadence
 
-C0–C5 predate this policy. Do not retroactively erase historical evidence or rerun their entire manual Phase Acceptance just for documentation; the [retrospective audit](repository-cleanup-audit-2026-11-18.md) inventories their inherited debt, to be retired incrementally before C6 closure. C5 issue #81 remains separately tracked.
+C0–C5 predate this policy. Do not retroactively erase historical evidence or rerun their entire manual Phase Acceptance just for documentation; the [retrospective audit](archive/repository-cleanup-audit-2026-11-18.md) inventories their inherited debt, to be retired incrementally before C6 closure. C5 issue #81 remains separately tracked.
 
-PR #107 temporarily hid Lab from production but preserved `TRILOK_INCLUDE_LAB=1` for dedicated C2/C3 regression runs. The subsequent [full Lab retirement candidate](cleanup-2026-11-18-lab-retirement.md) removes that diagnostic entrypoint and migrates source-backed checks to Studio. The retirement is not verified until focused desktop/touch browser checks and the normal CI pass.
+PR #107 temporarily hid Lab from production but preserved `TRILOK_INCLUDE_LAB=1` for dedicated C2/C3 regression runs. The subsequent [full Lab retirement candidate](archive/cleanup-2026-11-18-lab-retirement.md) removes that diagnostic entrypoint and migrates source-backed checks to Studio. The retirement is not verified until focused desktop/touch browser checks and the normal CI pass.
 
 C6.1 has already merged (PR #106). The owner requested retrospective cleanup **before C6.2**: complete and verify actual legacy Lab retirement, redundant workflow decisions and the audited hygiene debt (or explicitly record owner-approved narrow deferrals) before beginning animation ingestion work. Avoid speculative repository-wide refactoring. A **new C6 phase cleanup record** remains required before final C6 Phase Acceptance. Perform small code hygiene alongside appropriate work, with one focused change per PR.
 

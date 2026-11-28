@@ -35,12 +35,13 @@ export class StudioLocomotionPlayback {
       loop:this.looping,speed:this.speed};
   }
   get contactStatus():GroundContactMetrics{return this.contactMetrics;}
-  /** C6.4 Studio composition hook. C5 constraints/weapon contacts remain a
-   * later integration step; never use a layer to move the actor root. */
+  /** C6.4 Studio composition hook. Existing C5 constraints are captured in
+   * the upper-body source pose; never move the actor root. */
   setPoseLayers(layers:readonly CanonicalPoseLayerV1[]):void {
     this.live();
     const candidates=layers.map(layer=>({...layer,joints:[...layer.joints],
-      pose:layer.pose.map(joint=>({...joint}))}));
+      pose:layer.pose.map(joint=>({...joint})),
+      referencePose:layer.referencePose?.map(joint=>({...joint}))}));
     const sampled=this.mixer.seek(this.seconds);
     const composed=composeCanonicalPoseLayers(this.character.graph,sampled,candidates);
     this.layers=candidates;
@@ -100,7 +101,8 @@ export class StudioLocomotionPlayback {
   reset():void{
     this.live();this.setPlaying(false);
     this.mixer.reset();
-    this.layers=[];
+    // A timeline reset must not silently discard equipment contact layers.
+    // Only disposal or an explicit user layer change removes these masks.
     this.input={forward:0,lateral:0,turn:0,grounded:true};
     this.seek(0);
   }

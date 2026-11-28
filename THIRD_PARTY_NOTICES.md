@@ -55,23 +55,51 @@ credits above are retained voluntarily for provenance and transparency.
 Neither CC0 nor any of the other licenses listed here is overridden by
 the Trilok proprietary notice.
 
-## Quaternius Universal Animation Library 1 — CC0-1.0 (C6.2 approved motion set)
+## Quaternius Universal Animation Library 1 — CC0-1.0 (secondary clip library)
 
 - **Creator:** Quaternius
 - **Source:** https://quaternius.itch.io/universal-animation-library
 - **Licensed asset:** Universal Animation Library 1, Standard edition; included `License.txt` confirms Creative Commons CC0 1.0 Universal
 - **Original archive:** `UAL1-Standard.zip`, 15,904,933 bytes; SHA-256 `cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724`
 - **Source GLB:** `Unreal-Godot/UAL1_Standard.glb` (non-root-motion), SHA-256 `69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997`
-- **Redistributed derivative data:** deterministic canonical motion samples of `Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, in `assets/animations/studio-v1/`. The source GLB and archive are not bundled in the browser.
-- **Reproduction:** `scripts/extract-quaternius-ual1.mjs`, `scripts/bake-studio-animations.mjs`; source/target rig identities, 49-joint profile, byte hashes and source rights in `assets/animations/studio-v1/manifest.json` and `profile.json`.
+- **Redistributed derivative data:** deterministic canonical motion samples of `Idle_Loop`, `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, in `assets/animations/library/locomotion/alt/`. The source GLB and archive are not bundled in the browser.
+- **Reproduction:** `scripts/extract-quaternius-ual1.mjs`, `scripts/bake-studio-animations.mjs`; source/target rig identities, 49-joint profile, byte hashes and source rights in `assets/animations/library/locomotion/alt/manifest.json` and `profile.json`.
+- **Role:** kept as a second, independently retargeted clip library alongside the Kevin Iglesias packs, to diversify motion. Re-extract with `pnpm animation:extract:ual`.
 - **Status:** Visually accepted by owner for reviewed human morphologies (2026-11-19); not a claim of contact perfection, broad archetype compatibility, production deployment or C6-wide approval.
 
 Quaternius's CC0 dedication does not confer exclusive Trilok ownership over the underlying motion data. Attribution is retained voluntarily.
 
 ## Rejected experiments and C6.3 licensed game animation integration
 
+- **KayKit Adventurers directional locomotion (CC0):** evaluated in C6.3 as backward/strafe coverage, failed owner review, and was removed from the repository on 2026-11-27 (scripts, source extraction, derived clips and the `c63-kaykit-review` diagnostic). Kevin's authored eight-way set replaces it.
 - **100STYLE:** Ian Mason / Mason, Starke and Komura (2022), [original dataset](https://www.ianxmason.com/100style/), CC BY 4.0. This source was experimentally evaluated and rejected for Trilok retargeting; its source files, derived clips and preview selector are not part of the runtime. No license claims are made over the former experimental output.
-- **Kevin Iglesias Human Basic Motions FREE:** [original product](https://assetstore.unity.com/packages/3d/animations/human-basic-motions-free-154271), Standard Unity Asset Store EULA per the previously inspected creator documentation. Both user-provided archives were privately audited for compatibility; **the original FBX ZIP and Unity package are developer-time inputs, not player requirements**. The C6.3 developer baker produces canonical game-integrated motion resources using a reusable male rig-family calibration. Incorporation of licensed assets into a game differs from resale of the original pack as a standalone animation product. The Standard Unity Asset Store EULA and applicable third-party terms remain in force. The C6.3 PR is still unaccepted: generated resources, actual deformation review and SHA-matched preview have not yet been verified. This notice does not assert standalone asset resale rights.
+- **Kevin Iglesias Human Basic Motions FREE:** [original product](https://assetstore.unity.com/packages/3d/animations/human-basic-motions-free-154271), Standard Unity Asset Store EULA per the previously inspected creator documentation. Both user-provided archives were privately audited for compatibility; **the original FBX ZIP and Unity package are developer-time inputs, not player requirements**. The C6.3 developer baker produces canonical game-integrated motion resources using a reusable male rig-family calibration. Incorporation of licensed assets into a game differs from resale of the original pack as a standalone animation product. The Standard Unity Asset Store EULA and applicable third-party terms remain in force. C6.3 is closed (2026-11-22); its 27 locomotion clips are the primary Studio movement set. This notice does not assert standalone asset resale rights.
+
+## Kevin Iglesias FREE combat and preparation animations — game-integrated C6.4
+
+- **Creator:** Kevin Iglesias.
+- **Source packs:** Human Melee Animations FREE, Human Archer Animations FREE,
+  Human Spellcasting Animations FREE, Human Throwing Animations FREE.
+- **Source rights:** Unity Asset Store Standard EULA; the original archives
+  were supplied by the Trilok owner. Game-integrated use is distinct from
+  standalone animation-pack redistribution. No license regrant or exclusive
+  ownership is asserted.
+- **Trilok derivatives:** 23 canonical 49-joint motion clips baked through
+  `scripts/bake-c64-kevin.mjs --game-integrated` into
+  `assets/animations/library/combat/`: seven melee holds/carries,
+  three bow idles/holds, eight spell preparations, five throw holds/idles.
+- **Reproducibility:** Exact source ZIP SHA-256 values are recorded in
+  `assets/animations/sources/kevin-free-combat-references-v1.json`.
+  Output SHA-256 values, source clip hashes, source-family calibration
+  profiles, bind-space validation and provenance are recorded in
+  `assets/animations/library/combat/manifest.json`.
+  The 23-clip source bake and a second non-writing byte-for-byte comparison
+  both passed.
+- **Distribution:** Canonical motion is an embedded animation component of
+  Trilok's interactive game and Character Studio pose review. Original FBX,
+  source ZIP packs and independent animation export/download tools are
+  excluded from the game. Character export must not expose Kevin animations
+  as a standalone reusable library.
 
 ## 2. Runtime dependency — Three.js
 

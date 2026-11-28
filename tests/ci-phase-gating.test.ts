@@ -3,9 +3,8 @@ import {existsSync,readdirSync,readFileSync} from "node:fs";
 import {join} from "node:path";
 
 /**
- * Full desktop/touch Chromium belongs to manually dispatched C0-C9 phase acceptance.
- * An accidental PR-triggered browser workflow consumes the owner's limited
- * GitHub-hosted runner allowance on every C3 subphase commit.
+ * Full desktop/touch Chromium is manual by default. One source-retarget audit
+ * branch may explicitly opt into its scoped visual review; all other subphase PRs stay excluded.
  */
 describe("Trilok CI budget and phase acceptance policy",()=>{
   const dir=".github/workflows";
@@ -30,7 +29,7 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
     expect(policy).toContain("end of each major Character Studio phase");
     expect(policy).toContain("Do not weaken, delete or skip regression tests");
   });
-  it("reserves Chromium and Playwright to explicitly manual scoped workflows",()=>{
+  it("keeps Chromium manual except the explicitly opted-in Kevin audit branch",()=>{
     expect(paths).toContain("phase-acceptance.yml");
     for(const path of paths){
       const source=readFileSync(join(dir,path),"utf8");
@@ -59,32 +58,71 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).not.toMatch(/pnpm test:e2e/);
         continue;
       }
-      if(path==="c63-kevin-chromium-review.yml"){
-        // Keep source-backed visual regression available by manual dispatch,
-        // rather than coupling it to a merged historical branch.
-        expect(source).toMatch(/workflow_dispatch:/);
+      if(path==="c64-source-vs-retarget-audit.yml"){
+        // The integrated 23-clip source re-import is expensive and therefore
+        // runs only on explicit manual dispatch, not on subphase PR/push commits.
+        expect(source).toMatch(/^on:\s*\n  workflow_dispatch:/m);
         expect(source).not.toMatch(/^  push:/m);
         expect(source).not.toMatch(/^  pull_request:/m);
-        expect(source).toContain("e2e/studio-animation-c6-3-integrated.spec.ts");
+        expect(source).toContain("source-archives/assets/Human Throwing Animations FREE.zip");
+        expect(source).toContain("node scripts/bake-c64-kevin.mjs");
+        expect(source).toContain("pnpm typecheck");
+        expect(source).toContain("pnpm exec playwright install --with-deps chromium");
+        expect(source).toContain("pnpm exec playwright test e2e/studio-pose-forensics.spec.ts");
         expect(source).toContain("actions/upload-artifact@v4");
-        expect(source).not.toContain("TRILOK_C63_IMAGE_BASE64");
+        expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
+        continue;
+      }
+      if(path==="chromium-targeted.yml"){
+        // Fast targeted review evidence runs automatically on scoped PRs; the
+        // full matrix needs manual dispatch or an explicit [chromium-full] marker.
+        expect(source).toMatch(/workflow_dispatch:/);
+        expect(source).not.toMatch(/^  push:/m);
+        expect(source).toMatch(/^  pull_request:/m);
+        expect(source).toContain("inputs.full_matrix");
+        expect(source).toContain("[chromium-full]");
+        expect(source).toContain("POSE_FORENSICS_TARGETS=e2e/chromium-targets.json");
+        expect(source).toContain("e2e/studio-pose-forensics.spec.ts");
+        expect(source).toContain("actions/upload-artifact@v4");
+        expect(source).toContain("test-results/studio-pose-forensics/**/*.jpg");
+        const browserSpec=readFileSync(join(dir,"../../e2e/studio-pose-forensics.spec.ts"),"utf8");
+        // Compressed JPEG evidence, taken through the blank-stage guard.
+        expect(browserSpec).toContain("renderedScreenshot");
+        const guard=readFileSync(join(dir,"../../e2e/rendered-canvas.ts"),"utf8");
+        expect(guard).toContain('type:"jpeg",quality:options.quality??76');
+        expect(browserSpec).toContain("POSE_FORENSICS_TARGETS");
+        const targets=JSON.parse(readFileSync(join(dir,"../../e2e/chromium-targets.json"),"utf8"));
+        expect(targets.clips.length).toBeGreaterThan(0);
+        // Evidence is force-pushed as one replaced latest/ folder, never merged.
+        expect(source).toContain("refs/heads/ci/chromium-evidence");
+        expect(source).toContain("push -f");
+        expect(source).toContain("head.repo.full_name == github.repository");
+        expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
+        continue;
+      }
+      if(path==="c64-animation-forensics.yml"){
+        // The expensive 23-clip source-skinned review is a manual-only
+        // diagnostic, exactly like C6.3 source-backed owner acceptance.
+        // Never allow it to run automatically for every PR push.
+        expect(source).toMatch(/workflow_dispatch:/);
+        expect(source).not.toMatch(/^  pull_request:/m);
+        expect(source).not.toMatch(/^  push:/m);
+        expect(source).toContain("e2e/studio-pose-forensics.spec.ts");
+        expect(source).toContain("actions/upload-artifact@v4");
+        expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
         continue;
       }
       expect(source, `${path} must not install or execute browsers during subphases`)
         .not.toMatch(/playwright\s+(install|test)|pnpm\s+(test:e2e|exec\s+playwright)|chromium/i);
     }
   });
-  it("keeps source-backed C6.3 verification manual, read-only, and available after merging",()=>{
-    expect(paths).not.toContain("c63-turn-source-probe.yml");
-    const source=readFileSync(join(dir,"c63-kevin-owner-bake.yml"),"utf8");
-    expect(source).toMatch(/workflow_dispatch:/);
-    expect(source).not.toMatch(/^  push:/m);
-    expect(source).not.toMatch(/^  pull_request:/m);
-    expect(source).toContain("contents: read");
-    expect(source).not.toContain("git push origin");
-    expect(source).not.toContain("--write");
-    expect(source).toContain("--c63");
-    expect(source).toContain("--archive");
+  it("retires completed C5.5 and C6.3 one-off workflows",()=>{
+    for(const retired of ["c64-throwing-grip-chromium.yml","c55-controlled-solver-comparison.yml",
+      "c63-kevin-chromium-review.yml","c63-kevin-owner-bake.yml","c63-turn-source-probe.yml"])
+      expect(paths,retired).not.toContain(retired);
+    // Reusable C6.3 sources remain available through package scripts.
+    expect(readFileSync("package.json","utf8")).toContain("animation:bake:kevin");
+    expect(existsSync("e2e/studio-animation-c6-3-integrated.spec.ts")).toBe(true);
   });
   it("enforces engine-independent imports without a Unity editor dependency",()=>{
     const command=readFileSync("package.json","utf8");
@@ -151,15 +189,6 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
     expect(manifest).toContain("bench:studio");
     expect(readFileSync(join(dir,"studio-solver-benchmark.yml"),"utf8"))
       .toMatch(/workflow_dispatch:/);
-  });
-  it("runs expensive C5 paired solver comparisons only by explicit SHA-pinned request",()=>{
-    const workflow=readFileSync(join(dir,"c55-controlled-solver-comparison.yml"),"utf8");
-    expect(workflow).toContain("workflow_dispatch:");
-    expect(workflow).not.toContain("  pull_request:");
-    expect(workflow).toContain("baseline_sha:");
-    expect(workflow).toContain("candidate_sha:");
-    expect(workflow).toContain('[[ "$BASELINE_SHA" =~ ^[0-9a-f]{40}$ ]]');
-    expect(workflow).toContain('[[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]');
   });
   it("uses committed and frozen pnpm dependency resolutions in all workflows",()=>{
     const manifest=readFileSync("package.json","utf8");

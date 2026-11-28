@@ -4,8 +4,8 @@ import {createHash} from "node:crypto";
 import {createAnatomyPreset} from "../packages/character-core/src/presets";
 import {validateAnimationClip} from "../packages/character-core/src/animation";
 import catalog from "../assets/animations/sources/kevin-basic-motions-v1.json";
-import base from "../assets/animations/studio-v1/kevin/manifest.json";
-import review from "../assets/animations/studio-v1/kevin/c63/manifest.json";
+import base from "../assets/animations/library/locomotion/base/manifest.json";
+import review from "../assets/animations/library/locomotion/directional/manifest.json";
 describe("Kevin C6.3 directional review",()=>{
   it("has 24 exact source-backed immutable clips using the original profile",()=>{
     expect(review.entries).toHaveLength(24);
@@ -17,7 +17,7 @@ describe("Kevin C6.3 directional review",()=>{
       const entry=review.entries[i]!;
       expect(entry.id).toBe(c.id);
       expect(entry.sourceFile).toBe(c.sourceFile);
-      const bytes=readFileSync("assets/animations/studio-v1/kevin/c63/"+c.id+".clip.json");
+      const bytes=readFileSync("assets/animations/library/locomotion/directional/"+c.id+".clip.json");
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(entry.outputSha256);
       const clip=JSON.parse(bytes.toString("utf8"));
       validateAnimationClip(clip,graph);

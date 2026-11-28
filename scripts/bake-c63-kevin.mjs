@@ -34,7 +34,7 @@ const all=process.argv.includes("--all");
 const c63=process.argv.includes("--c63");
 if(all&&c63)throw Error("Choose --all or --c63, not both");
 const destination=resolve(root,flag("--output",c63?
-  "assets/animations/studio-v1/kevin/c63":"assets/animations/studio-v1/kevin"));
+  "assets/animations/library/locomotion/directional":"assets/animations/library/locomotion/base"));
 const referenceOnly=all||c63;
 const catalog=JSON.parse(await readFile(resolve(root,
   "assets/animations/sources/kevin-basic-motions-v1.json"),"utf8"));
@@ -255,7 +255,7 @@ try {
     // All movements share exactly the original three-clip rig profile.
     // Reject silent recalibration rather than baking incompatible directions.
     const reference=await readFile(resolve(root,
-      "assets/animations/studio-v1/kevin/profile.json"),"utf8");
+      "assets/animations/library/locomotion/base/profile.json"),"utf8");
     if(reference!==immutableProfile)
       throw Error("Kevin C6.3 source retarget profile differs from accepted 3-clip profile");
   }

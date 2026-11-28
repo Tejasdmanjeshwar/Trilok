@@ -3,8 +3,8 @@ import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {createAnatomyPreset} from "../packages/character-core/src/presets";
 import {validateAnimationClip} from "../packages/character-core/src/animation";
-import manifest from "../assets/animations/studio-v1/kevin/manifest.json";
-import ual from "../assets/animations/studio-v1/manifest.json";
+import manifest from "../assets/animations/library/locomotion/base/manifest.json";
+import ual from "../assets/animations/library/locomotion/alt/manifest.json";
 import catalog from "../assets/animations/sources/kevin-basic-motions-v1.json";
 describe("C6.3 Kevin build-time integration",()=>{
   it("pins the original source family and first three canonical selections",()=>{
@@ -34,7 +34,7 @@ describe("C6.3 Kevin build-time integration",()=>{
     const library=readFileSync("apps/web/src/studio/StudioAnimationLibrary.ts","utf8");
     expect(viewport).not.toMatch(/importKevinArchive|KevinLocalRetarget|localKevinFile/);
     expect(main).not.toMatch(/studio-kevin-file|c63-kevin-local-review|\.zip/);
-    expect(library).toContain("kevinCatalog.clips");
+    expect(library).toContain("basicMotionsCatalog.clips");
     expect(library).toContain("import.meta.glob");
     expect(library).not.toMatch(/FBXLoader|DecompressionStream|importOwnedKevinZip/);
   });
@@ -47,7 +47,7 @@ describe("C6.3 Kevin build-time integration",()=>{
     expect(manifest.sourceBindEvidence.skinClusterCount).toBe(52);
     expect(manifest.sourceBindEvidence.maximumBindResidual).toBeLessThan(.001);
     expect(manifest.sourceBindEvidence.maximumRestAngleRadians).toBeLessThan(.002);
-    const profile=readFileSync("assets/animations/studio-v1/kevin/profile.json","utf8");
+    const profile=readFileSync("assets/animations/library/locomotion/base/profile.json","utf8");
     expect(createHash("sha256").update(profile).digest("hex")).toBe(manifest.profileSha256);
     expect(JSON.parse(profile).calibrations).toHaveLength(49);
     expect(manifest.entries.map(entry=>entry.id)).toEqual(catalog.clips.map(entry=>entry.id));
@@ -55,7 +55,7 @@ describe("C6.3 Kevin build-time integration",()=>{
   it("validates source-backed canonical Kevin animation resources and immutable hashes",()=>{
     const graph=createAnatomyPreset({archetype:"human"});
     for(const entry of manifest.entries){
-      const encoded=readFileSync("assets/animations/studio-v1/kevin/"+entry.id+".clip.json","utf8");
+      const encoded=readFileSync("assets/animations/library/locomotion/base/"+entry.id+".clip.json","utf8");
       expect(createHash("sha256").update(encoded).digest("hex")).toBe(entry.outputSha256);
       const clip=JSON.parse(encoded);
       expect(clip.id).toBe(entry.id);
@@ -76,7 +76,7 @@ describe("C6.3 Kevin build-time integration",()=>{
     expect(ual.profileSha256).toBe("159e7b77c3997364e7fed624a17f13be280c25a07d2fc913c2880627211834e2");
     expect(ual.entries).toHaveLength(4);
     for(const entry of ual.entries){
-      const bytes=readFileSync("assets/animations/studio-v1/"+entry.filename);
+      const bytes=readFileSync("assets/animations/library/locomotion/alt/"+entry.filename);
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(entry.artifactSha256);
     }
   });

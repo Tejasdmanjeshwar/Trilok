@@ -49,7 +49,7 @@ describe("C6.4 canonical semantic animation layers",()=>{
     const initialRoot=spike.character.root.position.clone();
     let last:readonly SampledJointV1[]=[];
     const playback=new StudioLocomotionPlayback(
-      spike.character,loadStudioLocomotionLibrary(spike.graph,true),
+      spike.character,loadStudioLocomotionLibrary(spike.graph),
       samples=>{last=samples;});
     try{
       playback.setMovement(.5);

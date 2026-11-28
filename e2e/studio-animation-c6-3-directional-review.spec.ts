@@ -2,7 +2,7 @@ import {test,expect} from "@playwright/test";
 import {mkdirSync} from "node:fs";
 import catalog from "../assets/animations/sources/kevin-basic-motions-v1.json";
 
-/** Explicit owner /studio/?c63-kevin-review only; not a PR-triggered suite.
+/** Explicit owner /studio/?all-directional-clips only; not a PR-triggered suite.
  * Captures original-source-backed clips on the actual shared MakeHuman skin. */
 test("C6.3 Kevin 24 directional source clips render and seek on real WebGL",async({page},info)=>{
   test.setTimeout(600_000);
@@ -10,7 +10,7 @@ test("C6.3 Kevin 24 directional source clips render and seek on real WebGL",asyn
   page.on("pageerror",error=>errors.push(error.message));
   await page.setViewportSize({width:1100,height:780});
   await page.emulateMedia({reducedMotion:"reduce"});
-  await page.goto("/studio/?c63-kevin-review");
+  await page.goto("/studio/?all-directional-clips");
   await expect(page.locator("html")).toHaveAttribute("data-studio-ready","true",
     {timeout:180_000});
   await page.locator('[data-section="pose"]').click();

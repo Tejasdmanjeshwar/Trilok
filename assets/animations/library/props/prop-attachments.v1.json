@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "id": "kevin-human-throwing-prop-attachments-v1",
+  "rig": {
+    "schemaVersion": 1,
+    "coordinates": "trilok-y-up-z-forward-meters",
+    "topologyFamilyId": "humanoid_biped_v1",
+    "headTopologyFamilyId": "head_human_v1",
+    "rootJointId": "root/humanoid[0]/pelvis/joint",
+    "bindPoseId": "fnv1a64:5620eeb0522fc6d6"
+  },
+  "sourceRigSha256": "20e77d7c21a0e49dba2365be8539dc3cd15cfd4959a7796fdecc91625756c4e6",
+  "targetRigSha256": "b39395b69f4e7fa33b63fb6788978d5a9890e000ac373c4f2c7ff92efd8f96b3",
+  "sourceArchiveSha256": "0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf",
+  "sourcePack": "Human Throwing Animations FREE (FBX 7300)",
+  "license": "Unity Asset Store EULA",
+  "coordinates": "trilok-y-up-z-forward-meters",
+  "frames": [
+    {
+      "id": "kevin-prop-source-right-to-target-canonical-left",
+      "sourceBoneId": "B-handProp.R",
+      "targetSide": "left",
+      "parentJointId": "root/humanoid[0]/arm[left,0]/wrist/joint",
+      "positionMeters": [
+        -0.013245879628986202,
+        -0.09208598941305969,
+        0.07454677645019425
+      ],
+      "rotation": [
+        0.49489081090084974,
+        0.5602321308868721,
+        0.1013556048960603,
+        0.6564678866205168
+      ],
+      "targetCanonicalSide": "left",
+      "physicalSide": "right"
+    },
+    {
+      "id": "kevin-prop-source-left-to-target-canonical-right",
+      "sourceBoneId": "B-handProp.L",
+      "targetSide": "right",
+      "parentJointId": "root/humanoid[0]/arm[right,0]/wrist/joint",
+      "positionMeters": [
+        0.013245567908956438,
+        -0.09208424682007652,
+        0.07454729678955377
+      ],
+      "rotation": [
+        0.49488661970874476,
+        -0.5602319835317707,
+        -0.10135940968210291,
+        0.6564705845125169
+      ],
+      "targetCanonicalSide": "right",
+      "physicalSide": "left"
+    }
+  ],
+  "actions": [
+    {
+      "id": "kevin-throw-weapon-right",
+      "sourceClipId": "kevin-throw-weapon-01-right",
+      "sourceFile": "Animations/Male/Combat/Thrown/Weapon/HumanM@ThrowWeapon01_R.fbx",
+      "sourceClipSha256": "a652cb51c3851b7ddd7b3f7beaa3d9d2bbb1357151d7a53d188b1eb2ad77b043",
+      "frameId": "kevin-prop-source-right-to-target-canonical-left",
+      "durationSeconds": 1.5666666666666667,
+      "releaseAtSeconds": 0.6333333333333333,
+      "releaseDetectionThresholdMeters": 0.01,
+      "sourcePropResetAtEnd": true
+    },
+    {
+      "id": "kevin-throw-ball-right",
+      "sourceClipId": "kevin-throw-ball-01-right",
+      "sourceFile": "Animations/Male/Combat/Thrown/Ball/HumanM@ThrowBall01_R.fbx",
+      "sourceClipSha256": "295e2b2172a7baef8f693b9fac155be6c4171c4d86a434dc441d2d942884cafd",
+      "frameId": "kevin-prop-source-right-to-target-canonical-left",
+      "durationSeconds": 1.5,
+      "releaseAtSeconds": 0.7666666666666667,
+      "releaseDetectionThresholdMeters": 0.01,
+      "sourcePropResetAtEnd": true
+    },
+    {
+      "id": "kevin-throw-boomerang-right",
+      "sourceClipId": "kevin-throw-boomerang-01-right",
+      "sourceFile": "Animations/Male/Combat/Thrown/Boomerang/HumanM@ThrowBoomerang01_R.fbx",
+      "sourceClipSha256": "7bb33159a00479b6bb90309494d35ceb01f514bd0f845e2f06e5d47caa88f121",
+      "frameId": "kevin-prop-source-right-to-target-canonical-left",
+      "durationSeconds": 2.8333333333333335,
+      "releaseAtSeconds": 0.8666666666666667,
+      "releaseDetectionThresholdMeters": 0.01,
+      "sourcePropResetAtEnd": true
+    },
+    {
+      "id": "kevin-throw-spear-right",
+      "sourceClipId": "kevin-throw-spear-01-right",
+      "sourceFile": "Animations/Male/Combat/Thrown/Weapon/Spear/HumanM@ThrowSpear01_R.fbx",
+      "sourceClipSha256": "c3b3873deeb60bbe52648edf9fa1d0bbf9e5e1e81f45117931cf8a10f0447696",
+      "frameId": "kevin-prop-source-right-to-target-canonical-left",
+      "durationSeconds": 2.4,
+      "releaseAtSeconds": 1.1,
+      "releaseDetectionThresholdMeters": 0.01,
+      "sourcePropResetAtEnd": true
+    }
+  ]
+}
