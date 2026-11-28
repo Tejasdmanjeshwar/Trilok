@@ -100,6 +100,21 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
         continue;
       }
+      if(path==="c65-ual-bake.yml"){
+        // C6.5 UAL bake: runs only when its inputs change (or by hand), on
+        // the exact PR head, publishes to a replaced review branch, and never
+        // starts a browser.
+        expect(source).toMatch(/workflow_dispatch:/);
+        expect(source).not.toMatch(/^  push:/m);
+        expect(source).toContain("assets/animations/sources/ual-c65-*.json");
+        expect(source).toContain("node scripts/bake-studio-animations.mjs\n");
+        expect(source).toContain("--source assets/animations/sources/ual-c65-actions-v1.json");
+        expect(source).toContain("refs/heads/ci/c65-ual-bake");
+        expect(source).toContain("head.repo.full_name == github.repository");
+        expect(source).toContain('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"');
+        expect(source).not.toMatch(/playwright|chromium/i);
+        continue;
+      }
       if(path==="c64-animation-forensics.yml"){
         // The expensive 23-clip source-skinned review is a manual-only
         // diagnostic, exactly like C6.3 source-backed owner acceptance.

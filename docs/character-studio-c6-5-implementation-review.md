@@ -49,3 +49,14 @@ Audit: the notch is MakeHuman's own linear-blend collapse. `SourceSkinningFideli
 - Verify passed (shoulder gate included). Targeted run 46152021355: default passed in both variants. On the tall body the full-draw bow failed to load: "Invalid presentation pelvis offset". `AnatomicalFK.applyRestDeltas` still enforced its own 0.25 m pelvis-offset cap, so the owner-approved 0.35 m Studio bound was only half applied. It surfaced here because the targeted run loads the bow clip after the spear hold on one page, while full runs start archery fresh. Fix: one constant, `MAX_PRESENTATION_PELVIS_OFFSET_METERS` (0.35 m), in the FK layer, reused by the Studio. Gameplay FK uses the same looser limit.
 - Shoulder close-ups (default, two-hand spell charge): with smoothing the raised-arm junction and the shoulder outline are slightly rounder; the difference is subtle from the frontal focus camera.
 
+## Batch 3 — clip library inputs and baker (2026-11-28)
+
+Scope approved by the owner: include every available clip; quality review decides what ships ([clip plan](character-studio-c6-5-clip-plan.md)).
+
+- **Sources verified:** the uploaded UAL1 and UAL2 Standard archives match the pinned hashes; UAL2's GLB hash is now recorded. Both packs have byte-identical rest nodes and inverse-bind matrices, so one source rig and profile serve both, with per-clip pack provenance.
+- **Two-handed check:** `Sword_Heavy_Combo` keeps the hands at least 0.32 m apart, so it is one-handed; two-handed and polearm attacks stay deferred.
+- **Selection and source:** 41 UAL clips (26 actions, 15 traversal) in `ual-c65-selection-v1.json`, extracted offline by `scripts/extract-quaternius-ual.mjs` into `ual-c65-actions-v1.json`. Values are written at 9 significant digits, which round-trips float32 exactly (16.2 → 10.7 MB). The C6.2 UAL1 extractor is unchanged.
+- **Baker:** `--folder` bakes one library folder from the combined source. `playback: "once"` skips the closed-loop check and keeps the authored last frame. `root: "trajectory"` writes no pelvis offset and stores the full hip path in the reference-only `rootTrajectory`, converted with the pelvis frame conversion; a 5 m sanity bound replaces the 0.25 m offset limit for these clips. The C6.2 UAL1 locomotion bake is unchanged and re-verified by CI and by the new workflow.
+- **Workflow:** `c65-ual-bake.yml` (see the CI policy) publishes the baked folders to `ci/c65-ual-bake`; they are committed to the branch after review.
+- **Next:** commit the baked folders with `animation:verify` coverage, then Studio playback of trajectory clips (visual whole-body offset up to 1.0 m, foot grounding off), catalog entries and chips.
+

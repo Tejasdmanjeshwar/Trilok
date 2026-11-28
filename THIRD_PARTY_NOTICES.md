@@ -67,7 +67,20 @@ the Trilok proprietary notice.
 - **Role:** kept as a second, independently retargeted clip library alongside the Kevin Iglesias packs, to diversify motion. Re-extract with `pnpm animation:extract:ual`.
 - **Status:** Visually accepted by owner for reviewed human morphologies (2026-11-19); not a claim of contact perfection, broad archetype compatibility, production deployment or C6-wide approval.
 
-Quaternius's CC0 dedication does not confer exclusive Trilok ownership over the underlying motion data. Attribution is retained voluntarily.
+- **C6.5 additions:** 15 more UAL1 clips (sword attack, punches, hit reactions, death, simple spell set, roll, jumps, crouch) in `assets/animations/sources/ual-c65-actions-v1.json`, baked into `assets/animations/library/actions/` and `assets/animations/library/locomotion/traversal/`. Selection: `assets/animations/sources/ual-c65-selection-v1.json`; extractor: `scripts/extract-quaternius-ual.mjs`.
+
+## Quaternius Universal Animation Library 2 — CC0-1.0 (secondary clip library)
+
+- **Creator:** Quaternius
+- **Source:** https://quaternius.itch.io/universal-animation-library-2
+- **Licensed asset:** Universal Animation Library 2, Standard edition; included `License.txt` confirms Creative Commons CC0 1.0 Universal
+- **Original archive:** `Universal_Animation_Library_2[Standard].zip`, 18,735,003 bytes; SHA-256 `4008ea208a604773a2b2177d965f0f5d3195498b5bf838c3f5785d68e95f2a68`
+- **Source GLB:** `Unreal-Godot/UAL2_Standard.glb` (non-root-motion), SHA-256 `8cee20ab1bc55130092447e810e26df22dd2803eccc54f52137a7d54d7ab88a8`. Same mannequin skeleton as UAL1: rest nodes and inverse-bind matrices are byte-identical, so both packs share one retarget profile.
+- **Redistributed derivative data:** deterministic canonical motion samples of 26 clips (sword and shield attacks, block and guard, hook, knockback, getting up, overhand throw, dashes, athletic jumps, slides, ledge climb) in `assets/animations/library/actions/` and `assets/animations/library/locomotion/traversal/`. The source GLB and archive are not bundled in the browser.
+- **Reproduction:** `scripts/extract-quaternius-ual.mjs` (offline, pinned GLB hashes), `scripts/bake-studio-animations.mjs --folder`; per-pack provenance in each folder's `manifest.json` and in every clip's `source` block.
+- **Status:** C6.5 candidate clips; each is kept or dropped after owner quality review.
+
+Quaternius's CC0 dedications do not confer exclusive Trilok ownership over the underlying motion data. Attribution is retained voluntarily.
 
 ## Rejected experiments and C6.3 licensed game animation integration
 

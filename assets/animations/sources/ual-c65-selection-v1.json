@@ -1,0 +1,334 @@
+{
+  "schemaVersion": 1,
+  "purpose": "C6.5 UAL1/UAL2 clip selection (owner-approved: include every available clip; quality review decides what ships). Input to scripts/extract-quaternius-ual.mjs.",
+  "clips": [
+    {
+      "family": "ual1",
+      "sourceName": "Sword_Attack",
+      "id": "ual1-sword-attack",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Sword_Regular_A",
+      "id": "ual2-sword-regular-a",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Sword_Regular_A_Rec",
+      "id": "ual2-sword-regular-a-rec",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Sword_Regular_B",
+      "id": "ual2-sword-regular-b",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Sword_Regular_B_Rec",
+      "id": "ual2-sword-regular-b-rec",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Sword_Regular_C",
+      "id": "ual2-sword-regular-c",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Sword_Regular_Combo",
+      "id": "ual2-sword-regular-combo",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Sword_Heavy_Combo",
+      "id": "ual2-sword-heavy-combo",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Shield_OneShot",
+      "id": "ual2-shield-oneshot",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Punch_Jab",
+      "id": "ual1-punch-jab",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Punch_Cross",
+      "id": "ual1-punch-cross",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Melee_Hook",
+      "id": "ual2-melee-hook",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Melee_Hook_Rec",
+      "id": "ual2-melee-hook-rec",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Sword_Block",
+      "id": "ual2-sword-block",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Idle_Shield_Loop",
+      "id": "ual2-idle-shield-loop",
+      "folder": "actions",
+      "playback": "loop",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Idle_Shield_Break",
+      "id": "ual2-idle-shield-break",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Hit_Chest",
+      "id": "ual1-hit-chest",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Hit_Head",
+      "id": "ual1-hit-head",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Hit_Knockback",
+      "id": "ual2-hit-knockback",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "LayToIdle",
+      "id": "ual2-laytoidle",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Death01",
+      "id": "ual1-death01",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "OverhandThrow",
+      "id": "ual2-overhandthrow",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Spell_Simple_Enter",
+      "id": "ual1-spell-simple-enter",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Spell_Simple_Idle_Loop",
+      "id": "ual1-spell-simple-idle-loop",
+      "folder": "actions",
+      "playback": "loop",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Spell_Simple_Shoot",
+      "id": "ual1-spell-simple-shoot",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Spell_Simple_Exit",
+      "id": "ual1-spell-simple-exit",
+      "folder": "actions",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Roll",
+      "id": "ual1-roll",
+      "folder": "locomotion/traversal",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Sword_Dash",
+      "id": "ual2-sword-dash",
+      "folder": "locomotion/traversal",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Shield_Dash",
+      "id": "ual2-shield-dash",
+      "folder": "locomotion/traversal",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Jump_Start",
+      "id": "ual1-jump-start",
+      "folder": "locomotion/traversal",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Jump_Loop",
+      "id": "ual1-jump-loop",
+      "folder": "locomotion/traversal",
+      "playback": "loop",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Jump_Land",
+      "id": "ual1-jump-land",
+      "folder": "locomotion/traversal",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "NinjaJump_Start",
+      "id": "ual2-ninjajump-start",
+      "folder": "locomotion/traversal",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "NinjaJump_Idle_Loop",
+      "id": "ual2-ninjajump-idle-loop",
+      "folder": "locomotion/traversal",
+      "playback": "loop",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "NinjaJump_Land",
+      "id": "ual2-ninjajump-land",
+      "folder": "locomotion/traversal",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Slide_Start",
+      "id": "ual2-slide-start",
+      "folder": "locomotion/traversal",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Slide_Loop",
+      "id": "ual2-slide-loop",
+      "folder": "locomotion/traversal",
+      "playback": "loop",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "Slide_Exit",
+      "id": "ual2-slide-exit",
+      "folder": "locomotion/traversal",
+      "playback": "once",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Crouch_Idle_Loop",
+      "id": "ual1-crouch-idle-loop",
+      "folder": "locomotion/traversal",
+      "playback": "loop",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual1",
+      "sourceName": "Crouch_Fwd_Loop",
+      "id": "ual1-crouch-fwd-loop",
+      "folder": "locomotion/traversal",
+      "playback": "loop",
+      "root": "trajectory"
+    },
+    {
+      "family": "ual2",
+      "sourceName": "ClimbUp_1m",
+      "id": "ual2-climbup-1m",
+      "folder": "locomotion/traversal",
+      "playback": "once",
+      "root": "trajectory"
+    }
+  ]
+}

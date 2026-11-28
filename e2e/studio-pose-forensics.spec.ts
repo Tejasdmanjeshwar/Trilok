@@ -97,7 +97,13 @@ async function view(page:Page,angle:Angle):Promise<void>{
     await page.locator("#studio-focus-area").selectOption(angle);
     await page.locator("#studio-focus").click();
     await page.waitForTimeout(500);
-  }else await page.locator('[data-view="'+angle+'"]').click();
+  }else{
+    // While a body area is focused, presets orbit that area by design; leave
+    // the focus first so preset angles show the whole body.
+    const leave=page.locator("#studio-return-focus");
+    if(await leave.isEnabled())await leave.click();
+    await page.locator('[data-view="'+angle+'"]').click();
+  }
   await page.locator('[data-section="pose"]').click();
 }
 async function zoomOutForLongProp(page:Page):Promise<void>{

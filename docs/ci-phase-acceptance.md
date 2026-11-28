@@ -83,6 +83,15 @@ actual maintained Studio, rather than a superseded research-only route.
 Normal `Verify` asserts the legacy HTML entrypoint is absent. Keep full
 desktop/touch Chromium and inspect rendered screenshots as usual.
 
+## C6.5 UAL bake
+
+`.github/workflows/c65-ual-bake.yml` bakes the committed C6.5 UAL1+UAL2 source
+into `library/actions/` and `library/locomotion/traversal/` and force-pushes
+them to `ci/c65-ual-bake` for review (no browser, about 5 minutes). It runs
+only when its inputs change in a PR (the selection or source JSON, the
+extractor, the baker or the workflow itself) or by hand once it is on `main`.
+It also re-verifies that the C6.2 UAL1 locomotion bake is byte-identical.
+
 ## Manual browser acceptance
 
 Use **Actions → Phase Acceptance → Run workflow** and choose:
