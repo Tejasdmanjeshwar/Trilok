@@ -43,7 +43,7 @@ Each folder keeps its own `manifest.json` (hashes, provenance) and `profile.json
 ## Studio Pose workspace
 
 - **Modes:** *Pose* holds one frame (no playback bar). *Animate* is the full layer stack. *Transition* adds the stance A → B tester and keeps the base motion card for gait and direction blends.
-- **Layer stack:** 1 Base (body motion, or a static body pose), 2 Stance (upper-body clip, source and weight), 3 Prop (picked automatically by the stance clip; change it here to inspect fit), 4 Face. Bow stance clips also set the bow stage: idles hold the bow at rest, "Bow · full draw hold" uses full draw with a nocked arrow.
+- **Layer stack:** 1 Base (body motion, or a static body pose), 2 Stance (upper-body clip, source and weight), 3 Prop (picked automatically by the stance clip; change it here to inspect fit), 4 Face. Bow stance clips also set the bow stage: idles hold the bow at rest, "Bow · full draw hold" uses full draw with a nocked arrow. A body that cannot reach full draw steps down to a nocked, then a resting bow; the bow never disappears.
 - **Chips** filter the base list (Idle, Move, Alt set) and the stance list (Melee, Bow, Spell, Throw).
 - **Direction pad** sets movement direction and starts walking; the centre button stops.
 - **Transport bar** under the preview: play, reset, frame step, timeline, speed, loop, return to static pose. The canvas shrinks above it, so it never covers the feet. On desktop it is one row.

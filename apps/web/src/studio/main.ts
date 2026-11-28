@@ -483,8 +483,9 @@ if(privateUpperSelect){
         const bowStage=COMBAT_ARCHERY_STATE[selected[0]];
         const stageSelect=document.querySelector<HTMLSelectElement>("#studio-archery-state");
         if(bowStage&&stageSelect&&stageSelect.value!==bowStage){
-          stageSelect.value=bowStage;
-          viewport.setArcheryState(bowStage);
+          // Bodies that cannot reach full draw step down to a nocked or
+          // resting bow rather than losing the bow entirely.
+          stageSelect.value=viewport.setAuthoredBowStage(bowStage);
         }
         // A static pose has no animation clock. Start the bundled idle
         // source immediately so the Kevin upper-body clip is visible without

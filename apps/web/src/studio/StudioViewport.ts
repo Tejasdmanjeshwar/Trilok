@@ -61,6 +61,9 @@ export interface StudioViewport {
   setEquipment(hand:EquipmentChoice):void;
   setShieldStance(stance:ShieldStance):void;
   setArcheryState(state:ArcheryState):void;
+  /** Sets the bow stage an authored bow clip needs, stepping down
+   * (aim → nock → rest) when the body cannot reach it. Returns the stage used. */
+  setAuthoredBowStage(preferred:ArcheryState):ArcheryState;
   setArcheryDraw(value:number):void;
   setBowProfile(profile:BowProfile):void;
   setExpression(expression:StudioExpression):Promise<boolean>;
@@ -886,6 +889,27 @@ export function createStudioViewport(
     }
     updateMarkers();
   }
+  let authoredBowStageFallback:string|null=null;
+  function setAuthoredBowStage(preferred:ArcheryState):ArcheryState{
+    const chain:ArcheryState[]=preferred==="aim"?["aim","nock","rest"]:[preferred];
+    const rejected:string[]=[];
+    let chosen=chain[chain.length-1]!;
+    if(isBowEquipment(equipment)&&posePreview){
+      for(const state of chain){
+        let reason="unknown";
+        try{
+          posePreview.setArcheryState(state);
+          const result=posePreview.bowPoseResult;
+          if(result?.reachable){chosen=state;break;}
+          reason=result?.reason??"no-result";
+        }catch(error){reason=error instanceof Error?error.message:String(error);}
+        rejected.push(state+": "+reason);
+      }
+    }else chosen=preferred;
+    authoredBowStageFallback=chosen===preferred?null:rejected.join("; ");
+    setArcheryState(chosen);
+    return chosen;
+  }
   function setArcheryDraw(value:number):void{
     if(!Number.isFinite(value)||value<0||value>1)
       throw new Error("Invalid archery draw");
@@ -1010,6 +1034,8 @@ export function createStudioViewport(
       footGroundingClamped:lastFootGroundingClamped,
       landmarks,orientations,c5WholeArmFallback:combatFallbackLastFrame,
       c5WholeArmFallbackCount:combatFallbackFrames,
+      bowVisible:sword instanceof StudioBowPreview,
+      archeryState,authoredBowStageFallback,
       throwingHandAssignment:throwingHandAssignment??null,
       throwingProp:throwingProp?{
         hand:throwingProp.hand,
@@ -1608,5 +1634,5 @@ export function createStudioViewport(
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
     setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,
-    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
+    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
 }

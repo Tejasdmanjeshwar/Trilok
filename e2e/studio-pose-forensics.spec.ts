@@ -18,6 +18,7 @@ type Snapshot={
   footGroundingShiftMeters?:number;
   footGroundingClamped?:boolean;
   c5WholeArmFallback:boolean;c5WholeArmFallbackCount:number;
+  bowVisible?:boolean;archeryState?:string;authoredBowStageFallback?:string|null;
   throwingProp:null|{
     hand:"left"|"right";attachmentOffsetMeters:number;
     originWorldMeters:number[]|null;localLongitudinalAxisWorld:number[]|null;
@@ -157,6 +158,10 @@ function failures(sample:Snapshot,clip:string):string[]{
     issues.push("missing source/target pelvis translation evidence");
   if(clip.startsWith("throwing-")&&clip!=="throwing-combat-idle"&&!sample.throwingProp)
     issues.push("missing visible throwing prop");
+  // Every bow clip must show a bow; an unreachable stage once removed it.
+  if(clip.startsWith("archer-bow-")&&!sample.bowVisible)
+    issues.push("missing visible bow ("+(sample.archeryState??"?")+
+      (sample.authoredBowStageFallback?"; "+sample.authoredBowStageFallback:"")+")");
   if(sample.throwingProp){
     const propNumbers=[...(sample.throwingProp.originWorldMeters??[]),
       ...(sample.throwingProp.localLongitudinalAxisWorld??[])];

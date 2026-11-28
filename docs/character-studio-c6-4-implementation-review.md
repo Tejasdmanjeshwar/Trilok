@@ -1200,5 +1200,11 @@ Audited on `7a2c438` using the targeted Chromium evidence (run 45893985188) and 
 - The drawn-bow hold uses the C5 whole-arm fallback on every sampled frame (Kevin's draw hand misses the nock by more than 8 mm). That fallback rebuilt the arms from the pose before foot grounding, lifting the pelvis 1.5–4.5 mm on short and tall bodies. It now starts from the grounded pose. A Kevin-arm bow draw needs its own nock calibration later.
 - Static still wrapped at the 1100 px evidence width. The timeline slider can now shrink to 60 px, and the workspace test checks 1100 px too.
 
+**Full run on `94f0a92` (run 46064042360): 18/18 passed, but the visual review failed.** The tall body showed no bow in the drawn-bow hold, only "The bow cannot reach this archery position". The C5 full-draw solver rejects that body, and its archery coverage (`e2e/studio-archery.spec.ts`) only ever tested the default body. The forensics spec did not check that a bow was present.
+
+- `setAuthoredBowStage` now steps down aim → nock → rest until the C5 solver accepts a stage, so a bow is always shown. The forensics snapshot records `bowVisible`, `archeryState` and the rejected stages with the solver's reasons (`authoredBowStageFallback`).
+- Forensics fails any `archer-bow-*` sample without a visible bow.
+- Follow-up: use the recorded reason to make full draw reachable for tall bodies (likely draw length or bow scale versus height).
+
 **Pending:** a clean `[chromium-full]` run with visual review, the Netlify preview and owner approval before merging PR #147.
 
