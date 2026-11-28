@@ -208,6 +208,91 @@ export function sourceWeightRole(sourceName:string):string|undefined {
   if(toe)return (toe[1]==="1"?"foot_":"toe_")+side;
   return undefined;
 }
+/** Opt-in shoulder-cap smoothing of the imported CC0 SOURCE weights. It runs
+ * before GPU influence fitting and before the source-fidelity correction
+ * captures its targets, so every downstream stage agrees on the smoothed
+ * shoulder (smoothing only the GPU weights would be undone by that correction
+ * for overloaded shoulder vertices). */
+export interface ShoulderWeightSmoothing {
+  /** Jacobi passes over the patch; each pass widens the blend by one ring. */
+  readonly iterations:number;
+  /** 0..1 share of the neighbour average blended in per pass. */
+  readonly strength:number;
+}
+export const STUDIO_SHOULDER_WEIGHT_SMOOTHING:ShoulderWeightSmoothing=
+  Object.freeze({iterations:6,strength:.5});
+
+/** Source-vertex neighbours (via triangles) for the given source ids. UV seam
+ * duplicates collapse onto one source id, so seams cannot split the result. */
+export function sourceAdjacency(index:THREE.BufferAttribute|THREE.InterleavedBufferAttribute,
+  sourceIds:Uint32Array,within:ReadonlySet<number>):Map<number,Set<number>>{
+  const adjacency=new Map<number,Set<number>>();
+  for(let i=0;i+2<index.count;i+=3){
+    const corners=[sourceIds[index.getX(i)]!,sourceIds[index.getX(i+1)]!,
+      sourceIds[index.getX(i+2)]!];
+    for(const a of corners){
+      if(!within.has(a))continue;
+      let set=adjacency.get(a);
+      if(!set){set=new Set();adjacency.set(a,set);}
+      for(const b of corners)if(b!==a)set.add(b);
+    }
+  }
+  return adjacency;
+}
+
+/**
+ * Laplacian smoothing of how each patch vertex SHARES its weight among the
+ * shoulder group (clavicle, upper arm, shoulder connector, chest). Each
+ * vertex keeps its total group mass and every non-group influence exactly,
+ * so weights still sum to 1 and neck/spine/arm ownership is untouched.
+ * Vertices outside the patch are fixed boundary values, so the edge of the
+ * smoothed region blends without a seam. Deterministic: Jacobi updates in
+ * sorted id order. Group shares under 1% are dropped and renormalised.
+ */
+export function smoothShoulderSourceWeights(
+  perSource:Map<number,Map<number,number>>,
+  adjacency:ReadonlyMap<number,ReadonlySet<number>>,
+  patch:ReadonlySet<number>,group:readonly number[],
+  options:ShoulderWeightSmoothing):void{
+  const {iterations,strength}=options;
+  if(!Number.isSafeInteger(iterations)||iterations<0||iterations>32||
+    !Number.isFinite(strength)||strength<0||strength>1)
+    throw new Error("Invalid shoulder weight smoothing");
+  if(!iterations||!strength||group.length<2)return;
+  const share=(id:number):number[]|undefined=>{
+    const bucket=perSource.get(id);
+    if(!bucket)return undefined;
+    const values=group.map(g=>bucket.get(g)??0);
+    const mass=values.reduce((a,b)=>a+b,0);
+    return mass>0?values.map(v=>v/mass):undefined;
+  };
+  const ids=[...patch].filter(id=>perSource.has(id)).sort((a,b)=>a-b);
+  for(let pass=0;pass<iterations;pass++){
+    const next=new Map<number,number[]>();
+    for(const id of ids){
+      const own=share(id);
+      if(!own)continue;
+      const sum=own.slice();let count=1;
+      for(const neighbour of adjacency.get(id)??[]){
+        const other=share(neighbour);
+        if(!other)continue;
+        other.forEach((v,k)=>{sum[k]!+=v;});count++;
+      }
+      next.set(id,own.map((v,k)=>(1-strength)*v+strength*sum[k]!/count));
+    }
+    for(const [id,shares] of next){
+      const bucket=perSource.get(id)!;
+      const mass=group.reduce((total,g)=>total+(bucket.get(g)??0),0);
+      const kept=shares.map(v=>v<.01?0:v);
+      const keptTotal=kept.reduce((a,b)=>a+b,0);
+      group.forEach((g,k)=>{
+        const weight=keptTotal>0?mass*kept[k]!/keptTotal:0;
+        if(weight>0)bucket.set(g,weight);else bucket.delete(g);
+      });
+    }
+  }
+}
+
 export function applyOfficialSkinWeights(template:AnatomicalTemplate,
   graph:AnatomicalGraphV1, rig:SourceRig, data:SourceWeights,
   /** Optional indices of C2 presentation-only proximal skin references. */
@@ -217,6 +302,8 @@ export function applyOfficialSkinWeights(template:AnatomicalTemplate,
   /** Calibrated FK samples for source-weight fidelity in CC0 shoulder patches. */
   motionSamples?:readonly (readonly THREE.Matrix4[])[],
   onOverloadedShoulderSource?:(sourceId:number,weights:ReadonlyMap<number,number>)=>void,
+  /** Opt-in C6.5 shoulder-cap source-weight smoothing (issue #121). */
+  shoulderSmoothing?:ShoulderWeightSmoothing,
 ):RigDiagnostics {
   if(rig.license!=="CC0"||data.license!=="CC0")
     throw new Error("Source skin data must be CC0");
@@ -274,6 +361,22 @@ export function applyOfficialSkinWeights(template:AnatomicalTemplate,
       let bucket=perSource.get(id);
       if(!bucket){bucket=new Map();perSource.set(id,bucket);}
       bucket.set(index,(bucket.get(index)??0)+weight);
+    }
+  }
+  if(shoulderSmoothing){
+    const index=template.geometry.getIndex();
+    if(!index)throw new Error("Shoulder smoothing needs indexed geometry");
+    for(const [suffix,side] of [["L","right"],["R","left"]] as const){
+      const patch=new Set<number>();
+      for(const bone of ["shoulder01","clavicle"])
+        for(const [id,weight] of data.weights[bone+"."+suffix]??[])
+          if(weight>.01)patch.add(id);
+      const group=[roles.get("clavicle_"+side),roles.get("shoulder_"+side),
+        shoulderConnectorIndices?.get(side),roles.get("chest")]
+        .filter((value):value is number=>value!==undefined);
+      smoothShoulderSourceWeights(perSource,
+        sourceAdjacency(index,template.sourceVertexIds,patch),patch,group,
+        shoulderSmoothing);
     }
   }
   // The C1 palm joint is a passive, rigid child of the wrist (no independent

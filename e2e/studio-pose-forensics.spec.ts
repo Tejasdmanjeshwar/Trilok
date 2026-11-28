@@ -19,6 +19,7 @@ type Snapshot={
   footGroundingClamped?:boolean;
   c5WholeArmFallback:boolean;c5WholeArmFallbackCount:number;
   bowVisible?:boolean;archeryState?:string;authoredBowStageFallback?:string|null;
+  statureMeters?:number;framingScale?:number;framingWorstNdc?:number;
   throwingProp:null|{
     hand:"left"|"right";attachmentOffsetMeters:number;
     originWorldMeters:number[]|null;localLongitudinalAxisWorld:number[]|null;
@@ -47,12 +48,17 @@ const fullGroups=process.env.POSE_FORENSICS_THROWING_ONLY==="1"?{
     "throwing-weapon-hold","throwing-boomerang-hold","throwing-ball-hold"],
 } as const;
 type Morph="default"|"short"|"tall"|"muscular";
-type Angle="front"|"side"|"three-quarter";
+type Angle="front"|"side"|"three-quarter"|"left-shoulder"|"right-shoulder";
+/** Focus close-ups use the Studio's own body-area focus (View → Body area). */
+const FOCUS_ANGLES:ReadonlySet<string>=new Set(["left-shoulder","right-shoulder"]);
 /** Optional targeted quick check (e2e/chromium-targets.json). It narrows the
  * clips, body types, screenshot frames, angles and live transitions to the
  * issue under investigation. C64_FORENSICS_FULL still forces all body types. */
 type Targets={clips:string[];morphologies:Morph[];screenshotFractions:number[];
-  angles:Angle[];transitions:Array<[string,string]>};
+  angles:Angle[];transitions:Array<[string,string]>;
+  /** Optional A/B variants: each adds a Studio URL query and a file-name tag,
+   * for example {"name":"source","query":"shoulder-smoothing=off"}. */
+  variants?:Array<{name:string;query:string}>};
 const targets:Targets|undefined=process.env.POSE_FORENSICS_TARGETS?
   JSON.parse(readFileSync(process.env.POSE_FORENSICS_TARGETS,"utf8")) as Targets:undefined;
 if(targets&&(!targets.clips?.length||!targets.morphologies?.length||!targets.angles?.length||
@@ -85,9 +91,13 @@ async function capture(page:Page,seconds?:number):Promise<Snapshot>{
     }
   }),seconds);
 }
-async function view(page:Page,angle:"front"|"side"|"three-quarter"):Promise<void>{
+async function view(page:Page,angle:Angle):Promise<void>{
   await page.locator('[data-section="view"]').click();
-  await page.locator('[data-view="'+angle+'"]').click();
+  if(FOCUS_ANGLES.has(angle)){
+    await page.locator("#studio-focus-area").selectOption(angle);
+    await page.locator("#studio-focus").click();
+    await page.waitForTimeout(500);
+  }else await page.locator('[data-view="'+angle+'"]').click();
   await page.locator('[data-section="pose"]').click();
 }
 async function zoomOutForLongProp(page:Page):Promise<void>{
@@ -113,11 +123,11 @@ function persist(name:string,data:unknown):void{
   mkdirSync(output,{recursive:true});
   writeFileSync(join(output,name+".json"),JSON.stringify(data,null,2));
 }
-async function studio(page:Page,morph:Morph):Promise<void>{
+async function studio(page:Page,morph:Morph,query=""):Promise<void>{
   mkdirSync(output,{recursive:true});
   await page.setViewportSize({width:1100,height:780});
   await page.emulateMedia({reducedMotion:"reduce"});
-  await page.goto("/studio/?pose-forensics");
+  await page.goto("/studio/?pose-forensics"+(query?"&"+query:""));
   await expect(page.locator("html")).toHaveAttribute("data-studio-ready","true",
     {timeout:180_000});
   if(morph!=="default"){
@@ -158,6 +168,10 @@ function failures(sample:Snapshot,clip:string):string[]{
     issues.push("missing source/target pelvis translation evidence");
   if(clip.startsWith("throwing-")&&clip!=="throwing-combat-idle"&&!sample.throwingProp)
     issues.push("missing visible throwing prop");
+  // Fitted camera views must keep crown, wrists and feet inside the frame.
+  if(typeof sample.framingWorstNdc==="number"&&sample.framingWorstNdc>1)
+    issues.push("body leaves the fitted view frame (|ndc| "+
+      sample.framingWorstNdc.toFixed(3)+", stature "+(sample.statureMeters??0).toFixed(3)+" m)");
   // Every bow clip must show a bow; an unreachable stage once removed it.
   if(clip.startsWith("archer-bow-")&&!sample.bowVisible)
     issues.push("missing visible bow ("+(sample.archeryState??"?")+
@@ -190,9 +204,12 @@ function failures(sample:Snapshot,clip:string):string[]{
 }
 const expected=Object.values(groups).flat();
 
-for(const morph of morphologies){
+const variants=targets?.variants?.length?targets.variants:[{name:"",query:""}];
+for(const morph of morphologies)for(const variant of variants){
+  // File and test names carry the variant, e.g. "tall@source--clip--...".
+  const tag=variant.name?morph+"@"+variant.name:morph;
   for(const [group,clips] of Object.entries(groups)){
-    test("C6.4 "+group+" / "+morph+" authored pose and prop matrix",async({page})=>{
+    test("C6.4 "+group+" / "+tag+" authored pose and prop matrix",async({page})=>{
       test.setTimeout(720_000);
       const browserErrors:string[]=[];
       page.on("pageerror",e=>browserErrors.push(e.message));
@@ -203,7 +220,7 @@ for(const morph of morphologies){
         if(message.type()==="error"&&/Combat animation unavailable|Invalid Studio upper-body pose/.test(message.text()))
           browserErrors.push(message.text());
       });
-      await studio(page,morph);
+      await studio(page,morph,variant.query);
       const selector=page.locator("#studio-private-upper-clip");
       const available=await selector.locator("option").evaluateAll(options=>
         options.map(option=>(option as HTMLOptionElement).value).filter(Boolean));
@@ -262,9 +279,9 @@ for(const morph of morphologies){
             if(screenshotFractions.includes(fraction)){
               for(const angle of angles){
                 await view(page,angle);
-                if(clip==="throwing-spear-hold")
+                if(clip==="throwing-spear-hold"&&!FOCUS_ANGLES.has(angle))
                   await zoomOutForLongProp(page);
-                await screenshot(page,join(output,morph+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);
+                await screenshot(page,join(output,tag+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);
               }
             }
           }
@@ -282,13 +299,13 @@ for(const morph of morphologies){
           issues.push("clip failed: "+String(error));
         }finally{
           // Durably preserve partial evidence on every completed/failed clip.
-          persist(morph+"--"+clip+"--metrics",{
+          persist(tag+"--"+clip+"--metrics",{
             testedSha:testedSha,
             morphology:morph,group,clip,samples,issues,browserErrors});
         }
         allFailures.push(...issues.map(issue=>clip+": "+issue));
       }
-      persist(morph+"--"+group+"--summary",{
+      persist(tag+"--"+group+"--summary",{
         testedSha:testedSha,morphology:morph,
         group,clips,failures:allFailures,browserErrors});
       expect(browserErrors,"runtime Chromium errors").toEqual([]);

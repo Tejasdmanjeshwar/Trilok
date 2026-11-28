@@ -2,11 +2,21 @@ import {
   DEFAULT_HUMAN_HEAD_MORPHOLOGY,createHumanHeadRecipe,
 } from "@trilok/character-core";
 import {loadAnatomicalHuman,type AnatomicalHuman, type AnatomicalTimingSink} from "../characters/geometry/AnatomicalTemplate";
+import {STUDIO_SHOULDER_WEIGHT_SMOOTHING,type ShoulderWeightSmoothing} from "../characters/geometry/OfficialHumanRig";
+
 import {applyHumanMorphology} from "../characters/geometry/HumanMorphology";
 import {MakeHumanBodyController,loadBodyAtlas} from "../characters/geometry/MakeHumanBodyTargets";
 import {MakeHumanFacialController,loadFacialAtlas,type FacialWeights} from
   "../characters/geometry/MakeHumanFacialTargets";
 import {validateStudioMorphState,type StudioMorphState} from "./StudioMorphCatalog";
+
+/** Studio smooths the shoulder-cap source weights (issue #121). Add
+ * `?shoulder-smoothing=off` to compare against the unsmoothed MakeHuman weights. */
+export function studioShoulderSmoothing(search=typeof location==="undefined"?"":location.search):
+  ShoulderWeightSmoothing|undefined{
+  return new URLSearchParams(search).get("shoulder-smoothing")==="off"?
+    undefined:STUDIO_SHOULDER_WEIGHT_SMOOTHING;
+}
 
 export type StudioHumanBuildStage =
   | "source" | "head-morph" | "body-atlas" | "body-morph"
@@ -29,7 +39,8 @@ export async function buildStudioHuman(state:StudioMorphState,
   const started=performance.now();
   const sourceStart=performance.now();
   onStageStart?.("source");
-  const human=await loadAnatomicalHuman(signal,onSourceTiming);
+  const human=await loadAnatomicalHuman(signal,onSourceTiming,
+    {shoulderSmoothing:studioShoulderSmoothing()});
   onTiming?.("source",performance.now()-sourceStart);
   let face:MakeHumanFacialController|undefined;
   let disposed=false;

@@ -11,7 +11,7 @@ import {defaultStudioMorphState,type StudioMorphState} from "./StudioMorphCatalo
 import {DEFAULT_STUDIO_APPEARANCE,validateStudioAppearance,type StudioAppearanceV1} from "./StudioAppearance";
 import {applyStudioSkinMaterial} from "./StudioSkinMaterial";
 import type {StudioRecipeV1} from "./StudioRecipe";
-import { STUDIO_LIGHTS, STUDIO_VIEWS, type StudioLight, type StudioView } from "./StudioPresentation";
+import { STUDIO_LIGHTS, STUDIO_VIEWS, fitStudioView, type StudioLight, type StudioView } from "./StudioPresentation";
 import {STUDIO_FOCUS,DEFAULT_INSPECTION,previewExpression,focusPosition,
   type StudioFocus,type StudioExpression,type StudioPose,type StudioInspectionOptions}
   from "./StudioInspection";
@@ -1018,6 +1018,25 @@ export function createStudioViewport(
         landmarks[role+"_"+side]=id?spike.bones.get(id)?.getWorldPosition(new THREE.Vector3()).toArray()??null:null;
       }
     }
+    // Worst projected extent of crown, wrists and feet over the four fitted
+    // views at the live aspect: |ndc| <= 1 means the point is in frame.
+    const head=at("head");
+    const crown=head?head.clone().add(new THREE.Vector3(0,.16*fitStudioView("front",statureMeters).scale,0)):undefined;
+    const framingPoints=[crown,at("wrist_left"),at("wrist_right"),
+      at("foot_left")??at("ankle_left"),at("foot_right")??at("ankle_right")]
+      .filter((p):p is THREE.Vector3=>!!p);
+    const probe=perspective.clone();
+    let framingWorstNdc=0;
+    for(const view of Object.keys(STUDIO_VIEWS) as StudioView[]){
+      const fitted=fitStudioView(view,statureMeters);
+      probe.position.fromArray(fitted.position);
+      probe.lookAt(new THREE.Vector3(...fitted.target));
+      probe.updateMatrixWorld(true);probe.updateProjectionMatrix();
+      for(const point of framingPoints){
+        const ndc=point.clone().project(probe);
+        framingWorstNdc=Math.max(framingWorstNdc,Math.abs(ndc.x),Math.abs(ndc.y));
+      }
+    }
     const equipmentObject=throwingProp?.object??sword?.object;
     equipmentObject?.updateWorldMatrix(true,true);
     const origin=equipmentObject?.getWorldPosition(new THREE.Vector3());
@@ -1034,6 +1053,7 @@ export function createStudioViewport(
       footGroundingClamped:lastFootGroundingClamped,
       landmarks,orientations,c5WholeArmFallback:combatFallbackLastFrame,
       c5WholeArmFallbackCount:combatFallbackFrames,
+      statureMeters,framingScale:fitStudioView("front",statureMeters).scale,framingWorstNdc,
       bowVisible:sword instanceof StudioBowPreview,
       archeryState,authoredBowStageFallback,
       throwingHandAssignment:throwingHandAssignment??null,
@@ -1105,6 +1125,18 @@ export function createStudioViewport(
         fromTarget:target(),toTarget:look,start:performance.now()};
     }
   }
+  /** Rest stature (floor to crown) of the shown body; drives view framing. */
+  let statureMeters=0;
+  let framedScale=1;
+  function measureStature(model:{human:{mesh:THREE.SkinnedMesh}}):number{
+    const geometry=model.human.mesh.geometry;
+    if(!geometry.boundingBox)geometry.computeBoundingBox();
+    const box=geometry.boundingBox?.clone();
+    if(!box||box.isEmpty())return 0;
+    model.human.mesh.updateWorldMatrix(true,false);
+    box.applyMatrix4(model.human.mesh.matrixWorld);
+    return Math.max(0,box.max.y-Math.min(0,box.min.y));
+  }
   function setView(view:StudioView):void {
     const selected=STUDIO_VIEWS[view];
     if(focusedArea){
@@ -1116,12 +1148,13 @@ export function createStudioViewport(
       moveTo(positionForFocusedAngle(selected,anchor,distance),anchor);
       return;
     }
-    moveTo(new THREE.Vector3(...selected.position),new THREE.Vector3(...selected.target));
+    const fitted=fitStudioView(view,statureMeters);
+    moveTo(new THREE.Vector3(...fitted.position),new THREE.Vector3(...fitted.target));
   }
   function resetView():void {
     focusedArea=undefined;priorFocus=undefined;
-    const selected=STUDIO_VIEWS["three-quarter"];
-    moveTo(new THREE.Vector3(...selected.position),new THREE.Vector3(...selected.target));
+    const fitted=fitStudioView("three-quarter",statureMeters);
+    moveTo(new THREE.Vector3(...fitted.position),new THREE.Vector3(...fitted.target));
   }
   function setOrthographic(enabled:boolean):void {
     if(orthographicMode===enabled)return;
@@ -1547,6 +1580,14 @@ export function createStudioViewport(
       clearSword();
       scene.add(incoming.human.spike.character.root);
       active=incoming;
+      statureMeters=measureStature(incoming);
+      // Refit only when the framing changes noticeably (over 2%); small
+      // height edits keep the user's own camera.
+      const fittedScale=fitStudioView("three-quarter",statureMeters).scale;
+      if(Math.abs(fittedScale-framedScale)>.02*framedScale&&!focusedArea){
+        framedScale=fittedScale;
+        resetView();
+      }
       posePreview=preview;
       currentRecipe=recipe??{...currentRecipe,morphology:state,appearance};
       if(selectedAnimation) {

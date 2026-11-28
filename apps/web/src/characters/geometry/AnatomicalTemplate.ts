@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { applyOfficialSkinWeights, calibrateHumanBones, makeSourceLandmarks, type SourceRig, type SourceWeights, type RigDiagnostics } from "./OfficialHumanRig";
+import { applyOfficialSkinWeights, calibrateHumanBones, makeSourceLandmarks, type SourceRig, type SourceWeights, type RigDiagnostics, type ShoulderWeightSmoothing } from "./OfficialHumanRig";
 import { createSkinningSpike, validateSkinningSpike, type SkinningSpike } from "./SkinningSpike";
 import { AnatomicalFK, type AnatomicalMotion, type JointTarget } from "./AnatomicalFK";
 import {SourceSkinningFidelity} from "./SourceSkinningFidelity";
@@ -252,7 +252,8 @@ function calibratedSkinMotionSamples(spike:SkinningSpike,
  * OBJ unit fixtures retain the explicit provisional heuristic for parser tests. */
 export function bindTemplateToSemanticRig(template:AnatomicalTemplate,
   official?:{readonly rig:SourceRig;readonly weights:SourceWeights;
-    readonly onTiming?:AnatomicalTimingSink}):AnatomicalHuman {
+    readonly onTiming?:AnatomicalTimingSink;
+    readonly shoulderSmoothing?:ShoulderWeightSmoothing}):AnatomicalHuman {
   const spike=createSkinningSpike({forearmSkinning:official!==undefined,
     shoulderSkinning:official!==undefined,
   });
@@ -295,7 +296,8 @@ export function bindTemplateToSemanticRig(template:AnatomicalTemplate,
       const originalShoulderWeights=new Map<number,ReadonlyMap<number,number>>();
       diagnostic=applyOfficialSkinWeights(template,spike.graph,official.rig,
         official.weights,proximalIndices,shoulderIndices,sampledMotions,
-        (sourceId,weights)=>originalShoulderWeights.set(sourceId,new Map(weights)));
+        (sourceId,weights)=>originalShoulderWeights.set(sourceId,new Map(weights)),
+        official.shoulderSmoothing);
       official.onTiming?.("skin-influence-fitting",performance.now()-fittingStart);
       if(diagnostic.unweightedVertices||diagnostic.unmappedBones.length)
         throw new Error("Official rig incomplete: "+diagnostic.unweightedVertices+" unweighted render vertices; "+diagnostic.unmappedBones.join(","));
@@ -414,7 +416,8 @@ function prepareAnatomicalSource(onTiming?:AnatomicalTimingSink):
   return preparedSource;
 }
 export async function loadAnatomicalHuman(signal?:AbortSignal,
-  onTiming?:AnatomicalTimingSink):Promise<AnatomicalHuman> {
+  onTiming?:AnatomicalTimingSink,
+  options:{readonly shoulderSmoothing?:ShoulderWeightSmoothing}={}):Promise<AnatomicalHuman> {
   const totalStart=performance.now();
   if(signal?.aborted)throw new Error("Preview superseded");
   const waitStart=performance.now();
@@ -429,7 +432,7 @@ export async function loadAnatomicalHuman(signal?:AbortSignal,
   onTiming?.("obj-clone",performance.now()-cloneStart);
   try{
     const human=bindTemplateToSemanticRig(template,{rig:source.rig,
-      weights:source.weights,onTiming});
+      weights:source.weights,onTiming,shoulderSmoothing:options.shoulderSmoothing});
     onTiming?.("total-instantiation",performance.now()-totalStart);
     return human;
   }catch(error){template.geometry.dispose();throw error;}

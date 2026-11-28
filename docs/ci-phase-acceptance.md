@@ -37,9 +37,22 @@ are no longer both scheduled for the same changes.
 touch Studio, character packages or animation assets. It renders only the clips listed in
 `e2e/chromium-targets.json` (about 3 minutes) and force-pushes the images and
 metrics to the `ci/chromium-evidence` branch under a single `latest/` folder,
-replaced on every run. Put `[chromium-full]` in the PR head **commit subject** (not
-the body), or dispatch it manually with "full matrix", to run the full forensics matrix instead. This is review evidence,
-not phase acceptance.
+replaced on every run. This is review evidence, not phase acceptance.
+
+**When to run the full matrix (owner rule, 2026-11-28).** The full forensics
+matrix (about 50 minutes) runs only at the end of a **major** phase (for example
+C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
+`e2e/chromium-targets.json` to a short, targeted check of exactly what changed:
+
+- `clips`, `morphologies`, `screenshotFractions` and `angles` narrow the run.
+  Angles include the presets (`front`, `side`, `three-quarter`) and the Studio
+  shoulder close-ups (`left-shoulder`, `right-shoulder`).
+- Optional `variants` render the same targets with an extra Studio URL query
+  and a file-name tag (for example `tall@source--…` with
+  `shoulder-smoothing=off`) for before/after comparison in one run.
+
+At the end of a major phase, put `[chromium-full]` in the PR head **commit
+subject** (not the body), or dispatch the workflow manually with "full matrix".
 
 **Blank-capture guard (2026-11-28).** Every forensics and pose-workspace
 screenshot goes through `e2e/rendered-canvas.ts`: it waits two animation

@@ -1,27 +1,31 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 2: body-fitted framing (default and tall) and shoulder smoothing close-ups, smoothed versus original MakeHuman weights.",
   "clips": [
     "throwing-spear-hold",
-    "throwing-weapon-hold",
-    "throwing-boomerang-hold",
-    "throwing-ball-hold",
-    "archer-bow-idle-01",
     "archer-bow-shot-hold",
-    "spellcasting-idle",
     "spellcasting-two-hand-load"
   ],
   "morphologies": [
-    "default"
+    "default",
+    "tall"
   ],
   "screenshotFractions": [
-    0,
-    0.5,
-    1
+    0.5
   ],
   "angles": [
-    "front",
-    "side",
-    "three-quarter"
+    "three-quarter",
+    "left-shoulder",
+    "right-shoulder"
   ],
-  "transitions": []
+  "transitions": [],
+  "variants": [
+    {
+      "name": "smoothed",
+      "query": ""
+    },
+    {
+      "name": "source",
+      "query": "shoulder-smoothing=off"
+    }
+  ]
 }
