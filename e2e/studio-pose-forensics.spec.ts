@@ -19,6 +19,7 @@ type Snapshot={
   footGroundingClamped?:boolean;
   c5WholeArmFallback:boolean;c5WholeArmFallbackCount:number;
   bowVisible?:boolean;archeryState?:string;authoredBowStageFallback?:string|null;
+  statureMeters?:number;framingScale?:number;framingWorstNdc?:number;
   throwingProp:null|{
     hand:"left"|"right";attachmentOffsetMeters:number;
     originWorldMeters:number[]|null;localLongitudinalAxisWorld:number[]|null;
@@ -158,6 +159,10 @@ function failures(sample:Snapshot,clip:string):string[]{
     issues.push("missing source/target pelvis translation evidence");
   if(clip.startsWith("throwing-")&&clip!=="throwing-combat-idle"&&!sample.throwingProp)
     issues.push("missing visible throwing prop");
+  // Fitted camera views must keep crown, wrists and feet inside the frame.
+  if(typeof sample.framingWorstNdc==="number"&&sample.framingWorstNdc>1)
+    issues.push("body leaves the fitted view frame (|ndc| "+
+      sample.framingWorstNdc.toFixed(3)+", stature "+(sample.statureMeters??0).toFixed(3)+" m)");
   // Every bow clip must show a bow; an unreachable stage once removed it.
   if(clip.startsWith("archer-bow-")&&!sample.bowVisible)
     issues.push("missing visible bow ("+(sample.archeryState??"?")+

@@ -49,3 +49,5 @@ Each folder keeps its own `manifest.json` (hashes, provenance) and `profile.json
 - **Transport bar** under the preview: play, reset, frame step, timeline, speed, loop, return to static pose. The canvas shrinks above it, so it never covers the feet. On desktop it is one row.
 - **Preview header** names what is showing: the stance clip if one is layered, otherwise the base motion, otherwise the static body pose.
 - **Developer tools** drawer: shows procedural reference poses and links to `?dev`, `?pose-forensics` and `?all-directional-clips`.
+- **View framing:** camera views keep their angles and scale with the body. Bodies up to 1.8 m use the fixed framing; taller bodies are framed proportionally, refitted when the height changes by more than 2% and on Reset view.
+- **Shoulder smoothing:** the Studio smooths the shoulder-cap skin weights so raised arms keep a rounder shoulder. Add `?shoulder-smoothing=off` to compare with the original MakeHuman weights.

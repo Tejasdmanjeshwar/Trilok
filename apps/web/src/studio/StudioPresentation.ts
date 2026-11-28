@@ -7,6 +7,29 @@ export const STUDIO_VIEWS = {
 } as const;
 export type StudioView = keyof typeof STUDIO_VIEWS;
 
+/** Tallest rest stature (metres, floor to crown) the fixed presets frame with
+ * headroom. Bodies up to this height keep the exact preset framing. */
+export const STUDIO_FRAMING_REFERENCE_STATURE = 1.8;
+
+/** Uniform framing scale for a body: 1 up to the reference stature, then
+ * proportional. Scaling the preset about the floor origin frames a body that
+ * is s times taller exactly as the preset frames the reference body. */
+export function studioFramingScale(statureMeters:number):number {
+  if(!Number.isFinite(statureMeters)||statureMeters<=0)return 1;
+  return Math.max(1,statureMeters/STUDIO_FRAMING_REFERENCE_STATURE);
+}
+
+/** Camera position and look-at target for a preset, fitted to a body. */
+export function fitStudioView(view:StudioView,statureMeters:number):{
+  position:[number,number,number];target:[number,number,number];scale:number;
+}{
+  const preset=STUDIO_VIEWS[view];
+  const scale=studioFramingScale(statureMeters);
+  const times=(v:readonly number[]):[number,number,number]=>
+    [v[0]!*scale,v[1]!*scale,v[2]!*scale];
+  return {position:times(preset.position),target:times(preset.target),scale};
+}
+
 export const STUDIO_LIGHTS = {
   daylight:{label:"Daylight",background:0x28323a,hemisphere:2.1,
     keyColor:0xffead6,key:2.4,fillColor:0xd5e8ff,fill:1.0,rimColor:0xe9efff,rim:1.8},
