@@ -171,7 +171,10 @@ describe("C6.5 shoulder smoothing on the MakeHuman body",()=>{
       console.log("TRILOK_C65_SHOULDER "+JSON.stringify({before,after}));
       for(const side of ["left","right"] as const){
         expect(after[side]!.collapsed).toBeLessThanOrEqual(before[side]!.collapsed);
-        expect(after[side]!.p10).toBeGreaterThanOrEqual(before[side]!.p10);
+        // Owner decision 2026-11-28: smoothing removes the sharp pinch
+        // (collapsed 8 -> 3, worst +33%) and may spread a little compression to
+        // neighbours; the 10th-percentile area may drop by at most 5%.
+        expect(after[side]!.p10).toBeGreaterThanOrEqual(before[side]!.p10*.95);
         expect(after[side]!.min).toBeGreaterThanOrEqual(before[side]!.min*.98);
       }
       // Left and right respond alike.

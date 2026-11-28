@@ -32,4 +32,14 @@ Audit: the notch is MakeHuman's own linear-blend collapse. `SourceSkinningFideli
 - Deliberate trade-off: inside the patch the mesh no longer matches the MakeHuman source result; outside it, GPU weights are byte-identical.
 - Gate (`tests/character-c65-shoulder-weight-smoothing.test.ts`): unchanged weights outside the patch, normalised weights, identical rest pose, and with both arms raised (clavicle 0.22 rad, shoulder abduction 2.35 rad) no more collapsed triangles (area ratio under 0.2), a p10 area ratio at least as high, and a minimum no more than 2% lower than unsmoothed, with left and right within 0.05. Measurements are logged as `TRILOK_C65_SHOULDER`.
 
-**Pending:** a clean `[chromium-full]` run with visual review of raised-arm and tall-body images.
+### Batch 1 results (`b05bff3`)
+
+- Verify failed only the shoulder p10 gate. Both arms raised, left and right identical: collapsed triangles 8 → 3, worst area ratio 0.115 → 0.153, 10th percentile 0.753 → 0.729 (−3%). Smoothing removes the sharp pinch and spreads a little compression to neighbours.
+- Full Chromium (run 46128768342, the last full run until C6 closes): 17/18. The tall body (2.688 m) is now framed except overhead hands in the two-hand spell charge (|ndc| 1.038). The default body measured 1.88 m, not under 1.8 m, so it was already zoomed out about 4%, and its full-draw bow tip was clipped.
+
+## Batch 2 — 2026-11-28
+
+- **Owner rule:** the full Chromium matrix runs only at the end of a major phase; mid-phase checks are targeted (see the CI policy). The targeted spec gains shoulder close-up angles and A/B `variants`.
+- **Framing:** reference stature is now the default body (1.88 m) with 12% headroom for every body (`STUDIO_FRAMING_HEADROOM`). 8% was agreed, but the tall body's arms are longer relative to its height and would still reach about 1.004 of the frame at 8%; 12% fits all four bodies with margin.
+- **Shoulder (owner decision: keep, relax gate):** collapsed triangles and the worst area ratio must not get worse; the 10th-percentile area may drop by at most 5%.
+- **Targeted check:** default and tall, spear hold, full-draw bow and two-hand spell charge at 50%, three-quarter view plus both shoulder close-ups, smoothed versus `shoulder-smoothing=off`.

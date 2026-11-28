@@ -7,16 +7,20 @@ export const STUDIO_VIEWS = {
 } as const;
 export type StudioView = keyof typeof STUDIO_VIEWS;
 
-/** Tallest rest stature (metres, floor to crown) the fixed presets frame with
- * headroom. Bodies up to this height keep the exact preset framing. */
-export const STUDIO_FRAMING_REFERENCE_STATURE = 1.8;
+/** Rest stature (metres, floor to crown) of the default body (measured 1.88 m
+ * in the C6.5 evidence). Taller bodies scale the framing proportionally. */
+export const STUDIO_FRAMING_REFERENCE_STATURE = 1.88;
+/** Extra room for every body (12%: the tall body reached 1.038 of the frame at
+ * stature-only scaling) so overhead holds (raised hands, a drawn bow's
+ * upper limb) stay in frame; the fixed presets were tight even for default. */
+export const STUDIO_FRAMING_HEADROOM = 1.12;
 
-/** Uniform framing scale for a body: 1 up to the reference stature, then
- * proportional. Scaling the preset about the floor origin frames a body that
- * is s times taller exactly as the preset frames the reference body. */
+/** Uniform framing scale for a body: the headroom, times stature over the
+ * reference for taller bodies. Scaling a preset about the floor origin frames
+ * a body that is s times taller exactly as it frames the reference body. */
 export function studioFramingScale(statureMeters:number):number {
-  if(!Number.isFinite(statureMeters)||statureMeters<=0)return 1;
-  return Math.max(1,statureMeters/STUDIO_FRAMING_REFERENCE_STATURE);
+  if(!Number.isFinite(statureMeters)||statureMeters<=0)return STUDIO_FRAMING_HEADROOM;
+  return STUDIO_FRAMING_HEADROOM*Math.max(1,statureMeters/STUDIO_FRAMING_REFERENCE_STATURE);
 }
 
 /** Camera position and look-at target for a preset, fitted to a body. */
