@@ -1,0 +1,287 @@
+{
+  "schemaVersion": 1,
+  "kind": "c6.5-ual-studio-library",
+  "folder": "actions",
+  "families": {
+    "ual1": {
+      "archiveSha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
+      "glbSha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997"
+    },
+    "ual2": {
+      "archiveSha256": "4008ea208a604773a2b2177d965f0f5d3195498b5bf838c3f5785d68e95f2a68",
+      "glbSha256": "8cee20ab1bc55130092447e810e26df22dd2803eccc54f52137a7d54d7ab88a8"
+    }
+  },
+  "sourceArchiveSha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
+  "sourceGlbSha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+  "sourceInputSha256": "73cae8e757eaf47696ed86c4c5e3c14609c38f8b01a80225261a6ecef94fa800",
+  "targetCalibrationSha256": "66ecf6318f96d9bb2223969e09a9fa7ef09433b4022fc53fe7913c76cfc5ffc7",
+  "profileSha256": "b82c12d18e20b8985e20c803f624dbc3cc6614a8a72fb3538776079565b1aabc",
+  "profile": "profile.json",
+  "sourceBindMaxResidual": 6.387283202347049e-7,
+  "mappedJointCount": 49,
+  "engine": "packages/character-core/src/retargeting.ts@c6.2-anatomical-absolute-v2",
+  "poseMode": "source-anatomical",
+  "entries": [
+    {
+      "id": "ual1-sword-attack",
+      "sourceClip": "Sword_Attack",
+      "filename": "ual1-sword-attack.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "97e1bbcca9f6ec19a8faf327a43a8ff5469d0be3e031c0eb94aec7c81527d7bd",
+      "bytes": 230611
+    },
+    {
+      "id": "ual2-sword-regular-a",
+      "sourceClip": "Sword_Regular_A",
+      "filename": "ual2-sword-regular-a.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "d4b4cabf46cb59e145d9929e3e478edb5f46cfc423fab846c43e0ed59299bd9f",
+      "bytes": 75195
+    },
+    {
+      "id": "ual2-sword-regular-a-rec",
+      "sourceClip": "Sword_Regular_A_Rec",
+      "filename": "ual2-sword-regular-a-rec.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "240dcb1a4c8e5b91ae914bb71c46a1bdd77716e90ab1b7b36bccf0b76c984c1c",
+      "bytes": 150520
+    },
+    {
+      "id": "ual2-sword-regular-b",
+      "sourceClip": "Sword_Regular_B",
+      "filename": "ual2-sword-regular-b.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "65b7cba7876af1e27a84529d700ab49cd895bf1c1e92512867aa6cb180a97cde",
+      "bytes": 89218
+    },
+    {
+      "id": "ual2-sword-regular-b-rec",
+      "sourceClip": "Sword_Regular_B_Rec",
+      "filename": "ual2-sword-regular-b-rec.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "c5d6807a8462a2ea6dd30986dea60b2de313f19975f8b1ee498545c3a154622b",
+      "bytes": 159899
+    },
+    {
+      "id": "ual2-sword-regular-c",
+      "sourceClip": "Sword_Regular_C",
+      "filename": "ual2-sword-regular-c.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "cdd60479125471a87e12ce7599dfd5d3a2526cb5426a34be8b764155f9c7956c",
+      "bytes": 295530
+    },
+    {
+      "id": "ual2-sword-regular-combo",
+      "sourceClip": "Sword_Regular_Combo",
+      "filename": "ual2-sword-regular-combo.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "95fa69654991dfa13a73f07e13550c7289a1c1c006acce2b2aa895252d82b0d8",
+      "bytes": 436899
+    },
+    {
+      "id": "ual2-sword-heavy-combo",
+      "sourceClip": "Sword_Heavy_Combo",
+      "filename": "ual2-sword-heavy-combo.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "a1b224b835117b5dccaf02d252e77f4ffd618b3cff585b7e9c434cce00139ccb",
+      "bytes": 624104
+    },
+    {
+      "id": "ual2-shield-oneshot",
+      "sourceClip": "Shield_OneShot",
+      "filename": "ual2-shield-oneshot.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "fe6c899b6729e322c52b94940b6dac53f7e840aa02916b8ccc0bab56db697455",
+      "bytes": 131980
+    },
+    {
+      "id": "ual1-punch-jab",
+      "sourceClip": "Punch_Jab",
+      "filename": "ual1-punch-jab.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "7e124087ed9c4b4776d6f0378a92496f332c4ff635ac9f52d809c3c30276a848",
+      "bytes": 136476
+    },
+    {
+      "id": "ual1-punch-cross",
+      "sourceClip": "Punch_Cross",
+      "filename": "ual1-punch-cross.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "309133c85a750c985e409c0052a7b7ed66f7c404536247fc613be08da6540176",
+      "bytes": 154312
+    },
+    {
+      "id": "ual2-melee-hook",
+      "sourceClip": "Melee_Hook",
+      "filename": "ual2-melee-hook.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "d5c951e87aa6a01b3150a0e62b505d49cd383d7f75cd9d7882b50d0aa2e9006f",
+      "bytes": 79741
+    },
+    {
+      "id": "ual2-melee-hook-rec",
+      "sourceClip": "Melee_Hook_Rec",
+      "filename": "ual2-melee-hook-rec.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "39f8395418d264939280ada1840dfb1924d33e5ee625c72d3301f89696e9a4dd",
+      "bytes": 98456
+    },
+    {
+      "id": "ual2-sword-block",
+      "sourceClip": "Sword_Block",
+      "filename": "ual2-sword-block.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "a1a52157819a393ae81187ae42204d796206eae557f6049eb7dfba542972a494",
+      "bytes": 188715
+    },
+    {
+      "id": "ual2-idle-shield-loop",
+      "sourceClip": "Idle_Shield_Loop",
+      "filename": "ual2-idle-shield-loop.clip.json",
+      "family": "ual2",
+      "playback": "loop",
+      "root": "trajectory",
+      "artifactSha256": "8df760b0d81342800257f508f976f7422e4e4f97fc9f198125c2c7c99e24e09f",
+      "bytes": 365341
+    },
+    {
+      "id": "ual2-idle-shield-break",
+      "sourceClip": "Idle_Shield_Break",
+      "filename": "ual2-idle-shield-break.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "cd3fb373c74739293801d9a690cbe145934df5ea15dd1ed0c1ff110c489fab4d",
+      "bytes": 163104
+    },
+    {
+      "id": "ual1-hit-chest",
+      "sourceClip": "Hit_Chest",
+      "filename": "ual1-hit-chest.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "5457d9851fbf3e0a5833fd8807d44685f9df117d5580a47b6cea06cb2f00aed2",
+      "bytes": 61048
+    },
+    {
+      "id": "ual1-hit-head",
+      "sourceClip": "Hit_Head",
+      "filename": "ual1-hit-head.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "5437d2cc475fbfbab4ecd4c81886bce96ef0df96147914ec770ec2208e041f04",
+      "bytes": 74336
+    },
+    {
+      "id": "ual2-hit-knockback",
+      "sourceClip": "Hit_Knockback",
+      "filename": "ual2-hit-knockback.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "d691e2e7a222722183f3e3b5c2150ddb787805176a99f01eb9ba4e4dc9f94624",
+      "bytes": 132253
+    },
+    {
+      "id": "ual2-laytoidle",
+      "sourceClip": "LayToIdle",
+      "filename": "ual2-laytoidle.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "16f212b3fc8b44b32ce37ba020acc8545b4a40f64f43db9a82117915283a2373",
+      "bytes": 231074
+    },
+    {
+      "id": "ual1-death01",
+      "sourceClip": "Death01",
+      "filename": "ual1-death01.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "7d2775b35763f338781556031b4ab4fcf1323edc301c71cbe5da09c4685b2f20",
+      "bytes": 355647
+    },
+    {
+      "id": "ual2-overhandthrow",
+      "sourceClip": "OverhandThrow",
+      "filename": "ual2-overhandthrow.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "c94b0356f823d4c1fc0ee4fa82eb2013aa43a382047e9c1934f40939f20b5984",
+      "bytes": 202784
+    },
+    {
+      "id": "ual1-spell-simple-enter",
+      "sourceClip": "Spell_Simple_Enter",
+      "filename": "ual1-spell-simple-enter.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "e3bd7748091ea377c2c9b2cdeaa327bac65f174a0e724b6000272a2d4c59f53b",
+      "bytes": 89444
+    },
+    {
+      "id": "ual1-spell-simple-idle-loop",
+      "sourceClip": "Spell_Simple_Idle_Loop",
+      "filename": "ual1-spell-simple-idle-loop.clip.json",
+      "family": "ual1",
+      "playback": "loop",
+      "root": "trajectory",
+      "artifactSha256": "247af2092b88add085d31b0343ed43a5c028248df9f1c3968eb2e864d9f30f3d",
+      "bytes": 312492
+    },
+    {
+      "id": "ual1-spell-simple-shoot",
+      "sourceClip": "Spell_Simple_Shoot",
+      "filename": "ual1-spell-simple-shoot.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "6077e5ec4dc01e0213437534409fb1afc7e8ad81ff7a161aaee938ef902bac31",
+      "bytes": 83769
+    },
+    {
+      "id": "ual1-spell-simple-exit",
+      "sourceClip": "Spell_Simple_Exit",
+      "filename": "ual1-spell-simple-exit.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "200571ff519ddfcfebb5eaaec01b32592e9bb86c9dfaff3cb8284eb66771c6f2",
+      "bytes": 75037
+    }
+  ]
+}

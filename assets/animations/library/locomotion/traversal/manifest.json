@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "kind": "c6.5-ual-studio-library",
+  "folder": "locomotion/traversal",
+  "families": {
+    "ual1": {
+      "archiveSha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
+      "glbSha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997"
+    },
+    "ual2": {
+      "archiveSha256": "4008ea208a604773a2b2177d965f0f5d3195498b5bf838c3f5785d68e95f2a68",
+      "glbSha256": "8cee20ab1bc55130092447e810e26df22dd2803eccc54f52137a7d54d7ab88a8"
+    }
+  },
+  "sourceArchiveSha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
+  "sourceGlbSha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+  "sourceInputSha256": "73cae8e757eaf47696ed86c4c5e3c14609c38f8b01a80225261a6ecef94fa800",
+  "targetCalibrationSha256": "66ecf6318f96d9bb2223969e09a9fa7ef09433b4022fc53fe7913c76cfc5ffc7",
+  "profileSha256": "b82c12d18e20b8985e20c803f624dbc3cc6614a8a72fb3538776079565b1aabc",
+  "profile": "profile.json",
+  "sourceBindMaxResidual": 6.387283202347049e-7,
+  "mappedJointCount": 49,
+  "engine": "packages/character-core/src/retargeting.ts@c6.2-anatomical-absolute-v2",
+  "poseMode": "source-anatomical",
+  "entries": [
+    {
+      "id": "ual1-roll",
+      "sourceClip": "Roll",
+      "filename": "ual1-roll.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "0fc4c94e213d15a3ff4c00269a16c051a9d066c19af8c08d1e0dbf5d8284e7d6",
+      "bytes": 222792
+    },
+    {
+      "id": "ual2-sword-dash",
+      "sourceClip": "Sword_Dash",
+      "filename": "ual2-sword-dash.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "c7d0f8a1cdcb08e0aeccfbf14de84a256ae3b5c7527f991a04b2386b6f7b3b42",
+      "bytes": 235758
+    },
+    {
+      "id": "ual2-shield-dash",
+      "sourceClip": "Shield_Dash",
+      "filename": "ual2-shield-dash.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "dde4b5e927e43a690af873c850184b0420986e25134a295d5dd412145e665982",
+      "bytes": 168894
+    },
+    {
+      "id": "ual1-jump-start",
+      "sourceClip": "Jump_Start",
+      "filename": "ual1-jump-start.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "64a01e04ca0aff3cbcc6220944ed02e25ea16a7de7153aa205588f812eab2a60",
+      "bytes": 203638
+    },
+    {
+      "id": "ual1-jump-loop",
+      "sourceClip": "Jump_Loop",
+      "filename": "ual1-jump-loop.clip.json",
+      "family": "ual1",
+      "playback": "loop",
+      "root": "trajectory",
+      "artifactSha256": "34b8952453fe714ca9967fa0c6a577cc2b22caeba08079d06380d93a5d1eac38",
+      "bytes": 368612
+    },
+    {
+      "id": "ual1-jump-land",
+      "sourceClip": "Jump_Land",
+      "filename": "ual1-jump-land.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "c096cd517e1cc23eb62a59c06c96aec74deb886f698e27ae611f6846d3c03a3e",
+      "bytes": 192449
+    },
+    {
+      "id": "ual2-ninjajump-start",
+      "sourceClip": "NinjaJump_Start",
+      "filename": "ual2-ninjajump-start.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "343474406c0fe8f01abdd4ba1482a317c618285ab03bad069bb4c9b3c8a7f3bc",
+      "bytes": 151026
+    },
+    {
+      "id": "ual2-ninjajump-idle-loop",
+      "sourceClip": "NinjaJump_Idle_Loop",
+      "filename": "ual2-ninjajump-idle-loop.clip.json",
+      "family": "ual2",
+      "playback": "loop",
+      "root": "trajectory",
+      "artifactSha256": "3a2c2f7de7a3245c26e0592811dcb1df486202e488bb740150ad972db9099cae",
+      "bytes": 296069
+    },
+    {
+      "id": "ual2-ninjajump-land",
+      "sourceClip": "NinjaJump_Land",
+      "filename": "ual2-ninjajump-land.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "4f5d792818fbeb19c51c72d30d826cf1c38f8a9f2809da11c53213f92b3dad60",
+      "bytes": 192608
+    },
+    {
+      "id": "ual2-slide-start",
+      "sourceClip": "Slide_Start",
+      "filename": "ual2-slide-start.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "1275f56950c9550d5ad1147d3d5871adaedb0a034468c7f84bee13466818b718",
+      "bytes": 131966
+    },
+    {
+      "id": "ual2-slide-loop",
+      "sourceClip": "Slide_Loop",
+      "filename": "ual2-slide-loop.clip.json",
+      "family": "ual2",
+      "playback": "loop",
+      "root": "trajectory",
+      "artifactSha256": "f480bed0a098f343146b36b54445e5f41f10191a2dca10048784d33f5b5a9512",
+      "bytes": 295852
+    },
+    {
+      "id": "ual2-slide-exit",
+      "sourceClip": "Slide_Exit",
+      "filename": "ual2-slide-exit.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "f7efeea7596ef9fe63da05bc08241ef7208d4b27dc67e5d81e91080f78a92a87",
+      "bytes": 84519
+    },
+    {
+      "id": "ual1-crouch-idle-loop",
+      "sourceClip": "Crouch_Idle_Loop",
+      "filename": "ual1-crouch-idle-loop.clip.json",
+      "family": "ual1",
+      "playback": "loop",
+      "root": "trajectory",
+      "artifactSha256": "0bb8e3069b04b0385f4384d60fb8d649a2c729c6796bbbbe6a88ce8c2d7fe5e7",
+      "bytes": 428816
+    },
+    {
+      "id": "ual1-crouch-fwd-loop",
+      "sourceClip": "Crouch_Fwd_Loop",
+      "filename": "ual1-crouch-fwd-loop.clip.json",
+      "family": "ual1",
+      "playback": "loop",
+      "root": "trajectory",
+      "artifactSha256": "9b7ba1f5ec0500ecec30aa4ccf9339e282fc894fd0016ecb83455ab5822ff17d",
+      "bytes": 297048
+    },
+    {
+      "id": "ual2-climbup-1m",
+      "sourceClip": "ClimbUp_1m",
+      "filename": "ual2-climbup-1m.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "artifactSha256": "0cd30ba155b6426f1f2ad0f6335f666550aacfd8b7cc0f69ae8d543a42de6ba3",
+      "bytes": 108600
+    }
+  ]
+}

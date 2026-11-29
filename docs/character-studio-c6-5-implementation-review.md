@@ -60,3 +60,11 @@ Scope approved by the owner: include every available clip; quality review decide
 - **Workflow:** `c65-ual-bake.yml` (see the CI policy) publishes the baked folders to `ci/c65-ual-bake`; they are committed to the branch after review.
 - **Next:** commit the baked folders with `animation:verify` coverage, then Studio playback of trajectory clips (visual whole-body offset up to 1.0 m, foot grounding off), catalog entries and chips.
 
+### Batch 3 bake (2026-11-29)
+
+- Baked locally from the committed source: `library/actions/` (26 clips) and `library/locomotion/traversal/` (15 clips), profile `b82c12d1…`, source `73cae8e7…`. A second bake matches byte for byte; the C6.2 UAL1 locomotion bake is unchanged.
+- **Line endings:** a Windows checkout with `core.autocrlf` turned the LF files into CRLF, so the bake hashed different source bytes and reported false drift, and text-matching CI tests failed. `.gitattributes` now keeps every text file LF on every OS.
+- `fetch-makehuman-body.mjs` now uses `fileURLToPath`, because the `URL.pathname` it used gave `D:\D:\…` on Windows.
+- Unit suite on Windows: 147/151 files pass. The 4 that fail depend on the environment (Netlify scripts need POSIX paths, the javelin geometry test needs `python3`, and symlink creation needs admin rights); none touch animation.
+- **Still to do:** `animation:verify` coverage for both folders, then Studio playback.
+

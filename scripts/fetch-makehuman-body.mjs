@@ -5,11 +5,12 @@ import {fetchPinnedSourceBytes} from "./fetch-pinned-source.mjs";
 import {gzipSync} from "node:zlib";
 import {mkdir,readFile,writeFile} from "node:fs/promises";
 import {resolve,dirname} from "node:path";
+import {fileURLToPath} from "node:url";
 
 const root=new URL("../",import.meta.url);
 const manifest=JSON.parse(await readFile(new URL("../assets/makehuman-body-v1.json",import.meta.url),"utf8"));
-const output=resolve(new URL("../assets/cache/makehuman-body-v1.json",import.meta.url).pathname);
-const publicDir=resolve(new URL("../apps/web/public/anatomy/",import.meta.url).pathname);
+const output=resolve(fileURLToPath(new URL("../assets/cache/makehuman-body-v1.json",import.meta.url)));
+const publicDir=resolve(fileURLToPath(new URL("../apps/web/public/anatomy/",import.meta.url)));
 const chunkIndex=resolve(publicDir,"makehuman-body-v1-index.json");
 const revision="a8bc2d54ff0ac92e78ff71431b1023eda42bf482";
 const sha=(bytes,algo="sha256")=>createHash(algo).update(bytes).digest("hex");

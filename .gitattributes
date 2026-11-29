@@ -1,0 +1,3 @@
+# Keep LF on every OS: baked animation files are hashed byte-for-byte and
+# tests compare workflow and script text, so a CRLF checkout breaks local checks.
+* text=auto eol=lf
