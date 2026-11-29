@@ -66,5 +66,6 @@ Scope approved by the owner: include every available clip; quality review decide
 - **Line endings:** a Windows checkout with `core.autocrlf` turned the LF files into CRLF, so the bake hashed different source bytes and reported false drift, and text-matching CI tests failed. `.gitattributes` now keeps every text file LF on every OS.
 - `fetch-makehuman-body.mjs` now uses `fileURLToPath`, because the `URL.pathname` it used gave `D:\D:\…` on Windows.
 - Unit suite on Windows: 147/151 files pass. The 4 that fail depend on the environment (Netlify scripts need POSIX paths, the javelin geometry test needs `python3`, and symlink creation needs admin rights); none touch animation.
-- **Still to do:** `animation:verify` coverage for both folders, then Studio playback.
+- `animation:verify` (run by CI Verify) now re-bakes and checks both C6.5 folders as well as C6.2.
+- **Still to do:** Studio playback of trajectory clips, catalog entries and chips.
 
