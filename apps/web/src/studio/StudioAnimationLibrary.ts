@@ -5,7 +5,7 @@ import jog from "../../../../assets/animations/library/locomotion/alt/human-run.
 import sprint from "../../../../assets/animations/library/locomotion/alt/human-sprint.clip.json";
 import basicMotionsCatalog from "../../../../assets/animations/sources/kevin-basic-motions-v1.json";
 import directionalMotionMap from "../../../../assets/animations/library/locomotion/directional/locomotion-map.json";
-import {animationLabel,assetIdFor} from "./StudioAnimationCatalog";
+import {ANIMATION_CATALOG,animationLabel,assetIdFor} from "./StudioAnimationCatalog";
 import type {LocomotionGait,TravelDirection,LocomotionPhaseReferenceV1} from "@trilok/character-core";
 export const SHOW_ALL_DIRECTIONAL_CLIPS=typeof location!=="undefined" &&
   (new URLSearchParams(location.search).has("all-directional-clips")||
@@ -48,9 +48,35 @@ const baseLocomotionLibrary = basicMotionsCatalog.clips.flatMap(({id})=>{
   return clip?[{id,label,clip}]:[];
 });
 
+// C6.5 full-body actions and traversal: CC0 source, locked pelvis, hip path
+// in a reference-only trajectory (shown by StudioRootTrajectory).
+const actionBakes = import.meta.glob<{default:AnimationClipV1}>(
+  "../../../../assets/animations/library/actions/*.clip.json",{eager:true});
+const traversalBakes = import.meta.glob<{default:AnimationClipV1}>(
+  "../../../../assets/animations/library/locomotion/traversal/*.clip.json",{eager:true});
+const catalogOrder=(id:string):number=>ANIMATION_CATALOG.findIndex(e=>e.assetId===id);
+const FULL_BODY_REVISIONS=new Set(["ual1-standard-v1","ual2-standard-v1"]);
+function fullBodyClip(clip:AnimationClipV1):AnimationClipV1 {
+  if(clip.source.kind!=="external"||clip.source.creator!=="quaternius"||
+    clip.source.license!=="CC0-1.0"||!FULL_BODY_REVISIONS.has(clip.source.revision??"")||
+    !/^[0-9a-f]{64}$/.test(clip.source.sha256??"")||clip.rootMotion!=="locked"||
+    clip.tracks.some(t=>t.channel==="translation")||!clip.rootTrajectory)
+    throw new Error("Unrecognized full-body action clip "+clip.id);
+  return clip;
+}
+const fullBodyLibrary = [...Object.values(actionBakes),...Object.values(traversalBakes)]
+  .map(module=>fullBodyClip(module.default))
+  .map(clip=>({id:clip.id,label:animationLabel(clip.id),clip}))
+  .sort((a,b)=>catalogOrder(a.id)-catalogOrder(b.id));
+const FULL_BODY_IDS=new Set(fullBodyLibrary.map(({id})=>id));
+/** Full-body clips own every joint: no stance or C5 arm layer goes on top. */
+export const isFullBodyStudioAnimation=(id:string|null):boolean=>
+  id!==null&&FULL_BODY_IDS.has(id);
+
 export const STUDIO_ANIMATIONS = [
   ...library.map(({id,label})=>({id,label})),
   ...baseLocomotionLibrary.map(({id,label})=>({id,label})),
+  ...fullBodyLibrary.map(({id,label})=>({id,label})),
   {id:"locomotion-preview",label:"Movement transitions"},
 ];
 
@@ -85,7 +111,8 @@ export function loadStudioLocomotionLibrary(graph:AnatomicalGraphV1){
   };
 }
 const clips: Readonly<Record<string,unknown>> =
-  Object.fromEntries([...library,...baseLocomotionLibrary].map(({id,clip})=>[id,clip]));
+  Object.fromEntries([...library,...baseLocomotionLibrary,...fullBodyLibrary]
+    .map(({id,clip})=>[id,clip]));
 
 /** Product IDs and legacy names are input-only; they resolve to the baked
  * asset ID (see StudioAnimationCatalog). "human-run" still migrates to Jog. */

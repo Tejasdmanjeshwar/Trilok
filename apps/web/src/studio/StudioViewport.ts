@@ -32,18 +32,19 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
+import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
 import {canonicalBodyMask,createAnimationSampler,
   composeCanonicalPoseLayers,
-  type CanonicalPoseLayerV1,type SampledJointV1,
+  type CanonicalPoseLayerV1,type SampledJointV1,type AnimationClipV1,
   type AnimationSampler} from "@trilok/character-core";
 import {availableCombatHoldPresets,loadCombatHoldClip}
   from "./StudioCombatClips";
 import {validatePropAttachmentProfile,type TravelDirection} from "@trilok/character-core";
 import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose,STUDIO_VISUAL_ROOT_BOUND_METERS} from "./StudioVisualRootPose";
-import {footGroundingShiftMeters} from "./StudioFootGrounding";
+import {footGroundingShiftMeters,restHipHeightMeters} from "./StudioFootGrounding";
 import {compensateUpperBodyForBasePelvis} from "./StudioUpperBodyPelvisCompensation";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
@@ -279,8 +280,33 @@ export function createStudioViewport(
     }
   };
   function emitAnimation():void {onAnimationState?.(animation?.state);}
+  // C6.5 full-body clip state: the clip whose hip path offsets the rendered
+  // character, and whether stance/C5 layers are suspended while it plays.
+  /** `?trajectory-offset=off` keeps full-body clips at standing height (A/B review). */
+  const STUDIO_TRAJECTORY_OFFSET_OFF=typeof location!=="undefined"&&
+    new URLSearchParams(location.search).get("trajectory-offset")==="off";
+  let trajectoryClip:AnimationClipV1|undefined;
+  let fullBodyAnimation=false;
+  let lastTrajectoryOffset:readonly [number,number,number]=[0,0,0];
+  let lastTrajectoryClamped=false;
+  function clearTrajectory():void {
+    trajectoryClip=undefined;fullBodyAnimation=false;
+    lastTrajectoryOffset=[0,0,0];lastTrajectoryClamped=false;
+    active?.human.spike.character.root.position.set(0,0,0);
+  }
+  /** Moves only the rendered character; actor, combat and FK are untouched. */
+  function applyTrajectoryOffset():void {
+    if(!trajectoryClip||!active||STUDIO_TRAJECTORY_OFFSET_OFF)return;
+    const result=studioTrajectoryOffset(trajectoryClip,animation?.state.timeSeconds??0,
+      restHipHeightMeters(active.human.spike));
+    lastTrajectoryOffset=result.offset;lastTrajectoryClamped=result.clamped;
+    const root=active.human.spike.character.root;
+    root.position.set(...result.offset);
+    root.updateWorldMatrix(true,true);
+  }
   function stopAnimation():void {
     if(!animation&&!animationId)return;
+    clearTrajectory();
     animation?.dispose();animation=undefined;animationId=null;
     capturedUpper=[];
     posePreview?.setGrip(equipment);
@@ -293,6 +319,7 @@ export function createStudioViewport(
     if(!source)throw new Error("Unknown reference animation");
     if(!active||!posePreview)throw new Error("Character is not ready for animation");
     animation?.dispose();animation=undefined;
+    clearTrajectory();
     cancelBowWorker();clearSword();
     // Every upper body frame derives from the SAME calibrated C5 FK skeleton.
     // Resolve contact once on the actual morphed skin, then sample locomotion
@@ -322,6 +349,9 @@ export function createStudioViewport(
       animation.setMovement(...currentMovementComponents());
     }else{
       const clip=loadBakedStudioAnimation(source.id,active.human.spike.graph);
+      // Set before the playback samples frame 0 so its first pose is offset.
+      fullBodyAnimation=isFullBodyStudioAnimation(source.id);
+      trajectoryClip=hasStudioTrajectory(clip)?clip:undefined;
       animation=new StudioAnimationPlayback(active.human.spike.character,clip,
         samples=>applyAuthoritativeC5Contact(samples));
     }
@@ -346,6 +376,15 @@ export function createStudioViewport(
   }
   function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
     if(!posePreview||!active)return;
+    if(fullBodyAnimation){
+      // The clip owns every joint; only its hip path moves the body.
+      applyTrajectoryOffset();
+      posePreview.applyAnimationSamples(samples);
+      lastFootGroundingShift=0;lastFootGroundingClamped=false;
+      combatFallbackLastFrame=false;
+      sword?.update();shield?.update();throwingProp?.update();
+      return;
+    }
     // Kevin's upper-body locals are relative to Kevin's own pelvis. On a
     // stationary base Kevin owns the whole body, pelvis included. Over
     // locomotion the gait keeps its pelvis (it parents the legs and travel
@@ -418,7 +457,9 @@ export function createStudioViewport(
     if(!graph)return;
     const enabled=upperMode!=="off"&&capturedUpper.length>0;
     const layers:CanonicalPoseLayerV1[]=[];
-    if(upperMode==="authored"&&privateUpperSampler){
+    if(fullBodyAnimation){
+      // No stance or C5 arm override on a full-body action clip.
+    }else if(upperMode==="authored"&&privateUpperSampler){
       const mask=canonicalBodyMask(graph,
         isStationaryAuthoredHold()?"full-body":"upper-body");
       let source=privateUpperSampler.sample(
@@ -1051,6 +1092,10 @@ export function createStudioViewport(
       sourcePelvisOffsetMeters:privateUpperVisualRootPose?.translation??[0,0,0],
       footGroundingShiftMeters:lastFootGroundingShift,
       footGroundingClamped:lastFootGroundingClamped,
+      // C6.5 full-body clips: the visual hip-path offset of the rendered body.
+      fullBodyClip:fullBodyAnimation?animationId:null,
+      trajectoryOffsetMeters:lastTrajectoryOffset,
+      trajectoryOffsetClamped:lastTrajectoryClamped,
       landmarks,orientations,c5WholeArmFallback:combatFallbackLastFrame,
       c5WholeArmFallbackCount:combatFallbackFrames,
       statureMeters,framingScale:fitStudioView("front",statureMeters).scale,framingWorstNdc,

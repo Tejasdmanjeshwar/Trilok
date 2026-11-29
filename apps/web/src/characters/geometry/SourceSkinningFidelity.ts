@@ -26,6 +26,7 @@ export class SourceSkinningFidelity {
   private readonly candidate=new THREE.Vector3();
   private readonly morphOffset=new THREE.Vector3();
   private readonly working=new THREE.Vector3();
+  private readonly bindInverse=new THREE.Matrix4();
   private disposed=false;
   private updated=0;
   private rejected=0;
@@ -72,6 +73,12 @@ export class SourceSkinningFidelity {
     }
     const bones=this.mesh.skeleton.bones;
     const inverses=this.mesh.skeleton.boneInverses;
+    // The GPU computes bindMatrixInverse * blended * bindMatrix * p, and in
+    // three's "attached" mode bindMatrixInverse follows the mesh's CURRENT
+    // world matrix. Solving p therefore needs the inverse of the fixed
+    // bindMatrix, not bindMatrixInverse: they only agree while the character
+    // root sits at its bind transform (a moved root left head vertices behind).
+    this.bindInverse.copy(this.mesh.bindMatrix).invert();
     for(let i=0;i<bones.length;i++)
       this.matrices[i]!.multiplyMatrices(bones[i]!.matrixWorld,inverses[i]!);
     const morphs=geometry.morphAttributes.position??[];
@@ -115,7 +122,7 @@ export class SourceSkinningFidelity {
       }else{
         this.blended.invert();
         this.candidate.copy(this.goal).applyMatrix4(this.blended)
-          .applyMatrix4(this.mesh.bindMatrixInverse)
+          .applyMatrix4(this.bindInverse)
           .sub(this.morphOffset);
         if(!Number.isFinite(this.candidate.x)||!Number.isFinite(this.candidate.y)||
           !Number.isFinite(this.candidate.z))

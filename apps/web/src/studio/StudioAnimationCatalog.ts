@@ -11,7 +11,8 @@
  * Labels never name an asset vendor or a roadmap phase; credits live in
  * THIRD_PARTY_NOTICES.md. See docs/animation-glossary.md.
  */
-export type AnimationCategory="idle"|"move"|"turn"|"melee"|"bow"|"spell"|"throw";
+export type AnimationCategory="idle"|"move"|"turn"|"melee"|"bow"|"spell"|"throw"|
+  "attack"|"defend"|"dodge"|"react";
 export type AnimationLibraryName="primary"|"alt";
 export interface AnimationCatalogEntry {
   readonly productId:string;
@@ -83,6 +84,50 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("throw.axe.ready","throwing-weapon-hold","Axe · ready to throw","throw"),
   entry("throw.boomerang.ready","throwing-boomerang-hold","Boomerang · ready to throw","throw"),
   entry("throw.stone.ready","throwing-ball-hold","Stone · ready to throw","throw"),
+  // Full-body actions (library/actions). One-shots unless marked loop; the
+  // hip path is shown as a visual body offset only (see StudioRootTrajectory).
+  entry("attack.sword.slash","ual1-sword-attack","Sword · slash","attack"),
+  entry("attack.sword.light-a","ual2-sword-regular-a","Sword · light 1","attack"),
+  entry("attack.sword.light-a.recover","ual2-sword-regular-a-rec","Sword · light 1 recover","attack"),
+  entry("attack.sword.light-b","ual2-sword-regular-b","Sword · light 2","attack"),
+  entry("attack.sword.light-b.recover","ual2-sword-regular-b-rec","Sword · light 2 recover","attack"),
+  entry("attack.sword.light-c","ual2-sword-regular-c","Sword · light 3","attack"),
+  entry("attack.sword.rapid","ual2-sword-regular-combo","Sword · rapid combo","attack"),
+  entry("attack.sword.heavy","ual2-sword-heavy-combo","Sword · heavy combo","attack"),
+  entry("attack.shield.strike","ual2-shield-oneshot","Shield · strike","attack"),
+  entry("attack.unarmed.jab","ual1-punch-jab","Unarmed · jab","attack"),
+  entry("attack.unarmed.cross","ual1-punch-cross","Unarmed · cross","attack"),
+  entry("attack.unarmed.hook","ual2-melee-hook","Unarmed · hook","attack"),
+  entry("attack.unarmed.hook.recover","ual2-melee-hook-rec","Unarmed · hook recover","attack"),
+  entry("defend.sword.block","ual2-sword-block","Sword · block","defend"),
+  entry("defend.shield.guard","ual2-idle-shield-loop","Shield · guard","defend"),
+  entry("defend.shield.break","ual2-idle-shield-break","Shield · guard broken","defend"),
+  entry("react.hit.chest","ual1-hit-chest","Hit · chest","react"),
+  entry("react.hit.head","ual1-hit-head","Hit · head","react"),
+  entry("react.hit.knockback","ual2-hit-knockback","Hit · knockback","react"),
+  entry("react.recover.get-up","ual2-laytoidle","Get up","react"),
+  entry("react.death","ual1-death01","Death","react"),
+  entry("throw.overhand","ual2-overhandthrow","Throw · overhand","throw"),
+  entry("spell.simple.enter","ual1-spell-simple-enter","Simple spell · raise","spell"),
+  entry("spell.simple.hold","ual1-spell-simple-idle-loop","Simple spell · hold","spell"),
+  entry("spell.simple.cast","ual1-spell-simple-shoot","Simple spell · cast","spell"),
+  entry("spell.simple.exit","ual1-spell-simple-exit","Simple spell · lower","spell"),
+  // Dodges and traversal (library/locomotion/traversal).
+  entry("dodge.roll.forward","ual1-roll","Roll · forward","dodge"),
+  entry("dodge.dash.sword","ual2-sword-dash","Dash · sword","dodge"),
+  entry("dodge.dash.shield","ual2-shield-dash","Dash · shield","dodge"),
+  entry("move.jump.start","ual1-jump-start","Jump · take-off","move"),
+  entry("move.jump.air","ual1-jump-loop","Jump · in air","move"),
+  entry("move.jump.land","ual1-jump-land","Jump · land","move"),
+  entry("move.jump.athletic.start","ual2-ninjajump-start","Athletic jump · take-off","move"),
+  entry("move.jump.athletic.air","ual2-ninjajump-idle-loop","Athletic jump · in air","move"),
+  entry("move.jump.athletic.land","ual2-ninjajump-land","Athletic jump · land","move"),
+  entry("move.slide.start","ual2-slide-start","Slide · start","move"),
+  entry("move.slide.loop","ual2-slide-loop","Slide","move"),
+  entry("move.slide.exit","ual2-slide-exit","Slide · exit","move"),
+  entry("move.crouch.idle","ual1-crouch-idle-loop","Crouch","move"),
+  entry("move.crouch.forward","ual1-crouch-fwd-loop","Crouch · move","move"),
+  entry("move.climb.ledge","ual2-climbup-1m","Climb · 1 m ledge","move"),
 ]);
 
 const byAsset=new Map(ANIMATION_CATALOG.map(e=>[e.assetId,e]));

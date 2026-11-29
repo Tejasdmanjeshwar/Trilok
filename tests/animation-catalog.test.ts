@@ -11,7 +11,7 @@ describe("animation product catalog",()=>{
   it("names every bundled clip exactly once",()=>{
     const bundled=[
       ...clipIds("locomotion/base"),...clipIds("locomotion/directional"),
-      ...clipIds("combat"),
+      ...clipIds("combat"),...clipIds("actions"),...clipIds("locomotion/traversal"),
       // The alternate jog file keeps its historical name; its asset ID is human-jog.
       ...clipIds("locomotion/alt").map(id=>id==="human-run"?"human-jog":id),
     ];

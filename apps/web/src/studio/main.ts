@@ -1,5 +1,5 @@
 import {getBuildIdentity} from "../build-info";
-import {STUDIO_ANIMATIONS,
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,
   SHOW_ALL_DIRECTIONAL_CLIPS} from "./StudioAnimationLibrary";
 import type {StudioAnimationState} from "./StudioViewport";
 import {availableCombatHoldPresets,preferredCombatHoldPreset,COMBAT_ARCHERY_STATE} from "./StudioCombatClips";
@@ -149,6 +149,12 @@ host.innerHTML=String.raw`
             <button type="button" data-chip="all" aria-pressed="true">All</button>
             <button type="button" data-chip="idle" aria-pressed="false">Idle</button>
             <button type="button" data-chip="move" aria-pressed="false">Move</button>
+            <button type="button" data-chip="attack" aria-pressed="false">Attack</button>
+            <button type="button" data-chip="defend" aria-pressed="false">Defend</button>
+            <button type="button" data-chip="dodge" aria-pressed="false">Dodge</button>
+            <button type="button" data-chip="react" aria-pressed="false">React</button>
+            <button type="button" data-chip="spell" aria-pressed="false">Spell</button>
+            <button type="button" data-chip="throw" aria-pressed="false">Throw</button>
             <button type="button" data-chip="alt" aria-pressed="false">Alt set</button>
           </div>
           <label class="studio-field-label" for="studio-animation-select">Animation</label>
@@ -490,7 +496,10 @@ if(privateUpperSelect){
         // A static pose has no animation clock. Start the bundled idle
         // source immediately so the Kevin upper-body clip is visible without
         // importing files, selecting a second animation or loading a new rig.
-        if(!animationSelect.value)viewport.selectAnimation("human-idle");
+        // A full-body action owns every joint, so a stance needs the idle base.
+        if(!animationSelect.value||isFullBodyStudioAnimation(animationSelect.value)){
+          animationSelect.value="human-idle";viewport.selectAnimation("human-idle");
+        }
         // setPrivateUpperClip owns the authored-mode transition. Do not
         // rebuild the active animation a second time after installing its sampler.
         viewport.setPrivateUpperClip(selected[0]);

@@ -191,6 +191,29 @@ try{
     const offsets=[];
     let firstPelvis,maximumOffset=0;
     const pelvisIndex=sourceIndices.get("pelvis");
+    // Trajectory clips also record where the first frame's hips sit relative
+    // to the standing rest pose, and the rest hip height above the lowest
+    // rest node, so a clip that starts crouched or lying keeps its height and
+    // the Studio can scale the offset to each body's own legs.
+    let restOffset,sourceHipHeight;
+    if(trajectory){
+      const conversion=new THREE.Quaternion(
+        ...profile.calibrations.find(x=>x.sourceId==="pelvis").frameConversion);
+      for(const [i] of source.nodes.entries()){
+        objects[i].quaternion.fromArray(initial[i].rotation).normalize();
+        objects[i].position.fromArray(initial[i].translation);
+        objects[i].scale.fromArray(initial[i].scale);
+      }
+      scene.updateMatrixWorld(true);
+      const restPelvis=objects[pelvisIndex].getWorldPosition(new THREE.Vector3());
+      let floor=Infinity;
+      for(const object of objects)
+        floor=Math.min(floor,object.getWorldPosition(new THREE.Vector3())
+          .sub(restPelvis).applyQuaternion(conversion).y);
+      sourceHipHeight=-floor;
+      if(!(sourceHipHeight>.3&&sourceHipHeight<3))throw Error("Implausible source hip height "+id);
+      restOffset=restPelvis;
+    }
     for(let frame=0;frame<timesSeconds.length;frame++){
       for(const [i,node] of source.nodes.entries()){
         const track=tracks[node.name];
@@ -208,7 +231,11 @@ try{
       const pose=retargetWorldPose(profile,targetRig,rotations,sourceRig.identitySha256,"source-anatomical");
       for(const p of pose)buffers.get(p.jointId).push(p.rotation);
       const pelvis=objects[pelvisIndex].getWorldPosition(new THREE.Vector3());
-      if(!firstPelvis)firstPelvis=pelvis.clone();
+      if(!firstPelvis){
+        firstPelvis=pelvis.clone();
+        if(trajectory)restOffset=firstPelvis.clone().sub(restOffset).applyQuaternion(
+          new THREE.Quaternion(...profile.calibrations.find(x=>x.sourceId==="pelvis").frameConversion));
+      }
       if(trajectory){
         // Reference-only hip path in canonical coordinates: position delta and
         // world-rotation delta from t=0, both converted with the pelvis frame.
@@ -276,6 +303,7 @@ try{
         orientation:"reference-only",behavior:once?"one_shot":"loop",
         timesSeconds:[...timesSeconds],positionsMeters:trajectoryPositions,
         rotations:trajectoryRotations,
+        restOffsetMeters:restOffset.toArray(),sourceHipHeightMeters:sourceHipHeight,
       }}:{})};
     const encoded=serializeAnimationClip(clip,graph)+"\n";
     parseAnimationClip(encoded,graph);

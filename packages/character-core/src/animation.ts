@@ -55,6 +55,12 @@ export interface AnimationRootTrajectoryV1 {
   readonly timesSeconds: readonly number[];
   readonly positionsMeters: readonly Vec3[];
   readonly rotations: readonly Quat[];
+  /** Optional: first-key hips relative to the source's standing rest pose,
+   * so a clip that starts crouched or lying keeps its height. */
+  readonly restOffsetMeters?: Vec3;
+  /** Optional: source rest hip height above its lowest rest node, used to
+   * scale the visual offset to each target body's legs. */
+  readonly sourceHipHeightMeters?: number;
 }
 export interface AnimationContactV1 {
   readonly id: string;
@@ -294,6 +300,15 @@ function validateRootTrajectory(
   requireValid(Math.hypot(...ps[0]!)<=1e-5 &&
     Math.abs(Math.abs(qs[0]![3])-1)<=1e-5,
     "root trajectory origin must be identity");
+  if(trajectory.restOffsetMeters!==undefined){
+    tuple(trajectory.restOffsetMeters,3,"root trajectory rest offset");
+    requireValid(Math.hypot(...trajectory.restOffsetMeters)<=3,
+      "root trajectory rest offset bound");
+  }
+  if(trajectory.sourceHipHeightMeters!==undefined)
+    requireValid(finite(trajectory.sourceHipHeightMeters) &&
+      trajectory.sourceHipHeightMeters>.3 && trajectory.sourceHipHeightMeters<3,
+      "root trajectory source hip height");
 }
 function interpolateQuaternion(a: Quat, b: Quat, alpha: number): Quat {
   let cosine = dot(a, b);

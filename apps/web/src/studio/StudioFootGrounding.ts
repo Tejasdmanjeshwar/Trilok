@@ -30,3 +30,26 @@ export function footGroundingShiftMeters(spike:SkinningSpike):number{
   if(!Number.isFinite(shift))throw new Error("Missing foot contact joints for grounding");
   return shift;
 }
+
+/** Rest-pose height (mesh-local meters) of the pelvis above the lowest foot
+ * contact joint: the body's own leg length for scaling a source hip path. */
+export function restHipHeightMeters(spike:SkinningSpike):number{
+  const restY=(id:string|undefined):number|undefined=>{
+    const bone=id?spike.bones.get(id):undefined;
+    if(!bone)return undefined;
+    const index=spike.skeleton.bones.indexOf(bone);
+    const inverse=spike.skeleton.boneInverses[index];
+    if(index<0||!inverse)return undefined;
+    return new THREE.Vector3().applyMatrix4(
+      new THREE.Matrix4().copy(inverse).invert().premultiply(spike.mesh.bindMatrix)).y;
+  };
+  const pelvis=restY(spike.graph.joints.find(j=>j.parentId===null)?.id);
+  let floor=Infinity;
+  for(const role of CONTACT_ROLES){
+    const y=restY(spike.graph.joints.find(j=>j.role===role)?.id);
+    if(y!==undefined)floor=Math.min(floor,y);
+  }
+  if(pelvis===undefined||!Number.isFinite(floor)||pelvis-floor<=0)
+    throw new Error("Missing pelvis or foot joints for hip height");
+  return pelvis-floor;
+}

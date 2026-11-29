@@ -30,8 +30,8 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
-      "artifactSha256": "0fc4c94e213d15a3ff4c00269a16c051a9d066c19af8c08d1e0dbf5d8284e7d6",
-      "bytes": 222792
+      "artifactSha256": "335e03cd4f7e3719c3d7e2167555346f9189b27e80192f3b3f33264b507fc209",
+      "bytes": 222912
     },
     {
       "id": "ual2-sword-dash",
@@ -40,8 +40,8 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
-      "artifactSha256": "c7d0f8a1cdcb08e0aeccfbf14de84a256ae3b5c7527f991a04b2386b6f7b3b42",
-      "bytes": 235758
+      "artifactSha256": "6dcf44e26175cbf96ea6dd06d168f84b2a17128a964c10fac3045d0f8ac232a6",
+      "bytes": 235879
     },
     {
       "id": "ual2-shield-dash",
@@ -50,8 +50,8 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
-      "artifactSha256": "dde4b5e927e43a690af873c850184b0420986e25134a295d5dd412145e665982",
-      "bytes": 168894
+      "artifactSha256": "d76746c59cd58ce608f6191c94a82ee045ab4bcf00bbac42008111da234b9fbd",
+      "bytes": 169012
     },
     {
       "id": "ual1-jump-start",
@@ -60,8 +60,8 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
-      "artifactSha256": "64a01e04ca0aff3cbcc6220944ed02e25ea16a7de7153aa205588f812eab2a60",
-      "bytes": 203638
+      "artifactSha256": "4d5400e9683d3d04e8ff490c0aa75f307bc915a98809dbe4148a87165c462ade",
+      "bytes": 203760
     },
     {
       "id": "ual1-jump-loop",
@@ -70,8 +70,8 @@
       "family": "ual1",
       "playback": "loop",
       "root": "trajectory",
-      "artifactSha256": "34b8952453fe714ca9967fa0c6a577cc2b22caeba08079d06380d93a5d1eac38",
-      "bytes": 368612
+      "artifactSha256": "21b54a6ac7231abcad5ba6702af83a8c858a4e8e16a1340fbf30293e20cc4040",
+      "bytes": 368732
     },
     {
       "id": "ual1-jump-land",
@@ -80,8 +80,8 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
-      "artifactSha256": "c096cd517e1cc23eb62a59c06c96aec74deb886f698e27ae611f6846d3c03a3e",
-      "bytes": 192449
+      "artifactSha256": "84c59c2b280f6cb277bb78fc0ffcb844d8e07651e5a060a414943b85ecec41b1",
+      "bytes": 192573
     },
     {
       "id": "ual2-ninjajump-start",
@@ -90,8 +90,8 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
-      "artifactSha256": "343474406c0fe8f01abdd4ba1482a317c618285ab03bad069bb4c9b3c8a7f3bc",
-      "bytes": 151026
+      "artifactSha256": "96ec3a9237918b12f681e22931b1219e2c0b4f520fa48f6c78d88b55cf4bc23f",
+      "bytes": 151148
     },
     {
       "id": "ual2-ninjajump-idle-loop",
@@ -100,8 +100,8 @@
       "family": "ual2",
       "playback": "loop",
       "root": "trajectory",
-      "artifactSha256": "3a2c2f7de7a3245c26e0592811dcb1df486202e488bb740150ad972db9099cae",
-      "bytes": 296069
+      "artifactSha256": "af1e6e3584711abe2d688b322b0f885d363267b284ec5a688ccfab2ba5b0f40e",
+      "bytes": 296189
     },
     {
       "id": "ual2-ninjajump-land",
@@ -110,8 +110,8 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
-      "artifactSha256": "4f5d792818fbeb19c51c72d30d826cf1c38f8a9f2809da11c53213f92b3dad60",
-      "bytes": 192608
+      "artifactSha256": "c3d6ec009c7747b5449c2f5bd54201cfb5cafea9c97b6fab1dfbde53f7b234ef",
+      "bytes": 192728
     },
     {
       "id": "ual2-slide-start",
@@ -120,8 +120,8 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
-      "artifactSha256": "1275f56950c9550d5ad1147d3d5871adaedb0a034468c7f84bee13466818b718",
-      "bytes": 131966
+      "artifactSha256": "ba52b51a61c2173572c481dfac906d3b470ac1e893a2a4e4d5fc821658cb99ba",
+      "bytes": 132085
     },
     {
       "id": "ual2-slide-loop",
@@ -130,8 +130,8 @@
       "family": "ual2",
       "playback": "loop",
       "root": "trajectory",
-      "artifactSha256": "f480bed0a098f343146b36b54445e5f41f10191a2dca10048784d33f5b5a9512",
-      "bytes": 295852
+      "artifactSha256": "dc8feeae3406c6c963b61f23c6f30eeb8772ed9c72ab0b8ca5fd8f64a75c29a8",
+      "bytes": 295969
     },
     {
       "id": "ual2-slide-exit",
@@ -140,8 +140,8 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
-      "artifactSha256": "f7efeea7596ef9fe63da05bc08241ef7208d4b27dc67e5d81e91080f78a92a87",
-      "bytes": 84519
+      "artifactSha256": "69a84d6c2b8fba425ba0d7165848fb55265d9072ac677e42d1102a0d1aef5e00",
+      "bytes": 84636
     },
     {
       "id": "ual1-crouch-idle-loop",
@@ -150,8 +150,8 @@
       "family": "ual1",
       "playback": "loop",
       "root": "trajectory",
-      "artifactSha256": "0bb8e3069b04b0385f4384d60fb8d649a2c729c6796bbbbe6a88ce8c2d7fe5e7",
-      "bytes": 428816
+      "artifactSha256": "65697f78933dda48968cb65b203add59023a53128cb6f2dfc86dbd8dac0af540",
+      "bytes": 428935
     },
     {
       "id": "ual1-crouch-fwd-loop",
@@ -160,8 +160,8 @@
       "family": "ual1",
       "playback": "loop",
       "root": "trajectory",
-      "artifactSha256": "9b7ba1f5ec0500ecec30aa4ccf9339e282fc894fd0016ecb83455ab5822ff17d",
-      "bytes": 297048
+      "artifactSha256": "18dcbc6520a842939d54c1d91c07e17c2ce5572daaca16a81c1a729db2f9571a",
+      "bytes": 297166
     },
     {
       "id": "ual2-climbup-1m",
@@ -170,8 +170,8 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
-      "artifactSha256": "0cd30ba155b6426f1f2ad0f6335f666550aacfd8b7cc0f69ae8d543a42de6ba3",
-      "bytes": 108600
+      "artifactSha256": "f7665165492c8052a5a1a55befcdba58a5bd633a61f8790dd4586db633ba6764",
+      "bytes": 108719
     }
   ]
 }

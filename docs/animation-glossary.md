@@ -6,7 +6,7 @@
 - **Pose**: a single held body configuration. In the Studio it is either a clip frozen at one time, a procedural pose (weapon-ready, developer references), or a static body pose from the Body pose list.
 - **Layer**: a clip or pose applied over part of the body through a mask, with a weight. The Studio stacks **Base** (full-body locomotion or idle), **Stance** (upper body, for example `throw.spear.ready`), **Prop** (held object that follows the stance clip) and **Face** (expression).
 - **Transition**: a timed blend from one clip or pose to another, for example `idle.stand` → `move.walk.forward`, or between gaits and directions in the movement mixer.
-- **Library**: a set of clips retargeted from one source rig family. Trilok has a **primary** library (Kevin Iglesias packs) and an **alt** library (Quaternius UAL1). Credits are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), not in names or labels.
+- **Library**: a set of clips retargeted from one source rig family. Trilok has a **primary** library (Kevin Iglesias packs), an **alt** library (Quaternius UAL1) and the **full-body action** clips (Quaternius UAL1 and UAL2). Credits are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), not in names or labels.
 
 ## Two kinds of ID
 
@@ -15,7 +15,7 @@
 | **Product ID** | `throw.spear.ready` | Studio, game code, docs, diagnostics, URLs | Yes, through the alias table |
 | **Asset ID** | `throwing-spear-hold` | Clip file name, the `id` inside the clip, manifest SHA-256 records | Only with a rebake |
 
-Product IDs follow `category.subject[.variant]`. Categories: `idle`, `move`, `turn`, `melee`, `bow`, `spell`, `throw`. Labels are short and human: "Spear · ready to throw", "Bow · full draw hold", "Walk · strafe left".
+Product IDs follow `category.subject[.variant]`. Categories: `idle`, `move`, `turn`, `melee`, `bow`, `spell`, `throw`, `attack`, `defend`, `dodge`, `react`. Labels are short and human: "Spear · ready to throw", "Bow · full draw hold", "Walk · strafe left".
 
 The single source of truth is `apps/web/src/studio/StudioAnimationCatalog.ts`. Every Studio entry point (`loadBakedStudioAnimation`, `setPrivateUpperClip`, combat preset resolution) accepts a product ID, an asset ID or an alias. Old IDs such as `human-run` stay in `ANIMATION_ID_ALIASES`. `tests/animation-catalog.test.ts` fails if a bundled clip has no catalog entry or a label names a vendor or phase.
 
@@ -28,6 +28,8 @@ assets/animations/
     locomotion/base/            primary idle, walk, run loops
     locomotion/directional/     primary eight-way walk/run/sprint, idles, turns
     locomotion/alt/             alt-library idle, walk, jog, sprint
+    locomotion/traversal/       dodges, jumps, slides, crouch, climb (full-body)
+    actions/                    attacks, blocks, hit reactions, death, casts (full-body)
     combat/                     melee, bow, spell and throw stances
     props/                      throwing prop meshes and attachment profile
 ```
@@ -44,7 +46,8 @@ Each folder keeps its own `manifest.json` (hashes, provenance) and `profile.json
 
 - **Modes:** *Pose* holds one frame (no playback bar). *Animate* is the full layer stack. *Transition* adds the stance A → B tester and keeps the base motion card for gait and direction blends.
 - **Layer stack:** 1 Base (body motion, or a static body pose), 2 Stance (upper-body clip, source and weight), 3 Prop (picked automatically by the stance clip; change it here to inspect fit), 4 Face. Bow stance clips also set the bow stage: idles hold the bow at rest, "Bow · full draw hold" uses full draw with a nocked arrow. A body that cannot reach full draw steps down to a nocked, then a resting bow; the bow never disappears.
-- **Chips** filter the base list (Idle, Move, Alt set) and the stance list (Melee, Bow, Spell, Throw).
+- **Chips** filter the base list (Idle, Move, Attack, Defend, Dodge, React, Spell, Throw, Alt set) and the stance list (Melee, Bow, Spell, Throw).
+- **Full-body actions** (attacks, blocks, dodges, jumps, hit reactions, death) are base motions that own every joint: no stance or weapon-arm layer goes over them, and picking a stance switches the base back to idle. One-shot clips stop on their last frame. Their hip path moves the whole rendered body up, down and sideways, scaled to the body's leg length and bounded at 1.0 m (or 1.15 × the body's hip height when that is larger); forward travel is left for gameplay. Add `?trajectory-offset=off` to see them at standing height.
 - **Direction pad** sets movement direction and starts walking; the centre button stops.
 - **Transport bar** under the preview: play, reset, frame step, timeline, speed, loop, return to static pose. The canvas shrinks above it, so it never covers the feet. On desktop it is one row.
 - **Preview header** names what is showing: the stance clip if one is layered, otherwise the base motion, otherwise the static body pose.

@@ -135,6 +135,6 @@ Dual wielding, two-handed and polearm attacks and parries, side and back steps, 
 ## Delivery
 
 1. Done (batch 3): combined UAL1+UAL2 selection and source (`ual-c65-selection-v1.json`, `ual-c65-actions-v1.json`, extracted offline; float32-exact, 10.7 MB), UAL2 notice, baker support, and the `c65-ual-bake.yml` workflow publishing to `ci/c65-ual-bake`.
-2. Commit the baked folders, add `animation:verify` coverage for them, then Studio playback of trajectory clips, catalog entries, glossary and chips. Kevin C6.5 clips bake on the private runner.
+2. Done (batches 3–4): baked folders committed with `animation:verify` coverage; Studio playback of trajectory clips (rest-relative hip path, scaled per body), catalog entries, glossary and chips. Kevin C6.5 clips still bake on the private runner.
 3. Author and test the timing markers.
 4. Targeted Chromium check of the new clips on the default and tall bodies (no full matrix until C6 closes).
