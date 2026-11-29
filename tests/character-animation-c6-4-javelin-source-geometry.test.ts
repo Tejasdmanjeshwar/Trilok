@@ -1,8 +1,33 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {FBXLoader} from "three/addons/loaders/FBXLoader.js";
-import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
+import {inflateRawSync} from "node:zlib";
+
+/** Read every entry whose name matches from a plain zip archive (stored or deflate). */
+function readZipEntries(archive:Buffer,match:(name:string)=>boolean):{name:string,data:Buffer}[]{
+  let eocd=-1;
+  for(let i=archive.length-22;i>=Math.max(0,archive.length-22-65535);i--)
+    if(archive.readUInt32LE(i)===0x06054b50){eocd=i;break;}
+  if(eocd<0)throw Error("Zip end-of-central-directory record not found");
+  const count=archive.readUInt16LE(eocd+10);
+  let p=archive.readUInt32LE(eocd+16);
+  const hits:{name:string,data:Buffer}[]=[];
+  for(let n=0;n<count;n++){
+    if(archive.readUInt32LE(p)!==0x02014b50)throw Error("Bad zip central directory entry");
+    const method=archive.readUInt16LE(p+10),compressed=archive.readUInt32LE(p+20);
+    const nameLength=archive.readUInt16LE(p+28),extra=archive.readUInt16LE(p+30),comment=archive.readUInt16LE(p+32);
+    const local=archive.readUInt32LE(p+42);
+    const name=archive.subarray(p+46,p+46+nameLength).toString("utf8");
+    p+=46+nameLength+extra+comment;
+    if(!match(name))continue;
+    const start=local+30+archive.readUInt16LE(local+26)+archive.readUInt16LE(local+28);
+    const raw=archive.subarray(start,start+compressed);
+    if(method!==0&&method!==8)throw Error(`Unsupported zip method ${method} for ${name}`);
+    hits.push({name,data:method===8?inflateRawSync(raw):Buffer.from(raw)});
+  }
+  return hits;
+}
 
 /**
  * Source-only diagnostic: inspect the actual Human_Javelin FBX model from
@@ -12,13 +37,15 @@ import {readFileSync} from "node:fs";
 describe("C6.4 original Kevin javelin model geometry",()=>{
   it("reports the source model pivot, mesh bounds and blade-end cross sections",()=>{
     const archive=readFileSync("assets/Human Throwing Animations FREE.zip");
-    const fbx=execFileSync("python3",["-c",`
-import io,sys,zipfile
-z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))
-hits=[n for n in z.namelist() if n.lower().endswith("/human_javelin.fbx") or n.lower()=="human_javelin.fbx"]
-if len(hits)!=1: raise SystemExit("Expected exactly one Human_Javelin.fbx, found: "+repr(hits))
-sys.stdout.buffer.write(z.read(hits[0]))
-`],{input:archive,maxBuffer:16*1024*1024});
+    const hits=readZipEntries(archive,name=>{
+      const lower=name.toLowerCase();
+      return lower.endsWith("/human_javelin.fbx")||lower==="human_javelin.fbx";
+    });
+    const [hit]=hits;
+    if(hits.length!==1||!hit)
+      throw Error("Expected exactly one Human_Javelin.fbx, found: "+JSON.stringify(hits.map(h=>h.name)));
+    // A plain ArrayBuffer copy for FBXLoader (Buffer.buffer may be a shared pool).
+    const fbx=new Uint8Array(hit.data);
     // FBXLoader creates image elements for referenced textures even though
     // this source-only diagnostic never renders them. Supply the smallest
     // inert image-element shim so geometry parsing remains Node-compatible.
@@ -31,8 +58,7 @@ sys.stdout.buffer.write(z.read(hits[0]))
     }});
     let scene:THREE.Group;
     try{
-      scene=new FBXLoader().parse(fbx.buffer.slice(
-        fbx.byteOffset,fbx.byteOffset+fbx.byteLength),"");
+      scene=new FBXLoader().parse(fbx.buffer,"");
     }finally{
       if(previousDocument===undefined)delete (globalThis as {document?:Document}).document;
       else Object.defineProperty(globalThis,"document",{configurable:true,value:previousDocument});
