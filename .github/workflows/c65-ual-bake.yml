@@ -13,6 +13,7 @@ on:
     paths:
       - '.github/workflows/c65-ual-bake.yml'
       - 'assets/animations/sources/ual-c65-*.json'
+      - 'assets/animations/sources/c65-clip-events-*.json'
       - 'scripts/extract-quaternius-ual.mjs'
       - 'scripts/bake-studio-animations.mjs'
 

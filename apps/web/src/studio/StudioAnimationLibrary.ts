@@ -5,6 +5,8 @@ import jog from "../../../../assets/animations/library/locomotion/alt/human-run.
 import sprint from "../../../../assets/animations/library/locomotion/alt/human-sprint.clip.json";
 import basicMotionsCatalog from "../../../../assets/animations/sources/kevin-basic-motions-v1.json";
 import directionalMotionMap from "../../../../assets/animations/library/locomotion/directional/locomotion-map.json";
+import actionManifest from "../../../../assets/animations/library/actions/manifest.json";
+import traversalManifest from "../../../../assets/animations/library/locomotion/traversal/manifest.json";
 import {ANIMATION_CATALOG,animationLabel,assetIdFor} from "./StudioAnimationCatalog";
 import type {LocomotionGait,TravelDirection,LocomotionPhaseReferenceV1} from "@trilok/character-core";
 export const SHOW_ALL_DIRECTIONAL_CLIPS=typeof location!=="undefined" &&
@@ -69,6 +71,27 @@ const fullBodyLibrary = [...Object.values(actionBakes),...Object.values(traversa
   .map(clip=>({id:clip.id,label:animationLabel(clip.id),clip}))
   .sort((a,b)=>catalogOrder(a.id)-catalogOrder(b.id));
 const FULL_BODY_IDS=new Set(fullBodyLibrary.map(({id})=>id));
+
+/** Presentation timing markers (`at` is 0..1 of the clip). Hints for the
+ * Studio timeline and effects only; they never decide hits or blocks. */
+export type StudioClipEventKind="windup"|"strike"|"release"|"recover"|
+  "guard-on"|"guard-off"|"takeoff"|"land"|"impact";
+export interface StudioClipEvent {readonly kind:StudioClipEventKind;readonly at:number}
+const EVENT_KINDS=new Set<string>(["windup","strike","release","recover",
+  "guard-on","guard-off","takeoff","land","impact"]);
+const clipEvents=new Map<string,readonly StudioClipEvent[]>(
+  [...actionManifest.entries,...traversalManifest.entries].map(entry=>{
+    const events=(entry.events as {kind:string;at:number}[]).map(e=>{
+      if(!EVENT_KINDS.has(e.kind)||!(e.at>=0&&e.at<=1))
+        throw new Error("Invalid timing marker in "+entry.id);
+      return Object.freeze({kind:e.kind as StudioClipEventKind,at:e.at});
+    });
+    return [entry.id,Object.freeze(events)];
+  }));
+/** Markers for a baked clip (asset or product ID); empty when it has none. */
+export function studioClipEvents(id:string):readonly StudioClipEvent[] {
+  return clipEvents.get(assetIdFor(id))??[];
+}
 /** Full-body clips own every joint: no stance or C5 arm layer goes on top. */
 export const isFullBodyStudioAnimation=(id:string|null):boolean=>
   id!==null&&FULL_BODY_IDS.has(id);

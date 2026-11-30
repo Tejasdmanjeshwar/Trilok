@@ -380,7 +380,17 @@ h1{font-size:19px;letter-spacing:-.035em;margin:0;line-height:1.2}
 .studio-transport[hidden]{display:none}
 .studio-transport button,.studio-transport select{min-height:38px;border:1px solid #ffffff45;border-radius:8px;background:#1b2530;color:#eee4d2;padding:0 11px}
 .studio-transport button:disabled{opacity:.45}
-.studio-transport input[type=range]{flex:1 1 120px;min-width:60px;accent-color:#e1bf81}
+.studio-transport input[type=range]{width:100%;margin:0;accent-color:#e1bf81}
+/* Timing markers: ticks under the track, aligned to the thumb centre. */
+.studio-timeline{--thumb:16px;position:relative;flex:1 1 120px;min-width:60px;display:flex;flex-direction:column;justify-content:center;min-height:38px}
+.studio-timeline-markers{position:relative;height:12px}
+.studio-timeline-markers[hidden]{display:none}
+.studio-transport .studio-timeline-marker{position:absolute;top:0;left:calc(var(--thumb)/2 + (100% - var(--thumb))*var(--at));transform:translateX(-50%);width:12px;min-height:0;height:12px;padding:0;border:0;border-radius:0;background:none;cursor:pointer}
+.studio-timeline-marker::before{content:"";position:absolute;left:5px;top:1px;width:2px;height:10px;border-radius:1px;background:var(--marker,#9aa6ad)}
+.studio-timeline-marker:hover::before,.studio-timeline-marker:focus-visible::before{left:4px;width:4px}
+.studio-timeline-marker[data-kind=strike],.studio-timeline-marker[data-kind=release],.studio-timeline-marker[data-kind=impact]{--marker:#f0a35e}
+.studio-timeline-marker[data-kind=guard-on],.studio-timeline-marker[data-kind=guard-off]{--marker:#7fb4e6}
+.studio-timeline-marker[data-kind=takeoff],.studio-timeline-marker[data-kind=land]{--marker:#8fcf8a}
 .studio-transport output{min-width:78px;font-variant-numeric:tabular-nums}
 .studio-transport button{flex:0 0 auto;white-space:nowrap}
 .studio-transport .studio-switch{min-height:38px;gap:6px}

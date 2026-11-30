@@ -79,3 +79,14 @@ Scope approved by the owner: include every available clip; quality review decide
 - **Owner review (2026-11-29, local dev server):** overall good and well placed. Minor issue, not blocking: shield, and sometimes sword and other weapon grips, slip during some full-body clips (for example dodges). Full-body clips skip the C5 contact layers by design, so held props follow the hand bones without grip correction.
 - **Next:** timing markers, then the targeted Chromium check and the owner's keep/drop review. Look at prop grips during full-body clips (minor).
 
+## Batch 5 — timing markers (2026-11-30)
+
+- **Authored input:** `assets/animations/sources/c65-clip-events-v1.json` lists every C6.5 clip's markers (`{kind, at}`, `at` = 0..1 of the clip). They were placed from the source keys by forward kinematics over the UAL rig: hand speed relative to the hips (wind-up when the hands pass 10% of peak speed, strike/release at the middle of each fastest interval, recover once under 15% after the last strike), foot height (take-off/land), hip height (land when the hips reach the floor, recover at 95% of standing height) and hip speed (dash bursts). Combos carry one strike per swing (rapid 3, heavy 4); the sword dash also has a strike.
+- **No markers:** the six loops (shield guard, spell hold, jump and athletic-jump air, slide, crouch idle and move) and the spell raise/lower transitions.
+- **Kinds beyond the clip plan table:** `recover` also marks getting up and the slide exit (back on the feet); `impact` + `guard-off` mark the broken shield guard; `impact` + `land` mark knockback and death.
+- **Baker:** for the combined UAL source it validates the markers (known kinds, inside 0..1, in time order, kind order such as wind-up before strike and take-off before land) and copies them onto each manifest entry, with the input's hash as `eventsInputSha256`. Clip files are byte-identical; only the two manifests changed. `animation:verify` covers them, and the bake workflow now runs when the markers file changes.
+- **Studio:** ticks under the animation timeline (strike, release and impact orange; guard blue; take-off and land green; wind-up and recover grey). Each tick names its marker and time and seeks to it when clicked. Checked in Chromium at 1280 px and 390 px wide: ticks line up with the thumb, no page errors.
+- **Tests:** `tests/animation-c65-timing-markers.test.ts` checks coverage, that the manifests match the input, range and order, the required kinds per category, and no markers on loops.
+- Markers are presentation hints only: combat authority, AI, projectiles and replays are unchanged.
+- **Next:** owner review of marker placement in the Studio, the targeted Chromium check of the new clips on the default and tall bodies, the keep/drop review, prop grips during full-body clips (minor).
+

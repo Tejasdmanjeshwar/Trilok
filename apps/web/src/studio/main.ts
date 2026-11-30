@@ -1,6 +1,7 @@
 import {getBuildIdentity} from "../build-info";
 import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,
-  SHOW_ALL_DIRECTIONAL_CLIPS} from "./StudioAnimationLibrary";
+  SHOW_ALL_DIRECTIONAL_CLIPS,studioClipEvents} from "./StudioAnimationLibrary";
+import {renderTimelineMarkers} from "./StudioTimelineMarkers";
 import type {StudioAnimationState} from "./StudioViewport";
 import {availableCombatHoldPresets,preferredCombatHoldPreset,COMBAT_ARCHERY_STATE} from "./StudioCombatClips";
 import {availableStudioModules} from "./StudioAppearance";
@@ -80,8 +81,11 @@ host.innerHTML=String.raw`
         <button id="studio-animation-back" type="button" disabled aria-label="Previous animation frame">◀<span class="studio-visually-hidden"> Previous frame</span></button>
         <button id="studio-animation-next" type="button" disabled aria-label="Next animation frame">▶<span class="studio-visually-hidden"> Next frame</span></button>
         <label class="studio-visually-hidden" for="studio-animation-time">Timeline</label>
-        <input id="studio-animation-time" type="range" min="0" max="1" step=".001" value="0"
-          aria-label="Animation timeline in seconds" disabled />
+        <div class="studio-timeline">
+          <input id="studio-animation-time" type="range" min="0" max="1" step=".001" value="0"
+            aria-label="Animation timeline in seconds" disabled />
+          <div id="studio-animation-markers" class="studio-timeline-markers" role="group" aria-label="Timing markers" hidden></div>
+        </div>
         <output id="studio-animation-clock" for="studio-animation-time">0.00 / 0.00 s</output>
         <label class="studio-visually-hidden" for="studio-animation-speed">Playback speed</label>
         <select id="studio-animation-speed" aria-label="Animation playback speed">
@@ -536,6 +540,7 @@ const animationStatic=element<HTMLButtonElement>("#studio-animation-static");
 const animationClock=element<HTMLOutputElement>("#studio-animation-clock");
 const animationSpeed=element<HTMLSelectElement>("#studio-animation-speed");
 const animationLoop=element<HTMLInputElement>("#studio-animation-loop");
+const animationMarkers=element<HTMLDivElement>("#studio-animation-markers");
 for(const clip of STUDIO_ANIMATIONS)animationSelect.add(new Option(clip.label,clip.id));
 /** One header label for the visible preview: the stance clip when one is
  * layered, otherwise the moving base, otherwise the static pose. It looks
@@ -562,6 +567,8 @@ function syncAnimation(state:StudioAnimationState|undefined):void {
   animationTime.value=String(state?.timeSeconds??0);
   animationClock.textContent=(state?.timeSeconds??0).toFixed(2)+" / "+
     (state?.durationSeconds??0).toFixed(2)+" s";
+  renderTimelineMarkers(animationMarkers,state?studioClipEvents(state.clipId):[],
+    state?.durationSeconds??0,seconds=>viewport.seekAnimation(seconds));
   animationPlay.textContent=state?.playing?"Pause":"Play";
   animationPlay.setAttribute("aria-label",state?.playing?"Pause animation":"Play animation");
   if(state){

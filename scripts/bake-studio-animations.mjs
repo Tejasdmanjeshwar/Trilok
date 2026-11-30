@@ -64,6 +64,36 @@ if(families!==undefined){
     if(!(c.family in pinned)||!["loop","once"].includes(c.playback)||c.root!=="trajectory")
       throw Error("Invalid C6.5 clip policy "+c.id);
 }else if(folder!==undefined)throw Error("--folder needs a combined UAL source");
+// C6.5 presentation timing markers (authored input, never baked from keys):
+// copied onto each manifest entry. They are hints for the Studio and effects;
+// they never decide hits, blocks or reaction windows.
+const EVENT_KINDS=["windup","strike","release","recover","guard-on","guard-off","takeoff","land","impact"];
+// Kinds that must come before others when both are present.
+const EVENT_ORDER=[["windup","strike"],["windup","release"],["strike","recover"],
+  ["release","recover"],["guard-on","guard-off"],["takeoff","land"],["impact","land"],
+  ["impact","guard-off"]];
+let eventsBytes,clipEvents;
+if(families!==undefined){
+  eventsBytes=await readFile(resolve(root,flag("--events","assets/animations/sources/c65-clip-events-v1.json")));
+  const authored=JSON.parse(eventsBytes.toString("utf8"));
+  if(authored.schemaVersion!==1||JSON.stringify(authored.kinds)!==JSON.stringify(EVENT_KINDS))
+    throw Error("Unrecognized clip events input");
+  clipEvents=authored.clips;
+  for(const c of source.clips){
+    const events=clipEvents[c.id];
+    if(!Array.isArray(events))throw Error("Clip events missing for "+c.id);
+    events.forEach((e,i)=>{
+      if(Object.keys(e).sort().join()!=="at,kind"||!EVENT_KINDS.includes(e.kind)||
+        !Number.isFinite(e.at)||e.at<0||e.at>1||(i>0&&e.at<events[i-1].at))
+        throw Error("Invalid clip event "+c.id+" #"+i);
+    });
+    for(const [a,b] of EVENT_ORDER){
+      const lastA=Math.max(...events.filter(e=>e.kind===a).map(e=>e.at));
+      const firstB=Math.min(...events.filter(e=>e.kind===b).map(e=>e.at));
+      if(lastA>firstB)throw Error("Clip events out of order "+c.id+": "+a+" after "+b);
+    }
+  }
+}
 if(!source.sourceSkin?.inverseBindMatrices)
   throw Error("Real source inverse-bind metadata required; re-extract GLB with --include-bind");
 
@@ -311,7 +341,7 @@ try{
     files[filename]=encoded;
     entries.push({id,sourceClip:clipSource.sourceName,filename,
       ...(families?{family:clipSource.family,playback:clipSource.playback,
-        root:clipSource.root}:{}),
+        root:clipSource.root,events:clipEvents[id]}:{}),
       artifactSha256:hash(encoded),bytes:Buffer.byteLength(encoded)});
   }
   const manifest={
@@ -321,6 +351,7 @@ try{
     sourceArchiveSha256:source.sourceArchiveSha256,
     sourceGlbSha256:source.sourceGlbSha256,
     sourceInputSha256:hash(sourceBytes),
+    ...(eventsBytes?{eventsInputSha256:hash(eventsBytes)}:{}),
     targetCalibrationSha256:calibrationSha256,
     profileSha256:hash(profileBytes),
     profile:"profile.json",

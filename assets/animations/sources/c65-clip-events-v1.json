@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "purpose": "C6.5 presentation timing markers, authored once per clip from the source keys (hand and hip speed peaks, foot and hip contact). Presentation hints for the Studio and later effects only: they never decide hits, blocks or reaction windows. Copied into each library manifest entry by scripts/bake-studio-animations.mjs.",
+  "units": "at is a fraction 0..1 of the clip length",
+  "kinds": [
+    "windup",
+    "strike",
+    "release",
+    "recover",
+    "guard-on",
+    "guard-off",
+    "takeoff",
+    "land",
+    "impact"
+  ],
+  "clips": {
+    "ual1-sword-attack": [
+      {"kind": "windup", "at": 0.043},
+      {"kind": "strike", "at": 0.25},
+      {"kind": "recover", "at": 0.348}
+    ],
+    "ual2-sword-regular-a": [
+      {"kind": "windup", "at": 0},
+      {"kind": "strike", "at": 0.577},
+      {"kind": "recover", "at": 0.769}
+    ],
+    "ual2-sword-regular-a-rec": [
+      {"kind": "recover", "at": 0.759}
+    ],
+    "ual2-sword-regular-b": [
+      {"kind": "windup", "at": 0},
+      {"kind": "strike", "at": 0.469},
+      {"kind": "recover", "at": 0.688}
+    ],
+    "ual2-sword-regular-b-rec": [
+      {"kind": "recover", "at": 0.935}
+    ],
+    "ual2-sword-regular-c": [
+      {"kind": "windup", "at": 0.017},
+      {"kind": "strike", "at": 0.325},
+      {"kind": "recover", "at": 0.383}
+    ],
+    "ual2-sword-regular-combo": [
+      {"kind": "windup", "at": 0},
+      {"kind": "strike", "at": 0.083},
+      {"kind": "strike", "at": 0.239},
+      {"kind": "strike", "at": 0.517},
+      {"kind": "recover", "at": 0.556}
+    ],
+    "ual2-sword-heavy-combo": [
+      {"kind": "windup", "at": 0.015},
+      {"kind": "strike", "at": 0.088},
+      {"kind": "strike", "at": 0.265},
+      {"kind": "strike", "at": 0.419},
+      {"kind": "strike", "at": 0.588},
+      {"kind": "recover", "at": 0.615}
+    ],
+    "ual2-shield-oneshot": [
+      {"kind": "windup", "at": 0},
+      {"kind": "strike", "at": 0.1},
+      {"kind": "recover", "at": 0.24}
+    ],
+    "ual1-punch-jab": [
+      {"kind": "windup", "at": 0.154},
+      {"kind": "strike", "at": 0.173},
+      {"kind": "recover", "at": 0.269}
+    ],
+    "ual1-punch-cross": [
+      {"kind": "windup", "at": 0.167},
+      {"kind": "strike", "at": 0.183},
+      {"kind": "recover", "at": 0.3}
+    ],
+    "ual2-melee-hook": [
+      {"kind": "windup", "at": 0},
+      {"kind": "strike", "at": 0.536},
+      {"kind": "recover", "at": 0.643}
+    ],
+    "ual2-melee-hook-rec": [
+      {"kind": "recover", "at": 1}
+    ],
+    "ual2-sword-block": [
+      {"kind": "guard-on", "at": 0.162},
+      {"kind": "guard-off", "at": 0.514}
+    ],
+    "ual2-idle-shield-loop": [],
+    "ual2-idle-shield-break": [
+      {"kind": "impact", "at": 0.094},
+      {"kind": "guard-off", "at": 0.188}
+    ],
+    "ual1-hit-chest": [
+      {"kind": "impact", "at": 0.2}
+    ],
+    "ual1-hit-head": [
+      {"kind": "impact", "at": 0.154}
+    ],
+    "ual2-hit-knockback": [
+      {"kind": "impact", "at": 0.12},
+      {"kind": "land", "at": 0.4}
+    ],
+    "ual2-laytoidle": [
+      {"kind": "recover", "at": 0.935}
+    ],
+    "ual1-death01": [
+      {"kind": "impact", "at": 0.028},
+      {"kind": "land", "at": 0.389}
+    ],
+    "ual2-overhandthrow": [
+      {"kind": "windup", "at": 0.025},
+      {"kind": "release", "at": 0.288},
+      {"kind": "recover", "at": 0.35}
+    ],
+    "ual1-spell-simple-enter": [],
+    "ual1-spell-simple-idle-loop": [],
+    "ual1-spell-simple-shoot": [
+      {"kind": "release", "at": 0.067},
+      {"kind": "recover", "at": 0.333}
+    ],
+    "ual1-spell-simple-exit": [],
+    "ual1-roll": [
+      {"kind": "takeoff", "at": 0.091},
+      {"kind": "land", "at": 0.568}
+    ],
+    "ual2-sword-dash": [
+      {"kind": "takeoff", "at": 0},
+      {"kind": "strike", "at": 0.202},
+      {"kind": "land", "at": 0.255}
+    ],
+    "ual2-shield-dash": [
+      {"kind": "takeoff", "at": 0},
+      {"kind": "land", "at": 0.242}
+    ],
+    "ual1-jump-start": [
+      {"kind": "takeoff", "at": 0.05}
+    ],
+    "ual1-jump-loop": [],
+    "ual1-jump-land": [
+      {"kind": "land", "at": 0}
+    ],
+    "ual2-ninjajump-start": [
+      {"kind": "takeoff", "at": 0.138}
+    ],
+    "ual2-ninjajump-idle-loop": [],
+    "ual2-ninjajump-land": [
+      {"kind": "land", "at": 0.079}
+    ],
+    "ual2-slide-start": [
+      {"kind": "takeoff", "at": 0.04},
+      {"kind": "land", "at": 0.4}
+    ],
+    "ual2-slide-loop": [],
+    "ual2-slide-exit": [
+      {"kind": "recover", "at": 0.867}
+    ],
+    "ual1-crouch-idle-loop": [],
+    "ual1-crouch-fwd-loop": [],
+    "ual2-climbup-1m": [
+      {"kind": "takeoff", "at": 0.2},
+      {"kind": "land", "at": 0.95}
+    ]
+  }
+}

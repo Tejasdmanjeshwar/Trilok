@@ -15,6 +15,7 @@
   "sourceArchiveSha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
   "sourceGlbSha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
   "sourceInputSha256": "73cae8e757eaf47696ed86c4c5e3c14609c38f8b01a80225261a6ecef94fa800",
+  "eventsInputSha256": "56daba817b2e0c6d928a56a5db654a92e6c4b55e95fee634cfeba5b8a8d46af2",
   "targetCalibrationSha256": "66ecf6318f96d9bb2223969e09a9fa7ef09433b4022fc53fe7913c76cfc5ffc7",
   "profileSha256": "b82c12d18e20b8985e20c803f624dbc3cc6614a8a72fb3538776079565b1aabc",
   "profile": "profile.json",
@@ -30,6 +31,16 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0.091
+        },
+        {
+          "kind": "land",
+          "at": 0.568
+        }
+      ],
       "artifactSha256": "335e03cd4f7e3719c3d7e2167555346f9189b27e80192f3b3f33264b507fc209",
       "bytes": 222912
     },
@@ -40,6 +51,20 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0
+        },
+        {
+          "kind": "strike",
+          "at": 0.202
+        },
+        {
+          "kind": "land",
+          "at": 0.255
+        }
+      ],
       "artifactSha256": "6dcf44e26175cbf96ea6dd06d168f84b2a17128a964c10fac3045d0f8ac232a6",
       "bytes": 235879
     },
@@ -50,6 +75,16 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0
+        },
+        {
+          "kind": "land",
+          "at": 0.242
+        }
+      ],
       "artifactSha256": "d76746c59cd58ce608f6191c94a82ee045ab4bcf00bbac42008111da234b9fbd",
       "bytes": 169012
     },
@@ -60,6 +95,12 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0.05
+        }
+      ],
       "artifactSha256": "4d5400e9683d3d04e8ff490c0aa75f307bc915a98809dbe4148a87165c462ade",
       "bytes": 203760
     },
@@ -70,6 +111,7 @@
       "family": "ual1",
       "playback": "loop",
       "root": "trajectory",
+      "events": [],
       "artifactSha256": "21b54a6ac7231abcad5ba6702af83a8c858a4e8e16a1340fbf30293e20cc4040",
       "bytes": 368732
     },
@@ -80,6 +122,12 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "land",
+          "at": 0
+        }
+      ],
       "artifactSha256": "84c59c2b280f6cb277bb78fc0ffcb844d8e07651e5a060a414943b85ecec41b1",
       "bytes": 192573
     },
@@ -90,6 +138,12 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0.138
+        }
+      ],
       "artifactSha256": "96ec3a9237918b12f681e22931b1219e2c0b4f520fa48f6c78d88b55cf4bc23f",
       "bytes": 151148
     },
@@ -100,6 +154,7 @@
       "family": "ual2",
       "playback": "loop",
       "root": "trajectory",
+      "events": [],
       "artifactSha256": "af1e6e3584711abe2d688b322b0f885d363267b284ec5a688ccfab2ba5b0f40e",
       "bytes": 296189
     },
@@ -110,6 +165,12 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "land",
+          "at": 0.079
+        }
+      ],
       "artifactSha256": "c3d6ec009c7747b5449c2f5bd54201cfb5cafea9c97b6fab1dfbde53f7b234ef",
       "bytes": 192728
     },
@@ -120,6 +181,16 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0.04
+        },
+        {
+          "kind": "land",
+          "at": 0.4
+        }
+      ],
       "artifactSha256": "ba52b51a61c2173572c481dfac906d3b470ac1e893a2a4e4d5fc821658cb99ba",
       "bytes": 132085
     },
@@ -130,6 +201,7 @@
       "family": "ual2",
       "playback": "loop",
       "root": "trajectory",
+      "events": [],
       "artifactSha256": "dc8feeae3406c6c963b61f23c6f30eeb8772ed9c72ab0b8ca5fd8f64a75c29a8",
       "bytes": 295969
     },
@@ -140,6 +212,12 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "recover",
+          "at": 0.867
+        }
+      ],
       "artifactSha256": "69a84d6c2b8fba425ba0d7165848fb55265d9072ac677e42d1102a0d1aef5e00",
       "bytes": 84636
     },
@@ -150,6 +228,7 @@
       "family": "ual1",
       "playback": "loop",
       "root": "trajectory",
+      "events": [],
       "artifactSha256": "65697f78933dda48968cb65b203add59023a53128cb6f2dfc86dbd8dac0af540",
       "bytes": 428935
     },
@@ -160,6 +239,7 @@
       "family": "ual1",
       "playback": "loop",
       "root": "trajectory",
+      "events": [],
       "artifactSha256": "18dcbc6520a842939d54c1d91c07e17c2ce5572daaca16a81c1a729db2f9571a",
       "bytes": 297166
     },
@@ -170,6 +250,16 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0.2
+        },
+        {
+          "kind": "land",
+          "at": 0.95
+        }
+      ],
       "artifactSha256": "f7665165492c8052a5a1a55befcdba58a5bd633a61f8790dd4586db633ba6764",
       "bytes": 108719
     }

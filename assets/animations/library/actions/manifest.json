@@ -15,6 +15,7 @@
   "sourceArchiveSha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
   "sourceGlbSha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
   "sourceInputSha256": "73cae8e757eaf47696ed86c4c5e3c14609c38f8b01a80225261a6ecef94fa800",
+  "eventsInputSha256": "56daba817b2e0c6d928a56a5db654a92e6c4b55e95fee634cfeba5b8a8d46af2",
   "targetCalibrationSha256": "66ecf6318f96d9bb2223969e09a9fa7ef09433b4022fc53fe7913c76cfc5ffc7",
   "profileSha256": "b82c12d18e20b8985e20c803f624dbc3cc6614a8a72fb3538776079565b1aabc",
   "profile": "profile.json",
@@ -30,6 +31,20 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0.043
+        },
+        {
+          "kind": "strike",
+          "at": 0.25
+        },
+        {
+          "kind": "recover",
+          "at": 0.348
+        }
+      ],
       "artifactSha256": "919c9a4f6fadb6fdbd31645bdc51ed90ab58251ba592f41045929b271496e45b",
       "bytes": 230731
     },
@@ -40,6 +55,20 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0
+        },
+        {
+          "kind": "strike",
+          "at": 0.577
+        },
+        {
+          "kind": "recover",
+          "at": 0.769
+        }
+      ],
       "artifactSha256": "3cdc966ae7d4e9e5f547816639b0c2fccb0ec2b9f6833cff9657c8dc183ceda6",
       "bytes": 75313
     },
@@ -50,6 +79,12 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "recover",
+          "at": 0.759
+        }
+      ],
       "artifactSha256": "3a3665c08adfe6e3a6ec902c9cce905dec497a3963d7d9b0e794e2d639853e64",
       "bytes": 150638
     },
@@ -60,6 +95,20 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0
+        },
+        {
+          "kind": "strike",
+          "at": 0.469
+        },
+        {
+          "kind": "recover",
+          "at": 0.688
+        }
+      ],
       "artifactSha256": "fd466b08996b087634c05a709b7211e038f446ea22d5b5d8d136ef1585b401f8",
       "bytes": 89337
     },
@@ -70,6 +119,12 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "recover",
+          "at": 0.935
+        }
+      ],
       "artifactSha256": "cdeb62a200aa2a7d69e5a974ad8c02e0419b21f704f09943067e835ea2da5a4d",
       "bytes": 160017
     },
@@ -80,6 +135,20 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0.017
+        },
+        {
+          "kind": "strike",
+          "at": 0.325
+        },
+        {
+          "kind": "recover",
+          "at": 0.383
+        }
+      ],
       "artifactSha256": "73b5005c3312bcdbebd6a05880f614406bc101686bb6b59d28e465106b185b1a",
       "bytes": 295649
     },
@@ -90,6 +159,28 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0
+        },
+        {
+          "kind": "strike",
+          "at": 0.083
+        },
+        {
+          "kind": "strike",
+          "at": 0.239
+        },
+        {
+          "kind": "strike",
+          "at": 0.517
+        },
+        {
+          "kind": "recover",
+          "at": 0.556
+        }
+      ],
       "artifactSha256": "b4115d8f0a444faf7e0e2f43b14fc96f54ccb72c542fcafbca761bdfc84396c4",
       "bytes": 437017
     },
@@ -100,6 +191,32 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0.015
+        },
+        {
+          "kind": "strike",
+          "at": 0.088
+        },
+        {
+          "kind": "strike",
+          "at": 0.265
+        },
+        {
+          "kind": "strike",
+          "at": 0.419
+        },
+        {
+          "kind": "strike",
+          "at": 0.588
+        },
+        {
+          "kind": "recover",
+          "at": 0.615
+        }
+      ],
       "artifactSha256": "0a3e9ac8568c8f99521b2d87590d23f358c61f7504e6f259a630d5f7827305d2",
       "bytes": 624224
     },
@@ -110,6 +227,20 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0
+        },
+        {
+          "kind": "strike",
+          "at": 0.1
+        },
+        {
+          "kind": "recover",
+          "at": 0.24
+        }
+      ],
       "artifactSha256": "a42e7e9187a9e907687e3ed5a1b13dba209ce9f7e4f8dd7df2333403f1bb2562",
       "bytes": 132101
     },
@@ -120,6 +251,20 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0.154
+        },
+        {
+          "kind": "strike",
+          "at": 0.173
+        },
+        {
+          "kind": "recover",
+          "at": 0.269
+        }
+      ],
       "artifactSha256": "20f5299fc690a7bac7a4343e46132dc1e58c0e5e011738a117a3c8892ec3307d",
       "bytes": 136594
     },
@@ -130,6 +275,20 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0.167
+        },
+        {
+          "kind": "strike",
+          "at": 0.183
+        },
+        {
+          "kind": "recover",
+          "at": 0.3
+        }
+      ],
       "artifactSha256": "6ae0b51d23d81aaf121b7a7ae9b73dea875449063fdb50962f608325b9656c6f",
       "bytes": 154430
     },
@@ -140,6 +299,20 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0
+        },
+        {
+          "kind": "strike",
+          "at": 0.536
+        },
+        {
+          "kind": "recover",
+          "at": 0.643
+        }
+      ],
       "artifactSha256": "0ab43d4ae80e1b682cae34226686cc8aa335c1caaaf1c134448a8e0ec942ede7",
       "bytes": 79859
     },
@@ -150,6 +323,12 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "recover",
+          "at": 1
+        }
+      ],
       "artifactSha256": "fca1afaa08e4c1149231a2d6eb43a321fe5804ecd0e367b8f9c0fa0f68c1833b",
       "bytes": 98574
     },
@@ -160,6 +339,16 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "guard-on",
+          "at": 0.162
+        },
+        {
+          "kind": "guard-off",
+          "at": 0.514
+        }
+      ],
       "artifactSha256": "7a432186333ef2731a3e4e257d58e3d6653200ee8d1350b7b59f47e526d9daf5",
       "bytes": 188834
     },
@@ -170,6 +359,7 @@
       "family": "ual2",
       "playback": "loop",
       "root": "trajectory",
+      "events": [],
       "artifactSha256": "eafec25495eb98208d67c245d40a324659297cf238ba1bf56c3c69146742edf8",
       "bytes": 365462
     },
@@ -180,6 +370,16 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "impact",
+          "at": 0.094
+        },
+        {
+          "kind": "guard-off",
+          "at": 0.188
+        }
+      ],
       "artifactSha256": "1bdb3324310f59d1e249f5efc4b4afde6cc1733fd4ca0c28e4b6279e67bb66f2",
       "bytes": 163225
     },
@@ -190,6 +390,12 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "impact",
+          "at": 0.2
+        }
+      ],
       "artifactSha256": "be20af8d690e6a4f7722aedae0209264a6741ccf83e432b820441e9c714a3a19",
       "bytes": 61168
     },
@@ -200,6 +406,12 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "impact",
+          "at": 0.154
+        }
+      ],
       "artifactSha256": "afb1d251cbdb51a504d1efeed1d7322b15494aa2a795b53b97caeb9ad0d36366",
       "bytes": 74457
     },
@@ -210,6 +422,16 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "impact",
+          "at": 0.12
+        },
+        {
+          "kind": "land",
+          "at": 0.4
+        }
+      ],
       "artifactSha256": "bb4d316d59fbc93d4a9c9bbae60c1c1991358c8a60d3c3ee09b665c5dd9daa82",
       "bytes": 132373
     },
@@ -220,6 +442,12 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "recover",
+          "at": 0.935
+        }
+      ],
       "artifactSha256": "2977bc694a091941a8ee537f82a286a81a4e9491d31b90ee4d2af917b5c72501",
       "bytes": 231193
     },
@@ -230,6 +458,16 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "impact",
+          "at": 0.028
+        },
+        {
+          "kind": "land",
+          "at": 0.389
+        }
+      ],
       "artifactSha256": "5ad1ccfc0514ffcbade1a55c3e496fabe59fd7405cc24afc76c1d864ae9cbdd2",
       "bytes": 355768
     },
@@ -240,6 +478,20 @@
       "family": "ual2",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "windup",
+          "at": 0.025
+        },
+        {
+          "kind": "release",
+          "at": 0.288
+        },
+        {
+          "kind": "recover",
+          "at": 0.35
+        }
+      ],
       "artifactSha256": "d97105b47ed400869571cf571dac5d8edc8fd6d9e03b80001a29866eb682b9b0",
       "bytes": 202905
     },
@@ -250,6 +502,7 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [],
       "artifactSha256": "4ebe690bd7331a14a4ee47e2dc61dde5f9cb475d8080c7c1a3b88c8d97cc12bf",
       "bytes": 89565
     },
@@ -260,6 +513,7 @@
       "family": "ual1",
       "playback": "loop",
       "root": "trajectory",
+      "events": [],
       "artifactSha256": "fbcfc786492a58d063cc460bed487b9e0d5c3a71e88c8d8a90ea181e82255794",
       "bytes": 312611
     },
@@ -270,6 +524,16 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [
+        {
+          "kind": "release",
+          "at": 0.067
+        },
+        {
+          "kind": "recover",
+          "at": 0.333
+        }
+      ],
       "artifactSha256": "85231067ec2bf0ceb22290fdb7f2b41f3a0c0c75a58cd8f0de1431f66a797931",
       "bytes": 83888
     },
@@ -280,6 +544,7 @@
       "family": "ual1",
       "playback": "once",
       "root": "trajectory",
+      "events": [],
       "artifactSha256": "40644d57674c36b6c220f6618b0c2e4e9d7c2b976722a21c882f4b7decb40fee",
       "bytes": 75156
     }
