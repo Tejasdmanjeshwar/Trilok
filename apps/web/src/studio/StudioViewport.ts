@@ -34,6 +34,9 @@ import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
 import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
+import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
+import {shareSpineBend,studioSpineShare} from "./StudioSpineShare";
+const STUDIO_SPINE_SHARE_VALUE=studioSpineShare();
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
 import {canonicalBodyMask,createAnimationSampler,
   composeCanonicalPoseLayers,
@@ -287,6 +290,7 @@ export function createStudioViewport(
     new URLSearchParams(location.search).get("trajectory-offset")==="off";
   let trajectoryClip:AnimationClipV1|undefined;
   let fullBodyAnimation=false;
+  let fullBodyGripFingers:readonly string[]=[];
   let lastTrajectoryOffset:readonly [number,number,number]=[0,0,0];
   let lastTrajectoryClamped=false;
   function clearTrajectory():void {
@@ -351,6 +355,8 @@ export function createStudioViewport(
       const clip=loadBakedStudioAnimation(source.id,active.human.spike.graph);
       // Set before the playback samples frame 0 so its first pose is offset.
       fullBodyAnimation=isFullBodyStudioAnimation(source.id);
+      fullBodyGripFingers=fullBodyAnimation?gripFingerJoints(active.human.spike.graph,
+        fullBodyGripHands(equipment)):[];
       trajectoryClip=hasStudioTrajectory(clip)?clip:undefined;
       animation=new StudioAnimationPlayback(active.human.spike.character,clip,
         samples=>applyAuthoritativeC5Contact(samples));
@@ -377,9 +383,14 @@ export function createStudioViewport(
   function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
     if(!posePreview||!active)return;
     if(fullBodyAnimation){
-      // The clip owns every joint; only its hip path moves the body.
+      // The clip owns every joint except the fingers holding a prop, which
+      // keep the grip the prop was fitted to; only its hip path moves the body.
+      // The chest's bend is shared with the lower spine (StudioSpineShare).
       applyTrajectoryOffset();
-      posePreview.applyAnimationSamples(samples);
+      const graph=active.human.spike.graph,frames=posePreview.animationFrames;
+      const spread=shareSpineBend(graph,id=>frames.get(id)?.rest,samples,STUDIO_SPINE_SHARE_VALUE);
+      posePreview.applyAnimationSamples(sword||shield||throwingProp?
+        withHeldGrip(graph,spread,capturedUpper,fullBodyGripFingers):spread);
       lastFootGroundingShift=0;lastFootGroundingClamped=false;
       combatFallbackLastFrame=false;
       sword?.update();shield?.update();throwingProp?.update();

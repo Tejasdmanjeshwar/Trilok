@@ -90,3 +90,15 @@ Scope approved by the owner: include every available clip; quality review decide
 - Markers are presentation hints only: combat authority, AI, projectiles and replays are unchanged.
 - **Next:** owner review of marker placement in the Studio, the targeted Chromium check of the new clips on the default and tall bodies, the keep/drop review, prop grips during full-body clips (minor).
 
+## Batch 6 — owner review fixes: grips and the rib fold (2026-11-30)
+
+Owner screenshots (local dev server): weapons not gripped in crouch, slide and jumps; a skin tear at the side of the ribs in the athletic jump.
+
+- **Held grip:** a prop is fitted once to the palm socket against the static C5 grip, but full-body clips also drove the fingers, which are posed for empty or differently shaped hands, so the hilt floated outside the hand. While a sword, shield, two-hand weapon, bow or thrown prop is held, the holding hand's finger joints now keep the captured fitted grip (`StudioFullBodyGrip`); the wrist, palm and everything else still follow the clip. One sword: its own hand; every other choice: both hands.
+- **Rib fold, cause:** the source rig bends through three spine bones (`spine_01..03`) and the canonical body has two. The retarget maps `spine_01` to the lower spine and `spine_03` to the chest and leaves `spine_02` unmapped, so the whole bend lands on the chest joint. The lower spine sits at a constant 6.8° in every clip, while the chest reaches about 80° (athletic jump air, start and land; knockback; sword slash) and the lateral torso skin between the lower spine and chest weights folds over.
+- **Rib fold, fix:** for full-body clips the Studio moves half the chest's rest-relative bend onto the lower spine, conjugated by the chest's rest rotation, so the chest's final orientation (and the head and arms) is exactly unchanged; only the chest joint's position moves, the way a real spine bends lower down (`StudioSpineShare`). Baked clips are unchanged. `?spine-share=off` shows the old result for A/B.
+- **Measured** (CPU skin, MakeHuman body, folded triangle pairs on the lateral torso, back half): athletic jump land 22 → 0, athletic jump air 22 → 0, crouch 6 → 0. Knockback (36 → 22) and slide exit (14 → 10) improve but keep a smaller fold with a different cause; not fixed in this batch.
+- **Checked in Chromium** (dev server, right-hand sword): crouch, slide start and athletic jump land close the fist around the hilt with guard and pommel either side; the athletic jump torso is smooth with the fix and torn with `?spine-share=off`.
+- **Tests:** `tests/studio-c65-full-body-fixes.test.ts` (chest and head orientation unchanged, chest rotation about 79° → under 45°, side folds removed on the real body, finger-only grip override).
+- **Not yet checked:** sword-and-shield, two-hand, bow and thrown props in full-body clips (same code path, not visually reviewed).
+
