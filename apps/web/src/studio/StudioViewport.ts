@@ -293,10 +293,21 @@ export function createStudioViewport(
   let fullBodyGripFingers:readonly string[]=[];
   let lastTrajectoryOffset:readonly [number,number,number]=[0,0,0];
   let lastTrajectoryClamped=false;
+  /** Moves the rendered character root. `updateMatrixWorld` (not
+   * `updateWorldMatrix`) is required: only it refreshes the skinned mesh's
+   * attached-mode bindMatrixInverse. A stale one made CPU skin reads (weapon
+   * handle fitting, two-hand/shield/bow collision envelopes) see the body at
+   * the previous clip's hip offset, so grips were fitted off the hand. */
+  function placeCharacterRoot(offset:readonly [number,number,number]):void {
+    const root=active?.human.spike.character.root;
+    if(!root)return;
+    root.position.set(...offset);
+    root.updateMatrixWorld(true);
+  }
   function clearTrajectory():void {
     trajectoryClip=undefined;fullBodyAnimation=false;
     lastTrajectoryOffset=[0,0,0];lastTrajectoryClamped=false;
-    active?.human.spike.character.root.position.set(0,0,0);
+    placeCharacterRoot([0,0,0]);
   }
   /** Moves only the rendered character; actor, combat and FK are untouched. */
   function applyTrajectoryOffset():void {
@@ -304,9 +315,7 @@ export function createStudioViewport(
     const result=studioTrajectoryOffset(trajectoryClip,animation?.state.timeSeconds??0,
       restHipHeightMeters(active.human.spike));
     lastTrajectoryOffset=result.offset;lastTrajectoryClamped=result.clamped;
-    const root=active.human.spike.character.root;
-    root.position.set(...result.offset);
-    root.updateWorldMatrix(true,true);
+    placeCharacterRoot(result.offset);
   }
   function stopAnimation():void {
     if(!animation&&!animationId)return;

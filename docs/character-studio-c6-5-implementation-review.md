@@ -101,4 +101,12 @@ Owner screenshots (local dev server): weapons not gripped in crouch, slide and j
 - **Checked in Chromium** (dev server, right-hand sword): crouch, slide start and athletic jump land close the fist around the hilt with guard and pommel either side; the athletic jump torso is smooth with the fix and torn with `?spine-share=off`.
 - **Tests:** `tests/studio-c65-full-body-fixes.test.ts` (chest and head orientation unchanged, chest rotation about 79° → under 45°, side folds removed on the real body, finger-only grip override).
 - **Not yet checked:** sword-and-shield, two-hand, bow and thrown props in full-body clips (same code path, not visually reviewed).
+- **Owner re-review:** the athletic-jump rib fold is resolved. Grips still sat off the palm across many generic clips (jump take-off, jump in air, athletic jump).
+
+### Batch 6b — weapons fitted off the hand after a clip moved the body
+
+- **Cause:** the hip-path offset moves the character root. The Studio refreshed it with `updateWorldMatrix`, which in three.js 0.180 does not refresh a skinned mesh's attached-mode `bindMatrixInverse` (only `updateMatrixWorld` does). Rendering was correct, but CPU skin reads made right after a clip change still saw the body at the previous clip's offset (about 0.5 m after a crouch). The weapon handle was then fitted to finger skin that wasn't where it was drawn, so the hilt landed on the back of the wrist or across the fist depending on the previous clip. The same stale read broke the two-hand, staff, sword-and-shield and bow setups ("Incomplete anatomical torso envelope", "bow cannot reach") and dropped the Studio back to the static pose. Reviews that started from idle (no offset) never showed it.
+- **Fix:** the Studio moves the character root only through `placeCharacterRoot`, which calls `updateMatrixWorld(true)`.
+- **Tests:** `tests/studio-c65-root-offset-skin.test.ts`: the old path reads the skin over 0.4 m off after leaving a crouch offset, the new path agrees to under a micron, and nothing else in the viewport sets the root position.
+- **Chromium contact sheet** (6 equipment choices × jump in air, crouch, slide start, roll, switching clip to clip): before the fix 7 of 24 cells failed to set up; after it all 24 load with no console errors and the weapon in the hand.
 
