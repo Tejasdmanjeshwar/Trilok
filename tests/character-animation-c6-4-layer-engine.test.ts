@@ -5,8 +5,8 @@ import {createAnatomyPreset,canonicalBodyMask,blendCanonicalSampledPoses,
 
 const graph=createAnatomyPreset({archetype:"human"});
 const byRole=(role:string)=>graph.joints.find(j=>j.role===role)!.id;
-const chest=byRole("chest"),elbow=byRole("elbow_right");
-const leftAnkle=byRole("ankle_left"),rightAnkle=byRole("ankle_right");
+const chest=byRole("chest"),elbow=byRole("elbow_left");
+const leftAnkle=byRole("ankle_right"),rightAnkle=byRole("ankle_left");
 const root=graph.joints.find(j=>j.parentId===null)!.id;
 const q=(angle:number)=>[0,Math.sin(angle/2),0,Math.cos(angle/2)] as const;
 const base:readonly SampledJointV1[]=[
@@ -28,7 +28,7 @@ describe("C6.4 portable semantic layer engine",()=>{
     const full=canonicalBodyMask(graph,"full-body");
     expect(full).toHaveLength(graph.joints.length-1);
     expect(full).not.toContain(graph.joints.find(j=>j.parentId===null)!.id);
-    for(const role of ["knee_left","ankle_right","toe_left","spine_lower","head"])
+    for(const role of ["knee_right","ankle_left","toe_right","spine_lower","head"])
       expect(full,role).toContain(byRole(role));
     expect(canonicalBodyMask(graph,"torso")).toEqual(
       expect.arrayContaining([byRole("spine_lower"),chest]));
@@ -37,9 +37,9 @@ describe("C6.4 portable semantic layer engine",()=>{
     expect(upper).not.toContain(leftAnkle);
     expect(upper).not.toContain(rightAnkle);
     expect(canonicalBodyMask(graph,"hands").length>10).toBe(true);
-    const arm=canonicalBodyMask(graph,"right-arm");
+    const arm=canonicalBodyMask(graph,"left-arm");
     expect(arm).toContain(elbow);
-    expect(arm).not.toContain(byRole("elbow_left"));
+    expect(arm).not.toContain(byRole("elbow_right"));
   });
   it("applies ordered layer priorities and retains independent unmasked locomotion",()=>{
     const input=JSON.stringify(base);
@@ -84,8 +84,8 @@ describe("C6.4 portable semantic layer engine",()=>{
     expect(()=>blendCanonicalSampledPoses(graph,base,to,1.1)).toThrow(/alpha/);
   });
   it("keeps authored shoulders and elbows until a physical C5 fallback is required",()=>{
-    const shoulder=byRole("shoulder_right");
-    const wrist=byRole("wrist_right");
+    const shoulder=byRole("shoulder_left");
+    const wrist=byRole("wrist_left");
     const authored=composeCanonicalPoseLayers(graph,base,[{
       mode:"override",priority:10,weight:1,
       joints:[shoulder,elbow,wrist],
@@ -111,10 +111,10 @@ describe("C6.4 portable semantic layer engine",()=>{
     expect(joint(fallback,root)).toEqual(joint(base,root));
   });
   it("preserves Kevin sword shoulder while the independent C5 shield arm guards",()=>{
-    const swordShoulder=byRole("shoulder_right");
-    const shieldShoulder=byRole("shoulder_left");
-    const swordArm=canonicalBodyMask(graph,"right-arm");
-    const shieldArm=canonicalBodyMask(graph,"left-arm");
+    const swordShoulder=byRole("shoulder_left");
+    const shieldShoulder=byRole("shoulder_right");
+    const swordArm=canonicalBodyMask(graph,"left-arm");
+    const shieldArm=canonicalBodyMask(graph,"right-arm");
     expect(swordArm).not.toContain(shieldShoulder);
     expect(shieldArm).not.toContain(swordShoulder);
     const result=composeCanonicalPoseLayers(graph,base,[{

@@ -17,7 +17,7 @@ describe("C5.5 deferred source-bow presentation",()=>{
       const rest=preview.bowPoseResult!;
       expect(rest.reachable).toBe(true);
       const root=human.spike.character.root.matrixWorld.clone();
-      const wrist=human.spike.graph.joints.find(j=>j.role==="wrist_left")!;
+      const wrist=human.spike.graph.joints.find(j=>j.role==="wrist_right")!;
       const bone=human.spike.bones.get(wrist.id)!;
       const position=bone.getWorldPosition(new THREE.Vector3());
       preview.stagePartialDraw();

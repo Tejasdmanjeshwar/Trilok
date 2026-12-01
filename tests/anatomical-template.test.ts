@@ -55,7 +55,7 @@ describe("C2 verified-source anatomical OBJ importer",()=>{
     expect(p.spike.character.root.scale.toArray()).toEqual([1,1,1]);
     expect(p.spike.skeleton.bones.length).toBe(p.spike.graph.joints.length);
     expect(()=>validateSkinningSpike(p.spike)).not.toThrow();
-    const b=p.spike.bones.get(p.spike.graph.joints.find(j=>j.role==="shoulder_left")!.id)!;
+    const b=p.spike.bones.get(p.spike.graph.joints.find(j=>j.role==="shoulder_right")!.id)!;
     b.rotation.z=-.9;
     p.spike.character.root.updateWorldMatrix(true,true);
     const disposal:number[]=[];

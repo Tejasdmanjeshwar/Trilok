@@ -49,7 +49,7 @@ export function decodeBowWorkerResult(result:BowResultWire):ArcheryPoseResult{
   };
   if(result.bowWorld.length!==16||!result.bowWorld.every(Number.isFinite))
     throw new Error("Nonfinite worker bow frame");
-  if(!["left","right"].includes(result.hand)||
+  if(!["right","left"].includes(result.hand)||
     result.state!=="partial"||!Number.isFinite(result.bowHandErrorMeters)||
     !Number.isFinite(result.drawHandErrorMeters)||
     !result.commands.every(c=>Number.isFinite(c.radians)))

@@ -9,13 +9,13 @@ export class LegacyWarriorAdapter implements AnimatedWarrior {
   constructor(readonly warrior:AnimatedWarrior, readonly graph:AnatomicalGraphV1) {
     const legacyNames:Readonly<Record<string,string>>={
       chest:"Torso", pelvis:"Torso", spine_lower:"Torso",
-      shoulder_left:"LeftArm",shoulder_right:"RightArm",
-      elbow_left:"LeftArm",elbow_right:"RightArm",
-      wrist_left:"LeftArm",wrist_right:"RightArm",
-      palm_left:"LeftArm",palm_right:"RightArm",
-      hip_left:"LeftLeg",hip_right:"RightLeg",
-      knee_left:"LeftLeg",knee_right:"RightLeg",
-      ankle_left:"LeftLeg",ankle_right:"RightLeg",
+      shoulder_right:"LeftArm",shoulder_left:"RightArm",
+      elbow_right:"LeftArm",elbow_left:"RightArm",
+      wrist_right:"LeftArm",wrist_left:"RightArm",
+      palm_right:"LeftArm",palm_left:"RightArm",
+      hip_right:"LeftLeg",hip_left:"RightLeg",
+      knee_right:"LeftLeg",knee_left:"RightLeg",
+      ankle_right:"LeftLeg",ankle_left:"RightLeg",
     };
     const groups=new Map<string,THREE.Object3D>();
     for(const joint of graph.joints) {

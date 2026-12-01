@@ -32,7 +32,7 @@ export type ArcheryState="rest"|"nock"|"partial"|"aim"|"release";
 export type BowEquipment="bow-left"|"bow-right";
 export const isBowEquipment=(value:string):value is BowEquipment=>
   value==="bow-left"||value==="bow-right";
-export const oppositeHand=(side:HandSide):HandSide=>side==="left"?"right":"left";
+export const oppositeHand=(side:HandSide):HandSide=>side==="right"?"left":"right";
 /** Studio preview aim is the avatar-facing +Z line, not an independently
  * rotated arrow model. Unreachable alignment must reject the source pose. */
 export const MAX_ARCHERY_AIM_DEVIATION_RADIANS=THREE.MathUtils.degToRad(15);
@@ -63,7 +63,7 @@ export function validateBowReference(d:BowReferenceV1,graph:AnatomicalGraphV1):v
   const socket=graph.sockets.find(s=>s.id===d.socketId);
   const parent=graph.joints.find(j=>j.id===socket?.parentJointId);
   if(d.schemaVersion!==1||d.kind!=="bow"||!/^bow\/(left|right)$/.test(d.id)||
-    !["left","right"].includes(d.hand)||socket?.purpose!=="primary_grip"||
+    !["right","left"].includes(d.hand)||socket?.purpose!=="primary_grip"||
     parent?.role!=="palm_"+d.hand||
     !parent.id.includes("arm["+d.hand+",0]")||
     ![d.limbLengthMeters,d.handleRadiusMeters,d.handleLengthMeters,
@@ -149,7 +149,7 @@ function fitArm(model:StudioHumanModel,fk:AnatomicalFK,base:readonly JointTarget
             model.human.spike.graph,fk,joint.id,motion,side)});
     }
   }
-  const sign=side==="right"?1:-1;
+  const sign=side==="left"?1:-1;
   // A draw arm approaching the face from the contralateral shoulder needs
   // alternative, anatomically legal elbow folds. Reuse the same bounded DLS
   // solver, selecting the lowest measured source-contact residual.
@@ -338,12 +338,12 @@ export function archeryShootingPlaneYaw(state:ArcheryState,draw:number,
   // smaller refinement instead of twisting the torso through full draw.
   const angle=state==="rest"?0:state==="nock"?.15:
     state==="release"?.68:.15+.65*draw;
-  return (hand==="left"?1:-1)*angle;
+  return (hand==="right"?1:-1)*angle;
 }
 export function solveArcheryPose(model:StudioHumanModel,fk:AnatomicalFK,
   base:readonly JointTarget[],hand:HandSide,state:ArcheryState,
   draw=1,guide?:ArcheryTransitionGuide):ArcheryPoseResult{
-  if(!Object.hasOwn(ARCHERY_STATES,state)||!["left","right"].includes(hand))
+  if(!Object.hasOwn(ARCHERY_STATES,state)||!["right","left"].includes(hand))
     throw new Error("Unknown archery pose");
   if(!Number.isFinite(draw)||draw<0||draw>1)
     throw new Error("Invalid archery draw");
@@ -378,7 +378,7 @@ export function solveArcheryPose(model:StudioHumanModel,fk:AnatomicalFK,
       state==="partial"?(guidedPartial?supportProgress:1):effectiveDraw,hand));
   fk.apply(stance);
   const head=at(bone(model,"head",hand));
-  const ankle=at(bone(model,"ankle_left","left"));
+  const ankle=at(bone(model,"ankle_right","right"));
   const scale=THREE.MathUtils.clamp((head.y-ankle.y+.13)/1.75,.4,1.2);
   const chest=at(bone(model,"chest",hand));
   const orientation=root.getWorldQuaternion(new THREE.Quaternion());
@@ -428,10 +428,10 @@ export function solveArcheryPose(model:StudioHumanModel,fk:AnatomicalFK,
     })).concat(guide!.aim.commands.filter(c=>!source.has(k(c))));
   })():undefined;
   const preparedTarget=chest.clone()
-    .addScaledVector(right,(hand==="right"?1:-1)*.12*scale)
+    .addScaledVector(right,(hand==="left"?1:-1)*.12*scale)
     .addScaledVector(forward,.56*scale).addScaledVector(up,.06*scale);
   const transverseOffset=right.clone().multiplyScalar(
-    (hand==="right"?1:-1)*.014*scale).addScaledVector(up,.015*scale);
+    (hand==="left"?1:-1)*.014*scale).addScaledVector(up,.015*scale);
   const maximumForwardReach=feasibleBowArmExtension(
     bowShoulder,drawShoulder,forward,armReach*.96,
     drawingReach,scale*(.07+.28*tension),transverseOffset,.045*scale);
@@ -474,7 +474,7 @@ export function solveArcheryPose(model:StudioHumanModel,fk:AnatomicalFK,
     supportReach*supportReach-supportForward*supportForward));
   const supportTarget=bowShoulder.clone()
     .addScaledVector(forward,supportForward)
-    .addScaledVector(right,(hand==="left"?1:-1)*supportLateral)
+    .addScaledVector(right,(hand==="right"?1:-1)*supportLateral)
     .addScaledVector(up,.015*scale);
   const bowTarget=guidedPartial?
     guide!.nock.gripWorld.clone().lerp(guide!.aim.gripWorld,supportProgress):
@@ -664,7 +664,7 @@ export function solveArcheryPose(model:StudioHumanModel,fk:AnatomicalFK,
     };
     const stagedMap=new Map(staged.map(v=>[v.jointId+"/"+v.motion,v.radians]));
     const initial=freedoms.map(f=>stagedMap.get(f.jointId+"/"+f.motion)??0);
-    const signed=drawSide==="right"?1:-1;
+    const signed=drawSide==="left"?1:-1;
     const sourceDraw=retargetSourceArcherPose(
       model.human.spike.graph,fk,drawSide,"string-drawing","square",true);
     const sourceDrawMap=new Map(sourceDraw.commands.map(c=>[k(c),c.radians]));
@@ -819,8 +819,8 @@ export function solveArcheryPose(model:StudioHumanModel,fk:AnatomicalFK,
         ...freedoms.map(f=>{
           const joint=model.human.spike.graph.joints.find(j=>j.id===f.jointId);
           if(!joint)throw new Error("Missing coupled archery FK joint");
-          const side:HandSide=joint.role.endsWith("_right")||
-            joint.id.includes("arm[right,0]")?"right":"left";
+          const side:HandSide=joint.role.endsWith("_left")||
+            joint.id.includes("arm[left,0]")?"left":"right";
           return mirrorContactDifferenceSign(model.human.spike.graph,fk,
             f.jointId,f.motion,side);
         }),1,

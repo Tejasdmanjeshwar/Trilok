@@ -26,8 +26,8 @@ describe("C1 pure semantic anatomy contracts",()=>{
     }
     const bird=createAnatomyPreset({archetype:"jatayu"});
     expect(bird.modules.filter(m=>m.kind==="wing")).toHaveLength(2);
-    expect(bird.joints.some(j=>j.role==="shoulder_left")).toBe(true);
-    expect(bird.joints.filter(j=>j.role==="wing_carpal_left")).toHaveLength(1);
+    expect(bird.joints.some(j=>j.role==="shoulder_right")).toBe(true);
+    expect(bird.joints.filter(j=>j.role==="wing_carpal_right")).toHaveLength(1);
     expect(createAnatomyPreset({archetype:"vanara"}).modules.some(m=>m.kind==="tail")).toBe(true);
   });
   it("supports four arms, additional legs and extra heads without duplicate IDs",()=>{
@@ -39,8 +39,8 @@ describe("C1 pure semantic anatomy contracts",()=>{
     expect(g.sockets.filter(s=>s.purpose==="primary_grip")).toHaveLength(4);
     const ids=g.segments.map(s=>s.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(anatomyId("arm[left,1]","palm")).toBe("root/arm[left,1]/palm");
-    expect(()=>anatomyId("arm[left,1]","../palm")).toThrow();
+    expect(anatomyId("arm[right,1]","palm")).toBe("root/arm[right,1]/palm");
+    expect(()=>anatomyId("arm[right,1]","../palm")).toThrow();
     expect(()=>createAnatomyPreset({extraArmPairs:3})).toThrow();
   });
   it("preserves finite normalized local bind transforms, reference forward and neutral scale",()=>{
@@ -50,8 +50,8 @@ describe("C1 pure semantic anatomy contracts",()=>{
       expect(j.bindQuaternion).toEqual([0,0,0,1]);
       expect(j).not.toHaveProperty("scale");
     }
-    const l=g.joints.find(j=>j.role==="clavicle_left")!;
-    const r=g.joints.find(j=>j.role==="clavicle_right")!;
+    const l=g.joints.find(j=>j.role==="clavicle_right")!;
+    const r=g.joints.find(j=>j.role==="clavicle_left")!;
     expect(l.bindTranslation[0]).toBeCloseTo(-r.bindTranslation[0]);
     expect(l.bindTranslation[1]).toBeCloseTo(r.bindTranslation[1]);
   });
@@ -97,11 +97,11 @@ describe("C1 pure semantic anatomy contracts",()=>{
   });
   it("removes missing-hand capabilities and descendant capabilities without changing combat",()=>{
     const g=createAnatomyPreset();
-    const hand=g.segments.find(s=>s.id.includes("arm[left,0]/palm"))!;
+    const hand=g.segments.find(s=>s.id.includes("arm[right,0]/palm"))!;
     const caps=remainingCapabilities(g,injury([hand.id]));
-    expect(caps.has("grip_left0")).toBe(false);
-    expect(caps.has("grip_right0")).toBe(true);
-    expect(g.segments.find(s=>s.id===hand.id)!.capabilityIds).toContain("grip_left0");
+    expect(caps.has("grip_right0")).toBe(false);
+    expect(caps.has("grip_left0")).toBe(true);
+    expect(g.segments.find(s=>s.id===hand.id)!.capabilityIds).toContain("grip_right0");
     expect(()=>remainingCapabilities(g,injury(["no_such_segment"]))).toThrow();
   });
   it("canonicalizes recipes and retains a stable generator/seed fingerprint",()=>{

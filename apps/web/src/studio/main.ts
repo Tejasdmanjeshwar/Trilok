@@ -233,7 +233,7 @@ host.innerHTML=String.raw`
           <input id="studio-upper-weight" aria-label="Upper-body layer weight"
             type="range" min="0" max="1" step=".05" value="1" />
           <output id="studio-upper-weight-value">100%</output>
-          <p>All 23 combat, archery, spellcasting and throwing animations are included with Trilok. No files or external models are needed. Grip correction runs every frame.</p>
+          <p>All 23 combat, archery, spellcasting and throwing animations are included with Trilok, plus mirrored copies for the other hand. No files or external models are needed. Grip correction runs every frame.</p>
         </fieldset>
 
         <fieldset class="studio-fieldset studio-layer" data-layer="prop" data-modes="pose animate">
@@ -284,6 +284,11 @@ host.innerHTML=String.raw`
             <input id="studio-archery-draw" type="range" min="0" max="100" value="100" step="5" aria-label="Draw amount" />
           </div>
           <div id="studio-shield-pose" hidden>
+            <label class="studio-field-label" for="studio-shield-type">Shield type</label>
+            <select id="studio-shield-type" aria-label="Shield type">
+              <option value="round">Round shield · center grip</option>
+              <option value="strapped">Strapped shield · forearm</option>
+            </select>
             <label class="studio-field-label" for="studio-shield-stance">Shield position</label>
             <select id="studio-shield-stance" aria-label="Shield position">
               <option value="guard">Guard</option>
@@ -626,6 +631,11 @@ archeryState.addEventListener("change",()=>{
 });
 archeryDraw.addEventListener("input",()=>{
   viewport.setArcheryDraw(Number(archeryDraw.value)/100);
+});
+const shieldTypeSelect=element<HTMLSelectElement>("#studio-shield-type");
+shieldTypeSelect.addEventListener("change",()=>{
+  if(shieldTypeSelect.value==="round"||shieldTypeSelect.value==="strapped")
+    viewport.setShieldType(shieldTypeSelect.value);
 });
 const shieldStance=element<HTMLSelectElement>("#studio-shield-stance");
 shieldStance.addEventListener("change",()=>{

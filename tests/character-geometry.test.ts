@@ -29,7 +29,7 @@ describe("C2 genuine SkinnedMesh foundation",()=>{
     const left=createSkinningSpike(),right=createSkinningSpike();
     expect(Array.from(left.mesh.geometry.getAttribute("position").array)).toEqual(
       Array.from(right.mesh.geometry.getAttribute("position").array));
-    const shoulder=left.graph.joints.find(j=>j.role==="shoulder_left")!;
+    const shoulder=left.graph.joints.find(j=>j.role==="shoulder_right")!;
     const bone=left.bones.get(shoulder.id)!;
     const before=bone.getWorldPosition(new THREE.Vector3());
     bone.rotation.z=-.5;left.character.root.updateWorldMatrix(true,true);

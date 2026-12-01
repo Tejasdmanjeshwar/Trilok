@@ -26,9 +26,9 @@ export interface RigDiagnostics {
   readonly maxBindDisplacementMeters: number;
 }
 const digits = ["thumb", "index", "middle", "ring", "little"] as const;
-type Side = "left" | "right";
-const suffix = (side: Side) => side === "right" ? ".L" : ".R";
-const sideNames: readonly Side[] = ["left", "right"];
+type Side = "right" | "left";
+const suffix = (side: Side) => side === "left" ? ".L" : ".R";
+const sideNames: readonly Side[] = ["right", "left"];
 
 /** Roles are a human-template mapping, not a fixed requirement of C1 anatomy. */
 export function sourceBoneForRole(role: string, jointId = ""): string | undefined {
@@ -183,7 +183,7 @@ export function sourceWeightRole(sourceName:string):string|undefined {
   if(center[sourceName])return center[sourceName];
   const match=/^(.*)\.(L|R)$/.exec(sourceName);
   if(!match)return undefined;
-  const part=match[1]!,side=match[2]==="L"?"right":"left";
+  const part=match[1]!,side=match[2]==="L"?"left":"right";
   if(part==="pelvis")return "pelvis";
   if(part==="breast")return "chest";
   const basic:Record<string,string>={
@@ -328,7 +328,7 @@ export function applyOfficialSkinWeights(template:AnatomicalTemplate,
     // indices, topology, and all four normalized GPU influences.
     const lowerarm=/^lowerarm01\.(L|R)$/.exec(name);
     if(lowerarm&&proximalForearmIndices){
-      const side:Side=lowerarm[1]==="L"?"right":"left";
+      const side:Side=lowerarm[1]==="L"?"left":"right";
       const helper=proximalForearmIndices.get(side);
       if(helper===undefined||!Number.isSafeInteger(helper)||
         helper<graph.joints.length||helper>=graph.joints.length+2)
@@ -337,7 +337,7 @@ export function applyOfficialSkinWeights(template:AnatomicalTemplate,
     }
     const shoulderConnector=/^shoulder01\.(L|R)$/.exec(name);
     if(shoulderConnector&&shoulderConnectorIndices){
-      const side:Side=shoulderConnector[1]==="L"?"right":"left";
+      const side:Side=shoulderConnector[1]==="L"?"left":"right";
       const helper=shoulderConnectorIndices.get(side);
       if(helper===undefined||!Number.isSafeInteger(helper)||
         helper<graph.joints.length+(proximalForearmIndices?.size??0)||
@@ -366,7 +366,7 @@ export function applyOfficialSkinWeights(template:AnatomicalTemplate,
   if(shoulderSmoothing){
     const index=template.geometry.getIndex();
     if(!index)throw new Error("Shoulder smoothing needs indexed geometry");
-    for(const [suffix,side] of [["L","right"],["R","left"]] as const){
+    for(const [suffix,side] of [["L","left"],["R","right"]] as const){
       const patch=new Set<number>();
       for(const bone of ["shoulder01","clavicle"])
         for(const [id,weight] of data.weights[bone+"."+suffix]??[])
@@ -387,7 +387,7 @@ export function applyOfficialSkinWeights(template:AnatomicalTemplate,
   // palm matrices. Compress ONLY overloaded wrist+palm buckets, retaining the
   // palm slot and all source weight mass; other ownership stays unchanged.
   // Revisit this rule if the C1 palm gains independent articulation.
-  const passivePalmPairs = (["left","right"] as const).map(side => {
+  const passivePalmPairs = (["right","left"] as const).map(side => {
     const wrist = roles.get("wrist_"+side), palm = roles.get("palm_"+side);
     if(wrist===undefined||palm===undefined)
       throw new Error("Missing semantic wrist/palm skin roles");

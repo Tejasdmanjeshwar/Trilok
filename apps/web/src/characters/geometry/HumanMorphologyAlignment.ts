@@ -3,7 +3,7 @@ import type { AnatomicalHuman } from "./AnatomicalTemplate";
 
 /** C3.3 shape-derived presentation metadata. Never replaces C1 socket IDs or
  * creates IK targets in authoritative combat. All distances are in meters. */
-export type HumanIKChainId = "arm_left" | "arm_right" | "leg_left" | "leg_right";
+export type HumanIKChainId = "arm_right" | "arm_left" | "leg_right" | "leg_left";
 export interface HumanIKChain {
   readonly id: HumanIKChainId;
   readonly proximalJointId: string;
@@ -71,7 +71,7 @@ export function calibrateHumanMorphologyAlignment(
   };
   const chains = new Map<HumanIKChainId, HumanIKChain>();
   for (const kind of ["arm", "leg"] as const) {
-    for (const side of ["left", "right"] as const) {
+    for (const side of ["right", "left"] as const) {
       const id: HumanIKChainId = `${kind}_${side}`;
       const roles = kind === "arm"
         ? ["shoulder_", "elbow_", "wrist_"]

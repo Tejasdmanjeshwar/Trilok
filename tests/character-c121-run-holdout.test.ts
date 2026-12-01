@@ -105,7 +105,7 @@ describe("C121 independent Kevin Run holdout versus full source LBS",()=>{
         const shoulder=/^shoulder01\.(L|R)$/.exec(name);
         const forearm=/^lowerarm01\.(L|R)$/.exec(name);
         if(shoulder||forearm){
-          const side=(shoulder??forearm)![1]==="L"?"right":"left";
+          const side=(shoulder??forearm)![1]==="L"?"left":"right";
           const helper=shoulder?human.spike.shoulderSkinBones?.get(side):
             human.spike.forearmSkinBones?.get(side);
           mapped=helper?skeleton.bones.indexOf(helper):undefined;
@@ -159,8 +159,8 @@ describe("C121 independent Kevin Run holdout versus full source LBS",()=>{
       const immutableRest=rest.clone();
       expect(human.sourceSkinFidelity?.snapshot().renderVertices).toBeGreaterThan(100);
       const bySide={left:new Set<number>(),right:new Set<number>()};
-      for(const side of ["left","right"] as const){
-        const suffix=side==="left"?".R":".L";
+      for(const side of ["right","left"] as const){
+        const suffix=side==="right"?".R":".L";
         for(const part of ["shoulder01","clavicle","upperarm01"]){
           for(const [id,w] of weights.weights[part+suffix]??[])
             if(w>.01&&body.has(id))bySide[side].add(id);
@@ -177,16 +177,16 @@ describe("C121 independent Kevin Run holdout versus full source LBS",()=>{
         const points=ids.map(id=>vec(rest,id));
         const restArea=faceSurface(points[0]!,points[1]!,points[2]!).area;
         const item={face:i/3,ids,source:src,restArea};
-        for(const side of ["left","right"] as const){
+        for(const side of ["right","left"] as const){
           if(src.some(id=>bySide[side].has(id)))regions[side].push(item);
           if(src.some(id=>fitted.has(id))){
             if(src.some(id=>bySide[side].has(id)))
-              (side==="left"?regions.changedLeft:regions.changedRight).push(item);
+              (side==="right"?regions.changedLeft:regions.changedRight).push(item);
           }
         }
         if(axillaIds.has(i/3))regions.axilla.push(item);
       }
-      for(const side of ["left","right"] as const)
+      for(const side of ["right","left"] as const)
         expect(regions[side].length).toBeGreaterThan(1000);
       expect(regions.changedLeft.length).toBeGreaterThan(100);
       expect(regions.changedRight.length).toBeGreaterThan(100);
@@ -249,9 +249,9 @@ describe("C121 independent Kevin Run holdout versus full source LBS",()=>{
             lbs(render,fitted.get(sourceIds[render]!)!):getGpu(render);
           atlasCache.set(render,result);return result;
         };
-        for(const side of ["left","right"] as const){
+        for(const side of ["right","left"] as const){
           const region=regions[side];
-          const changed=side==="left"?regions.changedLeft:regions.changedRight;
+          const changed=side==="right"?regions.changedLeft:regions.changedRight;
           const metrics={
             time:t,side,affectedFaces:changed.length,
             source:summarize(region,getFull,getFull),

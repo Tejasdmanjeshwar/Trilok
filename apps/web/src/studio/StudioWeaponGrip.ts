@@ -3,19 +3,19 @@ import type {AnatomicalGraphV1} from "@trilok/character-core";
 import type {JointTarget,AnatomicalFK} from "../characters/geometry/AnatomicalFK";
 import type {StudioHumanModel} from "./StudioHumanModel";
 
-export type SwordHand = "none" | "left" | "right";
+export type SwordHand = "none" | "right" | "left";
 export interface WeaponGripV1 {
   readonly schemaVersion:1;
   readonly id:string;
   readonly weaponKind:"sword";
-  readonly hand:"left"|"right";
+  readonly hand:"right"|"left";
   readonly socketId:string;
   readonly handleRadiusMeters:number;
   readonly handleLengthMeters:number;
 }
 export function validateWeaponGrip(grip:WeaponGripV1,graph:AnatomicalGraphV1):void {
   if(grip.schemaVersion!==1||grip.weaponKind!=="sword"||
-    (grip.hand!=="left"&&grip.hand!=="right")||
+    (grip.hand!=="right"&&grip.hand!=="left")||
     !/^sword\/[a-z]+$/.test(grip.id)||
     !Number.isFinite(grip.handleRadiusMeters)||grip.handleRadiusMeters<=0||
     grip.handleRadiusMeters>.04||
@@ -40,7 +40,7 @@ export interface GripSpreads {
  * abduction frames rather than assuming mirrored Euler signs. */
 export function calibrateGripSpreads(graph:AnatomicalGraphV1,
   bones:ReadonlyMap<string,THREE.Bone>,
-  frames:AnatomicalFK["frames"],hand:"left"|"right"):GripSpreads {
+  frames:AnatomicalFK["frames"],hand:"right"|"left"):GripSpreads {
   const at=(role:string):THREE.Bone=>{
     const joint=graph.joints.find(j=>j.role===role&&
       j.id.includes("arm["+hand+",0]"));
@@ -138,7 +138,7 @@ export function swordGripTargets(graph:AnatomicalGraphV1,
  * contact diagnostics: never guess that world +Z is a palm normal.
  * A missing or coplanar thumb is not a legal contact frame. */
 export function sourceHandVolarWorld(model:StudioHumanModel,
-  hand:"left"|"right"):THREE.Vector3{
+  hand:"right"|"left"):THREE.Vector3{
   const {spike}=model.human;
   const at=(role:string)=>{
     const joint=spike.graph.joints.find(j=>j.role===role&&
@@ -160,13 +160,16 @@ export function sourceHandVolarWorld(model:StudioHumanModel,
   return normal;
 }
 const vec=(object:THREE.Object3D)=>object.getWorldPosition(new THREE.Vector3());
-function boneFor(model:StudioHumanModel,role:string,hand:"left"|"right"):THREE.Bone {
+function boneFor(model:StudioHumanModel,role:string,hand:"right"|"left"):THREE.Bone {
   const joint=model.human.spike.graph.joints.find(j=>j.role===role&&
     (role.startsWith("finger_")?j.id.includes("arm["+hand+",0]"):true));
   const bone=joint&&model.human.spike.bones.get(joint.id);
   if(!bone)throw new Error("Missing calibrated "+role+" joint");
   return bone;
 }
+const SWORD_BLADE_METERS=.62;
+/** Guard-side blade base to the cone tip (blade plus the .085 m tip). */
+const SWORD_BLADE_TO_TIP_METERS=SWORD_BLADE_METERS+.085;
 function swordMesh(handleRadius:number,handleLength:number):THREE.Group{
   const group=new THREE.Group();
   const steel=new THREE.MeshStandardMaterial({color:0xc7d6df,metalness:.86,roughness:.27});
@@ -192,7 +195,7 @@ function swordMesh(handleRadius:number,handleLength:number):THREE.Group{
   for(const x of [-.076,.076]){
     make(new THREE.SphereGeometry(.014,10,8),brass,x,guardY,0);
   }
-  const bladeBase=guardY+.014,bladeLength=.62;
+  const bladeBase=guardY+.014,bladeLength=SWORD_BLADE_METERS;
   make(new THREE.BoxGeometry(.05,bladeLength,.009),steel,
     0,bladeBase+bladeLength*.5,0);
   make(new THREE.BoxGeometry(.008,bladeLength*.84,.012),edge,
@@ -206,7 +209,7 @@ function swordMesh(handleRadius:number,handleLength:number):THREE.Group{
  * The score evaluates all five digits; a bone-angle/fist proxy alone can
  * appear closed while penetrating the reference cylinder. Only runs when
  * selecting/rebuilding the preview, never in render or authoritative combat. */
-export function fitHandleCenter(model:StudioHumanModel,hand:"left"|"right",
+export function fitHandleCenter(model:StudioHumanModel,hand:"right"|"left",
   center:THREE.Vector3,lateral:THREE.Vector3,along:THREE.Vector3,
   normal:THREE.Vector3,radius:number,length:number):THREE.Vector3 {
   const {mesh,spike}=model.human;
@@ -281,8 +284,10 @@ export function fitHandleCenter(model:StudioHumanModel,hand:"left"|"right",
 export class StudioSwordPreview {
   readonly descriptor:WeaponGripV1;
   readonly object:THREE.Group;
+  /** Blade from just past the guard to the tip, in sword-local units. */
+  readonly bladeLocal:readonly [THREE.Vector3,THREE.Vector3];
   private readonly socketOffset:THREE.Matrix4;
-  constructor(private readonly model:StudioHumanModel,hand:"left"|"right"){
+  constructor(private readonly model:StudioHumanModel,hand:"right"|"left"){
     const human=model.human;
     human.spike.character.root.updateWorldMatrix(true,true);
     const wrist=vec(boneFor(model,"wrist_"+hand,hand));
@@ -317,6 +322,9 @@ export class StudioSwordPreview {
     validateWeaponGrip(this.descriptor,human.spike.graph);
     const scale=THREE.MathUtils.clamp(width/.062,.55,1.18);
     this.object=swordMesh(radius/scale,length/scale);
+    const bladeBase=(length/scale)*.57+.014;
+    this.bladeLocal=Object.freeze([new THREE.Vector3(0,bladeBase,0),
+      new THREE.Vector3(0,bladeBase+SWORD_BLADE_TO_TIP_METERS,0)] as const);
     const basis=new THREE.Matrix4().makeBasis(handleX,handleY,handleZ);
     const rotation=new THREE.Quaternion().setFromRotationMatrix(basis);
     const initial=palm.clone().addScaledVector(fingerForward,.012)
@@ -327,6 +335,12 @@ export class StudioSwordPreview {
       center,rotation,new THREE.Vector3(scale,scale,scale));
     this.socketOffset=human.spike.character.socketWorld(socket.id).invert().multiply(desired);
     this.update();
+  }
+  /** World-space blade segment for the CURRENT skeleton pose. */
+  bladeWorld():[THREE.Vector3,THREE.Vector3]{
+    const m=this.model.human.spike.character.socketWorld(this.descriptor.socketId)
+      .multiply(this.socketOffset);
+    return [this.bladeLocal[0].clone().applyMatrix4(m),this.bladeLocal[1].clone().applyMatrix4(m)];
   }
   update():void{
     this.object.matrixAutoUpdate=false;

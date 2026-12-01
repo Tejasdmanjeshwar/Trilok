@@ -44,13 +44,13 @@ describe("Kevin rest-motion decomposition", () => {
     const targetRest = [
       joint("root", null, [0, 0, 0]),
       joint("pelvis", "root", [0, 1, 0]),
-      joint("shoulder_left", "pelvis", [-0.25, 1.5, 0]),
-      joint("forearm_left", "shoulder_left", [-0.45, 1.2, 0]),
+      joint("shoulder_right", "pelvis", [-0.25, 1.5, 0]),
+      joint("forearm_right", "shoulder_right", [-0.45, 1.2, 0]),
     ];
     const mappings = [
       { sourceId: "B-hips", targetId: "pelvis" },
-      { sourceId: "B-shoulder.L", targetId: "shoulder_left" },
-      { sourceId: "B-forearm.L", targetId: "forearm_left" },
+      { sourceId: "B-shoulder.L", targetId: "shoulder_right" },
+      { sourceId: "B-forearm.L", targetId: "forearm_right" },
     ];
     const sourceRig = rig("a", sourceRest.map(value =>
       joint(value.name, value.parent, value.position)));
@@ -63,8 +63,8 @@ describe("Kevin rest-motion decomposition", () => {
     ];
     const targetCurrent = [
       { id: "pelvis", position: [0, 1, 0], rotation: identity },
-      { id: "shoulder_left", position: [-0.25, 1.5, 0], rotation: [0, 0, Math.sin(Math.PI/8), Math.cos(Math.PI/8)] },
-      { id: "forearm_left", position: [-0.45, 1.2, 0], rotation: [0, 0, Math.sin(Math.PI/8), Math.cos(Math.PI/8)] },
+      { id: "shoulder_right", position: [-0.25, 1.5, 0], rotation: [0, 0, Math.sin(Math.PI/8), Math.cos(Math.PI/8)] },
+      { id: "forearm_right", position: [-0.45, 1.2, 0], rotation: [0, 0, Math.sin(Math.PI/8), Math.cos(Math.PI/8)] },
     ];
     const frames = sourceRig.joints;
     const clean = measureKevinRestMotionDecomposition({
@@ -78,7 +78,7 @@ describe("Kevin rest-motion decomposition", () => {
 
     const defective = measureKevinRestMotionDecomposition({
       timeSeconds: 0.5, sourceCurrent, targetCurrent: targetCurrent.map(value =>
-        value.id === "shoulder_left"
+        value.id === "shoulder_right"
           ? { ...value, rotation: [0, 0, Math.sin(Math.PI/4), Math.cos(Math.PI/4)] }
           : value),
       sourceRest, targetRest, mappings, profile,
@@ -91,7 +91,7 @@ describe("Kevin rest-motion decomposition", () => {
     expect(summary.sampleCount).toBe(2);
     expect(summary.jointSampleCount).toBe(clean.joints.length + defective.joints.length);
     expect(summary.overall.animatedAngularMotionResidualDegrees.maximum).toBeGreaterThan(44.9);
-    expect(summary.byJoint["B-shoulder.L -> shoulder_left"]
+    expect(summary.byJoint["B-shoulder.L -> shoulder_right"]
       .animatedAngularMotionResidualDegrees.maximum).toBeGreaterThan(44.9);
     expect(summary.worstSamples.animatedAngularMotionResidualDegrees[0].sourceId)
       .toBe("B-shoulder.L");
@@ -102,7 +102,7 @@ describe("Kevin rest-motion decomposition", () => {
     const sourceRest = [{ name: "B-hips", parent: null, position: [0, 1, 0], rotation: identity },
       ...ids.map((name, index) => ({ name, parent: "B-hips",
         position: [index * 0.1, 1.2, 0], rotation: identity }))];
-    const targetIds = ["pelvis", "wrist_right", "hand_right", "thumb01_right", "foot_right"];
+    const targetIds = ["pelvis", "wrist_left", "hand_left", "thumb01_left", "foot_left"];
     const targetRest = targetIds.map((id, index) =>
       joint(id, index === 0 ? null : "pelvis", [index * 0.1, index === 0 ? 1 : 1.2, 0]));
     const mappings = [{ sourceId: "B-hips", targetId: "pelvis" },
@@ -116,7 +116,7 @@ describe("Kevin rest-motion decomposition", () => {
     const targetCurrent = targetRest.map(value => ({ id: value.id,
       position: value.restWorldPosition, rotation: identity }));
     const frames = sourceRig.joints;
-    for (const targetId of ["wrist_right", "hand_right", "thumb01_right", "foot_right"]) {
+    for (const targetId of ["wrist_left", "hand_left", "thumb01_left", "foot_left"]) {
       const broken = measureKevinRestMotionDecomposition({
         timeSeconds: 0.25, sourceCurrent, targetCurrent: targetCurrent.map(value =>
           value.id === targetId ? { ...value, rotation: [0, 0, Math.sin(Math.PI/6), Math.cos(Math.PI/6)] } : value),
@@ -359,7 +359,7 @@ describe("Kevin retarget audit instrumentation", () => {
       timeSeconds: index / 4,
       joints: [{
         sourceId: "B-hand.R",
-        targetId: "wrist_left",
+        targetId: "wrist_right",
         region: "arms-hands",
         angularResidualDegrees: value,
         endpointResidualMeters: value / 1000,
@@ -368,7 +368,7 @@ describe("Kevin retarget audit instrumentation", () => {
     }));
     const summary = summarizeKevinRetargetSamples(samples);
     const region = summary.byRegion["arms-hands"];
-    const joint = summary.byJoint["B-hand.R -> wrist_left"];
+    const joint = summary.byJoint["B-hand.R -> wrist_right"];
     expect(summary.overall.angularResidualDegrees).toMatchObject({
       count: 5, minimum: 1, mean: 22, median: 3, maximum: 100,
     });
@@ -377,7 +377,7 @@ describe("Kevin retarget audit instrumentation", () => {
     expect(joint.angularResidualDegrees).toEqual(summary.overall.angularResidualDegrees);
     expect(joint.sampleCount).toBe(5);
     expect(joint.worst.angularResidualDegrees).toMatchObject({
-      value: 100, sourceId: "B-hand.R", targetId: "wrist_left", timeSeconds: 1,
+      value: 100, sourceId: "B-hand.R", targetId: "wrist_right", timeSeconds: 1,
     });
   });
 
@@ -430,7 +430,7 @@ describe("Kevin retarget audit instrumentation", () => {
   });
 
 
-  it("compares mirrored source prop frames with target primary grip sockets in wrist-local space", () => {
+  it("compares source prop frames with target primary grip sockets in wrist-local space", () => {
     const sourceSample = measureKevinHandPropSample({
       timeSeconds: 0.25,
       sourceBones: [
@@ -441,29 +441,29 @@ describe("Kevin retarget audit instrumentation", () => {
       ],
     });
     const targetFrames = [
-      { targetSide: "right", wristId: "wrist_right", palmId: "palm_right",
-        socketId: "right/primary", wristWorldPosition: [1, 2, 3], wristWorldRotation: identity,
+      { targetSide: "left", wristId: "wrist_left", palmId: "palm_left",
+        socketId: "left/primary", wristWorldPosition: [1, 2, 3], wristWorldRotation: identity,
         palmWorldPosition: [1, 2, 3], palmWorldRotation: identity,
         socketLocalPosition: [0, 0.1, 0.2], socketLocalRotation: identity },
-      { targetSide: "left", wristId: "wrist_left", palmId: "palm_left",
-        socketId: "left/primary", wristWorldPosition: [-1, 2, 3], wristWorldRotation: identity,
+      { targetSide: "right", wristId: "wrist_right", palmId: "palm_right",
+        socketId: "right/primary", wristWorldPosition: [-1, 2, 3], wristWorldRotation: identity,
         palmWorldPosition: [-1, 2, 3], palmWorldRotation: identity,
         socketLocalPosition: [0, 0.1, 0.2], socketLocalRotation: identity },
     ];
     const measured = measureKevinGripFrameCorrespondence({ sourceSample, targetFrames });
-    expect(measured.hands.map(hand => hand.targetSide)).toEqual(["right", "left"]);
+    expect(measured.hands.map(hand => hand.targetSide)).toEqual(["left", "right"]);
     expect(measured.hands[0].positionResidualMeters).toBeCloseTo(0, 10);
     expect(measured.hands[1].positionResidualMeters).toBeCloseTo(0, 10);
     expect(measured.hands[0].orientationResidualDegrees).toBeCloseTo(0, 10);
     const shifted = measureKevinGripFrameCorrespondence({
       sourceSample,
-      targetFrames: targetFrames.map(frame => frame.targetSide === "right"
+      targetFrames: targetFrames.map(frame => frame.targetSide === "left"
         ? { ...frame, socketLocalPosition: [0.03, 0.1, 0.2] } : frame),
     });
     expect(shifted.hands[0].positionResidualMeters).toBeCloseTo(0.03, 10);
     const summary = summarizeKevinGripFrameCorrespondence([measured, shifted]);
-    expect(summary.right.positionResidualMeters.maximum).toBeCloseTo(0.03, 10);
-    expect(summary.left.positionResidualMeters.maximum).toBeCloseTo(0, 10);
+    expect(summary.left.positionResidualMeters.maximum).toBeCloseTo(0.03, 10);
+    expect(summary.right.positionResidualMeters.maximum).toBeCloseTo(0, 10);
   });
 
 
@@ -479,7 +479,7 @@ describe("Kevin retarget audit instrumentation", () => {
       ],
     });
     const targetFrames = [{
-      targetSide: "right", wristId: "wrist_right", palmId: "palm_right",
+      targetSide: "left", wristId: "wrist_left", palmId: "palm_left",
       socketId: "right/primary", wristWorldPosition: [0, 0, 0], wristWorldRotation: identity,
       palmWorldPosition: [0, 0, 0], palmWorldRotation: identity,
       socketLocalPosition: [0, 0, 0], socketLocalRotation: halfTurn,

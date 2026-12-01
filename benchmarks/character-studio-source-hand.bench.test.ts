@@ -23,7 +23,7 @@ describe("controlled baseline vs optimized source skin classification",()=>{
       const attribute=human.mesh.geometry.getAttribute("skinIndex");
       const spy=vi.spyOn(attribute,"getComponent");
       try{
-        for(const hand of ["left","right"] as const)
+        for(const hand of ["right","left"] as const)
           for(const budget of [32,80,Infinity]){
             const durations:number[]=[];
             const startReads=spy.mock.calls.length;

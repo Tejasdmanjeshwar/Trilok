@@ -16,7 +16,7 @@ import type {HandSide} from "./StudioTwoHandGrip";
  *
  * Original single-frame BVHs: callharvey3d (metadata: CC-by; catalog: CC0).
  * Authored rotations are XYZ BVH channels in degrees, NOT direct FK angles.
- * Reference .L represents semantic RIGHT in OfficialHumanRig; .R is LEFT.
+ * Reference .L is Trilok left in OfficialHumanRig; .R is right.
  */
 export type ArcherReferenceHand="bow-holding"|"string-drawing";
 export interface SourceRetargetDiagnostic {
@@ -119,7 +119,7 @@ export function retargetSourceArcherPose(graph:AnatomicalGraphV1,
   const commands:JointTarget[]=[];
   const diagnostics:SourceRetargetDiagnostic[]=[];
   const canonicalSuffix=sourceReferenceName(kind);
-  const actualSuffix=side==="right"?"L":"R";
+  const actualSuffix=side==="left"?"L":"R";
   const reflected=actualSuffix!==canonicalSuffix;
   const apply=(role:string,sourceName:string,
     motions:readonly AnatomicalMotion[])=>{

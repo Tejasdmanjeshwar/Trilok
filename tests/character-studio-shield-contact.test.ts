@@ -28,7 +28,7 @@ function fixture(body:Readonly<Record<string,number>>={}){
   return {human,model};
 }
 describe("sword and shield source-skin attachments",()=>{
-  it.each(["right","left"] as const)("mirrored %s sword and opposite shield share one source rig",side=>{
+  it.each(["left","right"] as const)("mirrored %s sword and opposite shield share one source rig",side=>{
     const {human,model}=fixture();
     const pose=new StudioPosePreview(model);
     const root=human.spike.character.root;
@@ -96,7 +96,7 @@ describe("sword and shield source-skin attachments",()=>{
     try{
       pose.setGrip("sword-shield-right");
       expect(pose.shieldPoseResult?.reachable,"extreme morphology requires shield reach").toBe(true);
-      const shield=new StudioShieldPreview(model,"left");
+      const shield=new StudioShieldPreview(model,"right");
       try{
         expect(shield.contact.plateSkinClearanceMeters).toBeGreaterThan(-.005);
         expect(shield.contact.torsoClearanceMeters).toBeGreaterThan(-.005);

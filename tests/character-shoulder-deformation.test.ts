@@ -8,8 +8,8 @@ import { AnatomicalFK, type AnatomicalMotion, type JointTarget } from
 import type { SourceRig, SourceWeights } from
   "../apps/web/src/characters/geometry/OfficialHumanRig";
 
-type Side = "left" | "right";
-const SIDES = ["left", "right"] as const;
+type Side = "right" | "left";
+const SIDES = ["right", "left"] as const;
 const asset = (file: string): string => readFileSync(
   new URL("../apps/web/public/anatomy/" + file, import.meta.url), "utf8");
 function makeRig() {
@@ -53,7 +53,7 @@ function pose(human: ReturnType<typeof makeRig>["human"], name: string): JointTa
       add("shoulder_" + side, "flexion", .75);
       add("shoulder_" + side, "abduction", 1.35);
       add("elbow_" + side, "flexion", 1.5);
-      add("elbow_" + side, "rotation", side === "left" ? .7 : -.7);
+      add("elbow_" + side, "rotation", side === "right" ? .7 : -.7);
       add("wrist_" + side, "flexion", .3);
     }
     if (name === "torso") {
@@ -68,7 +68,7 @@ function pose(human: ReturnType<typeof makeRig>["human"], name: string): JointTa
 }
 function region(human: ReturnType<typeof makeRig>["human"],
   weights: SourceWeights, side: Side) {
-  const suffix = side === "left" ? ".R" : ".L";
+  const suffix = side === "right" ? ".R" : ".L";
   const ids = new Set((weights.weights["shoulder01" + suffix] ?? [])
     .filter(([, w]) => w > .01).map(([id]) => id));
   const sourceIds = human.template.sourceVertexIds;
@@ -123,7 +123,7 @@ describe("C2.4 pinned CC0 shoulder/axilla geometry", () => {
           rest:new THREE.Vector3().fromBufferAttribute(neutral,edge.a) }] as const;
       }));
       for (const side of SIDES) {
-        const suffix = side === "left" ? ".R" : ".L";
+        const suffix = side === "right" ? ".R" : ".L";
         expect(rig.bones["shoulder01" + suffix]?.parent).toBe("clavicle" + suffix);
         expect(rig.bones["upperarm01" + suffix]?.parent).toBe("shoulder01" + suffix);
         expect(bands.get(side)!.length).toBe(716);
@@ -160,8 +160,8 @@ describe("C2.4 pinned CC0 shoulder/axilla geometry", () => {
           // acceptable muscle volume or absence of self-intersections.
           expect(after.p95, name+" "+side+" edge p95").toBeLessThan(105);
         }
-        expect(Math.abs(corrected.get("left")!.max -
-          corrected.get("right")!.max), name+" bilateral peak").toBeLessThan(.1);
+        expect(Math.abs(corrected.get("right")!.max -
+          corrected.get("left")!.max), name+" bilateral peak").toBeLessThan(.1);
       }
       fk.apply([]);
       for (const side of SIDES) {

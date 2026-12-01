@@ -84,21 +84,21 @@ describe("C6.4 raised-arm shoulder skin diagnosis",()=>{
     human.spike.character.root.updateMatrixWorld(true);
     const jointAt=(role:string)=>human.spike.bones.get(
       human.spike.graph.joints.find(j=>j.role===role)!.id)!.getWorldPosition(new THREE.Vector3());
-    const joints={left:jointAt("shoulder_left"),right:jointAt("shoulder_right")};
+    const joints={left:jointAt("shoulder_right"),right:jointAt("shoulder_left")};
     // Superior shoulder-cap vertices (bind space) for the "sinking" measure:
     // posed distance to the posed shoulder joint divided by bind distance.
     const position=human.mesh.geometry.getAttribute("position");
     const cap={left:[] as {i:number;rest:number}[],right:[] as {i:number;rest:number}[]};
-    for(const side of ["left","right"] as const){
+    for(const side of ["right","left"] as const){
       for(let i=0;i<position.count;i++){
         const d=new THREE.Vector3().fromBufferAttribute(position,i).sub(joints[side]);
         if(d.y>.02&&d.length()<.1)cap[side].push({i,rest:d.length()});
       }
       expect(cap[side].length).toBeGreaterThan(20);
     }
-    const shoulderIds={left:human.spike.graph.joints.find(j=>j.role==="shoulder_left")!.id,
-      right:human.spike.graph.joints.find(j=>j.role==="shoulder_right")!.id};
-    const sinking=(side:"left"|"right")=>{
+    const shoulderIds={left:human.spike.graph.joints.find(j=>j.role==="shoulder_right")!.id,
+      right:human.spike.graph.joints.find(j=>j.role==="shoulder_left")!.id};
+    const sinking=(side:"right"|"left")=>{
       const joint=human.mesh.worldToLocal(human.spike.bones.get(shoulderIds[side])!
         .getWorldPosition(new THREE.Vector3()));
       const ratios=cap[side].map(v=>human.mesh.getVertexPosition(v.i,new THREE.Vector3())
@@ -134,7 +134,7 @@ describe("C6.4 raised-arm shoulder skin diagnosis",()=>{
             correctives.applyAnimationSamples(samples);
             const inf=human.mesh.morphTargetInfluences??[];
             for(let i=4;i<inf.length;i++)maxInfluence=Math.max(maxInfluence,inf[i]!);
-            for(const side of ["left","right"] as const){
+            for(const side of ["right","left"] as const){
               const sink=sinking(side);
               capMin=Math.min(capMin,sink.min);capP10=Math.min(capP10,sink.p10);
               const m=measure(human,regions[side],amplitude===0&&fraction===.5?joints[side]:undefined,where);

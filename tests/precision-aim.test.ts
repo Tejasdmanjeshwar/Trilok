@@ -17,7 +17,7 @@ describe("v0.4-C rig-following precision impact", () => {
   it("exposes validated anatomy zones with named positions", () => {
     const {rig,volumes} = fixture();
     expect(volumes.visibleRegionIds).toContain("head");
-    expect(volumes.visibleRegionIds).toContain("left_arm");
+    expect(volumes.visibleRegionIds).toContain("right_arm");
     const head = volumes.worldCenter("head");
     const torso = volumes.worldCenter("torso");
     expect(head.y).toBeGreaterThan(torso.y);

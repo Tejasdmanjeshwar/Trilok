@@ -65,10 +65,22 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("melee.hold.polearm","melee-weapon-hold-polearm","Polearm · hold","melee"),
   entry("melee.carry.shoulder","melee-shoulder-carry-01","Shoulder carry","melee"),
   entry("melee.carry.shoulder-2","melee-shoulder-carry-02","Shoulder carry 2","melee"),
+  // Opposite-hand copies of the one-sided authored stances (mirrored at bake).
+  entry("melee.ready.one-hand.left","melee-combat-idle-1h-mirrored","Sword · ready · left hand","melee"),
+  entry("melee.ready.sword-shield.left","melee-sword-shield-ready-mirrored","Sword and shield · ready · left hand","melee"),
+  entry("melee.ready.two-hand.left","melee-combat-idle-2h-mirrored","Two-hand sword · ready · left lead","melee"),
+  entry("melee.ready.polearm.left","melee-combat-idle-polearm-mirrored","Polearm · ready · left lead","melee"),
+  entry("melee.hold.two-hand.left","melee-weapon-hold-2h-mirrored","Two-hand weapon · hold · left lead","melee"),
+  entry("melee.hold.polearm.left","melee-weapon-hold-polearm-mirrored","Polearm · hold · left lead","melee"),
+  entry("melee.carry.shoulder.left","melee-shoulder-carry-01-mirrored","Shoulder carry · left hand","melee"),
+  entry("melee.carry.shoulder-2.left","melee-shoulder-carry-02-mirrored","Shoulder carry 2 · left hand","melee"),
   // Bow
   entry("bow.ready","archer-bow-idle-01","Bow · ready","bow"),
   entry("bow.ready-2","archer-bow-idle-02","Bow · ready 2","bow"),
   entry("bow.draw.hold","archer-bow-shot-hold","Bow · full draw hold","bow"),
+  entry("bow.ready.right","archer-bow-idle-01-mirrored","Bow · ready · bow in right hand","bow"),
+  entry("bow.ready-2.right","archer-bow-idle-02-mirrored","Bow · ready 2 · bow in right hand","bow"),
+  entry("bow.draw.hold.right","archer-bow-shot-hold-mirrored","Bow · full draw hold · bow in right hand","bow"),
   // Spellcasting
   entry("spell.stance.enter","spellcasting-enter","Spell stance · enter","spell"),
   entry("spell.stance.idle","spellcasting-idle","Spell stance · idle","spell"),
@@ -84,6 +96,10 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("throw.axe.ready","throwing-weapon-hold","Axe · ready to throw","throw"),
   entry("throw.boomerang.ready","throwing-boomerang-hold","Boomerang · ready to throw","throw"),
   entry("throw.stone.ready","throwing-ball-hold","Stone · ready to throw","throw"),
+  entry("throw.spear.ready.left","throwing-spear-hold-mirrored","Spear · ready to throw · left hand","throw"),
+  entry("throw.axe.ready.left","throwing-weapon-hold-mirrored","Axe · ready to throw · left hand","throw"),
+  entry("throw.boomerang.ready.left","throwing-boomerang-hold-mirrored","Boomerang · ready to throw · left hand","throw"),
+  entry("throw.stone.ready.left","throwing-ball-hold-mirrored","Stone · ready to throw · left hand","throw"),
   // Full-body actions (library/actions). One-shots unless marked loop; the
   // hip path is shown as a visual body offset only (see StudioRootTrajectory).
   entry("attack.sword.slash","ual1-sword-attack","Sword · slash","attack"),

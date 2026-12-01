@@ -6,12 +6,12 @@ import {fitConstrainedIK} from "./ConstrainedIK";
 import {StudioBodyCollision} from "./StudioBodyCollision";
 import {fitHandleCenter} from "./StudioWeaponGrip";
 
-export type ShieldHand="left"|"right";
+export type ShieldHand="right"|"left";
 export type ShieldStance="guard"|"attack-ready"|"parry";
 export type SwordShieldEquipment="sword-shield-left"|"sword-shield-right";
 export const isSwordShieldEquipment=(mode:string):mode is SwordShieldEquipment=>
   mode==="sword-shield-left"||mode==="sword-shield-right";
-export const shieldHand=(sword:ShieldHand):ShieldHand=>sword==="right"?"left":"right";
+export const shieldHand=(sword:ShieldHand):ShieldHand=>sword==="left"?"right":"left";
 
 /** Metadata only: all lengths are meters, contact points are source-derived.
  * Asset-relative frames do not belong to the combat/recipe domains. */
@@ -32,7 +32,7 @@ export interface ShieldAttachmentV1 {
 export function validateShieldAttachment(value:ShieldAttachmentV1,graph:AnatomicalGraphV1):void {
   if(value.schemaVersion!==1||value.kind!=="forearm-shield"||
     !/^shield\/arm\[(left|right),\d+\]$/.test(value.id)||
-    !["left","right"].includes(value.hand)||
+    !["right","left"].includes(value.hand)||
     ![value.lengthMeters,value.widthMeters,value.thicknessMeters,
       value.gripRadiusMeters,value.gripLengthMeters,...value.strapPositions].every(Number.isFinite)||
     value.lengthMeters<.10||value.lengthMeters>.85||
@@ -74,7 +74,7 @@ const axisFrame=(model:StudioHumanModel,hand:ShieldHand)=>{
   const outward=new THREE.Vector3(0,0,1)
     .applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
   outward.addScaledVector(up,-outward.dot(up));
-  if(outward.lengthSq()<.05)outward.set(hand==="left"?-1:1,0,0);
+  if(outward.lengthSq()<.05)outward.set(hand==="right"?-1:1,0,0);
   outward.normalize();
   const across=up.clone().cross(outward).normalize();
   const forward=outward.clone().cross(across).normalize();
@@ -161,7 +161,7 @@ export function solveShieldPose(model:StudioHumanModel,fk:AnatomicalFK,
   };
   const p=poseValues[stance];
   if(!p)throw new Error("Unsupported shield preview stance");
-  const signed=hand==="right"?1:-1;
+  const signed=hand==="left"?1:-1;
   const seedValues=[0,0,p.abduct,p.raise,p.roll*signed,p.bend,
     p.twist*signed,-.10,0];
   const initial:number[]=[];
@@ -434,6 +434,157 @@ export class StudioShieldPreview {
     this.object.matrixAutoUpdate=false;
     this.object.matrix.multiplyMatrices(
       this.model.human.spike.character.socketWorld(this.descriptor.socketId),this.offset);
+    this.object.matrixWorldNeedsUpdate=true;
+  }
+  dispose():void{ownedDispose(this.object);}
+}
+
+/** Shield construction: center-grip round (hand-held, like a sword) or the
+ * strapped forearm shield. */
+export type ShieldType="round"|"strapped";
+export const SHIELD_TYPES:Readonly<Record<ShieldType,string>>=Object.freeze({
+  round:"Round shield · center grip",
+  strapped:"Strapped shield · forearm",
+});
+export interface RoundShieldContactReport {
+  readonly gripGapMeters:number;
+  /** Closest skinned forearm/hand vertex behind the board (negative = through it). */
+  readonly armBoardClearanceMeters:number;
+  readonly torsoClearanceMeters:number;
+  /** Cosine between the board face and the forearm direction (>= 0.5 by fit). */
+  readonly faceForearmCosine:number;
+}
+/** A shield held in the fist, like a sword: Indian dhal, buckler, round
+ * shield. The fist holds a rear handle behind the boss; the forearm stays free.
+ * The board plane always contains the handle (knuckle line); its face turns
+ * about that line to point away from the body, tilted so the forearm always
+ * lies behind the board. Rigid in the palm socket, like every held weapon. */
+export class StudioRoundShieldPreview {
+  readonly type="round" as const;
+  readonly object:THREE.Group;
+  readonly contact:RoundShieldContactReport;
+  readonly socketId:string;
+  readonly radiusMeters:number;
+  private readonly offset:THREE.Matrix4;
+  constructor(private readonly model:StudioHumanModel,hand:ShieldHand){
+    const {spike}=model.human;
+    const frame=axisFrame(model,hand);
+    const {forearmLength,handWidth}=frame;
+    if(forearmLength<.025||handWidth<.012)
+      throw new Error("Unsupported shield limb dimensions");
+    const factor=THREE.MathUtils.clamp(forearmLength/.26,.40,1.45);
+    const radiusBoard=THREE.MathUtils.clamp(forearmLength*1.12,.17,.34);
+    const thickness=.014*factor;
+    const gripRadius=THREE.MathUtils.clamp(handWidth/4.4,.004,.019);
+    const gripLength=THREE.MathUtils.clamp(handWidth*1.35,.04,.16);
+    const palm=spike.graph.joints.find(j=>j.role==="palm_"+hand&&
+      j.id.includes("arm["+hand+",0]"));
+    const grip=spike.graph.sockets.find(s=>s.purpose==="primary_grip"&&
+      s.parentJointId===palm?.id);
+    if(!grip)throw new Error("Missing shield grip socket");
+    this.socketId=grip.id;
+    this.radiusMeters=radiusBoard;
+    // Face direction: away from the body (forward and to the shield side),
+    // turned about the handle and tilted toward the forearm direction.
+    const root=spike.character.root;
+    const rootQ=root.getWorldQuaternion(new THREE.Quaternion());
+    const front=new THREE.Vector3(0,0,1).applyQuaternion(rootQ);
+    const side=new THREE.Vector3(hand==="left"?1:-1,0,0).applyQuaternion(rootQ);
+    const h=frame.handleAxis.clone().normalize();
+    const forearm=frame.wrist.clone().sub(frame.elbow).normalize();
+    const perp=(v:THREE.Vector3)=>v.clone().addScaledVector(h,-v.dot(h));
+    const desired=perp(front.clone().addScaledVector(side,.6));
+    const along=perp(forearm);
+    if(desired.lengthSq()<1e-6&&along.lengthSq()<1e-6)
+      throw new Error("Degenerate round shield frame");
+    let n=(desired.lengthSq()>1e-6?desired:along).normalize();
+    if(along.lengthSq()>1e-6){
+      along.normalize();
+      for(let t=0;t<40&&n.dot(forearm)<.5;t++)
+        n=n.clone().addScaledVector(along,.15).normalize();
+    }
+    const faceForearmCosine=n.dot(forearm);
+    const gripCenter=fitHandleCenter(model,hand,
+      frame.palm.clone().addScaledVector(n,.004*factor),
+      n.clone().cross(h).normalize(),h,n,gripRadius,gripLength);
+    // Board rear plane beyond every skinned finger/hand vertex along the face.
+    const fingers=sampleSkin(model,hand,"hand");
+    const arm=sampleSkin(model,hand,"forearm");
+    let rear=-Infinity;
+    for(const s of fingers)rear=Math.max(rear,s.point.clone().sub(gripCenter).dot(n));
+    rear=Math.max(rear,gripRadius*1.6)+.008*factor;
+    const center=gripCenter.clone().addScaledVector(n,rear);
+    const y=n.clone().cross(h).normalize();
+    const basis=new THREE.Matrix4().makeBasis(h,y,n);
+    const worldMatrix=new THREE.Matrix4().compose(center,
+      new THREE.Quaternion().setFromRotationMatrix(basis),new THREE.Vector3(1,1,1));
+    const inverse=worldMatrix.clone().invert();
+    const local=(p:THREE.Vector3)=>p.clone().applyMatrix4(inverse);
+    // Arm clearance: any skinned hand/forearm vertex within the disc's
+    // footprint must stay behind the rear face (local z < 0).
+    let armClearance=Infinity;
+    for(const s of [...fingers,...arm]){
+      const p=local(s.point);
+      if(Math.hypot(p.x,p.y)<radiusBoard)armClearance=Math.min(armClearance,-p.z);
+    }
+    const collision=new StudioBodyCollision(model);
+    let torso=collision.clearance(center);
+    for(let i=0;i<16;i++){
+      const a=i/16*Math.PI*2;
+      torso=Math.min(torso,collision.clearance(center.clone()
+        .addScaledVector(h,Math.cos(a)*radiusBoard)
+        .addScaledVector(y,Math.sin(a)*radiusBoard)));
+    }
+    let gripGap=Infinity;
+    for(const s of fingers){
+      const v=s.point.clone().sub(gripCenter);
+      const axial=v.dot(h);
+      if(Math.abs(axial)>gripLength*.55)continue;
+      gripGap=Math.min(gripGap,Math.abs(v.addScaledVector(h,-axial).length()-gripRadius));
+    }
+    this.contact=Object.freeze({gripGapMeters:gripGap,armBoardClearanceMeters:armClearance,
+      torsoClearanceMeters:torso,faceForearmCosine});
+    this.object=new THREE.Group();
+    const wood=material(0x5b3a26,.10,.72);
+    const hide=material(0x7a5232,.05,.85);
+    const iron=material(0xa9aeb0,.80,.30);
+    const bronze=material(0xb48b48,.65,.37);
+    const leather=material(0x382a22,.08,.85);
+    const board=new THREE.Mesh(new THREE.CylinderGeometry(radiusBoard,radiusBoard*.985,
+      thickness,64,1),wood);
+    board.rotation.x=Math.PI/2;board.position.z=thickness*.5;board.castShadow=true;
+    this.object.add(board);
+    const face=new THREE.Mesh(new THREE.CircleGeometry(radiusBoard*.93,64),hide);
+    face.position.z=thickness+.0006;this.object.add(face);
+    const rim=new THREE.Mesh(new THREE.TorusGeometry(radiusBoard,.006*factor,8,72),bronze);
+    rim.position.z=thickness*.5;this.object.add(rim);
+    const bossRadius=Math.max(handWidth*.55,.035*factor);
+    const dome=(r:number)=>new THREE.SphereGeometry(r,24,12,0,Math.PI*2,0,Math.PI/2);
+    const boss=new THREE.Mesh(dome(bossRadius),iron);
+    boss.rotation.x=Math.PI/2;boss.scale.set(1,.55,1);boss.position.z=thickness;
+    this.object.add(boss);
+    for(let i=0;i<4;i++){
+      const a=Math.PI/4+i*Math.PI/2;
+      const stud=new THREE.Mesh(dome(bossRadius*.32),iron);
+      stud.rotation.x=Math.PI/2;stud.scale.set(1,.6,1);
+      stud.position.set(Math.cos(a)*bossRadius*2.1,Math.sin(a)*bossRadius*2.1,thickness);
+      this.object.add(stud);
+    }
+    const handle=local(gripCenter);
+    if(handle.z>-gripRadius)throw new Error("Round shield handle penetrates its board");
+    const half=h.clone().transformDirection(inverse).normalize().multiplyScalar(gripLength*.5);
+    this.object.add(lineMesh(handle.clone().sub(half),handle.clone().add(half),gripRadius,leather));
+    for(const s of [-1,1]){
+      const end=handle.clone().addScaledVector(half,s*.85);
+      this.object.add(lineMesh(end,new THREE.Vector3(end.x,end.y,0),.005*factor,bronze));
+    }
+    this.offset=spike.character.socketWorld(this.socketId).invert().multiply(worldMatrix);
+    this.update();
+  }
+  update():void {
+    this.object.matrixAutoUpdate=false;
+    this.object.matrix.multiplyMatrices(
+      this.model.human.spike.character.socketWorld(this.socketId),this.offset);
     this.object.matrixWorldNeedsUpdate=true;
   }
   dispose():void{ownedDispose(this.object);}

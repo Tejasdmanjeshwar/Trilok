@@ -12,8 +12,8 @@ import {
 
 function fixture() {
   const graph = createAnatomyPreset({archetype:"human"});
-  const left = "root/humanoid[0]/arm[left,0]/wrist/joint";
   const right = "root/humanoid[0]/arm[right,0]/wrist/joint";
+  const left = "root/humanoid[0]/arm[left,0]/wrist/joint";
   const profile: PropAttachmentProfileV1 = {
     schemaVersion:1,id:"kevin-throwing-prop-attachments-v1",
     sourcePack:"Human Throwing Animations FREE",
@@ -21,29 +21,29 @@ function fixture() {
     targetRigSha256:"c".repeat(64),coordinates:"trilok-y-up-z-forward-meters",
     rig:canonicalRigIdentity(graph),
     frames:[
-      {id:"right-helper-to-left-canonical",sourceBoneId:"B-handProp.R",
-        parentJointId:left,targetCanonicalSide:"left",physicalSide:"right",
+      {id:"right-helper-to-right-canonical",sourceBoneId:"B-handProp.R",
+        parentJointId:right,targetCanonicalSide:"right",physicalSide:"right",
         positionMeters:[-0.013,-0.092,0.075] as const,rotation:[0,0,0,1] as const},
-      {id:"left-helper-to-right-canonical",sourceBoneId:"B-handProp.L",
-        parentJointId:right,targetCanonicalSide:"right",physicalSide:"left",
+      {id:"left-helper-to-left-canonical",sourceBoneId:"B-handProp.L",
+        parentJointId:left,targetCanonicalSide:"left",physicalSide:"left",
         positionMeters:[0.013,-0.092,0.075] as const,rotation:[0,0,0,1] as const},
     ],
     actions:[{id:"kevin-throw-spear-right",sourceClipId:"HumanM@ThrowSpear01_R",
       sourceFile:"Animations/Male/Combat/Thrown/Weapon/Spear/HumanM@ThrowSpear01_R.fbx",
-      sourceClipSha256:"d".repeat(64),frameId:"right-helper-to-left-canonical",
+      sourceClipSha256:"d".repeat(64),frameId:"right-helper-to-right-canonical",
       durationSeconds:2.4,releaseAtSeconds:1.1,releaseDetectionThresholdMeters:0.01,
       sourcePropResetAtEnd:true}],
     license:"Unity Asset Store EULA",
   };
   const wrist = new THREE.Bone();
   const root = new THREE.Group(); root.add(wrist); root.updateMatrixWorld(true);
-  const model = ({human:{spike:{graph,bones:new Map([[left,wrist]])}}}) as unknown as StudioHumanModel;
-  return {graph,left,wrist,root,model,profile};
+  const model = ({human:{spike:{graph,bones:new Map([[right,wrist]])}}}) as unknown as StudioHumanModel;
+  return {graph,right,wrist,root,model,profile};
 }
 
 describe("StudioPropAttachmentPreview",()=>{
   it("focuses the canonical wrist used by the physical right-hand source throw",()=>{
-    expect(primaryHand("throwing-right")).toBe("left");
+    expect(primaryHand("throwing-right")).toBe("right");
   });
   it("attaches beneath the source wrist frame without overwriting prop-local transforms",()=>{
     const {model,wrist,profile}=fixture();
@@ -52,7 +52,7 @@ describe("StudioPropAttachmentPreview",()=>{
       "kevin-throw-spear-right",prop,{expectedTargetRigSha256:"c".repeat(64)});
     expect(preview.object.parent).toBe(wrist);
     expect(preview.object.position.toArray()).toEqual([-0.013,-0.092,0.075]);
-    expect(preview.targetCanonicalSide).toBe("left");
+    expect(preview.targetCanonicalSide).toBe("right");
     expect(preview.physicalSide).toBe("right");
     expect(prop.parent).toBe(preview.object);
     expect(prop.rotation.x).toBeCloseTo(Math.PI/2,12);

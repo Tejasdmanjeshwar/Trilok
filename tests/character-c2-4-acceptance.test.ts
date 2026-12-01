@@ -36,12 +36,12 @@ function combinedPose({ human }: Human): JointTarget[] {
     if (!joint) throw new Error("No canonical role " + role);
     targets.push({ jointId: joint.id, motion, radians });
   };
-  for (const side of ["left", "right"] as const) {
+  for (const side of ["right", "left"] as const) {
     add("clavicle_" + side, "abduction", .2);
     add("shoulder_" + side, "abduction", 1.15);
     add("shoulder_" + side, "flexion", .55);
     add("elbow_" + side, "flexion", 1.6);
-    add("elbow_" + side, "rotation", side === "left" ? .6 : -.6);
+    add("elbow_" + side, "rotation", side === "right" ? .6 : -.6);
     add("wrist_" + side, "flexion", .4);
     add("hip_" + side, "flexion", 1.05);
     add("hip_" + side, "abduction", .3);

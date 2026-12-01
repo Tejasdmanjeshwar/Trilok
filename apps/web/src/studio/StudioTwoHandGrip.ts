@@ -7,18 +7,18 @@ import {calibrateGripSpreads,swordGripTargets,fitHandleCenter} from "./StudioWea
 import {fitConstrainedIK} from "./ConstrainedIK";
 import {StudioBodyCollision} from "./StudioBodyCollision";
 
-export type HandSide="left"|"right";
+export type HandSide="right"|"left";
 export type TwoHandWeapon="longsword"|"staff";
 export type TwoHandEquipment =
   "longsword-right"|"longsword-left"|"staff-right"|"staff-left";
-export type EquipmentChoice="none"|"left"|"right"|TwoHandEquipment|
+export type EquipmentChoice="none"|"right"|"left"|TwoHandEquipment|
   "sword-shield-right"|"sword-shield-left"|"bow-right"|"bow-left"|"throwing-right";
 export const isTwoHandEquipment=(value:EquipmentChoice):
   value is TwoHandEquipment=>value.startsWith("longsword-")||value.startsWith("staff-");
 export function primaryHand(mode:EquipmentChoice):HandSide|undefined{
   if(mode==="none")return undefined;
-  if(mode==="throwing-right")return "left";
-  return mode.endsWith("right")?"right":"left";
+  if(mode==="throwing-right")return "right";
+  return mode.endsWith("left")?"left":"right";
 }
 export function twoHandKind(mode:TwoHandEquipment):TwoHandWeapon{
   return mode.startsWith("longsword-")?"longsword":"staff";
@@ -90,8 +90,8 @@ export function twoHandDimensions(model:StudioHumanModel,kind:TwoHandWeapon):
   TwoHandDimensions {
   const root=model.human.spike.character.root;
   root.updateWorldMatrix(true,true);
-  const head=root.worldToLocal(world(jointBone(model,"head","right")));
-  const ankle=root.worldToLocal(world(jointBone(model,"ankle_left","left")));
+  const head=root.worldToLocal(world(jointBone(model,"head","left")));
+  const ankle=root.worldToLocal(world(jointBone(model,"ankle_right","right")));
   const stature=head.y-ankle.y+.13;
   if(!Number.isFinite(stature)||stature<=0)throw new Error("Invalid source stature");
   const scale=THREE.MathUtils.clamp(stature/1.75,.4,1.2);
@@ -236,8 +236,8 @@ function stageReadyPose(graph:AnatomicalGraphV1,fk:AnatomicalFK,
     state.set(key(joint.id,motion),{jointId:joint.id,motion,
       radians:THREE.MathUtils.clamp(value,freedom.min,freedom.max)});
   };
-  for(const hand of ["left","right"] as const){
-    const mirror=hand==="right"?1:-1;
+  for(const hand of ["right","left"] as const){
+    const mirror=hand==="left"?1:-1;
     // Deliberately asymmetric, no mirrored overhead X-shaped arms.
     const isLead=hand===primary;
     add(hand,"clavicle","abduction",0);
@@ -256,14 +256,14 @@ function stageReadyPose(graph:AnatomicalGraphV1,fk:AnatomicalFK,
 function anatomicalGuard(model:StudioHumanModel,kind:TwoHandWeapon,
   primary:HandSide):{ok:boolean;headClearance:number;elbowMax:number;
     headY:number;maximumPalmY:number;forearmClearance:number;forwardClearance:number;scale:number}{
-  const secondary:HandSide=primary==="left"?"right":"left";
+  const secondary:HandSide=primary==="right"?"left":"right";
   const head=world(jointBone(model,"head",primary));
   const chest=world(jointBone(model,"chest",primary));
   // Collision distances track the source's physical stature. The old
   // adult-only 19cm head and 4.5cm forearm clearance falsely rejected
   // infant rigs although the same proportions are valid at smaller scale.
   const root=model.human.spike.character.root;
-  const ankle=world(jointBone(model,"ankle_left","left"));
+  const ankle=world(jointBone(model,"ankle_right","right"));
   const headLocal=root.worldToLocal(head.clone());
   const ankleLocal=root.worldToLocal(ankle.clone());
   const scale=THREE.MathUtils.clamp((headLocal.y-ankleLocal.y+.13)/1.75,.4,1.2);
@@ -323,8 +323,8 @@ function authoredWeaponWorld(model:StudioHumanModel,kind:TwoHandWeapon,
     new THREE.Vector3(0,-.18*scale,.28*scale):
     new THREE.Vector3(0,-.17*scale,.31*scale);
   const y=(kind==="longsword"?
-    new THREE.Vector3(primary==="right"?.76:-.76,.51,.42):
-    new THREE.Vector3(primary==="right"?.65:-.65,.70,.29))
+    new THREE.Vector3(primary==="left"?.76:-.76,.51,.42):
+    new THREE.Vector3(primary==="left"?.65:-.65,.70,.29))
     .normalize().applyQuaternion(facing);
   const referenceX=(kind==="longsword"?
     new THREE.Vector3(1,0,0):new THREE.Vector3(0,0,1))
@@ -361,7 +361,7 @@ function calibrateStaffAnchors(model:StudioHumanModel,dim:TwoHandDimensions):
   GripAnchors{
   const anchors=new Map<HandSide,GripAnchor>();
   model.human.spike.character.root.updateWorldMatrix(true,true);
-  for(const hand of ["left","right"] as const){
+  for(const hand of ["right","left"] as const){
     const frame=palmFrame(model,hand);
     const bone=jointBone(model,"palm_"+hand,hand);
     const palm=world(bone);
@@ -395,7 +395,7 @@ export function adaptiveTwoHandWeaponWorld(model:StudioHumanModel,
   kind:TwoHandWeapon,primary:HandSide,dim:TwoHandDimensions,
   reference:THREE.Matrix4,anchors?:GripAnchors,
   staffAxisMode:"span"|"knuckle"="span"):THREE.Matrix4{
-  const secondary:HandSide=primary==="right"?"left":"right";
+  const secondary:HandSide=primary==="left"?"right":"left";
   const lead=palmFrame(model,primary),offhand=palmFrame(model,secondary);
   lead.palm.copy(contactWorld(model,primary,anchors));
   offhand.palm.copy(contactWorld(model,secondary,anchors));
@@ -452,7 +452,7 @@ export function adaptiveTwoHandWeaponWorld(model:StudioHumanModel,
 function projectWeaponIntoArmReach(model:StudioHumanModel,
   primary:HandSide,dim:TwoHandDimensions,
   weapon:THREE.Matrix4):THREE.Matrix4{
-  const secondary:HandSide=primary==="right"?"left":"right";
+  const secondary:HandSide=primary==="left"?"right":"left";
   const axis=weaponAxis(weapon);
   const candidate=weapon.clone();
   const center=new THREE.Vector3().setFromMatrixPosition(candidate);
@@ -505,7 +505,7 @@ function referenceElbow(model:StudioHumanModel,kind:TwoHandWeapon,
   const elbow=world(jointBone(model,"elbow_"+hand,hand));
   const length=shoulder.distanceTo(elbow);
   const sourceDirection=new THREE.Vector3(
-    (hand==="right"?1:-1)*vector[0],vector[1],vector[2]).normalize();
+    (hand==="left"?1:-1)*vector[0],vector[1],vector[2]).normalize();
   sourceDirection.applyQuaternion(
     model.human.spike.character.root.getWorldQuaternion(new THREE.Quaternion()));
   return shoulder.addScaledVector(sourceDirection,length);
@@ -746,7 +746,7 @@ function geometricElbowPole(model:StudioHumanModel,kind:TwoHandWeapon,
   let pole=referenceElbow(model,kind,lead,hand).sub(shoulder);
   pole.addScaledVector(direction,-pole.dot(direction));
   if(pole.lengthSq()<1e-9){
-    const side=hand==="left"?-1:1;
+    const side=hand==="right"?-1:1;
     pole=new THREE.Vector3(side,-1,.4)
       .applyQuaternion(model.human.spike.character.root.getWorldQuaternion(
         new THREE.Quaternion()));
@@ -764,7 +764,7 @@ function warmStartWeaponArms(model:StudioHumanModel,fk:AnatomicalFK,
   // Establish a legal forearm-forward reach against the *same* weapon
   // without premature axis alignment. The subsequent coupled fit imposes
   // both knuckle axes, contact, safety and the authored weapon orientation.
-  for(const hand of [lead,lead==="left"?"right":"left"] as const){
+  for(const hand of [lead,lead==="right"?"left":"right"] as const){
     apply();
     const goal=gripWorld(weapon,hand===lead?
       dimensions.primaryGripY:dimensions.secondaryGripY);
@@ -804,7 +804,7 @@ function fitWeaponCentric(model:StudioHumanModel,fk:AnatomicalFK,
   diagnostics:{seed:number;initialSpan:number;primaryError:number;
     secondaryError:number;primaryAxis:number;secondaryAxis:number;reason:string}[]
 ):TwoHandIKResult|undefined {
-  const off:HandSide=lead==="left"?"right":"left";
+  const off:HandSide=lead==="right"?"left":"right";
   const graph=model.human.spike.graph;
   // Neutral rest is the calibration state, never a previous failed solve.
   const state=poseMap(base);
@@ -950,7 +950,7 @@ function fitWeaponCentric(model:StudioHumanModel,fk:AnatomicalFK,
 export function solveTwoHandIK(model:StudioHumanModel,fk:AnatomicalFK,
   base:readonly JointTarget[],primary:HandSide,
   kind:TwoHandWeapon="longsword"):TwoHandIKResult {
-  const secondary:HandSide=primary==="left"?"right":"left";
+  const secondary:HandSide=primary==="right"?"left":"right";
   const graph=model.human.spike.graph;
   // Calibration must never inherit a previous equipped pose.
   fk.apply([]);
@@ -1070,7 +1070,7 @@ export function solveTwoHandIK(model:StudioHumanModel,fk:AnatomicalFK,
 export function createTwoHandDescriptor(model:StudioHumanModel,
   kind:TwoHandWeapon,primary:HandSide,
   dimensions=twoHandDimensions(model,kind)):TwoHandGripV1 {
-  const secondary:HandSide=primary==="left"?"right":"left";
+  const secondary:HandSide=primary==="right"?"left":"right";
   const graph=model.human.spike.graph;
   const socket=(hand:HandSide,purpose:"primary_grip"|"secondary_grip")=>{
     const palm=scopedJoint(graph,"palm_"+hand,hand);

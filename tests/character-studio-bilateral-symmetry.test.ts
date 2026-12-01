@@ -12,7 +12,7 @@ const mm=(m:number)=>+(m*1000).toFixed(3);
 const deg=(r:number)=>+radToDeg(r).toFixed(3);
 const PARTS=["clavicle","shoulder","elbow","wrist","palm"] as const;
 const DIGITS=["thumb","index","middle","ring","little"] as const;
-type Side="left"|"right";
+type Side="right"|"left";
 type PoseSnapshot={
   joints:ReadonlyMap<string,{p:THREE.Vector3;q:THREE.Quaternion}>;
   bow:THREE.Matrix4;nock:THREE.Vector3;contact:THREE.Vector3;
@@ -127,17 +127,17 @@ describe("C5.4 sagittal source and archery symmetry audit",()=>{
       }
       const landmark:any[]=[];const axes:any[]=[];
       const inv=human.spike.character.root.matrixWorld.clone().invert();
-      for(const role of roleIds("left")){
-        const keyRole=role.replace(/_left$/, "");
-        const other=role.replace(/_left$/, "_right");
-        const l=joint(model,role,"left"),r=joint(model,other,"right");
+      for(const role of roleIds("right")){
+        const keyRole=role.replace(/_right$/, "");
+        const other=role.replace(/_right$/, "_left");
+        const l=joint(model,role,"right"),r=joint(model,other,"left");
         const p=reflect(l.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv));
         const q=r.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv);
         landmark.push({joint:keyRole,mm:mm(p.distanceTo(q))});
         const lj=human.spike.graph.joints.find(j=>j.role===role&&
-          (role.startsWith("finger_")?j.id.includes("arm[left,0]"):true))!;
-        const rj=human.spike.graph.joints.find(j=>j.role===other&&
           (role.startsWith("finger_")?j.id.includes("arm[right,0]"):true))!;
+        const rj=human.spike.graph.joints.find(j=>j.role===other&&
+          (role.startsWith("finger_")?j.id.includes("arm[left,0]"):true))!;
         for(const [motion,freedom] of fk.frames.get(lj.id)!.freedoms){
           const rhs=fk.frames.get(rj.id)?.freedoms.get(motion);
           if(!rhs)continue;
@@ -174,9 +174,9 @@ describe("C5.4 sagittal source and archery symmetry audit",()=>{
       preview.setArcheryState(state);
       preview.setArcheryDraw(draw);
       preview.setGrip("bow-left");
-      const left=capture(model,preview,"left");
+      const left=capture(model,preview,"right");
       preview.setGrip("bow-right");
-      const right=capture(model,preview,"right");
+      const right=capture(model,preview,"left");
       const metrics=compare(left,right);
       console.log("C5.4 BILATERAL BASELINE",JSON.stringify({state,draw,...metrics}));
       expect([left.reachable,right.reachable].every(Boolean)).toBe(true);

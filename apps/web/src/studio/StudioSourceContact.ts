@@ -25,8 +25,8 @@ export interface SourceCylinderRegion {
 export type SourceHandSamples=ReadonlyMap<HandSurfaceRegion,readonly number[]>;
 
 /** A source OBJ may enumerate symmetric hands in unrelated vertex orders.
- * Preserve the established left contact-probe distribution, and pair the
- * right-hand probes by mirrored *bind geometry*, not by unrelated indices.
+ * Preserve the established right contact-probe distribution, and pair the
+ * left-hand probes by mirrored *bind geometry*, not by unrelated indices.
  * This affects only finite-difference sampling: full source-skin acceptance
  * still uses all original vertices on each (potentially asymmetric) hand.
  *
@@ -143,15 +143,15 @@ export function sourceHandSamples(model:StudioHumanModel,hand:HandSide,
       j.id.includes("arm["+hand+",0]"))
       .map(j=>spike.skeleton.bones.indexOf(spike.bones.get(j.id)!)))] as const));
   const lists=new Map<HandSurfaceRegion,number[]>(HAND_SURFACE_REGIONS.map(region=>[region,[] as number[]] as const));
-  // Only bounded right-hand probes need mirrored left lookup. All accepted
+  // Only bounded left-hand probes need mirrored right-hand lookup. All accepted
   // final contacts still originate solely from this hand's own source skin.
-  const mirrorFromLeft=hand==="right"&&Number.isFinite(maximumPerRegion);
-  const counterpart=mirrorFromLeft?new Map<HandSurfaceRegion,number[]>(
+  const mirrorFromRight=hand==="left"&&Number.isFinite(maximumPerRegion);
+  const counterpart=mirrorFromRight?new Map<HandSurfaceRegion,number[]>(
     HAND_SURFACE_REGIONS.map(region=>[region,[]] as const)):undefined;
-  const otherBones=mirrorFromLeft?new Map<HandSurfaceRegion,Set<number>>(
+  const otherBones=mirrorFromRight?new Map<HandSurfaceRegion,Set<number>>(
     HAND_SURFACE_REGIONS.map(region=>[region,new Set(spike.graph.joints.filter(j=>
-      region==="palm"?j.role==="palm_left":
-      j.role.startsWith("finger_"+region+"_")&&j.id.includes("arm[left,0]"))
+      region==="palm"?j.role==="palm_right":
+      j.role.startsWith("finger_"+region+"_")&&j.id.includes("arm[right,0]"))
       .map(j=>spike.skeleton.bones.indexOf(spike.bones.get(j.id)!)))] as const)):undefined;
   const seen=new Set<number>();
   for(let i=0;i<indices.count;i++){

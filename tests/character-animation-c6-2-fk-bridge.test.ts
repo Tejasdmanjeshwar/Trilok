@@ -13,21 +13,21 @@ describe("C6.2 calibrated animation deformation bridge", () => {
       });
       const id = (role:string) => human.graph.joints.find(j=>j.role===role)!.id;
       const root=human.bones.get(id("pelvis"))!;
-      const elbow=human.bones.get(id("elbow_left"))!;
-      const shoulder=human.bones.get(id("shoulder_left"))!;
-      const forearm=human.forearmSkinBones!.get("left")!;
-      const connector=human.shoulderSkinBones!.get("left")!;
+      const elbow=human.bones.get(id("elbow_right"))!;
+      const shoulder=human.bones.get(id("shoulder_right"))!;
+      const forearm=human.forearmSkinBones!.get("right")!;
+      const connector=human.shoulderSkinBones!.get("right")!;
       const originalRoot=root.position.clone();
       const originalConnector=connector.quaternion.clone();
       const angle=(axis:THREE.Vector3,amount:number)=>{
         const q=new THREE.Quaternion().setFromAxisAngle(axis,amount);
         return [q.x,q.y,q.z,q.w] as [number,number,number,number];
       };
-      const elbowAxis=fk.frames.get(id("elbow_left"))!.freedoms.get("rotation")!.axis;
+      const elbowAxis=fk.frames.get(id("elbow_right"))!.freedoms.get("rotation")!.axis;
       fk.applyRestDeltas([
         {jointId:id("pelvis"),translation:[.012,.03,0]},
-        {jointId:id("shoulder_left"),rotation:angle(new THREE.Vector3(0,0,1),.45)},
-        {jointId:id("elbow_left"),rotation:angle(elbowAxis,.7)},
+        {jointId:id("shoulder_right"),rotation:angle(new THREE.Vector3(0,0,1),.45)},
+        {jointId:id("elbow_right"),rotation:angle(elbowAxis,.7)},
       ]);
       expect(root.position.y).toBeCloseTo(originalRoot.y+.03,7);
       expect(shoulder.quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(.2);

@@ -16,8 +16,8 @@ describe("C6.2 exact UAL1 anatomical correspondence",()=>{
     expect(map.length).toBe(49);
     expect(new Set(map.map(m=>m.targetId)).size).toBe(map.length);
     expect(new Set(map.map(m=>m.sourceId)).size).toBe(map.length);
-    for(const side of ["left","right"] as const){
-      const suffix=side==="left"?"r":"l";
+    for(const side of ["right","left"] as const){
+      const suffix=side==="right"?"r":"l";
       for(const digit of ["thumb","index","middle","ring","little"] as const){
         const prefix=digit==="little"?"pinky":digit;
         for(let n=0;n<(digit==="thumb"?2:3);n++){
@@ -31,8 +31,8 @@ describe("C6.2 exact UAL1 anatomical correspondence",()=>{
   it("never maps extension joints with colliding semantic roles",()=>{
     const extended=createAnatomyPreset({archetype:"human",extraArmPairs:1});
     const mapped=mapUAL1StandardJoints(extended,names);
-    expect(mapped.some(m=>m.targetId.includes("arm[left,1]"))).toBe(false);
     expect(mapped.some(m=>m.targetId.includes("arm[right,1]"))).toBe(false);
+    expect(mapped.some(m=>m.targetId.includes("arm[left,1]"))).toBe(false);
   });
   it("fails instead of silently dropping a required finger or duplicating a source",()=>{
     const graph=createAnatomyPreset({archetype:"human"});

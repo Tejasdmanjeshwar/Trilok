@@ -17,9 +17,9 @@ const source=(name:string)=>readFileSync(
   "apps/web/public/anatomy/"+name,"utf8");
 const mapping=JSON.parse(readFileSync(
   "assets/animations/library/locomotion/directional/locomotion-map.json","utf8")) as {
-    phaseBaselines:Record<string,{leftPhase:number;rightPhase:number;sampleCount:number}>;
+    phaseBaselines:Record<string,{rightPhase:number;leftPhase:number;sampleCount:number}>;
     motions:{id:string;gait:string;direction:string;
-      phaseReference:{leftPhase:number;rightPhase:number;sampleCount:number}}[];
+      phaseReference:{rightPhase:number;leftPhase:number;sampleCount:number}}[];
   };
 describe("C6.3 source-measured gait phase diagnostics",()=>{
   it("records left/right lowest calibrated ankle-toe phases across authored cycles",()=>{
@@ -33,7 +33,7 @@ describe("C6.3 source-measured gait phase diagnostics",()=>{
       shoulderSkinBones:human.spike.shoulderSkinBones,
     });
     try{
-      const chains=(["left","right"] as const).map(side=>{
+      const chains=(["right","left"] as const).map(side=>{
         const joint=(role:string)=>{
           const id=human.spike.graph.joints.find(j=>j.role===role+"_"+side)?.id;
           if(!id)throw Error("Missing "+role+" "+side);
@@ -82,8 +82,8 @@ describe("C6.3 source-measured gait phase diagnostics",()=>{
           mapping.motions.find(m=>m.id===record.id)?.phaseReference;
         expect(reference,record.id+" measured phase reference").toBeDefined();
         expect(reference!.sampleCount).toBe(count);
-        expect(reference!.leftPhase).toBeCloseTo(trough[0]!.phase,10);
-        expect(reference!.rightPhase).toBeCloseTo(trough[1]!.phase,10);
+        expect(reference!.rightPhase).toBeCloseTo(trough[0]!.phase,10);
+        expect(reference!.leftPhase).toBeCloseTo(trough[1]!.phase,10);
       }
     }finally{human.dispose();}
   },120_000);

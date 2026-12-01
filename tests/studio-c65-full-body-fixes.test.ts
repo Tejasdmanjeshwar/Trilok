@@ -132,11 +132,11 @@ describe("C6.5 held grip during full-body clips",()=>{
     try{
       const graph=built.human.spike.graph;
       expect(fullBodyGripHands("none")).toEqual([]);
-      expect(fullBodyGripHands("right")).toEqual(["right"]);
-      expect(fullBodyGripHands("sword-shield-right")).toEqual(["left","right"]);
-      const fingers=gripFingerJoints(graph,["right"]);
+      expect(fullBodyGripHands("left")).toEqual(["left"]);
+      expect(fullBodyGripHands("sword-shield-right")).toEqual(["right","left"]);
+      const fingers=gripFingerJoints(graph,["left"]);
       expect(fingers.length).toBeGreaterThanOrEqual(14);
-      expect(fingers.every(id=>id.includes("arm[right,")&&id.includes("finger"))).toBe(true);
+      expect(fingers.every(id=>id.includes("arm[left,")&&id.includes("finger"))).toBe(true);
       const samples=sampleAt(built,"locomotion/traversal/ual1-crouch-idle-loop",0);
       // A stand-in "fitted grip": every upper-body joint bent by a fixed delta.
       const fist=[0.5,0,0,Math.sqrt(.75)] as const;

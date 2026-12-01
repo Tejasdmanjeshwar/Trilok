@@ -6,7 +6,7 @@ import {sourceHandSamples} from "../apps/web/src/studio/StudioSourceContact";
 
 /** Diagnostic baseline: physical MakeHuman source skin, not skeleton pivots. */
 describe("C5.4 arrow-rest source-skin baseline",()=>{
-  it.each(["left","right"] as const)("records actual %s bow-hand shaft clearance",hand=>{
+  it.each(["right","left"] as const)("records actual %s bow-hand shaft clearance",hand=>{
     const {human,model}=make();
     const pose=new StudioPosePreview(model);
     try{

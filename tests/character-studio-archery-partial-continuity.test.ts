@@ -6,7 +6,7 @@ import {measureStringFingerSkin} from "../apps/web/src/studio/StudioArchery";
 import {contactArmFreedoms,supportedContactFreedoms} from
   "../apps/web/src/studio/StudioContactIK";
 describe("Shared compliant contact support (no fixed anatomical DOFs)",()=>{
-  it.each(["left","right"] as const)(
+  it.each(["right","left"] as const)(
     "retains a legal bounded search interval on every %s arm channel",side=>{
       const {human,fk}=make();
       try{
@@ -33,7 +33,7 @@ describe("Shared compliant contact support (no fixed anatomical DOFs)",()=>{
   it("clamps compliant support within asymmetric source limits",()=>{
     const {human,fk}=make();
     try{
-      const source=contactArmFreedoms(human.spike.graph,fk,"left");
+      const source=contactArmFreedoms(human.spike.graph,fk,"right");
       const reference=source.map(f=>({
         jointId:f.jointId,motion:f.motion,radians:f.max,
       }));
@@ -50,7 +50,7 @@ describe("Shared compliant contact support (no fixed anatomical DOFs)",()=>{
  * not inferred from a single 3D elbow number at full draw. These are
  * numerical gates; multi-view owner review is still required. */
 describe("C5.4 partial-draw source-kinematic progression",()=>{
-  it.each(["left","right"] as const)(
+  it.each(["right","left"] as const)(
     "maintains legal source contact and measures the %s overhead trajectory",
     side=>{
       const {human,model}=make();
@@ -109,7 +109,7 @@ describe("C5.4 partial-draw source-kinematic progression",()=>{
           holdingStates.push(support);
           const a=result.stanceAlignment!;
           const gaps=measureStringFingerSkin(model,
-            side==="left"?"right":"left",result);
+            side==="right"?"left":"right",result);
           const index=gaps.find(g=>g.digit==="index")!;
           const middle=gaps.find(g=>g.digit==="middle")!;
           expect(index.nearestGapMeters).toBeLessThan(.008);

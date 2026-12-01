@@ -49,7 +49,7 @@ describe("C3.3 optional pose-space correction and socket/IK calibration",()=>{
             expect(attr!.getComponent(i,k)).toBe(attr!.getComponent(previous,k));
         }
         const fk=pose(human);
-        const joint=human.spike.graph.joints.find(j=>j.role==="shoulder_left")!;
+        const joint=human.spike.graph.joints.find(j=>j.role==="shoulder_right")!;
         const target={jointId:joint.id,motion:"abduction" as const,radians:1.2};
         fk.apply([target]);correction.apply([target]);
         expect(human.mesh.morphTargetInfluences![0]).toBeGreaterThan(.5);
@@ -95,9 +95,9 @@ describe("C3.3 optional pose-space correction and socket/IK calibration",()=>{
             .distanceTo(expected)).toBeLessThan(1e-6);
         }
         const fk=pose(human);
-        const targetJoint=human.spike.graph.joints.find(j=>j.role==="elbow_left")!;
+        const targetJoint=human.spike.graph.joints.find(j=>j.role==="elbow_right")!;
         const grip=human.spike.graph.sockets.find(s=>
-          s.purpose==="primary_grip" && s.id.includes("left"))!;
+          s.purpose==="primary_grip" && s.id.includes("right"))!;
         const initial=alignment.socketWorld(grip.id).clone();
         fk.apply([{jointId:targetJoint.id,motion:"flexion",radians:1}]);
         expect(alignment.socketWorld(grip.id).elements).not.toEqual(initial.elements);

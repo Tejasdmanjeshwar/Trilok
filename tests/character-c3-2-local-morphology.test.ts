@@ -121,10 +121,10 @@ describe("C3.2 opt-in local anatomical deformation",()=>{
         });
         const rest=sample.map(i=>mesh.getVertexPosition(i,new THREE.Vector3()).clone());
         for(const [role,motion,radians] of [
-          ["shoulder_left","abduction",1.2],
-          ["hip_right","flexion",.8],
-          ["elbow_left","flexion",1],
-          ["knee_right","flexion",1],
+          ["shoulder_right","abduction",1.2],
+          ["hip_left","flexion",.8],
+          ["elbow_right","flexion",1],
+          ["knee_left","flexion",1],
         ] as const){
           const id=spike.graph.joints.find(j=>j.role===role)!.id;
           fk.apply([{jointId:id,motion,radians}]);
@@ -149,7 +149,7 @@ describe("C3.2 opt-in local anatomical deformation",()=>{
         forearmSkinBones:human.spike.forearmSkinBones,
         shoulderSkinBones:human.spike.shoulderSkinBones,
       });
-      const joint=human.spike.graph.joints.find(j=>j.role==="elbow_left")!;
+      const joint=human.spike.graph.joints.find(j=>j.role==="elbow_right")!;
       const before=human.mesh.geometry.getAttribute("position").getX(0);
       fk.apply([{jointId:joint.id,motion:"flexion",radians:.35}]);
       expect(()=>applyHumanMorphology(human,createHumanLocalRecipe(extremes[0])))

@@ -64,7 +64,9 @@ export function createAnatomyPreset(options:PresetOptionsV1={}): AnatomicalGraph
   add("head[0]/jaw","jaw",head,[0,-.10,.09]);
   socket(chest,"back","back",[0,.05,-.20]);
   socket(pelvis,"hip","hip",[.18,-.08,-.10]);
-  for(const [side,sign] of [["left",-1],["right",1]] as const) {
+  // Sides are anatomical: the character faces +Z, so its right is -X and its
+  // left is +X. Right is built first to keep the historical joint order.
+  for(const [side,sign] of [["right",-1],["left",1]] as const) {
     const clavicle=add("clavicle["+side+",0]","clavicle_"+side,chest,[sign*.17,.20,0]);
     const shoulder=add("arm["+side+",0]/shoulder","shoulder_"+side,clavicle,[sign*.17,-.04,0],[],[side+"_arm"]);
     const elbow=add("arm["+side+",0]/elbow","elbow_"+side,shoulder,[sign*.18,-.24,0],[],[side+"_arm"]);
@@ -73,7 +75,7 @@ export function createAnatomyPreset(options:PresetOptionsV1={}): AnatomicalGraph
     const palm=add("arm["+side+",0]/palm","palm_"+side,wrist,[0,-.055,.01],[cap],[]);
     socket(palm,"primary_grip","primary",[0,-.04,.04],[cap]);
     socket(palm,"secondary_grip","secondary",[0,-.04,.04],[cap]);
-    if(side==="left") {
+    if(side==="right") {
       socket(palm,"bow_nock","bow_nock",[0,-.03,.13],[cap]);
       socket(palm,"projectile_origin","projectile",[0,-.08,.28],[cap]);
     } else {
@@ -96,7 +98,7 @@ export function createAnatomyPreset(options:PresetOptionsV1={}): AnatomicalGraph
   // The capability is descriptive metadata and does NOT alter combat move legality.
   // Extra arms are not added to the foundation's fixed limb collections.
   for(let index=1;index<=arms;index++) {
-    for(const [side,sign] of [["left",-1],["right",1]] as const) {
+    for(const [side,sign] of [["right",-1],["left",1]] as const) {
       const id="arm["+side+","+index+"]";begin(id,"extra_arm",chest,"humanoid_multi_shoulder_v1");
       const shoulder=add("shoulder","shoulder_"+side,chest,[sign*.33,.12-index*.12,0],[],[side+"_arm"]);
       const elbow=add("elbow","elbow_"+side,shoulder,[sign*.18,-.23,0]);
@@ -107,7 +109,7 @@ export function createAnatomyPreset(options:PresetOptionsV1={}): AnatomicalGraph
     }
   }
   for(let index=1;index<=legs;index++) {
-    for(const [side,sign] of [["left",-1],["right",1]] as const) {
+    for(const [side,sign] of [["right",-1],["left",1]] as const) {
       begin("leg["+side+","+index+"]","extra_leg",pelvis,"multi_leg_v1");
       const hip=add("hip","hip_"+side,pelvis,[sign*(.23+index*.14),-.06,0]);
       const knee=add("knee","knee_"+side,hip,[0,-.40,0]);
@@ -123,7 +125,7 @@ export function createAnatomyPreset(options:PresetOptionsV1={}): AnatomicalGraph
     add("jaw","jaw",extraHead,[0,-.10,.09]);
   }
   if(archetype==="jatayu") {
-    for(const [side,sign] of [["left",-1],["right",1]] as const) {
+    for(const [side,sign] of [["right",-1],["left",1]] as const) {
       begin("wing["+side+",0]","wing",chest,"wing_feathered_v1");
       const scapula=add("scapula","wing_scapula_"+side,chest,[sign*.24,.12,-.10]);
       const humerus=add("humerus","wing_humerus_"+side,scapula,[sign*.25,.08,-.06]);
@@ -140,9 +142,9 @@ export function createAnatomyPreset(options:PresetOptionsV1={}): AnatomicalGraph
     add("tip","tail_tip",middle,[0,.06,-.23],[],["tail"]);
   }
   if(archetype==="rakshasa") {
-    begin("horn[left,0]","head",head,"horn_v1");
-    add("horn","horn",head,[-.16,.12,0],[],["horn"]);
     begin("horn[right,0]","head",head,"horn_v1");
+    add("horn","horn",head,[-.16,.12,0],[],["horn"]);
+    begin("horn[left,0]","head",head,"horn_v1");
     add("horn","horn",head,[.16,.12,0],[],["horn"]);
   }
   const family=archetype==="animal_head"?

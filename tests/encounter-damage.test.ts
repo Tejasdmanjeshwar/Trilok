@@ -69,10 +69,10 @@ describe("v0.4-A.3 regional damage and armor", () => {
   });
 
   it("actual impact region, not intended aim, controls damage and crits", () => {
-    const offHead = fire(actor("enemy"), "head", "right_arm");
+    const offHead = fire(actor("enemy"), "head", "left_arm");
     expect(offHead.outcome.damage).toBe(15);
     expect(offHead.outcome.breakdown.critical).toBe(false);
-    expect(offHead.outcome.breakdown.actualRegionId).toBe("right_arm");
+    expect(offHead.outcome.breakdown.actualRegionId).toBe("left_arm");
     const miss = fire(actor("enemy"), "head", null);
     expect(miss.outcome.damage).toBe(0);
     expect(miss.outcome.breakdown.reasons).toContain("region_miss");

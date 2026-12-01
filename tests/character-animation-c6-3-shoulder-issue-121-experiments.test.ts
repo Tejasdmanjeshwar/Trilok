@@ -107,10 +107,10 @@ describe("C121 controlled shoulder connector diagnostic",()=>{
           const t=Math.min(time,clip.durationSeconds);
           const samples=sampler.sample(t);
           fk.applyRestDeltas(samples);
-          const angles=Object.fromEntries(["left","right"].map(side=>[side,
+          const angles=Object.fromEntries(["right","left"].map(side=>[side,
             new THREE.Quaternion(...(samples.find(p=>p.jointId===joint("shoulder_"+side))?.rotation??
               [0,0,0,1])).angleTo(new THREE.Quaternion())]));
-          const base=Object.fromEntries((["left","right"] as const).map(side=>[
+          const base=Object.fromEntries((["right","left"] as const).map(side=>[
             side,stats(human,ids[side]).map(x=>({face:x.face,ratio:+x.ratio.toFixed(4),
               dot:+x.normalDot.toFixed(4),centroid:x.centroid.map(v=>+v.toFixed(3))}))]));
           console.log("TRILOK_C121_CLIP "+JSON.stringify({name,time:t,angles,base}));
@@ -119,13 +119,13 @@ describe("C121 controlled shoulder connector diagnostic",()=>{
       // Reconstruct the helper's original calibrated pivot for every tested
       // blend; unlike a fixed translation, this uses the exact shared pivot.
       fk.applyRestDeltas([]);
-      const anchors=Object.fromEntries((["left","right"] as const).map(side=>{
+      const anchors=Object.fromEntries((["right","left"] as const).map(side=>{
         const connector=human.spike.shoulderSkinBones!.get(side)!;
         const shoulder=human.spike.bones.get(joint("shoulder_"+side))!;
         return [side,{rest:connector.quaternion.clone(),
           connectorRestPosition:connector.position.clone(),
           shoulderRestPosition:shoulder.position.clone()}];
-      })) as Record<"left"|"right",{
+      })) as Record<"right"|"left",{
         rest:THREE.Quaternion;connectorRestPosition:THREE.Vector3;
         shoulderRestPosition:THREE.Vector3;
       }>;
@@ -134,7 +134,7 @@ describe("C121 controlled shoulder connector diagnostic",()=>{
       for(const time of [.48,.50,.51,.52,.54]){
         fk.applyRestDeltas(sampler.sample(time));
         for(const blend of [0,.25,.5,.75,1]){
-          for(const side of ["left","right"] as const){
+          for(const side of ["right","left"] as const){
             const connector=human.spike.shoulderSkinBones!.get(side)!;
             const shoulder=human.spike.bones.get(joint("shoulder_"+side))!;
             const rest=anchors[side];
@@ -196,9 +196,9 @@ describe("C121 controlled shoulder connector diagnostic",()=>{
         let mapped=role?roles.get(role):undefined;
         const connector=/^shoulder01\.(L|R)$/.exec(name);
         if(connector){
-          const side=connector[1]==="L"?"right":"left";
+          const side=connector[1]==="L"?"left":"right";
           mapped=human.spike.skeleton.bones.indexOf(
-            human.spike.shoulderSkinBones!.get(side as "left"|"right")!);
+            human.spike.shoulderSkinBones!.get(side as "right"|"left")!);
         }
         if(!entries.some(([id])=>targetSourceIds.has(id)))continue;
         if(mapped===undefined)throw new Error("Unmapped original source skin "+name);
@@ -282,11 +282,11 @@ describe("C121 controlled shoulder connector diagnostic",()=>{
       // optimization experiment. Never modify production animation clips.
       console.log("TRILOK_C121_ROLE_INDEX "+JSON.stringify({
         roles:human.spike.graph.joints.map((j,i)=>[j.role,i]),
-        shoulderHelpers:(["left","right"] as const).map(side=>[
+        shoulderHelpers:(["right","left"] as const).map(side=>[
           side,human.spike.skeleton.bones.indexOf(
             human.spike.shoulderSkinBones!.get(side)!)
         ]),
-        forearmHelpers:(["left","right"] as const).map(side=>[
+        forearmHelpers:(["right","left"] as const).map(side=>[
           side,human.spike.skeleton.bones.indexOf(
             human.spike.forearmSkinBones!.get(side)!)
         ]),

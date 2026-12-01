@@ -53,12 +53,12 @@ function sourceBoneMirror(human:ReturnType<typeof make>["human"]){
   const result=new Map<number,number>();
   for(const j of graph.joints){
     let counterpart:string|undefined;
-    if(j.role.endsWith("_left"))counterpart=j.role.slice(0,-5)+"_right";
-    else if(j.role.startsWith("finger_")&&j.id.includes("arm[left,0]"))
+    if(j.role.endsWith("_right"))counterpart=j.role.slice(0,-6)+"_left";
+    else if(j.role.startsWith("finger_")&&j.id.includes("arm[right,0]"))
       counterpart=j.role;
     if(!counterpart)continue;
     const right=graph.joints.find(k=>k.role===counterpart&&
-      (j.role.startsWith("finger_")?k.id.includes("arm[right,0]"):true));
+      (j.role.startsWith("finger_")?k.id.includes("arm[left,0]"):true));
     if(!right)continue;
     const l=skeleton.bones.indexOf(bones.get(j.id)!);
     const r=skeleton.bones.indexOf(bones.get(right.id)!);
@@ -68,8 +68,8 @@ function sourceBoneMirror(human:ReturnType<typeof make>["human"]){
   for(const helpers of [human.spike.forearmSkinBones,
     human.spike.shoulderSkinBones]){
     if(!helpers)continue;
-    const a=skeleton.bones.indexOf(helpers.get("left")!);
-    const b=skeleton.bones.indexOf(helpers.get("right")!);
+    const a=skeleton.bones.indexOf(helpers.get("right")!);
+    const b=skeleton.bones.indexOf(helpers.get("left")!);
     if(a<0||b<0)throw new Error("Missing paired source skin connector");
     result.set(a,b);result.set(b,a);
   }
@@ -90,7 +90,7 @@ describe("C5.4 MakeHuman mirrored rest skin and deformation certification",()=>{
       const {mesh,spike}=human,indices=mesh.geometry.getAttribute("skinIndex");
       const weights=mesh.geometry.getAttribute("skinWeight");
       const boneMirror=sourceBoneMirror(human);
-      const regionSamples=sourceHandSamples(model,"left");
+      const regionSamples=sourceHandSamples(model,"right");
       const handIds=new Set([...regionSamples.values()].flat()
         .map(i=>human.template.sourceVertexIds[i]!));
       const weightErrors:number[]=[],handWeightErrors:number[]=[];
@@ -122,7 +122,7 @@ describe("C5.4 MakeHuman mirrored rest skin and deformation certification",()=>{
         ["finger_middle_0","flexion",.78],
       ];
       const commands:JointTarget[]=[];
-      for(const side of ["left","right"] as const)for(const [role,motion,angle] of config){
+      for(const side of ["right","left"] as const)for(const [role,motion,angle] of config){
         const full=role.startsWith("finger_")?role:role+"_"+side;
         const joint=spike.graph.joints.find(j=>j.role===full&&
           (role.startsWith("finger_")?j.id.includes("arm["+side+",0]"):true));

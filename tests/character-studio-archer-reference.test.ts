@@ -53,8 +53,8 @@ describe("C5.4 original MakeHuman archer source rotation retargeting",()=>{
       const {human,fk}=make();
       try{
         const graph=human.spike.graph;
-        const left=retargetSourceArcherPose(graph,fk,"left",kind,"square",true);
-        const right=retargetSourceArcherPose(graph,fk,"right",kind,"square",true);
+        const left=retargetSourceArcherPose(graph,fk,"right",kind,"square",true);
+        const right=retargetSourceArcherPose(graph,fk,"left",kind,"square",true);
         const paired=new Map(right.commands.map(c=>{
           const joint=graph.joints.find(j=>j.id===c.jointId)!;
           return [joint.role+"/"+c.motion,c.radians];
@@ -62,9 +62,9 @@ describe("C5.4 original MakeHuman archer source rotation retargeting",()=>{
         const reports=left.commands.map(c=>{
           const joint=graph.joints.find(j=>j.id===c.jointId)!;
           const role=joint.role;
-          const other=role.replace("_left","_right");
+          const other=role.replace("_right","_left");
           const matching=graph.joints.find(j=>j.role===other&&
-            (role.startsWith("finger_")?j.id.includes("arm[right,0]"):true));
+            (role.startsWith("finger_")?j.id.includes("arm[left,0]"):true));
           const a=human.spike.bones.get(joint.id)!;
           const b=matching&&human.spike.bones.get(matching.id);
           const fa=fk.frames.get(joint.id)!.freedoms.get(c.motion)!;
@@ -90,7 +90,7 @@ describe("C5.4 original MakeHuman archer source rotation retargeting",()=>{
           .toBeLessThan(.05);
       }finally{human.dispose();}
     },120_000);
-  it.each(["left","right"] as const)(
+  it.each(["right","left"] as const)(
     "produces deterministic legal hand and arm targets on %s",side=>{
       const {human,fk}=make();
       try{
@@ -115,7 +115,7 @@ describe("C5.4 original MakeHuman archer source rotation retargeting",()=>{
           expect(first.diagnostics.every(d=>Number.isFinite(d.remainingQuaternionRadians)
             &&d.remainingQuaternionRadians>=0)).toBe(true);
           expect(first.diagnostics.every(d=>d.reflected===
-            (side==="left"?kind==="bow-holding":kind==="string-drawing")))
+            (side==="right"?kind==="bow-holding":kind==="string-drawing")))
             .toBe(true);
           fk.apply(first.commands);
           fk.apply([]);

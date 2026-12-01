@@ -4,7 +4,7 @@ import type { RetargetJointMappingV1 } from "@trilok/character-core";
 /**
  * Explicit UAL1 Standard source-family adapter. Not retargeting mathematics.
  * The upstream Standard rig's suffixes describe its *own* geometry; measured
- * C1 MakeHuman left (-X) corresponds to UAL1 _r. Never infer this from a
+ * C1 MakeHuman right (-X) corresponds to UAL1 _r. Never infer this from a
  * bare role, because C1 finger roles do not encode their anatomical side.
  */
 export function mapUAL1StandardJoints(graph: AnatomicalGraphV1,
@@ -21,8 +21,8 @@ export function mapUAL1StandardJoints(graph: AnatomicalGraphV1,
     ["wrist","hand"],["hip","thigh"],["knee","calf"],
     ["ankle","foot"],["toe","ball"],
   ];
-  for(const side of ["left","right"] as const) {
-    const suffix=side==="left"?"r":"l";
+  for(const side of ["right","left"] as const) {
+    const suffix=side==="right"?"r":"l";
     for(const [target,src] of primary)
       map.set(target+"_"+side,src+"_"+suffix);
     for(const digit of ["thumb","index","middle","ring","little"] as const){

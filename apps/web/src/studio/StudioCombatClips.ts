@@ -16,9 +16,20 @@ export const COMBAT_HOLD_PRESETS=Object.freeze([
   ["melee-weapon-hold-polearm",animationLabel("melee-weapon-hold-polearm"),"staff-right"],
   ["melee-shoulder-carry-01",animationLabel("melee-shoulder-carry-01"),"right"],
   ["melee-shoulder-carry-02",animationLabel("melee-shoulder-carry-02"),"right"],
-  ["archer-bow-idle-01",animationLabel("archer-bow-idle-01"),"bow-right"],
-  ["archer-bow-idle-02",animationLabel("archer-bow-idle-02"),"bow-right"],
-  ["archer-bow-shot-hold",animationLabel("archer-bow-shot-hold"),"bow-right"],
+  ["melee-combat-idle-1h-mirrored",animationLabel("melee-combat-idle-1h-mirrored"),"left"],
+  ["melee-sword-shield-ready-mirrored",animationLabel("melee-sword-shield-ready-mirrored"),"sword-shield-left"],
+  ["melee-combat-idle-2h-mirrored",animationLabel("melee-combat-idle-2h-mirrored"),"longsword-left"],
+  ["melee-combat-idle-polearm-mirrored",animationLabel("melee-combat-idle-polearm-mirrored"),"staff-left"],
+  ["melee-weapon-hold-2h-mirrored",animationLabel("melee-weapon-hold-2h-mirrored"),"longsword-left"],
+  ["melee-weapon-hold-polearm-mirrored",animationLabel("melee-weapon-hold-polearm-mirrored"),"staff-left"],
+  ["melee-shoulder-carry-01-mirrored",animationLabel("melee-shoulder-carry-01-mirrored"),"left"],
+  ["melee-shoulder-carry-02-mirrored",animationLabel("melee-shoulder-carry-02-mirrored"),"left"],
+  ["archer-bow-idle-01",animationLabel("archer-bow-idle-01"),"bow-left"],
+  ["archer-bow-idle-02",animationLabel("archer-bow-idle-02"),"bow-left"],
+  ["archer-bow-shot-hold",animationLabel("archer-bow-shot-hold"),"bow-left"],
+  ["archer-bow-idle-01-mirrored",animationLabel("archer-bow-idle-01-mirrored"),"bow-right"],
+  ["archer-bow-idle-02-mirrored",animationLabel("archer-bow-idle-02-mirrored"),"bow-right"],
+  ["archer-bow-shot-hold-mirrored",animationLabel("archer-bow-shot-hold-mirrored"),"bow-right"],
   ["spellcasting-enter",animationLabel("spellcasting-enter"),"none"],
   ["spellcasting-idle",animationLabel("spellcasting-idle"),"none"],
   ["spellcasting-exit",animationLabel("spellcasting-exit"),"none"],
@@ -32,17 +43,28 @@ export const COMBAT_HOLD_PRESETS=Object.freeze([
   ["throwing-weapon-hold",animationLabel("throwing-weapon-hold"),"none"],
   ["throwing-boomerang-hold",animationLabel("throwing-boomerang-hold"),"none"],
   ["throwing-ball-hold",animationLabel("throwing-ball-hold"),"none"],
+  ["throwing-spear-hold-mirrored",animationLabel("throwing-spear-hold-mirrored"),"none"],
+  ["throwing-weapon-hold-mirrored",animationLabel("throwing-weapon-hold-mirrored"),"none"],
+  ["throwing-boomerang-hold-mirrored",animationLabel("throwing-boomerang-hold-mirrored"),"none"],
+  ["throwing-ball-hold-mirrored",animationLabel("throwing-ball-hold-mirrored"),"none"],
 ] as const);
 
-/** Default source-authored holding choices. A left-hand clip is never silently
- * mirrored from a right-handed Kevin source: use the explicit C5 fallback
- * until that handedness has its own validated calibration. */
+/** Default authored holding choices. The source's own hand plays the original
+ * clip; the other hand plays its baked mirror (model-space reflection on this
+ * body, see animation-mirror.ts). The procedural weapon-ready pose remains a
+ * separate alternative with its own left and right. */
 export const COMBAT_DEFAULT_EQUIPMENT_CLIPS:Readonly<Record<string,string>>=Object.freeze({
   right:"melee-combat-idle-1h",
   "sword-shield-right":"melee-sword-shield-ready",
   "longsword-right":"melee-combat-idle-2h",
   "staff-right":"melee-combat-idle-polearm",
-  "bow-right":"archer-bow-idle-01",
+  // Kevin's archer holds the bow in the anatomical left hand (measured grip).
+  "bow-left":"archer-bow-idle-01",
+  left:"melee-combat-idle-1h-mirrored",
+  "sword-shield-left":"melee-sword-shield-ready-mirrored",
+  "longsword-left":"melee-combat-idle-2h-mirrored",
+  "staff-left":"melee-combat-idle-polearm-mirrored",
+  "bow-right":"archer-bow-idle-01-mirrored",
 });
 /** The C5 bow frame (socket offset, string and arrow) must match the stage of
  * the authored bow clip. Leaving the C5 bow at "rest" while Kevin raises the
@@ -52,6 +74,9 @@ export const COMBAT_ARCHERY_STATE:Readonly<Record<string,"rest"|"aim">>=Object.f
   "archer-bow-idle-01":"rest",
   "archer-bow-idle-02":"rest",
   "archer-bow-shot-hold":"aim",
+  "archer-bow-idle-01-mirrored":"rest",
+  "archer-bow-idle-02-mirrored":"rest",
+  "archer-bow-shot-hold-mirrored":"aim",
 });
 export function preferredCombatHoldPreset(equipment:string):
   (typeof COMBAT_HOLD_PRESETS)[number]|undefined {
@@ -67,6 +92,7 @@ const gameClip=(id:string):AnimationClipV1|undefined=>
  * This is not an additional Kevin motion or a duplicated baked resource. */
 export const COMBAT_PRESET_SOURCE:Readonly<Record<string,string>>=Object.freeze({
   "melee-sword-shield-ready":"melee-combat-idle-1h",
+  "melee-sword-shield-ready-mirrored":"melee-combat-idle-1h-mirrored",
 });
 export const resolveCombatPresetClip=(presetId:string):string=>{
   const id=assetIdFor(presetId);
@@ -102,7 +128,7 @@ function validatedCombatClip(clip:AnimationClipV1,graph:AnatomicalGraphV1):
   validateVisualRootTranslation(clip);
   return clip;
 }
-/** All 23 gameplay-authored Kevin clips are included at build time.
+/** All 23 gameplay-authored Kevin clips and their 14 baked mirrors are included at build time.
  * Equipment presets select these clips without external files or loading. */
 export const availableCombatHoldPresets=Object.freeze(
   COMBAT_HOLD_PRESETS.filter(([id])=>!!gameClip(resolveCombatPresetClip(id))));

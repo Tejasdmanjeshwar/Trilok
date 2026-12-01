@@ -10,7 +10,7 @@ export const PROP_ATTACHMENT_PROFILE_SCHEMA_VERSION = 1 as const;
 export interface PropAttachmentFrameV1 {
   readonly id: string;
   readonly sourceBoneId: string;
-  readonly targetCanonicalSide: "left" | "right";
+  readonly targetCanonicalSide: "right" | "left";
   /** Physical side in the rendered +Z-forward character view; distinct from the current graph label. */
   readonly physicalSide: "left" | "right";
   /** Canonical C1 joint that owns the held prop transform (normally the wrist). */
@@ -53,7 +53,7 @@ export interface HeldPropAttachmentSampleV1 {
   readonly positionMeters: Vec3;
   readonly rotation: Quat;
   readonly sourceBoneId: string;
-  readonly targetCanonicalSide: "left" | "right";
+  readonly targetCanonicalSide: "right" | "left";
   readonly physicalSide: "left" | "right";
   readonly releaseAtSeconds: number;
 }
@@ -108,8 +108,8 @@ export function validatePropAttachmentProfile(
       validId(frame.id) && !frames.has(frame.id) &&
       typeof frame.sourceBoneId === "string" &&
       /^B-handProp\.[LR]$/.test(frame.sourceBoneId) &&
-      (frame.targetCanonicalSide === "left" || frame.targetCanonicalSide === "right") &&
-      (frame.physicalSide === "left" || frame.physicalSide === "right") &&
+      (frame.targetCanonicalSide === "right" || frame.targetCanonicalSide === "left") &&
+      (frame.physicalSide === "right" || frame.physicalSide === "left") &&
       typeof frame.parentJointId === "string" &&
       joints.get(frame.parentJointId)?.exported === true,
       "frame identity/parent");

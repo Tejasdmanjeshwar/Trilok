@@ -891,7 +891,7 @@ function presentConfirmedHit(
   const region=breakdown.actualRegionId;
   target.play(breakdown.critical?"hit_heavy":
     region==="head"?"hit_head":
-    region==="left_arm"||region==="right_arm"?"hit_arm":"hit");
+    region==="right_arm"||region==="left_arm"?"hit_arm":"hit");
   const move=session.catalog.attacks[breakdown.moveId];
   const feel=move?.delivery==="melee_contact" ? presentationForAttack(move).feel : null;
   if(feel){

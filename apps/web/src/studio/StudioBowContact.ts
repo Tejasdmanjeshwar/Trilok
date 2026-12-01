@@ -180,7 +180,7 @@ export function fitBowHandContact(model:StudioHumanModel,fk:AnatomicalFK,
     const offsetFit=fitCanonicalIK(offsets,
       [{min:-bounds,max:bounds},{min:-length*.30,max:length*.30},
         {min:-bounds,max:bounds}],
-      side==="right"?[-1,1,1]:[1,1,1],
+      side==="left"?[-1,1,1]:[1,1,1],
       values=>fitness(angles,values),20);
     offsets.splice(0,3,...offsetFit.values);iterations+=offsetFit.iterations;
     record();

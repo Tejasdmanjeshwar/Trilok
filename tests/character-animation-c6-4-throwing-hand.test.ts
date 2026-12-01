@@ -120,7 +120,7 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
       // Source-side .R is not a C1 runtime side: the checked-in throwing
       // retarget profile maps B-hand.R to the C1 left wrist chain.
       expect(getThrowingContactHands(assignment)).toEqual(
-        entry.assignment.kind === "neutral" ? [] : ["left"]);
+        entry.assignment.kind === "neutral" ? [] : ["right"]);
       expect(entry.sourceToCanonicalAngularResidualMaxDeg).toBeLessThan(.001);
     }
   });
@@ -204,12 +204,12 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
   it("confirms the authored retarget profile maps source-right arm to C1 left",()=>{
     const target=(sourceId:string)=>retargetProfile.calibrations
       .find(c=>c.sourceId===sourceId)?.targetId;
-    expect(target("B-shoulder.R")).toContain("clavicle[left,0]");
-    expect(target("B-upperArm.R")).toContain("arm[left,0]/shoulder");
-    expect(target("B-forearm.R")).toContain("arm[left,0]/elbow");
-    expect(target("B-hand.R")).toContain("arm[left,0]/wrist");
-    expect(target("B-shoulder.L")).toContain("clavicle[right,0]");
-    expect(target("B-hand.L")).toContain("arm[right,0]/wrist");
+    expect(target("B-shoulder.R")).toContain("clavicle[right,0]");
+    expect(target("B-upperArm.R")).toContain("arm[right,0]/shoulder");
+    expect(target("B-forearm.R")).toContain("arm[right,0]/elbow");
+    expect(target("B-hand.R")).toContain("arm[right,0]/wrist");
+    expect(target("B-shoulder.L")).toContain("clavicle[left,0]");
+    expect(target("B-hand.L")).toContain("arm[left,0]/wrist");
   });
   it("maps four source-right holds to the retargeted C1 left hand and one neutral idle",()=>{
     const holds=["throwing-spear-hold","throwing-weapon-hold",
@@ -218,8 +218,8 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
       const assignment=getThrowingHandAssignment(id);
       expect(assignment.kind).toBe("single");
       expect(assignment.holdingHands).toEqual(["right"]);
-      expect(getThrowingPrimaryHand(assignment)).toBe("left");
-      expect(getThrowingContactHands(assignment)).toEqual(["left"]);
+      expect(getThrowingPrimaryHand(assignment)).toBe("right");
+      expect(getThrowingContactHands(assignment)).toEqual(["right"]);
     }
     const idle=getThrowingHandAssignment("throwing-combat-idle");
     expect(idle.kind).toBe("neutral");
@@ -231,15 +231,15 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
   it("represents bilateral contact explicitly without collapsing it to one hand",()=>{
     const bilateral={kind:"two-handed",holdingHands:["left","right"],
       primaryHand:"right",throwingHand:"right",
-      runtimeHoldingHands:["right","left"],runtimePrimaryHand:"left",
-      runtimeThrowingHand:"left"} as const;
+      runtimeHoldingHands:["left","right"],runtimePrimaryHand:"right",
+      runtimeThrowingHand:"right"} as const;
     // Preserve source primary-hand ordering after side conversion.
-    expect(getThrowingContactHands(bilateral)).toEqual(["right","left"]);
-    expect(getThrowingPrimaryHand(bilateral)).toBe("left");
+    expect(getThrowingContactHands(bilateral)).toEqual(["left","right"]);
+    expect(getThrowingPrimaryHand(bilateral)).toBe("right");
   });
   it("keeps every Kevin throwing hand joint inside the authoritative authored upper-body mask",()=>{
     const upper=canonicalBodyMask(graph,"upper-body");
-    for(const role of ["wrist_left","wrist_right","palm_left","palm_right","neck","head"]){
+    for(const role of ["wrist_right","wrist_left","palm_right","palm_left","neck","head"]){
       const id=graph.joints.find(j=>j.role===role)?.id;
       expect(id,role).toBeTruthy();
       expect(upper,role).toContain(id);

@@ -14,9 +14,9 @@ export interface SkinningSpike {
   readonly skeleton: THREE.Skeleton;
   readonly bones: ReadonlyMap<string, THREE.Bone>;
   /** Optional render-only proximal forearm references; never C1 semantic joints. */
-  readonly forearmSkinBones?: ReadonlyMap<"left" | "right", THREE.Bone>;
+  readonly forearmSkinBones?: ReadonlyMap<"right" | "left", THREE.Bone>;
   /** CC0 shoulder01 presentation-only connector bones (not semantic joints). */
-  readonly shoulderSkinBones?: ReadonlyMap<"left" | "right", THREE.Bone>;
+  readonly shoulderSkinBones?: ReadonlyMap<"right" | "left", THREE.Bone>;
   readonly vertexCount: number;
   readonly triangleCount: number;
   dispose(): void;
@@ -58,9 +58,9 @@ export function createSkinningSpike(options:SpikeOptions={}):SkinningSpike {
   // segments. Keep the proximal skin free of axial twist while the original
   // C1 elbow and wrist retain their full, unchanged articulation.
   // Each helper is a sibling of its elbow, not a C1 joint or wrist parent.
-  const forearmSkinBones = new Map<"left" | "right", THREE.Bone>();
+  const forearmSkinBones = new Map<"right" | "left", THREE.Bone>();
   if(options.forearmSkinning){
-    for(const side of ["left","right"] as const){
+    for(const side of ["right","left"] as const){
       const elbowJoint=graph.joints.find(j=>j.role==="elbow_"+side);
       const elbow=elbowJoint?bones.get(elbowJoint.id):undefined;
       if(!elbow?.parent)throw new Error("Missing C1 forearm skin anchor");
@@ -77,9 +77,9 @@ export function createSkinningSpike(options:SpikeOptions={}):SkinningSpike {
   // upperarm01; skinning it directly to the clavicle pins the axilla during
   // elevation. This helper is a sibling of the semantic shoulder, and is
   // NEVER a parent of any semantic joint.
-  const shoulderSkinBones=new Map<"left"|"right",THREE.Bone>();
+  const shoulderSkinBones=new Map<"right"|"left",THREE.Bone>();
   if(options.shoulderSkinning){
-    for(const side of ["left","right"] as const){
+    for(const side of ["right","left"] as const){
       const shoulderJoint=graph.joints.find(j=>j.role==="shoulder_"+side);
       const shoulder=shoulderJoint?bones.get(shoulderJoint.id):undefined;
       if(!shoulder?.parent)throw new Error("Missing C1 shoulder skin anchor");
@@ -208,7 +208,7 @@ export function validateSkinningSpike(spike:SkinningSpike):void {
     (forearmExtra!==0&&forearmExtra!==2)||
     (shoulderExtra!==0&&shoulderExtra!==2))
     throw new Error("Skeleton joint mismatch");
-  for(const [offset,side] of (["left","right"] as const).entries()){
+  for(const [offset,side] of (["right","left"] as const).entries()){
     const helper=spike.forearmSkinBones?.get(side);
     if(!helper)continue;
     const joint=spike.graph.joints.find(j=>j.role==="elbow_"+side);
@@ -217,7 +217,7 @@ export function validateSkinningSpike(spike:SkinningSpike):void {
       spike.skeleton.bones[spike.graph.joints.length+offset]!==helper)
       throw new Error("Invalid proximal forearm skin anchor");
   }
-  for(const [offset,side] of (["left","right"] as const).entries()){
+  for(const [offset,side] of (["right","left"] as const).entries()){
     const helper=spike.shoulderSkinBones?.get(side);
     if(!helper)continue;
     const joint=spike.graph.joints.find(j=>j.role==="shoulder_"+side);

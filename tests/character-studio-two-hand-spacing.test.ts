@@ -13,7 +13,7 @@ describe("C5.2 two-hand source-anatomical reach",()=>{
     for(const weights of samples){
       const {human,model,fk}=make(weights);
       try{
-        for(const primary of ["left","right"] as const){
+        for(const primary of ["right","left"] as const){
           const result=solveTwoHandIK(model,fk,[],primary);
           console.log("C5.2-MORPH",JSON.stringify({weights,primary,
             reachable:result.reachable,primaryError:result.primaryErrorMeters,

@@ -44,7 +44,8 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(existsSync(dir)).toBe(true);
     const expected=catalog.packs.flatMap(p=>p.selectedMaleClips.filter(
       c=>c.stage==="C6.4").map(c=>c.id)).sort();
-    const actual=readdirSync(dir).filter(f=>f.endsWith(".clip.json"))
+    // Baked opposite-hand mirrors are checked in tests/animation-mirror.test.ts.
+    const actual=readdirSync(dir).filter(f=>f.endsWith(".clip.json")&&!f.endsWith("-mirrored.clip.json"))
       .map(f=>f.slice(0,-".clip.json".length)).sort();
     expect(actual).toEqual(expected);
     const manifest=JSON.parse(readFileSync(dir+"/manifest.json","utf8"));
@@ -100,7 +101,9 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     expect(source).toContain('"sword-shield-right":"melee-sword-shield-ready"');
     expect(source).toContain('"melee-sword-shield-ready":"melee-combat-idle-1h"');
     expect(source).not.toMatch(/"longsword-left"\s*:\s*"melee-combat-idle-2h"/);
-    expect(source).not.toMatch(/"bow-left"\s*:\s*"archer-bow-idle-01"/);
+    // Kevin's archer is right-handed: the bow is in the anatomical left hand.
+    expect(source).toContain('"bow-left":"archer-bow-idle-01"');
+    expect(source).not.toMatch(/"bow-right"\s*:\s*"archer-bow-idle-01"/);
   });
   it("keeps authored clip transitions canonical and avoids overwriting motion source",()=>{
     const viewport=readFileSync("apps/web/src/studio/StudioViewport.ts","utf8");

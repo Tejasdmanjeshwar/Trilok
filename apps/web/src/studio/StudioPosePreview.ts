@@ -71,7 +71,7 @@ export class StudioPosePreview {
   }
   get twoHandResult():TwoHandIKResult|undefined{return this.result;}
   setGrip(hand:EquipmentChoice):void{
-    const canonicalHand=hand==="throwing-right"?"left":hand;
+    const canonicalHand=hand==="throwing-right"?"right":hand;
     if(canonicalHand!==this.grip){
       this.archeryGuide=undefined;
       this.archeryEndpointsAttempted=undefined;
@@ -137,7 +137,8 @@ export class StudioPosePreview {
       controls.push({jointId:joint.id,motion,
         radians:Math.max(freedom.min,Math.min(freedom.max,angle))});
     };
-    const mirrored=(side:"left"|"right")=>side==="right"?1:-1;
+    // Canonical left is +X (C1 faces +Z); the sign mirrors physical X.
+    const mirrored=(side:"left"|"right")=>side==="left"?1:-1;
     const both=kind==="cast-two";
     const throwing=kind.startsWith("throw-");
     for(const side of ["left","right"] as const){

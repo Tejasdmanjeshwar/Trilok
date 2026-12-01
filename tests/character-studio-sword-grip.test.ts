@@ -23,7 +23,7 @@ function realHand(){
   return {human,rig,model:{human} as StudioHumanModel};
 }
 describe("single-hand sword contracts",()=>{
-  it.each(["left","right"] as const)("resolves %s hand source-calibrated finger joints",hand=>{
+  it.each(["right","left"] as const)("resolves %s hand source-calibrated finger joints",hand=>{
     const rig=createSkinningSpike();
     const commands=swordGripTargets(rig.graph,hand);
     expect(commands).toHaveLength(15);
@@ -39,7 +39,7 @@ describe("single-hand sword contracts",()=>{
     }
     rig.dispose();
   });
-  it.each(["left","right"] as const)("keeps %s sword on live semantic socket during FK and root movement",hand=>{
+  it.each(["right","left"] as const)("keeps %s sword on live semantic socket during FK and root movement",hand=>{
     const {human,rig,model}=realHand();
     const fk=new AnatomicalFK(rig.graph,rig.bones,{
       jawTipWorldRest:human.jawTipWorldRest,
@@ -83,7 +83,7 @@ describe("single-hand sword contracts",()=>{
     expect(weapon.object.parent).toBeNull();
     human.dispose();
   });
-  it.each(["left","right"] as const)("measures %s source-skinned finger contact against the actual handle",hand=>{
+  it.each(["right","left"] as const)("measures %s source-skinned finger contact against the actual handle",hand=>{
     const {human,rig,model}=realHand();
     try{
       const fk=new AnatomicalFK(rig.graph,rig.bones,{
@@ -137,14 +137,14 @@ describe("single-hand sword contracts",()=>{
   },60_000);
   it("rejects invalid socket ownership and unsafe handle dimensions",()=>{
     const rig=createSkinningSpike();
-    const hand="right" as const;
+    const hand="left" as const;
     const socket=rig.graph.sockets.find(s=>s.purpose==="primary_grip"&&
-      s.id.includes("arm[right,0]"))!;
+      s.id.includes("arm[left,0]"))!;
     const valid={schemaVersion:1 as const,id:"sword/right",weaponKind:"sword" as const,
       hand,socketId:socket.id,handleRadiusMeters:.012,handleLengthMeters:.11};
     expect(()=>validateWeaponGrip(valid,rig.graph)).not.toThrow();
     expect(()=>validateWeaponGrip({...valid,handleRadiusMeters:Infinity},rig.graph)).toThrow();
-    expect(()=>validateWeaponGrip({...valid,hand:"left"},rig.graph)).toThrow();
+    expect(()=>validateWeaponGrip({...valid,hand:"right"},rig.graph)).toThrow();
     rig.dispose();
   });
 });

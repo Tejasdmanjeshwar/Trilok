@@ -36,7 +36,7 @@ function bone(model:StudioHumanModel,role:string):THREE.Bone{
   return model.human.spike.bones.get(j.id)!;
 }
 describe("C5.2 two-hand source-anatomical reach",()=>{
-  it.each(["right","left"] as const)("solves mirrored %s lead deterministically",primary=>{
+  it.each(["left","right"] as const)("solves mirrored %s lead deterministically",primary=>{
     const {human,model,fk}=fixture();
     try{
       const root=human.spike.character.root;
@@ -81,7 +81,7 @@ describe("C5.2 two-hand source-anatomical reach",()=>{
             0,offset,0).applyMatrix4(preview.object.matrix);
           const lead=twoHandSolvedContactWorld(model,primary,solved);
           const follower=twoHandSolvedContactWorld(model,
-            primary==="left"?"right":"left",solved);
+            primary==="right"?"left":"right",solved);
           expect(contact(solved.dimensions.primaryGripY).distanceTo(lead)).toBeLessThan(.006);
           expect(contact(solved.dimensions.secondaryGripY).distanceTo(follower))
             .toBeLessThan(.025);
@@ -97,7 +97,7 @@ describe("C5.2 two-hand source-anatomical reach",()=>{
       }
     }finally{human.dispose();}
   },120_000);
-  it.each(["right","left"] as const)(
+  it.each(["left","right"] as const)(
     "holds %s primary across every Studio pose with deterministic rest recovery",primary=>{
       const {human,model}=fixture();
       const preview=new StudioPosePreview(model);
@@ -131,8 +131,8 @@ describe("C5.2 two-hand source-anatomical reach",()=>{
       }finally{preview.dispose();human.dispose();}
     },120_000);
   it.each([
-    ["longsword","left"],["longsword","right"],
-    ["staff","left"],["staff","right"],
+    ["longsword","right"],["longsword","left"],
+    ["staff","right"],["staff","left"],
   ] as const)("equips %s on %s lead in every supported Studio pose",(kind,lead)=>{
     const {human,model}=fixture();
     const pose=new StudioPosePreview(model);
@@ -158,7 +158,7 @@ describe("C5.2 two-hand source-anatomical reach",()=>{
       expect(failures,kind+"/"+lead+" missing Studio poses").toEqual([]);
     }finally{pose.dispose();human.dispose();}
   },120_000);
-  it.each(["right","left"] as const)(
+  it.each(["left","right"] as const)(
     "maintains distinct natural low sword and staff guards (%s lead)",primary=>{
       const {human,model,fk}=fixture();
       try{
@@ -196,7 +196,7 @@ describe("C5.2 two-hand source-anatomical reach",()=>{
       for(const kind of ["longsword","staff"] as const){
         const blueprint=TWO_HAND_REFERENCE[kind];
         const before=twoHandDimensions(model,kind);
-        for(const side of ["left","right"] as const){
+        for(const side of ["right","left"] as const){
           const answer=solveTwoHandIK(model,fk,[],side,kind);
           const after=twoHandDimensions(model,kind);
           expect(after).toEqual(before);
@@ -220,7 +220,7 @@ describe("C5.2 two-hand source-anatomical reach",()=>{
     const {human,model,fk}=fixture();
     try{
       for(const kind of ["longsword","staff"] as const)
-        for(const side of ["right","left"] as const){
+        for(const side of ["left","right"] as const){
           const result=solveTwoHandIK(model,fk,[],side,kind);
           console.log("C52-NEUTRAL-STANCE",JSON.stringify({kind,side,
             reachable:result.reachable,position:result.secondaryErrorMeters,

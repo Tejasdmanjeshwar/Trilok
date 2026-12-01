@@ -2,10 +2,10 @@ import * as THREE from "three";
 import type { AnatomicalHuman } from "./AnatomicalTemplate";
 import type { JointTarget } from "./AnatomicalFK";
 
-export type CorrectiveJointRole = "shoulder_left" | "shoulder_right" |
-  "hip_left" | "hip_right";
+export type CorrectiveJointRole = "shoulder_right" | "shoulder_left" |
+  "hip_right" | "hip_left";
 const ROLES: readonly CorrectiveJointRole[] =
-  ["shoulder_left", "shoulder_right", "hip_left", "hip_right"];
+  ["shoulder_right", "shoulder_left", "hip_right", "hip_left"];
 /** Opt-in C3.3 morph-target corrections are purely presentation. Source mesh,
  * skin weights, C1 IDs, rest pose and the combat authority remain untouched. */
 export class HumanPoseCorrectives {
@@ -22,7 +22,7 @@ export class HumanPoseCorrectives {
    * collapse between clavicle and deltoid. Off by default: the C3.3 four-
    * target contract is unchanged unless a caller opts in. */
   private readonly elevation: readonly {
-    readonly side: "left" | "right"; readonly shoulderId: string;
+    readonly side: "right" | "left"; readonly shoulderId: string;
     readonly elbowId: string; readonly chestId: string;
     /** Bind-pose world down, expressed in the chest's bind frame. */
     readonly downChest: THREE.Vector3;
@@ -86,7 +86,7 @@ export class HumanPoseCorrectives {
       const isArm = role.startsWith("shoulder");
       const maxDistance = Math.min(length * .32, isArm ? .105 : .13);
       const jointIndex = indices.get(role)!;
-      const side = role.endsWith("_left") ? "left" : "right";
+      const side = role.endsWith("_right") ? "right" : "left";
       for (let i = 0; i < positions.count; i++) {
         const p = new THREE.Vector3().fromBufferAttribute(positions, i);
         const fromCenter = p.sub(center);
@@ -121,7 +121,7 @@ export class HumanPoseCorrectives {
       }
       targets.push(new THREE.Float32BufferAttribute(data,3));
     }
-    const elevation: {side:"left"|"right";shoulderId:string;elbowId:string;
+    const elevation: {side:"right"|"left";shoulderId:string;elbowId:string;
       chestId:string;downChest:THREE.Vector3}[] = [];
     const fill = options.elevationFill;
     if (fill) {
@@ -133,8 +133,8 @@ export class HumanPoseCorrectives {
       const chestBone = spike.bones.get(chest.id)!;
       const chestRestInverse = new THREE.Quaternion().setFromRotationMatrix(
         new THREE.Matrix4().extractRotation(bindMatrix(chestBone))).invert();
-      for (const side of ["left", "right"] as const) {
-        const role: CorrectiveJointRole = side === "left" ? "shoulder_left" : "shoulder_right";
+      for (const side of ["right", "left"] as const) {
+        const role: CorrectiveJointRole = side === "right" ? "shoulder_right" : "shoulder_left";
         const shoulderId = this.roleJointIds.get(role)!;
         const elbow = spike.graph.joints.find(j => j.role === "elbow_" + side)!;
         const center = centers.get(role)!;

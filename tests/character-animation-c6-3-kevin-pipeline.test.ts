@@ -73,7 +73,7 @@ describe("C6.3 Kevin build-time integration",()=>{
     }
   });
   it("preserves approved UAL1 identities and reference clip hashes",()=>{
-    expect(ual.profileSha256).toBe("159e7b77c3997364e7fed624a17f13be280c25a07d2fc913c2880627211834e2");
+    expect(ual.profileSha256).toBe("2b82333702f1c81eece4b781fe97b8c17388310624bd04ab50050594c307dc66");
     expect(ual.entries).toHaveLength(4);
     for(const entry of ual.entries){
       const bytes=readFileSync("assets/animations/library/locomotion/alt/"+entry.filename);

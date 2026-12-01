@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type {SkinningSpike} from "../characters/geometry/SkinningSpike";
 
-const CONTACT_ROLES=["ankle_left","ankle_right","toe_left","toe_right"] as const;
+const CONTACT_ROLES=["ankle_right","ankle_left","toe_right","toe_left"] as const;
 
 /**
  * Vertical shift (meters, mesh-local) that puts the lowest foot contact joint

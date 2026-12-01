@@ -270,7 +270,7 @@ export class StudioBodyCollision {
       line(weaponPoint(0,-dim.shaftLength*.5),
         weaponPoint(0,dim.shaftLength*.5),r*1.2,24);
     }
-    for(const hand of ["left","right"] as const){
+    for(const hand of ["right","left"] as const){
       const get=(role:string)=>boneWorld(boneByRole(model,role+"_"+hand));
       const elbow=get("elbow"),wrist=get("wrist"),palm=get("palm");
       line(elbow,wrist,.027*dim.scale,8);

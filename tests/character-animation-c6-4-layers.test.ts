@@ -13,7 +13,7 @@ import {loadStudioLocomotionLibrary}
 const graph=createAnatomyPreset({archetype:"human"});
 const root=graph.joints.find(j=>j.parentId===null)!.id;
 const spine=graph.joints.find(j=>j.role==="chest")!.id;
-const ankle=graph.joints.find(j=>j.role==="ankle_left")!.id;
+const ankle=graph.joints.find(j=>j.role==="ankle_right")!.id;
 const rot=[0,Math.SQRT1_2,0,Math.SQRT1_2] as const;
 const initial=[
   {jointId:root,translation:[0,0,0] as const,rotation:[0,0,0,1] as const},

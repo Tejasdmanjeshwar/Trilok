@@ -50,8 +50,8 @@ export type LocomotionGait = "walk" | "jog" | "sprint";
  * Missing markers are permitted for legacy clips but are NOT verified phase alignment. */
 export interface LocomotionGaitContactsV1 {
   readonly schemaVersion: 1;
-  readonly leftPlantPhase: number;
   readonly rightPlantPhase: number;
+  readonly leftPlantPhase: number;
 }
 /** Measured signal, NOT a plant/contact claim: lowest average height
  * of the calibrated ankle and toe over 96 uniformly sampled loop phases. */
@@ -59,8 +59,8 @@ export interface LocomotionPhaseReferenceV1 {
   readonly schemaVersion: 1;
   readonly signal: "ankle-toe-height-minimum";
   readonly sampleCount: 96;
-  readonly leftPhase: number;
   readonly rightPhase: number;
+  readonly leftPhase: number;
 }
 export interface LocomotionMotionV1 {
   readonly gait: LocomotionGait;
@@ -161,9 +161,9 @@ export class CanonicalLocomotionMixer {
     const validPhase=(p:LocomotionPhaseReferenceV1):boolean=>
       p?.schemaVersion===1 && p.signal==="ankle-toe-height-minimum" &&
       p.sampleCount===96 &&
-      finite(p.leftPhase) && finite(p.rightPhase) &&
-      p.leftPhase>=0 && p.leftPhase<1 &&
-      p.rightPhase>=0 && p.rightPhase<1;
+      finite(p.rightPhase) && finite(p.leftPhase) &&
+      p.rightPhase>=0 && p.rightPhase<1 &&
+      p.leftPhase>=0 && p.leftPhase<1;
     for(const baseline of Object.values(library.phaseBaselines??{}))
       if(!validPhase(baseline))throw new Error("Invalid forward gait phase baseline");
     for(const motion of library.motions??[]){
@@ -176,11 +176,11 @@ export class CanonicalLocomotionMixer {
         throw new Error("Only authored loop clips may be registered as gait");
       if(motion.contacts){
         const c=motion.contacts;
-        if(c.schemaVersion!==1 || !finite(c.leftPlantPhase) || !finite(c.rightPlantPhase) ||
-          c.leftPlantPhase<0 || c.leftPlantPhase>=1 ||
-          c.rightPlantPhase<0 || c.rightPlantPhase>=1)
+        if(c.schemaVersion!==1 || !finite(c.rightPlantPhase) || !finite(c.leftPlantPhase) ||
+          c.rightPlantPhase<0 || c.rightPlantPhase>=1 ||
+          c.leftPlantPhase<0 || c.leftPlantPhase>=1)
           throw new Error("Invalid measured gait contacts for "+key);
-        this.contactPhases.set(key,c.leftPlantPhase);
+        this.contactPhases.set(key,c.rightPlantPhase);
       }
       if(motion.phaseReference){
         const baseline=library.phaseBaselines?.[motion.gait];
@@ -189,7 +189,7 @@ export class CanonicalLocomotionMixer {
         // An earlier/later low-foot event must coincide with the same
         // forward-family low-foot event during walking direction changes.
         this.contactPhases.set(key,
-          motion.phaseReference.leftPhase-baseline.leftPhase);
+          motion.phaseReference.rightPhase-baseline.rightPhase);
       }
       entries.push([key,motion.clip]);this.motionIds.set(key,key);
     }

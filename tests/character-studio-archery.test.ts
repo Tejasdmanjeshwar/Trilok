@@ -28,7 +28,7 @@ describe("Shared anatomical weapon contacts",()=>{
     const {human,fk}=make();
     try{
       const graph=human.spike.graph;
-      for(const hand of ["left","right"] as const){
+      for(const hand of ["right","left"] as const){
         const sword=handContactTargets(graph,hand,"sword-handle");
         const bow=handContactTargets(graph,hand,"bow-handle");
         const hook=handContactTargets(graph,hand,"string-two-finger");
@@ -56,7 +56,7 @@ describe("Shared anatomical weapon contacts",()=>{
 });
 
 describe("Studio bow and visual nock contract",()=>{
-  it.each(["left","right"] as const)("source-skinned mirrored bow %s uses constrained IK",hand=>{
+  it.each(["right","left"] as const)("source-skinned mirrored bow %s uses constrained IK",hand=>{
     const {human,model,fk}=make();
     const pose=new StudioPosePreview(model);
     try{
@@ -211,7 +211,7 @@ describe("Studio bow and visual nock contract",()=>{
         if(report.reachable){
           if(state!=="release"){
             const stringSkin=measureStringFingerSkin(model,
-              hand==="left"?"right":"left",report);
+              hand==="right"?"left":"right",report);
             console.log("C5.4 actual posed string-skin gaps",
               JSON.stringify({hand,state,stringSkin}));
             expect(stringSkin.every(sample=>

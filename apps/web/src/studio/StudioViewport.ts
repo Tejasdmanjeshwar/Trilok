@@ -26,7 +26,8 @@ import throwingAttachmentProfile from "../../../../assets/animations/library/pro
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
   type ArcheryState} from "./StudioArchery";
 import {type BowProfile} from "./StudioBowGeometry";
-import {StudioShieldPreview,isSwordShieldEquipment,shieldHand,type ShieldStance}
+import {StudioShieldPreview,StudioRoundShieldPreview,isSwordShieldEquipment,shieldHand,
+  type ShieldStance,type ShieldType}
   from "./StudioShieldGrip";
 import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
@@ -35,6 +36,7 @@ import {assetIdFor} from "./StudioAnimationCatalog";
 import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
+import {StudioWeaponClearance} from "./StudioWeaponClearance";
 import {shareSpineBend,studioSpineShare} from "./StudioSpineShare";
 const STUDIO_SPINE_SHARE_VALUE=studioSpineShare();
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
@@ -70,6 +72,8 @@ export interface StudioViewport {
   setAuthoredBowStage(preferred:ArcheryState):ArcheryState;
   setArcheryDraw(value:number):void;
   setBowProfile(profile:BowProfile):void;
+  /** Center-grip round shield (default) or strapped forearm shield. */
+  setShieldType(type:ShieldType):void;
   setExpression(expression:StudioExpression):Promise<boolean>;
   setInspection(options:StudioInspectionOptions):void;
   resetView():void;
@@ -265,7 +269,21 @@ export function createStudioViewport(
   let bowWorker:StudioArcheryWorkerClient|undefined;
   let currentRecipe:StudioRecipeV1=initialStudioRecipe();
   let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|StudioPropAttachmentPreview|undefined;
-  let shield:StudioShieldPreview|undefined;
+  let shield:StudioShieldPreview|StudioRoundShieldPreview|undefined;
+  let shieldType:ShieldType="round";
+  /** Body-aware blade during full-body clips; `?weapon-clearance=off` for A/B. */
+  const weaponClearanceEnabled=new URLSearchParams(location.search).get("weapon-clearance")!=="off";
+  let weaponClearance:StudioWeaponClearance|undefined;
+  let weaponClearanceFor:object|undefined;
+  function bodyAwareBlade():void{
+    if(!weaponClearanceEnabled||!active||!posePreview||!(sword instanceof StudioSwordPreview))return;
+    if(weaponClearanceFor!==sword||!weaponClearance){
+      weaponClearance=new StudioWeaponClearance(active,sword.descriptor.hand,posePreview.animationFrames);
+      weaponClearanceFor=sword;
+    }
+    const blade=sword;
+    weaponClearance.apply(()=>blade.bladeWorld());
+  }
   let throwingProp:StudioThrowHoldPreview|undefined;
   let throwingHandAssignment:ThrowingHandAssignment|undefined;
   let combatFallbackLastFrame=false;
@@ -399,7 +417,9 @@ export function createStudioViewport(
       const graph=active.human.spike.graph,frames=posePreview.animationFrames;
       const spread=shareSpineBend(graph,id=>frames.get(id)?.rest,samples,STUDIO_SPINE_SHARE_VALUE);
       posePreview.applyAnimationSamples(sword||shield||throwingProp?
-        withHeldGrip(graph,spread,capturedUpper,fullBodyGripFingers):spread);
+        withHeldGrip(graph,spread,capturedUpper,
+          [...fullBodyGripFingers,...strappedShieldWristLock()]):spread);
+      bodyAwareBlade();
       lastFootGroundingShift=0;lastFootGroundingClamped=false;
       combatFallbackLastFrame=false;
       sword?.update();shield?.update();throwingProp?.update();
@@ -744,6 +764,10 @@ export function createStudioViewport(
           "throwing-ball-hold":"stone",
           "throwing-boomerang-hold":"boomerang",
           "throwing-weapon-hold":"weapon",
+          "throwing-spear-hold-mirrored":"spear",
+          "throwing-ball-hold-mirrored":"stone",
+          "throwing-boomerang-hold-mirrored":"boomerang",
+          "throwing-weapon-hold-mirrored":"weapon",
         };
         const kind=props[privateUpperClipId];
         if(kind){
@@ -798,7 +822,9 @@ export function createStudioViewport(
           throw new Error("Shield arm cannot safely reach its guard");
         const blade=new StudioSwordPreview(active,swordHand);
         try{
-          const guard=new StudioShieldPreview(active,shieldHand(swordHand));
+          const guard=shieldType==="round"?
+            new StudioRoundShieldPreview(active,shieldHand(swordHand)):
+            new StudioShieldPreview(active,shieldHand(swordHand));
           scene.add(blade.object,guard.object);
           sword=blade;shield=guard;
         }catch(error){blade.dispose();throw error;}
@@ -992,6 +1018,24 @@ export function createStudioViewport(
     }
     updateMarkers();
   }
+  /** A strapped shield is part of the forearm: its wrist and palm keep the
+   * fitted angle to the forearm during full-body clips, so the straps stay on
+   * the forearm and the handle in the fist. The clip still drives the
+   * shoulder, elbow and forearm twist. A round shield needs no lock. */
+  function strappedShieldWristLock():readonly string[]{
+    if(!active||!(shield instanceof StudioShieldPreview)||!isSwordShieldEquipment(equipment))
+      return [];
+    const hand=shieldHand(equipment.endsWith("right")?"right":"left");
+    return active.human.spike.graph.joints.filter(j=>
+      (j.role==="wrist_"+hand||j.role==="palm_"+hand)&&
+      j.id.includes("arm["+hand+",0]")).map(j=>j.id);
+  }
+  function setShieldType(type:ShieldType):void{
+    if(type!=="round"&&type!=="strapped")throw new Error("Unknown shield type");
+    if(shieldType===type)return;
+    shieldType=type;
+    if(isSwordShieldEquipment(equipment))refreshSword();
+  }
   function setBowProfile(profile:BowProfile):void{
     if(profile!=="simple"&&profile!=="recurve")throw new Error("Unknown bow profile");
     bowProfile=profile;
@@ -1035,7 +1079,9 @@ export function createStudioViewport(
   const requestMetrics=():void=>{
     // Respond only to explicit diagnostics requests; no player-facing panel.
     window.dispatchEvent(new CustomEvent("trilok:studio:metrics",{
-      detail:performanceMonitor.snapshot(renderer?.info.memory),
+      detail:{...performanceMonitor.snapshot(renderer?.info.memory),
+        weaponClearance:weaponClearance?{...weaponClearance.stats,
+          capsules:weaponClearance.capsuleSummary}:null},
     }));
   };
   window.addEventListener("trilok:studio:request-metrics",requestMetrics);
@@ -1268,7 +1314,7 @@ export function createStudioViewport(
       shield.object.updateWorldMatrix(true,true);
       const rear=new THREE.Vector3(0,0,-1)
         .transformDirection(shield.object.matrixWorld);
-      const lateral=new THREE.Vector3(equipment.endsWith("right")?-1:1,.12,0)
+      const lateral=new THREE.Vector3(equipment.endsWith("right")?1:-1,.12,0)
         .applyQuaternion(active!.human.spike.character.root
           .getWorldQuaternion(new THREE.Quaternion()));
       direction.copy(rear.multiplyScalar(.78)
@@ -1740,5 +1786,5 @@ export function createStudioViewport(
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
     setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,
-    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setBowProfile,setExpression,setInspection,resetView,dispose};
+    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setExpression,setInspection,resetView,dispose};
 }

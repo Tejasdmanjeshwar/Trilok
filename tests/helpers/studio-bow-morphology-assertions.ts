@@ -29,7 +29,7 @@ export function checkBowMorphology({name,body}:{
     const initialRoot=root.matrixWorld.clone();
     const pose=new StudioPosePreview(model);
     try{
-      for(const side of ["left","right"] as const){
+      for(const side of ["right","left"] as const){
         pose.setGrip(side==="left"?"bow-left":"bow-right");
         for(const state of ["rest","nock","partial","aim","release"] as const){
           pose.setArcheryState(state);

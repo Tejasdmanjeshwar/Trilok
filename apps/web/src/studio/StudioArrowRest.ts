@@ -82,7 +82,7 @@ export function measureSourceArrowShaft(model:StudioHumanModel,
  * index MCP joint. This is a geometric landmark, not an IK bone origin.
  */
 export function sourceIndexRestLandmark(model:StudioHumanModel,
-  hand:"left"|"right",samples:SourceHandSamples,
+  hand:"right"|"left",samples:SourceHandSamples,
   bowWorld:THREE.Matrix4):THREE.Vector3{
   const joint=model.human.spike.graph.joints.find(j=>
     j.role==="finger_index_0"&&j.id.includes("arm["+hand+",0]"));

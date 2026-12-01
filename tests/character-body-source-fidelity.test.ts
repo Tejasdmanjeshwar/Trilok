@@ -43,7 +43,7 @@ function fixture() {
   const index=new Map<string,number>();
   for(const name of Object.keys(weights.weights)) {
     const match=/\.(L|R)$/.exec(name);
-    const side=match?.[1]==="L"?"right":"left";
+    const side=match?.[1]==="L"?"left":"right";
     let target:THREE.Bone|undefined;
     if(/^shoulder01\.[LR]$/.test(name))target=body.spike.shoulderSkinBones?.get(side);
     if(/^lowerarm01\.[LR]$/.test(name))target=body.spike.forearmSkinBones?.get(side);
@@ -66,8 +66,8 @@ function fixture() {
   return {body,fk,weights,original,firstRender,index};
 }
 type Session=ReturnType<typeof fixture>;
-function sourcePatch(s:Session,patch:Patch,side:"left"|"right") {
-  const suffix=side==="left"?".R":".L";
+function sourcePatch(s:Session,patch:Patch,side:"right"|"left") {
+  const suffix=side==="right"?".R":".L";
   const ids=new Set<number>();
   for(const bone of PATCHES[patch]) {
     const key=(patch==="neck"||patch==="jaw"||bone==="head")?bone:bone+suffix;
@@ -82,7 +82,7 @@ function targets(s:Session,pose:string) {
     if(!joint)throw Error("Missing role "+role);
     out.push({jointId:joint.id,motion,radians});
   };
-  for(const side of ["left","right"] as const) {
+  for(const side of ["right","left"] as const) {
     if(pose==="shoulder"||pose==="combined"){
       add("clavicle_"+side,"abduction",.22);
       add("shoulder_"+side,"abduction",1.5);
@@ -90,7 +90,7 @@ function targets(s:Session,pose:string) {
     }
     if(pose==="elbow"||pose==="combined"){
       add("elbow_"+side,"flexion",1.8);
-      add("elbow_"+side,"rotation",side==="left"?.8:-.8);
+      add("elbow_"+side,"rotation",side==="right"?.8:-.8);
     }
     if(pose==="hip"||pose==="combined"){
       add("hip_"+side,"flexion",1.5);
@@ -148,18 +148,18 @@ describe("C2.4 pinned source-weight fidelity across all anatomical regions",()=>
     const s=fixture();
     try {
       const ids=new Map(Object.keys(PATCHES).flatMap(name=>
-        (["left","right"] as const).map(side=>[
+        (["right","left"] as const).map(side=>[
           name+side,sourcePatch(s,name as Patch,side)
         ] as const)));
       for(const pose of ["neutral","shoulder","elbow","hip","knee","ankle","neck","jaw","combined"]){
         s.fk.apply(targets(s,pose));
         const data=Object.keys(PATCHES).map(name=>({
           region:name,
-          left:statistics(s,ids.get(name+"left")!),
-          right:statistics(s,ids.get(name+"right")!),
+          left:statistics(s,ids.get(name+"right")!),
+          right:statistics(s,ids.get(name+"left")!),
         }));
         console.info("CC0_UNPRUNED_REFERENCE",JSON.stringify({pose,data}));
-        for(const item of data)for(const side of ["left","right"] as const){
+        for(const item of data)for(const side of ["right","left"] as const){
           const d=item[side];
           if(item.region==="shoulder"){
             // Source-measured motion-sample fidelity gate. This threshold
@@ -186,7 +186,7 @@ describe("C2.4 pinned source-weight fidelity across all anatomical regions",()=>
       const skinWeight=s.body.mesh.geometry.getAttribute("skinWeight");
       let worst:{render:number;before:number;after:number;
         top:readonly (readonly [number,number])[]}|undefined;
-      for(const id of sourcePatch(s,"shoulder","right")){
+      for(const id of sourcePatch(s,"shoulder","left")){
         const render=s.firstRender.get(id)!;
         const p=new THREE.Vector3().fromBufferAttribute(position,render);
         const influence=new Map<number,number>();

@@ -10,12 +10,12 @@
  * local developer inputs; --game-integrated writes only C1 canonical gameplay
  * motion resources, matching the approved Kevin Basic Motions release model.
  */
+import {readZipEntry as readZipEntryFrom} from "./lib/zip-entry.mjs";
 import * as THREE from "three";
 import {FBXLoader} from "three/addons/loaders/FBXLoader.js";
 import {createServer} from "vite";
 import {createHash} from "node:crypto";
 import {readFile,writeFile,mkdir,realpath} from "node:fs/promises";
-import {execFileSync} from "node:child_process";
 import {resolve,dirname,isAbsolute,sep} from "node:path";
 import {fileURLToPath} from "node:url";
 import {
@@ -41,6 +41,23 @@ const compareIndex=process.argv.indexOf("--compare-out");
 const compareDir=compareIndex>=0?resolve(process.argv[compareIndex+1]):null;
 const integrated=process.argv.includes("--game-integrated");
 const gameOutput=resolve(root,"assets/animations/library/combat");
+/** One-sided authored stances that also ship an opposite-hand copy. */
+const MIRRORED_CLIPS=Object.freeze({
+  "melee-combat-idle-1h":"melee-combat-idle-1h-mirrored",
+  "melee-combat-idle-2h":"melee-combat-idle-2h-mirrored",
+  "melee-combat-idle-polearm":"melee-combat-idle-polearm-mirrored",
+  "melee-weapon-hold-2h":"melee-weapon-hold-2h-mirrored",
+  "melee-weapon-hold-polearm":"melee-weapon-hold-polearm-mirrored",
+  "melee-shoulder-carry-01":"melee-shoulder-carry-01-mirrored",
+  "melee-shoulder-carry-02":"melee-shoulder-carry-02-mirrored",
+  "archer-bow-idle-01":"archer-bow-idle-01-mirrored",
+  "archer-bow-idle-02":"archer-bow-idle-02-mirrored",
+  "archer-bow-shot-hold":"archer-bow-shot-hold-mirrored",
+  "throwing-spear-hold":"throwing-spear-hold-mirrored",
+  "throwing-weapon-hold":"throwing-weapon-hold-mirrored",
+  "throwing-boomerang-hold":"throwing-boomerang-hold-mirrored",
+  "throwing-ball-hold":"throwing-ball-hold-mirrored",
+});
 const isWithin=(file,parent)=>file===parent||file.startsWith(parent+sep);
 const protectedPaths=[
   resolve(root,"apps/web/public"),resolve(root,"apps/web/dist"),
@@ -62,10 +79,7 @@ if(catalog.schemaVersion!==1||catalog.exposedToBrowser!==false||
   throw Error("Unexpected Kevin FREE catalog version or redistribution policy");
 const entryHash=new Map();
 const families=[];
-const readZipEntry=(archive,entry)=>execFileSync("python3",["-c",
-  "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);n=sys.argv[2];i=z.getinfo(n);"
-  +"assert not n.startswith('/') and '..' not in n.split('/') and i.file_size<8388608;"
-  +"sys.stdout.buffer.write(z.read(i))",archive,entry],{maxBuffer:9*1024*1024});
+const readZipEntry=(archive,entry)=>readZipEntryFrom(archive,entry,8388608);
 const pos=bone=>bone.getWorldPosition(new THREE.Vector3()).toArray();
 const quat=bone=>bone.getWorldQuaternion(new THREE.Quaternion()).normalize().toArray();
 const restSnapshot=byName=>[...byName.values()].map(b=>({
@@ -142,6 +156,8 @@ try {
     "/packages/character-core/src/presets.ts");
   const {canonicalRigIdentity,serializeAnimationClip,parseAnimationClip}=
     await server.ssrLoadModule("/packages/character-core/src/animation.ts");
+  const {mirrorRestDeltaClip}=await server.ssrLoadModule(
+    "/packages/character-core/src/animation-mirror.ts");
   const {createRetargetProfile,retargetWorldPose}=await server.ssrLoadModule(
     "/packages/character-core/src/retargeting.ts");
   const {measureKevinSourceTargetResiduals}=await server.ssrLoadModule(
@@ -215,7 +231,7 @@ try {
         calibratedFamilies.set(restSha256,{filename:profileName,text:profileText});
         files[profileName]=profileText;
       }
-      const entries=[];
+      const entries=[],mirroredEntries=[];
       for(const input of inputs){
         const times=[...new Set([0,input.animation.duration,
           ...input.animation.tracks.flatMap(t=>[...t.times]).map(t=>
@@ -514,6 +530,20 @@ try {
         const encoded=serializeAnimationClip(clip,graph)+"\n";
         parseAnimationClip(encoded,graph);
         files[input.info.id+".clip.json"]=encoded;
+        const mirrorId=MIRRORED_CLIPS[input.info.id];
+        if(mirrorId){
+          // Opposite-hand copy of an authored one-sided stance: model-space
+          // reflection on this body's rest frames (see animation-mirror.ts).
+          const rest=new Map(graph.joints.map(j=>[j.id,fk.frames.get(j.id).rest.toArray()]));
+          const mirrored=mirrorRestDeltaClip(parseAnimationClip(encoded,graph),graph,rest,mirrorId);
+          const mirroredEncoded=serializeAnimationClip(mirrored,graph)+"\n";
+          parseAnimationClip(mirroredEncoded,graph);
+          files[mirrorId+".clip.json"]=mirroredEncoded;
+          mirroredEntries.push({id:mirrorId,mirrorOf:input.info.id,
+            method:"model-space-sagittal-reflection",
+            bytes:Buffer.byteLength(mirroredEncoded),bakeSha256:sha(mirroredEncoded),
+            keyCount:times.length,rootMotion:mirrored.rootMotion});
+        }
         console.log("::notice title=Kevin root basis::"+input.info.id+
           " (FBX "+input.fbxVersion+") animated-to-rest B-root correction "+
           basisCorrectionDegrees.toFixed(4)+" deg");
@@ -539,7 +569,8 @@ try {
       manifests.push({pack:pack.id,archiveSha256:pack.archiveSha256,
         sourceRestSha256:restSha256,sourceModelSha256:modelSha256,
         profileSha256:sha(profileText),profile:profileName,
-        bindEvidence,entries});
+        bindEvidence,entries,
+        ...(mirroredEntries.length?{mirroredEntries}:{})});
     }
     files["manifest.json"]=JSON.stringify({
       schemaVersion:1,kind:"private-c64-kevin-holding-bake",

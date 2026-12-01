@@ -2,8 +2,9 @@ import type { AnatomicalGraphV1, RetargetJointMappingV1, Vec3 } from "@trilok/ch
 
 /**
  * C6.3 Kevin Iglesias regular-FBX-7700 male rig source adapter.
- * Source .L is positive world-X; C1 MakeHuman's "left" is negative world-X.
- * This anatomical reversal is measured in the original FBX bind matrices;
+ * Source .L is positive world-X. C1 sides are anatomical (the character faces
+ * +Z, so its left is +X), so .L maps to C1 left. Measured in the original FBX
+ * bind matrices;
  * never infer the mapping from a clip or apply an animation-specific offset.
  *
  * This file contains no Kevin animation keys or distributable source assets.
@@ -46,9 +47,9 @@ export const KEVIN_SOURCE_ONLY_BONES: readonly string[] = SOURCE_ONLY;
 
 function mappingTable(): ReadonlyMap<string,string> {
   const map = new Map<string,string>(Object.entries(BODY));
-  for (const side of ["left","right"] as const) {
-    // C1 -X left corresponds to source .R (-X), and conversely.
-    const suffix = side === "left" ? "R" : "L";
+  for (const side of ["right","left"] as const) {
+    // C1 right (-X) is source .R (-X); C1 left (+X) is source .L.
+    const suffix = side === "right" ? "R" : "L";
     for (const [role,source] of LIMBS)
       map.set(role+"_"+side,"B-"+source+"."+suffix);
     for (const digit of DIGITS)

@@ -42,10 +42,10 @@ describe("manual Character Studio runtime solver profiling",()=>{
       const pose=new StudioPosePreview(model);
       try{
         const handSamples=take(variant+"/source-hand-classification-cold",()=>{
-          sourceHandSamples(model,"left",80);
+          sourceHandSamples(model,"right",80);
         });
         const warmHandSamples=take(variant+"/source-hand-classification-warm",()=>{
-          sourceHandSamples(model,"left",80);
+          sourceHandSamples(model,"right",80);
         });
         expect(handSamples.durationMs).toBeGreaterThanOrEqual(0);
         expect(warmHandSamples.durationMs).toBeGreaterThanOrEqual(0);

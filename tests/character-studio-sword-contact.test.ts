@@ -13,7 +13,7 @@ import type {StudioHumanModel} from "../apps/web/src/studio/StudioHumanModel";
 import type {SourceRig,SourceWeights} from
   "../apps/web/src/characters/geometry/OfficialHumanRig";
 
-type Hand="left"|"right";
+type Hand="right"|"left";
 type Digit="thumb"|"index"|"middle"|"ring"|"little";
 const DIGITS:readonly Digit[]=["thumb","index","middle","ring","little"];
 const asset=(file:string)=>readFileSync(
@@ -205,7 +205,7 @@ const cases:readonly {id:string;weights:BodyWeights}[]=[
 ];
 
 describe("C5.1 actual MakeHuman grip geometry",()=>{
-  it.each(["left","right"] as const)(
+  it.each(["right","left"] as const)(
     "measures %s source skin and guard with geometric bounds",hand=>{
       const {human,model}=create();
       try{
@@ -223,7 +223,7 @@ describe("C5.1 actual MakeHuman grip geometry",()=>{
         }finally{sword.dispose();}
       }finally{human.dispose();}
     },120_000);
-  it.each(["left","right"] as const)(
+  it.each(["right","left"] as const)(
     "retains %s grip under supported Studio pose changes and neutral recovery",hand=>{
       const {human,model}=create();
       const preview=new StudioPosePreview(model);
@@ -248,7 +248,7 @@ describe("C5.1 actual MakeHuman grip geometry",()=>{
       }finally{preview.dispose();human.dispose();}
     },120_000);
   it.each(cases)("covers source morphology: $id",({id,weights})=>{
-    for(const hand of ["left","right"] as const){
+    for(const hand of ["right","left"] as const){
       // Each imported MakeHuman skeleton must be calibrated in neutral rest.
       // This also prevents a posed hand leaking into the opposite-side case.
       const {human,model}=create(weights);

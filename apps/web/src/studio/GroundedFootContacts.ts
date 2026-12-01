@@ -64,7 +64,7 @@ export class GroundedFootContacts {
       return character.joint(candidates[0]!.id);
     };
     character.root.updateWorldMatrix(true,true);
-    this.chains=(["left","right"] as const).map(side=>{
+    this.chains=(["right","left"] as const).map(side=>{
       const hip=role("hip_"+side);
       const knee=role("knee_"+side);
       const ankle=role("ankle_"+side);

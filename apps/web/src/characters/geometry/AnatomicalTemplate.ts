@@ -211,7 +211,7 @@ function calibratedSkinMotionSamples(spike:SkinningSpike,
       throw new Error("Unsupported imported CC0 skin sampling role "+role+"/"+motion);
     return {jointId:joint.id,motion,radians};
   };
-  const sides=["left","right"] as const;
+  const sides=["right","left"] as const;
   const both=(role:string,motion:AnatomicalMotion,radians:number):JointTarget[] =>
     sides.map(side=>target(role+"_"+side,motion,radians));
   const samples:JointTarget[][]=[
@@ -273,16 +273,16 @@ export function bindTemplateToSemanticRig(template:AnatomicalTemplate,
         spike.character.root,landmarks,spike.forearmSkinBones,
         spike.shoulderSkinBones);
       official.onTiming?.("fk-calibration",performance.now()-calibrationStart);
-      const proximalIndices=new Map<"left"|"right",number>();
-      for(const side of ["left","right"] as const){
+      const proximalIndices=new Map<"right"|"left",number>();
+      for(const side of ["right","left"] as const){
         const helper=spike.forearmSkinBones?.get(side);
         const index=helper?spike.skeleton.bones.indexOf(helper):-1;
         if(index<spike.graph.joints.length)
           throw new Error("Missing C2 proximal skin reference "+side);
         proximalIndices.set(side,index);
       }
-      const shoulderIndices=new Map<"left"|"right",number>();
-      for(const side of ["left","right"] as const){
+      const shoulderIndices=new Map<"right"|"left",number>();
+      for(const side of ["right","left"] as const){
         const helper=spike.shoulderSkinBones?.get(side);
         const index=helper?spike.skeleton.bones.indexOf(helper):-1;
         if(index<spike.graph.joints.length+proximalIndices.size)

@@ -9,7 +9,8 @@ describe("C5.5 cached failed archery endpoints",()=>{
     const {human,model}=make(source.morphology.body,source.morphology.shape);
     const preview=new StudioPosePreview(model);
     try{
-      preview.setGrip("bow-left");
+      // Pinned physical case: before the anatomical side rename this was "bow-left".
+      preview.setGrip("bow-right");
       preview.setArcheryState("aim");
       expect(preview.bowPoseResult?.reachable).toBe(false);
       preview.setArcheryState("partial");

@@ -12,7 +12,7 @@ export interface HumanoidRestSampleV1 {
   readonly worldPosition: Vec3;
   readonly worldRotation: Quat;
 }
-type Side="left"|"right";
+type Side="right"|"left";
 const ZERO=1e-9;
 function sub(a:Vec3,b:Vec3):Vec3{
   return [a[0]-b[0],a[1]-b[1],a[2]-b[2]];
@@ -81,12 +81,12 @@ export function createHumanRestDescriptor(
     return byTarget.get(candidates[0]!.id)!;
   };
   const position=(name:string,side?:Side):Vec3=>role(name,side).worldPosition;
-  const hipsRight=sub(position("hip_right"),position("hip_left"));
+  const hipsRight=sub(position("hip_left"),position("hip_right"));
   const up=norm(sub(position("neck"),position("pelvis")),"torso up");
   const right=norm(hipsRight,"bilateral hips");
   const forward=norm(cross(right,up),"signed torso forward");
   const palms=new Map<Side,Vec3>();
-  for(const side of ["left","right"] as const){
+  for(const side of ["right","left"] as const){
     const wrist=position("wrist_"+side);
     const index=position("finger_index_0",side);
     const little=position("finger_little_0",side);
@@ -110,8 +110,8 @@ export function createHumanRestDescriptor(
     const joint=jointById.get(id)!;
     const sample=byTarget.get(id)!;
     const name=joint.role;
-    const side:Side|undefined=joint.id.includes("[left,0]")?"left":
-      joint.id.includes("[right,0]")?"right":undefined;
+    const side:Side|undefined=joint.id.includes("[right,0]")?"right":
+      joint.id.includes("[left,0]")?"left":undefined;
     let target:HumanoidRestSampleV1|undefined;
     if(name==="pelvis")target=sampleForRole("spine_lower");
     else if(name==="spine_lower")target=sampleForRole("chest");
@@ -146,8 +146,8 @@ export function createHumanRestDescriptor(
   };
   const records:RetargetRigJointV1[]=samples.map(sample=>{
     const j=jointById.get(sample.targetJointId)!;
-    const side:Side|undefined=j.id.includes("[left,0]")?"left":
-      j.id.includes("[right,0]")?"right":undefined;
+    const side:Side|undefined=j.id.includes("[right,0]")?"right":
+      j.id.includes("[left,0]")?"left":undefined;
     let secondary:Vec3=forward;
     if(side && (j.role.startsWith("finger_")||
       j.role.startsWith("wrist_")||j.role.startsWith("palm_")||

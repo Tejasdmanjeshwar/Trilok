@@ -18,9 +18,9 @@ const angleDegrees=(a,b)=>{
 };
 
 /** Landmarks compared, by C1 role (side suffix resolved from the graph). */
-const LANDMARK_ROLES=["neck","head","shoulder_left","elbow_left","wrist_left",
-  "shoulder_right","elbow_right","wrist_right","knee_left","ankle_left",
-  "knee_right","ankle_right"];
+const LANDMARK_ROLES=["neck","head","shoulder_right","elbow_right","wrist_right",
+  "shoulder_left","elbow_left","wrist_left","knee_right","ankle_right",
+  "knee_left","ankle_left"];
 
 export function compareKevinPose({graph,mappings,sourceJoints,targetPositions}) {
   const byTarget=new Map(mappings.map(m=>[m.targetId,m.sourceId]));
@@ -69,7 +69,7 @@ export function compareKevinPose({graph,mappings,sourceJoints,targetPositions}) 
 export function describeRestHands(graph,positions) {
   const roleId=(role,side)=>graph.joints.find(j=>j.role===role&&
     (side===undefined||j.id.includes("arm["+side+",0]")))?.id;
-  return ["left","right"].map(side=>{
+  return ["right","left"].map(side=>{
     const p=role=>positions.get(roleId(role,role.startsWith("finger_")?side:undefined));
     const elbow=p("elbow_"+side),wrist=p("wrist_"+side),middle=p("finger_middle_0");
     const index=p("finger_index_0"),little=p("finger_little_0");

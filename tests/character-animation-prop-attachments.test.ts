@@ -9,8 +9,8 @@ import {
 const sha="a".repeat(64);
 function fixture(){
   const graph=createAnatomyPreset({archetype:"human"});
-  const left="root/humanoid[0]/arm[left,0]/wrist/joint";
   const right="root/humanoid[0]/arm[right,0]/wrist/joint";
+  const left="root/humanoid[0]/arm[left,0]/wrist/joint";
   const profile:PropAttachmentProfileV1={
     schemaVersion:1,id:"kevin-throwing-test",
     rig:canonicalRigIdentity(graph),
@@ -20,11 +20,11 @@ function fixture(){
     license:"Unity Asset Store EULA",
     coordinates:"trilok-y-up-z-forward-meters",
     frames:[
-      {id:"source-right",sourceBoneId:"B-handProp.R",targetCanonicalSide:"left",physicalSide:"right",
-        parentJointId:left,positionMeters:[-.013,-.092,.075],
+      {id:"source-right",sourceBoneId:"B-handProp.R",targetCanonicalSide:"right",physicalSide:"right",
+        parentJointId:right,positionMeters:[-.013,-.092,.075],
         rotation:[0.49489081090084974,0.5602321308868721,0.1013556048960603,0.6564678866205168]},
-      {id:"source-left",sourceBoneId:"B-handProp.L",targetCanonicalSide:"right",physicalSide:"left",
-        parentJointId:right,positionMeters:[.013,-.092,.075],
+      {id:"source-left",sourceBoneId:"B-handProp.L",targetCanonicalSide:"left",physicalSide:"left",
+        parentJointId:left,positionMeters:[.013,-.092,.075],
         rotation:[0.49488661970874476,-0.5602319835317707,-0.10135940968210291,0.6564705845125169]},
     ],
     actions:[{
@@ -35,15 +35,15 @@ function fixture(){
       releaseDetectionThresholdMeters:.01,sourcePropResetAtEnd:true,
     }],
   };
-  return {graph,profile,left,right};
+  return {graph,profile,right,left};
 }
 
 describe("source-backed prop attachment profiles",()=>{
   it("binds the source prop helper to the measured C1 wrist frame until release",()=>{
-    const {graph,profile,left}=fixture();
+    const {graph,profile,right}=fixture();
     validatePropAttachmentProfile(profile,graph,"b".repeat(64));
     expect(sampleHeldPropAttachment(profile,graph,"throw-spear-right",0)).toMatchObject({
-      parentJointId:left,sourceBoneId:"B-handProp.R",targetCanonicalSide:"left",physicalSide:"right",
+      parentJointId:right,sourceBoneId:"B-handProp.R",targetCanonicalSide:"right",physicalSide:"right",
       releaseAtSeconds:1.1,
     });
     expect(sampleHeldPropAttachment(profile,graph,"throw-spear-right",1.099)).not.toBeNull();
@@ -51,12 +51,12 @@ describe("source-backed prop attachment profiles",()=>{
     expect(sampleHeldPropAttachment(profile,graph,"throw-spear-right",2.4)).toBeNull();
   });
 
-  it("preserves the source-to-target mirrored side mapping",()=>{
-    const {graph,profile,left,right}=fixture();
+  it("maps each source hand to the same anatomical canonical side",()=>{
+    const {graph,profile,right,left}=fixture();
     expect(profile.frames.map(frame=>[frame.sourceBoneId,frame.targetCanonicalSide,frame.physicalSide,frame.parentJointId]))
       .toEqual([
-        ["B-handProp.R","left","right",left],
-        ["B-handProp.L","right","left",right],
+        ["B-handProp.R","right","right",right],
+        ["B-handProp.L","left","left",left],
       ]);
     validatePropAttachmentProfile(profile,graph);
   });
@@ -73,14 +73,14 @@ describe("source-backed prop attachment profiles",()=>{
       0.6333333333333333,0.7666666666666667,0.8666666666666667,1.1,
     ]);
     expect(committed.frames[0]).toMatchObject({
-      sourceBoneId:"B-handProp.R",targetCanonicalSide:"left",physicalSide:"right",
+      sourceBoneId:"B-handProp.R",targetCanonicalSide:"right",physicalSide:"right",
     });
   });
 
   it("validates once when creating a sampler and returns null at release",()=>{
-    const {graph,profile,left}=fixture();
+    const {graph,profile,right}=fixture();
     const sampler=createHeldPropAttachmentSampler(profile,graph,"throw-spear-right","b".repeat(64));
-    expect(sampler.sample(0)?.parentJointId).toBe(left);
+    expect(sampler.sample(0)?.parentJointId).toBe(right);
     expect(sampler.sample(1.099)).not.toBeNull();
     expect(sampler.sample(1.1)).toBeNull();
   });

@@ -31,7 +31,7 @@ function loadRealHuman() {
   });
   return {human,fk,weights};
 }
-type Side="left"|"right";
+type Side="right"|"left";
 
 /** Select genuine wrist/hand transition vertices whose ORIGINAL source
  * weights are exclusively wrist + metacarpal segments of that same hand.
@@ -41,7 +41,7 @@ type Side="left"|"right";
  */
 function wristRigidVertices(human:ReturnType<typeof loadRealHuman>["human"],
   source:SourceWeights,side:Side):number[] {
-  const suffix=side==="left"?".R":".L"; // pinned MakeHuman naming convention
+  const suffix=side==="right"?".R":".L"; // pinned MakeHuman naming convention
   const all=new Map<number,string[]>();
   for(const [bone,entries] of Object.entries(source.weights)) {
     for(const [id,weight] of entries) {
@@ -82,7 +82,7 @@ describe("C2.4 pinned CC0 wrist geometric regression (no browser)",()=>{
         restMatrix:THREE.Matrix4;
         bone:THREE.Bone;
       }>();
-      for(const side of ["left","right"] as const){
+      for(const side of ["right","left"] as const){
         const joint=spike.graph.joints.find(j=>j.role==="wrist_"+side)!;
         const bone=spike.bones.get(joint.id)!;
         const vertexIndices=wristRigidVertices(human,weights,side);
@@ -110,26 +110,26 @@ describe("C2.4 pinned CC0 wrist geometric regression (no browser)",()=>{
       };
       const cases:readonly {name:string;commands:readonly JointTarget[]}[]=[
         {name:"wrist flexion",commands:[
-          command("wrist","left","flexion",.7),
-          command("wrist","right","flexion",-.7),
+          command("wrist","right","flexion",.7),
+          command("wrist","left","flexion",-.7),
         ]},
         {name:"wrist deviation",commands:[
-          command("wrist","left","abduction",.3),
-          command("wrist","right","abduction",-.3),
+          command("wrist","right","abduction",.3),
+          command("wrist","left","abduction",-.3),
         ]},
         {name:"pronation and wrist",commands:[
-          command("elbow","left","rotation",1.1),
-          command("elbow","right","rotation",-1.1),
-          command("wrist","left","flexion",.6),
-          command("wrist","right","flexion",-.6),
-          command("wrist","left","abduction",.25),
-          command("wrist","right","abduction",-.25),
+          command("elbow","right","rotation",1.1),
+          command("elbow","left","rotation",-1.1),
+          command("wrist","right","flexion",.6),
+          command("wrist","left","flexion",-.6),
+          command("wrist","right","abduction",.25),
+          command("wrist","left","abduction",-.25),
         ]},
         {name:"elbow bend and wrist",commands:[
-          command("elbow","left","flexion",1.2),
           command("elbow","right","flexion",1.2),
-          command("wrist","left","flexion",.65),
-          command("wrist","right","flexion",-.65),
+          command("elbow","left","flexion",1.2),
+          command("wrist","right","flexion",.65),
+          command("wrist","left","flexion",-.65),
         ]},
       ];
       let largestWristMotion=0;
@@ -169,7 +169,7 @@ describe("C2.4 pinned CC0 wrist geometric regression (no browser)",()=>{
     const {human,fk,weights}=loadRealHuman();
     try{
       const {spike,mesh}=human;
-      const side:Side="left";
+      const side:Side="right";
       const vertices=wristRigidVertices(human,weights,side);
       expect(vertices.length).toBeGreaterThanOrEqual(10);
       const joint=spike.graph.joints.find(j=>j.role==="wrist_"+side)!;
@@ -223,7 +223,7 @@ function elbowWristTransitionVertices(
   human: ReturnType<typeof loadRealHuman>["human"],
   weights: SourceWeights, side: Side,
 ): number[] {
-  const suffix = side === "left" ? ".R" : ".L";
+  const suffix = side === "right" ? ".R" : ".L";
   const wrist = new Set((weights.weights["wrist" + suffix] ?? [])
     .filter(([, w]) => w > 0).map(([id]) => id));
   const forearm = new Set((weights.weights["lowerarm01" + suffix] ?? [])
@@ -255,7 +255,7 @@ describe("C2.4 full CC0 forearm/wrist transition geometry", () => {
     const { human, fk, weights } = loadRealHuman();
     try {
       const { spike, mesh } = human;
-      const sides = (["left", "right"] as const).map(side => {
+      const sides = (["right", "left"] as const).map(side => {
         const joint = spike.graph.joints.find(j => j.role === "elbow_" + side)!;
         const wrist = spike.graph.joints.find(j => j.role === "wrist_" + side)!;
         const vertices = elbowWristTransitionVertices(human, weights, side);
@@ -276,13 +276,13 @@ describe("C2.4 full CC0 forearm/wrist transition geometry", () => {
       const cases = [
         { name: "neutral wrist", commands: [] as JointTarget[] },
         { name: "flexion and deviation", commands: sides.flatMap(s => [
-          target(s.wrist.id, "flexion", s.side === "left" ? .65 : -.65),
-          target(s.wrist.id, "abduction", s.side === "left" ? .22 : -.22),
+          target(s.wrist.id, "flexion", s.side === "right" ? .65 : -.65),
+          target(s.wrist.id, "abduction", s.side === "right" ? .22 : -.22),
         ]) },
         { name: "wrist, fist and thumb opposition", commands: [
           ...sides.flatMap(s => [
             target(s.wrist.id, "flexion", .55),
-            target(s.wrist.id, "abduction", s.side === "left" ? .2 : -.2),
+            target(s.wrist.id, "abduction", s.side === "right" ? .2 : -.2),
             finger(s.side, "thumb", 0, "opposition", .65),
             finger(s.side, "thumb", 0, "flexion", .3),
             finger(s.side, "index", 0, "flexion", 1.1),
@@ -359,7 +359,7 @@ describe("C2.4 full CC0 forearm/wrist transition geometry", () => {
     const { human, fk, weights } = loadRealHuman();
     try {
       const { spike, mesh } = human;
-      const samples = (["left", "right"] as const).flatMap(side =>
+      const samples = (["right", "left"] as const).flatMap(side =>
         elbowWristTransitionVertices(human, weights, side));
       expect(samples.length).toBeGreaterThanOrEqual(60);
       const pose = (role: string, side: Side, motion: JointTarget["motion"],
@@ -368,7 +368,7 @@ describe("C2.4 full CC0 forearm/wrist transition geometry", () => {
           motion, radians,
         });
       for (const angle of [-.85, .85]) {
-        const commands = (["left", "right"] as const).flatMap(side => [
+        const commands = (["right", "left"] as const).flatMap(side => [
           pose("elbow", side, "rotation", angle),
           pose("wrist", side, "flexion", .55),
           pose("wrist", side, "abduction", .22),
@@ -466,7 +466,7 @@ describe("C2.4 CC0 palm/finger continuity on the original indexed body", () => {
             j.id.includes("arm[" + side + ","))!.id, motion, radians,
         });
       for (const variation of [1, -1]) {
-        fk.apply((["left", "right"] as const).flatMap(side => [
+        fk.apply((["right", "left"] as const).flatMap(side => [
           joint(side, "elbow", "rotation", variation * 1.0),
           joint(side, "wrist", "flexion", .6),
           joint(side, "wrist", "abduction", .25),

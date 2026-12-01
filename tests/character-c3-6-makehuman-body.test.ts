@@ -168,7 +168,7 @@ describe("C3.6 original MakeHuman body asset correspondence",()=>{
       expect(diagnostic.affectedVertices).toBeGreaterThan(0);
       const alignment=getHumanMorphologyAlignment(human);
       expect(alignment).toBeDefined();
-      expect(alignment!.chains.get("arm_left")!.upperMeters).toBeGreaterThan(.08);
+      expect(alignment!.chains.get("arm_right")!.upperMeters).toBeGreaterThan(.08);
       const changed=human.spike.skeleton.bones.some((bone,i)=>
         bone.getWorldPosition(new THREE.Vector3()).distanceTo(original[i]!)>1e-5);
       expect(changed).toBe(true);
@@ -293,7 +293,7 @@ describe("C3.6 original MakeHuman body asset correspondence",()=>{
       const oldInverse=human.spike.skeleton.boneInverses.map(m=>m.clone());
       const oldGeometry=Float32Array.from(human.mesh.geometry.getAttribute("position").array as ArrayLike<number>);
       const alignment=getHumanMorphologyAlignment(human);
-      const joint=human.spike.graph.joints.find(j=>j.role==="wrist_left")!;
+      const joint=human.spike.graph.joints.find(j=>j.role==="wrist_right")!;
       const originalRole=joint.role;
       // Replace a role only in this owned fixture to deliberately invalidate
       // post-refit chain lookup, not to weaken any runtime acceptance threshold.

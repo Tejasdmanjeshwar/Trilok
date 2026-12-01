@@ -12,7 +12,7 @@ describe("C5.2 source morphology/grip geometry",()=>{
     try{
       const failed:string[]=[];
       for(const kind of ["longsword","staff"] as const)
-        for(const lead of ["left","right"] as const){
+        for(const lead of ["right","left"] as const){
           const outcome=solveTwoHandIK(model,fk,[],lead,kind);
           console.log("C52-VARIATION-REACH",JSON.stringify({
             name,kind,lead,reachable:outcome.reachable,
@@ -76,7 +76,7 @@ describe("C5.2 source morphology/grip geometry",()=>{
       const original=human.spike.character.root.matrixWorld.clone();
       const failures:string[]=[];
       for(const kind of ["longsword","staff"] as const)
-        for(const lead of ["left","right"] as const){
+        for(const lead of ["right","left"] as const){
           const solved=solveTwoHandIK(model,fk,[],lead,kind);
           console.log("C52-EXTRA-MORPH",JSON.stringify({name,kind,lead,
             reachable:solved.reachable,error:[solved.primaryErrorMeters,

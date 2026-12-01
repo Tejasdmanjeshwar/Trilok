@@ -20,7 +20,7 @@ import type {SourceRig,SourceWeights} from
 const asset=(name:string)=>readFileSync(
   new URL("../apps/web/public/anatomy/"+name,import.meta.url),"utf8");
 const TIMES=[0,.15,.30,.40,.45,.48,.50,.51,.52,.54,.57,.60] as const;
-type Side="left"|"right";
+type Side="right"|"left";
 type Triangle=Readonly<{
   face:number;render:readonly [number,number,number];
   source:readonly [number,number,number];area:number;normal:THREE.Vector3;
@@ -31,7 +31,7 @@ function areaNormal(a:THREE.Vector3,b:THREE.Vector3,c:THREE.Vector3){
 }
 function triangles(human:ReturnType<typeof bindTemplateToSemanticRig>,
   weights:SourceWeights,side:Side):Triangle[]{
-  const suffix=side==="left"?".R":".L";
+  const suffix=side==="right"?".R":".L";
   const sourceIds=human.template.sourceVertexIds;
   // Include clavicle neighbors, not just the 716 shoulder01 test edges.
   const owners=new Set<number>();
@@ -120,8 +120,8 @@ describe("Issue #121 Kevin Run exact-frame shoulder surface diagnosis",()=>{
       const sampler=createAnimationSampler(clip,human.spike.graph);
       expect(clip.durationSeconds).toBeCloseTo(.6,5);
       const bands={
-        left:triangles(human,weights,"left"),
-        right:triangles(human,weights,"right"),
+        left:triangles(human,weights,"right"),
+        right:triangles(human,weights,"left"),
       };
       for(const seconds of TIMES){
         const samples=sampler.sample(seconds);
@@ -129,7 +129,7 @@ describe("Issue #121 Kevin Run exact-frame shoulder surface diagnosis",()=>{
         correctives.applyAnimationSamples(samples);
         for(const correction of ["on","off"] as const){
           if(correction==="off")correctives.applyAnimationSamples([]);
-          for(const side of ["left","right"] as const){
+          for(const side of ["right","left"] as const){
             const metrics=inspect(human,bands[side]);
             expect(metrics.invalid).toBe(0);
             console.log("TRILOK_C121_GEOMETRY "+JSON.stringify({
@@ -142,7 +142,7 @@ describe("Issue #121 Kevin Run exact-frame shoulder surface diagnosis",()=>{
       }
       fk.applyRestDeltas([]);
       correctives.applyAnimationSamples([]);
-      for(const side of ["left","right"] as const)
+      for(const side of ["right","left"] as const)
         expect(inspect(human,bands[side]).areaRatioMin).toBeCloseTo(1,4);
     }finally{correctives.dispose();human.dispose();}
   },120_000);

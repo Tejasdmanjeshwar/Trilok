@@ -58,7 +58,7 @@ describe("Studio double-tap anatomical focus",()=>{
     const spike=createSkinningSpike();
     const geom=new THREE.BufferGeometry();
     try{
-      const ids=["shoulder_left","wrist_right","knee_left","jaw","hip_right"];
+      const ids=["shoulder_right","wrist_left","knee_right","jaw","hip_left"];
       for(const role of ids){
         const joint=spike.graph.joints.find(j=>j.role===role)!;
         expect(joint).toBeDefined();

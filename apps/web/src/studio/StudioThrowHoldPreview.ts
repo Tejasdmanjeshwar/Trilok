@@ -60,7 +60,7 @@ export class StudioThrowHoldPreview {
   private readonly helperLocal:THREE.Matrix4;
   private readonly modelRoot=new THREE.Group();
   constructor(private readonly model:StudioHumanModel,readonly kind:ThrowHoldKind,
-    readonly hand:"left"|"right"){
+    readonly hand:"right"|"left"){
     const {spike}=model.human;
     const graph=spike.graph;
     const joint=(role:string)=>{

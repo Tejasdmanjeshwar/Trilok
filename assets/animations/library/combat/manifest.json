@@ -16,7 +16,7 @@
       "archiveSha256": "bcd47d323e40419d4dda188d51bd5d91021e6ca42d8dc0c30f1e5053401244f5",
       "sourceRestSha256": "20e77d7c21a0e49dba2365be8539dc3cd15cfd4959a7796fdecc91625756c4e6",
       "sourceModelSha256": "88fd0684f0b3331cc4056b2ddafebf506d52c21c32e18884fd28214c0a8d75cb",
-      "profileSha256": "d05d75dd34dfab2245e98a7cdebb9fd174f8bef866a94dd12da63a40e33deace",
+      "profileSha256": "b6d489e1f4bd23c342bfd1893b61aab44a181158d1812e320ca9610becc4a541",
       "profile": "kevin-free-melee-2.profile.json",
       "bindEvidence": {
         "modelBoneCount": 55,
@@ -35,7 +35,7 @@
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
           "bytes": 255124,
-          "bakeSha256": "0cf42bc1b07a98873976f2bc627e6e7894fc26e929442c676c1f13560b0fc8e8",
+          "bakeSha256": "d84006e78d3e64eed1be7858ed63252f2d558c2c91e81856af15fe18082f297e",
           "keyCount": 55,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -105,7 +105,7 @@
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
           "bytes": 255646,
-          "bakeSha256": "f1abd63686653d188f327e439aafa7f9528752c6434e2173f7b4139f2578f27a",
+          "bakeSha256": "61807b8efac84d6ffa6adfe49b8869116b1557f2dcc6b4a8aa27c86420a68092",
           "keyCount": 55,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -175,7 +175,7 @@
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
           "bytes": 264306,
-          "bakeSha256": "d5439cbea973bf73da7cee0cdaf48d3d79e3411dfd756750a9c19eee374e51a2",
+          "bakeSha256": "ac40550271e01507a34ff19ad48dba577a7b40bdce3ed4380e36f640a0c1939a",
           "keyCount": 57,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -245,7 +245,7 @@
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
           "bytes": 62166,
-          "bakeSha256": "bc9357dd032b6acbedb938fc0768c0898225e150e8551ccaa1d99e0d9282f9dc",
+          "bakeSha256": "e66d0496ca59d383043ea000588289986b939449271089c35e8b8220ddce797d",
           "keyCount": 12,
           "rootMotion": "locked",
           "preservedPelvisTranslation": false,
@@ -315,7 +315,7 @@
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
           "bytes": 62211,
-          "bakeSha256": "2066d9df9df124ec149637023fa98937dbf3c90432da365e96b18a19993fb02a",
+          "bakeSha256": "da65bd70c73b686642bccfa4e3f2bdc97b89c4a243328521a86e0cb6e80b7a17",
           "keyCount": 12,
           "rootMotion": "locked",
           "preservedPelvisTranslation": false,
@@ -385,7 +385,7 @@
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
           "bytes": 62417,
-          "bakeSha256": "d44f9851630968431726976aa88d901c45e19bdb0a7dec2e8cd393a4a822f198",
+          "bakeSha256": "7f8adb152546d4129ab8a789b0a23a8bb3f96afa5bbc39e739235179e9de465a",
           "keyCount": 12,
           "rootMotion": "locked",
           "preservedPelvisTranslation": false,
@@ -455,7 +455,7 @@
           "rootBasisCorrectionDegrees": 0,
           "removedUnitScaleTracks": [],
           "bytes": 62335,
-          "bakeSha256": "3199d7546b217ed60373d65c6f83a4d934f6d5ac05b73117e55641afd519da60",
+          "bakeSha256": "ac81a12ba37b06456ce4e0164babaa2f9c2580900aa297bc3d923acbb6377b3d",
           "keyCount": 12,
           "rootMotion": "locked",
           "preservedPelvisTranslation": false,
@@ -519,6 +519,71 @@
             }
           ]
         }
+      ],
+      "mirroredEntries": [
+        {
+          "id": "melee-combat-idle-1h-mirrored",
+          "mirrorOf": "melee-combat-idle-1h",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 256242,
+          "bakeSha256": "8d604012016c1adf000ce0d3eb54701371cc20fd23299b88dbb55befe3b1ea76",
+          "keyCount": 55,
+          "rootMotion": "visual_only"
+        },
+        {
+          "id": "melee-combat-idle-2h-mirrored",
+          "mirrorOf": "melee-combat-idle-2h",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 256421,
+          "bakeSha256": "acce7f3940fe59d9ed27dbba0e837cb45adab5ba5ed35497a16280b497a7cc69",
+          "keyCount": 55,
+          "rootMotion": "visual_only"
+        },
+        {
+          "id": "melee-combat-idle-polearm-mirrored",
+          "mirrorOf": "melee-combat-idle-polearm",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 264530,
+          "bakeSha256": "61f2d96584dcfa9a2885c62da2dec03f3690042686044b5f4e979587a94f934e",
+          "keyCount": 57,
+          "rootMotion": "visual_only"
+        },
+        {
+          "id": "melee-weapon-hold-2h-mirrored",
+          "mirrorOf": "melee-weapon-hold-2h",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 62264,
+          "bakeSha256": "0a06aa0b70f8cc91a4731ca6f5eddd6ce8fa8afa92a530e4654247bc34f80830",
+          "keyCount": 12,
+          "rootMotion": "locked"
+        },
+        {
+          "id": "melee-weapon-hold-polearm-mirrored",
+          "mirrorOf": "melee-weapon-hold-polearm",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 62130,
+          "bakeSha256": "2272060808c0748b8269925b13ae948d92868d090f68d4b1be763b238797985a",
+          "keyCount": 12,
+          "rootMotion": "locked"
+        },
+        {
+          "id": "melee-shoulder-carry-01-mirrored",
+          "mirrorOf": "melee-shoulder-carry-01",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 62561,
+          "bakeSha256": "6ea26a74ee0f6e287cfefb9f042ceac6d7f47b5c3fa9437341deed36eccb972d",
+          "keyCount": 12,
+          "rootMotion": "locked"
+        },
+        {
+          "id": "melee-shoulder-carry-02-mirrored",
+          "mirrorOf": "melee-shoulder-carry-02",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 62588,
+          "bakeSha256": "802fa3ab8eea994663111c3d138b50cb4b144ca7a6504dc32450642a9babbf44",
+          "keyCount": 12,
+          "rootMotion": "locked"
+        }
       ]
     },
     {
@@ -526,7 +591,7 @@
       "archiveSha256": "87565026f3a3b0aa8aeaadbcc155533ee58d927f5c443a6b2a11f396a461c904",
       "sourceRestSha256": "932b9143dae6021f38a11c5563ff60cedeffa3f8ea76ffdd7eece8f853e35208",
       "sourceModelSha256": "23c21d030341aa335b4dfbcab1fac9a81ac5f21a513bfb2b49ab97084c4be4b5",
-      "profileSha256": "eee9f8199adecfe955a8569a2c40feb1a71bca4cbeb705e0fb3853b6d00084d8",
+      "profileSha256": "40bf1399953e39d0f7b659f2e1f5393be66a960604ce0391756b335da50142c3",
       "profile": "kevin-free-archer-2.profile.json",
       "bindEvidence": {
         "modelBoneCount": 52,
@@ -558,7 +623,7 @@
             }
           ],
           "bytes": 267081,
-          "bakeSha256": "b3432090cb0500b29cd3515928e1079f8c645adfb7233d4c40f83077c8a1266e",
+          "bakeSha256": "604950829a360e894b08dc640930bfcb8b498d35e8f366627b83c3db68ec0e93",
           "keyCount": 57,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -637,7 +702,7 @@
             }
           ],
           "bytes": 290667,
-          "bakeSha256": "2a6801e78e738b09f9e42cec32565a176ff88e6f7cc684dcba3d288e948ba270",
+          "bakeSha256": "186fcda269c6393e57f78438d2da1e5ca47010a0c7a57848de8a24ab29ea5806",
           "keyCount": 63,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -716,7 +781,7 @@
             }
           ],
           "bytes": 193407,
-          "bakeSha256": "5e4034bb8e6a1f2e9b1b0f94faac7024571ae0ded6afa5484d410e7e19c2c4ce",
+          "bakeSha256": "5a1833ab193cd3f141dec57bbb0b71757df0f5a900c5ff50f7d663227660748c",
           "keyCount": 41,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -779,6 +844,35 @@
             }
           ]
         }
+      ],
+      "mirroredEntries": [
+        {
+          "id": "archer-bow-idle-01-mirrored",
+          "mirrorOf": "archer-bow-idle-01",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 266807,
+          "bakeSha256": "b9ca02d162a50cda705d00d222d8c3e3f0357775a2891893bb323e0ad2993c4c",
+          "keyCount": 57,
+          "rootMotion": "visual_only"
+        },
+        {
+          "id": "archer-bow-idle-02-mirrored",
+          "mirrorOf": "archer-bow-idle-02",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 291650,
+          "bakeSha256": "19fd1118aa2a21d1c5b05647c92106e6138581ced40b85c814a639b65208f57c",
+          "keyCount": 63,
+          "rootMotion": "visual_only"
+        },
+        {
+          "id": "archer-bow-shot-hold-mirrored",
+          "mirrorOf": "archer-bow-shot-hold",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 193549,
+          "bakeSha256": "c406bd4c4f9a9b597a45e10aaec09288b81810db8e09b57bbb05e5b567f34a0d",
+          "keyCount": 41,
+          "rootMotion": "visual_only"
+        }
       ]
     },
     {
@@ -786,7 +880,7 @@
       "archiveSha256": "974918920b0276f94e0c750fde5aeb8ea2aca2e2051a77f553289f85d8770a95",
       "sourceRestSha256": "932b9143dae6021f38a11c5563ff60cedeffa3f8ea76ffdd7eece8f853e35208",
       "sourceModelSha256": "23c21d030341aa335b4dfbcab1fac9a81ac5f21a513bfb2b49ab97084c4be4b5",
-      "profileSha256": "eee9f8199adecfe955a8569a2c40feb1a71bca4cbeb705e0fb3853b6d00084d8",
+      "profileSha256": "40bf1399953e39d0f7b659f2e1f5393be66a960604ce0391756b335da50142c3",
       "profile": "kevin-free-archer-2.profile.json",
       "bindEvidence": {
         "modelBoneCount": 52,
@@ -818,7 +912,7 @@
             }
           ],
           "bytes": 157863,
-          "bakeSha256": "3899e04f21619e45086c8c20df6e238b31f91e3ac02bf531f892242ccb63524d",
+          "bakeSha256": "773606853488044cdc660bd37048f69762097c3fbb6e0f3ade4ef850774fa050",
           "keyCount": 33,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -897,7 +991,7 @@
             }
           ],
           "bytes": 278600,
-          "bakeSha256": "870c51714ea1aeb666f0b6e827a3ef9bd326a38619c10bf69a5c90f43e1ad359",
+          "bakeSha256": "9e909c4503c860a050d0c97fe07a2430bbd916177b23252b950c069171a1ba47",
           "keyCount": 60,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -976,7 +1070,7 @@
             }
           ],
           "bytes": 228038,
-          "bakeSha256": "12d20eca325145fcd7111d171048adcb18bdd6a01cce257dd56ba70bb6646242",
+          "bakeSha256": "fb4c1c7eaa4464a3061c38d062f65bed5a58cafa049513e116de6ca7cafee2ef",
           "keyCount": 49,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1055,7 +1149,7 @@
             }
           ],
           "bytes": 58471,
-          "bakeSha256": "bbaed989b1b04775c3f563567b8c874270a147b5919624e8527cfb8d42b54319",
+          "bakeSha256": "0b14d533797ae9771da6715255ba8f318a4bbbc982e87ebdd401526602cae173",
           "keyCount": 11,
           "rootMotion": "locked",
           "preservedPelvisTranslation": false,
@@ -1134,7 +1228,7 @@
             }
           ],
           "bytes": 295582,
-          "bakeSha256": "2c061707b12a0bd8e2d91cdc5387cf734720ac5e9a72adf27b59445f0e0072c4",
+          "bakeSha256": "b54f459d1f9167fe7d29cd574ae16ef1744fb0c12f6361c279c682764fc194e4",
           "keyCount": 63,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1213,7 +1307,7 @@
             }
           ],
           "bytes": 280369,
-          "bakeSha256": "4c219dc1c40c96ddff7295bebebdbdd09e761203a53613a7f8739ad774db48e2",
+          "bakeSha256": "9819080bccc7260d8a9304dc82bd23fa33be9c83615ec1e349eae234a49d669d",
           "keyCount": 60,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1292,7 +1386,7 @@
             }
           ],
           "bytes": 244045,
-          "bakeSha256": "3394335b73a11a07c1974c4e413ecc38ce5e83cd495530892a501b3fdb049e33",
+          "bakeSha256": "163bb4bca6d8170cde2fb6b9492000854243a933c4c5b547a9a4603162538733",
           "keyCount": 52,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1371,7 +1465,7 @@
             }
           ],
           "bytes": 272537,
-          "bakeSha256": "b50b9ff53e24456c8cb4abea443e28a095179ceed6f0517ba63d2ed4ddd8cb77",
+          "bakeSha256": "9570bff24b4fcb844f6eb70a36f9b439a9b27ebd379c1fe5f9ce04f9cff381f2",
           "keyCount": 59,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1441,7 +1535,7 @@
       "archiveSha256": "0d04fca026bd870c0348566e8c3e17208ab0de1593e38c5bf337e2598857f1cf",
       "sourceRestSha256": "932b9143dae6021f38a11c5563ff60cedeffa3f8ea76ffdd7eece8f853e35208",
       "sourceModelSha256": "23c21d030341aa335b4dfbcab1fac9a81ac5f21a513bfb2b49ab97084c4be4b5",
-      "profileSha256": "eee9f8199adecfe955a8569a2c40feb1a71bca4cbeb705e0fb3853b6d00084d8",
+      "profileSha256": "40bf1399953e39d0f7b659f2e1f5393be66a960604ce0391756b335da50142c3",
       "profile": "kevin-free-archer-2.profile.json",
       "bindEvidence": {
         "modelBoneCount": 52,
@@ -1473,7 +1567,7 @@
             }
           ],
           "bytes": 276131,
-          "bakeSha256": "0def7e2c077cbf725c1bec27fc63eb217dba122dc010b05a78a6916540de5250",
+          "bakeSha256": "3eabe54c51056fe69a5528663ae39ccebe6b2659dd09dcd764020eee40cc2f5a",
           "keyCount": 59,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1552,7 +1646,7 @@
             }
           ],
           "bytes": 408535,
-          "bakeSha256": "bea6657185cf5c210206072b2fd3e144ca94d2ad9d0e3d52dd92a232aa0b342f",
+          "bakeSha256": "7bcb107b8d335a7baec2c440e6a8a1daf71a0a65377bbbec9a14a8ff243e4eb2",
           "keyCount": 89,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1631,7 +1725,7 @@
             }
           ],
           "bytes": 382516,
-          "bakeSha256": "2e05a2b42b0f1fc71182e726974349c599c0bc744d8602e30035f25a60e67df7",
+          "bakeSha256": "e8b11befad1555ec0d6c5c29721951b02e6c9d831c0b9c31ed1895c4a3b6a00c",
           "keyCount": 83,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1710,7 +1804,7 @@
             }
           ],
           "bytes": 336873,
-          "bakeSha256": "6b55c08ec53b0256f43cdd0e77ce61714a07a83f6ddf4725eff0842fcc823234",
+          "bakeSha256": "77e174eab25181e26514ec386e823f05d7cdf209d7d2e0253a01e1e21a9f9118",
           "keyCount": 73,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1789,7 +1883,7 @@
             }
           ],
           "bytes": 345847,
-          "bakeSha256": "2b9c2c8b9ac02d03dd25a62f5d1bb303423ef3512f04dfafb08382280c4a7d7e",
+          "bakeSha256": "56067f43150f2839721700ced3f1aac162d6c56cc82ecfe9ece750e68441e0aa",
           "keyCount": 75,
           "rootMotion": "visual_only",
           "preservedPelvisTranslation": true,
@@ -1851,6 +1945,44 @@
               ]
             }
           ]
+        }
+      ],
+      "mirroredEntries": [
+        {
+          "id": "throwing-spear-hold-mirrored",
+          "mirrorOf": "throwing-spear-hold",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 407693,
+          "bakeSha256": "117e5f4a150474b41cb643b48e22cb78029c613da94b4b8178017f7e6b5922c5",
+          "keyCount": 89,
+          "rootMotion": "visual_only"
+        },
+        {
+          "id": "throwing-weapon-hold-mirrored",
+          "mirrorOf": "throwing-weapon-hold",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 381280,
+          "bakeSha256": "b6a70eedea4f525428e88da0b996afbbe514ec2bd6e789a65938da982fcf79f2",
+          "keyCount": 83,
+          "rootMotion": "visual_only"
+        },
+        {
+          "id": "throwing-boomerang-hold-mirrored",
+          "mirrorOf": "throwing-boomerang-hold",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 336661,
+          "bakeSha256": "fd50c471b7c8fd1730e57fbf0529eebb746cf603a53e15790cff05e3fe57a575",
+          "keyCount": 73,
+          "rootMotion": "visual_only"
+        },
+        {
+          "id": "throwing-ball-hold-mirrored",
+          "mirrorOf": "throwing-ball-hold",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 346853,
+          "bakeSha256": "b68dc38f6ee09f5bafd06ff3e726f85c6f39136e19ee158b52686f2311d5101b",
+          "keyCount": 75,
+          "rootMotion": "visual_only"
         }
       ]
     }

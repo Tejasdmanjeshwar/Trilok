@@ -24,10 +24,10 @@ describe("C2.3 anatomical FK", () => {
     expect(rig.graph.joints.map(j => rig.bones.get(j.id)!.quaternion.toArray()))
       .toEqual(before);
     const commands = [
-      target("shoulder_left", "abduction", .7),
-      target("elbow_left", "flexion", 1.1),
-      target("elbow_left", "rotation", .5),
-      target("finger_middle_0", "flexion", .9, "left"),
+      target("shoulder_right", "abduction", .7),
+      target("elbow_right", "flexion", 1.1),
+      target("elbow_right", "rotation", .5),
+      target("finger_middle_0", "flexion", .9, "right"),
     ];
     fk.apply(commands);
     const a = rig.graph.joints.map(j => rig.bones.get(j.id)!.matrixWorld.toArray());
@@ -39,15 +39,15 @@ describe("C2.3 anatomical FK", () => {
   });
   it("curls all fingers toward their measured palm and independently per side", () => {
     const { rig, fk, target, position } = fixture();
-    for (const side of ["left", "right"] as const) {
+    for (const side of ["right", "left"] as const) {
       const baseline = position("finger_index_2", side);
-      const untouched = position("finger_index_2", side === "left" ? "right" : "left");
+      const untouched = position("finger_index_2", side === "right" ? "left" : "right");
       const palm = position("palm_" + side);
       const commands = ["thumb", "index", "middle", "ring", "little"].map(digit =>
         target("finger_" + digit + "_0", "flexion", .8, side));
       fk.apply(commands);
       const moved = position("finger_index_2", side);
-      const other = position("finger_index_2", side === "left" ? "right" : "left");
+      const other = position("finger_index_2", side === "right" ? "left" : "right");
       expect(moved.distanceTo(baseline)).toBeGreaterThan(.001);
       expect(other.distanceTo(untouched)).toBeCloseTo(0, 8);
       expect(moved.distanceTo(palm)).toBeLessThan(baseline.distanceTo(palm) + .1);
@@ -57,25 +57,25 @@ describe("C2.3 anatomical FK", () => {
   });
   it("separates elbow axial twist from wrist flexion, clamping legal limits", () => {
     const { rig, fk, joint, target, position } = fixture();
-    const wristBefore = position("wrist_left");
-    const palmBefore = position("palm_left");
-    fk.apply([target("elbow_left", "rotation", 100)]);
-    const elbow = rig.bones.get(joint("elbow_left").id)!;
+    const wristBefore = position("wrist_right");
+    const palmBefore = position("palm_right");
+    fk.apply([target("elbow_right", "rotation", 100)]);
+    const elbow = rig.bones.get(joint("elbow_right").id)!;
     const expected = new THREE.Quaternion().setFromAxisAngle(
-      fk.frames.get(joint("elbow_left").id)!.freedoms.get("rotation")!.axis, 1.4);
+      fk.frames.get(joint("elbow_right").id)!.freedoms.get("rotation")!.axis, 1.4);
     expect(elbow.quaternion.angleTo(expected)).toBeLessThan(1e-7);
-    expect(position("wrist_left").distanceTo(wristBefore)).toBeLessThan(.0001);
-    expect(position("palm_left").distanceTo(palmBefore)).toBeGreaterThan(.0001);
-    const wrist = rig.bones.get(joint("wrist_left").id)!;
+    expect(position("wrist_right").distanceTo(wristBefore)).toBeLessThan(.0001);
+    expect(position("palm_right").distanceTo(palmBefore)).toBeGreaterThan(.0001);
+    const wrist = rig.bones.get(joint("wrist_right").id)!;
     expect(wrist.quaternion.angleTo(new THREE.Quaternion())).toBeLessThan(1e-7);
-    fk.apply([target("wrist_left", "flexion", .5)]);
+    fk.apply([target("wrist_right", "flexion", .5)]);
     expect(elbow.quaternion.angleTo(new THREE.Quaternion())).toBeLessThan(1e-7);
     expect(wrist.quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(.4);
     rig.dispose();
   });
   it("keeps finger spread and thumb opposition distinct from finger flexion", () => {
     const { rig, fk, joint, target, position } = fixture();
-    for (const side of ["left", "right"] as const) {
+    for (const side of ["right", "left"] as const) {
       const index = joint("finger_index_0", side);
       const frame = fk.frames.get(index.id)!;
       const flex = frame.freedoms.get("flexion")!.axis;
@@ -94,20 +94,20 @@ describe("C2.3 anatomical FK", () => {
   });
   it("rejects invalid or duplicate commands atomically", () => {
     const { rig, fk, target, joint } = fixture();
-    const valid = target("knee_left", "flexion", 1.3);
+    const valid = target("knee_right", "flexion", 1.3);
     fk.apply([valid]);
-    const old = rig.bones.get(joint("knee_left").id)!.quaternion.clone();
+    const old = rig.bones.get(joint("knee_right").id)!.quaternion.clone();
     expect(() => fk.apply([valid, valid])).toThrow(/Duplicate/);
     expect(() => fk.apply([valid, target("jaw", "rotation", .5)])).toThrow(/Unsupported/);
-    expect(() => fk.apply([target("knee_left", "flexion", NaN)])).toThrow(/Unsupported/);
-    expect(rig.bones.get(joint("knee_left").id)!.quaternion.equals(old)).toBe(true);
+    expect(() => fk.apply([target("knee_right", "flexion", NaN)])).toThrow(/Unsupported/);
+    expect(rig.bones.get(joint("knee_right").id)!.quaternion.equals(old)).toBe(true);
     rig.dispose();
   });
   it("works on the human base without modifying C1 graph serialization", () => {
     const graph = createAnatomyPreset();
     const before = JSON.stringify(graph);
     const { rig, fk } = fixture();
-    for (const side of ["left", "right"] as const) {
+    for (const side of ["right", "left"] as const) {
       for (const digit of ["thumb", "index", "middle", "ring", "little"]) {
         for (const index of [0, 1, 2]) {
           if (digit === "thumb" && index === 2) continue;
@@ -146,14 +146,14 @@ function tiltedHandFixture() {
     little0: [4.74540, 1.76372, 2.12385],
     little1: [4.80704, 1.58199, 2.22121],
   };
-  const joint = (role: string, side: "left" | "right") =>
+  const joint = (role: string, side: "right" | "left") =>
     rig.graph.joints.find(j => j.role === role &&
       (role.startsWith("finger_") ? j.id.includes("arm[" + side + ",") : role.endsWith("_" + side)))!;
-  const source = (key: string, side: "left" | "right") => {
+  const source = (key: string, side: "right" | "left") => {
     const [x, y, z] = base[key]!;
-    return new THREE.Vector3((side === "right" ? x : -x) * .1, y * .1, z * .1);
+    return new THREE.Vector3((side === "left" ? x : -x) * .1, y * .1, z * .1);
   };
-  for (const side of ["left", "right"] as const) {
+  for (const side of ["right", "left"] as const) {
     const mapping = new Map<string, THREE.Vector3>([
       ["wrist_" + side, source("wrist", side)],
       ["palm_" + side, source("palm", side)],
@@ -180,9 +180,9 @@ function tiltedHandFixture() {
   }
   rig.character.root.updateWorldMatrix(true, true);
   const fk = new AnatomicalFK(rig.graph, rig.bones);
-  const world = (role: string, side: "left" | "right") =>
+  const world = (role: string, side: "right" | "left") =>
     rig.bones.get(joint(role, side).id)!.getWorldPosition(new THREE.Vector3());
-  const target = (role: string, side: "left" | "right",
+  const target = (role: string, side: "right" | "left",
     motion: JointTarget["motion"], radians: number): JointTarget =>
     ({ jointId: joint(role, side).id, motion, radians });
   return { rig, fk, world, target };
@@ -195,7 +195,7 @@ describe("C2.4 distributed forearm skin FK", () => {
     const fk=new AnatomicalFK(rig.graph,rig.bones,{forearmSkinBones:helpers});
     const joints=rig.graph.joints.map(j=>j.id);
     const initial=rig.skeleton.boneInverses.map(m=>m.toArray());
-    for(const side of ["left","right"] as const){
+    for(const side of ["right","left"] as const){
       const joint=rig.graph.joints.find(j=>j.role==="elbow_"+side)!;
       const elbow=rig.bones.get(joint.id)!;
       const helper=helpers.get(side)!;
@@ -206,7 +206,7 @@ describe("C2.4 distributed forearm skin FK", () => {
       const restHelper=helper.quaternion.clone();
       const bend={jointId:joint.id,motion:"flexion" as const,radians:1.05};
       const twist={jointId:joint.id,motion:"rotation" as const,
-        radians:side==="left"?1.15:-1.15};
+        radians:side==="right"?1.15:-1.15};
       fk.apply([twist,bend]);
       const combinedElbow=elbow.quaternion.clone();
       const combinedHelper=helper.quaternion.clone();
@@ -241,11 +241,11 @@ describe("C2.4 shoulder skin distribution", () => {
     });
     const semanticIds=rig.graph.joints.map(j=>j.id);
     const restInverses=rig.skeleton.boneInverses.map(m=>m.toArray());
-    for(const side of ["left","right"] as const){
+    for(const side of ["right","left"] as const){
       const joint=rig.graph.joints.find(j=>j.role==="shoulder_"+side)!;
       const shoulder=rig.bones.get(joint.id)!;
       const connector=rig.shoulderSkinBones!.get(side)!;
-      const opposite=rig.shoulderSkinBones!.get(side==="left"?"right":"left")!;
+      const opposite=rig.shoulderSkinBones!.get(side==="right"?"left":"right")!;
       const restShoulder=shoulder.quaternion.clone();
       const restConnector=connector.quaternion.clone();
       const restOpposite=opposite.quaternion.clone();
@@ -291,14 +291,14 @@ describe("C2.4 forearm and wrist skin reference contracts",()=>{
     });
     const before=rig.graph.joints.map(j=>j.id);
     const inverses=rig.skeleton.boneInverses.map(m=>m.toArray());
-    for(const side of ["left","right"] as const){
+    for(const side of ["right","left"] as const){
       const joint=rig.graph.joints.find(j=>j.role==="elbow_"+side)!;
       const elbow=rig.bones.get(joint.id)!;
       const helper=rig.forearmSkinBones!.get(side)!;
       const rest=helper.quaternion.clone();
       const targets=[
         {jointId:joint.id,motion:"flexion" as const,radians:1.4},
-        {jointId:joint.id,motion:"rotation" as const,radians:side==="left"?.65:-.65},
+        {jointId:joint.id,motion:"rotation" as const,radians:side==="right"?.65:-.65},
       ];
       fk.apply(targets);
       const full=elbow.quaternion.clone();
@@ -327,11 +327,11 @@ describe("C2.4 forearm and wrist skin reference contracts",()=>{
     const wristBones=rig.graph.joints.filter(j=>j.role.startsWith("wrist_"));
     expect(wristBones).toHaveLength(2);
     expect(rig.skeleton.bones.length).toBe(rig.graph.joints.length+4);
-    for(const side of ["left","right"] as const){
+    for(const side of ["right","left"] as const){
       const wristJoint=rig.graph.joints.find(j=>j.role==="wrist_"+side)!;
       const wrist=rig.bones.get(wristJoint.id)!;
       const oppositeJoint=rig.graph.joints.find(j=>j.role==="wrist_"+
-        (side==="left"?"right":"left"))!;
+        (side==="right"?"left":"right"))!;
       const opposite=rig.bones.get(oppositeJoint.id)!;
       const rest=wrist.quaternion.clone();
       const oppositeRest=opposite.quaternion.clone();
@@ -358,7 +358,7 @@ describe("C2.4 forearm and wrist skin reference contracts",()=>{
 describe("C2.3 mirrored MakeHuman hand directions", () => {
   it("moves every MCP/PIP/DIP toward the volar side, including individual index curl", () => {
     const { rig, fk, world, target } = tiltedHandFixture();
-    for (const side of ["left", "right"] as const) {
+    for (const side of ["right", "left"] as const) {
       const palmar = fk.palmarNormals.get(side)!;
       const thumb = world("finger_thumb_1", side);
       const wrist = world("wrist_" + side, side);
@@ -388,7 +388,7 @@ describe("C2.3 mirrored MakeHuman hand directions", () => {
   });
   it("moves each thumb across its palm toward the opposing ring knuckle", () => {
     const { rig, fk, world, target } = tiltedHandFixture();
-    for (const side of ["left", "right"] as const) {
+    for (const side of ["right", "left"] as const) {
       const thumb = world("finger_thumb_1", side);
       const ring = world("finger_ring_0", side);
       const before = thumb.distanceTo(ring);

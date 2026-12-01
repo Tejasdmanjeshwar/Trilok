@@ -103,38 +103,38 @@ describe("C6.2 reusable anatomical retarget core",()=>{
     ]);
     const target=rig("b",[
       joint("root",null,id,[0,1,0],[0,0,1]),
-      joint("finger[left,0]","root",id,[0,-1,0],[0,0,1]),
-      joint("finger[right,0]","root",id,[0,-1,0],[0,0,-1]),
+      joint("finger[right,0]","root",id,[0,-1,0],[0,0,1]),
+      joint("finger[left,0]","root",id,[0,-1,0],[0,0,-1]),
     ]);
     const profile=createRetargetProfile(source,target,[
       {sourceId:"root",targetId:"root"},
-      {sourceId:"L",targetId:"finger[left,0]"},
-      {sourceId:"R",targetId:"finger[right,0]"},
+      {sourceId:"L",targetId:"finger[right,0]"},
+      {sourceId:"R",targetId:"finger[left,0]"},
     ]);
     const pose=retargetWorldPose(profile,target,new Map([
       ["root",q([0,1,0],.3)],["L",q([1,0,0],.5)],["R",q([0,0,1],-.6)],
     ]),source.identitySha256);
-    expect(pose.map(v=>v.jointId)).toEqual(["root","finger[left,0]","finger[right,0]"]);
+    expect(pose.map(v=>v.jointId)).toEqual(["root","finger[right,0]","finger[left,0]"]);
     expect(quat(pose[1]!.rotation).angleTo(quat(pose[2]!.rotation)))
       .toBeGreaterThan(.1);
     expect(pose.every(p=>Math.abs(Math.hypot(...p.rotation)-1)<1e-9)).toBe(true);
   });
   it("rejects duplicate, missing, stale and ambiguous rig mappings",()=>{
     const id:Quat=[0,0,0,1];
-    const source=rig("a",[joint("left",null,id,[0,1,0],[0,0,1])]);
-    const target=rig("b",[joint("right",null,id,[0,1,0],[0,0,1])]);
+    const source=rig("a",[joint("right",null,id,[0,1,0],[0,0,1])]);
+    const target=rig("b",[joint("left",null,id,[0,1,0],[0,0,1])]);
     expect(()=>createRetargetProfile(source,target,[
-      {sourceId:"left",targetId:"right"},{sourceId:"left",targetId:"right"},
+      {sourceId:"right",targetId:"left"},{sourceId:"right",targetId:"left"},
     ])).toThrow(/duplicate/);
     expect(()=>createRetargetProfile(source,target,[
-      {sourceId:"absent",targetId:"right"},
+      {sourceId:"absent",targetId:"left"},
     ])).toThrow(/unknown/);
-    const p=createRetargetProfile(source,target,[{sourceId:"left",targetId:"right"}]);
+    const p=createRetargetProfile(source,target,[{sourceId:"right",targetId:"left"}]);
     expect(()=>retargetWorldPose(p,target,new Map(),source.identitySha256)).toThrow(/missing/);
-    expect(()=>retargetWorldPose(p,target,new Map([["left",id]]),hash("c"))).toThrow(/stale/);
+    expect(()=>retargetWorldPose(p,target,new Map([["right",id]]),hash("c"))).toThrow(/stale/);
     expect(()=>createRetargetProfile(rig("a",[
       joint("one","two",id,[0,1,0],[0,0,1]),
       joint("two","one",id,[0,1,0],[0,0,1]),
-    ]),target,[{sourceId:"one",targetId:"right"}])).toThrow(/cyclic/);
+    ]),target,[{sourceId:"one",targetId:"left"}])).toThrow(/cyclic/);
   });
 });

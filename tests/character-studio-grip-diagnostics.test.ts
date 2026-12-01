@@ -80,7 +80,7 @@ describe("C5.4 bow failures share the exact copyable Studio diagnostic path",()=
       {type:"generate",seed:9813}),
       {type:"adjust",id:"body:macro/height",value:.15});
     const result:ArcheryPoseResult={
-      reachable:false,reason:"draw-unreachable",hand:"left",state:"aim",
+      reachable:false,reason:"draw-unreachable",hand:"right",state:"aim",
       commands:[],iterations:44,solverAttempts:6,
       bowHandErrorMeters:.012,drawHandErrorMeters:.041,
       drawingSkinGapsMeters:{index:.009,middle:.002,ring:.022},
@@ -89,7 +89,7 @@ describe("C5.4 bow failures share the exact copyable Studio diagnostic path",()=
       bowSkinContact:[{region:"palm",sampledVertices:120,axialVertices:95,
         contactVertices:2,nearestGapMeters:.002,thirdNearestGapMeters:.003,
         maximumPenetrationMeters:.001}],
-      descriptor:{schemaVersion:1,id:"bow/left",kind:"bow",hand:"left",
+      descriptor:{schemaVersion:1,id:"bow/left",kind:"bow",hand:"right",
         socketId:"grip-left",limbLengthMeters:.64,handleRadiusMeters:.01,
         handleLengthMeters:.09,arrowLengthMeters:.7,
         stringRestMeters:.07,maximumDrawMeters:.28,

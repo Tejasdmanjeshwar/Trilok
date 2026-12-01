@@ -121,7 +121,7 @@ export function loadStudioLocomotionLibrary(graph:AnatomicalGraphV1){
         clip:loadBakedStudioAnimation(entry.id,graph),
       })),
       turns:directionalMotionMap.turns.map(entry=>({
-        direction:entry.direction as "left"|"right",
+        direction:entry.direction as "right"|"left",
         clip:loadBakedStudioAnimation(entry.id,graph),
       })),
     };

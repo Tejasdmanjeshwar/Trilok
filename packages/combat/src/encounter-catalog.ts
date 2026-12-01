@@ -339,10 +339,10 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
         head: { id: "head", vulnerabilityMultiplier: 1.5, criticalEligible: true, staggerMultiplier: 0.3 },
         neck: { id: "neck", vulnerabilityMultiplier: 1.2, criticalEligible: true, staggerMultiplier: 0.25 },
         torso: { id: "torso", vulnerabilityMultiplier: 1, criticalEligible: false },
-        left_arm: { id: "left_arm", vulnerabilityMultiplier: 0.85, criticalEligible: false, staggerMultiplier: 0.15 },
         right_arm: { id: "right_arm", vulnerabilityMultiplier: 0.85, criticalEligible: false, staggerMultiplier: 0.15 },
-        left_leg: { id: "left_leg", vulnerabilityMultiplier: 0.8, criticalEligible: false, staggerMultiplier: 0.2 },
+        left_arm: { id: "left_arm", vulnerabilityMultiplier: 0.85, criticalEligible: false, staggerMultiplier: 0.15 },
         right_leg: { id: "right_leg", vulnerabilityMultiplier: 0.8, criticalEligible: false, staggerMultiplier: 0.2 },
+        left_leg: { id: "left_leg", vulnerabilityMultiplier: 0.8, criticalEligible: false, staggerMultiplier: 0.2 },
       },
     },
     horned_beast: {

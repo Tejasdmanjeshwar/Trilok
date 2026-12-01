@@ -122,12 +122,12 @@ describe("C3.4 complete human head morphology",()=>{
           jawTipWorldRest:human.jawTipWorldRest,
           forearmSkinBones:spike.forearmSkinBones,
           shoulderSkinBones:spike.shoulderSkinBones});
-        const eye=points.eyeWorld("left");
+        const eye=points.eyeWorld("right");
         const head=spike.graph.joints.find(j=>j.role==="head")!;
         fk.apply([{jointId:head.id,motion:"rotation",radians:.30}]);
-        expect(points.eyeWorld("left").distanceTo(eye)).toBeGreaterThan(.002);
+        expect(points.eyeWorld("right").distanceTo(eye)).toBeGreaterThan(.002);
         fk.apply([]);
-        expect(points.eyeWorld("left").distanceTo(eye)).toBeLessThan(1e-6);
+        expect(points.eyeWorld("right").distanceTo(eye)).toBeLessThan(1e-6);
         const jaw=spike.graph.joints.find(j=>j.role==="jaw")!;
         const chin=human.jawTipWorldRest!.clone();
         const local=spike.bones.get(jaw.id)!.worldToLocal(chin.clone());

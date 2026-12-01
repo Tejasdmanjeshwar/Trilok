@@ -78,8 +78,8 @@ describe("C2.5 global pinned-source deformation measurement (real CPU skin, no G
       const correct=audit.measure("wrist");
       const skin=human.mesh.geometry.getAttribute("skinIndex");
       const weights=human.mesh.geometry.getAttribute("skinWeight");
-      const wristId=human.spike.graph.joints.find(j=>j.role==="wrist_left")!.id;
-      const elbowId=human.spike.graph.joints.find(j=>j.role==="elbow_left")!.id;
+      const wristId=human.spike.graph.joints.find(j=>j.role==="wrist_right")!.id;
+      const elbowId=human.spike.graph.joints.find(j=>j.role==="elbow_right")!.id;
       const wristIndex=human.spike.skeleton.bones.indexOf(human.spike.bones.get(wristId)!);
       const elbowIndex=human.spike.skeleton.bones.indexOf(human.spike.bones.get(elbowId)!);
       const mutated:number[]=[];

@@ -4,7 +4,7 @@ import {make} from "./helpers/studio-two-hand-fixtures";
 import {StudioPosePreview} from "../apps/web/src/studio/StudioPosePreview";
 
 describe("C5.5 partial-slider state independence",()=>{
-  it.each(["left","right"] as const)(
+  it.each(["right","left"] as const)(
     "keeps %s nock and full draw fixed while partial input changes",
     side=>{
       const {human,model}=make();

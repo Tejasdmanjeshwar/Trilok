@@ -11,7 +11,7 @@ const smooth = (t: number): number => {
 };
 const band = (v: number, center: number, radius: number): number =>
   Math.max(0, 1 - smooth(Math.abs(v - center) / radius));
-type Side = "left" | "right";
+type Side = "right" | "left";
 interface Limb {
   readonly shoulder: THREE.Vector3;
   readonly end: THREE.Vector3;
@@ -42,10 +42,10 @@ export function makeHumanLocalTransform(
   };
   const waist = byRole("spine_lower");
   const chest = byRole("chest");
-  const leftShoulder = byRole("shoulder_left");
-  const rightShoulder = byRole("shoulder_right");
+  const leftShoulder = byRole("shoulder_right");
+  const rightShoulder = byRole("shoulder_left");
   const shoulderY = (leftShoulder.y + rightShoulder.y) / 2;
-  const hipY = (byRole("hip_left").y + byRole("hip_right").y) / 2;
+  const hipY = (byRole("hip_right").y + byRole("hip_left").y) / 2;
   const torsoHeight = Math.abs(shoulderY - hipY);
   if (torsoHeight < .25) throw new Error("C3.2 torso landmark separation too small");
   const widthAt = (y: number) =>
@@ -92,8 +92,8 @@ export function makeHumanLocalTransform(
       skinIndices:owners};
   };
   const limbs = [
-    limb("left", "arm"), limb("right", "arm"),
-    limb("left", "leg"), limb("right", "leg"),
+    limb("right", "arm"), limb("left", "arm"),
+    limb("right", "leg"), limb("left", "leg"),
   ] as const;
   const body = (p: THREE.Vector3): THREE.Vector3 =>
     new THREE.Vector3(p.x * shape.breadth, p.y * shape.stature,

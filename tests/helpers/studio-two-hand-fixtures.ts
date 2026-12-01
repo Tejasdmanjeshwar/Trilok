@@ -91,14 +91,14 @@ export function measureStaff(model:StudioHumanModel,hand:HandSide,
 export function diagnoseArmReach(model:StudioHumanModel,result:ReturnType<typeof solveTwoHandIK>){
   const root=model.human.spike.character.root;
   root.updateWorldMatrix(true,true);
-  const points=Object.fromEntries((["right","left"] as const).map(hand=>{
+  const points=Object.fromEntries((["left","right"] as const).map(hand=>{
     const at=(role:string)=>{
       const id=model.human.spike.graph.joints.find(j=>j.role===role+"_"+hand)!.id;
       return model.human.spike.bones.get(id)!.getWorldPosition(new THREE.Vector3());
     };
     const shoulder=at("shoulder"),elbow=at("elbow"),wrist=at("wrist"),palm=at("palm");
     const reach=shoulder.distanceTo(elbow)+elbow.distanceTo(wrist)+wrist.distanceTo(palm);
-    const target=new THREE.Vector3(0,hand==="right"?
+    const target=new THREE.Vector3(0,hand==="left"?
       result.dimensions.primaryGripY:result.dimensions.secondaryGripY,0)
       .applyMatrix4(result.weaponWorld);
     return [hand,{shoulder:shoulder.toArray(),elbow:elbow.toArray(),

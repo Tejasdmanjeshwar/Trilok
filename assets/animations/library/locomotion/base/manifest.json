@@ -12,13 +12,13 @@
     "maximumRestAngleRadians": 0.0012077492562992355
   },
   "targetCalibrationSha256": "b39395b69f4e7fa33b63fb6788978d5a9890e000ac373c4f2c7ff92efd8f96b3",
-  "profileSha256": "d05d75dd34dfab2245e98a7cdebb9fd174f8bef866a94dd12da63a40e33deace",
+  "profileSha256": "b6d489e1f4bd23c342bfd1893b61aab44a181158d1812e320ca9610becc4a541",
   "entries": [
     {
       "id": "human-kevin-idle",
       "sourceFile": "Animations/Male/Idles/HumanM@Idle01.fbx",
       "sourceSha256": "39ccd21d52c157ea2c75096ce9b717271880f0300da4e7d010a272d9f731b9be",
-      "outputSha256": "69f1a90bcbc80d24207605eb3c50b252350040b240eafc55bd6c7dc7f8c34d5e",
+      "outputSha256": "0ca0e9772ee47deb8f725b7d52930c16584d687495639e74695130e5908564d5",
       "keyCount": 127,
       "maxSeamDegrees": 0.0000029575586669421963,
       "sampledRealMakeHumanSkin": [
@@ -55,7 +55,7 @@
       ],
       "worstSeams": [
         {
-          "jointId": "root/humanoid[0]/arm[left,0]/finger[middle]/phalanx[2]/joint",
+          "jointId": "root/humanoid[0]/arm[right,0]/finger[middle]/phalanx[2]/joint",
           "seamDegrees": 0.0000029575586669421963
         },
         {
@@ -63,15 +63,15 @@
           "seamDegrees": 0.0000024148365394514667
         },
         {
-          "jointId": "root/humanoid[0]/arm[left,0]/shoulder/joint",
+          "jointId": "root/humanoid[0]/arm[right,0]/shoulder/joint",
           "seamDegrees": 0.0000024148365394514667
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/finger[little]/phalanx[2]/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[2]/joint",
           "seamDegrees": 0.0000024148365394514667
         },
         {
-          "jointId": "root/humanoid[0]/leg[right,0]/knee/joint",
+          "jointId": "root/humanoid[0]/leg[left,0]/knee/joint",
           "seamDegrees": 0.0000024148365394514667
         },
         {
@@ -84,7 +84,7 @@
       "id": "human-kevin-walk",
       "sourceFile": "Animations/Male/Movement/Walk/HumanM@Walk01_Forward.fbx",
       "sourceSha256": "80e14453a1d725a2b4d17c54757d5f8ef038105309c1c95ec2647f5e07c434f5",
-      "outputSha256": "7191a29e40c5024cfaffb7d4957b7d337c83cf9bbbf2c6be2d8e711da73281c5",
+      "outputSha256": "7a4e3c6f776bdbaceb360b09ada68ad76cca7e2429bfe5930893d46868f76692",
       "keyCount": 38,
       "maxSeamDegrees": 0.000163728766714678,
       "sampledRealMakeHumanSkin": [
@@ -121,27 +121,27 @@
       ],
       "worstSeams": [
         {
-          "jointId": "root/humanoid[0]/leg[left,0]/knee/joint",
+          "jointId": "root/humanoid[0]/leg[right,0]/knee/joint",
           "seamDegrees": 0.000163728766714678
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/finger[little]/phalanx[2]/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[2]/joint",
           "seamDegrees": 0.00010850653574450655
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/finger[index]/phalanx[0]/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/finger[index]/phalanx[0]/joint",
           "seamDegrees": 0.00010258082365574864
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/finger[index]/phalanx[1]/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/finger[index]/phalanx[1]/joint",
           "seamDegrees": 0.000098683824943561
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/elbow/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/elbow/joint",
           "seamDegrees": 0.00008370465798265134
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/finger[ring]/phalanx[1]/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[1]/joint",
           "seamDegrees": 0.00008368723947076102
         }
       ]
@@ -150,7 +150,7 @@
       "id": "human-kevin-run",
       "sourceFile": "Animations/Male/Movement/Run/HumanM@Run01_Forward.fbx",
       "sourceSha256": "e7de08077e783d1f79975daed8b21e26c28e2e3041d6b1d8992ebdc13ad5841b",
-      "outputSha256": "eacf4220570fdb97b2433fd3a30615ee5c954beaff56280341a806574699e872",
+      "outputSha256": "ea0a3e77bae3fc0f60ab5742dd2149748cfa31252670f27725bbd4c0e0acfc4a",
       "keyCount": 30,
       "maxSeamDegrees": 0.00010552310699880015,
       "sampledRealMakeHumanSkin": [
@@ -187,27 +187,27 @@
       ],
       "worstSeams": [
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/finger[little]/phalanx[0]/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[0]/joint",
           "seamDegrees": 0.00010552310699880015
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/shoulder/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/shoulder/joint",
           "seamDegrees": 0.00007729363287050735
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/finger[thumb]/phalanx[1]/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/finger[thumb]/phalanx[1]/joint",
           "seamDegrees": 0.00006969638284531704
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/elbow/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/elbow/joint",
           "seamDegrees": 0.0000623663970955846
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/finger[ring]/phalanx[2]/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[2]/joint",
           "seamDegrees": 0.00005709441698939539
         },
         {
-          "jointId": "root/humanoid[0]/arm[right,0]/finger[thumb]/phalanx[0]/joint",
+          "jointId": "root/humanoid[0]/arm[left,0]/finger[thumb]/phalanx[0]/joint",
           "seamDegrees": 0.00004992933688219218
         }
       ]

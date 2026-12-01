@@ -11,7 +11,7 @@ const bell = (v: number, center: number, radius: number): number => {
   const d = (v-center)/radius;
   return Math.exp(-3*d*d);
 };
-export type HumanEyeSide = "left" | "right";
+export type HumanEyeSide = "right" | "left";
 
 /** Eye sockets are source-surface orbital probes, not invented C1 eye bones.
  * Their live position follows the original semantic head's FK. */
@@ -105,17 +105,17 @@ export function makeHumanHeadTransform(
   const halfWidth=width/2;
   const eyeY=neck.y+height*.59;
   const eyeProbe=(side:HumanEyeSide):THREE.Vector3 => {
-    const targetX=cx+(side==="left"?-1:1)*halfWidth*.34;
+    const targetX=cx+(side==="right"?-1:1)*halfWidth*.34;
     let best:THREE.Vector3|undefined, score=-Infinity;
     for (const p of headVertices) {
-      if ((p.x-cx)*(side==="left"?-1:1)<.001) continue;
+      if ((p.x-cx)*(side==="right"?-1:1)<.001) continue;
       const value = p.z-2*Math.abs(p.y-eyeY)-1.2*Math.abs(p.x-targetX);
       if (value>score){best=p;score=value;}
     }
     if (!best) throw new Error("Missing CC0 orbital surface " + side);
     return best.clone();
   };
-  const eyeLeft=eyeProbe("left"), eyeRight=eyeProbe("right");
+  const eyeLeft=eyeProbe("right"), eyeRight=eyeProbe("left");
   if (!(eyeLeft.x<eyeRight.x) || eyeLeft.distanceTo(eyeRight)<.025)
     throw new Error("C3.4 orbital anchors overlap");
 
@@ -175,7 +175,7 @@ export function calibrateHumanHeadLandmarks(
   const eyeLeft=shaped(head.landmarks.eyeLeft,head.headJointIndex);
   const eyeRight=shaped(head.landmarks.eyeRight,head.headJointIndex);
   const localEye=new Map<HumanEyeSide,THREE.Vector3>();
-  for(const [side,eye] of [["left",eyeLeft],["right",eyeRight]] as const) {
+  for(const [side,eye] of [["right",eyeLeft],["left",eyeRight]] as const) {
     const world=eye.clone().applyMatrix4(root.matrixWorld);
     localEye.set(side,headBone.worldToLocal(world));
   }

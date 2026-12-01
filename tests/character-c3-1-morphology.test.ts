@@ -98,7 +98,7 @@ describe("C3.1 deterministic bounded human morphology", () => {
           forearmSkinBones:spike.forearmSkinBones,
           shoulderSkinBones:spike.shoulderSkinBones,
         });
-        const elbow=spike.graph.joints.find(j=>j.role==="elbow_left")!;
+        const elbow=spike.graph.joints.find(j=>j.role==="elbow_right")!;
         fk.apply([{jointId:elbow.id,motion:"flexion",radians:0.9}]);
         expect(vertices.every(i=>mesh.getVertexPosition(i,new THREE.Vector3())
           .toArray().every(Number.isFinite))).toBe(true);
@@ -122,7 +122,7 @@ describe("C3.1 deterministic bounded human morphology", () => {
         forearmSkinBones:human.spike.forearmSkinBones,
         shoulderSkinBones:human.spike.shoulderSkinBones,
       });
-      const elbow=human.spike.graph.joints.find(j=>j.role==="elbow_left")!;
+      const elbow=human.spike.graph.joints.find(j=>j.role==="elbow_right")!;
       const original=human.mesh.geometry.getAttribute("position").getY(0);
       fk.apply([{jointId:elbow.id,motion:"flexion",radians:0.4}]);
       expect(() => applyHumanMorphology(human,createHumanMorphologyRecipe(shape)))

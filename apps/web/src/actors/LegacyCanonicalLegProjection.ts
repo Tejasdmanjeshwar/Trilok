@@ -27,11 +27,11 @@ export class LegacyCanonicalLegProjection {
     ]);
     installDirectionalLocomotion();
     const graph=createAnatomyPreset({archetype:"human"});
-    const left=graph.joints.find(j=>j.role==="hip_left")?.id;
-    const right=graph.joints.find(j=>j.role==="hip_right")?.id;
+    const left=graph.joints.find(j=>j.role==="hip_right")?.id;
+    const right=graph.joints.find(j=>j.role==="hip_left")?.id;
     if(!left||!right)throw new Error("Canonical hip identifiers unavailable");
     const mixer=new CanonicalLocomotionMixer(graph,loadStudioLocomotionLibrary(graph));
-    return new LegacyCanonicalLegProjection(mixer,[left,right]);
+    return new LegacyCanonicalLegProjection(mixer,[right,right]);
   }
   /** Missing authored backward sprint is explicitly limited to jogging.
    * No reverse playback, root-motion export, or mislabeled Kevin clip. */

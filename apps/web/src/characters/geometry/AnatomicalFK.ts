@@ -33,26 +33,26 @@ const forward = new THREE.Vector3(0, 0, 1);
 const pitch = new THREE.Vector3(-1, 0, 0);
 const kneePitch = new THREE.Vector3(1, 0, 0);
 const yaw = new THREE.Vector3(0, 1, 0);
-const sideAxis = (side: "left" | "right") =>
-  new THREE.Vector3(0, 0, side === "left" ? -1 : 1);
+const sideAxis = (side: "right" | "left") =>
+  new THREE.Vector3(0, 0, side === "right" ? -1 : 1);
 
 function safeUnit(value: THREE.Vector3, fallback: THREE.Vector3): THREE.Vector3 {
   return value.lengthSq() > 1e-10 ? value.normalize() : fallback.clone();
 }
-function sideOf(role: string): "left" | "right" | undefined {
-  return role.endsWith("_left") ? "left" :
-    role.endsWith("_right") ? "right" : undefined;
+function sideOf(role: string): "right" | "left" | undefined {
+  return role.endsWith("_right") ? "right" :
+    role.endsWith("_left") ? "left" : undefined;
 }
-function fingerSide(id: string): "left" | "right" | undefined {
+function fingerSide(id: string): "right" | "left" | undefined {
   const match = /arm\[(left|right),/.exec(id);
-  return match?.[1] as "left" | "right" | undefined;
+  return match?.[1] as "right" | "left" | undefined;
 }
 function fingerRole(role: string):
   { digit: string; index: number } | undefined {
   const match = /^finger_(thumb|index|middle|ring|little)_([0-2])$/.exec(role);
   return match ? { digit: match[1]!, index: Number(match[2]) } : undefined;
 }
-function fingerId(graph: AnatomicalGraphV1, side: "left" | "right",
+function fingerId(graph: AnatomicalGraphV1, side: "right" | "left",
   digit: string, index: number): string | undefined {
   return graph.joints.find(j => j.role === "finger_" + digit + "_" + index &&
     fingerSide(j.id) === side)?.id;
@@ -70,7 +70,7 @@ export class AnatomicalFK {
    * axial-vector reflection. Calculated once before any pose is applied. */
   readonly restWorldQuaternions: ReadonlyMap<string, THREE.Quaternion>;
   /** Measured volar-facing normals of the two resting hands, in world space. */
-  readonly palmarNormals: ReadonlyMap<"left" | "right", THREE.Vector3>;
+  readonly palmarNormals: ReadonlyMap<"right" | "left", THREE.Vector3>;
   private readonly graph: AnatomicalGraphV1;
   private readonly bones: ReadonlyMap<string, THREE.Bone>;
   private readonly proximalForearmSkin: ReadonlyMap<string, THREE.Bone>;
@@ -79,8 +79,8 @@ export class AnatomicalFK {
 
   constructor(graph: AnatomicalGraphV1, bones: ReadonlyMap<string, THREE.Bone>,
     options: { readonly jawTipWorldRest?: THREE.Vector3;
-      readonly forearmSkinBones?: ReadonlyMap<"left" | "right", THREE.Bone>;
-      readonly shoulderSkinBones?: ReadonlyMap<"left" | "right", THREE.Bone>;
+      readonly forearmSkinBones?: ReadonlyMap<"right" | "left", THREE.Bone>;
+      readonly shoulderSkinBones?: ReadonlyMap<"right" | "left", THREE.Bone>;
       /** Fraction of the shoulder's rest-relative rotation given to the
        * skin-only shoulder01 connector (default 0.5, issue #121 tuning). */
       readonly shoulderConnectorShare?: number } = {}) {
@@ -88,7 +88,7 @@ export class AnatomicalFK {
     this.setShoulderConnectorShare(options.shoulderConnectorShare ?? 0.5);
     this.bones = bones;
     const helpers = new Map<string, THREE.Bone>();
-    for (const side of ["left", "right"] as const) {
+    for (const side of ["right", "left"] as const) {
       const helper = options.forearmSkinBones?.get(side);
       if (!helper) continue;
       const joint = graph.joints.find(j => j.role === "elbow_" + side);
@@ -102,7 +102,7 @@ export class AnatomicalFK {
     this.proximalForearmSkin = helpers;
     const shoulderSkin = new Map<string,
       { bone: THREE.Bone; rest: THREE.Quaternion; restPosition: THREE.Vector3; shoulderRestPosition: THREE.Vector3 }>();
-    for (const side of ["left", "right"] as const) {
+    for (const side of ["right", "left"] as const) {
       const helper = options.shoulderSkinBones?.get(side);
       if (!helper) continue;
       const joint = graph.joints.find(j => j.role === "shoulder_" + side);
@@ -128,8 +128,8 @@ export class AnatomicalFK {
       id ? restPositions.get(id) : undefined;
     const byRole = (role: string): THREE.Vector3 | undefined =>
       at(graph.joints.find(j => j.role === role)?.id);
-    const palmNormals = new Map<"left" | "right", THREE.Vector3>();
-    for (const side of ["left", "right"] as const) {
+    const palmNormals = new Map<"right" | "left", THREE.Vector3>();
+    for (const side of ["right", "left"] as const) {
       const wrist = byRole("wrist_" + side);
       const index = at(fingerId(graph, side, "index", 0));
       const middle = at(fingerId(graph, side, "middle", 0));
@@ -197,7 +197,7 @@ export class AnatomicalFK {
             at(fingerId(graph, handSide, "middle", 0));
           const towardOtherDigits = opposingKnuckle ?
             opposingKnuckle.clone().sub(current) :
-            new THREE.Vector3(handSide === "left" ? -1 : 1, 0, 0);
+            new THREE.Vector3(handSide === "right" ? -1 : 1, 0, 0);
           // Opposition is the sweep toward the other digits across the palm,
           // not a rotation toward the adjacent index MCP. Project the target
           // into the thumb shaft's normal plane before forming its hinge.

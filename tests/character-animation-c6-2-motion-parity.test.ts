@@ -45,14 +45,14 @@ describe("C6.2 source-versus-real-MakeHuman anatomical trajectory",()=>{
       const byRole=new Map(graph.joints.map(j=>[j.role,j.id]));
       const target=(role:string)=>spike.bones.get(byRole.get(role)!)!;
       const segments=[
-        ["upperarm_r","lowerarm_r","shoulder_left","elbow_left"],
-        ["lowerarm_r","hand_r","elbow_left","wrist_left"],
-        ["upperarm_l","lowerarm_l","shoulder_right","elbow_right"],
-        ["lowerarm_l","hand_l","elbow_right","wrist_right"],
-        ["thigh_r","calf_r","hip_left","knee_left"],
-        ["calf_r","foot_r","knee_left","ankle_left"],
-        ["thigh_l","calf_l","hip_right","knee_right"],
-        ["calf_l","foot_l","knee_right","ankle_right"],
+        ["upperarm_r","lowerarm_r","shoulder_right","elbow_right"],
+        ["lowerarm_r","hand_r","elbow_right","wrist_right"],
+        ["upperarm_l","lowerarm_l","shoulder_left","elbow_left"],
+        ["lowerarm_l","hand_l","elbow_left","wrist_left"],
+        ["thigh_r","calf_r","hip_right","knee_right"],
+        ["calf_r","foot_r","knee_right","ankle_right"],
+        ["thigh_l","calf_l","hip_left","knee_left"],
+        ["calf_l","foot_l","knee_left","ankle_left"],
       ] as const;
       for(const input of source.clips){
         const baked=parseAnimationClip(readFileSync(

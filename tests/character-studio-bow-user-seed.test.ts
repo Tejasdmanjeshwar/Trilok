@@ -6,7 +6,7 @@ import {StudioPosePreview} from
 import {make} from "./helpers/studio-two-hand-fixtures";
 
 /** Actual user-submitted C5.4 diagnostic on build a5fbe394:
- * seed 2929832126, bow-left, recurve, rest. The nominal 8.23 mm
+ * seed 2929832126, bow-right (was bow-left before the anatomical side rename), recurve, rest. The nominal 8.23 mm
  * handle penetrated the thumb by 4.576 mm and failed reachability.
  * Test the generated SOURCE skin, never a fabricated failure result.
  */
@@ -21,7 +21,8 @@ describe("C5.4 exact generated bow grip reproduction",()=>{
     const {human,model}=make(generated.morphology.body,generated.morphology.shape);
     const pose=new StudioPosePreview(model);
     try{
-      pose.setGrip("bow-left");
+      // Pinned physical case: before the anatomical side rename this was "bow-left".
+      pose.setGrip("bow-right");
       const rest=pose.bowPoseResult!;
       const measurements=rest.bowSkinContact.map(s=>({
         region:s.region,clip:s.maximumPenetrationMeters,

@@ -4,12 +4,12 @@
  * Animation-only sources are parsed, normalized and sampled without publishing
  * source bytes or assuming a female-to-male retarget profile.
  */
+import {readZipEntry as readZipEntryFrom,listZipEntries} from "./lib/zip-entry.mjs";
 import * as THREE from "three";
 import {FBXLoader} from "three/addons/loaders/FBXLoader.js";
 import {createServer} from "vite";
 import {createHash} from "node:crypto";
 import {readFile,writeFile,mkdir} from "node:fs/promises";
-import {execFileSync} from "node:child_process";
 import {resolve,dirname} from "node:path";
 import {fileURLToPath} from "node:url";
 import {
@@ -27,14 +27,7 @@ const output=resolve(arg("--output")??"");
 if(!arg("--archive-dir")||!arg("--output"))
   throw new Error("Usage: audit-kevin-full-source-inventory.mjs --archive-dir DIR --output FILE");
 const hash=bytes=>createHash("sha256").update(bytes).digest("hex");
-const readZipEntry=(archive,entry)=>execFileSync("python3",["-c",
-  "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);n=sys.argv[2];i=z.getinfo(n);"
-  +"assert not n.startswith('/') and '..' not in n.split('/') and i.file_size<33554432;"
-  +"sys.stdout.buffer.write(z.read(i))",archive,entry],{maxBuffer:34*1024*1024});
-const listZipEntries=archive=>execFileSync("python3",["-c",
-  "import sys,zipfile;z=zipfile.ZipFile(sys.argv[1]);"
-  +"sys.stdout.write('\\n'.join(i.filename for i in z.infolist() if not i.is_dir()))",
-  archive],{maxBuffer:16*1024*1024}).toString("utf8").split("\n").filter(Boolean);
+const readZipEntry=(archive,entry)=>readZipEntryFrom(archive,entry,33554432);
 const pos=node=>node.getWorldPosition(new THREE.Vector3()).toArray();
 const rot=node=>node.getWorldQuaternion(new THREE.Quaternion()).normalize().toArray();
 const scale=node=>node.getWorldScale(new THREE.Vector3()).toArray();

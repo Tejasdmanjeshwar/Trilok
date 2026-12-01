@@ -1,4 +1,4 @@
-export type ThrowingHandSide = "left" | "right";
+export type ThrowingHandSide = "right" | "left";
 
 /** Source-side classification is kept separate from the C1 runtime side.
  * Kevin's FREE throwing rig faces -Z while Trilok's canonical character faces
@@ -25,8 +25,8 @@ export type ThrowingHandAssignment =
  * Source FBX GlobalSettings: Z-up, front axis -Y; after Z-up -> Y-up
  * conversion its character faces -Z. C1's character forward is +Z.
  * Source-to-target retarget profile evidence:
- *   B-hand.R -> arm[left,0]/wrist
- *   B-hand.L -> arm[right,0]/wrist
+ *   B-hand.R -> arm[right,0]/wrist
+ *   B-hand.L -> arm[left,0]/wrist
  * B-handProp.R has no per-node RotationOrder override. Three.js FBXLoader
  * maps FBX RotationOrder enum 0 to its intrinsic Euler order ZYX (the FBX
  * XYZ-extrinsic convention). Its helper Lcl Rotation channels MUST therefore
@@ -40,7 +40,7 @@ export const THROWING_SOURCE_ATTACHMENT = Object.freeze({
   sourceNode: "B-handProp.R",
   sourceParent: "B-hand.R",
   sourceHand: "right" as const,
-  runtimeHand: "left" as const,
+  runtimeHand: "right" as const,
   translationMeters: Object.freeze([
     -0.00365021288394928, 0.11645689964294434, 0.02523689031600952,
   ] as const),
@@ -84,24 +84,41 @@ const assignments: Readonly<Record<string, ThrowingHandAssignment>> = Object.fre
   }),
   "throwing-spear-hold": Object.freeze({
     kind: "single", holdingHands: Object.freeze(["right"] as const), throwingHand: "right",
-    runtimeHoldingHands: Object.freeze(["left"] as const), runtimeThrowingHand: "left",
+    runtimeHoldingHands: Object.freeze(["right"] as const), runtimeThrowingHand: "right",
   }),
   "throwing-weapon-hold": Object.freeze({
     kind: "single", holdingHands: Object.freeze(["right"] as const), throwingHand: "right",
-    runtimeHoldingHands: Object.freeze(["left"] as const), runtimeThrowingHand: "left",
+    runtimeHoldingHands: Object.freeze(["right"] as const), runtimeThrowingHand: "right",
   }),
   "throwing-boomerang-hold": Object.freeze({
     kind: "single", holdingHands: Object.freeze(["right"] as const), throwingHand: "right",
-    runtimeHoldingHands: Object.freeze(["left"] as const), runtimeThrowingHand: "left",
+    runtimeHoldingHands: Object.freeze(["right"] as const), runtimeThrowingHand: "right",
   }),
   "throwing-ball-hold": Object.freeze({
+    kind: "single", holdingHands: Object.freeze(["right"] as const), throwingHand: "right",
+    runtimeHoldingHands: Object.freeze(["right"] as const), runtimeThrowingHand: "right",
+  }),
+  // Baked mirrors: right-handed source, left runtime hand.
+  "throwing-spear-hold-mirrored": Object.freeze({
+    kind: "single", holdingHands: Object.freeze(["right"] as const), throwingHand: "right",
+    runtimeHoldingHands: Object.freeze(["left"] as const), runtimeThrowingHand: "left",
+  }),
+  "throwing-weapon-hold-mirrored": Object.freeze({
+    kind: "single", holdingHands: Object.freeze(["right"] as const), throwingHand: "right",
+    runtimeHoldingHands: Object.freeze(["left"] as const), runtimeThrowingHand: "left",
+  }),
+  "throwing-boomerang-hold-mirrored": Object.freeze({
+    kind: "single", holdingHands: Object.freeze(["right"] as const), throwingHand: "right",
+    runtimeHoldingHands: Object.freeze(["left"] as const), runtimeThrowingHand: "left",
+  }),
+  "throwing-ball-hold-mirrored": Object.freeze({
     kind: "single", holdingHands: Object.freeze(["right"] as const), throwingHand: "right",
     runtimeHoldingHands: Object.freeze(["left"] as const), runtimeThrowingHand: "left",
   }),
 });
 
 function validSide(value: unknown): value is ThrowingHandSide {
-  return value === "left" || value === "right";
+  return value === "right" || value === "left";
 }
 
 /** Resolve and validate one exact bundled clip assignment. No default hand. */

@@ -232,7 +232,7 @@ describe("C121 offline source skin fit (unapproved diagnostic)",()=>{
       for(const [name,entries] of Object.entries(weights.weights)){
         const suffix=/^shoulder01\.(L|R)$/.exec(name);
         const helper=suffix?human.spike.shoulderSkinBones?.get(
-          suffix[1]==="L"?"right":"left"):undefined;
+          suffix[1]==="L"?"left":"right"):undefined;
         const idx=helper?human.spike.skeleton.bones.indexOf(helper):
           roles.get(sourceWeightRole(name)??"");
         if(idx===undefined)continue;
@@ -259,7 +259,7 @@ describe("C121 offline source skin fit (unapproved diagnostic)",()=>{
       const entries:readonly (readonly [number,readonly (readonly [number,number])[]])[]=
         [...original].sort((a,b)=>a[0]-b[0]).flatMap(([id,bucket])=>{
           if(bucket.size<=4||!bucket.has(neck)||!bucket.has(chest))return [];
-          const side=(["left","right"] as const).find(s=>
+          const side=(["right","left"] as const).find(s=>
             bucket.has(roles.get("clavicle_"+s)!)&&
             bucket.has(roles.get("shoulder_"+s)!));
           if(!side)return [];

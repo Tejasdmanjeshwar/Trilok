@@ -23,14 +23,14 @@ const root=new THREE.Matrix4().toArray();
 const config:BowWorkerInit={type:"init",morphology:defaultStudioMorphState(),
   expression:"neutral",pose:"neutral",equipment:"bow-left"};
 const example=():ArcheryPoseResult=>({
-  reachable:true,reason:"ok",hand:"left",state:"partial",
+  reachable:true,reason:"ok",hand:"right",state:"partial",
   commands:[],iterations:2,solverAttempts:1,bowHandErrorMeters:0,
   bowSkinContact:[],drawHandErrorMeters:0,bodyClearanceMeters:1,
   drawMeters:0,actualDrawFraction:0,bowWorld:new THREE.Matrix4(),
   nockWorld:new THREE.Vector3(),drawContactWorld:new THREE.Vector3(),
   arrowDirectionWorld:new THREE.Vector3(0,0,1),
   arrowAimDeviationRadians:0,descriptor:{
-    schemaVersion:1,id:"bow/left",kind:"bow",hand:"left",socketId:"socket",
+    schemaVersion:1,id:"bow/left",kind:"bow",hand:"right",socketId:"socket",
     limbLengthMeters:.64,handleRadiusMeters:.01,handleLengthMeters:.1,
     arrowLengthMeters:.7,stringRestMeters:.07,maximumDrawMeters:.28,
     arrowRest:{schemaVersion:1,kind:"hand-supported",

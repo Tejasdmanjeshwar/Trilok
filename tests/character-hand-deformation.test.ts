@@ -11,8 +11,8 @@ import {
   AnatomicalFK, type JointTarget, type AnatomicalMotion,
 } from "../apps/web/src/characters/geometry/AnatomicalFK";
 
-type Side = "left" | "right";
-const SIDES = ["left", "right"] as const;
+type Side = "right" | "left";
+const SIDES = ["right", "left"] as const;
 const asset = (file: string): string => readFileSync(
   new URL("../apps/web/public/anatomy/" + file, import.meta.url), "utf8");
 function realHand() {
@@ -46,11 +46,11 @@ function handPose(human: ReturnType<typeof realHand>["human"],
     };
     if (name === "wrist-thumb" || name === "mixed") {
       push("wrist_" + side, "flexion", .62);
-      push("wrist_" + side, "abduction", side === "left" ? .2 : -.2);
+      push("wrist_" + side, "abduction", side === "right" ? .2 : -.2);
     }
     if (name === "mixed") {
       push("elbow_" + side, "flexion", 1.0);
-      push("elbow_" + side, "rotation", side === "left" ? .7 : -.7);
+      push("elbow_" + side, "rotation", side === "right" ? .7 : -.7);
     }
     if (name === "thumb" || name === "wrist-thumb" || name === "mixed") {
       push("finger_thumb_0", "opposition", .75);
@@ -94,7 +94,7 @@ function sourceOwners(weights: SourceWeights): ReadonlyMap<number,
 function mappedIndex(name: string, human: ReturnType<typeof realHand>["human"]): number {
   const { spike } = human;
   const match = /\.(L|R)$/.exec(name);
-  const side: Side = match?.[1] === "L" ? "right" : "left";
+  const side: Side = match?.[1] === "L" ? "left" : "right";
   if (/^lowerarm01\.[LR]$/.test(name))
     return spike.skeleton.bones.indexOf(spike.forearmSkinBones!.get(side)!);
   const role = sourceWeightRole(name);
@@ -127,7 +127,7 @@ function expectedUnlimited(sourceId: number, vertexIndex: number,
 }
 function sourceHandIds(weights: ReadonlyMap<number,
   readonly { name: string; value: number }[]>, side: Side): Set<number> {
-  const suffix = side === "left" ? ".R" : ".L";
+  const suffix = side === "right" ? ".R" : ".L";
   return new Set([...weights].filter(([, owners]) =>
     owners.some(({ name }) =>
       /^(metacarpal[1-4]|finger[1-5]-[1-3])\./.test(name) &&
@@ -191,8 +191,8 @@ describe("C2.4 CC0 real hand deform diagnostics", () => {
       const skinIndex = mesh.geometry.getAttribute("skinIndex");
       const skinWeight = mesh.geometry.getAttribute("skinWeight");
       const points = [
-        { side: "left" as Side, sourceId: 3683 },
-        { side: "right" as Side, sourceId: 10351 },
+        { side: "right" as Side, sourceId: 3683 },
+        { side: "left" as Side, sourceId: 10351 },
       ];
       for (const { sourceId, side } of points) {
         const selected: number[] = [];

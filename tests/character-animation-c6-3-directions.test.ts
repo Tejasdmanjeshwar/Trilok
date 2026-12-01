@@ -46,15 +46,15 @@ describe("C6.3 authored directional locomotion",()=>{
   it("aligns source-measured low-foot extrema across forward and reversed gaits",()=>{
     const walk=mapping.phaseBaselines.walk!;
     const jog=mapping.phaseBaselines.jog!;
-    expect(walk.leftPhase).toBeCloseTo(70/96,10);
-    expect(jog.leftPhase).toBeCloseTo(72/96,10);
+    expect(walk.rightPhase).toBeCloseTo(70/96,10);
+    expect(jog.rightPhase).toBeCloseTo(72/96,10);
     for(const [gait,baseline] of [["walk",walk],["jog",jog]] as const){
       const source=mapping.motions.find(m=>m.gait===gait&&m.direction==="backward")!;
-      const offset=source.phaseReference.leftPhase-baseline.leftPhase;
+      const offset=source.phaseReference.rightPhase-baseline.rightPhase;
       expect(Math.abs(offset)).toBeGreaterThan(.45);
       expect(Math.abs(offset)).toBeLessThan(.55);
-      const aligned=(((baseline.leftPhase+offset)%1)+1)%1;
-      expect(aligned).toBeCloseTo(source.phaseReference.leftPhase,10);
+      const aligned=(((baseline.rightPhase+offset)%1)+1)%1;
+      expect(aligned).toBeCloseTo(source.phaseReference.rightPhase,10);
     }
   });
   it("resolves simultaneous backward-lateral input to an authored diagonal, not backward",()=>{

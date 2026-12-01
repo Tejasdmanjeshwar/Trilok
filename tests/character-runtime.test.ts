@@ -29,7 +29,7 @@ describe("C1 semantic Three runtime",()=>{
     const socket=character.graph.sockets.find(s=>s.purpose==="primary_grip")!;
     const base=character.socketWorld(socket.id);
     const original=new THREE.Vector3().setFromMatrixPosition(base);
-    const shoulder=character.findJoints("shoulder_left");
+    const shoulder=character.findJoints("shoulder_right");
     expect(shoulder).toHaveLength(1);
     root.position.set(3,0,-2);
     const moved=new THREE.Vector3().setFromMatrixPosition(character.socketWorld(socket.id));
@@ -74,7 +74,7 @@ describe("C1 semantic Three runtime",()=>{
   it("keeps D14 legacy actor motion and weapon socket contract untouched",()=>{
     const warrior=createAnimatedWarrior("archer");
     const adapter=new LegacyWarriorAdapter(warrior,createAnatomyPreset());
-    const primary=adapter.graph.joints.find(j=>j.role==="palm_left")!;
+    const primary=adapter.graph.joints.find(j=>j.role==="palm_right")!;
     expect(adapter.groupForJoint(primary.id)).toBe(warrior.root.getObjectByName("LeftArm"));
     expect(()=>adapter.groupForJoint("not-a-joint")).toThrow(/Unsupported/);
     const before=warrior.socketWorld(new THREE.Vector3()).clone();

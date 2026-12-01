@@ -628,13 +628,13 @@ export function measureKevinHandPropSample({ timeSeconds, sourceBones }) {
 
 /**
  * Compare source B-handProp frames against the real target primary-grip socket.
- * Kevin .R is Trilok semantic left and .L is semantic right (mirrored naming).
+ * Kevin .L is Trilok left and .R is Trilok right (both anatomical).
  * Both frames are expressed in their mapped wrist's local coordinates.
  */
 export function measureKevinGripFrameCorrespondence({ sourceSample, targetFrames }) {
   const targetBySide = new Map(targetFrames.map(frame => [frame.targetSide, frame]));
   const results = sourceSample.helpers.map(source => {
-    const targetSide = source.side === "R" ? "left" : "right";
+    const targetSide = source.side === "R" ? "right" : "left";
     const target = targetBySide.get(targetSide);
     if (!source.available || !target) return {
       sourceSide: source.side, targetSide, available: false,
@@ -686,7 +686,7 @@ export function measureKevinGripFrameCorrespondence({ sourceSample, targetFrames
 
 /** Preserve each hand's full residual distribution and worst clip/time. */
 export function summarizeKevinGripFrameCorrespondence(samples) {
-  return Object.fromEntries(["left", "right"].map(targetSide => {
+  return Object.fromEntries(["right", "left"].map(targetSide => {
     const values = samples.flatMap(sample => sample.hands.filter(
       hand => hand.targetSide === targetSide && hand.available));
     if (!values.length) return [targetSide, { available: false, sampleCount: 0 }];

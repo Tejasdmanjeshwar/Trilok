@@ -15,7 +15,7 @@ export interface StudioPropAttachmentPreviewOptions {
 export class StudioPropAttachmentPreview {
   readonly object: THREE.Group;
   readonly parentJointId: string;
-  readonly targetCanonicalSide: "left" | "right";
+  readonly targetCanonicalSide: "right" | "left";
   readonly physicalSide: "left" | "right";
   private readonly sampler: HeldPropAttachmentSamplerV1;
   private readonly parent: THREE.Bone;

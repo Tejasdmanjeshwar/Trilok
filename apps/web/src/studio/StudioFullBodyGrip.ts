@@ -4,15 +4,15 @@ import type {EquipmentChoice} from "./StudioTwoHandGrip";
 
 /** Hands that hold something for an equipment choice. A single sword uses
  * its own hand; shields, two-hand weapons, bows and thrown props use both. */
-export function fullBodyGripHands(equipment:EquipmentChoice):readonly ("left"|"right")[] {
+export function fullBodyGripHands(equipment:EquipmentChoice):readonly ("right"|"left")[] {
   if(equipment==="none")return [];
-  if(equipment==="left"||equipment==="right")return [equipment];
-  return ["left","right"];
+  if(equipment==="right"||equipment==="left")return [equipment];
+  return ["right","left"];
 }
 
 /** Finger joints of the given hands (the palm and wrist stay with the clip). */
 export function gripFingerJoints(graph:AnatomicalGraphV1,
-  hands:readonly ("left"|"right")[]):readonly string[] {
+  hands:readonly ("right"|"left")[]):readonly string[] {
   return graph.joints.filter(j=>j.role.startsWith("finger_")&&
     hands.some(hand=>j.id.includes("arm["+hand+","))).map(j=>j.id);
 }

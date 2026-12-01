@@ -24,8 +24,8 @@ function human() {
   return { body, fk, rig, source };
 }
 type Session = ReturnType<typeof human>;
-type Side = "left" | "right";
-const sides: readonly Side[] = ["left","right"];
+type Side = "right" | "left";
+const sides: readonly Side[] = ["right","left"];
 type Region = "shoulder" | "elbow" | "hip" | "knee" | "ankle" | "neck" | "jaw";
 const regions: readonly Region[] = ["shoulder","elbow","hip","knee","ankle","neck","jaw"];
 const sourceNames: Record<Region, string[]> = {
@@ -39,7 +39,7 @@ const sourceNames: Record<Region, string[]> = {
 };
 function band(session: Session, region: Region, side: Side) {
   const {body,source} = session;
-  const suffix = side === "left" ? ".R" : ".L";
+  const suffix = side === "right" ? ".R" : ".L";
   const wanted = new Set<number>();
   for (const name of sourceNames[region]) {
     const entries = source.weights[name+((region==="neck"||region==="jaw")?"":suffix)] ?? [];
@@ -100,7 +100,7 @@ function commands(session:Session,mode:string):JointTarget[] {
     }
     if(["elbow","combined"].includes(mode)) {
       push("elbow_"+side,"flexion",1.8);
-      push("elbow_"+side,"rotation",side==="left"?.8:-.8);
+      push("elbow_"+side,"rotation",side==="right"?.8:-.8);
     }
     if(["hip","combined"].includes(mode)) {
       push("hip_"+side,"flexion",1.5);
@@ -126,8 +126,8 @@ describe("C2.4 pinned CC0 body deformation measurement",()=>{
       for(const mode of ["neutral","shoulder","elbow","hip","knee","ankle","neck","jaw","combined"]) {
         s.fk.apply(commands(s,mode));
         const metrics=regions.map(region=>({region,
-          left:skin(s,patches.get(region+"left")!),
-          right:skin(s,patches.get(region+"right")!),
+          left:skin(s,patches.get(region+"right")!),
+          right:skin(s,patches.get(region+"left")!),
         }));
         console.info("BODY_SKIN_AUDIT",JSON.stringify({pose:mode,metrics}));
         const ceilings:Record<Region,{p95:number;mm:number}> = {
@@ -165,7 +165,7 @@ describe("C2.4 pinned CC0 body deformation measurement",()=>{
  * independent kinematic oracle, not a quaternion or index-only assertion. */
 function rigidPatch(session:Session, region:"shoulder"|"hip"|"knee"|"ankle"|"neck"|"jaw",
   side:Side):number[] {
-  const suffix=side==="left"?".R":".L";
+  const suffix=side==="right"?".R":".L";
   const allowed:Record<typeof region,RegExp>={
     shoulder:/^upperarm0[12]\.[LR]$/,
     hip:/^upperleg0[12]\.[LR]$/,
@@ -242,12 +242,12 @@ describe("C2.4 exclusive-owner original CC0 skin-to-bone geometric contracts",()
   it("catches an ankle-to-knee skin ownership mutation from actual posed vertices",()=>{
     const s=human();
     try {
-      const ids=rigidPatch(s,"ankle","right");
+      const ids=rigidPatch(s,"ankle","left");
       s.fk.apply(commands(s,"ankle"));
       const correct=ids.map(i=>s.body.mesh.getVertexPosition(i,new THREE.Vector3()));
       const index=s.body.mesh.geometry.getAttribute("skinIndex");
       const weight=s.body.mesh.geometry.getAttribute("skinWeight");
-      const knee=anchor(s,"knee","right");
+      const knee=anchor(s,"knee","left");
       const kneeIndex=s.body.spike.skeleton.bones.indexOf(knee);
       let worst=0;
       for(let n=0;n<ids.length;n++){

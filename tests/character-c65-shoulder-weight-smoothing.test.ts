@@ -70,10 +70,10 @@ describe("smoothShoulderSourceWeights (pure)",()=>{
   });
 });
 
-type Side="left"|"right";
+type Side="right"|"left";
 function shoulderBand(human:ReturnType<typeof bindTemplateToSemanticRig>,
   weights:SourceWeights,side:Side):number[][]{
-  const suffix=side==="left"?".R":".L";
+  const suffix=side==="right"?".R":".L";
   const owners=new Set<number>();
   for(const name of ["shoulder01","clavicle","upperarm01"])
     for(const [id,w] of weights.weights[name+suffix]??[])if(w>.01)owners.add(id);
@@ -133,7 +133,7 @@ describe("C6.5 shoulder smoothing on the MakeHuman body",()=>{
 
       const raised=(human:typeof on):JointTarget[]=>{
         const id=(role:string)=>human.spike.graph.joints.find(j=>j.role===role)!.id;
-        return (["left","right"] as const).flatMap(side=>[
+        return (["right","left"] as const).flatMap(side=>[
           {jointId:id("clavicle_"+side),motion:"abduction" as const,radians:.22},
           {jointId:id("shoulder_"+side),motion:"abduction" as const,radians:2.35},
         ]);
@@ -145,7 +145,7 @@ describe("C6.5 shoulder smoothing on the MakeHuman body",()=>{
           shoulderSkinBones:human.spike.shoulderSkinBones,
         });
         const result:Record<string,ReturnType<typeof collapse>>={};
-        for(const side of ["left","right"] as const){
+        for(const side of ["right","left"] as const){
           const band=shoulderBand(human,weights,side);
           fk.apply([]);human.spike.character.root.updateWorldMatrix(true,true);
           human.sourceSkinFidelity?.update();
@@ -169,7 +169,7 @@ describe("C6.5 shoulder smoothing on the MakeHuman body",()=>{
 
       const before=measure(off),after=measure(on);
       console.log("TRILOK_C65_SHOULDER "+JSON.stringify({before,after}));
-      for(const side of ["left","right"] as const){
+      for(const side of ["right","left"] as const){
         expect(after[side]!.collapsed).toBeLessThanOrEqual(before[side]!.collapsed);
         // Owner decision 2026-11-28: smoothing removes the sharp pinch
         // (collapsed 8 -> 3, worst +33%) and may spread a little compression to

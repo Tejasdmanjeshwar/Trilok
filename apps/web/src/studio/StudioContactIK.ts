@@ -11,7 +11,7 @@ export interface ContactFreedom extends IKFreedom {
   readonly jointId:string;
   readonly motion:AnatomicalMotion;
 }
-export type ContactArmSide="left"|"right";
+export type ContactArmSide="right"|"left";
 
 /** Reflection is defined in avatar-local X, not raw Euler angles. A rotation
  * axis is an axial vector: (x,y,z) -> (x,-y,-z). The signed parameter probe
@@ -22,13 +22,13 @@ export type ContactArmSide="left"|"right";
 export function mirrorContactDifferenceSign(graph:AnatomicalGraphV1,
   fk:AnatomicalFK,jointId:string,motion:AnatomicalMotion,
   side:ContactArmSide):1|-1{
-  if(side==="left")return 1;
+  if(side==="right")return 1;
   const joint=graph.joints.find(j=>j.id===jointId);
   if(!joint)throw new Error("Missing anatomical mirrored joint "+jointId);
-  const counterpartRole=joint.role.endsWith("_right")?
-    joint.role.slice(0,-6)+"_left":joint.role;
+  const counterpartRole=joint.role.endsWith("_left")?
+    joint.role.slice(0,-5)+"_right":joint.role;
   const opposite=graph.joints.find(j=>j.role===counterpartRole&&
-    (joint.role.startsWith("finger_")?j.id.includes("arm[left,0]"):true));
+    (joint.role.startsWith("finger_")?j.id.includes("arm[right,0]"):true));
   const a=opposite&&fk.frames.get(opposite.id)?.freedoms.get(motion);
   const b=fk.frames.get(jointId)?.freedoms.get(motion);
   const qa=opposite&&fk.restWorldQuaternions.get(opposite.id);

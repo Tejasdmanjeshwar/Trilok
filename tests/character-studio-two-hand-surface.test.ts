@@ -25,7 +25,7 @@ describe("C5.2 generated skinned-body occupied volume",()=>{
         .getWorldPosition(new THREE.Vector3());
       expect(Number.isFinite(collision.clearance(center))).toBe(true);
       const snap=root.matrixWorld.clone();
-      for(const lead of ["right","left"] as const){
+      for(const lead of ["left","right"] as const){
         for(const kind of ["longsword","staff"] as const){
           fk.apply([]);
           const first=solveTwoHandIK(model,fk,[],lead,kind);
@@ -80,7 +80,7 @@ describe("C5.2 staff source-skinned contact diagnostics",()=>{
       // This is the exact failure path that used to reject infant-sized arms.
       const correctives=new HumanPoseCorrectives(human);
       try{
-        for(const lead of ["right","left"] as const){
+        for(const lead of ["left","right"] as const){
           fk.apply([]);
           const solved=solveTwoHandIK(model,fk,[],lead,"longsword");
           expect(solved.reachable,JSON.stringify({seed,lead,arm:diagnoseArmReach(model,solved),reason:solved.reason,
@@ -116,7 +116,7 @@ describe("C5.2 staff source-skinned contact diagnostics",()=>{
     const {human,model,fk}=make(values,generated.morphology.shape);
     try{
       // Both leads must work; finite but unreachable diagnostics are not success.
-      for(const lead of ["right","left"] as const){
+      for(const lead of ["left","right"] as const){
         fk.apply([]);
         const result=solveTwoHandIK(model,fk,[],lead,"longsword");
         expect(result.reachable,lead+"/"+result.reason+
@@ -126,7 +126,7 @@ describe("C5.2 staff source-skinned contact diagnostics",()=>{
       }
     }finally{human.dispose();}
   },120_000);
-  it.each(["right","left"] as const)(
+  it.each(["left","right"] as const)(
     "requires a shared same-direction staff knuckle axis (%s)",lead=>{
       const {human,model,fk}=make();
       try{
@@ -139,16 +139,16 @@ describe("C5.2 staff source-skinned contact diagnostics",()=>{
       }finally{human.dispose();}
     },120_000);
 
-  it.each(["right","left"] as const)("measures source skin against one staff (%s)",lead=>{
+  it.each(["left","right"] as const)("measures source skin against one staff (%s)",lead=>{
     const {human,model,fk}=make();
     try{
       const result=solveTwoHandIK(model,fk,[],lead,"staff");
       expect(result.reachable).toBe(true);
-      if(lead==="right"){
+      if(lead==="left"){
         // Diagnose the two independent surface-contact channels without
         // changing FK or weapon geometry. This finds why a shaft centered on
         // a palm-bone proxy visually cuts through the source skin.
-        for(const hand of ["right","left"] as const){
+        for(const hand of ["left","right"] as const){
           const get=(role:string)=>{
             const j=human.spike.graph.joints.find(j=>j.role===role &&
               (role.startsWith("finger_")?j.id.includes("arm["+hand+",0]"):true))!;
@@ -186,7 +186,7 @@ describe("C5.2 staff source-skinned contact diagnostics",()=>{
           }));
         }
       }
-      const contacts=[lead,lead==="right"?"left":"right"] as const;
+      const contacts=[lead,lead==="left"?"right":"left"] as const;
       for(let i=0;i<contacts.length;i++){
         const hand=contacts[i]!;
         const report=measureStaff(model,hand,result.weaponWorld,

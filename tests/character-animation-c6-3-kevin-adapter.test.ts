@@ -22,22 +22,22 @@ describe("C6.3 Kevin male FBX 7700 source-family mapping (asset-free)",()=>{
     expect(KEVIN_BASIC_MOTIONS_MALE_SOURCE.archiveSha256)
       .toBe("063d5e1822f85549d14035ef342b1feae45bac37962499a8b478c7eb997200cd");
   });
-  it("maps source physical -X to C1 left for arms, feet and finger chains",()=>{
+  it("maps source physical -X to C1 right for arms, feet and finger chains",()=>{
     const mappings=mapKevinMaleHumanoidJoints(graph,KEVIN_MALE_REQUIRED_SOURCE_BONES);
-    const source=(role:string, side:"left"|"right")=>{
+    const source=(role:string, side:"right"|"left")=>{
       const id=graph.joints.find(j=>j.role===role &&
         (role.startsWith("finger_")
           ? j.id.includes("arm["+side+",0]")
           : j.role.endsWith("_"+side)))?.id;
       return mappings.find(m=>m.targetId===id)?.sourceId;
     };
-    expect(source("wrist_left","left")).toBe("B-hand.R");
-    expect(source("wrist_right","right")).toBe("B-hand.L");
-    expect(source("elbow_left","left")).toBe("B-forearm.R");
-    expect(source("toe_left","left")).toBe("B-toe.R");
-    expect(source("finger_index_0","left")).toBe("B-indexFinger01.R");
-    expect(source("finger_little_2","right")).toBe("B-pinky03.L");
-    expect(source("finger_thumb_1","left")).toBe("B-thumb02.R");
+    expect(source("wrist_right","right")).toBe("B-hand.R");
+    expect(source("wrist_left","left")).toBe("B-hand.L");
+    expect(source("elbow_right","right")).toBe("B-forearm.R");
+    expect(source("toe_right","right")).toBe("B-toe.R");
+    expect(source("finger_index_0","right")).toBe("B-indexFinger01.R");
+    expect(source("finger_little_2","left")).toBe("B-pinky03.L");
+    expect(source("finger_thumb_1","right")).toBe("B-thumb02.R");
   });
   it("fails closed on missing, unexpected and repeated bone names",()=>{
     const names=[...KEVIN_MALE_REQUIRED_SOURCE_BONES];

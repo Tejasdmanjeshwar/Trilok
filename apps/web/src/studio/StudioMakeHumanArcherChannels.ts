@@ -7,7 +7,7 @@
  *
  * ALL values are original channel-order XYZ Euler DEGREES, NOT AnatomicalFK
  * freedom radians. Runtime must retarget through calibrated source axes.
- * .L corresponds to Trilok semantic RIGHT; .R corresponds to LEFT.
+ * .L corresponds to Trilok left; .R corresponds to right (both anatomical).
  */
 export type ArcherReferenceVariant="hero"|"square";
 export type SourceEulerDegrees=readonly [number,number,number];
