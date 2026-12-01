@@ -14,6 +14,17 @@ import {fitConstrainedIK,type IKFreedom} from "./ConstrainedIK";
  * Weapon-specific clips remain the real fix; this is the safety net.
  */
 interface Anchor {readonly bone:THREE.Bone;readonly local:THREE.Vector3;}
+/** A held-object segment to keep off the body. `ignore` lists capsule names it
+ * may touch (a bowstring at the face anchor, the draw forearm); `radius`
+ * defaults to the blade's. */
+export interface ClearanceSegment {
+  readonly p:THREE.Vector3;readonly q:THREE.Vector3;
+  readonly radius?:number;readonly ignore?:readonly string[];
+}
+type SegmentSource=()=>[THREE.Vector3,THREE.Vector3]|readonly ClearanceSegment[];
+const asSegments=(value:ReturnType<SegmentSource>):readonly ClearanceSegment[]=>
+  value.length===2&&value[0] instanceof THREE.Vector3?
+    [{p:value[0] as THREE.Vector3,q:value[1] as THREE.Vector3}]:value as readonly ClearanceSegment[];
 interface Capsule {readonly name:string;readonly a:Anchor;readonly b:Anchor;readonly radius:number;}
 export interface WeaponClearanceStats {
   frames:number;
@@ -178,19 +189,28 @@ export class StudioWeaponClearance {
     });
     this.shoulder.updateMatrixWorld(true);
   }
-  private penetrations(blade:()=>[THREE.Vector3,THREE.Vector3]):number[]{
-    const [p,q]=blade();
+  private penetrations(blade:SegmentSource):number[]{
+    const segments=asSegments(blade());
     return this.capsules.map(c=>{
       const a=c.a.local.clone().applyMatrix4(c.a.bone.matrixWorld);
       const b=c.b.local.clone().applyMatrix4(c.b.bone.matrixWorld);
-      return Math.max(0,c.radius+BLADE_RADIUS+MARGIN-segmentDistance(p,q,a,b));
+      let worst=0;
+      for(const s of segments){
+        if(s.ignore?.includes(c.name))continue;
+        worst=Math.max(worst,(s.radius??BLADE_RADIUS)+c.radius+MARGIN-segmentDistance(s.p,s.q,a,b));
+      }
+      return worst;
     });
+  }
+  /** Worst overlap of these segments with the body, without posing anything. */
+  worstPenetration(segments:readonly ClearanceSegment[]):number{
+    return Math.max(0,...this.penetrations(()=>segments));
   }
   /** A seek or frame step jumps the clip: let the next frame solve fully
    * instead of easing from the previous correction at the per-frame rate. */
   reset():void{this.warm=false;}
   /** Call after the clip pose is applied and before the weapon is updated. */
-  apply(blade:()=>[THREE.Vector3,THREE.Vector3]):void{
+  apply(blade:SegmentSource):void{
     const started=performance.now();
     const base=this.dofs.map(d=>d.bone.quaternion.clone());
     const sum=(v:readonly number[])=>v.reduce((s,x)=>s+x,0);

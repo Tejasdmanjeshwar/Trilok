@@ -273,6 +273,11 @@ host.innerHTML=String.raw`
               <option value="recurve">Recurve bow</option>
               <option value="simple">Traditional bow</option>
             </select>
+            <label class="studio-field-label" for="studio-bow-cant">Bow tilt in actions</label>
+            <select id="studio-bow-cant" aria-label="Bow tilt during action animations">
+              <option value="traditional">Traditional · tilts up to 35°</option>
+              <option value="target">Target · nearly upright</option>
+            </select>
             <label class="studio-field-label" for="studio-archery-state">Archery position</label>
             <select id="studio-archery-state" aria-label="Archery position">
               <option value="rest">Bow held</option>
@@ -628,6 +633,11 @@ const bowProfile=element<HTMLSelectElement>("#studio-bow-profile");
 bowProfile.addEventListener("change",()=>{
   if(Object.hasOwn(BOW_PROFILES,bowProfile.value))
     viewport.setBowProfile(bowProfile.value as BowProfile);
+});
+const bowCant=element<HTMLSelectElement>("#studio-bow-cant");
+if(new URLSearchParams(location.search).get("bow-cant")==="target")bowCant.value="target";
+bowCant.addEventListener("change",()=>{
+  if(bowCant.value==="traditional"||bowCant.value==="target")viewport.setBowCantStyle(bowCant.value);
 });
 archeryState.addEventListener("change",()=>{
   if(Object.hasOwn(ARCHERY_STATES,archeryState.value))

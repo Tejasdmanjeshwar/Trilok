@@ -197,7 +197,21 @@ Audit at `15a5bb8`: Verify failed at `pnpm typecheck`, so the batch 8b unit test
 - Clearance metrics from the batch 10b run (seeked frames, before → after the solve): roll at 50% 6.9 cm → 0 (default) and 11.4 cm → 0 (tall); every other targeted frame 0 → 0. So the crouch and slide-start images that look like the blade crosses the body are clear of the fitted capsules by at least 2 cm; capsules are percentile fits, so a breast or chin surface can still sit outside them. Needs the owner's eye.
 - Targeted Chromium now renders the seven Kevin clips with matching equipment (`fullBodyEquipment` can be a per-clip map): sword for the strike, sword and shield for the bash, bow for the draw and release, empty hands for the throws and cast.
 
-## Keep/drop review
+## Batch 11 — the bow follows the clip's hands (2026-12-02)
+
+Owner review (Netlify preview, Bow · draw): the string wasn't pulled and the bow didn't point where the hands aimed. Cause: the bow was built once from the static archery pose and stayed fixed to the bow hand at that angle with a straight string; full-body clips skip the C5 archery layers by design, so nothing re-aimed it or moved the string.
+
+Owner decision: option A (the clip keeps the arms; the bow is fitted to them), with both tilt styles as options and a small wrist correction allowed.
+
+Archery form applied (from coaching references): the bow-hand pivot is the base of the thumb in the grip; the bow arm points at the target; the draw comes straight back to the face with the elbow behind the arrow; the string may touch the nose or chin at the anchor; at release the fingers relax, the draw hand moves back and the bow arm jumps forward slightly. Of the three bow rotations, only cant (roll about the arrow) keeps the aim; torque (twist about the limbs) and fore-aft tilt break it.
+
+- **Aim (`StudioLiveBow.aimBow`):** the grip stays where it was fitted in the bow hand. With the draw fingers on the string (within 60° of the bow forearm and between half the brace height and full draw plus 0.2 m), the bow's forward axis is the arrow line from the fingers through the arrow rest beside the grip; otherwise it follows the bow forearm (elbow → wrist). The limbs stay square to that line.
+- **Cant:** the one free rotation. It follows the wrist's roll, limited to 35° (Traditional) or 10° (Target): Pose → equipment → "Bow tilt in actions", or `?bow-cant=target`. Rate-limited to 0.12 rad per frame; a seek may snap.
+- **Live string and arrow:** each frame the string runs from both limb tips to the draw fingers, capped at the bow's full draw; it is braced when the fingers are off it and from the clip's release marker on. The arrow sits on the string beside the grip while drawn and disappears at release.
+- **Body-aware:** the limbs (from the grip to each tip) and the string are checked against the same body capsules as the sword. Cant is searched first (it keeps the aim); if that isn't enough, the same small bow-wrist solve as the sword runs. The string may touch the head, neck and the draw arm (anchor and fingers). `StudioWeaponClearance` now takes several segments with per-segment radius and allowed contacts.
+- **Release marker:** measured from the fastest separation of the hands (the draw hand flying back) instead of overall hand speed, which picked the later arm movement (0.812). The manifest is rebaked by CI and committed after review.
+- **Tests:** `tests/studio-live-bow.test.ts` (nock on the draw fingers, arrow beside the grip, cant keeps the aim, wrist roll read as cant, braced when off the string, full-draw cap).
+- **Not changed:** the arms (the authored motion stays); C6.4 stance clips and the static archery positions still use the C5 solver.
 
 Owner verdicts after the targeted images, the Netlify preview or the local dev server (default and tall bodies). Dropped clips leave the catalog and chips; their source entries stay for traceability.
 

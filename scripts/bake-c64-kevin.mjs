@@ -68,7 +68,9 @@ const ACTION_MARKERS=Object.freeze({
 /** Hand speed relative to the hips (either hand), measured over a 0.1 s
  * window at 60 Hz so uneven source keys don't spike or dip it. Wind-up: the
  * first moment over 10% of peak. Strike/release: the peak. Recover: the
- * first moment after the peak that stays under 15% of peak for 0.15 s. */
+ * first moment after the peak that stays under 15% of peak for 0.15 s.
+ * Bow release: the string leaves when the hands separate fastest (the draw
+ * hand flies back); later arm movement is larger but isn't the release. */
 function actionMarkers(id,times,frames){
   const kinds=ACTION_MARKERS[id];
   if(!kinds)throw Error("No C6.5 marker pattern for "+id);
@@ -101,6 +103,17 @@ function actionMarkers(id,times,frames){
   let peak=0;
   for(let i=1;i<speed.length;i++)if(speed[i]>speed[peak])peak=i;
   if(!(speed[peak]>0))throw Error("Source hands never move in "+id);
+  if(id==="archer-bow-shot-release"){
+    const gap=t=>{const [l,r]=handsAt(t);return Math.hypot(...l.map((v,k)=>v-r[k]));};
+    const separating=ts.map(t=>{
+      const t0=Math.max(0,t-WINDOW/2),t1=Math.min(duration,t+WINDOW/2);
+      return (gap(t1)-gap(t0))/(t1-t0);
+    });
+    let release=0;
+    for(let i=1;i<separating.length;i++)if(separating[i]>separating[release])release=i;
+    if(!(separating[release]>0))throw Error("Bow release hands never separate in "+id);
+    peak=release;
+  }
   const at=t=>Math.round(t/duration*1000)/1000;
   const windup=speed.findIndex(v=>v>=.1*speed[peak]);
   let recover=-1;

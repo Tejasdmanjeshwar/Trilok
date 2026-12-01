@@ -17,6 +17,7 @@ import {STUDIO_FOCUS,DEFAULT_INSPECTION,previewExpression,focusPosition,
   from "./StudioInspection";
 import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
+import {StudioLiveBow,studioBowCantStyle,type BowCantStyle} from "./StudioLiveBow";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
 import {getThrowingHandAssignment,getThrowingPrimaryHand,
@@ -33,7 +34,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioGroundingWeight} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioGroundingWeight} from "./StudioAnimationLibrary";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
 import {StudioWeaponClearance} from "./StudioWeaponClearance";
@@ -73,6 +74,8 @@ export interface StudioViewport {
   setAuthoredBowStage(preferred:ArcheryState):ArcheryState;
   setArcheryDraw(value:number):void;
   setBowProfile(profile:BowProfile):void;
+  /** Bow cant in full-body clips: traditional (up to 35°) or target (10°). */
+  setBowCantStyle(style:BowCantStyle):void;
   /** Center-grip round shield (default) or strapped forearm shield. */
   setShieldType(type:ShieldType):void;
   setExpression(expression:StudioExpression):Promise<boolean>;
@@ -289,6 +292,22 @@ export function createStudioViewport(
     const blade=sword;
     weaponClearance.apply(()=>blade.bladeWorld());
   }
+  /** Bow aimed and drawn by the clip's own hands during full-body clips. */
+  let bowCantStyle:BowCantStyle=studioBowCantStyle();
+  let liveBow:StudioLiveBow|undefined;
+  let liveBowFor:object|undefined;
+  function fullBodyBow():void{
+    if(!active||!posePreview||!(sword instanceof StudioBowPreview))return;
+    if(liveBowFor!==sword||!liveBow){
+      liveBow=new StudioLiveBow(active,sword,posePreview.animationFrames);
+      liveBowFor=sword;
+    }
+    const release=studioClipEvents(animationId??"").find(e=>e.kind==="release");
+    const state=animation?.state;
+    const released=!!release&&!!state&&state.timeSeconds>=release.at*state.durationSeconds;
+    liveBow.apply(bowCantStyle,released);
+  }
+  function resetLiveSolves():void{weaponClearance?.reset();liveBow?.reset();}
   let throwingProp:StudioThrowHoldPreview|undefined;
   let throwingHandAssignment:ThrowingHandAssignment|undefined;
   let combatFallbackLastFrame=false;
@@ -359,7 +378,7 @@ export function createStudioViewport(
     if(!active||!posePreview)throw new Error("Character is not ready for animation");
     animation?.dispose();animation=undefined;
     clearTrajectory();
-    weaponClearance?.reset();
+    resetLiveSolves();
     cancelBowWorker();clearSword();
     // Every upper body frame derives from the SAME calibrated C5 FK skeleton.
     // Resolve contact once on the actual morphed skin, then sample locomotion
@@ -441,6 +460,7 @@ export function createStudioViewport(
         placeCharacterRoot(lastTrajectoryOffset);
       }
       bodyAwareBlade();
+      fullBodyBow();
       lastFootGroundingShift=0;lastFootGroundingClamped=false;
       combatFallbackLastFrame=false;
       sword?.update();shield?.update();throwingProp?.update();
@@ -717,7 +737,7 @@ export function createStudioViewport(
   }
   function playAnimation(playing:boolean):void{animation?.setPlaying(playing);emitAnimation();}
   function seekAnimation(seconds:number):void{
-    weaponClearance?.reset();
+    resetLiveSolves();
     animation?.seek(seconds);
     if(privateUpperSampler){
       privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,seconds));
@@ -759,7 +779,7 @@ export function createStudioViewport(
     updateMarkers();emitAnimation();
   }
   function stepAnimation(direction:-1|1):void{
-    weaponClearance?.reset();
+    resetLiveSolves();
     animation?.step(direction);
     if(privateUpperSampler&&animation){
       privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,animation.state.timeSeconds));
@@ -769,7 +789,7 @@ export function createStudioViewport(
     updateMarkers();emitAnimation();
   }
   function resetAnimation():void{
-    weaponClearance?.reset();
+    resetLiveSolves();
     animation?.reset();privateUpperSeconds=0;lastPrivateFrameMs=undefined;
     upperClipTransition=undefined;
     applyUpperBodyLayers();updateMarkers();emitAnimation();
@@ -1059,6 +1079,11 @@ export function createStudioViewport(
     if(shieldType===type)return;
     shieldType=type;
     if(isSwordShieldEquipment(equipment))refreshSword();
+  }
+  function setBowCantStyle(style:BowCantStyle):void{
+    if(style!=="traditional"&&style!=="target")throw new Error("Unknown bow cant style");
+    bowCantStyle=style;liveBow?.reset();
+    if(animation&&fullBodyAnimation)seekAnimation(animation.state.timeSeconds);
   }
   function setBowProfile(profile:BowProfile):void{
     if(profile!=="simple"&&profile!=="recurve")throw new Error("Unknown bow profile");
@@ -1831,5 +1856,5 @@ export function createStudioViewport(
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
     setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,
-    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setExpression,setInspection,resetView,dispose};
+    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setExpression,setInspection,resetView,dispose};
 }

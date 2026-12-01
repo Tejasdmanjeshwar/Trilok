@@ -1,22 +1,11 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 10c: the seven baked Kevin action clips with their matching equipment, on the default and tall bodies.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 11: the bow fitted to the clip's hands in Bow · draw and Bow · release (aim along the arrow line, live string and arrow, body-aware cant), traditional and target tilt, default and tall bodies.",
   "clips": [],
   "fullBodyClips": [
-    "melee-attack-1h-right",
-    "melee-attack-shield",
     "archer-bow-shot-load",
-    "archer-bow-shot-release",
-    "throwing-spear-release",
-    "throwing-weapon-release",
-    "spellcasting-directional-right-cast"
+    "archer-bow-shot-release"
   ],
-  "fullBodyEquipment": {
-    "melee-attack-1h-right": "right",
-    "melee-attack-shield": "sword-shield-right",
-    "archer-bow-shot-load": "bow-left",
-    "archer-bow-shot-release": "bow-left",
-    "default": "none"
-  },
+  "fullBodyEquipment": "bow-left",
   "morphologies": [
     "default",
     "tall"
@@ -28,13 +17,18 @@
   ],
   "angles": [
     "front",
-    "three-quarter"
+    "three-quarter",
+    "side"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "fixed",
+      "name": "traditional",
       "query": ""
+    },
+    {
+      "name": "target",
+      "query": "bow-cant=target"
     }
   ]
 }
