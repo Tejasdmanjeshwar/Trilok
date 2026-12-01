@@ -17,7 +17,8 @@ Trilok currently uses Three.js/TypeScript as its **active**, browser-accessible 
 - [Migration-readiness structural/CI audit](docs/archive/migration-readiness-cleanup-audit-2026-11-21.md)
 - [Character Studio roadmap (C0–C9)](docs/character-studio-roadmap.md)
 - [Animation glossary and naming](docs/animation-glossary.md)
-- [C6.4 implementation review (current phase)](docs/character-studio-c6-4-implementation-review.md)
+- [C6.5 implementation review (current phase)](docs/character-studio-c6-5-implementation-review.md)
+- [C6.4 implementation review](docs/character-studio-c6-4-implementation-review.md)
 - [CI verification, targeted Chromium and phase acceptance](docs/ci-phase-acceptance.md)
 - [C6.3 locomotion implementation record](docs/archive/character-studio-c6-3-locomotion.md)
 

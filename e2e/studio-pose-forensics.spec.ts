@@ -58,13 +58,21 @@ type Targets={clips:string[];morphologies:Morph[];screenshotFractions:number[];
   angles:Angle[];transitions:Array<[string,string]>;
   /** Optional A/B variants: each adds a Studio URL query and a file-name tag,
    * for example {"name":"source","query":"shoulder-smoothing=off"}. */
-  variants?:Array<{name:string;query:string}>};
+  variants?:Array<{name:string;query:string}>;
+  /** Optional full-body clips (Animation list asset IDs). They own every
+   * joint and move the body along their hip path, so the stance checks above
+   * do not apply; images are taken from the timeline at each fraction. */
+  fullBodyClips?:string[];
+  /** Weapon for the full-body clips (a "Weapon and grip" value, e.g. "right"). */
+  fullBodyEquipment?:string};
 const targets:Targets|undefined=process.env.POSE_FORENSICS_TARGETS?
   JSON.parse(readFileSync(process.env.POSE_FORENSICS_TARGETS,"utf8")) as Targets:undefined;
-if(targets&&(!targets.clips?.length||!targets.morphologies?.length||!targets.angles?.length||
+if(targets&&(!Array.isArray(targets.clips)||!targets.morphologies?.length||!targets.angles?.length||
+  !(targets.clips.length||targets.fullBodyClips?.length)||
   !Array.isArray(targets.screenshotFractions)||!Array.isArray(targets.transitions)))
-  throw new Error("chromium-targets.json needs clips, morphologies, angles, screenshotFractions and transitions");
-const groups:Readonly<Record<string,readonly string[]>>=targets?{targeted:targets.clips}:fullGroups;
+  throw new Error("chromium-targets.json needs clips or fullBodyClips, morphologies, angles, screenshotFractions and transitions");
+const groups:Readonly<Record<string,readonly string[]>>=
+  targets?targets.clips.length?{targeted:targets.clips}:{}:fullGroups;
 const morphologies:readonly Morph[]=process.env.C64_FORENSICS_FULL==="1"?
   ["default","short","tall","muscular"]:targets?targets.morphologies:["default"];
 const screenshotFractions:readonly number[]=targets?targets.screenshotFractions:[0,.5,1];
@@ -318,6 +326,69 @@ for(const morph of morphologies)for(const variant of variants){
       expect(allFailures,group+"/"+morph+" authored-pose or prop-transform failures").toEqual([]);
     });
   }
+}
+
+/** C6.5 full-body clips: select each in the Animation list, pause, seek the
+ * timeline to each fraction and render every angle. Fails on page errors,
+ * blank previews and clips that do not load. Targeted runs only. */
+const fullBodyClips=targets?.fullBodyClips??[];
+for(const morph of fullBodyClips.length?morphologies:[])for(const variant of variants){
+  const tag=variant.name?morph+"@"+variant.name:morph;
+  test("C6.5 full-body / "+tag+" clips",async({page})=>{
+    test.setTimeout(900_000);
+    const browserErrors:string[]=[],consoleErrors:string[]=[];
+    page.on("pageerror",e=>browserErrors.push(e.message));
+    page.on("console",message=>{
+      if(message.type()!=="error")return;
+      consoleErrors.push(message.text());
+      if(/animation unavailable|Invalid Studio|full-body|clearance|grip/i.test(message.text()))
+        browserErrors.push(message.text());
+    });
+    await studio(page,morph,variant.query);
+    if(targets?.fullBodyEquipment)
+      await page.locator("#studio-sword-hand").selectOption(targets.fullBodyEquipment);
+    const selector=page.locator("#studio-animation-select");
+    const available=await selector.locator("option").evaluateAll(options=>
+      options.map(option=>(option as HTMLOptionElement).value).filter(Boolean));
+    expect(available).toEqual(expect.arrayContaining(fullBodyClips));
+    const play=page.locator("#studio-animation-play");
+    const time=page.locator("#studio-animation-time");
+    const allFailures:string[]=[];
+    for(const clip of fullBodyClips){
+      const issues:string[]=[];
+      let durationSeconds=0;
+      try{
+        await selector.selectOption(clip);
+        await expect(play).toBeEnabled({timeout:60_000});
+        if(await play.innerText()==="Pause")await play.click();
+        durationSeconds=Number(await time.getAttribute("max"));
+        if(!(durationSeconds>0))issues.push("clip has no duration");
+        for(const fraction of screenshotFractions){
+          await time.evaluate((input,seconds)=>{
+            (input as HTMLInputElement).value=String(seconds);
+            input.dispatchEvent(new Event("input",{bubbles:true}));
+          },durationSeconds*fraction);
+          // Let the blade clearance settle (it is rate-limited per frame).
+          await page.waitForTimeout(800);
+          for(const angle of angles){
+            await view(page,angle);
+            await screenshot(page,join(output,tag+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);
+          }
+        }
+      }catch(error){
+        issues.push("clip failed: "+String(error));
+      }finally{
+        persist(tag+"--"+clip+"--metrics",{testedSha:testedSha,morphology:morph,
+          group:"full-body",clip,equipment:targets?.fullBodyEquipment??"none",
+          query:variant.query,durationSeconds,samples:[],issues,browserErrors,consoleErrors});
+      }
+      allFailures.push(...issues.map(issue=>clip+": "+issue));
+    }
+    persist(tag+"--full-body--summary",{testedSha:testedSha,morphology:morph,
+      group:"full-body",clips:fullBodyClips,failures:allFailures,browserErrors});
+    expect(browserErrors,"runtime Chromium errors").toEqual([]);
+    expect(allFailures,"full-body/"+morph+" failures").toEqual([]);
+  });
 }
 
 test("C6.4 default live clip transitions preserve finite authored pose",async({page})=>{

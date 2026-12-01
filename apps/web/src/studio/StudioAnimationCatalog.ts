@@ -110,6 +110,8 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("attack.sword.light-c","ual2-sword-regular-c","Sword · light 3","attack"),
   entry("attack.sword.rapid","ual2-sword-regular-combo","Sword · rapid combo","attack"),
   entry("attack.sword.heavy","ual2-sword-heavy-combo","Sword · heavy combo","attack"),
+  // Built at runtime from Sword · light 1's wind-up (StudioFeint); no baked file.
+  entry("attack.sword.feint","ual2-sword-regular-a-feint","Sword · feint","attack"),
   entry("attack.shield.strike","ual2-shield-oneshot","Shield · strike","attack"),
   entry("attack.unarmed.jab","ual1-punch-jab","Unarmed · jab","attack"),
   entry("attack.unarmed.cross","ual1-punch-cross","Unarmed · cross","attack"),

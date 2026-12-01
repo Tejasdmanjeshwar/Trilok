@@ -1,6 +1,6 @@
 # C6.5 clip plan — combat motion, traversal and presentation timing
 
-**Status:** approved by the owner (2026-11-28): include every available clip, then keep or drop each one after a quality review in the Studio. Nothing is baked yet.
+**Status:** approved by the owner (2026-11-28): include every available clip, then keep or drop each one after a quality review in the Studio. As of batch 9 (2026-12-02) the 41 UAL clips are baked and playing in the Studio and the feint is built at runtime; the seven Kevin C6.5 clips are not baked yet (private runner). The keep/drop table is in the [C6.5 review](character-studio-c6-5-implementation-review.md#keepdrop-review).
 
 ## Sources (verified 2026-11-28)
 
@@ -37,7 +37,7 @@ Product IDs follow `category.subject[.variant]`. Labels never name a vendor. Ass
 | `attack.unarmed.cross` | Unarmed · cross | `ual1-punch-cross` | UAL1 `Punch_Cross` |
 | `attack.unarmed.hook` | Unarmed · hook | `ual2-melee-hook` | UAL2 `Melee_Hook` |
 | `attack.unarmed.hook.recover` | Unarmed · hook recover | `ual2-melee-hook-rec` | UAL2 `Melee_Hook_Rec` |
-| `attack.sword.feint` | Sword · feint | (runtime) | Wind-up of `attack.sword.light-a` to its `strike` marker, blended back to ready. Built from an authored clip, not posed. |
+| `attack.sword.feint` | Sword · feint | `ual2-sword-regular-a-feint` (runtime) | Wind-up of `attack.sword.light-a` to 80% of the way to its `strike` marker, eased back to the first (ready) frame over 0.35 s. Built from an authored clip, not posed (`StudioFeint`). |
 
 ### Defence — `library/actions/`
 
@@ -137,4 +137,5 @@ Dual wielding, two-handed and polearm attacks and parries, side and back steps, 
 1. Done (batch 3): combined UAL1+UAL2 selection and source (`ual-c65-selection-v1.json`, `ual-c65-actions-v1.json`, extracted offline; float32-exact, 10.7 MB), UAL2 notice, baker support, and the `c65-ual-bake.yml` workflow publishing to `ci/c65-ual-bake`.
 2. Done (batches 3–4): baked folders committed with `animation:verify` coverage; Studio playback of trajectory clips (rest-relative hip path, scaled per body), catalog entries, glossary and chips. Kevin C6.5 clips still bake on the private runner.
 3. Done (batch 5): timing markers authored in `c65-clip-events-v1.json`, copied into the manifests by the baker, tested, and shown as Studio timeline ticks.
-4. Targeted Chromium check of the new clips on the default and tall bodies (no full matrix until C6 closes).
+4. Done (batch 9): feint built at runtime; the targeted Chromium check can render full-body clips (`fullBodyClips` in `e2e/chromium-targets.json`).
+5. Next: targeted Chromium images of the full-body clips on the default and tall bodies (no full matrix until C6 closes), the owner keep/drop review, and the seven Kevin clips from the private runner.

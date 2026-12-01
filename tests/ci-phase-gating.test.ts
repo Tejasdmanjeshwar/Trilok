@@ -92,7 +92,9 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(guard).toContain('type:"jpeg",quality:options.quality??76');
         expect(browserSpec).toContain("POSE_FORENSICS_TARGETS");
         const targets=JSON.parse(readFileSync(join(dir,"../../e2e/chromium-targets.json"),"utf8"));
-        expect(targets.clips.length).toBeGreaterThan(0);
+        // Stance clips, full-body clips or both; never an empty run.
+        expect(Array.isArray(targets.clips)).toBe(true);
+        expect(targets.clips.length+(targets.fullBodyClips?.length??0)).toBeGreaterThan(0);
         // Evidence is force-pushed as one replaced latest/ folder, never merged.
         expect(source).toContain("refs/heads/ci/chromium-evidence");
         expect(source).toContain("push -f");

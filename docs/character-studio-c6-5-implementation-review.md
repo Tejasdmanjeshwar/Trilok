@@ -1,6 +1,6 @@
 # C6.5 implementation review — combat motion and presentation timing
 
-Branch: `feat/c6-5` (from `main` at `bbc5cd5`, the C6.4 merge). Plan: [C6 plan, C6.5](character-studio-c6-plan.md).
+Branch: `feat/c6-5` (from `main` at `bbc5cd5`, the C6.4 merge). Batches 1–3 merged through PRs #148 and #149; batches 5–8b were pushed straight to `main` (`e74e2ae`..`15a5bb8`) without a targeted Chromium run; batch 9 is on `feat/c6-5`, recreated from `main` at `15a5bb8`. Plan: [C6 plan, C6.5](character-studio-c6-plan.md).
 
 ## Scope decisions (owner, 2026-11-28)
 
@@ -155,3 +155,72 @@ Owner screenshot: at the end of Slide · start the chin crushed into the front o
 - **Fix:** `shareJointBend` generalises `StudioSpineShare`. For full-body clips the Studio now also moves half the head's rest-relative bend onto the neck, conjugated by the head's rest rotation, so the head's final orientation is exactly unchanged. Baked clips are unchanged. `?neck-share=off` gives an A/B comparison.
 - **Checked in Chromium** (head close-up, front and rear, end and middle of the clip): the crushed chin and the jaw piece are gone, and the face points the same way.
 - **Tests:** `tests/studio-neck-share.test.ts` (head orientation unchanged to 1e-9 with non-identity rests; a 56° nod becomes 28°).
+
+## Batch 9 — CI fix, full-body Chromium check, feint, docs (2026-12-02)
+
+Audit at `15a5bb8`: Verify failed at `pnpm typecheck`, so the batch 8b unit tests and build never ran in CI. `tests/studio-neck-share.test.ts` passed the read-only result of `shareNeckBend` to helpers typed for a mutable array. The last targeted Chromium run was `92eee5b` (2026-11-28): the check runs only on pull requests, so batches 5–8b were reviewed on the local dev server only.
+
+- **Verify:** the test's helpers take `readonly SampledJointV1[]`. Test-only change.
+- **Targeted Chromium for full-body clips:** `e2e/chromium-targets.json` gains `fullBodyClips` and `fullBodyEquipment`. The forensics spec selects each clip in the Animation list, pauses, seeks the timeline to each fraction (0.8 s settle for the blade clearance) and renders each angle; it fails on page errors, clip-load errors and blank previews. The stance-clip checks (locked root, pelvis residual) don't apply to clips that move the body. This run: slide start, athletic jump land, knockback, death, crouch, roll, heavy combo and the feint, right-hand sword, default and tall, 50% and end, front and three-quarter, with the batch 6–8b fixes on (`fixed`) and off (`fixes-off`: `spine-share=off&neck-share=off&weapon-clearance=off`).
+- **Feint (`attack.sword.feint`, `StudioFeint`):** built when the Studio loads, from Sword · light 1's baked tracks and hip path. The authored keys play unchanged up to the commit point, 80% of the way from the wind-up to the strike marker (0.20 s of 0.43 s), then every joint and the hip path ease back to the first (ready) frame over 0.35 s (smoothstep, 8 keys). It is a locked one-shot with the same source provenance; its markers are wind-up at 0 and recover at 1. The plan said "to its strike marker"; stopping at 80% keeps it short of contact, so it reads as a feint rather than a hit pulled back. `FEINT_COMMIT` sets this. Presentation only: no attack, hit or reaction window.
+- **Core:** `sampleAnimationTrack` and `slerpAnimationQuaternion` are exported, so derived clips use the same interpolation as the sampler.
+- **Tests:** `tests/studio-feint.test.ts` (valid clip; matches the source to 0.001° up to the commit point; ends on the ready frame with the hips at the origin; listed, full-body and named without vendor codes). `tests/ci-phase-gating.test.ts` accepts stance clips, full-body clips or both.
+- **Local checks:** no `node_modules` in this environment (package installs are blocked), so Verify runs in CI only. The feint module was typechecked with `tsc` against `character-core`, and the feint clip was built from the real baked clip and passed `validateAnimationClip`: 0.000004° from the source before the commit point, 0.000002° from the ready frame at the end.
+- **Docs:** README links the C6.5 review, the roadmap banner is current (old banner moved to the roadmap history), the clip plan status and delivery list are updated, the glossary describes the feint, and the CI policy covers `fullBodyClips` and the PR-only targeted check.
+- **Open:** owner confirmation of the hip-path bound (1.0 m, or 1.15 × hip height when larger); the seven Kevin clips.
+
+## Keep/drop review
+
+Owner verdicts after the targeted images, the Netlify preview or the local dev server (default and tall bodies). Dropped clips leave the catalog and chips; their source entries stay for traceability.
+
+| Product ID | Label | Verdict | Notes |
+|---|---|---|---|
+| `attack.sword.slash` | Sword · slash | pending |  |
+| `attack.sword.light-a` | Sword · light 1 | pending |  |
+| `attack.sword.light-a.recover` | Sword · light 1 recover | pending |  |
+| `attack.sword.light-b` | Sword · light 2 | pending |  |
+| `attack.sword.light-b.recover` | Sword · light 2 recover | pending |  |
+| `attack.sword.light-c` | Sword · light 3 | pending |  |
+| `attack.sword.rapid` | Sword · rapid combo | pending |  |
+| `attack.sword.heavy` | Sword · heavy combo | pending |  |
+| `attack.sword.feint` | Sword · feint | pending | Runtime-built (batch 9); not yet reviewed in the browser. |
+| `attack.shield.strike` | Shield · strike | pending |  |
+| `attack.unarmed.jab` | Unarmed · jab | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `attack.unarmed.cross` | Unarmed · cross | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `attack.unarmed.hook` | Unarmed · hook | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `attack.unarmed.hook.recover` | Unarmed · hook recover | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `defend.sword.block` | Sword · block | pending |  |
+| `defend.shield.guard` | Shield · guard | pending |  |
+| `defend.shield.break` | Shield · guard broken | pending |  |
+| `react.hit.chest` | Hit · chest | pending |  |
+| `react.hit.head` | Hit · head | pending | Small neck shear (batch 4); recheck after batch 8b neck share. |
+| `react.hit.knockback` | Hit · knockback | pending | Smaller rib fold remains (36 → 22 folded pairs, batch 6). |
+| `react.recover.get-up` | Get up | pending | Sword blade still overlaps 3–6 cm (batch 8). |
+| `react.death` | Death | pending | Lower legs dip slightly below the floor ring (batch 4). |
+| `throw.overhand` | Throw · overhand | pending |  |
+| `spell.simple.enter` | Simple spell · raise | pending |  |
+| `spell.simple.hold` | Simple spell · hold | pending |  |
+| `spell.simple.cast` | Simple spell · cast | pending |  |
+| `spell.simple.exit` | Simple spell · lower | pending |  |
+| `dodge.roll.forward` | Roll · forward | pending | Sword blade still overlaps 3–6 cm (batch 8). |
+| `dodge.dash.sword` | Dash · sword | pending |  |
+| `dodge.dash.shield` | Dash · shield | pending |  |
+| `move.jump.start` | Jump · take-off | pending |  |
+| `move.jump.air` | Jump · in air | pending |  |
+| `move.jump.land` | Jump · land | pending |  |
+| `move.jump.athletic.start` | Athletic jump · take-off | pending |  |
+| `move.jump.athletic.air` | Athletic jump · in air | pending |  |
+| `move.jump.athletic.land` | Athletic jump · land | pending |  |
+| `move.slide.start` | Slide · start | pending |  |
+| `move.slide.loop` | Slide | pending |  |
+| `move.slide.exit` | Slide · exit | pending | Smaller rib fold remains (14 → 10, batch 6). |
+| `move.crouch.idle` | Crouch | pending | Deliberately hunched, as in the source (batch 4). |
+| `move.crouch.forward` | Crouch · move | pending |  |
+| `move.climb.ledge` | Climb · 1 m ledge | pending | Sword blade still overlaps 3–6 cm (batch 8). |
+| `attack.sword.strike` | Sword · strike | not baked | Kevin clip; bakes on the private runner. |
+| `attack.shield.bash` | Shield · bash | not baked | Kevin clip; bakes on the private runner. |
+| `bow.draw.load` | Bow · draw | not baked | Kevin clip; bakes on the private runner. |
+| `bow.release` | Bow · release | not baked | Kevin clip; bakes on the private runner. |
+| `throw.spear.release` | Spear · throw | not baked | Kevin clip; bakes on the private runner. |
+| `throw.axe.release` | Axe · throw | not baked | Kevin clip; bakes on the private runner. |
+| `spell.cast.one-hand` | Spell · one-hand cast | not baked | Kevin clip; bakes on the private runner. |

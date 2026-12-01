@@ -1,31 +1,38 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 2: body-fitted framing (default and tall) and shoulder smoothing close-ups, smoothed versus original MakeHuman weights.",
-  "clips": [
-    "throwing-spear-hold",
-    "archer-bow-shot-hold",
-    "spellcasting-two-hand-load"
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 9: full-body clips with a right-hand sword on the default and tall bodies, with the batch 6-8b fixes (spine and neck bend sharing, blade clearance) on and off.",
+  "clips": [],
+  "fullBodyClips": [
+    "ual2-slide-start",
+    "ual2-ninjajump-land",
+    "ual2-hit-knockback",
+    "ual1-death01",
+    "ual1-crouch-idle-loop",
+    "ual1-roll",
+    "ual2-sword-heavy-combo",
+    "ual2-sword-regular-a-feint"
   ],
+  "fullBodyEquipment": "right",
   "morphologies": [
     "default",
     "tall"
   ],
   "screenshotFractions": [
-    0.5
+    0.5,
+    1
   ],
   "angles": [
-    "three-quarter",
-    "left-shoulder",
-    "right-shoulder"
+    "front",
+    "three-quarter"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "smoothed",
+      "name": "fixed",
       "query": ""
     },
     {
-      "name": "source",
-      "query": "shoulder-smoothing=off"
+      "name": "fixes-off",
+      "query": "spine-share=off&neck-share=off&weapon-clearance=off"
     }
   ]
 }

@@ -8,6 +8,7 @@ import directionalMotionMap from "../../../../assets/animations/library/locomoti
 import actionManifest from "../../../../assets/animations/library/actions/manifest.json";
 import traversalManifest from "../../../../assets/animations/library/locomotion/traversal/manifest.json";
 import {ANIMATION_CATALOG,animationLabel,assetIdFor} from "./StudioAnimationCatalog";
+import {FEINT_SOURCE_ID,buildFeintClip} from "./StudioFeint";
 import type {LocomotionGait,TravelDirection,LocomotionPhaseReferenceV1} from "@trilok/character-core";
 export const SHOW_ALL_DIRECTIONAL_CLIPS=typeof location!=="undefined" &&
   (new URLSearchParams(location.search).has("all-directional-clips")||
@@ -66,11 +67,6 @@ function fullBodyClip(clip:AnimationClipV1):AnimationClipV1 {
     throw new Error("Unrecognized full-body action clip "+clip.id);
   return clip;
 }
-const fullBodyLibrary = [...Object.values(actionBakes),...Object.values(traversalBakes)]
-  .map(module=>fullBodyClip(module.default))
-  .map(clip=>({id:clip.id,label:animationLabel(clip.id),clip}))
-  .sort((a,b)=>catalogOrder(a.id)-catalogOrder(b.id));
-const FULL_BODY_IDS=new Set(fullBodyLibrary.map(({id})=>id));
 
 /** Presentation timing markers (`at` is 0..1 of the clip). Hints for the
  * Studio timeline and effects only; they never decide hits or blocks. */
@@ -88,6 +84,17 @@ const clipEvents=new Map<string,readonly StudioClipEvent[]>(
     });
     return [entry.id,Object.freeze(events)];
   }));
+
+const bakedFullBody=[...Object.values(actionBakes),...Object.values(traversalBakes)]
+  .map(module=>fullBodyClip(module.default));
+// Runtime-built from an authored clip (see StudioFeint): same source, no new bake.
+const feint=buildFeintClip(bakedFullBody.find(c=>c.id===FEINT_SOURCE_ID)!,
+  clipEvents.get(FEINT_SOURCE_ID)??[]);
+clipEvents.set(feint.clip.id,Object.freeze(feint.events.map(e=>Object.freeze({...e}))));
+const fullBodyLibrary = [...bakedFullBody,fullBodyClip(feint.clip)]
+  .map(clip=>({id:clip.id,label:animationLabel(clip.id),clip}))
+  .sort((a,b)=>catalogOrder(a.id)-catalogOrder(b.id));
+const FULL_BODY_IDS=new Set(fullBodyLibrary.map(({id})=>id));
 /** Markers for a baked clip (asset or product ID); empty when it has none. */
 export function studioClipEvents(id:string):readonly StudioClipEvent[] {
   return clipEvents.get(assetIdFor(id))??[];
