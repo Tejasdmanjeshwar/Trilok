@@ -99,6 +99,15 @@ only when its inputs change in a PR (the selection or source JSON, the
 extractor, the baker or the workflow itself) or by hand once it is on `main`.
 It also re-verifies that the C6.2 UAL1 locomotion bake is byte-identical.
 
+## C6.5 Kevin action bake
+
+`.github/workflows/c65-kevin-bake.yml` bakes the seven C6.5 Kevin action
+clips from the FREE pack zips in `assets/` (`bake-c64-kevin.mjs --stage C6.5`)
+into `library/combat-actions/` and force-pushes the folder to
+`ci/c65-kevin-bake` for review (no browser, about 5 minutes). It runs when the
+Kevin baker, its libraries, the Kevin source catalog or the workflow change
+in a PR, or by hand. The folder is committed to the branch after review.
+
 ## Manual browser acceptance
 
 Use **Actions → Phase Acceptance → Run workflow** and choose:

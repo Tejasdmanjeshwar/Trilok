@@ -157,6 +157,7 @@ host.innerHTML=String.raw`
             <button type="button" data-chip="defend" aria-pressed="false">Defend</button>
             <button type="button" data-chip="dodge" aria-pressed="false">Dodge</button>
             <button type="button" data-chip="react" aria-pressed="false">React</button>
+            <button type="button" data-chip="bow" aria-pressed="false">Bow</button>
             <button type="button" data-chip="spell" aria-pressed="false">Spell</button>
             <button type="button" data-chip="throw" aria-pressed="false">Throw</button>
             <button type="button" data-chip="alt" aria-pressed="false">Alt set</button>
@@ -558,7 +559,10 @@ function updateSceneLabel():void {
     return select&&select.value?select.selectedOptions[0]?.textContent?.trim()??"":"";
   };
   const pose=document.querySelector<HTMLSelectElement>("#studio-pose-select")?.value;
-  const text=picked("#studio-private-upper-clip")||picked("#studio-animation-select")||
+  // A full-body clip owns the whole body: no stance plays over it.
+  const base=document.querySelector<HTMLSelectElement>("#studio-animation-select")?.value??"";
+  const fullBody=!!base&&isFullBodyStudioAnimation(base);
+  const text=(fullBody?"":picked("#studio-private-upper-clip"))||picked("#studio-animation-select")||
     (pose&&Object.hasOwn(STUDIO_POSES,pose)?STUDIO_POSES[pose as StudioPose]:STUDIO_POSES.neutral);
   label.textContent="Human · "+text;
 }

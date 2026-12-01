@@ -1,10 +1,17 @@
 #!/usr/bin/env node
 /**
- * Private C6.4 Kevin FREE source baker. Uses the SAME semantic 49-joint
+ * Kevin FREE source baker (C6.4 stances; `--stage C6.5` for the action clips). Uses the SAME semantic 49-joint
  * retargeting and MakeHuman FK as C6.3; no second skeleton or animation engine.
  *
  * node scripts/bake-c64-kevin.mjs --archive-dir "/private/Kevin FREE" \
  *   --output "/private/c64-bakes" --write
+ * node scripts/bake-c64-kevin.mjs --archive-dir assets --stage C6.5 \
+ *   --output assets/animations/library/combat-actions --game-integrated --write
+ *
+ * C6.5 action clips (attacks, bow draw/release, throws, cast) play once over
+ * the whole body: no pelvis translation track; the hip path is stored as the
+ * reference-only rootTrajectory, like the UAL action clips, and presentation
+ * timing markers are measured from the source hand speed.
  *
  * Never run this baker as part of a Vite browser build. Source archives remain
  * local developer inputs; --game-integrated writes only C1 canonical gameplay
@@ -40,7 +47,62 @@ const write=process.argv.includes("--write");
 const compareIndex=process.argv.indexOf("--compare-out");
 const compareDir=compareIndex>=0?resolve(process.argv[compareIndex+1]):null;
 const integrated=process.argv.includes("--game-integrated");
-const gameOutput=resolve(root,"assets/animations/library/combat");
+const stageIndex=process.argv.indexOf("--stage");
+const stage=stageIndex>=0?process.argv[stageIndex+1]:"C6.4";
+if(stage!=="C6.4"&&stage!=="C6.5")throw Error("Unknown Kevin bake stage "+stage);
+/** C6.5: one-shot full-body action clips with a reference-only hip path. */
+const actionStage=stage==="C6.5";
+const gameOutput=resolve(root,actionStage?"assets/animations/library/combat-actions":
+  "assets/animations/library/combat");
+/** Marker pattern per C6.5 clip: the fastest hand interval is the strike or
+ * release; bow load marks only the start of the draw. */
+const ACTION_MARKERS=Object.freeze({
+  "melee-attack-1h-right":["windup","strike","recover"],
+  "melee-attack-shield":["windup","strike","recover"],
+  "archer-bow-shot-load":["windup"],
+  "archer-bow-shot-release":["release","recover"],
+  "throwing-spear-release":["windup","release","recover"],
+  "throwing-weapon-release":["windup","release","recover"],
+  "spellcasting-directional-right-cast":["windup","release","recover"],
+});
+/** Hand speed relative to the hips, per key interval (either hand). */
+function actionMarkers(id,times,frames){
+  const kinds=ACTION_MARKERS[id];
+  if(!kinds)throw Error("No C6.5 marker pattern for "+id);
+  const duration=times[times.length-1];
+  const relative=frames.map(frame=>{
+    const hips=frame.get("B-hips")?.position;
+    if(!hips)throw Error("Missing source hips for markers "+id);
+    return ["B-hand.L","B-hand.R"].map(hand=>{
+      const p=frame.get(hand)?.position;
+      if(!p)throw Error("Missing source "+hand+" for markers "+id);
+      return p.map((v,i)=>v-hips[i]);
+    });
+  });
+  const speed=[];
+  for(let i=1;i<times.length;i++){
+    const dt=times[i]-times[i-1];
+    speed.push(Math.max(...relative[i].map((p,h)=>
+      Math.hypot(...p.map((v,a)=>v-relative[i-1][h][a]))/dt)));
+  }
+  let peak=0;
+  for(let i=1;i<speed.length;i++)if(speed[i]>speed[peak])peak=i;
+  if(!(speed[peak]>0))throw Error("Source hands never move in "+id);
+  const at=t=>Math.round(t/duration*1000)/1000;
+  const windupInterval=speed.findIndex(v=>v>=.1*speed[peak]);
+  let recoverInterval=-1;
+  for(let i=peak+1;i<speed.length;i++)if(speed[i]<.15*speed[peak]){recoverInterval=i;break;}
+  const moments={
+    windup:at(times[windupInterval]),
+    strike:at((times[peak]+times[peak+1])/2),
+    release:at((times[peak]+times[peak+1])/2),
+    recover:recoverInterval<0?1:at(times[recoverInterval]),
+  };
+  const events=kinds.map(kind=>({kind,at:moments[kind]}));
+  for(let i=1;i<events.length;i++)if(events[i].at<events[i-1].at)
+    throw Error("Unordered C6.5 markers for "+id+": "+JSON.stringify(events));
+  return events;
+}
 /** One-sided authored stances that also ship an opposite-hand copy. */
 const MIRRORED_CLIPS=Object.freeze({
   "melee-combat-idle-1h":"melee-combat-idle-1h-mirrored",
@@ -98,15 +160,15 @@ for(const pack of catalog.packs){
   if(sha(zip)!==pack.archiveSha256||zip.byteLength!==pack.archiveBytes)
     throw Error("Kevin private archive hash mismatch: "+pack.id);
   const unique=new Set();
-  const candidates=pack.selectedMaleClips.filter(c=>c.stage==="C6.4");
-  if(candidates.length===0)throw Error("No holding clips for "+pack.id);
+  const candidates=pack.selectedMaleClips.filter(c=>c.stage===stage);
+  if(candidates.length===0)throw Error("No "+stage+" clips for "+pack.id);
   const inputs=[];
   for(const clipInfo of candidates){
     if(!/^[a-z0-9-]+$/.test(clipInfo.id)||
        !clipInfo.sourceFile.endsWith(".fbx")||
        clipInfo.sourceFile.includes("..")||clipInfo.sourceFile.startsWith("/")||
        unique.has(clipInfo.id)||entryHash.has(clipInfo.id))
-      throw Error("Invalid C6.4 licensed clip path or identity");
+      throw Error("Invalid "+stage+" licensed clip path or identity");
     unique.add(clipInfo.id);
     const bytes=readZipEntry(archive,clipInfo.sourceFile);
     const version=bytes.readUInt32LE(23);
@@ -248,6 +310,7 @@ try {
         const retargetedSamples=[];
         const sourcePelvisPositions=[];
         const sourcePelvisLocalPositions=[];
+        const sourcePelvisRotations=[];
         const sourceTransformSamples=[];
         const sourceRoot=input.byName.get("B-root");
         const sourcePelvis=input.byName.get("B-hips");
@@ -333,19 +396,23 @@ try {
             const rootScaleDelta=Math.max(...rootScale.map((v,i)=>Math.abs(v-firstSourceRootScale[i])));
             // B-hips is a deform-root pose offset only while B-root remains
             // stationary. Never smuggle actor travel into a visual pose track.
-            if(rootPositionDelta>1e-5||rootRotationDelta>1e-5||rootScaleDelta>1e-5)
+            // C6.5 actions may step: their whole hip path, root travel
+            // included, becomes the reference-only trajectory below.
+            if(!actionStage&&(rootPositionDelta>1e-5||rootRotationDelta>1e-5)||rootScaleDelta>1e-5)
               throw Error("C6.4 source B-root moves; actor-root semantics need a separate bake: "+
                 input.info.id+" at "+times[ti]+"s (scale delta "+rootScaleDelta+")");
           }
           const pelvisNow=corrected(sourcePelvis);
           sourcePelvisPositions.push(pelvisNow.position);
+          sourcePelvisRotations.push(pelvisNow.rotation);
           sourcePelvisLocalPositions.push(sourcePelvis.position.toArray());
           // Holding/preparation poses keep the pelvis broadly upright. A
           // ~90 degree pitch here means an uncorrected source axis basis.
           const pelvisUp=new THREE.Vector3(0,1,0).applyQuaternion(
             new THREE.Quaternion(...pelvisNow.rotation).multiply(
               new THREE.Quaternion(...inputs[0].rest.find(x=>x.name==="B-hips").rotation).invert()));
-          if(pelvisUp.y<Math.cos(THREE.MathUtils.degToRad(45)))
+          // Actions (lunges, throws) legitimately lean further.
+          if(pelvisUp.y<Math.cos(THREE.MathUtils.degToRad(actionStage?80:45)))
             throw Error("Kevin pelvis is not upright after root-basis correction: "+
               input.info.id+" t="+times[ti]+"s up="+JSON.stringify(pelvisUp.toArray().map(v=>+v.toFixed(3)))+
               " correction="+basisCorrectionDegrees.toFixed(3)+"deg");
@@ -364,7 +431,8 @@ try {
         // translation; the actor/world simulation remains authoritative.
         let pelvisMotion;
         try {
-          pelvisMotion=deriveVisualPelvisOffsets(sourcePelvisPositions);
+          pelvisMotion=deriveVisualPelvisOffsets(sourcePelvisPositions,
+            actionStage?{maxComponentMeters:5}:undefined);
         } catch(error) {
           const origin=sourcePelvisPositions[0];
           const samples=sourcePelvisPositions.map((v,i)=>({
@@ -475,14 +543,14 @@ try {
             values[i]=values[i].map(n=>-n);
           return {jointId:m.targetId,channel:"rotation",timesSeconds:times,values};
         });
-        if(pelvisMotion.hasMotion)tracks.push({
+        if(!actionStage&&pelvisMotion.hasMotion)tracks.push({
           jointId:rig.rootJointId,channel:"translation",
           timesSeconds:times,values:pelvisMotion.offsets,
         });
         const skinEvidence=[];
         for(const ti of [0,Math.floor(times.length/2),times.length-1]){
           const sourcePose=retargetedSamples[ti];
-          const sampledPose=pelvisMotion.hasMotion
+          const sampledPose=!actionStage&&pelvisMotion.hasMotion
             ?sourcePose.map(p=>p.jointId===rig.rootJointId
               ?{...p,translation:pelvisMotion.offsets[ti]}:p)
             :sourcePose;
@@ -517,20 +585,46 @@ try {
           skinEvidence.push({timeSeconds:times[ti],maxOffsetMeters,invalid,
             pelvisOffsetMeters:pelvisMotion.offsets[ti]});
         }
+        let rootTrajectory;
+        if(actionStage){
+          // Reference-only hip path in canonical coordinates (the normalised
+          // Kevin scene is Y-up/+Z-forward metres, as the C6.4 offsets are):
+          // travel and world-rotation delta from t=0, the first frame's hips
+          // relative to the standing rest hips, and the rest hip height.
+          const restHips=input.rest.find(x=>x.name==="B-hips");
+          const floor=Math.min(...input.rest.map(x=>x.position[1]));
+          const sourceHipHeightMeters=restHips.position[1]-floor;
+          if(!(sourceHipHeightMeters>.3&&sourceHipHeightMeters<3))
+            throw Error("Implausible Kevin source hip height "+input.info.id);
+          const first=new THREE.Quaternion(...sourcePelvisRotations[0]).invert();
+          rootTrajectory={coordinates:rig.coordinates,origin:"source-hips-at-first-key",
+            orientation:"reference-only",behavior:"one_shot",timesSeconds:times,
+            positionsMeters:pelvisMotion.offsets.map((p,i)=>i===0?[0,0,0]:p),
+            rotations:sourcePelvisRotations.map((q,i)=>i===0?[0,0,0,1]:
+              new THREE.Quaternion(...q).multiply(first).normalize().toArray()),
+            restOffsetMeters:sourcePelvisPositions[0].map((v,i)=>v-restHips.position[i]),
+            sourceHipHeightMeters};
+          for(let i=1;i<rootTrajectory.rotations.length;i++){
+            const [a,b]=[rootTrajectory.rotations[i-1],rootTrajectory.rotations[i]];
+            if(a.reduce((sum,n,j)=>sum+n*b[j],0)<0)rootTrajectory.rotations[i]=b.map(n=>-n);
+          }
+          if(rootTrajectory.positionsMeters.some(p=>Math.hypot(...p)>5))
+            throw Error("Implausible Kevin root trajectory "+input.info.id);
+        }
         const clip={schemaVersion:1,id:input.info.id,rig,
           durationSeconds:input.animation.duration,
           source:{kind:"external",creator:"kevin-iglesias",
-            revision:"human-free-combat-holds-v1",
+            revision:actionStage?"human-free-combat-actions-v1":"human-free-combat-holds-v1",
             license:"Unity Asset Store EULA",sha256:input.sha256,
             origin:pack.sourceUrl},
-          rootMotion:pelvisMotion.hasMotion?"visual_only":"locked",
+          rootMotion:!actionStage&&pelvisMotion.hasMotion?"visual_only":"locked",
           layer:{mode:"base",jointMask:mappings.map(m=>m.targetId)},
           retarget:{mode:"rest_delta",authoredBindPoseId:rig.bindPoseId},
-          tracks,contacts:[]};
+          tracks,contacts:[],...(rootTrajectory?{rootTrajectory}:{})};
         const encoded=serializeAnimationClip(clip,graph)+"\n";
         parseAnimationClip(encoded,graph);
         files[input.info.id+".clip.json"]=encoded;
-        const mirrorId=MIRRORED_CLIPS[input.info.id];
+        const mirrorId=actionStage?undefined:MIRRORED_CLIPS[input.info.id];
         if(mirrorId){
           // Opposite-hand copy of an authored one-sided stance: model-space
           // reflection on this body's rest frames (see animation-mirror.ts).
@@ -548,6 +642,8 @@ try {
           " (FBX "+input.fbxVersion+") animated-to-rest B-root correction "+
           basisCorrectionDegrees.toFixed(4)+" deg");
         entries.push({id:input.info.id,sourceSha256:input.sha256,
+          ...(actionStage?{playback:"once",root:"trajectory",
+            events:actionMarkers(input.info.id,times,sourceTransformSamples)}:{}),
           rootBasisCorrectionDegrees:Number(basisCorrectionDegrees.toFixed(6)),
           removedUnitScaleTracks:input.removedUnitScaleTracks,
           bytes:Buffer.byteLength(encoded),bakeSha256:sha(encoded),
@@ -573,7 +669,8 @@ try {
         ...(mirroredEntries.length?{mirroredEntries}:{})});
     }
     files["manifest.json"]=JSON.stringify({
-      schemaVersion:1,kind:"private-c64-kevin-holding-bake",
+      schemaVersion:1,
+      kind:actionStage?"c6.5-kevin-combat-actions":"private-c64-kevin-holding-bake",
       license:"Unity Asset Store EULA",
       distribution:integrated?"game-integrated-canonical-motion-resources":
         "private-developer-source-review",
@@ -600,7 +697,7 @@ try {
     }else{
       for(const [file,data] of Object.entries(files))
         if(await readFile(resolve(destination,file),"utf8")!==data)
-          throw Error("Private C6.4 Kevin bake drift: "+file);
+          throw Error("Private "+stage+" Kevin bake drift: "+file);
     }
     console.log(JSON.stringify({
       result:write?"PRIVATE_BAKE_WRITTEN":"PRIVATE_BAKE_VERIFIED",

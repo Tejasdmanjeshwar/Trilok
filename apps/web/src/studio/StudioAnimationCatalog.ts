@@ -110,6 +110,14 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("attack.sword.light-c","ual2-sword-regular-c","Sword · light 3","attack"),
   entry("attack.sword.rapid","ual2-sword-regular-combo","Sword · rapid combo","attack"),
   entry("attack.sword.heavy","ual2-sword-heavy-combo","Sword · heavy combo","attack"),
+  // Whole-body action clips from the stance packs (library/combat-actions).
+  entry("attack.sword.strike","melee-attack-1h-right","Sword · strike","attack"),
+  entry("attack.shield.bash","melee-attack-shield","Shield · bash","attack"),
+  entry("bow.draw.load","archer-bow-shot-load","Bow · draw","bow"),
+  entry("bow.release","archer-bow-shot-release","Bow · release","bow"),
+  entry("throw.spear.release","throwing-spear-release","Spear · throw","throw"),
+  entry("throw.axe.release","throwing-weapon-release","Axe · throw","throw"),
+  entry("spell.cast.one-hand","spellcasting-directional-right-cast","Spell · one-hand cast","spell"),
   // Built at runtime from Sword · light 1's wind-up (StudioFeint); no baked file.
   entry("attack.sword.feint","ual2-sword-regular-a-feint","Sword · feint","attack"),
   entry("attack.shield.strike","ual2-shield-oneshot","Shield · strike","attack"),

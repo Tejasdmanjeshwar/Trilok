@@ -30,6 +30,7 @@ assets/animations/
     locomotion/alt/             alt-library idle, walk, jog, sprint
     locomotion/traversal/       dodges, jumps, slides, crouch, climb (full-body)
     actions/                    attacks, blocks, hit reactions, death, casts (full-body)
+    combat-actions/             sword strike, shield bash, bow draw/release, throws, cast (full-body)
     combat/                     melee, bow, spell and throw stances
     props/                      throwing prop meshes and attachment profile
 ```
@@ -46,9 +47,10 @@ Each folder keeps its own `manifest.json` (hashes, provenance) and `profile.json
 
 - **Modes:** *Pose* holds one frame (no playback bar). *Animate* is the full layer stack. *Transition* adds the stance A → B tester and keeps the base motion card for gait and direction blends.
 - **Layer stack:** 1 Base (body motion, or a static body pose), 2 Stance (upper-body clip, source and weight), 3 Prop (picked automatically by the stance clip; change it here to inspect fit), 4 Face. Bow stance clips also set the bow stage: idles hold the bow at rest, "Bow · full draw hold" uses full draw with a nocked arrow. A body that cannot reach full draw steps down to a nocked, then a resting bow; the bow never disappears.
-- **Chips** filter the base list (Idle, Move, Attack, Defend, Dodge, React, Spell, Throw, Alt set) and the stance list (Melee, Bow, Spell, Throw).
+- **Chips** filter the base list (Idle, Move, Attack, Defend, Dodge, React, Bow, Spell, Throw, Alt set) and the stance list (Melee, Bow, Spell, Throw).
 - **Full-body actions** (attacks, blocks, dodges, jumps, hit reactions, death) are base motions that own every joint: no stance or weapon-arm layer goes over them, and picking a stance switches the base back to idle. One-shot clips stop on their last frame. Their hip path moves the whole rendered body up, down and sideways, scaled to the body's leg length and bounded at 1.0 m (or 1.15 × the body's hip height when that is larger); forward travel is left for gameplay. Add `?trajectory-offset=off` to see them at standing height.
-- **Feint** (`attack.sword.feint`): built in the Studio from Sword · light 1, not baked or posed. The wind-up plays 80% of the way to the strike marker, then the body eases back to the clip's first (ready) frame over 0.35 s.
+- **Feint** (`attack.sword.feint`): built in the Studio from authored clips, not baked or posed. Sword · light 1's wind-up plays 80% of the way to its strike marker, then the body eases over 0.35 s into the Sword · ready stance, with the feet grounded as it settles.
+- **Camera follow:** while a full-body clip plays, the camera moves up and down with the body's hip offset, so crouches, slides and falls stay in frame. Body-area close-ups don't follow.
 - **Direction pad** sets movement direction and starts walking; the centre button stops.
 - **Transport bar** under the preview: play, reset, frame step, timeline, speed, loop, return to static pose. The canvas shrinks above it, so it never covers the feet. On desktop it is one row.
 - **Preview header** names what is showing: the stance clip if one is layered, otherwise the base motion, otherwise the static body pose.

@@ -53,4 +53,34 @@ describe("body-aware held sword during unarmed full-body clips",()=>{
       expect(maxStep).toBeLessThan(.25);
     }finally{human.dispose();}
   },120_000);
+  it("clears in one frame after a seek instead of easing at the per-frame rate",()=>{
+    const template=parseAnatomicalOBJ(asset("makehuman-base.obj"),{includeGroups:["body"]});
+    const human=bindTemplateToSemanticRig(template,{
+      rig:JSON.parse(asset("makehuman-default.mhskel")) as SourceRig,
+      weights:JSON.parse(asset("makehuman-default_weights.mhw")) as SourceWeights});
+    const rig=human.spike,model={human} as StudioHumanModel;
+    const fk=new AnatomicalFK(rig.graph,rig.bones,{jawTipWorldRest:human.jawTipWorldRest,
+      forearmSkinBones:rig.forearmSkinBones,shoulderSkinBones:rig.shoulderSkinBones});
+    try{
+      fk.apply(swordGripTargets(rig.graph,"right",
+        calibrateGripSpreads(rig.graph,rig.bones,fk.frames,"right")));
+      const sword=new StudioSwordPreview(model,"right");
+      const clearance=new StudioWeaponClearance(model,"right",fk.frames);
+      const clip=parseAnimationClip(readFileSync(
+        "assets/animations/library/locomotion/traversal/ual2-slide-start.clip.json","utf8"),rig.graph);
+      const sampler=createAnimationSampler(clip,rig.graph);
+      const show=(t:number)=>{
+        fk.applyRestDeltas(sampler.sample(t));
+        rig.character.root.updateMatrixWorld(true);
+        clearance.apply(()=>sword.bladeWorld());
+      };
+      show(0);
+      // Paused timeline: one seek to the end, then a single frame.
+      clearance.reset();
+      const before=clearance.stats.maxPenetrationAfterMeters;
+      show(clip.durationSeconds);
+      expect(clearance.stats.maxPenetrationBeforeMeters,"the end frame does collide").toBeGreaterThan(.05);
+      expect(Math.max(before,clearance.stats.maxPenetrationAfterMeters)).toBeLessThan(.02);
+    }finally{human.dispose();}
+  },120_000);
 });

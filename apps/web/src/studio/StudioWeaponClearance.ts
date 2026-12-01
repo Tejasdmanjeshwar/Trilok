@@ -8,7 +8,7 @@ import {fitConstrainedIK,type IKFreedom} from "./ConstrainedIK";
  * authored unarmed, so a rigidly held blade can pass through the body.
  * Each frame the blade segment is tested against capsules fitted once to this
  * body's own skin; on overlap a small bounded solve on the holding arm (wrist
- * flexion/abduction, forearm twist, shoulder rotation) moves the blade clear,
+ * flexion/abduction, forearm twist, elbow bend, shoulder rotation) moves the blade clear,
  * staying as close to the clip as it can. Corrections warm-start from the
  * previous frame and are rate-limited so the weapon never snaps.
  * Weapon-specific clips remain the real fix; this is the safety net.
@@ -30,7 +30,7 @@ const MARGIN=.008;
 const RATE=.12;
 const DOFS:readonly (readonly [string,AnatomicalMotion,number])[]=[
   ["wrist","flexion",.9],["wrist","abduction",.5],
-  ["elbow","rotation",1.0],["shoulder","rotation",.7],
+  ["elbow","rotation",1.0],["elbow","flexion",.6],["shoulder","rotation",.7],
 ];
 
 const segmentDistance=(p1:THREE.Vector3,q1:THREE.Vector3,p2:THREE.Vector3,q2:THREE.Vector3)=>{
@@ -181,6 +181,9 @@ export class StudioWeaponClearance {
       return Math.max(0,c.radius+BLADE_RADIUS+MARGIN-segmentDistance(p,q,a,b));
     });
   }
+  /** A seek or frame step jumps the clip: let the next frame solve fully
+   * instead of easing from the previous correction at the per-frame rate. */
+  reset():void{this.warm=false;}
   /** Call after the clip pose is applied and before the weapon is updated. */
   apply(blade:()=>[THREE.Vector3,THREE.Vector3]):void{
     const started=performance.now();

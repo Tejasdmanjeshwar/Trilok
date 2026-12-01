@@ -1,15 +1,13 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 9: full-body clips with a right-hand sword on the default and tall bodies, with the batch 6-8b fixes (spine and neck bend sharing, blade clearance) on and off.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 10: feint into the sword ready stance, blade clearance after a seek (roll, slide start), camera follow of lowered bodies (death, slide start, crouch), on the default and tall bodies with a right-hand sword.",
   "clips": [],
   "fullBodyClips": [
+    "ual2-sword-regular-a-feint",
+    "ual1-roll",
     "ual2-slide-start",
-    "ual2-ninjajump-land",
-    "ual2-hit-knockback",
     "ual1-death01",
     "ual1-crouch-idle-loop",
-    "ual1-roll",
-    "ual2-sword-heavy-combo",
-    "ual2-sword-regular-a-feint"
+    "ual2-hit-knockback"
   ],
   "fullBodyEquipment": "right",
   "morphologies": [
@@ -29,10 +27,6 @@
     {
       "name": "fixed",
       "query": ""
-    },
-    {
-      "name": "fixes-off",
-      "query": "spine-share=off&neck-share=off&weapon-clearance=off"
     }
   ]
 }

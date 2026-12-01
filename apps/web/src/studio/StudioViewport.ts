@@ -33,7 +33,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioGroundingWeight} from "./StudioAnimationLibrary";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
 import {StudioWeaponClearance} from "./StudioWeaponClearance";
@@ -119,7 +119,11 @@ export function createStudioViewport(
   let orthographicMode=false;
   let transition:{from:THREE.Vector3;to:THREE.Vector3;
     fromTarget:THREE.Vector3;toTarget:THREE.Vector3;start:number}|undefined;
-  let priorFocus:{position:THREE.Vector3;target:THREE.Vector3}|undefined;
+  let priorFocus:{position:THREE.Vector3;target:THREE.Vector3;followY:number}|undefined;
+  /** Vertical camera shift that follows a full-body clip's lowered body
+   * (crouch, slide, falls); 0 otherwise. Preset views add it so the shift
+   * survives a view change; body-area close-ups frame the anatomy directly. */
+  let cameraFollowY=0;
   let focusedArea:StudioFocus|undefined;
   const raycaster=new THREE.Raycaster();
   const pointerNDC=new THREE.Vector2();
@@ -309,6 +313,9 @@ export function createStudioViewport(
     new URLSearchParams(location.search).get("trajectory-offset")==="off";
   let trajectoryClip:AnimationClipV1|undefined;
   let fullBodyAnimation=false;
+  /** Spine/neck bend sharing is for the three-bone-spine source only; the
+   * Kevin rig maps its spine and chest one to one. */
+  let fullBodyBendShare=false;
   let fullBodyGripFingers:readonly string[]=[];
   let lastTrajectoryOffset:readonly [number,number,number]=[0,0,0];
   let lastTrajectoryClamped=false;
@@ -324,7 +331,7 @@ export function createStudioViewport(
     root.updateMatrixWorld(true);
   }
   function clearTrajectory():void {
-    trajectoryClip=undefined;fullBodyAnimation=false;
+    trajectoryClip=undefined;fullBodyAnimation=false;fullBodyBendShare=false;
     lastTrajectoryOffset=[0,0,0];lastTrajectoryClamped=false;
     placeCharacterRoot([0,0,0]);
   }
@@ -352,6 +359,7 @@ export function createStudioViewport(
     if(!active||!posePreview)throw new Error("Character is not ready for animation");
     animation?.dispose();animation=undefined;
     clearTrajectory();
+    weaponClearance?.reset();
     cancelBowWorker();clearSword();
     // Every upper body frame derives from the SAME calibrated C5 FK skeleton.
     // Resolve contact once on the actual morphed skin, then sample locomotion
@@ -383,6 +391,7 @@ export function createStudioViewport(
       const clip=loadBakedStudioAnimation(source.id,active.human.spike.graph);
       // Set before the playback samples frame 0 so its first pose is offset.
       fullBodyAnimation=isFullBodyStudioAnimation(source.id);
+      fullBodyBendShare=fullBodyAnimation&&clip.source.creator==="quaternius";
       fullBodyGripFingers=fullBodyAnimation?gripFingerJoints(active.human.spike.graph,
         fullBodyGripHands(equipment)):[];
       trajectoryClip=hasStudioTrajectory(clip)?clip:undefined;
@@ -417,11 +426,20 @@ export function createStudioViewport(
       applyTrajectoryOffset();
       const graph=active.human.spike.graph,frames=posePreview.animationFrames;
       const restOf=(id:string)=>frames.get(id)?.rest;
-      const spread=shareNeckBend(graph,restOf,
-        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE);
+      const spread=fullBodyBendShare?shareNeckBend(graph,restOf,
+        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples;
       posePreview.applyAnimationSamples(sword||shield||throwingProp?
         withHeldGrip(graph,spread,capturedUpper,
           [...fullBodyGripFingers,...strappedShieldWristLock()]):spread);
+      // The feint returns into a knee-bent stance its hip path doesn't know
+      // about: ground the feet by the return progress (mesh-local, so the
+      // hip offset applied above doesn't affect the measurement).
+      const grounding=studioGroundingWeight(animationId,animation?.state.timeSeconds??0);
+      if(grounding>0&&!STUDIO_TRAJECTORY_OFFSET_OFF){
+        const shift=footGroundingShiftMeters(active.human.spike)*grounding;
+        lastTrajectoryOffset=[lastTrajectoryOffset[0],lastTrajectoryOffset[1]-shift,lastTrajectoryOffset[2]];
+        placeCharacterRoot(lastTrajectoryOffset);
+      }
       bodyAwareBlade();
       lastFootGroundingShift=0;lastFootGroundingClamped=false;
       combatFallbackLastFrame=false;
@@ -699,6 +717,7 @@ export function createStudioViewport(
   }
   function playAnimation(playing:boolean):void{animation?.setPlaying(playing);emitAnimation();}
   function seekAnimation(seconds:number):void{
+    weaponClearance?.reset();
     animation?.seek(seconds);
     if(privateUpperSampler){
       privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,seconds));
@@ -740,6 +759,7 @@ export function createStudioViewport(
     updateMarkers();emitAnimation();
   }
   function stepAnimation(direction:-1|1):void{
+    weaponClearance?.reset();
     animation?.step(direction);
     if(privateUpperSampler&&animation){
       privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,animation.state.timeSeconds));
@@ -749,6 +769,7 @@ export function createStudioViewport(
     updateMarkers();emitAnimation();
   }
   function resetAnimation():void{
+    weaponClearance?.reset();
     animation?.reset();privateUpperSeconds=0;lastPrivateFrameMs=undefined;
     upperClipTransition=undefined;
     applyUpperBodyLayers();updateMarkers();emitAnimation();
@@ -1263,12 +1284,30 @@ export function createStudioViewport(
       return;
     }
     const fitted=fitStudioView(view,statureMeters);
-    moveTo(new THREE.Vector3(...fitted.position),new THREE.Vector3(...fitted.target));
+    moveTo(new THREE.Vector3(...fitted.position).setY(fitted.position[1]+cameraFollowY),
+      new THREE.Vector3(...fitted.target).setY(fitted.target[1]+cameraFollowY));
   }
   function resetView():void {
     focusedArea=undefined;priorFocus=undefined;
     const fitted=fitStudioView("three-quarter",statureMeters);
-    moveTo(new THREE.Vector3(...fitted.position),new THREE.Vector3(...fitted.target));
+    moveTo(new THREE.Vector3(...fitted.position).setY(fitted.position[1]+cameraFollowY),
+      new THREE.Vector3(...fitted.target).setY(fitted.target[1]+cameraFollowY));
+  }
+  /** Keep a full-body clip's lowered body in frame: shift the camera and its
+   * orbit target by the clip's vertical hip offset (no sideways follow, so
+   * the user's own orbit and zoom are kept). Skipped while a body area is
+   * focused; that close-up already frames the moved anatomy. */
+  function followFullBodyClip():void {
+    if(!controls||focusedArea)return;
+    const want=fullBodyAnimation&&trajectoryClip?lastTrajectoryOffset[1]:0;
+    const delta=want-cameraFollowY;
+    if(Math.abs(delta)<1e-5)return;
+    camera.position.y+=delta;controls.target.y+=delta;
+    if(transition){
+      transition.from.y+=delta;transition.to.y+=delta;
+      transition.fromTarget.y+=delta;transition.toTarget.y+=delta;
+    }
+    cameraFollowY=want;
   }
   function setOrthographic(enabled:boolean):void {
     if(orthographicMode===enabled)return;
@@ -1303,7 +1342,7 @@ export function createStudioViewport(
     // explicit Focus continues to use its anatomical reference joint.
     const anchor=hitPoint?.clone()??point.target;
     if(!priorFocus)priorFocus={
-      position:camera.position.clone(),target:target(),
+      position:camera.position.clone(),target:target(),followY:cameraFollowY,
     };
     const from=transition?.to.clone()??camera.position.clone();
     const fromTarget=transition?.toTarget.clone()??target();
@@ -1332,6 +1371,7 @@ export function createStudioViewport(
     if(!priorFocus)return;
     const previous=priorFocus;
     priorFocus=undefined;focusedArea=undefined;
+    cameraFollowY=previous.followY;
     moveTo(previous.position,previous.target);
   }
   function setPose(next:StudioPose):void {
@@ -1467,6 +1507,8 @@ export function createStudioViewport(
       controls.target.lerpVectors(transition.fromTarget,transition.toTarget,ease);
       if(t>=1)transition=undefined;
     }
+    // Uses the previous frame's hip offset: one frame of lag, no double update.
+    followFullBodyClip();
     controls.update();
     if(animation){
       const now=performance.now();

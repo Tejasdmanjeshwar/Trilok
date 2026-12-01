@@ -70,7 +70,7 @@ Scope approved by the owner: include every available clip; quality review decide
 
 ## Batch 4 — Studio playback of full-body clips (2026-11-29)
 
-- **Picker and chips:** all 41 clips are base motions in the Animation list, in catalog order, with new Attack, Defend, Dodge, React, Spell and Throw chips. Product IDs and labels follow the [clip plan](character-studio-c6-5-clip-plan.md); no label names a vendor. Kevin's C6.5 clips are not in yet (they bake on the private runner).
+- **Picker and chips:** all 41 clips are base motions in the Animation list, in catalog order, with new Attack, Defend, Dodge, React, Spell and Throw chips. Product IDs and labels follow the [clip plan](character-studio-c6-5-clip-plan.md); no label names a vendor. Kevin's C6.5 clips were not in yet (see batch 10).
 - **Full-body ownership:** while one of these clips plays, no stance or C5 arm layer is applied and foot grounding is off. Picking a stance switches the base back to idle.
 - **Hip path from the rest pose:** the batch 3 trajectory started at each clip's first frame, so clips that begin crouched, lying or sliding showed at standing height (crouch 0.01 m instead of about 0.5 m). Each trajectory now also stores `restOffsetMeters` (first-frame hips relative to the source's standing rest pose) and `sourceHipHeightMeters` (0.876 m). Both are optional, validated fields in `character-core`, so the C6.3 contract is unchanged; both folders were rebaked.
 - **Visual offset:** `StudioRootTrajectory` moves the rendered character (not the FK pelvis, so the 0.35 m stance limit is untouched) by the vertical and sideways hip path, scaled by the body's rest hip height over the source's. Forward travel is dropped. **Bound (needs owner confirmation):** 1.0 m, or 1.15 × the body's hip height when larger. A flat 1.0 m left the tall body hovering in the death and slide poses, which reach 0.97 m on the 0.876 m source. `?trajectory-offset=off` shows the clips at standing height for A/B review. Forensics snapshots record `fullBodyClip`, `trajectoryOffsetMeters` and `trajectoryOffsetClamped`.
@@ -167,7 +167,23 @@ Audit at `15a5bb8`: Verify failed at `pnpm typecheck`, so the batch 8b unit test
 - **Tests:** `tests/studio-feint.test.ts` (valid clip; matches the source to 0.001° up to the commit point; ends on the ready frame with the hips at the origin; listed, full-body and named without vendor codes). `tests/ci-phase-gating.test.ts` accepts stance clips, full-body clips or both.
 - **Local checks:** no `node_modules` in this environment (package installs are blocked), so Verify runs in CI only. The feint module was typechecked with `tsc` against `character-core`, and the feint clip was built from the real baked clip and passed `validateAnimationClip`: 0.000004° from the source before the commit point, 0.000002° from the ready frame at the end.
 - **Docs:** README links the C6.5 review, the roadmap banner is current (old banner moved to the roadmap history), the clip plan status and delivery list are updated, the glossary describes the feint, and the CI policy covers `fullBodyClips` and the PR-only targeted check.
-- **Open:** owner confirmation of the hip-path bound (1.0 m, or 1.15 × hip height when larger); the seven Kevin clips.
+- **Open:** owner confirmation of the hip-path bound (1.0 m, or 1.15 × hip height when larger).
+
+### Batch 9 results (PR #150, `20c018f`)
+
+- Verify passed (run 46718785210).
+- Targeted Chromium (run 46718785228): all four full-body tests passed (default and tall, fixes on and off, 128 images, no page errors). The run failed on `e2e/studio-pose-workspace.spec.ts`, which still expected 5 throw stances; batch 7b made it 9. It had failed since batch 7b, unseen because pushes straight to `main` skip this check.
+- Images: the feint works but ended on light 1's first frame, a relaxed stand with the blade along the forearm. With the fixes on, the Slide · start blade passes in front of the chest (with them off, it enters the neck). On the tall body the roll blade still crossed the face. Front views of Slide · start and Death cut off the legs, and the header read "Sword · ready" during full-body clips.
+
+## Batch 10 — Kevin action clips, feint stance, clearance after seeks, camera follow (2026-12-02)
+
+- **Kevin action clips:** the zips are in `assets/`, so they bake in CI, not on a private runner. `bake-c64-kevin.mjs --stage C6.5` bakes the seven action clips (sword strike, shield bash, bow draw and release, spear and axe throws, one-hand cast) as one-shot full-body clips: B-root travel is allowed, the pelvis tilt limit is 80° instead of 45°, no pelvis translation track, and the hip path (with root travel, first-frame offset from the rest hips and the rest hip height) is the reference-only `rootTrajectory`. Markers come from source hand speed relative to the hips (see the clip plan). `c65-kevin-bake.yml` publishes `library/combat-actions/` to `ci/c65-kevin-bake`; the folder is committed after review. The Studio globs the folder and its manifest (so it builds before the commit), accepts the Kevin action revision as a full-body source, lists the clips under Attack, Bow (new base chip), Throw and Spell, and skips spine/neck bend sharing for them (the Kevin rig maps spine and chest one to one).
+- **Feint:** returns into the first frame of the authored Sword · ready stance instead of light 1's first frame. The ready stance bends the knees, which the hip path doesn't know, so the Studio grounds the feet by the return progress (`studioGroundingWeight`).
+- **Blade clearance after a seek:** a paused clip only re-poses on a seek or step, and the solve eased from its previous correction at 0.12 rad per frame, so a scrubbed frame showed a partial correction. That under-reported clearance in the batch 9 images. Seeks, steps, reset and clip changes now let the next frame solve fully. The holding elbow's bend (±0.6 rad) joins the solve.
+- **Camera follow:** during a full-body clip the camera and its orbit target follow the body's vertical hip offset (not sideways, so the user's orbit and zoom stay). Preset views include the current shift; body-area close-ups frame the moved anatomy directly and restore the shift on return.
+- **Header:** names the full-body clip; a stance clip no longer wins while one plays.
+- **Tests:** feint (ready-stance end, grounding weight), one-frame clearance after a seek, catalog (combat-actions once committed), CI policy for the new workflow, workspace throw count 9.
+- **Local checks:** no `node_modules` here (installs blocked). `StudioFeint` typechecked with `tsc` against core; the feint built from the real clips validates and ends on the ready stance within 0.000003°. Everything else is checked by CI.
 
 ## Keep/drop review
 
@@ -183,7 +199,7 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 | `attack.sword.light-c` | Sword · light 3 | pending |  |
 | `attack.sword.rapid` | Sword · rapid combo | pending |  |
 | `attack.sword.heavy` | Sword · heavy combo | pending |  |
-| `attack.sword.feint` | Sword · feint | pending | Runtime-built (batch 9); not yet reviewed in the browser. |
+| `attack.sword.feint` | Sword · feint | pending | Runtime-built (batch 9); returns to the Sword · ready stance from batch 10. |
 | `attack.shield.strike` | Shield · strike | pending |  |
 | `attack.unarmed.jab` | Unarmed · jab | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
 | `attack.unarmed.cross` | Unarmed · cross | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
@@ -202,7 +218,7 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 | `spell.simple.hold` | Simple spell · hold | pending |  |
 | `spell.simple.cast` | Simple spell · cast | pending |  |
 | `spell.simple.exit` | Simple spell · lower | pending |  |
-| `dodge.roll.forward` | Roll · forward | pending | Sword blade still overlaps 3–6 cm (batch 8). |
+| `dodge.roll.forward` | Roll · forward | pending | Batch 9 image: blade through the face on the tall body; batch 10 solves fully after a seek and adds elbow bend. |
 | `dodge.dash.sword` | Dash · sword | pending |  |
 | `dodge.dash.shield` | Dash · shield | pending |  |
 | `move.jump.start` | Jump · take-off | pending |  |
@@ -217,10 +233,10 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 | `move.crouch.idle` | Crouch | pending | Deliberately hunched, as in the source (batch 4). |
 | `move.crouch.forward` | Crouch · move | pending |  |
 | `move.climb.ledge` | Climb · 1 m ledge | pending | Sword blade still overlaps 3–6 cm (batch 8). |
-| `attack.sword.strike` | Sword · strike | not baked | Kevin clip; bakes on the private runner. |
-| `attack.shield.bash` | Shield · bash | not baked | Kevin clip; bakes on the private runner. |
-| `bow.draw.load` | Bow · draw | not baked | Kevin clip; bakes on the private runner. |
-| `bow.release` | Bow · release | not baked | Kevin clip; bakes on the private runner. |
-| `throw.spear.release` | Spear · throw | not baked | Kevin clip; bakes on the private runner. |
-| `throw.axe.release` | Axe · throw | not baked | Kevin clip; bakes on the private runner. |
-| `spell.cast.one-hand` | Spell · one-hand cast | not baked | Kevin clip; bakes on the private runner. |
+| `attack.sword.strike` | Sword · strike | not baked | Kevin clip; bakes in CI from batch 10. |
+| `attack.shield.bash` | Shield · bash | not baked | Kevin clip; bakes in CI from batch 10. |
+| `bow.draw.load` | Bow · draw | not baked | Kevin clip; bakes in CI from batch 10. |
+| `bow.release` | Bow · release | not baked | Kevin clip; bakes in CI from batch 10. |
+| `throw.spear.release` | Spear · throw | not baked | Kevin clip; bakes in CI from batch 10. |
+| `throw.axe.release` | Axe · throw | not baked | Kevin clip; bakes in CI from batch 10. |
+| `spell.cast.one-hand` | Spell · one-hand cast | not baked | Kevin clip; bakes in CI from batch 10. |

@@ -8,7 +8,8 @@ import directionalMotionMap from "../../../../assets/animations/library/locomoti
 import actionManifest from "../../../../assets/animations/library/actions/manifest.json";
 import traversalManifest from "../../../../assets/animations/library/locomotion/traversal/manifest.json";
 import {ANIMATION_CATALOG,animationLabel,assetIdFor} from "./StudioAnimationCatalog";
-import {FEINT_SOURCE_ID,buildFeintClip} from "./StudioFeint";
+import {FEINT_ID,FEINT_SOURCE_ID,buildFeintClip,feintReturnWeight} from "./StudioFeint";
+import swordReady from "../../../../assets/animations/library/combat/melee-combat-idle-1h.clip.json";
 import type {LocomotionGait,TravelDirection,LocomotionPhaseReferenceV1} from "@trilok/character-core";
 export const SHOW_ALL_DIRECTIONAL_CLIPS=typeof location!=="undefined" &&
   (new URLSearchParams(location.search).has("all-directional-clips")||
@@ -57,11 +58,23 @@ const actionBakes = import.meta.glob<{default:AnimationClipV1}>(
   "../../../../assets/animations/library/actions/*.clip.json",{eager:true});
 const traversalBakes = import.meta.glob<{default:AnimationClipV1}>(
   "../../../../assets/animations/library/locomotion/traversal/*.clip.json",{eager:true});
+// C6.5 Kevin action clips (strike, bash, bow draw/release, throws, cast):
+// one-shot, whole body, hip path in a reference-only trajectory. Globbed so
+// the Studio builds before the reviewed bake is committed.
+const kevinActionBakes = import.meta.glob<{default:AnimationClipV1}>(
+  "../../../../assets/animations/library/combat-actions/*.clip.json",{eager:true});
+type KevinActionManifest={families:{entries:{id:string;events:{kind:string;at:number}[]}[]}[]};
+const kevinActionManifest=Object.values(import.meta.glob<{default:KevinActionManifest}>(
+  "../../../../assets/animations/library/combat-actions/manifest.json",{eager:true}))[0]?.default;
 const catalogOrder=(id:string):number=>ANIMATION_CATALOG.findIndex(e=>e.assetId===id);
-const FULL_BODY_REVISIONS=new Set(["ual1-standard-v1","ual2-standard-v1"]);
+const FULL_BODY_SOURCES:readonly {creator:string;license:string;revisions:readonly string[]}[]=[
+  {creator:"quaternius",license:"CC0-1.0",revisions:["ual1-standard-v1","ual2-standard-v1"]},
+  {creator:"kevin-iglesias",license:"Unity Asset Store EULA",revisions:["human-free-combat-actions-v1"]},
+];
 function fullBodyClip(clip:AnimationClipV1):AnimationClipV1 {
-  if(clip.source.kind!=="external"||clip.source.creator!=="quaternius"||
-    clip.source.license!=="CC0-1.0"||!FULL_BODY_REVISIONS.has(clip.source.revision??"")||
+  const known=FULL_BODY_SOURCES.some(s=>s.creator===clip.source.creator&&
+    s.license===clip.source.license&&s.revisions.includes(clip.source.revision??""));
+  if(clip.source.kind!=="external"||!known||
     !/^[0-9a-f]{64}$/.test(clip.source.sha256??"")||clip.rootMotion!=="locked"||
     clip.tracks.some(t=>t.channel==="translation")||!clip.rootTrajectory)
     throw new Error("Unrecognized full-body action clip "+clip.id);
@@ -76,7 +89,8 @@ export interface StudioClipEvent {readonly kind:StudioClipEventKind;readonly at:
 const EVENT_KINDS=new Set<string>(["windup","strike","release","recover",
   "guard-on","guard-off","takeoff","land","impact"]);
 const clipEvents=new Map<string,readonly StudioClipEvent[]>(
-  [...actionManifest.entries,...traversalManifest.entries].map(entry=>{
+  [...actionManifest.entries,...traversalManifest.entries,
+    ...(kevinActionManifest?.families.flatMap(f=>f.entries)??[])].map(entry=>{
     const events=(entry.events as {kind:string;at:number}[]).map(e=>{
       if(!EVENT_KINDS.has(e.kind)||!(e.at>=0&&e.at<=1))
         throw new Error("Invalid timing marker in "+entry.id);
@@ -85,11 +99,17 @@ const clipEvents=new Map<string,readonly StudioClipEvent[]>(
     return [entry.id,Object.freeze(events)];
   }));
 
-const bakedFullBody=[...Object.values(actionBakes),...Object.values(traversalBakes)]
+const bakedFullBody=[...Object.values(actionBakes),...Object.values(traversalBakes),
+  ...Object.values(kevinActionBakes)]
   .map(module=>fullBodyClip(module.default));
 // Runtime-built from an authored clip (see StudioFeint): same source, no new bake.
 const feint=buildFeintClip(bakedFullBody.find(c=>c.id===FEINT_SOURCE_ID)!,
-  clipEvents.get(FEINT_SOURCE_ID)??[]);
+  clipEvents.get(FEINT_SOURCE_ID)??[],swordReady as unknown as AnimationClipV1);
+/** How far the feint has returned to the ready stance (0..1); the Studio
+ * grounds the feet by this much. 0 for every other clip. */
+export function studioGroundingWeight(id:string|null,seconds:number):number {
+  return id===FEINT_ID?feintReturnWeight(feint,seconds):0;
+}
 clipEvents.set(feint.clip.id,Object.freeze(feint.events.map(e=>Object.freeze({...e}))));
 const fullBodyLibrary = [...bakedFullBody,fullBodyClip(feint.clip)]
   .map(clip=>({id:clip.id,label:animationLabel(clip.id),clip}))
