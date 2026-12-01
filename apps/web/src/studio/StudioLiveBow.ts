@@ -14,7 +14,8 @@ import {StudioWeaponClearance,type ClearanceSegment} from "./StudioWeaponClearan
  *   limbs) and no fore-aft tilt. Cant follows the wrist's roll, limited by the
  *   chosen style, and is changed first to keep the limbs and string off the
  *   body; a small bow-wrist correction follows only if cant isn't enough.
- * - The string bends to the draw fingers, up to the bow's full draw; it is
+ * - The string bends to the draw fingers, up to a full draw where the arrow
+ *   tip is just past the rest (a real draw to the face); it is
  *   braced when the fingers aren't on it, and after the release marker.
  * Before the string is drawn, the bow follows the hand's own forward axis.
  */
@@ -29,6 +30,10 @@ export function studioBowCantStyle(search=typeof location==="undefined"?"":locat
 }
 /** Draw hand counts as "on the string" within this angle of the bow forearm. */
 const ON_STRING_MAX_ANGLE=THREE.MathUtils.degToRad(60);
+/** At full draw the arrow tip sits this far in front of the grip. */
+const ARROW_PAST_REST_METERS=.05;
+/** Fingers count as on the string up to this far past full draw. */
+const ON_STRING_SLACK_METERS=.15;
 /** Largest cant change per frame (radians); a seek may snap. */
 const CANT_RATE=.12;
 const UP=new THREE.Vector3(0,1,0);
@@ -69,8 +74,13 @@ export function aimBow(handFitted:THREE.Matrix4,draw:THREE.Vector3,d:BowReferenc
   const toBow=origin.clone().sub(draw);
   const distance=toBow.length();
   const restX=d.arrowRest.lateralOffsetMeters;
+  // The static archery poses use a short reference draw; the clip draws to
+  // the face, so the live string may come back until the arrow tip is
+  // just past the rest.
+  const fullDraw=Math.max(d.stringRestMeters+d.maximumDrawMeters,
+    d.arrowLengthMeters-ARROW_PAST_REST_METERS);
   const drawn=distance>d.stringRestMeters*.5&&
-    distance<d.stringRestMeters+d.maximumDrawMeters+.2&&
+    distance<fullDraw+ON_STRING_SLACK_METERS&&
     toBow.clone().normalize().angleTo(along)<ON_STRING_MAX_ANGLE;
   let z=drawn?toBow.clone().normalize():along.clone();
   const handCant=signedAngle(uprightAround(z,handY),project(handY,z).normalize(),z);
@@ -93,8 +103,7 @@ export function aimBow(handFitted:THREE.Matrix4,draw:THREE.Vector3,d:BowReferenc
   let nockLocal:THREE.Vector3|null=null,drawMeters=0;
   if(drawn){
     const pull=toBow.clone().addScaledVector(x,restX).dot(z);
-    const pulled=THREE.MathUtils.clamp(pull,d.stringRestMeters,
-      d.stringRestMeters+d.maximumDrawMeters);
+    const pulled=THREE.MathUtils.clamp(pull,d.stringRestMeters,fullDraw);
     drawMeters=pulled-d.stringRestMeters;
     nockLocal=new THREE.Vector3(restX,0,-pulled);
   }

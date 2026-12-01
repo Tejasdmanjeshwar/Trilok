@@ -319,7 +319,7 @@
           "events": [
             {
               "kind": "release",
-              "at": 0.812
+              "at": 0
             },
             {
               "kind": "recover",

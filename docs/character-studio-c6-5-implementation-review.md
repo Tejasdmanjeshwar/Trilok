@@ -213,6 +213,11 @@ Archery form applied (from coaching references): the bow-hand pivot is the base 
 - **Tests:** `tests/studio-live-bow.test.ts` (nock on the draw fingers, arrow beside the grip, cant keeps the aim, wrist roll read as cant, braced when off the string, full-draw cap).
 - **Not changed:** the arms (the authored motion stays); C6.4 stance clips and the static archery positions still use the C5 solver.
 
+### Batch 11 results (`857a67e`) and fix
+
+- Targeted Chromium (run 46750039328, passed, no page errors): the bow now stands square to the bow arm and points along it in both tilt styles; when the bow is lowered at the end of Bow · release it follows the forearm with a braced string. But at full draw the string stayed braced: the static archery bow uses a short reference draw (string rest 0.07 m + 0.28 m), and the clip draws to the chin, about twice as far, so the fingers counted as off the string. The live string may now come back until the arrow tip is 5 cm past the rest (about 0.65 m on the default body), the way a real draw to the face does; the limbs stay rigid, as in the static poses.
+- Kevin rebake (run 46750039395): clips byte-identical; only the manifest changed. Bow release is now at 0 (the clip starts at the moment of release; the string leaves at once) with recover at 1. Committed.
+
 Owner verdicts after the targeted images, the Netlify preview or the local dev server (default and tall bodies). Dropped clips leave the catalog and chips; their source entries stay for traceability.
 
 | Product ID | Label | Verdict | Notes |

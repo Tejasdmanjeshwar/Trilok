@@ -4,7 +4,8 @@ import {BOW_CANT_LIMIT_RADIANS,aimBow,studioBowCantStyle} from "../apps/web/src/
 import type {BowReferenceV1} from "../apps/web/src/studio/StudioArchery";
 
 /** Bow fitted to its draw hand during full-body clips: aim, cant and string. */
-const bow=(restX:number)=>({stringRestMeters:.2,maximumDrawMeters:.5,
+// Full draw: arrow length .75 less .05 past the rest = .70 from the grip.
+const bow=(restX:number)=>({stringRestMeters:.2,maximumDrawMeters:.3,arrowLengthMeters:.75,
   arrowRest:{lateralOffsetMeters:restX}}) as unknown as BowReferenceV1;
 const deg=THREE.MathUtils.degToRad;
 const forward=new THREE.Vector3(0,0,1);
