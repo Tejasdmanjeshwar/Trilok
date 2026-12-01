@@ -21,6 +21,9 @@ export interface WeaponClearanceStats {
   framesCorrected:number;
   maxPenetrationBeforeMeters:number;
   maxPenetrationAfterMeters:number;
+  /** The most recent frame only (a paused, seeked frame in reviews). */
+  lastPenetrationBeforeMeters:number;
+  lastPenetrationAfterMeters:number;
   totalMilliseconds:number;
   maxFrameMilliseconds:number;
 }
@@ -55,7 +58,9 @@ const segmentDistance=(p1:THREE.Vector3,q1:THREE.Vector3,p2:THREE.Vector3,q2:THR
 
 export class StudioWeaponClearance {
   readonly stats:WeaponClearanceStats={frames:0,framesPenetrating:0,framesCorrected:0,
-    maxPenetrationBeforeMeters:0,maxPenetrationAfterMeters:0,totalMilliseconds:0,maxFrameMilliseconds:0};
+    maxPenetrationBeforeMeters:0,maxPenetrationAfterMeters:0,
+    lastPenetrationBeforeMeters:0,lastPenetrationAfterMeters:0,
+    totalMilliseconds:0,maxFrameMilliseconds:0};
   private readonly capsules:readonly Capsule[];
   private readonly dofs:readonly {bone:THREE.Bone;rest:THREE.Quaternion;axis:THREE.Vector3;
     limit:number}[];
@@ -213,6 +218,8 @@ export class StudioWeaponClearance {
     }else this.pose(this.angles,base);
     const after=worst(this.penetrations(blade));
     this.stats.maxPenetrationAfterMeters=Math.max(this.stats.maxPenetrationAfterMeters,after);
+    this.stats.lastPenetrationBeforeMeters=worst(free);
+    this.stats.lastPenetrationAfterMeters=after;
     const ms=performance.now()-started;
     this.stats.totalMilliseconds+=ms;
     this.stats.maxFrameMilliseconds=Math.max(this.stats.maxFrameMilliseconds,ms);

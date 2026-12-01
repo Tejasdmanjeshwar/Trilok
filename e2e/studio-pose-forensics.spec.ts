@@ -354,8 +354,18 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     const play=page.locator("#studio-animation-play");
     const time=page.locator("#studio-animation-time");
     const allFailures:string[]=[];
+    /** Blade clearance on the shown (seeked) frame; null without a sword. */
+    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number}|null>(resolve=>{
+      window.addEventListener("trilok:studio:metrics",event=>{
+        const stats=(event as CustomEvent<{weaponClearance:null|
+          {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number}}>).detail.weaponClearance;
+        resolve(stats?{before:stats.lastPenetrationBeforeMeters,after:stats.lastPenetrationAfterMeters}:null);
+      },{once:true});
+      window.dispatchEvent(new CustomEvent("trilok:studio:request-metrics"));
+    }));
     for(const clip of fullBodyClips){
       const issues:string[]=[];
+      const clearance:{fraction:number;beforeMeters:number;afterMeters:number}[]=[];
       let durationSeconds=0;
       try{
         await selector.selectOption(clip);
@@ -368,8 +378,9 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
             (input as HTMLInputElement).value=String(seconds);
             input.dispatchEvent(new Event("input",{bubbles:true}));
           },durationSeconds*fraction);
-          // Let the blade clearance settle (it is rate-limited per frame).
           await page.waitForTimeout(800);
+          const blade=await clearanceNow();
+          if(blade)clearance.push({fraction,beforeMeters:blade.before,afterMeters:blade.after});
           for(const angle of angles){
             await view(page,angle);
             await screenshot(page,join(output,tag+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);
@@ -380,7 +391,7 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
       }finally{
         persist(tag+"--"+clip+"--metrics",{testedSha:testedSha,morphology:morph,
           group:"full-body",clip,equipment:targets?.fullBodyEquipment??"none",
-          query:variant.query,durationSeconds,samples:[],issues,browserErrors,consoleErrors});
+          query:variant.query,durationSeconds,samples:[],clearance,issues,browserErrors,consoleErrors});
       }
       allFailures.push(...issues.map(issue=>clip+": "+issue));
     }

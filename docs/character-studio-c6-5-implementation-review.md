@@ -185,6 +185,12 @@ Audit at `15a5bb8`: Verify failed at `pnpm typecheck`, so the batch 8b unit test
 - **Tests:** feint (ready-stance end, grounding weight), one-frame clearance after a seek, catalog (combat-actions once committed), CI policy for the new workflow, workspace throw count 9.
 - **Local checks:** no `node_modules` here (installs blocked). `StudioFeint` typechecked with `tsc` against core; the feint built from the real clips validates and ends on the ready stance within 0.000003°. Everything else is checked by CI.
 
+### Batch 10 results (`8eaa70c`) and fixes
+
+- Verify (run 46727245830): one failure, a source-text check in `tests/character-animation-c6-4-private-source.test.ts` that still expected the old one-line root-motion rule; it now checks both the C6.4 rule and the C6.5 trajectory. Feint, clearance-after-seek, catalog and workflow tests passed.
+- Kevin action bake (run 46727245688): all seven clips baked; world-orientation residual 0.000002°; hip travel up to 0.40–0.70 m for the strike, bash and spear throw (forward steps; forward travel isn't shown in the Studio). The first markers were poor: measured per key interval, uneven keys made recover land 0.01–0.06 of the clip after the strike. Markers are now measured over a 0.1 s window at 60 Hz, and recover must stay under 15% of peak for 0.15 s. The folder is committed after the rebake.
+- Targeted Chromium (run 46727246062, passed): the feint ends in the Sword · ready stance with the header "Sword · feint"; the tall-body roll blade is clear of the face; the camera now keeps Slide · start, Death and Knockback in frame. Still wrong: at the end of Slide · start (default body) the blade tip reaches the face, and in Crouch at 50% the blade crosses the chest and thigh. The review run now records the blade's penetration before and after the solve on each seeked frame (`clearance` in the metrics), so this is measured rather than judged from images.
+
 ## Keep/drop review
 
 Owner verdicts after the targeted images, the Netlify preview or the local dev server (default and tall bodies). Dropped clips leave the catalog and chips; their source entries stay for traceability.

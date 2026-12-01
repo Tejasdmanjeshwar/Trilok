@@ -65,7 +65,10 @@ const ACTION_MARKERS=Object.freeze({
   "throwing-weapon-release":["windup","release","recover"],
   "spellcasting-directional-right-cast":["windup","release","recover"],
 });
-/** Hand speed relative to the hips, per key interval (either hand). */
+/** Hand speed relative to the hips (either hand), measured over a 0.1 s
+ * window at 60 Hz so uneven source keys don't spike or dip it. Wind-up: the
+ * first moment over 10% of peak. Strike/release: the peak. Recover: the
+ * first moment after the peak that stays under 15% of peak for 0.15 s. */
 function actionMarkers(id,times,frames){
   const kinds=ACTION_MARKERS[id];
   if(!kinds)throw Error("No C6.5 marker pattern for "+id);
@@ -79,25 +82,35 @@ function actionMarkers(id,times,frames){
       return p.map((v,i)=>v-hips[i]);
     });
   });
-  const speed=[];
-  for(let i=1;i<times.length;i++){
-    const dt=times[i]-times[i-1];
-    speed.push(Math.max(...relative[i].map((p,h)=>
-      Math.hypot(...p.map((v,a)=>v-relative[i-1][h][a]))/dt)));
-  }
+  const handsAt=t=>{
+    let i=0;
+    while(i<times.length-2&&times[i+1]<=t)i++;
+    const a=times[i],b=times[i+1],x=b>a?Math.min(1,Math.max(0,(t-a)/(b-a))):0;
+    return relative[i].map((p,h)=>p.map((v,k)=>v+(relative[i+1][h][k]-v)*x));
+  };
+  const WINDOW=.1,STEP=1/60,HOLD=.15;
+  const speedAt=t=>{
+    const t0=Math.max(0,t-WINDOW/2),t1=Math.min(duration,t+WINDOW/2);
+    const p0=handsAt(t0),p1=handsAt(t1);
+    return Math.max(...p1.map((p,h)=>Math.hypot(...p.map((v,k)=>v-p0[h][k]))))/(t1-t0);
+  };
+  const ts=[];
+  for(let t=0;t<duration;t+=STEP)ts.push(t);
+  ts.push(duration);
+  const speed=ts.map(speedAt);
   let peak=0;
   for(let i=1;i<speed.length;i++)if(speed[i]>speed[peak])peak=i;
   if(!(speed[peak]>0))throw Error("Source hands never move in "+id);
   const at=t=>Math.round(t/duration*1000)/1000;
-  const windupInterval=speed.findIndex(v=>v>=.1*speed[peak]);
-  let recoverInterval=-1;
-  for(let i=peak+1;i<speed.length;i++)if(speed[i]<.15*speed[peak]){recoverInterval=i;break;}
-  const moments={
-    windup:at(times[windupInterval]),
-    strike:at((times[peak]+times[peak+1])/2),
-    release:at((times[peak]+times[peak+1])/2),
-    recover:recoverInterval<0?1:at(times[recoverInterval]),
-  };
+  const windup=speed.findIndex(v=>v>=.1*speed[peak]);
+  let recover=-1;
+  for(let i=peak+1;i<speed.length&&recover<0;i++){
+    let still=true;
+    for(let j=i;j<speed.length&&ts[j]<=ts[i]+HOLD;j++)if(speed[j]>=.15*speed[peak]){still=false;break;}
+    if(still)recover=i;
+  }
+  const moments={windup:at(ts[windup]),strike:at(ts[peak]),release:at(ts[peak]),
+    recover:recover<0?1:at(ts[recover])};
   const events=kinds.map(kind=>({kind,at:moments[kind]}));
   for(let i=1;i<events.length;i++)if(events[i].at<events[i-1].at)
     throw Error("Unordered C6.5 markers for "+id+": "+JSON.stringify(events));
