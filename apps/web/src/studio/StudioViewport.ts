@@ -37,8 +37,9 @@ import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loa
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
 import {StudioWeaponClearance} from "./StudioWeaponClearance";
-import {shareSpineBend,studioSpineShare} from "./StudioSpineShare";
+import {shareNeckBend,shareSpineBend,studioNeckShare,studioSpineShare} from "./StudioSpineShare";
 const STUDIO_SPINE_SHARE_VALUE=studioSpineShare();
+const STUDIO_NECK_SHARE_VALUE=studioNeckShare();
 import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
 import {canonicalBodyMask,createAnimationSampler,
   composeCanonicalPoseLayers,
@@ -415,7 +416,9 @@ export function createStudioViewport(
       // The chest's bend is shared with the lower spine (StudioSpineShare).
       applyTrajectoryOffset();
       const graph=active.human.spike.graph,frames=posePreview.animationFrames;
-      const spread=shareSpineBend(graph,id=>frames.get(id)?.rest,samples,STUDIO_SPINE_SHARE_VALUE);
+      const restOf=(id:string)=>frames.get(id)?.rest;
+      const spread=shareNeckBend(graph,restOf,
+        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE);
       posePreview.applyAnimationSamples(sword||shield||throwingProp?
         withHeldGrip(graph,spread,capturedUpper,
           [...fullBodyGripFingers,...strappedShieldWristLock()]):spread);

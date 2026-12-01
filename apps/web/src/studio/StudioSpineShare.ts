@@ -24,10 +24,39 @@ export function studioSpineShare(search=typeof location==="undefined"?"":locatio
 export function shareSpineBend(graph:AnatomicalGraphV1,
   restOf:(jointId:string)=>THREE.Quaternion|undefined,
   samples:readonly SampledJointV1[],share:number):readonly SampledJointV1[] {
+  return shareJointBend(graph,restOf,samples,"spine_lower","chest",share);
+}
+
+/** Share of the head's bend moved to the neck on C6.5 full-body clips. */
+export const STUDIO_NECK_SHARE=.5;
+/** `?neck-share=off` shows the clips with the whole nod on the head (A/B). */
+export function studioNeckShare(search=typeof location==="undefined"?"":location.search):number {
+  return new URLSearchParams(search).get("neck-share")==="off"?0:STUDIO_NECK_SHARE;
+}
+/**
+ * Same cause one level up: the source nods its head up to about 60° at the
+ * skull joint, while a real neck spreads flexion through the cervical spine
+ * (the skull joint alone manages about 20-25°). At one pivot the skin under
+ * the chin is driven into the front of the neck and the jaw pokes out at the
+ * side. Moving `share` of the head's bend onto the neck keeps the head's
+ * final orientation exactly; only the head joint's position moves.
+ */
+export function shareNeckBend(graph:AnatomicalGraphV1,
+  restOf:(jointId:string)=>THREE.Quaternion|undefined,
+  samples:readonly SampledJointV1[],share:number):readonly SampledJointV1[] {
+  return shareJointBend(graph,restOf,samples,"neck","head",share);
+}
+
+/** Move `share` of a child joint's rest-relative bend onto its parent,
+ * conjugated by the child's rest so the child's final orientation is unchanged. */
+export function shareJointBend(graph:AnatomicalGraphV1,
+  restOf:(jointId:string)=>THREE.Quaternion|undefined,
+  samples:readonly SampledJointV1[],parentRole:string,childRole:string,
+  share:number):readonly SampledJointV1[] {
   if(!(share>0))return samples;
-  if(share>1)throw new Error("Invalid spine share");
-  const lowerId=graph.joints.find(j=>j.role==="spine_lower")?.id;
-  const chest=graph.joints.find(j=>j.role==="chest");
+  if(share>1)throw new Error("Invalid bend share");
+  const lowerId=graph.joints.find(j=>j.role===parentRole&&!/\[(left|right),/.test(j.id))?.id;
+  const chest=graph.joints.find(j=>j.role===childRole&&j.parentId===lowerId);
   if(!lowerId||!chest||chest.parentId!==lowerId)return samples;
   const lower=samples.find(j=>j.jointId===lowerId);
   const upper=samples.find(j=>j.jointId===chest.id);

@@ -146,3 +146,12 @@ Owner decisions: weapon-specific clips are the real fix and lead the variant swe
 - **Measured** (Chromium, right-hand sword, all 41 full-body clips played): 24 clips never touch the body. 10 are fully cleared (heavy combo, block, guard broken, death, throw, athletic jump take-off and land, crouch move, slide start and exit). 7 are reduced but not cleared: the four unarmed punches, get up, roll and climb, with 3–6 cm of real overlap left, down from 12–20 cm, because the arm sweeps beyond what wrist and shoulder limits allow. Cost: 0.28 ms per frame on average, 9.3 ms at the worst frame, and nothing when there's no contact.
 - **Tests:** `tests/studio-weapon-clearance.test.ts`. Slide · start on the real body from a cold start: the blade enters the body by more than 5 cm without the pass and stays clear of the skin with it. The pass costs under 5 ms per frame, and the blade tip never jumps.
 - **Not covered yet:** two-hand weapons and staffs (correcting one wrist would break the other hand's grip); shield boards against the body; bows.
+
+### Batch 8b — neck fold in Slide · start (2026-12-01)
+
+Owner screenshot: at the end of Slide · start the chin crushed into the front of the neck, and a piece of the jaw poked out under the ear.
+
+- **Cause:** the same as the batch 6 rib fold, one level up. The source nods the head up to about 59° at the skull joint (Slide · start: 56° at 0.83 s), while the neck joint leans back and twists. A real neck spreads flexion through the cervical spine; the skull joint alone manages about 20–25°. At one pivot, linear-blend skinning drives the skin under the chin into the neck.
+- **Fix:** `shareJointBend` generalises `StudioSpineShare`. For full-body clips the Studio now also moves half the head's rest-relative bend onto the neck, conjugated by the head's rest rotation, so the head's final orientation is exactly unchanged. Baked clips are unchanged. `?neck-share=off` gives an A/B comparison.
+- **Checked in Chromium** (head close-up, front and rear, end and middle of the clip): the crushed chin and the jaw piece are gone, and the face points the same way.
+- **Tests:** `tests/studio-neck-share.test.ts` (head orientation unchanged to 1e-9 with non-identity rests; a 56° nod becomes 28°).
