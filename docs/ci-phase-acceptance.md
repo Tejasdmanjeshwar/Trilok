@@ -53,7 +53,9 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
 - Optional `fullBodyClips` (Animation list asset IDs) render C6.5 full-body
   clips: each is selected, paused and seeked on the timeline to every
   `screenshotFractions` value, with an optional `fullBodyEquipment` ("Weapon
-  and grip" value, for example `right`). `clips` may then be empty.
+  and grip" value such as `right`, or a map from clip to value with a
+  `default`). The metrics record the blade's penetration before and after the
+  clearance solve on each seeked frame. `clips` may then be empty.
 
 The targeted check runs only on pull requests. Commits pushed straight to
 `main` get Verify but no Chromium images, so visual batches go through a PR.

@@ -191,6 +191,12 @@ Audit at `15a5bb8`: Verify failed at `pnpm typecheck`, so the batch 8b unit test
 - Kevin action bake (run 46727245688): all seven clips baked; world-orientation residual 0.000002°; hip travel up to 0.40–0.70 m for the strike, bash and spear throw (forward steps; forward travel isn't shown in the Studio). The first markers were poor: measured per key interval, uneven keys made recover land 0.01–0.06 of the clip after the strike. Markers are now measured over a 0.1 s window at 60 Hz, and recover must stay under 15% of peak for 0.15 s. The folder is committed after the rebake.
 - Targeted Chromium (run 46727246062, passed): the feint ends in the Sword · ready stance with the header "Sword · feint"; the tall-body roll blade is clear of the face; the camera now keeps Slide · start, Death and Knockback in frame. Still wrong: at the end of Slide · start (default body) the blade tip reaches the face, and in Crouch at 50% the blade crosses the chest and thigh. The review run now records the blade's penetration before and after the solve on each seeked frame (`clearance` in the metrics), so this is measured rather than judged from images.
 
+### Batch 10c — Kevin action clips committed
+
+- Rebake (run 46729668819, from `bed0417`): the seven clips and the manifest are committed to `library/combat-actions/` unchanged; `tests/animation-c65-kevin-actions.test.ts` pins their hashes and checks they're locked one-shot full-body clips with ordered markers of the required kinds. Windowed markers: sword strike 0 / 0.242 / 0.318, shield bash 0 / 0.333 / 0.963, bow draw wind-up 0, bow release 0.812 / 1, spear throw 0 / 0.458 / 0.521, axe throw 0 / 0.394 / 0.489, one-hand cast 0 / 0.089 / 0.196. The bow release looks wrong: the string leaves at the start of that clip, but the windowed peak is the later arm movement. Left for the owner's tick review rather than tuned blind.
+- Clearance metrics from the batch 10b run (seeked frames, before → after the solve): roll at 50% 6.9 cm → 0 (default) and 11.4 cm → 0 (tall); every other targeted frame 0 → 0. So the crouch and slide-start images that look like the blade crosses the body are clear of the fitted capsules by at least 2 cm; capsules are percentile fits, so a breast or chin surface can still sit outside them. Needs the owner's eye.
+- Targeted Chromium now renders the seven Kevin clips with matching equipment (`fullBodyEquipment` can be a per-clip map): sword for the strike, sword and shield for the bash, bow for the draw and release, empty hands for the throws and cast.
+
 ## Keep/drop review
 
 Owner verdicts after the targeted images, the Netlify preview or the local dev server (default and tall bodies). Dropped clips leave the catalog and chips; their source entries stay for traceability.
@@ -239,10 +245,10 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 | `move.crouch.idle` | Crouch | pending | Deliberately hunched, as in the source (batch 4). |
 | `move.crouch.forward` | Crouch · move | pending |  |
 | `move.climb.ledge` | Climb · 1 m ledge | pending | Sword blade still overlaps 3–6 cm (batch 8). |
-| `attack.sword.strike` | Sword · strike | not baked | Kevin clip; bakes in CI from batch 10. |
-| `attack.shield.bash` | Shield · bash | not baked | Kevin clip; bakes in CI from batch 10. |
-| `bow.draw.load` | Bow · draw | not baked | Kevin clip; bakes in CI from batch 10. |
-| `bow.release` | Bow · release | not baked | Kevin clip; bakes in CI from batch 10. |
-| `throw.spear.release` | Spear · throw | not baked | Kevin clip; bakes in CI from batch 10. |
-| `throw.axe.release` | Axe · throw | not baked | Kevin clip; bakes in CI from batch 10. |
-| `spell.cast.one-hand` | Spell · one-hand cast | not baked | Kevin clip; bakes in CI from batch 10. |
+| `attack.sword.strike` | Sword · strike | pending | Markers 0 / 0.242 / 0.318. |
+| `attack.shield.bash` | Shield · bash | pending | Markers 0 / 0.333 / 0.963. |
+| `bow.draw.load` | Bow · draw | pending | Wind-up only. Bow fitted to the hand; no string or arrow sync in full-body clips. |
+| `bow.release` | Bow · release | pending | Release marker at 0.812 looks late (the string leaves at the start); check the tick. |
+| `throw.spear.release` | Spear · throw | pending | Prop stays in the hand; no release effect yet. |
+| `throw.axe.release` | Axe · throw | pending | Prop stays in the hand; no release effect yet. |
+| `spell.cast.one-hand` | Spell · one-hand cast | pending | Markers 0 / 0.089 / 0.196. |

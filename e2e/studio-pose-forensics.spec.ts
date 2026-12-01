@@ -63,8 +63,9 @@ type Targets={clips:string[];morphologies:Morph[];screenshotFractions:number[];
    * joint and move the body along their hip path, so the stance checks above
    * do not apply; images are taken from the timeline at each fraction. */
   fullBodyClips?:string[];
-  /** Weapon for the full-body clips (a "Weapon and grip" value, e.g. "right"). */
-  fullBodyEquipment?:string};
+  /** Weapon for the full-body clips: one "Weapon and grip" value (e.g.
+   * "right") for all, or a map from clip to value ("default" for the rest). */
+  fullBodyEquipment?:string|Record<string,string>};
 const targets:Targets|undefined=process.env.POSE_FORENSICS_TARGETS?
   JSON.parse(readFileSync(process.env.POSE_FORENSICS_TARGETS,"utf8")) as Targets:undefined;
 if(targets&&(!Array.isArray(targets.clips)||!targets.morphologies?.length||!targets.angles?.length||
@@ -345,8 +346,10 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
         browserErrors.push(message.text());
     });
     await studio(page,morph,variant.query);
-    if(targets?.fullBodyEquipment)
-      await page.locator("#studio-sword-hand").selectOption(targets.fullBodyEquipment);
+    const equipmentFor=(clip:string):string|undefined=>{
+      const e=targets?.fullBodyEquipment;
+      return typeof e==="string"?e:e?(e[clip]??e.default):undefined;
+    };
     const selector=page.locator("#studio-animation-select");
     const available=await selector.locator("option").evaluateAll(options=>
       options.map(option=>(option as HTMLOptionElement).value).filter(Boolean));
@@ -368,6 +371,11 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
       const clearance:{fraction:number;beforeMeters:number;afterMeters:number}[]=[];
       let durationSeconds=0;
       try{
+        const equipment=equipmentFor(clip);
+        if(equipment){
+          const hand=page.locator("#studio-sword-hand");
+          if(await hand.inputValue()!==equipment)await hand.selectOption(equipment);
+        }
         await selector.selectOption(clip);
         await expect(play).toBeEnabled({timeout:60_000});
         if(await play.innerText()==="Pause")await play.click();
@@ -390,7 +398,7 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
         issues.push("clip failed: "+String(error));
       }finally{
         persist(tag+"--"+clip+"--metrics",{testedSha:testedSha,morphology:morph,
-          group:"full-body",clip,equipment:targets?.fullBodyEquipment??"none",
+          group:"full-body",clip,equipment:equipmentFor(clip)??"none",
           query:variant.query,durationSeconds,samples:[],clearance,issues,browserErrors,consoleErrors});
       }
       allFailures.push(...issues.map(issue=>clip+": "+issue));

@@ -1,21 +1,29 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 10: feint into the sword ready stance, blade clearance after a seek (roll, slide start), camera follow of lowered bodies (death, slide start, crouch), on the default and tall bodies with a right-hand sword.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 10c: the seven baked Kevin action clips with their matching equipment, on the default and tall bodies.",
   "clips": [],
   "fullBodyClips": [
-    "ual2-sword-regular-a-feint",
-    "ual1-roll",
-    "ual2-slide-start",
-    "ual1-death01",
-    "ual1-crouch-idle-loop",
-    "ual2-hit-knockback"
+    "melee-attack-1h-right",
+    "melee-attack-shield",
+    "archer-bow-shot-load",
+    "archer-bow-shot-release",
+    "throwing-spear-release",
+    "throwing-weapon-release",
+    "spellcasting-directional-right-cast"
   ],
-  "fullBodyEquipment": "right",
+  "fullBodyEquipment": {
+    "melee-attack-1h-right": "right",
+    "melee-attack-shield": "sword-shield-right",
+    "archer-bow-shot-load": "bow-left",
+    "archer-bow-shot-release": "bow-left",
+    "default": "none"
+  },
   "morphologies": [
     "default",
     "tall"
   ],
   "screenshotFractions": [
-    0.5,
+    0.3,
+    0.6,
     1
   ],
   "angles": [

@@ -140,4 +140,5 @@ Dual wielding, two-handed and polearm attacks and parries, side and back steps, 
 4. Done (batch 9): feint built at runtime; the targeted Chromium check can render full-body clips (`fullBodyClips` in `e2e/chromium-targets.json`).
 5. Done (batch 9): first targeted Chromium images of the full-body clips (run 46718785228).
 6. Batch 10: the Kevin baker gains `--stage C6.5`: the seven action clips play once over the whole body, with no pelvis translation track and the hip path (root travel included) as the reference-only `rootTrajectory`; timing markers are measured from source hand speed relative to the hips (wind-up at 10% of peak, strike/release at the fastest interval, recover under 15% after it; bow draw marks only the wind-up). `c65-kevin-bake.yml` bakes them from the zips in `assets/` into `library/combat-actions/` and publishes to `ci/c65-kevin-bake`; they are committed after review. The Studio plays them as full-body clips (no spine/neck bend sharing: the Kevin rig maps its spine one to one).
-7. Next: commit the reviewed Kevin bake, targeted Chromium images of it, the owner keep/drop review.
+7. Done (batch 10c): the reviewed Kevin bake is committed to `library/combat-actions/` with hash and marker tests.
+8. Next: the owner keep/drop review (including the bow release marker), then C6.5 closes into C6.6.
