@@ -1069,11 +1069,16 @@ function createArrow(d:BowReferenceV1,factor:number,m:{shaft:THREE.Material;
   const group=new THREE.Group();
   const forward=new THREE.Vector3(0,0,1);
   const tip=new THREE.Vector3(0,0,d.arrowLengthMeters);
-  group.add(segment(new THREE.Vector3().addScaledVector(forward,.025*factor),
-    tip.clone().addScaledVector(forward,-.045*factor),d.arrowRest.shaftRadiusMeters,m.shaft));
+  const from=new THREE.Vector3().addScaledVector(forward,.025*factor);
+  const to=tip.clone().addScaledVector(forward,-.045*factor);
+  const shaft=segment(from,to,d.arrowRest.shaftRadiusMeters,m.shaft);
+  shaft.userData.length=to.z-from.z;shaft.userData.z=shaft.position.z;
+  group.add(shaft);
   const head=new THREE.Mesh(new THREE.ConeGeometry(.016*factor,.065*factor,6),m.steel);
   head.rotation.x=Math.PI/2;head.position.copy(tip).addScaledVector(forward,-.0325*factor);
+  head.userData.z=head.position.z;
   group.add(head);
+  group.userData={shaft,head,baseLength:d.arrowLengthMeters};
   group.add(new THREE.Mesh(new THREE.SphereGeometry(.008*factor,8,6),m.gold));
   for(let i=0;i<3;i++){
     const vane=new THREE.Mesh(new THREE.PlaneGeometry(.037*factor,.1*factor),m.feather);
@@ -1204,7 +1209,8 @@ export class StudioBowPreview {
   }
   /** Aim the bow and pull its string: `nockLocal` null keeps the string
    * braced; the arrow shows only while drawn and before release. */
-  setLive(world:THREE.Matrix4,nockLocal:THREE.Vector3|null,arrow:boolean):void{
+  setLive(world:THREE.Matrix4,nockLocal:THREE.Vector3|null,arrow:boolean,
+    arrowLengthMeters=this.descriptor.arrowLengthMeters):void{
     this.live=world.clone();
     for(const part of this.staticParts)part.visible=false;
     const nock=nockLocal??this.braceNockLocal;
@@ -1217,7 +1223,17 @@ export class StudioBowPreview {
       mesh.visible=true;
     }
     this.liveArrow.visible=arrow&&nockLocal!==null;
-    if(nockLocal)this.liveArrow.position.copy(nockLocal);
+    if(nockLocal){
+      this.liveArrow.position.copy(nockLocal);
+      // A longer draw takes a longer arrow: stretch the shaft, move the head.
+      const {shaft,head,baseLength}=this.liveArrow.userData as
+        {shaft:THREE.Mesh;head:THREE.Mesh;baseLength:number};
+      const extra=Math.max(0,arrowLengthMeters-baseLength);
+      const length=shaft.userData.length as number;
+      shaft.scale.set(1,(length+extra)/length,1);
+      shaft.position.z=(shaft.userData.z as number)+extra/2;
+      head.position.z=(head.userData.z as number)+extra;
+    }
     this.update();
   }
   clearLive():void{

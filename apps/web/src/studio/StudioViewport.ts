@@ -1130,7 +1130,8 @@ export function createStudioViewport(
     window.dispatchEvent(new CustomEvent("trilok:studio:metrics",{
       detail:{...performanceMonitor.snapshot(renderer?.info.memory),
         weaponClearance:weaponClearance?{...weaponClearance.stats,
-          capsules:weaponClearance.capsuleSummary}:null},
+          capsules:weaponClearance.capsuleSummary}:null,
+        liveBow:liveBow?.last??null},
     }));
   };
   window.addEventListener("trilok:studio:request-metrics",requestMetrics);

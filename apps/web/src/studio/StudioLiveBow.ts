@@ -14,8 +14,9 @@ import {StudioWeaponClearance,type ClearanceSegment} from "./StudioWeaponClearan
  *   limbs) and no fore-aft tilt. Cant follows the wrist's roll, limited by the
  *   chosen style, and is changed first to keep the limbs and string off the
  *   body; a small bow-wrist correction follows only if cant isn't enough.
- * - The string bends to the draw fingers, up to a full draw where the arrow
- *   tip is just past the rest (a real draw to the face); it is
+ * - The string bends to the draw fingers wherever the clip draws them (an
+ *   archer's arrows match their draw length, so the arrow is lengthened to
+ *   stay just past the rest); it is
  *   braced when the fingers aren't on it, and after the release marker.
  * Before the string is drawn, the bow follows the hand's own forward axis.
  */
@@ -30,10 +31,11 @@ export function studioBowCantStyle(search=typeof location==="undefined"?"":locat
 }
 /** Draw hand counts as "on the string" within this angle of the bow forearm. */
 const ON_STRING_MAX_ANGLE=THREE.MathUtils.degToRad(60);
-/** At full draw the arrow tip sits this far in front of the grip. */
+/** At full draw the arrow tip sits at least this far in front of the grip. */
 const ARROW_PAST_REST_METERS=.05;
-/** Fingers count as on the string up to this far past full draw. */
-const ON_STRING_SLACK_METERS=.15;
+/** Longest believable draw, in bow limb lengths (about 1.3 m on the default
+ * bow): beyond it the hands are apart, not drawing. */
+const MAX_DRAW_LIMB_LENGTHS=2;
 /** Largest cant change per frame (radians); a seek may snap. */
 const CANT_RATE=.12;
 const UP=new THREE.Vector3(0,1,0);
@@ -46,6 +48,11 @@ export interface BowAim {
   readonly drawMeters:number;
   /** Cant the wrist's roll asks for (unclamped), radians. */
   readonly handCant:number;
+  /** Arrow length shown: the bow's, or longer to match a long draw. */
+  readonly arrowLengthMeters:number;
+  /** Diagnostics: grip-to-fingers distance and its angle to the forearm. */
+  readonly fingersMeters:number;
+  readonly fingersAngleRadians:number;
 }
 
 const project=(v:THREE.Vector3,axis:THREE.Vector3)=>v.clone().addScaledVector(axis,-v.dot(axis));
@@ -75,13 +82,11 @@ export function aimBow(handFitted:THREE.Matrix4,draw:THREE.Vector3,d:BowReferenc
   const distance=toBow.length();
   const restX=d.arrowRest.lateralOffsetMeters;
   // The static archery poses use a short reference draw; the clip draws to
-  // the face, so the live string may come back until the arrow tip is
-  // just past the rest.
-  const fullDraw=Math.max(d.stringRestMeters+d.maximumDrawMeters,
-    d.arrowLengthMeters-ARROW_PAST_REST_METERS);
+  // the face, so the live string follows the fingers all the way.
+  const fingersAngle=toBow.clone().normalize().angleTo(along);
   const drawn=distance>d.stringRestMeters*.5&&
-    distance<fullDraw+ON_STRING_SLACK_METERS&&
-    toBow.clone().normalize().angleTo(along)<ON_STRING_MAX_ANGLE;
+    distance<MAX_DRAW_LIMB_LENGTHS*d.limbLengthMeters&&
+    fingersAngle<ON_STRING_MAX_ANGLE;
   let z=drawn?toBow.clone().normalize():along.clone();
   const handCant=signedAngle(uprightAround(z,handY),project(handY,z).normalize(),z);
   const roll=cant??handCant;
@@ -103,11 +108,14 @@ export function aimBow(handFitted:THREE.Matrix4,draw:THREE.Vector3,d:BowReferenc
   let nockLocal:THREE.Vector3|null=null,drawMeters=0;
   if(drawn){
     const pull=toBow.clone().addScaledVector(x,restX).dot(z);
-    const pulled=THREE.MathUtils.clamp(pull,d.stringRestMeters,fullDraw);
+    const pulled=Math.max(pull,d.stringRestMeters);
     drawMeters=pulled-d.stringRestMeters;
     nockLocal=new THREE.Vector3(restX,0,-pulled);
   }
-  return {world,nockLocal,drawMeters,handCant};
+  const arrowLengthMeters=Math.max(d.arrowLengthMeters,
+    nockLocal?-nockLocal.z+ARROW_PAST_REST_METERS:0);
+  return {world,nockLocal,drawMeters,handCant,arrowLengthMeters,
+    fingersMeters:distance,fingersAngleRadians:fingersAngle};
 }
 
 export class StudioLiveBow {
@@ -122,6 +130,9 @@ export class StudioLiveBow {
     this.clearance=new StudioWeaponClearance(model,hand,frames);
   }
   get stats(){return this.clearance.stats;}
+  /** Last frame, for review metrics. */
+  last:{drawn:boolean;drawMeters:number;fingersMeters:number;fingersAngleDegrees:number;
+    cantDegrees:number;released:boolean}|null=null;
   /** A seek or clip change: the next frame may snap instead of easing. */
   reset():void{this.warm=false;this.clearance.reset();}
   private segments(aim:BowAim):ClearanceSegment[]{
@@ -172,7 +183,12 @@ export class StudioLiveBow {
     // Still touching: a small bow-wrist correction (same solve as the sword).
     this.clearance.apply(()=>this.segments(this.aim(this.cant)));
     const final=this.aim(this.cant);
-    this.bow.setLive(final.world,released?null:final.nockLocal,!released&&final.nockLocal!==null);
+    this.bow.setLive(final.world,released?null:final.nockLocal,
+      !released&&final.nockLocal!==null,final.arrowLengthMeters);
+    this.last={drawn:final.nockLocal!==null,drawMeters:final.drawMeters,
+      fingersMeters:final.fingersMeters,
+      fingersAngleDegrees:THREE.MathUtils.radToDeg(final.fingersAngleRadians),
+      cantDegrees:THREE.MathUtils.radToDeg(this.cant),released};
   }
   dispose():void{this.bow.clearLive();}
 }

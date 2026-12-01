@@ -4,9 +4,9 @@ import {BOW_CANT_LIMIT_RADIANS,aimBow,studioBowCantStyle} from "../apps/web/src/
 import type {BowReferenceV1} from "../apps/web/src/studio/StudioArchery";
 
 /** Bow fitted to its draw hand during full-body clips: aim, cant and string. */
-// Full draw: arrow length .75 less .05 past the rest = .70 from the grip.
+// Longest believable draw: 2 limb lengths = 1.28 m.
 const bow=(restX:number)=>({stringRestMeters:.2,maximumDrawMeters:.3,arrowLengthMeters:.75,
-  arrowRest:{lateralOffsetMeters:restX}}) as unknown as BowReferenceV1;
+  limbLengthMeters:.64,arrowRest:{lateralOffsetMeters:restX}}) as unknown as BowReferenceV1;
 const deg=THREE.MathUtils.degToRad;
 const forward=new THREE.Vector3(0,0,1);
 const grip=(roll=0)=>new THREE.Matrix4().makeRotationZ(roll).setPosition(0,1.4,.5);
@@ -41,12 +41,17 @@ describe("bow aimed by the clip's hands",()=>{
     expect(studioBowCantStyle("?bow-cant=target")).toBe("target");
     expect(studioBowCantStyle("")).toBe("traditional");
   });
-  it("braces the string when the fingers are off it, and stops at full draw",()=>{
+  it("braces the string when the hands are apart, and lengthens the arrow for a long draw",()=>{
     const far=aimBow(grip(),new THREE.Vector3(0,1.4,-2),bow(0),null,forward);
     expect(far.nockLocal).toBeNull();
     expect(axis(far,2).angleTo(forward)).toBeLessThan(1e-9);
-    const over=aimBow(grip(),new THREE.Vector3(0,1.4,-.35),bow(0),null,forward);
-    expect(over.drawMeters).toBeCloseTo(.5,9);
-    expect(over.nockLocal!.z).toBeCloseTo(-.7,9);
+    const behind=aimBow(grip(),new THREE.Vector3(0,1.4,1),bow(0),null,forward);
+    expect(behind.nockLocal,"fingers in front of the bow are not on the string").toBeNull();
+    const face=aimBow(grip(),new THREE.Vector3(0,1.4,-.4),bow(0),null,forward);
+    expect(face.nockLocal!.z).toBeCloseTo(-.9,9);
+    expect(face.drawMeters).toBeCloseTo(.7,9);
+    expect(face.arrowLengthMeters).toBeCloseTo(.95,9);
+    const short=aimBow(grip(),new THREE.Vector3(0,1.4,.1),bow(0),null,forward);
+    expect(short.arrowLengthMeters).toBeCloseTo(.75,9);
   });
 });

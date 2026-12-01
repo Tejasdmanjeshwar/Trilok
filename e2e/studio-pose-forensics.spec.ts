@@ -358,17 +358,19 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     const time=page.locator("#studio-animation-time");
     const allFailures:string[]=[];
     /** Blade clearance on the shown (seeked) frame; null without a sword. */
-    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number}|null>(resolve=>{
+    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown}|null>(resolve=>{
       window.addEventListener("trilok:studio:metrics",event=>{
-        const stats=(event as CustomEvent<{weaponClearance:null|
-          {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number}}>).detail.weaponClearance;
-        resolve(stats?{before:stats.lastPenetrationBeforeMeters,after:stats.lastPenetrationAfterMeters}:null);
+        const detail=(event as CustomEvent<{weaponClearance:null|
+          {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number};liveBow:unknown}>).detail;
+        const stats=detail.weaponClearance;
+        resolve(stats||detail.liveBow?{before:stats?.lastPenetrationBeforeMeters??0,
+          after:stats?.lastPenetrationAfterMeters??0,bow:detail.liveBow??null}:null);
       },{once:true});
       window.dispatchEvent(new CustomEvent("trilok:studio:request-metrics"));
     }));
     for(const clip of fullBodyClips){
       const issues:string[]=[];
-      const clearance:{fraction:number;beforeMeters:number;afterMeters:number}[]=[];
+      const clearance:{fraction:number;beforeMeters:number;afterMeters:number;bow:unknown}[]=[];
       let durationSeconds=0;
       try{
         const equipment=equipmentFor(clip);
@@ -388,7 +390,7 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           },durationSeconds*fraction);
           await page.waitForTimeout(800);
           const blade=await clearanceNow();
-          if(blade)clearance.push({fraction,beforeMeters:blade.before,afterMeters:blade.after});
+          if(blade)clearance.push({fraction,beforeMeters:blade.before,afterMeters:blade.after,bow:blade.bow});
           for(const angle of angles){
             await view(page,angle);
             await screenshot(page,join(output,tag+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);
