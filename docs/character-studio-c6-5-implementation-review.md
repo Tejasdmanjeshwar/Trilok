@@ -259,6 +259,16 @@ Batch 13 results (`af678e2`, run 46829685205, Verify passed):
 
 Batch 13b: the draw forearm no longer rolls (the draw hand stays at the anchor); the carried-bow turn also tries the string on each side of the limbs; review metrics report the bow's own solve (floor and body); the rebaked manifest is committed.
 
+## Batch 14 — tilt keeps the arrow on the fingers, bow clear of the leg after a shot (2026-12-02)
+
+Owner review (Netlify preview at `28767b3`):
+1. Traditional, Bow · draw: string and arrow dropped out for a few frames (about 0.17–0.28 s). Cause: the tilt rolled the bow forearm about its own axis. Early in the draw the forearm isn't parallel to the arrow, so that roll also swung the bow sideways; the arrow line moved 15 cm or more off the draw fingers and the string stopped following them.
+2. Bow · release, end: the bow lay across the thigh. Cause: Kevin keeps the bow fixed in the hand and lowers the arm; on our body the lower limb crosses the leg, and archer clips only had the small wrist correction.
+
+Fixes:
+- **Tilt about the arrow line:** the bow rolls about the line from the grip to the draw fingers (the bow's own arrow axis when the fingers aren't behind it, and after the release), so the fingers keep the same place on the string at any tilt. The hand carries it: the forearm rolls by the part of that roll about its own axis (swing-twist split, up to 50°), the wrist adds the rest (up to 35°). Head lean unchanged.
+- **After the shot:** once released, if the bow still touches the body or floor after the wrist correction, it turns about the grip toward the travel, as a carried bow does. The turn now eases in and out (15% of the full turn per frame; a seek snaps), for carried bows too.
+
 ## Keep/drop review
 
 Owner verdicts after the targeted images, the Netlify preview or the local dev server (default and tall bodies). Dropped clips leave the catalog and chips; their source entries stay for traceability.

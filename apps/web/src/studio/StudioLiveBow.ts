@@ -40,6 +40,10 @@ const MAX_DRAW_LIMB_LENGTHS=2;
 const CARRY_TOLERANCE_METERS=.01;
 /** Most the forearms roll to cant the bow (pronation/supination reserve). */
 const MAX_CANT_TWIST=THREE.MathUtils.degToRad(50);
+/** Most the bow wrist adds to the forearm roll to finish the cant. */
+const MAX_WRIST_CANT=THREE.MathUtils.degToRad(35);
+/** Share of the full turn-toward-travel the bow may move per frame. */
+const TURN_RATE=.15;
 /** The head leans this share of the cant to stay over the arrow. */
 const HEAD_SHARE_OF_CANT=1/3;
 /** Largest cant change per frame (radians); a seek may snap. */
@@ -129,6 +133,8 @@ export class StudioLiveBow {
   private readonly drawHand:"left"|"right";
   private cant=0;
   private warm=false;
+  /** How far the bow is turned toward the travel (0..1), eased per frame. */
+  private turnShare=0;
   constructor(private readonly model:StudioHumanModel,private readonly bow:StudioBowPreview,
     frames:ReadonlyMap<string,JointFrame>){
     const hand=bow.descriptor.hand;
@@ -140,7 +146,7 @@ export class StudioLiveBow {
   last:{drawn:boolean;drawMeters:number;fingersMeters:number;fingersAngleDegrees:number;
     cantDegrees:number;released:boolean}|null=null;
   /** A seek or clip change: the next frame may snap instead of easing. */
-  reset():void{this.warm=false;this.clearance.reset();}
+  reset():void{this.warm=false;this.turnShare=0;this.clearance.reset();}
   private segments(aim:BowAim):ClearanceSegment[]{
     const d=this.bow.descriptor;
     const at=(v:THREE.Vector3)=>v.clone().applyMatrix4(aim.world);
@@ -199,32 +205,50 @@ export class StudioLiveBow {
     };
     this.clearance.floorY=floorY;
     this.clearance.apply(()=>segmentsOf(this.bow.handFittedWorld()));
-    let world=this.bow.handFittedWorld();
-    // Still into the floor or the body (a slide, a fall): turn the bow about
-    // the grip toward lying along the body's travel, only as far as needed.
-    if(this.clearance.worstPenetration(segmentsOf(world))>CARRY_TOLERANCE_METERS){
-      const origin=new THREE.Vector3(),rotation=new THREE.Quaternion(),scale=new THREE.Vector3();
-      world.decompose(origin,rotation,scale);
-      const limbs=new THREE.Vector3(0,1,0).applyQuaternion(rotation);
-      const travel=new THREE.Vector3(0,0,limbs.z<0?-1:1);
-      const full=new THREE.Quaternion().setFromUnitVectors(limbs,travel);
-      // Also try the string on the other side of the limbs (a roll about
-      // the limb axis), so it doesn't cut through the body.
-      let best=world,bestPenetration=Infinity;
-      search:for(let i=1;i<=10;i++){
-        for(const flip of [0,Math.PI/2,-Math.PI/2,Math.PI]){
-          const q=new THREE.Quaternion().slerp(full,i/10).multiply(rotation)
-            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),flip));
-          const candidate=new THREE.Matrix4().compose(origin,q,new THREE.Vector3(1,1,1));
-          const penetration=this.clearance.worstPenetration(segmentsOf(candidate));
-          if(penetration<bestPenetration-1e-4){best=candidate;bestPenetration=penetration;}
-          if(penetration<=CARRY_TOLERANCE_METERS)break search;
-        }
-      }
-      world=best;
-    }
+    const world=this.turnClear(this.bow.handFittedWorld(),segmentsOf);
+    this.warm=true;
     this.bow.setLive(world,null,false);
     this.last={drawn:false,drawMeters:0,fingersMeters:0,fingersAngleDegrees:0,cantDegrees:0,released:false};
+  }
+  /**
+   * Still into the floor or the body (a slide, a fall, the bow lowered after
+   * a shot): turn the bow about the grip toward lying along the body's
+   * travel, only as far as needed, easing in and out over a few frames. Also
+   * tries the string on the other side of the limbs (a roll about the limb
+   * axis), so it doesn't cut through the body.
+   */
+  private turnClear(world:THREE.Matrix4,segmentsOf:(world:THREE.Matrix4)=>ClearanceSegment[]):THREE.Matrix4{
+    const origin=new THREE.Vector3(),rotation=new THREE.Quaternion(),scale=new THREE.Vector3();
+    world.decompose(origin,rotation,scale);
+    const limbs=new THREE.Vector3(0,1,0).applyQuaternion(rotation);
+    const travel=new THREE.Vector3(0,0,limbs.z<0?-1:1);
+    const full=new THREE.Quaternion().setFromUnitVectors(limbs,travel);
+    const candidate=(share:number,flip:number)=>new THREE.Matrix4().compose(origin,
+      new THREE.Quaternion().slerp(full,share).multiply(rotation)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),flip)),
+      new THREE.Vector3(1,1,1));
+    const flips=[0,Math.PI/2,-Math.PI/2,Math.PI];
+    const bestAt=(share:number)=>{
+      let best=world,penetration=this.clearance.worstPenetration(segmentsOf(world));
+      if(share===0)return {world:best,penetration};
+      penetration=Infinity;
+      for(const flip of flips){
+        const c=candidate(share,flip),p=this.clearance.worstPenetration(segmentsOf(c));
+        if(p<penetration-1e-4){best=c;penetration=p;}
+      }
+      return {world:best,penetration};
+    };
+    let needed=0;
+    if(bestAt(0).penetration>CARRY_TOLERANCE_METERS){
+      let least=Infinity;
+      for(let i=1;i<=10;i++){
+        const p=bestAt(i/10).penetration;
+        if(p<least-1e-4){least=p;needed=i/10;}
+        if(p<=CARRY_TOLERANCE_METERS){needed=i/10;break;}
+      }
+    }
+    this.turnShare=this.warm?this.turnShare+THREE.MathUtils.clamp(needed-this.turnShare,-TURN_RATE,TURN_RATE):needed;
+    return bestAt(this.turnShare).world;
   }
   /**
    * Kevin's archer clips: the bow where Kevin's animation puts it. `world`
@@ -245,52 +269,59 @@ export class StudioLiveBow {
     }
     const d=this.bow.descriptor;
     const sign=d.hand==="left"?1:-1;
-    // Tilt is a body adjustment, as an archer cants: the bow forearm rolls
-    // about its long axis (the bow arm points along the arrow), so the hand
-    // carries the bow and keeps its grip; the draw hand stays at the anchor
-    // (rolling its forearm too moved the fingers off the arrow line); the
-    // head leans a third of the way to stay over the arrow.
-    let cantApplied=0;
-    if(o.tilt!=="animated"&&o.draw()){
+    // Tilt is a body adjustment, as an archer cants: the bow rolls about the
+    // arrow line (grip to draw fingers), so the arrow stays on the fingers.
+    // The hand carries it: the forearm rolls (pronation/supination) by the
+    // part of that roll about its own axis, and the wrist adds the rest
+    // (the forearm isn't always parallel to the arrow early in the draw).
+    // The draw hand stays at the anchor; the head leans a third of the way.
+    const point=o.draw();
+    if(o.tilt!=="animated"&&point){
+      const start=o.world();
       const target=o.tilt==="traditional"?sign*TRADITIONAL_CANT_RADIANS:0;
-      for(let i=0;i<3;i++){
-        const delta=THREE.MathUtils.clamp(target-bowRoll(o.world()),
-          -MAX_CANT_TWIST-cantApplied,MAX_CANT_TWIST-cantApplied);
-        if(Math.abs(delta)<1e-3)break;
-        this.twistForearm(d.hand,delta);
-        cantApplied+=delta;
-      }
-      if(cantApplied!==0){
-        const arrow=new THREE.Vector3().setFromMatrixColumn(o.world(),2).normalize();
-        this.turn(this.bone("head"),arrow,cantApplied*HEAD_SHARE_OF_CANT);
+      const delta=THREE.MathUtils.clamp(target-bowRoll(start),-MAX_CANT_TWIST,MAX_CANT_TWIST);
+      if(Math.abs(delta)>1e-3){
+        const axis=cantAxis(start,o.released?null:point,d.stringRestMeters);
+        const goal=new THREE.Quaternion().setFromAxisAngle(axis,delta);
+        const forearm=this.joint("wrist").sub(this.joint("elbow")).normalize();
+        this.twistForearm(d.hand,THREE.MathUtils.clamp(twistAngle(goal,forearm),
+          -MAX_CANT_TWIST,MAX_CANT_TWIST));
+        const want=goal.clone().multiply(quaternionOf(start));
+        const residual=want.multiply(quaternionOf(o.world()).invert());
+        if(residual.w<0)residual.set(-residual.x,-residual.y,-residual.z,-residual.w);
+        const angle=2*Math.acos(THREE.MathUtils.clamp(residual.w,-1,1));
+        if(angle>1e-4){
+          const s=Math.sqrt(1-residual.w*residual.w)||1;
+          this.turn(this.bone("wrist"),new THREE.Vector3(residual.x/s,residual.y/s,residual.z/s),
+            Math.min(angle,MAX_WRIST_CANT));
+        }
+        this.turn(this.bone("head"),axis,delta*HEAD_SHARE_OF_CANT);
       }
     }
-    const tilted=():THREE.Matrix4=>o.world();
-    const nockOf=(world:THREE.Matrix4):THREE.Vector3|null=>{
-      const point=o.released?null:o.draw();
-      if(!point)return null;
-      const local=point.clone().applyMatrix4(world.clone().invert());
-      const lateral=Math.hypot(local.x-d.arrowRest.lateralOffsetMeters,local.y);
-      return local.z< -d.stringRestMeters*.3&&lateral<.15?local:null;
-    };
-    const segments=():ClearanceSegment[]=>{
-      const world=tilted();
+    const segmentsOf=(world:THREE.Matrix4):ClearanceSegment[]=>{
       const at=(v:THREE.Vector3)=>v.clone().applyMatrix4(world);
       const grip=at(new THREE.Vector3());
       const [upper,lower]=this.bow.stringTipsLocal.map(at);
-      const nock=at(nockOf(world)??this.bow.braceNockLocal);
+      const nock=at(this.nockOf(world,o.released?null:o.draw())??this.bow.braceNockLocal);
       const ignore=["head","neck","forearm-"+this.drawHand,"upper-arm-"+this.drawHand];
       return [{p:grip,q:upper!,radius:d.handleRadiusMeters},{p:grip,q:lower!,radius:d.handleRadiusMeters},
         {p:upper!,q:nock,radius:.002,ignore},{p:lower!,q:nock,radius:.002,ignore}];
     };
-    this.clearance.apply(segments);
-    const world=tilted();
-    const nock=nockOf(world);
+    this.clearance.apply(()=>segmentsOf(o.world()));
+    // After the shot the clip lowers the arm with the bow still at its shot
+    // angle; on our body that can lie across the thigh. Turn it clear.
+    const world=o.released?this.turnClear(o.world(),segmentsOf):o.world();
+    this.warm=true;
+    const nock=this.nockOf(world,o.released?null:o.draw());
     this.bow.setLive(world,nock,nock!==null);
     const draw=o.draw();
     this.last={drawn:nock!==null,drawMeters:nock?-nock.z-d.stringRestMeters:0,
       fingersMeters:draw?draw.distanceTo(new THREE.Vector3().setFromMatrixPosition(world)):0,
       fingersAngleDegrees:0,cantDegrees:THREE.MathUtils.radToDeg(bowRoll(world)),released:o.released};
+  }
+  /** The draw point in bow coordinates when it is on the string, else null. */
+  private nockOf(world:THREE.Matrix4,point:THREE.Vector3|null):THREE.Vector3|null{
+    return point?nockOnString(world,point,this.bow.descriptor):null;
   }
   /** Call after the clip pose is applied. `released` braces the string and
    * hides the arrow (from the clip's release marker on). */
@@ -375,4 +406,32 @@ export function bowRoll(world:THREE.Matrix4):number{
   const up=project(UP,z);
   if(up.lengthSq()<1e-6)return 0;
   return signedAngle(up.normalize(),project(y,z).normalize(),z);
+}
+function quaternionOf(world:THREE.Matrix4):THREE.Quaternion{
+  const p=new THREE.Vector3(),q=new THREE.Quaternion(),s=new THREE.Vector3();
+  world.decompose(p,q,s);
+  return q;
+}
+/** The draw point in bow coordinates when it is behind the bow and near the
+ * arrow line (the fingers are on the string), else null. */
+export function nockOnString(world:THREE.Matrix4,point:THREE.Vector3,
+  d:Pick<BowReferenceV1,"stringRestMeters"|"arrowRest">):THREE.Vector3|null{
+  const local=point.clone().applyMatrix4(world.clone().invert());
+  const lateral=Math.hypot(local.x-d.arrowRest.lateralOffsetMeters,local.y);
+  return local.z< -d.stringRestMeters*.3&&lateral<.15?local:null;
+}
+/** The line a cant rolls about: grip toward the draw fingers when they are
+ * behind the bow (the arrow line, so they stay on it), else the bow's +Z. */
+export function cantAxis(world:THREE.Matrix4,point:THREE.Vector3|null,stringRestMeters:number):THREE.Vector3{
+  const z=new THREE.Vector3().setFromMatrixColumn(world,2).normalize();
+  if(!point)return z;
+  const grip=new THREE.Vector3().setFromMatrixPosition(world);
+  const back=grip.clone().sub(point);
+  return back.dot(z)>stringRestMeters*.3?back.normalize():z;
+}
+/** Angle of the twist part of `q` about `axis` (swing-twist split). */
+export function twistAngle(q:THREE.Quaternion,axis:THREE.Vector3):number{
+  const a=axis.clone().normalize();
+  const along=q.x*a.x+q.y*a.y+q.z*a.z;
+  return 2*Math.atan2(along,q.w);
 }

@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {BOW_CANT_LIMIT_RADIANS,aimBow,studioBowCantStyle} from "../apps/web/src/studio/StudioLiveBow";
+import {BOW_CANT_LIMIT_RADIANS,aimBow,cantAxis,nockOnString,studioBowCantStyle,twistAngle} from "../apps/web/src/studio/StudioLiveBow";
 import type {BowReferenceV1} from "../apps/web/src/studio/StudioArchery";
 
 /** Bow fitted to its draw hand during full-body clips: aim, cant and string. */
@@ -53,5 +53,54 @@ describe("bow aimed by the clip's hands",()=>{
     expect(face.arrowLengthMeters).toBeCloseTo(.95,9);
     const short=aimBow(grip(),new THREE.Vector3(0,1.4,.1),bow(0),null,forward);
     expect(short.arrowLengthMeters).toBeCloseTo(.75,9);
+  });
+});
+describe("tilt in Kevin's archer clips",()=>{
+  // Early in the draw: grip ahead, fingers behind and a little off the bow's
+  // own +Z; the bow forearm points 30° away from the arrow.
+  const start=new THREE.Matrix4().makeRotationY(deg(8)).setPosition(0,1.4,.5);
+  const fingers=new THREE.Vector3(.06,1.44,-.05);
+  const rest=bow(.02);
+  const rotated=(q:THREE.Quaternion)=>{
+    const p=new THREE.Vector3(),r=new THREE.Quaternion(),s=new THREE.Vector3();
+    start.decompose(p,r,s);
+    return new THREE.Matrix4().compose(p,q.clone().multiply(r),s);
+  };
+  it("rolls about the grip-to-fingers line, so the fingers stay on the string at every tilt",()=>{
+    const before=nockOnString(start,fingers,rest);
+    expect(before).not.toBeNull();
+    const axis=cantAxis(start,fingers,rest.stringRestMeters);
+    for(const tilt of [10,20,35,50]){
+      const after=nockOnString(rotated(new THREE.Quaternion().setFromAxisAngle(axis,deg(tilt))),fingers,rest);
+      expect(after,`fingers off the string at ${tilt}°`).not.toBeNull();
+      expect(after!.distanceTo(before!)).toBeLessThan(1e-9);
+    }
+  });
+  it("a forearm roll alone swings the arrow off the fingers (the bug this replaced)",()=>{
+    const forearm=new THREE.Vector3(0,0,1).applyAxisAngle(new THREE.Vector3(0,1,0),deg(30));
+    const swung=new THREE.Quaternion().setFromAxisAngle(forearm,deg(35));
+    // Pivot at the wrist, 8 cm behind the grip along the forearm.
+    const wrist=new THREE.Vector3(0,1.4,.5).addScaledVector(forearm,-.08);
+    const grip=new THREE.Vector3(0,1.4,.5).sub(wrist).applyQuaternion(swung).add(wrist);
+    const p=new THREE.Vector3(),r=new THREE.Quaternion(),s=new THREE.Vector3();
+    start.decompose(p,r,s);
+    const world=new THREE.Matrix4().compose(grip,swung.clone().multiply(r),s);
+    const local=fingers.clone().applyMatrix4(world.clone().invert());
+    expect(Math.hypot(local.x-.02,local.y)).toBeGreaterThan(Math.hypot(
+      nockOnString(start,fingers,rest)!.x-.02,nockOnString(start,fingers,rest)!.y)+.03);
+    expect(nockOnString(world,fingers,rest),"the old tilt drops the string").toBeNull();
+  });
+  it("uses the bow's own arrow axis when the fingers aren't behind it",()=>{
+    const z=new THREE.Vector3().setFromMatrixColumn(start,2).normalize();
+    expect(cantAxis(start,null,.2).angleTo(z)).toBeLessThan(1e-9);
+    expect(cantAxis(start,new THREE.Vector3(0,1.4,.8),.2).angleTo(z)).toBeLessThan(1e-9);
+  });
+  it("splits a roll into the forearm's share (twist about its axis)",()=>{
+    const axis=new THREE.Vector3(0,0,1);
+    const q=new THREE.Quaternion().setFromAxisAngle(axis,deg(35));
+    expect(twistAngle(q,axis)).toBeCloseTo(deg(35),9);
+    const tilted=new THREE.Vector3(0,0,1).applyAxisAngle(new THREE.Vector3(0,1,0),deg(30));
+    expect(twistAngle(q,tilted)).toBeLessThan(deg(35));
+    expect(twistAngle(q,tilted)).toBeGreaterThan(deg(28));
   });
 });

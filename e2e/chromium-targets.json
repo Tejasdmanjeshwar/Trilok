@@ -1,28 +1,31 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 13: a carried bow kept above the floor (slide, roll, death), Bow - release starting drawn, and the traditional tilt as a body adjustment, default and tall bodies.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 14: the traditional tilt keeps the arrow on the fingers through the whole draw, and the bow lowered after a shot turns clear of the leg (Bow - release end); Slide - start for the shared turn-clear.",
   "clips": [],
   "fullBodyClips": [
     "archer-bow-shot-load",
     "archer-bow-shot-release",
-    "ual2-slide-start",
-    "ual1-roll",
-    "ual1-death01"
+    "ual2-slide-start"
   ],
   "fullBodyEquipment": "bow-left",
   "morphologies": [
-    "default",
-    "tall"
+    "default"
   ],
   "screenshotFractions": [
     0,
-    0.15,
+    0.06,
+    0.12,
+    0.2,
+    0.28,
+    0.36,
     0.5,
+    0.65,
+    0.8,
+    0.9,
     1
   ],
   "angles": [
     "front",
-    "three-quarter",
-    "side"
+    "three-quarter"
   ],
   "transitions": [],
   "variants": [
