@@ -1178,8 +1178,9 @@ export function createStudioViewport(
     // Respond only to explicit diagnostics requests; no player-facing panel.
     window.dispatchEvent(new CustomEvent("trilok:studio:metrics",{
       detail:{...performanceMonitor.snapshot(renderer?.info.memory),
-        weaponClearance:weaponClearance?{...weaponClearance.stats,
-          capsules:weaponClearance.capsuleSummary}:null,
+        // A bow reports its own solve (limbs, string, floor).
+        weaponClearance:sword instanceof StudioBowPreview&&liveBow?{...liveBow.stats,capsules:[]}:
+          weaponClearance?{...weaponClearance.stats,capsules:weaponClearance.capsuleSummary}:null,
         liveBow:liveBow?.last??null},
     }));
   };

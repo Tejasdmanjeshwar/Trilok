@@ -208,13 +208,18 @@ export class StudioLiveBow {
       const limbs=new THREE.Vector3(0,1,0).applyQuaternion(rotation);
       const travel=new THREE.Vector3(0,0,limbs.z<0?-1:1);
       const full=new THREE.Quaternion().setFromUnitVectors(limbs,travel);
+      // Also try the string on the other side of the limbs (a roll about
+      // the limb axis), so it doesn't cut through the body.
       let best=world,bestPenetration=Infinity;
-      for(let i=1;i<=10;i++){
-        const q=new THREE.Quaternion().slerp(full,i/10).multiply(rotation);
-        const candidate=new THREE.Matrix4().compose(origin,q,new THREE.Vector3(1,1,1));
-        const penetration=this.clearance.worstPenetration(segmentsOf(candidate));
-        if(penetration<bestPenetration-1e-4){best=candidate;bestPenetration=penetration;}
-        if(penetration<=CARRY_TOLERANCE_METERS)break;
+      search:for(let i=1;i<=10;i++){
+        for(const flip of [0,Math.PI/2,-Math.PI/2,Math.PI]){
+          const q=new THREE.Quaternion().slerp(full,i/10).multiply(rotation)
+            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),flip));
+          const candidate=new THREE.Matrix4().compose(origin,q,new THREE.Vector3(1,1,1));
+          const penetration=this.clearance.worstPenetration(segmentsOf(candidate));
+          if(penetration<bestPenetration-1e-4){best=candidate;bestPenetration=penetration;}
+          if(penetration<=CARRY_TOLERANCE_METERS)break search;
+        }
       }
       world=best;
     }
@@ -240,9 +245,10 @@ export class StudioLiveBow {
     }
     const d=this.bow.descriptor;
     const sign=d.hand==="left"?1:-1;
-    // Tilt is a body adjustment, as an archer cants: both forearms roll
-    // about their long axes (the bow arm points along the arrow), so the
-    // hand carries the bow and the draw fingers stay on the string; the
+    // Tilt is a body adjustment, as an archer cants: the bow forearm rolls
+    // about its long axis (the bow arm points along the arrow), so the hand
+    // carries the bow and keeps its grip; the draw hand stays at the anchor
+    // (rolling its forearm too moved the fingers off the arrow line); the
     // head leans a third of the way to stay over the arrow.
     let cantApplied=0;
     if(o.tilt!=="animated"&&o.draw()){
@@ -252,7 +258,6 @@ export class StudioLiveBow {
           -MAX_CANT_TWIST-cantApplied,MAX_CANT_TWIST-cantApplied);
         if(Math.abs(delta)<1e-3)break;
         this.twistForearm(d.hand,delta);
-        this.twistForearm(this.drawHand,delta);
         cantApplied+=delta;
       }
       if(cantApplied!==0){

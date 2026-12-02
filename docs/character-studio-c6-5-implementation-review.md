@@ -250,7 +250,14 @@ Owner review (Netlify preview at `a4b7a18`):
 Fixes:
 - **Floor:** the clearance solve also keeps held segments 2 cm above the floor (y = 0) in carried-bow and archer clips. If the wrist correction can't clear a carried bow (floor or body, 1 cm tolerance), the bow turns about the grip toward lying along the body's travel, only as far as needed (10 steps).
 - **Release:** the marker is now the moment the draw hand starts leaving the anchor (2.5 cm relative to the head). Until then the string stays drawn to the draw point and the arrow is on it. Recover is measured after the fastest movement, as for the other clips. Rebaked by CI; committed after review.
-- **Tilt as a body adjustment:** Traditional and Upright roll both forearms about their long axes (the bow arm points along the arrow), up to 50°, so the bow hand carries the bow and keeps its grip, and the draw fingers stay on the string; the head leans a third of the tilt about the arrow line to stay over it. The arrow still runs from the draw point through the arrow rest.
+- **Tilt as a body adjustment:** Traditional and Upright roll the bow forearm about its long axis (the bow arm points along the arrow), up to 50°, so the bow hand carries the bow and keeps its grip; the head leans a third of the tilt about the arrow line to stay over it. The arrow still runs from the draw point through the arrow rest.
+
+Batch 13 results (`af678e2`, run 46829685205, Verify passed):
+- Slide · start, roll and death: the bow stays above the floor, turned toward the travel. At the end of Slide · start the string still crossed the torso.
+- Traditional: the bow canted 35° in the bow hand with the grip held, but the string went straight. Rolling the draw forearm too had moved the draw fingers off the arrow line, so they no longer counted as on the string.
+- Rebake (run 46829685223): only the manifest changed. Bow · release now releases at 0.042 (0.03 s in): Kevin's release clip begins a frame before the string leaves; the long full-draw hold is the end of Bow · draw. Recover stays at 1.
+
+Batch 13b: the draw forearm no longer rolls (the draw hand stays at the anchor); the carried-bow turn also tries the string on each side of the limbs; review metrics report the bow's own solve (floor and body); the rebaked manifest is committed.
 
 ## Keep/drop review
 
