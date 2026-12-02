@@ -1225,10 +1225,14 @@ export class StudioBowPreview {
     this.liveArrow.visible=arrow&&nockLocal!==null;
     if(nockLocal){
       this.liveArrow.position.copy(nockLocal);
+      // The arrow runs from the nock through the arrow rest beside the grip.
+      const rest=new THREE.Vector3(this.descriptor.arrowRest.lateralOffsetMeters,0,0);
+      const toRest=rest.sub(nockLocal);
+      this.liveArrow.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),toRest.clone().normalize());
       // A longer draw takes a longer arrow: stretch the shaft, move the head.
       const {shaft,head,baseLength}=this.liveArrow.userData as
         {shaft:THREE.Mesh;head:THREE.Mesh;baseLength:number};
-      const extra=Math.max(0,arrowLengthMeters-baseLength);
+      const extra=Math.max(0,Math.max(arrowLengthMeters,toRest.length()+.05)-baseLength);
       const length=shaft.userData.length as number;
       shaft.scale.set(1,(length+extra)/length,1);
       shaft.position.z=(shaft.userData.z as number)+extra/2;

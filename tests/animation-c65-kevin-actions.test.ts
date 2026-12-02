@@ -22,6 +22,7 @@ const REQUIRED:[RegExp,string[]][]=[
   [/^spell\.cast\./,["windup","release","recover"]],
   [/^bow\.release$/,["release","recover"]],
   [/^bow\.draw\.load$/,["windup"]],
+  [/^bow\.(un)?sheathe/,["swap"]],
 ];
 
 describe("C6.5 Kevin action clips",()=>{
@@ -29,12 +30,21 @@ describe("C6.5 Kevin action clips",()=>{
     expect(manifest.kind).toBe("c6.5-kevin-combat-actions");
     // Batch 12 adds the eight sheathe clips to the catalog; they are committed
     // after their CI bake is reviewed, so until then the manifest is a subset.
-    expect(expected).toHaveLength(15);
+    expect(expected).toHaveLength(11);
     expect(expected).toEqual(expect.arrayContaining(entries.map(e=>e.id)));
     for(const family of manifest.families){
       expect(catalog.packs.find(p=>p.id===family.pack)?.archiveSha256).toBe(family.archiveSha256);
       expect(hash(dir+family.profile)).toBe(family.profileSha256);
-      for(const entry of family.entries)expect(hash(dir+entry.id+".clip.json"),entry.id).toBe(entry.bakeSha256);
+      for(const entry of family.entries){
+        expect(hash(dir+entry.id+".clip.json"),entry.id).toBe(entry.bakeSha256);
+        // Archer clips carry Kevin's prop bones in a pinned sidecar.
+        const props=(entry as {props?:{propsSha256:string}}).props;
+        // (From the batch 12 bake on, which also records Kevin's bow rig.)
+        if(entry.id.startsWith("archer-")&&manifest.families.some(f=>"kevinBow" in f)){
+          expect(props,entry.id).toBeDefined();
+          expect(hash(dir+entry.id+".props.json"),entry.id).toBe(props!.propsSha256);
+        }
+      }
     }
   });
   it("are locked one-shot full-body clips with a reference-only hip path",()=>{

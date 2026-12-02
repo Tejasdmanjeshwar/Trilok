@@ -17,7 +17,8 @@ import {STUDIO_FOCUS,DEFAULT_INSPECTION,previewExpression,focusPosition,
   from "./StudioInspection";
 import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
-import {StudioLiveBow,studioBowCantStyle,type BowCantStyle} from "./StudioLiveBow";
+import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowCantStyle,
+  studioBowTiltStyle,type BowCantStyle,type BowTiltStyle} from "./StudioLiveBow";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
 import {getThrowingHandAssignment,getThrowingPrimaryHand,
@@ -34,7 +35,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioGroundingWeight} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight} from "./StudioAnimationLibrary";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
 import {StudioWeaponClearance} from "./StudioWeaponClearance";
@@ -76,6 +77,8 @@ export interface StudioViewport {
   setBowProfile(profile:BowProfile):void;
   /** Bow cant in full-body clips: traditional (up to 35°) or target (10°). */
   setBowCantStyle(style:BowCantStyle):void;
+  /** Bow tilt in the archer clips: as animated (default), traditional, upright. */
+  setBowTiltStyle(style:BowTiltStyle):void;
   /** Center-grip round shield (default) or strapped forearm shield. */
   setShieldType(type:ShieldType):void;
   setExpression(expression:StudioExpression):Promise<boolean>;
@@ -295,6 +298,41 @@ export function createStudioViewport(
   const BOW_DRAWING_CLIPS=new Set(["archer-bow-shot-load","archer-bow-shot-release"]);
   /** Bow aimed and drawn by the clip's own hands during full-body clips. */
   let bowCantStyle:BowCantStyle=studioBowCantStyle();
+  let bowTiltStyle:BowTiltStyle=studioBowTiltStyle();
+  const KEVIN_BOW=new THREE.Matrix4().makeRotationFromQuaternion(KEVIN_BOW_TO_STUDIO_BOW);
+  /** Archer clips with Kevin's prop bones: the bow goes where they put it. */
+  function kevinBow(bow:StudioBowPreview):boolean{
+    const props=studioClipProps(animationId);
+    const state=animation?.state;
+    if(!props||!state||!active||!liveBow)return false;
+    const bones=active.human.spike.bones;
+    const holder=(id:string)=>{
+      const bone=bones.get(id);
+      if(!bone)throw new Error("Missing prop holder "+id);
+      return bone.matrixWorld.clone();
+    };
+    const t=state.timeSeconds,id=props.clipId;
+    const swap=/sheathe-back/.test(id);
+    // Shots: the bow is in the equipped bow hand; swaps: the hand that moves.
+    const bowKey=swap?props.propHand:bow.descriptor.hand==="left"?"L":"R";
+    const drawKey=bowKey==="L"?"R":"L";
+    const handTrack=bowKey==="L"?props.tracks.handL:props.tracks.handR;
+    const world=()=>propWorld(holder(bowKey==="L"?props.holders.handL:props.holders.handR),
+      samplePropRow(props.timesSeconds,handTrack,t)).multiply(KEVIN_BOW);
+    const draw=swap?()=>null:()=>new THREE.Vector3().setFromMatrixPosition(
+      propWorld(holder(drawKey==="L"?props.holders.handL:props.holders.handR),
+        samplePropRow(props.timesSeconds,drawKey==="L"?props.tracks.handL:props.tracks.handR,t)));
+    const events=studioClipEvents(id);
+    const at=(kind:string)=>{const e=events.find(x=>x.kind===kind);return e?e.at*state.durationSeconds:undefined;};
+    const swapAt=at("swap"),releaseAt=at("release");
+    const onBack=swap&&swapAt!==undefined&&(/^archer-unsheathe/.test(id)?t<swapAt:t>=swapAt);
+    const back=()=>propWorld(holder(props.holders.chest),
+      samplePropRow(props.timesSeconds,bowKey==="L"?props.tracks.chestL:props.tracks.chestR,swapAt??0))
+      .multiply(KEVIN_BOW);
+    liveBow.kevin({world:onBack?back:world,draw,tilt:bowTiltStyle,
+      released:releaseAt!==undefined&&t>=releaseAt,onBack});
+    return true;
+  }
   let liveBow:StudioLiveBow|undefined;
   let liveBowFor:object|undefined;
   function fullBodyBow():void{
@@ -303,6 +341,7 @@ export function createStudioViewport(
       liveBow=new StudioLiveBow(active,sword,posePreview.animationFrames);
       liveBowFor=sword;
     }
+    if(kevinBow(sword))return;
     // Only the archery clips draw the string; anything else carries the bow.
     if(!BOW_DRAWING_CLIPS.has(animationId??"")){liveBow.carry();return;}
     const release=studioClipEvents(animationId??"").find(e=>e.kind==="release");
@@ -1083,6 +1122,11 @@ export function createStudioViewport(
     shieldType=type;
     if(isSwordShieldEquipment(equipment))refreshSword();
   }
+  function setBowTiltStyle(style:BowTiltStyle):void{
+    if(style!=="animated"&&style!=="traditional"&&style!=="upright")throw new Error("Unknown bow tilt");
+    bowTiltStyle=style;liveBow?.reset();
+    if(animation&&fullBodyAnimation)seekAnimation(animation.state.timeSeconds);
+  }
   function setBowCantStyle(style:BowCantStyle):void{
     if(style!=="traditional"&&style!=="target")throw new Error("Unknown bow cant style");
     bowCantStyle=style;liveBow?.reset();
@@ -1860,5 +1904,5 @@ export function createStudioViewport(
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
     setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,
-    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setExpression,setInspection,resetView,dispose};
+    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setBowTiltStyle,setExpression,setInspection,resetView,dispose};
 }

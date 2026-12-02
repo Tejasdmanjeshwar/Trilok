@@ -273,10 +273,11 @@ host.innerHTML=String.raw`
               <option value="recurve">Recurve bow</option>
               <option value="simple">Traditional bow</option>
             </select>
-            <label class="studio-field-label" for="studio-bow-cant">Bow tilt in actions</label>
-            <select id="studio-bow-cant" aria-label="Bow tilt during action animations">
-              <option value="traditional">Traditional · tilts up to 35°</option>
-              <option value="target">Target · nearly upright</option>
+            <label class="studio-field-label" for="studio-bow-tilt">Bow tilt in actions</label>
+            <select id="studio-bow-tilt" aria-label="Bow tilt during archery animations">
+              <option value="animated">As animated</option>
+              <option value="traditional">Traditional · tilted 35°</option>
+              <option value="upright">Upright</option>
             </select>
             <label class="studio-field-label" for="studio-archery-state">Archery position</label>
             <select id="studio-archery-state" aria-label="Archery position">
@@ -634,10 +635,12 @@ bowProfile.addEventListener("change",()=>{
   if(Object.hasOwn(BOW_PROFILES,bowProfile.value))
     viewport.setBowProfile(bowProfile.value as BowProfile);
 });
-const bowCant=element<HTMLSelectElement>("#studio-bow-cant");
-if(new URLSearchParams(location.search).get("bow-cant")==="target")bowCant.value="target";
-bowCant.addEventListener("change",()=>{
-  if(bowCant.value==="traditional"||bowCant.value==="target")viewport.setBowCantStyle(bowCant.value);
+const bowTilt=element<HTMLSelectElement>("#studio-bow-tilt");
+const initialTilt=new URLSearchParams(location.search).get("bow-tilt");
+if(initialTilt==="traditional"||initialTilt==="upright")bowTilt.value=initialTilt;
+bowTilt.addEventListener("change",()=>{
+  const v=bowTilt.value;
+  if(v==="animated"||v==="traditional"||v==="upright")viewport.setBowTiltStyle(v);
 });
 archeryState.addEventListener("change",()=>{
   if(Object.hasOwn(ARCHERY_STATES,archeryState.value))

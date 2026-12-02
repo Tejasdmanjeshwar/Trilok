@@ -64,6 +64,24 @@ const traversalBakes = import.meta.glob<{default:AnimationClipV1}>(
 const kevinActionBakes = import.meta.glob<{default:AnimationClipV1}>(
   "../../../../assets/animations/library/combat-actions/*.clip.json",{eager:true});
 type KevinActionManifest={families:{entries:{id:string;events:{kind:string;at:number}[]}[]}[]};
+/** Kevin's prop attachments for the archer clips (B-handProp.L/R relative to
+ * the target hand and chest; see bake-c64-kevin.mjs). */
+export interface StudioClipProps {
+  readonly clipId:string;
+  readonly timesSeconds:readonly number[];
+  readonly propHand:"L"|"R";
+  readonly holders:{readonly handL:string;readonly handR:string;readonly chest:string};
+  /** Rows of [x,y,z,qx,qy,qz,qw] per key. */
+  readonly tracks:{readonly handL:readonly (readonly number[])[];readonly handR:readonly (readonly number[])[];
+    readonly chestL:readonly (readonly number[])[];readonly chestR:readonly (readonly number[])[]};
+}
+const kevinActionProps=new Map(Object.values(import.meta.glob<{default:StudioClipProps}>(
+  "../../../../assets/animations/library/combat-actions/*.props.json",{eager:true}))
+  .map(m=>[m.default.clipId,m.default]));
+/** Prop attachments for a clip (asset or product ID), if it has any. */
+export function studioClipProps(id:string|null):StudioClipProps|undefined {
+  return id?kevinActionProps.get(assetIdFor(id)):undefined;
+}
 const kevinActionManifest=Object.values(import.meta.glob<{default:KevinActionManifest}>(
   "../../../../assets/animations/library/combat-actions/manifest.json",{eager:true}))[0]?.default;
 const catalogOrder=(id:string):number=>ANIMATION_CATALOG.findIndex(e=>e.assetId===id);
@@ -84,10 +102,12 @@ function fullBodyClip(clip:AnimationClipV1):AnimationClipV1 {
 /** Presentation timing markers (`at` is 0..1 of the clip). Hints for the
  * Studio timeline and effects only; they never decide hits or blocks. */
 export type StudioClipEventKind="windup"|"strike"|"release"|"recover"|
-  "guard-on"|"guard-off"|"takeoff"|"land"|"impact";
+  "guard-on"|"guard-off"|"takeoff"|"land"|"impact"|
+  /** A carried prop changes holder (bow between hand and back). */
+  "swap";
 export interface StudioClipEvent {readonly kind:StudioClipEventKind;readonly at:number}
 const EVENT_KINDS=new Set<string>(["windup","strike","release","recover",
-  "guard-on","guard-off","takeoff","land","impact"]);
+  "guard-on","guard-off","takeoff","land","impact","swap"]);
 const clipEvents=new Map<string,readonly StudioClipEvent[]>(
   [...actionManifest.entries,...traversalManifest.entries,
     ...(kevinActionManifest?.families.flatMap(f=>f.entries)??[])].map(entry=>{

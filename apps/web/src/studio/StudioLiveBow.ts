@@ -181,6 +181,56 @@ export class StudioLiveBow {
     this.bow.setLive(this.bow.handFittedWorld(),null,false);
     this.last={drawn:false,drawMeters:0,fingersMeters:0,fingersAngleDegrees:0,cantDegrees:0,released:false};
   }
+  /**
+   * Kevin's archer clips: the bow where Kevin's animation puts it. `world`
+   * recomputes the bow frame from the current bones (the wrist correction
+   * re-poses them); `draw` the draw point, null when the clip doesn't draw.
+   * Tilt: as animated, or rolled about the arrow line to Traditional
+   * (35° toward the draw side) or Upright. The string follows the draw
+   * point once it is behind the grip and close to the arrow line; the arrow
+   * runs from the nock through the arrow rest, so bow, arrow and hand agree.
+   */
+  kevin(o:{world:()=>THREE.Matrix4;draw:()=>THREE.Vector3|null;tilt:BowTiltStyle;
+    released:boolean;onBack:boolean}):void{
+    if(o.onBack){
+      this.bow.setLive(o.world(),null,false);
+      this.last={drawn:false,drawMeters:0,fingersMeters:0,fingersAngleDegrees:0,cantDegrees:0,released:o.released};
+      return;
+    }
+    const d=this.bow.descriptor;
+    const sign=d.hand==="left"?1:-1;
+    const tilted=():THREE.Matrix4=>{
+      const world=o.world();
+      if(o.tilt==="animated"||!o.draw())return world;
+      const target=o.tilt==="traditional"?sign*TRADITIONAL_CANT_RADIANS:0;
+      return rollBow(world,target-bowRoll(world));
+    };
+    const nockOf=(world:THREE.Matrix4):THREE.Vector3|null=>{
+      const point=o.released?null:o.draw();
+      if(!point)return null;
+      const local=point.clone().applyMatrix4(world.clone().invert());
+      const lateral=Math.hypot(local.x-d.arrowRest.lateralOffsetMeters,local.y);
+      return local.z< -d.stringRestMeters*.3&&lateral<.15?local:null;
+    };
+    const segments=():ClearanceSegment[]=>{
+      const world=tilted();
+      const at=(v:THREE.Vector3)=>v.clone().applyMatrix4(world);
+      const grip=at(new THREE.Vector3());
+      const [upper,lower]=this.bow.stringTipsLocal.map(at);
+      const nock=at(nockOf(world)??this.bow.braceNockLocal);
+      const ignore=["head","neck","forearm-"+this.drawHand,"upper-arm-"+this.drawHand];
+      return [{p:grip,q:upper!,radius:d.handleRadiusMeters},{p:grip,q:lower!,radius:d.handleRadiusMeters},
+        {p:upper!,q:nock,radius:.002,ignore},{p:lower!,q:nock,radius:.002,ignore}];
+    };
+    this.clearance.apply(segments);
+    const world=tilted();
+    const nock=nockOf(world);
+    this.bow.setLive(world,nock,nock!==null);
+    const draw=o.draw();
+    this.last={drawn:nock!==null,drawMeters:nock?-nock.z-d.stringRestMeters:0,
+      fingersMeters:draw?draw.distanceTo(new THREE.Vector3().setFromMatrixPosition(world)):0,
+      fingersAngleDegrees:0,cantDegrees:THREE.MathUtils.radToDeg(bowRoll(world)),released:o.released};
+  }
   /** Call after the clip pose is applied. `released` braces the string and
    * hides the arrow (from the clip's release marker on). */
   apply(style:BowCantStyle,released:boolean):void{
@@ -209,4 +259,59 @@ export class StudioLiveBow {
       cantDegrees:THREE.MathUtils.radToDeg(this.cant),released};
   }
   dispose():void{this.bow.clearLive();}
+}
+
+/**
+ * Kevin's own bow placement. The archer clips animate a prop bone on each
+ * hand: `B-handProp.L` carries the bow's grip root, `B-handProp.R` the draw
+ * point. Kevin's bow rig has its limbs along its X axis and its nock 0.33 m
+ * along -Y; the bake shows the draw point sits on the +Y side, so the arrow
+ * travels along -Y and the string faces +Y. In our bow frame (+Y upper limb,
+ * +Z arrow travel) that is X = Kevin Z, Y = Kevin -X (tip 01 up), Z = Kevin -Y.
+ */
+export const KEVIN_BOW_TO_STUDIO_BOW=new THREE.Quaternion().setFromRotationMatrix(
+  new THREE.Matrix4().makeBasis(new THREE.Vector3(0,0,1),new THREE.Vector3(-1,0,0),
+    new THREE.Vector3(0,-1,0)));
+export type BowTiltStyle="animated"|"traditional"|"upright";
+/** `?bow-tilt=traditional|upright` overrides the default (as animated) for A/B. */
+export function studioBowTiltStyle(search=typeof location==="undefined"?"":location.search):BowTiltStyle {
+  const v=new URLSearchParams(search).get("bow-tilt");
+  return v==="traditional"||v==="upright"?v:"animated";
+}
+/** Traditional cant (like an instinctive longbow shot): top limb rolled
+ * toward the draw side about the arrow line. */
+export const TRADITIONAL_CANT_RADIANS=THREE.MathUtils.degToRad(35);
+
+/** One prop row, interpolated: position lerp, rotation slerp. */
+export function samplePropRow(times:readonly number[],rows:readonly (readonly number[])[],
+  seconds:number):{position:THREE.Vector3;rotation:THREE.Quaternion}{
+  const last=times.length-1;
+  let i=0;
+  while(i<last-1&&times[i+1]!<=seconds)i++;
+  const a=rows[i]!,b=rows[Math.min(i+1,last)]!;
+  const span=(times[Math.min(i+1,last)]!-times[i]!)||1;
+  const x=THREE.MathUtils.clamp((seconds-times[i]!)/span,0,1);
+  const position=new THREE.Vector3(a[0]!,a[1]!,a[2]!).lerp(new THREE.Vector3(b[0]!,b[1]!,b[2]!),x);
+  const rotation=new THREE.Quaternion(a[3]!,a[4]!,a[5]!,a[6]!)
+    .slerp(new THREE.Quaternion(b[3]!,b[4]!,b[5]!,b[6]!),x);
+  return {position,rotation};
+}
+/** A prop's world frame from its holder joint's world frame. */
+export function propWorld(holder:THREE.Matrix4,row:{position:THREE.Vector3;rotation:THREE.Quaternion}):THREE.Matrix4{
+  const p=new THREE.Vector3(),q=new THREE.Quaternion(),s=new THREE.Vector3();
+  holder.decompose(p,q,s);
+  return new THREE.Matrix4().compose(p.clone().add(row.position.clone().applyQuaternion(q)),
+    q.clone().multiply(row.rotation),new THREE.Vector3(1,1,1));
+}
+/** Roll a bow frame about its own arrow axis (+Z) through the grip. */
+export function rollBow(world:THREE.Matrix4,radians:number):THREE.Matrix4{
+  return world.clone().multiply(new THREE.Matrix4().makeRotationZ(radians));
+}
+/** Current roll of a bow frame from upright (world up projected about +Z). */
+export function bowRoll(world:THREE.Matrix4):number{
+  const z=new THREE.Vector3().setFromMatrixColumn(world,2).normalize();
+  const y=new THREE.Vector3().setFromMatrixColumn(world,1).normalize();
+  const up=project(UP,z);
+  if(up.lengthSq()<1e-6)return 0;
+  return signedAngle(up.normalize(),project(y,z).normalize(),z);
 }
