@@ -404,8 +404,8 @@ export function createStudioViewport(
    * quiver is one arrow short and the arrow rides in the draw fingers, held
    * as the clip's hand holds it (a fixed direction in the draw wrist's
    * frame), turning onto the arrow line over the last NOCK_ALIGN_SECONDS
-   * before the nock. From the nock the string follows the fingers and the
-   * bow's own arrow takes over once it is drawn. Hidden otherwise. */
+   * before the nock. From the nock the bow's own arrow is on the string at
+   * the fingers. Hidden otherwise. */
   const NOCK_ALIGN_SECONDS=.12;
   let handArrow:{nock:THREE.Vector3;tip:THREE.Vector3}|null=null;
   function quiverArrow():void{
@@ -432,25 +432,50 @@ export function createStudioViewport(
     const at=(kind:string)=>{const e=events.find(x=>x.kind===kind);return e?e.at*state.durationSeconds:undefined;};
     const grab=at("grab"),nock=at("nock"),t=state.timeSeconds;
     if(grab===undefined||nock===undefined)return false;
-    if(t<nock)live.carry(STUDIO_FLOOR_Y);
-    else live.apply(bowCantStyle,false);
-    const drawn=t>=nock&&!!live.last?.drawn;
-    if(t>=grab&&!drawn){
-      const drawHand=bow.descriptor.hand==="left"?"right":"left";
+    // Until the arrow nears the string the bow is carried as fitted to the
+    // hand. Then it turns, over NOCK_ALIGN_SECONDS, to point its arrow line
+    // at the draw fingers (keeping the hand's roll), and from the nock the
+    // string is on the fingers: the arrow is nocked for the rest of the
+    // clip, whatever the bow arm is doing. The tilt options apply as in
+    // Bow · draw.
+    const drawHand=bow.descriptor.hand==="left"?"right":"left";
+    const fingers=()=>drawingFingerContactWorld(model,drawHand);
+    const turning=smooth((t-(nock-NOCK_ALIGN_SECONDS))/NOCK_ALIGN_SECONDS);
+    if(turning<=0)live.carry(STUDIO_FLOOR_Y);
+    else live.kevin({world:()=>blendFrames(bow.handFittedWorld(),
+        aimedAtFingers(bow.handFittedWorld(),fingers(),bow.arrowRestLocal),turning),
+      draw:()=>t>=nock?fingers():null,tilt:bowTiltStyle,released:false,onBack:false,floorY:STUDIO_FLOOR_Y});
+    if(t>=grab&&t<nock){
       const {graph,bones}=model.human.spike;
       const wristId=graph.joints.find(j=>j.role==="wrist_"+drawHand&&j.id.includes("arm["+drawHand+",0]"))?.id;
       const wrist=wristId?bones.get(wristId):undefined;
       if(wrist){
-        const fingers=drawingFingerContactWorld(model,drawHand);
+        const nockAt=fingers();
         const held=new THREE.Vector3(...local).applyQuaternion(wrist.getWorldQuaternion(new THREE.Quaternion())).normalize();
         const rest=bow.arrowRestLocal.clone().applyMatrix4(bow.handFittedWorld());
-        const line=rest.sub(fingers).normalize();
-        const w=smooth((t-(nock-NOCK_ALIGN_SECONDS))/NOCK_ALIGN_SECONDS);
-        const tip=held.lerp(line,w).normalize();
-        handArrow={nock:fingers,tip};
+        const tip=held.lerp(rest.sub(nockAt).normalize(),turning).normalize();
+        handArrow={nock:nockAt,tip};
       }
     }
     return true;
+  }
+  /** The bow frame carried by the hand, turned so its arrow line (through
+   * the rest) runs from the draw fingers, keeping the hand's roll. */
+  function aimedAtFingers(fitted:THREE.Matrix4,fingers:THREE.Vector3,restLocal:THREE.Vector3):THREE.Matrix4{
+    const origin=new THREE.Vector3(),hand=new THREE.Quaternion(),scale=new THREE.Vector3();
+    fitted.decompose(origin,hand,scale);
+    const handY=new THREE.Vector3(0,1,0).applyQuaternion(hand);
+    const toBow=origin.clone().sub(fingers);
+    if(toBow.lengthSq()<1e-6)return fitted;
+    let z=toBow.clone().normalize(),x=new THREE.Vector3(),y=new THREE.Vector3();
+    for(let i=0;i<5;i++){
+      y.copy(handY).addScaledVector(z,-handY.dot(z));
+      if(y.lengthSq()<1e-6)y.set(0,1,0).addScaledVector(z,-z.y);
+      y.normalize();x.copy(y).cross(z).normalize();y.copy(z).cross(x).normalize();
+      z=toBow.clone().addScaledVector(x,restLocal.x).addScaledVector(y,restLocal.y).normalize();
+    }
+    y.copy(handY).addScaledVector(z,-handY.dot(z)).normalize();x.copy(y).cross(z).normalize();y.copy(z).cross(x).normalize();
+    return new THREE.Matrix4().makeBasis(x,y,z).setPosition(origin);
   }
   function resetLiveSolves():void{weaponClearance?.reset();liveBow?.reset();}
   let throwingProp:StudioThrowHoldPreview|undefined;
