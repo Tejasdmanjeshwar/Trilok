@@ -553,11 +553,25 @@ try {
             holders,propHand,
             layout:"[x,y,z,qx,qy,qz,qw]: prop relative to the holder joint's world frame; position in source metres",
             tracks:track};
-          propEvidence={propHand,
+          // Axis evidence in the bow prop's own frame (B-handProp.L): which
+          // way the arrow points (bow hand minus draw point), the forearm and
+          // world up, at the first, middle and last key.
+          const axes=[0,Math.floor(times.length/2),times.length-1].map(ti=>{
+            const src=sourceTransformSamples[ti];
+            const q=new THREE.Quaternion(...src.get("B-handProp.L").rotation).invert();
+            const v=(a,b)=>new THREE.Vector3(...a).sub(new THREE.Vector3(...b)).normalize().applyQuaternion(q)
+              .toArray().map(n=>Math.round(n*1000)/1000);
+            return {at:Math.round(times[ti]/times[times.length-1]*1000)/1000,
+              aim:v(src.get("B-handProp.L").position,src.get("B-handProp.R").position),
+              forearm:v(src.get("B-hand.L").position,src.get("B-forearm.L").position),
+              up:new THREE.Vector3(0,1,0).applyQuaternion(q).toArray().map(n=>Math.round(n*1000)/1000)};
+          });
+          propEvidence={propHand,bowPropAxes:axes,
             minDrawToNockMeters:round6(Math.min(...nockGap)),
             endDrawToNockMeters:round6(nockGap[nockGap.length-1]),
             startDrawToNockMeters:round6(nockGap[0])};
           console.log("::notice title=Kevin props::"+input.info.id+" "+JSON.stringify(propEvidence));
+          console.log("::notice title=Kevin bow axes::"+input.info.id+" "+JSON.stringify(axes));
         }
         // The selected combat/hold FBXs keep B-root fixed but animate B-hips
         // by centimeters. Those are authored pelvis pose shifts, not gameplay
