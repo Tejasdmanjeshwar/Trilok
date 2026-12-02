@@ -111,23 +111,30 @@ function actionMarkers(id,times,frames){
   let peak=0;
   for(let i=1;i<speed.length;i++)if(speed[i]>speed[peak])peak=i;
   if(!(speed[peak]>0))throw Error("Source hands never move in "+id);
+  // Recover: after the fastest movement has passed and the hands settle.
+  const fastest=peak;
   if(id==="archer-bow-shot-release"){
-    const gap=t=>{const [l,r]=handsAt(t);return Math.hypot(...l.map((v,k)=>v-r[k]));};
-    const separating=ts.map(t=>{
-      const t0=Math.max(0,t-WINDOW/2),t1=Math.min(duration,t+WINDOW/2);
-      return (gap(t1)-gap(t0))/(t1-t0);
-    });
-    let release=0;
-    for(let i=1;i<separating.length;i++)if(separating[i]>separating[release])release=i;
-    if(!(separating[release]>0))throw Error("Bow release hands never separate in "+id);
-    peak=release;
+    // The clip starts at full draw with the draw hand at the anchor; the
+    // string leaves when that hand starts moving away from the head
+    // (2.5 cm), not at the fastest separation, which a window clamped at
+    // the clip start put at frame 0.
+    const anchorAt=i=>{
+      const hand=frames[i].get("B-hand.R")?.position,head=frames[i].get("B-head")?.position;
+      if(!hand||!head)throw Error("Missing draw hand or head for release in "+id);
+      return hand.map((v,k)=>v-head[k]);
+    };
+    const start=anchorAt(0);
+    const leave=frames.findIndex((_,i)=>Math.hypot(...anchorAt(i).map((v,k)=>v-start[k]))>.025);
+    if(leave<0)throw Error("Bow release draw hand never leaves the anchor in "+id);
+    const t=times[leave];
+    peak=ts.reduce((best,v,i)=>Math.abs(v-t)<Math.abs(ts[best]-t)?i:best,0);
   }
   const at=t=>Math.round(t/duration*1000)/1000;
   const windup=speed.findIndex(v=>v>=.1*speed[peak]);
   let recover=-1;
-  for(let i=peak+1;i<speed.length&&recover<0;i++){
+  for(let i=Math.max(peak,fastest)+1;i<speed.length&&recover<0;i++){
     let still=true;
-    for(let j=i;j<speed.length&&ts[j]<=ts[i]+HOLD;j++)if(speed[j]>=.15*speed[peak]){still=false;break;}
+    for(let j=i;j<speed.length&&ts[j]<=ts[i]+HOLD;j++)if(speed[j]>=.15*speed[fastest]){still=false;break;}
     if(still)recover=i;
   }
   const moments={windup:at(ts[windup]),strike:at(ts[peak]),release:at(ts[peak]),

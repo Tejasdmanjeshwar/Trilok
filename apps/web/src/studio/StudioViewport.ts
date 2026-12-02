@@ -296,6 +296,8 @@ export function createStudioViewport(
     weaponClearance.apply(()=>blade.bladeWorld());
   }
   const BOW_DRAWING_CLIPS=new Set(["archer-bow-shot-load","archer-bow-shot-release"]);
+  /** Feet stand at y = 0; a held bow stays above it. */
+  const STUDIO_FLOOR_Y=0;
   /** Bow aimed and drawn by the clip's own hands during full-body clips. */
   let bowCantStyle:BowCantStyle=studioBowCantStyle();
   let bowTiltStyle:BowTiltStyle=studioBowTiltStyle();
@@ -330,7 +332,7 @@ export function createStudioViewport(
       samplePropRow(props.timesSeconds,bowKey==="L"?props.tracks.chestL:props.tracks.chestR,swapAt??0))
       .multiply(KEVIN_BOW);
     liveBow.kevin({world:onBack?back:world,draw,tilt:bowTiltStyle,
-      released:releaseAt!==undefined&&t>=releaseAt,onBack});
+      released:releaseAt!==undefined&&t>=releaseAt,onBack,floorY:STUDIO_FLOOR_Y});
     return true;
   }
   let liveBow:StudioLiveBow|undefined;
@@ -343,7 +345,7 @@ export function createStudioViewport(
     }
     if(kevinBow(sword))return;
     // Only the archery clips draw the string; anything else carries the bow.
-    if(!BOW_DRAWING_CLIPS.has(animationId??"")){liveBow.carry();return;}
+    if(!BOW_DRAWING_CLIPS.has(animationId??"")){liveBow.carry(STUDIO_FLOOR_Y);return;}
     const release=studioClipEvents(animationId??"").find(e=>e.kind==="release");
     const state=animation?.state;
     const released=!!release&&!!state&&state.timeSeconds>=release.at*state.durationSeconds;

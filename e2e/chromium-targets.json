@@ -1,11 +1,12 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 12c: the bow placed from Kevin's prop bones in Bow - draw and Bow - release (as animated and traditional tilt), and take from / put on back, default and tall bodies.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 13: a carried bow kept above the floor (slide, roll, death), Bow - release starting drawn, and the traditional tilt as a body adjustment, default and tall bodies.",
   "clips": [],
   "fullBodyClips": [
     "archer-bow-shot-load",
     "archer-bow-shot-release",
-    "archer-unsheathe-back-01-l",
-    "archer-sheathe-back-01-l"
+    "ual2-slide-start",
+    "ual1-roll",
+    "ual1-death01"
   ],
   "fullBodyEquipment": "bow-left",
   "morphologies": [
@@ -13,7 +14,8 @@
     "tall"
   ],
   "screenshotFractions": [
-    0.2,
+    0,
+    0.15,
     0.5,
     1
   ],

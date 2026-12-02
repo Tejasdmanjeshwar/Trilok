@@ -36,6 +36,12 @@ const ARROW_PAST_REST_METERS=.05;
 /** Longest believable draw, in bow limb lengths (about 1.3 m on the default
  * bow): beyond it the hands are apart, not drawing. */
 const MAX_DRAW_LIMB_LENGTHS=2;
+/** A carried bow may touch this much before it is turned toward the travel. */
+const CARRY_TOLERANCE_METERS=.01;
+/** Most the forearms roll to cant the bow (pronation/supination reserve). */
+const MAX_CANT_TWIST=THREE.MathUtils.degToRad(50);
+/** The head leans this share of the cant to stay over the arrow. */
+const HEAD_SHARE_OF_CANT=1/3;
 /** Largest cant change per frame (radians); a seek may snap. */
 const CANT_RATE=.12;
 const UP=new THREE.Vector3(0,1,0);
@@ -150,13 +156,28 @@ export class StudioLiveBow {
       {p:lower!,q:nock,radius:.002,ignore},
     ];
   }
-  private joint(role:string):THREE.Vector3{
+  private bone(role:string,side:"left"|"right"=this.bow.descriptor.hand):THREE.Bone{
     const {graph,bones}=this.model.human.spike;
-    const side=this.bow.descriptor.hand;
-    const id=graph.joints.find(j=>j.role===role+"_"+side&&j.id.includes("arm["+side+",0]"))?.id;
+    const id=graph.joints.find(j=>role==="head"?j.role==="head":
+      j.role===role+"_"+side&&j.id.includes("arm["+side+",0]"))?.id;
     const bone=id?bones.get(id):undefined;
-    if(!bone)throw new Error("Missing bow arm joint "+role);
-    return bone.getWorldPosition(new THREE.Vector3());
+    if(!bone)throw new Error("Missing bow joint "+role);
+    return bone;
+  }
+  private joint(role:string,side:"left"|"right"=this.bow.descriptor.hand):THREE.Vector3{
+    return this.bone(role,side).getWorldPosition(new THREE.Vector3());
+  }
+  /** Rotate a bone in world space about `axis` (its children follow). */
+  private turn(bone:THREE.Bone,axis:THREE.Vector3,radians:number):void{
+    const parent=bone.parent?bone.parent.getWorldQuaternion(new THREE.Quaternion()):new THREE.Quaternion();
+    const r=new THREE.Quaternion().setFromAxisAngle(axis,radians);
+    bone.quaternion.premultiply(parent.clone().invert().multiply(r).multiply(parent)).normalize();
+    bone.updateMatrixWorld(true);
+  }
+  /** Roll a forearm about its own long axis (pronation/supination). */
+  private twistForearm(side:"left"|"right",radians:number):void{
+    const axis=this.joint("wrist",side).sub(this.joint("elbow",side)).normalize();
+    this.turn(this.bone("elbow",side),axis,radians);
   }
   private aim(cant:number|null):BowAim{
     return aimBow(this.bow.handFittedWorld(),
@@ -167,18 +188,37 @@ export class StudioLiveBow {
    * bow stays as fitted to the hand, string braced, no arrow; only a small
    * wrist correction keeps the limbs off the body. Hands passing close to
    * the string never pull it. */
-  carry():void{
+  carry(floorY:number|null=null):void{
     const d=this.bow.descriptor;
-    const segments=():ClearanceSegment[]=>{
-      const world=this.bow.handFittedWorld();
+    const segmentsOf=(world:THREE.Matrix4):ClearanceSegment[]=>{
       const at=(v:THREE.Vector3)=>v.clone().applyMatrix4(world);
       const grip=at(new THREE.Vector3());
       const [upper,lower]=this.bow.stringTipsLocal.map(at);
       return [{p:grip,q:upper!,radius:d.handleRadiusMeters},{p:grip,q:lower!,radius:d.handleRadiusMeters},
         {p:upper!,q:lower!,radius:.002,ignore:["forearm-"+this.drawHand]}];
     };
-    this.clearance.apply(segments);
-    this.bow.setLive(this.bow.handFittedWorld(),null,false);
+    this.clearance.floorY=floorY;
+    this.clearance.apply(()=>segmentsOf(this.bow.handFittedWorld()));
+    let world=this.bow.handFittedWorld();
+    // Still into the floor or the body (a slide, a fall): turn the bow about
+    // the grip toward lying along the body's travel, only as far as needed.
+    if(this.clearance.worstPenetration(segmentsOf(world))>CARRY_TOLERANCE_METERS){
+      const origin=new THREE.Vector3(),rotation=new THREE.Quaternion(),scale=new THREE.Vector3();
+      world.decompose(origin,rotation,scale);
+      const limbs=new THREE.Vector3(0,1,0).applyQuaternion(rotation);
+      const travel=new THREE.Vector3(0,0,limbs.z<0?-1:1);
+      const full=new THREE.Quaternion().setFromUnitVectors(limbs,travel);
+      let best=world,bestPenetration=Infinity;
+      for(let i=1;i<=10;i++){
+        const q=new THREE.Quaternion().slerp(full,i/10).multiply(rotation);
+        const candidate=new THREE.Matrix4().compose(origin,q,new THREE.Vector3(1,1,1));
+        const penetration=this.clearance.worstPenetration(segmentsOf(candidate));
+        if(penetration<bestPenetration-1e-4){best=candidate;bestPenetration=penetration;}
+        if(penetration<=CARRY_TOLERANCE_METERS)break;
+      }
+      world=best;
+    }
+    this.bow.setLive(world,null,false);
     this.last={drawn:false,drawMeters:0,fingersMeters:0,fingersAngleDegrees:0,cantDegrees:0,released:false};
   }
   /**
@@ -191,7 +231,8 @@ export class StudioLiveBow {
    * runs from the nock through the arrow rest, so bow, arrow and hand agree.
    */
   kevin(o:{world:()=>THREE.Matrix4;draw:()=>THREE.Vector3|null;tilt:BowTiltStyle;
-    released:boolean;onBack:boolean}):void{
+    released:boolean;onBack:boolean;floorY?:number|null}):void{
+    this.clearance.floorY=o.floorY??null;
     if(o.onBack){
       this.bow.setLive(o.world(),null,false);
       this.last={drawn:false,drawMeters:0,fingersMeters:0,fingersAngleDegrees:0,cantDegrees:0,released:o.released};
@@ -199,12 +240,27 @@ export class StudioLiveBow {
     }
     const d=this.bow.descriptor;
     const sign=d.hand==="left"?1:-1;
-    const tilted=():THREE.Matrix4=>{
-      const world=o.world();
-      if(o.tilt==="animated"||!o.draw())return world;
+    // Tilt is a body adjustment, as an archer cants: both forearms roll
+    // about their long axes (the bow arm points along the arrow), so the
+    // hand carries the bow and the draw fingers stay on the string; the
+    // head leans a third of the way to stay over the arrow.
+    let cantApplied=0;
+    if(o.tilt!=="animated"&&o.draw()){
       const target=o.tilt==="traditional"?sign*TRADITIONAL_CANT_RADIANS:0;
-      return rollBow(world,target-bowRoll(world));
-    };
+      for(let i=0;i<3;i++){
+        const delta=THREE.MathUtils.clamp(target-bowRoll(o.world()),
+          -MAX_CANT_TWIST-cantApplied,MAX_CANT_TWIST-cantApplied);
+        if(Math.abs(delta)<1e-3)break;
+        this.twistForearm(d.hand,delta);
+        this.twistForearm(this.drawHand,delta);
+        cantApplied+=delta;
+      }
+      if(cantApplied!==0){
+        const arrow=new THREE.Vector3().setFromMatrixColumn(o.world(),2).normalize();
+        this.turn(this.bone("head"),arrow,cantApplied*HEAD_SHARE_OF_CANT);
+      }
+    }
+    const tilted=():THREE.Matrix4=>o.world();
     const nockOf=(world:THREE.Matrix4):THREE.Vector3|null=>{
       const point=o.released?null:o.draw();
       if(!point)return null;

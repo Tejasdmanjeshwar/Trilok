@@ -189,9 +189,13 @@ export class StudioWeaponClearance {
     });
     this.shoulder.updateMatrixWorld(true);
   }
+  /** World height of the floor; segments are kept above it too (null: off). */
+  floorY:number|null=null;
   private penetrations(blade:SegmentSource):number[]{
     const segments=asSegments(blade());
-    return this.capsules.map(c=>{
+    const floor=this.floorY===null?[]:[Math.max(0,...segments.map(s=>
+      (s.radius??BLADE_RADIUS)+MARGIN-(Math.min(s.p.y,s.q.y)-this.floorY!)))];
+    return [...floor,...this.capsules.map(c=>{
       const a=c.a.local.clone().applyMatrix4(c.a.bone.matrixWorld);
       const b=c.b.local.clone().applyMatrix4(c.b.bone.matrixWorld);
       let worst=0;
@@ -200,7 +204,7 @@ export class StudioWeaponClearance {
         worst=Math.max(worst,(s.radius??BLADE_RADIUS)+c.radius+MARGIN-segmentDistance(s.p,s.q,a,b));
       }
       return worst;
-    });
+    })];
   }
   /** Worst overlap of these segments with the body, without posing anything. */
   worstPenetration(segments:readonly ClearanceSegment[]):number{

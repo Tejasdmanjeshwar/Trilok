@@ -240,6 +240,18 @@ Results (`a4b7a18`, run 46817369178; Verify passed):
 - Carried bow (12a run): no pull or arrow in jumps, roll or run; the bow still passes close in front of the chest in Jump · take-off and along the thigh in the roll.
 - Open: on the back the bow sits where the hand grabs it, so it sticks up above the shoulder instead of lying across the back; after Take from back the bow is held horizontally at the hip, as Kevin's prop has it.
 
+## Batch 13 — bow above the floor, release starts drawn, tilt moves the body (2026-12-02)
+
+Owner review (Netlify preview at `a4b7a18`):
+1. In Slide · start the carried bow went deep into the floor. Cause: the body-aware check covered only the body capsules, not the floor.
+2. Bow · release began with the string already straight. Cause: the release marker came from the fastest hand separation over a 0.1 s window; clamped at the clip start, that window put the release at frame 0, though the clip starts at full draw with the draw hand at the anchor.
+3. Traditional tilt rolled only the bow: the hands, head and grip stayed as animated, so the fist no longer held the rolled grip and the arrow didn't line up.
+
+Fixes:
+- **Floor:** the clearance solve also keeps held segments 2 cm above the floor (y = 0) in carried-bow and archer clips. If the wrist correction can't clear a carried bow (floor or body, 1 cm tolerance), the bow turns about the grip toward lying along the body's travel, only as far as needed (10 steps).
+- **Release:** the marker is now the moment the draw hand starts leaving the anchor (2.5 cm relative to the head). Until then the string stays drawn to the draw point and the arrow is on it. Recover is measured after the fastest movement, as for the other clips. Rebaked by CI; committed after review.
+- **Tilt as a body adjustment:** Traditional and Upright roll both forearms about their long axes (the bow arm points along the arrow), up to 50°, so the bow hand carries the bow and keeps its grip, and the draw fingers stay on the string; the head leans a third of the tilt about the arrow line to stay over it. The arrow still runs from the draw point through the arrow rest.
+
 ## Keep/drop review
 
 Owner verdicts after the targeted images, the Netlify preview or the local dev server (default and tall bodies). Dropped clips leave the catalog and chips; their source entries stay for traceability.
