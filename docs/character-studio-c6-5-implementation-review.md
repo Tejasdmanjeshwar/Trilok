@@ -269,6 +269,26 @@ Fixes:
 - **Tilt about the arrow line:** the bow rolls about the line from the grip to the draw fingers (the bow's own arrow axis when the fingers aren't behind it, and after the release), so the fingers keep the same place on the string at any tilt. The hand carries it: the forearm rolls by the part of that roll about its own axis (swing-twist split, up to 50°), the wrist adds the rest (up to 35°). Head lean unchanged.
 - **After the shot:** once released, if the bow still touches the body or floor after the wrist correction, it turns about the grip toward the travel, as a carried bow does. The turn now eases in and out (15% of the full turn per frame; a seek snaps), for carried bows too.
 
+Batch 14 results (`f3b8aca`, run 46839320004, Verify passed): Traditional keeps the string and arrow on the fingers from 0.05 s to the end of Bow · draw at 35° (only frame 0 is braced, with the draw hand still in front of the bow). At the end of Bow · release the bow lies in front of the thighs with no contact, in both Straight and Traditional. Merged to main as `41c912c` (PR #150, batches 9–14).
+
+## Handover — open items (2026-12-02)
+
+State: main at `41c912c` with batches 1–14; `feat/c6-5` recreated from main, nothing on it yet. The next session starts here.
+
+Bow:
+1. **Bow on the back** sticks up above the shoulder: it sits where the hand grabs it (Kevin's chest prop track at the swap marker) instead of lying across the back.
+2. **After Bow · take from back** the bow is held horizontally at the hip, as Kevin's prop has it.
+3. **Limbs don't bend with the draw**: the string makes a V on rigid limbs, very long on the tall body (1.17 m draw).
+4. **Slide · start, end:** the string still seems to cross the torso. Before the turn, the clearance solve measures up to 0.63 m into the body at 36%. After the wrist correction it is 1–3 cm at the end of the clip.
+5. **Carried bow** passes close to the chest at the Jump take-off and to the thigh in the roll.
+6. **Easing after the release:** batch 14 turns the lowered bow clear, easing at 15% per frame. Check in playback (the Chromium images are paused seeks, which snap) that it eases in and doesn't pop.
+
+Owner decisions:
+7. **Hip-path bound:** confirm 1.0 m, or 1.15 × hip height when larger (batch 9).
+8. **Keep/drop review** of the catalog rows below (all still pending).
+
+Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 14: Bow · draw/release and Slide · start at fine steps, two variants). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
+
 ## Keep/drop review
 
 Owner verdicts after the targeted images, the Netlify preview or the local dev server (default and tall bodies). Dropped clips leave the catalog and chips; their source entries stay for traceability.
