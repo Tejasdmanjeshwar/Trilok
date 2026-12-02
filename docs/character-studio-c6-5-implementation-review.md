@@ -218,6 +218,30 @@ Archery form applied (from coaching references): the bow-hand pivot is the base 
 - Targeted Chromium (run 46750039328, passed, no page errors): the bow now stands square to the bow arm and points along it in both tilt styles; when the bow is lowered at the end of Bow · release it follows the forearm with a braced string. But at full draw the string stayed braced: the static archery bow uses a short reference draw (string rest 0.07 m + 0.28 m), and the clip draws to the chin, about twice as far, so the fingers counted as off the string. A first fix let the string come back until the arrow tip was 5 cm past the rest; the next run still showed a braced string, so the hands are further apart than that. Now the string follows the fingers wherever the clip draws them (up to two limb lengths, beyond which the hands count as apart), and the live arrow is lengthened to stay 5 cm past the rest, since an archer's arrows match their draw length. The limbs stay rigid, as in the static poses. The review metrics now record, per frame, whether the bow is drawn, the draw, the grip-to-fingers distance and angle, and the cant.
 - Kevin rebake (run 46750039395): clips byte-identical; only the manifest changed. Bow release is now at 0 (the clip starts at the moment of release; the string leaves at once) with recover at 1. Committed.
 
+## Batch 12 — Kevin's own bow animation, take from / put on back, carried bow (2026-12-02)
+
+Owner review (Netlify preview, with Kevin's archer pack images and the "Become the Arrow" cover): bow, arrow and hand must line up as in Kevin's animation, adjusted only for body size; the tilt meant is a cant like the cover's; the string snapped back and an arrow appeared mid Jump · take-off; sheathe/unsheathe were missing.
+
+Audit:
+- Every Kevin clip animates two prop bones, `B-handProp.L` (bow) and `B-handProp.R` (draw point). The retarget maps only the 49 body joints, so batch 11 had fitted the bow to the hands instead.
+- The free archer pack has `SheatheBack01/02` and `UnsheatheBack01/02` (`_L`/`_R` = the hand that moves). Variant 01 reaches over the shoulder; variant 02 reaches to the lower back/hip (a quiver or belt item), so only 01 is used. No take-arrow-from-quiver clip in the free pack.
+- Jump bug: batch 11 pulled the string in any full-body clip whenever the draw hand came within 60° of the bow forearm.
+
+Changes (12a–12e):
+- **Baker:** for the archer C6.5 clips, `B-handProp.L/R` are re-expressed relative to the target hand and chest after this rig's FK and written to `<id>.props.json` (pinned in the manifest). The retarget keeps world-orientation deltas, so target hand × relative rotation reproduces Kevin's prop rotation on any body; offsets are source metres. The manifest also records Kevin's bow rig and the prop-frame axis evidence. Sheathe clips get a `swap` marker (prop furthest behind the body): take from back 0.409, put on back 0.591 (left) / 0.545 (right).
+- **Axis mapping, from evidence:** at full draw, in the bow prop's frame the arrow direction (bow hand minus draw point) is +X (1, 0.014, 0.016) and world up is +Y (−0.012, 1, 0). Our bow frame is Y = prop +Y, Z = prop +X, X = prop −Z. (12b first mapped from Kevin's bow-model axes; the 12c images showed the limbs along the arm, so the bow root is not attached unrotated in Kevin's prefab.)
+- **Studio:** in Bow · draw, Bow · release and the back clips, the bow grip follows `B-handProp.L`. The string goes to `B-handProp.R` once it is behind the grip and within 15 cm of the arrow line, until the release marker; the arrow runs from that nock through the arrow rest, lengthened to match the draw. "Bow tilt in actions": As animated (default), Traditional (rolled 35° toward the draw side about the arrow line) or Upright; `?bow-tilt=` for A/B. The wrist correction keeps limbs and string off the body.
+- **Take from back / Put on back** (`bow.unsheathe`, `bow.sheathe`, `.right-hand`): before (or after) the swap marker the bow rides on the chest at the pose Kevin's prop has at the swap.
+- **Other full-body clips:** the bow is carried as fitted to the hand, string braced, no arrow; only the archery clips pull the string.
+
+Results (`a4b7a18`, run 46817369178; Verify passed):
+- Bow · draw: bow upright and square to the bow arm, string and arrow at the draw hand at the chin, on default and tall bodies; Traditional shows the 35° cant. Full draw is 0.81 m behind the braced string on the default body (Kevin's hands are 0.87 m apart), so the string makes a long V on the rigid limbs.
+- Bow · release: string braced from the start (release marker 0), bow upright, then lowered.
+- Carried bow (12a run): no pull or arrow in jumps, roll or run; the bow still passes close in front of the chest in Jump · take-off and along the thigh in the roll.
+- Open: on the back the bow sits where the hand grabs it, so it sticks up above the shoulder instead of lying across the back; after Take from back the bow is held horizontally at the hip, as Kevin's prop has it.
+
+## Keep/drop review
+
 Owner verdicts after the targeted images, the Netlify preview or the local dev server (default and tall bodies). Dropped clips leave the catalog and chips; their source entries stay for traceability.
 
 | Product ID | Label | Verdict | Notes |
