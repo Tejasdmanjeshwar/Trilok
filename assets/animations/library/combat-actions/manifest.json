@@ -235,6 +235,13 @@
               "at": 0
             }
           ],
+          "props": {
+            "propHand": "R",
+            "minDrawToNockMeters": 0.487543,
+            "endDrawToNockMeters": 0.892015,
+            "startDrawToNockMeters": 0.551233,
+            "propsSha256": "66feeed311a96a4174fec6ec19e01c8ec84cf02677f8e220d7fe93e48ea3efbb"
+          },
           "rootBasisCorrectionDegrees": 89.999998,
           "removedUnitScaleTracks": [
             {
@@ -326,6 +333,13 @@
               "at": 1
             }
           ],
+          "props": {
+            "propHand": "L",
+            "minDrawToNockMeters": 0.767621,
+            "endDrawToNockMeters": 0.767621,
+            "startDrawToNockMeters": 0.892015,
+            "propsSha256": "7676443be389fb31f8a5793c944b0dd17c6e3751f9305d0ee1ea1603cacdaa66"
+          },
           "rootBasisCorrectionDegrees": 89.999998,
           "removedUnitScaleTracks": [
             {
@@ -401,8 +415,425 @@
               ]
             }
           ]
+        },
+        {
+          "id": "archer-unsheathe-back-01-l",
+          "sourceSha256": "f0986f29e50e4b904eac4d22467c3e022d561f2a37376ab9248de1dbc9924182",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [
+            {
+              "kind": "swap",
+              "at": 0.409
+            }
+          ],
+          "props": {
+            "propHand": "L",
+            "minDrawToNockMeters": 0.590721,
+            "endDrawToNockMeters": 0.590721,
+            "startDrawToNockMeters": 0.590722,
+            "propsSha256": "33de32f91e9d1dd8714f5fcf00f8a32ce168f1a4e082b7ee1500211c3eff1769"
+          },
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 23,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 152637,
+          "bakeSha256": "88b68a0900d07798706b40a30e276492539369b77e4d84fe8fbfaccfe12be0ab",
+          "keyCount": 31,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.0171757559010694,
+          "pelvisTranslationMaxAbsComponentMeters": 0.015984997615941854,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 31,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+            "maxSegmentAxisResidualDegrees": 39.9033124238645,
+            "maxAbsSegmentLengthDeltaMeters": 0.09378968424742687,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.4503334747483469,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3666667,
+              "maxOffsetMeters": 0.956043267580111,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0049970002048498495,
+                -0.003810043430747756,
+                -0.015984997615941854
+              ]
+            },
+            {
+              "timeSeconds": 0.7333333492279053,
+              "maxOffsetMeters": 0.45033397754277776,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "archer-unsheathe-back-01-r",
+          "sourceSha256": "c5063b052f4be9f60cf499c8bafb8b873da2f00156413fef4cd5af37962386e9",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [
+            {
+              "kind": "swap",
+              "at": 0.409
+            }
+          ],
+          "props": {
+            "propHand": "R",
+            "minDrawToNockMeters": 0.59117,
+            "endDrawToNockMeters": 0.59117,
+            "startDrawToNockMeters": 0.591171,
+            "propsSha256": "86073ed395cd76196f3e7f8db1d80bd091955d17f4a4394df2931ef9a4ec6960"
+          },
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 23,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 157852,
+          "bakeSha256": "dd3c94ad94bea9369ad138417db9b7b9c2bb5cfddecc5c6e476ebfcbab490d3b",
+          "keyCount": 32,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.017175756205303764,
+          "pelvisTranslationMaxAbsComponentMeters": 0.015984998155142094,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 32,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90331242384285,
+            "maxAbsSegmentLengthDeltaMeters": 0.09378968424742706,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.4491017968036539,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4333333,
+              "maxOffsetMeters": 0.8240978128221826,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0046210002190932775,
+                -0.002726059562741967,
+                -0.0142869995703242
+              ]
+            },
+            {
+              "timeSeconds": 0.7333333492279053,
+              "maxOffsetMeters": 0.4232783518786494,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "archer-sheathe-back-01-l",
+          "sourceSha256": "08dd437c91ee85cd086d35ec417f21e883129b2333c596821df65a4d5d29b4e9",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [
+            {
+              "kind": "swap",
+              "at": 0.591
+            }
+          ],
+          "props": {
+            "propHand": "L",
+            "minDrawToNockMeters": 0.59072,
+            "endDrawToNockMeters": 0.59072,
+            "startDrawToNockMeters": 0.590721,
+            "propsSha256": "d940590fcb746d4f38c03c487bcefc4fff50839cf00d74b685c95e4835d89b65"
+          },
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 23,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 162298,
+          "bakeSha256": "25a6369cbb86c036768d278499ad46b47b5d1be2e897d1ef0bf4e181f93a7d59",
+          "keyCount": 33,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.017175756205303764,
+          "pelvisTranslationMaxAbsComponentMeters": 0.015984998155142094,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 33,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90331242384285,
+            "maxAbsSegmentLengthDeltaMeters": 0.09378968424036468,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.45033348355030356,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3666667,
+              "maxOffsetMeters": 0.9560429644995925,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.004996999966474787,
+                -0.0038100428526705032,
+                -0.015984998155142094
+              ]
+            },
+            {
+              "timeSeconds": 0.7333333492279053,
+              "maxOffsetMeters": 0.45033373924447573,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "archer-sheathe-back-01-r",
+          "sourceSha256": "a6d080040327065c638846870db1868dc31830f7a51d56df2f035a051820395f",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [
+            {
+              "kind": "swap",
+              "at": 0.545
+            }
+          ],
+          "props": {
+            "propHand": "R",
+            "minDrawToNockMeters": 0.59117,
+            "endDrawToNockMeters": 0.59117,
+            "startDrawToNockMeters": 0.591171,
+            "propsSha256": "939703485b1306033d3154c654589c2095210da3edf40adfdb4a36f0dbef6609"
+          },
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 23,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 167039,
+          "bakeSha256": "fd13e5519b7216dda3c4a03f44f8712374a1fd943a049c112e6a5bc3f7809804",
+          "keyCount": 34,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.017175756205303764,
+          "pelvisTranslationMaxAbsComponentMeters": 0.015984998155142094,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 34,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90331242384406,
+            "maxAbsSegmentLengthDeltaMeters": 0.09378968424036505,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.42327832724847475,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 0.8804913077695191,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.005137000177381052,
+                -0.004107055723329145,
+                -0.01496299517643307
+              ]
+            },
+            {
+              "timeSeconds": 0.7333333492279053,
+              "maxOffsetMeters": 0.4491017118783833,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
         }
-      ]
+      ],
+      "kevinBow": {
+        "fbxVersion": 7700,
+        "sha256": "30b25344ace54d7314c96704bbf1c85665bfd5f288890e55edf64bcd22e3af0a",
+        "bones": [
+          "B-bowLimb01",
+          "B-bowLimb02",
+          "B-bowTip01",
+          "B-bowTip02",
+          "B-nockPoint",
+          "B-root"
+        ],
+        "tipsMeters": [
+          [
+            -0.923837,
+            -0.327226,
+            0
+          ],
+          [
+            0.923837,
+            -0.327226,
+            0
+          ]
+        ],
+        "limbsMeters": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "nockMeters": [
+          0,
+          -0.327226,
+          0
+        ]
+      }
     },
     {
       "pack": "kevin-free-spellcasting-2",

@@ -1,12 +1,11 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 12a: a carried bow in non-archery clips (no string pull, no arrow, kept off the body) and the archery clips, default and tall bodies.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 12c: the bow placed from Kevin's prop bones in Bow - draw and Bow - release (as animated and traditional tilt), and take from / put on back, default and tall bodies.",
   "clips": [],
   "fullBodyClips": [
-    "ual2-ninjajump-start",
-    "ual1-jump-start",
-    "ual1-roll",
-    "human-kevin-run",
-    "archer-bow-shot-load"
+    "archer-bow-shot-load",
+    "archer-bow-shot-release",
+    "archer-unsheathe-back-01-l",
+    "archer-sheathe-back-01-l"
   ],
   "fullBodyEquipment": "bow-left",
   "morphologies": [
@@ -14,19 +13,24 @@
     "tall"
   ],
   "screenshotFractions": [
-    0.3,
-    0.6,
+    0.2,
+    0.5,
     1
   ],
   "angles": [
     "front",
-    "three-quarter"
+    "three-quarter",
+    "side"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "kevin",
+      "name": "animated",
       "query": ""
+    },
+    {
+      "name": "traditional",
+      "query": "bow-tilt=traditional"
     }
   ]
 }

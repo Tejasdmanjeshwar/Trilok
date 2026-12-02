@@ -65,7 +65,7 @@ const kevinActionBakes = import.meta.glob<{default:AnimationClipV1}>(
   "../../../../assets/animations/library/combat-actions/*.clip.json",{eager:true});
 type KevinActionManifest={families:{entries:{id:string;events:{kind:string;at:number}[]}[]}[]};
 /** Kevin's prop attachments for the archer clips (B-handProp.L/R relative to
- * the target hand and chest; see bake-c64-kevin.mjs). */
+ * the target hand and chest, baked by the Kevin source baker). */
 export interface StudioClipProps {
   readonly clipId:string;
   readonly timesSeconds:readonly number[];

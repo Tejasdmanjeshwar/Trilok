@@ -271,3 +271,7 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 | `throw.spear.release` | Spear · throw | pending | Prop stays in the hand; no release effect yet. |
 | `throw.axe.release` | Axe · throw | pending | Prop stays in the hand; no release effect yet. |
 | `spell.cast.one-hand` | Spell · one-hand cast | pending | Markers 0 / 0.089 / 0.196. |
+| `bow.unsheathe` | Bow · take from back | pending | Swap at 0.409. |
+| `bow.unsheathe.right-hand` | Bow · take from back (right hand) | pending | Swap at 0.409. |
+| `bow.sheathe` | Bow · put on back | pending | Swap at 0.591. |
+| `bow.sheathe.right-hand` | Bow · put on back (right hand) | pending | Swap at 0.545. |

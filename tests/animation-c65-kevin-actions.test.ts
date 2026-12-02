@@ -28,10 +28,9 @@ const REQUIRED:[RegExp,string[]][]=[
 describe("C6.5 Kevin action clips",()=>{
   it("ship exactly the seven C6.5 clips with pinned hashes",()=>{
     expect(manifest.kind).toBe("c6.5-kevin-combat-actions");
-    // Batch 12 adds the eight sheathe clips to the catalog; they are committed
-    // after their CI bake is reviewed, so until then the manifest is a subset.
+    // Seven actions plus take-from-back / put-on-back for each hand.
     expect(expected).toHaveLength(11);
-    expect(expected).toEqual(expect.arrayContaining(entries.map(e=>e.id)));
+    expect(entries.map(e=>e.id).sort()).toEqual(expected);
     for(const family of manifest.families){
       expect(catalog.packs.find(p=>p.id===family.pack)?.archiveSha256).toBe(family.archiveSha256);
       expect(hash(dir+family.profile)).toBe(family.profileSha256);
