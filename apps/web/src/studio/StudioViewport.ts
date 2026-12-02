@@ -292,6 +292,7 @@ export function createStudioViewport(
     const blade=sword;
     weaponClearance.apply(()=>blade.bladeWorld());
   }
+  const BOW_DRAWING_CLIPS=new Set(["archer-bow-shot-load","archer-bow-shot-release"]);
   /** Bow aimed and drawn by the clip's own hands during full-body clips. */
   let bowCantStyle:BowCantStyle=studioBowCantStyle();
   let liveBow:StudioLiveBow|undefined;
@@ -302,6 +303,8 @@ export function createStudioViewport(
       liveBow=new StudioLiveBow(active,sword,posePreview.animationFrames);
       liveBowFor=sword;
     }
+    // Only the archery clips draw the string; anything else carries the bow.
+    if(!BOW_DRAWING_CLIPS.has(animationId??"")){liveBow.carry();return;}
     const release=studioClipEvents(animationId??"").find(e=>e.kind==="release");
     const state=animation?.state;
     const released=!!release&&!!state&&state.timeSeconds>=release.at*state.durationSeconds;

@@ -163,6 +163,24 @@ export class StudioLiveBow {
       drawingFingerContactWorld(this.model,this.drawHand),this.bow.descriptor,cant,
       this.joint("wrist").sub(this.joint("elbow")));
   }
+  /** Any other full-body clip with a bow in hand (jumps, rolls, runs): the
+   * bow stays as fitted to the hand, string braced, no arrow; only a small
+   * wrist correction keeps the limbs off the body. Hands passing close to
+   * the string never pull it. */
+  carry():void{
+    const d=this.bow.descriptor;
+    const segments=():ClearanceSegment[]=>{
+      const world=this.bow.handFittedWorld();
+      const at=(v:THREE.Vector3)=>v.clone().applyMatrix4(world);
+      const grip=at(new THREE.Vector3());
+      const [upper,lower]=this.bow.stringTipsLocal.map(at);
+      return [{p:grip,q:upper!,radius:d.handleRadiusMeters},{p:grip,q:lower!,radius:d.handleRadiusMeters},
+        {p:upper!,q:lower!,radius:.002,ignore:["forearm-"+this.drawHand]}];
+    };
+    this.clearance.apply(segments);
+    this.bow.setLive(this.bow.handFittedWorld(),null,false);
+    this.last={drawn:false,drawMeters:0,fingersMeters:0,fingersAngleDegrees:0,cantDegrees:0,released:false};
+  }
   /** Call after the clip pose is applied. `released` braces the string and
    * hides the arrow (from the clip's release marker on). */
   apply(style:BowCantStyle,released:boolean):void{

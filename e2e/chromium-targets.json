@@ -1,9 +1,12 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 11: the bow fitted to the clip's hands in Bow · draw and Bow · release (aim along the arrow line, live string and arrow, body-aware cant), traditional and target tilt, default and tall bodies.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 12a: a carried bow in non-archery clips (no string pull, no arrow, kept off the body) and the archery clips, default and tall bodies.",
   "clips": [],
   "fullBodyClips": [
-    "archer-bow-shot-load",
-    "archer-bow-shot-release"
+    "ual2-ninjajump-start",
+    "ual1-jump-start",
+    "ual1-roll",
+    "human-kevin-run",
+    "archer-bow-shot-load"
   ],
   "fullBodyEquipment": "bow-left",
   "morphologies": [
@@ -17,18 +20,13 @@
   ],
   "angles": [
     "front",
-    "three-quarter",
-    "side"
+    "three-quarter"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "traditional",
+      "name": "kevin",
       "query": ""
-    },
-    {
-      "name": "target",
-      "query": "bow-cant=target"
     }
   ]
 }

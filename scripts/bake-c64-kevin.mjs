@@ -65,6 +65,13 @@ const ACTION_MARKERS=Object.freeze({
   "throwing-weapon-release":["windup","release","recover"],
   "spellcasting-directional-right-cast":["windup","release","recover"],
 });
+/** Archer clips whose authored prop attachments (B-handProp.L/R) are baked
+ * into a `<id>.props.json` sidecar: the bow and the draw point follow Kevin's
+ * animation rather than a fitted guess. */
+const PROP_CLIP=/^archer-/;
+/** Bow to or from the back: one "swap" marker where the prop changes holder. */
+const SWAP_CLIP=/^archer-(un)?sheathe-back-/;
+const round6=v=>Math.round(v*1e6)/1e6;
 /** Hand speed relative to the hips (either hand), measured over a 0.1 s
  * window at 60 Hz so uneven source keys don't spike or dip it. Wind-up: the
  * first moment over 10% of peak. Strike/release: the peak. Recover: the
@@ -72,6 +79,7 @@ const ACTION_MARKERS=Object.freeze({
  * Bow release: the string leaves when the hands separate fastest (the draw
  * hand flies back); later arm movement is larger but isn't the release. */
 function actionMarkers(id,times,frames){
+  if(SWAP_CLIP.test(id))return [];
   const kinds=ACTION_MARKERS[id];
   if(!kinds)throw Error("No C6.5 marker pattern for "+id);
   const duration=times[times.length-1];
@@ -233,8 +241,39 @@ for(const pack of catalog.packs){
     modelBoneCount:pack.id==="kevin-free-melee-2"?55:52,
     fbxVersion:pack.animationFbxVersions[0],
   });
+  // Kevin's bow prop: its rig (grip root, limbs, tips, nock point) in the
+  // bow root's own frame, metres. The bow root is attached at B-handProp.L.
+  let kevinBow;
+  if(actionStage&&pack.id==="kevin-free-archer-2"){
+    const bowBytes=readZipEntry(archive,"Models/Props/HumanArcher_Bow.fbx");
+    const bowVersion=bowBytes.readUInt32LE(23);
+    const bowClean=bowVersion===7300?detachUnboundKevinFbx7300LayerCurves(bowBytes).bytes:bowBytes;
+    const bowScene=new FBXLoader().parse(bowClean.buffer.slice(
+      bowClean.byteOffset,bowClean.byteOffset+bowClean.byteLength),"");
+    bowScene.updateMatrixWorld(true);
+    const bowBones=new Map();
+    bowScene.traverse(o=>{if(o.isBone)bowBones.set(originalKevinBoneName(o),o);});
+    const bowRoot=bowBones.get("B-root");
+    if(!bowRoot)throw Error("Kevin bow prop has no B-root: "+[...bowBones.keys()].join(","));
+    const toRoot=bowRoot.matrixWorld.clone().invert();
+    const rootScale=new THREE.Vector3().setFromMatrixScale(bowRoot.matrixWorld);
+    const local=name=>{
+      const bone=bowBones.get(name);
+      if(!bone)throw Error("Kevin bow prop lacks "+name);
+      // Bone-frame coordinates times the root's world scale: metres when
+      // the file is in centimetres (scale 0.01 applied below).
+      return new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld).applyMatrix4(toRoot)
+        .multiply(rootScale).multiplyScalar(.01).toArray().map(round6);
+    };
+    kevinBow={fbxVersion:bowVersion,sha256:sha(bowBytes),
+      bones:[...bowBones.keys()].sort(),
+      tipsMeters:[local("B-bowTip01"),local("B-bowTip02")],
+      limbsMeters:[local("B-bowLimb01"),local("B-bowLimb02")],
+      nockMeters:local("B-nockPoint")};
+    console.log("::notice title=Kevin bow prop::"+JSON.stringify(kevinBow));
+  }
   families.push({pack,inputs,modelSha256:sha(modelBytes),
-    restSha256:expectedRest,bindEvidence});
+    restSha256:expectedRest,bindEvidence,kevinBow});
   for(const input of inputs)entryHash.set(input.info.id,input.sha256);
 }
 const server=await createServer({root,appType:"custom",
@@ -298,7 +337,7 @@ try {
   const calibratedFamilies=new Map();
   try{
     for(const family of families){
-      const {pack,inputs,restSha256,modelSha256,bindEvidence}=family;
+      const {pack,inputs,restSha256,modelSha256,bindEvidence,kevinBow}=family;
       const mappings=mapKevinMaleHumanoidJoints(graph,[...inputs[0].byName.keys()]);
       validateKevinMaleRestLaterality(inputs[0].rest.map(x=>({
         id:x.name,worldPosition:x.position})));
@@ -451,6 +490,75 @@ try {
             samples.get(pose.jointId).push([...pose.rotation]);
         }
         mixer.stopAllAction();
+        // Prop attachments (archer clips): Kevin's B-handProp.L/R world
+        // transforms, re-expressed relative to the TARGET hand (and chest)
+        // after this rig's FK. The retarget preserves world-orientation
+        // deltas, so target hand × relative rotation reproduces the source
+        // prop's world rotation on any body; offsets are source metres.
+        let props,propEvidence,swapEvents;
+        if(actionStage&&PROP_CLIP.test(input.info.id)){
+          if(!kevinBow)throw Error("Kevin bow prop geometry missing for "+input.info.id);
+          const targetOf=sourceId=>mappings.find(m=>m.sourceId===sourceId)?.targetId;
+          const holders={handL:targetOf("B-hand.L"),handR:targetOf("B-hand.R"),chest:targetOf("B-chest")};
+          if(Object.values(holders).some(id=>!id))throw Error("Kevin prop holders unmapped: "+input.info.id);
+          const relative=(bone,sourcePosition,sourceRotation,anchorSource)=>{
+            const q=bone.getWorldQuaternion(new THREE.Quaternion());
+            const inv=q.clone().invert();
+            const rotation=inv.clone().multiply(new THREE.Quaternion(...sourceRotation)).normalize();
+            const offset=new THREE.Vector3(...sourcePosition).sub(new THREE.Vector3(...anchorSource))
+              .applyQuaternion(inv);
+            return [...offset.toArray(),...rotation.toArray()].map(round6);
+          };
+          const track={handL:[],handR:[],chestL:[],chestR:[]};
+          const forward=[],nockGap=[];
+          const nockLocal=new THREE.Vector3(...kevinBow.nockMeters);
+          const hipsRest=new THREE.Quaternion(...input.rest.find(x=>x.name==="B-hips").rotation);
+          for(let ti=0;ti<times.length;ti++){
+            fk.applyRestDeltas(retargetedSamples[ti]);
+            spike.character.root.updateMatrixWorld(true);
+            const src=sourceTransformSamples[ti];
+            const get=name=>{const v=src.get(name);if(!v)throw Error("Missing source "+name);return v;};
+            const [propL,propR,handL,handR,chest,hips]=
+              ["B-handProp.L","B-handProp.R","B-hand.L","B-hand.R","B-chest","B-hips"].map(get);
+            track.handL.push(relative(spike.bones.get(holders.handL),propL.position,propL.rotation,handL.position));
+            track.handR.push(relative(spike.bones.get(holders.handR),propR.position,propR.rotation,handR.position));
+            track.chestL.push(relative(spike.bones.get(holders.chest),propL.position,propL.rotation,chest.position));
+            track.chestR.push(relative(spike.bones.get(holders.chest),propR.position,propR.rotation,chest.position));
+            // Body forward (rest +Z turned by the hips) and how far the right
+            // prop point is from Kevin's bow nock with the bow on the left prop.
+            const turn=new THREE.Quaternion(...hips.rotation).multiply(hipsRest.clone().invert());
+            forward.push({turn,chest:new THREE.Vector3(...chest.position),
+              L:new THREE.Vector3(...propL.position),R:new THREE.Vector3(...propR.position)});
+            nockGap.push(nockLocal.clone().applyQuaternion(new THREE.Quaternion(...propL.rotation))
+              .add(new THREE.Vector3(...propL.position)).distanceTo(new THREE.Vector3(...propR.position)));
+          }
+          // Which hand moves the prop (relative to the chest), and for the
+          // sheathe clips the frame where it is furthest behind the body:
+          // the moment the bow changes between the hand and the back.
+          const range=side=>{
+            const pts=forward.map(f=>f[side].clone().sub(f.chest));
+            let worst=0;for(const a of pts)for(const b of pts)worst=Math.max(worst,a.distanceTo(b));
+            return worst;
+          };
+          const propHand=range("L")>=range("R")?"L":"R";
+          if(SWAP_CLIP.test(input.info.id)){
+            let back=0,best=Infinity;
+            forward.forEach((f,i)=>{
+              const depth=f[propHand].clone().sub(f.chest).dot(new THREE.Vector3(0,0,1).applyQuaternion(f.turn));
+              if(depth<best){best=depth;back=i;}
+            });
+            swapEvents=[{kind:"swap",at:Math.round(times[back]/times[times.length-1]*1000)/1000}];
+          }
+          props={schemaVersion:1,clipId:input.info.id,timesSeconds:times.map(round6),
+            holders,propHand,
+            layout:"[x,y,z,qx,qy,qz,qw]: prop relative to the holder joint's world frame; position in source metres",
+            tracks:track};
+          propEvidence={propHand,
+            minDrawToNockMeters:round6(Math.min(...nockGap)),
+            endDrawToNockMeters:round6(nockGap[nockGap.length-1]),
+            startDrawToNockMeters:round6(nockGap[0])};
+          console.log("::notice title=Kevin props::"+input.info.id+" "+JSON.stringify(propEvidence));
+        }
         // The selected combat/hold FBXs keep B-root fixed but animate B-hips
         // by centimeters. Those are authored pelvis pose shifts, not gameplay
         // travel. Preserve their full canonical XYZ as a visual-only C1 root
@@ -667,9 +775,15 @@ try {
         console.log("::notice title=Kevin root basis::"+input.info.id+
           " (FBX "+input.fbxVersion+") animated-to-rest B-root correction "+
           basisCorrectionDegrees.toFixed(4)+" deg");
+        if(props){
+          const propsEncoded=JSON.stringify(props)+"\n";
+          files[input.info.id+".props.json"]=propsEncoded;
+          propEvidence.propsSha256=sha(propsEncoded);
+        }
         entries.push({id:input.info.id,sourceSha256:input.sha256,
           ...(actionStage?{playback:"once",root:"trajectory",
-            events:actionMarkers(input.info.id,times,sourceTransformSamples)}:{}),
+            events:swapEvents??actionMarkers(input.info.id,times,sourceTransformSamples)}:{}),
+          ...(propEvidence?{props:propEvidence}:{}),
           rootBasisCorrectionDegrees:Number(basisCorrectionDegrees.toFixed(6)),
           removedUnitScaleTracks:input.removedUnitScaleTracks,
           bytes:Buffer.byteLength(encoded),bakeSha256:sha(encoded),
@@ -691,7 +805,7 @@ try {
       manifests.push({pack:pack.id,archiveSha256:pack.archiveSha256,
         sourceRestSha256:restSha256,sourceModelSha256:modelSha256,
         profileSha256:sha(profileText),profile:profileName,
-        bindEvidence,entries,
+        bindEvidence,entries,...(kevinBow?{kevinBow}:{}),
         ...(mirroredEntries.length?{mirroredEntries}:{})});
     }
     files["manifest.json"]=JSON.stringify({

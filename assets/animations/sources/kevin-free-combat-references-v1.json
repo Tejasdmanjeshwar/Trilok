@@ -119,6 +119,54 @@
           "sourceFile": "Animations/Male/Combat/Bow/HumanM@BowShot01 - Release.fbx",
           "stage": "C6.5",
           "role": "bow release animation"
+        },
+        {
+          "id": "archer-unsheathe-back-01-l",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@UnsheatheBack01_L.fbx",
+          "stage": "C6.5",
+          "role": "takes the bow from the back (L variant 01)"
+        },
+        {
+          "id": "archer-unsheathe-back-01-r",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@UnsheatheBack01_R.fbx",
+          "stage": "C6.5",
+          "role": "takes the bow from the back (R variant 01)"
+        },
+        {
+          "id": "archer-unsheathe-back-02-l",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@UnsheatheBack02_L.fbx",
+          "stage": "C6.5",
+          "role": "takes the bow from the back (L variant 02)"
+        },
+        {
+          "id": "archer-unsheathe-back-02-r",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@UnsheatheBack02_R.fbx",
+          "stage": "C6.5",
+          "role": "takes the bow from the back (R variant 02)"
+        },
+        {
+          "id": "archer-sheathe-back-01-l",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@SheatheBack01_L.fbx",
+          "stage": "C6.5",
+          "role": "puts the bow on the back (L variant 01)"
+        },
+        {
+          "id": "archer-sheathe-back-01-r",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@SheatheBack01_R.fbx",
+          "stage": "C6.5",
+          "role": "puts the bow on the back (R variant 01)"
+        },
+        {
+          "id": "archer-sheathe-back-02-l",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@SheatheBack02_L.fbx",
+          "stage": "C6.5",
+          "role": "puts the bow on the back (L variant 02)"
+        },
+        {
+          "id": "archer-sheathe-back-02-r",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@SheatheBack02_R.fbx",
+          "stage": "C6.5",
+          "role": "puts the bow on the back (R variant 02)"
         }
       ]
     },
