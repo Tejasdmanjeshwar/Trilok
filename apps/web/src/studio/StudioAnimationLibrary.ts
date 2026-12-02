@@ -9,6 +9,7 @@ import actionManifest from "../../../../assets/animations/library/actions/manife
 import traversalManifest from "../../../../assets/animations/library/locomotion/traversal/manifest.json";
 import {ANIMATION_CATALOG,animationLabel,assetIdFor} from "./StudioAnimationCatalog";
 import {FEINT_ID,FEINT_SOURCE_ID,buildFeintClip,feintReturnWeight} from "./StudioFeint";
+import {NOCK_REACH_ID,NOCK_READY_ID,buildNockClip,type NockTiming} from "./StudioNockFromQuiver";
 import swordReady from "../../../../assets/animations/library/combat/melee-combat-idle-1h.clip.json";
 import type {LocomotionGait,TravelDirection,LocomotionPhaseReferenceV1} from "@trilok/character-core";
 export const SHOW_ALL_DIRECTIONAL_CLIPS=typeof location!=="undefined" &&
@@ -104,10 +105,12 @@ function fullBodyClip(clip:AnimationClipV1):AnimationClipV1 {
 export type StudioClipEventKind="windup"|"strike"|"release"|"recover"|
   "guard-on"|"guard-off"|"takeoff"|"land"|"impact"|
   /** A carried prop changes holder (bow between hand and back). */
-  "swap";
+  "swap"|
+  /** The draw hand takes an arrow from the quiver; the arrow reaches the string. */
+  "grab"|"nock";
 export interface StudioClipEvent {readonly kind:StudioClipEventKind;readonly at:number}
 const EVENT_KINDS=new Set<string>(["windup","strike","release","recover",
-  "guard-on","guard-off","takeoff","land","impact","swap"]);
+  "guard-on","guard-off","takeoff","land","impact","swap","grab","nock"]);
 const clipEvents=new Map<string,readonly StudioClipEvent[]>(
   [...actionManifest.entries,...traversalManifest.entries,
     ...(kevinActionManifest?.families.flatMap(f=>f.entries)??[])].map(entry=>{
@@ -131,7 +134,27 @@ export function studioGroundingWeight(id:string|null,seconds:number):number {
   return id===FEINT_ID?feintReturnWeight(feint,seconds):0;
 }
 clipEvents.set(feint.clip.id,Object.freeze(feint.events.map(e=>Object.freeze({...e}))));
-const fullBodyLibrary = [...bakedFullBody,fullBodyClip(feint.clip)]
+// Runtime-built from two authored archer clips (see StudioNockFromQuiver).
+const nockReady=bakedFullBody.find(c=>c.id===NOCK_READY_ID);
+const nockReach=bakedFullBody.find(c=>c.id===NOCK_REACH_ID);
+const nock=nockReady&&nockReach?buildNockClip(nockReach,clipEvents.get(NOCK_REACH_ID)??[],nockReady):undefined;
+if(nock){
+  clipEvents.set(nock.clip.id,Object.freeze(nock.events.map(e=>Object.freeze({...e}))));
+  // The bow stays where Bow · draw holds it on its first frame.
+  const ready=kevinActionProps.get(NOCK_READY_ID);
+  if(ready){
+    const first=(rows:readonly (readonly number[])[])=>[rows[0]!,rows[0]!];
+    kevinActionProps.set(nock.clip.id,Object.freeze({...ready,clipId:nock.clip.id,
+      timesSeconds:[0,nock.clip.durationSeconds],
+      tracks:{handL:first(ready.tracks.handL),handR:first(ready.tracks.handR),
+        chestL:first(ready.tracks.chestL),chestR:first(ready.tracks.chestR)}}));
+  }
+}
+/** Arrow-from-quiver phase times in seconds (undefined for other clips). */
+export function studioNockTiming(id:string|null):NockTiming|undefined{
+  return nock&&id===nock.clip.id?nock.timing:undefined;
+}
+const fullBodyLibrary = [...bakedFullBody,fullBodyClip(feint.clip),...(nock?[fullBodyClip(nock.clip)]:[])]
   .map(clip=>({id:clip.id,label:animationLabel(clip.id),clip}))
   .sort((a,b)=>catalogOrder(a.id)-catalogOrder(b.id));
 const FULL_BODY_IDS=new Set(fullBodyLibrary.map(({id})=>id));

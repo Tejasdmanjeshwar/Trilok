@@ -17,6 +17,10 @@ import {STUDIO_FOCUS,DEFAULT_INSPECTION,previewExpression,focusPosition,
   from "./StudioInspection";
 import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
+import {StudioArcheryGear} from "./StudioArcheryGear";
+import {reachTwoBone} from "./StudioReachIK";
+import {NOCK_LEAD_SECONDS,NOCK_READY_ID} from "./StudioNockFromQuiver";
+import {steerNock,type NockSteerResult} from "./StudioNockSteer";
 import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowCantStyle,
   studioBowTiltStyle,type BowCantStyle,type BowTiltStyle} from "./StudioLiveBow";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
@@ -26,7 +30,7 @@ import {getThrowingHandAssignment,getThrowingPrimaryHand,
 import {StudioPropAttachmentPreview,createThrowingSpearDiagnosticProxy} from "./StudioPropAttachmentPreview";
 import throwingAttachmentProfile from "../../../../assets/animations/library/props/prop-attachments.v1.json";
 import {StudioBowPreview,isBowEquipment,type ArcheryPoseResult,
-  type ArcheryState} from "./StudioArchery";
+  drawingFingerContactWorld,type ArcheryState} from "./StudioArchery";
 import {type BowProfile} from "./StudioBowGeometry";
 import {StudioShieldPreview,StudioRoundShieldPreview,isSwordShieldEquipment,shieldHand,
   type ShieldStance,type ShieldType}
@@ -35,7 +39,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight,studioNockTiming} from "./StudioAnimationLibrary";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
 import {StudioWeaponClearance} from "./StudioWeaponClearance";
@@ -280,6 +284,8 @@ export function createStudioViewport(
   let bowWorker:StudioArcheryWorkerClient|undefined;
   let currentRecipe:StudioRecipeV1=initialStudioRecipe();
   let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|StudioPropAttachmentPreview|undefined;
+  /** Quiver, straps and the bow's place on the back while a bow is equipped. */
+  let bowGear:StudioArcheryGear|undefined;
   let shield:StudioShieldPreview|StudioRoundShieldPreview|undefined;
   let shieldType:ShieldType="round";
   /** Body-aware blade during full-body clips; `?weapon-clearance=off` for A/B. */
@@ -319,21 +325,70 @@ export function createStudioViewport(
     const bowKey=swap?props.propHand:bow.descriptor.hand==="left"?"L":"R";
     const drawKey=bowKey==="L"?"R":"L";
     const handTrack=bowKey==="L"?props.tracks.handL:props.tracks.handR;
-    const world=()=>propWorld(holder(bowKey==="L"?props.holders.handL:props.holders.handR),
-      samplePropRow(props.timesSeconds,handTrack,t)).multiply(KEVIN_BOW);
-    const draw=swap?()=>null:()=>new THREE.Vector3().setFromMatrixPosition(
+    // Kevin's angle, our hand: his prop offset was measured on his hand (and
+    // differs between clips), so it puts the handle 2-7 cm off our fist.
+    // The handle centre goes where our fitted grip closes.
+    const fittedHand=(bow.descriptor.hand==="left"?"L":"R")===bowKey;
+    const world=()=>{
+      const kevin=propWorld(holder(bowKey==="L"?props.holders.handL:props.holders.handR),
+        samplePropRow(props.timesSeconds,handTrack,t)).multiply(KEVIN_BOW);
+      return fittedHand?kevin.setPosition(new THREE.Vector3().setFromMatrixPosition(bow.handFittedWorld())):kevin;
+    };
+    // Arrow from quiver: the string stays braced (the arrow is in the draw
+    // hand until Bow · draw takes over).
+    // Bow · draw's lead-in: the string is drawn from where the steering
+    // puts the fingers (StudioNockSteer).
+    const lead=nockSteered.draw;
+    const draw=swap||studioNockTiming(animationId)?()=>null:lead?()=>lead.clone():
+      ()=>new THREE.Vector3().setFromMatrixPosition(
       propWorld(holder(drawKey==="L"?props.holders.handL:props.holders.handR),
         samplePropRow(props.timesSeconds,drawKey==="L"?props.tracks.handL:props.tracks.handR,t)));
     const events=studioClipEvents(id);
     const at=(kind:string)=>{const e=events.find(x=>x.kind===kind);return e?e.at*state.durationSeconds:undefined;};
     const swapAt=at("swap"),releaseAt=at("release");
-    const onBack=swap&&swapAt!==undefined&&(/^archer-unsheathe/.test(id)?t<swapAt:t>=swapAt);
-    const back=()=>propWorld(holder(props.holders.chest),
-      samplePropRow(props.timesSeconds,bowKey==="L"?props.tracks.chestL:props.tracks.chestR,swapAt??0))
-      .multiply(KEVIN_BOW);
-    liveBow.kevin({world:onBack?back:world,draw,tilt:bowTiltStyle,
+    // Back swaps: the bow hangs from its strap loop (StudioArcheryGear) until
+    // the hand takes it at the swap marker (or from the swap on, putting it
+    // away). It eases between the back and the hand over BACK_SWAP_SECONDS,
+    // and between Kevin's hold and our carried hold (the hand-fitted bow,
+    // as in every other clip) over the half of the clip away from the swap.
+    let w=world,onBack=false;
+    const gear=bowGear;
+    if(swap&&swapAt!==undefined){
+      const taking=/^archer-unsheathe/.test(id);
+      const dur=state.durationSeconds;
+      const back=gear?()=>gear.bowBackWorld():world;
+      const carried=()=>bow.handFittedWorld();
+      if(taking){
+        if(t<swapAt){w=back;onBack=true;}
+        else{
+          const fromBack=smooth((t-swapAt)/BACK_SWAP_SECONDS);
+          const toCarry=smooth((t-(swapAt+dur)/2)/((dur-swapAt)/2));
+          w=()=>blendFrames(blendFrames(back(),world(),fromBack),carried(),fittedHand?toCarry:0);
+          onBack=fromBack===0;
+        }
+      }else{
+        if(t>=swapAt){w=back;onBack=true;}
+        else{
+          const toBack=smooth((t-(swapAt-BACK_SWAP_SECONDS))/BACK_SWAP_SECONDS);
+          const fromCarry=1-smooth(t/(swapAt/2));
+          w=()=>blendFrames(blendFrames(world(),carried(),fittedHand?fromCarry:0),back(),toBack);
+          onBack=toBack===1;
+        }
+      }
+    }
+    liveBow.kevin({world:w,draw,tilt:bowTiltStyle,
       released:releaseAt!==undefined&&t>=releaseAt,onBack,floorY:STUDIO_FLOOR_Y});
     return true;
+  }
+  /** Back ⇄ hand ease at a bow swap marker. */
+  const BACK_SWAP_SECONDS=.15;
+  const smooth=(x:number)=>{const c=THREE.MathUtils.clamp(x,0,1);return c*c*(3-2*c);};
+  /** Rigid frame between a (w=0) and b (w=1): position lerp, rotation slerp. */
+  function blendFrames(a:THREE.Matrix4,b:THREE.Matrix4,w:number):THREE.Matrix4{
+    if(w<=0)return a;if(w>=1)return b;
+    const pa=new THREE.Vector3(),qa=new THREE.Quaternion(),pb=new THREE.Vector3(),qb=new THREE.Quaternion(),s=new THREE.Vector3();
+    a.decompose(pa,qa,s);b.decompose(pb,qb,s);
+    return new THREE.Matrix4().compose(pa.lerp(pb,w),qa.slerp(qb,w),new THREE.Vector3(1,1,1));
   }
   let liveBow:StudioLiveBow|undefined;
   let liveBowFor:object|undefined;
@@ -343,13 +398,49 @@ export function createStudioViewport(
       liveBow=new StudioLiveBow(active,sword,posePreview.animationFrames);
       liveBowFor=sword;
     }
-    if(kevinBow(sword))return;
+    if(kevinBow(sword)){quiverArrow();return;}
+    quiverArrow();
     // Only the archery clips draw the string; anything else carries the bow.
     if(!BOW_DRAWING_CLIPS.has(animationId??"")){liveBow.carry(STUDIO_FLOOR_Y);return;}
     const release=studioClipEvents(animationId??"").find(e=>e.kind==="release");
     const state=animation?.state;
     const released=!!release&&!!state&&state.timeSeconds>=release.at*state.durationSeconds;
     liveBow.apply(bowCantStyle,released);
+  }
+  /** Arrow from quiver and Bow · draw's lead-in: this frame's steering. */
+  let nockSteered:NockSteerResult={};
+  /** Steer the hands (StudioNockSteer) after the clip pose, before the bow
+   * is placed: Bow · arrow from quiver, and the start of Bow · draw. */
+  function nockReach():void{
+    nockSteered={};
+    const gear=bowGear,state=animation?.state,model=active;
+    if(!gear||!model||!state||!posePreview||!(sword instanceof StudioBowPreview))return;
+    const timing=studioNockTiming(animationId);
+    const lead=animationId===NOCK_READY_ID&&state.timeSeconds<NOCK_LEAD_SECONDS;
+    const props=studioClipProps(animationId);
+    if((!timing&&!lead)||!props)return;
+    const bow=sword,bones=model.human.spike.bones;
+    const L=bow.descriptor.hand==="left";
+    const holder=(left:boolean)=>bones.get(left?props.holders.handL:props.holders.handR)!.matrixWorld.clone();
+    const row=(left:boolean)=>samplePropRow(props.timesSeconds,left?props.tracks.handL:props.tracks.handR,state.timeSeconds);
+    const bowWorld=()=>propWorld(holder(L),row(L)).multiply(KEVIN_BOW)
+      .setPosition(new THREE.Vector3().setFromMatrixPosition(bow.handFittedWorld()));
+    const rig={model,frames:posePreview.animationFrames,gear,bowHand:bow.descriptor.hand,bowWorld,
+      braceLocal:bow.braceNockLocal,restLocal:bow.arrowRestLocal.clone(),
+      arrowLength:bow.descriptor.arrowLengthMeters} as const;
+    nockSteered=timing?steerNock(rig,{kind:"nock",t:state.timeSeconds,timing}):
+      steerNock(rig,{kind:"lead",t:state.timeSeconds,
+        clipDraw:()=>new THREE.Vector3().setFromMatrixPosition(propWorld(holder(!L),row(!L)))});
+  }
+  /** Arrow from quiver: from the grab on, the quiver is one arrow short and
+   * the arrow rides in the draw fingers (StudioNockSteer). Hidden otherwise. */
+  function quiverArrow():void{
+    const gear=bowGear;
+    if(!gear)return;
+    const arrow=nockSteered.arrow;
+    gear.setArrowTaken(!!arrow);
+    gear.update();
+    gear.holdArrow(arrow?arrow.nock:null,arrow?.tip);
   }
   function resetLiveSolves():void{weaponClearance?.reset();liveBow?.reset();}
   let throwingProp:StudioThrowHoldPreview|undefined;
@@ -504,10 +595,11 @@ export function createStudioViewport(
         placeCharacterRoot(lastTrajectoryOffset);
       }
       bodyAwareBlade();
+      nockReach();
       fullBodyBow();
       lastFootGroundingShift=0;lastFootGroundingClamped=false;
       combatFallbackLastFrame=false;
-      sword?.update();shield?.update();throwingProp?.update();
+      sword?.update();bowGear?.update();shield?.update();throwingProp?.update();
       return;
     }
     // Kevin's upper-body locals are relative to Kevin's own pelvis. On a
@@ -659,7 +751,7 @@ export function createStudioViewport(
       }
     }
     animation.setPoseLayers(layers);
-    sword?.update();shield?.update();throwingProp?.update();
+    sword?.update();bowGear?.update();shield?.update();throwingProp?.update();
   }
   /** Rebuild from the current source-owned C5 pose; never keep a previously
    * corrected rendering pose or drop the user's animation clock on edit. */
@@ -840,6 +932,7 @@ export function createStudioViewport(
   }
   function clearSword():void{
     sword?.dispose();sword=undefined;
+    bowGear?.dispose();bowGear=undefined;
     shield?.dispose();shield=undefined;
     throwingProp?.dispose();throwingProp=undefined;
   }
@@ -886,6 +979,10 @@ export function createStudioViewport(
         }
         const next=new StudioBowPreview(active,result,bowProfile);
         scene.add(next.object);sword=next;
+        // Fitted in the equipped (neutral) pose; a body that can't take it
+        // keeps the bow without the back gear.
+        try{bowGear=new StudioArcheryGear(active,next.descriptor);scene.add(bowGear.object);}
+        catch(error){console.warn("Archery gear not fitted",error);bowGear=undefined;}
       }else if(isTwoHandEquipment(equipment)){
         const solved=posePreview?.twoHandResult;
         if(!solved?.reachable){
@@ -1203,7 +1300,7 @@ export function createStudioViewport(
     }
     const spike=active.human.spike;
     spike.character.root.updateWorldMatrix(true,true);
-    sword?.update();shield?.update();throwingProp?.update();
+    sword?.update();bowGear?.update();shield?.update();throwingProp?.update();
     const joint=(role:string):THREE.Bone|undefined=>{
       const id=spike.graph.joints.find(j=>j.role===role)?.id;
       return id?spike.bones.get(id):undefined;
@@ -1607,7 +1704,7 @@ export function createStudioViewport(
         applyUpperBodyLayers();
       }
       if(upperMode==="authored"&&privateUpperSampler)applyUpperBodyLayers();
-      sword?.update();shield?.update();throwingProp?.update();
+      sword?.update();bowGear?.update();shield?.update();throwingProp?.update();
       emitAnimation();
     }
     updateMarkers();

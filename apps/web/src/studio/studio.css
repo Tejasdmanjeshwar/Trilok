@@ -391,6 +391,7 @@ h1{font-size:19px;letter-spacing:-.035em;margin:0;line-height:1.2}
 .studio-timeline-marker[data-kind=strike],.studio-timeline-marker[data-kind=release],.studio-timeline-marker[data-kind=impact]{--marker:#f0a35e}
 .studio-timeline-marker[data-kind=guard-on],.studio-timeline-marker[data-kind=guard-off]{--marker:#7fb4e6}
 .studio-timeline-marker[data-kind=takeoff],.studio-timeline-marker[data-kind=land]{--marker:#8fcf8a}
+.studio-timeline-marker[data-kind=grab],.studio-timeline-marker[data-kind=nock]{--marker:#d9c27a}
 .studio-transport output{min-width:78px;font-variant-numeric:tabular-nums}
 .studio-transport button{flex:0 0 auto;white-space:nowrap}
 .studio-transport .studio-switch{min-height:38px;gap:6px}
