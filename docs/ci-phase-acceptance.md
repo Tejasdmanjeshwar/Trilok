@@ -110,6 +110,16 @@ into `library/combat-actions/` and force-pushes the folder to
 Kevin baker, its libraries, the Kevin source catalog or the workflow change
 in a PR, or by hand. The folder is committed to the branch after review.
 
+## Netlify development preview
+
+`.github/workflows/netlify-development-preview.yml` is dispatched by hand on
+`main` and deploys an existing Verify build as a Netlify draft (never
+production). Input `pull_request`: a PR number deploys that PR head's passing
+PR Verify build. Blank auto-selects the one unambiguous open PR targeting
+`main`. `main` deploys the current main head's own passing push Verify build,
+for changes merged straight to main without a PR. It stops if main or the PR
+moved after its build was resolved.
+
 ## Manual browser acceptance
 
 Use **Actions → Phase Acceptance → Run workflow** and choose:

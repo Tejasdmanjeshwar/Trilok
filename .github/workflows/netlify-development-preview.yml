@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       pull_request:
-        description: "Optional PR number. Enter the top PR number to preview a stacked PR chain; blank auto-selects an unambiguous PR targeting main."
+        description: "Optional PR number. Enter the top PR number to preview a stacked PR chain; main previews the main head's own Verify build; blank auto-selects an unambiguous PR targeting main."
         required: false
         default: ""
         type: string
@@ -46,6 +46,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$PREVIEW_PR_NUMBER" == "main" ]]; then
+            # Changes merged straight to main have no PR Verify run: deploy
+            # the main head's own successful push Verify build instead.
+            gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha > "$RUNNER_TEMP/main-sha"
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml" --jq .id > "$RUNNER_TEMP/verify-workflow-id"
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$(cat "$RUNNER_TEMP/main-sha")&per_page=100" \
+              > "$RUNNER_TEMP/verify-runs.json"
+            node scripts/resolve-netlify-main-preview.mjs \
+              "$RUNNER_TEMP/verify-workflow-id" "$RUNNER_TEMP/verify-runs.json" "$RUNNER_TEMP/main-sha"
+            exit 0
+          fi
           # Always snapshot all open PRs: explicit stacked PRs need their
           # complete same-repository ancestry validated back to main.
           gh api --paginate --slurp \
@@ -103,6 +114,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "$APPROVED_PR_NUMBER" == "main" ]]; then
+            latest="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+            if [[ "$latest" != "$APPROVED_SOURCE_SHA" ]]; then
+              echo "::error::main moved since Verify resolution; rerun with the current main head"; exit 1
+            fi
+            exit 0
+          fi
           latest="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$APPROVED_PR_NUMBER" --jq .head.sha)"
           if [[ "$latest" != "$APPROVED_SOURCE_SHA" ]]; then
             echo "::error::PR moved since Verify resolution; rerun with current verified head"; exit 1
