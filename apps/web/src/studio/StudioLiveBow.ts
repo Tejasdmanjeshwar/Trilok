@@ -263,15 +263,15 @@ export class StudioLiveBow {
 
 /**
  * Kevin's own bow placement. The archer clips animate a prop bone on each
- * hand: `B-handProp.L` carries the bow's grip root, `B-handProp.R` the draw
- * point. Kevin's bow rig has its limbs along its X axis and its nock 0.33 m
- * along -Y; the bake shows the draw point sits on the +Y side, so the arrow
- * travels along -Y and the string faces +Y. In our bow frame (+Y upper limb,
- * +Z arrow travel) that is X = Kevin Z, Y = Kevin -X (tip 01 up), Z = Kevin -Y.
+ * hand: `B-handProp.L` carries the bow grip, `B-handProp.R` the draw point.
+ * Bake evidence at full draw (Bow · draw, last key), in the bow prop's frame:
+ * the arrow direction (bow hand minus draw point) is +X (1, 0.014, 0.016) and
+ * world up is +Y (−0.012, 1, 0). So in our bow frame (+Y upper limb, +Z arrow
+ * travel): Y = prop +Y, Z = prop +X, X = Y × Z = prop −Z.
  */
 export const KEVIN_BOW_TO_STUDIO_BOW=new THREE.Quaternion().setFromRotationMatrix(
-  new THREE.Matrix4().makeBasis(new THREE.Vector3(0,0,1),new THREE.Vector3(-1,0,0),
-    new THREE.Vector3(0,-1,0)));
+  new THREE.Matrix4().makeBasis(new THREE.Vector3(0,0,-1),new THREE.Vector3(0,1,0),
+    new THREE.Vector3(1,0,0)));
 export type BowTiltStyle="animated"|"traditional"|"upright";
 /** `?bow-tilt=traditional|upright` overrides the default (as animated) for A/B. */
 export function studioBowTiltStyle(search=typeof location==="undefined"?"":location.search):BowTiltStyle {
