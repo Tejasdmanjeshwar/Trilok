@@ -66,7 +66,8 @@ test("pose workspace modes, chips, pad and A→B transition",async({page})=>{
   const visible=await stance.locator("option").evaluateAll(options=>
     options.filter(o=>!(o as HTMLOptionElement).hidden).map(o=>(o as HTMLOptionElement).dataset.category??""));
   expect(visible.filter(Boolean).every(c=>c==="throw")).toBe(true);
-  expect(visible.filter(c=>c==="throw").length).toBe(5);
+  // Five authored throw stances plus four mirrored left-hand copies.
+  expect(visible.filter(c=>c==="throw").length).toBe(9);
   await stance.selectOption("throwing-spear-hold");
   await expect(page.locator("#studio-upper-mode")).toHaveValue("authored");
   await expect(page.locator("#studio-animation-select")).toHaveValue("locomotion-preview");

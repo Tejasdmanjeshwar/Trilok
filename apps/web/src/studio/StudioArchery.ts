@@ -1063,6 +1063,31 @@ function segment(a:THREE.Vector3,b:THREE.Vector3,r:number,mat:THREE.Material){
   obj.castShadow=true;
   return obj;
 }
+/** A nocked arrow in its own frame: nock at the origin, pointing +Z. */
+function createArrow(d:BowReferenceV1,factor:number,m:{shaft:THREE.Material;
+  steel:THREE.Material;gold:THREE.Material;feather:THREE.Material}):THREE.Group{
+  const group=new THREE.Group();
+  const forward=new THREE.Vector3(0,0,1);
+  const tip=new THREE.Vector3(0,0,d.arrowLengthMeters);
+  const from=new THREE.Vector3().addScaledVector(forward,.025*factor);
+  const to=tip.clone().addScaledVector(forward,-.045*factor);
+  const shaft=segment(from,to,d.arrowRest.shaftRadiusMeters,m.shaft);
+  shaft.userData.length=to.z-from.z;shaft.userData.z=shaft.position.z;
+  group.add(shaft);
+  const head=new THREE.Mesh(new THREE.ConeGeometry(.016*factor,.065*factor,6),m.steel);
+  head.rotation.x=Math.PI/2;head.position.copy(tip).addScaledVector(forward,-.0325*factor);
+  head.userData.z=head.position.z;
+  group.add(head);
+  group.userData={shaft,head,baseLength:d.arrowLengthMeters};
+  group.add(new THREE.Mesh(new THREE.SphereGeometry(.008*factor,8,6),m.gold));
+  for(let i=0;i<3;i++){
+    const vane=new THREE.Mesh(new THREE.PlaneGeometry(.037*factor,.1*factor),m.feather);
+    vane.rotation.set(Math.PI/2,0,i*Math.PI*2/3);
+    vane.position.set(0,0,.105*factor);
+    group.add(vane);
+  }
+  return group;
+}
 /** One disposable, replaceable reference asset. The entire hierarchy is in
  * bow local coordinates; neither render nor UI callbacks launch a projectile. */
 export class StudioBowPreview {
@@ -1071,6 +1096,12 @@ export class StudioBowPreview {
   readonly nockLocal:THREE.Vector3;
   readonly tipLocal:THREE.Vector3;
   private readonly socketOffset:THREE.Matrix4;
+  /** Full-body clips: the bow is aimed per frame (StudioLiveBow) and its
+   * string and arrow follow the draw hand; otherwise the static fit is used. */
+  private live:THREE.Matrix4|undefined;
+  private readonly staticParts:THREE.Object3D[]=[];
+  private readonly liveStrings:readonly THREE.Mesh[];
+  private readonly liveArrow:THREE.Group;
   constructor(private readonly model:StudioHumanModel,readonly result:ArcheryPoseResult,
     readonly profile:BowProfile="recurve"){
     if(!result.reachable)throw new Error("Unreachable source-skinned bow pose");
@@ -1114,9 +1145,21 @@ export class StudioBowPreview {
       const stringMesh=segment(tip,local,.0018*factor,string);
       stringMesh.name="BowString";
       this.object.add(stringMesh);
+      this.staticParts.push(stringMesh);
     }
+    // Live string: unit-length cylinders stretched each frame tip → nock.
+    this.liveStrings=[top,bottom].map(tip=>{
+      const mesh=new THREE.Mesh(new THREE.CylinderGeometry(.0018*factor,.0018*factor,1,8),string);
+      mesh.name="LiveBowString";mesh.visible=false;mesh.userData.tip=tip.clone();
+      this.object.add(mesh);
+      return mesh;
+    });
+    this.liveArrow=createArrow(d,factor,{shaft,steel,gold,feather});
+    this.liveArrow.name="LiveArrow";this.liveArrow.visible=false;
+    this.object.add(this.liveArrow);
     this.tipLocal=local.clone().add(new THREE.Vector3(0,0,d.arrowLengthMeters));
     if(result.state!=="rest"&&result.state!=="release"){
+      const before=this.object.children.length;
       const nock=local.clone();
       const arrowTip=this.tipLocal;
       const arrow=segment(nock.clone().addScaledVector(
@@ -1137,6 +1180,7 @@ export class StudioBowPreview {
         vane.position.copy(nock).add(new THREE.Vector3(0,0,.105*factor));
         vane.name="ArrowFletching"+i;this.object.add(vane);
       }
+      this.staticParts.push(...this.object.children.slice(before));
     }
     this.socketOffset=model.human.spike.character.socketWorld(d.socketId)
       .invert().multiply(result.bowWorld);
@@ -1153,9 +1197,65 @@ export class StudioBowPreview {
     return drawingFingerContactWorld(this.model,
       oppositeHand(this.descriptor.hand)).distanceTo(goal);
   }
+  /** The bow's world frame as fitted to the hand (no live aim). */
+  handFittedWorld():THREE.Matrix4{
+    return this.model.human.spike.character.socketWorld(this.descriptor.socketId)
+      .multiply(this.socketOffset);
+  }
+  /** Braced string centre in bow-local coordinates (straight between tips). */
+  get braceNockLocal():THREE.Vector3{
+    const [a,b]=this.liveStrings.map(m=>m.userData.tip as THREE.Vector3);
+    return a!.clone().add(b!).multiplyScalar(.5);
+  }
+  /** Aim the bow and pull its string: `nockLocal` null keeps the string
+   * braced; the arrow shows only while drawn and before release. */
+  setLive(world:THREE.Matrix4,nockLocal:THREE.Vector3|null,arrow:boolean,
+    arrowLengthMeters=this.descriptor.arrowLengthMeters):void{
+    this.live=world.clone();
+    for(const part of this.staticParts)part.visible=false;
+    const nock=nockLocal??this.braceNockLocal;
+    for(const mesh of this.liveStrings){
+      const tip=mesh.userData.tip as THREE.Vector3;
+      const d=nock.clone().sub(tip);
+      mesh.position.copy(tip).add(nock).multiplyScalar(.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.clone().normalize());
+      mesh.scale.set(1,Math.max(1e-4,d.length()),1);
+      mesh.visible=true;
+    }
+    this.liveArrow.visible=arrow&&nockLocal!==null;
+    if(nockLocal){
+      this.liveArrow.position.copy(nockLocal);
+      // The arrow runs from the nock through the arrow rest beside the grip.
+      const rest=new THREE.Vector3(this.descriptor.arrowRest.lateralOffsetMeters,0,0);
+      const toRest=rest.sub(nockLocal);
+      this.liveArrow.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),toRest.clone().normalize());
+      // A longer draw takes a longer arrow: stretch the shaft, move the head.
+      const {shaft,head,baseLength}=this.liveArrow.userData as
+        {shaft:THREE.Mesh;head:THREE.Mesh;baseLength:number};
+      const extra=Math.max(0,Math.max(arrowLengthMeters,toRest.length()+.05)-baseLength);
+      const length=shaft.userData.length as number;
+      shaft.scale.set(1,(length+extra)/length,1);
+      shaft.position.z=(shaft.userData.z as number)+extra/2;
+      head.position.z=(head.userData.z as number)+extra;
+    }
+    this.update();
+  }
+  clearLive():void{
+    if(!this.live)return;
+    this.live=undefined;
+    for(const part of this.staticParts)part.visible=true;
+    for(const mesh of this.liveStrings)mesh.visible=false;
+    this.liveArrow.visible=false;
+    this.update();
+  }
+  /** Bow-local string tips (upper, lower). */
+  get stringTipsLocal():readonly THREE.Vector3[]{
+    return this.liveStrings.map(m=>(m.userData.tip as THREE.Vector3).clone());
+  }
   update():void{
     this.object.matrixAutoUpdate=false;
-    this.object.matrix.multiplyMatrices(this.model.human.spike.character
+    if(this.live)this.object.matrix.copy(this.live);
+    else this.object.matrix.multiplyMatrices(this.model.human.spike.character
       .socketWorld(this.descriptor.socketId),this.socketOffset);
     this.object.matrixWorldNeedsUpdate=true;
   }

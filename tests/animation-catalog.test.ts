@@ -1,17 +1,20 @@
 import {describe,expect,it} from "vitest";
-import {readdirSync} from "node:fs";
+import {existsSync,readdirSync} from "node:fs";
 import {ANIMATION_CATALOG,ANIMATION_ID_ALIASES,animationLabel,assetIdFor,productIdFor}
   from "../apps/web/src/studio/StudioAnimationCatalog";
 import {COMBAT_HOLD_PRESETS} from "../apps/web/src/studio/StudioCombatClips";
 
-const clipIds=(dir:string)=>readdirSync("assets/animations/library/"+dir)
-  .filter(f=>f.endsWith(".clip.json")).map(f=>f.replace(/\.clip\.json$/,""));
+// combat-actions is committed after its CI bake is reviewed; until then it is absent.
+const clipIds=(dir:string)=>existsSync("assets/animations/library/"+dir)?
+  readdirSync("assets/animations/library/"+dir)
+    .filter(f=>f.endsWith(".clip.json")).map(f=>f.replace(/\.clip\.json$/,"")):[];
 
 describe("animation product catalog",()=>{
   it("names every bundled clip exactly once",()=>{
     const bundled=[
       ...clipIds("locomotion/base"),...clipIds("locomotion/directional"),
-      ...clipIds("combat"),...clipIds("actions"),...clipIds("locomotion/traversal"),
+      ...clipIds("combat"),...clipIds("combat-actions"),...clipIds("actions"),
+      ...clipIds("locomotion/traversal"),
       // The alternate jog file keeps its historical name; its asset ID is human-jog.
       ...clipIds("locomotion/alt").map(id=>id==="human-run"?"human-jog":id),
     ];

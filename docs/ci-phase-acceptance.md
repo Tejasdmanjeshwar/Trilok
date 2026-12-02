@@ -50,6 +50,15 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
 - Optional `variants` render the same targets with an extra Studio URL query
   and a file-name tag (for example `tall@source--…` with
   `shoulder-smoothing=off`) for before/after comparison in one run.
+- Optional `fullBodyClips` (Animation list asset IDs) render C6.5 full-body
+  clips: each is selected, paused and seeked on the timeline to every
+  `screenshotFractions` value, with an optional `fullBodyEquipment` ("Weapon
+  and grip" value such as `right`, or a map from clip to value with a
+  `default`). The metrics record the blade's penetration before and after the
+  clearance solve on each seeked frame. `clips` may then be empty.
+
+The targeted check runs only on pull requests. Commits pushed straight to
+`main` get Verify but no Chromium images, so visual batches go through a PR.
 
 At the end of a major phase, put `[chromium-full]` in the PR head **commit
 subject** (not the body), or dispatch the workflow manually with "full matrix".
@@ -91,6 +100,15 @@ them to `ci/c65-ual-bake` for review (no browser, about 5 minutes). It runs
 only when its inputs change in a PR (the selection or source JSON, the
 extractor, the baker or the workflow itself) or by hand once it is on `main`.
 It also re-verifies that the C6.2 UAL1 locomotion bake is byte-identical.
+
+## C6.5 Kevin action bake
+
+`.github/workflows/c65-kevin-bake.yml` bakes the seven C6.5 Kevin action
+clips from the FREE pack zips in `assets/` (`bake-c64-kevin.mjs --stage C6.5`)
+into `library/combat-actions/` and force-pushes the folder to
+`ci/c65-kevin-bake` for review (no browser, about 5 minutes). It runs when the
+Kevin baker, its libraries, the Kevin source catalog or the workflow change
+in a PR, or by hand. The folder is committed to the branch after review.
 
 ## Manual browser acceptance
 

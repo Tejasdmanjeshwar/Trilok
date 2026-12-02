@@ -1,6 +1,6 @@
 # C6.5 clip plan — combat motion, traversal and presentation timing
 
-**Status:** approved by the owner (2026-11-28): include every available clip, then keep or drop each one after a quality review in the Studio. Nothing is baked yet.
+**Status:** approved by the owner (2026-11-28): include every available clip, then keep or drop each one after a quality review in the Studio. As of batch 9 (2026-12-02) the 41 UAL clips are baked and playing in the Studio and the feint is built at runtime; the seven Kevin C6.5 clips bake in CI from batch 10 (`c65-kevin-bake.yml`) and are committed after review. The keep/drop table is in the [C6.5 review](character-studio-c6-5-implementation-review.md#keepdrop-review).
 
 ## Sources (verified 2026-11-28)
 
@@ -8,7 +8,7 @@
 |---|---|---|---|
 | Quaternius UAL1 Standard (CC0) | `UAL1-Standard.zip` (15,904,933 bytes) | `cc73fc4e…a537724` | GLB `UAL1_Standard.glb` `69591853…4ed67997`, matches the pinned hash |
 | Quaternius UAL2 Standard (CC0) | `Universal_Animation_Library_2[Standard].zip` (18,735,003 bytes) | `4008ea20…68e95f2a68` | Matches the C6 source audit. GLB `UAL2_Standard.glb` `8cee20ab…dd2803eccc54f52137a7d54d7ab88a8` (new record) |
-| Kevin Iglesias FREE packs | Private runner | Pinned in `kevin-free-combat-references-v1.json` | Seven clips already marked C6.5 |
+| Kevin Iglesias FREE packs | `assets/*.zip` in the repo | Pinned in `kevin-free-combat-references-v1.json` | Seven clips marked C6.5; baked in CI by `c65-kevin-bake.yml` into `library/combat-actions/` |
 
 UAL2 uses the same 67-node mannequin skeleton as UAL1 (node names identical), so the existing UAL1 extractor and `UAL1SkeletonAdapter` are reused. UAL2 needs a source catalog and a `THIRD_PARTY_NOTICES.md` entry only.
 
@@ -37,7 +37,7 @@ Product IDs follow `category.subject[.variant]`. Labels never name a vendor. Ass
 | `attack.unarmed.cross` | Unarmed · cross | `ual1-punch-cross` | UAL1 `Punch_Cross` |
 | `attack.unarmed.hook` | Unarmed · hook | `ual2-melee-hook` | UAL2 `Melee_Hook` |
 | `attack.unarmed.hook.recover` | Unarmed · hook recover | `ual2-melee-hook-rec` | UAL2 `Melee_Hook_Rec` |
-| `attack.sword.feint` | Sword · feint | (runtime) | Wind-up of `attack.sword.light-a` to its `strike` marker, blended back to ready. Built from an authored clip, not posed. |
+| `attack.sword.feint` | Sword · feint | `ual2-sword-regular-a-feint` (runtime) | Wind-up of `attack.sword.light-a` to 80% of the way to its `strike` marker, then eased over 0.35 s into the first frame of the authored Sword · ready stance, with the feet grounded over the return. Built from authored clips, not posed (`StudioFeint`). |
 
 ### Defence — `library/actions/`
 
@@ -135,6 +135,10 @@ Dual wielding, two-handed and polearm attacks and parries, side and back steps, 
 ## Delivery
 
 1. Done (batch 3): combined UAL1+UAL2 selection and source (`ual-c65-selection-v1.json`, `ual-c65-actions-v1.json`, extracted offline; float32-exact, 10.7 MB), UAL2 notice, baker support, and the `c65-ual-bake.yml` workflow publishing to `ci/c65-ual-bake`.
-2. Done (batches 3–4): baked folders committed with `animation:verify` coverage; Studio playback of trajectory clips (rest-relative hip path, scaled per body), catalog entries, glossary and chips. Kevin C6.5 clips still bake on the private runner.
+2. Done (batches 3–4): baked folders committed with `animation:verify` coverage; Studio playback of trajectory clips (rest-relative hip path, scaled per body), catalog entries, glossary and chips. (Kevin C6.5 clips: see step 6.)
 3. Done (batch 5): timing markers authored in `c65-clip-events-v1.json`, copied into the manifests by the baker, tested, and shown as Studio timeline ticks.
-4. Targeted Chromium check of the new clips on the default and tall bodies (no full matrix until C6 closes).
+4. Done (batch 9): feint built at runtime; the targeted Chromium check can render full-body clips (`fullBodyClips` in `e2e/chromium-targets.json`).
+5. Done (batch 9): first targeted Chromium images of the full-body clips (run 46718785228).
+6. Batch 10: the Kevin baker gains `--stage C6.5`: the seven action clips play once over the whole body, with no pelvis translation track and the hip path (root travel included) as the reference-only `rootTrajectory`; timing markers are measured from source hand speed relative to the hips (wind-up at 10% of peak, strike/release at the fastest interval, recover under 15% after it; bow draw marks only the wind-up). `c65-kevin-bake.yml` bakes them from the zips in `assets/` into `library/combat-actions/` and publishes to `ci/c65-kevin-bake`; they are committed after review. The Studio plays them as full-body clips (no spine/neck bend sharing: the Kevin rig maps its spine one to one).
+7. Done (batch 10c): the reviewed Kevin bake is committed to `library/combat-actions/` with hash and marker tests.
+8. Next: the owner keep/drop review (including the bow release marker), then C6.5 closes into C6.6.

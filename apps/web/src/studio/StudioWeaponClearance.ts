@@ -8,12 +8,23 @@ import {fitConstrainedIK,type IKFreedom} from "./ConstrainedIK";
  * authored unarmed, so a rigidly held blade can pass through the body.
  * Each frame the blade segment is tested against capsules fitted once to this
  * body's own skin; on overlap a small bounded solve on the holding arm (wrist
- * flexion/abduction, forearm twist, shoulder rotation) moves the blade clear,
+ * flexion/abduction, forearm twist, elbow bend, shoulder rotation) moves the blade clear,
  * staying as close to the clip as it can. Corrections warm-start from the
  * previous frame and are rate-limited so the weapon never snaps.
  * Weapon-specific clips remain the real fix; this is the safety net.
  */
 interface Anchor {readonly bone:THREE.Bone;readonly local:THREE.Vector3;}
+/** A held-object segment to keep off the body. `ignore` lists capsule names it
+ * may touch (a bowstring at the face anchor, the draw forearm); `radius`
+ * defaults to the blade's. */
+export interface ClearanceSegment {
+  readonly p:THREE.Vector3;readonly q:THREE.Vector3;
+  readonly radius?:number;readonly ignore?:readonly string[];
+}
+type SegmentSource=()=>[THREE.Vector3,THREE.Vector3]|readonly ClearanceSegment[];
+const asSegments=(value:ReturnType<SegmentSource>):readonly ClearanceSegment[]=>
+  value.length===2&&value[0] instanceof THREE.Vector3?
+    [{p:value[0] as THREE.Vector3,q:value[1] as THREE.Vector3}]:value as readonly ClearanceSegment[];
 interface Capsule {readonly name:string;readonly a:Anchor;readonly b:Anchor;readonly radius:number;}
 export interface WeaponClearanceStats {
   frames:number;
@@ -21,6 +32,9 @@ export interface WeaponClearanceStats {
   framesCorrected:number;
   maxPenetrationBeforeMeters:number;
   maxPenetrationAfterMeters:number;
+  /** The most recent frame only (a paused, seeked frame in reviews). */
+  lastPenetrationBeforeMeters:number;
+  lastPenetrationAfterMeters:number;
   totalMilliseconds:number;
   maxFrameMilliseconds:number;
 }
@@ -30,7 +44,7 @@ const MARGIN=.008;
 const RATE=.12;
 const DOFS:readonly (readonly [string,AnatomicalMotion,number])[]=[
   ["wrist","flexion",.9],["wrist","abduction",.5],
-  ["elbow","rotation",1.0],["shoulder","rotation",.7],
+  ["elbow","rotation",1.0],["elbow","flexion",.6],["shoulder","rotation",.7],
 ];
 
 const segmentDistance=(p1:THREE.Vector3,q1:THREE.Vector3,p2:THREE.Vector3,q2:THREE.Vector3)=>{
@@ -55,7 +69,9 @@ const segmentDistance=(p1:THREE.Vector3,q1:THREE.Vector3,p2:THREE.Vector3,q2:THR
 
 export class StudioWeaponClearance {
   readonly stats:WeaponClearanceStats={frames:0,framesPenetrating:0,framesCorrected:0,
-    maxPenetrationBeforeMeters:0,maxPenetrationAfterMeters:0,totalMilliseconds:0,maxFrameMilliseconds:0};
+    maxPenetrationBeforeMeters:0,maxPenetrationAfterMeters:0,
+    lastPenetrationBeforeMeters:0,lastPenetrationAfterMeters:0,
+    totalMilliseconds:0,maxFrameMilliseconds:0};
   private readonly capsules:readonly Capsule[];
   private readonly dofs:readonly {bone:THREE.Bone;rest:THREE.Quaternion;axis:THREE.Vector3;
     limit:number}[];
@@ -173,16 +189,32 @@ export class StudioWeaponClearance {
     });
     this.shoulder.updateMatrixWorld(true);
   }
-  private penetrations(blade:()=>[THREE.Vector3,THREE.Vector3]):number[]{
-    const [p,q]=blade();
-    return this.capsules.map(c=>{
+  /** World height of the floor; segments are kept above it too (null: off). */
+  floorY:number|null=null;
+  private penetrations(blade:SegmentSource):number[]{
+    const segments=asSegments(blade());
+    const floor=this.floorY===null?[]:[Math.max(0,...segments.map(s=>
+      (s.radius??BLADE_RADIUS)+MARGIN-(Math.min(s.p.y,s.q.y)-this.floorY!)))];
+    return [...floor,...this.capsules.map(c=>{
       const a=c.a.local.clone().applyMatrix4(c.a.bone.matrixWorld);
       const b=c.b.local.clone().applyMatrix4(c.b.bone.matrixWorld);
-      return Math.max(0,c.radius+BLADE_RADIUS+MARGIN-segmentDistance(p,q,a,b));
-    });
+      let worst=0;
+      for(const s of segments){
+        if(s.ignore?.includes(c.name))continue;
+        worst=Math.max(worst,(s.radius??BLADE_RADIUS)+c.radius+MARGIN-segmentDistance(s.p,s.q,a,b));
+      }
+      return worst;
+    })];
   }
+  /** Worst overlap of these segments with the body, without posing anything. */
+  worstPenetration(segments:readonly ClearanceSegment[]):number{
+    return Math.max(0,...this.penetrations(()=>segments));
+  }
+  /** A seek or frame step jumps the clip: let the next frame solve fully
+   * instead of easing from the previous correction at the per-frame rate. */
+  reset():void{this.warm=false;}
   /** Call after the clip pose is applied and before the weapon is updated. */
-  apply(blade:()=>[THREE.Vector3,THREE.Vector3]):void{
+  apply(blade:SegmentSource):void{
     const started=performance.now();
     const base=this.dofs.map(d=>d.bone.quaternion.clone());
     const sum=(v:readonly number[])=>v.reduce((s,x)=>s+x,0);
@@ -210,6 +242,8 @@ export class StudioWeaponClearance {
     }else this.pose(this.angles,base);
     const after=worst(this.penetrations(blade));
     this.stats.maxPenetrationAfterMeters=Math.max(this.stats.maxPenetrationAfterMeters,after);
+    this.stats.lastPenetrationBeforeMeters=worst(free);
+    this.stats.lastPenetrationAfterMeters=after;
     const ms=performance.now()-started;
     this.stats.totalMilliseconds+=ms;
     this.stats.maxFrameMilliseconds=Math.max(this.stats.maxFrameMilliseconds,ms);

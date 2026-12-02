@@ -92,7 +92,9 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(guard).toContain('type:"jpeg",quality:options.quality??76');
         expect(browserSpec).toContain("POSE_FORENSICS_TARGETS");
         const targets=JSON.parse(readFileSync(join(dir,"../../e2e/chromium-targets.json"),"utf8"));
-        expect(targets.clips.length).toBeGreaterThan(0);
+        // Stance clips, full-body clips or both; never an empty run.
+        expect(Array.isArray(targets.clips)).toBe(true);
+        expect(targets.clips.length+(targets.fullBodyClips?.length??0)).toBeGreaterThan(0);
         // Evidence is force-pushed as one replaced latest/ folder, never merged.
         expect(source).toContain("refs/heads/ci/chromium-evidence");
         expect(source).toContain("push -f");
@@ -110,6 +112,19 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).toContain("node scripts/bake-studio-animations.mjs\n");
         expect(source).toContain("--source assets/animations/sources/ual-c65-actions-v1.json");
         expect(source).toContain("refs/heads/ci/c65-ual-bake");
+        expect(source).toContain("head.repo.full_name == github.repository");
+        expect(source).toContain('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"');
+        expect(source).not.toMatch(/playwright|chromium/i);
+        continue;
+      }
+      if(path==="c65-kevin-bake.yml"){
+        // C6.5 Kevin action bake: same shape as the UAL bake, from the FREE
+        // pack zips in assets/, to a replaced review branch, never a browser.
+        expect(source).toMatch(/workflow_dispatch:/);
+        expect(source).not.toMatch(/^  push:/m);
+        expect(source).toContain("scripts/bake-c64-kevin.mjs");
+        expect(source).toContain("--stage C6.5");
+        expect(source).toContain("refs/heads/ci/c65-kevin-bake");
         expect(source).toContain("head.repo.full_name == github.repository");
         expect(source).toContain('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"');
         expect(source).not.toMatch(/playwright|chromium/i);

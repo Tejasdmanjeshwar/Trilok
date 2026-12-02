@@ -17,6 +17,8 @@ import {STUDIO_FOCUS,DEFAULT_INSPECTION,previewExpression,focusPosition,
   from "./StudioInspection";
 import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
+import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowCantStyle,
+  studioBowTiltStyle,type BowCantStyle,type BowTiltStyle} from "./StudioLiveBow";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
 import {getThrowingHandAssignment,getThrowingPrimaryHand,
@@ -33,7 +35,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight} from "./StudioAnimationLibrary";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
 import {StudioWeaponClearance} from "./StudioWeaponClearance";
@@ -73,6 +75,10 @@ export interface StudioViewport {
   setAuthoredBowStage(preferred:ArcheryState):ArcheryState;
   setArcheryDraw(value:number):void;
   setBowProfile(profile:BowProfile):void;
+  /** Bow cant in full-body clips: traditional (up to 35°) or target (10°). */
+  setBowCantStyle(style:BowCantStyle):void;
+  /** Bow tilt in the archer clips: as animated (default), traditional, upright. */
+  setBowTiltStyle(style:BowTiltStyle):void;
   /** Center-grip round shield (default) or strapped forearm shield. */
   setShieldType(type:ShieldType):void;
   setExpression(expression:StudioExpression):Promise<boolean>;
@@ -119,7 +125,11 @@ export function createStudioViewport(
   let orthographicMode=false;
   let transition:{from:THREE.Vector3;to:THREE.Vector3;
     fromTarget:THREE.Vector3;toTarget:THREE.Vector3;start:number}|undefined;
-  let priorFocus:{position:THREE.Vector3;target:THREE.Vector3}|undefined;
+  let priorFocus:{position:THREE.Vector3;target:THREE.Vector3;followY:number}|undefined;
+  /** Vertical camera shift that follows a full-body clip's lowered body
+   * (crouch, slide, falls); 0 otherwise. Preset views add it so the shift
+   * survives a view change; body-area close-ups frame the anatomy directly. */
+  let cameraFollowY=0;
   let focusedArea:StudioFocus|undefined;
   const raycaster=new THREE.Raycaster();
   const pointerNDC=new THREE.Vector2();
@@ -285,6 +295,63 @@ export function createStudioViewport(
     const blade=sword;
     weaponClearance.apply(()=>blade.bladeWorld());
   }
+  const BOW_DRAWING_CLIPS=new Set(["archer-bow-shot-load","archer-bow-shot-release"]);
+  /** Feet stand at y = 0; a held bow stays above it. */
+  const STUDIO_FLOOR_Y=0;
+  /** Bow aimed and drawn by the clip's own hands during full-body clips. */
+  let bowCantStyle:BowCantStyle=studioBowCantStyle();
+  let bowTiltStyle:BowTiltStyle=studioBowTiltStyle();
+  const KEVIN_BOW=new THREE.Matrix4().makeRotationFromQuaternion(KEVIN_BOW_TO_STUDIO_BOW);
+  /** Archer clips with Kevin's prop bones: the bow goes where they put it. */
+  function kevinBow(bow:StudioBowPreview):boolean{
+    const props=studioClipProps(animationId);
+    const state=animation?.state;
+    if(!props||!state||!active||!liveBow)return false;
+    const bones=active.human.spike.bones;
+    const holder=(id:string)=>{
+      const bone=bones.get(id);
+      if(!bone)throw new Error("Missing prop holder "+id);
+      return bone.matrixWorld.clone();
+    };
+    const t=state.timeSeconds,id=props.clipId;
+    const swap=/sheathe-back/.test(id);
+    // Shots: the bow is in the equipped bow hand; swaps: the hand that moves.
+    const bowKey=swap?props.propHand:bow.descriptor.hand==="left"?"L":"R";
+    const drawKey=bowKey==="L"?"R":"L";
+    const handTrack=bowKey==="L"?props.tracks.handL:props.tracks.handR;
+    const world=()=>propWorld(holder(bowKey==="L"?props.holders.handL:props.holders.handR),
+      samplePropRow(props.timesSeconds,handTrack,t)).multiply(KEVIN_BOW);
+    const draw=swap?()=>null:()=>new THREE.Vector3().setFromMatrixPosition(
+      propWorld(holder(drawKey==="L"?props.holders.handL:props.holders.handR),
+        samplePropRow(props.timesSeconds,drawKey==="L"?props.tracks.handL:props.tracks.handR,t)));
+    const events=studioClipEvents(id);
+    const at=(kind:string)=>{const e=events.find(x=>x.kind===kind);return e?e.at*state.durationSeconds:undefined;};
+    const swapAt=at("swap"),releaseAt=at("release");
+    const onBack=swap&&swapAt!==undefined&&(/^archer-unsheathe/.test(id)?t<swapAt:t>=swapAt);
+    const back=()=>propWorld(holder(props.holders.chest),
+      samplePropRow(props.timesSeconds,bowKey==="L"?props.tracks.chestL:props.tracks.chestR,swapAt??0))
+      .multiply(KEVIN_BOW);
+    liveBow.kevin({world:onBack?back:world,draw,tilt:bowTiltStyle,
+      released:releaseAt!==undefined&&t>=releaseAt,onBack,floorY:STUDIO_FLOOR_Y});
+    return true;
+  }
+  let liveBow:StudioLiveBow|undefined;
+  let liveBowFor:object|undefined;
+  function fullBodyBow():void{
+    if(!active||!posePreview||!(sword instanceof StudioBowPreview))return;
+    if(liveBowFor!==sword||!liveBow){
+      liveBow=new StudioLiveBow(active,sword,posePreview.animationFrames);
+      liveBowFor=sword;
+    }
+    if(kevinBow(sword))return;
+    // Only the archery clips draw the string; anything else carries the bow.
+    if(!BOW_DRAWING_CLIPS.has(animationId??"")){liveBow.carry(STUDIO_FLOOR_Y);return;}
+    const release=studioClipEvents(animationId??"").find(e=>e.kind==="release");
+    const state=animation?.state;
+    const released=!!release&&!!state&&state.timeSeconds>=release.at*state.durationSeconds;
+    liveBow.apply(bowCantStyle,released);
+  }
+  function resetLiveSolves():void{weaponClearance?.reset();liveBow?.reset();}
   let throwingProp:StudioThrowHoldPreview|undefined;
   let throwingHandAssignment:ThrowingHandAssignment|undefined;
   let combatFallbackLastFrame=false;
@@ -309,6 +376,9 @@ export function createStudioViewport(
     new URLSearchParams(location.search).get("trajectory-offset")==="off";
   let trajectoryClip:AnimationClipV1|undefined;
   let fullBodyAnimation=false;
+  /** Spine/neck bend sharing is for the three-bone-spine source only; the
+   * Kevin rig maps its spine and chest one to one. */
+  let fullBodyBendShare=false;
   let fullBodyGripFingers:readonly string[]=[];
   let lastTrajectoryOffset:readonly [number,number,number]=[0,0,0];
   let lastTrajectoryClamped=false;
@@ -324,7 +394,7 @@ export function createStudioViewport(
     root.updateMatrixWorld(true);
   }
   function clearTrajectory():void {
-    trajectoryClip=undefined;fullBodyAnimation=false;
+    trajectoryClip=undefined;fullBodyAnimation=false;fullBodyBendShare=false;
     lastTrajectoryOffset=[0,0,0];lastTrajectoryClamped=false;
     placeCharacterRoot([0,0,0]);
   }
@@ -352,6 +422,7 @@ export function createStudioViewport(
     if(!active||!posePreview)throw new Error("Character is not ready for animation");
     animation?.dispose();animation=undefined;
     clearTrajectory();
+    resetLiveSolves();
     cancelBowWorker();clearSword();
     // Every upper body frame derives from the SAME calibrated C5 FK skeleton.
     // Resolve contact once on the actual morphed skin, then sample locomotion
@@ -383,6 +454,7 @@ export function createStudioViewport(
       const clip=loadBakedStudioAnimation(source.id,active.human.spike.graph);
       // Set before the playback samples frame 0 so its first pose is offset.
       fullBodyAnimation=isFullBodyStudioAnimation(source.id);
+      fullBodyBendShare=fullBodyAnimation&&clip.source.creator==="quaternius";
       fullBodyGripFingers=fullBodyAnimation?gripFingerJoints(active.human.spike.graph,
         fullBodyGripHands(equipment)):[];
       trajectoryClip=hasStudioTrajectory(clip)?clip:undefined;
@@ -417,12 +489,22 @@ export function createStudioViewport(
       applyTrajectoryOffset();
       const graph=active.human.spike.graph,frames=posePreview.animationFrames;
       const restOf=(id:string)=>frames.get(id)?.rest;
-      const spread=shareNeckBend(graph,restOf,
-        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE);
+      const spread=fullBodyBendShare?shareNeckBend(graph,restOf,
+        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples;
       posePreview.applyAnimationSamples(sword||shield||throwingProp?
         withHeldGrip(graph,spread,capturedUpper,
           [...fullBodyGripFingers,...strappedShieldWristLock()]):spread);
+      // The feint returns into a knee-bent stance its hip path doesn't know
+      // about: ground the feet by the return progress (mesh-local, so the
+      // hip offset applied above doesn't affect the measurement).
+      const grounding=studioGroundingWeight(animationId,animation?.state.timeSeconds??0);
+      if(grounding>0&&!STUDIO_TRAJECTORY_OFFSET_OFF){
+        const shift=footGroundingShiftMeters(active.human.spike)*grounding;
+        lastTrajectoryOffset=[lastTrajectoryOffset[0],lastTrajectoryOffset[1]-shift,lastTrajectoryOffset[2]];
+        placeCharacterRoot(lastTrajectoryOffset);
+      }
       bodyAwareBlade();
+      fullBodyBow();
       lastFootGroundingShift=0;lastFootGroundingClamped=false;
       combatFallbackLastFrame=false;
       sword?.update();shield?.update();throwingProp?.update();
@@ -699,6 +781,7 @@ export function createStudioViewport(
   }
   function playAnimation(playing:boolean):void{animation?.setPlaying(playing);emitAnimation();}
   function seekAnimation(seconds:number):void{
+    resetLiveSolves();
     animation?.seek(seconds);
     if(privateUpperSampler){
       privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,seconds));
@@ -740,6 +823,7 @@ export function createStudioViewport(
     updateMarkers();emitAnimation();
   }
   function stepAnimation(direction:-1|1):void{
+    resetLiveSolves();
     animation?.step(direction);
     if(privateUpperSampler&&animation){
       privateUpperSeconds=Math.max(0,Math.min(privateUpperDuration,animation.state.timeSeconds));
@@ -749,6 +833,7 @@ export function createStudioViewport(
     updateMarkers();emitAnimation();
   }
   function resetAnimation():void{
+    resetLiveSolves();
     animation?.reset();privateUpperSeconds=0;lastPrivateFrameMs=undefined;
     upperClipTransition=undefined;
     applyUpperBodyLayers();updateMarkers();emitAnimation();
@@ -1039,6 +1124,16 @@ export function createStudioViewport(
     shieldType=type;
     if(isSwordShieldEquipment(equipment))refreshSword();
   }
+  function setBowTiltStyle(style:BowTiltStyle):void{
+    if(style!=="animated"&&style!=="traditional"&&style!=="upright")throw new Error("Unknown bow tilt");
+    bowTiltStyle=style;liveBow?.reset();
+    if(animation&&fullBodyAnimation)seekAnimation(animation.state.timeSeconds);
+  }
+  function setBowCantStyle(style:BowCantStyle):void{
+    if(style!=="traditional"&&style!=="target")throw new Error("Unknown bow cant style");
+    bowCantStyle=style;liveBow?.reset();
+    if(animation&&fullBodyAnimation)seekAnimation(animation.state.timeSeconds);
+  }
   function setBowProfile(profile:BowProfile):void{
     if(profile!=="simple"&&profile!=="recurve")throw new Error("Unknown bow profile");
     bowProfile=profile;
@@ -1083,8 +1178,10 @@ export function createStudioViewport(
     // Respond only to explicit diagnostics requests; no player-facing panel.
     window.dispatchEvent(new CustomEvent("trilok:studio:metrics",{
       detail:{...performanceMonitor.snapshot(renderer?.info.memory),
-        weaponClearance:weaponClearance?{...weaponClearance.stats,
-          capsules:weaponClearance.capsuleSummary}:null},
+        // A bow reports its own solve (limbs, string, floor).
+        weaponClearance:sword instanceof StudioBowPreview&&liveBow?{...liveBow.stats,capsules:[]}:
+          weaponClearance?{...weaponClearance.stats,capsules:weaponClearance.capsuleSummary}:null,
+        liveBow:liveBow?.last??null},
     }));
   };
   window.addEventListener("trilok:studio:request-metrics",requestMetrics);
@@ -1263,12 +1360,30 @@ export function createStudioViewport(
       return;
     }
     const fitted=fitStudioView(view,statureMeters);
-    moveTo(new THREE.Vector3(...fitted.position),new THREE.Vector3(...fitted.target));
+    moveTo(new THREE.Vector3(...fitted.position).setY(fitted.position[1]+cameraFollowY),
+      new THREE.Vector3(...fitted.target).setY(fitted.target[1]+cameraFollowY));
   }
   function resetView():void {
     focusedArea=undefined;priorFocus=undefined;
     const fitted=fitStudioView("three-quarter",statureMeters);
-    moveTo(new THREE.Vector3(...fitted.position),new THREE.Vector3(...fitted.target));
+    moveTo(new THREE.Vector3(...fitted.position).setY(fitted.position[1]+cameraFollowY),
+      new THREE.Vector3(...fitted.target).setY(fitted.target[1]+cameraFollowY));
+  }
+  /** Keep a full-body clip's lowered body in frame: shift the camera and its
+   * orbit target by the clip's vertical hip offset (no sideways follow, so
+   * the user's own orbit and zoom are kept). Skipped while a body area is
+   * focused; that close-up already frames the moved anatomy. */
+  function followFullBodyClip():void {
+    if(!controls||focusedArea)return;
+    const want=fullBodyAnimation&&trajectoryClip?lastTrajectoryOffset[1]:0;
+    const delta=want-cameraFollowY;
+    if(Math.abs(delta)<1e-5)return;
+    camera.position.y+=delta;controls.target.y+=delta;
+    if(transition){
+      transition.from.y+=delta;transition.to.y+=delta;
+      transition.fromTarget.y+=delta;transition.toTarget.y+=delta;
+    }
+    cameraFollowY=want;
   }
   function setOrthographic(enabled:boolean):void {
     if(orthographicMode===enabled)return;
@@ -1303,7 +1418,7 @@ export function createStudioViewport(
     // explicit Focus continues to use its anatomical reference joint.
     const anchor=hitPoint?.clone()??point.target;
     if(!priorFocus)priorFocus={
-      position:camera.position.clone(),target:target(),
+      position:camera.position.clone(),target:target(),followY:cameraFollowY,
     };
     const from=transition?.to.clone()??camera.position.clone();
     const fromTarget=transition?.toTarget.clone()??target();
@@ -1332,6 +1447,7 @@ export function createStudioViewport(
     if(!priorFocus)return;
     const previous=priorFocus;
     priorFocus=undefined;focusedArea=undefined;
+    cameraFollowY=previous.followY;
     moveTo(previous.position,previous.target);
   }
   function setPose(next:StudioPose):void {
@@ -1467,6 +1583,8 @@ export function createStudioViewport(
       controls.target.lerpVectors(transition.fromTarget,transition.toTarget,ease);
       if(t>=1)transition=undefined;
     }
+    // Uses the previous frame's hip offset: one frame of lag, no double update.
+    followFullBodyClip();
     controls.update();
     if(animation){
       const now=performance.now();
@@ -1789,5 +1907,5 @@ export function createStudioViewport(
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
     setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,
-    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setExpression,setInspection,resetView,dispose};
+    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setBowTiltStyle,setExpression,setInspection,resetView,dispose};
 }

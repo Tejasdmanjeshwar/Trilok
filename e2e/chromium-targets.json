@@ -1,31 +1,41 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 2: body-fitted framing (default and tall) and shoulder smoothing close-ups, smoothed versus original MakeHuman weights.",
-  "clips": [
-    "throwing-spear-hold",
-    "archer-bow-shot-hold",
-    "spellcasting-two-hand-load"
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 14: the traditional tilt keeps the arrow on the fingers through the whole draw, and the bow lowered after a shot turns clear of the leg (Bow - release end); Slide - start for the shared turn-clear.",
+  "clips": [],
+  "fullBodyClips": [
+    "archer-bow-shot-load",
+    "archer-bow-shot-release",
+    "ual2-slide-start"
   ],
+  "fullBodyEquipment": "bow-left",
   "morphologies": [
-    "default",
-    "tall"
+    "default"
   ],
   "screenshotFractions": [
-    0.5
+    0,
+    0.06,
+    0.12,
+    0.2,
+    0.28,
+    0.36,
+    0.5,
+    0.65,
+    0.8,
+    0.9,
+    1
   ],
   "angles": [
-    "three-quarter",
-    "left-shoulder",
-    "right-shoulder"
+    "front",
+    "three-quarter"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "smoothed",
+      "name": "animated",
       "query": ""
     },
     {
-      "name": "source",
-      "query": "shoulder-smoothing=off"
+      "name": "traditional",
+      "query": "bow-tilt=traditional"
     }
   ]
 }

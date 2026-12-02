@@ -119,6 +119,30 @@
           "sourceFile": "Animations/Male/Combat/Bow/HumanM@BowShot01 - Release.fbx",
           "stage": "C6.5",
           "role": "bow release animation"
+        },
+        {
+          "id": "archer-unsheathe-back-01-l",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@UnsheatheBack01_L.fbx",
+          "stage": "C6.5",
+          "role": "takes the bow from over the shoulder (left hand)"
+        },
+        {
+          "id": "archer-unsheathe-back-01-r",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@UnsheatheBack01_R.fbx",
+          "stage": "C6.5",
+          "role": "takes the bow from over the shoulder (right hand)"
+        },
+        {
+          "id": "archer-sheathe-back-01-l",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@SheatheBack01_L.fbx",
+          "stage": "C6.5",
+          "role": "puts the bow over the shoulder on the back (left hand)"
+        },
+        {
+          "id": "archer-sheathe-back-01-r",
+          "sourceFile": "Animations/Male/Misc/Unsheathe/HumanM@SheatheBack01_R.fbx",
+          "stage": "C6.5",
+          "role": "puts the bow over the shoulder on the back (right hand)"
         }
       ]
     },

@@ -1,6 +1,6 @@
 # C6.5 implementation review — combat motion and presentation timing
 
-Branch: `feat/c6-5` (from `main` at `bbc5cd5`, the C6.4 merge). Plan: [C6 plan, C6.5](character-studio-c6-plan.md).
+Branch: `feat/c6-5` (from `main` at `bbc5cd5`, the C6.4 merge). Batches 1–3 merged through PRs #148 and #149; batches 5–8b were pushed straight to `main` (`e74e2ae`..`15a5bb8`) without a targeted Chromium run; batch 9 is on `feat/c6-5`, recreated from `main` at `15a5bb8`. Plan: [C6 plan, C6.5](character-studio-c6-plan.md).
 
 ## Scope decisions (owner, 2026-11-28)
 
@@ -70,7 +70,7 @@ Scope approved by the owner: include every available clip; quality review decide
 
 ## Batch 4 — Studio playback of full-body clips (2026-11-29)
 
-- **Picker and chips:** all 41 clips are base motions in the Animation list, in catalog order, with new Attack, Defend, Dodge, React, Spell and Throw chips. Product IDs and labels follow the [clip plan](character-studio-c6-5-clip-plan.md); no label names a vendor. Kevin's C6.5 clips are not in yet (they bake on the private runner).
+- **Picker and chips:** all 41 clips are base motions in the Animation list, in catalog order, with new Attack, Defend, Dodge, React, Spell and Throw chips. Product IDs and labels follow the [clip plan](character-studio-c6-5-clip-plan.md); no label names a vendor. Kevin's C6.5 clips were not in yet (see batch 10).
 - **Full-body ownership:** while one of these clips plays, no stance or C5 arm layer is applied and foot grounding is off. Picking a stance switches the base back to idle.
 - **Hip path from the rest pose:** the batch 3 trajectory started at each clip's first frame, so clips that begin crouched, lying or sliding showed at standing height (crouch 0.01 m instead of about 0.5 m). Each trajectory now also stores `restOffsetMeters` (first-frame hips relative to the source's standing rest pose) and `sourceHipHeightMeters` (0.876 m). Both are optional, validated fields in `character-core`, so the C6.3 contract is unchanged; both folders were rebaked.
 - **Visual offset:** `StudioRootTrajectory` moves the rendered character (not the FK pelvis, so the 0.35 m stance limit is untouched) by the vertical and sideways hip path, scaled by the body's rest hip height over the source's. Forward travel is dropped. **Bound (needs owner confirmation):** 1.0 m, or 1.15 × the body's hip height when larger. A flat 1.0 m left the tall body hovering in the death and slide poses, which reach 0.97 m on the 0.876 m source. `?trajectory-offset=off` shows the clips at standing height for A/B review. Forensics snapshots record `fullBodyClip`, `trajectoryOffsetMeters` and `trajectoryOffsetClamped`.
@@ -155,3 +155,176 @@ Owner screenshot: at the end of Slide · start the chin crushed into the front o
 - **Fix:** `shareJointBend` generalises `StudioSpineShare`. For full-body clips the Studio now also moves half the head's rest-relative bend onto the neck, conjugated by the head's rest rotation, so the head's final orientation is exactly unchanged. Baked clips are unchanged. `?neck-share=off` gives an A/B comparison.
 - **Checked in Chromium** (head close-up, front and rear, end and middle of the clip): the crushed chin and the jaw piece are gone, and the face points the same way.
 - **Tests:** `tests/studio-neck-share.test.ts` (head orientation unchanged to 1e-9 with non-identity rests; a 56° nod becomes 28°).
+
+## Batch 9 — CI fix, full-body Chromium check, feint, docs (2026-12-02)
+
+Audit at `15a5bb8`: Verify failed at `pnpm typecheck`, so the batch 8b unit tests and build never ran in CI. `tests/studio-neck-share.test.ts` passed the read-only result of `shareNeckBend` to helpers typed for a mutable array. The last targeted Chromium run was `92eee5b` (2026-11-28): the check runs only on pull requests, so batches 5–8b were reviewed on the local dev server only.
+
+- **Verify:** the test's helpers take `readonly SampledJointV1[]`. Test-only change.
+- **Targeted Chromium for full-body clips:** `e2e/chromium-targets.json` gains `fullBodyClips` and `fullBodyEquipment`. The forensics spec selects each clip in the Animation list, pauses, seeks the timeline to each fraction (0.8 s settle for the blade clearance) and renders each angle; it fails on page errors, clip-load errors and blank previews. The stance-clip checks (locked root, pelvis residual) don't apply to clips that move the body. This run: slide start, athletic jump land, knockback, death, crouch, roll, heavy combo and the feint, right-hand sword, default and tall, 50% and end, front and three-quarter, with the batch 6–8b fixes on (`fixed`) and off (`fixes-off`: `spine-share=off&neck-share=off&weapon-clearance=off`).
+- **Feint (`attack.sword.feint`, `StudioFeint`):** built when the Studio loads, from Sword · light 1's baked tracks and hip path. The authored keys play unchanged up to the commit point, 80% of the way from the wind-up to the strike marker (0.20 s of 0.43 s), then every joint and the hip path ease back to the first (ready) frame over 0.35 s (smoothstep, 8 keys). It is a locked one-shot with the same source provenance; its markers are wind-up at 0 and recover at 1. The plan said "to its strike marker"; stopping at 80% keeps it short of contact, so it reads as a feint rather than a hit pulled back. `FEINT_COMMIT` sets this. Presentation only: no attack, hit or reaction window.
+- **Core:** `sampleAnimationTrack` and `slerpAnimationQuaternion` are exported, so derived clips use the same interpolation as the sampler.
+- **Tests:** `tests/studio-feint.test.ts` (valid clip; matches the source to 0.001° up to the commit point; ends on the ready frame with the hips at the origin; listed, full-body and named without vendor codes). `tests/ci-phase-gating.test.ts` accepts stance clips, full-body clips or both.
+- **Local checks:** no `node_modules` in this environment (package installs are blocked), so Verify runs in CI only. The feint module was typechecked with `tsc` against `character-core`, and the feint clip was built from the real baked clip and passed `validateAnimationClip`: 0.000004° from the source before the commit point, 0.000002° from the ready frame at the end.
+- **Docs:** README links the C6.5 review, the roadmap banner is current (old banner moved to the roadmap history), the clip plan status and delivery list are updated, the glossary describes the feint, and the CI policy covers `fullBodyClips` and the PR-only targeted check.
+- **Open:** owner confirmation of the hip-path bound (1.0 m, or 1.15 × hip height when larger).
+
+### Batch 9 results (PR #150, `20c018f`)
+
+- Verify passed (run 46718785210).
+- Targeted Chromium (run 46718785228): all four full-body tests passed (default and tall, fixes on and off, 128 images, no page errors). The run failed on `e2e/studio-pose-workspace.spec.ts`, which still expected 5 throw stances; batch 7b made it 9. It had failed since batch 7b, unseen because pushes straight to `main` skip this check.
+- Images: the feint works but ended on light 1's first frame, a relaxed stand with the blade along the forearm. With the fixes on, the Slide · start blade passes in front of the chest (with them off, it enters the neck). On the tall body the roll blade still crossed the face. Front views of Slide · start and Death cut off the legs, and the header read "Sword · ready" during full-body clips.
+
+## Batch 10 — Kevin action clips, feint stance, clearance after seeks, camera follow (2026-12-02)
+
+- **Kevin action clips:** the zips are in `assets/`, so they bake in CI, not on a private runner. `bake-c64-kevin.mjs --stage C6.5` bakes the seven action clips (sword strike, shield bash, bow draw and release, spear and axe throws, one-hand cast) as one-shot full-body clips: B-root travel is allowed, the pelvis tilt limit is 80° instead of 45°, no pelvis translation track, and the hip path (with root travel, first-frame offset from the rest hips and the rest hip height) is the reference-only `rootTrajectory`. Markers come from source hand speed relative to the hips (see the clip plan). `c65-kevin-bake.yml` publishes `library/combat-actions/` to `ci/c65-kevin-bake`; the folder is committed after review. The Studio globs the folder and its manifest (so it builds before the commit), accepts the Kevin action revision as a full-body source, lists the clips under Attack, Bow (new base chip), Throw and Spell, and skips spine/neck bend sharing for them (the Kevin rig maps spine and chest one to one).
+- **Feint:** returns into the first frame of the authored Sword · ready stance instead of light 1's first frame. The ready stance bends the knees, which the hip path doesn't know, so the Studio grounds the feet by the return progress (`studioGroundingWeight`).
+- **Blade clearance after a seek:** a paused clip only re-poses on a seek or step, and the solve eased from its previous correction at 0.12 rad per frame, so a scrubbed frame showed a partial correction. That under-reported clearance in the batch 9 images. Seeks, steps, reset and clip changes now let the next frame solve fully. The holding elbow's bend (±0.6 rad) joins the solve.
+- **Camera follow:** during a full-body clip the camera and its orbit target follow the body's vertical hip offset (not sideways, so the user's orbit and zoom stay). Preset views include the current shift; body-area close-ups frame the moved anatomy directly and restore the shift on return.
+- **Header:** names the full-body clip; a stance clip no longer wins while one plays.
+- **Tests:** feint (ready-stance end, grounding weight), one-frame clearance after a seek, catalog (combat-actions once committed), CI policy for the new workflow, workspace throw count 9.
+- **Local checks:** no `node_modules` here (installs blocked). `StudioFeint` typechecked with `tsc` against core; the feint built from the real clips validates and ends on the ready stance within 0.000003°. Everything else is checked by CI.
+
+### Batch 10 results (`8eaa70c`) and fixes
+
+- Verify (run 46727245830): one failure, a source-text check in `tests/character-animation-c6-4-private-source.test.ts` that still expected the old one-line root-motion rule; it now checks both the C6.4 rule and the C6.5 trajectory. Feint, clearance-after-seek, catalog and workflow tests passed.
+- Kevin action bake (run 46727245688): all seven clips baked; world-orientation residual 0.000002°; hip travel up to 0.40–0.70 m for the strike, bash and spear throw (forward steps; forward travel isn't shown in the Studio). The first markers were poor: measured per key interval, uneven keys made recover land 0.01–0.06 of the clip after the strike. Markers are now measured over a 0.1 s window at 60 Hz, and recover must stay under 15% of peak for 0.15 s. The folder is committed after the rebake.
+- Targeted Chromium (run 46727246062, passed): the feint ends in the Sword · ready stance with the header "Sword · feint"; the tall-body roll blade is clear of the face; the camera now keeps Slide · start, Death and Knockback in frame. Still wrong: at the end of Slide · start (default body) the blade tip reaches the face, and in Crouch at 50% the blade crosses the chest and thigh. The review run now records the blade's penetration before and after the solve on each seeked frame (`clearance` in the metrics), so this is measured rather than judged from images.
+
+### Batch 10c — Kevin action clips committed
+
+- Rebake (run 46729668819, from `bed0417`): the seven clips and the manifest are committed to `library/combat-actions/` unchanged; `tests/animation-c65-kevin-actions.test.ts` pins their hashes and checks they're locked one-shot full-body clips with ordered markers of the required kinds. Windowed markers: sword strike 0 / 0.242 / 0.318, shield bash 0 / 0.333 / 0.963, bow draw wind-up 0, bow release 0.812 / 1, spear throw 0 / 0.458 / 0.521, axe throw 0 / 0.394 / 0.489, one-hand cast 0 / 0.089 / 0.196. The bow release looks wrong: the string leaves at the start of that clip, but the windowed peak is the later arm movement. Left for the owner's tick review rather than tuned blind.
+- Clearance metrics from the batch 10b run (seeked frames, before → after the solve): roll at 50% 6.9 cm → 0 (default) and 11.4 cm → 0 (tall); every other targeted frame 0 → 0. So the crouch and slide-start images that look like the blade crosses the body are clear of the fitted capsules by at least 2 cm; capsules are percentile fits, so a breast or chin surface can still sit outside them. Needs the owner's eye.
+- Targeted Chromium now renders the seven Kevin clips with matching equipment (`fullBodyEquipment` can be a per-clip map): sword for the strike, sword and shield for the bash, bow for the draw and release, empty hands for the throws and cast.
+
+## Batch 11 — the bow follows the clip's hands (2026-12-02)
+
+Owner review (Netlify preview, Bow · draw): the string wasn't pulled and the bow didn't point where the hands aimed. Cause: the bow was built once from the static archery pose and stayed fixed to the bow hand at that angle with a straight string; full-body clips skip the C5 archery layers by design, so nothing re-aimed it or moved the string.
+
+Owner decision: option A (the clip keeps the arms; the bow is fitted to them), with both tilt styles as options and a small wrist correction allowed.
+
+Archery form applied (from coaching references): the bow-hand pivot is the base of the thumb in the grip; the bow arm points at the target; the draw comes straight back to the face with the elbow behind the arrow; the string may touch the nose or chin at the anchor; at release the fingers relax, the draw hand moves back and the bow arm jumps forward slightly. Of the three bow rotations, only cant (roll about the arrow) keeps the aim; torque (twist about the limbs) and fore-aft tilt break it.
+
+- **Aim (`StudioLiveBow.aimBow`):** the grip stays where it was fitted in the bow hand. With the draw fingers on the string (within 60° of the bow forearm and between half the brace height and full draw plus 0.2 m), the bow's forward axis is the arrow line from the fingers through the arrow rest beside the grip; otherwise it follows the bow forearm (elbow → wrist). The limbs stay square to that line.
+- **Cant:** the one free rotation. It follows the wrist's roll, limited to 35° (Traditional) or 10° (Target): Pose → equipment → "Bow tilt in actions", or `?bow-cant=target`. Rate-limited to 0.12 rad per frame; a seek may snap.
+- **Live string and arrow:** each frame the string runs from both limb tips to the draw fingers; it is braced when the fingers are off it and from the clip's release marker on. The arrow sits on the string beside the grip while drawn and disappears at release.
+- **Body-aware:** the limbs (from the grip to each tip) and the string are checked against the same body capsules as the sword. Cant is searched first (it keeps the aim); if that isn't enough, the same small bow-wrist solve as the sword runs. The string may touch the head, neck and the draw arm (anchor and fingers). `StudioWeaponClearance` now takes several segments with per-segment radius and allowed contacts.
+- **Release marker:** measured from the fastest separation of the hands (the draw hand flying back) instead of overall hand speed, which picked the later arm movement (0.812). The manifest is rebaked by CI and committed after review.
+- **Tests:** `tests/studio-live-bow.test.ts` (nock on the draw fingers, arrow beside the grip, cant keeps the aim, wrist roll read as cant, braced when off the string, full-draw cap).
+- **Not changed:** the arms (the authored motion stays); C6.4 stance clips and the static archery positions still use the C5 solver.
+
+### Batch 11 results (`857a67e`) and fix
+
+- Targeted Chromium (run 46750039328, passed, no page errors): the bow now stands square to the bow arm and points along it in both tilt styles; when the bow is lowered at the end of Bow · release it follows the forearm with a braced string. But at full draw the string stayed braced: the static archery bow uses a short reference draw (string rest 0.07 m + 0.28 m), and the clip draws to the chin, about twice as far, so the fingers counted as off the string. A first fix let the string come back until the arrow tip was 5 cm past the rest; the next run still showed a braced string, so the hands are further apart than that. Now the string follows the fingers wherever the clip draws them (up to two limb lengths, beyond which the hands count as apart), and the live arrow is lengthened to stay 5 cm past the rest, since an archer's arrows match their draw length. The limbs stay rigid, as in the static poses. The review metrics now record, per frame, whether the bow is drawn, the draw, the grip-to-fingers distance and angle, and the cant.
+- Kevin rebake (run 46750039395): clips byte-identical; only the manifest changed. Bow release is now at 0 (the clip starts at the moment of release; the string leaves at once) with recover at 1. Committed.
+
+## Batch 12 — Kevin's own bow animation, take from / put on back, carried bow (2026-12-02)
+
+Owner review (Netlify preview, with Kevin's archer pack images and the "Become the Arrow" cover): bow, arrow and hand must line up as in Kevin's animation, adjusted only for body size; the tilt meant is a cant like the cover's; the string snapped back and an arrow appeared mid Jump · take-off; sheathe/unsheathe were missing.
+
+Audit:
+- Every Kevin clip animates two prop bones, `B-handProp.L` (bow) and `B-handProp.R` (draw point). The retarget maps only the 49 body joints, so batch 11 had fitted the bow to the hands instead.
+- The free archer pack has `SheatheBack01/02` and `UnsheatheBack01/02` (`_L`/`_R` = the hand that moves). Variant 01 reaches over the shoulder; variant 02 reaches to the lower back/hip (a quiver or belt item), so only 01 is used. No take-arrow-from-quiver clip in the free pack.
+- Jump bug: batch 11 pulled the string in any full-body clip whenever the draw hand came within 60° of the bow forearm.
+
+Changes (12a–12e):
+- **Baker:** for the archer C6.5 clips, `B-handProp.L/R` are re-expressed relative to the target hand and chest after this rig's FK and written to `<id>.props.json` (pinned in the manifest). The retarget keeps world-orientation deltas, so target hand × relative rotation reproduces Kevin's prop rotation on any body; offsets are source metres. The manifest also records Kevin's bow rig and the prop-frame axis evidence. Sheathe clips get a `swap` marker (prop furthest behind the body): take from back 0.409, put on back 0.591 (left) / 0.545 (right).
+- **Axis mapping, from evidence:** at full draw, in the bow prop's frame the arrow direction (bow hand minus draw point) is +X (1, 0.014, 0.016) and world up is +Y (−0.012, 1, 0). Our bow frame is Y = prop +Y, Z = prop +X, X = prop −Z. (12b first mapped from Kevin's bow-model axes; the 12c images showed the limbs along the arm, so the bow root is not attached unrotated in Kevin's prefab.)
+- **Studio:** in Bow · draw, Bow · release and the back clips, the bow grip follows `B-handProp.L`. The string goes to `B-handProp.R` once it is behind the grip and within 15 cm of the arrow line, until the release marker; the arrow runs from that nock through the arrow rest, lengthened to match the draw. "Bow tilt in actions": As animated (default), Traditional (rolled 35° toward the draw side about the arrow line) or Upright; `?bow-tilt=` for A/B. The wrist correction keeps limbs and string off the body.
+- **Take from back / Put on back** (`bow.unsheathe`, `bow.sheathe`, `.right-hand`): before (or after) the swap marker the bow rides on the chest at the pose Kevin's prop has at the swap.
+- **Other full-body clips:** the bow is carried as fitted to the hand, string braced, no arrow; only the archery clips pull the string.
+
+Results (`a4b7a18`, run 46817369178; Verify passed):
+- Bow · draw: bow upright and square to the bow arm, string and arrow at the draw hand at the chin, on default and tall bodies; Traditional shows the 35° cant. Full draw is 0.81 m behind the braced string on the default body (Kevin's hands are 0.87 m apart), so the string makes a long V on the rigid limbs.
+- Bow · release: string braced from the start (release marker 0), bow upright, then lowered.
+- Carried bow (12a run): no pull or arrow in jumps, roll or run; the bow still passes close in front of the chest in Jump · take-off and along the thigh in the roll.
+- Open: on the back the bow sits where the hand grabs it, so it sticks up above the shoulder instead of lying across the back; after Take from back the bow is held horizontally at the hip, as Kevin's prop has it.
+
+## Batch 13 — bow above the floor, release starts drawn, tilt moves the body (2026-12-02)
+
+Owner review (Netlify preview at `a4b7a18`):
+1. In Slide · start the carried bow went deep into the floor. Cause: the body-aware check covered only the body capsules, not the floor.
+2. Bow · release began with the string already straight. Cause: the release marker came from the fastest hand separation over a 0.1 s window; clamped at the clip start, that window put the release at frame 0, though the clip starts at full draw with the draw hand at the anchor.
+3. Traditional tilt rolled only the bow: the hands, head and grip stayed as animated, so the fist no longer held the rolled grip and the arrow didn't line up.
+
+Fixes:
+- **Floor:** the clearance solve also keeps held segments 2 cm above the floor (y = 0) in carried-bow and archer clips. If the wrist correction can't clear a carried bow (floor or body, 1 cm tolerance), the bow turns about the grip toward lying along the body's travel, only as far as needed (10 steps).
+- **Release:** the marker is now the moment the draw hand starts leaving the anchor (2.5 cm relative to the head). Until then the string stays drawn to the draw point and the arrow is on it. Recover is measured after the fastest movement, as for the other clips. Rebaked by CI; committed after review.
+- **Tilt as a body adjustment:** Traditional and Upright roll the bow forearm about its long axis (the bow arm points along the arrow), up to 50°, so the bow hand carries the bow and keeps its grip; the head leans a third of the tilt about the arrow line to stay over it. The arrow still runs from the draw point through the arrow rest.
+
+Batch 13 results (`af678e2`, run 46829685205, Verify passed):
+- Slide · start, roll and death: the bow stays above the floor, turned toward the travel. At the end of Slide · start the string still crossed the torso.
+- Traditional: the bow canted 35° in the bow hand with the grip held, but the string went straight. Rolling the draw forearm too had moved the draw fingers off the arrow line, so they no longer counted as on the string.
+- Rebake (run 46829685223): only the manifest changed. Bow · release now releases at 0.042 (0.03 s in): Kevin's release clip begins a frame before the string leaves; the long full-draw hold is the end of Bow · draw. Recover stays at 1.
+
+Batch 13b: the draw forearm no longer rolls (the draw hand stays at the anchor); the carried-bow turn also tries the string on each side of the limbs; review metrics report the bow's own solve (floor and body); the rebaked manifest is committed.
+
+## Batch 14 — tilt keeps the arrow on the fingers, bow clear of the leg after a shot (2026-12-02)
+
+Owner review (Netlify preview at `28767b3`):
+1. Traditional, Bow · draw: string and arrow dropped out for a few frames (about 0.17–0.28 s). Cause: the tilt rolled the bow forearm about its own axis. Early in the draw the forearm isn't parallel to the arrow, so that roll also swung the bow sideways; the arrow line moved 15 cm or more off the draw fingers and the string stopped following them.
+2. Bow · release, end: the bow lay across the thigh. Cause: Kevin keeps the bow fixed in the hand and lowers the arm; on our body the lower limb crosses the leg, and archer clips only had the small wrist correction.
+
+Fixes:
+- **Tilt about the arrow line:** the bow rolls about the line from the grip to the draw fingers (the bow's own arrow axis when the fingers aren't behind it, and after the release), so the fingers keep the same place on the string at any tilt. The hand carries it: the forearm rolls by the part of that roll about its own axis (swing-twist split, up to 50°), the wrist adds the rest (up to 35°). Head lean unchanged.
+- **After the shot:** once released, if the bow still touches the body or floor after the wrist correction, it turns about the grip toward the travel, as a carried bow does. The turn now eases in and out (15% of the full turn per frame; a seek snaps), for carried bows too.
+
+## Keep/drop review
+
+Owner verdicts after the targeted images, the Netlify preview or the local dev server (default and tall bodies). Dropped clips leave the catalog and chips; their source entries stay for traceability.
+
+| Product ID | Label | Verdict | Notes |
+|---|---|---|---|
+| `attack.sword.slash` | Sword · slash | pending |  |
+| `attack.sword.light-a` | Sword · light 1 | pending |  |
+| `attack.sword.light-a.recover` | Sword · light 1 recover | pending |  |
+| `attack.sword.light-b` | Sword · light 2 | pending |  |
+| `attack.sword.light-b.recover` | Sword · light 2 recover | pending |  |
+| `attack.sword.light-c` | Sword · light 3 | pending |  |
+| `attack.sword.rapid` | Sword · rapid combo | pending |  |
+| `attack.sword.heavy` | Sword · heavy combo | pending |  |
+| `attack.sword.feint` | Sword · feint | pending | Runtime-built (batch 9); returns to the Sword · ready stance from batch 10. |
+| `attack.shield.strike` | Shield · strike | pending |  |
+| `attack.unarmed.jab` | Unarmed · jab | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `attack.unarmed.cross` | Unarmed · cross | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `attack.unarmed.hook` | Unarmed · hook | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `attack.unarmed.hook.recover` | Unarmed · hook recover | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `defend.sword.block` | Sword · block | pending |  |
+| `defend.shield.guard` | Shield · guard | pending |  |
+| `defend.shield.break` | Shield · guard broken | pending |  |
+| `react.hit.chest` | Hit · chest | pending |  |
+| `react.hit.head` | Hit · head | pending | Small neck shear (batch 4); recheck after batch 8b neck share. |
+| `react.hit.knockback` | Hit · knockback | pending | Smaller rib fold remains (36 → 22 folded pairs, batch 6). |
+| `react.recover.get-up` | Get up | pending | Sword blade still overlaps 3–6 cm (batch 8). |
+| `react.death` | Death | pending | Lower legs dip slightly below the floor ring (batch 4). |
+| `throw.overhand` | Throw · overhand | pending |  |
+| `spell.simple.enter` | Simple spell · raise | pending |  |
+| `spell.simple.hold` | Simple spell · hold | pending |  |
+| `spell.simple.cast` | Simple spell · cast | pending |  |
+| `spell.simple.exit` | Simple spell · lower | pending |  |
+| `dodge.roll.forward` | Roll · forward | pending | Batch 9 image: blade through the face on the tall body; batch 10 solves fully after a seek and adds elbow bend. |
+| `dodge.dash.sword` | Dash · sword | pending |  |
+| `dodge.dash.shield` | Dash · shield | pending |  |
+| `move.jump.start` | Jump · take-off | pending |  |
+| `move.jump.air` | Jump · in air | pending |  |
+| `move.jump.land` | Jump · land | pending |  |
+| `move.jump.athletic.start` | Athletic jump · take-off | pending |  |
+| `move.jump.athletic.air` | Athletic jump · in air | pending |  |
+| `move.jump.athletic.land` | Athletic jump · land | pending |  |
+| `move.slide.start` | Slide · start | pending |  |
+| `move.slide.loop` | Slide | pending |  |
+| `move.slide.exit` | Slide · exit | pending | Smaller rib fold remains (14 → 10, batch 6). |
+| `move.crouch.idle` | Crouch | pending | Deliberately hunched, as in the source (batch 4). |
+| `move.crouch.forward` | Crouch · move | pending |  |
+| `move.climb.ledge` | Climb · 1 m ledge | pending | Sword blade still overlaps 3–6 cm (batch 8). |
+| `attack.sword.strike` | Sword · strike | pending | Markers 0 / 0.242 / 0.318. |
+| `attack.shield.bash` | Shield · bash | pending | Markers 0 / 0.333 / 0.963. |
+| `bow.draw.load` | Bow · draw | pending | Wind-up only. Bow fitted to the hand; no string or arrow sync in full-body clips. |
+| `bow.release` | Bow · release | pending | Release marker at 0.812 looks late (the string leaves at the start); check the tick. |
+| `throw.spear.release` | Spear · throw | pending | Prop stays in the hand; no release effect yet. |
+| `throw.axe.release` | Axe · throw | pending | Prop stays in the hand; no release effect yet. |
+| `spell.cast.one-hand` | Spell · one-hand cast | pending | Markers 0 / 0.089 / 0.196. |
+| `bow.unsheathe` | Bow · take from back | pending | Swap at 0.409. |
+| `bow.unsheathe.right-hand` | Bow · take from back (right hand) | pending | Swap at 0.409. |
+| `bow.sheathe` | Bow · put on back | pending | Swap at 0.591. |
+| `bow.sheathe.right-hand` | Bow · put on back (right hand) | pending | Swap at 0.545. |

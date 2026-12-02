@@ -342,6 +342,17 @@ function sampleTrack(track: AnimationTrackV1, seconds: number): Quat | Vec3 {
     start[2] + (end[2] - start[2]) * ratio];
 }
 
+/** One track at one time, with the same clamping and interpolation as the
+ * clip sampler (shortest-arc slerp for rotations, lerp for translations). */
+export function sampleAnimationTrack(track: AnimationTrackV1, seconds: number): Quat | Vec3 {
+  if (!finite(seconds)) throw new Error("Invalid animation sample time");
+  return sampleTrack(track, seconds);
+}
+/** Shortest-arc slerp between unit quaternions (result normalised). */
+export function slerpAnimationQuaternion(a: Quat, b: Quat, alpha: number): Quat {
+  return interpolateQuaternion(a, b, alpha);
+}
+
 /** Deterministic reference-only sampling. No actor transform mutation.
  * Samples are clamped; callers must explicitly supply cycle/displacement
  * semantics if they ever choose to consume trajectories in gameplay. */

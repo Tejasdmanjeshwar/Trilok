@@ -157,6 +157,7 @@ host.innerHTML=String.raw`
             <button type="button" data-chip="defend" aria-pressed="false">Defend</button>
             <button type="button" data-chip="dodge" aria-pressed="false">Dodge</button>
             <button type="button" data-chip="react" aria-pressed="false">React</button>
+            <button type="button" data-chip="bow" aria-pressed="false">Bow</button>
             <button type="button" data-chip="spell" aria-pressed="false">Spell</button>
             <button type="button" data-chip="throw" aria-pressed="false">Throw</button>
             <button type="button" data-chip="alt" aria-pressed="false">Alt set</button>
@@ -271,6 +272,12 @@ host.innerHTML=String.raw`
             <select id="studio-bow-profile" aria-label="Bow shape">
               <option value="recurve">Recurve bow</option>
               <option value="simple">Traditional bow</option>
+            </select>
+            <label class="studio-field-label" for="studio-bow-tilt">Bow tilt in actions</label>
+            <select id="studio-bow-tilt" aria-label="Bow tilt during archery animations">
+              <option value="animated">As animated</option>
+              <option value="traditional">Traditional · tilted 35°</option>
+              <option value="upright">Upright</option>
             </select>
             <label class="studio-field-label" for="studio-archery-state">Archery position</label>
             <select id="studio-archery-state" aria-label="Archery position">
@@ -558,7 +565,10 @@ function updateSceneLabel():void {
     return select&&select.value?select.selectedOptions[0]?.textContent?.trim()??"":"";
   };
   const pose=document.querySelector<HTMLSelectElement>("#studio-pose-select")?.value;
-  const text=picked("#studio-private-upper-clip")||picked("#studio-animation-select")||
+  // A full-body clip owns the whole body: no stance plays over it.
+  const base=document.querySelector<HTMLSelectElement>("#studio-animation-select")?.value??"";
+  const fullBody=!!base&&isFullBodyStudioAnimation(base);
+  const text=(fullBody?"":picked("#studio-private-upper-clip"))||picked("#studio-animation-select")||
     (pose&&Object.hasOwn(STUDIO_POSES,pose)?STUDIO_POSES[pose as StudioPose]:STUDIO_POSES.neutral);
   label.textContent="Human · "+text;
 }
@@ -624,6 +634,13 @@ const bowProfile=element<HTMLSelectElement>("#studio-bow-profile");
 bowProfile.addEventListener("change",()=>{
   if(Object.hasOwn(BOW_PROFILES,bowProfile.value))
     viewport.setBowProfile(bowProfile.value as BowProfile);
+});
+const bowTilt=element<HTMLSelectElement>("#studio-bow-tilt");
+const initialTilt=new URLSearchParams(location.search).get("bow-tilt");
+if(initialTilt==="traditional"||initialTilt==="upright")bowTilt.value=initialTilt;
+bowTilt.addEventListener("change",()=>{
+  const v=bowTilt.value;
+  if(v==="animated"||v==="traditional"||v==="upright")viewport.setBowTiltStyle(v);
 });
 archeryState.addEventListener("change",()=>{
   if(Object.hasOwn(ARCHERY_STATES,archeryState.value))
