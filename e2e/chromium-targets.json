@@ -1,41 +1,35 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 14: the traditional tilt keeps the arrow on the fingers through the whole draw, and the bow lowered after a shot turns clear of the leg (Bow - release end); Slide - start for the shared turn-clear.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 15: the bow grip at the handle centre with the arrow on the bow hand (Bow - draw), the bow hung on the back from its strap loop with the quiver behind the right shoulder (take from back, put on back), and Bow - arrow from quiver (reach, grab, nock).",
   "clips": [],
   "fullBodyClips": [
+    "archer-bow-nock-from-quiver",
     "archer-bow-shot-load",
-    "archer-bow-shot-release",
-    "ual2-slide-start"
+    "archer-unsheathe-back-01-l",
+    "archer-sheathe-back-01-l"
   ],
   "fullBodyEquipment": "bow-left",
   "morphologies": [
-    "default"
+    "default",
+    "tall"
   ],
   "screenshotFractions": [
     0,
-    0.06,
-    0.12,
     0.2,
-    0.28,
-    0.36,
+    0.4,
     0.5,
-    0.65,
+    0.6,
     0.8,
-    0.9,
     1
   ],
   "angles": [
-    "front",
-    "three-quarter"
+    "three-quarter",
+    "rear"
   ],
   "transitions": [],
   "variants": [
     {
       "name": "animated",
       "query": ""
-    },
-    {
-      "name": "traditional",
-      "query": "bow-tilt=traditional"
     }
   ]
 }

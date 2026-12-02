@@ -271,13 +271,50 @@ Fixes:
 
 Batch 14 results (`f3b8aca`, run 46839320004, Verify passed): Traditional keeps the string and arrow on the fingers from 0.05 s to the end of Bow · draw at 35° (only frame 0 is braced, with the draw hand still in front of the bow). At the end of Bow · release the bow lies in front of the thighs with no contact, in both Straight and Traditional. Merged to main as `41c912c` (PR #150, batches 9–14).
 
+## Batch 15 — grip at the handle centre, bow hung on the back, quiver, arrow from quiver (2026-12-02)
+
+Owner asks: the bow grip wasn't at the centre of the handle; the bow should hang over the shoulder; add a quiver with arrows, and the draw should pull an arrow from it. Reference: the owner's transcript of Shadiversity's "nail catch" video (`assets/reference/Transcripts`). A longbow strung across the chest presses on the chest and snags, and games float it on the back with the string through the body. His fix is a peg tied to the bow just above the arrow rest that slips into a loop on a shoulder strap: the bow hangs at an angle from that one point, string to one side, and the hand reaches back, grabs it by the grip and lifts it off. His ready-to-shoot order is: take out the bow, grab an arrow, put it on the string, shoot.
+
+- **Grip at the handle centre.** Kevin's bow model is symmetric about its handle centre (limbs ±100 cm), and his clips put it on the hand through a prop offset measured on his hand, which differs between the shot clips and the back clips. On our hand that put the handle centre 6–7 cm above the fist in Bow · draw and release, and 2–5 cm off in the back clips (default and tall bodies). The bow now keeps Kevin's angle but its handle centre sits where our fitted grip closes (`StudioViewport` `kevinBow`). Kevin's limb axis agrees with the fitted grip within 9°.
+- **Arrow on the bow hand.** The live arrow used to cross the handle at its centre height, 2–3.6 mm into the fingers. It now rests on top of the bow hand: the index knuckle measured once in the fitted grip, plus the shaft radius and support gap (4.8 cm above the handle centre on the default body, 5.6–5.8 cm on the tall), beside the handle away from the thumb. That point is carried through the hand into whatever frame Kevin aims with (`StudioLiveBow.restIn`). The nock, the string-on-fingers test and the tilt axis all use it.
+- **Bow hung on the back** (`StudioArcheryGear`). Fitted once per equipped bow from this body's torso skin, in the chest's frame (clavicles and neck fix it whatever the pose), then it rides on the chest bone. A strap over the bow-hand shoulder to the opposite hip follows the torso (the convex outline of the skin in the strap's plane). The bow hangs flat on the back from a loop on it behind the bow-side shoulder blade, from a peg just above the grip. The upper limb points up toward that shoulder at 42°, the string falls low on the same side, and nothing crosses the chest except the strap. The upper tip stays below the top of the head. Mirrored for a right-hand bow.
+- **Quiver.** On a strap over the draw-hand shoulder to the opposite hip, its mouth at the top of the shoulder blade, leaning 22° toward the spine, six arrows with the nocks above the shoulder line. Where the two straps cross at the spine the bow lies over the quiver (about 12 cm off the back on the default body, 15 cm on the tall), as close as the body and quiver allow; a short tab joins the loop on the bow's peg to the strap. Fitting takes 14–20 ms.
+- **Take from back / put on back.** Before the swap (after it, putting it away) the bow hangs from the loop. It eases between the loop and the hand over 0.15 s at the swap marker, and between Kevin's hold and our carried hold (the hand-fitted bow, as every other clip carries it) over the half of the clip away from the swap. So Bow · take from back now ends with the bow carried as in idle, not horizontal at the hip.
+- **Bow · arrow from quiver** (`bow.nock.quiver`, new, built at runtime in `StudioNockFromQuiver`, like the feint; no new bake). The free pack has no take-arrow clip. See **Batch 15b** for how it moves.
+
+### Batch 15b — arrow from quiver reworked (2026-12-02)
+
+Owner review of the first version (screenshots at 0.18, 0.27, 0.56 and 0.63 s) found: a double arrow (the one in the hand plus the bow's own, because Kevin's draw point drew the string during the clip); a deformed arm and wrist (the elbow folded to 7° passing the shoulder, the wrist bent with Kevin's grab); the arrow cutting through the body as it turned from the quiver to the bow; the string snapping to about 30 cm drawn mid-frame; and a rigid action. Bow · draw itself snapped too: Kevin's first frame has the draw hand 21 cm beside the arrow line and 38 cm behind the grip, so one frame later the string jumped to it.
+
+The clip now runs in phases (`StudioNockSteer` is the per-frame solver, `StudioNockMotion` the path):
+- **Reach** (0.72 s): take from back's over-the-shoulder reach, 2.4 times slower and retimed to an even pace (speeding up over the first quarter, steady, slowing over the last). The hand is steered onto the arrow nocks over the whole reach. Spine, neck and head take half of the reach's own lean and turn, easing back as the arrow comes out.
+- **Grip** (0.08 s), then **lift** (0.32 s): up the quiver's line and a little out. The arrow points from the fingers through the point where it crosses the quiver mouth, so it slides out of the quiver instead of cutting its wall or the back.
+- **Swing** (0.72 s): high over the draw-side shoulder (an arm's bend from it, elbow out and up), then down onto the braced string from above and behind, at an even speed along the curve. Once clear of the quiver the tip turns out to the draw side, then onto the arrow line.
+- **Settle** (0.14 s): the nock on the braced string, the arrow through the rest. While nocking, the bow arm draws the bow in by 30% of its reach, so the draw hand reaches the string on both bodies.
+- The draw arm eases from the grab pose into Bow · draw's first frame through the lift, swing and settle. Steering sets where the hand goes, and the authored arm sets which way the elbow and shoulder bend. The wrist eases toward straight, and the elbow points out to the draw side and a little up.
+- **The string stays braced** through the whole clip. The only arrow shown is the one in the hand; the bow's arrow appears when Bow · draw starts, in the same place.
+- **Bow · draw's lead-in** (0.3 s), whatever clip came before: the hand starts on the braced string and eases into the authored draw. The point the string is drawn to moves from the braced string to Kevin's draw point in the bow's own frame, and the bow arm pushes back out. The string never jumps.
+
+Measured (`tests/studio-nock-from-quiver.test.ts`, 60 fps, default / tall):
+- Fingers on the nocks at the grab: 0 cm on both.
+- Fingers on the braced string at the end: 0.8 / 0 cm.
+- Hand speed: at most 2.7 / 4.2 m/s (4.5 / 7 cm a frame; the tall arm is 1.6 times longer).
+- The arrow turns at most 7.8° a frame.
+- Elbow 39–174° / 38–147° (was 7°). Wrist at most 22° / 26°.
+- Arrow out of the quiver clears the body by at least 8.3 / 10.9 cm.
+- In the lead-in, the string moves at most 0.4 / 0.9 cm a frame faster than Kevin's draw; after it, Kevin's own quick draw (about 9 cm a frame) plays as authored.
+
+Checks: `tests/studio-live-bow-grip.test.ts` (handle centre in the fist; arrow over the bow hand at Kevin's shot and back angles and at other rolls, default and tall), `tests/studio-archery-gear.test.ts` (bow flat on the back, clear of skin, head, arms and quiver; upper tip below the head; quiver behind the shoulder; rides on the chest; mirrored for the right hand), `tests/studio-nock-from-quiver.test.ts` (catalog row and markers; only the draw arm and spine, neck and head move; ends on Bow · draw's first frame; the measured motion above, through the clip and Bow · draw's lead-in, on both bodies). Targeted Chromium: arrow from quiver, Bow · draw, take from back and put on back on the default and tall bodies, three-quarter and rear views (the forensics spec now accepts the Rear view).
+
+Known limits: the hung bow is rigid on the chest (no swing). The right-hand take-from-back and put-on-back clips reach over the draw-hand shoulder, so their swap no longer meets the hung bow; they are candidates to drop in the keep/drop review. Between the swap and the hand the bow slides over 0.15 s because Kevin's hand grabs where his bow hangs, not ours. The arrow-from-quiver steering is a per-frame correction on top of authored motion. Kevin's draw in Bow · draw stays quick as authored (about 0.1 s from the lead-in to full draw).
+
 ## Handover — open items (2026-12-02)
 
-State: main at `41c912c` with batches 1–14; `feat/c6-5` recreated from main, nothing on it yet. The next session starts here.
+State: main at `41c912c` with batches 1–14; batch 15 on `feat/c6-5` awaiting owner review.
 
 Bow:
-1. **Bow on the back** sticks up above the shoulder: it sits where the hand grabs it (Kevin's chest prop track at the swap marker) instead of lying across the back.
-2. **After Bow · take from back** the bow is held horizontally at the hip, as Kevin's prop has it.
+1. **Bow on the back** sticks up above the shoulder: addressed in batch 15 (hung from a strap loop); owner review pending.
+2. **After Bow · take from back** the bow is held horizontally at the hip: addressed in batch 15 (eases into the carried hold); owner review pending.
 3. **Limbs don't bend with the draw**: the string makes a V on rigid limbs, very long on the tall body (1.17 m draw).
 4. **Slide · start, end:** the string still seems to cross the torso. Before the turn, the clearance solve measures up to 0.63 m into the body at 36%. After the wrist correction it is 1–3 cm at the end of the clip.
 5. **Carried bow** passes close to the chest at the Jump take-off and to the thigh in the roll.
@@ -287,7 +324,7 @@ Owner decisions:
 7. **Hip-path bound:** confirm 1.0 m, or 1.15 × hip height when larger (batch 9).
 8. **Keep/drop review** of the catalog rows below (all still pending).
 
-Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 14: Bow · draw/release and Slide · start at fine steps, two variants). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
+Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 15: arrow from quiver, Bow · draw, take from back and put on back; default and tall; three-quarter and rear). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
 
 ## Keep/drop review
 
@@ -339,6 +376,7 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 | `move.climb.ledge` | Climb · 1 m ledge | pending | Sword blade still overlaps 3–6 cm (batch 8). |
 | `attack.sword.strike` | Sword · strike | pending | Markers 0 / 0.242 / 0.318. |
 | `attack.shield.bash` | Shield · bash | pending | Markers 0 / 0.333 / 0.963. |
+| `bow.nock.quiver` | Bow · arrow from quiver | pending | Batch 15/15b: runtime-built from take from back (right hand) and Bow · draw's first frame; hand steered along a reach, lift, swing and nock path. |
 | `bow.draw.load` | Bow · draw | pending | Wind-up only. Bow fitted to the hand; no string or arrow sync in full-body clips. |
 | `bow.release` | Bow · release | pending | Release marker at 0.812 looks late (the string leaves at the start); check the tick. |
 | `throw.spear.release` | Spear · throw | pending | Prop stays in the hand; no release effect yet. |

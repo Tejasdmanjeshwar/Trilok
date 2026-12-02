@@ -48,7 +48,7 @@ const fullGroups=process.env.POSE_FORENSICS_THROWING_ONLY==="1"?{
     "throwing-weapon-hold","throwing-boomerang-hold","throwing-ball-hold"],
 } as const;
 type Morph="default"|"short"|"tall"|"muscular";
-type Angle="front"|"side"|"three-quarter"|"left-shoulder"|"right-shoulder";
+type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder";
 /** Focus close-ups use the Studio's own body-area focus (View → Body area). */
 const FOCUS_ANGLES:ReadonlySet<string>=new Set(["left-shoulder","right-shoulder"]);
 /** Optional targeted quick check (e2e/chromium-targets.json). It narrows the

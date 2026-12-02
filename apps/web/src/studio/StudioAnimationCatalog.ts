@@ -113,6 +113,9 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   // Whole-body action clips from the stance packs (library/combat-actions).
   entry("attack.sword.strike","melee-attack-1h-right","Sword · strike","attack"),
   entry("attack.shield.bash","melee-attack-shield","Shield · bash","attack"),
+  // Built at runtime from take-from-back's reach and Bow · draw's first frame
+  // (StudioNockFromQuiver); no baked file.
+  entry("bow.nock.quiver","archer-bow-nock-from-quiver","Bow · arrow from quiver","bow"),
   entry("bow.draw.load","archer-bow-shot-load","Bow · draw","bow"),
   entry("bow.release","archer-bow-shot-release","Bow · release","bow"),
   entry("bow.unsheathe","archer-unsheathe-back-01-l","Bow · take from back","bow"),

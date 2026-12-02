@@ -3,7 +3,7 @@ import type {StudioClipEvent,StudioClipEventKind} from "./StudioAnimationLibrary
 export const TIMING_MARKER_LABELS:Readonly<Record<StudioClipEventKind,string>>=Object.freeze({
   "windup":"Wind-up","strike":"Strike","release":"Release","recover":"Recover",
   "guard-on":"Guard up","guard-off":"Guard down","takeoff":"Take-off","land":"Land","swap":"Bow to/from back",
-  "impact":"Impact",
+  "impact":"Impact","grab":"Arrow from quiver","nock":"Arrow on string",
 });
 
 /**

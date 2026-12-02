@@ -3,6 +3,8 @@ import type {JointFrame} from "../characters/geometry/AnatomicalFK";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {drawingFingerContactWorld,type BowReferenceV1,type StudioBowPreview} from "./StudioArchery";
 import {StudioWeaponClearance,type ClearanceSegment} from "./StudioWeaponClearance";
+import {sourceIndexRestLandmark} from "./StudioArrowRest";
+import {sourceHandSamples} from "./StudioSourceContact";
 
 /**
  * Bow during full-body clips (presentation only). The clip owns both arms;
@@ -83,14 +85,15 @@ function signedAngle(from:THREE.Vector3,to:THREE.Vector3,axis:THREE.Vector3):num
  * takes the wrist's roll.
  */
 export function aimBow(handFitted:THREE.Matrix4,draw:THREE.Vector3,d:BowReferenceV1,
-  cant:number|null,forearm:THREE.Vector3):BowAim{
+  cant:number|null,forearm:THREE.Vector3,
+  rest:THREE.Vector3=new THREE.Vector3(d.arrowRest.lateralOffsetMeters,0,0)):BowAim{
   const origin=new THREE.Vector3(),hand=new THREE.Quaternion(),scale=new THREE.Vector3();
   handFitted.decompose(origin,hand,scale);
   const along=forearm.clone().normalize();
   const handY=new THREE.Vector3(0,1,0).applyQuaternion(hand);
   const toBow=origin.clone().sub(draw);
   const distance=toBow.length();
-  const restX=d.arrowRest.lateralOffsetMeters;
+  const restX=rest.x,restY=rest.y;
   // The static archery poses use a short reference draw; the clip draws to
   // the face, so the live string follows the fingers all the way.
   const fingersAngle=toBow.clone().normalize().angleTo(along);
@@ -107,20 +110,21 @@ export function aimBow(handFitted:THREE.Matrix4,draw:THREE.Vector3,d:BowReferenc
   };
   let {x,y}=basis(z);
   if(drawn){
-    // The arrow sits restX to the side of the grip: the nock lies on the
-    // line (restX, 0, -draw) in bow coordinates. A few passes converge.
+    // The arrow crosses the bow at the rest (restX beside the handle, restY
+    // up on the bow hand): the nock lies on the line (restX, restY, -draw)
+    // in bow coordinates. A few passes converge.
     for(let i=0;i<6;i++){
-      z=toBow.clone().addScaledVector(x,restX).normalize();
+      z=toBow.clone().addScaledVector(x,restX).addScaledVector(y,restY).normalize();
       ({x,y}=basis(z));
     }
   }
   const world=new THREE.Matrix4().makeBasis(x,y,z).setPosition(origin);
   let nockLocal:THREE.Vector3|null=null,drawMeters=0;
   if(drawn){
-    const pull=toBow.clone().addScaledVector(x,restX).dot(z);
+    const pull=toBow.clone().addScaledVector(x,restX).addScaledVector(y,restY).dot(z);
     const pulled=Math.max(pull,d.stringRestMeters);
     drawMeters=pulled-d.stringRestMeters;
-    nockLocal=new THREE.Vector3(restX,0,-pulled);
+    nockLocal=new THREE.Vector3(restX,restY,-pulled);
   }
   const arrowLengthMeters=Math.max(d.arrowLengthMeters,
     nockLocal?-nockLocal.z+ARROW_PAST_REST_METERS:0);
@@ -135,11 +139,37 @@ export class StudioLiveBow {
   private warm=false;
   /** How far the bow is turned toward the travel (0..1), eased per frame. */
   private turnShare=0;
+  /** Top of the bow hand (the index knuckle the arrow rests on), in the
+   * hand-fitted bow frame. The fingers keep their grip in full-body clips,
+   * so it moves with the hand. */
+  private readonly knuckleFitted:THREE.Vector3;
   constructor(private readonly model:StudioHumanModel,private readonly bow:StudioBowPreview,
     frames:ReadonlyMap<string,JointFrame>){
     const hand=bow.descriptor.hand;
     this.drawHand=hand==="left"?"right":"left";
     this.clearance=new StudioWeaponClearance(model,hand,frames);
+    this.knuckleFitted=sourceIndexRestLandmark(model,hand,sourceHandSamples(model,hand),
+      bow.handFittedWorld());
+  }
+  /**
+   * Arrow rest in the bow frame `world`: the arrow lies on top of the bow
+   * hand (the index knuckle) beside the handle, on the side away from the
+   * thumb, as the hand-fitted grip measured it. `world` may be rotated about
+   * the handle from the fitted frame (Kevin aims with his own wrist), so the
+   * knuckle and the arrow side are carried through the hand into it.
+   */
+  restIn(world:THREE.Matrix4):THREE.Vector3{
+    const d=this.bow.descriptor;
+    const fitted=this.bow.handFittedWorld();
+    const toLocal=world.clone().invert();
+    const knuckle=this.knuckleFitted.clone().applyMatrix4(fitted).applyMatrix4(toLocal);
+    const sideFitted=new THREE.Vector3(d.arrowRest.lateralOffsetMeters,0,0);
+    const side=sideFitted.applyMatrix4(fitted).applyMatrix4(toLocal)
+      .sub(new THREE.Vector3().setFromMatrixPosition(fitted).applyMatrix4(toLocal));
+    const sign=Math.abs(side.x)>1e-3?Math.sign(side.x):Math.sign(d.arrowRest.lateralOffsetMeters)||1;
+    const lift=d.arrowRest.shaftRadiusMeters+d.arrowRest.supportGapMeters;
+    const y=THREE.MathUtils.clamp(knuckle.y+lift,0,d.handleLengthMeters/2+.03);
+    return new THREE.Vector3(sign*Math.abs(d.arrowRest.lateralOffsetMeters),y,0);
   }
   get stats(){return this.clearance.stats;}
   /** Last frame, for review metrics. */
@@ -186,9 +216,10 @@ export class StudioLiveBow {
     this.turn(this.bone("elbow",side),axis,radians);
   }
   private aim(cant:number|null):BowAim{
-    return aimBow(this.bow.handFittedWorld(),
+    const fitted=this.bow.handFittedWorld();
+    return aimBow(fitted,
       drawingFingerContactWorld(this.model,this.drawHand),this.bow.descriptor,cant,
-      this.joint("wrist").sub(this.joint("elbow")));
+      this.joint("wrist").sub(this.joint("elbow")),this.restIn(fitted));
   }
   /** Any other full-body clip with a bow in hand (jumps, rolls, runs): the
    * bow stays as fitted to the hand, string braced, no arrow; only a small
@@ -281,7 +312,7 @@ export class StudioLiveBow {
       const target=o.tilt==="traditional"?sign*TRADITIONAL_CANT_RADIANS:0;
       const delta=THREE.MathUtils.clamp(target-bowRoll(start),-MAX_CANT_TWIST,MAX_CANT_TWIST);
       if(Math.abs(delta)>1e-3){
-        const axis=cantAxis(start,o.released?null:point,d.stringRestMeters);
+        const axis=cantAxis(start,o.released?null:point,d.stringRestMeters,this.restIn(start));
         const goal=new THREE.Quaternion().setFromAxisAngle(axis,delta);
         const forearm=this.joint("wrist").sub(this.joint("elbow")).normalize();
         this.twistForearm(d.hand,THREE.MathUtils.clamp(twistAngle(goal,forearm),
@@ -313,6 +344,7 @@ export class StudioLiveBow {
     const world=o.released?this.turnClear(o.world(),segmentsOf):o.world();
     this.warm=true;
     const nock=this.nockOf(world,o.released?null:o.draw());
+    this.bow.arrowRestLocal.copy(this.restIn(world));
     this.bow.setLive(world,nock,nock!==null);
     const draw=o.draw();
     this.last={drawn:nock!==null,drawMeters:nock?-nock.z-d.stringRestMeters:0,
@@ -321,7 +353,7 @@ export class StudioLiveBow {
   }
   /** The draw point in bow coordinates when it is on the string, else null. */
   private nockOf(world:THREE.Matrix4,point:THREE.Vector3|null):THREE.Vector3|null{
-    return point?nockOnString(world,point,this.bow.descriptor):null;
+    return point?nockOnString(world,point,this.bow.descriptor,this.restIn(world)):null;
   }
   /** Call after the clip pose is applied. `released` braces the string and
    * hides the arrow (from the clip's release marker on). */
@@ -343,6 +375,7 @@ export class StudioLiveBow {
     // Still touching: a small bow-wrist correction (same solve as the sword).
     this.clearance.apply(()=>this.segments(this.aim(this.cant)));
     const final=this.aim(this.cant);
+    this.bow.arrowRestLocal.copy(this.restIn(this.bow.handFittedWorld()));
     this.bow.setLive(final.world,released?null:final.nockLocal,
       !released&&final.nockLocal!==null,final.arrowLengthMeters);
     this.last={drawn:final.nockLocal!==null,drawMeters:final.drawMeters,
@@ -415,17 +448,19 @@ function quaternionOf(world:THREE.Matrix4):THREE.Quaternion{
 /** The draw point in bow coordinates when it is behind the bow and near the
  * arrow line (the fingers are on the string), else null. */
 export function nockOnString(world:THREE.Matrix4,point:THREE.Vector3,
-  d:Pick<BowReferenceV1,"stringRestMeters"|"arrowRest">):THREE.Vector3|null{
+  d:Pick<BowReferenceV1,"stringRestMeters"|"arrowRest">,
+  rest:THREE.Vector3=new THREE.Vector3(d.arrowRest.lateralOffsetMeters,0,0)):THREE.Vector3|null{
   const local=point.clone().applyMatrix4(world.clone().invert());
-  const lateral=Math.hypot(local.x-d.arrowRest.lateralOffsetMeters,local.y);
+  const lateral=Math.hypot(local.x-rest.x,local.y-rest.y);
   return local.z< -d.stringRestMeters*.3&&lateral<.15?local:null;
 }
-/** The line a cant rolls about: grip toward the draw fingers when they are
+/** The line a cant rolls about: arrow rest toward the draw fingers when they are
  * behind the bow (the arrow line, so they stay on it), else the bow's +Z. */
-export function cantAxis(world:THREE.Matrix4,point:THREE.Vector3|null,stringRestMeters:number):THREE.Vector3{
+export function cantAxis(world:THREE.Matrix4,point:THREE.Vector3|null,stringRestMeters:number,
+  rest:THREE.Vector3=new THREE.Vector3()):THREE.Vector3{
   const z=new THREE.Vector3().setFromMatrixColumn(world,2).normalize();
   if(!point)return z;
-  const grip=new THREE.Vector3().setFromMatrixPosition(world);
+  const grip=rest.clone().applyMatrix4(world);
   const back=grip.clone().sub(point);
   return back.dot(z)>stringRestMeters*.3?back.normalize():z;
 }

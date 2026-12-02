@@ -1064,7 +1064,7 @@ function segment(a:THREE.Vector3,b:THREE.Vector3,r:number,mat:THREE.Material){
   return obj;
 }
 /** A nocked arrow in its own frame: nock at the origin, pointing +Z. */
-function createArrow(d:BowReferenceV1,factor:number,m:{shaft:THREE.Material;
+export function createArrow(d:BowReferenceV1,factor:number,m:{shaft:THREE.Material;
   steel:THREE.Material;gold:THREE.Material;feather:THREE.Material}):THREE.Group{
   const group=new THREE.Group();
   const forward=new THREE.Vector3(0,0,1);
@@ -1102,11 +1102,16 @@ export class StudioBowPreview {
   private readonly staticParts:THREE.Object3D[]=[];
   private readonly liveStrings:readonly THREE.Mesh[];
   private readonly liveArrow:THREE.Group;
+  /** Live arrow rest in bow-local coordinates: beside the handle, at the
+   * height the arrow crosses the bow hand. StudioLiveBow moves it onto the
+   * top of the bow hand; until then it is the descriptor rest (y = 0). */
+  readonly arrowRestLocal=new THREE.Vector3();
   constructor(private readonly model:StudioHumanModel,readonly result:ArcheryPoseResult,
     readonly profile:BowProfile="recurve"){
     if(!result.reachable)throw new Error("Unreachable source-skinned bow pose");
     this.descriptor=result.descriptor;
     const d=result.descriptor;
+    this.arrowRestLocal.set(d.arrowRest.lateralOffsetMeters,0,0);
     this.object.name="StudioBowPreview";
     const wood=new THREE.MeshStandardMaterial({color:0x805336,roughness:.67});
     const grip=new THREE.MeshStandardMaterial({color:0x392820,roughness:.9});
@@ -1225,9 +1230,8 @@ export class StudioBowPreview {
     this.liveArrow.visible=arrow&&nockLocal!==null;
     if(nockLocal){
       this.liveArrow.position.copy(nockLocal);
-      // The arrow runs from the nock through the arrow rest beside the grip.
-      const rest=new THREE.Vector3(this.descriptor.arrowRest.lateralOffsetMeters,0,0);
-      const toRest=rest.sub(nockLocal);
+      // The arrow runs from the nock over the arrow rest on the bow hand.
+      const toRest=this.arrowRestLocal.clone().sub(nockLocal);
       this.liveArrow.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),toRest.clone().normalize());
       // A longer draw takes a longer arrow: stretch the shaft, move the head.
       const {shaft,head,baseLength}=this.liveArrow.userData as
