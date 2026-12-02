@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "kind": "c6.5-archery-source-actions",
+  "revision": "archery-source-actions-v1",
+  "license": "Mixamo terms of use",
+  "distribution": "game-integrated-canonical-motion-resources",
+  "browserDistributionApproved": true,
+  "standaloneClipExportAllowed": false,
+  "mappedJointCount": 49,
+  "calibrationSha256": "b39395b69f4e7fa33b63fb6788978d5a9890e000ac373c4f2c7ff92efd8f96b3",
+  "entries": [
+    {
+      "id": "archer-draw-arrow-from-quiver",
+      "sourceName": "Standing Draw Arrow",
+      "sourceSha256": "fb06f9d4080781994d3ce284ea63ad903f4f37dd7f558e1c71230cb0a76ceac7",
+      "sourceRestSha256": "5174178429118ef155da343216b799cb065ec8bae394deeaed74324566df6fb7",
+      "profileSha256": "29441a81da107cc37868e1cb4b8c23f966cb219ad0fb0d4d28c1c965098a8d46",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "grab",
+          "at": 0.258
+        },
+        {
+          "kind": "nock",
+          "at": 0.548
+        }
+      ],
+      "arrowInDrawHand": [
+        0.613,
+        -0.7808,
+        0.1208
+      ],
+      "bytes": 159780,
+      "bakeSha256": "155b05bb6034f69ea34e4ff5421495dcb6db7c779e317009b2e97573fd2c1207",
+      "keyCount": 33,
+      "rootMotion": "locked",
+      "markers": {
+        "grabSeconds": 0.266667,
+        "peakSeconds": 0.4,
+        "nockSeconds": 0.566667
+      },
+      "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+      "pelvisMaxDisplacementMeters": 0.06928823355577136
+    }
+  ]
+}
