@@ -310,7 +310,7 @@ Known limits: the hung bow is rigid on the chest (no swing). The right-hand take
 
 ## Handover — open items (2026-12-02)
 
-State: main at `41c912c` with batches 1–14; batch 15 on `feat/c6-5` awaiting owner review.
+State: main at `1216575` with batches 1–15b (batch 15 merged directly, without a PR); owner review of batch 15 pending.
 
 Bow:
 1. **Bow on the back** sticks up above the shoulder: addressed in batch 15 (hung from a strap loop); owner review pending.
