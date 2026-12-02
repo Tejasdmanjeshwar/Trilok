@@ -280,7 +280,7 @@ Owner asks: the bow grip wasn't at the centre of the handle; the bow should hang
 - **Bow hung on the back** (`StudioArcheryGear`). Fitted once per equipped bow from this body's torso skin, in the chest's frame (clavicles and neck fix it whatever the pose), then it rides on the chest bone. A strap over the bow-hand shoulder to the opposite hip follows the torso (the convex outline of the skin in the strap's plane). The bow hangs flat on the back from a loop on it behind the bow-side shoulder blade, from a peg just above the grip. The upper limb points up toward that shoulder at 42°, the string falls low on the same side, and nothing crosses the chest except the strap. The upper tip stays below the top of the head. Mirrored for a right-hand bow.
 - **Quiver.** On a strap over the draw-hand shoulder to the opposite hip, its mouth at the top of the shoulder blade, leaning 22° toward the spine, six arrows with the nocks above the shoulder line. Where the two straps cross at the spine the bow lies over the quiver (about 12 cm off the back on the default body, 15 cm on the tall), as close as the body and quiver allow; a short tab joins the loop on the bow's peg to the strap. Fitting takes 14–20 ms.
 - **Take from back / put on back.** Before the swap (after it, putting it away) the bow hangs from the loop. It eases between the loop and the hand over 0.15 s at the swap marker, and between Kevin's hold and our carried hold (the hand-fitted bow, as every other clip carries it) over the half of the clip away from the swap. So Bow · take from back now ends with the bow carried as in idle, not horizontal at the hip.
-- **Bow · arrow from quiver** (`bow.nock.quiver`, new, built at runtime in `StudioNockFromQuiver`, like the feint; no new bake). The free pack has no take-arrow clip. See **Batch 15b** for how it moves.
+- **Bow · arrow from quiver** (`bow.nock.quiver`, new, built at runtime in `StudioNockFromQuiver`, like the feint; no new bake). The free pack has no take-arrow clip. See **Batch 15b** for how it moves. *Replaced in batch 16 by a retargeted source clip.*
 
 ### Batch 15b — arrow from quiver reworked (2026-12-02)
 
@@ -308,9 +308,21 @@ Checks: `tests/studio-live-bow-grip.test.ts` (handle centre in the fist; arrow o
 
 Known limits: the hung bow is rigid on the chest (no swing). The right-hand take-from-back and put-on-back clips reach over the draw-hand shoulder, so their swap no longer meets the hung bow; they are candidates to drop in the keep/drop review. Between the swap and the hand the bow slides over 0.15 s because Kevin's hand grabs where his bow hangs, not ours. The arrow-from-quiver steering is a per-frame correction on top of authored motion. Kevin's draw in Bow · draw stays quick as authored (about 0.1 s from the lead-in to full draw).
 
+## Batch 16 — Bow · arrow from quiver from a retargeted source clip (2026-12-03)
+
+Owner review of 15b (preview at `43c24bc`, 0.28–1.98 s): the draw arm and wrist deformed like elastic. Cause: the clip was steered every frame. A two-bone reach pulled the hand onto a computed path while the wrist was forced toward straight, so the forearm kept the reach's twist and the skin between forearm and hand twisted and thinned. The FREE archer pack has no take-arrow clip (its Load starts nocked; the hand never goes near the quiver); the over-the-shoulder reach in the owner's reference stills is from the paid pack.
+
+The owner supplied "Standing Draw Arrow" (Mixamo, 65-bone rig, 1.03 s at 30 fps), which is the whole action: the right hand reaches behind the shoulder to the quiver (about 0.27 s), pulls the arrow up overhead (0.37 s), brings it forward over the head and down onto the string (about 0.57 s), and draws to the anchor while the bow arm rises, ending at full draw. Owner decisions: it replaces the steered clip, and Bow · release follows it from full draw.
+
+- **Removed:** the runtime-built clip and its per-frame steering (`StudioNockFromQuiver`, `StudioNockSteer`, `StudioNockMotion`, `StudioReachIK`), Bow · draw's steered lead-in, and their test. Bow · draw now plays exactly as authored.
+- **Bake** (`scripts/bake-c65-archery-source.mjs`, CI `c65-archery-bake` → `ci/c65-archery-bake`): the same world-delta retarget, profile calibration, residual check (≤ 0.01°) and MakeHuman FK as the Kevin bakes, with a source mapping in `MixamoHumanoidSkeletonAdapter` (Spine → lower spine, Spine2 → chest; Spine1, finger ends, head top and toe ends have no C1 joint; the third thumb phalanx is blended into the distal C1 thumb). Hip path as the reference-only trajectory. The source FBX is committed under `assets/animations/sources/mixamo/` with its hash in `mixamo-archery-references-v1.json`; credit in `THIRD_PARTY_NOTICES.md`.
+- **Markers** from the source draw hand: `grab` where it is furthest behind the chest before rising overhead, `nock` where it is nearest the bow hand afterwards.
+- **Arrow and bow in the Studio:** before the nock the bow is carried (hand-fitted, string braced, clear of the body and floor). From the grab the quiver is one arrow short and the arrow rides in the draw fingers, held as the clip's hand holds it (a fixed direction in the draw wrist's frame, measured at the nock by the bake), turning onto the arrow line over the last 0.12 s before the nock. From the nock the bow is aimed and drawn by the hands (as Bow · draw outside Kevin's props), the string following the fingers; the bow's own arrow replaces the hand arrow once drawn.
+- Product ID and label unchanged (`bow.nock.quiver`, Bow · arrow from quiver); asset `archer-draw-arrow-from-quiver`.
+
 ## Handover — open items (2026-12-02)
 
-State: main at `41c912c` with batches 1–14; batch 15 on `feat/c6-5` awaiting owner review.
+State: main at `91c5135` with batches 1–15b (batch 15 merged directly, without a PR); batch 16 on `feat/c6-5`.
 
 Bow:
 1. **Bow on the back** sticks up above the shoulder: addressed in batch 15 (hung from a strap loop); owner review pending.
@@ -376,7 +388,7 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 | `move.climb.ledge` | Climb · 1 m ledge | pending | Sword blade still overlaps 3–6 cm (batch 8). |
 | `attack.sword.strike` | Sword · strike | pending | Markers 0 / 0.242 / 0.318. |
 | `attack.shield.bash` | Shield · bash | pending | Markers 0 / 0.333 / 0.963. |
-| `bow.nock.quiver` | Bow · arrow from quiver | pending | Batch 15/15b: runtime-built from take from back (right hand) and Bow · draw's first frame; hand steered along a reach, lift, swing and nock path. |
+| `bow.nock.quiver` | Bow · arrow from quiver | pending | Batch 16: retargeted source clip (reach to the quiver, arrow out overhead, nock, draw to full draw); Bow · release follows. Replaces the steered 15/15b clip. |
 | `bow.draw.load` | Bow · draw | pending | Wind-up only. Bow fitted to the hand; no string or arrow sync in full-body clips. |
 | `bow.release` | Bow · release | pending | Release marker at 0.812 looks late (the string leaves at the start); check the tick. |
 | `throw.spear.release` | Spear · throw | pending | Prop stays in the hand; no release effect yet. |

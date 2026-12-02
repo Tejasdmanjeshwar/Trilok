@@ -18,9 +18,6 @@ import {STUDIO_FOCUS,DEFAULT_INSPECTION,previewExpression,focusPosition,
 import {StudioPosePreview} from "./StudioPosePreview";
 import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioArcheryGear} from "./StudioArcheryGear";
-import {reachTwoBone} from "./StudioReachIK";
-import {NOCK_LEAD_SECONDS,NOCK_READY_ID} from "./StudioNockFromQuiver";
-import {steerNock,type NockSteerResult} from "./StudioNockSteer";
 import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowCantStyle,
   studioBowTiltStyle,type BowCantStyle,type BowTiltStyle} from "./StudioLiveBow";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
@@ -39,7 +36,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight,studioNockTiming} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight,studioArrowInDrawHand} from "./StudioAnimationLibrary";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
 import {StudioWeaponClearance} from "./StudioWeaponClearance";
@@ -334,13 +331,7 @@ export function createStudioViewport(
         samplePropRow(props.timesSeconds,handTrack,t)).multiply(KEVIN_BOW);
       return fittedHand?kevin.setPosition(new THREE.Vector3().setFromMatrixPosition(bow.handFittedWorld())):kevin;
     };
-    // Arrow from quiver: the string stays braced (the arrow is in the draw
-    // hand until Bow · draw takes over).
-    // Bow · draw's lead-in: the string is drawn from where the steering
-    // puts the fingers (StudioNockSteer).
-    const lead=nockSteered.draw;
-    const draw=swap||studioNockTiming(animationId)?()=>null:lead?()=>lead.clone():
-      ()=>new THREE.Vector3().setFromMatrixPosition(
+    const draw=swap?()=>null:()=>new THREE.Vector3().setFromMatrixPosition(
       propWorld(holder(drawKey==="L"?props.holders.handL:props.holders.handR),
         samplePropRow(props.timesSeconds,drawKey==="L"?props.tracks.handL:props.tracks.handR,t)));
     const events=studioClipEvents(id);
@@ -398,7 +389,9 @@ export function createStudioViewport(
       liveBow=new StudioLiveBow(active,sword,posePreview.animationFrames);
       liveBowFor=sword;
     }
-    if(kevinBow(sword)){quiverArrow();return;}
+    if(kevinBow(sword)){handArrow=null;quiverArrow();return;}
+    if(quiverDraw(sword,liveBow)){quiverArrow();return;}
+    handArrow=null;
     quiverArrow();
     // Only the archery clips draw the string; anything else carries the bow.
     if(!BOW_DRAWING_CLIPS.has(animationId??"")){liveBow.carry(STUDIO_FLOOR_Y);return;}
@@ -407,40 +400,57 @@ export function createStudioViewport(
     const released=!!release&&!!state&&state.timeSeconds>=release.at*state.durationSeconds;
     liveBow.apply(bowCantStyle,released);
   }
-  /** Arrow from quiver and Bow · draw's lead-in: this frame's steering. */
-  let nockSteered:NockSteerResult={};
-  /** Steer the hands (StudioNockSteer) after the clip pose, before the bow
-   * is placed: Bow · arrow from quiver, and the start of Bow · draw. */
-  function nockReach():void{
-    nockSteered={};
-    const gear=bowGear,state=animation?.state,model=active;
-    if(!gear||!model||!state||!posePreview||!(sword instanceof StudioBowPreview))return;
-    const timing=studioNockTiming(animationId);
-    const lead=animationId===NOCK_READY_ID&&state.timeSeconds<NOCK_LEAD_SECONDS;
-    const props=studioClipProps(animationId);
-    if((!timing&&!lead)||!props)return;
-    const bow=sword,bones=model.human.spike.bones;
-    const L=bow.descriptor.hand==="left";
-    const holder=(left:boolean)=>bones.get(left?props.holders.handL:props.holders.handR)!.matrixWorld.clone();
-    const row=(left:boolean)=>samplePropRow(props.timesSeconds,left?props.tracks.handL:props.tracks.handR,state.timeSeconds);
-    const bowWorld=()=>propWorld(holder(L),row(L)).multiply(KEVIN_BOW)
-      .setPosition(new THREE.Vector3().setFromMatrixPosition(bow.handFittedWorld()));
-    const rig={model,frames:posePreview.animationFrames,gear,bowHand:bow.descriptor.hand,bowWorld,
-      braceLocal:bow.braceNockLocal,restLocal:bow.arrowRestLocal.clone(),
-      arrowLength:bow.descriptor.arrowLengthMeters} as const;
-    nockSteered=timing?steerNock(rig,{kind:"nock",t:state.timeSeconds,timing}):
-      steerNock(rig,{kind:"lead",t:state.timeSeconds,
-        clipDraw:()=>new THREE.Vector3().setFromMatrixPosition(propWorld(holder(!L),row(!L)))});
-  }
-  /** Arrow from quiver: from the grab on, the quiver is one arrow short and
-   * the arrow rides in the draw fingers (StudioNockSteer). Hidden otherwise. */
+  /** Bow · arrow from quiver (the archery source clip): from the grab the
+   * quiver is one arrow short and the arrow rides in the draw fingers, held
+   * as the clip's hand holds it (a fixed direction in the draw wrist's
+   * frame), turning onto the arrow line over the last NOCK_ALIGN_SECONDS
+   * before the nock. From the nock the string follows the fingers and the
+   * bow's own arrow takes over once it is drawn. Hidden otherwise. */
+  const NOCK_ALIGN_SECONDS=.12;
+  let handArrow:{nock:THREE.Vector3;tip:THREE.Vector3}|null=null;
   function quiverArrow():void{
     const gear=bowGear;
     if(!gear)return;
-    const arrow=nockSteered.arrow;
-    gear.setArrowTaken(!!arrow);
+    gear.setArrowTaken(handArrow!==null||arrowTaken());
     gear.update();
-    gear.holdArrow(arrow?arrow.nock:null,arrow?.tip);
+    gear.holdArrow(handArrow?handArrow.nock:null,handArrow?.tip);
+  }
+  /** The arrow is out of the quiver for the rest of the clip from the grab. */
+  function arrowTaken():boolean{
+    const local=studioArrowInDrawHand(animationId),state=animation?.state;
+    if(!local||!state)return false;
+    const grab=studioClipEvents(animationId??"").find(e=>e.kind==="grab");
+    return !!grab&&state.timeSeconds>=grab.at*state.durationSeconds;
+  }
+  /** Bow · arrow from quiver: the bow carried until the nock, then drawn by
+   * the clip's hands. Returns false for any other clip. */
+  function quiverDraw(bow:StudioBowPreview,live:StudioLiveBow):boolean{
+    handArrow=null;
+    const local=studioArrowInDrawHand(animationId),state=animation?.state,model=active;
+    if(!local||!state||!model)return false;
+    const events=studioClipEvents(animationId??"");
+    const at=(kind:string)=>{const e=events.find(x=>x.kind===kind);return e?e.at*state.durationSeconds:undefined;};
+    const grab=at("grab"),nock=at("nock"),t=state.timeSeconds;
+    if(grab===undefined||nock===undefined)return false;
+    if(t<nock)live.carry(STUDIO_FLOOR_Y);
+    else live.apply(bowCantStyle,false);
+    const drawn=t>=nock&&!!live.last?.drawn;
+    if(t>=grab&&!drawn){
+      const drawHand=bow.descriptor.hand==="left"?"right":"left";
+      const {graph,bones}=model.human.spike;
+      const wristId=graph.joints.find(j=>j.role==="wrist_"+drawHand&&j.id.includes("arm["+drawHand+",0]"))?.id;
+      const wrist=wristId?bones.get(wristId):undefined;
+      if(wrist){
+        const fingers=drawingFingerContactWorld(model,drawHand);
+        const held=new THREE.Vector3(...local).applyQuaternion(wrist.getWorldQuaternion(new THREE.Quaternion())).normalize();
+        const rest=bow.arrowRestLocal.clone().applyMatrix4(bow.handFittedWorld());
+        const line=rest.sub(fingers).normalize();
+        const w=smooth((t-(nock-NOCK_ALIGN_SECONDS))/NOCK_ALIGN_SECONDS);
+        const tip=held.lerp(line,w).normalize();
+        handArrow={nock:fingers,tip};
+      }
+    }
+    return true;
   }
   function resetLiveSolves():void{weaponClearance?.reset();liveBow?.reset();}
   let throwingProp:StudioThrowHoldPreview|undefined;
@@ -595,7 +605,6 @@ export function createStudioViewport(
         placeCharacterRoot(lastTrajectoryOffset);
       }
       bodyAwareBlade();
-      nockReach();
       fullBodyBow();
       lastFootGroundingShift=0;lastFootGroundingClamped=false;
       combatFallbackLastFrame=false;

@@ -130,6 +130,18 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).not.toMatch(/playwright|chromium/i);
         continue;
       }
+      if(path==="c65-archery-bake.yml"){
+        // C6.5 archery source bake: same shape as the Kevin bake, from the
+        // committed source FBX, to a replaced review branch, never a browser.
+        expect(source).toMatch(/workflow_dispatch:/);
+        expect(source).not.toMatch(/^  push:/m);
+        expect(source).toContain("node scripts/bake-c65-archery-source.mjs --write");
+        expect(source).toContain("refs/heads/ci/c65-archery-bake");
+        expect(source).toContain("head.repo.full_name == github.repository");
+        expect(source).toContain('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"');
+        expect(source).not.toMatch(/playwright|chromium/i);
+        continue;
+      }
       if(path==="c64-animation-forensics.yml"){
         // The expensive 23-clip source-skinned review is a manual-only
         // diagnostic, exactly like C6.3 source-backed owner acceptance.

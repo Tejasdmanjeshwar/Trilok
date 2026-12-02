@@ -1,0 +1,78 @@
+name: C6.5 archery source bake
+
+# Bakes the owner-supplied archery source FBX (Bow · arrow from quiver) from
+# assets/animations/sources/ into library/archery-actions/, and force-pushes
+# the folder to ci/c65-archery-bake for review. The clip is committed to the
+# branch after review. No browser; about 5 minutes.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/c65-archery-bake.yml'
+      - 'assets/animations/sources/mixamo-archery-references-v1.json'
+      - 'assets/animations/sources/mixamo/**'
+      - 'scripts/bake-c65-archery-source.mjs'
+      - 'apps/web/src/characters/animation/MixamoHumanoidSkeletonAdapter.ts'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c65-archery-bake-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  bake:
+    name: Archery FBX → 49-joint retarget → archery-actions folder
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify exact code checkout
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: |
+            apps/web/public/anatomy/makehuman-base.obj
+            apps/web/public/anatomy/makehuman-default.mhskel
+            apps/web/public/anatomy/makehuman-default_weights.mhw
+            apps/web/public/anatomy/makehuman-facial-v1.json
+            assets/cache/makehuman-body-v1.json
+          key: makehuman-pinned-v1-${{ runner.os }}-${{ hashFiles('assets/makehuman-core.json', 'assets/makehuman-body-v1.json', 'assets/makehuman-facial-v1.json', 'scripts/fetch-makehuman-*.mjs', 'scripts/fetch-pinned-source.mjs') }}
+      - name: Fetch and verify pinned MakeHuman target skin
+        run: node scripts/fetch-makehuman-core.mjs
+      - name: Bake the C6.5 archery source clip
+        run: node scripts/bake-c65-archery-source.mjs --write
+      - name: Publish the baked folder to ci/c65-archery-bake (replaced each run)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$(mktemp -d)"
+          mkdir -p "$out/archery-actions"
+          cp assets/animations/library/archery-actions/* "$out/archery-actions/"
+          printf '{"sourceSha":"%s","runId":"%s"}\n' "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" "$GITHUB_RUN_ID" > "$out/RUN.json"
+          cd "$out"
+          git init -q -b ci/c65-archery-bake
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "C6.5 archery source bake from $(git -C "$GITHUB_WORKSPACE" rev-parse HEAD) (run $GITHUB_RUN_ID)"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push -f -q \
+            "https://github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/ci/c65-archery-bake

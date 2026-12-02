@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "kind": "licensed-source-reference",
+  "exposedToBrowser": false,
+  "creator": "mixamo",
+  "license": "Mixamo terms of use",
+  "origin": "https://www.mixamo.com",
+  "clips": [
+    {
+      "id": "archer-draw-arrow-from-quiver",
+      "sourceName": "Standing Draw Arrow",
+      "sourceFile": "assets/animations/sources/mixamo/standing-draw-arrow.fbx",
+      "sourceSha256": "fb06f9d4080781994d3ce284ea63ad903f4f37dd7f558e1c71230cb0a76ceac7",
+      "sourceBytes": 1833984,
+      "take": "mixamo.com",
+      "events": ["grab", "nock"]
+    }
+  ]
+}

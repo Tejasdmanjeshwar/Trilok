@@ -1,11 +1,9 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 15: the bow grip at the handle centre with the arrow on the bow hand (Bow - draw), the bow hung on the back from its strap loop with the quiver behind the right shoulder (take from back, put on back), and Bow - arrow from quiver (reach, grab, nock).",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 16: Bow - arrow from quiver from the retargeted archery source clip (reach to the quiver, arrow out overhead, nock, draw to the anchor), then Bow - release from full draw.",
   "clips": [],
   "fullBodyClips": [
-    "archer-bow-nock-from-quiver",
-    "archer-bow-shot-load",
-    "archer-unsheathe-back-01-l",
-    "archer-sheathe-back-01-l"
+    "archer-draw-arrow-from-quiver",
+    "archer-bow-shot-release"
   ],
   "fullBodyEquipment": "bow-left",
   "morphologies": [
@@ -15,14 +13,17 @@
   "screenshotFractions": [
     0,
     0.2,
-    0.4,
-    0.5,
-    0.6,
+    0.27,
+    0.35,
+    0.45,
+    0.55,
+    0.65,
     0.8,
     1
   ],
   "angles": [
     "three-quarter",
+    "front",
     "rear"
   ],
   "transitions": [],
