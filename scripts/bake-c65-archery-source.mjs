@@ -90,13 +90,24 @@ try{
         throw Error("Unexpected FBXLoader scene transform");
       scene.scale.setScalar(.01); // centimetres → C1 metres; already Y-up, +Z forward
       scene.updateMatrixWorld(true);
+      // The loader can build the rig twice (one copy per skinned mesh). The
+      // animation binds to the first node of each name in traversal order,
+      // so keep that one; a later copy must sit at the same rest place.
       const byName=new Map();
+      let duplicates=0;
       scene.traverse(o=>{
         if(!o.isBone)return;
         const name=mixamoBoneName(o.userData?.originalName||o.name);
-        if(byName.has(name))throw Error("Duplicate source bone "+name);
+        const first=byName.get(name);
+        if(first){
+          duplicates++;
+          if(first.getWorldPosition(new THREE.Vector3()).distanceTo(o.getWorldPosition(new THREE.Vector3()))>1e-4)
+            throw Error("Differing duplicate source bone "+name);
+          return;
+        }
         byName.set(name,o);
       });
+      console.log("::notice title=Archery source rig::"+byName.size+" bones, "+duplicates+" duplicate copies ignored");
       const animation=scene.animations.find(a=>a.name===info.take)??
         (scene.animations.length===1?scene.animations[0]:undefined);
       if(!animation||!(animation.duration>0))
