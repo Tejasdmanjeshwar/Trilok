@@ -62,6 +62,11 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
   and grip" value such as `right` or `throwing-axe-left`, or a map from clip
   to value with a `default`). The metrics record the blade's penetration before and after the
   clearance solve on each seeked frame. `clips` may then be empty.
+- Optional `playbackClips` (list of `{clip, equipment?, seconds}`) play each
+  clip in real time with loop off and read the Studio metrics every animation
+  frame (clip time, the carried bow's turn share, roll and penetration, the
+  thrown weapon). A turn or string-side roll faster than its rate limit (a
+  pop) fails the check; an image of the end is saved.
 
 The targeted check runs only on pull requests. Commits pushed straight to
 `main` get Verify but no Chromium images, so visual batches go through a PR.

@@ -665,9 +665,12 @@ export function createStudioViewport(
   }
   let throwTail:{startMs:number}|undefined;
   let throwWasPlaying=false;
-  /** Carry hold for a held throwing weapon outside the throwing clips: the
-   * holding fingers close as in its ready-to-throw stance, and that arm is
-   * held a little away from the body so the weapon clears the thigh. */
+  /** Carry hold for a held throwing weapon outside the throwing clips.
+   * Javelin: the holding arm takes its ready-to-throw stance (shaft over the
+   * shoulder, tip forward, as in a javelin approach run); following a
+   * swinging hand it swept through the legs. Axe: the fingers close as in
+   * its stance and the arm is held a little away from the body so the head
+   * clears the thigh. */
   const CARRY_ABDUCTION_RADIANS=THREE.MathUtils.degToRad(12);
   let carryFingers:{hold:string;graph:AnatomicalGraphV1;ids:readonly string[];
     pose:readonly SampledJointV1[]}|undefined;
@@ -678,15 +681,17 @@ export function createStudioViewport(
     const hand=heldThrowing.endsWith("left")?"left":"right";
     const hold=(heldThrowing.startsWith("javelin")?"throwing-spear-hold":"throwing-weapon-hold")+
       (hand==="left"?"-mirrored":"");
+    const javelin=heldThrowing.startsWith("javelin");
     if(carryFingers?.hold!==hold||carryFingers.graph!==graph){
-      const ids=gripFingerJoints(graph,[hand]);
+      const ids=javelin?canonicalBodyMask(graph,hand==="left"?"left-arm":"right-arm"):
+        gripFingerJoints(graph,[hand]);
       const wanted=new Set(ids);
       carryFingers={hold,graph,ids,pose:createAnimationSampler(loadCombatHoldClip(hold,graph),graph)
         .sample(0).filter(j=>wanted.has(j.jointId))};
     }
     const gripped=withHeldGrip(graph,samples,carryFingers.pose,carryFingers.ids);
     const shoulder=graph.joints.find(j=>j.role==="shoulder_"+hand)?.id;
-    if(!shoulder)return gripped;
+    if(javelin||!shoulder)return gripped;
     // The character faces +Z with its left at +X: about +Z a hanging arm
     // swings toward its left, so the right arm turns the other way.
     const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),

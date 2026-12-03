@@ -4,8 +4,6 @@
   "fullBodyClips": [
     "human-kevin-style2-walk-forward",
     "human-kevin-style2-run-forward",
-    "ual1-jump-start",
-    "ual1-roll",
     "ual2-slide-start"
   ],
   "fullBodyEquipment": {
@@ -24,8 +22,7 @@
     1
   ],
   "angles": [
-    "three-quarter",
-    "side"
+    "three-quarter"
   ],
   "transitions": [],
   "playbackClips": [
@@ -57,7 +54,7 @@
   ],
   "variants": [
     {
-      "name": "b21",
+      "name": "b21b",
       "query": ""
     }
   ]

@@ -382,6 +382,20 @@ Owner request: the Archery position menu (Prop · held item) should show the cli
 
 **C6.6 (added to the C6 plan):** an aim layer (spine, head and arms toward a target over the clips; IK only to keep hands on weapons and strings) and visible arrows and thrown weapons that follow the combat code's own projectile path from the release marker.
 
+## Batch 21 — Carry hold, flights that finish, carried bow without pops (2026-12-04)
+
+Owner: the last C6.5 fixes; more content (female combat clips, unused male extras, Mixamo locomotion) and the remaining bow polish move to C6.6.
+
+- **Carry hold** (a held javelin or axe outside the throwing clips). Batch 20 left the weapon in the clip's open hand, so it swept through the thigh and legs. Now:
+  - **Javelin:** the holding arm takes the javelin's ready-to-throw stance: shaft over the shoulder, tip forward, as in a javelin approach run.
+  - **Axe:** the fingers close as in the axe stance, and the arm is held 12° away from the body so the head clears the thigh.
+- **Flights that finish:** a flight longer than the rest of the clip (a free javelin: 2.7 s against 1.3 s) carries on in real time once playback reaches the end, then lands. A clip seeked to its end shows the weapon landed.
+- **Carried bow turn-clear** (after a shot, slides, falls). Real-time playback showed two pops:
+  - **The string side could change in one frame** (a quarter or half roll). It now changes only when another side clears 2 cm more, and the bow rolls there at a quarter turn per 0.25 s.
+  - **The turn ran per frame**, so its speed depended on the frame rate. It is now 5 shares a second at any frame rate, and a small turn takes only part of the roll.
+- **Measured clearance** (seeked frames): Jump · take-off and Roll · forward end clear of the body. Slide · start ends 1–2 cm into the torso capsule, the closest the turn search finds.
+- **Chromium:** a new `playbackClips` option plays clips in real time (loop off) and reads the Studio metrics every frame. The metrics now report the bow's turn (share, roll, penetration) and the clip time. Turning or rolling faster than the rate limits fails the check.
+
 ## Handover — open items (2026-12-02)
 
 State: batches 1–19 on main (batch 19 merged as `dc353be`); batch 20 on `feat/c6-5`.
@@ -398,7 +412,7 @@ Owner decisions:
 7. **Hip-path bound:** confirm 1.0 m, or 1.15 × hip height when larger (batch 9).
 8. **Keep/drop review** of the catalog rows below (all still pending).
 
-Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 20b: the four throws, free and with an 8 m target; side-wide and three-quarter). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
+Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 21: carry hold in a walk and a run, the bow in Jump · take-off, Roll and Slide · start, and real-time playback of the bow and a free javelin). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
 
 ## Keep/drop review
 

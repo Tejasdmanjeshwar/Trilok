@@ -75,8 +75,9 @@ type Targets={clips:string[];morphologies:Morph[];screenshotFractions:number[];
   /** Optional real-time playback checks (not seeks): each clip plays once
    * (loop off) with its "Weapon and grip" value while the Studio metrics are
    * read every animation frame. Records the carried bow's turn (share, string
-   * side, penetration) and the thrown weapon; a jump of more than 0.2 turn
-   * share in one frame, or a string-side change, is an issue. */
+   * roll, penetration) and the thrown weapon. Turning faster than 6 shares
+   * a second, or rolling the string side faster than 7 rad/s (a pop rather
+   * than an ease), is an issue. */
   playbackClips?:Array<{clip:string;equipment?:string;seconds:number}>};
 const targets:Targets|undefined=process.env.POSE_FORENSICS_TARGETS?
   JSON.parse(readFileSync(process.env.POSE_FORENSICS_TARGETS,"utf8")) as Targets:undefined;
@@ -478,7 +479,7 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     }
     for(const run of targets?.playbackClips??[]){
       const issues:string[]=[];
-      let frames:{t:number|null;turn:{share:number;flipDegrees:number;penetrationMeters:number}|null;
+      let frames:{ms:number;t:number|null;turn:{share:number;flipDegrees:number;penetrationMeters:number}|null;
         thrown:unknown}[]=[];
       try{
         if(run.equipment){
@@ -493,13 +494,13 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
         await page.locator("#studio-animation-reset").click().catch(()=>undefined);
         await play.click();
         frames=await page.evaluate(async seconds=>{
-          const out:{t:number|null;turn:{share:number;flipDegrees:number;penetrationMeters:number}|null;
+          const out:{ms:number;t:number|null;turn:{share:number;flipDegrees:number;penetrationMeters:number}|null;
             thrown:unknown}[]=[];
           const listen=(event:Event)=>{
             const d=(event as CustomEvent<{animationSeconds:number|null;
               liveBowTurn:{share:number;flipDegrees:number;penetrationMeters:number}|null;
               throwFlight:unknown}>).detail;
-            out.push({t:d.animationSeconds,turn:d.liveBowTurn,thrown:d.throwFlight});
+            out.push({ms:performance.now(),t:d.animationSeconds,turn:d.liveBowTurn,thrown:d.throwFlight});
           };
           window.addEventListener("trilok:studio:metrics",listen);
           const start=performance.now();
@@ -513,10 +514,12 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
         for(let i=1;i<frames.length;i++){
           const a=frames[i-1]!.turn,b=frames[i]!.turn;
           if(!a||!b)continue;
-          if(Math.abs(b.share-a.share)>.2)issues.push("turn share jumped "+a.share.toFixed(2)+
-            " -> "+b.share.toFixed(2)+" at t="+frames[i]!.t);
-          if(a.share>0&&b.share>0&&a.flipDegrees!==b.flipDegrees)
-            issues.push("string side flipped "+a.flipDegrees+" -> "+b.flipDegrees+" at t="+frames[i]!.t);
+          const dt=Math.max(1e-3,Math.min(.1,(frames[i]!.ms-frames[i-1]!.ms)/1000));
+          if(Math.abs(b.share-a.share)>6*dt+.02)issues.push("turn share jumped "+a.share.toFixed(2)+
+            " -> "+b.share.toFixed(2)+" in "+(dt*1000).toFixed(0)+" ms at t="+frames[i]!.t);
+          const roll=Math.abs(((b.flipDegrees-a.flipDegrees+540)%360)-180)*Math.PI/180;
+          if(roll>7*dt+.05)issues.push("string side rolled "+a.flipDegrees+" -> "+b.flipDegrees+
+            " in "+(dt*1000).toFixed(0)+" ms at t="+frames[i]!.t);
         }
         await view(page,"three-quarter");
         await screenshot(page,join(output,tag+"--playback--"+run.clip+"--end--three-quarter.jpg"),issues);

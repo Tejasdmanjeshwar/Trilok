@@ -47,7 +47,10 @@ const MAX_WRIST_CANT=THREE.MathUtils.degToRad(35);
 /** Share of the full turn-toward-travel the bow may move per frame. */
 /** How fast the carried bow turns clear (share of the full turn per
  * second): 0.15 a frame at 60 fps, now the same at any frame rate. */
-const TURN_RATE_PER_SECOND=9;
+const TURN_RATE_PER_SECOND=5;
+/** The string side changes by rolling the bow about its limbs at this
+ * rate (rad/s; a quarter turn in 0.25 s), never in one frame. */
+const ROLL_RATE_PER_SECOND=2*Math.PI;
 /** Another string side must clear this much more before the bow rolls to
  * it; without this the best side could change between frames and the bow
  * flipped a quarter or half turn in one frame. */
@@ -146,6 +149,7 @@ export class StudioLiveBow {
   /** How far the bow is turned toward the travel (0..1), eased per frame. */
   private turnShare=0;
   private flip=0;
+  private roll=0;
   private lastTurnMs:number|undefined;
   /** The carried bow's turn-clear state, for diagnostics. */
   turnState={share:0,flipDegrees:0,penetrationMeters:0};
@@ -186,7 +190,7 @@ export class StudioLiveBow {
   last:{drawn:boolean;drawMeters:number;fingersMeters:number;fingersAngleDegrees:number;
     cantDegrees:number;released:boolean}|null=null;
   /** A seek or clip change: the next frame may snap instead of easing. */
-  reset():void{this.warm=false;this.turnShare=0;this.flip=0;this.lastTurnMs=undefined;
+  reset():void{this.warm=false;this.turnShare=0;this.flip=0;this.roll=0;this.lastTurnMs=undefined;
     this.clearance.reset();}
   private segments(aim:BowAim):ClearanceSegment[]{
     const d=this.bow.descriptor;
@@ -298,9 +302,19 @@ export class StudioLiveBow {
     this.lastTurnMs=now;
     const step=TURN_RATE_PER_SECOND*dt;
     this.turnShare=this.warm?this.turnShare+THREE.MathUtils.clamp(needed-this.turnShare,-step,step):needed;
-    const shown=bestAt(this.turnShare,this.warm&&this.turnShare>0?this.flip:undefined);
-    this.flip=shown.flip;
-    this.turnState={share:this.turnShare,flipDegrees:Math.round(THREE.MathUtils.radToDeg(shown.flip)),
+    const target=bestAt(this.turnShare,this.warm&&this.turnShare>0?this.flip:undefined);
+    this.flip=target.flip;
+    // Roll toward the chosen string side the short way round.
+    const gap=Math.atan2(Math.sin(target.flip-this.roll),Math.cos(target.flip-this.roll));
+    const rollStep=ROLL_RATE_PER_SECOND*dt;
+    this.roll=this.warm?this.roll+THREE.MathUtils.clamp(gap,-rollStep,rollStep):target.flip;
+    // A small turn takes only part of the roll, so the string side doesn't
+    // appear all at once as the turn starts or ends.
+    const shown=this.turnShare===0?target:(()=>{
+      const c=candidate(this.turnShare,this.roll*Math.min(1,this.turnShare/.2));
+      return {world:c,penetration:this.clearance.worstPenetration(segmentsOf(c))};
+    })();
+    this.turnState={share:this.turnShare,flipDegrees:Math.round(THREE.MathUtils.radToDeg(this.roll)),
       penetrationMeters:shown.penetration};
     return shown.world;
   }
