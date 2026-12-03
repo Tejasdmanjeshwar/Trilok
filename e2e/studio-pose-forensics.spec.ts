@@ -65,11 +65,15 @@ type Targets={clips:string[];morphologies:Morph[];screenshotFractions:number[];
   fullBodyClips?:string[];
   /** Weapon for the full-body clips: one "Weapon and grip" value (e.g.
    * "right") for all, or a map from clip to value ("default" for the rest). */
-  fullBodyEquipment?:string|Record<string,string>};
+  fullBodyEquipment?:string|Record<string,string>;
+  /** Optional archery positions (Prop · held item): each {state, draw?} is
+   * picked in the Pose tab with the bow in the left hand and rendered at
+   * every angle; "draw" (0-100) sets Draw amount for Partial draw. */
+  archeryPositions?:Array<{state:string;draw?:number}>};
 const targets:Targets|undefined=process.env.POSE_FORENSICS_TARGETS?
   JSON.parse(readFileSync(process.env.POSE_FORENSICS_TARGETS,"utf8")) as Targets:undefined;
 if(targets&&(!Array.isArray(targets.clips)||!targets.morphologies?.length||!targets.angles?.length||
-  !(targets.clips.length||targets.fullBodyClips?.length)||
+  !(targets.clips.length||targets.fullBodyClips?.length||targets.archeryPositions?.length)||
   !Array.isArray(targets.screenshotFractions)||!Array.isArray(targets.transitions)))
   throw new Error("chromium-targets.json needs clips or fullBodyClips, morphologies, angles, screenshotFractions and transitions");
 const groups:Readonly<Record<string,readonly string[]>>=
@@ -327,6 +331,53 @@ for(const morph of morphologies)for(const variant of variants){
       expect(allFailures,group+"/"+morph+" authored-pose or prop-transform failures").toEqual([]);
     });
   }
+}
+
+/** Archery positions: frames of the shot clips, picked from the Pose tab.
+ * Each must change instantly (no background solve) and show the bow. */
+const archeryPositions=targets?.archeryPositions??[];
+for(const morph of archeryPositions.length?morphologies:[])for(const variant of variants){
+  const tag=variant.name?morph+"@"+variant.name:morph;
+  test("C6.5 archery positions / "+tag,async({page})=>{
+    test.setTimeout(600_000);
+    const browserErrors:string[]=[];
+    page.on("pageerror",e=>browserErrors.push(e.message));
+    await studio(page,morph,variant.query);
+    await page.getByRole("button",{name:"Pose",exact:true}).first().click().catch(()=>undefined);
+    const hand=page.locator("#studio-sword-hand");
+    if(await hand.inputValue()!=="bow-left")await hand.selectOption("bow-left");
+    const state=page.locator("#studio-archery-state"),draw=page.locator("#studio-archery-draw");
+    const time=page.locator("#studio-animation-time");
+    const failures:string[]=[];
+    const shown:{state:string;draw:number|null;seconds:number;status:string;elapsedMs:number}[]=[];
+    for(const position of archeryPositions){
+      const issues:string[]=[];
+      const begin=Date.now();
+      await state.selectOption(position.state);
+      if(position.draw!==undefined)await draw.evaluate((element,value)=>{
+        const slider=element as HTMLInputElement;
+        slider.value=String(value);
+        slider.dispatchEvent(new Event("input",{bubbles:true}));
+      },position.draw);
+      await page.waitForTimeout(500);
+      const elapsedMs=Date.now()-begin;
+      const status=await page.locator("#studio-edit-status").innerText().catch(()=>"");
+      if(/Adjusting|cannot/i.test(status))issues.push("status: "+status);
+      shown.push({state:position.state,draw:position.draw??null,
+        seconds:Number(await time.inputValue().catch(()=>"NaN")),status,elapsedMs});
+      const name=position.state+(position.draw!==undefined?"-"+position.draw:"");
+      for(const angle of angles){
+        await view(page,angle);
+        await screenshot(page,join(output,tag+"--archery-"+name+"--"+angle+".jpg"),issues);
+      }
+      failures.push(...issues.map(issue=>name+": "+issue));
+    }
+    persist(tag+"--archery-positions--metrics",{testedSha:testedSha,morphology:morph,
+      group:"archery-positions",clip:"archery-positions",samples:[],issues:failures,
+      shown,browserErrors});
+    expect(browserErrors,"runtime Chromium errors").toEqual([]);
+    expect(failures,"archery positions/"+morph).toEqual([]);
+  });
 }
 
 /** C6.5 full-body clips: select each in the Animation list, pause, seek the

@@ -16,7 +16,6 @@ import {STUDIO_FOCUS,DEFAULT_INSPECTION,previewExpression,focusPosition,
   type StudioFocus,type StudioExpression,type StudioPose,type StudioInspectionOptions}
   from "./StudioInspection";
 import {StudioPosePreview} from "./StudioPosePreview";
-import {StudioArcheryWorkerClient} from "./StudioArcheryWorkerClient";
 import {StudioArcheryGear} from "./StudioArcheryGear";
 import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowCantStyle,
   studioBowTiltStyle,type BowCantStyle,type BowTiltStyle} from "./StudioLiveBow";
@@ -36,7 +35,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight,studioArrowInDrawHand,RELEASE_ID,RELEASE_MATCH_SECONDS} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight,studioArrowInDrawHand,RELEASE_ID,RELEASE_AFTER_ID,RELEASE_MATCH_SECONDS} from "./StudioAnimationLibrary";
 import {poseMatchWeight} from "./StudioPoseMatch";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
@@ -279,7 +278,10 @@ export function createStudioViewport(
   let bowProfile:BowProfile="recurve";
   let archeryState:ArcheryState="rest";
   let archeryDraw=1;
-  let bowWorker:StudioArcheryWorkerClient|undefined;
+  /** True while an archery position frame (a paused shot clip) is shown. */
+  let archeryFrame=false;
+  /** The procedural stage the pose preview's bow grip was last fitted for. */
+  let posePreviewArcheryState:ArcheryState="rest";
   let currentRecipe:StudioRecipeV1=initialStudioRecipe();
   let sword:StudioSwordPreview|StudioTwoHandPreview|StudioBowPreview|StudioPropAttachmentPreview|undefined;
   /** Quiver, straps and the bow's place on the back while a bow is equipped. */
@@ -547,6 +549,7 @@ export function createStudioViewport(
     placeCharacterRoot(result.offset);
   }
   function stopAnimation():void {
+    archeryFrame=false;
     if(!animation&&!animationId)return;
     clearTrajectory();
     animation?.dispose();animation=undefined;animationId=null;
@@ -563,7 +566,7 @@ export function createStudioViewport(
     animation?.dispose();animation=undefined;
     clearTrajectory();
     resetLiveSolves();
-    cancelBowWorker();clearSword();
+    clearSword();
     // Every upper body frame derives from the SAME calibrated C5 FK skeleton.
     // Resolve contact once on the actual morphed skin, then sample locomotion
     // from rest every frame. C5 contacts take priority over animated arms.
@@ -916,7 +919,8 @@ export function createStudioViewport(
   function selectAnimation(id:string|null):void {
     if(id===null){stopAnimation();return;}
     const resolved=resolveStudioAnimationId(id);
-    if(animationId===resolved)return;
+    if(animationId===resolved&&!archeryFrame)return;
+    archeryFrame=false;
     enterAnimation(resolved);
   }
   function playAnimation(playing:boolean):void{animation?.setPlaying(playing);emitAnimation();}
@@ -1072,90 +1076,11 @@ export function createStudioViewport(
       onEditError("The selected weapon cannot be held comfortably in this pose.");
     }
   }
-  function cancelBowWorker():void{
-    bowWorker?.dispose();bowWorker=undefined;
-  }
-  /** A worker owns a separate CPU source human. Only results from this exact
-   * model, recipe, pose, state, and root are ever admitted to the scene.
-   * Heavy calculations cannot block the camera/slider animation loop. */
-  function startBowWorker():void{
-    if(disposed||document.hidden||contextLost||!active||!posePreview||!isBowEquipment(equipment)||
-      archeryState!=="partial"||bowWorker)return;
-    const owner=active,preview=posePreview,generation=ticket;
-    try{
-      bowWorker=new StudioArcheryWorkerClient({
-        type:"init",morphology:currentMorphology,expression,
-        pose,equipment,
-      },(_id,draw,rootWorld,result)=>{
-        if(disposed||active!==owner||posePreview!==preview||
-          generation!==ticket||!isBowEquipment(equipment)||
-          result.hand!==(equipment.endsWith("right")?"right":"left")||
-          archeryState!=="partial"||archeryDraw!==draw)return;
-        owner.human.spike.character.root.updateWorldMatrix(true,true);
-        const current=owner.human.spike.character.root.matrixWorld.elements;
-        if(!rootWorld.every((value,i)=>value===current[i]))return;
-        try{
-          const accepted=preview.acceptWorkerPartial(draw,result);
-          if(accepted){
-            // The validated worker result becomes the next source-authored
-            // upper-body snapshot; no corrected previous frame is reused.
-            if(animation&&upperMode==="equipment"){
-              capturedUpper=preview.captureUpperBodyPose();
-              applyUpperBodyLayers();
-            }
-            refreshSword();
-            onEditError("");
-          }else{
-            reportGripFailure(undefined,currentRecipe,result);
-            onEditError("The bow cannot reach this draw position. The last valid pose remains visible.");
-          }
-          // Evidence only: this is an actual completed full source solve,
-          // unlike the two-rAF input responsiveness proxy.
-          window.dispatchEvent(new CustomEvent("trilok:studio:bow-worker-result",{
-            detail:{draw,reachable:result.reachable,accepted,id:_id},
-          }));
-        }catch(error){
-          reportGripFailure(error);
-          onEditError("The drawn bow failed source contact validation. The previous pose remains visible.");
-          window.dispatchEvent(new CustomEvent("trilok:studio:bow-worker-result",{
-            detail:{draw,reachable:false,accepted:false,id:_id,error:true},
-          }));
-        }
-        updateMarkers();
-      },message=>{
-        if(disposed||active!==owner||generation!==ticket)return;
-        // Do not retain a permanently failed boot/worker as an active owner.
-        // A later input can create a fresh isolated source solver.
-        cancelBowWorker();
-        onEditError("The background bow solver could not complete this draw.");
-        window.dispatchEvent(new CustomEvent("trilok:studio:bow-worker-result",{
-          detail:{draw:archeryDraw,reachable:false,accepted:false,error:true},
-        }));
-        console.warn("[Trilok Studio Worker IK]",message);
-      });
-    }catch(error){
-      cancelBowWorker();
-      onEditError("Background bow solving is not available.");
-      console.warn("[Trilok Studio Worker IK]",error);
-    }
-  }
-  function queueBowDraw():void{
-    startBowWorker();
-    if(!bowWorker||!active)return;
-    // An expensive but legal source solve may take seconds; make the pending
-    // state visible while leaving the last accepted rendered pose intact.
-    onEditError("Adjusting bow draw…");
-    active.human.spike.character.root.updateWorldMatrix(true,true);
-    try{
-      bowWorker.request(archeryDraw,
-        [...active.human.spike.character.root.matrixWorld.elements]);
-    }catch(error){
-      cancelBowWorker();
-      onEditError("The background bow solver could not accept this draw.");
-      console.warn("[Trilok Studio Worker IK]",error);
-    }
-  }
   function setEquipment(hand:EquipmentChoice):void{
+    // An archery position frame belongs to the bow: re-pick it for the new
+    // bow hand, or leave it when the bow is put away.
+    const wasFrame=archeryFrame;
+    if(wasFrame)stopAnimation();
     const currentAnimation=animationId;
     const playbackState=animation?.state;
     if(currentAnimation){animation?.dispose();animation=undefined;}
@@ -1163,7 +1088,6 @@ export function createStudioViewport(
     if(!["none","left","right","longsword-left","longsword-right",
       "staff-left","staff-right","sword-shield-left","sword-shield-right",
       "bow-left","bow-right","throwing-right"].includes(hand))throw new Error("Unknown equipment choice");
-    cancelBowWorker();
     equipment=hand;
     // Explicit equipment selection must reveal the actual C5 grip, even
     // if a previous free-hand or locomotion-only layer mode was active.
@@ -1179,6 +1103,7 @@ export function createStudioViewport(
         }
       }else posePreview?.setGrip(hand);
       if(!currentAnimation)refreshSword();
+      if(!currentAnimation&&isBowEquipment(hand))showArcheryFrame();
     }catch(error){
       clearSword();
       reportGripFailure(error);
@@ -1191,16 +1116,52 @@ export function createStudioViewport(
     if(!rebuildActiveAnimation()&&isSwordShieldEquipment(equipment))refreshSword();
     updateMarkers();
   }
+  /** Archery position (Prop · held item): a frame of the shot clips, so the
+   * positions match the animations and change instantly. Bow held is the
+   * start of Bow · arrow from quiver, Nocking arrow its nock marker, Partial
+   * draw a point between the nock and full draw (Draw amount), Full draw /
+   * aim its last frame (where Bow · release starts) and Release /
+   * follow-through Bow · release once it is fully the authored motion. The
+   * clip is entered paused at that frame; Play continues from it. */
+  function archeryFrameTarget():{id:string;seconds:number}{
+    const graph=active!.human.spike.graph;
+    if(archeryState==="release")return {id:RELEASE_ID,seconds:RELEASE_MATCH_SECONDS};
+    const duration=loadBakedStudioAnimation(RELEASE_AFTER_ID,graph).durationSeconds;
+    const nock=(studioClipEvents(RELEASE_AFTER_ID).find(e=>e.kind==="nock")?.at??.55)*duration;
+    const seconds=archeryState==="rest"?0:archeryState==="nock"?nock:
+      archeryState==="aim"?duration:nock+(duration-nock)*archeryDraw;
+    return {id:RELEASE_AFTER_ID,seconds};
+  }
+  function showArcheryFrame():boolean{
+    if(!isBowEquipment(equipment)||!active||!posePreview)return false;
+    const target=archeryFrameTarget();
+    // The bow is built from the procedural resting grip; the clip frame
+    // then places it from the clip's own hands.
+    if(posePreviewArcheryState!=="rest"){posePreview.setArcheryState("rest");posePreviewArcheryState="rest";}
+    if(animationId!==target.id||!archeryFrame)enterAnimation(target.id);
+    archeryFrame=true;
+    animation?.setLoop(false);
+    animation?.setPlaying(false);
+    seekAnimation(Math.min(target.seconds,animation?.state.durationSeconds??target.seconds));
+    return true;
+  }
   function setArcheryState(state:ArcheryState):void{
-    cancelBowWorker();
     archeryState=state;
-    if(state==="partial"&&isBowEquipment(equipment)&&posePreview){
-      posePreview.stagePartialDraw();
-      queueBowDraw();
-      updateMarkers();return;
+    try{
+      if(showArcheryFrame()){onEditError("");return;}
+    }catch(error){
+      reportGripFailure(error);
+      onEditError("The bow cannot reach this archery position for the current character.");
     }
+    updateMarkers();
+  }
+  /** Bow stances (Bow · ready, full draw hold) still fit the bow to the
+   * upper body procedurally for their stage. */
+  function setProceduralArcheryState(state:ArcheryState):void{
+    archeryState=state;
     try{
       posePreview?.setArcheryState(state);
+      posePreviewArcheryState=state;
       if(!rebuildActiveAnimation()&&isBowEquipment(equipment))refreshSword();
     }catch(error){
       clearSword();
@@ -1219,6 +1180,7 @@ export function createStudioViewport(
         let reason="unknown";
         try{
           posePreview.setArcheryState(state);
+          posePreviewArcheryState=state;
           const result=posePreview.bowPoseResult;
           if(result?.reachable){chosen=state;break;}
           reason=result?.reason??"no-result";
@@ -1227,7 +1189,7 @@ export function createStudioViewport(
       }
     }else chosen=preferred;
     authoredBowStageFallback=chosen===preferred?null:rejected.join("; ");
-    setArcheryState(chosen);
+    setProceduralArcheryState(chosen);
     return chosen;
   }
   function setArcheryDraw(value:number):void{
@@ -1235,22 +1197,9 @@ export function createStudioViewport(
       throw new Error("Invalid archery draw");
     if(archeryDraw===value)return;
     archeryDraw=value;
-    if(isBowEquipment(equipment)&&archeryState==="partial"&&posePreview){
-      queueBowDraw();
-      return;
-    }
-    try{
-      posePreview?.setArcheryDraw(value);
-      // Replacing identical bow meshes outside partial needlessly allocates
-      // and disposes GPU buffers on every slider input.
-      if(isBowEquipment(equipment)&&archeryState==="partial")refreshSword();
-    }catch(error){
-      clearSword();
-      reportGripFailure(error);
-      onEditError("The bow cannot reach this draw position for the current character.");
-    }
-    updateMarkers();
+    if(archeryFrame&&archeryState==="partial")showArcheryFrame();
   }
+
   /** A strapped shield is part of the forearm: its wrist and palm keep the
    * fitted angle to the forearm during full-body clips, so the straps stay on
    * the forearm and the handle in the fist. The clip still drives the
@@ -1444,10 +1393,8 @@ export function createStudioViewport(
     performanceMonitor.setSuspended(document.hidden);
     if(document.hidden){
       animation?.suspend();
-      cancelBowWorker();
       cancelAnimationFrame(raf);raf=0;
     }else {
-      if(archeryState==="partial"&&isBowEquipment(equipment))queueBowDraw();
       if(renderer&&!contextLost&&!disposed&&raf===0)draw();
     }
   };
@@ -1597,7 +1544,6 @@ export function createStudioViewport(
   }
   function setPose(next:StudioPose):void {
     stopAnimation();
-    cancelBowWorker();
     pose=next;
     try{
       posePreview?.setPose(next);
@@ -1615,7 +1561,6 @@ export function createStudioViewport(
   async function setExpression(next:StudioExpression):Promise<boolean> {
     stopAnimation();
     if(!active)return false;
-    cancelBowWorker();
     const current=++ticket;
     requestAbort?.abort();
     const abort=new AbortController();requestAbort=abort;
@@ -1781,7 +1726,6 @@ export function createStudioViewport(
   }
   function onLost(event:Event):void {
     event.preventDefault();
-    cancelBowWorker();
     contextLost=true;
     performanceMonitor.setSuspended(true);
     cancelAnimationFrame(raf);raf=0;
@@ -1795,7 +1739,6 @@ export function createStudioViewport(
     performanceMonitor.setSuspended(document.hidden);
     if(!document.hidden)draw();
     if(active){
-      if(archeryState==="partial"&&isBowEquipment(equipment))queueBowDraw();
       onReady();
     }else void load();
   }
@@ -1874,7 +1817,6 @@ export function createStudioViewport(
     recipe?:StudioRecipeV1):Promise<boolean>{
     const started=performance.now();
     const hadActive=!!active;
-    cancelBowWorker();
     validateStudioAppearance(appearance);
     if(disposed)return false;
     const current=++ticket;
@@ -1944,7 +1886,7 @@ export function createStudioViewport(
       // New generated bodies must retain the selected archery state/draw;
       // otherwise failures are reported for a hidden reset-to-rest pose.
       const preview=new StudioPosePreview(incoming,{
-        state:archeryState,draw:archeryDraw,
+        state:archeryFrame?"rest":archeryState,draw:archeryDraw,
       });
       try{preview.setGrip(equipment);preview.setPose(pose);}
       catch(error){preview.dispose();throw error;}
@@ -1967,7 +1909,16 @@ export function createStudioViewport(
       }
       posePreview=preview;
       currentRecipe=recipe??{...currentRecipe,morphology:state,appearance};
-      if(selectedAnimation) {
+      posePreviewArcheryState=archeryFrame?"rest":archeryState;
+      if(selectedAnimation&&archeryFrame){
+        try{animationId=null;showArcheryFrame();}
+        catch(error){
+          archeryFrame=false;animationId=null;
+          preview.setGrip(equipment);preview.setPose(pose);
+          refreshSword();
+          onEditError("This body cannot use the current reference animation.");
+        }
+      }else if(selectedAnimation) {
         try{enterAnimation(selectedAnimation);}
         catch(error){
           animationId=null;
@@ -2015,7 +1966,6 @@ export function createStudioViewport(
   function dispose():void {
     if(disposed)return;
     disposed=true;ticket++;
-    cancelBowWorker();
     animation?.dispose();animation=undefined;
     clearSword();
     requestAbort?.abort();

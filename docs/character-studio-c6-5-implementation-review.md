@@ -329,9 +329,26 @@ Owner decisions after reviewing batch 16: Bow · arrow from quiver already draws
 - **The bow** starts aimed at the draw fingers, as arrow from quiver leaves it, and eases into Kevin's prop over the same 0.25 s; the string point eases from the fingers to Kevin's draw point.
 - Checks: `tests/studio-pose-match.test.ts` (start equals the end pose within 0.01° per joint; Kevin's release from 0.25 s; no step jump at 60 Hz beyond the authored motion; hips continuous on two body heights).
 
+## Batch 18 — Archery positions from the shot clips (2026-12-03)
+
+Owner request: the Archery position menu (Prop · held item) should show the clip poses; the old positions were procedural, outdated and slow (Partial draw ran a full background solve on every slider move).
+
+| Position | Frame shown |
+|---|---|
+| Bow held | Bow · arrow from quiver, first frame (bow held low) |
+| Nocking arrow | Bow · arrow from quiver at its nock marker |
+| Partial draw | Bow · arrow from quiver between the nock and full draw; Draw amount picks the point (0 % nocked, 100 % full draw), instantly |
+| Full draw / aim | Bow · arrow from quiver, last frame (where Bow · release starts) |
+| Release / follow-through | Bow · release at 0.25 s (pose match complete) |
+
+- Choosing a position (or equipping a bow with no animation playing) enters that clip paused at the frame; Play continues from it. The bow, string and arrow come from the clip code, so positions match the animations. Positions are whole-body frames, so the Position menu (body pose) doesn't apply while one is shown. Choosing another animation or putting the bow away leaves the frame.
+- **Removed:** the background bow worker (`StudioArcherySolver.worker`, its client and protocol), the pose preview's worker-only partial-draw path, and their tests (`character-studio-bow-worker-queue`, `character-studio-bow-deferred-pose`). The c5.5 audit spec now times the slider without waiting for a worker.
+- **Kept:** the procedural bow fit at rest (it builds the bow and its grip), and the procedural stage for the bow stances (Bow · ready, Bow · full draw hold), which layer an upper-body clip and still need it. Moving the stances to the clip-driven bow is a follow-up.
+- Targeted Chromium check: new `archeryPositions` targets in the forensics spec (all five positions, Partial draw at 0/50/100).
+
 ## Handover — open items (2026-12-02)
 
-State: main at `b3ed05e` with batches 1–16; batch 17 on `feat/c6-5`.
+State: main at `5b95cf9` with batches 1–17; batch 18 on `feat/c6-5`.
 
 Bow:
 1. **Bow on the back** sticks up above the shoulder: addressed in batch 15 (hung from a strap loop); owner review pending.
