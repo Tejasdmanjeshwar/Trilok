@@ -1,10 +1,7 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 17: Bow - release starts at the end pose of Bow - arrow from quiver (pose-matched, easing into the authored release over 0.25 s); Bow - draw removed.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 18: Archery positions (Prop - held item) are frames of Bow - arrow from quiver and Bow - release; Draw amount picks the partial-draw frame instantly. Bow stances still use the procedural bow stage.",
   "clips": [],
-  "fullBodyClips": [
-    "archer-draw-arrow-from-quiver",
-    "archer-bow-shot-release"
-  ],
+  "fullBodyClips": [],
   "fullBodyEquipment": "bow-left",
   "morphologies": [
     "default",
@@ -28,6 +25,32 @@
     {
       "name": "animated",
       "query": ""
+    }
+  ],
+  "archeryPositions": [
+    {
+      "state": "rest"
+    },
+    {
+      "state": "nock"
+    },
+    {
+      "state": "partial",
+      "draw": 0
+    },
+    {
+      "state": "partial",
+      "draw": 50
+    },
+    {
+      "state": "partial",
+      "draw": 100
+    },
+    {
+      "state": "aim"
+    },
+    {
+      "state": "release"
     }
   ]
 }

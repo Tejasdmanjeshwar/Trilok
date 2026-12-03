@@ -50,6 +50,10 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
 - Optional `variants` render the same targets with an extra Studio URL query
   and a file-name tag (for example `tall@source--…` with
   `shoulder-smoothing=off`) for before/after comparison in one run.
+- Optional `archeryPositions` (list of `{state, draw?}`) pick each Archery
+  position in the Pose tab with the bow in the left hand (Draw amount 0-100
+  for Partial draw) and render every angle; a status such as "Adjusting" or
+  "cannot" fails the target.
 - Optional `fullBodyClips` (Animation list asset IDs) render C6.5 full-body
   clips: each is selected, paused and seeked on the timeline to every
   `screenshotFractions` value, with an optional `fullBodyEquipment` ("Weapon
