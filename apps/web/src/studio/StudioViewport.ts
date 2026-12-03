@@ -49,7 +49,7 @@ import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
 import {canonicalBodyMask,createAnimationSampler,
   composeCanonicalPoseLayers,
   type CanonicalPoseLayerV1,type SampledJointV1,type AnimationClipV1,
-  type AnimationSampler} from "@trilok/character-core";
+  type AnimationSampler,type AnatomicalGraphV1} from "@trilok/character-core";
 import {availableCombatHoldPresets,loadCombatHoldClip}
   from "./StudioCombatClips";
 import {validatePropAttachmentProfile,type TravelDirection} from "@trilok/character-core";
@@ -648,9 +648,51 @@ export function createStudioViewport(
    * is on its path (landed at the end); before it, in the hand. */
   function throwFlightMatrix():THREE.Matrix4|null{
     if(preparingThrow||!throwFlight||animationId!==throwFlight.clipId)return null;
-    const t=animation?.state.timeSeconds;
-    if(t===undefined||t<throwFlight.releaseSeconds)return null;
-    return throwFlight.at(t-throwFlight.releaseSeconds);
+    const state=animation?.state;
+    if(!state)return null;
+    const t=state.timeSeconds;
+    // A flight longer than the rest of the clip carries on in real time
+    // once playback reaches the end; a clip seeked to its end shows the
+    // weapon landed.
+    const ended=!state.loop&&t>=state.durationSeconds-1e-6;
+    if(!ended)throwTail=undefined;
+    else if(!throwTail&&throwWasPlaying)throwTail={startMs:performance.now()};
+    throwWasPlaying=state.playing;
+    if(t<throwFlight.releaseSeconds)return null;
+    const flown=t-throwFlight.releaseSeconds;
+    return throwFlight.at(!ended?flown:throwTail?
+      flown+(performance.now()-throwTail.startMs)/1000*state.speed:throwFlight.launch.flightSeconds);
+  }
+  let throwTail:{startMs:number}|undefined;
+  let throwWasPlaying=false;
+  /** Carry hold for a held throwing weapon outside the throwing clips: the
+   * holding fingers close as in its ready-to-throw stance, and that arm is
+   * held a little away from the body so the weapon clears the thigh. */
+  const CARRY_ABDUCTION_RADIANS=THREE.MathUtils.degToRad(12);
+  let carryFingers:{hold:string;graph:AnatomicalGraphV1;ids:readonly string[];
+    pose:readonly SampledJointV1[]}|undefined;
+  function withThrowingCarry(samples:readonly SampledJointV1[]):readonly SampledJointV1[]{
+    if(!heldThrowing||!active||(animationId&&fullBodyAnimation&&THROW_CLIPS[animationId])||
+      isAuthoredThrowingClip())return samples;
+    const graph=active.human.spike.graph;
+    const hand=heldThrowing.endsWith("left")?"left":"right";
+    const hold=(heldThrowing.startsWith("javelin")?"throwing-spear-hold":"throwing-weapon-hold")+
+      (hand==="left"?"-mirrored":"");
+    if(carryFingers?.hold!==hold||carryFingers.graph!==graph){
+      const ids=gripFingerJoints(graph,[hand]);
+      const wanted=new Set(ids);
+      carryFingers={hold,graph,ids,pose:createAnimationSampler(loadCombatHoldClip(hold,graph),graph)
+        .sample(0).filter(j=>wanted.has(j.jointId))};
+    }
+    const gripped=withHeldGrip(graph,samples,carryFingers.pose,carryFingers.ids);
+    const shoulder=graph.joints.find(j=>j.role==="shoulder_"+hand)?.id;
+    if(!shoulder)return gripped;
+    // The character faces +Z with its left at +X: about +Z a hanging arm
+    // swings toward its left, so the right arm turns the other way.
+    const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),
+      hand==="right"?-CARRY_ABDUCTION_RADIANS:CARRY_ABDUCTION_RADIANS);
+    return composeCanonicalPoseLayers(graph,gripped,[{mode:"additive",weight:1,joints:[shoulder],
+      pose:[{jointId:shoulder,rotation:[q.x,q.y,q.z,q.w]}],priority:110}]);
   }
   /** What the free hand holds: a throw clip's weapon, an authored throwing
    * stance's prop, or the chosen held throwing weapon. */
@@ -816,8 +858,8 @@ export function createStudioViewport(
       applyTrajectoryOffset();
       const graph=active.human.spike.graph,frames=posePreview.animationFrames;
       const restOf=(id:string)=>frames.get(id)?.rest;
-      const spread=fullBodyBendShare?shareNeckBend(graph,restOf,
-        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples;
+      const spread=withThrowingCarry(fullBodyBendShare?shareNeckBend(graph,restOf,
+        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples);
       posePreview.applyAnimationSamples(sword||shield||throwingProp?
         withHeldGrip(graph,spread,capturedUpper,
           [...fullBodyGripFingers,...strappedShieldWristLock()]):spread);
@@ -841,7 +883,7 @@ export function createStudioViewport(
     // stationary base Kevin owns the whole body, pelvis included. Over
     // locomotion the gait keeps its pelvis (it parents the legs and travel
     // direction) and Kevin's pelvis turn/tilt is folded into the lower spine.
-    const poseSamples=!(upperMode==="authored"&&privateUpperSampler)?samples:
+    const poseSamples=!(upperMode==="authored"&&privateUpperSampler)?withThrowingCarry(samples):
       isStationaryAuthoredHold()
         ?withStudioVisualRootPose(active.human.spike.graph,samples,
           privateUpperVisualRootPose)
@@ -1466,6 +1508,8 @@ export function createStudioViewport(
         weaponClearance:sword instanceof StudioBowPreview&&liveBow?{...liveBow.stats,capsules:[]}:
           weaponClearance?{...weaponClearance.stats,capsules:weaponClearance.capsuleSummary}:null,
         liveBow:liveBow?.last??null,
+        liveBowTurn:liveBow?{...liveBow.turnState}:null,
+        animationSeconds:animation?.state.timeSeconds??null,
         throwFlight:throwFlight?{clip:throwFlight.clipId,
           releaseSeconds:throwFlight.releaseSeconds,markerSeconds:throwFlight.markerSeconds,
           speed:throwFlight.launch.speed,

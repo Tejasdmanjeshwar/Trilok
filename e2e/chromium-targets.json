@@ -1,35 +1,64 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 20b: javelin points along its path from release (released where the shaft is nearest the launch direction); throws use each weapon's speed band and preferred angle (free throw) or a target (8 m).",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 21: carry hold for held javelin/axe (walk, run); carried bow in Jump take-off, Roll and Slide start (seeked); real-time playback of the bow after a release, roll, slide and jump (turn steps and string side), and the free javelin finishing its flight after the clip ends.",
   "clips": [],
   "fullBodyClips": [
-    "throwing-spear-release",
-    "throwing-weapon-release",
-    "throwing-spear-release-mirrored",
-    "throwing-weapon-release-mirrored"
+    "human-kevin-style2-walk-forward",
+    "human-kevin-style2-run-forward",
+    "ual1-jump-start",
+    "ual1-roll",
+    "ual2-slide-start"
   ],
+  "fullBodyEquipment": {
+    "human-kevin-style2-walk-forward": "throwing-axe-right",
+    "human-kevin-style2-run-forward": "javelin-left",
+    "default": "bow-left"
+  },
   "morphologies": [
     "default"
   ],
   "screenshotFractions": [
-    0.44,
-    0.47,
+    0,
+    0.25,
     0.5,
-    0.6,
-    0.8
+    0.75,
+    1
   ],
   "angles": [
-    "side-wide",
-    "three-quarter"
+    "three-quarter",
+    "side"
   ],
   "transitions": [],
-  "variants": [
+  "playbackClips": [
     {
-      "name": "free",
-      "query": ""
+      "clip": "archer-bow-shot-release",
+      "equipment": "bow-left",
+      "seconds": 3
     },
     {
-      "name": "target-8",
-      "query": "throw-target=8"
+      "clip": "ual1-roll",
+      "equipment": "bow-left",
+      "seconds": 2.5
+    },
+    {
+      "clip": "ual2-slide-start",
+      "equipment": "bow-left",
+      "seconds": 2.5
+    },
+    {
+      "clip": "ual1-jump-start",
+      "equipment": "bow-left",
+      "seconds": 2
+    },
+    {
+      "clip": "throwing-spear-release",
+      "equipment": "none",
+      "seconds": 5
+    }
+  ],
+  "variants": [
+    {
+      "name": "b21",
+      "query": ""
     }
   ]
 }
