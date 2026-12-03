@@ -346,9 +346,20 @@ Owner request: the Archery position menu (Prop · held item) should show the cli
 - **Kept:** the procedural bow fit at rest (it builds the bow and its grip), and the procedural stage for the bow stances (Bow · ready, Bow · full draw hold), which layer an upper-body clip and still need it. Moving the stances to the clip-driven bow is a follow-up.
 - Targeted Chromium check: new `archeryPositions` targets in the forensics spec (all five positions, Partial draw at 0/50/100).
 
+## Batch 19 — Motion variety; keep/drop decided; source FBX removed (2026-12-03)
+
+**Keep/drop:** the owner keeps all 53 clips under review (table below), and wants more variety so characters don't all share one idle, walk or run.
+
+**Audit of the free packs** (576 FBX): most files are the same motion in 8 directions, with and without root motion, re-exported per pack, or the female set. The walk and run files in the archer, melee, spell and throwing packs are the basic walk and run (hand paths identical to the centimetre), so there is no weapon-holding locomotion in the free packs. Distinct and unused: male Idle 3, Idle 4 and their four transitions, strafe run (six directions; different footwork from the sideways run), talk and fall; and the female set, a separate animation of every motion (for example, the female walk swings the arms about 60 % more).
+
+- **New bake stage** `--stage C6.5V` in the Kevin baker (same retarget, FK and checks; one calibration per pack and rig, the female rig calibrated on its own model), catalog `kevin-free-variants-v1.json`, output `library/variants/` (46 clips), run by the Kevin bake workflow next to the action clips.
+- **In the Studio:** male Idle 3/4 and transitions, strafe runs, Talk, Fall; and "style 2" (the female set, usable on any body): idles and transitions, talk, fall, jump (take-off, air, land), turns, walk and run in eight directions, sprint in five. Labels never say male or female. All are full-body, looping where the source loops.
+- **Mixamo source FBX removed** from the repository (owner): only the baked clip and the source hash are kept; `assets/animations/sources/mixamo/*.fbx` is ignored and the archery bake is manual. The file stays in git history (removing it there needs a history rewrite).
+- **Later:** the female combat clips (attacks, bow, spells, throws), unused male extras (death, damage, ball and boomerang throws, hip sheathe), variant pools per state for game characters (C6.6).
+
 ## Handover — open items (2026-12-02)
 
-State: main at `5b95cf9` with batches 1–17; batch 18 on `feat/c6-5`.
+State: main at `38e3a86` with batches 1–18; batch 19 on `feat/c6-5`.
 
 Bow:
 1. **Bow on the back** sticks up above the shoulder: addressed in batch 15 (hung from a strap loop); owner review pending.
@@ -370,57 +381,57 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 
 | Product ID | Label | Verdict | Notes |
 |---|---|---|---|
-| `attack.sword.slash` | Sword · slash | pending |  |
-| `attack.sword.light-a` | Sword · light 1 | pending |  |
-| `attack.sword.light-a.recover` | Sword · light 1 recover | pending |  |
-| `attack.sword.light-b` | Sword · light 2 | pending |  |
-| `attack.sword.light-b.recover` | Sword · light 2 recover | pending |  |
-| `attack.sword.light-c` | Sword · light 3 | pending |  |
-| `attack.sword.rapid` | Sword · rapid combo | pending |  |
-| `attack.sword.heavy` | Sword · heavy combo | pending |  |
-| `attack.sword.feint` | Sword · feint | pending | Runtime-built (batch 9); returns to the Sword · ready stance from batch 10. |
-| `attack.shield.strike` | Shield · strike | pending |  |
-| `attack.unarmed.jab` | Unarmed · jab | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
-| `attack.unarmed.cross` | Unarmed · cross | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
-| `attack.unarmed.hook` | Unarmed · hook | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
-| `attack.unarmed.hook.recover` | Unarmed · hook recover | pending | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
-| `defend.sword.block` | Sword · block | pending |  |
-| `defend.shield.guard` | Shield · guard | pending |  |
-| `defend.shield.break` | Shield · guard broken | pending |  |
-| `react.hit.chest` | Hit · chest | pending |  |
-| `react.hit.head` | Hit · head | pending | Small neck shear (batch 4); recheck after batch 8b neck share. |
-| `react.hit.knockback` | Hit · knockback | pending | Smaller rib fold remains (36 → 22 folded pairs, batch 6). |
-| `react.recover.get-up` | Get up | pending | Sword blade still overlaps 3–6 cm (batch 8). |
-| `react.death` | Death | pending | Lower legs dip slightly below the floor ring (batch 4). |
-| `throw.overhand` | Throw · overhand | pending |  |
-| `spell.simple.enter` | Simple spell · raise | pending |  |
-| `spell.simple.hold` | Simple spell · hold | pending |  |
-| `spell.simple.cast` | Simple spell · cast | pending |  |
-| `spell.simple.exit` | Simple spell · lower | pending |  |
-| `dodge.roll.forward` | Roll · forward | pending | Batch 9 image: blade through the face on the tall body; batch 10 solves fully after a seek and adds elbow bend. |
-| `dodge.dash.sword` | Dash · sword | pending |  |
-| `dodge.dash.shield` | Dash · shield | pending |  |
-| `move.jump.start` | Jump · take-off | pending |  |
-| `move.jump.air` | Jump · in air | pending |  |
-| `move.jump.land` | Jump · land | pending |  |
-| `move.jump.athletic.start` | Athletic jump · take-off | pending |  |
-| `move.jump.athletic.air` | Athletic jump · in air | pending |  |
-| `move.jump.athletic.land` | Athletic jump · land | pending |  |
-| `move.slide.start` | Slide · start | pending |  |
-| `move.slide.loop` | Slide | pending |  |
-| `move.slide.exit` | Slide · exit | pending | Smaller rib fold remains (14 → 10, batch 6). |
-| `move.crouch.idle` | Crouch | pending | Deliberately hunched, as in the source (batch 4). |
-| `move.crouch.forward` | Crouch · move | pending |  |
-| `move.climb.ledge` | Climb · 1 m ledge | pending | Sword blade still overlaps 3–6 cm (batch 8). |
-| `attack.sword.strike` | Sword · strike | pending | Markers 0 / 0.242 / 0.318. |
-| `attack.shield.bash` | Shield · bash | pending | Markers 0 / 0.333 / 0.963. |
-| `bow.nock.quiver` | Bow · arrow from quiver | pending | Batch 16: retargeted source clip (reach to the quiver, arrow out overhead, nock, draw to full draw); Bow · release follows. Replaces the steered 15/15b clip. |
+| `attack.sword.slash` | Sword · slash | keep |  |
+| `attack.sword.light-a` | Sword · light 1 | keep |  |
+| `attack.sword.light-a.recover` | Sword · light 1 recover | keep |  |
+| `attack.sword.light-b` | Sword · light 2 | keep |  |
+| `attack.sword.light-b.recover` | Sword · light 2 recover | keep |  |
+| `attack.sword.light-c` | Sword · light 3 | keep |  |
+| `attack.sword.rapid` | Sword · rapid combo | keep |  |
+| `attack.sword.heavy` | Sword · heavy combo | keep |  |
+| `attack.sword.feint` | Sword · feint | keep | Runtime-built (batch 9); returns to the Sword · ready stance from batch 10. |
+| `attack.shield.strike` | Shield · strike | keep |  |
+| `attack.unarmed.jab` | Unarmed · jab | keep | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `attack.unarmed.cross` | Unarmed · cross | keep | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `attack.unarmed.hook` | Unarmed · hook | keep | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `attack.unarmed.hook.recover` | Unarmed · hook recover | keep | Sword blade still overlaps 3–6 cm (batch 8); unarmed clip. |
+| `defend.sword.block` | Sword · block | keep |  |
+| `defend.shield.guard` | Shield · guard | keep |  |
+| `defend.shield.break` | Shield · guard broken | keep |  |
+| `react.hit.chest` | Hit · chest | keep |  |
+| `react.hit.head` | Hit · head | keep | Small neck shear (batch 4); recheck after batch 8b neck share. |
+| `react.hit.knockback` | Hit · knockback | keep | Smaller rib fold remains (36 → 22 folded pairs, batch 6). |
+| `react.recover.get-up` | Get up | keep | Sword blade still overlaps 3–6 cm (batch 8). |
+| `react.death` | Death | keep | Lower legs dip slightly below the floor ring (batch 4). |
+| `throw.overhand` | Throw · overhand | keep |  |
+| `spell.simple.enter` | Simple spell · raise | keep |  |
+| `spell.simple.hold` | Simple spell · hold | keep |  |
+| `spell.simple.cast` | Simple spell · cast | keep |  |
+| `spell.simple.exit` | Simple spell · lower | keep |  |
+| `dodge.roll.forward` | Roll · forward | keep | Batch 9 image: blade through the face on the tall body; batch 10 solves fully after a seek and adds elbow bend. |
+| `dodge.dash.sword` | Dash · sword | keep |  |
+| `dodge.dash.shield` | Dash · shield | keep |  |
+| `move.jump.start` | Jump · take-off | keep |  |
+| `move.jump.air` | Jump · in air | keep |  |
+| `move.jump.land` | Jump · land | keep |  |
+| `move.jump.athletic.start` | Athletic jump · take-off | keep |  |
+| `move.jump.athletic.air` | Athletic jump · in air | keep |  |
+| `move.jump.athletic.land` | Athletic jump · land | keep |  |
+| `move.slide.start` | Slide · start | keep |  |
+| `move.slide.loop` | Slide | keep |  |
+| `move.slide.exit` | Slide · exit | keep | Smaller rib fold remains (14 → 10, batch 6). |
+| `move.crouch.idle` | Crouch | keep | Deliberately hunched, as in the source (batch 4). |
+| `move.crouch.forward` | Crouch · move | keep |  |
+| `move.climb.ledge` | Climb · 1 m ledge | keep | Sword blade still overlaps 3–6 cm (batch 8). |
+| `attack.sword.strike` | Sword · strike | keep | Markers 0 / 0.242 / 0.318. |
+| `attack.shield.bash` | Shield · bash | keep | Markers 0 / 0.333 / 0.963. |
+| `bow.nock.quiver` | Bow · arrow from quiver | keep | Batch 16: retargeted source clip (reach to the quiver, arrow out overhead, nock, draw to full draw); Bow · release follows. Replaces the steered 15/15b clip. |
 | `bow.draw.load` | Bow · draw | dropped | Removed in batch 17 (owner): Bow · arrow from quiver draws the arrow itself; Bow · release follows it. |
-| `bow.release` | Bow · release | pending | Release marker at 0.812 looks late (the string leaves at the start); check the tick. |
-| `throw.spear.release` | Spear · throw | pending | Prop stays in the hand; no release effect yet. |
-| `throw.axe.release` | Axe · throw | pending | Prop stays in the hand; no release effect yet. |
-| `spell.cast.one-hand` | Spell · one-hand cast | pending | Markers 0 / 0.089 / 0.196. |
-| `bow.unsheathe` | Bow · take from back | pending | Swap at 0.409. |
-| `bow.unsheathe.right-hand` | Bow · take from back (right hand) | pending | Swap at 0.409. |
-| `bow.sheathe` | Bow · put on back | pending | Swap at 0.591. |
-| `bow.sheathe.right-hand` | Bow · put on back (right hand) | pending | Swap at 0.545. |
+| `bow.release` | Bow · release | keep | Release marker at 0.812 looks late (the string leaves at the start); check the tick. |
+| `throw.spear.release` | Spear · throw | keep | Prop stays in the hand; no release effect yet. |
+| `throw.axe.release` | Axe · throw | keep | Prop stays in the hand; no release effect yet. |
+| `spell.cast.one-hand` | Spell · one-hand cast | keep | Markers 0 / 0.089 / 0.196. |
+| `bow.unsheathe` | Bow · take from back | keep | Swap at 0.409. |
+| `bow.unsheathe.right-hand` | Bow · take from back (right hand) | keep | Swap at 0.409. |
+| `bow.sheathe` | Bow · put on back | keep | Swap at 0.591. |
+| `bow.sheathe.right-hand` | Bow · put on back (right hand) | keep | Swap at 0.545. |

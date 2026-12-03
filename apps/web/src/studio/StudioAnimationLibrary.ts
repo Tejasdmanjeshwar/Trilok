@@ -85,6 +85,13 @@ export function studioClipProps(id:string|null):StudioClipProps|undefined {
 }
 const kevinActionManifest=Object.values(import.meta.glob<{default:KevinActionManifest}>(
   "../../../../assets/animations/library/combat-actions/manifest.json",{eager:true}))[0]?.default;
+// C6.5 motion variety (more idles, strafe runs, talk, fall and a second
+// motion style for idles and locomotion): whole body, looping or one-shot,
+// hip path in a reference-only trajectory. Globbed like the actions above.
+const variantBakes = import.meta.glob<{default:AnimationClipV1}>(
+  "../../../../assets/animations/library/variants/*.clip.json",{eager:true});
+const variantManifest=Object.values(import.meta.glob<{default:KevinActionManifest}>(
+  "../../../../assets/animations/library/variants/manifest.json",{eager:true}))[0]?.default;
 // C6.5 archery source clip (Bow · arrow from quiver: reach to the quiver,
 // draw the arrow out overhead, nock, draw to the anchor), retargeted by the
 // archery source baker. Globbed so the Studio builds before the bake lands.
@@ -102,7 +109,8 @@ export function studioArrowInDrawHand(id:string|null):readonly [number,number,nu
 const catalogOrder=(id:string):number=>ANIMATION_CATALOG.findIndex(e=>e.assetId===id);
 const FULL_BODY_SOURCES:readonly {creator:string;license:string;revisions:readonly string[]}[]=[
   {creator:"quaternius",license:"CC0-1.0",revisions:["ual1-standard-v1","ual2-standard-v1"]},
-  {creator:"kevin-iglesias",license:"Unity Asset Store EULA",revisions:["human-free-combat-actions-v1"]},
+  {creator:"kevin-iglesias",license:"Unity Asset Store EULA",
+    revisions:["human-free-combat-actions-v1","human-free-variants-v1"]},
   {creator:"mixamo",license:"Mixamo terms of use",revisions:["archery-source-actions-v1"]},
 ];
 function fullBodyClip(clip:AnimationClipV1):AnimationClipV1 {
@@ -129,6 +137,7 @@ const EVENT_KINDS=new Set<string>(["windup","strike","release","recover",
 const clipEvents=new Map<string,readonly StudioClipEvent[]>(
   [...actionManifest.entries,...traversalManifest.entries,
     ...(kevinActionManifest?.families.flatMap(f=>f.entries)??[]),
+    ...(variantManifest?.families.flatMap(f=>f.entries)??[]),
     ...(archeryActionManifest?.entries??[])].map(entry=>{
     const events=(entry.events as {kind:string;at:number}[]).map(e=>{
       if(!EVENT_KINDS.has(e.kind)||!(e.at>=0&&e.at<=1))
@@ -139,7 +148,7 @@ const clipEvents=new Map<string,readonly StudioClipEvent[]>(
   }));
 
 const bakedFullBodySources=[...Object.values(actionBakes),...Object.values(traversalBakes),
-  ...Object.values(kevinActionBakes),...Object.values(archeryActionBakes)]
+  ...Object.values(kevinActionBakes),...Object.values(variantBakes),...Object.values(archeryActionBakes)]
   .map(module=>fullBodyClip(module.default));
 // Bow · release starts where Bow · arrow from quiver ends (full draw) and
 // eases into its own authored motion (see StudioPoseMatch): the two come

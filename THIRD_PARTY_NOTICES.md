@@ -123,12 +123,12 @@ Quaternius's CC0 dedications do not confer exclusive Trilok ownership over the u
 - **Trilok derivative:** one canonical 49-joint clip (Bow · arrow from
   quiver) baked by `scripts/bake-c65-archery-source.mjs` into
   `assets/animations/library/archery-actions/`.
-- **Reproducibility:** the source FBX is kept at
-  `assets/animations/sources/mixamo/standing-draw-arrow.fbx`; its SHA-256 is
-  recorded in `assets/animations/sources/mixamo-archery-references-v1.json`,
-  and output hashes in `assets/animations/library/archery-actions/manifest.json`.
-- **Distribution:** as for the clips above, the canonical motion is embedded
-  in the game and Character Studio; the source FBX is not served.
+- **Reproducibility:** the source FBX is not kept in the repository (raw
+  Mixamo files may not be redistributed); its SHA-256 is recorded in
+  `assets/animations/sources/mixamo-archery-references-v1.json`, and output
+  hashes in `assets/animations/library/archery-actions/manifest.json`.
+- **Distribution:** only the canonical baked motion is embedded in the game
+  and Character Studio.
 
 ## 2. Runtime dependency — Three.js
 

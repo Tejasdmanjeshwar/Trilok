@@ -47,3 +47,6 @@ assets/animations/kevin-local/
 
 # Local licensed source archives and private developer inputs
 .local/
+
+# Mixamo source FBX: used once to bake, never committed (raw files may not be redistributed).
+assets/animations/sources/mixamo/*.fbx

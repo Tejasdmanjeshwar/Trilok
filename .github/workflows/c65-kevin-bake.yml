@@ -4,7 +4,9 @@ name: C6.5 Kevin action bake
 # and release, spear and axe throws, one-hand cast) from the FREE pack zips in
 # assets/ into library/combat-actions/, and force-pushes the folder to
 # ci/c65-kevin-bake for review. The clips are committed to the branch after
-# review. No browser; about 5 minutes.
+# review. It also bakes the motion-variety set (kevin-free-variants-v1.json)
+# into library/variants/, published as variants/ on the same branch. No
+# browser; about 10 minutes.
 on:
   workflow_dispatch:
   pull_request:
@@ -12,6 +14,7 @@ on:
     paths:
       - '.github/workflows/c65-kevin-bake.yml'
       - 'assets/animations/sources/kevin-free-combat-references-v1.json'
+      - 'assets/animations/sources/kevin-free-variants-v1.json'
       - 'scripts/bake-c64-kevin.mjs'
       - 'scripts/lib/kevin-*.mjs'
 
@@ -61,6 +64,12 @@ jobs:
             --archive-dir "$GITHUB_WORKSPACE/assets" \
             --output "$GITHUB_WORKSPACE/assets/animations/library/combat-actions" \
             --stage C6.5 --game-integrated --write
+      - name: Bake the C6.5 motion-variety clips
+        run: |
+          node scripts/bake-c64-kevin.mjs \
+            --archive-dir "$GITHUB_WORKSPACE/assets" \
+            --output "$GITHUB_WORKSPACE/assets/animations/library/variants" \
+            --stage C6.5V --game-integrated --write
       - name: Publish the baked folder to ci/c65-kevin-bake (replaced each run)
         shell: bash
         env:
@@ -68,8 +77,9 @@ jobs:
         run: |
           set -euo pipefail
           out="$(mktemp -d)"
-          mkdir -p "$out/combat-actions"
+          mkdir -p "$out/combat-actions" "$out/variants"
           cp assets/animations/library/combat-actions/* "$out/combat-actions/"
+          cp assets/animations/library/variants/* "$out/variants/"
           printf '{"sourceSha":"%s","runId":"%s"}\n' "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" "$GITHUB_RUN_ID" > "$out/RUN.json"
           cd "$out"
           git init -q -b ci/c65-kevin-bake

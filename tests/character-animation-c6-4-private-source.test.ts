@@ -179,7 +179,7 @@ describe("C6.4 Kevin FREE private source pipeline",()=>{
     // locked and carry the hip path only as a reference-only trajectory.
     expect(source).toContain('rootMotion:!actionStage&&pelvisMotion.hasMotion?"visual_only":"locked"');
     expect(source).toContain('if(!actionStage&&pelvisMotion.hasMotion)tracks.push({');
-    expect(source).toContain('orientation:"reference-only",behavior:"one_shot"');
+    expect(source).toContain('orientation:"reference-only",behavior:variantStage?input.info.behavior:"one_shot"');
     expect(source).toContain("deriveVisualPelvisOffsets");
     expect(source).toContain("source B-root moves; actor-root semantics need a separate bake");
     expect(source).toContain('resolve(root,"apps/web/public")');

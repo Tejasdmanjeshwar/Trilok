@@ -1,56 +1,33 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 18: Archery positions (Prop - held item) are frames of Bow - arrow from quiver and Bow - release; Draw amount picks the partial-draw frame instantly. Bow stances still use the procedural bow stage.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 19: motion variety (Idle 3/4, strafe run, talk, fall, and style 2 idles and locomotion) from library/variants.",
   "clips": [],
-  "fullBodyClips": [],
-  "fullBodyEquipment": "bow-left",
+  "fullBodyClips": [
+    "human-kevin-idle-03",
+    "human-kevin-idle-04",
+    "human-kevin-strafe-run-left",
+    "human-kevin-talk",
+    "human-kevin-fall",
+    "human-kevin-style2-idle",
+    "human-kevin-style2-walk-forward",
+    "human-kevin-style2-run-forward",
+    "human-kevin-style2-sprint-forward",
+    "human-kevin-style2-jump"
+  ],
   "morphologies": [
-    "default",
-    "tall"
+    "default"
   ],
   "screenshotFractions": [
     0,
-    0.04,
-    0.1,
-    0.2,
-    0.3,
-    0.5,
-    1
+    0.5
   ],
   "angles": [
-    "three-quarter",
-    "front"
+    "three-quarter"
   ],
   "transitions": [],
   "variants": [
     {
       "name": "animated",
       "query": ""
-    }
-  ],
-  "archeryPositions": [
-    {
-      "state": "rest"
-    },
-    {
-      "state": "nock"
-    },
-    {
-      "state": "partial",
-      "draw": 0
-    },
-    {
-      "state": "partial",
-      "draw": 50
-    },
-    {
-      "state": "partial",
-      "draw": 100
-    },
-    {
-      "state": "aim"
-    },
-    {
-      "state": "release"
     }
   ]
 }
