@@ -77,8 +77,9 @@ export interface StudioViewport {
   /** Held throwing weapon (javelin or throwing axe, either hand); clears the
    * C5 weapon. Undefined puts it away. */
   setThrowingItem(item:StudioThrowingItem|undefined):void;
-  /** Distance (m) of the floor target the throw clips aim at. */
-  setThrowTargetDistance(meters:number):void;
+  /** Floor target (m ahead) the throw clips aim at; null = free throw at
+   * the weapon's preferred angle. */
+  setThrowTarget(meters:number|null):void;
   setShieldStance(stance:ShieldStance):void;
   setArcheryState(state:ArcheryState):void;
   /** Sets the bow stage an authored bow clip needs, stepping down
@@ -516,10 +517,11 @@ export function createStudioViewport(
     "throwing-spear-release-mirrored":{kind:"spear",hand:"left"},
     "throwing-weapon-release-mirrored":{kind:"weapon",hand:"left"},
   };
-  const THROW_TARGET_DEFAULT_METERS=8;
-  let throwTargetMeters=(()=>{
+  /** Floor target the throws aim at (metres ahead), or null for a free
+   * throw at the weapon's preferred angle and mid-band speed (default). */
+  let throwTargetMeters:number|null=(()=>{
     const v=Number(new URLSearchParams(location.search).get("throw-target"));
-    return v>=2&&v<=30?v:THROW_TARGET_DEFAULT_METERS;
+    return v>=2&&v<=40?v:null;
   })();
   /** Kevin mesh-local points the flight aims with: the javelin tip and the
    * middle of the axe's cutting edge (mesh +Y head, +Z edge). */
@@ -527,8 +529,14 @@ export function createStudioViewport(
   const AXE_EDGE_MESH=new THREE.Vector3(0,.224,.175);
   /** How far the landed weapon sinks into the ground. */
   const JAVELIN_EMBED_METERS=.25,AXE_EMBED_METERS=.04;
-  /** The javelin turns from the hand's hold onto its path over this time. */
-  const JAVELIN_ALIGN_SECONDS=.12;
+  /** The javelin leaves the hand where its shaft is nearest its launch
+   * direction, searched this far before and after Kevin's release marker
+   * (the marker is the hand's peak speed, by which time the arm has begun
+   * to follow through and the shaft has pitched down). */
+  const JAVELIN_RELEASE_SEARCH_BEFORE=.15,JAVELIN_RELEASE_SEARCH_AFTER=.05;
+  /** Each second away from the marker costs this many degrees of shaft
+   * error, so the release stays near the hand's fastest moment. */
+  const JAVELIN_RELEASE_DEGREES_PER_SECOND=60;
   const throwTarget=(()=>{
     const ring=new THREE.Mesh(new THREE.RingGeometry(.22,.3,40),
       new THREE.MeshBasicMaterial({color:0xd8492f,side:THREE.DoubleSide,transparent:true,opacity:.85}));
@@ -536,20 +544,23 @@ export function createStudioViewport(
     return ring;
   })();
   scene.add(throwTarget);
-  let throwFlight:{clipId:string;releaseSeconds:number;launch:ThrowLaunch;
-    at:(t:number)=>THREE.Matrix4}|undefined;
+  type BuiltThrow={launch:ThrowLaunch;at:(t:number)=>THREE.Matrix4;
+    /** Javelin: angle between the shaft and the launch direction (deg). */
+    alignErrorDegrees:number};
+  let throwFlight:(BuiltThrow&{clipId:string;releaseSeconds:number;markerSeconds:number})|undefined;
   let preparingThrow=false;
-  /** The thrown weapon's world matrix `t` seconds after release: the path
-   * from solveThrowLaunchForPoint; the javelin turns onto its path, the axe
-   * spins end over end so its edge leads into the target. */
+  /** The thrown weapon's world matrix `t` seconds after release. The javelin
+   * points along its path from the release on; the axe spins end over end
+   * so its edge leads into the target (or the ground on a free throw). */
   function buildThrowFlight(prop:StudioThrowHoldPreview,release:THREE.Matrix4,
-    kind:ThrowHoldKind):{launch:ThrowLaunch;at:(t:number)=>THREE.Matrix4}|undefined{
+    kind:ThrowHoldKind):BuiltThrow|undefined{
     const p0=new THREE.Vector3(),r0=new THREE.Quaternion(),scale=new THREE.Vector3();
     release.decompose(p0,r0,scale);
     const meshToWorld=r0.clone().multiply(prop.geometryRotation());
     const start:Vec3=[p0.x,p0.y,p0.z];
-    const target:Vec3=[p0.x,STUDIO_FLOOR_Y,throwTargetMeters];
-    throwTarget.position.set(target[0],STUDIO_FLOOR_Y+.003,target[2]);
+    const target:Vec3|undefined=throwTargetMeters===null?undefined:
+      [p0.x,STUDIO_FLOOR_Y,throwTargetMeters];
+    const options={forward:[0,1] as const,groundY:STUDIO_FLOOR_Y};
     const up=new THREE.Vector3(0,1,0);
     const dirOf=(v:Vec3)=>new THREE.Vector3(...v).normalize();
     if(kind==="spear"){
@@ -558,15 +569,13 @@ export function createStudioViewport(
       const launch=solveThrowLaunchForPoint(start,target,THROW_FLIGHT.javelin,l=>{
         const d=dirOf(throwFlightAt(l,l.flightSeconds).velocity).multiplyScalar(length);
         return [d.x,d.y,d.z];
-      });
+      },options);
       if(!launch)return undefined;
-      return {launch,at:t=>{
-        const f=throwFlightAt(launch,t);
-        const align=new THREE.Quaternion().setFromUnitVectors(tip0,dirOf(f.velocity));
-        const w=Math.min(1,Math.max(0,t/JAVELIN_ALIGN_SECONDS));
-        const q=new THREE.Quaternion().slerp(align,w*w*(3-2*w)).multiply(r0);
-        return new THREE.Matrix4().compose(new THREE.Vector3(...f.position),q,scale);
-      }};
+      const along=(t:number)=>new THREE.Quaternion()
+        .setFromUnitVectors(tip0,dirOf(throwFlightAt(launch,t).velocity)).multiply(r0);
+      return {launch,alignErrorDegrees:THREE.MathUtils.radToDeg(tip0.angleTo(dirOf(launch.velocity))),
+        at:t=>new THREE.Matrix4().compose(new THREE.Vector3(...throwFlightAt(launch,t).position),
+          along(t),scale)};
     }
     // Axe: spin about the horizontal axis across the path (top goes forward).
     const edge0=AXE_EDGE_MESH.clone().applyQuaternion(meshToWorld);
@@ -583,44 +592,60 @@ export function createStudioViewport(
       const {axis,landing,total}=spinFor(l);
       const o=edge0.clone().applyAxisAngle(axis,total).addScaledVector(landing,-AXE_EMBED_METERS);
       return [o.x,o.y,o.z];
-    });
+    },options);
     if(!launch)return undefined;
     const {axis,total}=spinFor(launch);
-    return {launch,at:t=>{
+    return {launch,alignErrorDegrees:0,at:t=>{
       const f=throwFlightAt(launch,t);
       const s=Math.max(0,Math.min(1,t/launch.flightSeconds));
       const q=new THREE.Quaternion().setFromAxisAngle(axis,total*s).multiply(r0);
       return new THREE.Matrix4().compose(new THREE.Vector3(...f.position),q,scale);
     }};
   }
-  /** For a throw clip: pose the body at the release marker once, take the
-   * weapon's frame there, and solve its flight to the target. Deterministic:
-   * seeking, stepping or looping just evaluates the flight at clip time. */
+  /** For a throw clip: pose the body at the release once, take the weapon's
+   * frame there and solve its flight. The axe leaves at Kevin's release
+   * marker; the javelin at the nearby frame where its shaft is nearest the
+   * launch direction, so it doesn't turn visibly as it leaves the hand.
+   * Deterministic: seeking, stepping or looping evaluates the flight at
+   * clip time. */
   function prepareThrowFlight(prop:StudioThrowHoldPreview,clipId:string,kind:ThrowHoldKind):void{
     throwFlight=undefined;throwTarget.visible=false;
     const state=animation?.state;
     const release=studioClipEvents(clipId).find(e=>e.kind==="release");
     if(!animation||!state||!release)return;
-    const releaseSeconds=release.at*state.durationSeconds;
+    const markerSeconds=release.at*state.durationSeconds;
+    const candidates=kind==="spear"?Array.from({length:Math.round(
+      (JAVELIN_RELEASE_SEARCH_BEFORE+JAVELIN_RELEASE_SEARCH_AFTER)*60)+1},(_,i)=>
+      markerSeconds-JAVELIN_RELEASE_SEARCH_BEFORE+i/60)
+      .filter(t=>t>=0&&t<=state.durationSeconds):[markerSeconds];
     const now=state.timeSeconds;
+    let best:(BuiltThrow&{releaseSeconds:number;score:number})|undefined;
     preparingThrow=true;
-    const frame=new THREE.Matrix4();
     try{
-      animation.seek(releaseSeconds);
-      prop.update();
-      frame.copy(prop.object.matrix);
+      for(const t of candidates){
+        animation.seek(t);
+        prop.update();
+        const built=buildThrowFlight(prop,prop.object.matrix.clone(),kind);
+        const score=built&&built.alignErrorDegrees+
+          JAVELIN_RELEASE_DEGREES_PER_SECOND*Math.abs(t-markerSeconds);
+        if(built&&score!==undefined&&(!best||score<best.score))
+          best={...built,releaseSeconds:t,score};
+      }
     }finally{
       animation.seek(now);
       preparingThrow=false;
     }
-    const built=buildThrowFlight(prop,frame,kind);
-    if(!built){console.warn("Throw target out of range",throwTargetMeters);return;}
-    throwFlight={clipId,releaseSeconds,...built};
-    throwTarget.visible=true;
+    if(!best){console.warn("Throw target out of range",throwTargetMeters);return;}
+    throwFlight={launch:best.launch,at:best.at,alignErrorDegrees:best.alignErrorDegrees,
+      releaseSeconds:best.releaseSeconds,clipId,markerSeconds};
+    if(throwTargetMeters!==null){
+      throwTarget.position.set(best.launch.target[0],STUDIO_FLOOR_Y+.003,best.launch.target[2]);
+      throwTarget.visible=true;
+    }
     prop.update();
   }
-  /** Flight override for the held weapon: from the release marker on, the
-   * weapon is on its path (landed at the end); before it, in the hand. */
+  /** Flight override for the held weapon: from the release on, the weapon
+   * is on its path (landed at the end); before it, in the hand. */
   function throwFlightMatrix():THREE.Matrix4|null{
     if(preparingThrow||!throwFlight||animationId!==throwFlight.clipId)return null;
     const t=animation?.state.timeSeconds;
@@ -1234,8 +1259,8 @@ export function createStudioViewport(
     heldThrowing=item;
     refreshSword();updateMarkers();emitAnimation();
   }
-  function setThrowTargetDistance(meters:number):void{
-    if(!(meters>=2&&meters<=30))throw new Error("Throw target must be 2-30 m");
+  function setThrowTarget(meters:number|null):void{
+    if(meters!==null&&!(meters>=2&&meters<=40))throw new Error("Throw target must be 2-40 m");
     throwTargetMeters=meters;
     if(throwFlight&&throwingProp)refreshSword();
   }
@@ -1440,7 +1465,14 @@ export function createStudioViewport(
         // A bow reports its own solve (limbs, string, floor).
         weaponClearance:sword instanceof StudioBowPreview&&liveBow?{...liveBow.stats,capsules:[]}:
           weaponClearance?{...weaponClearance.stats,capsules:weaponClearance.capsuleSummary}:null,
-        liveBow:liveBow?.last??null},
+        liveBow:liveBow?.last??null,
+        throwFlight:throwFlight?{clip:throwFlight.clipId,
+          releaseSeconds:throwFlight.releaseSeconds,markerSeconds:throwFlight.markerSeconds,
+          speed:throwFlight.launch.speed,
+          angleDegrees:THREE.MathUtils.radToDeg(throwFlight.launch.angle),
+          flightSeconds:throwFlight.launch.flightSeconds,
+          landing:throwFlight.launch.target,
+          alignErrorDegrees:throwFlight.alignErrorDegrees}:null},
     }));
   };
   window.addEventListener("trilok:studio:request-metrics",requestMetrics);
@@ -2167,6 +2199,6 @@ export function createStudioViewport(
   }
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
-    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setThrowingItem,setThrowTargetDistance,setUpperBodyMode,setPrivateUpperClip,
+    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setThrowingItem,setThrowTarget,setUpperBodyMode,setPrivateUpperClip,
     setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setBowTiltStyle,setExpression,setInspection,resetView,dispose};
 }

@@ -48,7 +48,7 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
   Angles include the presets (`front`, `side`, `three-quarter`), the Studio
   shoulder close-ups (`left-shoulder`, `right-shoulder`) and `side-wide` (the
   side view pulled back to the camera limit, for thrown weapons in flight;
-  pair it with a `throw-target=3` variant query so the target is in frame).
+  the `throw-target=<metres>` query switches the throws from free to a target).
 - Optional `variants` render the same targets with an extra Studio URL query
   and a file-name tag (for example `tall@source--…` with
   `shoulder-smoothing=off`) for before/after comparison in one run.

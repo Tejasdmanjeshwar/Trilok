@@ -273,10 +273,17 @@ host.innerHTML=String.raw`
               <option value="throwing-axe-left">Throwing axe · left hand</option>
             </optgroup>
           </select>
-          <label class="studio-field-label" for="studio-throw-target">Throw target distance</label>
-          <input id="studio-throw-target" type="range" min="3" max="20" step="1" value="8"
-            aria-label="Distance of the target the throws aim at, in metres" />
-          <output id="studio-throw-target-value">8 m</output>
+          <label class="studio-field-label" for="studio-throw-mode">Throws</label>
+          <select id="studio-throw-mode" aria-label="How the throws fly">
+            <option value="free">Free · usual angle and speed</option>
+            <option value="target">At a target</option>
+          </select>
+          <div id="studio-throw-target-row" hidden>
+            <label class="studio-field-label" for="studio-throw-target">Target distance</label>
+            <input id="studio-throw-target" type="range" min="3" max="40" step="1" value="10"
+              aria-label="Distance of the target the throws aim at, in metres" />
+            <output id="studio-throw-target-value">10 m</output>
+          </div>
           <div id="studio-archery-pose" hidden>
             <label class="studio-field-label" for="studio-bow-profile">Bow shape</label>
             <select id="studio-bow-profile" aria-label="Bow shape">
@@ -702,15 +709,25 @@ swordSelect.addEventListener("change",()=>{
     }
   }
 });
+const throwMode=element<HTMLSelectElement>("#studio-throw-mode");
+const throwTargetRow=element<HTMLDivElement>("#studio-throw-target-row");
 const throwTarget=element<HTMLInputElement>("#studio-throw-target");
 const throwTargetValue=element<HTMLOutputElement>("#studio-throw-target-value");
 const throwTargetQuery=Number(new URLSearchParams(location.search).get("throw-target"));
-if(throwTargetQuery>=3&&throwTargetQuery<=20)throwTarget.value=String(throwTargetQuery);
-throwTargetValue.value=throwTarget.value+" m";
-throwTarget.addEventListener("input",()=>{
+if(throwTargetQuery>=3&&throwTargetQuery<=40){
+  throwMode.value="target";throwTarget.value=String(throwTargetQuery);
+}
+const showThrowTarget=():void=>{
+  throwTargetRow.hidden=throwMode.value!=="target";
   throwTargetValue.value=throwTarget.value+" m";
-  viewport.setThrowTargetDistance(Number(throwTarget.value));
-});
+};
+showThrowTarget();
+const applyThrowTarget=():void=>{
+  showThrowTarget();
+  viewport.setThrowTarget(throwMode.value==="target"?Number(throwTarget.value):null);
+};
+throwMode.addEventListener("change",applyThrowTarget);
+throwTarget.addEventListener("input",applyThrowTarget);
 shieldFocus.addEventListener("click",()=>{
   const mode=swordSelect.value as EquipmentChoice;
   if(!isSwordShieldEquipment(mode))return;

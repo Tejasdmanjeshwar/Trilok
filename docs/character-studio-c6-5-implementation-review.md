@@ -368,14 +368,17 @@ Owner request: the Archery position menu (Prop · held item) should show the cli
 
 **Left-hand throws.** Spear · throw · left hand and Axe · throw · left hand are baked mirrors of the throws (Kevin baker, C6.5 stage), with the source markers. They are listed in the manifest's `mirroredEntries`.
 
-**Flight to a target** (`StudioThrowFlight.ts`, engine-neutral maths so the game and a later engine port use the same launch):
-- **Launch:** at the release marker the weapon leaves the hand on a gravity arc that ends at a floor target ("Throw target distance", 3–20 m, default 8 m; red ring). The arc is the low one, at the weapon's nominal speed (javelin 18 m/s, axe 11 m/s), faster if needed up to the maximum (30 and 18 m/s). Past that the target is out of range and the weapon stays in the hand.
-- **Javelin:** turns onto its path over 0.12 s; the tip reaches the target and sinks 25 cm.
-- **Axe:** spins end over end at about 2.5 turns a second, timed so the cutting edge leads into the target (whole turns plus the turn that brings the edge round).
-- **Timing:** the release frame is taken once by posing the clip at the marker. The flight is a function of clip time, so seeking, stepping and looping all show the right frame, and the weapon is back in the hand before the release.
+**Flight** (`StudioThrowFlight.ts`, engine-neutral maths so the game and a later engine port use the same launch). Rule (owner, batch 20b): each weapon has a believable speed band and a preferred release angle.
+- **Bands and angles:** javelin 15–30 m/s at 35°; axe 9–18 m/s at 30°.
+- **At a target:** use the preferred angle when the speed it needs is inside the band. Closer targets use the minimum speed on a flatter arc (short throws are flat). Farther targets raise the angle toward the longest reach at up to the maximum speed; past that the target is out of range and the weapon stays in the hand. Every reachable target has a low and a high arc at a given speed; the high arc (for lobbing over cover) is an option.
+- **Free throw (Studio default, "Throws: Free"):** preferred angle at the middle of the band, landing wherever that goes (javelin about 51 m, axe about 19 m). "At a target" (3–40 m, red ring) aims at a floor point.
+- **Javelin:** points along its path from the release on (batch 20 eased it over 0.12 s, so it flew sideways at first). It leaves the hand at the frame, within 0.15 s before to 0.05 s after Kevin's marker, where its shaft is nearest the launch direction (60° of shaft error per second from the marker as a tie-break). Kevin's marker is the hand's peak speed, by which time the shaft has pitched down. The tip ends the arc and sinks 25 cm.
+- **Axe:** leaves at the marker and spins end over end at about 2.5 turns a second, timed so the cutting edge leads into the landing (whole turns plus the turn that brings the edge round).
+- **Timing:** the release frame is found once by posing the clip. The flight is a function of clip time, so seeking, stepping and looping show the right frame, and the weapon is back in the hand before the release. The Studio metrics report the release time, marker, speed, angle, flight time, landing and shaft error.
+- **Limit:** a free javelin is still in the air when the clip ends (2.8 s flight, 1.3 s of clip left), and it stops there.
 - **Scope:** Studio presentation only; no hits.
 
-**Chromium check:** the axe stances (both hands), a style-2 walk holding a left-hand axe, and the four throws at 30/50/70/100 %, three-quarter and `side-wide`, with a 3 m target.
+**Chromium check (20b):** the four throws at 44/47/50/60/80 %, `side-wide` and three-quarter, free and with an 8 m target.
 
 **C6.6 (added to the C6 plan):** an aim layer (spine, head and arms toward a target over the clips; IK only to keep hands on weapons and strings) and visible arrows and thrown weapons that follow the combat code's own projectile path from the release marker.
 
@@ -395,7 +398,7 @@ Owner decisions:
 7. **Hip-path bound:** confirm 1.0 m, or 1.15 × hip height when larger (batch 9).
 8. **Keep/drop review** of the catalog rows below (all still pending).
 
-Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 20: axe stances, held axe, the four throws; default body; three-quarter and side-wide with a 3 m target). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
+Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 20b: the four throws, free and with an 8 m target; side-wide and three-quarter). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
 
 ## Keep/drop review
 

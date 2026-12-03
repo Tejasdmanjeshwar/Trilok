@@ -1,38 +1,35 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 20: throwing axe grip from Kevin's scene (ready stances, both hands), held throwing weapon in a walk, and the javelin and axe throws (both hands) leaving the hand at release and flying to a 3 m target.",
-  "clips": [
-    "throwing-weapon-hold",
-    "throwing-weapon-hold-mirrored",
-    "throwing-spear-hold-mirrored"
-  ],
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 20b: javelin points along its path from release (released where the shaft is nearest the launch direction); throws use each weapon's speed band and preferred angle (free throw) or a target (8 m).",
+  "clips": [],
   "fullBodyClips": [
     "throwing-spear-release",
     "throwing-weapon-release",
     "throwing-spear-release-mirrored",
-    "throwing-weapon-release-mirrored",
-    "human-kevin-style2-walk-forward"
+    "throwing-weapon-release-mirrored"
   ],
-  "fullBodyEquipment": {
-    "human-kevin-style2-walk-forward": "throwing-axe-left"
-  },
   "morphologies": [
     "default"
   ],
   "screenshotFractions": [
-    0.3,
+    0.44,
+    0.47,
     0.5,
-    0.7,
-    1
+    0.6,
+    0.8
   ],
   "angles": [
-    "three-quarter",
-    "side-wide"
+    "side-wide",
+    "three-quarter"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "near-target",
-      "query": "throw-target=3"
+      "name": "free",
+      "query": ""
+    },
+    {
+      "name": "target-8",
+      "query": "throw-target=8"
     }
   ]
 }

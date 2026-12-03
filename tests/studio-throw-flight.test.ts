@@ -1,7 +1,8 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {THROW_FLIGHT,THROW_GRAVITY,minimumThrowSpeed,solveThrowLaunch,
-  solveThrowLaunchForPoint,throwFlightAt,throwSpinRadians,type Vec3}
+import {THROW_FLIGHT,THROW_GRAVITY,freeThrowLaunch,minimumThrowSpeed,solveThrowLaunch,
+  solveThrowLaunchForPoint,throwAngleAtSpeed,throwFlightAt,throwSpeedAtAngle,
+  throwSpinRadians,type Vec3}
   from "../apps/web/src/studio/StudioThrowFlight";
 import {PROP_MESH_TO_HAND_PROP} from "../apps/web/src/studio/StudioPropMeshes";
 import {reflectX} from "../apps/web/src/studio/StudioThrowHoldPreview";
@@ -11,40 +12,68 @@ const close=(a:Vec3,b:Vec3)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 
 describe("Thrown-weapon flight to a target",()=>{
   const start:Vec3=[.3,1.9,.2];
-  it("lands exactly on the target at the flight time",()=>{
+  const deg=(r:number)=>r*180/Math.PI;
+  it("lands exactly on the target at the flight time, on either arc",()=>{
     for(const weapon of [THROW_FLIGHT.javelin,THROW_FLIGHT.axe])
-      for(const distance of [3,8,15]){
+      for(const distance of [3,8,15,25])for(const arc of ["low","high"] as const){
         const target:Vec3=[.3,0,distance];
-        const launch=solveThrowLaunch(start,target,weapon)!;
-        expect(launch,String(distance)).toBeDefined();
+        const launch=solveThrowLaunch(start,target,weapon,arc)!;
+        expect(launch,distance+" "+arc).toBeDefined();
         expect(close(throwFlightAt(launch,launch.flightSeconds).position,target)).toBeLessThan(1e-9);
         // Clamped after landing: the weapon stays where it landed.
         expect(close(throwFlightAt(launch,launch.flightSeconds+5).position,target)).toBeLessThan(1e-9);
         expect(close(throwFlightAt(launch,0).position,start)).toBe(0);
+        expect(launch.speed).toBeGreaterThanOrEqual(weapon.minSpeed-1e-9);
+        expect(launch.speed).toBeLessThanOrEqual(weapon.maxSpeed+1e-9);
       }
   });
-  it("uses the nominal speed when it reaches, more when needed, none past the maximum",()=>{
-    const near=solveThrowLaunch(start,[.3,0,8],THROW_FLIGHT.axe)!;
-    expect(near.speed).toBeCloseTo(THROW_FLIGHT.axe.nominalSpeed,10);
-    const far=solveThrowLaunch(start,[.3,0,18],THROW_FLIGHT.axe)!;
-    expect(far.speed).toBeGreaterThan(THROW_FLIGHT.axe.nominalSpeed);
-    expect(far.speed).toBeLessThanOrEqual(THROW_FLIGHT.axe.maxSpeed);
-    expect(solveThrowLaunch(start,[.3,0,60],THROW_FLIGHT.axe)).toBeUndefined();
-    // Range limit: the maximum speed's reach on flat ground (~v^2/g).
+  it("uses the preferred angle when its speed is in the band",()=>{
+    const javelin=solveThrowLaunch(start,[.3,0,40],THROW_FLIGHT.javelin)!;
+    expect(deg(javelin.angle)).toBeCloseTo(THROW_FLIGHT.javelin.preferredAngleDegrees,9);
+    expect(javelin.speed).toBeGreaterThan(THROW_FLIGHT.javelin.minSpeed);
+    expect(javelin.speed).toBeLessThan(THROW_FLIGHT.javelin.maxSpeed);
+    const axe=solveThrowLaunch(start,[.3,0,15],THROW_FLIGHT.axe)!;
+    expect(deg(axe.angle)).toBeCloseTo(THROW_FLIGHT.axe.preferredAngleDegrees,9);
+  });
+  it("throws close targets flatter at the minimum speed",()=>{
+    const near=solveThrowLaunch(start,[.3,0,8],THROW_FLIGHT.javelin)!;
+    expect(near.speed).toBeCloseTo(THROW_FLIGHT.javelin.minSpeed,9);
+    expect(deg(near.angle)).toBeLessThan(THROW_FLIGHT.javelin.preferredAngleDegrees);
+  });
+  it("raises the angle for far targets at the maximum speed, then runs out of range",()=>{
+    const far=solveThrowLaunch(start,[.3,0,90],THROW_FLIGHT.javelin)!;
+    expect(far.speed).toBeCloseTo(THROW_FLIGHT.javelin.maxSpeed,9);
+    expect(deg(far.angle)).toBeGreaterThan(THROW_FLIGHT.javelin.preferredAngleDegrees);
+    expect(deg(far.angle)).toBeLessThan(45);
+    expect(solveThrowLaunch(start,[.3,0,40],THROW_FLIGHT.axe)).toBeUndefined();
+    // Reach on flat ground at the maximum speed is about v^2/g.
     expect(minimumThrowSpeed(THROW_FLIGHT.axe.maxSpeed**2/THROW_GRAVITY,0))
       .toBeCloseTo(THROW_FLIGHT.axe.maxSpeed,6);
   });
-  it("takes the low arc",()=>{
-    const launch=solveThrowLaunch(start,[.3,0,10],THROW_FLIGHT.javelin)!;
-    expect(Math.atan2(launch.velocity[1],Math.hypot(launch.velocity[0],launch.velocity[2])))
-      .toBeLessThan(Math.PI/4);
+  it("gives two angles for one target at one speed",()=>{
+    const low=throwAngleAtSpeed(20,-1.9,18,"low")!,high=throwAngleAtSpeed(20,-1.9,18,"high")!;
+    expect(high).toBeGreaterThan(low);
+    for(const angle of [low,high])
+      expect(throwSpeedAtAngle(20,-1.9,angle)).toBeCloseTo(18,9);
   });
-  it("re-aims so the tip or edge, not the grip, reaches the target",()=>{
-    const target:Vec3=[.3,0,8];
+  it("throws free at the preferred angle and mid-band speed down to the ground",()=>{
+    const free=freeThrowLaunch(start,[0,1],THROW_FLIGHT.axe,0);
+    expect(deg(free.angle)).toBeCloseTo(THROW_FLIGHT.axe.preferredAngleDegrees,9);
+    expect(free.speed).toBeCloseTo((THROW_FLIGHT.axe.minSpeed+THROW_FLIGHT.axe.maxSpeed)/2,9);
+    const end=throwFlightAt(free,free.flightSeconds).position;
+    expect(end[1]).toBeCloseTo(0,9);
+    expect(end[0]).toBeCloseTo(.3,9);
+    expect(end[2]).toBeGreaterThan(10);
+  });
+  it("re-aims so the tip or edge, not the grip, reaches the target or the ground",()=>{
+    const target:Vec3=[.3,0,25];
     const offset:Vec3=[0,-.2,.6];
     const launch=solveThrowLaunchForPoint(start,target,THROW_FLIGHT.javelin,()=>offset)!;
     const end=throwFlightAt(launch,launch.flightSeconds).position;
     expect(close([end[0]+offset[0],end[1]+offset[1],end[2]+offset[2]],target)).toBeLessThan(1e-9);
+    const free=solveThrowLaunchForPoint(start,undefined,THROW_FLIGHT.javelin,()=>offset,
+      {forward:[0,1],groundY:0})!;
+    expect(throwFlightAt(free,free.flightSeconds).position[1]+offset[1]).toBeCloseTo(0,9);
   });
   it("spins whole turns near the nominal rate plus the turn that leads with the edge",()=>{
     const total=throwSpinRadians(1,.6,2.5);

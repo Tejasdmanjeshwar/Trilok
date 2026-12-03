@@ -419,19 +419,21 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     const time=page.locator("#studio-animation-time");
     const allFailures:string[]=[];
     /** Blade clearance on the shown (seeked) frame; null without a sword. */
-    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown}|null>(resolve=>{
+    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown;throwFlight:unknown}|null>(resolve=>{
       window.addEventListener("trilok:studio:metrics",event=>{
         const detail=(event as CustomEvent<{weaponClearance:null|
-          {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number};liveBow:unknown}>).detail;
+          {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number};liveBow:unknown;
+          throwFlight:unknown}>).detail;
         const stats=detail.weaponClearance;
-        resolve(stats||detail.liveBow?{before:stats?.lastPenetrationBeforeMeters??0,
-          after:stats?.lastPenetrationAfterMeters??0,bow:detail.liveBow??null}:null);
+        resolve(stats||detail.liveBow||detail.throwFlight?{before:stats?.lastPenetrationBeforeMeters??0,
+          after:stats?.lastPenetrationAfterMeters??0,bow:detail.liveBow??null,
+          throwFlight:detail.throwFlight??null}:null);
       },{once:true});
       window.dispatchEvent(new CustomEvent("trilok:studio:request-metrics"));
     }));
     for(const clip of fullBodyClips){
       const issues:string[]=[];
-      const clearance:{fraction:number;beforeMeters:number;afterMeters:number;bow:unknown}[]=[];
+      const clearance:{fraction:number;beforeMeters:number;afterMeters:number;bow:unknown;throwFlight:unknown}[]=[];
       let durationSeconds=0;
       try{
         const equipment=equipmentFor(clip);
@@ -451,7 +453,8 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           },durationSeconds*fraction);
           await page.waitForTimeout(800);
           const blade=await clearanceNow();
-          if(blade)clearance.push({fraction,beforeMeters:blade.before,afterMeters:blade.after,bow:blade.bow});
+          if(blade)clearance.push({fraction,beforeMeters:blade.before,afterMeters:blade.after,
+            bow:blade.bow,throwFlight:blade.throwFlight});
           for(const angle of angles){
             await view(page,angle);
             await screenshot(page,join(output,tag+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);
