@@ -1,0 +1,402 @@
+{
+  "schemaVersion": 1,
+  "kind": "licensed-source-reference",
+  "exposedToBrowser": false,
+  "purpose": "C6.5 motion variety from the Kevin FREE packs (owner-approved 2026-12-03): male clips not used before, and the female set as a second motion style for any body. Baked by scripts/bake-c64-kevin.mjs --stage C6.5V into library/variants/.",
+  "packs": [
+    {
+      "id": "kevin-free-archer-2",
+      "name": "Human Archer Animations FREE",
+      "sourceUrl": "https://kevdev.itch.io/human-archer-animations-free",
+      "originalArchive": "Human Archer Animations FREE.zip",
+      "archiveSha256": "87565026f3a3b0aa8aeaadbcc155533ee58d927f5c443a6b2a11f396a461c904",
+      "archiveBytes": 17054887,
+      "animationFbxVersions": [
+        7300
+      ],
+      "clips": [
+        {
+          "id": "human-kevin-idle-03",
+          "sourceFile": "Animations/Male/Idles/HumanM@Idle03.fbx",
+          "rig": "male",
+          "behavior": "loop",
+          "label": "Idle 3",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-idle-04",
+          "sourceFile": "Animations/Male/Idles/HumanM@Idle04.fbx",
+          "rig": "male",
+          "behavior": "loop",
+          "label": "Idle 4",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-idle-01-to-03",
+          "sourceFile": "Animations/Male/Idles/HumanM@Idle01-Idle03.fbx",
+          "rig": "male",
+          "behavior": "transition",
+          "label": "Idle · shift 1 → 3",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-idle-03-to-01",
+          "sourceFile": "Animations/Male/Idles/HumanM@Idle03-Idle01.fbx",
+          "rig": "male",
+          "behavior": "transition",
+          "label": "Idle · shift 3 → 1",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-idle-01-to-04",
+          "sourceFile": "Animations/Male/Idles/HumanM@Idle01-Idle04.fbx",
+          "rig": "male",
+          "behavior": "transition",
+          "label": "Idle · shift 1 → 4",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-idle-04-to-01",
+          "sourceFile": "Animations/Male/Idles/HumanM@Idle04-Idle01.fbx",
+          "rig": "male",
+          "behavior": "transition",
+          "label": "Idle · shift 4 → 1",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-strafe-run-left",
+          "sourceFile": "Animations/Male/Movement/Strafe/StrafeRun/HumanM@StrafeRun01_Left.fbx",
+          "rig": "male",
+          "behavior": "loop",
+          "label": "Strafe run · left",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-strafe-run-right",
+          "sourceFile": "Animations/Male/Movement/Strafe/StrafeRun/HumanM@StrafeRun01_Right.fbx",
+          "rig": "male",
+          "behavior": "loop",
+          "label": "Strafe run · right",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-strafe-run-forward-left",
+          "sourceFile": "Animations/Male/Movement/Strafe/StrafeRun/HumanM@StrafeRun01_ForwardLeft.fbx",
+          "rig": "male",
+          "behavior": "loop",
+          "label": "Strafe run · forward left",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-strafe-run-forward-right",
+          "sourceFile": "Animations/Male/Movement/Strafe/StrafeRun/HumanM@StrafeRun01_ForwardRight.fbx",
+          "rig": "male",
+          "behavior": "loop",
+          "label": "Strafe run · forward right",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-strafe-run-backward-left",
+          "sourceFile": "Animations/Male/Movement/Strafe/StrafeRun/HumanM@StrafeRun01_BackwardLeft.fbx",
+          "rig": "male",
+          "behavior": "loop",
+          "label": "Strafe run · back left",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-strafe-run-backward-right",
+          "sourceFile": "Animations/Male/Movement/Strafe/StrafeRun/HumanM@StrafeRun01_BackwardRight.fbx",
+          "rig": "male",
+          "behavior": "loop",
+          "label": "Strafe run · back right",
+          "category": "move"
+        }
+      ]
+    },
+    {
+      "id": "kevin-free-basic-motions",
+      "name": "Human Basic Motions FREE",
+      "sourceUrl": "https://kevdev.itch.io/basic-motions-free",
+      "originalArchive": "Human Basic Motions FREE.zip",
+      "archiveSha256": "063d5e1822f85549d14035ef342b1feae45bac37962499a8b478c7eb997200cd",
+      "archiveBytes": 16657270,
+      "animationFbxVersions": [
+        7700
+      ],
+      "clips": [
+        {
+          "id": "human-kevin-talk",
+          "sourceFile": "Animations/Male/Social/Conversation/HumanM@Talk01.fbx",
+          "rig": "male",
+          "behavior": "loop",
+          "label": "Talk",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-fall",
+          "sourceFile": "Animations/Male/Movement/Jump/HumanM@Fall01.fbx",
+          "rig": "male",
+          "behavior": "loop",
+          "label": "Fall",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-idle",
+          "sourceFile": "Animations/Female/Idles/HumanF@Idle01.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Idle · style 2",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-style2-idle-02",
+          "sourceFile": "Animations/Female/Idles/HumanF@Idle02.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Idle 2 · style 2",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-style2-idle-01-to-02",
+          "sourceFile": "Animations/Female/Idles/HumanF@Idle01-Idle02.fbx",
+          "rig": "female",
+          "behavior": "transition",
+          "label": "Idle · shift 1 → 2 · style 2",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-style2-idle-02-to-01",
+          "sourceFile": "Animations/Female/Idles/HumanF@Idle02-Idle01.fbx",
+          "rig": "female",
+          "behavior": "transition",
+          "label": "Idle · shift 2 → 1 · style 2",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-style2-talk",
+          "sourceFile": "Animations/Female/Social/Conversation/HumanF@Talk01.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Talk · style 2",
+          "category": "idle"
+        },
+        {
+          "id": "human-kevin-style2-fall",
+          "sourceFile": "Animations/Female/Movement/Jump/HumanF@Fall01.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Fall · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-jump-start",
+          "sourceFile": "Animations/Female/Movement/Jump/HumanF@Jump01 - Begin.fbx",
+          "rig": "female",
+          "behavior": "one_shot",
+          "label": "Jump · take-off · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-jump",
+          "sourceFile": "Animations/Female/Movement/Jump/HumanF@Jump01.fbx",
+          "rig": "female",
+          "behavior": "one_shot",
+          "label": "Jump · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-jump-land",
+          "sourceFile": "Animations/Female/Movement/Jump/HumanF@Jump01 - Land.fbx",
+          "rig": "female",
+          "behavior": "one_shot",
+          "label": "Jump · land · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-turn-left",
+          "sourceFile": "Animations/Female/Movement/Turn/HumanF@Turn01_Left.fbx",
+          "rig": "female",
+          "behavior": "one_shot",
+          "label": "Turn left · style 2",
+          "category": "turn"
+        },
+        {
+          "id": "human-kevin-style2-turn-right",
+          "sourceFile": "Animations/Female/Movement/Turn/HumanF@Turn01_Right.fbx",
+          "rig": "female",
+          "behavior": "one_shot",
+          "label": "Turn right · style 2",
+          "category": "turn"
+        },
+        {
+          "id": "human-kevin-style2-walk-forward",
+          "sourceFile": "Animations/Female/Movement/Walk/HumanF@Walk01_Forward.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Walk · forward · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-walk-forward-left",
+          "sourceFile": "Animations/Female/Movement/Walk/HumanF@Walk01_ForwardLeft.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Walk · forward left · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-walk-forward-right",
+          "sourceFile": "Animations/Female/Movement/Walk/HumanF@Walk01_ForwardRight.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Walk · forward right · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-walk-left",
+          "sourceFile": "Animations/Female/Movement/Walk/HumanF@Walk01_Left.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Walk · left · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-walk-right",
+          "sourceFile": "Animations/Female/Movement/Walk/HumanF@Walk01_Right.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Walk · right · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-walk-backward",
+          "sourceFile": "Animations/Female/Movement/Walk/HumanF@Walk01_Backward.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Walk · back · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-walk-backward-left",
+          "sourceFile": "Animations/Female/Movement/Walk/HumanF@Walk01_BackwardLeft.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Walk · back left · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-walk-backward-right",
+          "sourceFile": "Animations/Female/Movement/Walk/HumanF@Walk01_BackwardRight.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Walk · back right · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-run-forward",
+          "sourceFile": "Animations/Female/Movement/Run/HumanF@Run01_Forward.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Run · forward · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-run-forward-left",
+          "sourceFile": "Animations/Female/Movement/Run/HumanF@Run01_ForwardLeft.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Run · forward left · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-run-forward-right",
+          "sourceFile": "Animations/Female/Movement/Run/HumanF@Run01_ForwardRight.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Run · forward right · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-run-left",
+          "sourceFile": "Animations/Female/Movement/Run/HumanF@Run01_Left.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Run · left · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-run-right",
+          "sourceFile": "Animations/Female/Movement/Run/HumanF@Run01_Right.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Run · right · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-run-backward",
+          "sourceFile": "Animations/Female/Movement/Run/HumanF@Run01_Backward.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Run · back · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-run-backward-left",
+          "sourceFile": "Animations/Female/Movement/Run/HumanF@Run01_BackwardLeft.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Run · back left · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-run-backward-right",
+          "sourceFile": "Animations/Female/Movement/Run/HumanF@Run01_BackwardRight.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Run · back right · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-sprint-forward",
+          "sourceFile": "Animations/Female/Movement/Sprint/HumanF@Sprint01_Forward.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Sprint · forward · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-sprint-forward-left",
+          "sourceFile": "Animations/Female/Movement/Sprint/HumanF@Sprint01_ForwardLeft.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Sprint · forward left · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-sprint-forward-right",
+          "sourceFile": "Animations/Female/Movement/Sprint/HumanF@Sprint01_ForwardRight.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Sprint · forward right · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-sprint-left",
+          "sourceFile": "Animations/Female/Movement/Sprint/HumanF@Sprint01_Left.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Sprint · left · style 2",
+          "category": "move"
+        },
+        {
+          "id": "human-kevin-style2-sprint-right",
+          "sourceFile": "Animations/Female/Movement/Sprint/HumanF@Sprint01_Right.fbx",
+          "rig": "female",
+          "behavior": "loop",
+          "label": "Sprint · right · style 2",
+          "category": "move"
+        }
+      ]
+    }
+  ]
+}

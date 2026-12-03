@@ -4,16 +4,11 @@ name: C6.5 archery source bake
 # assets/animations/sources/ into library/archery-actions/, and force-pushes
 # the folder to ci/c65-archery-bake for review. The clip is committed to the
 # branch after review. No browser; about 5 minutes.
+# Manual only: the source FBX is not in the repository. Put the owner's
+# file at the path in mixamo-archery-references-v1.json on a branch-local
+# runner checkout (or commit it temporarily and drop it after the bake).
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/c65-archery-bake.yml'
-      - 'assets/animations/sources/mixamo-archery-references-v1.json'
-      - 'assets/animations/sources/mixamo/**'
-      - 'scripts/bake-c65-archery-source.mjs'
-      - 'apps/web/src/characters/animation/MixamoHumanoidSkeletonAdapter.ts'
 
 permissions:
   contents: read

@@ -1,4 +1,4 @@
-import {readFileSync} from "node:fs";
+import {existsSync,readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
 import {describe,expect,it} from "vitest";
 import {createAnatomyPreset,validateAnimationClip} from "../packages/character-core/src/index";
@@ -19,7 +19,9 @@ describe("C6.5 archery source clip",()=>{
   it("ships the pinned source and bake",()=>{
     const source=catalog.clips[0]!;
     expect(catalog.clips).toHaveLength(1);
-    expect(hash(source.sourceFile)).toBe(source.sourceSha256);
+    // The raw source is not redistributed: only its hash is kept.
+    expect(catalog.sourceCommitted).toBe(false);
+    if(existsSync(source.sourceFile))expect(hash(source.sourceFile)).toBe(source.sourceSha256);
     expect(manifest.entries.map(e=>e.id)).toEqual([ID]);
     const entry=manifest.entries[0]!;
     expect(entry.sourceSha256).toBe(source.sourceSha256);

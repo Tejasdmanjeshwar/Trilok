@@ -114,14 +114,20 @@ into `library/combat-actions/` and force-pushes the folder to
 Kevin baker, its libraries, the Kevin source catalog or the workflow change
 in a PR, or by hand. The folder is committed to the branch after review.
 
+## C6.5 motion-variety bake
+
+The Kevin bake workflow also runs `--stage C6.5V` from
+`kevin-free-variants-v1.json` into `library/variants/` (published as
+`variants/` on `ci/c65-kevin-bake`).
+
 ## C6.5 archery source bake
 
 `.github/workflows/c65-archery-bake.yml` bakes the owner-supplied archery
 source FBX (`assets/animations/sources/mixamo/`) with
 `scripts/bake-c65-archery-source.mjs` into `library/archery-actions/` and
 force-pushes the folder to `ci/c65-archery-bake` for review (no browser). It
-runs when the source, its catalog, the baker, the source mapping or the
-workflow change in a PR, or by hand. The folder is committed after review.
+runs by hand only: the source FBX is not kept in the repository, so it has to
+be supplied for a rebake. The folder is committed after review.
 
 ## Netlify development preview
 

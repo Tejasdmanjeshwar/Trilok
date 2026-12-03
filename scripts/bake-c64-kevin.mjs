@@ -49,10 +49,15 @@ const compareDir=compareIndex>=0?resolve(process.argv[compareIndex+1]):null;
 const integrated=process.argv.includes("--game-integrated");
 const stageIndex=process.argv.indexOf("--stage");
 const stage=stageIndex>=0?process.argv[stageIndex+1]:"C6.4";
-if(stage!=="C6.4"&&stage!=="C6.5")throw Error("Unknown Kevin bake stage "+stage);
+if(!["C6.4","C6.5","C6.5V"].includes(stage))throw Error("Unknown Kevin bake stage "+stage);
+/** C6.5V: motion variety (idles, strafe runs, talk, fall, and the female set
+ * as a second style), full-body like the C6.5 actions; looping or one-shot
+ * as the variants catalog says, no markers or props. */
+const variantStage=stage==="C6.5V";
 /** C6.5: one-shot full-body action clips with a reference-only hip path. */
-const actionStage=stage==="C6.5";
-const gameOutput=resolve(root,actionStage?"assets/animations/library/combat-actions":
+const actionStage=stage==="C6.5"||variantStage;
+const gameOutput=resolve(root,variantStage?"assets/animations/library/variants":
+  actionStage?"assets/animations/library/combat-actions":
   "assets/animations/library/combat");
 /** Marker pattern per C6.5 clip: the fastest hand interval is the strike or
  * release. */
@@ -173,11 +178,12 @@ if(!integrated&&(isWithin(destination,resolve(root,"assets"))||
   throw Error("Invalid Kevin combat animation output directory");
 if(isWithin(archiveDir,resolve(root,"apps/web")))
   throw Error("Private archives cannot be placed under the browser source/build tree");
-const catalog=JSON.parse(await readFile(resolve(root,
+const catalog=JSON.parse(await readFile(resolve(root,variantStage?
+  "assets/animations/sources/kevin-free-variants-v1.json":
   "assets/animations/sources/kevin-free-combat-references-v1.json"),"utf8"));
 if(catalog.schemaVersion!==1||catalog.exposedToBrowser!==false||
    catalog.kind!=="licensed-source-reference"||!Array.isArray(catalog.packs)||
-   catalog.packs.length!==4)
+   catalog.packs.length!==(variantStage?2:4))
   throw Error("Unexpected Kevin FREE catalog version or redistribution policy");
 const entryHash=new Map();
 const families=[];
@@ -189,10 +195,10 @@ const restSnapshot=byName=>[...byName.values()].map(b=>({
   parent:b.parent?.isBone?originalKevinBoneName(b.parent):null,
   position:pos(b),rotation:quat(b),
 })).sort((a,b)=>a.name.localeCompare(b.name));
-for(const pack of catalog.packs){
+for(const pack of catalog.packs)for(const rig of variantStage?["male","female"]:["male"]){
   if(!/^[a-z0-9-]+$/.test(pack.id)||
      !/^[a-f0-9]{64}$/.test(pack.archiveSha256)||
-     !Array.isArray(pack.selectedMaleClips))
+     !Array.isArray(variantStage?pack.clips:pack.selectedMaleClips))
     throw Error("Invalid Kevin pack descriptor");
   const archive=resolve(archiveDir,pack.originalArchive);
   if(!isWithin(archive,archiveDir))throw Error("Archive traversal detected");
@@ -200,8 +206,12 @@ for(const pack of catalog.packs){
   if(sha(zip)!==pack.archiveSha256||zip.byteLength!==pack.archiveBytes)
     throw Error("Kevin private archive hash mismatch: "+pack.id);
   const unique=new Set();
-  const candidates=pack.selectedMaleClips.filter(c=>c.stage===stage);
-  if(candidates.length===0)throw Error("No "+stage+" clips for "+pack.id);
+  const candidates=variantStage?pack.clips.filter(c=>c.rig===rig):
+    pack.selectedMaleClips.filter(c=>c.stage===stage);
+  if(variantStage&&candidates.some(c=>!["loop","transition","one_shot"].includes(c.behavior)||
+    !(rig==="female"?/^Animations\/Female\//:/^Animations\/Male\//).test(c.sourceFile)))
+    throw Error("Invalid variant entry in "+pack.id);
+  if(candidates.length===0){if(variantStage)continue;throw Error("No "+stage+" clips for "+pack.id);}
   const inputs=[];
   for(const clipInfo of candidates){
     if(!/^[a-z0-9-]+$/.test(clipInfo.id)||
@@ -237,20 +247,20 @@ for(const pack of catalog.packs){
   const expectedRest=sha(JSON.stringify(inputs[0].rest));
   if(inputs.some(x=>sha(JSON.stringify(x.rest))!==expectedRest))
     throw Error("Per-clip rest calibration differs inside "+pack.id);
+  const modelFile=rig==="female"?"HumanF_Model.fbx":"HumanM_Model.fbx";
   const modelPath=pack.id==="kevin-free-spellcasting-2"?
-    "Human Spellcasting Animations FREE/Models/HumanM_Model.fbx":
-    "Models/HumanM_Model.fbx";
+    "Human Spellcasting Animations FREE/Models/"+modelFile:"Models/"+modelFile;
   const modelBytes=readZipEntry(archive,modelPath);
   const sourceModel=new FBXLoader().parse(modelBytes.buffer.slice(
     modelBytes.byteOffset,modelBytes.byteOffset+modelBytes.byteLength),"");
   const bindEvidence=verifyKevinCombatModelBind(sourceModel,inputs[0].byName,{
-    modelBoneCount:pack.id==="kevin-free-melee-2"?55:52,
+    modelBoneCount:pack.animationFbxVersions[0]===7700?55:52,
     fbxVersion:pack.animationFbxVersions[0],
   });
   // Kevin's bow prop: its rig (grip root, limbs, tips, nock point) in the
   // bow root's own frame, metres. The bow root is attached at B-handProp.L.
   let kevinBow;
-  if(actionStage&&pack.id==="kevin-free-archer-2"){
+  if(actionStage&&!variantStage&&pack.id==="kevin-free-archer-2"){
     const bowBytes=readZipEntry(archive,"Models/Props/HumanArcher_Bow.fbx");
     const bowVersion=bowBytes.readUInt32LE(23);
     const bowClean=bowVersion===7300?detachUnboundKevinFbx7300LayerCurves(bowBytes).bytes:bowBytes;
@@ -278,7 +288,7 @@ for(const pack of catalog.packs){
       nockMeters:local("B-nockPoint")};
     console.log("::notice title=Kevin bow prop::"+JSON.stringify(kevinBow));
   }
-  families.push({pack,inputs,modelSha256:sha(modelBytes),
+  families.push({pack,rig,inputs,modelSha256:sha(modelBytes),
     restSha256:expectedRest,bindEvidence,kevinBow});
   for(const input of inputs)entryHash.set(input.info.id,input.sha256);
 }
@@ -343,7 +353,7 @@ try {
   const calibratedFamilies=new Map();
   try{
     for(const family of families){
-      const {pack,inputs,restSha256,modelSha256,bindEvidence,kevinBow}=family;
+      const {pack,rig,inputs,restSha256,modelSha256,bindEvidence,kevinBow}=family;
       const mappings=mapKevinMaleHumanoidJoints(graph,[...inputs[0].byName.keys()]);
       validateKevinMaleRestLaterality(inputs[0].rest.map(x=>({
         id:x.name,worldPosition:x.position})));
@@ -359,7 +369,7 @@ try {
       const cached=calibratedFamilies.get(restSha256);
       if(cached&&cached.text!==profileText)
         throw Error("Shared Kevin rest has incompatible canonical calibration");
-      const profileName=cached?.filename??pack.id+".profile.json";
+      const profileName=cached?.filename??pack.id+(rig==="female"?"-female":"")+".profile.json";
       if(!cached){
         calibratedFamilies.set(restSha256,{filename:profileName,text:profileText});
         files[profileName]=profileText;
@@ -752,7 +762,7 @@ try {
             throw Error("Implausible Kevin source hip height "+input.info.id);
           const first=new THREE.Quaternion(...sourcePelvisRotations[0]).invert();
           rootTrajectory={coordinates:rig.coordinates,origin:"source-hips-at-first-key",
-            orientation:"reference-only",behavior:"one_shot",timesSeconds:times,
+            orientation:"reference-only",behavior:variantStage?input.info.behavior:"one_shot",timesSeconds:times,
             positionsMeters:pelvisMotion.offsets.map((p,i)=>i===0?[0,0,0]:p),
             rotations:sourcePelvisRotations.map((q,i)=>i===0?[0,0,0,1]:
               new THREE.Quaternion(...q).multiply(first).normalize().toArray()),
@@ -768,7 +778,8 @@ try {
         const clip={schemaVersion:1,id:input.info.id,rig,
           durationSeconds:input.animation.duration,
           source:{kind:"external",creator:"kevin-iglesias",
-            revision:actionStage?"human-free-combat-actions-v1":"human-free-combat-holds-v1",
+            revision:variantStage?"human-free-variants-v1":
+              actionStage?"human-free-combat-actions-v1":"human-free-combat-holds-v1",
             license:"Unity Asset Store EULA",sha256:input.sha256,
             origin:pack.sourceUrl},
           rootMotion:!actionStage&&pelvisMotion.hasMotion?"visual_only":"locked",
@@ -801,7 +812,9 @@ try {
           propEvidence.propsSha256=sha(propsEncoded);
         }
         entries.push({id:input.info.id,sourceSha256:input.sha256,
-          ...(actionStage?{playback:"once",root:"trajectory",
+          ...(variantStage?{playback:input.info.behavior==="loop"?"loop":"once",root:"trajectory",
+            events:[],label:input.info.label,category:input.info.category,rig}:
+            actionStage?{playback:"once",root:"trajectory",
             events:swapEvents??actionMarkers(input.info.id,times,sourceTransformSamples)}:{}),
           ...(propEvidence?{props:propEvidence}:{}),
           rootBasisCorrectionDegrees:Number(basisCorrectionDegrees.toFixed(6)),
@@ -822,7 +835,7 @@ try {
             maxAbsSegmentLengthDeltaMeters,hierarchyMismatches},
           skinEvidence});
       }
-      manifests.push({pack:pack.id,archiveSha256:pack.archiveSha256,
+      manifests.push({pack:pack.id,...(variantStage?{rig}:{}),archiveSha256:pack.archiveSha256,
         sourceRestSha256:restSha256,sourceModelSha256:modelSha256,
         profileSha256:sha(profileText),profile:profileName,
         bindEvidence,entries,...(kevinBow?{kevinBow}:{}),
@@ -830,7 +843,8 @@ try {
     }
     files["manifest.json"]=JSON.stringify({
       schemaVersion:1,
-      kind:actionStage?"c6.5-kevin-combat-actions":"private-c64-kevin-holding-bake",
+      kind:variantStage?"c6.5-kevin-variants":
+        actionStage?"c6.5-kevin-combat-actions":"private-c64-kevin-holding-bake",
       license:"Unity Asset Store EULA",
       distribution:integrated?"game-integrated-canonical-motion-resources":
         "private-developer-source-review",

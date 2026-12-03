@@ -13,7 +13,12 @@
       "sourceSha256": "fb06f9d4080781994d3ce284ea63ad903f4f37dd7f558e1c71230cb0a76ceac7",
       "sourceBytes": 1833984,
       "take": "mixamo.com",
-      "events": ["grab", "nock"]
+      "events": [
+        "grab",
+        "nock"
+      ]
     }
-  ]
+  ],
+  "sourceCommitted": false,
+  "sourcePolicy": "The source FBX is not kept in the repository; only the baked clip is. To rebake, put the owner's file at sourceFile (ignored by git) and run the archery source bake by hand; the hash must match."
 }
