@@ -8,6 +8,7 @@ import directionalMotionMap from "../../../../assets/animations/library/locomoti
 import actionManifest from "../../../../assets/animations/library/actions/manifest.json";
 import traversalManifest from "../../../../assets/animations/library/locomotion/traversal/manifest.json";
 import {ANIMATION_CATALOG,animationLabel,assetIdFor} from "./StudioAnimationCatalog";
+import {matchClipStart} from "./StudioPoseMatch";
 import {FEINT_ID,FEINT_SOURCE_ID,buildFeintClip,feintReturnWeight} from "./StudioFeint";
 import swordReady from "../../../../assets/animations/library/combat/melee-combat-idle-1h.clip.json";
 import type {LocomotionGait,TravelDirection,LocomotionPhaseReferenceV1} from "@trilok/character-core";
@@ -137,9 +138,18 @@ const clipEvents=new Map<string,readonly StudioClipEvent[]>(
     return [entry.id,Object.freeze(events)];
   }));
 
-const bakedFullBody=[...Object.values(actionBakes),...Object.values(traversalBakes),
+const bakedFullBodySources=[...Object.values(actionBakes),...Object.values(traversalBakes),
   ...Object.values(kevinActionBakes),...Object.values(archeryActionBakes)]
   .map(module=>fullBodyClip(module.default));
+// Bow · release starts where Bow · arrow from quiver ends (full draw) and
+// eases into its own authored motion (see StudioPoseMatch): the two come
+// from different sources and their full-draw poses differ.
+export const RELEASE_ID="archer-bow-shot-release";
+export const RELEASE_AFTER_ID="archer-draw-arrow-from-quiver";
+export const RELEASE_MATCH_SECONDS=.25;
+const releaseAfter=bakedFullBodySources.find(c=>c.id===RELEASE_AFTER_ID);
+const bakedFullBody=bakedFullBodySources.map(clip=>clip.id===RELEASE_ID&&releaseAfter?
+  matchClipStart(clip,releaseAfter,RELEASE_MATCH_SECONDS):clip);
 // Runtime-built from an authored clip (see StudioFeint): same source, no new bake.
 const feint=buildFeintClip(bakedFullBody.find(c=>c.id===FEINT_SOURCE_ID)!,
   clipEvents.get(FEINT_SOURCE_ID)??[],swordReady as unknown as AnimationClipV1);

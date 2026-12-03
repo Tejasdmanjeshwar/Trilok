@@ -320,9 +320,18 @@ The owner supplied "Standing Draw Arrow" (Mixamo, 65-bone rig, 1.03 s at 30 fps)
 - **Arrow and bow in the Studio:** before the nock the bow is carried (hand-fitted, string braced, clear of the body and floor). From the grab the quiver is one arrow short and the arrow rides in the draw fingers, held as the clip's hand holds it (a fixed direction in the draw wrist's frame, measured at the nock by the bake), turning onto the arrow line over the last 0.12 s before the nock. From the nock the bow is aimed and drawn by the hands (as Bow · draw outside Kevin's props), the string following the fingers; the bow's own arrow replaces the hand arrow once drawn.
 - Product ID and label unchanged (`bow.nock.quiver`, Bow · arrow from quiver); asset `archer-draw-arrow-from-quiver`.
 
+## Batch 17 — Bow · release follows Bow · arrow from quiver; Bow · draw removed (2026-12-03)
+
+Owner decisions after reviewing batch 16: Bow · arrow from quiver already draws the arrow, so the shot is arrow from quiver → release, and Kevin's Bow · draw is removed. Mixamo has no matching release, so Kevin's release is pose-matched to the end of arrow from quiver (option 2 of three offered: same-source release, pose-matched release, crossfade).
+
+- **Bow · draw removed:** dropped from the Kevin source selection, catalog and bake (`archer-bow-shot-load` clip and props sidecar deleted; manifest rebaked; the Kevin action set is now 10 clips).
+- **Pose-matched release** (`StudioPoseMatch`, built when the library loads): every joint starts at the last frame of arrow from quiver and eases into Kevin's authored release over 0.25 s (smoothstep). Only a per-joint offset fades; the authored motion, including the release snap at 0.03 s, plays throughout. The hip path is matched the same way (its gap goes into the rest offset and fades out of the positions). From 0.25 s the clip is exactly Kevin's.
+- **The bow** starts aimed at the draw fingers, as arrow from quiver leaves it, and eases into Kevin's prop over the same 0.25 s; the string point eases from the fingers to Kevin's draw point.
+- Checks: `tests/studio-pose-match.test.ts` (start equals the end pose within 0.01° per joint; Kevin's release from 0.25 s; no step jump at 60 Hz beyond the authored motion; hips continuous on two body heights).
+
 ## Handover — open items (2026-12-02)
 
-State: main at `91c5135` with batches 1–15b (batch 15 merged directly, without a PR); batch 16 on `feat/c6-5`.
+State: main at `b3ed05e` with batches 1–16; batch 17 on `feat/c6-5`.
 
 Bow:
 1. **Bow on the back** sticks up above the shoulder: addressed in batch 15 (hung from a strap loop); owner review pending.
@@ -389,7 +398,7 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 | `attack.sword.strike` | Sword · strike | pending | Markers 0 / 0.242 / 0.318. |
 | `attack.shield.bash` | Shield · bash | pending | Markers 0 / 0.333 / 0.963. |
 | `bow.nock.quiver` | Bow · arrow from quiver | pending | Batch 16: retargeted source clip (reach to the quiver, arrow out overhead, nock, draw to full draw); Bow · release follows. Replaces the steered 15/15b clip. |
-| `bow.draw.load` | Bow · draw | pending | Wind-up only. Bow fitted to the hand; no string or arrow sync in full-body clips. |
+| `bow.draw.load` | Bow · draw | dropped | Removed in batch 17 (owner): Bow · arrow from quiver draws the arrow itself; Bow · release follows it. |
 | `bow.release` | Bow · release | pending | Release marker at 0.812 looks late (the string leaves at the start); check the tick. |
 | `throw.spear.release` | Spear · throw | pending | Prop stays in the hand; no release effect yet. |
 | `throw.axe.release` | Axe · throw | pending | Prop stays in the hand; no release effect yet. |

@@ -55,11 +55,10 @@ const actionStage=stage==="C6.5";
 const gameOutput=resolve(root,actionStage?"assets/animations/library/combat-actions":
   "assets/animations/library/combat");
 /** Marker pattern per C6.5 clip: the fastest hand interval is the strike or
- * release; bow load marks only the start of the draw. */
+ * release. */
 const ACTION_MARKERS=Object.freeze({
   "melee-attack-1h-right":["windup","strike","recover"],
   "melee-attack-shield":["windup","strike","recover"],
-  "archer-bow-shot-load":["windup"],
   "archer-bow-shot-release":["release","recover"],
   "throwing-spear-release":["windup","release","recover"],
   "throwing-weapon-release":["windup","release","recover"],
