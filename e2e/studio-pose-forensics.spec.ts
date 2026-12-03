@@ -373,7 +373,8 @@ for(const morph of archeryPositions.length?morphologies:[])for(const variant of 
       failures.push(...issues.map(issue=>name+": "+issue));
     }
     persist(tag+"--archery-positions--metrics",{testedSha:testedSha,morphology:morph,
-      group:"archery-positions",shown,failures,browserErrors});
+      group:"archery-positions",clip:"archery-positions",samples:[],issues:failures,
+      shown,browserErrors});
     expect(browserErrors,"runtime Chromium errors").toEqual([]);
     expect(failures,"archery positions/"+morph).toEqual([]);
   });
