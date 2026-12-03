@@ -528,7 +528,7 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
       }finally{
         persist(tag+"--playback--"+run.clip+"--metrics",{testedSha:testedSha,morphology:morph,
           group:"playback",clip:run.clip,equipment:run.equipment??"none",
-          query:variant.query,frames,issues,browserErrors});
+          query:variant.query,samples:[],frames,issues,browserErrors});
       }
       allFailures.push(...issues.map(issue=>"playback "+run.clip+": "+issue));
     }
