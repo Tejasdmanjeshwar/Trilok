@@ -195,7 +195,7 @@ const restSnapshot=byName=>[...byName.values()].map(b=>({
   parent:b.parent?.isBone?originalKevinBoneName(b.parent):null,
   position:pos(b),rotation:quat(b),
 })).sort((a,b)=>a.name.localeCompare(b.name));
-for(const pack of catalog.packs)for(const rig of variantStage?["male","female"]:["male"]){
+for(const pack of catalog.packs)for(const sourceSex of variantStage?["male","female"]:["male"]){
   if(!/^[a-z0-9-]+$/.test(pack.id)||
      !/^[a-f0-9]{64}$/.test(pack.archiveSha256)||
      !Array.isArray(variantStage?pack.clips:pack.selectedMaleClips))
@@ -206,10 +206,10 @@ for(const pack of catalog.packs)for(const rig of variantStage?["male","female"]:
   if(sha(zip)!==pack.archiveSha256||zip.byteLength!==pack.archiveBytes)
     throw Error("Kevin private archive hash mismatch: "+pack.id);
   const unique=new Set();
-  const candidates=variantStage?pack.clips.filter(c=>c.rig===rig):
+  const candidates=variantStage?pack.clips.filter(c=>c.rig===sourceSex):
     pack.selectedMaleClips.filter(c=>c.stage===stage);
   if(variantStage&&candidates.some(c=>!["loop","transition","one_shot"].includes(c.behavior)||
-    !(rig==="female"?/^Animations\/Female\//:/^Animations\/Male\//).test(c.sourceFile)))
+    !(sourceSex==="female"?/^Animations\/Female\//:/^Animations\/Male\//).test(c.sourceFile)))
     throw Error("Invalid variant entry in "+pack.id);
   if(candidates.length===0){if(variantStage)continue;throw Error("No "+stage+" clips for "+pack.id);}
   const inputs=[];
@@ -247,7 +247,7 @@ for(const pack of catalog.packs)for(const rig of variantStage?["male","female"]:
   const expectedRest=sha(JSON.stringify(inputs[0].rest));
   if(inputs.some(x=>sha(JSON.stringify(x.rest))!==expectedRest))
     throw Error("Per-clip rest calibration differs inside "+pack.id);
-  const modelFile=rig==="female"?"HumanF_Model.fbx":"HumanM_Model.fbx";
+  const modelFile=sourceSex==="female"?"HumanF_Model.fbx":"HumanM_Model.fbx";
   const modelPath=pack.id==="kevin-free-spellcasting-2"?
     "Human Spellcasting Animations FREE/Models/"+modelFile:"Models/"+modelFile;
   const modelBytes=readZipEntry(archive,modelPath);
@@ -288,7 +288,7 @@ for(const pack of catalog.packs)for(const rig of variantStage?["male","female"]:
       nockMeters:local("B-nockPoint")};
     console.log("::notice title=Kevin bow prop::"+JSON.stringify(kevinBow));
   }
-  families.push({pack,rig,inputs,modelSha256:sha(modelBytes),
+  families.push({pack,sourceSex,inputs,modelSha256:sha(modelBytes),
     restSha256:expectedRest,bindEvidence,kevinBow});
   for(const input of inputs)entryHash.set(input.info.id,input.sha256);
 }
@@ -353,7 +353,7 @@ try {
   const calibratedFamilies=new Map();
   try{
     for(const family of families){
-      const {pack,rig,inputs,restSha256,modelSha256,bindEvidence,kevinBow}=family;
+      const {pack,sourceSex,inputs,restSha256,modelSha256,bindEvidence,kevinBow}=family;
       const mappings=mapKevinMaleHumanoidJoints(graph,[...inputs[0].byName.keys()]);
       validateKevinMaleRestLaterality(inputs[0].rest.map(x=>({
         id:x.name,worldPosition:x.position})));
@@ -369,7 +369,7 @@ try {
       const cached=calibratedFamilies.get(restSha256);
       if(cached&&cached.text!==profileText)
         throw Error("Shared Kevin rest has incompatible canonical calibration");
-      const profileName=cached?.filename??pack.id+(rig==="female"?"-female":"")+".profile.json";
+      const profileName=cached?.filename??pack.id+(sourceSex==="female"?"-female":"")+".profile.json";
       if(!cached){
         calibratedFamilies.set(restSha256,{filename:profileName,text:profileText});
         files[profileName]=profileText;
@@ -813,7 +813,7 @@ try {
         }
         entries.push({id:input.info.id,sourceSha256:input.sha256,
           ...(variantStage?{playback:input.info.behavior==="loop"?"loop":"once",root:"trajectory",
-            events:[],label:input.info.label,category:input.info.category,rig}:
+            events:[],label:input.info.label,category:input.info.category,rig:sourceSex}:
             actionStage?{playback:"once",root:"trajectory",
             events:swapEvents??actionMarkers(input.info.id,times,sourceTransformSamples)}:{}),
           ...(propEvidence?{props:propEvidence}:{}),
@@ -835,7 +835,7 @@ try {
             maxAbsSegmentLengthDeltaMeters,hierarchyMismatches},
           skinEvidence});
       }
-      manifests.push({pack:pack.id,...(variantStage?{rig}:{}),archiveSha256:pack.archiveSha256,
+      manifests.push({pack:pack.id,...(variantStage?{rig:sourceSex}:{}),archiveSha256:pack.archiveSha256,
         sourceRestSha256:restSha256,sourceModelSha256:modelSha256,
         profileSha256:sha(profileText),profile:profileName,
         bindEvidence,entries,...(kevinBow?{kevinBow}:{}),
