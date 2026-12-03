@@ -1,0 +1,3685 @@
+{
+  "schemaVersion": 1,
+  "kind": "c6.5-kevin-variants",
+  "license": "Unity Asset Store EULA",
+  "distribution": "game-integrated-canonical-motion-resources",
+  "browserDistributionApproved": true,
+  "privateSourceOnly": false,
+  "standaloneClipExportAllowed": false,
+  "sourcePackCount": 3,
+  "mappedJointCount": 49,
+  "calibrationSha256": "b39395b69f4e7fa33b63fb6788978d5a9890e000ac373c4f2c7ff92efd8f96b3",
+  "distinctSourceRetargetProfiles": 3,
+  "families": [
+    {
+      "pack": "kevin-free-archer-2",
+      "rig": "male",
+      "archiveSha256": "87565026f3a3b0aa8aeaadbcc155533ee58d927f5c443a6b2a11f396a461c904",
+      "sourceRestSha256": "932b9143dae6021f38a11c5563ff60cedeffa3f8ea76ffdd7eece8f853e35208",
+      "sourceModelSha256": "23c21d030341aa335b4dfbcab1fac9a81ac5f21a513bfb2b49ab97084c4be4b5",
+      "profileSha256": "40bf1399953e39d0f7b659f2e1f5393be66a960604ce0391756b335da50142c3",
+      "profile": "kevin-free-archer-2.profile.json",
+      "bindEvidence": {
+        "modelBoneCount": 52,
+        "sourceSkinClusterCount": 52,
+        "maxBindResidual": 0.0005776442763918942,
+        "maxLocalRestTranslationMeters": 5.0174854425619144e-8,
+        "maxLocalRestAngleRadians": 0.0007427516710727911,
+        "expectedSourceOnlyControls": [
+          "B-handProp.L",
+          "B-handProp.R",
+          "B-root",
+          "B-spineProxy"
+        ]
+      },
+      "entries": [
+        {
+          "id": "human-kevin-idle-03",
+          "sourceSha256": "e33d7a6a48276544d5e260360b49e095156a43cb80b45d8dc94dd5c5f9d58050",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Idle 3",
+          "category": "idle",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 81,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 379150,
+          "bakeSha256": "7d15c09f48e19456ecee187de2666cb082ac7dcb62b2c2eabef23e370008ff4c",
+          "keyCount": 82,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.022360678984694887,
+          "pelvisTranslationMaxAbsComponentMeters": 0.019999999292807935,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 82,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.9034936418719,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379088602679528,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.4180102350403082,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 1.3666667,
+              "maxOffsetMeters": 0.3956347758172087,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                -0.019971999375240634,
+                0.009987001045240529
+              ]
+            },
+            {
+              "timeSeconds": 2.6666667461395264,
+              "maxOffsetMeters": 0.4180102350403082,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-idle-04",
+          "sourceSha256": "bc3f9a1a7c959fd76448830cbbc368813993c89187850bbb805fca9f7b22a80a",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Idle 4",
+          "category": "idle",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 101,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 731645,
+          "bakeSha256": "74f8cf881e1511c0509584e44c87ac02fd61b2cc63328a48b322f7422a5032f9",
+          "keyCount": 155,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.04124241405771889,
+          "pelvisTranslationMaxAbsComponentMeters": 0.029999998952186524,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 155,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90346352256826,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379069506297297,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.6228191382131029,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 1.7333333,
+              "maxOffsetMeters": 0.6020197370723723,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.02280700086689938,
+                -0.029895018624716996,
+                0.016943001215646625
+              ]
+            },
+            {
+              "timeSeconds": 3.3333332538604736,
+              "maxOffsetMeters": 0.6228191382131029,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-idle-01-to-03",
+          "sourceSha256": "538a6fed1e4c7f9f94bb94d9d0d3b65d68016c74fe3dbcb1200fddb23dd8f025",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Idle · shift 1 → 3",
+          "category": "idle",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 31,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 184706,
+          "bakeSha256": "ae7f2466cb2051e2e36072e05a74a4789384c230c4c82c2b9bc44942e8d76193",
+          "keyCount": 38,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.04776532389204175,
+          "pelvisTranslationMaxAbsComponentMeters": 0.02999999791392738,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 38,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+            "maxSegmentAxisResidualDegrees": 39.90342219977134,
+            "maxAbsSegmentLengthDeltaMeters": 0.0937907903772481,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.45032717598250616,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.5,
+              "maxOffsetMeters": 0.3245597721235094,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.02453800082206726,
+                -0.02553604038570434,
+                -0.02986399805398643
+              ]
+            },
+            {
+              "timeSeconds": 1,
+              "maxOffsetMeters": 0.4180102350403082,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.008805000185966493,
+                0.017025985134998867,
+                1.1102230246251565e-16
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-idle-03-to-01",
+          "sourceSha256": "dbc50858d394174efafc6ebab9b02186e50e156583615a1500e4c545eaffe615",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Idle · shift 3 → 1",
+          "category": "idle",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 31,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 174464,
+          "bakeSha256": "3eb5cedfa01598144e266c44ad224f060b25dc0ed020b6cc21f7262c057895a9",
+          "keyCount": 36,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.03267150054968766,
+          "pelvisTranslationMaxAbsComponentMeters": 0.027867000674402335,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 36,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90347647491406,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379038990064367,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.4180102363508373,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6,
+              "maxOffsetMeters": 0.4099902201282326,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.02701499933767363,
+                -0.011392976253871478,
+                0.012734997684409555
+              ]
+            },
+            {
+              "timeSeconds": 1,
+              "maxOffsetMeters": 0.45032733315630835,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.008805000185966493,
+                -0.017025985134998867,
+                -1.1102230246251565e-16
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-idle-01-to-04",
+          "sourceSha256": "210d41af2b0096c777175ef94dca91ed15242490f84a228ba7c69473baf2c769",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Idle · shift 1 → 4",
+          "category": "idle",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 27,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 203958,
+          "bakeSha256": "47426847bcc210fa30f5326e4063efef3fc9c72f791bf2b517a83099538570c7",
+          "keyCount": 42,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05244058690883613,
+          "pelvisTranslationMaxAbsComponentMeters": 0.049700998067855835,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 42,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.903415385553906,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379079032513579,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.45286001736966197,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4,
+              "maxOffsetMeters": 0.4650133409143785,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.003732999353647192,
+                -0.019111021821752505,
+                -0.035671997300208313
+              ]
+            },
+            {
+              "timeSeconds": 0.8666666746139526,
+              "maxOffsetMeters": 0.6228184225303419,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.049700998067855835,
+                -1.1102230246251565e-16,
+                -0.016727998876201133
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-idle-04-to-01",
+          "sourceSha256": "8a40141938c44a6bc64f64a805e603b984a2ae0d7b99b9da76141614594035a0",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Idle · shift 4 → 1",
+          "category": "idle",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 27,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 214358,
+          "bakeSha256": "7658bea9e690d6415d68a05f7bb778dd181b3142735117a58ebdd66200e2e06f",
+          "keyCount": 44,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.0593464487825827,
+          "pelvisTranslationMaxAbsComponentMeters": 0.0575059975597863,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 44,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.9034366974621,
+            "maxAbsSegmentLengthDeltaMeters": 0.0937905996602938,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.6228184325043112,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4,
+              "maxOffsetMeters": 0.4795687857491473,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.008760996783495109,
+                -0.0003310393848288129,
+                -0.0005760002715127222
+              ]
+            },
+            {
+              "timeSeconds": 0.8666666746139526,
+              "maxOffsetMeters": 0.4528600172301873,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.049700998067855835,
+                1.1102230246251565e-16,
+                0.016727998876201133
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-strafe-run-left",
+          "sourceSha256": "f4f64e8b876e0ceddc9554435ed8d21146557b708c7105cb34c981412a1241c7",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Strafe run · left",
+          "category": "move",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 19,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 145293,
+          "bakeSha256": "202621409ca7cbb21314a2e43c7cd6a2d0acfba19e310a36e2be8aa6c364c937",
+          "keyCount": 30,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05680242294621718,
+          "pelvisTranslationMaxAbsComponentMeters": 0.056762998120371,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 30,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.903407466585406,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379038971137638,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.7039729168071319,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.2833333,
+              "maxOffsetMeters": 0.6542160335888435,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.002705999979787649,
+                -0.004141486550951701,
+                1.1102230246251565e-16
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 0.7039729840260762,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-strafe-run-right",
+          "sourceSha256": "f88f8fc09dc54a0b695cf895e521eba62c49b01d5f53bf3e0261fdbcdc8fed1c",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Strafe run · right",
+          "category": "move",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 19,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 154912,
+          "bakeSha256": "a4f64287ca61f746126f31d959e95c37bd632c4b62865d92427afa7dc0bf20a6",
+          "keyCount": 32,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05829172370246094,
+          "pelvisTranslationMaxAbsComponentMeters": 0.05827498243207707,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 32,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.903453249169594,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379039033079964,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.6018378830319157,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.35,
+              "maxOffsetMeters": 0.7259529437054566,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.002755999963402746,
+                -0.013272011669766104,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 0.6018378830319157,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-strafe-run-forward-left",
+          "sourceSha256": "1093ce92c55069cdac414b4f8455d806c3ca32d87f91a064de568cc67e942bae",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Strafe run · forward left",
+          "category": "move",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 19,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 145795,
+          "bakeSha256": "de7ec42826b8e119647bcb63152fed5ac657c6fe622a1db15566696a9896f65e",
+          "keyCount": 30,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05680242294621718,
+          "pelvisTranslationMaxAbsComponentMeters": 0.056762998120371,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 30,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90340529632879,
+            "maxAbsSegmentLengthDeltaMeters": 0.0937906951582351,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.5521811152869661,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 0.6008648116744186,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.00276299991025044,
+                -0.027077003007905942,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 0.5521811152869661,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-strafe-run-forward-right",
+          "sourceSha256": "7dd7674c30654b39030f56835b1c0d454b11c501a0bfec11d180fb393c0ba570",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Strafe run · forward right",
+          "category": "move",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 19,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 172867,
+          "bakeSha256": "db31903925d0a14f7e499e157b2e5756b2294c99baff1e6d32746d2bf316e362",
+          "keyCount": 36,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05829172370246094,
+          "pelvisTranslationMaxAbsComponentMeters": 0.05827498243207707,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 36,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90345042120599,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379039203892425,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.5970940364059347,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3166667,
+              "maxOffsetMeters": 0.6139950152986661,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0027560000021822836,
+                0.0029684768462608924,
+                1.1102230246251565e-16
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 0.5970940324407595,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-strafe-run-backward-left",
+          "sourceSha256": "2f7df7251bf38dbf09c9cee0ba769f242a4997b68d4c41e661b3acf50310d01c",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Strafe run · back left",
+          "category": "move",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 19,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 154648,
+          "bakeSha256": "9cc1a41391a793bb0a01473d0c4341b17edbcf070aff9ef34b24a20c3cad574d",
+          "keyCount": 32,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05680242294621729,
+          "pelvisTranslationMaxAbsComponentMeters": 0.05676299812037089,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 32,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90342795267728,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379048530748502,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.8611147572888469,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 0.6970722350950249,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.00276299991025044,
+                -0.027077003007906053,
+                1.1102230246251565e-16
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 0.8611146788095682,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-strafe-run-backward-right",
+          "sourceSha256": "1b5a564fb9be0e5ecfa3787d7d75fda81716d1a9e6937276421b8e6bb9544b8a",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Strafe run · back right",
+          "category": "move",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 89.999998,
+          "removedUnitScaleTracks": [
+            {
+              "track": "Rig.scale",
+              "keyCount": 19,
+              "importedRestScale": [
+                0.01,
+                0.01,
+                0.01
+              ]
+            }
+          ],
+          "bytes": 187435,
+          "bakeSha256": "5b95f411aef2a750af632e80555f587634c1bcb52d30d0f215aee7e56e83a23e",
+          "keyCount": 39,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05829279150968741,
+          "pelvisTranslationMaxAbsComponentMeters": 0.058276050546365865,
+          "sourceChannelInventory": {
+            "trackCount": 76,
+            "channelCounts": {
+              "position": 19,
+              "quaternion": 57
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 39,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.903451765433175,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379069528798764,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.6463657618141804,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3,
+              "maxOffsetMeters": 0.8831673690648378,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.00270799990606309,
+                0.007447964246674266,
+                -1.1102230246251565e-16
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 0.6463657618141804,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pack": "kevin-free-basic-motions",
+      "rig": "male",
+      "archiveSha256": "063d5e1822f85549d14035ef342b1feae45bac37962499a8b478c7eb997200cd",
+      "sourceRestSha256": "20e77d7c21a0e49dba2365be8539dc3cd15cfd4959a7796fdecc91625756c4e6",
+      "sourceModelSha256": "88fd0684f0b3331cc4056b2ddafebf506d52c21c32e18884fd28214c0a8d75cb",
+      "profileSha256": "b6d489e1f4bd23c342bfd1893b61aab44a181158d1812e320ca9610becc4a541",
+      "profile": "kevin-free-basic-motions.profile.json",
+      "bindEvidence": {
+        "modelBoneCount": 55,
+        "sourceSkinClusterCount": 52,
+        "maxBindResidual": 0.000001104651144273952,
+        "maxLocalRestTranslationMeters": 0,
+        "maxLocalRestAngleRadians": 0.0010504093194040908,
+        "expectedSourceOnlyControls": [
+          "B-spineProxy"
+        ]
+      },
+      "entries": [
+        {
+          "id": "human-kevin-talk",
+          "sourceSha256": "0d9add69c8418d5fc9d4d55f720c6eb3b67d28235037d5ab68d28682a5a7f59b",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Talk",
+          "category": "idle",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 391149,
+          "bakeSha256": "d0e5bc53cd484b8f8413ff633b75400897ee146839595e496b65f45fe5507429",
+          "keyCount": 83,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.032869294538568995,
+          "pelvisTranslationMaxAbsComponentMeters": 0.025472000778684483,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 83,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90345906664065,
+            "maxAbsSegmentLengthDeltaMeters": 0.0937907263204138,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.4528596817710857,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 1.1333333,
+              "maxOffsetMeters": 0.22461749412170054,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.025472000778684483,
+                -0.018764037494687247,
+                0.0029870019770323886
+              ]
+            },
+            {
+              "timeSeconds": 2.2666666507720947,
+              "maxOffsetMeters": 0.4528596817710857,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-fall",
+          "sourceSha256": "8acaa4d4140563a3cd2fbb670dfbd63600ced4a034eb03edaaa67fa917757d4a",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Fall",
+          "category": "move",
+          "rig": "male",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 240012,
+          "bakeSha256": "dad4b9565992efc970784ed2974261912dc1a6a22626ed7764e3c786b8bf7d48",
+          "keyCount": 50,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.010793939987749778,
+          "pelvisTranslationMaxAbsComponentMeters": 0.009999999657714476,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 50,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.90349849529122,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379057531112536,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.7126044572472194,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.55,
+              "maxOffsetMeters": 0.7054541531330059,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0005060001568787109,
+                0.009752959977113784,
+                0.0005790002774887296
+              ]
+            },
+            {
+              "timeSeconds": 1,
+              "maxOffsetMeters": 0.7126044572472194,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "pack": "kevin-free-basic-motions",
+      "rig": "female",
+      "archiveSha256": "063d5e1822f85549d14035ef342b1feae45bac37962499a8b478c7eb997200cd",
+      "sourceRestSha256": "b60fcf94c467b21b17e40bf5cb06532116b128411eab840a45246cc69372d40d",
+      "sourceModelSha256": "5bfea6dcbd4806f190029482307932c194d7f5dedd470d51232dd67b10ea29cb",
+      "profileSha256": "5907054f23e6ec2c4368d7c9428662ef5326b1aade7e9ffc1ce69d8ebeec1a02",
+      "profile": "kevin-free-basic-motions-female.profile.json",
+      "bindEvidence": {
+        "modelBoneCount": 55,
+        "sourceSkinClusterCount": 52,
+        "maxBindResidual": 0.0000013147927960810435,
+        "maxLocalRestTranslationMeters": 0,
+        "maxLocalRestAngleRadians": 0.0009363200687110803,
+        "expectedSourceOnlyControls": [
+          "B-spineProxy"
+        ]
+      },
+      "entries": [
+        {
+          "id": "human-kevin-style2-idle",
+          "sourceSha256": "62066c2f37619b600ab4eafa2db8b46de3eb9f783c19418cdfa9edbfb7975d33",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Idle · style 2",
+          "category": "idle",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 391989,
+          "bakeSha256": "bca1a2bf5d3b8ca9eaa7fb1c870539bc733833268992aa0d9fdcc537eb73d936",
+          "keyCount": 83,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.024962578070763245,
+          "pelvisTranslationMaxAbsComponentMeters": 0.024624998296804174,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 83,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99885251705407,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517643747158743,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.4399073298251323,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 1.3666667,
+              "maxOffsetMeters": 0.41484145845464476,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0035479997461420653,
+                -0.00034599240640165174,
+                -0.02459299830423846
+              ]
+            },
+            {
+              "timeSeconds": 2.700000047683716,
+              "maxOffsetMeters": 0.4399073298251323,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-idle-02",
+          "sourceSha256": "7ed828c6117b8e5cc23d4d5ea8b4fe9d99d8bded28f1185c528beea8fd3a1973",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Idle 2 · style 2",
+          "category": "idle",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 388136,
+          "bakeSha256": "8d7b045b4092d8cc66cc147cfc0323e7231f25d3f9dfca4c8e50de7d492d794c",
+          "keyCount": 83,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.024963485028990137,
+          "pelvisTranslationMaxAbsComponentMeters": 0.024625999654801636,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 83,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99889910964003,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517641280272717,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.3390136086877823,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 1.3666667,
+              "maxOffsetMeters": 0.32543253810689265,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.003546999580203075,
+                -0.000345000585960209,
+                -0.024593999066189524
+              ]
+            },
+            {
+              "timeSeconds": 2.700000047683716,
+              "maxOffsetMeters": 0.3390136086877823,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-idle-01-to-02",
+          "sourceSha256": "bda9a31beaa66d7e4ca5076086585139c9f4fca934ce0f1b194922f4ce5136fa",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Idle · shift 1 → 2 · style 2",
+          "category": "idle",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 105487,
+          "bakeSha256": "09643fba2bd07e0db1920f03d280ec1406a902c7884bb1b3dd84e4ff5e51b3de",
+          "keyCount": 21,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.03802523022767179,
+          "pelvisTranslationMaxAbsComponentMeters": 0.03469799817051529,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 21,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99886025374377,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517620491384792,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.43990758291778126,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 0.3800798486892487,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.0022080021567274545,
+                -0.00827201616736617,
+                -0.015501995019678347
+              ]
+            },
+            {
+              "timeSeconds": 0.6666666865348816,
+              "maxOffsetMeters": 0.3390138825716086,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.015555000305175782,
+                -0.00009498595866275217,
+                -0.03469799817051529
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-idle-02-to-01",
+          "sourceSha256": "cf4ecf28b9518153f54027faf8ce1e96266a576639a5a84257526572e98c6055",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Idle · shift 2 → 1 · style 2",
+          "category": "idle",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 119287,
+          "bakeSha256": "2ca79a24737a07fe8a8a6725116beacd42fb7f3fb58224cead50ea30b653cf43",
+          "keyCount": 24,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.048076362736420936,
+          "pelvisTranslationMaxAbsComponentMeters": 0.04485000064362771,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 24,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99882027576693,
+            "maxAbsSegmentLengthDeltaMeters": 0.1451763578168975,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.3390135333211808,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4,
+              "maxOffsetMeters": 0.3706399288833497,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.04394200102829943,
+                -0.005919036331642036,
+                0.01858499955602789
+              ]
+            },
+            {
+              "timeSeconds": 0.7666666507720947,
+              "maxOffsetMeters": 0.4399075775256026,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.015555000305175782,
+                0.00009498595866275217,
+                0.03469799817051529
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-talk",
+          "sourceSha256": "c52ef25486d7f0f67686c069f5642c434463203a9b340cf8d8458a24aaf96d28",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Talk · style 2",
+          "category": "idle",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 326805,
+          "bakeSha256": "02727237abb6d68eb98e82a84b4c58b13978fc11ade3b4476c33ac0fc42d11a5",
+          "keyCount": 69,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.03314278314131991,
+          "pelvisTranslationMaxAbsComponentMeters": 0.03101096992831165,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 69,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99884409913689,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517636160015443,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.43990705150779585,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 1.1333333,
+              "maxOffsetMeters": 0.23654019967427192,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0020319993633894366,
+                -0.03089897058453206,
+                0.0029870019770323886
+              ]
+            },
+            {
+              "timeSeconds": 2.2666666507720947,
+              "maxOffsetMeters": 0.43990705150779585,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-fall",
+          "sourceSha256": "5d33c562e67532e32e50fd9b664abdc1c808d29d7bcb9b83f8c3cabff040c853",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Fall · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 166216,
+          "bakeSha256": "8de5ed7a4e6eaee53be671e5c2b454d6a2d63c191960b26db7910e7beb392f04",
+          "keyCount": 34,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.010793999572575846,
+          "pelvisTranslationMaxAbsComponentMeters": 0.009999999657714587,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 34,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99883864381677,
+            "maxAbsSegmentLengthDeltaMeters": 0.1451761628624192,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.7446937765182913,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.5,
+              "maxOffsetMeters": 0.7362473150318327,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.0010389995574951183,
+                0.009999999657714587,
+                -0.0011890005658391073
+              ]
+            },
+            {
+              "timeSeconds": 1,
+              "maxOffsetMeters": 0.7446937765182913,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-jump-start",
+          "sourceSha256": "94d9d8e2c6ca503cfce377c1a32616697fc1b7c47fa6af994e2ba68e0c3af629",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Jump · take-off · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 151990,
+          "bakeSha256": "ed628d50dfc02e60193fc6a0d8fbb1eaa5eb16b187b242d125716a62f18e79cb",
+          "keyCount": 31,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.4711164802956122,
+          "pelvisTranslationMaxAbsComponentMeters": 0.46117998451965725,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 31,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99881007936083,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517627804932876,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.5863280434042908,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3,
+              "maxOffsetMeters": 0.42233121687328684,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.0016900000197886927,
+                0.37014802695933824,
+                0.09621899752290919
+              ]
+            },
+            {
+              "timeSeconds": 0.6666666865348816,
+              "maxOffsetMeters": 0.5848350397825791,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.002380000054836273,
+                0.46117998451965725,
+                0.09621899752290919
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-jump",
+          "sourceSha256": "482e49a1a5d09d9ec4bd41a789632d81ed6a046ef583aeb5dd8fc8cc85452e60",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Jump · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 294693,
+          "bakeSha256": "33c027aadd59202941f5c11c2e9c502779d4c1ba08415134610645b062e27f86",
+          "keyCount": 62,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.47583574114185456,
+          "pelvisTranslationMaxAbsComponentMeters": 0.46622202229745147,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 62,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.998918894227565,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517659360570312,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.5863280434042908,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.7,
+              "maxOffsetMeters": 0.6611689550748552,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.0026660002490280776,
+                0.4627489698908358,
+                0.09621899752290919
+              ]
+            },
+            {
+              "timeSeconds": 1.5333333015441895,
+              "maxOffsetMeters": 0.43990749215811076,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.003260999917984009,
+                0.41833200930171066,
+                0.08353499603445665
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-jump-land",
+          "sourceSha256": "5f578a1caa9219f99a1ae0458d52cd903036a9319f94cd098f20af5df191d0fa",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Jump · land · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 124432,
+          "bakeSha256": "259576b9954e42d74da13984136748ef00ee223e546123c1d64dca51c40c4e18",
+          "keyCount": 25,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.45256212688824127,
+          "pelvisTranslationMaxAbsComponentMeters": 0.44956197467565917,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 25,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.998925988894335,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517627587780943,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.9783593699124287,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 0.6642107660097741,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.006598000522281135,
+                -0.4165710210922656,
+                -0.04507100127548259
+              ]
+            },
+            {
+              "timeSeconds": 0.6666666865348816,
+              "maxOffsetMeters": 0.43990736305382044,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0017339998483657838,
+                -0.04779998615684489,
+                -0.011940998622343914
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-turn-left",
+          "sourceSha256": "3dda2f947c04742baceac796fa844bfa771bc455dd8ee402e4dfa70114a313f8",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Turn left · style 2",
+          "category": "turn",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 150204,
+          "bakeSha256": "096f9a535e0341274338fbb70518c27779f2641e7c392660f7272129d967c71e",
+          "keyCount": 31,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.008531951575598162,
+          "pelvisTranslationMaxAbsComponentMeters": 0.008531951575598162,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 31,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99874893062931,
+            "maxAbsSegmentLengthDeltaMeters": 0.1451763796472223,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.37884338973274395,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.5,
+              "maxOffsetMeters": 0.3785613300251244,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                -0.008492965407540298,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 1,
+              "maxOffsetMeters": 0.3788432908264362,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-turn-right",
+          "sourceSha256": "cfeb8cae5f4cc34bd5655080b5bab7013c07a532d79f40426dbdcfea1ec03eb2",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [],
+          "label": "Turn right · style 2",
+          "category": "turn",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 150725,
+          "bakeSha256": "8af42b4651420395e4b6e16078800e30363fd8d8f47a698ae0006fb7c2ee8ef8",
+          "keyCount": 31,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.009191876620932782,
+          "pelvisTranslationMaxAbsComponentMeters": 0.008531951575598162,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 31,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99884657350301,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517637983692597,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.368039647294481,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.5,
+              "maxOffsetMeters": 0.32196778002068543,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0032060000300407412,
+                -0.008492965407540298,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 1,
+              "maxOffsetMeters": 0.3680367945029123,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-walk-forward",
+          "sourceSha256": "951b963253ba63b064f04fbe9dd58757ef808c28e62aa668de4e2383d8ea63c1",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Walk · forward · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 184679,
+          "bakeSha256": "d0bb87cac92df6c1241d7f5146a467c5fdf99fbcb8e1d87e58e96a34aaea55c0",
+          "keyCount": 38,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.01886078579563867,
+          "pelvisTranslationMaxAbsComponentMeters": 0.018772963641941254,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 38,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99879532524856,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517634284431646,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.7065664644676708,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4333333,
+              "maxOffsetMeters": 0.7349994634318137,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.003089999854564667,
+                -0.0009619897527782806,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.800000011920929,
+              "maxOffsetMeters": 0.706566460123731,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-walk-forward-left",
+          "sourceSha256": "7c382e12389daf0f2eb868faa8fdcfabce85271634bc6559af98c78dcddd5f7f",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Walk · forward left · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 185311,
+          "bakeSha256": "29087fa5408a61423aef0745136ebc6646c74bb056d8f927306c02d193489b66",
+          "keyCount": 38,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.01886085114668496,
+          "pelvisTranslationMaxAbsComponentMeters": 0.018772963641941143,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 38,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99885668017046,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517632208332215,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.8097547632088745,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4333333,
+              "maxOffsetMeters": 0.7364426186144706,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.002185999155044558,
+                -0.0009619897527783916,
+                -0.0021859990802209905
+              ]
+            },
+            {
+              "timeSeconds": 0.800000011920929,
+              "maxOffsetMeters": 0.8097548016030459,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-walk-forward-right",
+          "sourceSha256": "fb03b4b1309926d57d583044c07f1ef577811a294e29a09dcc742ecba3807ecb",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Walk · forward right · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 185251,
+          "bakeSha256": "e2f7058c3c055e3fbbd19b77d7f8a51d63fb598ae4289284330e0d2f1295e323",
+          "keyCount": 38,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.01886085114663623,
+          "pelvisTranslationMaxAbsComponentMeters": 0.018772963641941254,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 38,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.9988372880744,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517634131455381,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.7302826292858289,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4333333,
+              "maxOffsetMeters": 0.9304970776690942,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.002185999155044558,
+                -0.0009619897527781696,
+                0.0021850001064087528
+              ]
+            },
+            {
+              "timeSeconds": 0.800000011920929,
+              "maxOffsetMeters": 0.7302826292858289,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-walk-left",
+          "sourceSha256": "73bc3f125f096038fa1c78c1bb9272aceb10260694d2530fc64c1ba540b2923b",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Walk · left · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 189275,
+          "bakeSha256": "811432f73f35b50bba454556e687fa26aa8471404f34d51ae9c344dc4dbebce6",
+          "keyCount": 39,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.01886078578964053,
+          "pelvisTranslationMaxAbsComponentMeters": 0.018772963641941254,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 39,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99882157926882,
+            "maxAbsSegmentLengthDeltaMeters": 0.1451763466821675,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.9240025682394601,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4333333,
+              "maxOffsetMeters": 0.8321686561480602,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                -0.0009619897527783916,
+                -0.0030899997487984798
+              ]
+            },
+            {
+              "timeSeconds": 0.800000011920929,
+              "maxOffsetMeters": 0.9240025675358727,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-walk-right",
+          "sourceSha256": "696930594ff45e39e4c3c09140ed30297f835190095c4b462fa27391dcc46c1a",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Walk · right · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 194196,
+          "bakeSha256": "99497d28e634575aa82eb1e3169333870fcf82305764df8e2d7617ff597fd5af",
+          "keyCount": 40,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.018860785789640643,
+          "pelvisTranslationMaxAbsComponentMeters": 0.018772963641941365,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 40,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99885280464522,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517630900476303,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.8694799687213988,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4,
+              "maxOffsetMeters": 1.02031943002425,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                -0.00045204114289598696,
+                0.003089999748262056
+              ]
+            },
+            {
+              "timeSeconds": 0.800000011920929,
+              "maxOffsetMeters": 0.8695069550457324,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-walk-backward",
+          "sourceSha256": "17ae4224855eb67647310cd4af9d16ad703f63e879c153acdc05282a046704fb",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Walk · back · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 184498,
+          "bakeSha256": "d6f0b5eecb9c7e02abffa44667daf13e9ff30c6634f09689ab04f55c874443d9",
+          "keyCount": 38,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.02402875417905324,
+          "pelvisTranslationMaxAbsComponentMeters": 0.0239790331435199,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 38,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99885844556137,
+            "maxAbsSegmentLengthDeltaMeters": 0.1451763265083318,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.7212634795550964,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4333333,
+              "maxOffsetMeters": 0.7500452401173137,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0030430000056342697,
+                0.0014810163581440161,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.800000011920929,
+              "maxOffsetMeters": 0.7212634221075469,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-walk-backward-left",
+          "sourceSha256": "745e1dbd73683b84fdd23e61c89024c96fe48fe514ff9225a2728b46dd788082",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Walk · back left · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 185069,
+          "bakeSha256": "268a09f36ec41d38d45cbc3fe188c88ebbd0703b7572248ef8185c9ac01aeddd",
+          "keyCount": 38,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.0240287560214208,
+          "pelvisTranslationMaxAbsComponentMeters": 0.0239790331435199,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 38,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99883605810859,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517637376130663,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.7360995713595258,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4333333,
+              "maxOffsetMeters": 0.9321361805939216,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.002152000703716104,
+                0.0014810163581441271,
+                -0.002151000464152491
+              ]
+            },
+            {
+              "timeSeconds": 0.800000011920929,
+              "maxOffsetMeters": 0.7360995713595258,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-walk-backward-right",
+          "sourceSha256": "43a8f071c50f7cd219f7af034e763b35a8c9f1a7459d5bd54e3e63f997ae4f00",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Walk · back right · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 184987,
+          "bakeSha256": "86f72c346c914ed1d92b941de66b8b53e8131a4101e920dbcf53be5548f1891c",
+          "keyCount": 38,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.02402880144099907,
+          "pelvisTranslationMaxAbsComponentMeters": 0.023979033143520012,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 38,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.998898609600296,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517632473138173,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.8810678656958809,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.4333333,
+              "maxOffsetMeters": 0.6471291715385334,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.002151999511624543,
+                0.0014810163581440161,
+                0.002152000628938198
+              ]
+            },
+            {
+              "timeSeconds": 0.800000011920929,
+              "maxOffsetMeters": 0.881067492271932,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-run-forward",
+          "sourceSha256": "1891fc1cecdfc01b8068f1435c46cad241c71f7fc68fa80a9645527eb90c2b22",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Run · forward · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 155316,
+          "bakeSha256": "2029462bc6f56e202a3cab5410ca7bcd6219fb391b09bca514ef3c2111cfc046",
+          "keyCount": 32,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.04380222641979165,
+          "pelvisTranslationMaxAbsComponentMeters": 0.04375404181493936,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 32,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99878709304608,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517630937084092,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.0356243407924701,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 1.037556552837378,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.002634000129193792,
+                -0.022474946779401095,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 1.0356243407924701,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-run-forward-left",
+          "sourceSha256": "24ba09dc16a3cb52f6046c81055eb86d4cfbdf87e2a72fe2f8a06ab681c1e719",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Run · forward left · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 155919,
+          "bakeSha256": "109b8e41165e668a467561755f344c15b26b9a48c62601e26cab42b56e94143b",
+          "keyCount": 32,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.043802266375254695,
+          "pelvisTranslationMaxAbsComponentMeters": 0.04375404181493925,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 32,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99883988870142,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517617230138016,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.961784683250166,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 1.1346558565804579,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0018630004617080885,
+                -0.022474946779401095,
+                0.0018629992058489912
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 0.9617845687303693,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-run-forward-right",
+          "sourceSha256": "97576336a5dcc427899b8139cc31c2df60f51003239631ea09167946695235a2",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Run · forward right · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 155946,
+          "bakeSha256": "d960ee86de6a96359adb0888b8ca34dad70f0b11adcfb405e4f0fd40a460030f",
+          "keyCount": 32,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.043802266375254695,
+          "pelvisTranslationMaxAbsComponentMeters": 0.04375404181493925,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 32,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.998829086956775,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517609909262447,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.135419394561458,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 0.9920268606412068,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0018629992696167393,
+                -0.022474946779401095,
+                -0.0018630003979402954
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 1.135419394561458,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-run-left",
+          "sourceSha256": "89a321c1daa5dbb4a6d0e9532e57196ba67ed0356700be63627435c31b37234e",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Run · left · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 182824,
+          "bakeSha256": "868b4e74388810ee0f58a99cd48f0cb514c51ade0065b8d17f01048a894b08bb",
+          "keyCount": 38,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.04380222641649474,
+          "pelvisTranslationMaxAbsComponentMeters": 0.04375404181493925,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 38,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99873681516606,
+            "maxAbsSegmentLengthDeltaMeters": 0.1451763170227231,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.0523293626577823,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 1.1312661128703687,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                -0.022474946779401095,
+                0.0026340000390358102
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 1.052329404141903,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-run-right",
+          "sourceSha256": "1d7802b0bb61962fac8355270c0806b258fb6079400e7ca97da36a5e1d3301f4",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Run · right · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 173766,
+          "bakeSha256": "a016348ed1b6169b8a3c764aab21529229328f3abd74935e7e81043cf638ec7c",
+          "keyCount": 36,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.04380222641649485,
+          "pelvisTranslationMaxAbsComponentMeters": 0.04375404181493936,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 36,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.9987801385517,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517648169305258,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.137724191025786,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3,
+              "maxOffsetMeters": 1.1100967694224493,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                -0.0008750093394329639,
+                -0.002707999825531571
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 1.137724191025786,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-run-backward",
+          "sourceSha256": "bc74d15475ea0c7774723b08326bf297d80f73e94552e78f49482504854d147f",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Run · back · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 155145,
+          "bakeSha256": "4a0885a8f723be5370a142a20659e66cda081162e8ad74bb2baf40bd6d1159fd",
+          "keyCount": 32,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05484313383983923,
+          "pelvisTranslationMaxAbsComponentMeters": 0.05482803118315105,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 32,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+            "maxSegmentAxisResidualDegrees": 39.998815696040076,
+            "maxAbsSegmentLengthDeltaMeters": 0.1451763500165063,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.9756975060860037,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 0.754638732095019,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0013020002107297832,
+                -0.01611295690381731,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 0.9770743193685473,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-run-backward-left",
+          "sourceSha256": "69173fdd8fe7365cf11cce90088f0cea539ed023845b5946da7f3f6fb0573e4c",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Run · back left · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 155728,
+          "bakeSha256": "0b46cafe774f68c31203504b3ee08327fd68540fbd2714b9f5ac80485783c592",
+          "keyCount": 32,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05484313228578007,
+          "pelvisTranslationMaxAbsComponentMeters": 0.05482803118315094,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 32,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99877083052479,
+            "maxAbsSegmentLengthDeltaMeters": 0.1451764207015145,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.0880649327585952,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 0.8138880600754962,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0009209992085007432,
+                -0.01611295690381731,
+                -0.0009209991769762831
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 1.0883750468348936,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-run-backward-right",
+          "sourceSha256": "27e850cab34b80d55b672bb28fd0010aaa5747096090f550d28abf9901df519d",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Run · back right · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 155766,
+          "bakeSha256": "0988ed0adfd67440b367d323056ba51663ddb5f42ee5bedb425233fe73ecffa6",
+          "keyCount": 32,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05484313228578007,
+          "pelvisTranslationMaxAbsComponentMeters": 0.05482803118315105,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 32,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99882771053,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517639553994444,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.8112314196464941,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.3333333,
+              "maxOffsetMeters": 0.8937996324826837,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0009209992085007467,
+                -0.01611295690381731,
+                0.0009209991769762796
+              ]
+            },
+            {
+              "timeSeconds": 0.6000000238418579,
+              "maxOffsetMeters": 0.811231421989529,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-sprint-forward",
+          "sourceSha256": "9bfd503dbbfec7afaeb8acc6e5b8520655bc8cdde1bb4829afd0b15d5d1bf735",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Sprint · forward · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 169529,
+          "bakeSha256": "edf4ed4bc58cac73280e85d7afb024b5284ba1d147a26e6158834f9b16fe6e38",
+          "keyCount": 35,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05201282009470298,
+          "pelvisTranslationMaxAbsComponentMeters": 0.051997982774264484,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 35,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99875242954197,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517639411802066,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.2878968905383346,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.2333333,
+              "maxOffsetMeters": 1.1927657365427085,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0010049997550457207,
+                0.037616972140206095,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.5333333611488342,
+              "maxOffsetMeters": 1.2878968905383346,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-sprint-forward-left",
+          "sourceSha256": "4457012e40cefd0d15e796057b06116b685fef7030cee7a314a021d83a28de73",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Sprint · forward left · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 170113,
+          "bakeSha256": "a0a6d0b2544ffb55f4edccb8f4821ee2ee1edc17f145434718e59afe104734f4",
+          "keyCount": 35,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05201280543469491,
+          "pelvisTranslationMaxAbsComponentMeters": 0.051997982774264595,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 35,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99875920036186,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517620711703683,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.0945376226345358,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.2333333,
+              "maxOffsetMeters": 1.291325176663226,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0007109998008990072,
+                0.037616972140206095,
+                0.0007110021607482295
+              ]
+            },
+            {
+              "timeSeconds": 0.5333333611488342,
+              "maxOffsetMeters": 1.0945376226345358,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-sprint-forward-right",
+          "sourceSha256": "1053edf88c7a582c3ee16013aec9590f54feb36918b24a1cfe1e92827985fbfe",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Sprint · forward right · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 170021,
+          "bakeSha256": "4d57dddbfa8cbe140b96ea067c49fe222c30b1e8713a4a463d9ac0e0c4d6e712",
+          "keyCount": 35,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05201280543469606,
+          "pelvisTranslationMaxAbsComponentMeters": 0.051997982774264595,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 35,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.998792381151084,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517635366531426,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.388342269160448,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.2333333,
+              "maxOffsetMeters": 0.9962234777729415,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                -0.0007110021850848039,
+                0.037616972140206095,
+                -0.000710999776562516
+              ]
+            },
+            {
+              "timeSeconds": 0.5333333611488342,
+              "maxOffsetMeters": 1.388342269160448,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-sprint-left",
+          "sourceSha256": "c4be88db6c974d88f06cac7cb7e2d1faeb073c7b78bf6a48605c117d3feafd81",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Sprint · left · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 178741,
+          "bakeSha256": "62777753210e9bd63d9fbd977683a848074146922872d013adc68338982c9a86",
+          "keyCount": 37,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05201282009368611,
+          "pelvisTranslationMaxAbsComponentMeters": 0.051997982774264484,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 37,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99876816258412,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517618704646454,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.209209076222067,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.2333333,
+              "maxOffsetMeters": 1.280852307601037,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0.037616972140206206,
+                0.0010049997206460454
+              ]
+            },
+            {
+              "timeSeconds": 0.5333333611488342,
+              "maxOffsetMeters": 1.209209076222067,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "human-kevin-style2-sprint-right",
+          "sourceSha256": "48b8b440164aea65dd577b268a88386a3a7e749cdad0b13b44689e3615e05ab1",
+          "playback": "loop",
+          "root": "trajectory",
+          "events": [],
+          "label": "Sprint · right · style 2",
+          "category": "move",
+          "rig": "female",
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 178420,
+          "bakeSha256": "c9c962567c450c50b3210c25e6ac9c9816b7b714ac110bf2b1c21353df30c88a",
+          "keyCount": 37,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.05201282009368611,
+          "pelvisTranslationMaxAbsComponentMeters": 0.051997982774264595,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 37,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
+            "maxSegmentAxisResidualDegrees": 39.99879104874845,
+            "maxAbsSegmentLengthDeltaMeters": 0.14517634594367707,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 1.3838794863665942,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.2333333,
+              "maxOffsetMeters": 1.1876410130154624,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0.037616972140206095,
+                -0.0010049997206460456
+              ]
+            },
+            {
+              "timeSeconds": 0.5333333611488342,
+              "maxOffsetMeters": 1.3838794863665942,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
