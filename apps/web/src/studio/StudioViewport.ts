@@ -332,7 +332,7 @@ export function createStudioViewport(
         samplePropRow(props.timesSeconds,handTrack,t)).multiply(KEVIN_BOW);
       return fittedHand?kevin.setPosition(new THREE.Vector3().setFromMatrixPosition(bow.handFittedWorld())):kevin;
     };
-    let draw=swap?()=>null:()=>new THREE.Vector3().setFromMatrixPosition(
+    let draw:()=>THREE.Vector3|null=swap?()=>null:()=>new THREE.Vector3().setFromMatrixPosition(
       propWorld(holder(drawKey==="L"?props.holders.handL:props.holders.handR),
         samplePropRow(props.timesSeconds,drawKey==="L"?props.tracks.handL:props.tracks.handR,t)));
     const events=studioClipEvents(id);
