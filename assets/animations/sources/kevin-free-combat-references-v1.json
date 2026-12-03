@@ -109,12 +109,6 @@
           "role": "drawn bow aim hold"
         },
         {
-          "id": "archer-bow-shot-load",
-          "sourceFile": "Animations/Male/Combat/Bow/HumanM@BowShot01 - Load.fbx",
-          "stage": "C6.5",
-          "role": "bow draw/load transition"
-        },
-        {
           "id": "archer-bow-shot-release",
           "sourceFile": "Animations/Male/Combat/Bow/HumanM@BowShot01 - Release.fbx",
           "stage": "C6.5",

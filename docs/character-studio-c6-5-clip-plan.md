@@ -86,7 +86,7 @@ Product IDs follow `category.subject[.variant]`. Labels never name a vendor. Ass
 
 | Product ID | Label | Asset ID | Source |
 |---|---|---|---|
-| `bow.draw.load` | Bow · draw | `archer-bow-shot-load` | Kevin `BowShot01 - Load` |
+| ~~`bow.draw.load`~~ | ~~Bow · draw~~ | removed (batch 17) | replaced by Bow · arrow from quiver |
 | `bow.release` | Bow · release | `archer-bow-shot-release` | Kevin `BowShot01 - Release` |
 | `throw.spear.release` | Spear · throw | `throwing-spear-release` | Kevin `ThrowSpear01_R` |
 | `throw.axe.release` | Axe · throw | `throwing-weapon-release` | Kevin `ThrowWeapon01_R` |

@@ -117,7 +117,6 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   // draw the arrow out overhead, nock and draw to the anchor; ends at full
   // draw, where Bow · release starts.
   entry("bow.nock.quiver","archer-draw-arrow-from-quiver","Bow · arrow from quiver","bow"),
-  entry("bow.draw.load","archer-bow-shot-load","Bow · draw","bow"),
   entry("bow.release","archer-bow-shot-release","Bow · release","bow"),
   entry("bow.unsheathe","archer-unsheathe-back-01-l","Bow · take from back","bow"),
   entry("bow.unsheathe.right-hand","archer-unsheathe-back-01-r","Bow · take from back (right hand)","bow"),

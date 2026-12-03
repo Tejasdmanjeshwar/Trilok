@@ -36,7 +36,8 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight,studioArrowInDrawHand} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight,studioArrowInDrawHand,RELEASE_ID,RELEASE_MATCH_SECONDS} from "./StudioAnimationLibrary";
+import {poseMatchWeight} from "./StudioPoseMatch";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
 import {StudioWeaponClearance} from "./StudioWeaponClearance";
@@ -298,7 +299,7 @@ export function createStudioViewport(
     const blade=sword;
     weaponClearance.apply(()=>blade.bladeWorld());
   }
-  const BOW_DRAWING_CLIPS=new Set(["archer-bow-shot-load","archer-bow-shot-release"]);
+  const BOW_DRAWING_CLIPS=new Set(["archer-bow-shot-release"]);
   /** Feet stand at y = 0; a held bow stays above it. */
   const STUDIO_FLOOR_Y=0;
   /** Bow aimed and drawn by the clip's own hands during full-body clips. */
@@ -331,7 +332,7 @@ export function createStudioViewport(
         samplePropRow(props.timesSeconds,handTrack,t)).multiply(KEVIN_BOW);
       return fittedHand?kevin.setPosition(new THREE.Vector3().setFromMatrixPosition(bow.handFittedWorld())):kevin;
     };
-    const draw=swap?()=>null:()=>new THREE.Vector3().setFromMatrixPosition(
+    let draw=swap?()=>null:()=>new THREE.Vector3().setFromMatrixPosition(
       propWorld(holder(drawKey==="L"?props.holders.handL:props.holders.handR),
         samplePropRow(props.timesSeconds,drawKey==="L"?props.tracks.handL:props.tracks.handR,t)));
     const events=studioClipEvents(id);
@@ -365,6 +366,19 @@ export function createStudioViewport(
           w=()=>blendFrames(blendFrames(world(),carried(),fittedHand?fromCarry:0),back(),toBack);
           onBack=toBack===1;
         }
+      }
+    }
+    // Bow · release starts where Bow · arrow from quiver ends (its pose is
+    // matched in the library): the bow too starts aimed at the draw fingers
+    // as that clip leaves it, and eases into Kevin's prop over the match.
+    if(id===RELEASE_ID){
+      const k=poseMatchWeight(t,RELEASE_MATCH_SECONDS),model=active!;
+      if(k<1){
+        const drawSide=bow.descriptor.hand==="left"?"right":"left";
+        const fingers=()=>drawingFingerContactWorld(model,drawSide);
+        const kevinWorld=w,kevinDraw=draw;
+        w=()=>blendFrames(aimedAtFingers(bow.handFittedWorld(),fingers(),bow.arrowRestLocal),kevinWorld(),k);
+        draw=()=>{const p=kevinDraw();return p?fingers().lerp(p,k):null;};
       }
     }
     liveBow.kevin({world:w,draw,tilt:bowTiltStyle,

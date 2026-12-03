@@ -21,15 +21,15 @@ const REQUIRED:[RegExp,string[]][]=[
   [/^throw\..*\.release$/,["windup","release","recover"]],
   [/^spell\.cast\./,["windup","release","recover"]],
   [/^bow\.release$/,["release","recover"]],
-  [/^bow\.draw\.load$/,["windup"]],
   [/^bow\.(un)?sheathe/,["swap"]],
 ];
 
 describe("C6.5 Kevin action clips",()=>{
   it("ship exactly the seven C6.5 clips with pinned hashes",()=>{
     expect(manifest.kind).toBe("c6.5-kevin-combat-actions");
-    // Seven actions plus take-from-back / put-on-back for each hand.
-    expect(expected).toHaveLength(11);
+    // Six actions (Bow · draw was replaced by Bow · arrow from quiver) plus
+    // take-from-back / put-on-back for each hand.
+    expect(expected).toHaveLength(10);
     expect(entries.map(e=>e.id).sort()).toEqual(expected);
     for(const family of manifest.families){
       expect(catalog.packs.find(p=>p.id===family.pack)?.archiveSha256).toBe(family.archiveSha256);
