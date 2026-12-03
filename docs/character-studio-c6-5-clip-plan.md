@@ -90,6 +90,8 @@ Product IDs follow `category.subject[.variant]`. Labels never name a vendor. Ass
 | `bow.release` | Bow · release | `archer-bow-shot-release` | Kevin `BowShot01 - Release` |
 | `throw.spear.release` | Spear · throw | `throwing-spear-release` | Kevin `ThrowSpear01_R` |
 | `throw.axe.release` | Axe · throw | `throwing-weapon-release` | Kevin `ThrowWeapon01_R` |
+| `throw.spear.release.left` | Spear · throw · left hand | `throwing-spear-release-mirrored` | Baked mirror of `ThrowSpear01_R` (batch 20) |
+| `throw.axe.release.left` | Axe · throw · left hand | `throwing-weapon-release-mirrored` | Baked mirror of `ThrowWeapon01_R` (batch 20) |
 | `throw.overhand` | Throw · overhand | `ual2-overhandthrow` | UAL2 `OverhandThrow` |
 | `spell.cast.one-hand` | Spell · one-hand cast | `spellcasting-directional-right-cast` | Kevin `MagicAttackDirect1H01_R - Cast` |
 | `spell.simple.enter` | Simple spell · raise | `ual1-spell-simple-enter` | UAL1 `Spell_Simple_Enter` |

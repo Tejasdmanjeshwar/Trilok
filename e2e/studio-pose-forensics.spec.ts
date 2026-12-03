@@ -48,7 +48,9 @@ const fullGroups=process.env.POSE_FORENSICS_THROWING_ONLY==="1"?{
     "throwing-weapon-hold","throwing-boomerang-hold","throwing-ball-hold"],
 } as const;
 type Morph="default"|"short"|"tall"|"muscular";
-type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder";
+/** "side-wide": the side view pulled back to the camera limit, for thrown
+ * weapons on their way to a near target (use the throw-target query). */
+type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide";
 /** Focus close-ups use the Studio's own body-area focus (View → Body area). */
 const FOCUS_ANGLES:ReadonlySet<string>=new Set(["left-shoulder","right-shoulder"]);
 /** Optional targeted quick check (e2e/chromium-targets.json). It narrows the
@@ -115,7 +117,15 @@ async function view(page:Page,angle:Angle):Promise<void>{
     // the focus first so preset angles show the whole body.
     const leave=page.locator("#studio-return-focus");
     if(await leave.isEnabled())await leave.click();
-    await page.locator('[data-view="'+angle+'"]').click();
+    await page.locator('[data-view="'+(angle==="side-wide"?"side":angle)+'"]').click();
+    if(angle==="side-wide"){
+      const canvas=page.locator("canvas").first();
+      const bounds=await canvas.boundingBox();
+      if(!bounds)throw new Error("Studio WebGL canvas is not visible for the wide view");
+      await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+      await page.mouse.wheel(0,6000);
+      await page.waitForTimeout(400);
+    }
   }
   await page.locator('[data-section="pose"]').click();
 }

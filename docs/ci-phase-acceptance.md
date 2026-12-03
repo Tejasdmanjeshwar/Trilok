@@ -45,8 +45,10 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
 `e2e/chromium-targets.json` to a short, targeted check of exactly what changed:
 
 - `clips`, `morphologies`, `screenshotFractions` and `angles` narrow the run.
-  Angles include the presets (`front`, `side`, `three-quarter`) and the Studio
-  shoulder close-ups (`left-shoulder`, `right-shoulder`).
+  Angles include the presets (`front`, `side`, `three-quarter`), the Studio
+  shoulder close-ups (`left-shoulder`, `right-shoulder`) and `side-wide` (the
+  side view pulled back to the camera limit, for thrown weapons in flight;
+  pair it with a `throw-target=3` variant query so the target is in frame).
 - Optional `variants` render the same targets with an extra Studio URL query
   and a file-name tag (for example `tall@source--…` with
   `shoulder-smoothing=off`) for before/after comparison in one run.
@@ -57,8 +59,8 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
 - Optional `fullBodyClips` (Animation list asset IDs) render C6.5 full-body
   clips: each is selected, paused and seeked on the timeline to every
   `screenshotFractions` value, with an optional `fullBodyEquipment` ("Weapon
-  and grip" value such as `right`, or a map from clip to value with a
-  `default`). The metrics record the blade's penetration before and after the
+  and grip" value such as `right` or `throwing-axe-left`, or a map from clip
+  to value with a `default`). The metrics record the blade's penetration before and after the
   clearance solve on each seeked frame. `clips` may then be empty.
 
 The targeted check runs only on pull requests. Commits pushed straight to

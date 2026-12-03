@@ -149,6 +149,13 @@ function actionMarkers(id,times,frames){
   return events;
 }
 /** One-sided authored stances that also ship an opposite-hand copy. */
+/** C6.5 throws for the other hand (Spear · throw · left hand, Axe · throw ·
+ * left hand): baked mirrors like the C6.4 stances; their markers are the
+ * source clip's. */
+const ACTION_MIRRORED_CLIPS=Object.freeze({
+  "throwing-spear-release":"throwing-spear-release-mirrored",
+  "throwing-weapon-release":"throwing-weapon-release-mirrored",
+});
 const MIRRORED_CLIPS=Object.freeze({
   "melee-combat-idle-1h":"melee-combat-idle-1h-mirrored",
   "melee-combat-idle-2h":"melee-combat-idle-2h-mirrored",
@@ -789,7 +796,8 @@ try {
         const encoded=serializeAnimationClip(clip,graph)+"\n";
         parseAnimationClip(encoded,graph);
         files[input.info.id+".clip.json"]=encoded;
-        const mirrorId=actionStage?undefined:MIRRORED_CLIPS[input.info.id];
+        const mirrorId=variantStage?undefined:actionStage?
+          ACTION_MIRRORED_CLIPS[input.info.id]:MIRRORED_CLIPS[input.info.id];
         if(mirrorId){
           // Opposite-hand copy of an authored one-sided stance: model-space
           // reflection on this body's rest frames (see animation-mirror.ts).
@@ -811,11 +819,18 @@ try {
           files[input.info.id+".props.json"]=propsEncoded;
           propEvidence.propsSha256=sha(propsEncoded);
         }
+        const actionEvents=actionStage&&!variantStage?
+          swapEvents??actionMarkers(input.info.id,times,sourceTransformSamples):undefined;
+        // A mirrored action keeps the source clip's markers (same timing).
+        if(mirrorId&&actionEvents){
+          const mirrored=mirroredEntries[mirroredEntries.length-1];
+          Object.assign(mirrored,{playback:"once",root:"trajectory",events:actionEvents});
+        }
         entries.push({id:input.info.id,sourceSha256:input.sha256,
           ...(variantStage?{playback:input.info.behavior==="loop"?"loop":"once",root:"trajectory",
             events:[],label:input.info.label,category:input.info.category,rig:sourceSex}:
             actionStage?{playback:"once",root:"trajectory",
-            events:swapEvents??actionMarkers(input.info.id,times,sourceTransformSamples)}:{}),
+            events:actionEvents}:{}),
           ...(propEvidence?{props:propEvidence}:{}),
           rootBasisCorrectionDegrees:Number(basisCorrectionDegrees.toFixed(6)),
           removedUnitScaleTracks:input.removedUnitScaleTracks,

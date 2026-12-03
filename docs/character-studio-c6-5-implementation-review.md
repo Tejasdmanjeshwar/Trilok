@@ -357,9 +357,31 @@ Owner request: the Archery position menu (Prop · held item) should show the cli
 - **Mixamo source FBX removed** from the repository (owner): only the baked clip and the source hash are kept; `assets/animations/sources/mixamo/*.fbx` is ignored and the archery bake is manual. The file stays in git history (removing it there needs a history rewrite).
 - **Later:** the female combat clips (attacks, bow, spells, throws), unused male extras (death, damage, ball and boomerang throws, hip sheathe), variant pools per state for game characters (C6.6).
 
+## Batch 20 — Throwing axe grip, held throwing weapons, throws that fly to a target (2026-12-04)
+
+**Axe grip (owner: the axe sat wrong in the hand).** Cause: every prop used one mesh-to-hand rotation fitted to Kevin's throw flights, and a flight fixes only the spin axis, not which end is the head. Kevin's own scene (the pack's `HumanM_ThrowingAnimationsFREE_2.0.blend`, read with a small parser; Blender isn't needed) has each prop bone-parented to HandProp.R, whose rest frame equals the FBX B-handProp.R frame (B-hand.R → B-handProp.R matches the FBX helper's Euler to 1e-4). With its own rotation per prop:
+- **Javelin and ball:** tip along B-handProp −Y, as before (only the roll about the shaft changes).
+- **Axe:** the head now points the other way (up out of the thumb side, not out of the little-finger side). The blade edge is flipped to match. The spin axis is unchanged.
+- **Left hand:** the reflection of the right, as Kevin's `_L` props are. Before, the left-hand stances reused the right-hand helper unreflected.
+
+**Held throwing weapons.** "Weapon and grip" gains Javelin and Throwing axe, each for the right or left hand. The weapon rides Kevin's hand helper in any clip, with no C5 grip solve. Spear · throw and Axe · throw (and the new left-hand copies) show their own weapon in their own hand.
+
+**Left-hand throws.** Spear · throw · left hand and Axe · throw · left hand are baked mirrors of the throws (Kevin baker, C6.5 stage), with the source markers. They are listed in the manifest's `mirroredEntries`.
+
+**Flight to a target** (`StudioThrowFlight.ts`, engine-neutral maths so the game and a later engine port use the same launch):
+- **Launch:** at the release marker the weapon leaves the hand on a gravity arc that ends at a floor target ("Throw target distance", 3–20 m, default 8 m; red ring). The arc is the low one, at the weapon's nominal speed (javelin 18 m/s, axe 11 m/s), faster if needed up to the maximum (30 and 18 m/s). Past that the target is out of range and the weapon stays in the hand.
+- **Javelin:** turns onto its path over 0.12 s; the tip reaches the target and sinks 25 cm.
+- **Axe:** spins end over end at about 2.5 turns a second, timed so the cutting edge leads into the target (whole turns plus the turn that brings the edge round).
+- **Timing:** the release frame is taken once by posing the clip at the marker. The flight is a function of clip time, so seeking, stepping and looping all show the right frame, and the weapon is back in the hand before the release.
+- **Scope:** Studio presentation only; no hits.
+
+**Chromium check:** the axe stances (both hands), a style-2 walk holding a left-hand axe, and the four throws at 30/50/70/100 %, three-quarter and `side-wide`, with a 3 m target.
+
+**C6.6 (added to the C6 plan):** an aim layer (spine, head and arms toward a target over the clips; IK only to keep hands on weapons and strings) and visible arrows and thrown weapons that follow the combat code's own projectile path from the release marker.
+
 ## Handover — open items (2026-12-02)
 
-State: main at `38e3a86` with batches 1–18; batch 19 on `feat/c6-5`.
+State: batches 1–19 on main (batch 19 merged as `dc353be`); batch 20 on `feat/c6-5`.
 
 Bow:
 1. **Bow on the back** sticks up above the shoulder: addressed in batch 15 (hung from a strap loop); owner review pending.
@@ -373,7 +395,7 @@ Owner decisions:
 7. **Hip-path bound:** confirm 1.0 m, or 1.15 × hip height when larger (batch 9).
 8. **Keep/drop review** of the catalog rows below (all still pending).
 
-Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 15: arrow from quiver, Bow · draw, take from back and put on back; default and tall; three-quarter and rear). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
+Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 20: axe stances, held axe, the four throws; default body; three-quarter and side-wide with a 3 m target). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
 
 ## Keep/drop review
 
@@ -428,8 +450,8 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 | `bow.nock.quiver` | Bow · arrow from quiver | keep | Batch 16: retargeted source clip (reach to the quiver, arrow out overhead, nock, draw to full draw); Bow · release follows. Replaces the steered 15/15b clip. |
 | `bow.draw.load` | Bow · draw | dropped | Removed in batch 17 (owner): Bow · arrow from quiver draws the arrow itself; Bow · release follows it. |
 | `bow.release` | Bow · release | keep | Release marker at 0.812 looks late (the string leaves at the start); check the tick. |
-| `throw.spear.release` | Spear · throw | keep | Prop stays in the hand; no release effect yet. |
-| `throw.axe.release` | Axe · throw | keep | Prop stays in the hand; no release effect yet. |
+| `throw.spear.release` | Spear · throw | keep | Batch 20: the javelin leaves the hand at release and flies to the target. Left-hand copy `throw.spear.release.left`. |
+| `throw.axe.release` | Axe · throw | keep | Batch 20: grip from Kevin's scene; the axe spins to the target, edge first. Left-hand copy `throw.axe.release.left`. |
 | `spell.cast.one-hand` | Spell · one-hand cast | keep | Markers 0 / 0.089 / 0.196. |
 | `bow.unsheathe` | Bow · take from back | keep | Swap at 0.409. |
 | `bow.unsheathe.right-hand` | Bow · take from back (right hand) | keep | Swap at 0.409. |

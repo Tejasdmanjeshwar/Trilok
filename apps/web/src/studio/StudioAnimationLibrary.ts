@@ -64,7 +64,9 @@ const traversalBakes = import.meta.glob<{default:AnimationClipV1}>(
 // the Studio builds before the reviewed bake is committed.
 const kevinActionBakes = import.meta.glob<{default:AnimationClipV1}>(
   "../../../../assets/animations/library/combat-actions/*.clip.json",{eager:true});
-type KevinActionManifest={families:{entries:{id:string;events:{kind:string;at:number}[]}[]}[]};
+type KevinActionManifest={families:{entries:{id:string;events:{kind:string;at:number}[]}[];
+  /** Baked other-hand copies (the throws), with the source clip's markers. */
+  mirroredEntries?:{id:string;events?:{kind:string;at:number}[]}[]}[]};
 /** Kevin's prop attachments for the archer clips (B-handProp.L/R relative to
  * the target hand and chest, baked by the Kevin source baker). */
 export interface StudioClipProps {
@@ -137,6 +139,8 @@ const EVENT_KINDS=new Set<string>(["windup","strike","release","recover",
 const clipEvents=new Map<string,readonly StudioClipEvent[]>(
   [...actionManifest.entries,...traversalManifest.entries,
     ...(kevinActionManifest?.families.flatMap(f=>f.entries)??[]),
+    ...(kevinActionManifest?.families.flatMap(f=>(f.mirroredEntries??[])
+      .map(e=>({id:e.id,events:e.events??[]})))??[]),
     ...(variantManifest?.families.flatMap(f=>f.entries)??[]),
     ...(archeryActionManifest?.entries??[])].map(entry=>{
     const events=(entry.events as {kind:string;at:number}[]).map(e=>{

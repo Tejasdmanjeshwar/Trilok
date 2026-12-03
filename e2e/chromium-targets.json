@@ -1,33 +1,38 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 19: motion variety (Idle 3/4, strafe run, talk, fall, and style 2 idles and locomotion) from library/variants.",
-  "clips": [],
-  "fullBodyClips": [
-    "human-kevin-idle-03",
-    "human-kevin-idle-04",
-    "human-kevin-strafe-run-left",
-    "human-kevin-talk",
-    "human-kevin-fall",
-    "human-kevin-style2-idle",
-    "human-kevin-style2-walk-forward",
-    "human-kevin-style2-run-forward",
-    "human-kevin-style2-sprint-forward",
-    "human-kevin-style2-jump"
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 20: throwing axe grip from Kevin's scene (ready stances, both hands), held throwing weapon in a walk, and the javelin and axe throws (both hands) leaving the hand at release and flying to a 3 m target.",
+  "clips": [
+    "throwing-weapon-hold",
+    "throwing-weapon-hold-mirrored",
+    "throwing-spear-hold-mirrored"
   ],
+  "fullBodyClips": [
+    "throwing-spear-release",
+    "throwing-weapon-release",
+    "throwing-spear-release-mirrored",
+    "throwing-weapon-release-mirrored",
+    "human-kevin-style2-walk-forward"
+  ],
+  "fullBodyEquipment": {
+    "human-kevin-style2-walk-forward": "throwing-axe-left"
+  },
   "morphologies": [
     "default"
   ],
   "screenshotFractions": [
-    0,
-    0.5
+    0.3,
+    0.5,
+    0.7,
+    1
   ],
   "angles": [
-    "three-quarter"
+    "three-quarter",
+    "side-wide"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "animated",
-      "query": ""
+      "name": "near-target",
+      "query": "throw-target=3"
     }
   ]
 }
