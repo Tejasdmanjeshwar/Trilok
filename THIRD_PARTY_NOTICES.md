@@ -114,6 +114,22 @@ Quaternius's CC0 dedications do not confer exclusive Trilok ownership over the u
   excluded from the game. Character export must not expose Kevin animations
   as a standalone reusable library.
 
+## Mixamo "Standing Draw Arrow" — game-integrated C6.5
+
+- **Source:** Mixamo (Adobe), https://www.mixamo.com, animation "Standing
+  Draw Arrow"; the FBX was downloaded and supplied by the Trilok owner.
+- **Source rights:** Mixamo terms of use; no license regrant or exclusive
+  ownership is asserted.
+- **Trilok derivative:** one canonical 49-joint clip (Bow · arrow from
+  quiver) baked by `scripts/bake-c65-archery-source.mjs` into
+  `assets/animations/library/archery-actions/`.
+- **Reproducibility:** the source FBX is kept at
+  `assets/animations/sources/mixamo/standing-draw-arrow.fbx`; its SHA-256 is
+  recorded in `assets/animations/sources/mixamo-archery-references-v1.json`,
+  and output hashes in `assets/animations/library/archery-actions/manifest.json`.
+- **Distribution:** as for the clips above, the canonical motion is embedded
+  in the game and Character Studio; the source FBX is not served.
+
 ## 2. Runtime dependency — Three.js
 
 | Component | Declared range | License | Source / license evidence |

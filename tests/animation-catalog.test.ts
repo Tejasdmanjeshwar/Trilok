@@ -13,7 +13,7 @@ describe("animation product catalog",()=>{
   it("names every bundled clip exactly once",()=>{
     const bundled=[
       ...clipIds("locomotion/base"),...clipIds("locomotion/directional"),
-      ...clipIds("combat"),...clipIds("combat-actions"),...clipIds("actions"),
+      ...clipIds("combat"),...clipIds("combat-actions"),...clipIds("archery-actions"),...clipIds("actions"),
       ...clipIds("locomotion/traversal"),
       // The alternate jog file keeps its historical name; its asset ID is human-jog.
       ...clipIds("locomotion/alt").map(id=>id==="human-run"?"human-jog":id),
@@ -27,7 +27,7 @@ describe("animation product catalog",()=>{
     for(const e of ANIMATION_CATALOG){
       expect(e.productId).toMatch(/^[a-z]+(\.[a-z0-9-]+)+$/);
       expect(e.productId.startsWith(e.category+".")).toBe(true);
-      expect(e.label).not.toMatch(/kevin|ual|quaternius|kaykit|c6\.?\d/i);
+      expect(e.label).not.toMatch(/kevin|ual|quaternius|kaykit|mixamo|c6\.?\d/i);
     }
   });
   it("resolves product IDs, asset IDs and aliases both ways",()=>{

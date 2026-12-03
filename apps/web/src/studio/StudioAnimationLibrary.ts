@@ -9,7 +9,6 @@ import actionManifest from "../../../../assets/animations/library/actions/manife
 import traversalManifest from "../../../../assets/animations/library/locomotion/traversal/manifest.json";
 import {ANIMATION_CATALOG,animationLabel,assetIdFor} from "./StudioAnimationCatalog";
 import {FEINT_ID,FEINT_SOURCE_ID,buildFeintClip,feintReturnWeight} from "./StudioFeint";
-import {NOCK_REACH_ID,NOCK_READY_ID,buildNockClip,type NockTiming} from "./StudioNockFromQuiver";
 import swordReady from "../../../../assets/animations/library/combat/melee-combat-idle-1h.clip.json";
 import type {LocomotionGait,TravelDirection,LocomotionPhaseReferenceV1} from "@trilok/character-core";
 export const SHOW_ALL_DIRECTIONAL_CLIPS=typeof location!=="undefined" &&
@@ -85,10 +84,25 @@ export function studioClipProps(id:string|null):StudioClipProps|undefined {
 }
 const kevinActionManifest=Object.values(import.meta.glob<{default:KevinActionManifest}>(
   "../../../../assets/animations/library/combat-actions/manifest.json",{eager:true}))[0]?.default;
+// C6.5 archery source clip (Bow · arrow from quiver: reach to the quiver,
+// draw the arrow out overhead, nock, draw to the anchor), retargeted by the
+// archery source baker. Globbed so the Studio builds before the bake lands.
+const archeryActionBakes = import.meta.glob<{default:AnimationClipV1}>(
+  "../../../../assets/animations/library/archery-actions/*.clip.json",{eager:true});
+type ArcheryActionManifest={entries:{id:string;events:{kind:string;at:number}[];
+  arrowInDrawHand:readonly [number,number,number]}[]};
+const archeryActionManifest=Object.values(import.meta.glob<{default:ArcheryActionManifest}>(
+  "../../../../assets/animations/library/archery-actions/manifest.json",{eager:true}))[0]?.default;
+/** The arrow in the draw hand from the grab to the nock: its direction in
+ * the draw wrist's frame, as the clip's hand holds it at the nock. */
+export function studioArrowInDrawHand(id:string|null):readonly [number,number,number]|undefined{
+  return id?archeryActionManifest?.entries.find(e=>e.id===assetIdFor(id))?.arrowInDrawHand:undefined;
+}
 const catalogOrder=(id:string):number=>ANIMATION_CATALOG.findIndex(e=>e.assetId===id);
 const FULL_BODY_SOURCES:readonly {creator:string;license:string;revisions:readonly string[]}[]=[
   {creator:"quaternius",license:"CC0-1.0",revisions:["ual1-standard-v1","ual2-standard-v1"]},
   {creator:"kevin-iglesias",license:"Unity Asset Store EULA",revisions:["human-free-combat-actions-v1"]},
+  {creator:"mixamo",license:"Mixamo terms of use",revisions:["archery-source-actions-v1"]},
 ];
 function fullBodyClip(clip:AnimationClipV1):AnimationClipV1 {
   const known=FULL_BODY_SOURCES.some(s=>s.creator===clip.source.creator&&
@@ -113,7 +127,8 @@ const EVENT_KINDS=new Set<string>(["windup","strike","release","recover",
   "guard-on","guard-off","takeoff","land","impact","swap","grab","nock"]);
 const clipEvents=new Map<string,readonly StudioClipEvent[]>(
   [...actionManifest.entries,...traversalManifest.entries,
-    ...(kevinActionManifest?.families.flatMap(f=>f.entries)??[])].map(entry=>{
+    ...(kevinActionManifest?.families.flatMap(f=>f.entries)??[]),
+    ...(archeryActionManifest?.entries??[])].map(entry=>{
     const events=(entry.events as {kind:string;at:number}[]).map(e=>{
       if(!EVENT_KINDS.has(e.kind)||!(e.at>=0&&e.at<=1))
         throw new Error("Invalid timing marker in "+entry.id);
@@ -123,7 +138,7 @@ const clipEvents=new Map<string,readonly StudioClipEvent[]>(
   }));
 
 const bakedFullBody=[...Object.values(actionBakes),...Object.values(traversalBakes),
-  ...Object.values(kevinActionBakes)]
+  ...Object.values(kevinActionBakes),...Object.values(archeryActionBakes)]
   .map(module=>fullBodyClip(module.default));
 // Runtime-built from an authored clip (see StudioFeint): same source, no new bake.
 const feint=buildFeintClip(bakedFullBody.find(c=>c.id===FEINT_SOURCE_ID)!,
@@ -134,27 +149,7 @@ export function studioGroundingWeight(id:string|null,seconds:number):number {
   return id===FEINT_ID?feintReturnWeight(feint,seconds):0;
 }
 clipEvents.set(feint.clip.id,Object.freeze(feint.events.map(e=>Object.freeze({...e}))));
-// Runtime-built from two authored archer clips (see StudioNockFromQuiver).
-const nockReady=bakedFullBody.find(c=>c.id===NOCK_READY_ID);
-const nockReach=bakedFullBody.find(c=>c.id===NOCK_REACH_ID);
-const nock=nockReady&&nockReach?buildNockClip(nockReach,clipEvents.get(NOCK_REACH_ID)??[],nockReady):undefined;
-if(nock){
-  clipEvents.set(nock.clip.id,Object.freeze(nock.events.map(e=>Object.freeze({...e}))));
-  // The bow stays where Bow · draw holds it on its first frame.
-  const ready=kevinActionProps.get(NOCK_READY_ID);
-  if(ready){
-    const first=(rows:readonly (readonly number[])[])=>[rows[0]!,rows[0]!];
-    kevinActionProps.set(nock.clip.id,Object.freeze({...ready,clipId:nock.clip.id,
-      timesSeconds:[0,nock.clip.durationSeconds],
-      tracks:{handL:first(ready.tracks.handL),handR:first(ready.tracks.handR),
-        chestL:first(ready.tracks.chestL),chestR:first(ready.tracks.chestR)}}));
-  }
-}
-/** Arrow-from-quiver phase times in seconds (undefined for other clips). */
-export function studioNockTiming(id:string|null):NockTiming|undefined{
-  return nock&&id===nock.clip.id?nock.timing:undefined;
-}
-const fullBodyLibrary = [...bakedFullBody,fullBodyClip(feint.clip),...(nock?[fullBodyClip(nock.clip)]:[])]
+const fullBodyLibrary = [...bakedFullBody,fullBodyClip(feint.clip)]
   .map(clip=>({id:clip.id,label:animationLabel(clip.id),clip}))
   .sort((a,b)=>catalogOrder(a.id)-catalogOrder(b.id));
 const FULL_BODY_IDS=new Set(fullBodyLibrary.map(({id})=>id));
