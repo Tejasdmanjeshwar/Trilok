@@ -143,6 +143,19 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).not.toMatch(/playwright|chromium/i);
         continue;
       }
+      if(path==="c66-mixamo-bake.yml"){
+        // C6.6 Mixamo pack bake: same shape as the Kevin bake; the pack zips
+        // come from a temporary orphan branch, never the code history.
+        expect(source).toMatch(/workflow_dispatch:/);
+        expect(source).not.toMatch(/^  push:/m);
+        expect(source).toContain("node scripts/bake-c66-mixamo-packs.mjs");
+        expect(source).toContain("tmp/mixamo-sources");
+        expect(source).toContain("refs/heads/ci/c66-mixamo-bake");
+        expect(source).toContain("head.repo.full_name == github.repository");
+        expect(source).toContain('test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"');
+        expect(source).not.toMatch(/playwright|chromium/i);
+        continue;
+      }
       if(path==="c64-animation-forensics.yml"){
         // The expensive 23-clip source-skinned review is a manual-only
         // diagnostic, exactly like C6.3 source-backed owner acceptance.

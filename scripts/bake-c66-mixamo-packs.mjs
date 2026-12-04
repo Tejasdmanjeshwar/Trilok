@@ -1,0 +1,284 @@
+#!/usr/bin/env node
+/**
+ * C6.6 Mixamo pack baker: owner-supplied Mixamo animation packs (65-bone
+ * humanoid rig, Y-up, centimetres) retargeted onto the SAME semantic
+ * 49-joint rig with the SAME world-delta retarget and MakeHuman FK as the
+ * Kevin and archery bakes (no second skeleton, no per-clip correction).
+ *
+ * node scripts/bake-c66-mixamo-packs.mjs --sources <folder> --write [--pack <id>]
+ *   (CI: c66-mixamo-bake; <folder> holds the pack zips, never committed)
+ * node scripts/bake-c66-mixamo-packs.mjs --sources <folder>   (verify the committed bake)
+ *
+ * Every clip plays over the whole body with the pelvis locked; the hip path
+ * is the reference-only rootTrajectory ("loop" or "one_shot" from the source
+ * catalog). One-shot attacks and spells get wind-up, strike (or release) and
+ * recover markers from source hand speed relative to the hips, as for the
+ * Kevin actions. Source catalog: assets/animations/sources/mixamo-packs-v1.json
+ * (built by scripts/catalog-c66-mixamo-packs.py).
+ */
+import * as THREE from "three";
+import {FBXLoader} from "three/addons/loaders/FBXLoader.js";
+import {createServer} from "vite";
+import {createHash} from "node:crypto";
+import {execFileSync} from "node:child_process";
+import {readFile,writeFile,mkdir} from "node:fs/promises";
+import {resolve,dirname} from "node:path";
+import {fileURLToPath} from "node:url";
+import {deriveVisualPelvisOffsets} from "./lib/kevin-visual-pelvis-offsets.mjs";
+import {measureKevinSourceTargetResiduals} from "./lib/kevin-source-target-residuals.mjs";
+
+const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
+const sha=buffer=>createHash("sha256").update(buffer).digest("hex");
+const arg=name=>{const i=process.argv.indexOf(name);return i>0?process.argv[i+1]:undefined;};
+const write=process.argv.includes("--write");
+const sources=arg("--sources");
+const only=arg("--pack");
+if(!sources)throw Error("--sources <folder with the pack zips> is required");
+const REVISION="mixamo-packs-v1";
+const pos=o=>o.getWorldPosition(new THREE.Vector3()).toArray();
+const quat=o=>o.getWorldQuaternion(new THREE.Quaternion()).normalize().toArray();
+
+/** Wind-up, strike/release and recover from source hand speed relative to
+ * the hips (the Kevin action rule): wind-up when either hand first reaches
+ * 10% of its peak speed, the peak, and recover once both hands stay under
+ * 15% of the peak for 0.15 s. */
+function handMarkers(id,kinds,times,frames){
+  const duration=times[times.length-1];
+  const relative=frames.map(frame=>{
+    const hips=frame.get("Hips").position;
+    return ["LeftHand","RightHand"].map(hand=>frame.get(hand).position.map((v,i)=>v-hips[i]));
+  });
+  const handsAt=t=>{
+    let i=0;
+    while(i<times.length-2&&times[i+1]<=t)i++;
+    const a=times[i],b=times[i+1],x=b>a?Math.min(1,Math.max(0,(t-a)/(b-a))):0;
+    return relative[i].map((p,h)=>p.map((v,k)=>v+(relative[i+1][h][k]-v)*x));
+  };
+  const WINDOW=.1,STEP=1/60,HOLD=.15;
+  const speedAt=t=>{
+    const t0=Math.max(0,t-WINDOW/2),t1=Math.min(duration,t+WINDOW/2);
+    const p0=handsAt(t0),p1=handsAt(t1);
+    return Math.max(...p1.map((p,h)=>Math.hypot(...p.map((v,k)=>v-p0[h][k]))))/(t1-t0);
+  };
+  const ts=[];
+  for(let t=0;t<duration;t+=STEP)ts.push(t);
+  ts.push(duration);
+  const speed=ts.map(speedAt);
+  let peak=0;
+  for(let i=1;i<speed.length;i++)if(speed[i]>speed[peak])peak=i;
+  if(!(speed[peak]>0))throw Error("Source hands never move in "+id);
+  const at=t=>Math.round(t/duration*1000)/1000;
+  const windup=speed.findIndex(v=>v>=.1*speed[peak]);
+  let recover=-1;
+  for(let i=peak+1;i<speed.length&&recover<0;i++){
+    let still=true;
+    for(let j=i;j<speed.length&&ts[j]<=ts[i]+HOLD;j++)if(speed[j]>=.15*speed[peak]){still=false;break;}
+    if(still)recover=i;
+  }
+  const moments={windup:at(ts[windup]),strike:at(ts[peak]),release:at(ts[peak]),
+    recover:recover<0?1:at(ts[recover])};
+  return kinds.map(kind=>({kind,at:moments[kind]}));
+}
+const MARKERS={attack:["windup","strike","recover"],spell:["windup","release","recover"]};
+
+const catalog=JSON.parse(await readFile(resolve(root,
+  "assets/animations/sources/mixamo-packs-v1.json"),"utf8"));
+if(catalog.schemaVersion!==1||catalog.exposedToBrowser!==false||
+  catalog.kind!=="licensed-source-reference"||!Array.isArray(catalog.packs)||catalog.packs.length===0)
+  throw Error("Unexpected Mixamo pack catalog");
+const packs=catalog.packs.filter(p=>!only||p.id===only);
+if(packs.length===0)throw Error("No pack "+only);
+
+const server=await createServer({root,appType:"custom",
+  server:{middlewareMode:true},configFile:false,logLevel:"error"});
+try{
+  const {createAnatomyPreset}=await server.ssrLoadModule("/packages/character-core/src/presets.ts");
+  const {canonicalRigIdentity,serializeAnimationClip,parseAnimationClip}=
+    await server.ssrLoadModule("/packages/character-core/src/animation.ts");
+  const {createRetargetProfile,retargetWorldPose}=
+    await server.ssrLoadModule("/packages/character-core/src/retargeting.ts");
+  const {createHumanRestDescriptor}=
+    await server.ssrLoadModule("/packages/character-core/src/retarget-human-frames.ts");
+  const {mapMixamoHumanoidJoints,validateMixamoRestLaterality,mixamoBoneName}=
+    await server.ssrLoadModule("/apps/web/src/characters/animation/MixamoHumanoidSkeletonAdapter.ts");
+  const {parseAnatomicalOBJ,bindTemplateToSemanticRig}=
+    await server.ssrLoadModule("/apps/web/src/characters/geometry/AnatomicalTemplate.ts");
+
+  const graph=createAnatomyPreset({archetype:"human"});
+  const rig=canonicalRigIdentity(graph);
+  const [objBytes,rigBytes,weightsBytes]=await Promise.all([
+    readFile(resolve(root,"apps/web/public/anatomy/makehuman-base.obj")),
+    readFile(resolve(root,"apps/web/public/anatomy/makehuman-default.mhskel")),
+    readFile(resolve(root,"apps/web/public/anatomy/makehuman-default_weights.mhw")),
+  ]);
+  const template=parseAnatomicalOBJ(objBytes.toString("utf8"),{includeGroups:["body"]});
+  const human=bindTemplateToSemanticRig(template,{rig:JSON.parse(rigBytes),weights:JSON.parse(weightsBytes)});
+  const spike=human.spike;
+  const calibrationSha256=sha(Buffer.concat([objBytes,rigBytes,weightsBytes]));
+  spike.character.root.updateMatrixWorld(true);
+  const targetRig=createHumanRestDescriptor(graph,calibrationSha256,graph.joints.map(j=>({
+    targetJointId:j.id,nodeId:j.id,
+    worldPosition:pos(spike.bones.get(j.id)),worldRotation:quat(spike.bones.get(j.id)),
+  })));
+  try{
+   for(const pack of packs){
+    if(!/^[a-z0-9-]+$/.test(pack.id))throw Error("Invalid pack id");
+    const archive=resolve(sources,pack.archive);
+    const archiveBytes=await readFile(archive);
+    if(sha(archiveBytes)!==pack.archiveSha256)throw Error("Pack archive hash mismatch: "+pack.id);
+    const destination=resolve(root,"assets/animations/library/mixamo-packs",pack.id);
+    const files={},entries=[];
+    for(const info of pack.clips){
+      if(!/^[a-z0-9-]+$/.test(info.id)||!["loop","one_shot"].includes(info.behavior))
+        throw Error("Invalid Mixamo pack entry "+info.id);
+      const bytes=execFileSync("unzip",["-p",archive,info.sourceFile],{maxBuffer:64<<20});
+      if(sha(bytes)!==info.sourceSha256||bytes.byteLength!==info.sourceBytes)
+        throw Error("Mixamo source hash mismatch: "+info.id);
+      const version=bytes.readUInt32LE(23);
+      if(![7400,7500,7700].includes(version))throw Error("Unexpected source FBX version "+version);
+      const scene=new FBXLoader().parse(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),"");
+      if(scene.scale.distanceTo(new THREE.Vector3(1,1,1))>1e-8||scene.quaternion.angleTo(new THREE.Quaternion())>1e-8)
+        throw Error("Unexpected FBXLoader scene transform");
+      scene.scale.setScalar(.01); // centimetres → C1 metres; already Y-up, +Z forward
+      scene.updateMatrixWorld(true);
+      // The loader can build the rig twice (one copy per skinned mesh). The
+      // animation binds to the first node of each name in traversal order,
+      // so keep that one; a later copy must sit at the same rest place.
+      const byName=new Map();
+      let duplicates=0;
+      scene.traverse(o=>{
+        if(!o.isBone)return;
+        const name=mixamoBoneName(o.userData?.originalName||o.name);
+        const first=byName.get(name);
+        if(first){
+          duplicates++;
+          if(first.getWorldPosition(new THREE.Vector3()).distanceTo(o.getWorldPosition(new THREE.Vector3()))>1e-4)
+            throw Error("Differing duplicate source bone "+name);
+          return;
+        }
+        byName.set(name,o);
+      });
+      if(duplicates)console.log(info.id+": "+duplicates+" duplicate rig copies ignored");
+      const animation=scene.animations.find(a=>a.name===catalog.take)??
+        (scene.animations.length===1?scene.animations[0]:undefined);
+      if(!animation||!(animation.duration>0))
+        throw Error("No '"+catalog.take+"' take in "+info.id+": "+scene.animations.map(a=>a.name).join(","));
+      const rest=[...byName].map(([name,bone])=>({name,position:pos(bone),rotation:quat(bone)}))
+        .sort((a,b)=>a.name.localeCompare(b.name));
+      validateMixamoRestLaterality(rest.map(r=>({id:r.name,worldPosition:r.position})));
+      const restOf=name=>rest.find(r=>r.name===name);
+      const hipsRest=restOf("Hips");
+      if(!(hipsRest.position[1]>.7&&hipsRest.position[1]<1.3))throw Error("Source rest is not in metres/Y-up");
+      const restSha256=sha(JSON.stringify(rest));
+      const mappings=mapMixamoHumanoidJoints(graph,[...byName.keys()]);
+      const sourceRig=createHumanRestDescriptor(graph,restSha256,mappings.map(m=>({
+        targetJointId:m.targetId,nodeId:m.sourceId,
+        worldPosition:pos(byName.get(m.sourceId)),worldRotation:quat(byName.get(m.sourceId)),
+      })),{sourceMapping:mappings});
+      const profile=createRetargetProfile(sourceRig,targetRig,mappings);
+      if(profile.calibrations.length!==49)throw Error("Incomplete C1 mapping");
+      // C1 has two thumb segments; the distal one carries Thumb2 and Thumb3
+      // halfway (as the Kevin bake does for its three thumb phalanges).
+      const thumbBlend=new Map(["Left","Right"].map(side=>[side+"HandThumb2",{
+        distal:side+"HandThumb3",
+        proximalRest:new THREE.Quaternion(...restOf(side+"HandThumb2").rotation),
+        distalRest:new THREE.Quaternion(...restOf(side+"HandThumb3").rotation)}]));
+      const effective=name=>{
+        const bone=byName.get(name);
+        const sample={position:pos(bone),rotation:quat(bone)};
+        const blend=thumbBlend.get(name);
+        if(!blend)return sample;
+        const proximal=new THREE.Quaternion(...sample.rotation).multiply(blend.proximalRest.clone().invert());
+        const distal=new THREE.Quaternion(...quat(byName.get(blend.distal))).multiply(blend.distalRest.clone().invert());
+        return {position:sample.position,rotation:proximal.slerp(distal,.5).multiply(blend.proximalRest).normalize().toArray()};
+      };
+      const times=[...new Set([0,animation.duration,...animation.tracks.flatMap(t=>[...t.times])
+        .map(t=>Math.round(t*1e7)/1e7).filter(t=>t>=0&&t<animation.duration)])].sort((a,b)=>a-b);
+      if(times.length<2||times.length>1000)throw Error("Unexpected key count "+times.length+" in "+info.id);
+      const mixer=new THREE.AnimationMixer(scene);
+      const action=mixer.clipAction(animation);
+      action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;action.play();
+      const samples=new Map(mappings.map(m=>[m.targetId,[]]));
+      const retargeted=[],sourceFrames=[],hipsPositions=[],hipsRotations=[];
+      for(const t of times){
+        mixer.setTime(t);
+        scene.updateMatrixWorld(true);
+        const frame=new Map([...byName.keys()].map(name=>[name,effective(name)]));
+        sourceFrames.push(frame);
+        hipsPositions.push(frame.get("Hips").position);
+        hipsRotations.push(frame.get("Hips").rotation);
+        const pose=retargetWorldPose(profile,targetRig,
+          new Map(mappings.map(m=>[m.sourceId,frame.get(m.sourceId).rotation])),
+          sourceRig.identitySha256,"source-anatomical");
+        retargeted.push(pose);
+        for(const p of pose)samples.get(p.jointId).push([...p.rotation]);
+      }
+      mixer.stopAllAction();
+      const pelvisMotion=deriveVisualPelvisOffsets(hipsPositions,{maxComponentMeters:30});
+      const sourceParents=new Map([...byName].map(([name,bone])=>[name,
+        bone.parent?.isBone?mixamoBoneName(bone.parent.userData?.originalName||bone.parent.name):null]));
+      const residuals=sourceFrames.map((sourceJoints,i)=>measureKevinSourceTargetResiduals({
+        sourceJoints,sourceParents,targetRig,mappings,calibrations:profile.calibrations,
+        samples:retargeted[i],rootTranslation:pelvisMotion.offsets[i]}));
+      const worst=Math.max(...residuals.flatMap(r=>r.joints.map(j=>j.worldOrientationResidualDegrees))
+        .filter(Number.isFinite));
+      if(!(worst<=.01))throw Error("Source/target world-orientation residual "+worst+" deg: "+info.id);
+
+      const kinds=info.behavior==="one_shot"?MARKERS[info.category]:undefined;
+      const events=kinds?handMarkers(info.id,kinds,times,sourceFrames):[];
+
+      const tracks=mappings.map(m=>{
+        const values=samples.get(m.targetId);
+        for(let i=1;i<values.length;i++)
+          if(values[i-1].reduce((s,n,j)=>s+n*values[i][j],0)<0)values[i]=values[i].map(n=>-n);
+        return {jointId:m.targetId,channel:"rotation",timesSeconds:times,values};
+      });
+      const floor=Math.min(...rest.map(r=>r.position[1]));
+      const first=new THREE.Quaternion(...hipsRotations[0]).invert();
+      const rootTrajectory={coordinates:rig.coordinates,origin:"source-hips-at-first-key",
+        orientation:"reference-only",behavior:info.behavior,timesSeconds:times,
+        positionsMeters:pelvisMotion.offsets.map((p,i)=>i===0?[0,0,0]:p),
+        rotations:hipsRotations.map((q,i)=>i===0?[0,0,0,1]:
+          new THREE.Quaternion(...q).multiply(first).normalize().toArray()),
+        restOffsetMeters:hipsPositions[0].map((n,i)=>n-hipsRest.position[i]),
+        sourceHipHeightMeters:hipsRest.position[1]-floor};
+      for(let i=1;i<rootTrajectory.rotations.length;i++){
+        const [a,b]=[rootTrajectory.rotations[i-1],rootTrajectory.rotations[i]];
+        if(a.reduce((s,n,j)=>s+n*b[j],0)<0)rootTrajectory.rotations[i]=b.map(n=>-n);
+      }
+      const clip={schemaVersion:1,id:info.id,rig,durationSeconds:animation.duration,
+        source:{kind:"external",creator:catalog.creator,revision:REVISION,license:catalog.license,
+          sha256:info.sourceSha256,origin:catalog.origin},
+        rootMotion:"locked",layer:{mode:"base",jointMask:mappings.map(m=>m.targetId)},
+        retarget:{mode:"rest_delta",authoredBindPoseId:rig.bindPoseId},
+        tracks,contacts:[],rootTrajectory};
+      const encoded=serializeAnimationClip(clip,graph)+"\n";
+      parseAnimationClip(encoded,graph);
+      files[info.id+".clip.json"]=encoded;
+      const summary={maxWorldOrientationResidualDegrees:worst,
+        pelvisMaxDisplacementMeters:pelvisMotion.maxDisplacementMeters};
+      console.log(info.id+" "+times.length+" keys "+JSON.stringify(summary));
+      entries.push({id:info.id,productId:info.productId,label:info.label,category:info.category,
+        sourceFile:info.sourceFile,sourceSha256:info.sourceSha256,
+        sourceRestSha256:restSha256,profileSha256:sha(JSON.stringify(profile)),
+        playback:info.behavior==="loop"?"loop":"once",root:"trajectory",events,
+        bytes:Buffer.byteLength(encoded),bakeSha256:sha(encoded),keyCount:times.length,
+        rootMotion:clip.rootMotion,...summary});
+    }
+    files["manifest.json"]=JSON.stringify({schemaVersion:1,kind:"c6.6-mixamo-pack",
+      pack:pack.id,label:pack.label,revision:REVISION,license:catalog.license,
+      archiveSha256:pack.archiveSha256,
+      distribution:"game-integrated-canonical-motion-resources",
+      browserDistributionApproved:true,standaloneClipExportAllowed:false,mappedJointCount:49,
+      calibrationSha256,entries},null,2)+"\n";
+    if(write){
+      await mkdir(destination,{recursive:true});
+      for(const [file,data] of Object.entries(files))await writeFile(resolve(destination,file),data);
+    }else{
+      for(const [file,data] of Object.entries(files))
+        if(await readFile(resolve(destination,file),"utf8")!==data)throw Error("Mixamo pack bake drift: "+pack.id+"/"+file);
+    }
+    console.log(JSON.stringify({result:write?"BAKE_WRITTEN":"BAKE_VERIFIED",pack:pack.id,clips:entries.length}));
+   }
+  }finally{human.dispose();}
+}finally{await server.close();}

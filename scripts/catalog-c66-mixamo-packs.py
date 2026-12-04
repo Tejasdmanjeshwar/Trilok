@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Builds assets/animations/sources/mixamo-packs-v1.json from the owner's
+Mixamo pack zips (not committed): clip ids, labels, product ids, categories,
+playback, source hashes and durations. Exact duplicates (same FBX bytes) are
+kept once. Run: python3 -I scripts/catalog-c66-mixamo-packs.py <zip>...
+"""
+import hashlib, json, re, struct, sys, zipfile
+from collections import defaultdict
+
+PACKS = {
+  "Great_Sword_Pack.zip": ("greatsword", "Greatsword", [
+     ("draw a great sword ", "draw "), ("two handed sword ", ""), ("great sword ", "")]),
+  "Pro_Sword_and_Shield_Pack.zip": ("sword-shield", "Sword & shield", [
+     ("sword and shield ", ""), ("draw sword ", "draw "), ("sheath sword ", "sheathe ")]),
+  "Pro_Melee_Axe_Pack.zip": ("axe", "Axe", [
+     ("standing melee attack ", ""), ("standing melee ", ""), ("unarmed equip ", "equip "),
+     ("standing disarm ", "disarm "), ("standing ", "")]),
+}
+
+def fbx_seconds(b):
+    ver = struct.unpack_from('<I', b, 23)[0]; big = ver >= 7500; stop = [None]
+    def node(o):
+        if big: end, np_, pl = struct.unpack_from('<QQQ', b, o); o += 24
+        else: end, np_, pl = struct.unpack_from('<III', b, o); o += 12
+        nl = b[o]; name = b[o+1:o+1+nl]; o += 1+nl
+        if end == 0: return None
+        props = []; p = o
+        for _ in range(np_):
+            t = chr(b[p]); p += 1
+            if t in 'SR':
+                l = struct.unpack_from('<I', b, p)[0]; props.append(b[p+4:p+4+l]); p += 4+l
+            elif t == 'L': props.append(struct.unpack_from('<q', b, p)[0]); p += 8
+            elif t in 'ID': p += 8 if t == 'D' else 4; props.append(None)
+            elif t == 'F': p += 4; props.append(None)
+            elif t == 'Y': p += 2; props.append(None)
+            elif t in 'CB': p += 1; props.append(None)
+            elif t in 'fdlib':
+                n, enc, cl = struct.unpack_from('<III', b, p); p += 12+cl; props.append(None)
+            else: raise ValueError(t)
+        if name == b'P' and props and props[0] == b'LocalStop':
+            v = [x for x in props if isinstance(x, int)]
+            if v: stop[0] = max(stop[0] or 0, v[-1])
+        o = o+pl
+        while o < end-(25 if big else 13):
+            r = node(o)
+            if r is None: break
+            o = r
+        return end
+    o = 27
+    while o < len(b)-200:
+        r = node(o)
+        if r is None: break
+        o = r
+    return round(stop[0]/46186158000, 4) if stop[0] else None
+
+def category(name):
+    n = name
+    if re.search(r'death|dying', n): return "react"
+    if re.search(r'impact|react', n): return "react"
+    if 'block' in n: return "defend"
+    if re.search(r'casting|power up|spell', n): return "spell"
+    if re.search(r'^(draw|sheathe|equip|disarm)', n): return "melee"
+    if re.search(r'taunt|roar|flexing', n): return "idle"
+    if re.search(r'attack|slash|kick|combo|spin|backhand|downward|horizontal|360|taunt|battlecry|thump', n): return "attack"
+    if re.search(r'\bturn\b', n): return "turn"
+    if re.search(r'walk|run|strafe|jump|crouch', n): return "move"
+    if 'idle' in n: return "idle"
+    raise ValueError("No category for " + name)
+
+def loops(name):
+    if re.search(r'to standing|jump|attack|turn|stop', name): return False
+    return bool(re.search(r'idle|walk|run|strafe|crouching', name))
+
+def main(paths):
+    seen = {}; packs = []
+    for path in paths:
+        zipname = path.rsplit('/', 1)[-1].split('-', 1)[-1] if '-' in path.rsplit('/', 1)[-1][:9] else path.rsplit('/', 1)[-1]
+        if zipname not in PACKS: raise SystemExit("Unknown pack " + zipname)
+        slug, label, strips = PACKS[zipname]
+        raw = open(path, 'rb').read()
+        zf = zipfile.ZipFile(path)
+        rows = []
+        for info in sorted(zf.infolist(), key=lambda i: i.filename.lower()):
+            fname = info.filename.rsplit('/', 1)[-1]
+            if not fname.lower().endswith('.fbx') or fname.lower() == 'x bot.fbx': continue
+            data = zf.read(info); h = hashlib.sha256(data).hexdigest()
+            if h in seen: print("duplicate", fname, "=", seen[h], file=sys.stderr); continue
+            seen[h] = slug + "/" + fname
+            base = fname[:-4].lower().strip()
+            m = re.match(r'^(.*?)\s*\((\d+)\)$', base)
+            number = int(m.group(2)) if m else None
+            base = m.group(1) if m else base
+            for a, b in strips:
+                if base.startswith(a): base = b + base[len(a):]; break
+            base = re.sub(r'\bver\.\s*', '', base).strip()
+            mm = re.match(r'^(.*?)\s+(\d+)$', base)
+            if mm and number is None: base, number = mm.group(1), int(mm.group(2))
+            rows.append(dict(file=info.filename, sha=h, bytes=len(data), base=base, number=number,
+                             seconds=fbx_seconds(data)))
+        groups = defaultdict(list)
+        for r in rows: groups[r['base']].append(r)
+        clips = []
+        for r in rows:
+            n = r['number'] if r['number'] is not None else (1 if len(groups[r['base']]) > 1 else None)
+            words = r['base'] + (" " + str(n) if n else "")
+            s = re.sub(r'[^a-z0-9]+', '-', words).strip('-')
+            cat = category(r['base'])
+            clips.append({"id": slug + "-" + s, "productId": cat + "." + slug + "." + s,
+                          "label": label + " · " + words, "category": cat,
+                          "behavior": "loop" if loops(r['base']) else "one_shot",
+                          "sourceFile": r['file'], "sourceSha256": r['sha'], "sourceBytes": r['bytes'],
+                          "durationSeconds": r['seconds']})
+        ids = [c['id'] for c in clips]
+        if len(set(ids)) != len(ids): raise SystemExit("Duplicate ids in " + slug)
+        packs.append({"id": slug, "label": label, "archive": zipname,
+                      "archiveSha256": hashlib.sha256(raw).hexdigest(), "archiveBytes": len(raw),
+                      "clips": clips})
+    out = {"schemaVersion": 1, "kind": "licensed-source-reference", "exposedToBrowser": False,
+           "creator": "mixamo", "license": "Mixamo terms of use", "origin": "https://www.mixamo.com",
+           "take": "mixamo.com", "sourceCommitted": False,
+           "sourcePolicy": "The pack zips are not kept in the repository; only the baked clips are. To rebake, put the owner's zips in a folder and run scripts/bake-c66-mixamo-packs.mjs --sources <folder>; every hash must match.",
+           "packs": packs}
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+
+main(sys.argv[1:])
