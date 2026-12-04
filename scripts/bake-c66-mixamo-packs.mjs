@@ -219,7 +219,8 @@ try{
       // evenly at that many keys, about 15 fps for the longest.
       const budget=Math.floor(MAX_ANIMATION_KEYS/49);
       const times=sourceTimes.length<=budget?sourceTimes:
-        Array.from({length:budget},(_,i)=>Math.round(animation.duration*i/(budget-1)*1e7)/1e7);
+        Array.from({length:budget},(_,i)=>i===budget-1?animation.duration:
+          Math.min(animation.duration,Math.round(animation.duration*i/(budget-1)*1e7)/1e7));
       const mixer=new THREE.AnimationMixer(scene);
       const action=mixer.clipAction(animation);
       action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;action.play();
