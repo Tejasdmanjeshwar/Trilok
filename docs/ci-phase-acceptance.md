@@ -136,6 +136,18 @@ force-pushes the folder to `ci/c65-archery-bake` for review (no browser). It
 runs by hand only: the source FBX is not kept in the repository, so it has to
 be supplied for a rebake. The folder is committed after review.
 
+## C6.6 Mixamo pack bake
+
+`.github/workflows/c66-mixamo-bake.yml` bakes the owner-supplied Mixamo
+animation packs listed in `assets/animations/sources/mixamo-packs-v1.json`
+with `scripts/bake-c66-mixamo-packs.mjs` into
+`library/mixamo-packs/<pack>/` and force-pushes the folder to
+`ci/c66-mixamo-bake` for review (no browser). The pack zips are read from a
+temporary orphan branch (`tmp/mixamo-sources` by default), never from the
+code history; that branch is deleted after the bake. It runs on PRs that
+change its inputs, or by hand (`sources_ref`, optional `pack`). The folder is
+committed after review.
+
 ## Netlify development preview
 
 `.github/workflows/netlify-development-preview.yml` is dispatched by hand on
