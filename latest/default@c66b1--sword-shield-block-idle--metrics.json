@@ -1,0 +1,14 @@
+{
+  "testedSha": "fe73a6a79ee9b6cc987238c55a64e7641bc4603d",
+  "morphology": "default",
+  "group": "full-body",
+  "clip": "sword-shield-block-idle",
+  "equipment": "none",
+  "query": "",
+  "durationSeconds": 1.3666666746139526,
+  "samples": [],
+  "clearance": [],
+  "issues": [],
+  "browserErrors": [],
+  "consoleErrors": []
+}

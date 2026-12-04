@@ -1,0 +1,19 @@
+{
+  "testedSha": "fe73a6a79ee9b6cc987238c55a64e7641bc4603d",
+  "morphology": "default",
+  "group": "full-body",
+  "clips": [
+    "greatsword-idle-1",
+    "greatsword-slash-1",
+    "greatsword-walk-1",
+    "greatsword-death-1",
+    "sword-shield-attack-1",
+    "sword-shield-block-idle",
+    "sword-shield-run-1",
+    "axe-combo-attack-1",
+    "axe-walk-forward",
+    "axe-react-large-gut"
+  ],
+  "failures": [],
+  "browserErrors": []
+}
