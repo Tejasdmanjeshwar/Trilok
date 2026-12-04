@@ -73,7 +73,7 @@ Scope approved by the owner: include every available clip; quality review decide
 - **Picker and chips:** all 41 clips are base motions in the Animation list, in catalog order, with new Attack, Defend, Dodge, React, Spell and Throw chips. Product IDs and labels follow the [clip plan](character-studio-c6-5-clip-plan.md); no label names a vendor. Kevin's C6.5 clips were not in yet (see batch 10).
 - **Full-body ownership:** while one of these clips plays, no stance or C5 arm layer is applied and foot grounding is off. Picking a stance switches the base back to idle.
 - **Hip path from the rest pose:** the batch 3 trajectory started at each clip's first frame, so clips that begin crouched, lying or sliding showed at standing height (crouch 0.01 m instead of about 0.5 m). Each trajectory now also stores `restOffsetMeters` (first-frame hips relative to the source's standing rest pose) and `sourceHipHeightMeters` (0.876 m). Both are optional, validated fields in `character-core`, so the C6.3 contract is unchanged; both folders were rebaked.
-- **Visual offset:** `StudioRootTrajectory` moves the rendered character (not the FK pelvis, so the 0.35 m stance limit is untouched) by the vertical and sideways hip path, scaled by the body's rest hip height over the source's. Forward travel is dropped. **Bound (needs owner confirmation):** 1.0 m, or 1.15 × the body's hip height when larger. A flat 1.0 m left the tall body hovering in the death and slide poses, which reach 0.97 m on the 0.876 m source. `?trajectory-offset=off` shows the clips at standing height for A/B review. Forensics snapshots record `fullBodyClip`, `trajectoryOffsetMeters` and `trajectoryOffsetClamped`.
+- **Visual offset:** `StudioRootTrajectory` moves the rendered character (not the FK pelvis, so the 0.35 m stance limit is untouched) by the vertical and sideways hip path, scaled by the body's rest hip height over the source's. Forward travel is dropped. **Bound (owner-confirmed 2026-12-04):** 1.0 m, or 1.15 × the body's hip height when larger. A flat 1.0 m left the tall body hovering in the death and slide poses, which reach 0.97 m on the 0.876 m source. `?trajectory-offset=off` shows the clips at standing height for A/B review. Forensics snapshots record `fullBodyClip`, `trajectoryOffsetMeters` and `trajectoryOffsetClamped`.
 - **Skinning fix (head sheet):** moving the character root left a sheet of head and neck skin at standing height. `SourceSkinningFidelity` mapped its CPU-corrected vertices back with `mesh.bindMatrixInverse`, which three.js recomputes from the mesh's current world matrix in "attached" mode, instead of the inverse of the fixed `bindMatrix` the GPU uses. The two only agree while the root is at its bind transform, so no earlier Studio view was affected. `tests/source-skinning-fidelity-root-motion.test.ts` fails without the fix (0.47 m error) and passes with it.
 - **Local render check (dev server, SwiftShader):** default and tall bodies, crouch, roll, slide, death, sword light 1 and knockback. Heads are clean after the fix. The crouch matches its source, which is deliberately hunched (upper back 78° from vertical in the UAL source). In the death pose the lower legs dip slightly below the floor ring. A small neck shear shows in `react.hit.head`. Both go to the keep/drop review.
 - **Owner review (2026-11-29, local dev server):** overall good and well placed. Minor issue, not blocking: shield, and sometimes sword and other weapon grips, slip during some full-body clips (for example dodges). Full-body clips skip the C5 contact layers by design, so held props follow the hand bones without grip correction.
@@ -167,7 +167,7 @@ Audit at `15a5bb8`: Verify failed at `pnpm typecheck`, so the batch 8b unit test
 - **Tests:** `tests/studio-feint.test.ts` (valid clip; matches the source to 0.001° up to the commit point; ends on the ready frame with the hips at the origin; listed, full-body and named without vendor codes). `tests/ci-phase-gating.test.ts` accepts stance clips, full-body clips or both.
 - **Local checks:** no `node_modules` in this environment (package installs are blocked), so Verify runs in CI only. The feint module was typechecked with `tsc` against `character-core`, and the feint clip was built from the real baked clip and passed `validateAnimationClip`: 0.000004° from the source before the commit point, 0.000002° from the ready frame at the end.
 - **Docs:** README links the C6.5 review, the roadmap banner is current (old banner moved to the roadmap history), the clip plan status and delivery list are updated, the glossary describes the feint, and the CI policy covers `fullBodyClips` and the PR-only targeted check.
-- **Open:** owner confirmation of the hip-path bound (1.0 m, or 1.15 × hip height when larger).
+- **Hip-path bound:** confirmed by the owner (2026-12-04).
 
 ### Batch 9 results (PR #150, `20c018f`)
 
@@ -396,23 +396,17 @@ Owner: the last C6.5 fixes; more content (female combat clips, unused male extra
 - **Measured clearance** (seeked frames): Jump · take-off and Roll · forward end clear of the body. Slide · start ends 1–2 cm into the torso capsule, the closest the turn search finds.
 - **Chromium:** a new `playbackClips` option plays clips in real time (loop off) and reads the Studio metrics every frame. The metrics now report the bow's turn (share, roll, penetration) and the clip time. Turning or rolling faster than the rate limits fails the check.
 
-## Handover — open items (2026-12-02)
+## C6.5 closed (2026-12-04)
 
-State: batches 1–19 on main (batch 19 merged as `dc353be`); batch 20 on `feat/c6-5`.
+State: batches 1–21 on main (batches 20–21 merged as `0955def`, PR #159). Owner decisions settled: every catalog clip kept (keep/drop review below), and the hip-path bound stays at 1.0 m, or 1.15 × the body's hip height when larger (batch 9; Studio presentation only).
 
-Bow:
-1. **Bow on the back** sticks up above the shoulder: addressed in batch 15 (hung from a strap loop); owner review pending.
-2. **After Bow · take from back** the bow is held horizontally at the hip: addressed in batch 15 (eases into the carried hold); owner review pending.
-3. **Limbs don't bend with the draw**: the string makes a V on rigid limbs, very long on the tall body (1.17 m draw).
-4. **Slide · start, end:** the string still seems to cross the torso. Before the turn, the clearance solve measures up to 0.63 m into the body at 36%. After the wrist correction it is 1–3 cm at the end of the clip.
-5. **Carried bow** passes close to the chest at the Jump take-off and to the thigh in the roll.
-6. **Easing after the release:** batch 14 turns the lowered bow clear, easing at 15% per frame. Check in playback (the Chromium images are paused seeks, which snap) that it eases in and doesn't pop.
+Moved to C6.6 (listed in the C6 plan):
+- **Bow polish:** limbs that bend with the draw; bow stances from clips instead of the procedural solver; a chained "Bow · shot" (arrow from quiver, then release).
+- **Content:** female combat clips (attacks, bow, spells, throws); unused male extras (death, damage, ball and boomerang throws and catch, hip sheathe and unsheathe); owner-supplied Mixamo idles, walks and runs.
+- **Small leftovers:** Slide · start ends with the carried bow 1–2 cm into the torso capsule; the javelin carry shaft passes just over the head; the carried axe may touch the thigh at mid-stride.
+- **Throw angle:** check with the targeting system (the javelin looked steep in the three-quarter view; measured launch 35°).
 
-Owner decisions:
-7. **Hip-path bound:** confirm 1.0 m, or 1.15 × hip height when larger (batch 9).
-8. **Keep/drop review** of the catalog rows below (all still pending).
-
-Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 21: carry hold in a walk and a run, the bow in Jump · take-off, Roll and Slide · start, and real-time playback of the bow and a free javelin). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
+Process reminders: one implementation branch per phase (`feat/c6-6` from main), push once per batch, merge only on approval. Targeted Chromium checks edit `e2e/chromium-targets.json` (still the batch 21 set). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow (inputs `pull_request`, `reason`).
 
 ## Keep/drop review
 
