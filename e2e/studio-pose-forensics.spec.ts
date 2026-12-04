@@ -450,6 +450,8 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           if(await hand.inputValue()!==equipment)await hand.selectOption(equipment);
         }
         await selector.selectOption(clip);
+        // Pack clips are fetched on demand; wait until this one is showing.
+        await expect(selector).toHaveAttribute("data-loaded",clip,{timeout:60_000});
         await expect(play).toBeEnabled({timeout:60_000});
         if(await play.innerText()==="Pause")await play.click();
         durationSeconds=Number(await time.getAttribute("max"));
@@ -487,6 +489,7 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           if(await hand.inputValue()!==run.equipment)await hand.selectOption(run.equipment);
         }
         await selector.selectOption(run.clip);
+        await expect(selector).toHaveAttribute("data-loaded",run.clip,{timeout:60_000});
         await expect(play).toBeEnabled({timeout:60_000});
         const loop=page.locator("#studio-animation-loop");
         if(await loop.isChecked())await loop.uncheck();

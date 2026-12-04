@@ -629,6 +629,8 @@ animationSelect.addEventListener("change",async()=>{
     // An asynchronous import must not restore a stale user selection.
     if((animationSelect.value||null)!==requested)return;
     viewport.selectAnimation(requested);
+    // Checks wait for this: on-demand clips arrive after the change event.
+    animationSelect.dataset.loaded=requested??"";
   }catch(error){
     console.error("Studio animation unavailable",error);
     viewport.selectAnimation(null);

@@ -130,6 +130,23 @@ Quaternius's CC0 dedications do not confer exclusive Trilok ownership over the u
 - **Distribution:** only the canonical baked motion is embedded in the game
   and Character Studio.
 
+## Mixamo animation packs — game-integrated C6.6
+
+- **Source:** Mixamo (Adobe), https://www.mixamo.com, animation packs
+  "Great Sword", "Pro Sword and Shield" and "Pro Melee Axe"; the pack zips
+  were downloaded and supplied by the Trilok owner.
+- **Source rights:** Mixamo terms of use; no license regrant or exclusive
+  ownership is asserted.
+- **Trilok derivative:** 149 canonical 49-joint clips baked by
+  `scripts/bake-c66-mixamo-packs.mjs` into
+  `assets/animations/library/mixamo-packs/<pack>/`.
+- **Reproducibility:** the pack zips are not kept in the repository or its
+  history (raw Mixamo files may not be redistributed); archive and per-clip
+  SHA-256 are recorded in `assets/animations/sources/mixamo-packs-v1.json`,
+  and output hashes in each pack's `manifest.json`.
+- **Distribution:** only the canonical baked motion is embedded in the game
+  and Character Studio.
+
 ## 2. Runtime dependency — Three.js
 
 | Component | Declared range | License | Source / license evidence |

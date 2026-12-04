@@ -1,60 +1,33 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.5 batch 21: carry hold for held javelin/axe (walk, run); carried bow in Jump take-off, Roll and Slide start (seeked); real-time playback of the bow after a release, roll, slide and jump (turn steps and string side), and the free javelin finishing its flight after the clip ends.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 1: a sample of the greatsword, sword and shield and axe packs (stance, attack, move, block, hit, death), loaded on demand.",
   "clips": [],
   "fullBodyClips": [
-    "human-kevin-style2-walk-forward",
-    "human-kevin-style2-run-forward",
-    "ual2-slide-start"
+    "greatsword-idle-1",
+    "greatsword-slash-1",
+    "greatsword-walk-1",
+    "greatsword-death-1",
+    "sword-shield-attack-1",
+    "sword-shield-block-idle",
+    "sword-shield-run-1",
+    "axe-combo-attack-1",
+    "axe-walk-forward",
+    "axe-react-large-gut"
   ],
-  "fullBodyEquipment": {
-    "human-kevin-style2-walk-forward": "throwing-axe-right",
-    "human-kevin-style2-run-forward": "javelin-left",
-    "default": "bow-left"
-  },
   "morphologies": [
     "default"
   ],
   "screenshotFractions": [
     0,
-    0.25,
     0.5,
-    0.75,
     1
   ],
   "angles": [
     "three-quarter"
   ],
   "transitions": [],
-  "playbackClips": [
-    {
-      "clip": "archer-bow-shot-release",
-      "equipment": "bow-left",
-      "seconds": 3
-    },
-    {
-      "clip": "ual1-roll",
-      "equipment": "bow-left",
-      "seconds": 2.5
-    },
-    {
-      "clip": "ual2-slide-start",
-      "equipment": "bow-left",
-      "seconds": 2.5
-    },
-    {
-      "clip": "ual1-jump-start",
-      "equipment": "bow-left",
-      "seconds": 2
-    },
-    {
-      "clip": "throwing-spear-release",
-      "equipment": "none",
-      "seconds": 5
-    }
-  ],
   "variants": [
     {
-      "name": "b21b",
+      "name": "c66b1",
       "query": ""
     }
   ]
