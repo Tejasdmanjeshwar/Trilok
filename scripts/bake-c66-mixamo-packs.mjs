@@ -110,7 +110,7 @@ const server=await createServer({root,appType:"custom",
   server:{middlewareMode:true},configFile:false,logLevel:"error"});
 try{
   const {createAnatomyPreset}=await server.ssrLoadModule("/packages/character-core/src/presets.ts");
-  const {canonicalRigIdentity,serializeAnimationClip,parseAnimationClip}=
+  const {canonicalRigIdentity,serializeAnimationClip,parseAnimationClip,MAX_ANIMATION_KEYS}=
     await server.ssrLoadModule("/packages/character-core/src/animation.ts");
   const {createRetargetProfile,retargetWorldPose}=
     await server.ssrLoadModule("/packages/character-core/src/retargeting.ts");
@@ -210,9 +210,16 @@ try{
         const distal=new THREE.Quaternion(...quat(byName.get(blend.distal))).multiply(blend.distalRest.clone().invert());
         return {position:sample.position,rotation:proximal.slerp(distal,.5).multiply(blend.proximalRest).normalize().toArray()};
       };
-      const times=[...new Set([0,animation.duration,...animation.tracks.flatMap(t=>[...t.times])
+      const sourceTimes=[...new Set([0,animation.duration,...animation.tracks.flatMap(t=>[...t.times])
         .map(t=>Math.round(t*1e7)/1e7).filter(t=>t>=0&&t<animation.duration)])].sort((a,b)=>a-b);
-      if(times.length<2||times.length>1000)throw Error("Unexpected key count "+times.length+" in "+info.id);
+      if(sourceTimes.length<2||sourceTimes.length>2000)
+        throw Error("Unexpected key count "+sourceTimes.length+" in "+info.id);
+      // The clip contract allows MAX_ANIMATION_KEYS over all 49 tracks
+      // (167 keys a track). Longer clips (the 7-11 s idles) are sampled
+      // evenly at that many keys, about 15 fps for the longest.
+      const budget=Math.floor(MAX_ANIMATION_KEYS/49);
+      const times=sourceTimes.length<=budget?sourceTimes:
+        Array.from({length:budget},(_,i)=>Math.round(animation.duration*i/(budget-1)*1e7)/1e7);
       const mixer=new THREE.AnimationMixer(scene);
       const action=mixer.clipAction(animation);
       action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;action.play();
@@ -275,12 +282,14 @@ try{
       files[info.id+".clip.json"]=encoded;
       const summary={maxWorldOrientationResidualDegrees:worst,
         pelvisMaxDisplacementMeters:pelvisMotion.maxDisplacementMeters};
-      console.log(info.id+" "+times.length+" keys "+JSON.stringify(summary));
+      console.log(info.id+" "+times.length+" keys"+(times===sourceTimes?"":" (resampled from "+
+        sourceTimes.length+")")+" "+JSON.stringify(summary));
       entries.push({id:info.id,productId:info.productId,label:info.label,category:info.category,
         sourceFile:info.sourceFile,sourceSha256:info.sourceSha256,
         sourceRestSha256:restSha256,profileSha256:sha(JSON.stringify(profile)),
         playback:info.behavior==="loop"?"loop":"once",root:"trajectory",events,
         bytes:Buffer.byteLength(encoded),bakeSha256:sha(encoded),keyCount:times.length,
+        sourceKeyCount:sourceTimes.length,
         rootMotion:clip.rootMotion,...summary});
     }
     files["manifest.json"]=JSON.stringify({schemaVersion:1,kind:"c6.6-mixamo-pack",
