@@ -55,17 +55,28 @@ jobs:
           set -euo pipefail
           dir="$RUNNER_TEMP/mixamo-sources"
           mkdir -p "$dir"
+          # The sources branch exists only while a bake is in progress; once
+          # it is deleted, PR runs have nothing to bake and skip.
+          if ! git ls-remote --exit-code -q origin "refs/heads/$SOURCES_REF" >/dev/null; then
+            echo "::notice title=Mixamo pack bake::$SOURCES_REF is gone (sources removed after the bake); nothing to bake"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git fetch -q --depth 1 origin "refs/heads/$SOURCES_REF:refs/remotes/origin/sources"
           git archive refs/remotes/origin/sources | tar -x -C "$dir"
           ls -la "$dir"
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - if: steps.sources.outputs.skip != 'true'
+        uses: pnpm/action-setup@v4
+      - if: steps.sources.outputs.skip != 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/cache@v4
+      - if: steps.sources.outputs.skip != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.sources.outputs.skip != 'true'
+        uses: actions/cache@v4
         with:
           path: |
             apps/web/public/anatomy/makehuman-base.obj
@@ -75,8 +86,10 @@ jobs:
             assets/cache/makehuman-body-v1.json
           key: makehuman-pinned-v1-${{ runner.os }}-${{ hashFiles('assets/makehuman-core.json', 'assets/makehuman-body-v1.json', 'assets/makehuman-facial-v1.json', 'scripts/fetch-makehuman-*.mjs', 'scripts/fetch-pinned-source.mjs') }}
       - name: Fetch and verify pinned MakeHuman target skin
+        if: steps.sources.outputs.skip != 'true'
         run: node scripts/fetch-makehuman-core.mjs
       - name: Bake the Mixamo packs
+        if: steps.sources.outputs.skip != 'true'
         shell: bash
         env:
           PACK: ${{ inputs.pack || '' }}
@@ -86,6 +99,7 @@ jobs:
           if [ -n "$PACK" ]; then args+=(--pack "$PACK"); fi
           node scripts/bake-c66-mixamo-packs.mjs "${args[@]}"
       - name: Publish the baked folder to ci/c66-mixamo-bake (replaced each run)
+        if: steps.sources.outputs.skip != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
