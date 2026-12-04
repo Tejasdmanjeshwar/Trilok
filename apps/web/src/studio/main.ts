@@ -1,5 +1,5 @@
 import {getBuildIdentity} from "../build-info";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,
+import {STUDIO_ANIMATIONS,ensureStudioAnimation,isFullBodyStudioAnimation,
   SHOW_ALL_DIRECTIONAL_CLIPS,studioClipEvents} from "./StudioAnimationLibrary";
 import {renderTimelineMarkers} from "./StudioTimelineMarkers";
 import type {StudioAnimationState} from "./StudioViewport";
@@ -161,6 +161,9 @@ host.innerHTML=String.raw`
             <button type="button" data-chip="spell" aria-pressed="false">Spell</button>
             <button type="button" data-chip="throw" aria-pressed="false">Throw</button>
             <button type="button" data-chip="alt" aria-pressed="false">Alt set</button>
+            <button type="button" data-chip="greatsword" aria-pressed="false">Greatsword</button>
+            <button type="button" data-chip="sword-shield" aria-pressed="false">Sword &amp; shield</button>
+            <button type="button" data-chip="axe" aria-pressed="false">Axe</button>
           </div>
           <label class="studio-field-label" for="studio-animation-select">Animation</label>
           <select id="studio-animation-select" aria-label="Studio animation">
@@ -621,6 +624,8 @@ animationSelect.addEventListener("change",async()=>{
       const {installDirectionalLocomotion}=await import("./StudioDirectionalLocomotion");
       installDirectionalLocomotion();
     }
+    // Pack clips are fetched on first use.
+    await ensureStudioAnimation(requested);
     // An asynchronous import must not restore a stale user selection.
     if((animationSelect.value||null)!==requested)return;
     viewport.selectAnimation(requested);

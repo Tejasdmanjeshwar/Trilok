@@ -79,6 +79,23 @@ function handMarkers(id,kinds,times,frames){
     recover:recover<0?1:at(ts[recover])};
   return kinds.map(kind=>({kind,at:moments[kind]}));
 }
+/** The Mixamo pack FBX files carry a footer a byte longer than three's
+ * FBXLoader expects: it decides where the node list ends by distance to the
+ * end of the file, so it read the footer as a node ("Unknown property type").
+ * Cut the bytes 160 after the top-level null record, where the loader stops;
+ * nothing after that record is read. */
+function trimFbxFooter(bytes){
+  const big=bytes.readUInt32LE(23)>=7500;
+  let o=27;
+  for(;;){
+    if(o+8>bytes.byteLength)throw Error("FBX node list runs past the file");
+    const end=big?Number(bytes.readBigUInt64LE(o)):bytes.readUInt32LE(o);
+    if(end===0)break;
+    if(end<=o)throw Error("FBX node list goes backwards");
+    o=end;
+  }
+  return bytes.subarray(0,Math.min(bytes.byteLength,o+(big?25:13)+160));
+}
 const MARKERS={attack:["windup","strike","recover"],spell:["windup","release","recover"]};
 
 const catalog=JSON.parse(await readFile(resolve(root,
@@ -136,7 +153,8 @@ try{
         throw Error("Mixamo source hash mismatch: "+info.id);
       const version=bytes.readUInt32LE(23);
       if(![7400,7500,7700].includes(version))throw Error("Unexpected source FBX version "+version);
-      const scene=new FBXLoader().parse(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),"");
+      const loadable=trimFbxFooter(bytes);
+      const scene=new FBXLoader().parse(loadable.buffer.slice(loadable.byteOffset,loadable.byteOffset+loadable.byteLength),"");
       if(scene.scale.distanceTo(new THREE.Vector3(1,1,1))>1e-8||scene.quaternion.angleTo(new THREE.Quaternion())>1e-8)
         throw Error("Unexpected FBXLoader scene transform");
       scene.scale.setScalar(.01); // centimetres → C1 metres; already Y-up, +Z forward
