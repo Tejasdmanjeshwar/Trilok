@@ -172,6 +172,9 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("bow.sheathe.right-hand","archer-sheathe-back-01-r","Bow · put on back (right hand)","bow"),
   entry("throw.spear.release","throwing-spear-release","Spear · throw","throw"),
   entry("throw.axe.release","throwing-weapon-release","Axe · throw","throw"),
+  // Baked mirrors (the other hand), with the source throw's markers.
+  entry("throw.spear.release.left","throwing-spear-release-mirrored","Spear · throw · left hand","throw"),
+  entry("throw.axe.release.left","throwing-weapon-release-mirrored","Axe · throw · left hand","throw"),
   entry("spell.cast.one-hand","spellcasting-directional-right-cast","Spell · one-hand cast","spell"),
   // Built at runtime from Sword · light 1's wind-up (StudioFeint); no baked file.
   entry("attack.sword.feint","ual2-sword-regular-a-feint","Sword · feint","attack"),

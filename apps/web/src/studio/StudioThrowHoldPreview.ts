@@ -31,6 +31,10 @@ export function retargetAttachmentGeometryRotation(
   return sourceToTarget.clone().normalize()
     .multiply(sourcePropLocalRotation).normalize();
 }
+/** Sagittal (model X) reflection of a rotation: S R S with S = diag(-1,1,1). */
+export function reflectX(q:THREE.Quaternion):THREE.Quaternion{
+  return new THREE.Quaternion(q.x,-q.y,-q.z,q.w);
+}
 /** Ratio placing Kevin's grip point at the same fraction of this hand. */
 export function throwingGripScale(targetWristToKnuckleMeters:number,
   sourceWristToKnuckleMeters:number):number{
@@ -51,16 +55,17 @@ export function composeWristAttachmentWorldMatrix(
 
 /** Presentation-only prop attached to the EXISTING C1 primary hand socket.
  * Its geometry is authored by Trilok; no Kevin FBX/mesh is copied here.
- * A throwing release, trajectory or gameplay hit is NEVER created in C6.4.
- * Grip fit is provisional until the real source-skinned contact is accepted. */
+ * Throw clips hand it a flight (StudioThrowFlight) from their release marker:
+ * presentation only, never a gameplay hit. */
 export type ThrowHoldKind="spear"|"stone"|"boomerang"|"weapon";
 export class StudioThrowHoldPreview {
   readonly object=new THREE.Group();
   private readonly wrist:THREE.Bone;
   private readonly helperLocal:THREE.Matrix4;
   private readonly modelRoot=new THREE.Group();
+  /** `flight`: once thrown, the weapon's world matrix (null while held). */
   constructor(private readonly model:StudioHumanModel,readonly kind:ThrowHoldKind,
-    readonly hand:"right"|"left"){
+    readonly hand:"right"|"left",private readonly flight?:()=>THREE.Matrix4|null){
     const {spike}=model.human;
     const graph=spike.graph;
     const joint=(role:string)=>{
@@ -134,7 +139,9 @@ export class StudioThrowHoldPreview {
     // Kevin prop meshes are mesh-local; map them into B-handProp with the
     // rotation measured from Kevin's own throw flights (see
     // PROP_MESH_TO_HAND_PROP), then into the target wrist bind frame.
-    const sourcePropLocalRotation=new THREE.Quaternion(...PROP_MESH_TO_HAND_PROP);
+    const sourcePropLocalRotation=new THREE.Quaternion(...PROP_MESH_TO_HAND_PROP[
+      kind==="spear"?"javelin":kind==="stone"?"baseball":
+      kind==="boomerang"?"boomerang":"throwing-axe"]);
     const sourceGeometryRotation=retargetAttachmentGeometryRotation(
       sourceToTarget,sourcePropLocalRotation);
     const helperRotation=new THREE.Quaternion().setFromEuler(
@@ -158,11 +165,19 @@ export class StudioThrowHoldPreview {
     const wrist=wristId&&spike.bones.get(wristId);
     if(!wrist)throw Error("Missing retargeted wrist for source prop helper");
     this.wrist=wrist;
+    // The source helper is Kevin's right hand. The left hand takes its
+    // sagittal reflection (x -> -x; a rotation's axis is axial, so q ->
+    // (x,-y,-z,w)), as Kevin's own _L props are the reflected _R ones. Both
+    // C1 wrists bind world-aligned (targetHandRestWorldQuaternion), so the
+    // wrist-local reflection is the model-space one. The props are symmetric
+    // across their own X plane, so the unmirrored mesh is used.
+    const left=hand==="left";
+    if(left)helperPosition.x=-helperPosition.x;
     this.helperLocal=new THREE.Matrix4().compose(helperPosition,
-      targetHelperRotation,new THREE.Vector3(1,1,1));
-    // Geometry orientation is calibrated once from source FBX basis metadata.
+      left?reflectX(targetHelperRotation):targetHelperRotation,new THREE.Vector3(1,1,1));
+    // Geometry orientation is calibrated once from Kevin's authored scene.
     // It is never flipped based on a live wrist/actor pose.
-    this.modelRoot.quaternion.copy(sourceGeometryRotation);
+    this.modelRoot.quaternion.copy(left?reflectX(sourceGeometryRotation):sourceGeometryRotation);
     this.update();
   }
   /** Actual source-local +Y shaft axis after model-node and basis transforms. */
@@ -171,10 +186,18 @@ export class StudioThrowHoldPreview {
     const axisInProp=new THREE.Vector3(0,1,0).applyQuaternion(this.modelRoot.quaternion);
     return axisInProp.transformDirection(this.object.matrixWorld);
   }
+  /** Prop mesh-local to this object's frame (the source geometry rotation). */
+  geometryRotation():THREE.Quaternion{return this.modelRoot.quaternion.clone();}
+  /** True while the weapon is off the hand on its thrown path. */
+  get thrown():boolean{return !!this.flight?.();}
   update():void{
-    this.model.human.spike.character.root.updateWorldMatrix(true,true);
     this.object.matrixAutoUpdate=false;
-    composeWristAttachmentWorldMatrix(this.wrist.matrixWorld,this.helperLocal,this.object.matrix);
+    const flying=this.flight?.();
+    if(flying)this.object.matrix.copy(flying);
+    else{
+      this.model.human.spike.character.root.updateWorldMatrix(true,true);
+      composeWristAttachmentWorldMatrix(this.wrist.matrixWorld,this.helperLocal,this.object.matrix);
+    }
     this.object.matrixWorldNeedsUpdate=true;
   }
   dispose():void{

@@ -14,21 +14,31 @@ type PropData={id:string;sourceAsset:string;positions:number[];colors:number[]};
 const PROPS:Readonly<Record<ThrowingPropId,PropData>>={javelin,"throwing-axe":throwingAxe,baseball};
 
 /**
- * Rotation from Kevin prop mesh-local axes into B-handProp local axes,
- * measured from Kevin's own throw animations (not from FBX node metadata):
- * - ThrowSpear01_R: after release the javelin flies along B-handProp -Y and
- *   pitches with its trajectory, so mesh +Y (tip) -> B-handProp -Y.
- * - ThrowWeapon01_R: the axe spins end-over-end about B-handProp +Z with a
- *   forward overhand sense, so mesh +X (blade-plane normal) -> +Z and the
- *   leading blade edge mesh +Z -> +X.
- * - ThrowBoomerang01_R: flat spin about B-handProp +Z, consistent with the
- *   same blade-plane normal mapping.
- * This is a 180-degree rotation about (X+Z)/sqrt(2). The FBX model-node
- * +90 degree X rotation is the authoring scene's axis setup, not the
- * attachment, and must not be applied.
+ * Rotation from each Kevin prop's mesh-local axes into B-handProp local axes,
+ * read from Kevin's own authored scene (HumanM_ThrowingAnimationsFREE_2.0
+ * .blend in the pack's Blender files): every prop is bone-parented to
+ * HandProp.R, whose rest frame equals the FBX B-handProp.R frame (checked:
+ * the .blend B-hand.R -> B-handProp.R rest rotation matches the FBX helper's
+ * ZYX Euler to 1e-4). Prop rotation in that frame is diag(1,-1,-1) times the
+ * object's Euler rotation:
+ * - Human_Javelin_R, Human_Baseball.R: Euler (0,0,0) -> 180 deg about X
+ *   (tip, mesh +Y, to B-handProp -Y: the javelin flies along -Y).
+ * - Human_ThrowingAxe_R: Euler XYZ (180, 90, 0) deg -> -90 deg about Y:
+ *   head (+Y) stays +Y, blade-plane normal (+X) -> +Z (the end-over-end spin
+ *   axis in ThrowWeapon01_R), leading blade edge (+Z) -> -X.
+ * The earlier shared mapping (180 deg about (X+Z)/sqrt2, fitted to the
+ * flights alone) had the axe head and edge flipped: a flight fixes the spin
+ * axis, not which end is the head. The boomerang is Trilok's own mesh (the
+ * pack has none) and keeps that flat-spin mapping. Left-hand holds are the
+ * sagittal reflection of the right (Kevin's _L props are exactly that).
  */
-export const PROP_MESH_TO_HAND_PROP=Object.freeze(
-  [Math.SQRT1_2,0,Math.SQRT1_2,0] as const);
+const X180=Object.freeze([1,0,0,0] as const);
+export const PROP_MESH_TO_HAND_PROP=Object.freeze({
+  javelin:X180,
+  baseball:X180,
+  "throwing-axe":Object.freeze([0,-Math.SQRT1_2,0,Math.SQRT1_2] as const),
+  boomerang:Object.freeze([Math.SQRT1_2,0,Math.SQRT1_2,0] as const),
+});
 
 export function createThrowingPropMesh(id:ThrowingPropId):THREE.Mesh{
   const data=PROPS[id];

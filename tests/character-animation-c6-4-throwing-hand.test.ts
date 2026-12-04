@@ -148,14 +148,18 @@ describe("C6.4 source-audited throwing hand assignments",()=>{
     const sourceAxisError=Math.acos(Math.min(1,Math.abs(sourceShaft.dot(sourcePalmWidth))));
     expect(sourceAxisError).toBeLessThan(THREE.MathUtils.degToRad(5));
 
-    // Kevin prop mesh-local axes -> B-handProp, measured from Kevin's own
-    // throw flights: javelin tip flies along -Y; axe spins about +Z with the
-    // blade edge (+Z mesh) leading along +X.
-    const sourcePropLocal=new THREE.Quaternion(...PROP_MESH_TO_HAND_PROP);
+    // Kevin prop mesh-local axes -> B-handProp, from Kevin's authored scene:
+    // the javelin tip (+Y) points along -Y (it flies along -Y); the axe head
+    // stays +Y, its blade-plane normal (+X) is the +Z spin axis and the edge
+    // (+Z) leads along -X.
+    const sourcePropLocal=new THREE.Quaternion(...PROP_MESH_TO_HAND_PROP.javelin);
     const mapped=(v:[number,number,number])=>new THREE.Vector3(...v).applyQuaternion(sourcePropLocal);
     expect(mapped([0,1,0]).distanceTo(new THREE.Vector3(0,-1,0))).toBeLessThan(1e-12);
-    expect(mapped([1,0,0]).distanceTo(new THREE.Vector3(0,0,1))).toBeLessThan(1e-12);
-    expect(mapped([0,0,1]).distanceTo(new THREE.Vector3(1,0,0))).toBeLessThan(1e-12);
+    const axe=(v:[number,number,number])=>new THREE.Vector3(...v)
+      .applyQuaternion(new THREE.Quaternion(...PROP_MESH_TO_HAND_PROP["throwing-axe"]));
+    expect(axe([0,1,0]).distanceTo(new THREE.Vector3(0,1,0))).toBeLessThan(1e-12);
+    expect(axe([1,0,0]).distanceTo(new THREE.Vector3(0,0,1))).toBeLessThan(1e-12);
+    expect(axe([0,0,1]).distanceTo(new THREE.Vector3(-1,0,0))).toBeLessThan(1e-12);
     // The FBX model-node +90 X rotation would send the tip across the palm
     // plane, 90 degrees from Kevin's flight direction.
     const nodeRotation=new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI/2,0,0,"XYZ"));

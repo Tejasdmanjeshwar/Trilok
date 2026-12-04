@@ -21,6 +21,8 @@ import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowC
   studioBowTiltStyle,type BowCantStyle,type BowTiltStyle} from "./StudioLiveBow";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
+import {THROW_FLIGHT,solveThrowLaunchForPoint,throwFlightAt,throwSpinRadians,
+  type ThrowLaunch,type Vec3} from "./StudioThrowFlight";
 import {getThrowingHandAssignment,getThrowingPrimaryHand,
   type ThrowingHandAssignment} from "./StudioThrowingHand";
 import {StudioPropAttachmentPreview,createThrowingSpearDiagnosticProxy} from "./StudioPropAttachmentPreview";
@@ -47,7 +49,7 @@ import {StudioLocomotionPlayback} from "./StudioLocomotionPlayback";
 import {canonicalBodyMask,createAnimationSampler,
   composeCanonicalPoseLayers,
   type CanonicalPoseLayerV1,type SampledJointV1,type AnimationClipV1,
-  type AnimationSampler} from "@trilok/character-core";
+  type AnimationSampler,type AnatomicalGraphV1} from "@trilok/character-core";
 import {availableCombatHoldPresets,loadCombatHoldClip}
   from "./StudioCombatClips";
 import {validatePropAttachmentProfile,type TravelDirection} from "@trilok/character-core";
@@ -58,6 +60,9 @@ import {compensateUpperBodyForBasePelvis} from "./StudioUpperBodyPelvisCompensat
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
 
+export type StudioThrowingItem="javelin-right"|"javelin-left"|"throwing-axe-right"|"throwing-axe-left";
+export const STUDIO_THROWING_ITEMS:readonly StudioThrowingItem[]=
+  ["javelin-right","javelin-left","throwing-axe-right","throwing-axe-left"];
 export interface StudioViewport {
   load():Promise<void>;
   applyMorphology(state:StudioMorphState):Promise<boolean>;
@@ -69,6 +74,12 @@ export interface StudioViewport {
   returnFromFocus():void;
   setPose(pose:StudioPose):void;
   setEquipment(hand:EquipmentChoice):void;
+  /** Held throwing weapon (javelin or throwing axe, either hand); clears the
+   * C5 weapon. Undefined puts it away. */
+  setThrowingItem(item:StudioThrowingItem|undefined):void;
+  /** Floor target (m ahead) the throw clips aim at; null = free throw at
+   * the weapon's preferred angle. */
+  setThrowTarget(meters:number|null):void;
   setShieldStance(stance:ShieldStance):void;
   setArcheryState(state:ArcheryState):void;
   /** Sets the bow stage an authored bow clip needs, stepping down
@@ -496,6 +507,225 @@ export function createStudioViewport(
   function resetLiveSolves():void{weaponClearance?.reset();liveBow?.reset();}
   let throwingProp:StudioThrowHoldPreview|undefined;
   let throwingHandAssignment:ThrowingHandAssignment|undefined;
+  /** Held throwing weapon chosen in Weapon and grip (not a C5 grip: the
+   * weapon rides Kevin's hand helper). Throw clips use their own hand. */
+  let heldThrowing:StudioThrowingItem|undefined;
+  /** Throw clips: the weapon they throw and the hand that throws it. */
+  const THROW_CLIPS:Readonly<Record<string,{kind:ThrowHoldKind;hand:"left"|"right"}>>={
+    "throwing-spear-release":{kind:"spear",hand:"right"},
+    "throwing-weapon-release":{kind:"weapon",hand:"right"},
+    "throwing-spear-release-mirrored":{kind:"spear",hand:"left"},
+    "throwing-weapon-release-mirrored":{kind:"weapon",hand:"left"},
+  };
+  /** Floor target the throws aim at (metres ahead), or null for a free
+   * throw at the weapon's preferred angle and mid-band speed (default). */
+  let throwTargetMeters:number|null=(()=>{
+    const v=Number(new URLSearchParams(location.search).get("throw-target"));
+    return v>=2&&v<=40?v:null;
+  })();
+  /** Kevin mesh-local points the flight aims with: the javelin tip and the
+   * middle of the axe's cutting edge (mesh +Y head, +Z edge). */
+  const JAVELIN_TIP_MESH=new THREE.Vector3(0,1.136,0);
+  const AXE_EDGE_MESH=new THREE.Vector3(0,.224,.175);
+  /** How far the landed weapon sinks into the ground. */
+  const JAVELIN_EMBED_METERS=.25,AXE_EMBED_METERS=.04;
+  /** The javelin leaves the hand where its shaft is nearest its launch
+   * direction, searched this far before and after Kevin's release marker
+   * (the marker is the hand's peak speed, by which time the arm has begun
+   * to follow through and the shaft has pitched down). */
+  const JAVELIN_RELEASE_SEARCH_BEFORE=.15,JAVELIN_RELEASE_SEARCH_AFTER=.05;
+  /** Each second away from the marker costs this many degrees of shaft
+   * error, so the release stays near the hand's fastest moment. */
+  const JAVELIN_RELEASE_DEGREES_PER_SECOND=60;
+  const throwTarget=(()=>{
+    const ring=new THREE.Mesh(new THREE.RingGeometry(.22,.3,40),
+      new THREE.MeshBasicMaterial({color:0xd8492f,side:THREE.DoubleSide,transparent:true,opacity:.85}));
+    ring.rotation.x=-Math.PI/2;ring.visible=false;ring.name="studio-throw-target";
+    return ring;
+  })();
+  scene.add(throwTarget);
+  type BuiltThrow={launch:ThrowLaunch;at:(t:number)=>THREE.Matrix4;
+    /** Javelin: angle between the shaft and the launch direction (deg). */
+    alignErrorDegrees:number};
+  let throwFlight:(BuiltThrow&{clipId:string;releaseSeconds:number;markerSeconds:number})|undefined;
+  let preparingThrow=false;
+  /** The thrown weapon's world matrix `t` seconds after release. The javelin
+   * points along its path from the release on; the axe spins end over end
+   * so its edge leads into the target (or the ground on a free throw). */
+  function buildThrowFlight(prop:StudioThrowHoldPreview,release:THREE.Matrix4,
+    kind:ThrowHoldKind):BuiltThrow|undefined{
+    const p0=new THREE.Vector3(),r0=new THREE.Quaternion(),scale=new THREE.Vector3();
+    release.decompose(p0,r0,scale);
+    const meshToWorld=r0.clone().multiply(prop.geometryRotation());
+    const start:Vec3=[p0.x,p0.y,p0.z];
+    const target:Vec3|undefined=throwTargetMeters===null?undefined:
+      [p0.x,STUDIO_FLOOR_Y,throwTargetMeters];
+    const options={forward:[0,1] as const,groundY:STUDIO_FLOOR_Y};
+    const up=new THREE.Vector3(0,1,0);
+    const dirOf=(v:Vec3)=>new THREE.Vector3(...v).normalize();
+    if(kind==="spear"){
+      const tip0=JAVELIN_TIP_MESH.clone().applyQuaternion(meshToWorld).normalize();
+      const length=JAVELIN_TIP_MESH.length()-JAVELIN_EMBED_METERS;
+      const launch=solveThrowLaunchForPoint(start,target,THROW_FLIGHT.javelin,l=>{
+        const d=dirOf(throwFlightAt(l,l.flightSeconds).velocity).multiplyScalar(length);
+        return [d.x,d.y,d.z];
+      },options);
+      if(!launch)return undefined;
+      const along=(t:number)=>new THREE.Quaternion()
+        .setFromUnitVectors(tip0,dirOf(throwFlightAt(launch,t).velocity)).multiply(r0);
+      return {launch,alignErrorDegrees:THREE.MathUtils.radToDeg(tip0.angleTo(dirOf(launch.velocity))),
+        at:t=>new THREE.Matrix4().compose(new THREE.Vector3(...throwFlightAt(launch,t).position),
+          along(t),scale)};
+    }
+    // Axe: spin about the horizontal axis across the path (top goes forward).
+    const edge0=AXE_EDGE_MESH.clone().applyQuaternion(meshToWorld);
+    const spinFor=(l:ThrowLaunch)=>{
+      const forward=new THREE.Vector3(l.velocity[0],0,l.velocity[2]).normalize();
+      const axis=up.clone().cross(forward).normalize();
+      const landing=dirOf(throwFlightAt(l,l.flightSeconds).velocity);
+      const e=edge0.clone().addScaledVector(axis,-edge0.dot(axis)).normalize();
+      const needed=Math.atan2(axis.dot(e.clone().cross(landing)),e.dot(landing));
+      return {axis,landing,total:throwSpinRadians(needed,l.flightSeconds,
+        THROW_FLIGHT.axe.spinRevPerSecond)};
+    };
+    const launch=solveThrowLaunchForPoint(start,target,THROW_FLIGHT.axe,l=>{
+      const {axis,landing,total}=spinFor(l);
+      const o=edge0.clone().applyAxisAngle(axis,total).addScaledVector(landing,-AXE_EMBED_METERS);
+      return [o.x,o.y,o.z];
+    },options);
+    if(!launch)return undefined;
+    const {axis,total}=spinFor(launch);
+    return {launch,alignErrorDegrees:0,at:t=>{
+      const f=throwFlightAt(launch,t);
+      const s=Math.max(0,Math.min(1,t/launch.flightSeconds));
+      const q=new THREE.Quaternion().setFromAxisAngle(axis,total*s).multiply(r0);
+      return new THREE.Matrix4().compose(new THREE.Vector3(...f.position),q,scale);
+    }};
+  }
+  /** For a throw clip: pose the body at the release once, take the weapon's
+   * frame there and solve its flight. The axe leaves at Kevin's release
+   * marker; the javelin at the nearby frame where its shaft is nearest the
+   * launch direction, so it doesn't turn visibly as it leaves the hand.
+   * Deterministic: seeking, stepping or looping evaluates the flight at
+   * clip time. */
+  function prepareThrowFlight(prop:StudioThrowHoldPreview,clipId:string,kind:ThrowHoldKind):void{
+    throwFlight=undefined;throwTarget.visible=false;
+    const state=animation?.state;
+    const release=studioClipEvents(clipId).find(e=>e.kind==="release");
+    if(!animation||!state||!release)return;
+    const markerSeconds=release.at*state.durationSeconds;
+    const candidates=kind==="spear"?Array.from({length:Math.round(
+      (JAVELIN_RELEASE_SEARCH_BEFORE+JAVELIN_RELEASE_SEARCH_AFTER)*60)+1},(_,i)=>
+      markerSeconds-JAVELIN_RELEASE_SEARCH_BEFORE+i/60)
+      .filter(t=>t>=0&&t<=state.durationSeconds):[markerSeconds];
+    const now=state.timeSeconds;
+    let best:(BuiltThrow&{releaseSeconds:number;score:number})|undefined;
+    preparingThrow=true;
+    try{
+      for(const t of candidates){
+        animation.seek(t);
+        prop.update();
+        const built=buildThrowFlight(prop,prop.object.matrix.clone(),kind);
+        const score=built&&built.alignErrorDegrees+
+          JAVELIN_RELEASE_DEGREES_PER_SECOND*Math.abs(t-markerSeconds);
+        if(built&&score!==undefined&&(!best||score<best.score))
+          best={...built,releaseSeconds:t,score};
+      }
+    }finally{
+      animation.seek(now);
+      preparingThrow=false;
+    }
+    if(!best){console.warn("Throw target out of range",throwTargetMeters);return;}
+    throwFlight={launch:best.launch,at:best.at,alignErrorDegrees:best.alignErrorDegrees,
+      releaseSeconds:best.releaseSeconds,clipId,markerSeconds};
+    if(throwTargetMeters!==null){
+      throwTarget.position.set(best.launch.target[0],STUDIO_FLOOR_Y+.003,best.launch.target[2]);
+      throwTarget.visible=true;
+    }
+    prop.update();
+  }
+  /** Flight override for the held weapon: from the release on, the weapon
+   * is on its path (landed at the end); before it, in the hand. */
+  function throwFlightMatrix():THREE.Matrix4|null{
+    if(preparingThrow||!throwFlight||animationId!==throwFlight.clipId)return null;
+    const state=animation?.state;
+    if(!state)return null;
+    const t=state.timeSeconds;
+    // A flight longer than the rest of the clip carries on in real time
+    // once playback reaches the end; a clip seeked to its end shows the
+    // weapon landed.
+    const ended=!state.loop&&t>=state.durationSeconds-1e-6;
+    if(!ended)throwTail=undefined;
+    else if(!throwTail&&throwWasPlaying)throwTail={startMs:performance.now()};
+    throwWasPlaying=state.playing;
+    if(t<throwFlight.releaseSeconds)return null;
+    const flown=t-throwFlight.releaseSeconds;
+    return throwFlight.at(!ended?flown:throwTail?
+      flown+(performance.now()-throwTail.startMs)/1000*state.speed:throwFlight.launch.flightSeconds);
+  }
+  let throwTail:{startMs:number}|undefined;
+  let throwWasPlaying=false;
+  /** Carry hold for a held throwing weapon outside the throwing clips.
+   * Javelin: the holding arm takes its ready-to-throw stance (shaft over the
+   * shoulder, tip forward, as in a javelin approach run); following a
+   * swinging hand it swept through the legs. Axe: the fingers close as in
+   * its stance and the arm is held a little away from the body so the head
+   * clears the thigh. */
+  const CARRY_ABDUCTION_RADIANS=THREE.MathUtils.degToRad(12);
+  let carryFingers:{hold:string;graph:AnatomicalGraphV1;ids:readonly string[];
+    pose:readonly SampledJointV1[]}|undefined;
+  function withThrowingCarry(samples:readonly SampledJointV1[]):readonly SampledJointV1[]{
+    if(!heldThrowing||!active||(animationId&&fullBodyAnimation&&THROW_CLIPS[animationId])||
+      isAuthoredThrowingClip())return samples;
+    const graph=active.human.spike.graph;
+    const hand=heldThrowing.endsWith("left")?"left":"right";
+    const hold=(heldThrowing.startsWith("javelin")?"throwing-spear-hold":"throwing-weapon-hold")+
+      (hand==="left"?"-mirrored":"");
+    const javelin=heldThrowing.startsWith("javelin");
+    if(carryFingers?.hold!==hold||carryFingers.graph!==graph){
+      const ids=javelin?canonicalBodyMask(graph,hand==="left"?"left-arm":"right-arm"):
+        gripFingerJoints(graph,[hand]);
+      const wanted=new Set(ids);
+      carryFingers={hold,graph,ids,pose:createAnimationSampler(loadCombatHoldClip(hold,graph),graph)
+        .sample(0).filter(j=>wanted.has(j.jointId))};
+    }
+    const gripped=withHeldGrip(graph,samples,carryFingers.pose,carryFingers.ids);
+    const shoulder=graph.joints.find(j=>j.role==="shoulder_"+hand)?.id;
+    if(javelin||!shoulder)return gripped;
+    // The character faces +Z with its left at +X: about +Z a hanging arm
+    // swings toward its left, so the right arm turns the other way.
+    const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),
+      hand==="right"?-CARRY_ABDUCTION_RADIANS:CARRY_ABDUCTION_RADIANS);
+    return composeCanonicalPoseLayers(graph,gripped,[{mode:"additive",weight:1,joints:[shoulder],
+      pose:[{jointId:shoulder,rotation:[q.x,q.y,q.z,q.w]}],priority:110}]);
+  }
+  /** What the free hand holds: a throw clip's weapon, an authored throwing
+   * stance's prop, or the chosen held throwing weapon. */
+  function throwingHeld():{kind:ThrowHoldKind;hand:"left"|"right";clip?:string}|undefined{
+    const clip=animationId&&fullBodyAnimation?THROW_CLIPS[animationId]:undefined;
+    if(clip)return {...clip,clip:animationId!};
+    if(upperMode==="authored"&&privateUpperClipId){
+      const props:Readonly<Record<string,ThrowHoldKind>>={
+        "throwing-spear-hold":"spear",
+        "throwing-ball-hold":"stone",
+        "throwing-boomerang-hold":"boomerang",
+        "throwing-weapon-hold":"weapon",
+        "throwing-spear-hold-mirrored":"spear",
+        "throwing-ball-hold-mirrored":"stone",
+        "throwing-boomerang-hold-mirrored":"boomerang",
+        "throwing-weapon-hold-mirrored":"weapon",
+      };
+      const kind=props[privateUpperClipId];
+      if(kind){
+        const hand=throwingHandAssignment&&getThrowingPrimaryHand(throwingHandAssignment);
+        if(!hand)throw new Error("Throwing prop clip has no validated primary hand assignment.");
+        return {kind,hand};
+      }
+    }
+    if(heldThrowing)return {kind:heldThrowing.startsWith("javelin")?"spear":"weapon",
+      hand:heldThrowing.endsWith("left")?"left":"right"};
+    return undefined;
+  }
   let combatFallbackLastFrame=false;
   let combatFallbackFrames=0;
   const reportGripFailure=(error?:unknown,
@@ -606,7 +836,8 @@ export function createStudioViewport(
     }
     animationId=id;
     applyUpperBodyLayers();
-    if(upperMode==="authored"&&equipment==="none")refreshSword();
+    if(equipment==="none"&&(upperMode==="authored"||heldThrowing||
+      THROW_CLIPS[id]||throwingProp))refreshSword();
     updateMarkers();emitAnimation();
   }
   /** Kevin-authored throwing clips own every sampled upper-body joint.
@@ -632,8 +863,8 @@ export function createStudioViewport(
       applyTrajectoryOffset();
       const graph=active.human.spike.graph,frames=posePreview.animationFrames;
       const restOf=(id:string)=>frames.get(id)?.rest;
-      const spread=fullBodyBendShare?shareNeckBend(graph,restOf,
-        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples;
+      const spread=withThrowingCarry(fullBodyBendShare?shareNeckBend(graph,restOf,
+        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples);
       posePreview.applyAnimationSamples(sword||shield||throwingProp?
         withHeldGrip(graph,spread,capturedUpper,
           [...fullBodyGripFingers,...strappedShieldWristLock()]):spread);
@@ -657,7 +888,7 @@ export function createStudioViewport(
     // stationary base Kevin owns the whole body, pelvis included. Over
     // locomotion the gait keeps its pelvis (it parents the legs and travel
     // direction) and Kevin's pelvis turn/tilt is folded into the lower spine.
-    const poseSamples=!(upperMode==="authored"&&privateUpperSampler)?samples:
+    const poseSamples=!(upperMode==="authored"&&privateUpperSampler)?withThrowingCarry(samples):
       isStationaryAuthoredHold()
         ?withStudioVisualRootPose(active.human.spike.graph,samples,
           privateUpperVisualRootPose)
@@ -696,6 +927,8 @@ export function createStudioViewport(
       throwingProp?.update();
       return;
     }
+    // A held throwing weapon rides the wrist whatever plays underneath.
+    throwingProp?.update();
     if(upperMode!=="authored"||!privateUpperSampler||
       equipment==="none"||capturedUpper.length===0)return;
     let fallback=false;
@@ -991,30 +1224,20 @@ export function createStudioViewport(
   function refreshSword():void{
     clearSword();
     if(equipment==="none"){
-      if(upperMode==="authored"&&privateUpperClipId&&active){
-        const props:Readonly<Record<string,ThrowHoldKind>>={
-          "throwing-spear-hold":"spear",
-          "throwing-ball-hold":"stone",
-          "throwing-boomerang-hold":"boomerang",
-          "throwing-weapon-hold":"weapon",
-          "throwing-spear-hold-mirrored":"spear",
-          "throwing-ball-hold-mirrored":"stone",
-          "throwing-boomerang-hold-mirrored":"boomerang",
-          "throwing-weapon-hold-mirrored":"weapon",
-        };
-        const kind=props[privateUpperClipId];
-        if(kind){
-          try{
-            const hand=throwingHandAssignment&&getThrowingPrimaryHand(throwingHandAssignment);
-            if(!hand)throw new Error("Throwing prop clip has no validated primary hand assignment.");
-            const next=new StudioThrowHoldPreview(active,kind,hand);
+      throwFlight=undefined;throwTarget.visible=false;
+      if(active){
+        try{
+          const held=throwingHeld();
+          if(held){
+            const next=new StudioThrowHoldPreview(active,held.kind,held.hand,throwFlightMatrix);
             scene.add(next.object);
             throwingProp=next;
-          }catch(error){
-            reportGripFailure(error);
-            onEditError("The held object could not be fitted to this hand.");
-            return;
+            if(held.clip)prepareThrowFlight(next,held.clip,held.kind);
           }
+        }catch(error){
+          reportGripFailure(error);
+          onEditError("The held object could not be fitted to this hand.");
+          return;
         }
       }
       onGripFailure?.(undefined);
@@ -1076,7 +1299,21 @@ export function createStudioViewport(
       onEditError("The selected weapon cannot be held comfortably in this pose.");
     }
   }
+  function setThrowingItem(item:StudioThrowingItem|undefined):void{
+    if(item!==undefined&&!STUDIO_THROWING_ITEMS.includes(item))
+      throw new Error("Unknown throwing item");
+    if(equipment!=="none"){heldThrowing=item;setEquipment("none");return;}
+    heldThrowing=item;
+    refreshSword();updateMarkers();emitAnimation();
+  }
+  function setThrowTarget(meters:number|null):void{
+    if(meters!==null&&!(meters>=2&&meters<=40))throw new Error("Throw target must be 2-40 m");
+    throwTargetMeters=meters;
+    if(throwFlight&&throwingProp)refreshSword();
+  }
   function setEquipment(hand:EquipmentChoice):void{
+    // A C5 weapon replaces any held throwing weapon.
+    if(hand!=="none")heldThrowing=undefined;
     // An archery position frame belongs to the bow: re-pick it for the new
     // bow hand, or leave it when the bow is put away.
     const wasFrame=archeryFrame;
@@ -1275,7 +1512,16 @@ export function createStudioViewport(
         // A bow reports its own solve (limbs, string, floor).
         weaponClearance:sword instanceof StudioBowPreview&&liveBow?{...liveBow.stats,capsules:[]}:
           weaponClearance?{...weaponClearance.stats,capsules:weaponClearance.capsuleSummary}:null,
-        liveBow:liveBow?.last??null},
+        liveBow:liveBow?.last??null,
+        liveBowTurn:liveBow?{...liveBow.turnState}:null,
+        animationSeconds:animation?.state.timeSeconds??null,
+        throwFlight:throwFlight?{clip:throwFlight.clipId,
+          releaseSeconds:throwFlight.releaseSeconds,markerSeconds:throwFlight.markerSeconds,
+          speed:throwFlight.launch.speed,
+          angleDegrees:THREE.MathUtils.radToDeg(throwFlight.launch.angle),
+          flightSeconds:throwFlight.launch.flightSeconds,
+          landing:throwFlight.launch.target,
+          alignErrorDegrees:throwFlight.alignErrorDegrees}:null},
     }));
   };
   window.addEventListener("trilok:studio:request-metrics",requestMetrics);
@@ -1364,6 +1610,7 @@ export function createStudioViewport(
       throwingHandAssignment:throwingHandAssignment??null,
       throwingProp:throwingProp?{
         hand:throwingProp.hand,
+        thrown:throwingProp.thrown,
         attachmentOffsetMeters:0,
         originWorldMeters:origin?.toArray()??null,
         localLongitudinalAxisWorld:propAxis?.toArray()??null,
@@ -2001,6 +2248,6 @@ export function createStudioViewport(
   }
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
-    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setUpperBodyMode,setPrivateUpperClip,
+    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setThrowingItem,setThrowTarget,setUpperBodyMode,setPrivateUpperClip,
     setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setBowTiltStyle,setExpression,setInspection,resetView,dispose};
 }

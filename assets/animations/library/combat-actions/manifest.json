@@ -1350,6 +1350,58 @@
             }
           ]
         }
+      ],
+      "mirroredEntries": [
+        {
+          "id": "throwing-spear-release-mirrored",
+          "mirrorOf": "throwing-spear-release",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 601467,
+          "bakeSha256": "3a01fd42ef45fcc318aafb56d8bee36bad0eef3b710fc5ba5898c36fb6711fe8",
+          "keyCount": 128,
+          "rootMotion": "locked",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [
+            {
+              "kind": "windup",
+              "at": 0
+            },
+            {
+              "kind": "release",
+              "at": 0.458
+            },
+            {
+              "kind": "recover",
+              "at": 0.521
+            }
+          ]
+        },
+        {
+          "id": "throwing-weapon-release-mirrored",
+          "mirrorOf": "throwing-weapon-release",
+          "method": "model-space-sagittal-reflection",
+          "bytes": 411061,
+          "bakeSha256": "4035580c9590846856b83ca9af730e0929bcd69d0624f0536b8e3024428bdf4b",
+          "keyCount": 87,
+          "rootMotion": "locked",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [
+            {
+              "kind": "windup",
+              "at": 0
+            },
+            {
+              "kind": "release",
+              "at": 0.394
+            },
+            {
+              "kind": "recover",
+              "at": 0.489
+            }
+          ]
+        }
       ]
     }
   ]

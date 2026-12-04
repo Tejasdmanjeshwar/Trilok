@@ -7,7 +7,7 @@ import {availableCombatHoldPresets,preferredCombatHoldPreset,COMBAT_ARCHERY_STAT
 import {availableStudioModules} from "./StudioAppearance";
 import "./studio.css";
 import {installPoseWorkspace} from "./StudioPoseWorkspace";
-import {createStudioViewport} from "./StudioViewport";
+import {createStudioViewport,STUDIO_THROWING_ITEMS,type StudioThrowingItem} from "./StudioViewport";
 import {serializeStudioGripFailure,type StudioGripFailureReport} from "./StudioGripDiagnostics";
 import {primaryHand,type EquipmentChoice} from "./StudioTwoHandGrip";
 import {isBowEquipment,ARCHERY_STATES,type ArcheryState} from "./StudioArchery";
@@ -266,7 +266,24 @@ host.innerHTML=String.raw`
               <option value="sword-shield-right">Sword right · shield left</option>
               <option value="sword-shield-left">Sword left · shield right</option>
             </optgroup>
+            <optgroup label="Throwing weapon">
+              <option value="javelin-right">Javelin · right hand</option>
+              <option value="javelin-left">Javelin · left hand</option>
+              <option value="throwing-axe-right">Throwing axe · right hand</option>
+              <option value="throwing-axe-left">Throwing axe · left hand</option>
+            </optgroup>
           </select>
+          <label class="studio-field-label" for="studio-throw-mode">Throws</label>
+          <select id="studio-throw-mode" aria-label="How the throws fly">
+            <option value="free">Free · usual angle and speed</option>
+            <option value="target">At a target</option>
+          </select>
+          <div id="studio-throw-target-row" hidden>
+            <label class="studio-field-label" for="studio-throw-target">Target distance</label>
+            <input id="studio-throw-target" type="range" min="3" max="40" step="1" value="10"
+              aria-label="Distance of the target the throws aim at, in metres" />
+            <output id="studio-throw-target-value">10 m</output>
+          </div>
           <div id="studio-archery-pose" hidden>
             <label class="studio-field-label" for="studio-bow-profile">Bow shape</label>
             <select id="studio-bow-profile" aria-label="Bow shape">
@@ -660,6 +677,15 @@ shieldStance.addEventListener("change",()=>{
 });
 swordFocus.disabled=true;
 swordSelect.addEventListener("change",()=>{
+  // Held throwing weapons ride the hand as the throw clips hold them; they
+  // are not a C5 grip, so none of the weapon panels apply.
+  if(STUDIO_THROWING_ITEMS.includes(swordSelect.value as StudioThrowingItem)){
+    viewport.setThrowingItem(swordSelect.value as StudioThrowingItem);
+    swordFocus.disabled=true;
+    shieldPose.hidden=true;shieldFocus.hidden=true;archeryPose.hidden=true;
+    return;
+  }
+  if(swordSelect.value==="none")viewport.setThrowingItem(undefined);
   const hand=swordSelect.value as EquipmentChoice;
   if(!["none","left","right","longsword-left","longsword-right",
     "staff-left","staff-right","sword-shield-left","sword-shield-right",
@@ -683,6 +709,25 @@ swordSelect.addEventListener("change",()=>{
     }
   }
 });
+const throwMode=element<HTMLSelectElement>("#studio-throw-mode");
+const throwTargetRow=element<HTMLDivElement>("#studio-throw-target-row");
+const throwTarget=element<HTMLInputElement>("#studio-throw-target");
+const throwTargetValue=element<HTMLOutputElement>("#studio-throw-target-value");
+const throwTargetQuery=Number(new URLSearchParams(location.search).get("throw-target"));
+if(throwTargetQuery>=3&&throwTargetQuery<=40){
+  throwMode.value="target";throwTarget.value=String(throwTargetQuery);
+}
+const showThrowTarget=():void=>{
+  throwTargetRow.hidden=throwMode.value!=="target";
+  throwTargetValue.value=throwTarget.value+" m";
+};
+showThrowTarget();
+const applyThrowTarget=():void=>{
+  showThrowTarget();
+  viewport.setThrowTarget(throwMode.value==="target"?Number(throwTarget.value):null);
+};
+throwMode.addEventListener("change",applyThrowTarget);
+throwTarget.addEventListener("input",applyThrowTarget);
 shieldFocus.addEventListener("click",()=>{
   const mode=swordSelect.value as EquipmentChoice;
   if(!isSwordShieldEquipment(mode))return;

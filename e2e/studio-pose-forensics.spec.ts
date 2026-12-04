@@ -48,7 +48,9 @@ const fullGroups=process.env.POSE_FORENSICS_THROWING_ONLY==="1"?{
     "throwing-weapon-hold","throwing-boomerang-hold","throwing-ball-hold"],
 } as const;
 type Morph="default"|"short"|"tall"|"muscular";
-type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder";
+/** "side-wide": the side view pulled back to the camera limit, for thrown
+ * weapons on their way to a near target (use the throw-target query). */
+type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide";
 /** Focus close-ups use the Studio's own body-area focus (View → Body area). */
 const FOCUS_ANGLES:ReadonlySet<string>=new Set(["left-shoulder","right-shoulder"]);
 /** Optional targeted quick check (e2e/chromium-targets.json). It narrows the
@@ -69,11 +71,19 @@ type Targets={clips:string[];morphologies:Morph[];screenshotFractions:number[];
   /** Optional archery positions (Prop · held item): each {state, draw?} is
    * picked in the Pose tab with the bow in the left hand and rendered at
    * every angle; "draw" (0-100) sets Draw amount for Partial draw. */
-  archeryPositions?:Array<{state:string;draw?:number}>};
+  archeryPositions?:Array<{state:string;draw?:number}>;
+  /** Optional real-time playback checks (not seeks): each clip plays once
+   * (loop off) with its "Weapon and grip" value while the Studio metrics are
+   * read every animation frame. Records the carried bow's turn (share, string
+   * roll, penetration) and the thrown weapon. Turning faster than 6 shares
+   * a second, or rolling the string side faster than 7 rad/s (a pop rather
+   * than an ease), is an issue. */
+  playbackClips?:Array<{clip:string;equipment?:string;seconds:number}>};
 const targets:Targets|undefined=process.env.POSE_FORENSICS_TARGETS?
   JSON.parse(readFileSync(process.env.POSE_FORENSICS_TARGETS,"utf8")) as Targets:undefined;
 if(targets&&(!Array.isArray(targets.clips)||!targets.morphologies?.length||!targets.angles?.length||
-  !(targets.clips.length||targets.fullBodyClips?.length||targets.archeryPositions?.length)||
+  !(targets.clips.length||targets.fullBodyClips?.length||targets.archeryPositions?.length||
+    targets.playbackClips?.length)||
   !Array.isArray(targets.screenshotFractions)||!Array.isArray(targets.transitions)))
   throw new Error("chromium-targets.json needs clips or fullBodyClips, morphologies, angles, screenshotFractions and transitions");
 const groups:Readonly<Record<string,readonly string[]>>=
@@ -115,7 +125,15 @@ async function view(page:Page,angle:Angle):Promise<void>{
     // the focus first so preset angles show the whole body.
     const leave=page.locator("#studio-return-focus");
     if(await leave.isEnabled())await leave.click();
-    await page.locator('[data-view="'+angle+'"]').click();
+    await page.locator('[data-view="'+(angle==="side-wide"?"side":angle)+'"]').click();
+    if(angle==="side-wide"){
+      const canvas=page.locator("canvas").first();
+      const bounds=await canvas.boundingBox();
+      if(!bounds)throw new Error("Studio WebGL canvas is not visible for the wide view");
+      await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+      await page.mouse.wheel(0,6000);
+      await page.waitForTimeout(400);
+    }
   }
   await page.locator('[data-section="pose"]').click();
 }
@@ -409,19 +427,21 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     const time=page.locator("#studio-animation-time");
     const allFailures:string[]=[];
     /** Blade clearance on the shown (seeked) frame; null without a sword. */
-    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown}|null>(resolve=>{
+    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown;throwFlight:unknown}|null>(resolve=>{
       window.addEventListener("trilok:studio:metrics",event=>{
         const detail=(event as CustomEvent<{weaponClearance:null|
-          {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number};liveBow:unknown}>).detail;
+          {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number};liveBow:unknown;
+          throwFlight:unknown}>).detail;
         const stats=detail.weaponClearance;
-        resolve(stats||detail.liveBow?{before:stats?.lastPenetrationBeforeMeters??0,
-          after:stats?.lastPenetrationAfterMeters??0,bow:detail.liveBow??null}:null);
+        resolve(stats||detail.liveBow||detail.throwFlight?{before:stats?.lastPenetrationBeforeMeters??0,
+          after:stats?.lastPenetrationAfterMeters??0,bow:detail.liveBow??null,
+          throwFlight:detail.throwFlight??null}:null);
       },{once:true});
       window.dispatchEvent(new CustomEvent("trilok:studio:request-metrics"));
     }));
     for(const clip of fullBodyClips){
       const issues:string[]=[];
-      const clearance:{fraction:number;beforeMeters:number;afterMeters:number;bow:unknown}[]=[];
+      const clearance:{fraction:number;beforeMeters:number;afterMeters:number;bow:unknown;throwFlight:unknown}[]=[];
       let durationSeconds=0;
       try{
         const equipment=equipmentFor(clip);
@@ -441,7 +461,8 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           },durationSeconds*fraction);
           await page.waitForTimeout(800);
           const blade=await clearanceNow();
-          if(blade)clearance.push({fraction,beforeMeters:blade.before,afterMeters:blade.after,bow:blade.bow});
+          if(blade)clearance.push({fraction,beforeMeters:blade.before,afterMeters:blade.after,
+            bow:blade.bow,throwFlight:blade.throwFlight});
           for(const angle of angles){
             await view(page,angle);
             await screenshot(page,join(output,tag+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);
@@ -455,6 +476,61 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           query:variant.query,durationSeconds,samples:[],clearance,issues,browserErrors,consoleErrors});
       }
       allFailures.push(...issues.map(issue=>clip+": "+issue));
+    }
+    for(const run of targets?.playbackClips??[]){
+      const issues:string[]=[];
+      let frames:{ms:number;t:number|null;turn:{share:number;flipDegrees:number;penetrationMeters:number}|null;
+        thrown:unknown}[]=[];
+      try{
+        if(run.equipment){
+          const hand=page.locator("#studio-sword-hand");
+          if(await hand.inputValue()!==run.equipment)await hand.selectOption(run.equipment);
+        }
+        await selector.selectOption(run.clip);
+        await expect(play).toBeEnabled({timeout:60_000});
+        const loop=page.locator("#studio-animation-loop");
+        if(await loop.isChecked())await loop.uncheck();
+        if(await play.innerText()==="Pause")await play.click();
+        await page.locator("#studio-animation-reset").click().catch(()=>undefined);
+        await play.click();
+        frames=await page.evaluate(async seconds=>{
+          const out:{ms:number;t:number|null;turn:{share:number;flipDegrees:number;penetrationMeters:number}|null;
+            thrown:unknown}[]=[];
+          const listen=(event:Event)=>{
+            const d=(event as CustomEvent<{animationSeconds:number|null;
+              liveBowTurn:{share:number;flipDegrees:number;penetrationMeters:number}|null;
+              throwFlight:unknown}>).detail;
+            out.push({ms:performance.now(),t:d.animationSeconds,turn:d.liveBowTurn,thrown:d.throwFlight});
+          };
+          window.addEventListener("trilok:studio:metrics",listen);
+          const start=performance.now();
+          while(performance.now()-start<seconds*1000){
+            await new Promise(r=>requestAnimationFrame(r));
+            window.dispatchEvent(new CustomEvent("trilok:studio:request-metrics"));
+          }
+          window.removeEventListener("trilok:studio:metrics",listen);
+          return out;
+        },run.seconds);
+        for(let i=1;i<frames.length;i++){
+          const a=frames[i-1]!.turn,b=frames[i]!.turn;
+          if(!a||!b)continue;
+          const dt=Math.max(1e-3,Math.min(.1,(frames[i]!.ms-frames[i-1]!.ms)/1000));
+          if(Math.abs(b.share-a.share)>6*dt+.02)issues.push("turn share jumped "+a.share.toFixed(2)+
+            " -> "+b.share.toFixed(2)+" in "+(dt*1000).toFixed(0)+" ms at t="+frames[i]!.t);
+          const roll=Math.abs(((b.flipDegrees-a.flipDegrees+540)%360)-180)*Math.PI/180;
+          if(roll>7*dt+.05)issues.push("string side rolled "+a.flipDegrees+" -> "+b.flipDegrees+
+            " in "+(dt*1000).toFixed(0)+" ms at t="+frames[i]!.t);
+        }
+        await view(page,"three-quarter");
+        await screenshot(page,join(output,tag+"--playback--"+run.clip+"--end--three-quarter.jpg"),issues);
+      }catch(error){
+        issues.push("playback failed: "+String(error));
+      }finally{
+        persist(tag+"--playback--"+run.clip+"--metrics",{testedSha:testedSha,morphology:morph,
+          group:"playback",clip:run.clip,equipment:run.equipment??"none",
+          query:variant.query,samples:[],frames,issues,browserErrors});
+      }
+      allFailures.push(...issues.map(issue=>"playback "+run.clip+": "+issue));
     }
     persist(tag+"--full-body--summary",{testedSha:testedSha,morphology:morph,
       group:"full-body",clips:fullBodyClips,failures:allFailures,browserErrors});

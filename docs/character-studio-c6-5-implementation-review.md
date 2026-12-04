@@ -357,9 +357,48 @@ Owner request: the Archery position menu (Prop · held item) should show the cli
 - **Mixamo source FBX removed** from the repository (owner): only the baked clip and the source hash are kept; `assets/animations/sources/mixamo/*.fbx` is ignored and the archery bake is manual. The file stays in git history (removing it there needs a history rewrite).
 - **Later:** the female combat clips (attacks, bow, spells, throws), unused male extras (death, damage, ball and boomerang throws, hip sheathe), variant pools per state for game characters (C6.6).
 
+## Batch 20 — Throwing axe grip, held throwing weapons, throws that fly to a target (2026-12-04)
+
+**Axe grip (owner: the axe sat wrong in the hand).** Cause: every prop used one mesh-to-hand rotation fitted to Kevin's throw flights, and a flight fixes only the spin axis, not which end is the head. Kevin's own scene (the pack's `HumanM_ThrowingAnimationsFREE_2.0.blend`, read with a small parser; Blender isn't needed) has each prop bone-parented to HandProp.R, whose rest frame equals the FBX B-handProp.R frame (B-hand.R → B-handProp.R matches the FBX helper's Euler to 1e-4). With its own rotation per prop:
+- **Javelin and ball:** tip along B-handProp −Y, as before (only the roll about the shaft changes).
+- **Axe:** the head now points the other way (up out of the thumb side, not out of the little-finger side). The blade edge is flipped to match. The spin axis is unchanged.
+- **Left hand:** the reflection of the right, as Kevin's `_L` props are. Before, the left-hand stances reused the right-hand helper unreflected.
+
+**Held throwing weapons.** "Weapon and grip" gains Javelin and Throwing axe, each for the right or left hand. The weapon rides Kevin's hand helper in any clip, with no C5 grip solve. Spear · throw and Axe · throw (and the new left-hand copies) show their own weapon in their own hand.
+
+**Left-hand throws.** Spear · throw · left hand and Axe · throw · left hand are baked mirrors of the throws (Kevin baker, C6.5 stage), with the source markers. They are listed in the manifest's `mirroredEntries`.
+
+**Flight** (`StudioThrowFlight.ts`, engine-neutral maths so the game and a later engine port use the same launch). Rule (owner, batch 20b): each weapon has a believable speed band and a preferred release angle.
+- **Bands and angles:** javelin 15–30 m/s at 35°; axe 9–18 m/s at 30°.
+- **At a target:** use the preferred angle when the speed it needs is inside the band. Closer targets use the minimum speed on a flatter arc (short throws are flat). Farther targets raise the angle toward the longest reach at up to the maximum speed; past that the target is out of range and the weapon stays in the hand. Every reachable target has a low and a high arc at a given speed; the high arc (for lobbing over cover) is an option.
+- **Free throw (Studio default, "Throws: Free"):** preferred angle at the middle of the band, landing wherever that goes (javelin about 51 m, axe about 19 m). "At a target" (3–40 m, red ring) aims at a floor point.
+- **Javelin:** points along its path from the release on (batch 20 eased it over 0.12 s, so it flew sideways at first). It leaves the hand at the frame, within 0.15 s before to 0.05 s after Kevin's marker, where its shaft is nearest the launch direction (60° of shaft error per second from the marker as a tie-break). Kevin's marker is the hand's peak speed, by which time the shaft has pitched down. The tip ends the arc and sinks 25 cm.
+- **Axe:** leaves at the marker and spins end over end at about 2.5 turns a second, timed so the cutting edge leads into the landing (whole turns plus the turn that brings the edge round).
+- **Timing:** the release frame is found once by posing the clip. The flight is a function of clip time, so seeking, stepping and looping show the right frame, and the weapon is back in the hand before the release. The Studio metrics report the release time, marker, speed, angle, flight time, landing and shaft error.
+- **Limit:** a free javelin is still in the air when the clip ends (2.8 s flight, 1.3 s of clip left), and it stops there.
+- **Scope:** Studio presentation only; no hits.
+
+**Chromium check (20b):** the four throws at 44/47/50/60/80 %, `side-wide` and three-quarter, free and with an 8 m target.
+
+**C6.6 (added to the C6 plan):** an aim layer (spine, head and arms toward a target over the clips; IK only to keep hands on weapons and strings) and visible arrows and thrown weapons that follow the combat code's own projectile path from the release marker.
+
+## Batch 21 — Carry hold, flights that finish, carried bow without pops (2026-12-04)
+
+Owner: the last C6.5 fixes; more content (female combat clips, unused male extras, Mixamo locomotion) and the remaining bow polish move to C6.6.
+
+- **Carry hold** (a held javelin or axe outside the throwing clips). Batch 20 left the weapon in the clip's open hand, so it swept through the thigh and legs. Now:
+  - **Javelin:** the holding arm takes the javelin's ready-to-throw stance: shaft over the shoulder, tip forward, as in a javelin approach run.
+  - **Axe:** the fingers close as in the axe stance, and the arm is held 12° away from the body so the head clears the thigh.
+- **Flights that finish:** a flight longer than the rest of the clip (a free javelin: 2.7 s against 1.3 s) carries on in real time once playback reaches the end, then lands. A clip seeked to its end shows the weapon landed.
+- **Carried bow turn-clear** (after a shot, slides, falls). Real-time playback showed two pops:
+  - **The string side could change in one frame** (a quarter or half roll). It now changes only when another side clears 2 cm more, and the bow rolls there at a quarter turn per 0.25 s.
+  - **The turn ran per frame**, so its speed depended on the frame rate. It is now 5 shares a second at any frame rate, and a small turn takes only part of the roll.
+- **Measured clearance** (seeked frames): Jump · take-off and Roll · forward end clear of the body. Slide · start ends 1–2 cm into the torso capsule, the closest the turn search finds.
+- **Chromium:** a new `playbackClips` option plays clips in real time (loop off) and reads the Studio metrics every frame. The metrics now report the bow's turn (share, roll, penetration) and the clip time. Turning or rolling faster than the rate limits fails the check.
+
 ## Handover — open items (2026-12-02)
 
-State: main at `38e3a86` with batches 1–18; batch 19 on `feat/c6-5`.
+State: batches 1–19 on main (batch 19 merged as `dc353be`); batch 20 on `feat/c6-5`.
 
 Bow:
 1. **Bow on the back** sticks up above the shoulder: addressed in batch 15 (hung from a strap loop); owner review pending.
@@ -373,7 +412,7 @@ Owner decisions:
 7. **Hip-path bound:** confirm 1.0 m, or 1.15 × hip height when larger (batch 9).
 8. **Keep/drop review** of the catalog rows below (all still pending).
 
-Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 15: arrow from quiver, Bow · draw, take from back and put on back; default and tall; three-quarter and rear). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
+Process reminders: one batch per approved plan on `feat/c6-5`, push once per batch, and merge only on approval. Run the targeted Chromium check by editing `e2e/chromium-targets.json` (currently batch 21: carry hold in a walk and a run, the bow in Jump · take-off, Roll and Slide · start, and real-time playback of the bow and a free javelin). Run the full `[chromium-full]` matrix only at the end of C6. Previews come from the manual Netlify workflow on main (inputs `pull_request`, `reason`).
 
 ## Keep/drop review
 
@@ -428,8 +467,8 @@ Owner verdicts after the targeted images, the Netlify preview or the local dev s
 | `bow.nock.quiver` | Bow · arrow from quiver | keep | Batch 16: retargeted source clip (reach to the quiver, arrow out overhead, nock, draw to full draw); Bow · release follows. Replaces the steered 15/15b clip. |
 | `bow.draw.load` | Bow · draw | dropped | Removed in batch 17 (owner): Bow · arrow from quiver draws the arrow itself; Bow · release follows it. |
 | `bow.release` | Bow · release | keep | Release marker at 0.812 looks late (the string leaves at the start); check the tick. |
-| `throw.spear.release` | Spear · throw | keep | Prop stays in the hand; no release effect yet. |
-| `throw.axe.release` | Axe · throw | keep | Prop stays in the hand; no release effect yet. |
+| `throw.spear.release` | Spear · throw | keep | Batch 20: the javelin leaves the hand at release and flies to the target. Left-hand copy `throw.spear.release.left`. |
+| `throw.axe.release` | Axe · throw | keep | Batch 20: grip from Kevin's scene; the axe spins to the target, edge first. Left-hand copy `throw.axe.release.left`. |
 | `spell.cast.one-hand` | Spell · one-hand cast | keep | Markers 0 / 0.089 / 0.196. |
 | `bow.unsheathe` | Bow · take from back | keep | Swap at 0.409. |
 | `bow.unsheathe.right-hand` | Bow · take from back (right hand) | keep | Swap at 0.409. |

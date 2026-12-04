@@ -45,7 +45,16 @@ const MAX_CANT_TWIST=THREE.MathUtils.degToRad(50);
 /** Most the bow wrist adds to the forearm roll to finish the cant. */
 const MAX_WRIST_CANT=THREE.MathUtils.degToRad(35);
 /** Share of the full turn-toward-travel the bow may move per frame. */
-const TURN_RATE=.15;
+/** How fast the carried bow turns clear (share of the full turn per
+ * second): 0.15 a frame at 60 fps, now the same at any frame rate. */
+const TURN_RATE_PER_SECOND=5;
+/** The string side changes by rolling the bow about its limbs at this
+ * rate (rad/s; a quarter turn in 0.25 s), never in one frame. */
+const ROLL_RATE_PER_SECOND=2*Math.PI;
+/** Another string side must clear this much more before the bow rolls to
+ * it; without this the best side could change between frames and the bow
+ * flipped a quarter or half turn in one frame. */
+const FLIP_SWITCH_METERS=.02;
 /** The head leans this share of the cant to stay over the arrow. */
 const HEAD_SHARE_OF_CANT=1/3;
 /** Largest cant change per frame (radians); a seek may snap. */
@@ -139,6 +148,11 @@ export class StudioLiveBow {
   private warm=false;
   /** How far the bow is turned toward the travel (0..1), eased per frame. */
   private turnShare=0;
+  private flip=0;
+  private roll=0;
+  private lastTurnMs:number|undefined;
+  /** The carried bow's turn-clear state, for diagnostics. */
+  turnState={share:0,flipDegrees:0,penetrationMeters:0};
   /** Top of the bow hand (the index knuckle the arrow rests on), in the
    * hand-fitted bow frame. The fingers keep their grip in full-body clips,
    * so it moves with the hand. */
@@ -176,7 +190,8 @@ export class StudioLiveBow {
   last:{drawn:boolean;drawMeters:number;fingersMeters:number;fingersAngleDegrees:number;
     cantDegrees:number;released:boolean}|null=null;
   /** A seek or clip change: the next frame may snap instead of easing. */
-  reset():void{this.warm=false;this.turnShare=0;this.clearance.reset();}
+  reset():void{this.warm=false;this.turnShare=0;this.flip=0;this.roll=0;this.lastTurnMs=undefined;
+    this.clearance.reset();}
   private segments(aim:BowAim):ClearanceSegment[]{
     const d=this.bow.descriptor;
     const at=(v:THREE.Vector3)=>v.clone().applyMatrix4(aim.world);
@@ -259,15 +274,19 @@ export class StudioLiveBow {
         .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),flip)),
       new THREE.Vector3(1,1,1));
     const flips=[0,Math.PI/2,-Math.PI/2,Math.PI];
-    const bestAt=(share:number)=>{
-      let best=world,penetration=this.clearance.worstPenetration(segmentsOf(world));
-      if(share===0)return {world:best,penetration};
+    const bestAt=(share:number,keep?:number)=>{
+      let best=world,penetration=this.clearance.worstPenetration(segmentsOf(world)),chosen=0;
+      if(share===0)return {world:best,penetration,flip:chosen};
       penetration=Infinity;
       for(const flip of flips){
         const c=candidate(share,flip),p=this.clearance.worstPenetration(segmentsOf(c));
-        if(p<penetration-1e-4){best=c;penetration=p;}
+        if(p<penetration-1e-4){best=c;penetration=p;chosen=flip;}
       }
-      return {world:best,penetration};
+      if(keep!==undefined&&keep!==chosen){
+        const c=candidate(share,keep),p=this.clearance.worstPenetration(segmentsOf(c));
+        if(p<=penetration+FLIP_SWITCH_METERS)return {world:c,penetration:p,flip:keep};
+      }
+      return {world:best,penetration,flip:chosen};
     };
     let needed=0;
     if(bestAt(0).penetration>CARRY_TOLERANCE_METERS){
@@ -278,8 +297,26 @@ export class StudioLiveBow {
         if(p<=CARRY_TOLERANCE_METERS){needed=i/10;break;}
       }
     }
-    this.turnShare=this.warm?this.turnShare+THREE.MathUtils.clamp(needed-this.turnShare,-TURN_RATE,TURN_RATE):needed;
-    return bestAt(this.turnShare).world;
+    const now=performance.now();
+    const dt=this.warm&&this.lastTurnMs!==undefined?Math.min(.1,Math.max(0,(now-this.lastTurnMs)/1000)):0;
+    this.lastTurnMs=now;
+    const step=TURN_RATE_PER_SECOND*dt;
+    this.turnShare=this.warm?this.turnShare+THREE.MathUtils.clamp(needed-this.turnShare,-step,step):needed;
+    const target=bestAt(this.turnShare,this.warm&&this.turnShare>0?this.flip:undefined);
+    this.flip=target.flip;
+    // Roll toward the chosen string side the short way round.
+    const gap=Math.atan2(Math.sin(target.flip-this.roll),Math.cos(target.flip-this.roll));
+    const rollStep=ROLL_RATE_PER_SECOND*dt;
+    this.roll=this.warm?this.roll+THREE.MathUtils.clamp(gap,-rollStep,rollStep):target.flip;
+    // A small turn takes only part of the roll, so the string side doesn't
+    // appear all at once as the turn starts or ends.
+    const shown=this.turnShare===0?target:(()=>{
+      const c=candidate(this.turnShare,this.roll*Math.min(1,this.turnShare/.2));
+      return {world:c,penetration:this.clearance.worstPenetration(segmentsOf(c))};
+    })();
+    this.turnState={share:this.turnShare,flipDegrees:Math.round(THREE.MathUtils.radToDeg(this.roll)),
+      penetrationMeters:shown.penetration};
+    return shown.world;
   }
   /**
    * Kevin's archer clips: the bow where Kevin's animation puts it. `world`

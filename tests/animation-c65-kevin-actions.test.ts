@@ -74,4 +74,21 @@ describe("C6.5 Kevin action clips",()=>{
       expect(studioClipEvents(productId)).toEqual(entry.events);
     }
   });
+  it("bake the two throws for the left hand as mirrors with the source markers",()=>{
+    type Mirrored={id:string;mirrorOf:string;bakeSha256:string;events:{kind:string;at:number}[]};
+    const mirrored=manifest.families.flatMap(f=>
+      ((f as {mirroredEntries?:Mirrored[]}).mirroredEntries??[]));
+    expect(mirrored.map(e=>e.id).sort()).toEqual(
+      ["throwing-spear-release-mirrored","throwing-weapon-release-mirrored"]);
+    for(const entry of mirrored){
+      expect(hash(dir+entry.id+".clip.json"),entry.id).toBe(entry.bakeSha256);
+      const source=entries.find(e=>e.id===entry.mirrorOf)!;
+      expect(entry.events).toEqual(source.events);
+      expect(studioClipEvents(entry.id)).toEqual(entry.events);
+      const clip=loadBakedStudioAnimation(entry.id,graph);
+      validateAnimationClip(clip,graph);
+      expect(clip.rootMotion).toBe("locked");
+      expect(isFullBodyStudioAnimation(entry.id)).toBe(true);
+    }
+  });
 });

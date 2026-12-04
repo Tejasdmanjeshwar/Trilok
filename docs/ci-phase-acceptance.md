@@ -45,8 +45,10 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
 `e2e/chromium-targets.json` to a short, targeted check of exactly what changed:
 
 - `clips`, `morphologies`, `screenshotFractions` and `angles` narrow the run.
-  Angles include the presets (`front`, `side`, `three-quarter`) and the Studio
-  shoulder close-ups (`left-shoulder`, `right-shoulder`).
+  Angles include the presets (`front`, `side`, `three-quarter`), the Studio
+  shoulder close-ups (`left-shoulder`, `right-shoulder`) and `side-wide` (the
+  side view pulled back to the camera limit, for thrown weapons in flight;
+  the `throw-target=<metres>` query switches the throws from free to a target).
 - Optional `variants` render the same targets with an extra Studio URL query
   and a file-name tag (for example `tall@source--…` with
   `shoulder-smoothing=off`) for before/after comparison in one run.
@@ -57,9 +59,14 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
 - Optional `fullBodyClips` (Animation list asset IDs) render C6.5 full-body
   clips: each is selected, paused and seeked on the timeline to every
   `screenshotFractions` value, with an optional `fullBodyEquipment` ("Weapon
-  and grip" value such as `right`, or a map from clip to value with a
-  `default`). The metrics record the blade's penetration before and after the
+  and grip" value such as `right` or `throwing-axe-left`, or a map from clip
+  to value with a `default`). The metrics record the blade's penetration before and after the
   clearance solve on each seeked frame. `clips` may then be empty.
+- Optional `playbackClips` (list of `{clip, equipment?, seconds}`) play each
+  clip in real time with loop off and read the Studio metrics every animation
+  frame (clip time, the carried bow's turn share, roll and penetration, the
+  thrown weapon). A turn or string-side roll faster than its rate limit (a
+  pop) fails the check; an image of the end is saved.
 
 The targeted check runs only on pull requests. Commits pushed straight to
 `main` get Verify but no Chromium images, so visual batches go through a PR.
