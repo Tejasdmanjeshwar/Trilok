@@ -107,12 +107,25 @@ const archeryActionManifest=Object.values(import.meta.glob<{default:ArcheryActio
 // looping or one-shot, hip path in a reference-only trajectory, baked by
 // scripts/bake-c66-mixamo-packs.mjs. Manifests are bundled; the clips are
 // fetched on demand (ensureStudioAnimation) so they don't weigh on startup.
-type MixamoPackManifest={pack:string;label:string;entries:{id:string;
-  playback:"loop"|"once";events:{kind:string;at:number}[]}[]};
+type MixamoPackManifest={pack:string;label:string;
+  grip?:{handleLeftToRightInWrist:{right:[number,number,number];left:[number,number,number]};
+    rightHandUpperShare:number};
+  entries:{id:string;playback:"loop"|"once";events:{kind:string;at:number}[]}[]};
 const mixamoPackManifests=Object.values(import.meta.glob<{default:MixamoPackManifest}>(
   "../../../../assets/animations/library/mixamo-packs/*/manifest.json",{eager:true})).map(m=>m.default);
 const mixamoPackLoaders=import.meta.glob<{default:AnimationClipV1}>(
   "../../../../assets/animations/library/mixamo-packs/*/*.clip.json");
+/** How the Mixamo packs' source held its weapons: measured by the baker
+ * from the two-handed (greatsword) pack, shared by every Mixamo pack (one
+ * source rig). Undefined for other clips: the grip solver then uses the
+ * anatomical fist line. */
+const mixamoSourceGrip=mixamoPackManifests.find(m=>m.grip)?.grip;
+export function studioClipSourceGrip(id:string|null|undefined):
+  {readonly handleLeftToRightInWrist:{readonly right:readonly [number,number,number];
+    readonly left:readonly [number,number,number]};readonly rightHandUpperShare:number}|undefined{
+  if(!id||!mixamoSourceGrip)return undefined;
+  return mixamoPackClipPack.has(assetIdFor(id))?mixamoSourceGrip:undefined;
+}
 const mixamoPackClipPack=new Map(mixamoPackManifests.flatMap(m=>m.entries.map(e=>[e.id,m.pack] as const)));
 /** The arrow in the draw hand from the grab to the nock: its direction in
  * the draw wrist's frame, as the clip's hand holds it at the nock. */

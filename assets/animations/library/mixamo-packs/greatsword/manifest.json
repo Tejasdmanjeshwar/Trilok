@@ -11,6 +11,29 @@
   "standaloneClipExportAllowed": false,
   "mappedJointCount": 49,
   "calibrationSha256": "b39395b69f4e7fa33b63fb6788978d5a9890e000ac373c4f2c7ff92efd8f96b3",
+  "grip": {
+    "method": "source two-hand handle line in target wrist frames",
+    "framesUsed": 1969,
+    "framesConsidered": 2612,
+    "handleLeftToRightInWrist": {
+      "right": [
+        0.113005,
+        0.369812,
+        0.922209
+      ],
+      "left": [
+        -0.431239,
+        0.492306,
+        0.756087
+      ]
+    },
+    "spreadDegrees": {
+      "right": 10.78,
+      "left": 12.18
+    },
+    "handGapMeters": 0.15,
+    "rightHandUpperShare": 0.904
+  },
   "entries": [
     {
       "id": "greatsword-draw-1",

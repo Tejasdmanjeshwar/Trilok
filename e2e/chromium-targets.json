@@ -1,25 +1,25 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 2: melee loadouts in any clip (sword, greatsword, hand axe, battle axe, mace, war hammer, shields, either hand; two-handed props between the fists) and looping moves without sideways drift (strafe).",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 3: grip solver: the handle follows the main fist at the measured source grip angle, the other fist is solved onto two-handed handles, fingers close to the handle size; close-up views of the hands.",
   "clips": [],
   "fullBodyClips": [
-    "greatsword-idle-1",
+    "greatsword-idle-2",
     "greatsword-slash-1",
+    "greatsword-idle-1",
     "greatsword-walk-1",
-    "sword-shield-attack-1",
-    "sword-shield-strafe-2",
-    "axe-combo-attack-1",
-    "axe-walk-forward",
-    "sword-shield-block-idle"
+    "axe-backhand",
+    "axe-taunt-chest-thump",
+    "axe-block-idle",
+    "sword-shield-attack-1"
   ],
   "fullBodyEquipment": {
-    "greatsword-idle-1": "melee:greatsword:right:none",
-    "greatsword-slash-1": "melee:battle-axe:right:none",
+    "greatsword-idle-2": "melee:greatsword:right:none",
+    "greatsword-slash-1": "melee:greatsword:right:none",
+    "greatsword-idle-1": "melee:battle-axe:right:none",
     "greatsword-walk-1": "melee:war-hammer:right:none",
-    "sword-shield-attack-1": "melee:mace:right:heater",
-    "sword-shield-strafe-2": "melee:hand-axe:right:round",
-    "axe-combo-attack-1": "melee:sword:right:none",
-    "axe-walk-forward": "melee:battle-axe:left:none",
-    "sword-shield-block-idle": "melee:none:right:heater"
+    "axe-backhand": "melee:battle-axe:right:none",
+    "axe-taunt-chest-thump": "melee:battle-axe:right:none",
+    "axe-block-idle": "melee:hand-axe:right:none",
+    "sword-shield-attack-1": "melee:sword:right:heater"
   },
   "morphologies": [
     "default"
@@ -30,12 +30,13 @@
     1
   ],
   "angles": [
-    "three-quarter"
+    "three-quarter",
+    "three-quarter-close"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "c66b2",
+      "name": "c66b3",
       "query": ""
     }
   ]

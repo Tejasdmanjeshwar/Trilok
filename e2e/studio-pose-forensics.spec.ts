@@ -50,7 +50,7 @@ const fullGroups=process.env.POSE_FORENSICS_THROWING_ONLY==="1"?{
 type Morph="default"|"short"|"tall"|"muscular";
 /** "side-wide": the side view pulled back to the camera limit, for thrown
  * weapons on their way to a near target (use the throw-target query). */
-type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide";
+type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide"|"three-quarter-close";
 /** Focus close-ups use the Studio's own body-area focus (View → Body area). */
 const FOCUS_ANGLES:ReadonlySet<string>=new Set(["left-shoulder","right-shoulder"]);
 /** Optional targeted quick check (e2e/chromium-targets.json). It narrows the
@@ -141,7 +141,17 @@ async function view(page:Page,angle:Angle):Promise<void>{
     // the focus first so preset angles show the whole body.
     const leave=page.locator("#studio-return-focus");
     if(await leave.isEnabled())await leave.click();
-    await page.locator('[data-view="'+(angle==="side-wide"?"side":angle)+'"]').click();
+    await page.locator('[data-view="'+(angle==="side-wide"?"side":
+      angle==="three-quarter-close"?"three-quarter":angle)+'"]').click();
+    if(angle==="three-quarter-close"){
+      // Pulled in toward the hands and the weapon (grip checks).
+      const canvas=page.locator("canvas").first();
+      const bounds=await canvas.boundingBox();
+      if(!bounds)throw new Error("Studio WebGL canvas is not visible for the close view");
+      await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height*.55);
+      await page.mouse.wheel(0,-700);
+      await page.waitForTimeout(400);
+    }
     if(angle==="side-wide"){
       const canvas=page.locator("canvas").first();
       const bounds=await canvas.boundingBox();
@@ -443,13 +453,15 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     const time=page.locator("#studio-animation-time");
     const allFailures:string[]=[];
     /** Blade clearance on the shown (seeked) frame; null without a sword. */
-    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown;throwFlight:unknown}|null>(resolve=>{
+    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown;throwFlight:unknown;
+      melee:{twoHandShare:number;offHandResidualMeters:number}|null}|null>(resolve=>{
       window.addEventListener("trilok:studio:metrics",event=>{
         const detail=(event as CustomEvent<{weaponClearance:null|
           {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number};liveBow:unknown;
           throwFlight:unknown}>).detail;
         const stats=detail.weaponClearance;
-        resolve(stats||detail.liveBow||detail.throwFlight?{before:stats?.lastPenetrationBeforeMeters??0,
+        const melee=(detail as {melee?:{twoHandShare:number;offHandResidualMeters:number}|null}).melee??null;
+        resolve(stats||detail.liveBow||detail.throwFlight||melee?{before:stats?.lastPenetrationBeforeMeters??0,melee,
           after:stats?.lastPenetrationAfterMeters??0,bow:detail.liveBow??null,
           throwFlight:detail.throwFlight??null}:null);
       },{once:true});
@@ -457,7 +469,8 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     }));
     for(const clip of fullBodyClips){
       const issues:string[]=[];
-      const clearance:{fraction:number;beforeMeters:number;afterMeters:number;bow:unknown;throwFlight:unknown}[]=[];
+      const clearance:{fraction:number;beforeMeters:number;afterMeters:number;bow:unknown;throwFlight:unknown;
+        melee:unknown}[]=[];
       let durationSeconds=0;
       try{
         const equipment=equipmentFor(clip);
@@ -477,7 +490,11 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           await page.waitForTimeout(800);
           const blade=await clearanceNow();
           if(blade)clearance.push({fraction,beforeMeters:blade.before,afterMeters:blade.after,
-            bow:blade.bow,throwFlight:blade.throwFlight});
+            bow:blade.bow,throwFlight:blade.throwFlight,melee:blade.melee});
+          // Grip solver: a fist that holds a two-handed handle sits on it.
+          if(blade?.melee&&blade.melee.twoHandShare>.99&&blade.melee.offHandResidualMeters>.015)
+            issues.push("off fist "+(blade.melee.offHandResidualMeters*100).toFixed(1)+
+              " cm from the handle at "+fraction);
           for(const angle of angles){
             await view(page,angle);
             await screenshot(page,join(output,tag+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);

@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {createAnatomyPreset,validateAnimationClip} from "../packages/character-core/src/index";
 import {STUDIO_ANIMATIONS,ensureStudioAnimation,isFullBodyStudioAnimation,isStudioAnimationReady,
-  loadBakedStudioAnimation,studioClipEvents} from "../apps/web/src/studio/StudioAnimationLibrary";
+  loadBakedStudioAnimation,studioClipEvents,studioClipSourceGrip} from "../apps/web/src/studio/StudioAnimationLibrary";
 import {catalogEntry} from "../apps/web/src/studio/StudioAnimationCatalog";
 import {optionCategory} from "../apps/web/src/studio/StudioPoseWorkspace";
 import catalog from "../assets/animations/sources/mixamo-packs-v1.json";
@@ -75,5 +75,20 @@ describe("C6.6 Mixamo packs",()=>{
     // Bundled clips need nothing.
     await ensureStudioAnimation("human-kevin-idle");
     expect(isStudioAnimationReady("human-kevin-idle")).toBe(true);
+  });
+  it("measures how the source held its weapon from the two-handed pack",()=>{
+    const grip=(manifests.find(m=>m.pack.id==="greatsword")!.manifest as unknown as {grip:{
+      framesUsed:number;spreadDegrees:{right:number;left:number};handGapMeters:number;
+      rightHandUpperShare:number;handleLeftToRightInWrist:{right:number[];left:number[]}}}).grip;
+    expect(grip.framesUsed).toBeGreaterThan(500);
+    expect(grip.spreadDegrees.right).toBeLessThan(15);
+    expect(grip.spreadDegrees.left).toBeLessThan(15);
+    expect(grip.handGapMeters).toBeGreaterThan(.08);
+    expect(grip.rightHandUpperShare).toBeGreaterThan(.8);
+    for(const v of Object.values(grip.handleLeftToRightInWrist))
+      expect(Math.hypot(...v)).toBeCloseTo(1,5);
+    // Every Mixamo pack clip shares it; other clips use the fist line.
+    expect(studioClipSourceGrip("sword-shield-attack-1")).toBe(grip);
+    expect(studioClipSourceGrip("human-kevin-idle")).toBeUndefined();
   });
 });

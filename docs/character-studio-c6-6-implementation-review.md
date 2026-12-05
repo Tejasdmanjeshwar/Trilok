@@ -36,9 +36,24 @@ Causes:
 - **(2)** The sword is always in the hand, so a draw passes it through the hip, and the C5 clearance solve then pushes it out of the body (the jump).
 - **(3)** The Studio shows a clip's vertical and sideways hip path and drops forward travel; in a strafe the sideways path is the travel.
 
-Changes (items 1, 3, 4 and 5; item 2 is batch 3):
+Changes (items 1, 3, 4 and 5; item 2 moved to batch 4):
 - **Melee loadout** ("Weapon and grip" → "Melee weapon and shield…"): weapon (sword, greatsword, hand axe, battle axe, mace, war hammer or none), weapon hand, and a heater or round shield (or none) on the other arm. It works in any full-body clip, and it is not a C5 grip (no pose solve, no clearance pushing).
 - **Props** (`StudioMeleeProps.ts`): built in code, each in its handle frame: grip at the origin, +Y toward the head, -X the leading edge. That is the C5 sword hand frame (handle across the closed fingers from little finger to index, knuckles leading), so one fist rule holds every prop. Each prop has a handle span; two-handed ones (greatsword, battle axe, war hammer) leave room for the second fist.
 - **Grip rule:** one hand: the prop rides the main palm in that frame, measured once on the palm bone. Two-handed prop with the other fist within 0.32 m: the handle runs along the line between the fists (the source clip had both hands on one handle, so that line is the handle whatever weapon the clip was made with), the upper fist at the main grip; it eases back to one hand as the fists part (0.32–0.46 m). The fists close as in the axe ready stance, from the hold clip for each side.
 - **Loops keep their sway, not their drift:** a looping move's steady sideways and vertical drift over the cycle is removed from the shown hip path (it is travel, for gameplay). One-shots keep theirs.
 - **Chromium:** eight pack clips, each with a different loadout (including no weapon with a shield, the left hand, and a strafe), at 0, 50 and 100 %. `fullBodyEquipment` accepts `melee:<weapon>:<hand>:<shield>`. The Studio metrics report the melee prop and its two-hand share.
+
+## Batch 3 — Per-frame grip solver (2026-12-06)
+
+Owner review of batch 2: the hands still did not grip the handle properly; a proper solver was needed for gripping, prop alignment and adjustment. Agreed: solve every frame (it is cheap: one two-bone IK and a few vector ops).
+
+Causes:
+- The handle followed the line between the fists, so any gap or skew in the retargeted hands tilted the prop, and the off fist was never moved onto the handle.
+- The fingers used one closed-fist pose for every handle thickness.
+
+Changes:
+- **Source grip measured in the bake:** for the two-handed pack the baker records, per frame, the handle direction in each wrist's frame (from the source fists), and the manifest keeps the average (`grip`: direction per hand, spread, hand gap, upper-hand share, frames used). Measured: spread about 12°, hand gap 0.15 m, right hand upper 90 % of frames. Every Mixamo pack clip uses it; other clips use the anatomical fist line.
+- **Solver per frame** (`StudioMeleePropPreview.solve`): the prop's axis comes from the main wrist and the measured grip; the off fist gets the nearest free slot on the handle (a fist width apart, inside the handle ends); a two-bone IK moves the off arm there keeping its elbow plane, and the off wrist turns onto the handle (at most 70°). Full weight under 0.22 m between the fists, none from 0.40 m. The solved pose replaces the clip pose for that frame (the clip data is unchanged).
+- **Finger wrap by handle thickness:** the sword-handle contact angles are scaled to each prop's handle radius (within the joint limits).
+- **Chromium:** eight targets (greatsword, battle axe, war hammer, hand axe, sword and shield) at 0, 50 and 100 % from the three-quarter view and a new `three-quarter-close` view. A fully two-handed frame whose off fist ends more than 1.5 cm from its slot fails.
+
