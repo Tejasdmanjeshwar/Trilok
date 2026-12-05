@@ -1,25 +1,25 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 3: grip solver: the handle follows the main fist at the measured source grip angle, the other fist is solved onto two-handed handles, fingers close to the handle size; close-up views of the hands.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 3b: hand sockets fitted to each handle (fingers close on it), the prop rides the main socket, the other arm is solved so its socket holds two-handed handles; hand close-ups.",
   "clips": [],
   "fullBodyClips": [
+    "greatsword-draw-2",
+    "greatsword-blocking-3",
+    "greatsword-crouching-6",
     "greatsword-idle-2",
     "greatsword-slash-1",
-    "greatsword-idle-1",
-    "greatsword-walk-1",
     "axe-backhand",
-    "axe-taunt-chest-thump",
     "axe-block-idle",
     "sword-shield-attack-1"
   ],
   "fullBodyEquipment": {
-    "greatsword-idle-2": "melee:greatsword:right:none",
-    "greatsword-slash-1": "melee:greatsword:right:none",
-    "greatsword-idle-1": "melee:battle-axe:right:none",
-    "greatsword-walk-1": "melee:war-hammer:right:none",
+    "greatsword-draw-2": "melee:greatsword:right:none",
+    "greatsword-blocking-3": "melee:greatsword:right:none",
+    "greatsword-crouching-6": "melee:greatsword:right:none",
+    "greatsword-idle-2": "melee:battle-axe:right:none",
+    "greatsword-slash-1": "melee:war-hammer:left:none",
     "axe-backhand": "melee:battle-axe:right:none",
-    "axe-taunt-chest-thump": "melee:battle-axe:right:none",
     "axe-block-idle": "melee:hand-axe:right:none",
-    "sword-shield-attack-1": "melee:sword:right:heater"
+    "sword-shield-attack-1": "melee:mace:right:heater"
   },
   "morphologies": [
     "default"
@@ -31,12 +31,13 @@
   ],
   "angles": [
     "three-quarter",
-    "three-quarter-close"
+    "right-hand",
+    "left-hand"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "c66b3",
+      "name": "c66b3b",
       "query": ""
     }
   ]

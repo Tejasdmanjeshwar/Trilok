@@ -49,7 +49,8 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
   shoulder close-ups (`left-shoulder`, `right-shoulder`) and `side-wide` (the
   side view pulled back to the camera limit, for thrown weapons in flight;
   the `throw-target=<metres>` query switches the throws from free to a target)
-  and `three-quarter-close` (the three-quarter view zoomed in, for hand grips).
+  `three-quarter-close` (the three-quarter view zoomed in), and `right-hand` and
+  `left-hand` (the Studio's hand focus, for grips).
 - Optional `variants` render the same targets with an extra Studio URL query
   and a file-name tag (for example `tall@source--…` with
   `shoulder-smoothing=off`) for before/after comparison in one run.
@@ -63,9 +64,10 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
   and grip" value such as `right` or `throwing-axe-left`, or a melee loadout
   `melee:<weapon>:<hand>:<shield>` such as `melee:battle-axe:right:none`, or a
   map from clip to value with a `default`). The metrics record the blade's penetration before and after the
-  clearance solve on each seeked frame. With a melee loadout, a fully
-  two-handed frame whose off fist is more than 1.5 cm from its handle slot
-  fails. `clips` may then be empty.
+  clearance solve on each seeked frame. With a melee loadout, a frame fails
+  if the handle is more than 1 mm or 1° off the main hand's socket, or 3 mm
+  or 2° off the other hand's socket while it holds the handle. `clips` may
+  then be empty.
 - Optional `playbackClips` (list of `{clip, equipment?, seconds}`) play each
   clip in real time with loop off and read the Studio metrics every animation
   frame (clip time, the carried bow's turn share, roll and penetration, the

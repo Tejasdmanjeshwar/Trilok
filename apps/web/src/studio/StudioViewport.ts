@@ -21,7 +21,7 @@ import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowC
   studioBowTiltStyle,type BowCantStyle,type BowTiltStyle} from "./StudioLiveBow";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
-import {MELEE_PROP_IDS,StudioMeleePropPreview,meleeFingerPose,type MeleePropId} from "./StudioMeleeProps";
+import {MELEE_PROP_IDS,StudioMeleePropPreview,type MeleePropId} from "./StudioMeleeProps";
 import {THROW_FLIGHT,solveThrowLaunchForPoint,throwFlightAt,throwSpinRadians,
   type ThrowLaunch,type Vec3} from "./StudioThrowFlight";
 import {getThrowingHandAssignment,getThrowingPrimaryHand,
@@ -687,23 +687,13 @@ export function createStudioViewport(
   const CARRY_ABDUCTION_RADIANS=THREE.MathUtils.degToRad(12);
   let carryFingers:{hold:string;graph:AnatomicalGraphV1;ids:readonly string[];
     pose:readonly SampledJointV1[]}|undefined;
-  /** Melee loadout fists: the weapon hand (both hands for a two-handed
-   * prop without a shield) closes around the handle's thickness
-   * (meleeFingerPose); the shield hand keeps the clip's fingers. */
-  let meleeFingers:{key:string;graph:AnatomicalGraphV1;ids:readonly string[];
-    pose:readonly SampledJointV1[]}|undefined;
+  /** Melee loadout: the weapon hand closes on the handle as its socket was
+   * fitted (StudioMeleeGrip); a two-handed prop's other hand closes in the
+   * grip solve as it takes hold. A shield hand keeps the clip's fingers. */
   function withMeleeGrip(samples:readonly SampledJointV1[]):readonly SampledJointV1[]{
-    if(!meleeLoadout||meleeLoadout.weapon==="none"||!active||!meleeProp||!posePreview)return samples;
-    const graph=active.human.spike.graph;
-    const hands:("right"|"left")[]=meleeProp.spec.twoHanded&&meleeLoadout.shield==="none"?
-      ["right","left"]:[meleeLoadout.hand];
-    const key=hands.join("+")+"|"+meleeProp.spec.id;
-    if(meleeFingers?.key!==key||meleeFingers.graph!==graph){
-      const pose=hands.flatMap(hand=>meleeFingerPose(graph,posePreview!.animationFrames,
-        hand,meleeProp!.spec.handleRadius));
-      meleeFingers={key,graph,ids:pose.map(j=>j.jointId),pose};
-    }
-    return withHeldGrip(graph,samples,meleeFingers.pose,meleeFingers.ids);
+    if(!meleeLoadout||meleeLoadout.weapon==="none"||!active||!meleeProp)return samples;
+    const fingers=meleeProp.mainFingers;
+    return withHeldGrip(active.human.spike.graph,samples,fingers,fingers.map(f=>f.jointId));
   }
   function withThrowingCarry(samples:readonly SampledJointV1[]):readonly SampledJointV1[]{
     if(!heldThrowing||!active||(animationId&&fullBodyAnimation&&THROW_CLIPS[animationId])||
@@ -903,7 +893,7 @@ export function createStudioViewport(
       // Grip solver: the other fist onto a two-handed handle (C6.6).
       if(meleeProp){
         meleeProp.sourceGrip=studioClipSourceGrip(animationId);
-        const solved=meleeProp.solve(held,posePreview.animationFrames);
+        const solved=meleeProp.solve(held);
         if(solved)posePreview.applyAnimationSamples(solved);
       }
       // The feint returns into a knee-bent stance its hip path doesn't know
@@ -1269,7 +1259,9 @@ export function createStudioViewport(
           if(meleeLoadout){
             const offHand=meleeLoadout.hand==="right"?"left":"right";
             if(meleeLoadout.weapon!=="none"){
-              meleeProp=new StudioMeleePropPreview(active,meleeLoadout.weapon,meleeLoadout.hand);
+              if(!posePreview)throw new Error("Pose preview missing for the melee grip");
+              meleeProp=new StudioMeleePropPreview(active,meleeLoadout.weapon,meleeLoadout.hand,
+                posePreview.animationFrames,{twoHands:meleeLoadout.shield==="none"});
               scene.add(meleeProp.object);
             }
             if(meleeLoadout.shield!=="none"){
@@ -1580,7 +1572,8 @@ export function createStudioViewport(
         melee:meleeProp?{weapon:meleeProp.spec.id,hand:meleeProp.hand,
           sourceGrip:!!meleeProp.sourceGrip,twoHandShare:meleeProp.twoHandShare,
           offHandGapMeters:meleeProp.offHandGapMeters,
-          offHandResidualMeters:meleeProp.offHandResidualMeters}:null,
+          residual:meleeProp.residual,
+          offHandResidualMeters:meleeProp.residual.off.meters}:null,
         throwFlight:throwFlight?{clip:throwFlight.clipId,
           releaseSeconds:throwFlight.releaseSeconds,markerSeconds:throwFlight.markerSeconds,
           speed:throwFlight.launch.speed,

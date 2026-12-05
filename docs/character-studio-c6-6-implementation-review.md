@@ -57,3 +57,21 @@ Changes:
 - **Finger wrap by handle thickness:** the sword-handle contact angles are scaled to each prop's handle radius (within the joint limits).
 - **Chromium:** eight targets (greatsword, battle axe, war hammer, hand axe, sword and shield) at 0, 50 and 100 % from the three-quarter view and a new `three-quarter-close` view. A fully two-handed frame whose off fist ends more than 1.5 cm from its slot fails.
 
+## Batch 3b — Hand sockets fitted to the handle (2026-12-06)
+
+Owner review of batch 3: the grip still failed in every clip, for example the handle beside both fists (greatsword draw 2), through the wrist with clawed fingers (blocking 3), the hands on top of the handle (crouching 6), and a fist closed beside an axe shaft. It has to work for every clip, prop and hand.
+
+Causes (batch 3):
+- The handle direction was the line between the source's two fists, not the line through our closed fist, so the prop pivoted out of the hand.
+- The fist frame was fitted against whatever finger pose was showing when the prop was made, and the fingers then closed by fixed angles without regard to where the handle was.
+- The check measured the other fist against the target the solver itself set (always zero), and the CI close view was too far out to show a grip.
+
+Changes:
+- **Hand sockets** (`StudioMeleeGrip.ts`): for each hand and handle thickness, the handle is laid across the open palm at the knuckle crease (12° hammer-grip lean); each finger closes from open until its skin touches the handle; the thumb takes the pose that wraps the handle over the fingers without entering it. Fitted on the skinned hand mesh in the palm's frame (independent of the arm and the clip), about 0.1 s per hand, cached per body shape.
+- **Prop on the main socket:** the prop rides the main hand's socket exactly, so the handle always runs through that fist. Its direction agrees with the source clips' fist line to 19° (right) and 4° (left).
+- **Other hand per frame:** its socket is turned onto the handle by the smallest turn (its pronation goes into the forearm twist, not the wrist), and a two-bone arm solve puts it on its slot one fist from the main fist (above or below, as the source held it). When the slot is out of reach, the main arm brings the handle the rest of the way. Its fingers close as it takes hold; it lets go with distance (0.20–0.36 m).
+- **Checks on the skin, not the solver:**
+  - Vitest: every digit of both hands touches each handle thickness within 2 mm and enters it by less than 2.5 mm; every key of all 149 pack clips with the greatsword, battle axe and war hammer, both lead hands: main fist exact, other fist within 3 mm and 1° whenever it holds, and a skin check of both hands on every 12th held key. Measured: other fist within 1.8 mm and 0.4°; the greatsword pack holds with both hands on 90 % of keys.
+  - Chromium: the Studio's hand focus (`right-hand`, `left-hand`) for close-ups; a frame fails if the handle is more than 1 mm or 1° off the main socket, or 3 mm or 2° off the other socket while it holds.
+- Known: in a few keys of clips made for another weapon (axe battle cry, greatsword slide attack), a long haft passes close to the other forearm; batch 4 (draw, sheathe and clearance) covers it.
+

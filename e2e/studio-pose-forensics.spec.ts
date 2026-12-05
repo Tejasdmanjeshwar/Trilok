@@ -50,9 +50,11 @@ const fullGroups=process.env.POSE_FORENSICS_THROWING_ONLY==="1"?{
 type Morph="default"|"short"|"tall"|"muscular";
 /** "side-wide": the side view pulled back to the camera limit, for thrown
  * weapons on their way to a near target (use the throw-target query). */
-type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide"|"three-quarter-close";
-/** Focus close-ups use the Studio's own body-area focus (View → Body area). */
-const FOCUS_ANGLES:ReadonlySet<string>=new Set(["left-shoulder","right-shoulder"]);
+type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide"|
+  "three-quarter-close"|"right-hand"|"left-hand";
+/** Focus close-ups use the Studio's own body-area focus (View → Body area);
+ * the hand areas frame a grip from close in. */
+const FOCUS_ANGLES:ReadonlySet<string>=new Set(["left-shoulder","right-shoulder","right-hand","left-hand"]);
 /** Optional targeted quick check (e2e/chromium-targets.json). It narrows the
  * clips, body types, screenshot frames, angles and live transitions to the
  * issue under investigation. C64_FORENSICS_FULL still forces all body types. */
@@ -454,13 +456,15 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     const allFailures:string[]=[];
     /** Blade clearance on the shown (seeked) frame; null without a sword. */
     const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown;throwFlight:unknown;
-      melee:{twoHandShare:number;offHandResidualMeters:number}|null}|null>(resolve=>{
+      melee:{twoHandShare:number;residual:{main:{meters:number;degrees:number};
+        off:{meters:number;degrees:number}}}|null}|null>(resolve=>{
       window.addEventListener("trilok:studio:metrics",event=>{
         const detail=(event as CustomEvent<{weaponClearance:null|
           {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number};liveBow:unknown;
           throwFlight:unknown}>).detail;
         const stats=detail.weaponClearance;
-        const melee=(detail as {melee?:{twoHandShare:number;offHandResidualMeters:number}|null}).melee??null;
+        const melee=(detail as {melee?:{twoHandShare:number;residual:{main:{meters:number;degrees:number};
+          off:{meters:number;degrees:number}}}|null}).melee??null;
         resolve(stats||detail.liveBow||detail.throwFlight||melee?{before:stats?.lastPenetrationBeforeMeters??0,melee,
           after:stats?.lastPenetrationAfterMeters??0,bow:detail.liveBow??null,
           throwFlight:detail.throwFlight??null}:null);
@@ -491,10 +495,15 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           const blade=await clearanceNow();
           if(blade)clearance.push({fraction,beforeMeters:blade.before,afterMeters:blade.after,
             bow:blade.bow,throwFlight:blade.throwFlight,melee:blade.melee});
-          // Grip solver: a fist that holds a two-handed handle sits on it.
-          if(blade?.melee&&blade.melee.twoHandShare>.99&&blade.melee.offHandResidualMeters>.015)
-            issues.push("off fist "+(blade.melee.offHandResidualMeters*100).toFixed(1)+
-              " cm from the handle at "+fraction);
+          // Grip solver: the handle runs through the main fist's socket,
+          // and through the other fist's whenever it holds the handle.
+          const grip=blade?.melee?.residual;
+          if(grip&&(grip.main.meters>.001||grip.main.degrees>1))
+            issues.push("main fist "+(grip.main.meters*1000).toFixed(1)+" mm / "+
+              grip.main.degrees.toFixed(1)+"° off the handle at "+fraction);
+          if(grip&&blade!.melee!.twoHandShare>.99&&(grip.off.meters>.003||grip.off.degrees>2))
+            issues.push("other fist "+(grip.off.meters*1000).toFixed(1)+" mm / "+
+              grip.off.degrees.toFixed(1)+"° off the handle at "+fraction);
           for(const angle of angles){
             await view(page,angle);
             await screenshot(page,join(output,tag+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);

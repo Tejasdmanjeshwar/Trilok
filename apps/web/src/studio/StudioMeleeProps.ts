@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import type {AnatomicalGraphV1,SampledJointV1} from "@trilok/character-core";
-import type {AnatomicalMotion,JointFrame} from "../characters/geometry/AnatomicalFK";
+import type {SampledJointV1} from "@trilok/character-core";
+import type {JointFrame} from "../characters/geometry/AnatomicalFK";
 import type {StudioHumanModel} from "./StudioHumanModel";
-import {HAND_CONTACT_PROFILES,fitHandleCenter} from "./StudioWeaponGrip";
+import {fitMeleeHandSocket,type MeleeHandSocket} from "./StudioMeleeGrip";
 
 /**
  * Melee props that any melee clip can hold (C6.6 batch 2). Each prop says
@@ -14,9 +14,10 @@ import {HAND_CONTACT_PROFILES,fitHandleCenter} from "./StudioWeaponGrip";
  *   flat of the blade. That is the hand frame of the C5 sword grip: the
  *   handle crosses the closed fingers from little finger to index (+Y), and
  *   the knuckles lead (-X), so a fist holds every prop the same way.
- * - Held by the grip solver (StudioMeleePropPreview): the handle follows the
- *   main fist at the angle the clip's source held its weapon, the other fist
- *   is solved onto a two-handed handle, and the fingers close to its size.
+ * - Held by the grip solver (StudioMeleePropPreview, C6.6 batch 3b): each
+ *   hand has a socket fitted to the handle's thickness (StudioMeleeGrip);
+ *   the prop rides the main hand's socket, and on a two-handed prop the
+ *   other arm is solved every frame so its socket sits on the handle.
  */
 export type MeleePropId="sword"|"greatsword"|"hand-axe"|"battle-axe"|"mace"|"war-hammer";
 export const MELEE_PROP_IDS:readonly MeleePropId[]=
@@ -157,165 +158,206 @@ function joint(model:StudioHumanModel,role:string,hand:Hand):THREE.Bone{
   if(!bone)throw new Error("Missing "+role+" ("+hand+") for the melee grip");
   return bone;
 }
-const at=(bone:THREE.Bone)=>bone.getWorldPosition(new THREE.Vector3());
 
-/** A hand's grip frame (the C5 sword handle frame) in its palm bone's local
- * space, measured once: knuckles are rigid on the palm, so the frame holds
- * in any clip whatever the fingers do. */
-function handGripFrame(model:StudioHumanModel,hand:Hand,radius:number):
-  {palm:THREE.Bone;local:THREE.Matrix4}{
-  model.human.spike.character.root.updateWorldMatrix(true,true);
-  const wrist=at(joint(model,"wrist_"+hand,hand));
-  const palmBone=joint(model,"palm_"+hand,hand);
-  const palm=at(palmBone);
-  const middle=at(joint(model,"finger_middle_0",hand));
-  const index=at(joint(model,"finger_index_0",hand));
-  const little=at(joint(model,"finger_little_0",hand));
-  const forward=middle.clone().sub(wrist).normalize();
-  const across=index.clone().sub(little);
-  across.addScaledVector(forward,-across.dot(forward)).normalize();
-  const x=forward.clone().negate(),y=across,z=x.clone().cross(y).normalize();
-  const width=index.distanceTo(little);
-  if(!(width>.012&&width<.2))throw new Error("Unsupported hand for the melee grip");
-  const initial=palm.clone().addScaledVector(forward,.012).addScaledVector(z,.006);
-  const center=fitHandleCenter(model,hand,initial,x,y,z,radius,THREE.MathUtils.clamp(width*1.45,.06,.14));
-  const world=new THREE.Matrix4().makeBasis(x,y,z).setPosition(center);
-  return {palm:palmBone,local:palmBone.matrixWorld.clone().invert().multiply(world)};
-}
-
-/**
- * How the clip's source held its weapon, measured by the baker from its
- * two-handed clips (Mixamo packs): the handle direction from the left fist
- * toward the right, in each wrist's local frame, and how often the right
- * fist was the upper one (toward the blade).
- */
-export interface MeleeSourceGrip {
-  readonly handleLeftToRightInWrist:{readonly right:readonly [number,number,number];
-    readonly left:readonly [number,number,number]};
-  readonly rightHandUpperShare:number;
-}
-
-/** Off-hand reach: full at or under NEAR from its handle slot, none from FAR. */
-const OFF_HAND_NEAR_METERS=.22,OFF_HAND_FAR_METERS=.40;
-/** Room for one fist on the handle (two fists never overlap). */
-const FIST_WIDTH_METERS=.09;
-/** A handle this far below the main fist still counts as a slot. */
-const SLOT_END_MARGIN_METERS=.03;
-/** Off-hand wrist turn to wrap the handle (beyond this it lets go). */
-const MAX_OFF_WRIST_TURN=THREE.MathUtils.degToRad(70);
+/** Off-hand hold: full at or under NEAR from its slot, none from FAR (m). */
+const OFF_HAND_NEAR_METERS=.20,OFF_HAND_FAR_METERS=.36;
+/** Gap between two fists on one handle (m). */
+const FIST_GAP_METERS=.004;
+/** A wrist turn beyond this to reach the handle means the hand lets go. */
+const MAX_OFF_HAND_TURN=THREE.MathUtils.degToRad(110);
+/** Keep a wrist target this far inside the arm's reach (m). */
+const REACH_MARGIN_METERS=.002;
+/** Pronation moved from the wrist into the forearm, at most (rad). */
+const MAX_FOREARM_TWIST=THREE.MathUtils.degToRad(85);
 
 interface HandBones {
   readonly shoulder:THREE.Bone;readonly elbow:THREE.Bone;readonly wrist:THREE.Bone;
-  readonly grip:{palm:THREE.Bone;local:THREE.Matrix4};
+  readonly socket:MeleeHandSocket;
 }
 const worldQ=(o:THREE.Object3D)=>o.getWorldQuaternion(new THREE.Quaternion());
 const worldP=(o:THREE.Object3D)=>o.getWorldPosition(new THREE.Vector3());
+/** A socket's world frame for the current pose. */
+function socketWorld(s:MeleeHandSocket):{origin:THREE.Vector3;rotation:THREE.Quaternion;axis:THREE.Vector3}{
+  const origin=new THREE.Vector3(),rotation=new THREE.Quaternion(),scale=new THREE.Vector3();
+  s.palm.matrixWorld.clone().multiply(s.local).decompose(origin,rotation,scale);
+  return {origin,rotation,axis:new THREE.Vector3(0,1,0).applyQuaternion(rotation)};
+}
+
+/** How the clip's source held its weapon (baker measurement, two-handed
+ * packs): which fist was usually the upper one on the handle. */
+export interface MeleeSourceGrip {
+  readonly rightHandUpperShare:number;
+}
 
 /**
- * Grip solver: one melee prop held by a fist (or two), solved every frame
- * after the clip pose (C6.6 batch 3):
- * 1. The handle follows the main fist at the angle the clip's source held
- *    its weapon (measured by the baker; the anatomical fist line for clips
- *    without a measurement), with the knuckles leading the edge.
- * 2. A two-handed prop: when the other fist is within reach of a free slot
- *    on the handle (below the main fist, or above it with the main fist
- *    moved down), a two-bone arm solve puts that fist on the handle and its
- *    wrist turns to wrap it; it fades in and out with distance.
- * 3. The fingers close to the handle's thickness (meleeFingerPose).
- * Closed-form: no iteration, a few dozen vector operations a frame.
+ * Grip solver, run every frame after the clip pose:
+ * 1. Each hand has a socket fitted once to this prop's handle thickness
+ *    (fitMeleeHandSocket): where the handle lies in the palm and how far
+ *    each digit closes to touch it.
+ * 2. The prop rides the main hand's socket exactly, so the handle always
+ *    runs through the main fist.
+ * 3. A two-handed prop: the other fist's slot is next to the main fist on
+ *    the handle (below it, or above it with the main fist moved down when
+ *    the source held it that way). The other hand is turned so its socket
+ *    lines up with the handle (the smallest turn; pronation goes into the
+ *    forearm), and a two-bone arm solve puts the socket on the slot. It eases
+ *    in and out with the distance the clip leaves between the fists.
+ * Closed-form per frame: no iteration.
  */
 export class StudioMeleePropPreview {
   readonly object:THREE.Group;
   readonly spec:MeleePropSpec;
   private readonly main:HandBones;
-  private readonly other:HandBones;
+  private readonly other:HandBones|undefined;
+  private readonly frames:ReadonlyMap<string,JointFrame>;
   /** Set per clip: how the clip's source held its weapon. */
   sourceGrip:MeleeSourceGrip|undefined;
   /** Last solve: 0 = main hand alone, 1 = both fists on the handle. */
   twoHandShare=0;
-  /** Last solve: off fist distance from its slot before the arm solve (m). */
+  /** Last solve: off socket distance from its slot before the arm solve (m). */
   offHandGapMeters=0;
-  constructor(private readonly model:StudioHumanModel,id:MeleePropId,readonly hand:Hand){
+  /** After the solve: each hand's socket off the handle (m, degrees). */
+  residual={main:{meters:0,degrees:0},off:{meters:0,degrees:0}};
+  constructor(private readonly model:StudioHumanModel,id:MeleePropId,readonly hand:Hand,
+    frames:ReadonlyMap<string,JointFrame>,options:{readonly twoHands?:boolean}={}){
     this.spec=MELEE_PROPS[id];
+    this.frames=frames;
     const bones=(side:Hand):HandBones=>({
       shoulder:joint(model,"shoulder_"+side,side),elbow:joint(model,"elbow_"+side,side),
-      wrist:joint(model,"wrist_"+side,side),grip:handGripFrame(model,side,this.spec.handleRadius)});
+      wrist:joint(model,"wrist_"+side,side),
+      socket:fitMeleeHandSocket(model,frames,side,this.spec.handleRadius)});
     this.main=bones(hand);
-    this.other=bones(hand==="right"?"left":"right");
+    // A shield on the other arm keeps that hand off the handle.
+    this.other=this.spec.twoHanded&&options.twoHands!==false?bones(hand==="right"?"left":"right"):undefined;
     this.object=createMeleePropMesh(id);
     this.object.matrixAutoUpdate=false;
     this.update();
   }
-  private fist(h:HandBones):{centre:THREE.Vector3;frame:THREE.Quaternion}{
-    const m=h.grip.palm.matrixWorld.clone().multiply(h.grip.local);
-    const centre=new THREE.Vector3(),frame=new THREE.Quaternion(),scale=new THREE.Vector3();
-    m.decompose(centre,frame,scale);
-    return {centre,frame};
+  /** Fitted finger rest deltas: the main hand, and the other hand on a
+   * two-handed prop (applied by the solve, weighted by the two-hand share). */
+  get mainFingers():readonly SampledJointV1[]{return this.main.socket.fingers;}
+  get mainSocket():MeleeHandSocket{return this.main.socket;}
+  get otherSocket():MeleeHandSocket|undefined{return this.other?.socket;}
+  /** Distance along the handle between the two fists' centres. */
+  private fistSpacing():number{
+    return (this.main.socket.widthMeters+(this.other?.socket.widthMeters??0))/2+FIST_GAP_METERS;
   }
-  /** Handle direction toward the head for a fist, world. */
-  private handleAxis(h:HandBones,side:Hand,fistFrame:THREE.Quaternion):THREE.Vector3{
-    const grip=this.sourceGrip;
-    if(!grip)return new THREE.Vector3(0,1,0).applyQuaternion(fistFrame);
-    const local=grip.handleLeftToRightInWrist[side];
-    const towardHead=grip.rightHandUpperShare>=.5?1:-1;
-    return new THREE.Vector3(...local).multiplyScalar(towardHead).normalize()
-      .applyQuaternion(worldQ(h.wrist));
+  /** Whether the other fist goes above the main one (toward the head). */
+  private otherAbove():boolean{
+    const upper=this.sourceGrip?.rightHandUpperShare;
+    if(upper===undefined)return false;
+    return this.hand==="right"?upper<.5:upper>=.5;
   }
-  /** The prop's world frame from the current pose: main fist at the grip,
-   * moved down the handle when the other fist holds the top slot. */
+  /** The prop's world frame and the other fist's slot for the current pose. */
   private placement():{origin:THREE.Vector3;rotation:THREE.Quaternion;axis:THREE.Vector3;
     slot?:THREE.Vector3}{
     this.model.human.spike.character.root.updateWorldMatrix(true,true);
-    const main=this.fist(this.main);
-    const axis=this.handleAxis(this.main,this.hand,main.frame);
-    // Knuckles lead: the edge (-X) is the fist's forward, square to the handle.
-    const lead=new THREE.Vector3(-1,0,0).applyQuaternion(main.frame);
-    lead.addScaledVector(axis,-lead.dot(axis));
-    if(lead.lengthSq()<1e-8)lead.set(1,0,0).addScaledVector(axis,-axis.x);
-    const x=lead.normalize().negate(),z=x.clone().cross(axis).normalize();
-    const rotation=new THREE.Quaternion().setFromRotationMatrix(
-      new THREE.Matrix4().makeBasis(x,axis,z));
-    if(!this.spec.twoHanded)return {origin:main.centre,rotation,axis};
-    const other=this.fist(this.other).centre;
-    const lo=this.spec.handle[0]+SLOT_END_MARGIN_METERS;
-    const t=other.clone().sub(main.centre).dot(axis);
-    if(t<=0){
-      // Other fist below: its slot is between the main fist and the end.
-      const along=THREE.MathUtils.clamp(t,lo,-FIST_WIDTH_METERS);
-      return {origin:main.centre,rotation,axis,slot:main.centre.clone().addScaledVector(axis,along)};
-    }
-    // Other fist above: it takes the top slot and the main fist slides down.
-    const mainAt=THREE.MathUtils.clamp(-t,lo,-FIST_WIDTH_METERS);
-    const origin=main.centre.clone().addScaledVector(axis,-mainAt);
-    return {origin,rotation,axis,slot:origin.clone()};
+    const main=socketWorld(this.main.socket);
+    if(!this.other)return {origin:main.origin,rotation:main.rotation,axis:main.axis};
+    const d=this.fistSpacing();
+    if(!this.otherAbove())
+      return {origin:main.origin,rotation:main.rotation,axis:main.axis,
+        slot:main.origin.clone().addScaledVector(main.axis,-d)};
+    // Other fist above: it takes the top grip and the prop slides up the
+    // main fist, which now holds the handle one fist lower.
+    const origin=main.origin.clone().addScaledVector(main.axis,d);
+    return {origin,rotation:main.rotation,axis:main.axis,slot:origin.clone()};
+  }
+  private jointId(bone:THREE.Bone):string{
+    for(const [id,b] of this.model.human.spike.bones)if(b===bone)return id;
+    throw new Error("Unmapped melee grip bone");
   }
   /**
-   * Off-hand arm solve for a two-handed prop. Takes the samples just applied
-   * (FK posed), returns them with the off shoulder, elbow and wrist changed
-   * so its fist sits on the handle, or undefined when there is nothing to do.
+   * Other-arm solve for a two-handed prop. Takes the samples just applied
+   * (FK posed), returns them with the other arm (shoulder, elbow, wrist) and
+   * fingers changed so its socket holds the handle, or undefined when the
+   * prop is one-handed or the hands are too far apart.
    */
-  solve(samples:readonly SampledJointV1[],frames:ReadonlyMap<string,JointFrame>):
-    readonly SampledJointV1[]|undefined{
+  solve(samples:readonly SampledJointV1[]):readonly SampledJointV1[]|undefined{
     this.twoHandShare=0;this.offHandGapMeters=0;
-    if(!this.spec.twoHanded)return undefined;
+    const off=this.other;
+    if(!off)return undefined;
     const place=this.placement();
     if(!place.slot)return undefined;
-    const off=this.other,offSide:Hand=this.hand==="right"?"left":"right";
-    const fist=this.fist(off);
-    const gap=fist.centre.distanceTo(place.slot);
+    const sock=socketWorld(off.socket);
+    const gap=sock.origin.distanceTo(place.slot);
     this.offHandGapMeters=gap;
     const w=THREE.MathUtils.smoothstep(OFF_HAND_FAR_METERS-gap,0,OFF_HAND_FAR_METERS-OFF_HAND_NEAR_METERS);
     if(w<=0)return undefined;
-    // Wrist: turn the off fist's handle line onto the prop's (either way
-    // round: a fist holds a handle both ways).
-    let u=this.handleAxis(off,offSide,fist.frame);
-    if(u.dot(place.axis)<0)u=u.negate();
-    if(u.angleTo(place.axis)>MAX_OFF_WRIST_TURN)return undefined;
-    const align=new THREE.Quaternion().setFromUnitVectors(u,place.axis);
-    const S=worldP(off.shoulder),E=worldP(off.elbow),W=worldP(off.wrist);
-    const offset=fist.centre.clone().sub(W).applyQuaternion(align);
-    const target=place.slot.clone().sub(offset);
-    // Two-bone arm: keep the elbow's bend plane, solve its angle.
+    // Turn the hand so its socket's handle line matches the prop's, both
+    // toward the head (index fingers toward the blade in a two-handed hold),
+    // by the smallest rotation: the hand keeps its roll from the clip.
+    const turn=new THREE.Quaternion().setFromUnitVectors(sock.axis,place.axis);
+    if(2*Math.acos(Math.min(1,Math.abs(turn.w)))>MAX_OFF_HAND_TURN)return undefined;
+    const W=worldP(off.wrist),Qw=worldQ(off.wrist);
+    const handWorld=turn.clone().multiply(Qw);
+    let wristTarget=place.slot.clone().add(W.clone().sub(sock.origin).applyQuaternion(turn));
+    // Out of the other arm's reach: the main hand brings the handle the
+    // rest of the way (both arms share the gap, as two hands on one hilt).
+    const updates=new Map<string,THREE.Quaternion>();
+    const shortfall=this.reachShortfall(off,wristTarget);
+    if(shortfall.lengthSq()>1e-8&&this.main.shoulder.parent){
+      const main=this.armSolve(this.main,worldP(this.main.wrist).sub(shortfall),worldQ(this.main.wrist),false);
+      if(main){
+        const moved=main.wristAt.clone().sub(worldP(this.main.wrist)).multiplyScalar(w);
+        wristTarget=wristTarget.add(moved);
+        this.writeArm(this.main,main,w,updates);
+      }
+    }
+    const arm=this.armSolve(off,wristTarget,handWorld,true);
+    if(!arm)return undefined;
+    this.writeArm(off,arm,w,updates);
+    const toDelta=(jointId:string,q:THREE.Quaternion)=>{
+      const frame=this.frames.get(jointId);
+      if(!frame)return undefined;
+      const d=frame.rest.clone().invert().multiply(q).normalize();
+      return [d.x,d.y,d.z,d.w] as const;
+    };
+    // The other hand's fingers close on the handle as it takes hold.
+    const fingers=new Map(off.socket.fingers.map(f=>[f.jointId,f.rotation!] as const));
+    const out:SampledJointV1[]=[];
+    const done=new Set<string>();
+    for(const sample of samples){
+      const next=updates.get(sample.jointId),grip=fingers.get(sample.jointId);
+      done.add(sample.jointId);
+      if(next){const r=toDelta(sample.jointId,next);out.push(r?{...sample,rotation:r}:sample);continue;}
+      if(grip){
+        const from=new THREE.Quaternion(...(sample.rotation??[0,0,0,1]));
+        const q=from.slerp(new THREE.Quaternion(...grip),w);
+        out.push({...sample,rotation:[q.x,q.y,q.z,q.w]});continue;
+      }
+      out.push(sample);
+    }
+    for(const [jointId,next] of updates)if(!done.has(jointId)){
+      const r=toDelta(jointId,next);if(r)out.push({jointId,rotation:r});
+    }
+    for(const [jointId,grip] of fingers)if(!done.has(jointId)){
+      const q=new THREE.Quaternion().slerp(new THREE.Quaternion(...grip),w);
+      out.push({jointId,rotation:[q.x,q.y,q.z,q.w]});
+    }
+    this.twoHandShare=w;
+    return out;
+  }
+  /** How far a wrist target lies outside an arm's reach (world vector from
+   * the reachable point to the target; zero when reachable). */
+  private reachShortfall(arm:HandBones,target:THREE.Vector3):THREE.Vector3{
+    const S=worldP(arm.shoulder),E=worldP(arm.elbow),W=worldP(arm.wrist);
+    const l1=E.distanceTo(S),l2=W.distanceTo(E);
+    const to=target.clone().sub(S),d=to.length();
+    const lo=Math.abs(l1-l2)+REACH_MARGIN_METERS,hi=l1+l2-REACH_MARGIN_METERS;
+    if(d>=lo&&d<=hi)return new THREE.Vector3();
+    return to.multiplyScalar(1-THREE.MathUtils.clamp(d,lo,hi)/d);
+  }
+  /**
+   * Two-bone arm to a wrist target keeping the elbow's bend plane, with the
+   * hand at `handWorld`. With `pronate`, the hand's turn about the forearm
+   * goes into the forearm (the elbow's twist, shared by the forearm skin)
+   * instead of wringing the wrist.
+   */
+  private armSolve(arm:HandBones,target:THREE.Vector3,handWorld:THREE.Quaternion,pronate:boolean):
+    {Qs:THREE.Quaternion;Qe:THREE.Quaternion;Qw:THREE.Quaternion;wristAt:THREE.Vector3}|undefined{
+    const S=worldP(arm.shoulder),E=worldP(arm.elbow),W=worldP(arm.wrist);
+    const Qs=worldQ(arm.shoulder),Qe=worldQ(arm.elbow);
     const l1=E.distanceTo(S),l2=W.distanceTo(E);
     const toTarget=target.clone().sub(S);
     const reach=THREE.MathUtils.clamp(toTarget.length(),Math.abs(l1-l2)+1e-3,l1+l2-1e-3);
@@ -326,49 +368,51 @@ export class StudioMeleePropPreview {
     const cosA=THREE.MathUtils.clamp((l1*l1+reach*reach-l2*l2)/(2*l1*reach),-1,1);
     const elbowAt=S.clone().addScaledVector(dir,l1*cosA).addScaledVector(pole,l1*Math.sqrt(1-cosA*cosA));
     const wristAt=S.clone().addScaledVector(dir,reach);
-    const Qs=worldQ(off.shoulder),Qe=worldQ(off.elbow),Qw=worldQ(off.wrist);
     const r1=new THREE.Quaternion().setFromUnitVectors(E.clone().sub(S).normalize(),
       elbowAt.clone().sub(S).normalize());
     const forearm=W.clone().sub(E).applyQuaternion(r1).normalize();
     const r2=new THREE.Quaternion().setFromUnitVectors(forearm,wristAt.clone().sub(elbowAt).normalize());
-    const Qs2=Qs.clone().slerp(r1.clone().multiply(Qs),w);
-    const Qe2=Qe.clone().slerp(r2.clone().multiply(r1).multiply(Qe),w);
-    const Qw2=Qw.clone().slerp(align.clone().multiply(Qw),w);
-    if(off.elbow.parent!==off.shoulder||off.wrist.parent!==off.elbow||!off.shoulder.parent)
-      return undefined;
-    const local=(parent:THREE.Quaternion,world:THREE.Quaternion)=>parent.clone().invert().multiply(world);
-    const updates=new Map<string,THREE.Quaternion>([
-      [this.jointId(off.shoulder),local(worldQ(off.shoulder.parent),Qs2)],
-      [this.jointId(off.elbow),local(Qs2,Qe2)],
-      [this.jointId(off.wrist),local(Qe2,Qw2)]]);
-    const out=samples.map(sample=>{
-      const next=updates.get(sample.jointId);
-      if(!next)return sample;
-      const frame=frames.get(sample.jointId);
-      if(!frame)return sample;
-      const delta=frame.rest.clone().invert().multiply(next).normalize();
-      updates.delete(sample.jointId);
-      return {...sample,rotation:[delta.x,delta.y,delta.z,delta.w] as const};
-    });
-    for(const [jointId,next] of updates){
-      const frame=frames.get(jointId);
-      if(!frame)continue;
-      const delta=frame.rest.clone().invert().multiply(next).normalize();
-      out.push({jointId,rotation:[delta.x,delta.y,delta.z,delta.w]});
+    const Qs2=r1.clone().multiply(Qs);
+    let Qe2=r2.clone().multiply(r1).multiply(Qe);
+    const restWrist=this.frames.get(this.jointId(arm.wrist))?.rest;
+    if(pronate&&restWrist){
+      const fa=wristAt.clone().sub(elbowAt).normalize();
+      const m=handWorld.clone().multiply(Qe2.clone().multiply(restWrist).invert());
+      const proj=m.x*fa.x+m.y*fa.y+m.z*fa.z;
+      const twist=new THREE.Quaternion(fa.x*proj,fa.y*proj,fa.z*proj,m.w);
+      if(twist.lengthSq()>1e-10){
+        twist.normalize();
+        if(twist.w<0)twist.set(-twist.x,-twist.y,-twist.z,-twist.w);
+        const angle=2*Math.acos(Math.min(1,twist.w))*(Math.sign(proj*(m.w<0?-1:1))||1);
+        const clamped=THREE.MathUtils.clamp(angle,-MAX_FOREARM_TWIST,MAX_FOREARM_TWIST);
+        Qe2=new THREE.Quaternion().setFromAxisAngle(fa,clamped).multiply(Qe2);
+      }
     }
-    this.twoHandShare=w;
-    return out;
+    return {Qs:Qs2,Qe:Qe2,Qw:handWorld.clone(),wristAt};
   }
-  private jointId(bone:THREE.Bone):string{
-    for(const [id,b] of this.model.human.spike.bones)if(b===bone)return id;
-    throw new Error("Unmapped melee grip bone");
+  /** Arm result as local rotations, eased in by `w` from the clip pose. */
+  private writeArm(arm:HandBones,r:{Qs:THREE.Quaternion;Qe:THREE.Quaternion;Qw:THREE.Quaternion},
+    w:number,into:Map<string,THREE.Quaternion>):void{
+    if(!arm.shoulder.parent||arm.elbow.parent!==arm.shoulder||arm.wrist.parent!==arm.elbow)return;
+    const blend=(a:THREE.Quaternion,b:THREE.Quaternion)=>a.clone().slerp(b,w);
+    const Qs=blend(worldQ(arm.shoulder),r.Qs),Qe=blend(worldQ(arm.elbow),r.Qe),Qw=blend(worldQ(arm.wrist),r.Qw);
+    const local=(parent:THREE.Quaternion,world:THREE.Quaternion)=>parent.clone().invert().multiply(world);
+    into.set(this.jointId(arm.shoulder),local(worldQ(arm.shoulder.parent),Qs));
+    into.set(this.jointId(arm.elbow),local(Qs,Qe));
+    into.set(this.jointId(arm.wrist),local(Qe,Qw));
   }
-  /** After the solve: off fist distance from its slot (m), when it holds. */
-  offHandResidualMeters=0;
   update():void{
     const place=this.placement();
-    this.offHandResidualMeters=place.slot&&this.twoHandShare>.99?
-      this.fist(this.other).centre.distanceTo(place.slot):0;
+    const measure=(s:MeleeHandSocket,target:THREE.Vector3|undefined)=>{
+      if(!target)return {meters:0,degrees:0};
+      const at=socketWorld(s);
+      // Distance from the handle axis line and the handle direction error.
+      const off=at.origin.clone().sub(target);
+      off.addScaledVector(place.axis,-off.dot(place.axis));
+      return {meters:off.length(),degrees:THREE.MathUtils.radToDeg(at.axis.angleTo(place.axis))};
+    };
+    this.residual={main:measure(this.main.socket,place.origin),
+      off:this.other&&place.slot&&this.twoHandShare>.99?measure(this.other.socket,place.slot):{meters:0,degrees:0}};
     this.object.matrix.compose(place.origin,place.rotation,new THREE.Vector3(1,1,1));
     this.object.matrixWorldNeedsUpdate=true;
   }
@@ -381,49 +425,4 @@ export class StudioMeleePropPreview {
       }
     });
   }
-}
-
-/** The C5 sword-handle fist is tuned for a hilt of this radius. */
-const PROFILE_HANDLE_RADIUS=.014;
-/** Half a finger's thickness: the wrap circle's radius is handle + this. */
-const FINGER_HALF_THICKNESS=.008;
-/**
- * Fingers closed around a handle of `radius`: the C5 sword-handle fist,
- * each bend scaled by how much tighter or looser the circle is (a thick
- * haft opens the fist, a thin grip closes it), within each joint's limits.
- * Rest-delta samples, as clips carry them.
- */
-export function meleeFingerPose(graph:AnatomicalGraphV1,frames:ReadonlyMap<string,JointFrame>,
-  hand:Hand,radius:number):SampledJointV1[]{
-  const profile=HAND_CONTACT_PROFILES["sword-handle"];
-  const k=THREE.MathUtils.clamp((PROFILE_HANDLE_RADIUS+FINGER_HALF_THICKNESS)/
-    (radius+FINGER_HALF_THICKNESS),.7,1.15);
-  const motions=new Map<string,[AnatomicalMotion,number][]>();
-  const add=(digit:string,index:number,motion:AnatomicalMotion,radians:number)=>{
-    const j=graph.joints.find(x=>x.role==="finger_"+digit+"_"+index&&x.id.includes("arm["+hand+",0]"));
-    if(!j)return;
-    const list=motions.get(j.id)??[];
-    list.push([motion,radians]);
-    motions.set(j.id,list);
-  };
-  for(const digit of ["index","middle","ring","little"] as const)
-    profile.digits[digit].forEach((angle,i)=>add(digit,i,"flexion",angle*k));
-  add("thumb",0,"opposition",profile.thumb[0]);
-  add("thumb",0,"flexion",profile.thumb[1]*k);
-  add("thumb",1,"flexion",profile.thumb[2]*k);
-  const out:SampledJointV1[]=[];
-  for(const [jointId,list] of motions){
-    const frame=frames.get(jointId);
-    if(!frame)continue;
-    const q=new THREE.Quaternion();
-    for(const motion of ["flexion","abduction","opposition","rotation"] as const){
-      const found=list.find(([m])=>m===motion);
-      const freedom=frame.freedoms.get(motion);
-      if(!found||!freedom)continue;
-      q.multiply(new THREE.Quaternion().setFromAxisAngle(freedom.axis,
-        THREE.MathUtils.clamp(found[1],freedom.min,freedom.max)));
-    }
-    out.push({jointId,rotation:[q.x,q.y,q.z,q.w]});
-  }
-  return out;
 }
