@@ -96,6 +96,69 @@ function trimFbxFooter(bytes){
   }
   return bytes.subarray(0,Math.min(bytes.byteLength,o+(big?25:13)+160));
 }
+/**
+ * Source grip calibration (C6.6 batch 3). In two-handed clips both source
+ * fists hold one handle, so the line between them is the handle Mixamo's
+ * weapon had. Under the world-delta retarget a direction fixed to a source
+ * hand is fixed to the target wrist too, so that line, written in each
+ * target wrist's local frame, is how a weapon sat in that hand for the whole
+ * pack (and for the other Mixamo packs, made on the same rig). Frames count
+ * when the fists are 5-30 cm apart; outliers more than 25 deg from the mean
+ * are dropped once. The handle points from the left fist toward the right.
+ */
+function fistCentre(frame,side){
+  const hand=frame.get(side+"Hand").position,middle=frame.get(side+"HandMiddle1").position;
+  return new THREE.Vector3(...hand).add(new THREE.Vector3(...middle)).multiplyScalar(.5);
+}
+function gripSamples(frames,profile,mappings){
+  const wrist={};
+  for(const side of ["Right","Left"]){
+    const mapping=mappings.find(m=>m.sourceId===side+"Hand");
+    const calibration=profile.calibrations.find(c=>c.targetId===mapping.targetId);
+    const q=v=>new THREE.Quaternion(...v);
+    // retargetWorldPose (source-anatomical): target = now * srcRest^-1 *
+    // sourceAnatomicalFrame * targetAnatomicalFrame^-1 * targetRest.
+    wrist[side]={after:q(calibration.sourceRestWorldRotation).invert()
+      .multiply(q(calibration.sourceAnatomicalFrameWorld))
+      .multiply(q(calibration.targetAnatomicalFrameWorld).invert())
+      .multiply(q(calibration.targetRestWorldRotation))};
+  }
+  const out=[];
+  for(const frame of frames){
+    const line=fistCentre(frame,"Right").sub(fistCentre(frame,"Left"));
+    const gap=line.length();
+    if(!(gap>.05&&gap<.3))continue;
+    line.normalize();
+    const local={};
+    for(const side of ["Right","Left"]){
+      const now=new THREE.Quaternion(...frame.get(side+"Hand").rotation);
+      const targetWorld=now.multiply(wrist[side].after);
+      local[side]=line.clone().applyQuaternion(targetWorld.invert());
+    }
+    out.push({right:local.Right,left:local.Left,gap,up:line.y});
+  }
+  return out;
+}
+function summariseGrip(samples){
+  const mean=list=>list.reduce((a,v)=>a.add(v),new THREE.Vector3()).normalize();
+  let kept=samples;
+  for(let pass=0;pass<2;pass++){
+    const r=mean(kept.map(s=>s.right)),l=mean(kept.map(s=>s.left));
+    const next=samples.filter(s=>s.right.angleTo(r)<THREE.MathUtils.degToRad(25)&&
+      s.left.angleTo(l)<THREE.MathUtils.degToRad(25));
+    if(next.length<20)break;
+    kept=next;
+  }
+  const right=mean(kept.map(s=>s.right)),left=mean(kept.map(s=>s.left));
+  const spread=v=>THREE.MathUtils.radToDeg(Math.sqrt(kept.reduce((a,s)=>a+s[v].angleTo(v==="right"?right:left)**2,0)/kept.length));
+  const r6=v=>v.toArray().map(x=>Math.round(x*1e6)/1e6);
+  return {method:"source two-hand handle line in target wrist frames",framesUsed:kept.length,
+    framesConsidered:samples.length,
+    handleLeftToRightInWrist:{right:r6(right),left:r6(left)},
+    spreadDegrees:{right:Math.round(spread("right")*100)/100,left:Math.round(spread("left")*100)/100},
+    handGapMeters:Math.round(kept.reduce((a,s)=>a+s.gap,0)/kept.length*1000)/1000,
+    rightHandUpperShare:Math.round(kept.filter(s=>s.up>0).length/kept.length*1000)/1000};
+}
 const MARKERS={attack:["windup","strike","recover"],spell:["windup","release","recover"]};
 
 const catalog=JSON.parse(await readFile(resolve(root,
@@ -144,7 +207,7 @@ try{
     const archiveBytes=await readFile(archive);
     if(sha(archiveBytes)!==pack.archiveSha256)throw Error("Pack archive hash mismatch: "+pack.id);
     const destination=resolve(root,"assets/animations/library/mixamo-packs",pack.id);
-    const files={},entries=[];
+    const files={},entries=[],grip=[];
     for(const info of pack.clips){
       if(!/^[a-z0-9-]+$/.test(info.id)||!["loop","one_shot"].includes(info.behavior))
         throw Error("Invalid Mixamo pack entry "+info.id);
@@ -250,6 +313,7 @@ try{
         .filter(Number.isFinite));
       if(!(worst<=.01))throw Error("Source/target world-orientation residual "+worst+" deg: "+info.id);
 
+      if(pack.twoHandedGrip)grip.push(...gripSamples(sourceFrames,profile,mappings));
       const kinds=info.behavior==="one_shot"?MARKERS[info.category]:undefined;
       const events=kinds?handMarkers(info.id,kinds,times,sourceFrames):[];
 
@@ -298,7 +362,8 @@ try{
       archiveSha256:pack.archiveSha256,
       distribution:"game-integrated-canonical-motion-resources",
       browserDistributionApproved:true,standaloneClipExportAllowed:false,mappedJointCount:49,
-      calibrationSha256,entries},null,2)+"\n";
+      calibrationSha256,
+      ...(pack.twoHandedGrip&&grip.length>=50?{grip:summariseGrip(grip)}:{}),entries},null,2)+"\n";
     if(write){
       await mkdir(destination,{recursive:true});
       for(const [file,data] of Object.entries(files))await writeFile(resolve(destination,file),data);

@@ -15,6 +15,7 @@
       "archive": "Great_Sword_Pack.zip",
       "archiveSha256": "73698fc22b21dc09b51dfe3858acadfe48f03077365e16e05de413e06eb0faf0",
       "archiveBytes": 4846427,
+      "twoHandedGrip": true,
       "clips": [
         {
           "id": "greatsword-draw-1",

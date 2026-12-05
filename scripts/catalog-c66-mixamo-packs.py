@@ -112,9 +112,12 @@ def main(paths):
                           "durationSeconds": r['seconds']})
         ids = [c['id'] for c in clips]
         if len(set(ids)) != len(ids): raise SystemExit("Duplicate ids in " + slug)
-        packs.append({"id": slug, "label": label, "archive": zipname,
-                      "archiveSha256": hashlib.sha256(raw).hexdigest(), "archiveBytes": len(raw),
-                      "clips": clips})
+        pack = {"id": slug, "label": label, "archive": zipname,
+                "archiveSha256": hashlib.sha256(raw).hexdigest(), "archiveBytes": len(raw)}
+        # Both fists on one handle: the baker measures the source grip here.
+        if slug == "greatsword": pack["twoHandedGrip"] = True
+        pack["clips"] = clips
+        packs.append(pack)
     out = {"schemaVersion": 1, "kind": "licensed-source-reference", "exposedToBrowser": False,
            "creator": "mixamo", "license": "Mixamo terms of use", "origin": "https://www.mixamo.com",
            "take": "mixamo.com", "sourceCommitted": False,
