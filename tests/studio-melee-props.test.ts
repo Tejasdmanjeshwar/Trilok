@@ -34,7 +34,7 @@ describe("Melee props for any clip",()=>{
 describe("Looping hip path",()=>{
   const clip=(behavior:"loop"|"one_shot"):AnimationClipV1=>({
     schemaVersion:1,id:"strafe",durationSeconds:1,rootMotion:"locked",
-    rigIdentity:{} as AnimationClipV1["rigIdentity"],tracks:[],contacts:[],
+    tracks:[],contacts:[],
     rootTrajectory:{orientation:"reference-only",behavior,timesSeconds:[0,.5,1],
       positionsMeters:[[0,0,0],[.25,.02,0],[.6,0,0]],
       rotations:[[0,0,0,1],[0,0,0,1],[0,0,0,1]],
