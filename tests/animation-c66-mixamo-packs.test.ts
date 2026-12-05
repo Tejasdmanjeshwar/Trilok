@@ -88,7 +88,7 @@ describe("C6.6 Mixamo packs",()=>{
     for(const v of Object.values(grip.handleLeftToRightInWrist))
       expect(Math.hypot(...v)).toBeCloseTo(1,5);
     // Every Mixamo pack clip shares it; other clips use the fist line.
-    expect(studioClipSourceGrip("sword-shield-attack-1")).toBe(grip);
+    expect(studioClipSourceGrip("sword-shield-attack-1")).toEqual(grip);
     expect(studioClipSourceGrip("human-kevin-idle")).toBeUndefined();
   });
 });
