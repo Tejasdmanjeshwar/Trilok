@@ -3,7 +3,7 @@ import * as THREE from "three";
 import {MELEE_PROPS,MELEE_PROP_IDS,MELEE_PROP_LABELS,createMeleePropMesh}
   from "../apps/web/src/studio/StudioMeleeProps";
 import {studioTrajectoryOffset} from "../apps/web/src/studio/StudioRootTrajectory";
-import type {AnimationClipV1} from "@trilok/character-core";
+import type {AnimationClipV1} from "../packages/character-core/src/index";
 
 describe("Melee props for any clip",()=>{
   it("builds every prop in its handle frame: grip at the origin, head up +Y",()=>{
