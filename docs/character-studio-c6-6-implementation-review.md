@@ -21,3 +21,24 @@ Owner: retarget the supplied Mixamo packs as the first C6.6 step; remove the sou
 - **Studio:** three new chips in Base · body motion: Greatsword, Sword & shield and Axe. Each pack's clips appear under its own chip only, as the alt set does.
 - **Chromium:** a sample of ten clips (stance, attack, walk and run, block, hit and death) at 0, 50 and 100%, three-quarter view. The check waits for an on-demand clip to arrive before reading it.
 - **Not yet:** held weapons for these clips (a greatsword, sword and shield or axe in the hands), keep/drop review.
+
+## Batch 2 — Melee props in any clip, two-handed grip, loops without drift (2026-12-05)
+
+Owner review of batch 1:
+1. Greatsword clips: the weapon was not oriented or gripped properly.
+2. Sword and shield draw and sheathe: the sword passed through the body and jumped.
+3. Some clips displaced the character (strafes).
+4. Battle axe and war hammer props were needed (and a hand axe and mace).
+5. Any melee prop should work in any melee clip, sword in axe clips and so on, or no prop; the sword in the sword and shield clips should be replaceable.
+
+Causes:
+- **(1)** C5 weapons ride the main hand only, at the angle our own clips hold them. The Mixamo clips were animated with Mixamo's weapon, so the blade pointed elsewhere and the second hand wasn't on the hilt.
+- **(2)** The sword is always in the hand, so a draw passes it through the hip, and the C5 clearance solve then pushes it out of the body (the jump).
+- **(3)** The Studio shows a clip's vertical and sideways hip path and drops forward travel; in a strafe the sideways path is the travel.
+
+Changes (items 1, 3, 4 and 5; item 2 is batch 3):
+- **Melee loadout** ("Weapon and grip" → "Melee weapon and shield…"): weapon (sword, greatsword, hand axe, battle axe, mace, war hammer or none), weapon hand, and a heater or round shield (or none) on the other arm. It works in any full-body clip, and it is not a C5 grip (no pose solve, no clearance pushing).
+- **Props** (`StudioMeleeProps.ts`): built in code, each in its handle frame: grip at the origin, +Y toward the head, -X the leading edge. That is the C5 sword hand frame (handle across the closed fingers from little finger to index, knuckles leading), so one fist rule holds every prop. Each prop has a handle span; two-handed ones (greatsword, battle axe, war hammer) leave room for the second fist.
+- **Grip rule:** one hand: the prop rides the main palm in that frame, measured once on the palm bone. Two-handed prop with the other fist within 0.32 m: the handle runs along the line between the fists (the source clip had both hands on one handle, so that line is the handle whatever weapon the clip was made with), the upper fist at the main grip; it eases back to one hand as the fists part (0.32–0.46 m). The fists close as in the axe ready stance, from the hold clip for each side.
+- **Loops keep their sway, not their drift:** a looping move's steady sideways and vertical drift over the cycle is removed from the shown hip path (it is travel, for gameplay). One-shots keep theirs.
+- **Chromium:** eight pack clips, each with a different loadout (including no weapon with a shield, the left hand, and a strafe), at 0, 50 and 100 %. `fullBodyEquipment` accepts `melee:<weapon>:<hand>:<shield>`. The Studio metrics report the melee prop and its two-hand share.

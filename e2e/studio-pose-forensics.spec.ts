@@ -114,6 +114,22 @@ async function capture(page:Page,seconds?:number):Promise<Snapshot>{
     }
   }),seconds);
 }
+/** "Weapon and grip" value, or a melee loadout written
+ * "melee:<weapon>:<hand>:<shield>" (e.g. "melee:battle-axe:right:none"). */
+async function chooseEquipment(page:Page,equipment:string):Promise<void>{
+  const hand=page.locator("#studio-sword-hand");
+  if(!equipment.startsWith("melee:")){
+    if(await hand.inputValue()!==equipment)await hand.selectOption(equipment);
+    return;
+  }
+  const [,weapon,side,shield]=equipment.split(":");
+  if(!weapon||!side||!shield)throw new Error("Bad melee loadout "+equipment);
+  // The loadout controls show once "melee" is chosen; each change applies.
+  if(await hand.inputValue()!=="melee")await hand.selectOption("melee");
+  await page.locator("#studio-melee-weapon").selectOption(weapon);
+  await page.locator("#studio-melee-hand").selectOption(side);
+  await page.locator("#studio-melee-shield").selectOption(shield);
+}
 async function view(page:Page,angle:Angle):Promise<void>{
   await page.locator('[data-section="view"]').click();
   if(FOCUS_ANGLES.has(angle)){
@@ -445,10 +461,7 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
       let durationSeconds=0;
       try{
         const equipment=equipmentFor(clip);
-        if(equipment){
-          const hand=page.locator("#studio-sword-hand");
-          if(await hand.inputValue()!==equipment)await hand.selectOption(equipment);
-        }
+        if(equipment)await chooseEquipment(page,equipment);
         await selector.selectOption(clip);
         // Pack clips are fetched on demand; wait until this one is showing.
         await expect(selector).toHaveAttribute("data-loaded",clip,{timeout:60_000});
@@ -484,10 +497,7 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
       let frames:{ms:number;t:number|null;turn:{share:number;flipDegrees:number;penetrationMeters:number}|null;
         thrown:unknown}[]=[];
       try{
-        if(run.equipment){
-          const hand=page.locator("#studio-sword-hand");
-          if(await hand.inputValue()!==run.equipment)await hand.selectOption(run.equipment);
-        }
+        if(run.equipment)await chooseEquipment(page,run.equipment);
         await selector.selectOption(run.clip);
         await expect(selector).toHaveAttribute("data-loaded",run.clip,{timeout:60_000});
         await expect(play).toBeEnabled({timeout:60_000});

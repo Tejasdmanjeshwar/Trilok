@@ -59,8 +59,9 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
 - Optional `fullBodyClips` (Animation list asset IDs) render C6.5 full-body
   clips: each is selected, paused and seeked on the timeline to every
   `screenshotFractions` value, with an optional `fullBodyEquipment` ("Weapon
-  and grip" value such as `right` or `throwing-axe-left`, or a map from clip
-  to value with a `default`). The metrics record the blade's penetration before and after the
+  and grip" value such as `right` or `throwing-axe-left`, or a melee loadout
+  `melee:<weapon>:<hand>:<shield>` such as `melee:battle-axe:right:none`, or a
+  map from clip to value with a `default`). The metrics record the blade's penetration before and after the
   clearance solve on each seeked frame. `clips` may then be empty.
 - Optional `playbackClips` (list of `{clip, equipment?, seconds}`) play each
   clip in real time with loop off and read the Studio metrics every animation
