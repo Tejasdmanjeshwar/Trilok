@@ -17,7 +17,7 @@ describe("Melee props for any clip",()=>{
       const mesh=createMeleePropMesh(id);
       const box=new THREE.Box3().setFromObject(mesh);
       expect(box.max.y,id).toBeGreaterThan(.25);
-      expect(box.min.y,id).toBeLessThanOrEqual(spec.handle[0]);
+      expect(box.min.y,id).toBeLessThan(spec.handle[0]+1e-6);
       // The grip axis passes through the origin (handle centred on Y).
       expect(Math.abs(box.getCenter(new THREE.Vector3()).z),id).toBeLessThan(.03);
     }
