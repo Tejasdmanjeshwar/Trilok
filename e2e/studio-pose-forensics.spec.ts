@@ -486,6 +486,19 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
         if(await play.innerText()==="Pause")await play.click();
         durationSeconds=Number(await time.getAttribute("max"));
         if(!(durationSeconds>0))issues.push("clip has no duration");
+        // The frame shown on load, before any seek, is solved like any other
+        // (props are built after the clip samples its first frame).
+        const onLoad=await clearanceNow();
+        await time.evaluate(input=>{
+          (input as HTMLInputElement).value=(input as HTMLInputElement).value;
+          input.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+        await page.waitForTimeout(400);
+        const reposed=await clearanceNow();
+        if(reposed?.melee&&onLoad?.melee&&
+          Math.abs(reposed.melee.twoHandShare-onLoad.melee.twoHandShare)>.01)
+          issues.push("frame shown on load is not grip-solved (hold "+
+            onLoad.melee.twoHandShare.toFixed(2)+" vs "+reposed.melee.twoHandShare.toFixed(2)+")");
         for(const fraction of screenshotFractions){
           await time.evaluate((input,seconds)=>{
             (input as HTMLInputElement).value=String(seconds);

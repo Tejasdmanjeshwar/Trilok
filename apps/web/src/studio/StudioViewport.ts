@@ -518,6 +518,8 @@ export function createStudioViewport(
   function resetLiveSolves():void{weaponClearance?.reset();liveBow?.reset();}
   let throwingProp:StudioThrowHoldPreview|undefined;
   let meleeLoadout:StudioMeleeLoadout|undefined;
+  /** True while a frame is being posed (no prop rebuild re-poses it). */
+  let posingFrame=false;
   let meleeProp:StudioMeleePropPreview|undefined;
   let throwingHandAssignment:ThrowingHandAssignment|undefined;
   /** Held throwing weapon chosen in Weapon and grip (not a C5 grip: the
@@ -876,6 +878,11 @@ export function createStudioViewport(
       privateUpperClipId?.startsWith("throwing-")===true;
   }
   function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
+    if(posingFrame){applyFrame(samples);return;}
+    posingFrame=true;
+    try{applyFrame(samples);}finally{posingFrame=false;}
+  }
+  function applyFrame(samples:readonly SampledJointV1[]):void {
     if(!posePreview||!active)return;
     if(fullBodyAnimation){
       // The clip owns every joint except the fingers holding a prop, which
@@ -1250,7 +1257,17 @@ export function createStudioViewport(
     throwingProp?.dispose();throwingProp=undefined;
     meleeProp?.dispose();meleeProp=undefined;
   }
+  /** Held props rebuilt, then the shown frame posed again so its grip,
+   * bow, throw and clearance solves run with the new props. Without this a
+   * paused clip kept a frame sampled before its props existed (C6.6). */
   function refreshSword():void{
+    buildHeldProps();
+    if(animation&&!posingFrame){
+      posingFrame=true;
+      try{animation.seek(animation.state.timeSeconds);}finally{posingFrame=false;}
+    }
+  }
+  function buildHeldProps():void{
     clearSword();
     if(equipment==="none"){
       throwFlight=undefined;throwTarget.visible=false;

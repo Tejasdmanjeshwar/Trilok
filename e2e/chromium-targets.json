@@ -1,24 +1,20 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 3b: hand sockets fitted to each handle (fingers close on it), the prop rides the main socket, the other arm is solved so its socket holds two-handed handles; hand close-ups.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 3c: the frame shown on load is grip-solved; two-handed gada; hand close-ups.",
   "clips": [],
   "fullBodyClips": [
-    "greatsword-draw-2",
-    "greatsword-blocking-3",
-    "greatsword-crouching-6",
     "greatsword-idle-2",
     "greatsword-slash-1",
+    "greatsword-draw-2",
+    "greatsword-crouching-6",
     "axe-backhand",
-    "axe-block-idle",
     "sword-shield-attack-1"
   ],
   "fullBodyEquipment": {
+    "greatsword-idle-2": "melee:gada:right:none",
+    "greatsword-slash-1": "melee:gada:left:none",
     "greatsword-draw-2": "melee:greatsword:right:none",
-    "greatsword-blocking-3": "melee:greatsword:right:none",
-    "greatsword-crouching-6": "melee:greatsword:right:none",
-    "greatsword-idle-2": "melee:battle-axe:right:none",
-    "greatsword-slash-1": "melee:war-hammer:left:none",
+    "greatsword-crouching-6": "melee:war-hammer:right:none",
     "axe-backhand": "melee:battle-axe:right:none",
-    "axe-block-idle": "melee:hand-axe:right:none",
     "sword-shield-attack-1": "melee:mace:right:heater"
   },
   "morphologies": [
@@ -31,13 +27,12 @@
   ],
   "angles": [
     "three-quarter",
-    "right-hand",
-    "left-hand"
+    "right-hand"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "c66b3b",
+      "name": "c66b3c",
       "query": ""
     }
   ]

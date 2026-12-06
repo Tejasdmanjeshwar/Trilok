@@ -109,7 +109,7 @@ describe("C6.6 two-handed grip solve over every pack clip",()=>{
     }
     return props.get(key)!;
   };
-  it.each([["greatsword","right"],["greatsword","left"],["battle-axe","right"],["war-hammer","left"]] as const)(
+  it.each([["greatsword","right"],["greatsword","left"],["battle-axe","right"],["war-hammer","left"],["gada","right"]] as const)(
     "keeps the %s handle in both fists (%s hand leads) on every key",(id,hand)=>{
       const p=prop(id,hand);
       p.sourceGrip=GRIP;

@@ -289,6 +289,7 @@ host.innerHTML=String.raw`
               <option value="battle-axe">Battle axe</option>
               <option value="mace">Mace</option>
               <option value="war-hammer">War hammer</option>
+              <option value="gada">Gada</option>
               <option value="none">No weapon</option>
             </select>
             <label class="studio-field-label" for="studio-melee-hand">Weapon hand</label>

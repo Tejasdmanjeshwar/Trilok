@@ -19,12 +19,12 @@ import {fitMeleeHandSocket,type MeleeHandSocket} from "./StudioMeleeGrip";
  *   the prop rides the main hand's socket, and on a two-handed prop the
  *   other arm is solved every frame so its socket sits on the handle.
  */
-export type MeleePropId="sword"|"greatsword"|"hand-axe"|"battle-axe"|"mace"|"war-hammer";
+export type MeleePropId="sword"|"greatsword"|"hand-axe"|"battle-axe"|"mace"|"war-hammer"|"gada";
 export const MELEE_PROP_IDS:readonly MeleePropId[]=
-  ["sword","greatsword","hand-axe","battle-axe","mace","war-hammer"];
+  ["sword","greatsword","hand-axe","battle-axe","mace","war-hammer","gada"];
 export const MELEE_PROP_LABELS:Readonly<Record<MeleePropId,string>>={
   sword:"Sword",greatsword:"Greatsword","hand-axe":"Hand axe","battle-axe":"Battle axe",
-  mace:"Mace","war-hammer":"War hammer"};
+  mace:"Mace","war-hammer":"War hammer",gada:"Gada"};
 
 export interface MeleePropSpec {
   readonly id:MeleePropId;
@@ -41,6 +41,8 @@ export const MELEE_PROPS:Readonly<Record<MeleePropId,MeleePropSpec>>=Object.free
   "battle-axe":{id:"battle-axe",twoHanded:true,handle:[-.62,.06],handleRadius:.02},
   mace:{id:"mace",twoHanded:false,handle:[-.10,.06],handleRadius:.017},
   "war-hammer":{id:"war-hammer",twoHanded:true,handle:[-.62,.06],handleRadius:.02},
+  // Indian gada: a heavy two-handed mace, about 1.2 m overall.
+  gada:{id:"gada",twoHanded:true,handle:[-.40,.06],handleRadius:.019},
 });
 
 const steel=()=>new THREE.MeshStandardMaterial({color:0xaab2bb,metalness:.85,roughness:.32});
@@ -94,6 +96,20 @@ function axeBit(y:number,reach:number,height:number,thickness:number,beard:numbe
   return g;
 }
 
+/** A fluted (ribbed) sphere: the gada's head. */
+function flutedHead(radius:number,ribs:number,depth:number):THREE.BufferGeometry{
+  const g=new THREE.SphereGeometry(radius,ribs*6,24);
+  const p=g.getAttribute("position") as THREE.BufferAttribute;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+    const around=Math.hypot(x,z)/radius;
+    const k=1+depth*Math.cos(ribs*Math.atan2(z,x))*around;
+    p.setXYZ(i,x*k,y,z*k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 /** The prop's mesh in its handle frame (see the module comment). */
 export function createMeleePropMesh(id:MeleePropId):THREE.Group{
   const g=new THREE.Group();
@@ -136,6 +152,25 @@ export function createMeleePropMesh(id:MeleePropId):THREE.Group{
       }
       g.add(part(new THREE.ConeGeometry(.016,.05,8),steel(),.405));
       break;
+    case "gada":{
+      // Shaft, wrapped grip and a round knob at the foot.
+      g.add(shaft(lo,.44,spec.handleRadius,wood()));
+      g.add(shaft(lo,hi,spec.handleRadius,leather()));
+      g.add(part(new THREE.SphereGeometry(.032,16,12),brass(),lo-.024));
+      g.add(part(new THREE.TorusGeometry(.021,.005,8,20),brass(),hi+.004,{rotX:Math.PI/2}));
+      // Collar rings and a flared neck under the head.
+      for(const y of [.36,.40,.44])
+        g.add(part(new THREE.TorusGeometry(.022,.006,8,20),brass(),y,{rotX:Math.PI/2}));
+      g.add(part(new THREE.CylinderGeometry(.05,.022,.06,20),brass(),.48));
+      // Fluted head with a band around its middle and a crown finial.
+      const r=.11,c=.51+r*.95;
+      g.add(part(flutedHead(r,8,.06),brass(),c));
+      g.add(part(new THREE.TorusGeometry(r*1.02,.007,8,40),dark(),c,{rotX:Math.PI/2}));
+      g.add(part(new THREE.CylinderGeometry(.022,.04,.04,16),brass(),c+r*.97));
+      g.add(part(new THREE.SphereGeometry(.022,12,10),brass(),c+r+.04));
+      g.add(part(new THREE.ConeGeometry(.014,.07,10),brass(),c+r+.09));
+      break;
+    }
     case "war-hammer":
       g.add(shaft(lo,.40,spec.handleRadius,wood()));
       g.add(part(new THREE.CylinderGeometry(.024,.024,.12,14),leather(),-.03));

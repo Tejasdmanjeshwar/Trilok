@@ -21,7 +21,7 @@ describe("Melee props for any clip",()=>{
       // The grip axis passes through the origin (handle centred on Y).
       expect(Math.abs(box.getCenter(new THREE.Vector3()).z),id).toBeLessThan(.03);
     }
-    expect(MELEE_PROP_IDS).toEqual(["sword","greatsword","hand-axe","battle-axe","mace","war-hammer"]);
+    expect(MELEE_PROP_IDS).toEqual(["sword","greatsword","hand-axe","battle-axe","mace","war-hammer","gada"]);
   });
   it("puts axe bits and the hammer face on the leading (-X) side",()=>{
     for(const id of ["hand-axe","battle-axe","war-hammer"] as const){

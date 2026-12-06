@@ -75,3 +75,9 @@ Changes:
   - Chromium: the Studio's hand focus (`right-hand`, `left-hand`) for close-ups; a frame fails if the handle is more than 1 mm or 1° off the main socket, or 3 mm or 2° off the other socket while it holds.
 - Known: in a few keys of clips made for another weapon (axe battle cry, greatsword slide attack), a long haft passes close to the other forearm; batch 4 (draw, sheathe and clearance) covers it.
 
+## Batch 3c — Frame shown on load, two-handed gada (2026-12-06)
+
+Owner review of batch 3b: the grip works. Two follow-ups:
+- **Frame shown on load:** picking a clip or changing the loadout on a paused clip showed a frame without its grip solve, for every solver (melee, bow, throw, clearance). Cause: the clip poses its first frame as it is created, and the held props were built just after; a loadout change rebuilt the props without posing the frame again. Fix: rebuilding the held props poses the shown frame again (guarded so a pose in progress is not repeated). Chromium: a clip whose frame on load differs in its hold from the same frame after a seek fails.
+- **Gada:** a two-handed Indian gada is added next to the mace (kept): fluted brass head (22 cm, 8 ribs) with a band and crown finial, collar rings and flared neck, wooden shaft with a wrapped grip and a round knob, about 1.2 m overall. The grip sweep covers it on every pack clip (other fist within 0.5 mm when holding).
+
