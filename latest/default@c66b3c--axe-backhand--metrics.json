@@ -1,0 +1,90 @@
+{
+  "testedSha": "f57cde9778fb57b80a353602253662b7af4b446a",
+  "morphology": "default",
+  "group": "full-body",
+  "clip": "axe-backhand",
+  "equipment": "melee:battle-axe:right:none",
+  "query": "",
+  "durationSeconds": 3.1666667461395264,
+  "samples": [],
+  "clearance": [
+    {
+      "fraction": 0,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "battle-axe",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 0.9128641223529201,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0
+      }
+    },
+    {
+      "fraction": 0.5,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "battle-axe",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 1.0228258548759026,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0
+      }
+    },
+    {
+      "fraction": 1,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "battle-axe",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 0.8969726288036559,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0
+      }
+    }
+  ],
+  "issues": [],
+  "browserErrors": [],
+  "consoleErrors": []
+}

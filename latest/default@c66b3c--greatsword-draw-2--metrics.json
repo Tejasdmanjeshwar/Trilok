@@ -1,0 +1,90 @@
+{
+  "testedSha": "f57cde9778fb57b80a353602253662b7af4b446a",
+  "morphology": "default",
+  "group": "full-body",
+  "clip": "greatsword-draw-2",
+  "equipment": "melee:greatsword:right:none",
+  "query": "",
+  "durationSeconds": 0.7666666507720947,
+  "samples": [],
+  "clearance": [
+    {
+      "fraction": 0,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "greatsword",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 1.0769486295434338,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0
+      }
+    },
+    {
+      "fraction": 0.5,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "greatsword",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 0.5045192230789212,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0
+      }
+    },
+    {
+      "fraction": 1,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "greatsword",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 1,
+        "offHandGapMeters": 0.11060120412336492,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 3.044435889226886e-16,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 3.044435889226886e-16
+      }
+    }
+  ],
+  "issues": [],
+  "browserErrors": [],
+  "consoleErrors": []
+}

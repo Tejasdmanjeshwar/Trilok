@@ -1,0 +1,90 @@
+{
+  "testedSha": "f57cde9778fb57b80a353602253662b7af4b446a",
+  "morphology": "default",
+  "group": "full-body",
+  "clip": "greatsword-crouching-6",
+  "equipment": "melee:war-hammer:right:none",
+  "query": "",
+  "durationSeconds": 0.46666666865348816,
+  "samples": [],
+  "clearance": [
+    {
+      "fraction": 0,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "war-hammer",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 1,
+        "offHandGapMeters": 0.0803039656311744,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 9.173007019802438e-17,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 9.173007019802438e-17
+      }
+    },
+    {
+      "fraction": 0.5,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "war-hammer",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 1,
+        "offHandGapMeters": 0.06422795136093107,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 9.288767829219704e-17,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 9.288767829219704e-17
+      }
+    },
+    {
+      "fraction": 1,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "war-hammer",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 1,
+        "offHandGapMeters": 0.05165941269201988,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 1.7158643166399745e-16,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 1.7158643166399745e-16
+      }
+    }
+  ],
+  "issues": [],
+  "browserErrors": [],
+  "consoleErrors": []
+}

@@ -1,0 +1,90 @@
+{
+  "testedSha": "f57cde9778fb57b80a353602253662b7af4b446a",
+  "morphology": "default",
+  "group": "full-body",
+  "clip": "sword-shield-attack-1",
+  "equipment": "melee:mace:right:heater",
+  "query": "",
+  "durationSeconds": 2.3333332538604736,
+  "samples": [],
+  "clearance": [
+    {
+      "fraction": 0,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "mace",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 0,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0
+      }
+    },
+    {
+      "fraction": 0.5,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "mace",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 0,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0
+      }
+    },
+    {
+      "fraction": 1,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "mace",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 0,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0
+      }
+    }
+  ],
+  "issues": [],
+  "browserErrors": [],
+  "consoleErrors": []
+}

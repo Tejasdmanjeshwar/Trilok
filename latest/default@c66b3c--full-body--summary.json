@@ -1,0 +1,15 @@
+{
+  "testedSha": "f57cde9778fb57b80a353602253662b7af4b446a",
+  "morphology": "default",
+  "group": "full-body",
+  "clips": [
+    "greatsword-idle-2",
+    "greatsword-slash-1",
+    "greatsword-draw-2",
+    "greatsword-crouching-6",
+    "axe-backhand",
+    "sword-shield-attack-1"
+  ],
+  "failures": [],
+  "browserErrors": []
+}

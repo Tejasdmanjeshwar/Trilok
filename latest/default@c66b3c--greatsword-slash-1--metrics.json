@@ -1,0 +1,90 @@
+{
+  "testedSha": "f57cde9778fb57b80a353602253662b7af4b446a",
+  "morphology": "default",
+  "group": "full-body",
+  "clip": "greatsword-slash-1",
+  "equipment": "melee:gada:left:none",
+  "query": "",
+  "durationSeconds": 1.2666666507720947,
+  "samples": [],
+  "clearance": [
+    {
+      "fraction": 0,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "gada",
+        "hand": "left",
+        "sourceGrip": true,
+        "twoHandShare": 1,
+        "offHandGapMeters": 0.09862463264921223,
+        "residual": {
+          "main": {
+            "meters": 2.5018537765542006e-17,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 3.2433990656926342e-16,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 3.2433990656926342e-16
+      }
+    },
+    {
+      "fraction": 0.5,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "gada",
+        "hand": "left",
+        "sourceGrip": true,
+        "twoHandShare": 1,
+        "offHandGapMeters": 0.07481512574702312,
+        "residual": {
+          "main": {
+            "meters": 8.212042420064225e-17,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 2.399294307221128e-16,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 2.399294307221128e-16
+      }
+    },
+    {
+      "fraction": 1,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "gada",
+        "hand": "left",
+        "sourceGrip": true,
+        "twoHandShare": 1,
+        "offHandGapMeters": 0.09864601694706074,
+        "residual": {
+          "main": {
+            "meters": 2.1942709178604383e-17,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 2.3343569477921537e-16,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 2.3343569477921537e-16
+      }
+    }
+  ],
+  "issues": [],
+  "browserErrors": [],
+  "consoleErrors": []
+}
