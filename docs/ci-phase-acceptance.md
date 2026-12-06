@@ -48,7 +48,9 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
   Angles include the presets (`front`, `side`, `three-quarter`), the Studio
   shoulder close-ups (`left-shoulder`, `right-shoulder`) and `side-wide` (the
   side view pulled back to the camera limit, for thrown weapons in flight;
-  the `throw-target=<metres>` query switches the throws from free to a target).
+  the `throw-target=<metres>` query switches the throws from free to a target)
+  `three-quarter-close` (the three-quarter view zoomed in), and `right-hand` and
+  `left-hand` (the Studio's hand focus, for grips).
 - Optional `variants` render the same targets with an extra Studio URL query
   and a file-name tag (for example `tall@source--…` with
   `shoulder-smoothing=off`) for before/after comparison in one run.
@@ -59,9 +61,14 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
 - Optional `fullBodyClips` (Animation list asset IDs) render C6.5 full-body
   clips: each is selected, paused and seeked on the timeline to every
   `screenshotFractions` value, with an optional `fullBodyEquipment` ("Weapon
-  and grip" value such as `right` or `throwing-axe-left`, or a map from clip
-  to value with a `default`). The metrics record the blade's penetration before and after the
-  clearance solve on each seeked frame. `clips` may then be empty.
+  and grip" value such as `right` or `throwing-axe-left`, or a melee loadout
+  `melee:<weapon>:<hand>:<shield>` such as `melee:battle-axe:right:none`, or a
+  map from clip to value with a `default`). The metrics record the blade's penetration before and after the
+  clearance solve on each seeked frame. With a melee loadout, a frame fails
+  if the handle is more than 1 mm or 1° off the main hand's socket, or 3 mm
+  or 2° off the other hand's socket while it holds the handle, or if the
+  frame shown on load holds differently from the same frame after a seek.
+  `clips` may then be empty.
 - Optional `playbackClips` (list of `{clip, equipment?, seconds}`) play each
   clip in real time with loop off and read the Studio metrics every animation
   frame (clip time, the carried bow's turn share, roll and penetration, the
@@ -135,6 +142,18 @@ source FBX (`assets/animations/sources/mixamo/`) with
 force-pushes the folder to `ci/c65-archery-bake` for review (no browser). It
 runs by hand only: the source FBX is not kept in the repository, so it has to
 be supplied for a rebake. The folder is committed after review.
+
+## C6.6 Mixamo pack bake
+
+`.github/workflows/c66-mixamo-bake.yml` bakes the owner-supplied Mixamo
+animation packs listed in `assets/animations/sources/mixamo-packs-v1.json`
+with `scripts/bake-c66-mixamo-packs.mjs` into
+`library/mixamo-packs/<pack>/` and force-pushes the folder to
+`ci/c66-mixamo-bake` for review (no browser). The pack zips are read from a
+temporary orphan branch (`tmp/mixamo-sources` by default), never from the
+code history; that branch is deleted after the bake. It runs on PRs that
+change its inputs, or by hand (`sources_ref`, optional `pack`). The folder is
+committed after review.
 
 ## Netlify development preview
 

@@ -1,5 +1,5 @@
 import {getBuildIdentity} from "../build-info";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,
+import {STUDIO_ANIMATIONS,ensureStudioAnimation,isFullBodyStudioAnimation,
   SHOW_ALL_DIRECTIONAL_CLIPS,studioClipEvents} from "./StudioAnimationLibrary";
 import {renderTimelineMarkers} from "./StudioTimelineMarkers";
 import type {StudioAnimationState} from "./StudioViewport";
@@ -7,7 +7,8 @@ import {availableCombatHoldPresets,preferredCombatHoldPreset,COMBAT_ARCHERY_STAT
 import {availableStudioModules} from "./StudioAppearance";
 import "./studio.css";
 import {installPoseWorkspace} from "./StudioPoseWorkspace";
-import {createStudioViewport,STUDIO_THROWING_ITEMS,type StudioThrowingItem} from "./StudioViewport";
+import {createStudioViewport,STUDIO_THROWING_ITEMS,type StudioMeleeLoadout,
+  type StudioThrowingItem} from "./StudioViewport";
 import {serializeStudioGripFailure,type StudioGripFailureReport} from "./StudioGripDiagnostics";
 import {primaryHand,type EquipmentChoice} from "./StudioTwoHandGrip";
 import {isBowEquipment,ARCHERY_STATES,type ArcheryState} from "./StudioArchery";
@@ -161,6 +162,9 @@ host.innerHTML=String.raw`
             <button type="button" data-chip="spell" aria-pressed="false">Spell</button>
             <button type="button" data-chip="throw" aria-pressed="false">Throw</button>
             <button type="button" data-chip="alt" aria-pressed="false">Alt set</button>
+            <button type="button" data-chip="greatsword" aria-pressed="false">Greatsword</button>
+            <button type="button" data-chip="sword-shield" aria-pressed="false">Sword &amp; shield</button>
+            <button type="button" data-chip="axe" aria-pressed="false">Axe</button>
           </div>
           <label class="studio-field-label" for="studio-animation-select">Animation</label>
           <select id="studio-animation-select" aria-label="Studio animation">
@@ -266,6 +270,9 @@ host.innerHTML=String.raw`
               <option value="sword-shield-right">Sword right · shield left</option>
               <option value="sword-shield-left">Sword left · shield right</option>
             </optgroup>
+            <optgroup label="Melee (any clip)">
+              <option value="melee">Melee weapon and shield…</option>
+            </optgroup>
             <optgroup label="Throwing weapon">
               <option value="javelin-right">Javelin · right hand</option>
               <option value="javelin-left">Javelin · left hand</option>
@@ -273,6 +280,30 @@ host.innerHTML=String.raw`
               <option value="throwing-axe-left">Throwing axe · left hand</option>
             </optgroup>
           </select>
+          <div id="studio-melee-loadout" hidden>
+            <label class="studio-field-label" for="studio-melee-weapon">Weapon</label>
+            <select id="studio-melee-weapon" aria-label="Melee weapon">
+              <option value="sword">Sword</option>
+              <option value="greatsword">Greatsword</option>
+              <option value="hand-axe">Hand axe</option>
+              <option value="battle-axe">Battle axe</option>
+              <option value="mace">Mace</option>
+              <option value="war-hammer">War hammer</option>
+              <option value="gada">Gada</option>
+              <option value="none">No weapon</option>
+            </select>
+            <label class="studio-field-label" for="studio-melee-hand">Weapon hand</label>
+            <select id="studio-melee-hand" aria-label="Melee weapon hand">
+              <option value="right">Right</option>
+              <option value="left">Left</option>
+            </select>
+            <label class="studio-field-label" for="studio-melee-shield">Shield (other arm)</label>
+            <select id="studio-melee-shield" aria-label="Shield on the other arm">
+              <option value="none">No shield</option>
+              <option value="heater">Heater shield</option>
+              <option value="round">Round shield</option>
+            </select>
+          </div>
           <label class="studio-field-label" for="studio-throw-mode">Throws</label>
           <select id="studio-throw-mode" aria-label="How the throws fly">
             <option value="free">Free · usual angle and speed</option>
@@ -419,6 +450,9 @@ copyGripReport.addEventListener("click",()=>{
     copyGripReport.textContent="Copy unavailable · see browser console";
   });
 });
+/** The clip being fetched for the base list (undefined when none). Declared
+ * before the viewport, whose state callback reads it. */
+let animationPending:string|null|undefined;
 const viewport=createStudioViewport(element("#studio-viewport"),()=>{
   loading.hidden=true;failure.hidden=true;
   document.documentElement.dataset.studioReady="true";
@@ -591,7 +625,10 @@ function updateSceneLabel():void {
 }
 function syncAnimation(state:StudioAnimationState|undefined):void {
   const active=!!state;
-  animationSelect.value=state?.clipId??"";
+  // While an on-demand clip is loading, keep the user's choice in the list:
+  // the playing clip's state updates would otherwise put the old one back
+  // and the load would look stale and be dropped.
+  if(animationPending===undefined)animationSelect.value=state?.clipId??"";
   movementSettings.hidden=state?.clipId!=="locomotion-preview";
   for(const control of [animationTime,animationPlay,animationReset,animationBack,animationNext,animationStatic])
     control.disabled=!active;
@@ -614,6 +651,7 @@ function syncAnimation(state:StudioAnimationState|undefined):void {
 }
 animationSelect.addEventListener("change",async()=>{
   const requested=animationSelect.value||null;
+  animationPending=requested;
   try{
     // Do not preload 4.54MB of approved directional poses on Studio startup.
     // Demand-load only when the user enters the locomotion mixer.
@@ -621,10 +659,16 @@ animationSelect.addEventListener("change",async()=>{
       const {installDirectionalLocomotion}=await import("./StudioDirectionalLocomotion");
       installDirectionalLocomotion();
     }
+    // Pack clips are fetched on first use.
+    await ensureStudioAnimation(requested);
     // An asynchronous import must not restore a stale user selection.
-    if((animationSelect.value||null)!==requested)return;
+    if(animationPending!==requested)return;
+    animationPending=undefined;
     viewport.selectAnimation(requested);
+    // Checks wait for this: on-demand clips arrive after the change event.
+    animationSelect.dataset.loaded=requested??"";
   }catch(error){
+    if(animationPending===requested)animationPending=undefined;
     console.error("Studio animation unavailable",error);
     viewport.selectAnimation(null);
   }
@@ -676,7 +720,27 @@ shieldStance.addEventListener("change",()=>{
   viewport.setShieldStance(shieldStance.value as ShieldStance);
 });
 swordFocus.disabled=true;
+const meleePanel=element<HTMLDivElement>("#studio-melee-loadout");
+const meleeWeapon=element<HTMLSelectElement>("#studio-melee-weapon");
+const meleeHand=element<HTMLSelectElement>("#studio-melee-hand");
+const meleeShield=element<HTMLSelectElement>("#studio-melee-shield");
+const applyMeleeLoadout=():void=>{
+  if(swordSelect.value!=="melee")return;
+  viewport.setMeleeLoadout({weapon:meleeWeapon.value as StudioMeleeLoadout["weapon"],
+    hand:meleeHand.value as "right"|"left",shield:meleeShield.value as StudioMeleeLoadout["shield"]});
+};
+for(const control of [meleeWeapon,meleeHand,meleeShield])control.addEventListener("change",applyMeleeLoadout);
 swordSelect.addEventListener("change",()=>{
+  // A melee loadout fits any clip: any melee prop (or none) in either hand,
+  // and a shield on the other arm. It is not a C5 grip either.
+  meleePanel.hidden=swordSelect.value!=="melee";
+  if(swordSelect.value==="melee"){
+    applyMeleeLoadout();
+    swordFocus.disabled=true;
+    shieldPose.hidden=true;shieldFocus.hidden=true;archeryPose.hidden=true;
+    return;
+  }
+  viewport.setMeleeLoadout(undefined);
   // Held throwing weapons ride the hand as the throw clips hold them; they
   // are not a C5 grip, so none of the weapon panels apply.
   if(STUDIO_THROWING_ITEMS.includes(swordSelect.value as StudioThrowingItem)){
