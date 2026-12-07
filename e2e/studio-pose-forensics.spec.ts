@@ -50,6 +50,10 @@ const fullGroups=process.env.POSE_FORENSICS_THROWING_ONLY==="1"?{
 type Morph="default"|"short"|"tall"|"muscular";
 /** "side-wide": the side view pulled back to the camera limit, for thrown
  * weapons on their way to a near target (use the throw-target query). */
+/** Melee metrics from the Studio (grip solver, draw and sheathe holder). */
+type MeleeMetrics={twoHandShare:number;residual:{main:{meters:number;degrees:number};
+  off:{meters:number;degrees:number}};holder:null|{body:boolean;correction:number;
+  depthBeforeMeters:number|null;depthAfterMeters:number|null}};
 type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide"|
   "three-quarter-close"|"right-hand"|"left-hand";
 /** Focus close-ups use the Studio's own body-area focus (View → Body area);
@@ -456,15 +460,13 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     const allFailures:string[]=[];
     /** Blade clearance on the shown (seeked) frame; null without a sword. */
     const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown;throwFlight:unknown;
-      melee:{twoHandShare:number;residual:{main:{meters:number;degrees:number};
-        off:{meters:number;degrees:number}}}|null}|null>(resolve=>{
+      melee:MeleeMetrics|null}|null>(resolve=>{
       window.addEventListener("trilok:studio:metrics",event=>{
         const detail=(event as CustomEvent<{weaponClearance:null|
           {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number};liveBow:unknown;
           throwFlight:unknown}>).detail;
         const stats=detail.weaponClearance;
-        const melee=(detail as {melee?:{twoHandShare:number;residual:{main:{meters:number;degrees:number};
-          off:{meters:number;degrees:number}}}|null}).melee??null;
+        const melee=(detail as {melee?:MeleeMetrics|null}).melee??null;
         resolve(stats||detail.liveBow||detail.throwFlight||melee?{before:stats?.lastPenetrationBeforeMeters??0,melee,
           after:stats?.lastPenetrationAfterMeters??0,bow:detail.liveBow??null,
           throwFlight:detail.throwFlight??null}:null);
@@ -511,7 +513,13 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           // Grip solver: the handle runs through the main fist's socket,
           // and through the other fist's whenever it holds the handle.
           const grip=blade?.melee?.residual;
-          if(grip&&(grip.main.meters>.001||grip.main.degrees>1))
+          // Draw and sheathe: resting in its holder or turning into it, the
+          // weapon is not on the main socket; the holder fit must clear.
+          const holder=blade?.melee?.holder;
+          const inHolder=!!holder&&(holder.body||holder.correction>0);
+          if(holder&&(holder.depthAfterMeters??0)>.01)
+            issues.push("holder rests "+((holder.depthAfterMeters??0)*1000).toFixed(0)+" mm inside the body");
+          if(grip&&!inHolder&&(grip.main.meters>.001||grip.main.degrees>1))
             issues.push("main fist "+(grip.main.meters*1000).toFixed(1)+" mm / "+
               grip.main.degrees.toFixed(1)+"° off the handle at "+fraction);
           if(grip&&blade!.melee!.twoHandShare>.99&&(grip.off.meters>.003||grip.off.degrees>2))

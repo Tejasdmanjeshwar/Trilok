@@ -316,6 +316,12 @@ try{
       if(pack.twoHandedGrip)grip.push(...gripSamples(sourceFrames,profile,mappings));
       const kinds=info.behavior==="one_shot"?MARKERS[info.category]:undefined;
       const events=kinds?handMarkers(info.id,kinds,times,sourceFrames):[];
+      // Draw and sheathe: the catalog's measured holder change (batch 4).
+      if(info.holder){
+        if(!["chest","pelvis"].includes(info.holder.bone)||!["take","put"].includes(info.holder.direction)||
+          !(info.holder.swapAt>=0&&info.holder.swapAt<=1))throw Error("Bad holder for "+info.id);
+        events.push({kind:"swap",at:info.holder.swapAt});
+      }
 
       const tracks=mappings.map(m=>{
         const values=samples.get(m.targetId);
@@ -355,7 +361,8 @@ try{
         playback:info.behavior==="loop"?"loop":"once",root:"trajectory",events,
         bytes:Buffer.byteLength(encoded),bakeSha256:sha(encoded),keyCount:times.length,
         sourceKeyCount:sourceTimes.length,
-        rootMotion:clip.rootMotion,...summary});
+        rootMotion:clip.rootMotion,...summary,
+        ...(info.holder?{holder:{bone:info.holder.bone,direction:info.holder.direction}}:{})});
     }
     files["manifest.json"]=JSON.stringify({schemaVersion:1,kind:"c6.6-mixamo-pack",
       pack:pack.id,label:pack.label,revision:REVISION,license:catalog.license,

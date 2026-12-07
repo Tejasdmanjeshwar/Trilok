@@ -81,3 +81,20 @@ Owner review of batch 3b: the grip works. Two follow-ups:
 - **Frame shown on load:** picking a clip or changing the loadout on a paused clip showed a frame without its grip solve, for every solver (melee, bow, throw, clearance). Cause: the clip poses its first frame as it is created, and the held props were built just after; a loadout change rebuilt the props without posing the frame again. Fix: rebuilding the held props poses the shown frame again (guarded so a pose in progress is not repeated). Chromium: a clip whose frame on load differs in its hold from the same frame after a seek fails.
 - **Gada:** a two-handed Indian gada is added next to the mace (kept): fluted brass head (22 cm, 8 ribs) with a band and crown finial, collar rings and flared neck, wooden shaft with a wrapped grip and a round knob, about 1.2 m overall. The grip sweep covers it on every pack clip (other fist within 0.5 mm when holding).
 
+## Batch 4 — Draw and sheathe: holders on the body (2026-12-08)
+
+Owner review (batch 1): drawing and sheathing clipped through the body and the weapon teleported between hand and body. PR #161 (batches 1–3c) was merged first; batch 4 is on its own branch.
+
+Changes:
+- **Swap markers and holders (catalog and bake):** the ten draw, sheathe, equip and disarm clips carry a `swap` marker where the hand is at the holder (measured from the retargeted hands: draw 1 and sheathe 1 end there, draw 2 and sheathe 2 start there; the axe equip and disarm clips swap mid-clip) and a holder bone (chest for the back, pelvis for the hip). The timeline marker reads "Hand ⇄ holder".
+- **Holder from the clip** (`StudioMeleeHolder.ts`): at the swap the weapon's pose in the hand, in the holder bone's frame, is where it rests, so it never jumps. A one-time fit (per clip, weapon, hand and body shape; about 0.5–1 s) turns it about its grip and moves it up to 8 cm so it and its holder rest against the body without entering it: flat on the back (handle in the back's plane, blade or bit flat), or hanging from the belt (blade tip down and back).
+- **Turn in the hand:** for 0.3 s on the hand side of the swap the weapon turns about the grip into (or out of) its holder pose; it reaches the holder pose exactly at the swap. The other hand does not grab during the turn, and the fingers follow the clip while it rests.
+- **Holders:** a leather scabbard with a brass throat and chape for the sword and greatsword; a leather strap loop for the hafted weapons. Shown in draw and sheathe clips.
+- **Checks:**
+  - Vitest: every holder clip with every weapon at 60 Hz. The clip's own weapon rests within 6 mm of the skin (others within 2 cm); the turn adds at most 1.5 cm of depth beyond what the clip's hand motion already has (4 cm for other weapons); and no step exceeds the weapon's own motion by more than 8 cm per 1/60 s. Measured on the clip's own weapons: rest at most 3 mm inside.
+  - Chromium: the holder fit fails above 1 cm; the main-socket check is skipped while the weapon rests or turns.
+- Known:
+  - In the axe over-shoulder clips the clip's hand moves the axe 2–3 cm into the upper back while placing it; that motion is not changed.
+  - Other weapons in clips made for a different one (for example a gada in the sword belt draw) can sit oddly.
+  - The scabbard shows only in draw and sheathe clips.
+

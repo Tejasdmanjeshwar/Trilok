@@ -253,6 +253,15 @@ export class StudioMeleePropPreview {
   offHandGapMeters=0;
   /** After the solve: each hand's socket off the handle (m, degrees). */
   residual={main:{meters:0,degrees:0},off:{meters:0,degrees:0}};
+  /** Draw and sheathe clips (StudioMeleeHolder): where the weapon rests on
+   * the body (holder bone and the weapon's frame in it) and its scabbard or
+   * strap mesh, placed there every update. */
+  rest:{readonly bone:THREE.Object3D;readonly local:THREE.Matrix4;readonly mesh:THREE.Object3D;
+    /** Holder pose relative to the hand's pose at the swap (prop frame). */
+    readonly correction:THREE.Matrix4}|undefined;
+  /** This frame: resting on the body, or in the hand with this share of the
+   * holder correction (StudioMeleeHolder.holderPhase). */
+  phase:{readonly body:boolean;readonly correction:number}={body:false,correction:0};
   constructor(private readonly model:StudioHumanModel,id:MeleePropId,readonly hand:Hand,
     frames:ReadonlyMap<string,JointFrame>,options:{readonly twoHands?:boolean}={}){
     this.spec=MELEE_PROPS[id];
@@ -311,7 +320,8 @@ export class StudioMeleePropPreview {
   solve(samples:readonly SampledJointV1[]):readonly SampledJointV1[]|undefined{
     this.twoHandShare=0;this.offHandGapMeters=0;
     const off=this.other;
-    if(!off)return undefined;
+    // The other hand only takes hold of a weapon held in the main socket.
+    if(!off||this.phase.body||this.phase.correction>0)return undefined;
     const place=this.placement();
     if(!place.slot)return undefined;
     const sock=socketWorld(off.socket);
@@ -449,9 +459,35 @@ export class StudioMeleePropPreview {
     this.residual={main:measure(this.main.socket,place.origin),
       off:this.other&&place.slot&&this.twoHandShare>.99?measure(this.other.socket,place.slot):{meters:0,degrees:0}};
     this.object.matrix.compose(place.origin,place.rotation,new THREE.Vector3(1,1,1));
+    if(this.rest){
+      const resting=this.rest.bone.matrixWorld.clone().multiply(this.rest.local);
+      this.rest.mesh.matrix.copy(resting);
+      this.rest.mesh.matrixWorldNeedsUpdate=true;
+      if(this.phase.body){
+        this.object.matrix.copy(resting);
+        this.residual={main:{meters:0,degrees:0},off:{meters:0,degrees:0}};
+      }else if(this.phase.correction>0){
+        // Turning in the hand into (or out of) the holder pose.
+        const t=new THREE.Vector3(),q=new THREE.Quaternion(),s=new THREE.Vector3();
+        this.rest.correction.decompose(t,q,s);
+        const k=this.phase.correction;
+        t.multiplyScalar(k);
+        this.object.matrix.multiply(new THREE.Matrix4().compose(t,
+          new THREE.Quaternion().slerp(q,k),new THREE.Vector3(1,1,1)));
+        this.residual={main:{meters:t.length(),
+          degrees:THREE.MathUtils.radToDeg(2*Math.acos(Math.min(1,Math.abs(q.w))))*k},
+          off:{meters:0,degrees:0}};
+      }
+    }
     this.object.matrixWorldNeedsUpdate=true;
   }
   dispose():void{
+    if(this.rest){
+      this.rest.mesh.removeFromParent();
+      this.rest.mesh.traverse(o=>{
+        if(o instanceof THREE.Mesh){o.geometry.dispose();(o.material as THREE.Material).dispose();}
+      });
+    }
     this.object.removeFromParent();
     this.object.traverse(o=>{
       if(o instanceof THREE.Mesh){

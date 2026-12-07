@@ -46,14 +46,23 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "swap",
+          "at": 1
+        }
+      ],
       "bytes": 73850,
       "bakeSha256": "4ee1eb38ab0258be71c3876d2f5d150c9bdf3a40e7efd7f875c7072426fa1864",
       "keyCount": 14,
       "sourceKeyCount": 14,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 0.1054105048126857
+      "pelvisMaxDisplacementMeters": 0.1054105048126857,
+      "holder": {
+        "bone": "chest",
+        "direction": "take"
+      }
     },
     {
       "id": "greatsword-draw-2",
@@ -66,14 +75,23 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "swap",
+          "at": 0
+        }
+      ],
       "bytes": 96527,
       "bakeSha256": "74f4f095a8a51ffcf7947bb6f7399b21c0b3b4de62f35f65cea8084549000a70",
       "keyCount": 19,
       "sourceKeyCount": 19,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
-      "pelvisMaxDisplacementMeters": 0.13634915660947688
+      "pelvisMaxDisplacementMeters": 0.13634915660947688,
+      "holder": {
+        "bone": "chest",
+        "direction": "take"
+      }
     },
     {
       "id": "greatsword-180-turn-2",

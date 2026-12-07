@@ -1,21 +1,21 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 3c: the frame shown on load is grip-solved; two-handed gada; hand close-ups.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 4: draw and sheathe; the weapon rests in a scabbard or strap on the body, turns into it in the hand at the swap marker, never jumps.",
   "clips": [],
   "fullBodyClips": [
-    "greatsword-idle-2",
-    "greatsword-slash-1",
+    "greatsword-draw-1",
     "greatsword-draw-2",
-    "greatsword-crouching-6",
-    "axe-backhand",
-    "sword-shield-attack-1"
+    "sword-shield-draw-1",
+    "sword-shield-sheathe-1",
+    "axe-disarm-over-shoulder",
+    "axe-equip-underarm"
   ],
   "fullBodyEquipment": {
-    "greatsword-idle-2": "melee:gada:right:none",
-    "greatsword-slash-1": "melee:gada:left:none",
+    "greatsword-draw-1": "melee:greatsword:right:none",
     "greatsword-draw-2": "melee:greatsword:right:none",
-    "greatsword-crouching-6": "melee:war-hammer:right:none",
-    "axe-backhand": "melee:battle-axe:right:none",
-    "sword-shield-attack-1": "melee:mace:right:heater"
+    "sword-shield-draw-1": "melee:sword:right:heater",
+    "sword-shield-sheathe-1": "melee:sword:right:heater",
+    "axe-disarm-over-shoulder": "melee:hand-axe:right:none",
+    "axe-equip-underarm": "melee:hand-axe:right:none"
   },
   "morphologies": [
     "default"
@@ -23,16 +23,17 @@
   "screenshotFractions": [
     0,
     0.5,
+    0.8,
     1
   ],
   "angles": [
     "three-quarter",
-    "right-hand"
+    "rear"
   ],
   "transitions": [],
   "variants": [
     {
-      "name": "c66b3c",
+      "name": "c66b4",
       "query": ""
     }
   ]

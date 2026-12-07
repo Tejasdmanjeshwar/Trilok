@@ -103,14 +103,23 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "swap",
+          "at": 0.54
+        }
+      ],
       "bytes": 193615,
       "bakeSha256": "c3a21b1ec610110ff9e67c2ef3f4bc56bc33e8745fd6533ffdf0fc33d5d72ba4",
       "keyCount": 40,
       "sourceKeyCount": 40,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
-      "pelvisMaxDisplacementMeters": 0.3005004897647398
+      "pelvisMaxDisplacementMeters": 0.3005004897647398,
+      "holder": {
+        "bone": "chest",
+        "direction": "put"
+      }
     },
     {
       "id": "axe-disarm-underarm",
@@ -123,14 +132,23 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "swap",
+          "at": 0.374
+        }
+      ],
       "bytes": 165706,
       "bakeSha256": "c8b2cdf46d6beab6647ac7dbf3b71d17c6c5812efc00c9e07243f90382795d0d",
       "keyCount": 34,
       "sourceKeyCount": 34,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 0.139200209375571
+      "pelvisMaxDisplacementMeters": 0.139200209375571,
+      "holder": {
+        "bone": "pelvis",
+        "direction": "put"
+      }
     },
     {
       "id": "axe-idle-looking-1",
@@ -846,14 +864,23 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "swap",
+          "at": 0.539
+        }
+      ],
       "bytes": 198180,
       "bakeSha256": "df0ddb6739a3f0df3b4e0897ef5febc4e134a2424ce3b3774a942c33e8e157a9",
       "keyCount": 41,
       "sourceKeyCount": 41,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 0.24893277027278618
+      "pelvisMaxDisplacementMeters": 0.24893277027278618,
+      "holder": {
+        "bone": "chest",
+        "direction": "take"
+      }
     },
     {
       "id": "axe-equip-underarm",
@@ -866,14 +893,23 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "swap",
+          "at": 0.545
+        }
+      ],
       "bytes": 151519,
       "bakeSha256": "d1a229557c956813562da915163ad9c5d3730bb603cbababf38ffc4646c17cab",
       "keyCount": 31,
       "sourceKeyCount": 31,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 0.10938479766017531
+      "pelvisMaxDisplacementMeters": 0.10938479766017531,
+      "holder": {
+        "bone": "pelvis",
+        "direction": "take"
+      }
     },
     {
       "id": "axe-unarmed-idle-looking-1",

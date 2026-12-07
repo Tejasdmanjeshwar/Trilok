@@ -23,14 +23,23 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "swap",
+          "at": 1
+        }
+      ],
       "bytes": 72937,
       "bakeSha256": "59f9b5e997f63f2e5e731e300484f378e815c7461a402f8f51b1f5ad897a5f8f",
       "keyCount": 14,
       "sourceKeyCount": 14,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 0.08302516020634898
+      "pelvisMaxDisplacementMeters": 0.08302516020634898,
+      "holder": {
+        "bone": "pelvis",
+        "direction": "take"
+      }
     },
     {
       "id": "sword-shield-draw-2",
@@ -43,14 +52,23 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "swap",
+          "at": 0
+        }
+      ],
       "bytes": 96039,
       "bakeSha256": "b2896c145799dc6bd0d85ccb708c3ca1e744715a69e576aba37483e69cfeefd1",
       "keyCount": 19,
       "sourceKeyCount": 19,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
-      "pelvisMaxDisplacementMeters": 0.17671832820273595
+      "pelvisMaxDisplacementMeters": 0.17671832820273595,
+      "holder": {
+        "bone": "pelvis",
+        "direction": "take"
+      }
     },
     {
       "id": "sword-shield-sheathe-1",
@@ -63,14 +81,23 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "swap",
+          "at": 0.79
+        }
+      ],
       "bytes": 127540,
       "bakeSha256": "2ce1dc1fb3b7fa406938a4859ba779186bdbab0c9aecca013b35e9dc7f441df0",
       "keyCount": 26,
       "sourceKeyCount": 26,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 0.18129365882401424
+      "pelvisMaxDisplacementMeters": 0.18129365882401424,
+      "holder": {
+        "bone": "pelvis",
+        "direction": "put"
+      }
     },
     {
       "id": "sword-shield-sheathe-2",
@@ -83,14 +110,23 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "swap",
+          "at": 0
+        }
+      ],
       "bytes": 91616,
       "bakeSha256": "dea54cfc0afb85cac44fc3aa487fd073d261a57b33a08a5054b806f5336d5562",
       "keyCount": 18,
       "sourceKeyCount": 18,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
-      "pelvisMaxDisplacementMeters": 0.08234480877756101
+      "pelvisMaxDisplacementMeters": 0.08234480877756101,
+      "holder": {
+        "bone": "pelvis",
+        "direction": "put"
+      }
     },
     {
       "id": "sword-shield-180-turn-2",

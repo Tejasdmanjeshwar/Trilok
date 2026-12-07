@@ -22,6 +22,8 @@ import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowC
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
 import {MELEE_PROP_IDS,StudioMeleePropPreview,type MeleePropId} from "./StudioMeleeProps";
+import {bodySkin,createMeleeHolderMesh,fitMeleeHolder,holderFitTimes,holderPhase,holderIsSheath,holderSamplePoints,
+  type HolderFrame} from "./StudioMeleeHolder";
 import {THROW_FLIGHT,solveThrowLaunchForPoint,throwFlightAt,throwSpinRadians,
   type ThrowLaunch,type Vec3} from "./StudioThrowFlight";
 import {getThrowingHandAssignment,getThrowingPrimaryHand,
@@ -38,7 +40,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioClipSourceGrip,studioGroundingWeight,studioArrowInDrawHand,RELEASE_ID,RELEASE_AFTER_ID,RELEASE_MATCH_SECONDS} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioClipSourceGrip,studioClipHolder,studioGroundingWeight,studioArrowInDrawHand,RELEASE_ID,RELEASE_AFTER_ID,RELEASE_MATCH_SECONDS} from "./StudioAnimationLibrary";
 import {poseMatchWeight} from "./StudioPoseMatch";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
@@ -520,6 +522,11 @@ export function createStudioViewport(
   let meleeLoadout:StudioMeleeLoadout|undefined;
   /** True while a frame is being posed (no prop rebuild re-poses it). */
   let posingFrame=false;
+  /** True while fitting a draw or sheathe clip's holder (weapon in hand). */
+  let fittingHolder=false;
+  let lastHolderFit:{depthBeforeMeters:number;depthAfterMeters:number}|null=null;
+  const holderFits=new Map<string,{local:THREE.Matrix4;correction:THREE.Matrix4;
+    report:{depthBeforeMeters:number;depthAfterMeters:number}}>();
   let meleeProp:StudioMeleePropPreview|undefined;
   let throwingHandAssignment:ThrowingHandAssignment|undefined;
   /** Held throwing weapon chosen in Weapon and grip (not a C5 grip: the
@@ -694,6 +701,8 @@ export function createStudioViewport(
    * grip solve as it takes hold. A shield hand keeps the clip's fingers. */
   function withMeleeGrip(samples:readonly SampledJointV1[]):readonly SampledJointV1[]{
     if(!meleeLoadout||meleeLoadout.weapon==="none"||!active||!meleeProp)return samples;
+    // On the body (draw and sheathe clips) the hand doesn't hold it.
+    if(meleeProp.phase.body)return samples;
     const fingers=meleeProp.mainFingers;
     return withHeldGrip(active.human.spike.graph,samples,fingers,fingers.map(f=>f.jointId));
   }
@@ -891,6 +900,12 @@ export function createStudioViewport(
       applyTrajectoryOffset();
       const graph=active.human.spike.graph,frames=posePreview.animationFrames;
       const restOf=(id:string)=>frames.get(id)?.rest;
+      if(meleeProp){
+        const holder=meleeProp.rest&&!fittingHolder?studioClipHolder(animationId):undefined;
+        const state=animation?.state;
+        meleeProp.phase=holder&&state?holderPhase(holder,state.timeSeconds,state.durationSeconds):
+          {body:false,correction:0};
+      }
       const spread=withMeleeGrip(withThrowingCarry(fullBodyBendShare?shareNeckBend(graph,restOf,
         shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples));
       const held=sword||shield||throwingProp?
@@ -1251,6 +1266,7 @@ export function createStudioViewport(
     applyUpperBodyLayers();updateMarkers();emitAnimation();
   }
   function clearSword():void{
+    lastHolderFit=null;
     sword?.dispose();sword=undefined;
     bowGear?.dispose();bowGear=undefined;
     shield?.dispose();shield=undefined;
@@ -1264,8 +1280,69 @@ export function createStudioViewport(
     buildHeldProps();
     if(animation&&!posingFrame){
       posingFrame=true;
-      try{animation.seek(animation.state.timeSeconds);}finally{posingFrame=false;}
+      try{fitHolder();animation.seek(animation.state.timeSeconds);}finally{posingFrame=false;}
     }
+  }
+  /**
+   * Draw and sheathe clips (C6.6 batch 4): where the weapon rests on the
+   * body. Poses the clip at its swap marker (the hand is at the holder) and
+   * reads the weapon there in the holder bone's frame, then fits it clear of
+   * the body over the frames it rests there (StudioMeleeHolder). Once per
+   * clip and weapon; the caller poses the shown frame again afterwards.
+   */
+  function fitHolder():void{
+    const info=studioClipHolder(animationId);
+    if(!info||!meleeProp||!animation||!active||!fullBodyAnimation)return;
+    const spike=active.human.spike;
+    const role=info.bone;
+    const joint=spike.graph.joints.find(j=>j.role===role);
+    const bone=joint&&spike.bones.get(joint.id);
+    if(!bone)throw new Error("Missing holder bone "+role);
+    const wrist=(side:"right"|"left")=>{
+      const j=spike.graph.joints.find(x=>x.role==="wrist_"+side);
+      return spike.bones.get(j!.id)!.getWorldPosition(new THREE.Vector3());
+    };
+    const duration=animation.state.durationSeconds;
+    const mesh=createMeleeHolderMesh(meleeProp.spec.id);
+    mesh.matrixAutoUpdate=false;
+    // Once per clip, weapon, hand and body shape.
+    const shape=(active.human.mesh.geometry.getAttribute("position") as THREE.BufferAttribute).version;
+    const key=[animationId,meleeProp.spec.id,meleeProp.hand,shape].join("|");
+    const known=holderFits.get(key);
+    if(known){
+      scene.add(mesh);
+      meleeProp.rest={bone,local:known.local,mesh,correction:known.correction};
+      lastHolderFit=known.report;
+      return;
+    }
+    fittingHolder=true;
+    try{
+      animation.seek(info.swapAt*duration);
+      const start=bone.matrixWorld.clone().invert().multiply(meleeProp.object.matrix);
+      // A belt scabbard hangs blade-down and back (character frame).
+      const hang=role==="pelvis"&&holderIsSheath(meleeProp.spec.id)?
+        new THREE.Vector3(0,-.64,-.77).applyQuaternion(spike.character.root.getWorldQuaternion(new THREE.Quaternion()))
+          .applyQuaternion(bone.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize():undefined;
+      // Scored on resting frames and on the hand's turn into the holder.
+      const frames:HolderFrame[]=holderFitTimes(info,duration).map(({t,phase})=>{
+        animation!.seek(t);
+        return {bone:bone.matrixWorld.clone(),skin:bodySkin(active!),hands:[wrist("right"),wrist("left")],
+          hand:phase.body?undefined:{pose:meleeProp!.object.matrix.clone(),correction:phase.correction},
+          back:new THREE.Vector3(0,0,-1).applyQuaternion(spike.character.root.getWorldQuaternion(new THREE.Quaternion()))};
+      });
+      const fit=fitMeleeHolder(start,holderSamplePoints(createMeleePropMeshFor(meleeProp),mesh),frames,
+        {mode:role==="chest"?"back":"hip",hang,sheath:holderIsSheath(meleeProp.spec.id)});
+      scene.add(mesh);
+      const correction=start.clone().invert().multiply(fit.local);
+      meleeProp.rest={bone,local:fit.local,mesh,correction};
+      lastHolderFit={depthBeforeMeters:fit.depthBefore,depthAfterMeters:fit.depthAfter};
+      holderFits.set(key,{local:fit.local,correction,report:lastHolderFit});
+    }finally{fittingHolder=false;}
+  }
+  /** The weapon's own mesh in its frame (sample points for the holder fit). */
+  function createMeleePropMeshFor(prop:StudioMeleePropPreview):THREE.Object3D{
+    const copy=prop.object.clone();copy.matrix.identity();copy.matrixAutoUpdate=false;
+    return copy;
   }
   function buildHeldProps():void{
     clearSword();
@@ -1590,7 +1667,8 @@ export function createStudioViewport(
           sourceGrip:!!meleeProp.sourceGrip,twoHandShare:meleeProp.twoHandShare,
           offHandGapMeters:meleeProp.offHandGapMeters,
           residual:meleeProp.residual,
-          offHandResidualMeters:meleeProp.residual.off.meters}:null,
+          offHandResidualMeters:meleeProp.residual.off.meters,
+          holder:meleeProp.rest?{...meleeProp.phase,...lastHolderFit}:null}:null,
         throwFlight:throwFlight?{clip:throwFlight.clipId,
           releaseSeconds:throwFlight.releaseSeconds,markerSeconds:throwFlight.markerSeconds,
           speed:throwFlight.launch.speed,
