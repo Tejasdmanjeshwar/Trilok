@@ -68,10 +68,11 @@ export function createMeleeHolderMesh(id:MeleePropId):THREE.Group{
   return g;
 }
 
-/** Surface sample points (prop frame) of the weapon and its holder. */
-export function holderSamplePoints(prop:THREE.Object3D,holder:THREE.Object3D,count=120):THREE.Vector3[]{
-  const out:THREE.Vector3[]=[];
-  for(const root of [prop,holder]){
+/** Surface sample points (prop frame): the weapon (it moves with the hand)
+ * and its holder (it stays on the body, also once the weapon is drawn). */
+export interface HolderPoints {readonly weapon:readonly THREE.Vector3[];readonly holder:readonly THREE.Vector3[]}
+export function holderSamplePoints(prop:THREE.Object3D,holder:THREE.Object3D,count=120):HolderPoints{
+  const sample=(root:THREE.Object3D,n:number)=>{
     root.updateMatrixWorld(true);
     const toRoot=root.matrixWorld.clone().invert();
     const all:THREE.Vector3[]=[];
@@ -81,30 +82,31 @@ export function holderSamplePoints(prop:THREE.Object3D,holder:THREE.Object3D,cou
       const m=toRoot.clone().multiply(o.matrixWorld);
       for(let i=0;i<p.count;i++)all.push(new THREE.Vector3().fromBufferAttribute(p,i).applyMatrix4(m));
     });
-    const step=Math.max(1,Math.floor(all.length/(count/2)));
-    for(let i=0;i<all.length;i+=step)out.push(all[i]!);
-  }
-  return out;
+    const step=Math.max(1,Math.floor(all.length/n));
+    return all.filter((_,i)=>i%step===0);
+  };
+  return {weapon:sample(prop,count*.6),holder:sample(holder,count*.4)};
 }
 
 /** The body's skin at one pose, for clearance: positions and normals in
  * world space, hands and forearms left out (they reach for the weapon). */
 export interface BodySkin {
   readonly positions:Float32Array;readonly normals:Float32Array;
-  readonly cells:Map<string,number[]>;
+  /** Cell grid (CELL metres) over the skin, one cell of margin around it. */
+  readonly lo:readonly [number,number,number];
+  readonly dims:readonly [number,number,number];
+  /** Skin vertices per cell (compressed rows: start, items). */
+  readonly start:Int32Array;readonly items:Int32Array;
+  /** Per cell: 0 outside, 1 has skin, 2 empty but enclosed by skin (inside). */
+  readonly state:Uint8Array;
 }
 const CELL=.04;
-const cellKey=(x:number,y:number,z:number)=>Math.floor(x/CELL)+","+Math.floor(y/CELL)+","+Math.floor(z/CELL);
 export function bodySkin(model:StudioHumanModel):BodySkin{
   const {mesh,spike}=model.human;
   const g=mesh.geometry;
   const count=g.getAttribute("position").count;
-  const positions=new Float32Array(count*3),normals=new Float32Array(count*3);
-  const v=new THREE.Vector3();
-  for(let i=0;i<count;i++){
-    mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
-    positions[i*3]=v.x;positions[i*3+1]=v.y;positions[i*3+2]=v.z;
-  }
+  const positions=skinnedPositions(mesh);
+  const normals=new Float32Array(count*3);
   const index=g.index;
   if(!index)throw new Error("Body mesh needs an index for holder clearance");
   const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
@@ -117,49 +119,179 @@ export function bodySkin(model:StudioHumanModel):BodySkin{
   // Hands and forearms reach for the weapon: they are not where it rests.
   const reach=new Set(spike.graph.joints.filter(j=>/^(elbow|wrist|palm)_|^finger_/.test(j.role))
     .map(j=>spike.skeleton.bones.indexOf(spike.bones.get(j.id)!)));
+  // The arms are left out of the cross-sections too: an arm against the
+  // torso would close a pocket of air that reads as inside.
+  const limb=new Set(spike.graph.joints.filter(j=>/^(shoulder|elbow|wrist|palm)_|^finger_/.test(j.role))
+    .map(j=>spike.skeleton.bones.indexOf(spike.bones.get(j.id)!)));
   const skinIndex=g.getAttribute("skinIndex"),skinWeight=g.getAttribute("skinWeight");
-  const cells=new Map<string,number[]>();
+  const kept:number[]=[],shell:number[]=[];
+  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
   for(let i=0;i<count;i++){
     const l=Math.hypot(normals[i*3]!,normals[i*3+1]!,normals[i*3+2]!)||1;
     normals[i*3]!/=l;normals[i*3+1]!/=l;normals[i*3+2]!/=l;
-    let arm=0;
-    for(let k=0;k<4;k++)if(reach.has(skinIndex.getComponent(i,k)))arm+=skinWeight.getComponent(i,k);
-    if(arm>.5)continue;
-    const key=cellKey(positions[i*3]!,positions[i*3+1]!,positions[i*3+2]!);
-    const list=cells.get(key);
-    if(list)list.push(i);else cells.set(key,[i]);
+    for(let k=0;k<3;k++){
+      const c=Math.floor(positions[i*3+k]!/CELL);
+      lo[k]=Math.min(lo[k]!,c-1);hi[k]=Math.max(hi[k]!,c+1);
+    }
+    let arm=0,anyArm=0;
+    for(let k=0;k<4;k++){
+      const b=skinIndex.getComponent(i,k),w=skinWeight.getComponent(i,k);
+      if(reach.has(b))arm+=w;
+      if(limb.has(b))anyArm+=w;
+    }
+    if(arm<=.5)kept.push(i);
+    if(anyArm<=.5)shell.push(i);
   }
-  return {positions,normals,cells};
+  const dims:[number,number,number]=[hi[0]!-lo[0]!+1,hi[1]!-lo[1]!+1,hi[2]!-lo[2]!+1];
+  const cellOf=(i:number)=>{
+    const x=Math.floor(positions[i*3]!/CELL)-lo[0]!,y=Math.floor(positions[i*3+1]!/CELL)-lo[1]!,
+      z=Math.floor(positions[i*3+2]!/CELL)-lo[2]!;
+    return (x*dims[1]+y)*dims[2]+z;
+  };
+  const cellCount=dims[0]*dims[1]*dims[2];
+  const start=new Int32Array(cellCount+1);
+  for(const i of kept)start[cellOf(i)+1]!++;
+  for(let c=0;c<cellCount;c++)start[c+1]!+=start[c]!;
+  const fill=start.slice(0,cellCount),items=new Int32Array(kept.length);
+  for(const i of kept)items[fill[cellOf(i)]!++]=i;
+  // The cross-section shell: the skin without the arms.
+  const state=new Uint8Array(cellCount).fill(2);
+  for(const i of shell)state[cellOf(i)]=1;
+  // Each horizontal layer is flood filled from its edge through empty cells
+  // (4-neighbours): reached = outside; empty cells never reached stay 2,
+  // enclosed by the body's cross-section there (torso, hips, legs). Layers,
+  // not the whole volume: the source skin is open at the eyes and mouth.
+  const [nx,ny,nz]=dims;
+  const queue=new Int32Array(nx*nz);
+  for(let y=0;y<ny;y++){
+    let head=0,tail=0;
+    const at=(x:number,z:number)=>(x*ny+y)*nz+z;
+    const visit=(x:number,z:number)=>{const c=at(x,z);if(state[c]===2){state[c]=0;queue[tail++]=x*nz+z;}};
+    for(let x=0;x<nx;x++){visit(x,0);visit(x,nz-1);}
+    for(let z=0;z<nz;z++){visit(0,z);visit(nx-1,z);}
+    while(head<tail){
+      const q=queue[head++]!,x=Math.floor(q/nz),z=q%nz;
+      if(x>0)visit(x-1,z);if(x<nx-1)visit(x+1,z);
+      if(z>0)visit(x,z-1);if(z<nz-1)visit(x,z+1);
+    }
+  }
+  return {positions,normals,lo:[lo[0]!,lo[1]!,lo[2]!],dims,start,items,state};
+}
+/**
+ * World positions of every skinned vertex (morph targets, then linear blend
+ * skinning), as three's Mesh.getVertexPosition computes them, in one tight
+ * pass over typed arrays (about 20x faster than per-vertex calls).
+ */
+function skinnedPositions(mesh:THREE.SkinnedMesh):Float32Array{
+  const g=mesh.geometry;
+  const base=g.getAttribute("position") as THREE.BufferAttribute;
+  const count=base.count;
+  const local=new Float32Array(count*3);
+  for(let i=0;i<count;i++){local[i*3]=base.getX(i);local[i*3+1]=base.getY(i);local[i*3+2]=base.getZ(i);}
+  const morphs=g.morphAttributes.position,influences=mesh.morphTargetInfluences;
+  if(morphs&&influences){
+    const relative=g.morphTargetsRelative;
+    const sum=relative?undefined:new Float32Array(count*3);
+    let total=0;
+    for(let m=0;m<morphs.length;m++){
+      const w=influences[m]??0;
+      if(w===0)continue;
+      total+=w;
+      const a=morphs[m]!;
+      for(let i=0;i<count;i++){
+        if(relative){
+          local[i*3]!+=a.getX(i)*w;local[i*3+1]!+=a.getY(i)*w;local[i*3+2]!+=a.getZ(i)*w;
+        }else{
+          sum![i*3]!+=(a.getX(i)-base.getX(i))*w;sum![i*3+1]!+=(a.getY(i)-base.getY(i))*w;
+          sum![i*3+2]!+=(a.getZ(i)-base.getZ(i))*w;
+        }
+      }
+    }
+    if(sum&&total)for(let i=0;i<count*3;i++)local[i]!+=sum[i]!;
+  }
+  const skeleton=mesh.skeleton;
+  skeleton.update();
+  const bones=skeleton.boneMatrices!;
+  const bind=mesh.bindMatrix.elements,unbind=mesh.bindMatrixInverse.elements,world=mesh.matrixWorld.elements;
+  const si=g.getAttribute("skinIndex"),sw=g.getAttribute("skinWeight");
+  const out=new Float32Array(count*3);
+  for(let i=0;i<count;i++){
+    const lx=local[i*3]!,ly=local[i*3+1]!,lz=local[i*3+2]!;
+    // bind space
+    const bx=bind[0]!*lx+bind[4]!*ly+bind[8]!*lz+bind[12]!;
+    const by=bind[1]!*lx+bind[5]!*ly+bind[9]!*lz+bind[13]!;
+    const bz=bind[2]!*lx+bind[6]!*ly+bind[10]!*lz+bind[14]!;
+    let x=0,y=0,z=0;
+    for(let k=0;k<4;k++){
+      const w=sw.getComponent(i,k);
+      if(w===0)continue;
+      const o=si.getComponent(i,k)*16;
+      x+=w*(bones[o]!*bx+bones[o+4]!*by+bones[o+8]!*bz+bones[o+12]!);
+      y+=w*(bones[o+1]!*bx+bones[o+5]!*by+bones[o+9]!*bz+bones[o+13]!);
+      z+=w*(bones[o+2]!*bx+bones[o+6]!*by+bones[o+10]!*bz+bones[o+14]!);
+    }
+    // back to mesh space, then world
+    const mx=unbind[0]!*x+unbind[4]!*y+unbind[8]!*z+unbind[12]!;
+    const my=unbind[1]!*x+unbind[5]!*y+unbind[9]!*z+unbind[13]!;
+    const mz=unbind[2]!*x+unbind[6]!*y+unbind[10]!*z+unbind[14]!;
+    out[i*3]=world[0]!*mx+world[4]!*my+world[8]!*mz+world[12]!;
+    out[i*3+1]=world[1]!*mx+world[5]!*my+world[9]!*mz+world[13]!;
+    out[i*3+2]=world[2]!*mx+world[6]!*my+world[10]!*mz+world[14]!;
+  }
+  return out;
 }
 /** Depth of a point inside the skin (m, > 0 inside); 0 outside. */
 export function depthInside(skin:BodySkin,p:THREE.Vector3):number{
   return Math.max(0,-signedDistance(skin,p));
 }
 /** Signed distance of a point from the skin (m, < 0 inside), from the
- * nearest skin vertex and its normal; Infinity when no skin is within 12 cm. */
+ * nearest skin vertex within about 12 cm and its normal; beyond that, deep
+ * inside when its cell is enclosed by skin, else Infinity (outside). */
 export function signedDistance(skin:BodySkin,p:THREE.Vector3):number{
-  const cx=Math.floor(p.x/CELL),cy=Math.floor(p.y/CELL),cz=Math.floor(p.z/CELL);
-  for(const reach of [1,2]){
-    let best=Infinity,bi=-1;
-    for(let x=-reach;x<=reach;x++)for(let y=-reach;y<=reach;y++)for(let z=-reach;z<=reach;z++){
-      if(reach===2&&Math.max(Math.abs(x),Math.abs(y),Math.abs(z))<2)continue;
-      const list=skin.cells.get((cx+x)+","+(cy+y)+","+(cz+z));
-      if(!list)continue;
-      for(const i of list){
-        const dx=p.x-skin.positions[i*3]!,dy=p.y-skin.positions[i*3+1]!,dz=p.z-skin.positions[i*3+2]!;
-        const d=dx*dx+dy*dy+dz*dz;
-        if(d<best){best=d;bi=i;}
+  // Search outward ring by ring until the nearest skin vertex is certain.
+  const [nx,ny,nz]=skin.dims;
+  const cx=Math.floor(p.x/CELL)-skin.lo[0],cy=Math.floor(p.y/CELL)-skin.lo[1],cz=Math.floor(p.z/CELL)-skin.lo[2];
+  const inBox=cx>=0&&cy>=0&&cz>=0&&cx<nx&&cy<ny&&cz<nz;
+  const home=inBox?(cx*ny+cy)*nz+cz:-1;
+  let best=Infinity,bi=-1;
+  for(let ring=0;ring<=MAX_RINGS;ring++){
+    for(let x=cx-ring;x<=cx+ring;x++){
+      if(x<0||x>=nx)continue;
+      for(let y=cy-ring;y<=cy+ring;y++){
+        if(y<0||y>=ny)continue;
+        for(let z=cz-ring;z<=cz+ring;z++){
+          if(z<0||z>=nz)continue;
+          if(Math.max(Math.abs(x-cx),Math.abs(y-cy),Math.abs(z-cz))!==ring)continue;
+          const c=(x*ny+y)*nz+z;
+          for(let j=skin.start[c]!;j<skin.start[c+1]!;j++){
+            const i=skin.items[j]!;
+            const dx=p.x-skin.positions[i*3]!,dy=p.y-skin.positions[i*3+1]!,dz=p.z-skin.positions[i*3+2]!;
+            const d=dx*dx+dy*dy+dz*dz;
+            if(d<best){best=d;bi=i;}
+          }
+        }
       }
     }
-    if(bi>=0){
-      const s=(p.x-skin.positions[bi*3]!)*skin.normals[bi*3]!+(p.y-skin.positions[bi*3+1]!)*skin.normals[bi*3+1]!+
-        (p.z-skin.positions[bi*3+2]!)*skin.normals[bi*3+2]!;
-      // Signed along the normal, but never nearer than the vertex itself.
-      return s<0?s:Math.max(s,Math.sqrt(best)*.5);
-    }
+    // Every vertex in a farther ring is at least `ring` cells away.
+    if(bi>=0&&Math.sqrt(best)<=ring*CELL)break;
   }
-  return Infinity;
+  const enclosed=home>=0&&skin.state[home]===2;
+  // No skin within reach: deep inside an enclosed cell, or well outside.
+  if(bi<0)return enclosed?-(MAX_RINGS+1)*CELL:Infinity;
+  const distance=Math.sqrt(best);
+  // Far from the nearest skin its normal no longer tells the side (next to
+  // the left-out forearms, for one): the enclosed cells do.
+  if(distance>NORMAL_REACH&&!(home>=0&&skin.state[home]===1))return enclosed?-distance:distance;
+  const s=(p.x-skin.positions[bi*3]!)*skin.normals[bi*3]!+(p.y-skin.positions[bi*3+1]!)*skin.normals[bi*3+1]!+
+    (p.z-skin.positions[bi*3+2]!)*skin.normals[bi*3+2]!;
+  // Signed along the nearest vertex's normal, never nearer than the vertex.
+  return s<0?-Math.max(-s,distance*.5):Math.max(s,distance*.5);
 }
+/** Within this of the nearest skin vertex its normal tells inside from out. */
+const NORMAL_REACH=.03;
+/** Rings of 4 cm cells searched for the nearest skin (about 12 cm); beyond
+ * that a point is deep inside (an enclosed cell) or well outside. */
+const MAX_RINGS=3;
 
 /** One frame where the weapon rests on the holder, or (with `hand`) is in
  * the hand carrying `correction` of the holder fit (the turn near the swap). */
@@ -184,12 +316,18 @@ const HAND_REACH=.12;
 const MAX_TURN=THREE.MathUtils.degToRad(80),MAX_SHIFT=.08;
 /** A belt scabbard hangs within this of `hang`; a back weapon lies within
  * this (as a sine) of the back's plane. */
-const HANG_TOLERANCE=THREE.MathUtils.degToRad(25);
+const HANG_TOLERANCE=THREE.MathUtils.degToRad(40);
+/** Cost of moving the rested weapon from where the hand leaves it (per
+ * full bound): kept high so the hand turns it little at the swap. */
+const MOVE_WEIGHT=.6;
 const FLAT_TOLERANCE=Math.sin(THREE.MathUtils.degToRad(15));
 /** A rested weapon touches the body: its nearest point within this (m). */
 const AGAINST_BODY=.025;
-/** Clear of the skin by this much is enough (m). */
-const STANDOFF=.004;
+/** Weapon and holder keep this far outside the skin (m): closer counts as
+ * touching, and the fits score how far a point is inside this margin. */
+export const SKIN_MARGIN=.005;
+/** Inside the margin by less than this is clear (numerical tolerance). */
+const CLEAR=.0005;
 
 /**
  * Fit the rested weapon: a bounded coordinate search over a turn about the
@@ -201,13 +339,14 @@ const STANDOFF=.004;
  */
 export interface HolderFitOptions {
   /** back: lies flat against the back (axis in the back's plane, a blade's
-   * flat against it); hip: hangs from the belt toward `hang`. */
+   * flat against it); hip: rests where the hand leaves it, clear of the
+   * body (an optional `hang` direction is weighed in). */
   readonly mode:"back"|"hip";
   /** Bone-frame direction a belt scabbard hangs toward (blade tip). */
   readonly hang?:THREE.Vector3;
   readonly sheath:boolean;
 }
-export function fitMeleeHolder(start:THREE.Matrix4,points:readonly THREE.Vector3[],
+export function fitMeleeHolder(start:THREE.Matrix4,points:HolderPoints,
   frames:readonly HolderFrame[],options:HolderFitOptions):HolderFit{
   const grip=new THREE.Vector3().setFromMatrixPosition(start);
   const compose=(x:readonly number[])=>{
@@ -222,27 +361,29 @@ export function fitMeleeHolder(start:THREE.Matrix4,points:readonly THREE.Vector3
   const resting=frames.filter(f=>!f.hand);
   // In the hand, the clip's own motion may already enter the body: the turn
   // into the holder is only scored on going deeper than that.
-  const depthAt=(f:HolderFrame,m:THREE.Matrix4)=>{
+  const depthAt=(f:HolderFrame,m:THREE.Matrix4,set:readonly THREE.Vector3[])=>{
     let deepest=0,nearest=Infinity;
-    for(const q of points){
+    for(const q of set){
       p.copy(q).applyMatrix4(m);
       if(f.hands.some(h=>h.distanceTo(p)<HAND_REACH))continue;
       const s=signedDistance(f.skin,p);
-      if(s<0)deepest=Math.max(deepest,-s);
+      if(s<SKIN_MARGIN)deepest=Math.max(deepest,SKIN_MARGIN-s);
       nearest=Math.min(nearest,s);
     }
     return {deepest,nearest};
   };
-  const handBase=new Map(frames.filter(f=>f.hand).map(f=>[f,depthAt(f,f.hand!.pose).deepest]));
+  const handBase=new Map(frames.filter(f=>f.hand).map(f=>[f,depthAt(f,f.hand!.pose,points.weapon).deepest]));
+  const both=[...points.weapon,...points.holder];
   const measure=(local:THREE.Matrix4)=>{
     let deepest=0,farthest=0;
     const correction=startInverse.clone().multiply(local);
     for(const f of frames){
       if(f.hand){
-        const d=depthAt(f,f.hand.pose.clone().multiply(partialCorrection(correction,f.hand.correction))).deepest;
-        deepest=Math.max(deepest,d-handBase.get(f)!);
+        // The weapon turning in the hand, and the (empty) holder on the body.
+        const d=depthAt(f,f.hand.pose.clone().multiply(partialCorrection(correction,f.hand.correction)),points.weapon).deepest;
+        deepest=Math.max(deepest,d-handBase.get(f)!,depthAt(f,f.bone.clone().multiply(local),points.holder).deepest);
       }else{
-        const r=depthAt(f,f.bone.clone().multiply(local));
+        const r=depthAt(f,f.bone.clone().multiply(local),both);
         deepest=Math.max(deepest,r.deepest);
         farthest=Math.max(farthest,Math.min(r.nearest,.2));
       }
@@ -271,8 +412,8 @@ export function fitMeleeHolder(start:THREE.Matrix4,points:readonly THREE.Vector3
     const local=compose(x);
     const {deepest,farthest}=measure(local);
     const moved=Math.hypot(x[0]!,x[1]!,x[2]!)/MAX_TURN+Math.hypot(x[3]!,x[4]!,x[5]!)/MAX_SHIFT;
-    return Math.max(0,deepest-STANDOFF+.0005)*1000+
-      (Math.max(0,farthest-AGAINST_BODY)/.01)**2*.5+lie(local)*.5+moved*.05;
+    return Math.max(0,deepest-CLEAR)*1000+
+      (Math.max(0,farthest-AGAINST_BODY)/.01)**2*.5+lie(local)*.5+moved*MOVE_WEIGHT;
   };
   const before=measure(start).deepest;
   // Seeds: where the hand left it, and turned flat (back) or hanging (hip),
@@ -290,7 +431,7 @@ export function fitMeleeHolder(start:THREE.Matrix4,points:readonly THREE.Vector3
     const e=new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(axis0,target));
     seeds.push([e.x,e.y,e.z,0,0,0]);
   }
-  if(out&&before>STANDOFF){
+  if(out&&before>CLEAR){
     const d=out.clone().multiplyScalar(Math.min(MAX_SHIFT,before+.01));
     for(const seed of [...seeds])seeds.push([seed[0]!,seed[1]!,seed[2]!,d.x,d.y,d.z]);
   }
@@ -314,6 +455,16 @@ export function fitMeleeHolder(start:THREE.Matrix4,points:readonly THREE.Vector3
   return {local,depthBefore:before,depthAfter:measure(local).deepest};
 }
 
+/** The rotation part of a holder correction (prop frame). */
+export function correctionTurn(correction:THREE.Matrix4):THREE.Quaternion{
+  const t=new THREE.Vector3(),q=new THREE.Quaternion(),s=new THREE.Vector3();
+  correction.decompose(t,q,s);
+  return q;
+}
+/** `k` (0..1) of a holder correction's shift only (prop frame). */
+export function correctionShift(correction:THREE.Matrix4,k:number):THREE.Matrix4{
+  return new THREE.Matrix4().makeTranslation(new THREE.Vector3().setFromMatrixPosition(correction).multiplyScalar(k));
+}
 /** `k` (0..1) of a holder correction (prop frame): translation scaled,
  * rotation slerped from none. */
 export function partialCorrection(correction:THREE.Matrix4,k:number):THREE.Matrix4{
@@ -342,13 +493,15 @@ export function holderPhase(info:MeleeHolderInfo,t:number,duration:number):
 /** Times (s) the holder fit is scored on: resting frames across the body
  * side of the swap, and hand frames inside the turn window (with the share
  * of the correction they carry). */
-export function holderFitTimes(info:MeleeHolderInfo,duration:number,resting=3,turning=4):
+export function holderFitTimes(info:MeleeHolderInfo,duration:number,resting=3,turning=4,carried=4):
   {readonly t:number;readonly phase:{readonly body:boolean;readonly correction:number}}[]{
   const swap=info.swapAt*duration;
   const out:{t:number;phase:{body:boolean;correction:number}}[]=[];
   const [lo,hi]=info.direction==="take"?[0,swap]:[swap,duration];
-  if(hi-lo>1e-6)for(let i=0;i<=resting;i++){
-    const t=lo+(hi-lo)*i/resting;
+  // Resting frames at least every 0.08 s: the body moves under the holder.
+  const count=Math.max(resting,Math.ceil((hi-lo)/.08));
+  if(hi-lo>1e-6)for(let i=0;i<=count;i++){
+    const t=lo+(hi-lo)*i/count;
     out.push({t,phase:{body:true,correction:1}});
   }else out.push({t:swap,phase:{body:true,correction:1}});
   for(let i=1;i<=turning;i++){
@@ -357,5 +510,147 @@ export function holderFitTimes(info:MeleeHolderInfo,duration:number,resting=3,tu
     if(t<0||t>duration)continue;
     out.push({t,phase:holderPhase(info,t,duration)});
   }
+  // The empty holder stays on the body while the weapon is out (to the
+  // clip's end or from its start).
+  const [a,b]=info.direction==="take"?[swap,duration]:[0,swap];
+  const held=Math.max(carried,Math.ceil((b-a)/.08));
+  if(b-a>HOLDER_EASE_SECONDS)for(let i=1;i<=held;i++){
+    const t=info.direction==="take"?a+(b-a)*i/held:b-(b-a)*i/held;
+    out.push({t,phase:holderPhase(info,t,duration)});
+  }
   return out;
+}
+
+/**
+ * Clearance in the hand (batch 4b): the clip's hand moves a weapon made for
+ * another rig, so in draw and sheathe clips the weapon can pass into the
+ * body while held. A turn about the grip (the hand keeps the handle) is
+ * fitted at keys every CLEARANCE_KEY_SECONDS across the hand side of the
+ * clip, starting from none at the swap and continuing from each key to the
+ * next, so the weapon clears the body with the least, smoothest turn.
+ */
+export const CLEARANCE_KEY_SECONDS=1/30;
+const MAX_CLEARANCE_TURN=THREE.MathUtils.degToRad(70);
+export interface ClearanceKey {readonly t:number;readonly turn:THREE.Quaternion}
+export interface ClearanceFrame {
+  readonly t:number;
+  /** Weapon frame as the hand (and any holder turn) holds it, world. */
+  readonly pose:THREE.Matrix4;
+  readonly skin:BodySkin;
+  readonly hands:readonly THREE.Vector3[];
+}
+/** Depth of a weapon pose inside the skin margin (m), hands' grip left out. */
+function weaponDepth(points:readonly THREE.Vector3[],f:ClearanceFrame,q:THREE.Quaternion):number{
+  const m=f.pose.clone().multiply(new THREE.Matrix4().makeRotationFromQuaternion(q));
+  const p=new THREE.Vector3();
+  let worst=0;
+  for(const point of points){
+    p.copy(point).applyMatrix4(m);
+    if(f.hands.some(h=>h.distanceTo(p)<HAND_REACH))continue;
+    const s=signedDistance(f.skin,p);
+    if(s<SKIN_MARGIN)worst=Math.max(worst,SKIN_MARGIN-s);
+  }
+  return worst;
+}
+/** The smallest turn near `from` that clears one frame (coordinate search). */
+function clearFrame(points:readonly THREE.Vector3[],f:ClearanceFrame,from:THREE.Quaternion):THREE.Quaternion{
+  const none=new THREE.Quaternion();
+  const cost=(q:THREE.Quaternion)=>Math.max(0,weaponDepth(points,f,q)-CLEAR)*1000+
+    q.angleTo(from)/MAX_CLEARANCE_TURN*.4+q.angleTo(none)/MAX_CLEARANCE_TURN*.1;
+  let q=from.clone();
+  if(weaponDepth(points,f,q)>CLEAR){
+    let best=cost(q);
+    for(const step of [16,8,4,2,1].map(d=>THREE.MathUtils.degToRad(d))){
+      let improved=true;
+      while(improved){
+        improved=false;
+        for(const axis of [new THREE.Vector3(1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,0,1)])
+          for(const sign of [1,-1]){
+            const next=new THREE.Quaternion().setFromAxisAngle(axis,sign*step).premultiply(q).normalize();
+            if(next.angleTo(none)>MAX_CLEARANCE_TURN)continue;
+            const c=cost(next);
+            if(c<best-1e-9){best=c;q=next;improved=true;}
+          }
+      }
+    }
+  }else{
+    // Clear already: ease back toward no turn (a quarter per key at most,
+    // so the weapon settles back smoothly) where it stays clear.
+    for(const k of [.25,.125]){
+      const back=q.clone().slerp(none,k);
+      if(weaponDepth(points,f,back)<=CLEAR){q=back;break;}
+    }
+  }
+  return q;
+}
+/**
+ * Keys from the swap outward, each continuing from the one before: the
+ * first is the holder's turn (`atSwap`, so the weapon meets its holder pose
+ * at the swap), and later ones ease back toward no turn wherever the weapon
+ * stays clear of the body, a quarter per key at most. Between keys the turn is interpolated: where that
+ * would enter the body, a key is added halfway (up to five times).
+ */
+export function fitClearanceTrack(points:readonly THREE.Vector3[],times:readonly number[],
+  frameAt:(t:number)=>ClearanceFrame,atSwap=new THREE.Quaternion()):ClearanceKey[]{
+  const keys:ClearanceKey[]=[];
+  let previous=atSwap.clone();
+  for(const [i,t] of times.entries()){
+    const q=i===0?atSwap.clone():clearFrame(points,frameAt(t),previous);
+    keys.push({t,turn:q});
+    previous=q;
+  }
+  const refine=(a:ClearanceKey,b:ClearanceKey,level:number):ClearanceKey[]=>{
+    if(level>=5)return [];
+    // Checked at five points between the keys.
+    const enters=[1,2,3,4,5].map(i=>i/6).some(k=>weaponDepth(points,frameAt(a.t+(b.t-a.t)*k),
+      a.turn.clone().slerp(b.turn,k))>CLEAR);
+    if(!enters)return [];
+    const t=(a.t+b.t)/2;
+    const mid={t,turn:clearFrame(points,frameAt(t),a.turn.clone().slerp(b.turn,.5))};
+    return [...refine(a,mid,level+1),mid,...refine(mid,b,level+1)];
+  };
+  const out:ClearanceKey[]=[keys[0]!];
+  for(let i=1;i<keys.length;i++)out.push(...refine(keys[i-1]!,keys[i]!,0),keys[i]!);
+  // Smooth: where the turn changes faster than MAX_TURN_RATE between
+  // neighbouring keys, the key with the smaller change is pulled toward its
+  // neighbour as far as it stays clear (both directions, twice).
+  const sorted=out.sort((a,b)=>a.t-b.t).map(k=>({t:k.t,turn:k.turn.clone()}));
+  for(let pass=0;pass<4;pass++){
+    const forward=pass%2===0;
+    for(let n=1;n<sorted.length;n++){
+      const i=forward?n:sorted.length-1-n,j=forward?i-1:i+1;
+      const a=sorted[j]!,b=sorted[i]!;
+      const allowed=MAX_TURN_RATE*Math.abs(b.t-a.t);
+      const gap=a.turn.angleTo(b.turn);
+      if(gap<=allowed+1e-6||j===0&&!forward)continue;
+      const f=frameAt(b.t);
+      const target=a.turn.clone().rotateTowards(b.turn,allowed);
+      if(weaponDepth(points,f,target)<=CLEAR){b.turn.copy(target);continue;}
+      for(const k of [.75,.5,.25]){
+        const partway=b.turn.clone().slerp(target,k);
+        if(weaponDepth(points,f,partway)<=CLEAR){b.turn.copy(partway);break;}
+      }
+    }
+  }
+  return sorted;
+}
+/** Fastest the clearance turn changes where the body allows (rad/s). */
+const MAX_TURN_RATE=THREE.MathUtils.degToRad(240);
+/** The clearance turn at time t (keys in any order; none outside them). */
+export function sampleClearance(keys:readonly ClearanceKey[],t:number):THREE.Quaternion{
+  if(keys.length===0)return new THREE.Quaternion();
+  const sorted=[...keys].sort((a,b)=>a.t-b.t);
+  if(t<=sorted[0]!.t)return sorted[0]!.turn.clone();
+  if(t>=sorted.at(-1)!.t)return sorted.at(-1)!.turn.clone();
+  let i=0;
+  while(sorted[i+1]!.t<t)i++;
+  const a=sorted[i]!,b=sorted[i+1]!;
+  return a.turn.clone().slerp(b.turn,(t-a.t)/(b.t-a.t));
+}
+/** Key times (s) from the swap across the hand side of the clip. */
+export function clearanceKeyTimes(info:MeleeHolderInfo,duration:number):number[]{
+  const swap=info.swapAt*duration;
+  const span=info.direction==="take"?duration-swap:swap;
+  const n=Math.max(1,Math.ceil(span/CLEARANCE_KEY_SECONDS));
+  return Array.from({length:n+1},(_,i)=>info.direction==="take"?swap+span*i/n:swap-span*i/n);
 }

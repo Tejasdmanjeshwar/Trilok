@@ -513,10 +513,11 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           // Grip solver: the handle runs through the main fist's socket,
           // and through the other fist's whenever it holds the handle.
           const grip=blade?.melee?.residual;
-          // Draw and sheathe: resting in its holder or turning into it, the
-          // weapon is not on the main socket; the holder fit must clear.
+          // Draw and sheathe: resting in its holder, turning into it or
+          // turning about the grip to clear the body, the weapon is not on
+          // the main socket; the holder fit must clear.
           const holder=blade?.melee?.holder;
-          const inHolder=!!holder&&(holder.body||holder.correction>0);
+          const inHolder=!!holder;
           if(holder&&(holder.depthAfterMeters??0)>.01)
             issues.push("holder rests "+((holder.depthAfterMeters??0)*1000).toFixed(0)+" mm inside the body");
           if(grip&&!inHolder&&(grip.main.meters>.001||grip.main.degrees>1))

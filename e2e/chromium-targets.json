@@ -1,28 +1,31 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 4: draw and sheathe; the weapon rests in a scabbard or strap on the body, turns into it in the hand at the swap marker, never jumps.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 4b: no clipping in draw and sheathe (holder fit and clearance turn in the hand, true inside test), melee shield as Sword and shield (idle 2 melee vs idle 2 C5 shield on block idle).",
   "clips": [],
   "fullBodyClips": [
-    "greatsword-draw-1",
-    "greatsword-draw-2",
     "sword-shield-draw-1",
+    "sword-shield-draw-2",
     "sword-shield-sheathe-1",
+    "greatsword-draw-2",
     "axe-disarm-over-shoulder",
-    "axe-equip-underarm"
+    "sword-shield-idle-2",
+    "sword-shield-idle-3"
   ],
   "fullBodyEquipment": {
-    "greatsword-draw-1": "melee:greatsword:right:none",
-    "greatsword-draw-2": "melee:greatsword:right:none",
     "sword-shield-draw-1": "melee:sword:right:heater",
+    "sword-shield-draw-2": "melee:sword:right:heater",
     "sword-shield-sheathe-1": "melee:sword:right:heater",
+    "greatsword-draw-2": "melee:greatsword:right:none",
     "axe-disarm-over-shoulder": "melee:hand-axe:right:none",
-    "axe-equip-underarm": "melee:hand-axe:right:none"
+    "sword-shield-idle-2": "melee:sword:right:heater",
+    "sword-shield-idle-3": "sword-shield-right"
   },
   "morphologies": [
     "default"
   ],
   "screenshotFractions": [
     0,
-    0.5,
+    0.3,
+    0.55,
     0.8,
     1
   ],
@@ -33,7 +36,7 @@
   "transitions": [],
   "variants": [
     {
-      "name": "c66b4",
+      "name": "c66b4b",
       "query": ""
     }
   ]

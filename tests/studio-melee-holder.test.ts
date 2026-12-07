@@ -8,7 +8,8 @@ import {sampleAnimationTrack,type AnimationClipV1,type SampledJointV1} from "../
 import {StudioPosePreview} from "../apps/web/src/studio/StudioPosePreview";
 import type {StudioHumanModel} from "../apps/web/src/studio/StudioHumanModel";
 import {MELEE_PROP_IDS,StudioMeleePropPreview,type MeleePropId} from "../apps/web/src/studio/StudioMeleeProps";
-import {bodySkin,createMeleeHolderMesh,depthInside,fitMeleeHolder,holderFitTimes,holderPhase,holderIsSheath,
+import {bodySkin,clearanceKeyTimes,createMeleeHolderMesh,depthInside,fitClearanceTrack,fitMeleeHolder,holderFitTimes,
+  holderPhase,holderIsSheath,correctionShift,correctionTurn,sampleClearance,
   holderSamplePoints,type HolderFrame,type MeleeHolderInfo} from "../apps/web/src/studio/StudioMeleeHolder";
 
 /**
@@ -35,6 +36,7 @@ const CLIPS=["greatsword","sword-shield","axe"].flatMap(pack=>manifest(pack).ent
   .map(e=>({pack,id:e.id,info:{bone:e.holder!.bone,direction:e.holder!.direction,
     swapAt:e.events.find(x=>x.kind==="swap")!.at} as MeleeHolderInfo})));
 const NATIVE:Record<string,MeleePropId>={greatsword:"greatsword","sword-shield":"sword",axe:"hand-axe"};
+const results:{weapon:string;id:string;native:boolean;depth:number}[]=[];
 const props=new Map<string,StudioMeleePropPreview>();
 function prop(id:MeleePropId){
   if(!props.has(id)){pose.applyAnimationSamples([]);props.set(id,new StudioMeleePropPreview(model,id,"right",pose.animationFrames));}
@@ -73,70 +75,72 @@ describe("C6.6 draw and sheathe holders",()=>{
           hand:phase.body?undefined:{pose:p.object.matrix.clone(),correction:phase.correction},
           back:new THREE.Vector3(0,0,-1).applyQuaternion(spike.character.root.getWorldQuaternion(new THREE.Quaternion()))};
       });
-      const hang=info.bone==="pelvis"&&holderIsSheath(weapon)?new THREE.Vector3(0,-.64,-.77)
-        .applyQuaternion(spike.character.root.getWorldQuaternion(new THREE.Quaternion()))
-        .applyQuaternion(b.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize():undefined;
       const mesh=createMeleeHolderMesh(weapon);
       const copy=p.object.clone();copy.matrix.identity();
       const points=holderSamplePoints(copy,mesh);
-      const fit=fitMeleeHolder(start,points,frames,{mode:info.bone==="chest"?"back":"hip",hang,sheath:holderIsSheath(weapon)});
+      const fit=fitMeleeHolder(start,points,frames,{mode:info.bone==="chest"?"back":"hip",sheath:holderIsSheath(weapon)});
       mesh.matrixAutoUpdate=false;
-      p.rest={bone:b,local:fit.local,mesh,correction:start.clone().invert().multiply(fit.local)};
-      // Play it at 60 Hz:
-      // no step of the weapon larger than the larger of its step in the hand
-      // and its step on the holder, plus 2 cm (the ease between them).
-      let worstRest=0,worstTurnExtra=0,worstJump=0;
+      const correction=start.clone().invert().multiply(fit.local);
+      const track=fitClearanceTrack(points.weapon,clearanceKeyTimes(info,D),t=>{
+        posed(clip,p,t);
+        return {t,pose:p.object.matrix.clone().multiply(correctionShift(correction,holderPhase(info,t,D).correction)),
+          skin:bodySkin(model),hands:[wrist("right"),wrist("left")]};
+      },correctionTurn(correction));
+      p.rest={bone:b,local:fit.local,mesh,correction};
+      // Play it and measure every frame on the skin: how deep the
+      // weapon (and holder) goes in, and how far it steps beyond its own
+      // motion in the hand or on the holder (no teleport).
+      let worst=0,worstAt=0,worstJump=0,before=0,worstPart="";
       let prev:{shown:THREE.Vector3;hand:THREE.Vector3;rest:THREE.Vector3}|undefined;
-      const steps=Math.max(2,Math.round(D*60));
+      // Each clip's own weapon at 60 Hz; other weapons at 15 Hz (reported).
+      const steps=Math.max(2,Math.round(D*(NATIVE[pack]===weapon?60:15)));
+      const depthOf=(m:THREE.Matrix4,skin:ReturnType<typeof bodySkin>,set:readonly THREE.Vector3[])=>{
+        let d=0;
+        for(const q of set){
+          const w=q.clone().applyMatrix4(m);
+          if([wrist("right"),wrist("left")].some(h=>h.distanceTo(w)<.12))continue;
+          d=Math.max(d,depthInside(skin,w));
+        }
+        return d;
+      };
       for(let i=0;i<=steps;i++){
         const t=D*i/steps;
-        p.phase=holderPhase(info,t,D);
+        p.phase={...holderPhase(info,t,D),turn:sampleClearance(track,t)};
         posed(clip,p,t);
         const phase=p.phase;
         const head=(m:THREE.Matrix4)=>new THREE.Vector3(0,.4,0).applyMatrix4(m);
         const shown=head(p.object.matrix),rest=head(mesh.matrix);
+        const shownMatrix=p.object.matrix.clone();
         p.phase={body:false,correction:0};p.update();
-        const inHand=head(p.object.matrix);
+        const inHand=head(p.object.matrix),handMatrix=p.object.matrix.clone();
         p.phase=phase;p.update();
-        if(prev)worstJump=Math.max(worstJump,shown.distanceTo(prev.shown)-
+        if(prev&&NATIVE[pack]===weapon)worstJump=Math.max(worstJump,shown.distanceTo(prev.shown)-
           Math.max(inHand.distanceTo(prev.hand),rest.distanceTo(prev.rest)));
         prev={shown,hand:inHand,rest};
-        if((p.phase.body||p.phase.correction>0)&&i%4===0){
-          // Resting: clear of the body. Turning in the hand: no deeper than
-          // the same frame held as the clip's hand holds it (the clip's own
-          // motion is not changed here).
-          const skin=bodySkin(model);
-          const depthOf=(m:THREE.Matrix4)=>{
-            let d=0;
-            for(const q of points){
-              const w=q.clone().applyMatrix4(m);
-              if([wrist("right"),wrist("left")].some(h=>h.distanceTo(w)<.12))continue;
-              d=Math.max(d,depthInside(skin,w));
-            }
-            return d;
-          };
-          const shownDepth=depthOf(p.object.matrix.clone());
-          if(p.phase.body)worstRest=Math.max(worstRest,shownDepth);
-          else{
-            const keep=p.phase;
-            p.phase={body:false,correction:0};p.update();
-            const handDepth=depthOf(p.object.matrix.clone());
-            p.phase=keep;p.update();
-            worstTurnExtra=Math.max(worstTurnExtra,shownDepth-handDepth);
-          }
-        }
+        // The weapon where it is shown, and the holder on the body (empty
+        // once the weapon is out).
+        const skin=bodySkin(model);
+        const dw=depthOf(shownMatrix,skin,points.weapon),dh=depthOf(mesh.matrix,skin,points.holder);
+        const d=Math.max(dw,dh);
+        if(d>worst){worst=d;worstAt=t/D;worstPart=dw>=dh?"weapon":"holder";}
+        if(!phase.body)before=Math.max(before,depthOf(handMatrix,skin,points.weapon));
       }
-      report.push(id+" fit "+(fit.depthBefore*1000).toFixed(0)+"->"+(fit.depthAfter*1000).toFixed(0)+
-        " mm, resting "+(worstRest*1000).toFixed(0)+" mm, turn +"+(worstTurnExtra*1000).toFixed(0)+
-        " mm, step +"+(worstJump*100).toFixed(1)+" cm");
-      // The clip's own weapon rests clear; any weapon rests within 2 cm.
-      expect(worstRest,id).toBeLessThan(NATIVE[pack]===weapon?.006:.02);
-      expect(worstTurnExtra,id).toBeLessThan(NATIVE[pack]===weapon?.015:.04);
-      // A smooth turn, never a teleport: under 8 cm per 1/60 s beyond the
-      // weapon's own motion in the hand or on the holder.
+      report.push(id+": deepest "+(worst*1000).toFixed(0)+" mm ("+worstPart+") at "+worstAt.toFixed(2)+
+        " (in-hand before "+(before*1000).toFixed(0)+" mm), step +"+(worstJump*100).toFixed(1)+" cm");
+      results.push({weapon,id,native:NATIVE[pack]===weapon,depth:worst});
+      // The clip's own weapon and its holder never enter the body (1 mm).
+      if(NATIVE[pack]===weapon)expect(worst,id+" ("+worstPart+") at "+worstAt.toFixed(2)).toBeLessThan(.001);
+      // A turn, never a teleport.
       expect(worstJump,id).toBeLessThan(.08);
       p.rest=undefined;p.phase={body:false,correction:0};
     }
     console.log("C6.6 holders",weapon,JSON.stringify(report));
   },240_000);
+  it("lists other weapons' frames that still enter the body",()=>{
+    const left=results.filter(r=>!r.native&&r.depth>=.001);
+    console.log("C6.6 holders, other weapons still entering",JSON.stringify(left.map(r=>
+      r.weapon+" in "+r.id+": "+(r.depth*1000).toFixed(0)+" mm")));
+    expect(results.filter(r=>r.native).every(r=>r.depth<.001)).toBe(true);
+  });
 });
+

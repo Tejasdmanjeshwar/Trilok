@@ -261,7 +261,9 @@ export class StudioMeleePropPreview {
     readonly correction:THREE.Matrix4}|undefined;
   /** This frame: resting on the body, or in the hand with this share of the
    * holder correction (StudioMeleeHolder.holderPhase). */
-  phase:{readonly body:boolean;readonly correction:number}={body:false,correction:0};
+  phase:{readonly body:boolean;readonly correction:number;
+    /** Clearance turn about the grip while in the hand (draw and sheathe). */
+    readonly turn?:THREE.Quaternion}={body:false,correction:0};
   constructor(private readonly model:StudioHumanModel,id:MeleePropId,readonly hand:Hand,
     frames:ReadonlyMap<string,JointFrame>,options:{readonly twoHands?:boolean}={}){
     this.spec=MELEE_PROPS[id];
@@ -321,7 +323,7 @@ export class StudioMeleePropPreview {
     this.twoHandShare=0;this.offHandGapMeters=0;
     const off=this.other;
     // The other hand only takes hold of a weapon held in the main socket.
-    if(!off||this.phase.body||this.phase.correction>0)return undefined;
+    if(!off||this.phase.body||this.phase.correction>0||(this.phase.turn&&this.phase.turn.w<.9999))return undefined;
     const place=this.placement();
     if(!place.slot)return undefined;
     const sock=socketWorld(off.socket);
@@ -466,17 +468,21 @@ export class StudioMeleePropPreview {
       if(this.phase.body){
         this.object.matrix.copy(resting);
         this.residual={main:{meters:0,degrees:0},off:{meters:0,degrees:0}};
-      }else if(this.phase.correction>0){
-        // Turning in the hand into (or out of) the holder pose.
-        const t=new THREE.Vector3(),q=new THREE.Quaternion(),s=new THREE.Vector3();
-        this.rest.correction.decompose(t,q,s);
-        const k=this.phase.correction;
-        t.multiplyScalar(k);
-        this.object.matrix.multiply(new THREE.Matrix4().compose(t,
-          new THREE.Quaternion().slerp(q,k),new THREE.Vector3(1,1,1)));
-        this.residual={main:{meters:t.length(),
-          degrees:THREE.MathUtils.radToDeg(2*Math.acos(Math.min(1,Math.abs(q.w))))*k},
-          off:{meters:0,degrees:0}};
+      }else{
+        // In the hand: shifting into (or out of) the holder pose, and the
+        // turn about the grip (into the holder pose at the swap, and
+        // clearing the body) from the clearance track.
+        let meters=0,degrees=0;
+        if(this.phase.correction>0){
+          const t=new THREE.Vector3().setFromMatrixPosition(this.rest.correction).multiplyScalar(this.phase.correction);
+          this.object.matrix.multiply(new THREE.Matrix4().makeTranslation(t));
+          meters=t.length();
+        }
+        if(this.phase.turn){
+          this.object.matrix.multiply(new THREE.Matrix4().makeRotationFromQuaternion(this.phase.turn));
+          degrees=THREE.MathUtils.radToDeg(2*Math.acos(Math.min(1,Math.abs(this.phase.turn.w))));
+        }
+        if(meters>0||degrees>0)this.residual={main:{meters,degrees},off:{meters:0,degrees:0}};
       }
     }
     this.object.matrixWorldNeedsUpdate=true;

@@ -22,7 +22,8 @@ import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowC
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
 import {MELEE_PROP_IDS,StudioMeleePropPreview,type MeleePropId} from "./StudioMeleeProps";
-import {bodySkin,createMeleeHolderMesh,fitMeleeHolder,holderFitTimes,holderPhase,holderIsSheath,holderSamplePoints,
+import {bodySkin,clearanceKeyTimes,createMeleeHolderMesh,fitClearanceTrack,fitMeleeHolder,holderFitTimes,
+  holderPhase,holderIsSheath,holderSamplePoints,correctionShift,correctionTurn,sampleClearance,type ClearanceKey,
   type HolderFrame} from "./StudioMeleeHolder";
 import {THROW_FLIGHT,solveThrowLaunchForPoint,throwFlightAt,throwSpinRadians,
   type ThrowLaunch,type Vec3} from "./StudioThrowFlight";
@@ -522,11 +523,15 @@ export function createStudioViewport(
   let meleeLoadout:StudioMeleeLoadout|undefined;
   /** True while a frame is being posed (no prop rebuild re-poses it). */
   let posingFrame=false;
+  /** Melee loadout shield hand (wrist, palm, fingers) from the C5 guard. */
+  let meleeShieldGrip:readonly SampledJointV1[]=[];
   /** True while fitting a draw or sheathe clip's holder (weapon in hand). */
   let fittingHolder=false;
   let lastHolderFit:{depthBeforeMeters:number;depthAfterMeters:number}|null=null;
   const holderFits=new Map<string,{local:THREE.Matrix4;correction:THREE.Matrix4;
-    report:{depthBeforeMeters:number;depthAfterMeters:number}}>();
+    track:readonly ClearanceKey[];report:{depthBeforeMeters:number;depthAfterMeters:number}}>();
+  /** Clearance turns in the hand for the shown draw or sheathe clip. */
+  let holderTrack:readonly ClearanceKey[]=[];
   let meleeProp:StudioMeleePropPreview|undefined;
   let throwingHandAssignment:ThrowingHandAssignment|undefined;
   /** Held throwing weapon chosen in Weapon and grip (not a C5 grip: the
@@ -903,14 +908,17 @@ export function createStudioViewport(
       if(meleeProp){
         const holder=meleeProp.rest&&!fittingHolder?studioClipHolder(animationId):undefined;
         const state=animation?.state;
-        meleeProp.phase=holder&&state?holderPhase(holder,state.timeSeconds,state.durationSeconds):
-          {body:false,correction:0};
+        meleeProp.phase=holder&&state?{...holderPhase(holder,state.timeSeconds,state.durationSeconds),
+          turn:sampleClearance(holderTrack,state.timeSeconds)}:{body:false,correction:0};
       }
       const spread=withMeleeGrip(withThrowingCarry(fullBodyBendShare?shareNeckBend(graph,restOf,
         shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples));
-      const held=sword||shield||throwingProp?
+      const c5Held=sword||shield||throwingProp?
         withHeldGrip(graph,spread,capturedUpper,
           [...fullBodyGripFingers,...strappedShieldWristLock()]):spread;
+      // Melee loadout shield: the shield hand as Sword and shield holds it.
+      const held=meleeShieldGrip.length?withHeldGrip(graph,c5Held,meleeShieldGrip,
+        meleeShieldGrip.map(s=>s.jointId)):c5Held;
       posePreview.applyAnimationSamples(held);
       // Grip solver: the other fist onto a two-handed handle (C6.6).
       if(meleeProp){
@@ -1266,7 +1274,7 @@ export function createStudioViewport(
     applyUpperBodyLayers();updateMarkers();emitAnimation();
   }
   function clearSword():void{
-    lastHolderFit=null;
+    lastHolderFit=null;holderTrack=[];meleeShieldGrip=[];
     sword?.dispose();sword=undefined;
     bowGear?.dispose();bowGear=undefined;
     shield?.dispose();shield=undefined;
@@ -1312,6 +1320,7 @@ export function createStudioViewport(
     if(known){
       scene.add(mesh);
       meleeProp.rest={bone,local:known.local,mesh,correction:known.correction};
+      holderTrack=known.track;
       lastHolderFit=known.report;
       return;
     }
@@ -1319,10 +1328,6 @@ export function createStudioViewport(
     try{
       animation.seek(info.swapAt*duration);
       const start=bone.matrixWorld.clone().invert().multiply(meleeProp.object.matrix);
-      // A belt scabbard hangs blade-down and back (character frame).
-      const hang=role==="pelvis"&&holderIsSheath(meleeProp.spec.id)?
-        new THREE.Vector3(0,-.64,-.77).applyQuaternion(spike.character.root.getWorldQuaternion(new THREE.Quaternion()))
-          .applyQuaternion(bone.getWorldQuaternion(new THREE.Quaternion()).invert()).normalize():undefined;
       // Scored on resting frames and on the hand's turn into the holder.
       const frames:HolderFrame[]=holderFitTimes(info,duration).map(({t,phase})=>{
         animation!.seek(t);
@@ -1331,12 +1336,23 @@ export function createStudioViewport(
           back:new THREE.Vector3(0,0,-1).applyQuaternion(spike.character.root.getWorldQuaternion(new THREE.Quaternion()))};
       });
       const fit=fitMeleeHolder(start,holderSamplePoints(createMeleePropMeshFor(meleeProp),mesh),frames,
-        {mode:role==="chest"?"back":"hip",hang,sheath:holderIsSheath(meleeProp.spec.id)});
-      scene.add(mesh);
+        {mode:role==="chest"?"back":"hip",sheath:holderIsSheath(meleeProp.spec.id)});
       const correction=start.clone().invert().multiply(fit.local);
+      // Clearance in the hand: from the swap outward, the weapon as the
+      // hand holds it (with its turn into the holder), cleared by a turn
+      // about the grip where the clip's hand takes it into the body.
+      const points=holderSamplePoints(createMeleePropMeshFor(meleeProp),mesh);
+      const track=fitClearanceTrack(points.weapon,clearanceKeyTimes(info,duration),t=>{
+        animation!.seek(t);
+        const k=holderPhase(info,t,duration).correction;
+        return {t,pose:meleeProp!.object.matrix.clone().multiply(correctionShift(correction,k)),
+          skin:bodySkin(active!),hands:[wrist("right"),wrist("left")]};
+      },correctionTurn(correction));
+      scene.add(mesh);
       meleeProp.rest={bone,local:fit.local,mesh,correction};
+      holderTrack=track;
       lastHolderFit={depthBeforeMeters:fit.depthBefore,depthAfterMeters:fit.depthAfter};
-      holderFits.set(key,{local:fit.local,correction,report:lastHolderFit});
+      holderFits.set(key,{local:fit.local,correction,track,report:lastHolderFit});
     }finally{fittingHolder=false;}
   }
   /** The weapon's own mesh in its frame (sample points for the holder fit). */
@@ -1359,9 +1375,26 @@ export function createStudioViewport(
               scene.add(meleeProp.object);
             }
             if(meleeLoadout.shield!=="none"){
-              shield=meleeLoadout.shield==="round"?new StudioRoundShieldPreview(active,offHand):
-                new StudioShieldPreview(active,offHand);
-              scene.add(shield.object);
+              // Same as Sword and shield: fitted in the C5 shield guard pose,
+              // with the shield hand's wrist, palm and fingers kept as that
+              // pose holds them in every clip (the shield is strapped on).
+              if(!posePreview)throw new Error("Pose preview missing for the shield");
+              posePreview.setGrip(offHand==="left"?"sword-shield-right":"sword-shield-left");
+              posePreview.setPose("neutral");
+              try{
+                if(meleeLoadout.shield==="heater"&&!posePreview.shieldPoseResult?.reachable)
+                  throw new Error("Shield arm cannot safely reach its guard");
+                const graph=active.human.spike.graph;
+                const kept=new Set(graph.joints.filter(j=>j.id.includes("arm["+offHand+",0]")&&
+                  (j.role.startsWith("finger_")||j.role==="wrist_"+offHand||j.role==="palm_"+offHand)).map(j=>j.id));
+                meleeShieldGrip=posePreview.captureUpperBodyPose().filter(s=>kept.has(s.jointId));
+                shield=meleeLoadout.shield==="round"?new StudioRoundShieldPreview(active,offHand):
+                  new StudioShieldPreview(active,offHand);
+                scene.add(shield.object);
+              }finally{
+                posePreview.setGrip("none");
+                posePreview.setPose("neutral");
+              }
             }
           }
           const held=throwingHeld();

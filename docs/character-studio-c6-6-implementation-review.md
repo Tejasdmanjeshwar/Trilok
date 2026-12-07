@@ -98,3 +98,21 @@ Changes:
   - Other weapons in clips made for a different one (for example a gada in the sword belt draw) can sit oddly.
   - The scabbard shows only in draw and sheathe clips.
 
+## Batch 4b — No clipping in draw and sheathe; melee shield as Sword and shield (2026-12-08)
+
+Owner review of batch 4: the sword went through the hip in the sword and shield draw and sheathe, and the shield in Melee weapon + shield sat differently from Sword and shield. No clipping is acceptable.
+
+Causes:
+- The inside test only looked about 8–12 cm around each point: a blade point deep in the hip or buttock is farther than that from any skin and read as outside, so the holder fit and the tests both passed while the blade went through the hip.
+- In the hand the weapon followed the clip exactly; the clips were made for other weapons, so ours passed into the body (for example 2–3 cm with the axe over the shoulder).
+- The melee shield was fitted in whatever clip frame was showing, and the shield hand's wrist and fingers were not kept as Sword and shield keeps them.
+- A preferred belt hang turned the rested sword up to 58° from where the hand leaves it, and that turn in the hand passed through the body.
+
+Changes:
+- **Inside test:** the nearest skin is searched outward until certain; far from any skin a point is inside when its cell is enclosed by the body's cross-section at that height (each horizontal layer flood filled from outside, arms left out so an arm against the torso doesn't close a pocket). Skinning for the test is done in one typed-array pass (exact to three's own, about 20x faster).
+- **Margin:** the weapon and holder keep 5 mm off the skin in every fitted frame.
+- **Holder fit:** scored at least every 0.08 s while the weapon rests, and on the empty holder across the rest of the clip; no belt-hang preference (it rests where the hand leaves it, turned and moved only as needed to clear and lie flat on the back).
+- **Clearance in the hand:** a turn about the grip, keyed every 1/30 s from the swap outward (starting at the holder's turn so the weapon meets its holder pose exactly), easing back toward none where it stays clear; keys are added where the interpolated turn would enter the body, and fast changes are smoothed where the body allows. Fitted once per clip, weapon, hand and body shape (about 0.5–5 s the first time).
+- **Shield:** the melee shield is fitted in the Sword and shield guard pose, and the shield hand's wrist, palm and fingers are kept as that pose holds them in every clip.
+- **Checks:** every draw and sheathe clip with every weapon: the clip's own weapon at 60 Hz, others at 15 Hz. Each clip's own weapon and its holder never enter the body (under 1 mm on the skin) and never jump; other weapons are listed where they still do (hand axe in the sword belt draw 9 mm and sheathe 7 mm). Chromium images at five points of each clip, and Sword and shield next to the melee shield.
+
