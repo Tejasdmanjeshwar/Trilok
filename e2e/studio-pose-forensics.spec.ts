@@ -50,9 +50,11 @@ const fullGroups=process.env.POSE_FORENSICS_THROWING_ONLY==="1"?{
 type Morph="default"|"short"|"tall"|"muscular";
 /** "side-wide": the side view pulled back to the camera limit, for thrown
  * weapons on their way to a near target (use the throw-target query). */
-type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide";
-/** Focus close-ups use the Studio's own body-area focus (View → Body area). */
-const FOCUS_ANGLES:ReadonlySet<string>=new Set(["left-shoulder","right-shoulder"]);
+type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide"|
+  "three-quarter-close"|"right-hand"|"left-hand";
+/** Focus close-ups use the Studio's own body-area focus (View → Body area);
+ * the hand areas frame a grip from close in. */
+const FOCUS_ANGLES:ReadonlySet<string>=new Set(["left-shoulder","right-shoulder","right-hand","left-hand"]);
 /** Optional targeted quick check (e2e/chromium-targets.json). It narrows the
  * clips, body types, screenshot frames, angles and live transitions to the
  * issue under investigation. C64_FORENSICS_FULL still forces all body types. */
@@ -114,6 +116,22 @@ async function capture(page:Page,seconds?:number):Promise<Snapshot>{
     }
   }),seconds);
 }
+/** "Weapon and grip" value, or a melee loadout written
+ * "melee:<weapon>:<hand>:<shield>" (e.g. "melee:battle-axe:right:none"). */
+async function chooseEquipment(page:Page,equipment:string):Promise<void>{
+  const hand=page.locator("#studio-sword-hand");
+  if(!equipment.startsWith("melee:")){
+    if(await hand.inputValue()!==equipment)await hand.selectOption(equipment);
+    return;
+  }
+  const [,weapon,side,shield]=equipment.split(":");
+  if(!weapon||!side||!shield)throw new Error("Bad melee loadout "+equipment);
+  // The loadout controls show once "melee" is chosen; each change applies.
+  if(await hand.inputValue()!=="melee")await hand.selectOption("melee");
+  await page.locator("#studio-melee-weapon").selectOption(weapon);
+  await page.locator("#studio-melee-hand").selectOption(side);
+  await page.locator("#studio-melee-shield").selectOption(shield);
+}
 async function view(page:Page,angle:Angle):Promise<void>{
   await page.locator('[data-section="view"]').click();
   if(FOCUS_ANGLES.has(angle)){
@@ -125,7 +143,17 @@ async function view(page:Page,angle:Angle):Promise<void>{
     // the focus first so preset angles show the whole body.
     const leave=page.locator("#studio-return-focus");
     if(await leave.isEnabled())await leave.click();
-    await page.locator('[data-view="'+(angle==="side-wide"?"side":angle)+'"]').click();
+    await page.locator('[data-view="'+(angle==="side-wide"?"side":
+      angle==="three-quarter-close"?"three-quarter":angle)+'"]').click();
+    if(angle==="three-quarter-close"){
+      // Pulled in toward the hands and the weapon (grip checks).
+      const canvas=page.locator("canvas").first();
+      const bounds=await canvas.boundingBox();
+      if(!bounds)throw new Error("Studio WebGL canvas is not visible for the close view");
+      await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height*.55);
+      await page.mouse.wheel(0,-700);
+      await page.waitForTimeout(400);
+    }
     if(angle==="side-wide"){
       const canvas=page.locator("canvas").first();
       const bounds=await canvas.boundingBox();
@@ -427,13 +455,17 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     const time=page.locator("#studio-animation-time");
     const allFailures:string[]=[];
     /** Blade clearance on the shown (seeked) frame; null without a sword. */
-    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown;throwFlight:unknown}|null>(resolve=>{
+    const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown;throwFlight:unknown;
+      melee:{twoHandShare:number;residual:{main:{meters:number;degrees:number};
+        off:{meters:number;degrees:number}}}|null}|null>(resolve=>{
       window.addEventListener("trilok:studio:metrics",event=>{
         const detail=(event as CustomEvent<{weaponClearance:null|
           {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number};liveBow:unknown;
           throwFlight:unknown}>).detail;
         const stats=detail.weaponClearance;
-        resolve(stats||detail.liveBow||detail.throwFlight?{before:stats?.lastPenetrationBeforeMeters??0,
+        const melee=(detail as {melee?:{twoHandShare:number;residual:{main:{meters:number;degrees:number};
+          off:{meters:number;degrees:number}}}|null}).melee??null;
+        resolve(stats||detail.liveBow||detail.throwFlight||melee?{before:stats?.lastPenetrationBeforeMeters??0,melee,
           after:stats?.lastPenetrationAfterMeters??0,bow:detail.liveBow??null,
           throwFlight:detail.throwFlight??null}:null);
       },{once:true});
@@ -441,19 +473,32 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     }));
     for(const clip of fullBodyClips){
       const issues:string[]=[];
-      const clearance:{fraction:number;beforeMeters:number;afterMeters:number;bow:unknown;throwFlight:unknown}[]=[];
+      const clearance:{fraction:number;beforeMeters:number;afterMeters:number;bow:unknown;throwFlight:unknown;
+        melee:unknown}[]=[];
       let durationSeconds=0;
       try{
         const equipment=equipmentFor(clip);
-        if(equipment){
-          const hand=page.locator("#studio-sword-hand");
-          if(await hand.inputValue()!==equipment)await hand.selectOption(equipment);
-        }
+        if(equipment)await chooseEquipment(page,equipment);
         await selector.selectOption(clip);
+        // Pack clips are fetched on demand; wait until this one is showing.
+        await expect(selector).toHaveAttribute("data-loaded",clip,{timeout:60_000});
         await expect(play).toBeEnabled({timeout:60_000});
         if(await play.innerText()==="Pause")await play.click();
         durationSeconds=Number(await time.getAttribute("max"));
         if(!(durationSeconds>0))issues.push("clip has no duration");
+        // The frame shown on load, before any seek, is solved like any other
+        // (props are built after the clip samples its first frame).
+        const onLoad=await clearanceNow();
+        await time.evaluate(input=>{
+          (input as HTMLInputElement).value=(input as HTMLInputElement).value;
+          input.dispatchEvent(new Event("input",{bubbles:true}));
+        });
+        await page.waitForTimeout(400);
+        const reposed=await clearanceNow();
+        if(reposed?.melee&&onLoad?.melee&&
+          Math.abs(reposed.melee.twoHandShare-onLoad.melee.twoHandShare)>.01)
+          issues.push("frame shown on load is not grip-solved (hold "+
+            onLoad.melee.twoHandShare.toFixed(2)+" vs "+reposed.melee.twoHandShare.toFixed(2)+")");
         for(const fraction of screenshotFractions){
           await time.evaluate((input,seconds)=>{
             (input as HTMLInputElement).value=String(seconds);
@@ -462,7 +507,16 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           await page.waitForTimeout(800);
           const blade=await clearanceNow();
           if(blade)clearance.push({fraction,beforeMeters:blade.before,afterMeters:blade.after,
-            bow:blade.bow,throwFlight:blade.throwFlight});
+            bow:blade.bow,throwFlight:blade.throwFlight,melee:blade.melee});
+          // Grip solver: the handle runs through the main fist's socket,
+          // and through the other fist's whenever it holds the handle.
+          const grip=blade?.melee?.residual;
+          if(grip&&(grip.main.meters>.001||grip.main.degrees>1))
+            issues.push("main fist "+(grip.main.meters*1000).toFixed(1)+" mm / "+
+              grip.main.degrees.toFixed(1)+"° off the handle at "+fraction);
+          if(grip&&blade!.melee!.twoHandShare>.99&&(grip.off.meters>.003||grip.off.degrees>2))
+            issues.push("other fist "+(grip.off.meters*1000).toFixed(1)+" mm / "+
+              grip.off.degrees.toFixed(1)+"° off the handle at "+fraction);
           for(const angle of angles){
             await view(page,angle);
             await screenshot(page,join(output,tag+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);
@@ -482,11 +536,9 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
       let frames:{ms:number;t:number|null;turn:{share:number;flipDegrees:number;penetrationMeters:number}|null;
         thrown:unknown}[]=[];
       try{
-        if(run.equipment){
-          const hand=page.locator("#studio-sword-hand");
-          if(await hand.inputValue()!==run.equipment)await hand.selectOption(run.equipment);
-        }
+        if(run.equipment)await chooseEquipment(page,run.equipment);
         await selector.selectOption(run.clip);
+        await expect(selector).toHaveAttribute("data-loaded",run.clip,{timeout:60_000});
         await expect(play).toBeEnabled({timeout:60_000});
         const loop=page.locator("#studio-animation-loop");
         if(await loop.isChecked())await loop.uncheck();

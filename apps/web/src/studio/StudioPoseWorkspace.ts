@@ -31,7 +31,8 @@ export interface PoseWorkspace {
 export function optionCategory(value:string):string|undefined {
   const found=catalogEntry(value);
   if(!found)return undefined;
-  return found.library==="alt"?"alt":found.category==="turn"?"move":found.category;
+  // The alt set and each animation pack have their own chip.
+  return found.library!=="primary"?found.library:found.category==="turn"?"move":found.category;
 }
 export function tagOptionCategories(select:HTMLSelectElement):void {
   for(const option of select.options){

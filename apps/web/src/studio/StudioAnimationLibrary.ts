@@ -103,6 +103,30 @@ type ArcheryActionManifest={entries:{id:string;events:{kind:string;at:number}[];
   arrowInDrawHand:readonly [number,number,number]}[]};
 const archeryActionManifest=Object.values(import.meta.glob<{default:ArcheryActionManifest}>(
   "../../../../assets/animations/library/archery-actions/manifest.json",{eager:true}))[0]?.default;
+// C6.6 Mixamo packs (greatsword, sword and shield, axe, ...): whole body,
+// looping or one-shot, hip path in a reference-only trajectory, baked by
+// scripts/bake-c66-mixamo-packs.mjs. Manifests are bundled; the clips are
+// fetched on demand (ensureStudioAnimation) so they don't weigh on startup.
+type MixamoPackManifest={pack:string;label:string;
+  grip?:{handleLeftToRightInWrist:{right:[number,number,number];left:[number,number,number]};
+    rightHandUpperShare:number};
+  entries:{id:string;playback:"loop"|"once";events:{kind:string;at:number}[]}[]};
+const mixamoPackManifests=Object.values(import.meta.glob<{default:MixamoPackManifest}>(
+  "../../../../assets/animations/library/mixamo-packs/*/manifest.json",{eager:true})).map(m=>m.default);
+const mixamoPackLoaders=import.meta.glob<{default:AnimationClipV1}>(
+  "../../../../assets/animations/library/mixamo-packs/*/*.clip.json");
+/** How the Mixamo packs' source held its weapons: measured by the baker
+ * from the two-handed (greatsword) pack, shared by every Mixamo pack (one
+ * source rig). Undefined for other clips: the grip solver then uses the
+ * anatomical fist line. */
+const mixamoSourceGrip=mixamoPackManifests.find(m=>m.grip)?.grip;
+export function studioClipSourceGrip(id:string|null|undefined):
+  {readonly handleLeftToRightInWrist:{readonly right:readonly [number,number,number];
+    readonly left:readonly [number,number,number]};readonly rightHandUpperShare:number}|undefined{
+  if(!id||!mixamoSourceGrip)return undefined;
+  return mixamoPackClipPack.has(assetIdFor(id))?mixamoSourceGrip:undefined;
+}
+const mixamoPackClipPack=new Map(mixamoPackManifests.flatMap(m=>m.entries.map(e=>[e.id,m.pack] as const)));
 /** The arrow in the draw hand from the grab to the nock: its direction in
  * the draw wrist's frame, as the clip's hand holds it at the nock. */
 export function studioArrowInDrawHand(id:string|null):readonly [number,number,number]|undefined{
@@ -113,7 +137,7 @@ const FULL_BODY_SOURCES:readonly {creator:string;license:string;revisions:readon
   {creator:"quaternius",license:"CC0-1.0",revisions:["ual1-standard-v1","ual2-standard-v1"]},
   {creator:"kevin-iglesias",license:"Unity Asset Store EULA",
     revisions:["human-free-combat-actions-v1","human-free-variants-v1"]},
-  {creator:"mixamo",license:"Mixamo terms of use",revisions:["archery-source-actions-v1"]},
+  {creator:"mixamo",license:"Mixamo terms of use",revisions:["archery-source-actions-v1","mixamo-packs-v1"]},
 ];
 function fullBodyClip(clip:AnimationClipV1):AnimationClipV1 {
   const known=FULL_BODY_SOURCES.some(s=>s.creator===clip.source.creator&&
@@ -142,7 +166,8 @@ const clipEvents=new Map<string,readonly StudioClipEvent[]>(
     ...(kevinActionManifest?.families.flatMap(f=>(f.mirroredEntries??[])
       .map(e=>({id:e.id,events:e.events??[]})))??[]),
     ...(variantManifest?.families.flatMap(f=>f.entries)??[]),
-    ...(archeryActionManifest?.entries??[])].map(entry=>{
+    ...(archeryActionManifest?.entries??[]),
+    ...mixamoPackManifests.flatMap(m=>m.entries)].map(entry=>{
     const events=(entry.events as {kind:string;at:number}[]).map(e=>{
       if(!EVENT_KINDS.has(e.kind)||!(e.at>=0&&e.at<=1))
         throw new Error("Invalid timing marker in "+entry.id);
@@ -175,7 +200,7 @@ clipEvents.set(feint.clip.id,Object.freeze(feint.events.map(e=>Object.freeze({..
 const fullBodyLibrary = [...bakedFullBody,fullBodyClip(feint.clip)]
   .map(clip=>({id:clip.id,label:animationLabel(clip.id),clip}))
   .sort((a,b)=>catalogOrder(a.id)-catalogOrder(b.id));
-const FULL_BODY_IDS=new Set(fullBodyLibrary.map(({id})=>id));
+const FULL_BODY_IDS=new Set([...fullBodyLibrary.map(({id})=>id),...mixamoPackClipPack.keys()]);
 /** Markers for a baked clip (asset or product ID); empty when it has none. */
 export function studioClipEvents(id:string):readonly StudioClipEvent[] {
   return clipEvents.get(assetIdFor(id))??[];
@@ -188,6 +213,8 @@ export const STUDIO_ANIMATIONS = [
   ...library.map(({id,label})=>({id,label})),
   ...baseLocomotionLibrary.map(({id,label})=>({id,label})),
   ...fullBodyLibrary.map(({id,label})=>({id,label})),
+  ...[...mixamoPackClipPack.keys()].sort((a,b)=>catalogOrder(a)-catalogOrder(b))
+    .map(id=>({id,label:animationLabel(id)})),
   {id:"locomotion-preview",label:"Movement transitions"},
 ];
 
@@ -221,16 +248,35 @@ export function loadStudioLocomotionLibrary(graph:AnatomicalGraphV1){
     sprint:loadBakedStudioAnimation("human-sprint",graph),
   };
 }
-const clips: Readonly<Record<string,unknown>> =
+const clips: Record<string,unknown> =
   Object.fromEntries([...library,...baseLocomotionLibrary,...fullBodyLibrary]
     .map(({id,clip})=>[id,clip]));
+
+/** Fetch an on-demand clip (the Mixamo packs) before it is selected; a no-op
+ * for bundled clips and ids that aren't clips. */
+export async function ensureStudioAnimation(id:string|null):Promise<void> {
+  if(!id)return;
+  const resolved=assetIdFor(id);
+  const pack=mixamoPackClipPack.get(resolved);
+  if(!pack||Object.hasOwn(clips,resolved))return;
+  const load=mixamoPackLoaders["../../../../assets/animations/library/mixamo-packs/"+pack+"/"+resolved+".clip.json"];
+  if(!load)throw new Error("Missing on-demand clip "+resolved);
+  const clip=fullBodyClip((await load()).default);
+  if(clip.id!==resolved)throw new Error("On-demand clip id mismatch "+resolved);
+  clips[resolved]=clip;
+}
+/** True once a clip can be loaded synchronously (bundled, or fetched). */
+export const isStudioAnimationReady=(id:string):boolean=>{
+  const resolved=assetIdFor(id);
+  return !mixamoPackClipPack.has(resolved)||Object.hasOwn(clips,resolved);
+};
 
 /** Product IDs and legacy names are input-only; they resolve to the baked
  * asset ID (see StudioAnimationCatalog). "human-run" still migrates to Jog. */
 export function resolveStudioAnimationId(id:string):string {
   const resolved=assetIdFor(id);
   if(resolved!=="locomotion-preview"&&!Object.hasOwn(clips,resolved)&&
-    !directionalClips.has(resolved))
+    !directionalClips.has(resolved)&&!mixamoPackClipPack.has(resolved))
     throw new Error("Unknown or unaccepted Studio animation");
   return resolved;
 }
@@ -240,6 +286,8 @@ export function resolveStudioAnimationId(id:string):string {
 export function loadBakedStudioAnimation(id:string,graph:AnatomicalGraphV1):AnimationClipV1 {
   const resolved=resolveStudioAnimationId(id);
   const clip=directionalClips.get(resolved)??clips[resolved];
+  if(clip===undefined&&mixamoPackClipPack.has(resolved))
+    throw new Error("Clip "+resolved+" is not loaded yet (ensureStudioAnimation)");
   validateAnimationClip(clip,graph);
   return clip.id===resolved?clip:{...clip,id:resolved};
 }

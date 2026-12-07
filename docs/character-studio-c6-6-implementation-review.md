@@ -1,0 +1,83 @@
+# Character Studio C6.6 — implementation review
+
+C6.6 scope is in the [C6 plan](character-studio-c6-plan.md) (Gameplay Lab integration, aim and projectiles, C6.5 follow-ups, morphology, optimization and the C6 phase acceptance). Same working rules as C6.5: one implementation branch (`feat/c6-6`), push once per batch, merge only on owner approval, targeted Chromium checks via `e2e/chromium-targets.json`, the full matrix only at the end of C6.
+
+## Batch 1 — Mixamo packs: greatsword, sword and shield, axe (2026-12-05)
+
+Owner: retarget the supplied Mixamo packs as the first C6.6 step; remove the source files once baked; shrink and optimize the clip storage later in C6.6.
+
+- **Packs:** Great Sword (51 clips), Pro Sword and Shield (51) and Pro Melee Axe (47): 149 clips, about 280 s of motion. The plain Sword and Shield pack is the Pro set without the two draw clips, so it isn't used.
+- **Source catalog** (`assets/animations/sources/mixamo-packs-v1.json`, built by `scripts/catalog-c66-mixamo-packs.py`):
+  - archive and per-clip SHA-256, durations
+  - asset ID (`greatsword-slash-3`), product ID (`attack.greatsword.slash-3`), label ("Greatsword · slash 3") and category from the file name
+  - loop for idles, walks, runs, strafes and crouch moves; one-shot for the rest
+  - exact duplicate files are kept once
+- **Baker** (`scripts/bake-c66-mixamo-packs.mjs`): the archery source baker generalised to packs. Same Mixamo source mapping, world-delta retarget, MakeHuman FK and residual check (worst 0.000003°). The pelvis is locked; the hip path is the reference-only trajectory (up to 4.3 m of travel in the jump and slide attacks).
+  - **Markers:** one-shot attacks and spells get wind-up, strike (or release) and recover from source hand speed relative to the hips (the Kevin action rule).
+  - **Footer fix:** the pack FBX files end one byte longer than three's FBXLoader allows for, so it read the footer as a node ("Unknown property type"). The baker cuts the file 160 bytes after the top-level null record, where the loader stops; nothing after that record is read.
+  - **Key budget:** the clip contract allows 8192 keys over all tracks (167 a track). 11 long clips (idles up to 11 s, combos, jump and slide attacks) are sampled evenly at 167 keys, about 15 fps for the longest idle and 47 fps for the 3.5 s slash.
+- **Source files:** the owner's zips were pushed to a temporary orphan branch (`tmp/mixamo-sources`) that the bake workflow reads; they never enter the code history. The committed clips match a fresh bake byte for byte. The branch is to be deleted once the batch is reviewed (this session can't delete branches; the owner deletes it); without it, PR runs of the bake workflow skip with a notice. A draft GitHub release was the first choice, but this session can't create releases.
+- **Size:** 38 MB of clip JSON (about 14 MB compressed). The clip manifests are bundled; the clips are fetched only when selected (`ensureStudioAnimation`), so they add nothing to Studio startup. The compact clip format comes later in C6.6.
+- **Studio:** three new chips in Base · body motion: Greatsword, Sword & shield and Axe. Each pack's clips appear under its own chip only, as the alt set does.
+- **Chromium:** a sample of ten clips (stance, attack, walk and run, block, hit and death) at 0, 50 and 100%, three-quarter view. The check waits for an on-demand clip to arrive before reading it.
+- **Not yet:** held weapons for these clips (a greatsword, sword and shield or axe in the hands), keep/drop review.
+
+## Batch 2 — Melee props in any clip, two-handed grip, loops without drift (2026-12-05)
+
+Owner review of batch 1:
+1. Greatsword clips: the weapon was not oriented or gripped properly.
+2. Sword and shield draw and sheathe: the sword passed through the body and jumped.
+3. Some clips displaced the character (strafes).
+4. Battle axe and war hammer props were needed (and a hand axe and mace).
+5. Any melee prop should work in any melee clip, sword in axe clips and so on, or no prop; the sword in the sword and shield clips should be replaceable.
+
+Causes:
+- **(1)** C5 weapons ride the main hand only, at the angle our own clips hold them. The Mixamo clips were animated with Mixamo's weapon, so the blade pointed elsewhere and the second hand wasn't on the hilt.
+- **(2)** The sword is always in the hand, so a draw passes it through the hip, and the C5 clearance solve then pushes it out of the body (the jump).
+- **(3)** The Studio shows a clip's vertical and sideways hip path and drops forward travel; in a strafe the sideways path is the travel.
+
+Changes (items 1, 3, 4 and 5; item 2 moved to batch 4):
+- **Melee loadout** ("Weapon and grip" → "Melee weapon and shield…"): weapon (sword, greatsword, hand axe, battle axe, mace, war hammer or none), weapon hand, and a heater or round shield (or none) on the other arm. It works in any full-body clip, and it is not a C5 grip (no pose solve, no clearance pushing).
+- **Props** (`StudioMeleeProps.ts`): built in code, each in its handle frame: grip at the origin, +Y toward the head, -X the leading edge. That is the C5 sword hand frame (handle across the closed fingers from little finger to index, knuckles leading), so one fist rule holds every prop. Each prop has a handle span; two-handed ones (greatsword, battle axe, war hammer) leave room for the second fist.
+- **Grip rule:** one hand: the prop rides the main palm in that frame, measured once on the palm bone. Two-handed prop with the other fist within 0.32 m: the handle runs along the line between the fists (the source clip had both hands on one handle, so that line is the handle whatever weapon the clip was made with), the upper fist at the main grip; it eases back to one hand as the fists part (0.32–0.46 m). The fists close as in the axe ready stance, from the hold clip for each side.
+- **Loops keep their sway, not their drift:** a looping move's steady sideways and vertical drift over the cycle is removed from the shown hip path (it is travel, for gameplay). One-shots keep theirs.
+- **Chromium:** eight pack clips, each with a different loadout (including no weapon with a shield, the left hand, and a strafe), at 0, 50 and 100 %. `fullBodyEquipment` accepts `melee:<weapon>:<hand>:<shield>`. The Studio metrics report the melee prop and its two-hand share.
+
+## Batch 3 — Per-frame grip solver (2026-12-06)
+
+Owner review of batch 2: the hands still did not grip the handle properly; a proper solver was needed for gripping, prop alignment and adjustment. Agreed: solve every frame (it is cheap: one two-bone IK and a few vector ops).
+
+Causes:
+- The handle followed the line between the fists, so any gap or skew in the retargeted hands tilted the prop, and the off fist was never moved onto the handle.
+- The fingers used one closed-fist pose for every handle thickness.
+
+Changes:
+- **Source grip measured in the bake:** for the two-handed pack the baker records, per frame, the handle direction in each wrist's frame (from the source fists), and the manifest keeps the average (`grip`: direction per hand, spread, hand gap, upper-hand share, frames used). Measured: spread about 12°, hand gap 0.15 m, right hand upper 90 % of frames. Every Mixamo pack clip uses it; other clips use the anatomical fist line.
+- **Solver per frame** (`StudioMeleePropPreview.solve`): the prop's axis comes from the main wrist and the measured grip; the off fist gets the nearest free slot on the handle (a fist width apart, inside the handle ends); a two-bone IK moves the off arm there keeping its elbow plane, and the off wrist turns onto the handle (at most 70°). Full weight under 0.22 m between the fists, none from 0.40 m. The solved pose replaces the clip pose for that frame (the clip data is unchanged).
+- **Finger wrap by handle thickness:** the sword-handle contact angles are scaled to each prop's handle radius (within the joint limits).
+- **Chromium:** eight targets (greatsword, battle axe, war hammer, hand axe, sword and shield) at 0, 50 and 100 % from the three-quarter view and a new `three-quarter-close` view. A fully two-handed frame whose off fist ends more than 1.5 cm from its slot fails.
+
+## Batch 3b — Hand sockets fitted to the handle (2026-12-06)
+
+Owner review of batch 3: the grip still failed in every clip, for example the handle beside both fists (greatsword draw 2), through the wrist with clawed fingers (blocking 3), the hands on top of the handle (crouching 6), and a fist closed beside an axe shaft. It has to work for every clip, prop and hand.
+
+Causes (batch 3):
+- The handle direction was the line between the source's two fists, not the line through our closed fist, so the prop pivoted out of the hand.
+- The fist frame was fitted against whatever finger pose was showing when the prop was made, and the fingers then closed by fixed angles without regard to where the handle was.
+- The check measured the other fist against the target the solver itself set (always zero), and the CI close view was too far out to show a grip.
+
+Changes:
+- **Hand sockets** (`StudioMeleeGrip.ts`): for each hand and handle thickness, the handle is laid across the open palm at the knuckle crease (12° hammer-grip lean); each finger closes from open until its skin touches the handle; the thumb takes the pose that wraps the handle over the fingers without entering it. Fitted on the skinned hand mesh in the palm's frame (independent of the arm and the clip), about 0.1 s per hand, cached per body shape.
+- **Prop on the main socket:** the prop rides the main hand's socket exactly, so the handle always runs through that fist. Its direction agrees with the source clips' fist line to 19° (right) and 4° (left).
+- **Other hand per frame:** its socket is turned onto the handle by the smallest turn (its pronation goes into the forearm twist, not the wrist), and a two-bone arm solve puts it on its slot one fist from the main fist (above or below, as the source held it). When the slot is out of reach, the main arm brings the handle the rest of the way. Its fingers close as it takes hold; it lets go with distance (0.20–0.36 m).
+- **Checks on the skin, not the solver:**
+  - Vitest: every digit of both hands touches each handle thickness within 2 mm and enters it by less than 2.5 mm; every key of all 149 pack clips with the greatsword, battle axe and war hammer, both lead hands: main fist exact, other fist within 3 mm and 1° whenever it holds, and a skin check of both hands on every 12th held key. Measured: other fist within 1.8 mm and 0.4°; the greatsword pack holds with both hands on 90 % of keys.
+  - Chromium: the Studio's hand focus (`right-hand`, `left-hand`) for close-ups; a frame fails if the handle is more than 1 mm or 1° off the main socket, or 3 mm or 2° off the other socket while it holds.
+- Known: in a few keys of clips made for another weapon (axe battle cry, greatsword slide attack), a long haft passes close to the other forearm; batch 4 (draw, sheathe and clearance) covers it.
+
+## Batch 3c — Frame shown on load, two-handed gada (2026-12-06)
+
+Owner review of batch 3b: the grip works. Two follow-ups:
+- **Frame shown on load:** picking a clip or changing the loadout on a paused clip showed a frame without its grip solve, for every solver (melee, bow, throw, clearance). Cause: the clip poses its first frame as it is created, and the held props were built just after; a loadout change rebuilt the props without posing the frame again. Fix: rebuilding the held props poses the shown frame again (guarded so a pose in progress is not repeated). Chromium: a clip whose frame on load differs in its hold from the same frame after a seek fails.
+- **Gada:** a two-handed Indian gada is added next to the mace (kept): fluted brass head (22 cm, 8 ribs) with a band and crown finial, collar rings and flared neck, wooden shaft with a wrapped grip and a round knob, about 1.2 m overall. The grip sweep covers it on every pack clip (other fist within 0.5 mm when holding).
+

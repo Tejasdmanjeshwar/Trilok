@@ -21,6 +21,7 @@ import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowC
   studioBowTiltStyle,type BowCantStyle,type BowTiltStyle} from "./StudioLiveBow";
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
+import {MELEE_PROP_IDS,StudioMeleePropPreview,type MeleePropId} from "./StudioMeleeProps";
 import {THROW_FLIGHT,solveThrowLaunchForPoint,throwFlightAt,throwSpinRadians,
   type ThrowLaunch,type Vec3} from "./StudioThrowFlight";
 import {getThrowingHandAssignment,getThrowingPrimaryHand,
@@ -37,7 +38,7 @@ import {StudioTwoHandPreview,isTwoHandEquipment,twoHandKind,primaryHand,
   type EquipmentChoice,type TwoHandIKResult} from "./StudioTwoHandGrip";
 import {StudioPerformance} from "./StudioPerformance";
 import {assetIdFor} from "./StudioAnimationCatalog";
-import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioGroundingWeight,studioArrowInDrawHand,RELEASE_ID,RELEASE_AFTER_ID,RELEASE_MATCH_SECONDS} from "./StudioAnimationLibrary";
+import {STUDIO_ANIMATIONS,isFullBodyStudioAnimation,loadBakedStudioAnimation,loadStudioLocomotionLibrary,resolveStudioAnimationId,studioClipEvents,studioClipProps,studioClipSourceGrip,studioGroundingWeight,studioArrowInDrawHand,RELEASE_ID,RELEASE_AFTER_ID,RELEASE_MATCH_SECONDS} from "./StudioAnimationLibrary";
 import {poseMatchWeight} from "./StudioPoseMatch";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "./StudioRootTrajectory";
 import {fullBodyGripHands,gripFingerJoints,withHeldGrip} from "./StudioFullBodyGrip";
@@ -60,6 +61,13 @@ import {compensateUpperBodyForBasePelvis} from "./StudioUpperBodyPelvisCompensat
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
 
+/** A melee loadout for any full-body clip (C6.6): any melee prop in either
+ * hand, or none, with an optional shield on the other arm. */
+export interface StudioMeleeLoadout {
+  readonly weapon:MeleePropId|"none";
+  readonly hand:"right"|"left";
+  readonly shield:"none"|"heater"|"round";
+}
 export type StudioThrowingItem="javelin-right"|"javelin-left"|"throwing-axe-right"|"throwing-axe-left";
 export const STUDIO_THROWING_ITEMS:readonly StudioThrowingItem[]=
   ["javelin-right","javelin-left","throwing-axe-right","throwing-axe-left"];
@@ -77,6 +85,9 @@ export interface StudioViewport {
   /** Held throwing weapon (javelin or throwing axe, either hand); clears the
    * C5 weapon. Undefined puts it away. */
   setThrowingItem(item:StudioThrowingItem|undefined):void;
+  /** Melee loadout for any clip; clears the C5 weapon and throwing items.
+   * Undefined puts it away. */
+  setMeleeLoadout(loadout:StudioMeleeLoadout|undefined):void;
   /** Floor target (m ahead) the throw clips aim at; null = free throw at
    * the weapon's preferred angle. */
   setThrowTarget(meters:number|null):void;
@@ -506,6 +517,10 @@ export function createStudioViewport(
   }
   function resetLiveSolves():void{weaponClearance?.reset();liveBow?.reset();}
   let throwingProp:StudioThrowHoldPreview|undefined;
+  let meleeLoadout:StudioMeleeLoadout|undefined;
+  /** True while a frame is being posed (no prop rebuild re-poses it). */
+  let posingFrame=false;
+  let meleeProp:StudioMeleePropPreview|undefined;
   let throwingHandAssignment:ThrowingHandAssignment|undefined;
   /** Held throwing weapon chosen in Weapon and grip (not a C5 grip: the
    * weapon rides Kevin's hand helper). Throw clips use their own hand. */
@@ -674,6 +689,14 @@ export function createStudioViewport(
   const CARRY_ABDUCTION_RADIANS=THREE.MathUtils.degToRad(12);
   let carryFingers:{hold:string;graph:AnatomicalGraphV1;ids:readonly string[];
     pose:readonly SampledJointV1[]}|undefined;
+  /** Melee loadout: the weapon hand closes on the handle as its socket was
+   * fitted (StudioMeleeGrip); a two-handed prop's other hand closes in the
+   * grip solve as it takes hold. A shield hand keeps the clip's fingers. */
+  function withMeleeGrip(samples:readonly SampledJointV1[]):readonly SampledJointV1[]{
+    if(!meleeLoadout||meleeLoadout.weapon==="none"||!active||!meleeProp)return samples;
+    const fingers=meleeProp.mainFingers;
+    return withHeldGrip(active.human.spike.graph,samples,fingers,fingers.map(f=>f.jointId));
+  }
   function withThrowingCarry(samples:readonly SampledJointV1[]):readonly SampledJointV1[]{
     if(!heldThrowing||!active||(animationId&&fullBodyAnimation&&THROW_CLIPS[animationId])||
       isAuthoredThrowingClip())return samples;
@@ -836,7 +859,7 @@ export function createStudioViewport(
     }
     animationId=id;
     applyUpperBodyLayers();
-    if(equipment==="none"&&(upperMode==="authored"||heldThrowing||
+    if(equipment==="none"&&(upperMode==="authored"||heldThrowing||meleeLoadout||
       THROW_CLIPS[id]||throwingProp))refreshSword();
     updateMarkers();emitAnimation();
   }
@@ -855,6 +878,11 @@ export function createStudioViewport(
       privateUpperClipId?.startsWith("throwing-")===true;
   }
   function applyAuthoritativeC5Contact(samples:readonly SampledJointV1[]):void {
+    if(posingFrame){applyFrame(samples);return;}
+    posingFrame=true;
+    try{applyFrame(samples);}finally{posingFrame=false;}
+  }
+  function applyFrame(samples:readonly SampledJointV1[]):void {
     if(!posePreview||!active)return;
     if(fullBodyAnimation){
       // The clip owns every joint except the fingers holding a prop, which
@@ -863,11 +891,18 @@ export function createStudioViewport(
       applyTrajectoryOffset();
       const graph=active.human.spike.graph,frames=posePreview.animationFrames;
       const restOf=(id:string)=>frames.get(id)?.rest;
-      const spread=withThrowingCarry(fullBodyBendShare?shareNeckBend(graph,restOf,
-        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples);
-      posePreview.applyAnimationSamples(sword||shield||throwingProp?
+      const spread=withMeleeGrip(withThrowingCarry(fullBodyBendShare?shareNeckBend(graph,restOf,
+        shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples));
+      const held=sword||shield||throwingProp?
         withHeldGrip(graph,spread,capturedUpper,
-          [...fullBodyGripFingers,...strappedShieldWristLock()]):spread);
+          [...fullBodyGripFingers,...strappedShieldWristLock()]):spread;
+      posePreview.applyAnimationSamples(held);
+      // Grip solver: the other fist onto a two-handed handle (C6.6).
+      if(meleeProp){
+        meleeProp.sourceGrip=studioClipSourceGrip(animationId);
+        const solved=meleeProp.solve(held);
+        if(solved)posePreview.applyAnimationSamples(solved);
+      }
       // The feint returns into a knee-bent stance its hip path doesn't know
       // about: ground the feet by the return progress (mesh-local, so the
       // hip offset applied above doesn't affect the measurement).
@@ -881,14 +916,14 @@ export function createStudioViewport(
       fullBodyBow();
       lastFootGroundingShift=0;lastFootGroundingClamped=false;
       combatFallbackLastFrame=false;
-      sword?.update();bowGear?.update();shield?.update();throwingProp?.update();
+      sword?.update();bowGear?.update();shield?.update();throwingProp?.update();meleeProp?.update();
       return;
     }
     // Kevin's upper-body locals are relative to Kevin's own pelvis. On a
     // stationary base Kevin owns the whole body, pelvis included. Over
     // locomotion the gait keeps its pelvis (it parents the legs and travel
     // direction) and Kevin's pelvis turn/tilt is folded into the lower spine.
-    const poseSamples=!(upperMode==="authored"&&privateUpperSampler)?withThrowingCarry(samples):
+    const poseSamples=!(upperMode==="authored"&&privateUpperSampler)?withMeleeGrip(withThrowingCarry(samples)):
       isStationaryAuthoredHold()
         ?withStudioVisualRootPose(active.human.spike.graph,samples,
           privateUpperVisualRootPose)
@@ -924,11 +959,11 @@ export function createStudioViewport(
     if(isAuthoredThrowingClip()){
       // The weapon is a read-only child of the animated wrist. Updating it
       // cannot write back to the wrist, palm, fingers, or authored clip.
-      throwingProp?.update();
+      throwingProp?.update();meleeProp?.update();
       return;
     }
     // A held throwing weapon rides the wrist whatever plays underneath.
-    throwingProp?.update();
+    throwingProp?.update();meleeProp?.update();
     if(upperMode!=="authored"||!privateUpperSampler||
       equipment==="none"||capturedUpper.length===0)return;
     let fallback=false;
@@ -1035,7 +1070,7 @@ export function createStudioViewport(
       }
     }
     animation.setPoseLayers(layers);
-    sword?.update();bowGear?.update();shield?.update();throwingProp?.update();
+    sword?.update();bowGear?.update();shield?.update();throwingProp?.update();meleeProp?.update();
   }
   /** Rebuild from the current source-owned C5 pose; never keep a previously
    * corrected rendering pose or drop the user's animation clock on edit. */
@@ -1095,7 +1130,7 @@ export function createStudioViewport(
       try{applyUpperBodyLayers();}
       catch(error){upperMode=previousMode;throw error;}
       if(equipment==="none")refreshSword();
-      throwingProp?.update();
+      throwingProp?.update();meleeProp?.update();
       return;
     }
     const previous=privateUpperSampler?.sample(Math.max(0,
@@ -1139,7 +1174,7 @@ export function createStudioViewport(
       applyUpperBodyLayers();
     }
     if(equipment==="none")refreshSword();
-    throwingProp?.update();
+    throwingProp?.update();meleeProp?.update();
   }
   function setUpperBodyWeight(weight:number):void {
     if(!Number.isFinite(weight)||weight<0||weight>1)
@@ -1220,13 +1255,38 @@ export function createStudioViewport(
     bowGear?.dispose();bowGear=undefined;
     shield?.dispose();shield=undefined;
     throwingProp?.dispose();throwingProp=undefined;
+    meleeProp?.dispose();meleeProp=undefined;
   }
+  /** Held props rebuilt, then the shown frame posed again so its grip,
+   * bow, throw and clearance solves run with the new props. Without this a
+   * paused clip kept a frame sampled before its props existed (C6.6). */
   function refreshSword():void{
+    buildHeldProps();
+    if(animation&&!posingFrame){
+      posingFrame=true;
+      try{animation.seek(animation.state.timeSeconds);}finally{posingFrame=false;}
+    }
+  }
+  function buildHeldProps():void{
     clearSword();
     if(equipment==="none"){
       throwFlight=undefined;throwTarget.visible=false;
       if(active){
         try{
+          if(meleeLoadout){
+            const offHand=meleeLoadout.hand==="right"?"left":"right";
+            if(meleeLoadout.weapon!=="none"){
+              if(!posePreview)throw new Error("Pose preview missing for the melee grip");
+              meleeProp=new StudioMeleePropPreview(active,meleeLoadout.weapon,meleeLoadout.hand,
+                posePreview.animationFrames,{twoHands:meleeLoadout.shield==="none"});
+              scene.add(meleeProp.object);
+            }
+            if(meleeLoadout.shield!=="none"){
+              shield=meleeLoadout.shield==="round"?new StudioRoundShieldPreview(active,offHand):
+                new StudioShieldPreview(active,offHand);
+              scene.add(shield.object);
+            }
+          }
           const held=throwingHeld();
           if(held){
             const next=new StudioThrowHoldPreview(active,held.kind,held.hand,throwFlightMatrix);
@@ -1299,9 +1359,20 @@ export function createStudioViewport(
       onEditError("The selected weapon cannot be held comfortably in this pose.");
     }
   }
+  function setMeleeLoadout(loadout:StudioMeleeLoadout|undefined):void{
+    if(loadout&&(!(loadout.weapon==="none"||MELEE_PROP_IDS.includes(loadout.weapon))||
+      !["right","left"].includes(loadout.hand)||!["none","heater","round"].includes(loadout.shield)))
+      throw new Error("Unknown melee loadout");
+    if(!loadout&&!meleeLoadout)return;
+    meleeLoadout=loadout;
+    if(loadout)heldThrowing=undefined;
+    if(loadout&&equipment!=="none"){setEquipment("none");return;}
+    refreshSword();updateMarkers();emitAnimation();
+  }
   function setThrowingItem(item:StudioThrowingItem|undefined):void{
     if(item!==undefined&&!STUDIO_THROWING_ITEMS.includes(item))
       throw new Error("Unknown throwing item");
+    if(item)meleeLoadout=undefined;
     if(equipment!=="none"){heldThrowing=item;setEquipment("none");return;}
     heldThrowing=item;
     refreshSword();updateMarkers();emitAnimation();
@@ -1312,8 +1383,8 @@ export function createStudioViewport(
     if(throwFlight&&throwingProp)refreshSword();
   }
   function setEquipment(hand:EquipmentChoice):void{
-    // A C5 weapon replaces any held throwing weapon.
-    if(hand!=="none")heldThrowing=undefined;
+    // A C5 weapon replaces any held throwing weapon or melee loadout.
+    if(hand!=="none"){heldThrowing=undefined;meleeLoadout=undefined;}
     // An archery position frame belongs to the bow: re-pick it for the new
     // bow hand, or leave it when the bow is put away.
     const wasFrame=archeryFrame;
@@ -1515,6 +1586,11 @@ export function createStudioViewport(
         liveBow:liveBow?.last??null,
         liveBowTurn:liveBow?{...liveBow.turnState}:null,
         animationSeconds:animation?.state.timeSeconds??null,
+        melee:meleeProp?{weapon:meleeProp.spec.id,hand:meleeProp.hand,
+          sourceGrip:!!meleeProp.sourceGrip,twoHandShare:meleeProp.twoHandShare,
+          offHandGapMeters:meleeProp.offHandGapMeters,
+          residual:meleeProp.residual,
+          offHandResidualMeters:meleeProp.residual.off.meters}:null,
         throwFlight:throwFlight?{clip:throwFlight.clipId,
           releaseSeconds:throwFlight.releaseSeconds,markerSeconds:throwFlight.markerSeconds,
           speed:throwFlight.launch.speed,
@@ -1543,7 +1619,7 @@ export function createStudioViewport(
     }
     const spike=active.human.spike;
     spike.character.root.updateWorldMatrix(true,true);
-    sword?.update();bowGear?.update();shield?.update();throwingProp?.update();
+    sword?.update();bowGear?.update();shield?.update();throwingProp?.update();meleeProp?.update();
     const joint=(role:string):THREE.Bone|undefined=>{
       const id=spike.graph.joints.find(j=>j.role===role)?.id;
       return id?spike.bones.get(id):undefined;
@@ -1944,7 +2020,7 @@ export function createStudioViewport(
         applyUpperBodyLayers();
       }
       if(upperMode==="authored"&&privateUpperSampler)applyUpperBodyLayers();
-      sword?.update();bowGear?.update();shield?.update();throwingProp?.update();
+      sword?.update();bowGear?.update();shield?.update();throwingProp?.update();meleeProp?.update();
       emitAnimation();
     }
     updateMarkers();
@@ -2248,6 +2324,6 @@ export function createStudioViewport(
   }
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
-    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setThrowingItem,setThrowTarget,setUpperBodyMode,setPrivateUpperClip,
+    setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setThrowingItem,setMeleeLoadout,setThrowTarget,setUpperBodyMode,setPrivateUpperClip,
     setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setBowTiltStyle,setExpression,setInspection,resetView,dispose};
 }

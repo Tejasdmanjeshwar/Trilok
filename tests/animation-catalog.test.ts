@@ -15,6 +15,7 @@ describe("animation product catalog",()=>{
       ...clipIds("locomotion/base"),...clipIds("locomotion/directional"),
       ...clipIds("combat"),...clipIds("combat-actions"),...clipIds("archery-actions"),...clipIds("variants"),...clipIds("actions"),
       ...clipIds("locomotion/traversal"),
+      ...["greatsword","sword-shield","axe"].flatMap(pack=>clipIds("mixamo-packs/"+pack)),
       // The alternate jog file keeps its historical name; its asset ID is human-jog.
       ...clipIds("locomotion/alt").map(id=>id==="human-run"?"human-jog":id),
     ];
