@@ -112,7 +112,7 @@ export function bodySkin(model:StudioHumanModel):BodySkin{
     const ia=index.getX(i),ib=index.getX(i+1),ic=index.getX(i+2);
     a.fromArray(positions,ia*3);b.fromArray(positions,ib*3);c.fromArray(positions,ic*3);
     const f=b.sub(a).cross(c.sub(a));
-    for(const k of [ia,ib,ic]){normals[k*3]+=f.x;normals[k*3+1]+=f.y;normals[k*3+2]+=f.z;}
+    for(const k of [ia,ib,ic]){normals[k*3]!+=f.x;normals[k*3+1]!+=f.y;normals[k*3+2]!+=f.z;}
   }
   // Hands and forearms reach for the weapon: they are not where it rests.
   const reach=new Set(spike.graph.joints.filter(j=>/^(elbow|wrist|palm)_|^finger_/.test(j.role))
