@@ -134,9 +134,10 @@ Changes:
 - **Fist on the handle** (`StudioMeleePropPreview.follow`): the weapon goes where the clip's fist, the holder shift and the clearance turn put it, and a two-bone arm solve (elbow plane kept, pronation into the forearm) moves the main fist there. In draw and sheathe, the hand closes onto the resting handle over the 0.3 s before a take's swap (and lets go over 0.3 s after a put's), so at the swap the fist holds it. The weapon is never off the fist.
 - **Shield off the body:**
   - Base motions and static poses: a melee shield arm takes the Sword and shield guard (whole arm), as Sword and shield does.
-  - Full-body clips: the shield hand keeps the guard angle, and a turn of the shield arm at the shoulder is fitted across the clip (keys every 1/30 s, checked at 1/60 s) so the board, rim and straps stay 1.5 cm off the body. The shield arm itself is left out of the skin (it carries the shield), and stuck searches restart from more seeds.
+  - Full-body clips: the shield hand keeps the guard angle, and a turn of the shield arm at the shoulder is fitted across the clip (keys every 1/30 s, checked between keys, three times where the arm turns) so the board, rim and straps stay 1.5 cm off the body. The turn is applied to the shoulder after the pose and its correctives are set, so only the arm and the shield move. The shield arm itself is left out of the skin (it carries the shield), and stuck searches restart from more seeds.
 - **Weapon off the body in every full-body clip** (draw and sheathe keep their holder track): a turn of the weapon wrist is fitted the same way, so the fist and weapon turn together and the arm stays as the clip moves it (at most 90°, 1.5 cm off the skin).
 - **Clearance skin:** the forearm helper bones count as forearm, per-body vertex classes and morphed positions are cached, and skin weights are read straight from their arrays (about 40 % faster per frame).
+- **No stall when choosing a clip:** the weapon and shield fits run as steps, about 8 ms per animation frame, while the clip plays; the turns apply once fitted (cached per clip, weapon, shield and body shape). Draw and sheathe holder fits stay as in batch 4b.
 - **Metrics and Chromium:** the Studio metrics report the weapon and shield fits and what the choice resolved to. The main-fist check now runs in every frame the hand holds the weapon (the hand-over included), and a weapon or shield fit that leaves more than 1 mm inside the body fails. `fullBodyEquipment` takes a list, so one clip is shown once per weapon choice: Sword and shield next to Melee weapon + heater in the draws, sheathe and idle; Two-handed greatsword next to the melee greatsword in draw 1; One-handed sword next to the melee sword in a UAL attack; and Idle (alt) with Sword and shield, the melee sword and heater, and a hand axe and heater.
 
 Checks (Vitest, `tests/studio-melee-held-4c.test.ts`, on the skinned body with the Studio's frame order):
@@ -145,8 +146,17 @@ Checks (Vitest, `tests/studio-melee-held-4c.test.ts`, on the skinned body with t
 - Shields: every sword and shield clip with a heater (sword right) and a round shield (sword left), played at 30 Hz: under 1 mm inside the body.
 - Weapons: every clip of each pack with its own weapon (not the draws), at 30 Hz: under 2 mm inside, with the fist on the handle.
 
-Wider sweep (local, every full-body clip of the Studio, 249 clips; recorded below once run).
+Wider sweep (local, same harness, every full-body clip the Studio plays: 249 clips, 234 outside draw and sheathe; played at 30 Hz, failing above 1 mm inside):
+
+| Loadout | Clips | Still entering the body |
+|---|---|---|
+| Heater shield, sword right / left | 249 / 249 | none / none |
+| Round shield, sword right | 249 | Greatsword · death 2 (one frame at 0.47 s, 32 mm, a sub-millisecond spike where the fall changes direction) |
+| Round shield, sword left | 249 | UAL roll (44 mm at 0.03 s) |
+| Sword, greatsword, hand axe (right hand) | 234 each | none |
+| Battle axe (right hand) | 234 | Kevin idles 01→04 and 04 (arms folded: 19 and 45 mm) |
+| Sword (left hand) | 234 | UAL roll |
 
 Known:
-- Fits run once per clip, weapon, shield and body shape when the clip is chosen. For a 7 s idle this is about 2–3 s the first time. Moving them off the main thread is a follow-up.
-- A weapon the clip holds into the body may not clear with a 90° wrist turn (for example a sword during the UAL floor roll).
+- The exceptions above: the floor roll, a death fall, and a two-handed axe in the folded-arms idles (the off hand lets go when the wrist turns, and the main arm then holds the haft where the fit did not expect it).
+- The fits apply a fraction of a second to a few seconds after a clip is first chosen (longer clips take longer); until then the clip plays without them.

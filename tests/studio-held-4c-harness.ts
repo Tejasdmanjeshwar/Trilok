@@ -87,6 +87,12 @@ function override(samples:readonly SampledJointV1[],pose:readonly SampledJointV1
   for(const p of pose)if(!have.has(p.jointId))out.push(p);
   return out;
 }
+/** A bone turned by q in its own frame, after the pose is applied. */
+export function turnBone(b:THREE.Bone,q:THREE.Quaternion):void{
+  if(Math.abs(q.w)>.99999)return;
+  b.quaternion.multiply(q);
+  b.updateWorldMatrix(false,true);
+}
 export function withShoulderTurn(samples:readonly SampledJointV1[],side:Hand,q:THREE.Quaternion):readonly SampledJointV1[]{
   return withJointTurn(samples,"shoulder_"+side,q);
 }
@@ -104,13 +110,11 @@ export function withJointTurn(samples:readonly SampledJointV1[],role:string,q:TH
 }
 /** One frame as the Studio poses it (StudioViewport applyFrame, full-body). */
 export function poseFrame(clip:AnimationClipV1,l:Loadout,t:number,
-  opts:{follow?:boolean;shieldTurn?:boolean;wristTurn?:boolean}={}):void{
+  opts:{follow?:boolean;shieldTurn?:boolean;wristTurn?:boolean;shieldQ?:THREE.Quaternion}={}):void{
   const p=l.weapon;
   let samples:readonly SampledJointV1[]=clipSamples(clip,t);
   if(p&&!p.phase.body)samples=override(samples,p.mainFingers);
   if(l.shieldHand.length)samples=override(samples,l.shieldHand);
-  if(l.shieldSide&&opts.shieldTurn!==false&&l.shieldTrack.length)
-    samples=withShoulderTurn(samples,l.shieldSide,sampleClearance(l.shieldTrack,t));
   if(p&&opts.wristTurn!==false&&l.weaponTrack.length)
     samples=withJointTurn(samples,"wrist_"+p.hand,sampleClearance(l.weaponTrack,t));
   pose.applyAnimationSamples(samples);
@@ -123,6 +127,10 @@ export function poseFrame(clip:AnimationClipV1,l:Loadout,t:number,
     if(solved)pose.applyAnimationSamples(solved);
     p.update();
   }
+  // The shield arm turned at the shoulder after the pose (and its
+  // correctives) is set, as the Studio does (StudioViewport turnShieldArm).
+  if(l.shieldSide&&opts.shieldTurn!==false&&l.shieldTrack.length)
+    turnBone(bone("shoulder_"+l.shieldSide),sampleClearance(l.shieldTrack,t));
   l.shield?.update();
   l.shield?.object.updateMatrixWorld(true);
 }
@@ -144,15 +152,17 @@ export function fitShield(clip:AnimationClipV1,l:Loadout):{before:number;after:n
   const report={before:0,after:0};
   l.shieldTrack=[];
   const track=fitClearanceTrack(local,Array.from({length:n+1},(_,i)=>D*i/n),t=>{
-    poseFrame(clip,l,t,{follow:false,shieldTurn:false});
+    // The weapon arm as it plays (follow and wrist turn on).
+    if(l.weapon&&!l.weapon.rest)l.weapon.phase={body:false,correction:0};
+    poseFrame(clip,l,t,{shieldTurn:false});
     shoulder.updateWorldMatrix(true,false);
     const m=shoulder.matrixWorld.clone();
     const to=m.clone().invert().multiply(board.object.matrixWorld);
     const inv=m.clone().invert();
     return {t,pose:m,skin:bodySkin(model,{excludeArm:side}),margin:WEAPON_MARGIN,hands:[],turningHands:[wrist(side).applyMatrix4(inv)],
       points:local.map(q=>q.clone().applyMatrix4(to))};
-  },undefined,{fitFirst:true,checks:1,levels:5,maxTurn:SHIELD_MAX_TURN,report});
-  l.shieldTrack=report.before>0?track:[];
+  },undefined,{fitFirst:true,checks:1,contactChecks:3,levels:5,maxTurn:SHIELD_MAX_TURN,report});
+  l.shieldTrack=track.some(k=>Math.abs(k.turn.w)<.99999)?track:[];
   return report;
 }
 /** Deepest shield point inside the body (m) at the current frame. */
@@ -189,8 +199,8 @@ export function fitWeapon(clip:AnimationClipV1,l:Loadout):{before:number;after:n
     const m=w.matrixWorld.clone();
     const to=m.clone().invert().multiply(p.object.matrix);
     return {t,pose:m,skin:bodySkin(model),margin:WEAPON_MARGIN,hands:[wrist(other),wrist(p.hand)],points:local.map(q=>q.clone().applyMatrix4(to))};
-  },undefined,{fitFirst:true,checks:1,levels:5,maxTurn:WEAPON_MAX_TURN,report});
-  l.weaponTrack=report.before>0?track:[];
+  },undefined,{fitFirst:true,checks:1,contactChecks:3,levels:5,maxTurn:WEAPON_MAX_TURN,report});
+  l.weaponTrack=track.some(k=>Math.abs(k.turn.w)<.99999)?track:[];
   return report;
 }
 /** Weapon points (prop frame) for depth checks. */

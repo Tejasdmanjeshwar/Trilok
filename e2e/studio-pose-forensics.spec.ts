@@ -57,7 +57,7 @@ type MeleeMetrics={twoHandShare:number;residual:{main:{meters:number;degrees:num
   depthBeforeMeters:number|null;depthAfterMeters:number|null};
   /** Fitted clearance in the hand (outside draw and sheathe) and of the
    * shield arm (batch 4c), on the fit's key frames. */
-  clearance?:{weapon:Fit;shield:Fit}};
+  clearance?:{weapon:Fit;shield:Fit;fitting?:boolean}};
 type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide"|
   "three-quarter-close"|"right-hand"|"left-hand";
 /** Focus close-ups use the Studio's own body-area focus (View → Body area);
@@ -495,6 +495,13 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
         if(await play.innerText()==="Pause")await play.click();
         durationSeconds=Number(await time.getAttribute("max"));
         if(!(durationSeconds>0))issues.push("clip has no duration");
+        // Weapon and shield fits run over animation frames after the clip is
+        // chosen (batch 4c): wait for them before measuring.
+        for(let wait=0;wait<180;wait++){
+          const now=await clearanceNow();
+          if(!now?.melee?.clearance?.fitting)break;
+          await page.waitForTimeout(500);
+        }
         // The frame shown on load, before any seek, is solved like any other
         // (props are built after the clip samples its first frame).
         const onLoad=await clearanceNow();

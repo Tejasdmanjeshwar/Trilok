@@ -93,7 +93,9 @@ describe("C6.6 batch 4c: the fist holds the handle through draw and sheathe",()=
       expect(p.phase.body).toBe(true);
       expect(p.phase.grab).toBeGreaterThan(.99);
       playHolderFrame(clip,l,c.info,D);
-      expect(p.phase.body).toBe(false);
+      // The swap is the clip's end (on the body with the fist closed, or
+      // just taken: either way the fist is on the handle).
+      expect(p.phase.body?(p.phase.grab??0)>=.999:true).toBe(true);
       expect(p.residual.main.meters).toBeLessThan(.001);
       expect(p.residual.main.degrees).toBeLessThan(1);
       // And the weapon is where it rested: the swap is no jump.

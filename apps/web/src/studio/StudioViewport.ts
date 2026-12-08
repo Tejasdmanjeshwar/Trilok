@@ -22,7 +22,7 @@ import {KEVIN_BOW_TO_STUDIO_BOW,StudioLiveBow,propWorld,samplePropRow,studioBowC
 import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
 import {MELEE_PROP_IDS,StudioMeleePropPreview,type MeleePropId} from "./StudioMeleeProps";
-import {bodySkin,clearanceKeyTimes,createMeleeHolderMesh,fitClearanceTrack,fitMeleeHolder,holderFitTimes,
+import {bodySkin,clearanceKeyTimes,createMeleeHolderMesh,fitClearanceSteps,fitClearanceTrack,fitMeleeHolder,holderFitTimes,
   holderGrab,holderPhase,holderIsSheath,holderSamplePoints,objectSamplePoints,correctionShift,correctionTurn,
   sampleClearance,type ClearanceKey,type HolderFrame} from "./StudioMeleeHolder";
 import {resolveHeld} from "./StudioHeldResolution";
@@ -548,6 +548,29 @@ export function createStudioViewport(
   /** Weapon clearance outside draw and sheathe clips: turns of the weapon
    * wrist (the fist and weapon turn together; the arm stays the clip's). */
   let wristTrack:readonly ClearanceKey[]=[];
+  /** Weapon and shield fits run a few milliseconds per animation frame
+   * (runFitJobs), so choosing a clip never stalls the page; the clip plays
+   * meanwhile and the turns apply once fitted. */
+  interface FitJob {readonly steps:Generator<void,ClearanceKey[],void>;readonly done:(track:readonly ClearanceKey[])=>void}
+  let fitJobs:FitJob[]=[];
+  const FIT_BUDGET_MS=8;
+  function runFitJobs():void{
+    if(!fitJobs.length||!animation||posingFrame)return;
+    const keep=animation.state.timeSeconds,start=performance.now();
+    posingFrame=true;
+    try{
+      while(fitJobs.length&&performance.now()-start<FIT_BUDGET_MS){
+        const job=fitJobs[0]!;
+        const r=job.steps.next();
+        if(r.done){fitJobs.shift();job.done(r.value);}
+      }
+      // The shown frame again, with whatever is fitted so far.
+      animation.seek(keep);
+    }catch(error){
+      fitJobs=[];
+      console.error("Studio clearance fit failed",error);
+    }finally{posingFrame=false;fittingHolder=false;fittingShield=false;}
+  }
   /** Weapon clearance in the hand outside draw and sheathe clips. */
   const weaponFits=new Map<string,{track:readonly ClearanceKey[];report:{depthBeforeMeters:number;depthAfterMeters:number}}>();
   let lastWeaponFit:{depthBeforeMeters:number;depthAfterMeters:number}|null=null;
@@ -961,21 +984,28 @@ export function createStudioViewport(
       // into the body (the fitted shield track).
       let held=meleeShieldGrip.length?withHeldGrip(graph,c5Held,meleeShieldGrip,
         meleeShieldGrip.map(s=>s.jointId)):c5Held;
-      if(meleeShieldGrip.length&&shieldTrack.length&&!fittingShield)
-        held=withShoulderTurn(held,sampleClearance(shieldTrack,time));
       if(meleeProp&&wristTrack.length&&!fittingHolder)
         held=withJointTurn(held,"wrist_"+meleeProp.hand,sampleClearance(wristTrack,time));
       posePreview.applyAnimationSamples(held);
-      if(meleeProp&&!fittingHolder){
+      if(meleeProp){
         meleeProp.sourceGrip=studioClipSourceGrip(animationId);
         // The main fist holds the weapon where the holder shift and the
         // clearance turn put it (the arm moves, not the weapon off the fist).
-        const followed=meleeProp.follow(held);
-        if(followed){posePreview.applyAnimationSamples(followed);held=followed;}
+        // Fits pose the clip's own fist (no follow).
+        if(fittingHolder)meleeProp.unfollow();
+        else{
+          const followed=meleeProp.follow(held);
+          if(followed){posePreview.applyAnimationSamples(followed);held=followed;}
+        }
         // Grip solver: the other fist onto a two-handed handle (C6.6).
         const solved=meleeProp.solve(held);
         if(solved)posePreview.applyAnimationSamples(solved);
       }
+      // The shield arm turned at the shoulder where the clip takes the
+      // shield into the body (fitted track), after the pose and its
+      // correctives are set: only the arm and the shield move.
+      if(meleeShieldGrip.length&&shieldTrack.length&&!fittingShield)
+        turnShieldArm(sampleClearance(shieldTrack,time));
       // The feint returns into a knee-bent stance its hip path doesn't know
       // about: ground the feet by the return progress (mesh-local, so the
       // hip offset applied above doesn't affect the measurement).
@@ -1325,7 +1355,7 @@ export function createStudioViewport(
   }
   function clearSword():void{
     lastHolderFit=null;holderTrack=[];meleeShieldGrip=[];meleeShieldArm=[];
-    shieldTrack=[];lastShieldFit=null;lastWeaponFit=null;wristTrack=[];
+    shieldTrack=[];lastShieldFit=null;lastWeaponFit=null;wristTrack=[];fitJobs=[];
     sword?.dispose();sword=undefined;
     bowGear?.dispose();bowGear=undefined;
     shield?.dispose();shield=undefined;
@@ -1387,32 +1417,33 @@ const WEAPON_MARGIN=.015;
     const known=weaponFits.get(key);
     if(known){wristTrack=known.track;lastWeaponFit=known.report;return;}
     const spike=active.human.spike;
-    const prop=meleeProp;
+    const prop=meleeProp,clip=animation;
     const wristJoint=spike.graph.joints.find(j=>j.role==="wrist_"+prop.hand);
     const wristBone=wristJoint&&spike.bones.get(wristJoint.id);
     if(!wristBone)return;
     const local=objectSamplePoints(createMeleePropMeshFor(prop),72);
     const other=prop.hand==="right"?"left":"right";
-    fittingHolder=true;
-    try{
-      const n=Math.max(1,Math.ceil(duration/WEAPON_KEY_SECONDS));
-      const times=Array.from({length:n+1},(_,i)=>duration*i/n);
-      const report={before:0,after:0};
-      const track=fitClearanceTrack(local,times,t=>{
-        animation!.seek(t);
-        wristBone.updateWorldMatrix(true,false);
-        const pose=wristBone.matrixWorld.clone();
-        // The weapon's points this frame in the wrist's frame (it turns
-        // with the wrist); the fist's own grip left out about the wrist.
-        const toWrist=pose.clone().invert().multiply(prop.object.matrix);
-        return {t,pose,skin:bodySkin(active!),margin:WEAPON_MARGIN,hands:[wristAt(other),wristAt(prop.hand)],
-          points:local.map(p=>p.clone().applyMatrix4(toWrist))};
-      },undefined,{fitFirst:true,checks:1,levels:5,maxTurn:WEAPON_MAX_TURN,report});
-      // A clip that never takes the weapon into the body keeps no track.
-      wristTrack=report.before>0?track:[];
+    const n=Math.max(1,Math.ceil(duration/WEAPON_KEY_SECONDS));
+    const times=Array.from({length:n+1},(_,i)=>duration*i/n);
+    const report={before:0,after:0};
+    fitJobs.push({steps:fitClearanceSteps(local,times,t=>{
+      // The clip's own wrist: no fitted turn, no follow solve.
+      fittingHolder=true;
+      try{clip.seek(t);}finally{fittingHolder=false;}
+      wristBone.updateWorldMatrix(true,false);
+      const pose=wristBone.matrixWorld.clone();
+      // The weapon's points this frame in the wrist's frame (it turns
+      // with the wrist); the fist's own grip left out about the wrist.
+      const toWrist=pose.clone().invert().multiply(prop.object.matrix);
+      return {t,pose,skin:bodySkin(active!),margin:WEAPON_MARGIN,hands:[wristAt(other),wristAt(prop.hand)],
+        points:local.map(p=>p.clone().applyMatrix4(toWrist))};
+    },undefined,{fitFirst:true,checks:1,contactChecks:3,levels:5,maxTurn:WEAPON_MAX_TURN,report}),
+    done:track=>{
+      // A clip that never turns the weapon keeps no track.
+      wristTrack=track.some(k=>Math.abs(k.turn.w)<.99999)?track:[];
       lastWeaponFit={depthBeforeMeters:report.before,depthAfterMeters:report.after};
       weaponFits.set(key,{track:wristTrack,report:lastWeaponFit});
-    }finally{fittingHolder=false;}
+    }});
   }
   /**
    * The melee shield in full-body clips (batch 4c): the clip's arm was not
@@ -1432,30 +1463,32 @@ const WEAPON_MARGIN=.015;
     const key=[animationId,meleeLoadout!.shield,side,meleeProp?.spec.id??"",bodyShapeKey()].join("|");
     const known=shieldFits.get(key);
     if(known){shieldTrack=known.track;lastShieldFit=known.report;return;}
-    const board=shield;
+    const board=shield,clip=animation;
     const local=objectSamplePoints(board.object,96);
-    fittingShield=true;fittingHolder=true;
-    try{
-      const n=Math.max(1,Math.ceil(duration/WEAPON_KEY_SECONDS));
-      const times=Array.from({length:n+1},(_,i)=>duration*i/n);
-      const report={before:0,after:0};
-      const track=fitClearanceTrack(local,times,t=>{
-        animation!.seek(t);
-        board.update();
-        board.object.updateMatrixWorld(true);
-        shoulder.updateWorldMatrix(true,false);
-        const pose=shoulder.matrixWorld.clone();
-        // The shield's points this frame, in the shoulder's frame.
-        const toShoulder=pose.clone().invert().multiply(board.object.matrixWorld);
-        // Its own hand turns with it (the points near the fist are its grip).
-        const inv=pose.clone().invert();
-        return {t,pose,skin:bodySkin(active!,{excludeArm:side}),margin:WEAPON_MARGIN,hands:[],turningHands:[wristAt(side).applyMatrix4(inv)],
-          points:local.map(p=>p.clone().applyMatrix4(toShoulder))};
-      },undefined,{fitFirst:true,checks:1,levels:5,report});
-      shieldTrack=report.before>0?track:[];
+    const n=Math.max(1,Math.ceil(duration/WEAPON_KEY_SECONDS));
+    const times=Array.from({length:n+1},(_,i)=>duration*i/n);
+    const report={before:0,after:0};
+    fitJobs.push({steps:fitClearanceSteps(local,times,t=>{
+      // The weapon arm as it plays (its fit and follow solve on): the
+      // shield is kept off that arm as it is shown; no shield turn yet.
+      fittingShield=true;
+      try{clip.seek(t);}finally{fittingShield=false;}
+      board.update();
+      board.object.updateMatrixWorld(true);
+      shoulder.updateWorldMatrix(true,false);
+      const pose=shoulder.matrixWorld.clone();
+      // The shield's points this frame, in the shoulder's frame; its own
+      // hand turns with it (the points near the fist are its grip).
+      const toShoulder=pose.clone().invert().multiply(board.object.matrixWorld);
+      const inv=pose.clone().invert();
+      return {t,pose,skin:bodySkin(active!,{excludeArm:side}),margin:WEAPON_MARGIN,hands:[],
+        turningHands:[wristAt(side).applyMatrix4(inv)],points:local.map(p=>p.clone().applyMatrix4(toShoulder))};
+    },undefined,{fitFirst:true,checks:1,contactChecks:3,levels:5,report}),
+    done:track=>{
+      shieldTrack=track.some(k=>Math.abs(k.turn.w)<.99999)?track:[];
       lastShieldFit={depthBeforeMeters:report.before,depthAfterMeters:report.after};
       shieldFits.set(key,{track:shieldTrack,report:lastShieldFit});
-    }finally{fittingShield=false;fittingHolder=false;}
+    }});
   }
   function fitHolder():void{
     const info=studioClipHolder(animationId);
@@ -1806,9 +1839,14 @@ const WEAPON_MARGIN=.015;
   }
   /** The shield arm's shoulder (upper arm) turned by `q` in its own frame:
    * the whole arm and its shield rotate about the shoulder joint. */
-  function withShoulderTurn(samples:readonly SampledJointV1[],q:THREE.Quaternion):readonly SampledJointV1[]{
+  function turnShieldArm(q:THREE.Quaternion):void{
     const side=meleeShieldSide();
-    return side?withJointTurn(samples,"shoulder_"+side,q):samples;
+    if(!active||!side||Math.abs(q.w)>.99999)return;
+    const spike=active.human.spike;
+    const bone=spike.bones.get(spike.graph.joints.find(j=>j.role==="shoulder_"+side)?.id??"");
+    if(!bone)return;
+    bone.quaternion.multiply(q);
+    bone.updateWorldMatrix(false,true);
   }
   /** A joint (by role) turned by `q` in its own frame: everything below it
    * rotates about the joint. */
@@ -1910,10 +1948,10 @@ const WEAPON_MARGIN=.015;
           residual:meleeProp.residual,
           offHandResidualMeters:meleeProp.residual.off.meters,
           holder:meleeProp.rest?{...meleeProp.phase,...lastHolderFit}:null,
-          clearance:{weapon:lastWeaponFit,shield:lastShieldFit}}:
+          clearance:{weapon:lastWeaponFit,shield:lastShieldFit,fitting:fitJobs.length>0}}:
           shield&&meleeLoadout?{weapon:"none",hand:meleeLoadout.hand,sourceGrip:false,twoHandShare:0,
             offHandGapMeters:0,residual:{main:{meters:0,degrees:0},off:{meters:0,degrees:0}},
-            offHandResidualMeters:0,holder:null,clearance:{weapon:null,shield:lastShieldFit}}:null,
+            offHandResidualMeters:0,holder:null,clearance:{weapon:null,shield:lastShieldFit,fitting:fitJobs.length>0}}:null,
         held:{picked:pickedLoadout?"melee:"+pickedLoadout.weapon+":"+pickedLoadout.hand+":"+pickedLoadout.shield:pickedEquipment,
           equipment,loadout:meleeLoadout??null},
         throwFlight:throwFlight?{clip:throwFlight.clipId,
@@ -2325,6 +2363,7 @@ const WEAPON_MARGIN=.015;
     followFullBodyClip();
     controls.update();
     if(animation){
+      runFitJobs();
       const now=performance.now();
       animation.update(now);
       if(upperMode==="authored"&&privateUpperSampler){

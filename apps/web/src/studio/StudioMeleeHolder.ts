@@ -690,55 +690,79 @@ function clearFrame(points:readonly THREE.Vector3[],f:ClearanceFrame,from:THREE.
 export interface ClearanceTrackOptions {
   /** Points checked between neighbouring keys (default 5). */
   readonly checks?:number;
+  /** Points checked between keys where either key turns (near the body,
+   * where neighbouring turns can disagree; default `checks`). */
+  readonly contactChecks?:number;
   /** Times a gap between keys is halved where it enters the body (default 5). */
   readonly levels?:number;
   /** Fit the first key too (a clip with no swap: none is not given there). */
   readonly fitFirst?:boolean;
   /** Largest turn (rad; default 70°). */
   readonly maxTurn?:number;
-  /** After the fit, play the track at this step (s) and key any frame it
-   * still enters (twice at most). */
-  readonly verifySeconds?:number;
-  /** The frame as it is shown with a turn: the hand follows the weapon, so
-   * the arm (and the skin it carries) moves with the turn. `pose` stays the
-   * weapon frame before the turn. Used by the verify pass when given. */
-  readonly played?:(t:number,turn:THREE.Quaternion)=>ClearanceFrame;
-  /** Filled in: deepest point inside the skin margin over the key frames
+  /** Filled in: deepest point inside the skin itself over the key frames
    * before (no turn) and after the fit (m). */
   readonly report?:{before:number;after:number};
 }
+/** The fit run to the end at once (see fitClearanceSteps). */
 export function fitClearanceTrack(points:readonly THREE.Vector3[],times:readonly number[],
   frameAt:(t:number)=>ClearanceFrame,atSwap=new THREE.Quaternion(),
   options:ClearanceTrackOptions={}):ClearanceKey[]{
+  const steps=fitClearanceSteps(points,times,frameAt,atSwap,options);
+  let r=steps.next();
+  while(!r.done)r=steps.next();
+  return r.value;
+}
+/**
+ * The clearance fit as steps: it yields after each frame it poses, so a
+ * caller can spread it over animation frames (the Studio does, a few
+ * milliseconds a frame, so choosing a clip never stalls the page).
+ */
+export function* fitClearanceSteps(points:readonly THREE.Vector3[],times:readonly number[],
+  frameAt:(t:number)=>ClearanceFrame,atSwap=new THREE.Quaternion(),
+  options:ClearanceTrackOptions={}):Generator<void,ClearanceKey[],void>{
   // Key frames are posed and skinned once (smoothing revisits them); the
   // in-between checks are not kept.
   const seen=new Map<number,ClearanceFrame>();
-  const posed=frameAt;
-  const keyFrame=(t:number)=>{let f=seen.get(t);if(!f){f=posed(t);seen.set(t,f);}return f;};
+  function* keyFrame(t:number):Generator<void,ClearanceFrame,void>{
+    let f=seen.get(t);
+    if(!f){f=frameAt(t);seen.set(t,f);yield;}
+    return f;
+  }
+  function* frame(t:number):Generator<void,ClearanceFrame,void>{
+    const f=frameAt(t);yield;return f;
+  }
   const checks=options.checks??5,levels=options.levels??5,maxTurn=options.maxTurn??MAX_CLEARANCE_TURN;
+  const contactChecks=options.contactChecks??checks;
   const keys:ClearanceKey[]=[];
   let previous=atSwap.clone();
   for(const [i,t] of times.entries()){
-    const q=i===0&&!options.fitFirst?atSwap.clone():clearFrame(points,keyFrame(t),previous,maxTurn);
+    const q=i===0&&!options.fitFirst?atSwap.clone():clearFrame(points,yield* keyFrame(t),previous,maxTurn);
     keys.push({t,turn:q});
     previous=q;
   }
-  const refine=(a:ClearanceKey,b:ClearanceKey,level:number):ClearanceKey[]=>{
+  function* refine(a:ClearanceKey,b:ClearanceKey,level:number):Generator<void,ClearanceKey[],void>{
     if(level>=levels)return [];
-    // Checked at `checks` points between the keys.
-    const enters=Array.from({length:checks},(_,i)=>(i+1)/(checks+1)).some(k=>weaponDepth(points,frameAt(a.t+(b.t-a.t)*k),
-      a.turn.clone().slerp(b.turn,k))>CLEAR);
+    // Checked at `checks` points between the keys (`contactChecks` where
+    // either key turns).
+    const turning=Math.abs(a.turn.w)<.99999||Math.abs(b.turn.w)<.99999;
+    const m=turning?contactChecks:checks;
+    let enters=false;
+    for(let i=1;i<=m&&!enters;i++){
+      const k=i/(m+1);
+      enters=weaponDepth(points,yield* frame(a.t+(b.t-a.t)*k),a.turn.clone().slerp(b.turn,k))>CLEAR;
+    }
     if(!enters)return [];
     const t=(a.t+b.t)/2;
-    const f=keyFrame(t);
+    const f=yield* keyFrame(t);
     const mid={t,turn:clearFrame(points,f,a.turn.clone().slerp(b.turn,.5),maxTurn)};
     // A frame no turn clears (the clip holds the weapon inside the body):
     // keep its best turn and stop halving here.
     if(weaponDepth(points,f,mid.turn)>CLEAR)return [mid];
-    return [...refine(a,mid,level+1),mid,...refine(mid,b,level+1)];
-  };
+    const before=yield* refine(a,mid,level+1),after=yield* refine(mid,b,level+1);
+    return [...before,mid,...after];
+  }
   const out:ClearanceKey[]=[keys[0]!];
-  for(let i=1;i<keys.length;i++)out.push(...refine(keys[i-1]!,keys[i]!,0),keys[i]!);
+  for(let i=1;i<keys.length;i++)out.push(...(yield* refine(keys[i-1]!,keys[i]!,0)),keys[i]!);
   // Smooth: where the turn changes faster than MAX_TURN_RATE between
   // neighbouring keys, the key with the smaller change is pulled toward its
   // neighbour as far as it stays clear (both directions, twice).
@@ -751,7 +775,7 @@ export function fitClearanceTrack(points:readonly THREE.Vector3[],times:readonly
       const allowed=MAX_TURN_RATE*Math.abs(b.t-a.t);
       const gap=a.turn.angleTo(b.turn);
       if(gap<=allowed+1e-6||j===0&&!forward)continue;
-      const f=keyFrame(b.t);
+      const f=yield* keyFrame(b.t);
       const target=a.turn.clone().rotateTowards(b.turn,allowed);
       if(weaponDepth(points,f,target)<=CLEAR){b.turn.copy(target);continue;}
       for(const k of [.75,.5,.25]){
@@ -760,46 +784,22 @@ export function fitClearanceTrack(points:readonly THREE.Vector3[],times:readonly
       }
     }
   }
-  // Verify: play the track at verifySeconds and key the frames that still
-  // enter the body where a key does better.
-  if(options.verifySeconds)for(let pass=0;pass<2;pass++){
-    const added:ClearanceKey[]=[];
-    for(let i=1;i<sorted.length;i++){
-      const a=sorted[i-1]!,b=sorted[i]!;
-      const n=Math.floor((b.t-a.t)/options.verifySeconds);
-      for(let k=1;k<=n;k++){
-        const t=a.t+(b.t-a.t)*k/(n+1);
-        const turn=a.turn.clone().slerp(b.turn,k/(n+1));
-        const shown=(q:THREE.Quaternion)=>options.played?options.played(t,q):frameAt(t);
-        let f=shown(turn);
-        const depth=weaponDepth(points,f,turn);
-        if(depth<=CLEAR)continue;
-        // Cleared on the frame as shown, again on the arm that follows it
-        // (three rounds at most). Only where a key does better (a weapon the
-        // clip holds inside the body may not clear at all).
-        let q=turn,best=depth,bestQ:THREE.Quaternion|undefined;
-        for(let round=0;round<3;round++){
-          q=clearFrame(points,f,q,maxTurn);
-          f=shown(q);
-          const d=weaponDepth(points,f,q);
-          if(d<best-CLEAR){best=d;bestQ=q.clone();}
-          if(d<=CLEAR||!options.played)break;
-        }
-        if(bestQ)added.push({t,turn:bestQ});
-      }
-    }
-    if(!added.length)break;
-    sorted.push(...added);sorted.sort((x,y)=>x.t-y.t);
-  }
+  // Smoothing moved keys: check the spans between them again (the same
+  // halving, from the smoothed keys) so no span enters the body.
+  const again:ClearanceKey[]=[sorted[0]!];
+  for(let i=1;i<sorted.length;i++)again.push(...(yield* refine(sorted[i-1]!,sorted[i]!,0)),sorted[i]!);
+  const track=again.map(k=>({t:k.t,turn:k.turn.clone()}));
   if(options.report){
     let before=0,after=0;
-    for(const k of sorted){
-      before=Math.max(before,weaponDepth(points,keyFrame(k.t),new THREE.Quaternion()));
-      after=Math.max(after,weaponDepth(points,options.played?options.played(k.t,k.turn):keyFrame(k.t),k.turn));
+    // Depth inside the skin itself (no margin), before and after.
+    for(const k of track){
+      const f=yield* keyFrame(k.t);
+      before=Math.max(before,weaponDepth(points,{...f,margin:0},new THREE.Quaternion()));
+      after=Math.max(after,weaponDepth(points,{...f,margin:0},k.turn));
     }
     options.report.before=before;options.report.after=after;
   }
-  return sorted;
+  return track;
 }
 /** Fastest the clearance turn changes where the body allows (rad/s). */
 const MAX_TURN_RATE=THREE.MathUtils.degToRad(240);
