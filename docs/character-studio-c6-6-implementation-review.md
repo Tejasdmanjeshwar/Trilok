@@ -116,3 +116,37 @@ Changes:
 - **Shield:** the melee shield is fitted in the Sword and shield guard pose, and the shield hand's wrist, palm and fingers are kept as that pose holds them in every clip.
 - **Checks:** every draw and sheathe clip with every weapon: the clip's own weapon at 60 Hz, others at 15 Hz. Each clip's own weapon and its holder never enter the body (under 1 mm on the skin) and never jump; other weapons are listed where they still do (hand axe in the sword belt draw 9 mm and sheathe 7 mm). Chromium images at five points of each clip, and Sword and shield next to the melee shield.
 
+
+## Batch 4c — One weapon system; fist on the handle; shields and weapons off the body (2026-12-09)
+
+Owner review of batch 4b:
+1. The shield clipped through the forearm and thigh (Idle (alt), Melee weapon and shield: sword and heater shield).
+2. In draw and sheathe the hand missed the handle (Greatsword · draw 1 at its end, 0.47 s).
+3. Sword and shield (the "Weapon and grip" choice) and Melee weapon and shield with a sword and shield played the same clip differently, and Sword and shield still put the sword through the chest in its draw. Every version has to be checked, not one.
+
+Causes:
+- **(3)** The Studio had two systems for the same weapons. The C5 choices (One-handed sword, Two-handed greatsword, Sword and shield) kept the C5 path in clips: the sword fixed in the hand and the C5 clearance push, with no holders, hand-over or grip solver. Batches 2–4b only changed the melee loadout, and the checks only covered the loadout.
+- **(1)** Idle (alt) is a base motion, not a full-body clip. There the melee shield arm followed the idle (hanging, so the shield went into the thigh), and the shield hand was not held in the guard angle the shield was fitted to, so the forearm went through the board. Inside the clearance test, the source rig's forearm helper bones (`C2_SKIN_PROXIMAL_FOREARM_*`) were not counted as forearm.
+- **(2)** The holder fit turns and shifts the resting weapon (up to 8 cm) to clear the body, but the hand followed the clip and never reached the moved handle. In the hand, the holder shift and the clearance turn moved the weapon about the grip, off the fist. The Chromium grip check was skipped in exactly those frames.
+
+Changes:
+- **One system per kind of motion** (`StudioHeldResolution.ts`): what you pick is resolved for what plays. In full-body clips One-handed sword, Two-handed greatsword and Sword and shield become the melee loadout (sword, greatsword, sword with heater shield, or round shield for the round type). Outside full-body clips (poses and base motions with upper-body layers), a sword, greatsword or sword-and-shield loadout uses the C5 grip and guard. Staff, bow and throwing weapons stay C5; the axes, mace, war hammer and gada stay melee. Changing either control re-enters the shown clip at the same time.
+- **Fist on the handle** (`StudioMeleePropPreview.follow`): the weapon goes where the clip's fist, the holder shift and the clearance turn put it, and a two-bone arm solve (elbow plane kept, pronation into the forearm) moves the main fist there. In draw and sheathe, the hand closes onto the resting handle over the 0.3 s before a take's swap (and lets go over 0.3 s after a put's), so at the swap the fist holds it. The weapon is never off the fist.
+- **Shield off the body:**
+  - Base motions and static poses: a melee shield arm takes the Sword and shield guard (whole arm), as Sword and shield does.
+  - Full-body clips: the shield hand keeps the guard angle, and a turn of the shield arm at the shoulder is fitted across the clip (keys every 1/30 s, checked at 1/60 s) so the board, rim and straps stay 1.5 cm off the body. The shield arm itself is left out of the skin (it carries the shield), and stuck searches restart from more seeds.
+- **Weapon off the body in every full-body clip** (draw and sheathe keep their holder track): a turn of the weapon wrist is fitted the same way, so the fist and weapon turn together and the arm stays as the clip moves it (at most 90°, 1.5 cm off the skin).
+- **Clearance skin:** the forearm helper bones count as forearm, per-body vertex classes and morphed positions are cached, and skin weights are read straight from their arrays (about 40 % faster per frame).
+- **Metrics and Chromium:** the Studio metrics report the weapon and shield fits and what the choice resolved to. The main-fist check now runs in every frame the hand holds the weapon (the hand-over included), and a weapon or shield fit that leaves more than 1 mm inside the body fails. `fullBodyEquipment` takes a list, so one clip is shown once per weapon choice: Sword and shield next to Melee weapon + heater in the draws, sheathe and idle; Two-handed greatsword next to the melee greatsword in draw 1; One-handed sword next to the melee sword in a UAL attack; and Idle (alt) with Sword and shield, the melee sword and heater, and a hand axe and heater.
+
+Checks (Vitest, `tests/studio-melee-held-4c.test.ts`, on the skinned body with the Studio's frame order):
+- Resolution: each C5 melee choice becomes its loadout in full-body clips and comes back unchanged outside them; choices with no counterpart stay as they are.
+- Draw and sheathe, each clip with its own weapon at 60 Hz and at the swap: the main fist is within 1 mm and 1° of the handle whenever it holds it, and the weapon stays out of the body. Greatsword · draw 1 at its end: the fist closes on the resting handle, and the weapon does not move at the swap.
+- Shields: every sword and shield clip with a heater (sword right) and a round shield (sword left), played at 30 Hz: under 1 mm inside the body.
+- Weapons: every clip of each pack with its own weapon (not the draws), at 30 Hz: under 2 mm inside, with the fist on the handle.
+
+Wider sweep (local, every full-body clip of the Studio, 249 clips; recorded below once run).
+
+Known:
+- Fits run once per clip, weapon, shield and body shape when the clip is chosen. For a 7 s idle this is about 2–3 s the first time. Moving them off the main thread is a follow-up.
+- A weapon the clip holds into the body may not clear with a 90° wrist turn (for example a sword during the UAL floor roll).

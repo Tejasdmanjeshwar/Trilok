@@ -23,8 +23,9 @@ import {StudioSwordPreview} from "./StudioWeaponGrip";
 import {StudioThrowHoldPreview,type ThrowHoldKind} from "./StudioThrowHoldPreview";
 import {MELEE_PROP_IDS,StudioMeleePropPreview,type MeleePropId} from "./StudioMeleeProps";
 import {bodySkin,clearanceKeyTimes,createMeleeHolderMesh,fitClearanceTrack,fitMeleeHolder,holderFitTimes,
-  holderPhase,holderIsSheath,holderSamplePoints,correctionShift,correctionTurn,sampleClearance,type ClearanceKey,
-  type HolderFrame} from "./StudioMeleeHolder";
+  holderGrab,holderPhase,holderIsSheath,holderSamplePoints,objectSamplePoints,correctionShift,correctionTurn,
+  sampleClearance,type ClearanceKey,type HolderFrame} from "./StudioMeleeHolder";
+import {resolveHeld} from "./StudioHeldResolution";
 import {THROW_FLIGHT,solveThrowLaunchForPoint,throwFlightAt,throwSpinRadians,
   type ThrowLaunch,type Vec3} from "./StudioThrowFlight";
 import {getThrowingHandAssignment,getThrowingPrimaryHand,
@@ -525,6 +526,31 @@ export function createStudioViewport(
   let posingFrame=false;
   /** Melee loadout shield hand (wrist, palm, fingers) from the C5 guard. */
   let meleeShieldGrip:readonly SampledJointV1[]=[];
+  /** The whole shield arm in the C5 guard (base motions and poses). */
+  let meleeShieldArm:readonly SampledJointV1[]=[];
+  /** What the user chose: a "Weapon and grip" choice or a melee loadout.
+   * `equipment` and `meleeLoadout` are what is held for the motion shown
+   * (StudioHeldResolution): melee in full-body clips, C5 elsewhere. */
+  let pickedEquipment:EquipmentChoice="none";
+  let pickedLoadout:StudioMeleeLoadout|undefined;
+  /** C5 sword and shield type in use (a loadout's shield, or shieldType). */
+  let heldShieldType:ShieldType="round";
+  function resolveHeldFor(fullBodyClip:boolean):void{
+    const r=resolveHeld({equipment:pickedEquipment,loadout:pickedLoadout,shieldType},fullBodyClip);
+    equipment=r.equipment;meleeLoadout=r.loadout;heldShieldType=r.shieldType;
+  }
+  /** Shield arm turns at the shoulder (full-body clips): the shield, its
+   * straps and rim kept SKIN_MARGIN off the body. */
+  let shieldTrack:readonly ClearanceKey[]=[];
+  let fittingShield=false;
+  let lastShieldFit:{depthBeforeMeters:number;depthAfterMeters:number}|null=null;
+  const shieldFits=new Map<string,{track:readonly ClearanceKey[];report:{depthBeforeMeters:number;depthAfterMeters:number}}>();
+  /** Weapon clearance outside draw and sheathe clips: turns of the weapon
+   * wrist (the fist and weapon turn together; the arm stays the clip's). */
+  let wristTrack:readonly ClearanceKey[]=[];
+  /** Weapon clearance in the hand outside draw and sheathe clips. */
+  const weaponFits=new Map<string,{track:readonly ClearanceKey[];report:{depthBeforeMeters:number;depthAfterMeters:number}}>();
+  let lastWeaponFit:{depthBeforeMeters:number;depthAfterMeters:number}|null=null;
   /** True while fitting a draw or sheathe clip's holder (weapon in hand). */
   let fittingHolder=false;
   let lastHolderFit:{depthBeforeMeters:number;depthAfterMeters:number}|null=null;
@@ -711,6 +737,12 @@ export function createStudioViewport(
     const fingers=meleeProp.mainFingers;
     return withHeldGrip(active.human.spike.graph,samples,fingers,fingers.map(f=>f.jointId));
   }
+  /** Melee shield outside full-body clips: the shield arm in the C5 guard,
+   * as Sword and shield holds it (a hanging arm swings it into the leg). */
+  function withMeleeShieldArm(samples:readonly SampledJointV1[]):readonly SampledJointV1[]{
+    if(!meleeShieldArm.length||!active)return samples;
+    return withHeldGrip(active.human.spike.graph,samples,meleeShieldArm,meleeShieldArm.map(s=>s.jointId));
+  }
   function withThrowingCarry(samples:readonly SampledJointV1[]):readonly SampledJointV1[]{
     if(!heldThrowing||!active||(animationId&&fullBodyAnimation&&THROW_CLIPS[animationId])||
       isAuthoredThrowingClip())return samples;
@@ -821,6 +853,7 @@ export function createStudioViewport(
     clearTrajectory();
     animation?.dispose();animation=undefined;animationId=null;
     capturedUpper=[];
+    resolveHeldFor(false);
     posePreview?.setGrip(equipment);
     posePreview?.setPose(pose);
     refreshSword();
@@ -834,6 +867,9 @@ export function createStudioViewport(
     clearTrajectory();
     resetLiveSolves();
     clearSword();
+    // The same weapon choice is the melee pipeline in full-body clips and the
+    // C5 grips elsewhere (StudioHeldResolution).
+    resolveHeldFor(id!=="locomotion-preview"&&isFullBodyStudioAnimation(id));
     // Every upper body frame derives from the SAME calibrated C5 FK skeleton.
     // Resolve contact once on the actual morphed skin, then sample locomotion
     // from rest every frame. C5 contacts take priority over animated arms.
@@ -905,24 +941,38 @@ export function createStudioViewport(
       applyTrajectoryOffset();
       const graph=active.human.spike.graph,frames=posePreview.animationFrames;
       const restOf=(id:string)=>frames.get(id)?.rest;
+      const state=animation?.state;
+      const time=state?.timeSeconds??0;
       if(meleeProp){
         const holder=meleeProp.rest&&!fittingHolder?studioClipHolder(animationId):undefined;
-        const state=animation?.state;
-        meleeProp.phase=holder&&state?{...holderPhase(holder,state.timeSeconds,state.durationSeconds),
-          turn:sampleClearance(holderTrack,state.timeSeconds)}:{body:false,correction:0};
+        // Clearance turn about the grip into and out of the holder (draw and
+        // sheathe; other clips turn the wrist instead, below).
+        const turn=!fittingHolder&&holderTrack.length?sampleClearance(holderTrack,time):undefined;
+        meleeProp.phase=holder&&state?{...holderPhase(holder,time,state.durationSeconds),
+          grab:holderGrab(holder,time,state.durationSeconds),turn}:{body:false,correction:0,turn};
       }
       const spread=withMeleeGrip(withThrowingCarry(fullBodyBendShare?shareNeckBend(graph,restOf,
         shareSpineBend(graph,restOf,samples,STUDIO_SPINE_SHARE_VALUE),STUDIO_NECK_SHARE_VALUE):samples));
       const c5Held=sword||shield||throwingProp?
         withHeldGrip(graph,spread,capturedUpper,
           [...fullBodyGripFingers,...strappedShieldWristLock()]):spread;
-      // Melee loadout shield: the shield hand as Sword and shield holds it.
-      const held=meleeShieldGrip.length?withHeldGrip(graph,c5Held,meleeShieldGrip,
+      // Melee loadout shield: the shield hand as Sword and shield holds it,
+      // and the arm turned at the shoulder where the clip takes the shield
+      // into the body (the fitted shield track).
+      let held=meleeShieldGrip.length?withHeldGrip(graph,c5Held,meleeShieldGrip,
         meleeShieldGrip.map(s=>s.jointId)):c5Held;
+      if(meleeShieldGrip.length&&shieldTrack.length&&!fittingShield)
+        held=withShoulderTurn(held,sampleClearance(shieldTrack,time));
+      if(meleeProp&&wristTrack.length&&!fittingHolder)
+        held=withJointTurn(held,"wrist_"+meleeProp.hand,sampleClearance(wristTrack,time));
       posePreview.applyAnimationSamples(held);
-      // Grip solver: the other fist onto a two-handed handle (C6.6).
-      if(meleeProp){
+      if(meleeProp&&!fittingHolder){
         meleeProp.sourceGrip=studioClipSourceGrip(animationId);
+        // The main fist holds the weapon where the holder shift and the
+        // clearance turn put it (the arm moves, not the weapon off the fist).
+        const followed=meleeProp.follow(held);
+        if(followed){posePreview.applyAnimationSamples(followed);held=followed;}
+        // Grip solver: the other fist onto a two-handed handle (C6.6).
         const solved=meleeProp.solve(held);
         if(solved)posePreview.applyAnimationSamples(solved);
       }
@@ -946,7 +996,7 @@ export function createStudioViewport(
     // stationary base Kevin owns the whole body, pelvis included. Over
     // locomotion the gait keeps its pelvis (it parents the legs and travel
     // direction) and Kevin's pelvis turn/tilt is folded into the lower spine.
-    const poseSamples=!(upperMode==="authored"&&privateUpperSampler)?withMeleeGrip(withThrowingCarry(samples)):
+    const poseSamples=!(upperMode==="authored"&&privateUpperSampler)?withMeleeShieldArm(withMeleeGrip(withThrowingCarry(samples))):
       isStationaryAuthoredHold()
         ?withStudioVisualRootPose(active.human.spike.graph,samples,
           privateUpperVisualRootPose)
@@ -1274,7 +1324,8 @@ export function createStudioViewport(
     applyUpperBodyLayers();updateMarkers();emitAnimation();
   }
   function clearSword():void{
-    lastHolderFit=null;holderTrack=[];meleeShieldGrip=[];
+    lastHolderFit=null;holderTrack=[];meleeShieldGrip=[];meleeShieldArm=[];
+    shieldTrack=[];lastShieldFit=null;lastWeaponFit=null;wristTrack=[];
     sword?.dispose();sword=undefined;
     bowGear?.dispose();bowGear=undefined;
     shield?.dispose();shield=undefined;
@@ -1288,7 +1339,7 @@ export function createStudioViewport(
     buildHeldProps();
     if(animation&&!posingFrame){
       posingFrame=true;
-      try{fitHolder();animation.seek(animation.state.timeSeconds);}finally{posingFrame=false;}
+      try{fitClipSolves();animation.seek(animation.state.timeSeconds);}finally{posingFrame=false;}
     }
   }
   /**
@@ -1298,6 +1349,114 @@ export function createStudioViewport(
    * the body over the frames it rests there (StudioMeleeHolder). Once per
    * clip and weapon; the caller poses the shown frame again afterwards.
    */
+  /** Per clip, once (cached): the holder (draw and sheathe), the weapon's
+   * clearance in the hand (other full-body clips) and the shield arm's. */
+  function fitClipSolves():void{
+    meleeProp?.unfollow();
+    if(studioClipHolder(animationId))fitHolder();
+    else fitWeaponClearance();
+    fitShieldClearance();
+  }
+  /** Shape key for per-body caches (morph edits bump the position version). */
+  function bodyShapeKey():number{
+    return (active!.human.mesh.geometry.getAttribute("position") as THREE.BufferAttribute).version;
+  }
+  function wristAt(side:"right"|"left"):THREE.Vector3{
+    const spike=active!.human.spike;
+    const j=spike.graph.joints.find(x=>x.role==="wrist_"+side);
+    return spike.bones.get(j!.id)!.getWorldPosition(new THREE.Vector3());
+  }
+  /**
+   * Full-body clips other than draw and sheathe (batch 4c): the clip's hand
+   * moves a weapon made for another rig, so it can pass into the body. A
+   * turn of the weapon wrist is fitted across the clip (StudioMeleeHolder
+   * fitClearanceTrack, keys every 1/30 s, checked at 1/60 s): the fist
+   * turns with the handle in it and the arm stays as the clip moves it.
+   */
+  const WEAPON_KEY_SECONDS=1/30;
+  /** A weapon held into the body (arms folded, hand on the hip) may need to
+   * turn well over the draw and sheathe limit to point clear. */
+  const WEAPON_MAX_TURN=THREE.MathUtils.degToRad(90);
+/** Weapon kept this far off the skin at the keys (the motion between keys
+ * is fast in attacks). */
+const WEAPON_MARGIN=.015;
+  function fitWeaponClearance():void{
+    if(!meleeProp||!animation||!active||!fullBodyAnimation)return;
+    const duration=animation.state.durationSeconds;
+    const key=[animationId,meleeProp.spec.id,meleeProp.hand,meleeLoadout?.shield??"",bodyShapeKey()].join("|");
+    const known=weaponFits.get(key);
+    if(known){wristTrack=known.track;lastWeaponFit=known.report;return;}
+    const spike=active.human.spike;
+    const prop=meleeProp;
+    const wristJoint=spike.graph.joints.find(j=>j.role==="wrist_"+prop.hand);
+    const wristBone=wristJoint&&spike.bones.get(wristJoint.id);
+    if(!wristBone)return;
+    const local=objectSamplePoints(createMeleePropMeshFor(prop),72);
+    const other=prop.hand==="right"?"left":"right";
+    fittingHolder=true;
+    try{
+      const n=Math.max(1,Math.ceil(duration/WEAPON_KEY_SECONDS));
+      const times=Array.from({length:n+1},(_,i)=>duration*i/n);
+      const report={before:0,after:0};
+      const track=fitClearanceTrack(local,times,t=>{
+        animation!.seek(t);
+        wristBone.updateWorldMatrix(true,false);
+        const pose=wristBone.matrixWorld.clone();
+        // The weapon's points this frame in the wrist's frame (it turns
+        // with the wrist); the fist's own grip left out about the wrist.
+        const toWrist=pose.clone().invert().multiply(prop.object.matrix);
+        return {t,pose,skin:bodySkin(active!),margin:WEAPON_MARGIN,hands:[wristAt(other),wristAt(prop.hand)],
+          points:local.map(p=>p.clone().applyMatrix4(toWrist))};
+      },undefined,{fitFirst:true,checks:1,levels:5,maxTurn:WEAPON_MAX_TURN,report});
+      // A clip that never takes the weapon into the body keeps no track.
+      wristTrack=report.before>0?track:[];
+      lastWeaponFit={depthBeforeMeters:report.before,depthAfterMeters:report.after};
+      weaponFits.set(key,{track:wristTrack,report:lastWeaponFit});
+    }finally{fittingHolder=false;}
+  }
+  /**
+   * The melee shield in full-body clips (batch 4c): the clip's arm was not
+   * animated for this shield, so it can take it into the hip, thigh or
+   * chest. A turn of the shield arm at the shoulder is fitted across the
+   * clip so the board, rim and straps keep SKIN_MARGIN off the body (the
+   * shield arm itself left out of the skin: the shield is strapped to it).
+   */
+  function fitShieldClearance():void{
+    const side=meleeShieldSide();
+    if(!side||!shield||!animation||!active||!fullBodyAnimation)return;
+    const spike=active.human.spike;
+    const joint=spike.graph.joints.find(j=>j.role==="shoulder_"+side);
+    const shoulder=joint&&spike.bones.get(joint.id);
+    if(!shoulder)return;
+    const duration=animation.state.durationSeconds;
+    const key=[animationId,meleeLoadout!.shield,side,meleeProp?.spec.id??"",bodyShapeKey()].join("|");
+    const known=shieldFits.get(key);
+    if(known){shieldTrack=known.track;lastShieldFit=known.report;return;}
+    const board=shield;
+    const local=objectSamplePoints(board.object,96);
+    fittingShield=true;fittingHolder=true;
+    try{
+      const n=Math.max(1,Math.ceil(duration/WEAPON_KEY_SECONDS));
+      const times=Array.from({length:n+1},(_,i)=>duration*i/n);
+      const report={before:0,after:0};
+      const track=fitClearanceTrack(local,times,t=>{
+        animation!.seek(t);
+        board.update();
+        board.object.updateMatrixWorld(true);
+        shoulder.updateWorldMatrix(true,false);
+        const pose=shoulder.matrixWorld.clone();
+        // The shield's points this frame, in the shoulder's frame.
+        const toShoulder=pose.clone().invert().multiply(board.object.matrixWorld);
+        // Its own hand turns with it (the points near the fist are its grip).
+        const inv=pose.clone().invert();
+        return {t,pose,skin:bodySkin(active!,{excludeArm:side}),margin:WEAPON_MARGIN,hands:[],turningHands:[wristAt(side).applyMatrix4(inv)],
+          points:local.map(p=>p.clone().applyMatrix4(toShoulder))};
+      },undefined,{fitFirst:true,checks:1,levels:5,report});
+      shieldTrack=report.before>0?track:[];
+      lastShieldFit={depthBeforeMeters:report.before,depthAfterMeters:report.after};
+      shieldFits.set(key,{track:shieldTrack,report:lastShieldFit});
+    }finally{fittingShield=false;fittingHolder=false;}
+  }
   function fitHolder():void{
     const info=studioClipHolder(animationId);
     if(!info||!meleeProp||!animation||!active||!fullBodyAnimation)return;
@@ -1379,7 +1538,8 @@ export function createStudioViewport(
               // with the shield hand's wrist, palm and fingers kept as that
               // pose holds them in every clip (the shield is strapped on).
               if(!posePreview)throw new Error("Pose preview missing for the shield");
-              posePreview.setGrip(offHand==="left"?"sword-shield-right":"sword-shield-left");
+              const guardGrip=offHand==="left"?"sword-shield-right":"sword-shield-left";
+              posePreview.setGrip(guardGrip);
               posePreview.setPose("neutral");
               try{
                 if(meleeLoadout.shield==="heater"&&!posePreview.shieldPoseResult?.reachable)
@@ -1387,14 +1547,24 @@ export function createStudioViewport(
                 const graph=active.human.spike.graph;
                 const kept=new Set(graph.joints.filter(j=>j.id.includes("arm["+offHand+",0]")&&
                   (j.role.startsWith("finger_")||j.role==="wrist_"+offHand||j.role==="palm_"+offHand)).map(j=>j.id));
-                meleeShieldGrip=posePreview.captureUpperBodyPose().filter(s=>kept.has(s.jointId));
+                const guard=posePreview.captureUpperBodyPose();
+                meleeShieldGrip=guard.filter(s=>kept.has(s.jointId));
+                // Outside full-body clips the shield arm holds the guard, as
+                // Sword and shield does (a hanging arm swings it into the leg).
+                const arm=new Set(canonicalBodyMask(graph,offHand==="left"?"left-arm":"right-arm"));
+                meleeShieldArm=fullBodyAnimation?[]:guard.filter(s=>arm.has(s.jointId));
                 shield=meleeLoadout.shield==="round"?new StudioRoundShieldPreview(active,offHand):
                   new StudioShieldPreview(active,offHand);
                 scene.add(shield.object);
               }finally{
-                posePreview.setGrip("none");
-                posePreview.setPose("neutral");
+                // A static pose keeps the guard (arms as Sword and shield
+                // holds them, the weapon in the main fist); clips pose their
+                // own arms from neutral.
+                const still=!animation;
+                posePreview.setGrip(still?guardGrip:"none");
+                posePreview.setPose(still?pose:"neutral");
               }
+              if(!animation){meleeProp?.update();shield?.update();}
             }
           }
           const held=throwingHeld();
@@ -1452,7 +1622,7 @@ export function createStudioViewport(
           throw new Error("Shield arm cannot safely reach its guard");
         const blade=new StudioSwordPreview(active,swordHand);
         try{
-          const guard=shieldType==="round"?
+          const guard=heldShieldType==="round"?
             new StudioRoundShieldPreview(active,shieldHand(swordHand)):
             new StudioShieldPreview(active,shieldHand(swordHand));
           scene.add(blade.object,guard.object);
@@ -1473,16 +1643,19 @@ export function createStudioViewport(
     if(loadout&&(!(loadout.weapon==="none"||MELEE_PROP_IDS.includes(loadout.weapon))||
       !["right","left"].includes(loadout.hand)||!["none","heater","round"].includes(loadout.shield)))
       throw new Error("Unknown melee loadout");
-    if(!loadout&&!meleeLoadout)return;
-    meleeLoadout=loadout;
-    if(loadout)heldThrowing=undefined;
-    if(loadout&&equipment!=="none"){setEquipment("none");return;}
-    refreshSword();updateMarkers();emitAnimation();
+    if(!loadout&&!pickedLoadout)return;
+    pickedLoadout=loadout;
+    if(loadout){heldThrowing=undefined;pickedEquipment="none";}
+    // Re-enter the shown motion with the loadout resolved for it (a sword,
+    // greatsword or sword and shield is the C5 grip outside full-body clips,
+    // which shows its guard: the upper body takes the equipment layer).
+    if(loadout&&upperMode!=="authored")upperMode="equipment";
+    applyHeldChoice();
   }
   function setThrowingItem(item:StudioThrowingItem|undefined):void{
     if(item!==undefined&&!STUDIO_THROWING_ITEMS.includes(item))
       throw new Error("Unknown throwing item");
-    if(item)meleeLoadout=undefined;
+    if(item){meleeLoadout=undefined;pickedLoadout=undefined;}
     if(equipment!=="none"){heldThrowing=item;setEquipment("none");return;}
     heldThrowing=item;
     refreshSword();updateMarkers();emitAnimation();
@@ -1493,8 +1666,20 @@ export function createStudioViewport(
     if(throwFlight&&throwingProp)refreshSword();
   }
   function setEquipment(hand:EquipmentChoice):void{
+    if(!["none","left","right","longsword-left","longsword-right",
+      "staff-left","staff-right","sword-shield-left","sword-shield-right",
+      "bow-left","bow-right","throwing-right"].includes(hand))throw new Error("Unknown equipment choice");
     // A C5 weapon replaces any held throwing weapon or melee loadout.
-    if(hand!=="none"){heldThrowing=undefined;meleeLoadout=undefined;}
+    if(hand!=="none"){heldThrowing=undefined;meleeLoadout=undefined;pickedLoadout=undefined;}
+    pickedEquipment=hand;
+    // Explicit equipment selection must reveal the actual C5 grip, even
+    // if a previous free-hand or locomotion-only layer mode was active.
+    if(hand!=="none"&&upperMode!=="authored")upperMode="equipment";
+    applyHeldChoice();
+  }
+  /** Shows the picked weapon: re-enters the shown motion (keeping its clock)
+   * with the choice resolved for it, or poses it statically. */
+  function applyHeldChoice():void{
     // An archery position frame belongs to the bow: re-pick it for the new
     // bow hand, or leave it when the bow is put away.
     const wasFrame=archeryFrame;
@@ -1503,13 +1688,9 @@ export function createStudioViewport(
     const playbackState=animation?.state;
     if(currentAnimation){animation?.dispose();animation=undefined;}
     else stopAnimation();
-    if(!["none","left","right","longsword-left","longsword-right",
-      "staff-left","staff-right","sword-shield-left","sword-shield-right",
-      "bow-left","bow-right","throwing-right"].includes(hand))throw new Error("Unknown equipment choice");
-    equipment=hand;
-    // Explicit equipment selection must reveal the actual C5 grip, even
-    // if a previous free-hand or locomotion-only layer mode was active.
-    if(hand!=="none"&&upperMode!=="authored")upperMode="equipment";
+    resolveHeldFor(currentAnimation!==null&&currentAnimation!=="locomotion-preview"&&
+      isFullBodyStudioAnimation(currentAnimation));
+    const hand=equipment;
     try{
       if(currentAnimation){
         enterAnimation(currentAnimation);
@@ -1618,6 +1799,33 @@ export function createStudioViewport(
     if(archeryFrame&&archeryState==="partial")showArcheryFrame();
   }
 
+  /** The melee shield's side (the arm opposite the weapon hand). */
+  function meleeShieldSide():"right"|"left"|undefined{
+    if(!meleeLoadout||meleeLoadout.shield==="none")return undefined;
+    return meleeLoadout.hand==="right"?"left":"right";
+  }
+  /** The shield arm's shoulder (upper arm) turned by `q` in its own frame:
+   * the whole arm and its shield rotate about the shoulder joint. */
+  function withShoulderTurn(samples:readonly SampledJointV1[],q:THREE.Quaternion):readonly SampledJointV1[]{
+    const side=meleeShieldSide();
+    return side?withJointTurn(samples,"shoulder_"+side,q):samples;
+  }
+  /** A joint (by role) turned by `q` in its own frame: everything below it
+   * rotates about the joint. */
+  function withJointTurn(samples:readonly SampledJointV1[],role:string,q:THREE.Quaternion):readonly SampledJointV1[]{
+    if(!active||Math.abs(q.w)>.99999)return samples;
+    const id=active.human.spike.graph.joints.find(j=>j.role===role)?.id;
+    if(!id)return samples;
+    let found=false;
+    const out=samples.map(sample=>{
+      if(sample.jointId!==id)return sample;
+      found=true;
+      const d=new THREE.Quaternion(...(sample.rotation??[0,0,0,1])).multiply(q).normalize();
+      return {...sample,rotation:[d.x,d.y,d.z,d.w] as [number,number,number,number]};
+    });
+    if(!found)out.push({jointId:id,rotation:[q.x,q.y,q.z,q.w]});
+    return out;
+  }
   /** A strapped shield is part of the forearm: its wrist and palm keep the
    * fitted angle to the forearm during full-body clips, so the straps stay on
    * the forearm and the handle in the fist. The clip still drives the
@@ -1701,7 +1909,13 @@ export function createStudioViewport(
           offHandGapMeters:meleeProp.offHandGapMeters,
           residual:meleeProp.residual,
           offHandResidualMeters:meleeProp.residual.off.meters,
-          holder:meleeProp.rest?{...meleeProp.phase,...lastHolderFit}:null}:null,
+          holder:meleeProp.rest?{...meleeProp.phase,...lastHolderFit}:null,
+          clearance:{weapon:lastWeaponFit,shield:lastShieldFit}}:
+          shield&&meleeLoadout?{weapon:"none",hand:meleeLoadout.hand,sourceGrip:false,twoHandShare:0,
+            offHandGapMeters:0,residual:{main:{meters:0,degrees:0},off:{meters:0,degrees:0}},
+            offHandResidualMeters:0,holder:null,clearance:{weapon:null,shield:lastShieldFit}}:null,
+        held:{picked:pickedLoadout?"melee:"+pickedLoadout.weapon+":"+pickedLoadout.hand+":"+pickedLoadout.shield:pickedEquipment,
+          equipment,loadout:meleeLoadout??null},
         throwFlight:throwFlight?{clip:throwFlight.clipId,
           releaseSeconds:throwFlight.releaseSeconds,markerSeconds:throwFlight.markerSeconds,
           speed:throwFlight.launch.speed,
