@@ -4,7 +4,7 @@ import type { WeaponId } from "@trilok/combat";
 import type { LocomotionIntent } from "@trilok/character-core";
 import {LegacyCanonicalLegProjection} from "./LegacyCanonicalLegProjection";
 
-export type Motion = "idle" | "attack" | "flurry_melee" | "feint_melee" | "delayed_melee" | "rapid_melee" | "heavy_melee" | "melee" | "windup" | "parry" | "intercept" | "riposte" | "dodge" | "hit" | "hit_heavy" | "hit_arm" | "hit_head" | "victory";
+export type Motion = "idle" | "attack" | "flurry_melee" | "feint_melee" | "delayed_melee" | "rapid_melee" | "heavy_melee" | "melee" | "windup" | "parry" | "intercept" | "riposte" | "dodge" | "hit" | "hit_heavy" | "hit_arm" | "hit_head" | "victory" | "defeat";
 type Key = readonly [number, number, number, number];
 type Joint = "LeftArm" | "RightArm" | "Torso";
 type Pose = Partial<Record<Joint, readonly Key[]>>;
@@ -111,6 +111,12 @@ function clips(): Record<Motion, THREE.AnimationClip> {
       LeftArm: [[0,0,0,-.1],[.05,.9,0,-.58],[.3,.5,0,-.42],[.76,0,0,-.1]],
       RightArm: [[0,0,0,.1],[.05,.95,0,.61],[.3,.48,0,.34],[.76,0,0,.1]],
       Torso: [[0,0,0,0],[.05,.75,-.2,0],[.25,.45,-.1,0],[.76,0,0,0]],
+    }),
+    // The loser sinks and stays down (the skinned Lab plays death clips).
+    defeat: clip("defeat", 2.4, {
+      LeftArm: [[0,0,0,-.1],[.6,.4,0,-.3],[2.4,.2,0,-.15]],
+      RightArm: [[0,0,0,.1],[.6,.4,0,.3],[2.4,.2,0,.15]],
+      Torso: [[0,0,0,0],[.5,.45,0,.12],[1.2,.95,0,.18],[2.4,1.05,0,.18]],
     }),
     victory: clip("victory", 1.5, {
       LeftArm: [[0,0,0,-.1],[.6,-.55,0,-.2],[1.5,-.55,0,-.2]],

@@ -27,6 +27,17 @@ export class CombatCameraDirector {
     this.update(0.016, true);
   }
 
+  /** Fighter heights over the proxies' (C6.6 skinned actors keep their
+   * human size; the framing follows them). Undefined keeps the current. */
+  private heroScale = 1;
+  private enemyScale = 1;
+  setFraming(hero: number | undefined, enemy: number | undefined): void {
+    for (const v of [hero, enemy]) if (v !== undefined && !(v > .2 && v < 3))
+      throw new Error("Invalid camera framing scale");
+    if (hero !== undefined) this.heroScale = hero;
+    if (enemy !== undefined) this.enemyScale = enemy;
+  }
+
   setShot(shot: CameraShot): void {
     this.shot = shot;
   }
@@ -52,14 +63,24 @@ export class CombatCameraDirector {
     const hero = this.heroPosition;
     const enemy = this.enemyPosition;
     const middle = this.scratch.copy(hero).add(enemy).multiplyScalar(0.5);
-    const p = this.desiredPosition;
-    const t = this.desiredFocus;
+    // Each shot: the camera at an anchor plus an offset, looking at a focus
+    // base plus a height. Offsets and heights were set for the proxies; they
+    // scale by the fighters' measured heights (setFraming).
+    const kh = this.heroScale, ke = this.enemyScale;
+    const anchor = new THREE.Vector3(), offset = new THREE.Vector3();
+    const focus = new THREE.Vector3(), lift = new THREE.Vector3();
+    let anchorScale = kh, focusScale = ke;
     let fov = 47;
     let speed = 3.7;
+    const focusBetween = (k: number): void => {
+      focus.copy(enemy).lerp(hero, k);
+      focusScale = ke + (kh - ke) * k;
+    };
     switch (this.shot) {
       case "intro":
-        p.copy(middle).add(new THREE.Vector3(2.5, 8.0, 15.5));
-        t.copy(middle).add(new THREE.Vector3(0, 1.25, 0));
+        anchor.copy(middle); offset.set(2.5, 8.0, 15.5);
+        focus.copy(middle); lift.set(0, 1.25, 0);
+        anchorScale = focusScale = (kh + ke) / 2;
         fov = 55;
         speed = 2.6;
         break;
@@ -68,62 +89,78 @@ export class CombatCameraDirector {
         // The camera pans a few centimeters, without chasing UI selection.
         const sway = this.reduceMotion ? 0 : Math.sin(this.elapsed * .43) * .19;
         const rise = this.reduceMotion ? 0 : Math.cos(this.elapsed * .31) * .055;
-        p.copy(hero).add(new THREE.Vector3(-3.2 + sway, 2.9 + rise, 6.4));
-        t.copy(enemy).lerp(hero, 0.16)
-          .add(new THREE.Vector3(sway * .08, 1.5 + rise * .3, 0));
+        anchor.copy(hero); offset.set(-3.2 + sway, 2.9 + rise, 6.4);
+        focusBetween(0.16); lift.set(sway * .08, 1.5 + rise * .3, 0);
         fov = 44;
         speed = 3.5;
         break;
       }
       case "aim":
-        p.copy(hero).add(new THREE.Vector3(-1.0, 2.6, 4.3));
-        t.copy(enemy).add(new THREE.Vector3(0, 1.76, 0));
+        anchor.copy(hero); offset.set(-1.0, 2.6, 4.3);
+        focusBetween(0); lift.set(0, 1.76, 0);
         fov = 39;
         speed = 5.4;
         break;
       case "enemy_attack":
         // Never cross behind the opponent: player remains foreground.
-        p.copy(hero).add(new THREE.Vector3(-2.3, 2.7, 5.25));
-        t.copy(enemy).lerp(hero, 0.22).add(new THREE.Vector3(0, 1.55, 0));
+        anchor.copy(hero); offset.set(-2.3, 2.7, 5.25);
+        focusBetween(0.22); lift.set(0, 1.55, 0);
         fov = 44;
         speed = 5.2;
         break;
       case "counter":
-        p.copy(middle).add(new THREE.Vector3(1.1, 2.6, 4.7));
-        t.copy(middle).add(new THREE.Vector3(0, 1.55, 0));
+        anchor.copy(middle); offset.set(1.1, 2.6, 4.7);
+        focus.copy(middle); lift.set(0, 1.55, 0);
+        anchorScale = focusScale = (kh + ke) / 2;
         fov = 43;
         speed = 7.1;
         break;
       case "attack":
-        p.copy(hero).add(new THREE.Vector3(-0.35, 2.15, 3.45));
-        t.copy(enemy).add(new THREE.Vector3(0, 1.55, 0));
+        anchor.copy(hero); offset.set(-0.35, 2.15, 3.45);
+        focusBetween(0); lift.set(0, 1.55, 0);
         fov = 41;
         speed = 5.2;
         break;
       case "windup":
-        p.copy(hero).add(new THREE.Vector3(-2.2, 3.05, 6.0));
-        t.copy(enemy).lerp(hero, 0.30).add(new THREE.Vector3(0, 1.55, 0));
+        anchor.copy(hero); offset.set(-2.2, 3.05, 6.0);
+        focusBetween(0.30); lift.set(0, 1.55, 0);
         fov = 48;
         speed = 4.6;
         break;
       case "defense":
-        p.copy(hero).add(new THREE.Vector3(-2.7, 2.7, 5.1));
-        t.copy(enemy).lerp(hero, 0.24).add(new THREE.Vector3(0, 1.5, 0));
+        anchor.copy(hero); offset.set(-2.7, 2.7, 5.1);
+        focusBetween(0.24); lift.set(0, 1.5, 0);
         fov = 44;
         speed = 6;
         break;
       case "reaction":
-        p.copy(hero).add(new THREE.Vector3(-1.4, 2.4, 4.4));
-        t.copy(middle).add(new THREE.Vector3(0, 1.65, 0));
+        anchor.copy(hero); offset.set(-1.4, 2.4, 4.4);
+        focus.copy(middle); lift.set(0, 1.65, 0);
+        focusScale = (kh + ke) / 2;
         fov = 43;
         speed = 6;
         break;
       case "victory":
-        p.copy(hero).add(new THREE.Vector3(2.7, 2.8, 6.4));
-        t.copy(hero).add(new THREE.Vector3(0, 1.6, 0));
+        anchor.copy(hero); offset.set(2.7, 2.8, 6.4);
+        focus.copy(hero); lift.set(0, 1.6, 0);
+        anchorScale = focusScale = kh;
         fov = 46;
         speed = 2.7;
         break;
+    }
+    const p = this.desiredPosition.copy(anchor).addScaledVector(offset, anchorScale);
+    const t = this.desiredFocus.copy(focus).addScaledVector(lift, focusScale);
+    if (kh !== 1 || ke !== 1) {
+      // The player keeps its screen share (offsets scale with it); the
+      // opponent, at the combat's own distance, would shrink. Split the
+      // difference with the field of view: each is off by the same factor.
+      const oldCamera = anchor.clone().add(offset);
+      const oldEnemy = enemy.clone().add(new THREE.Vector3(0, 1.5, 0));
+      const newEnemy = enemy.clone().add(new THREE.Vector3(0, 1.5 * ke, 0));
+      const ratio = ke * oldCamera.distanceTo(oldEnemy) / Math.max(.5, p.distanceTo(newEnemy));
+      const half = THREE.MathUtils.degToRad(fov / 2);
+      fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) *
+        THREE.MathUtils.clamp(Math.sqrt(ratio), .6, 1.2)));
     }
     const factor = immediate || this.reduceMotion ? 1 : 1 - Math.exp(-speed * Math.min(delta, 0.1));
     this.camera.position.lerp(p, factor);

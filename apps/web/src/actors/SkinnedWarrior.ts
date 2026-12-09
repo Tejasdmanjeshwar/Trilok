@@ -5,47 +5,60 @@ import type {
 import type {WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
 import type {WarriorRole} from "./warrior";
-import {chainAt,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_MOTIONS,labMotionSource,labWarp,sampleWarp,
-  type LabMotionSource,type LabMotionTiming,type LabWeapon,type WarpAnchor} from "./SkinnedWarriorMotions";
+import {chainAt,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_MOTIONS,LabMoveStyle,labWarp,sampleWarp,
+  type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
+import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
+import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
 import type {StudioHumanModel} from "../studio/StudioHumanModel";
 import type {StudioPosePreview} from "../studio/StudioPosePreview";
+import type {StudioMeleePropPreview} from "../studio/StudioMeleeProps";
+import type {StudioRoundShieldPreview} from "../studio/StudioShieldGrip";
 
 /** The Studio character code, loaded only when a skinned actor is made (it
  * is large; the default Lab never downloads it). */
 async function studioModules(){
-  const [human,morph,posing,melee,archery,directional,library,core]=await Promise.all([
+  const [human,morph,posing,melee,archery,directional,library,core,grip,shield,skin]=await Promise.all([
     import("../studio/StudioHumanModel"),import("../studio/StudioMorphCatalog"),
     import("../studio/StudioPosePreview"),import("../studio/StudioMeleeProps"),
     import("../studio/StudioArchery"),import("../studio/StudioDirectionalLocomotion"),
     import("../studio/StudioAnimationLibrary"),import("@trilok/character-core"),
+    import("../studio/StudioFullBodyGrip"),import("../studio/StudioShieldGrip"),
+    import("../studio/StudioSkinMaterial"),
   ]);
   return {buildStudioHuman:human.buildStudioHuman,defaultStudioMorphState:morph.defaultStudioMorphState,
     StudioPosePreview:posing.StudioPosePreview,StudioMeleePropPreview:melee.StudioMeleePropPreview,
     StudioBowPreview:archery.StudioBowPreview,installDirectionalLocomotion:directional.installDirectionalLocomotion,
     loadStudioLocomotionLibrary:library.loadStudioLocomotionLibrary,
-    CanonicalLocomotionMixer:core.CanonicalLocomotionMixer};
+    CanonicalLocomotionMixer:core.CanonicalLocomotionMixer,withHeldGrip:grip.withHeldGrip,
+    StudioRoundShieldPreview:shield.StudioRoundShieldPreview,
+    applyStudioSkinMaterial:skin.applyStudioSkinMaterial};
 }
 type StudioModules=Awaited<ReturnType<typeof studioModules>>;
 
 /**
- * C6.6 Lab integration, batch L1: the Studio's skinned MakeHuman character
- * presents a Gameplay Lab combatant.
+ * C6.6 Lab integration: the Studio's skinned MakeHuman character presents a
+ * Gameplay Lab combatant (L1), at its own human size (phase A).
  *
- * Presentation only. The legacy combat proxy (createAnimatedWarrior) stays
- * the authority-facing rig: its root is moved by the movement controller,
- * its parts carry the hit volumes, its socket gives projectile origins, and
- * it keeps animating exactly as before; it is only no longer drawn. The
- * skinned character rides the same root (same position, facing and scale),
- * plays the Studio's locomotion mixer from the movement intent, and plays
- * source clips for combat motions, timed so their strikes land on the
- * combat's own impact ticks (SkinnedWarriorMotions).
+ * Presentation only. The legacy combat proxy (createAnimatedWarrior) keeps
+ * the root (moved by the movement controller) and keeps animating; it is
+ * only no longer drawn. Once the body is built, the combat's hit volumes move
+ * onto its bones (onBody, CombatHitVolumes.rebind), projectiles leave from
+ * its hands and embed in it, and the camera frames it by its measured
+ * height. The body plays the Studio's locomotion mixer from the movement
+ * intent, a weapon-ready idle when standing, and source clips for combat
+ * motions from its weapon family's pools (SkinnedWarriorMotions), timed so
+ * their strikes land on the combat's own impact ticks.
  */
 const clipFiles=import.meta.glob<AnimationClipV1>([
   "../../../../assets/animations/library/actions/*.clip.json",
+  "../../../../assets/animations/library/combat/*.clip.json",
   "../../../../assets/animations/library/locomotion/traversal/*.clip.json",
   "../../../../assets/animations/library/combat-actions/*.clip.json",
   "../../../../assets/animations/library/archery-actions/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/sword-shield/*.clip.json",
+  "../../../../assets/animations/library/mixamo-packs/greatsword/*.clip.json",
+  "../../../../assets/animations/library/mixamo-packs/axe/*.clip.json",
+  "../../../../assets/animations/library/mixamo-packs/dodge/*.clip.json",
 ],{import:"default"});
 const clipCache=new Map<string,Promise<AnimationClipV1>>();
 function loadClip(id:string):Promise<AnimationClipV1>{
@@ -79,6 +92,7 @@ function clipPose(clip:AnimationClipV1,t:number):SampledJointV1[]{
 /** Per-joint blend of two poses (missing joints count as rest). */
 function blendPoses(from:readonly SampledJointV1[],to:readonly SampledJointV1[],k:number):SampledJointV1[]{
   if(k>=1)return [...to];
+  if(k<=0)return [...from];
   type Q=readonly [number,number,number,number];
   const rest:Q=[0,0,0,1];
   const a=new Map<string,Q>(from.map(s=>[s.jointId,s.rotation??rest]));
@@ -91,154 +105,345 @@ function blendPoses(from:readonly SampledJointV1[],to:readonly SampledJointV1[],
     return {jointId:id,rotation:[q.x,q.y,q.z,q.w] as [number,number,number,number]};
   });
 }
-const BLEND_SECONDS=.15,HIT_BLEND_SECONDS=.05;
+/** Blends into a new motion: the player's are short so input feels
+ * immediate; reactions cut in almost at once. */
+const BLEND_SECONDS=.15,PLAYER_BLEND_SECONDS=.08,HIT_BLEND_SECONDS=.05;
+/** A finished clip hands back to the weapon idle after this long (ms). */
+const RETURN_TO_IDLE_MS=120;
+/** The proxy heights the Lab camera was framed for (m). */
+export const PROXY_HEIGHT_METERS:Readonly<Record<WarriorRole,number>>={archer:2.75,rakshasa:3.3};
 
+/** What the body tells the Lab once it is built (and after a restyle). */
+export interface SkinnedBodyInfo {
+  readonly heightMeters:number;
+  readonly hitVolumes:readonly HitVolumeSpec[];
+}
+export type DodgeTravel="side"|"back"|"short";
 export interface SkinnedWarrior extends AnimatedWarrior {
   /** The skinned character is loaded and drawn (the proxy until then). */
   readonly skinnedReady:boolean;
+  readonly look:LabFighterLook;
+  /** Measured standing height (m) of the body shown, or the proxy's. */
+  readonly heightMeters:number;
+  /** Called with the body each time one is built (now, if it is ready). */
+  onBody(listener:(info:SkinnedBodyInfo)=>void):void;
+  /** A new body and weapons (a new opponent); the old one shows until the
+   * new one is built. */
+  restyle(look:LabFighterLook,seed:number):void;
+  /** Chooses the next dodge clip and says which way it travels, so the
+   * root moves the way the body does. */
+  pickDodge():DodgeTravel;
+  /** Where a melee attacker stops (m): the combat reach, or closer when the
+   * body and weapon can't reach that far (presentation only). */
+  meleeStopMeters(reachMeters:number):number;
   /** What the skinned character shows now, for the Lab review metrics. */
-  readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;weapon:LabWeapon;
-    clipsReady:boolean;fault:string|null};
+  readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;
+    clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null};
 }
 
-export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
+export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number}={}):SkinnedWarrior{
   const proxy=createAnimatedWarrior(role);
   const root=proxy.root;
-  let weapon:LabWeapon=role==="archer"?"bow":"sword";
+  const player=role==="archer";
+  let look=options.look??LAB_PLAYER_LOOK;
+  let style=new LabMoveStyle(options.seed??(player?7:11));
+  let domainWeapon:"melee"|"bow"=player?"bow":"melee";
+  const family=():LabFamily=>domainWeapon==="bow"?"bow":labMeleeFamily(look.loadout.melee);
   let motion:Motion="idle";
   let source:LabMotionSource={clips:[]};
   let warp:readonly WarpAnchor[]=[{ms:0,s:0}];
   let ownMs=0;
+  let idleSource:LabMotionSource|undefined,idleSeconds=0;
+  let pendingDodge:LabMotionSource|undefined;
   let intent:LocomotionIntent={forward:0,lateral:0,turn:0,grounded:true};
   let model:StudioHumanModel|undefined,pose:StudioPosePreview|undefined;
   let mixer:CanonicalLocomotionMixer|undefined;
-  let prop:{object:THREE.Object3D;update():void;dispose():void}|undefined;
+  type Prop={object:THREE.Object3D;update():void;dispose():void};
+  let prop:Prop|undefined,meleeProp:StudioMeleePropPreview|undefined;
+  let shield:StudioRoundShieldPreview|undefined,shieldGrip:readonly SampledJointV1[]=[];
+  let weaponLength=0;
   let lastPose:readonly SampledJointV1[]=[];
   let blendFrom:readonly SampledJointV1[]|undefined,blendSeconds=0,blendLength=BLEND_SECONDS;
   let shown={clip:null as string|null,clipSeconds:0};
-  let disposed=false,ready=false;
+  let disposed=false,ready=false,building=0;
   let presentationFault:string|undefined;
+  let heightMeters=PROXY_HEIGHT_METERS[role];
+  let bodyInfo:SkinnedBodyInfo|undefined;
+  const listeners:((info:SkinnedBodyInfo)=>void)[]=[];
   const loadedClips=new Map<string,AnimationClipV1>();
   const proxyMaterials:THREE.Material[]=[];
   let studio:StudioModules|undefined;
 
-  const buildProp=():void=>{
-    prop?.dispose();prop=undefined;
+  const disposeProps=():void=>{
+    prop?.dispose();prop=undefined;meleeProp=undefined;
+    shield?.dispose();shield=undefined;shieldGrip=[];weaponLength=0;
+  };
+  const buildProps=():void=>{
+    disposeProps();
     if(!model||!pose||!studio)return;
-    const {StudioBowPreview,StudioMeleePropPreview}=studio;
+    const {StudioBowPreview,StudioMeleePropPreview,StudioRoundShieldPreview}=studio;
     try{
-      if(weapon==="bow"){
+      if(domainWeapon==="bow"){
         pose.setGrip("bow-left");pose.setPose("neutral");
         const result=pose.bowPoseResult;
-        if(result?.reachable){const bow=new StudioBowPreview(model,result);prop=bow;}
+        if(result?.reachable)prop=new StudioBowPreview(model,result);
       }else{
-        prop=new StudioMeleePropPreview(model,"sword","right",pose.animationFrames,{twoHands:false});
+        const melee=look.loadout.melee??{prop:"sword" as const,shield:false};
+        if(melee.shield){
+          // The shield is fitted in the sword and shield guard, its fist
+          // closed on the grip; clips then carry it with the left hand.
+          pose.setGrip("sword-shield-right");pose.setPose("neutral");
+          const graph=model.human.spike.graph;
+          const kept=new Set(graph.joints.filter(j=>j.id.includes("arm[left,0]")&&
+            (j.role.startsWith("finger_")||j.role==="wrist_left"||j.role==="palm_left")).map(j=>j.id));
+          shieldGrip=pose.captureUpperBodyPose().filter(s=>kept.has(s.jointId)&&!s.jointId.includes("wrist"));
+          shield=new StudioRoundShieldPreview(model,"left");
+          root.add(shield.object);
+          pose.setGrip("none");pose.setPose("neutral");
+        }
+        const held=new StudioMeleePropPreview(model,melee.prop,"right",pose.animationFrames,
+          {twoHands:!melee.shield});
+        prop=held;meleeProp=held;
+        const size=new THREE.Box3().setFromObject(held.object).getSize(new THREE.Vector3());
+        weaponLength=Math.max(size.x,size.y,size.z);
       }
-    }catch(error){console.warn("Lab weapon not fitted",error);prop=undefined;}
+    }catch(error){console.warn("Lab weapon not fitted",error);prop?.dispose();prop=undefined;meleeProp=undefined;}
     finally{pose.setGrip("none");pose.setPose("neutral");}
     if(prop)root.add(prop.object);
   };
-  /** Every clip this weapon's motions use, fetched up front so the first
+  /** Every clip the current family may play, fetched up front so the first
    * attack never waits on a download. */
   let clipsReady=false;
   const preload=():void=>{
     clipsReady=false;
-    const ids=new Set(LAB_MOTIONS.flatMap(m=>labMotionSource(weapon,m).clips.map(c=>c.id)));
-    const forWeapon=weapon;
+    const f=family();
+    const ids=new Set(LAB_MOTIONS.flatMap(m=>style.subset(f,m).flatMap(s=>s.clips.map(c=>c.id))));
     Promise.all([...ids].map(id=>loadClip(id).then(clip=>{loadedClips.set(id,clip);})))
-      .then(()=>{if(weapon===forWeapon)clipsReady=true;})
+      .then(()=>{if(family()===f)clipsReady=true;})
       .catch(error=>console.warn("Lab clips unavailable",error));
   };
+  const ensure=(s:LabMotionSource):void=>{
+    for(const c of s.clips)if(!loadedClips.has(c.id))
+      loadClip(c.id).then(clip=>{loadedClips.set(c.id,clip);}).catch(error=>console.warn(error));
+  };
+  const pickIdle=():void=>{idleSource=style.pick(family(),"idle");idleSeconds=0;ensure(idleSource);};
   const startMotion=(name:Motion,timing:LabMotionTiming|undefined):void=>{
     motion=name;ownMs=0;
-    source=labMotionSource(weapon,name);
+    if(name==="idle"){source={clips:[]};if(!idleSource)pickIdle();}
+    else if(name==="dodge"&&pendingDodge){source=pendingDodge;pendingDodge=undefined;}
+    else source=style.pick(family(),name);
     warp=labWarp(source,timing??LAB_DEFAULT_TIMING[name]);
-    for(const c of source.clips)if(!loadedClips.has(c.id))
-      loadClip(c.id).then(clip=>{loadedClips.set(c.id,clip);}).catch(error=>console.warn(error));
+    ensure(source);
     blendFrom=lastPose;blendSeconds=0;
-    blendLength=name.startsWith("hit")?HIT_BLEND_SECONDS:BLEND_SECONDS;
+    blendLength=name.startsWith("hit")?HIT_BLEND_SECONDS:player?PLAYER_BLEND_SECONDS:BLEND_SECONDS;
   };
 
-  (async()=>{
+  /** Hit spheres on the body's bones, sized from it (see CombatHitVolumes). */
+  const hitLayout=(built:StudioHumanModel,weight:number):HitVolumeSpec[]=>{
+    const {graph,bones}=built.human.spike;
+    built.human.spike.character.root.updateWorldMatrix(true,true);
+    const bone=(role:string):THREE.Object3D=>{
+      const j=graph.joints.find(x=>x.role===role);
+      const b=j&&bones.get(j.id);
+      if(!b)throw new Error("Missing body joint "+role);
+      return b;
+    };
+    const at=(o:THREE.Object3D)=>o.getWorldPosition(new THREE.Vector3());
+    const box=new THREE.Box3().setFromObject(built.human.mesh,true);
+    const top=box.max.y;
+    const out:HitVolumeSpec[]=[];
+    const put=(regionId:string,parent:THREE.Object3D,world:THREE.Vector3,radius:number)=>{
+      const scale=parent.getWorldScale(new THREE.Vector3()).x||1;
+      out.push({regionId,parent,center:parent.worldToLocal(world.clone()),radius:radius/scale});
+    };
+    const head=bone("head"),neck=bone("neck"),chest=bone("chest"),pelvis=bone("pelvis");
+    const H=at(head),N=at(neck),C=at(chest),P=at(pelvis);
+    const skull=Math.max(.12,top-H.y);
+    put("head",head,new THREE.Vector3(H.x,H.y+skull*.5,H.z),THREE.MathUtils.clamp(skull*.5,.085,.14));
+    put("neck",neck,N.clone().lerp(H,.5),THREE.MathUtils.clamp(N.distanceTo(H)*.5,.045,.075));
+    const shoulders=at(bone("shoulder_left")).distanceTo(at(bone("shoulder_right")));
+    const torso=THREE.MathUtils.clamp(shoulders*.42*(.88+.35*weight),.12,.24);
+    put("torso",chest,C.clone().lerp(N,.25),torso);
+    put("torso",chest,P.clone().lerp(C,.5),torso*.95);
+    put("torso",pelvis,P.clone().add(new THREE.Vector3(0,.02,0)),torso*.92);
+    for(const side of ["left","right"] as const){
+      const S=at(bone("shoulder_"+side)),E=at(bone("elbow_"+side)),W=at(bone("wrist_"+side));
+      const upper=S.distanceTo(E),fore=E.distanceTo(W);
+      const arm=side+"_arm";
+      for(const k of [.3,.75])put(arm,bone("shoulder_"+side),S.clone().lerp(E,k),THREE.MathUtils.clamp(upper*.22,.045,.08));
+      for(const k of [.3,.75])put(arm,bone("elbow_"+side),E.clone().lerp(W,k),THREE.MathUtils.clamp(fore*.2,.04,.065));
+      const Hp=at(bone("hip_"+side)),K=at(bone("knee_"+side)),A=at(bone("ankle_"+side));
+      const thigh=Hp.distanceTo(K),shin=K.distanceTo(A);
+      const leg=side+"_leg";
+      for(const k of [.3,.72])put(leg,bone("hip_"+side),Hp.clone().lerp(K,k),THREE.MathUtils.clamp(thigh*.2*(.9+.3*weight),.065,.12));
+      for(const k of [.3,.72])put(leg,bone("knee_"+side),K.clone().lerp(A,k),THREE.MathUtils.clamp(shin*.15,.05,.08));
+    }
+    return out;
+  };
+
+  const hideProxy=():void=>{
+    if(proxyMaterials.length)return;
+    // The proxy keeps its sockets; only its own surfaces stop drawing
+    // (material, not visibility, so whatever stays attached still draws).
+    root.traverse(o=>{
+      if(!(o instanceof THREE.Mesh)||o.userData.regionId!==undefined||o.userData.skinnedLab)return;
+      const hidden=(m:THREE.Material)=>{const c=m.clone();c.visible=false;proxyMaterials.push(c);return c;};
+      o.material=Array.isArray(o.material)?o.material.map(hidden):hidden(o.material);
+    });
+  };
+  const build=async(next:LabFighterLook):Promise<void>=>{
+    const ticket=++building;
     try{
-      studio=await studioModules();
-      if(disposed)return;
+      studio??=await studioModules();
+      if(disposed||ticket!==building)return;
       studio.installDirectionalLocomotion();
-      const built=await studio.buildStudioHuman(studio.defaultStudioMorphState());
-      if(disposed){built.dispose();return;}
+      const built=await studio.buildStudioHuman({...studio.defaultStudioMorphState(),body:next.body});
+      if(disposed||ticket!==building){built.dispose();return;}
+      studio.applyStudioSkinMaterial(built.human.mesh,{tone:next.tone,roughness:.74});
+      // Swap bodies: the old one (if any) and its weapons go.
+      disposeProps();
+      if(model){root.remove(model.human.spike.character.root);model.dispose();}
+      hideProxy();
       model=built;
       pose=new studio.StudioPosePreview(built);
       mixer=new studio.CanonicalLocomotionMixer(built.human.spike.graph,
         studio.loadStudioLocomotionLibrary(built.human.spike.graph));
       const character=built.human.spike.character.root;
-      // Same size as the proxy it presents (the rakshasa proxy is larger).
-      character.scale.setScalar(role==="archer"?1:1.21);
+      character.traverse(o=>{o.userData.skinnedLab=true;});
+      // Human size: the body is not scaled to the proxy (phase A).
+      character.scale.setScalar(1);
       root.add(character);
-      buildProp();
-      // The proxy keeps its hit volumes, sockets and attachments; only its
-      // own surfaces stop drawing (material, not visibility, so whatever is
-      // attached to it, like embedded arrows, still draws).
-      root.traverse(o=>{
-        if(!(o instanceof THREE.Mesh)||o.userData.regionId!==undefined)return;
-        if(character===o||isUnder(o,character)||prop&&isUnder(o,prop.object))return;
-        const hidden=(m:THREE.Material)=>{const c=m.clone();c.visible=false;proxyMaterials.push(c);return c;};
-        o.material=Array.isArray(o.material)?o.material.map(hidden):hidden(o.material);
-      });
+      root.updateWorldMatrix(true,true);
+      buildProps();
+      for(const o of [prop?.object,shield?.object])o?.traverse(x=>{x.userData.skinnedLab=true;});
+      const box=new THREE.Box3().setFromObject(built.human.mesh,true);
+      heightMeters=box.max.y-box.min.y;
+      look=next;
+      bodyInfo={heightMeters,hitVolumes:hitLayout(built,next.body["macro/weight"]??.5)};
+      idleSource=undefined;pickIdle();
       preload();
+      lastPose=[];blendFrom=undefined;
       ready=true;
+      for(const listener of listeners)listener(bodyInfo);
     }catch(error){
       // The proxy stays drawn: combat never depends on this download.
       console.warn("Skinned Lab character unavailable",error);
     }
-  })();
+  };
+  void build(look);
 
+  const sampleSource=(s:LabMotionSource,seconds:number):SampledJointV1[]|undefined=>{
+    const ref=s.clips[0];
+    const clip=ref&&loadedClips.get(ref.id);
+    if(!clip)return undefined;
+    const d=clip.durationSeconds;
+    return clipPose(clip,s.loop&&d>0?seconds%d:seconds);
+  };
   const frame=(deltaSeconds:number,actionMs:number|undefined):void=>{
     if(!ready||!pose||!mixer||!model)return;
     if(actionMs!==undefined&&Number.isFinite(actionMs))ownMs=actionMs;
     else ownMs+=deltaSeconds*1000;
     mixer.setIntent(limitBackward(intent));
     const moving=mixer.advance(deltaSeconds);
-    let target:readonly SampledJointV1[]=moving;
+    // Standing still: the weapon idle; moving: the locomotion mixer.
+    idleSeconds+=deltaSeconds;
+    const speed=Math.min(1,Math.hypot(intent.forward,intent.lateral)*2.2+Math.abs(intent.turn)*1.5);
+    const idlePose=idleSource&&sampleSource(idleSource,idleSeconds);
+    const resting=idlePose?blendPoses(idlePose,moving,speed):moving;
+    let target:readonly SampledJointV1[]=resting;
     shown={clip:null,clipSeconds:0};
     if(motion!=="idle"&&source.clips.length){
-      const s=sampleWarp(warp,ownMs);
-      const at=chainAt(source,s);
-      const ref=source.clips[at.index]!;
-      const clip=loadedClips.get(ref.id);
-      // Before the clip starts (an attacker closing in) the body keeps
-      // its locomotion; an unloaded clip shows locomotion too.
-      if(clip&&!(warp[0]!.ms>0&&ownMs<warp[0]!.ms)){
-        target=clipPose(clip,at.seconds);
-        shown={clip:ref.id,clipSeconds:at.seconds};
+      const end=warp[warp.length-1]!.ms;
+      if(ownMs>end+RETURN_TO_IDLE_MS&&motion!=="defeat"&&motion!=="victory"){
+        // The clip is over: back to the weapon idle (blended).
+        startMotion("idle",undefined);
+      }else{
+        const s=sampleWarp(warp,ownMs);
+        const at=chainAt(source,s);
+        const ref=source.clips[at.index]!;
+        const clip=loadedClips.get(ref.id);
+        // Before the clip starts (an attacker closing in) the body keeps
+        // its locomotion; an unloaded clip shows locomotion too.
+        if(clip&&!(warp[0]!.ms>0&&ownMs<warp[0]!.ms)){
+          target=clipPose(clip,at.seconds);
+          shown={clip:ref.id,clipSeconds:at.seconds};
+        }
       }
     }
-    if(blendFrom&&blendSeconds<blendLength){
+    if(blendFrom&&blendFrom.length&&blendSeconds<blendLength){
       blendSeconds+=deltaSeconds;
       target=blendPoses(blendFrom,target,Math.min(1,blendSeconds/blendLength));
     }else blendFrom=undefined;
-    pose.applyAnimationSamples(target);
     lastPose=target;
-    if(prop){
-      // The props place themselves in world space from the hand sockets;
-      // they ride the actor root, so take its transform back out.
-      prop.update();
-      root.updateWorldMatrix(true,false);
-      prop.object.matrix.premultiply(root.matrixWorld.clone().invert());
-      prop.object.matrixWorldNeedsUpdate=true;
+    const graph=model.human.spike.graph;
+    const withGrip=(samples:readonly SampledJointV1[],grip:readonly SampledJointV1[])=>
+      grip.length?studio!.withHeldGrip(graph,samples,grip,grip.map(g=>g.jointId)):samples;
+    let held:readonly SampledJointV1[]=target;
+    if(meleeProp)held=withGrip(held,meleeProp.mainFingers);
+    held=withGrip(held,shieldGrip);
+    pose.applyAnimationSamples(held);
+    // A two-handed weapon: the other fist onto the handle where it reaches.
+    if(meleeProp){
+      meleeProp.update();
+      const solved=meleeProp.solve(held);
+      if(solved)pose.applyAnimationSamples(solved);
     }
+    // The props place themselves in world space from the hand sockets;
+    // they ride the actor root, so take its transform back out.
+    root.updateWorldMatrix(true,false);
+    const inverse=root.matrixWorld.clone().invert();
+    for(const p of [prop,shield]){
+      if(!p)continue;
+      p.update();
+      p.object.matrix.premultiply(inverse);
+      p.object.matrixWorldNeedsUpdate=true;
+    }
+  };
+  const handWorld=(side:"left"|"right",out:THREE.Vector3):THREE.Vector3|undefined=>{
+    if(!ready||!model)return undefined;
+    const j=model.human.spike.graph.joints.find(x=>x.role==="palm_"+side);
+    const b=j&&model.human.spike.bones.get(j.id);
+    if(!b)return undefined;
+    root.updateWorldMatrix(true,true);
+    return b.getWorldPosition(out);
   };
 
   return {
     root,
     get locomotionSource(){return proxy.locomotionSource;},
     get skinnedReady(){return ready;},
-    get presentation(){return {motion,...shown,weapon,clipsReady,fault:presentationFault??null};},
+    get look(){return look;},
+    get heightMeters(){return heightMeters;},
+    get presentation(){return {motion,...shown,family:family(),clipsReady,fault:presentationFault??null,
+      look:look.label,heightMeters,idle:idleSource?.clips[0]?.id??null};},
     face:target=>proxy.face(target),
-    socketWorld:target=>proxy.socketWorld(target),
+    socketWorld(target){
+      // Projectiles leave the bow hand (or the weapon hand) of the body.
+      return handWorld(domainWeapon==="bow"?"left":"right",target)??proxy.socketWorld(target);
+    },
+    onBody(listener){listeners.push(listener);if(bodyInfo)listener(bodyInfo);},
+    restyle(next,seed){
+      style=new LabMoveStyle(seed);
+      void build(next);
+    },
+    pickDodge(){
+      pendingDodge=style.pick(family(),"dodge");
+      return pendingDodge.travel??"side";
+    },
+    meleeStopMeters(reach){
+      if(!ready)return reach;
+      // Shoulder reach, the weapon, and a short step in the swing.
+      const stop=heightMeters*.38+weaponLength*.85+.15;
+      return Math.max(1,Math.min(reach,stop));
+    },
     equip(id:WeaponId){
       proxy.equip(id);
-      const next:LabWeapon=id==="bow"?"bow":"sword";
-      if(next!==weapon){weapon=next;buildProp();preload();startMotion(motion,undefined);}
+      const next=id==="bow"?"bow":"melee";
+      if(next!==domainWeapon){
+        domainWeapon=next;buildProps();
+        for(const o of [prop?.object,shield?.object])o?.traverse(x=>{x.userData.skinnedLab=true;});
+        preload();pickIdle();startMotion(motion,undefined);
+      }
     },
     setLocomotion:moving=>proxy.setLocomotion(moving),
     setLocomotionIntent(value){
@@ -263,7 +468,7 @@ export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
     },
     dispose(){
       disposed=true;
-      prop?.dispose();
+      disposeProps();
       pose=undefined;
       if(model){root.remove(model.human.spike.character.root);model.dispose();}
       for(const m of proxyMaterials)m.dispose();
@@ -278,8 +483,4 @@ function limitBackward(input:LocomotionIntent):LocomotionIntent{
   if(input.forward>=0||magnitude<=.65)return input;
   const k=.65/magnitude;
   return {...input,forward:input.forward*k,lateral:input.lateral*k};
-}
-function isUnder(o:THREE.Object3D,ancestor:THREE.Object3D):boolean{
-  for(let p:THREE.Object3D|null=o;p;p=p.parent)if(p===ancestor)return true;
-  return false;
 }

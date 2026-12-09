@@ -1,11 +1,20 @@
-import {describe,expect,it} from "vitest";
+import {describe,expect,it,vi} from "vitest";
 import {readFileSync} from "node:fs";
-import {LAB_CLIPS,LAB_DEFAULT_TIMING,chainAt,labMotionSource,labWarp,sampleWarp,
-  type LabWeapon} from "../apps/web/src/actors/SkinnedWarriorMotions";
+import * as THREE from "three";
+import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_FAMILIES,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
+  labWarp,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
+import {ADULT_AGE_MACRO,LAB_BUILD_MELEE,LAB_PLAYER_LOOK,labEnemyEquipment,labMeleeFamily,
+  makeHumanAgeYears,rollLabOpponent} from "../apps/web/src/actors/LabOpponents";
 import type {Motion} from "../apps/web/src/actors/AnimatedWarrior";
+import {validateBodyWeights} from "../apps/web/src/characters/geometry/MakeHumanBodyTargets";
+import {createPreviewEncounter,PREVIEW_CATALOG} from "../apps/web/src/combat/preview-encounter";
+import {getLegalEquipmentSwitches} from "../packages/combat/src/index";
+import {CombatHitVolumes} from "../apps/web/src/combat/CombatHitVolumes";
+import {CombatCameraDirector} from "../apps/web/src/camera/CombatCameraDirector";
 
-/** C6.6 Lab integration, batch L1: the skinned Lab actor's clip choices and
- * their timing against the combat's own ticks. */
+/** C6.6 Lab integration (L1 and phase A): the skinned Lab actor's clip
+ * pools and their timing against the combat's own ticks, random opponents,
+ * hit volumes on the body and the camera framing. */
 const LIB="assets/animations/library/";
 type Event={kind:string;at:number};
 function manifestEvents(file:string):Event[]|undefined{
@@ -18,73 +27,133 @@ function manifestEvents(file:string):Event[]|undefined{
   return all.find(e=>e.id===id)?.events;
 }
 const MOTIONS=Object.keys(LAB_DEFAULT_TIMING) as Motion[];
+/** Combo clips: one reviewed strike per swing, from the audit's measured
+ * swing peaks (the manifests mark one). */
+const COMBOS=new Set(["axe-combo-attack-2","axe-combo-attack-3","greatsword-slash-2","sword-shield-slash-2",
+  "sword-shield-slash-4","sword-shield-attack-1"]);
 
-describe("C6.6 L1: Lab clip table",()=>{
-  it.each(Object.entries(LAB_CLIPS))("%s: length and strike match the baked clip and its markers",(_id,entry)=>{
+describe("C6.6 Lab: clip table",()=>{
+  it.each(Object.entries(LAB_CLIPS))("%s: length and strike match the baked clip and its markers",(id,entry)=>{
     const e=entry as typeof LAB_CLIPS[string];
     const clip=JSON.parse(readFileSync(LIB+e.file+".clip.json","utf8")) as {durationSeconds:number};
     expect(Math.abs(clip.durationSeconds-e.durationSeconds)).toBeLessThan(.002);
     const marked=(manifestEvents(e.file)??[]).filter(x=>x.kind==="strike"||x.kind==="release")
       .map(x=>x.at*clip.durationSeconds);
+    if(COMBOS.has(id)){
+      expect(e.strikes.length).toBe(2);
+      expect(e.strikes[0]!).toBeLessThan(e.strikes[1]!);
+      expect(e.strikes[1]!).toBeLessThan(e.durationSeconds);
+      // The marked strike is one of the swings.
+      expect(Math.min(...e.strikes.map(s=>Math.abs(s-marked[0]!)))).toBeLessThan(.15);
+      return;
+    }
     expect(e.strikes.length).toBe(marked.length);
     e.strikes.forEach((s,i)=>expect(Math.abs(s-marked[i]!)).toBeLessThan(.002));
   });
-  it("gives every combat motion a clip for both the sword and the bow (idle is locomotion)",()=>{
-    for(const weapon of ["sword","bow"] as LabWeapon[])for(const motion of MOTIONS){
-      const source=labMotionSource(weapon,motion);
-      if(motion==="idle"){expect(source.clips).toEqual([]);continue;}
-      expect(source.clips.length,weapon+" "+motion).toBeGreaterThan(0);
-      for(const c of source.clips)expect(LAB_CLIPS[c.id],c.id).toBeDefined();
+  it("gives every motion of every weapon family a pool of known clips",()=>{
+    for(const family of LAB_FAMILIES)for(const motion of MOTIONS){
+      const pool=labMotionPool(family,motion);
+      expect(pool.length,family+" "+motion).toBeGreaterThan(0);
+      for(const source of pool){
+        expect(source.clips.length).toBeGreaterThan(0);
+        for(const c of source.clips)expect(LAB_CLIPS[c.id],c.id).toBeDefined();
+      }
+    }
+  });
+  it("uses idles that loop, the new dodges with their travel, and timed attacks",()=>{
+    for(const family of LAB_FAMILIES){
+      for(const s of labMotionPool(family,"idle"))expect(s.loop,family).toBe(true);
+      const dodges=labMotionPool(family,"dodge").map(s=>[s.clips[0]!.id,s.travel]);
+      expect(dodges).toEqual(expect.arrayContaining([["dodge-right","side"],["dodge-back","back"],["dodge-duck","short"]]));
+      for(const motion of ["melee","rapid_melee","heavy_melee","flurry_melee","riposte"] as Motion[])
+        if(family!=="bow")for(const s of labMotionPool(family,motion))
+          expect(s.clips.some(c=>(c.strikes?.length??0)>0),family+" "+motion+" "+s.clips[0]!.id).toBe(true);
+    }
+    // Two-handed weapons swing two-handed clips (the greatsword pack) or the
+    // axe swings the grip solver holds in both hands; shields guard.
+    expect(labMotionPool("two-hand","melee").every(s=>/^(greatsword|axe)-/.test(s.clips[0]!.id))).toBe(true);
+    expect(labMotionPool("shield","parry").every(s=>s.clips[0]!.id.startsWith("sword-shield-block"))).toBe(true);
+  });
+});
+
+describe("C6.6 Lab: move variety",()=>{
+  it("draws each fighter's own subset, the same for the same seed",()=>{
+    const subset=(seed:number)=>MOTIONS.map(m=>new LabMoveStyle(seed).subset("one-hand",m).map(s=>s.clips[0]!.id));
+    expect(subset(5)).toEqual(subset(5));
+    const styles=[1,2,3,4,5,6,7,8].map(seed=>JSON.stringify(subset(seed)));
+    expect(new Set(styles).size).toBeGreaterThan(3);
+    for(const seed of [1,2,3]){
+      const style=new LabMoveStyle(seed);
+      for(const m of MOTIONS){
+        const pool=labMotionPool("two-hand",m);
+        const s=style.subset("two-hand",m);
+        expect(s.length).toBe(pool.length>2?Math.min(s.length,3):pool.length);
+        expect(s.length).toBeGreaterThanOrEqual(Math.min(2,pool.length));
+      }
+    }
+  });
+  it("never plays the same clip twice in a row when it has a choice",()=>{
+    const style=new LabMoveStyle(9);
+    for(const family of LAB_FAMILIES)for(const m of MOTIONS){
+      if(style.subset(family,m).length<2)continue;
+      let last="";
+      for(let i=0;i<20;i++){const id=style.pick(family,m).clips[0]!.id;expect(id).not.toBe(last);last=id;}
     }
   });
 });
 
-describe("C6.6 L1: clip time on the combat's ticks",()=>{
-  const strikeTimes=(weapon:LabWeapon,motion:Motion)=>{
-    const source=labMotionSource(weapon,motion);
+describe("C6.6 Lab: clip time on the combat's ticks",()=>{
+  const strikeTimes=(source:ReturnType<typeof labMotionSource>)=>{
     const out:number[]=[];let offset=0;
     for(const c of source.clips){for(const s of c.strikes??[])out.push(offset+s);offset+=LAB_CLIPS[c.id]!.durationSeconds;}
     return out;
   };
-  it("lands each strike or release on its impact tick (sword and bow attacks)",()=>{
-    const cases:[LabWeapon,Motion,number,number[]][]=[
-      ["sword","melee",2350,[1450]],["sword","rapid_melee",1190,[720]],["sword","heavy_melee",2750,[1850]],
-      ["sword","windup",2180,[1850]],["sword","riposte",950,[560]],["sword","delayed_melee",2860,[2400]],
-      ["sword","flurry_melee",2160,[700,1100,1700]],["bow","attack",1500,[715]],
+  it("lands each strike or release on its impact tick, for every clip of every attack pool",()=>{
+    const cases:[Motion,number,number[]][]=[
+      ["melee",2350,[1450]],["rapid_melee",1190,[720]],["heavy_melee",2750,[1850]],
+      ["windup",2180,[1850]],["riposte",950,[560]],["delayed_melee",2860,[2400]],
+      ["flurry_melee",2160,[700,1100,1700]],["attack",1500,[715]],
     ];
-    for(const [weapon,motion,durationMs,impactsMs] of cases){
-      const source=labMotionSource(weapon,motion);
-      const anchors=labWarp(source,{durationMs,impactsMs});
-      const strikes=strikeTimes(weapon,motion);
-      impactsMs.slice(0,strikes.length).forEach((ms,i)=>
-        expect(Math.abs(sampleWarp(anchors,ms)-strikes[i]!),weapon+" "+motion+" hit "+i).toBeLessThan(1e-6));
-      // Never backwards in time.
-      for(let ms=0,last=-1;ms<=durationMs+2000;ms+=10){
-        const s=sampleWarp(anchors,ms);expect(s).toBeGreaterThanOrEqual(last-1e-9);last=s;
+    for(const family of LAB_FAMILIES)for(const [motion,durationMs,impactsMs] of cases){
+      for(const source of labMotionPool(family,motion)){
+        const anchors=labWarp(source,{durationMs,impactsMs});
+        const strikes=strikeTimes(source);
+        const label=family+" "+motion+" "+source.clips.map(c=>c.id).join("+");
+        impactsMs.slice(0,strikes.length).forEach((ms,i)=>{
+          // A later strike may be dropped to keep time running forward.
+          const s=sampleWarp(anchors,ms);
+          if(i===0)expect(Math.abs(s-strikes[0]!),label).toBeLessThan(1e-6);
+          else expect(s,label).toBeGreaterThan(strikes[0]!);
+        });
+        for(let ms=0,last=-1;ms<=durationMs+5000;ms+=10){
+          const s=sampleWarp(anchors,ms);expect(s,label).toBeGreaterThanOrEqual(last-1e-9);last=s;
+        }
       }
     }
   });
   it("plays the windup at the clip's own speed when there is time, and holds the first frame before",()=>{
-    const source=labMotionSource("sword","melee");
+    const source={clips:[{id:"sword-shield-slash-1",strikes:LAB_CLIPS["sword-shield-slash-1"]!.strikes}]};
     const anchors=labWarp(source,{durationMs:2350,impactsMs:[1450]});
     const strike=LAB_CLIPS["sword-shield-slash-1"]!.strikes[0]!;
     expect(anchors[0]!.ms).toBeCloseTo(1450-strike*1000,6);
     expect(sampleWarp(anchors,0)).toBe(0);
-    // Own speed between the start and the strike.
     expect((sampleWarp(anchors,1400)-sampleWarp(anchors,1300))*1000).toBeCloseTo(100,6);
   });
   it("speeds the windup up when the impact comes sooner than the clip's own strike",()=>{
-    const source=labMotionSource("sword","rapid_melee");
+    const source={clips:[{id:"ual2-sword-regular-c",strikes:LAB_CLIPS["ual2-sword-regular-c"]!.strikes}]};
     const anchors=labWarp(source,{durationMs:1190,impactsMs:[300]});
     expect(anchors[0]).toEqual({ms:0,s:0});
     expect(sampleWarp(anchors,300)).toBeCloseTo(LAB_CLIPS["ual2-sword-regular-c"]!.strikes[0]!,6);
   });
-  it("plays reactions at their own speed and holds the last frame",()=>{
-    const source=labMotionSource("sword","hit");
-    const anchors=labWarp(source,LAB_DEFAULT_TIMING.hit);
-    const d=LAB_CLIPS["ual1-hit-chest"]!.durationSeconds;
+  it("plays reactions at their own speed (or the dodge's rate) and holds the last frame",()=>{
+    const hit=labMotionSource("one-hand","hit");
+    const anchors=labWarp(hit,LAB_DEFAULT_TIMING.hit);
+    const d=LAB_CLIPS[hit.clips[0]!.id]!.durationSeconds;
     expect(sampleWarp(anchors,100)).toBeCloseTo(.1,6);
-    expect(sampleWarp(anchors,5000)).toBeCloseTo(d,6);
+    expect(sampleWarp(anchors,9000)).toBeCloseTo(d,6);
+    const back=labMotionPool("one-hand","dodge").find(s=>s.travel==="back")!;
+    const fast=labWarp(back,LAB_DEFAULT_TIMING.dodge);
+    expect(sampleWarp(fast,500)).toBeCloseTo(.5*(back.rate??1),6);
   });
   it("walks a two-clip chain (draw from the quiver, then release)",()=>{
     const source=labMotionSource("bow","attack");
@@ -95,12 +164,132 @@ describe("C6.6 L1: clip time on the combat's ticks",()=>{
   });
 });
 
-describe("C6.6 L1: the skinned actor leaves combat on the proxy",()=>{
+describe("C6.6 Lab phase A: random adult opponents",()=>{
+  const looks=Array.from({length:400},(_,i)=>rollLabOpponent(i+1));
+  it("are adults with valid bodies, and differ",()=>{
+    expect(makeHumanAgeYears(ADULT_AGE_MACRO)).toBeCloseTo(18,6);
+    expect(makeHumanAgeYears(.5)).toBeCloseTo(25,6);
+    for(const look of looks){
+      expect(look.body["macro/age"]!).toBeGreaterThan(ADULT_AGE_MACRO);
+      expect(makeHumanAgeYears(look.body["macro/age"]!)).toBeGreaterThanOrEqual(18);
+      expect(()=>validateBodyWeights(look.body)).not.toThrow();
+    }
+    expect(new Set(looks.map(l=>JSON.stringify(l.body))).size).toBe(looks.length);
+    expect(rollLabOpponent(42)).toEqual(rollLabOpponent(42));
+    for(const build of ["tank","balanced","nimble"])expect(looks.some(l=>l.build===build),build).toBe(true);
+  });
+  it("carry one or two weapons that suit their build",()=>{
+    let one=0,two=0,bowOnly=0;
+    for(const look of looks){
+      const {melee,bow}=look.loadout;
+      const count=(melee?1:0)+(bow?1:0);
+      expect(count).toBeGreaterThanOrEqual(1);expect(count).toBeLessThanOrEqual(2);
+      if(count===1)one++;else two++;
+      if(!melee)bowOnly++;
+      if(melee)expect(LAB_BUILD_MELEE[look.build].some(m=>m.prop===melee.prop&&m.shield===melee.shield),look.label).toBe(true);
+      if(look.build==="tank"){
+        expect(bow).toBe(false);
+        expect(["mace","gada","battle-axe","greatsword","war-hammer"]).toContain(melee!.prop);
+        expect(melee!.shield).toBe(false);
+      }
+      // Heavy builds are heavier and stronger than light ones.
+      if(look.build==="tank")expect(look.body["macro/weight"]!).toBeGreaterThanOrEqual(.68);
+      if(look.build==="nimble")expect(look.body["macro/weight"]!).toBeLessThanOrEqual(.4);
+    }
+    expect(one).toBeGreaterThan(0);expect(two).toBeGreaterThan(0);expect(bowOnly).toBeGreaterThan(0);
+  });
+  it("present their weapon with the clips that suit how it is held",()=>{
+    expect(labMeleeFamily({prop:"gada",shield:false})).toBe("two-hand");
+    expect(labMeleeFamily({prop:"battle-axe",shield:false})).toBe("two-hand");
+    expect(labMeleeFamily({prop:"mace",shield:true})).toBe("shield");
+    expect(labMeleeFamily({prop:"hand-axe",shield:false})).toBe("one-hand");
+    expect(LAB_PLAYER_LOOK.loadout).toEqual({melee:{prop:"sword",shield:false},bow:true});
+    expect(LAB_PLAYER_LOOK.body["macro/muscle"]!).toBeGreaterThan(.6);
+  });
+  it("only carry into the combat the weapons they have (look only: the existing sword and bow moves)",()=>{
+    for(const look of looks.slice(0,60)){
+      const equipment=labEnemyEquipment(look.loadout);
+      const state=createPreviewEncounter(equipment);
+      const actor=state.actors.enemy!;
+      expect(actor.loadoutIds).toEqual(equipment);
+      expect(actor.equippedId).toBe(equipment[0]);
+      const switches=getLegalEquipmentSwitches(state,PREVIEW_CATALOG,"enemy");
+      for(const id of switches)expect(equipment).toContain(id);
+      if(equipment.length===1)expect(switches).toEqual([]);
+    }
+    expect(createPreviewEncounter().actors.enemy!.loadoutIds).toEqual(["rakshasa_sword","rakshasa_bow"]);
+  });
+});
+
+describe("C6.6 Lab phase A: hit volumes on the body",()=>{
+  it("move onto other bones, keep their region ids, and are what rays hit",()=>{
+    const rig=new THREE.Group();
+    for(const name of ["Torso","LeftArm","RightArm","LeftLeg","RightLeg"]){
+      const g=new THREE.Group();g.name=name;rig.add(g);
+    }
+    const volumes=new CombatHitVolumes(rig,createPreviewEncounter().actors.enemy!,PREVIEW_CATALOG);
+    const before=volumes.describe();
+    expect(before.find(v=>v.regionId==="head")!.center[1]).toBeCloseTo(2.4,6);
+    const body=new THREE.Group();body.position.set(0,0,0);rig.add(body);
+    const bone=new THREE.Object3D();bone.position.set(0,1.5,0);body.add(bone);
+    volumes.rebind([
+      {regionId:"head",parent:bone,center:new THREE.Vector3(0,.12,0),radius:.1},
+      {regionId:"torso",parent:bone,center:new THREE.Vector3(0,-.2,0),radius:.18},
+      {regionId:"torso",parent:bone,center:new THREE.Vector3(0,-.5,0),radius:.17},
+    ]);
+    const after=volumes.describe();
+    expect(after.filter(v=>v.regionId==="torso")).toHaveLength(2);
+    expect(after.find(v=>v.regionId==="head")!.center[1]).toBeCloseTo(1.62,6);
+    // Regions the layout leaves out keep their volume.
+    expect(after.find(v=>v.regionId==="left_leg")).toBeDefined();
+    expect(volumes.worldCenter("head").y).toBeCloseTo(1.62,6);
+    const aim=volumes.snapshot(new THREE.Vector3(0,1.62,5),"head",36);
+    expect(volumes.impact(aim).actualRegionId).toBe("head");
+    const low=volumes.impact({regionId:"torso",from:new THREE.Vector3(0,1.0,5),toward:new THREE.Vector3(0,1.0,0),maxRange:36});
+    expect(low.actualRegionId).toBe("torso");
+    expect(()=>volumes.rebind([{regionId:"wing",parent:bone,center:new THREE.Vector3(),radius:.1}])).toThrow();
+    volumes.dispose();
+  });
+});
+
+describe("C6.6 Lab phase A: camera framing by height",()=>{
+  it("is unchanged at proxy scale, and keeps the fighters' screen share at human scale",()=>{
+    vi.stubGlobal("window",{matchMedia:()=>({matches:false})});
+    try{
+      const hero=new THREE.Group();hero.position.set(-3.8,0,2.7);
+      const enemy=new THREE.Group();enemy.position.set(3.3,0,-3.8);
+      const shoot=(kh:number,ke:number)=>{
+        const camera=new THREE.PerspectiveCamera(44,1.5,.1,180);
+        const director=new CombatCameraDirector(camera,hero,enemy);
+        director.setFraming(kh,ke);
+        director.setShot("decision");
+        for(let i=0;i<4;i++)director.update(.016,true);
+        camera.updateMatrixWorld(true);
+        // Projected height of each fighter (normalized screen units).
+        const share=(at:THREE.Object3D,height:number)=>{
+          const a=at.position.clone().project(camera),b=at.position.clone().add(new THREE.Vector3(0,height,0)).project(camera);
+          return b.y-a.y;
+        };
+        return {camera,hero:share(hero,2.75*kh),enemy:share(enemy,3.3*ke)};
+      };
+      const old=shoot(1,1);
+      expect(()=>shoot(1,1)).not.toThrow();
+      const human=shoot(1.75/2.75,1.75/3.3);
+      // Each keeps its share within the split (about ±25 %).
+      expect(human.hero/old.hero).toBeGreaterThan(.8);expect(human.hero/old.hero).toBeLessThan(1.35);
+      expect(human.enemy/old.enemy).toBeGreaterThan(.7);expect(human.enemy/old.enemy).toBeLessThan(1.25);
+      // Still behind the player, looking toward the opponent.
+      expect(human.camera.position.z).toBeGreaterThan(hero.position.z);
+      expect(human.camera.getWorldDirection(new THREE.Vector3()).z).toBeLessThan(0);
+    }finally{vi.unstubAllGlobals();}
+  });
+});
+
+describe("C6.6 Lab: the skinned actor leaves combat on the proxy until its body is built",()=>{
   it("gives the same root, sockets and facing as the plain proxy through the same calls",async()=>{
     const {createAnimatedWarrior}=await import("../apps/web/src/actors/AnimatedWarrior");
     const {createSkinnedWarrior}=await import("../apps/web/src/actors/SkinnedWarrior");
-    const THREE=await import("three");
-    const plain=createAnimatedWarrior("rakshasa"),skinned=createSkinnedWarrior("rakshasa");
+    const plain=createAnimatedWarrior("rakshasa"),skinned=createSkinnedWarrior("rakshasa",{look:rollLabOpponent(3),seed:3});
     try{
       const target=new THREE.Vector3(3,0,-2);
       for(const w of [plain,skinned]){
@@ -108,6 +297,9 @@ describe("C6.6 L1: the skinned actor leaves combat on the proxy",()=>{
         w.setLocomotionIntent({forward:.5,lateral:0,turn:0,grounded:true});
         w.play("melee",{durationMs:2350,impactsMs:[1450]});
       }
+      expect(skinned.skinnedReady).toBe(false);
+      expect(skinned.meleeStopMeters(1.9)).toBe(1.9);
+      expect(["side","back","short"]).toContain(skinned.pickDodge());
       for(const ms of [0,400,900,1450,2000]){
         plain.update(1/60,ms);skinned.update(1/60,ms);
         const a=plain.socketWorld(new THREE.Vector3()),b=skinned.socketWorld(new THREE.Vector3());

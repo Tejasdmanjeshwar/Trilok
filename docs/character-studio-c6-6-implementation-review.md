@@ -183,3 +183,25 @@ Known in L1:
 - The bow has no live string or arrow.
 - Embedded arrows and wounds follow the hidden proxy's body.
 - The rakshasa is the default human at the proxy's larger scale.
+
+### Phase A — human size, random opponents, weapon families (2026-12-10)
+
+Owner direction (2026-12-10): "in first phase we will do A. So add the animations, appropriate random characters, fix the issues. Then we will plan phase B." A: the new weapons are look only; each reuses the combat's existing sword or bow moves, and the combat rules are unchanged. Phase B (real weapons with their own moves) is planned next.
+
+- **New Mixamo clips** (owner uploads): a dodge pack (the "Dodging", "Dodging Right" and "Dodging Back" FBX files zipped as `Dodge_Pack.zip`; hips measured: a duck low and away right, a torso sway right in place, a hop back of 2.3 m) and "Locomotion Pack" (idle, walk, run, strafes, turns, jump). Catalogued in `mixamo-packs-v1.json`, baked by the pack workflow (run 48409719245; the three existing packs rebaked byte-identical) into `mixamo-packs/dodge` and `mixamo-packs/locomotion`, and listed in the Studio (dodges under the Dodge chip, the locomotion pack on its own chip).
+- **No scaling.** The body stays at its human size (about 1.75 m; the proxies were 2.75 m and 3.3 m).
+  - **Colliders:** once the body is built, the combat hit volumes move onto its bones (`CombatHitVolumes.rebind`): head (skull from the head bone to the crown), neck, three torso spheres (chest, belly, pelvis; sized from shoulder width and weight), two per upper arm and forearm, two per thigh and shin, each sized from its segment. Region ids are the anatomical sides. Arrows aim at and embed in the visible body; projectiles leave its bow hand; effect points use 62 % of its height.
+  - **Camera** (`CombatCameraDirector.setFraming`): every shot's offsets and focus heights scale by the measured heights over the proxies'. The player keeps its screen share exactly; the opponent, at the combat's own distance, would shrink, so the field of view splits the difference (each within about ±25 % of the old share; over-the-shoulder framing kept). Each new opponent is framed by its own height.
+  - **Melee stop point:** a human-sized attacker closes to where its body and weapon reach (0.38 × height + 0.85 × weapon length + a 0.15 m step), never beyond the combat reach. Presentation only: the combat measures reach as before.
+- **Random adult opponents** (`actors/LabOpponents.ts`), a new one on every restart (`?opponent=<n>` fixes the first): build class (tank, balanced, nimble) with weight, muscle and height ranges; age at or above 18 (the MakeHuman age slider's 0.344) up to about 64; sex, ancestry, proportions and skin tone random. Weapons by build, one or two: tank one heavy weapon (mace, gada, battle axe, greatsword, war hammer); balanced and nimble a melee weapon (greatsword, sword, sword or hand axe or mace with a round shield, hand axe), a bow, or both. The combat loadout lists only what the opponent carries, so a bow-only opponent never draws a blade and a melee-only one never switches to a bow.
+- **The player:** athletic, balanced build (muscle 0.72, weight 0.46), longbow and sword.
+- **Weapon families and move pools** (`SkinnedWarriorMotions`, from the audit): one-handed, shield, two-handed and bow pools for every motion. Each fighter draws its own subset of each pool (seeded) and never plays the same clip twice in a row. Combo clips carry one strike per swing (the audit's measured peaks). Two-handed weapons are held in both hands by the grip solver; the shield is fitted in the guard and rides the left fist.
+- **States:** a weapon-ready idle when standing (sword and shield idles, axe idles, greatsword idles, bow idles), blended with the locomotion mixer by speed; finished clips return to the idle on their own. Dodges use the new clips (sway right, duck, hop back, or the roll) and the root moves the way the clip does (sideways, a short step, or 2.2 m back). Hits per region from each family's impact clips; a defeat (death clips) for the loser and a victory taunt for the winner. The player's blends are 0.08 s.
+
+Checks: `tests/lab-skinned-warrior.test.ts` (clip table against the baked clips and markers, every family and motion, strikes on ticks for every pool clip, styles, no repeats, opponents adult, valid and suited to their build, the combat loadout, hit volume rebinding, camera shares); `e2e/lab-skinned-actors.spec.ts` (a gada tank: body height, volumes on the body, weapon idles, the attacker's closest approach; five more opponents idle and attacking).
+
+Known in phase A:
+- The new weapons use the existing sword and bow numbers and moves (phase B gives them their own).
+- No clearance fit in the Lab: the batch 4c fits run in the Studio; mace, war hammer and gada still need that sweep.
+- Hit reactions don't yet pick the side of the hit; the right sway is the only sideways dodge (no left mirror yet).
+- The locomotion pack is in the Studio; the Lab's locomotion mixer still uses the existing library.

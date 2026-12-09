@@ -14,7 +14,7 @@
 export type AnimationCategory="idle"|"move"|"turn"|"melee"|"bow"|"spell"|"throw"|
   "attack"|"defend"|"dodge"|"react";
 /** "alt" is the older UAL set; the pack names are the Mixamo packs. */
-export type AnimationLibraryName="primary"|"alt"|"greatsword"|"sword-shield"|"axe";
+export type AnimationLibraryName="primary"|"alt"|"greatsword"|"sword-shield"|"axe"|"dodge"|"locomotion";
 export interface AnimationCatalogEntry {
   readonly productId:string;
   readonly assetId:string;
@@ -365,6 +365,21 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("turn.axe.unarmed-turn-right-90","axe-unarmed-turn-right-90","Axe · unarmed turn right 90","turn","axe"),
   entry("move.axe.unarmed-walk-back","axe-unarmed-walk-back","Axe · unarmed walk back","move","axe"),
   entry("move.axe.unarmed-walk-forward","axe-unarmed-walk-forward","Axe · unarmed walk forward","move","axe"),
+  entry("dodge.dodge.duck","dodge-duck","Dodge · duck","dodge","dodge"),
+  entry("dodge.dodge.back","dodge-back","Dodge · back","dodge","dodge"),
+  entry("dodge.dodge.right","dodge-right","Dodge · right","dodge","dodge"),
+  entry("idle.locomotion.idle","locomotion-idle","Locomotion · idle","idle","locomotion"),
+  entry("move.locomotion.jump","locomotion-jump","Locomotion · jump","move","locomotion"),
+  entry("move.locomotion.left-strafe-walking","locomotion-left-strafe-walking","Locomotion · left strafe walking","move","locomotion"),
+  entry("move.locomotion.left-strafe","locomotion-left-strafe","Locomotion · left strafe","move","locomotion"),
+  entry("turn.locomotion.left-quarter-turn","locomotion-left-quarter-turn","Locomotion · left quarter turn","turn","locomotion"),
+  entry("turn.locomotion.left-turn","locomotion-left-turn","Locomotion · left turn","turn","locomotion"),
+  entry("move.locomotion.right-strafe-walking","locomotion-right-strafe-walking","Locomotion · right strafe walking","move","locomotion"),
+  entry("move.locomotion.right-strafe","locomotion-right-strafe","Locomotion · right strafe","move","locomotion"),
+  entry("turn.locomotion.right-quarter-turn","locomotion-right-quarter-turn","Locomotion · right quarter turn","turn","locomotion"),
+  entry("turn.locomotion.right-turn","locomotion-right-turn","Locomotion · right turn","turn","locomotion"),
+  entry("move.locomotion.running","locomotion-running","Locomotion · running","move","locomotion"),
+  entry("move.locomotion.walking","locomotion-walking","Locomotion · walking","move","locomotion"),
 ]);
 
 const byAsset=new Map(ANIMATION_CATALOG.map(e=>[e.assetId,e]));

@@ -1,13 +1,18 @@
 import {test,expect,type Page} from "@playwright/test";
 import {mkdirSync,writeFileSync} from "node:fs";
 
-/** C6.6 Lab integration (L1): the Gameplay Lab with `?actors=skinned`. The
- * Studio's skinned character presents both combatants; combat runs on the
- * same proxies. Screenshots of idle, a sword attack and an enemy attack, with
- * what each actor shows, go to the Chromium evidence. */
-type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;weapon:string;
-  clipsReady:boolean;fault:string|null};
-type Lab={hero:View;enemy:View;phase:string};
+/** C6.6 Lab integration (L1 and phase A): the Gameplay Lab with
+ * `?actors=skinned`. The Studio's skinned character presents both
+ * combatants at human size, a random adult opponent each encounter
+ * (`?opponent=<n>` fixes it), with the hit volumes on the body and the
+ * camera framed by height. Screenshots of idle, a sword attack and an enemy
+ * attack, with what each actor shows, go to the Chromium evidence. */
+type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;family:string;
+  clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null};
+type Volume={regionId:string;center:[number,number,number];radius:number};
+type Lab={hero:View;enemy:View;phase:string;separation:number;
+  opponent:{seed:number;label:string;build:string;equipment:string[]};
+  volumes:{hero:Volume[];enemy:Volume[]}};
 const output="test-results/studio-pose-forensics";
 async function lab(page:Page):Promise<Lab|null>{
   const raw=await page.locator("#viewport canvas").getAttribute("data-lab-actors");
@@ -29,18 +34,46 @@ function record(page:Page,ms:number):Promise<unknown[]>{
     requestAnimationFrame(step);
   }),ms);
 }
-test("C6.6 L1: skinned actors present the Gameplay Lab",async({page})=>{
+/** The body is human sized and carries the hit volumes: head above the
+ * shoulders, torso at the chest, each within the body's height. */
+function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
+  const v=l[who];
+  expect(v.heightMeters,who+" height").toBeGreaterThan(1.4);
+  expect(v.heightMeters,who+" height").toBeLessThan(2.2);
+  const head=l.volumes[who].find(x=>x.regionId==="head")!;
+  const torso=l.volumes[who].filter(x=>x.regionId==="torso");
+  expect(head.center[1]-rootY,who+" head").toBeGreaterThan(v.heightMeters*.8);
+  expect(head.center[1]-rootY,who+" head").toBeLessThan(v.heightMeters*1.02);
+  expect(torso.length,who+" torso volumes").toBeGreaterThanOrEqual(2);
+  for(const t of torso)expect(t.center[1]-rootY,who+" torso").toBeLessThan(v.heightMeters*.8);
+  for(const region of ["neck","left_arm","right_arm","left_leg","right_leg"])
+    expect(l.volumes[who].some(x=>x.regionId===region),who+" "+region).toBe(true);
+}
+async function open(page:Page,seed:number):Promise<Lab>{
+  await page.goto("/?actors=skinned&opponent="+seed);
+  await expect(page.locator("#loading")).toBeHidden({timeout:30_000});
+  await expect.poll(async()=>{const l=await lab(page);return !!l?.hero.ready&&!!l?.enemy.ready;},
+    {timeout:120_000,message:"Both skinned actors must load"}).toBe(true);
+  // The volumes move onto the body in the frame it is ready.
+  await page.waitForTimeout(600);
+  return (await lab(page))!;
+}
+test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page})=>{
   test.setTimeout(420_000);
   mkdirSync(output,{recursive:true});
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.message));
-  await page.goto("/?actors=skinned");
-  await expect(page.locator("#loading")).toBeHidden({timeout:30_000});
-  await expect.poll(async()=>{const l=await lab(page);return !!l?.hero.ready&&!!l?.enemy.ready;},
-    {timeout:120_000,message:"Both skinned actors must load"}).toBe(true);
+  // A tank with a gada (two-handed family).
+  const first=await open(page,9);
+  expect(first.opponent.label).toMatch(/^tank, \d+ years, gada$/);
+  expect(first.opponent.equipment).toEqual(["rakshasa_sword"]);
+  expect(first.enemy.family).toBe("two-hand");
+  expectBody(first,"hero",.15);expectBody(first,"enemy",.12);
   const log:Record<string,unknown>[]=[];
-  await page.waitForTimeout(600);
   await shot(page,"idle",log);
+  // Standing still, each plays its weapon idle.
+  await expect.poll(async()=>{const l=await lab(page);return [l?.hero.idle,l?.enemy.idle?.startsWith("greatsword-idle")];},
+    {timeout:30_000}).toEqual([expect.stringMatching(/^archer-bow-idle/),true]);
   // A sword attack by the hero: approach, strike, recover.
   await page.keyboard.press("Digit2");
   await expect(page.locator("#weapon-deck .is-equipped")).toContainText("Sword");
@@ -55,7 +88,11 @@ test("C6.6 L1: skinned actors present the Gameplay Lab",async({page})=>{
   await page.locator("#attack").click();
   const frames=await recording as {ms:number;lab:Lab|null}[];
   log.push({name:"hero-melee-frames",frames:frames.map(f=>({ms:f.ms,motion:f.lab?.hero.motion,
-    clip:f.lab?.hero.clip,clipSeconds:f.lab?.hero.clipSeconds}))});
+    clip:f.lab?.hero.clip,clipSeconds:f.lab?.hero.clipSeconds,separation:f.lab?.separation}))});
+  // The swing reaches: the attacker closes to its body's stop point, inside
+  // the combat reach (1.9 m).
+  const closest=Math.min(...frames.map(f=>f.lab?.separation??99));
+  expect(closest).toBeLessThan(1.9);
   await shot(page,"hero-melee-after",log);
   await expect(page.locator("#runtime-fault")).toBeHidden();
   // The default sword move is the free Rapid Slash (strike at 720 ms).
@@ -78,5 +115,38 @@ test("C6.6 L1: skinned actors present the Gameplay Lab",async({page})=>{
   await expect(page.locator("#runtime-fault")).toBeHidden();
   const last=await lab(page);
   expect([last?.hero.fault,last?.enemy.fault]).toEqual([null,null]);
+  expect(errors).toEqual([]);
+});
+
+/** Random opponents: a body, build and weapons per seed, each idle and
+ * attacking (shield, bow only, mace, battle axe, sword and shield). */
+test("C6.6 phase A: random opponents with their weapons",async({page})=>{
+  test.setTimeout(600_000);
+  mkdirSync(output,{recursive:true});
+  const errors:string[]=[];
+  page.on("pageerror",error=>errors.push(error.message));
+  const log:Record<string,unknown>[]=[];
+  const families:Record<number,string>={3:"shield",11:"bow",7:"one-hand",8:"two-hand",20:"shield"};
+  for(const seed of [3,11,7,8,20]){
+    const l=await open(page,seed);
+    expectBody(l,"enemy",.12);
+    expect(l.enemy.family,"seed "+seed).toBe(families[seed]);
+    expect(l.opponent.equipment[0]).toBe(seed===11?"rakshasa_bow":"rakshasa_sword");
+    await shot(page,"opponent-"+seed+"-idle",log);
+    // The opponent's turn: its attack (frames recorded in the page).
+    await expect(page.locator("#end-turn")).toBeEnabled({timeout:20_000});
+    const recording=record(page,4500);
+    await page.locator("#end-turn").click();
+    await page.waitForTimeout(1400);
+    await shot(page,"opponent-"+seed+"-attack",log);
+    const frames=await recording as {ms:number;lab:Lab|null}[];
+    const clips=[...new Set(frames.map(f=>f.lab?.enemy.clip).filter(Boolean))];
+    log.push({name:"opponent-"+seed+"-frames",clips,label:l.opponent.label});
+    await expect(page.locator("#runtime-fault")).toBeHidden();
+    const last=await lab(page);
+    expect([last?.hero.fault,last?.enemy.fault]).toEqual([null,null]);
+  }
+  writeFileSync(output+"/lab-opponents--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",morphology:"random",
+    clip:"lab-random-opponents",issues:errors,samples:log.map(x=>({snapshot:x}))},null,2));
   expect(errors).toEqual([]);
 });

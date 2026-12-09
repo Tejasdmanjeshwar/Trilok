@@ -136,19 +136,23 @@ export const PREVIEW_CATALOG: CombatCatalog = {
 };
 
 function combatant(id: string, equippedId: string, hp: number, energy: number,
-  armor: readonly string[] = []): EncounterActor {
+  armor: readonly string[] = [], loadout?: readonly string[]): EncounterActor {
   return {
     id, hp, maxHp: hp, resource: energy, maxResource: 8,
     equippedId,
-    loadoutIds: id === "hero" ? ["bow", "sword"] : ["rakshasa_sword", "rakshasa_bow"],
+    loadoutIds: loadout ? [...loadout] :
+      id === "hero" ? ["bow", "sword"] : ["rakshasa_sword", "rakshasa_bow"],
     status: "ready", cooldownUntilTurn: {}, switchedOnTurn: null,
     anatomyId: "humanoid", equippedArmorIds: armor,
   };
 }
-export function createPreviewEncounter(): EncounterState {
+/** `enemyLoadout` (C6.6 Lab random opponents): the equipment the opponent
+ * carries, first equipped; default both the sword and the bow. */
+export function createPreviewEncounter(enemyLoadout?: readonly string[]): EncounterState {
+  if (enemyLoadout && !enemyLoadout.length) throw new Error("An opponent needs a weapon.");
   return createEncounter([
     combatant("hero", "bow", 100, 4),
-    combatant("enemy", "rakshasa_sword", 88, 6, ["iron_helmet"]),
+    combatant("enemy", enemyLoadout?.[0] ?? "rakshasa_sword", 88, 6, ["iron_helmet"], enemyLoadout),
   ], PREVIEW_CATALOG, "hero", STANDARD_ENCOUNTER_RULES);
 }
 /** Retained for existing B0 tests; not used as a hardcoded AI policy. */

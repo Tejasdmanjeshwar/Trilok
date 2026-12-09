@@ -10,7 +10,9 @@ import { EnemyCombatBrain, ENEMY_PROFILES, type DefenseIntent } from "@trilok/co
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior } from "./actors/AnimatedWarrior";
-import { createSkinnedWarrior, type SkinnedWarrior } from "./actors/SkinnedWarrior";
+import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "./actors/SkinnedWarrior";
+import { LAB_PLAYER_LOOK, labEnemyEquipment, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
+import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
 import { CombatEffects } from "./effects/CombatEffects";
 import { ProjectileClashEffects } from "./effects/ProjectileClashEffects";
@@ -202,11 +204,38 @@ let arena: ArenaInstance = createArena(119, quality);
 scene.add(arena.root);
 // C6.6 (batch L1): `?actors=skinned` presents both combatants with the
 // Studio's skinned character; combat runs on the same proxies either way.
-const skinnedActors=new URLSearchParams(location.search).get("actors")==="skinned";
+const labQuery=new URLSearchParams(location.search);
+const skinnedActors=labQuery.get("actors")==="skinned";
+// C6.6 phase A: a random adult opponent every encounter (`?opponent=<n>`
+// fixes the first one, for reviews), its weapons look only.
+const opponentSeeds=(():()=>number=>{
+  const fixed=Number(labQuery.get("opponent"));
+  let next=Number.isSafeInteger(fixed)&&fixed>0?fixed:
+    (crypto.getRandomValues(new Uint32Array(1))[0]!>>>1)+1;
+  return ()=>next++;
+})();
+let opponentSeed=opponentSeeds();
+let opponent:LabFighterLook=rollLabOpponent(opponentSeed);
 const createActor=(role:"archer"|"rakshasa"):AnimatedWarrior=>
-  skinnedActors?createSkinnedWarrior(role):createAnimatedWarrior(role);
+  skinnedActors?createSkinnedWarrior(role,role==="archer"?{look:LAB_PLAYER_LOOK,seed:7}:
+    {look:opponent,seed:opponentSeed}):createAnimatedWarrior(role);
 const hero: AnimatedWarrior = createActor("archer");
 const enemy: AnimatedWarrior = createActor("rakshasa");
+const skinned=(actor:AnimatedWarrior):SkinnedWarrior|undefined=>
+  skinnedActors?actor as SkinnedWarrior:undefined;
+/** The opponent's starting weapon class (its first carried weapon). */
+const enemyStartWeapon=():"sword"|"bow"=>
+  skinnedActors&&!opponent.loadout.melee?"bow":"sword";
+/** Where a melee attacker stops: the combat reach, or closer for a human
+ * body that couldn't reach that far (presentation only). */
+const meleeStop=(actor:AnimatedWarrior,reach:number):number=>
+  skinned(actor)?.meleeStopMeters(reach)??reach;
+/** Chest height above the actor root (m): the proxy's, or 62 % of the
+ * human body's measured height. */
+const chestHeight=(actor:AnimatedWarrior,proxy:number):number=>{
+  const body=skinned(actor);
+  return body?.skinnedReady?body.heightMeters*.62:proxy;
+};
 hero.root.position.set(-3.8, 0.15, 2.7);
 enemy.root.position.set(3.3, 0.12, -3.8);
 scene.add(hero.root, enemy.root);
@@ -217,7 +246,7 @@ const movement = new CombatMovementController();
 movement.register(hero.root);
 movement.register(enemy.root);
 hero.equip("bow");
-enemy.equip("sword");
+enemy.equip(enemyStartWeapon());
 const effects = new CombatEffects(scene);
 const projectiles = new ProjectileClashEffects(scene);
 const surfaceMarks = new SurfaceMarks();
@@ -250,7 +279,8 @@ type Presentation =
   | "intro" | "choice" | "attack" | "windup" | "reaction"
   | "enemy_pause" | "boss_transition" | "counter" | "projectile" | "victory" | "defeat";
 
-const session = new EncounterSession();
+const session = new EncounterSession(PREVIEW_CATALOG,()=>
+  createPreviewEncounter(skinnedActors?labEnemyEquipment(opponent.loadout):undefined));
 const bossPhases=new BossPhaseDirector();
 const runtimeGuard = new CombatRuntimeGuard();
 const defenseBuffer = new BufferedDefense(110);
@@ -271,6 +301,16 @@ const commandDeck = new CombatCommandDeck(moveDeckRoot, weaponDeckRoot, {
 });
 const heroHitVolumes = new CombatHitVolumes(hero.root, session.state.actors.hero!, session.catalog);
 const enemyHitVolumes = new CombatHitVolumes(enemy.root, session.state.actors.enemy!, session.catalog);
+// Skinned actors: the hit volumes ride the human body's bones, and the
+// camera frames each fighter by its measured height.
+skinned(hero)?.onBody(info=>{
+  heroHitVolumes.rebind(info.hitVolumes);
+  director.setFraming(info.heightMeters/PROXY_HEIGHT_METERS.archer,undefined);
+});
+skinned(enemy)?.onBody(info=>{
+  enemyHitVolumes.rebind(info.hitVolumes);
+  director.setFraming(undefined,info.heightMeters/PROXY_HEIGHT_METERS.rakshasa);
+});
 const aimCursor = new AimCursor();
 let hoveredRegion: string | null = null;
 let shotSnapshot: AimSnapshot | null = null;
@@ -290,7 +330,8 @@ let presentation: Presentation = "intro";
 let phaseAt = performance.now();
 let noticeUntil = 0;
 let enemyPauseUntil = 0;
-let lastMessage = "Choose a move. Energy and actions determine whether you may continue.";
+let lastMessage = (skinnedActors ? "Your opponent: " + opponent.label + ". " : "") +
+  "Choose a move. Energy and actions determine whether you may continue.";
 const INTRO_MS = reduceMotion ? 250 : 1500;
 const browserAim = new BrowserAimInput(renderer.domElement, aimCursor, {
   active: () => isAimActive(),
@@ -577,7 +618,7 @@ function startPlayerAttack(now = performance.now()): void {
   setPhase("attack", "attack", now);
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
-    movement.approach(hero.root, enemy.root, move.reachMeters, now,
+    movement.approach(hero.root, enemy.root, meleeStop(hero,move.reachMeters), now,
       presentationPlan.approachDurationMs);
     dust(hero, now);
   }
@@ -635,7 +676,7 @@ function beginEnemyAttack(moveId: string, now: number): void {
   setPhase("windup", "defense", now);
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
-    movement.approach(enemy.root, hero.root, move.reachMeters, now,
+    movement.approach(enemy.root, hero.root, meleeStop(enemy,move.reachMeters), now,
       presentationPlan.approachDurationMs);
     dust(enemy, now);
     sound.play(presentationPlan.feel?.windupSound ?? "melee_ready");
@@ -725,7 +766,8 @@ function showEnding(now: number): void {
   lastMessage = won ? "Victory! The guardian has fallen." : "Defeat. Restart to try again.";
   setPhase(won ? "victory" : "defeat", won ? "victory" : "reaction", now);
   if (won) hero.play("victory");
-  else hero.play("hit");
+  else hero.play(skinnedActors ? "defeat" : "hit");
+  if (skinnedActors) enemy.play(won ? "defeat" : "victory");
   updateHud();
 }
 
@@ -804,7 +846,9 @@ function attemptDefense(kind: "dodge" | "parry",
   runtimeGuard.record(inputTime,fromBuffer?"buffered-defense":"defense",
     kind+" / "+capture.option.moveId);
   if (kind === "dodge") {
-    movement.dodge(hero.root, enemy.root, now, 750);
+    const travel=skinned(hero)?.pickDodge();
+    movement.dodge(hero.root, enemy.root, now, travel==="back"?950:750,
+      travel==="back"?2.2:travel==="short"?.9:2,travel==="back"?"back":"side");
     dust(hero, now);
   }
   hero.play(option.technique === "projectile_intercept" ? "intercept" : kind);
@@ -860,6 +904,12 @@ function reset(): void {
   impactDirector.clear();
   visualFeedback.reset();
   movement.reset();
+  if (skinnedActors) {
+    // A new opponent every encounter (C6.6 phase A).
+    opponentSeed = opponentSeeds();
+    opponent = rollLabOpponent(opponentSeed);
+    skinned(enemy)?.restyle(opponent, opponentSeed);
+  }
   session.reset();
   bossPhases.reset();
   shotSnapshot = null;
@@ -871,12 +921,13 @@ function reset(): void {
   plannedEnemyDefense = null;
   enemyIntent = "OBSERVING";
   hero.equip("bow");
-  enemy.equip("sword");
+  enemy.equip(enemyStartWeapon());
   hero.play("idle");
   enemy.play("idle");
   feedback.classList.remove("visible");
   noticeUntil = 0;
-  lastMessage = "Choose a move. Energy and actions determine whether you may continue.";
+  lastMessage = (skinnedActors ? "Your opponent: " + opponent.label + ". " : "") +
+    "Choose a move. Energy and actions determine whether you may continue.";
   loading.classList.add("hidden");
   setPhase("choice", "decision");
 }
@@ -895,7 +946,7 @@ function presentConfirmedHit(
   if(spatial)targetPoint.copy(spatial.impactPoint);
   else{
     target.root.getWorldPosition(targetPoint);
-    targetPoint.y+=1.65;
+    targetPoint.y+=chestHeight(target,1.65);
   }
   if(breakdown.attackerId==="hero" && breakdown.offenseGrade && breakdown.offenseGrade!=="miss")
     runtimeGuard.record(now,"rhythm-hit",breakdown.offenseGrade+" x"+breakdown.offenseMultiplier);
@@ -975,7 +1026,7 @@ function playProjectileClash(clash: ProjectileClash, now: number): void {
     const target=continued.defenderId==="hero" ? hero : enemy;
     const hitVolumes=continued.defenderId==="hero" ? heroHitVolumes : enemyHitVolumes;
     target.root.getWorldPosition(projectileTarget);
-    projectileTarget.y+=1.7;
+    projectileTarget.y+=chestHeight(target,1.7);
     // Solved projectile flight continues unchanged, with the SAME object,
     // velocity, gravity and ID. Never redirect to the opponent after clash.
     if(continued.trajectory){
@@ -1042,7 +1093,7 @@ function finishSurvivingProjectile(now:number):void {
   }else{
     projectiles.stop(pending.projectileId);
     if(spatial)targetPoint.copy(spatial.impactPoint);
-    else{to.root.getWorldPosition(targetPoint);targetPoint.y+=1.7;}
+    else{to.root.getWorldPosition(targetPoint);targetPoint.y+=chestHeight(to,1.7);}
     sound.play("miss");
     visualFeedback.emit("miss",targetPoint,now,0,pending.defenderId==="hero");
     notice("SURVIVING PROJECTILE MISSED",true);
@@ -1065,7 +1116,7 @@ function playOutcome(result: ReactionResolution, now: number): void {
   const target = out.defenderId === "hero" ? hero : enemy;
   const isHero = out.defenderId === "hero";
   target.root.getWorldPosition(targetPoint);
-  targetPoint.y += 1.7;
+  targetPoint.y += chestHeight(target, 1.7);
   if (impactWorldPoint) targetPoint.copy(impactWorldPoint);
   if (out.result === "out_of_reach" || out.result === "missed") {
     notice(out.result === "out_of_reach" ? "OUT OF REACH" : "MISSED", true);
@@ -1117,7 +1168,9 @@ function applyEnemyDefense(now: number): number | undefined {
   const capture = session.captureDefense(chosen.technique, chosen.atTick, "enemy");
   if (capture.accepted) {
     if (chosen.technique === "dodge") {
-      movement.dodge(enemy.root, hero.root, now, 700);
+      const travel=skinned(enemy)?.pickDodge();
+      movement.dodge(enemy.root, hero.root, now, travel==="back"?950:700,
+        travel==="back"?2.2:travel==="short"?.9:2,travel==="back"?"back":"side");
       dust(enemy, now);
     }
     enemy.play(chosen.technique === "dodge" ? "dodge" :
@@ -1161,7 +1214,7 @@ function finishPerfectCounter(now: number): void {
   if (!result) return;
   const victim = result.outcome.defenderId === "hero" ? hero : enemy;
   victim.root.getWorldPosition(targetPoint);
-  targetPoint.y += 1.65;
+  targetPoint.y += chestHeight(victim, 1.65);
   effects.impact(targetPoint, now);
   visualFeedback.emit("critical", targetPoint, now,
     result.outcome.damage, result.outcome.defenderId === "hero");
@@ -1276,7 +1329,7 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       const defender = enemyAttacks ? hero : enemy;
       attacker.socketWorld(heroSocket);
       defender.root.getWorldPosition(targetPoint);
-      targetPoint.y += 1.7;
+      targetPoint.y += chestHeight(defender, 1.7);
       const pending=session.state.pending;
       if(!pending)break;
       const id=activeIncomingId();
@@ -1514,7 +1567,14 @@ function frame(now: number): void {
       const s=w as SkinnedWarrior;
       return {ready:s.skinnedReady,...s.presentation};
     };
-    renderer.domElement.dataset.labActors=JSON.stringify({hero:view(hero),enemy:view(enemy),phase:presentation});
+    const volumes=(v:CombatHitVolumes)=>v.describe().map(d=>({...d,
+      center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));
+    renderer.domElement.dataset.labActors=JSON.stringify({hero:view(hero),enemy:view(enemy),phase:presentation,
+      opponent:{seed:opponentSeed,label:opponent.label,build:opponent.build,body:opponent.body,
+        loadout:opponent.loadout,equipment:session.state.actors.enemy?.loadoutIds},
+      separation:movement.separation(hero.root,enemy.root),
+      camera:{position:camera.position.toArray(),fov:camera.fov},
+      volumes:{hero:volumes(heroHitVolumes),enemy:volumes(enemyHitVolumes)}});
   }
   if(c63GameplayReview)renderer.domElement.dataset.c63Gameplay=JSON.stringify({
     hero:hero.locomotionSource,enemy:enemy.locomotionSource,
