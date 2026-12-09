@@ -17,6 +17,18 @@ async function shot(page:Page,name:string,log:Record<string,unknown>[]):Promise<
   await page.locator("#viewport canvas").screenshot({path:output+"/lab--"+name+".jpg",type:"jpeg",quality:82});
   log.push({name,lab:await lab(page)});
 }
+/** What the actors show, every animation frame for `ms`, read in the page. */
+function record(page:Page,ms:number):Promise<unknown[]>{
+  return page.evaluate(duration=>new Promise<unknown[]>(resolve=>{
+    const canvas=document.querySelector("#viewport canvas") as HTMLCanvasElement;
+    const out:unknown[]=[];const start=performance.now();
+    const step=()=>{
+      out.push({ms:Math.round(performance.now()-start),lab:JSON.parse(canvas.dataset.labActors??"null")});
+      if(performance.now()-start<duration)requestAnimationFrame(step);else resolve(out);
+    };
+    requestAnimationFrame(step);
+  }),ms);
+}
 test("C6.6 L1: skinned actors present the Gameplay Lab",async({page})=>{
   test.setTimeout(420_000);
   mkdirSync(output,{recursive:true});
@@ -36,25 +48,33 @@ test("C6.6 L1: skinned actors present the Gameplay Lab",async({page})=>{
     {timeout:60_000,message:"Sword clips must load"}).toBe(true);
   await page.waitForTimeout(400);
   await shot(page,"hero-sword-idle",log);
+  // Record what the actors show every frame through the attack (in the
+  // page: screenshots on a software-rendered runner are slower than the
+  // 1.19 s Rapid Slash), then capture the end state.
+  const recording=record(page,2500);
   await page.locator("#attack").click();
-  let at=0;
-  for(const ms of [200,450,700,1000,1450]){
-    await page.waitForTimeout(ms-at);at=ms;
-    await shot(page,"hero-melee-"+ms,log);
-  }
+  const frames=await recording as {ms:number;lab:Lab|null}[];
+  log.push({name:"hero-melee-frames",frames:frames.map(f=>({ms:f.ms,motion:f.lab?.hero.motion,
+    clip:f.lab?.hero.clip,clipSeconds:f.lab?.hero.clipSeconds}))});
+  await shot(page,"hero-melee-after",log);
   await expect(page.locator("#runtime-fault")).toBeHidden();
   // The default sword move is the free Rapid Slash (strike at 720 ms).
-  const melee=log.filter(x=>String(x.name).startsWith("hero-melee-")).map(x=>(x.lab as Lab|null)?.hero);
-  expect(melee.some(v=>v&&v.motion!=="idle"&&v.clip!==null),"the hero plays its melee clip").toBe(true);
+  const meleeShown=frames.some(f=>f.lab&&f.lab.hero.motion!=="idle"&&f.lab.hero.clip!==null);
   // The enemy's turn: its attack and the hero's reaction.
   await expect(page.locator("#end-turn")).toBeEnabled({timeout:20_000});
+  const enemyRecording=record(page,6000);
   await page.locator("#end-turn").click();
-  for(const name of ["enemy-1","enemy-2","enemy-3","enemy-4"]){
-    await page.waitForTimeout(500);
+  for(const name of ["enemy-1","enemy-2"]){
+    await page.waitForTimeout(900);
     await shot(page,name,log);
   }
+  const enemyFrames=await enemyRecording as {ms:number;lab:Lab|null}[];
+  log.push({name:"enemy-turn-frames",frames:enemyFrames.map(f=>({ms:f.ms,
+    enemy:f.lab&&{motion:f.lab.enemy.motion,clip:f.lab.enemy.clip,clipSeconds:f.lab.enemy.clipSeconds},
+    hero:f.lab&&{motion:f.lab.hero.motion,clip:f.lab.hero.clip}}))});
   writeFileSync(output+"/lab--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
     morphology:"default",clip:"lab-skinned-actors",issues:errors,samples:log.map(x=>({snapshot:x}))},null,2));
+  expect(meleeShown,"the hero plays its melee clip").toBe(true);
   await expect(page.locator("#runtime-fault")).toBeHidden();
   const last=await lab(page);
   expect([last?.hero.fault,last?.enemy.fault]).toEqual([null,null]);
