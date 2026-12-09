@@ -84,10 +84,10 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   // A sword attack by the hero: approach, strike, recover.
   await page.keyboard.press("Digit2");
   await expect(page.locator("#weapon-deck .is-equipped")).toContainText("Sword");
-  await expect.poll(async()=>(await lab(page))?.hero.clipsReady,
-    {timeout:60_000,message:"Sword clips must load"}).toBe(true);
-  const armed=(await lab(page))!;
-  expect([armed.hero.held,armed.hero.weaponFault]).toEqual(["sword",null]);
+  // The canvas metrics are written each frame: wait for the sword in hand
+  // and its clips (a read right after the key press can be a frame old).
+  await expect.poll(async()=>{const h=(await lab(page))?.hero;return [h?.held,h?.weaponFault,h?.clipsReady];},
+    {timeout:60_000,message:"The sword must be in hand and its clips loaded"}).toEqual(["sword",null,true]);
   await page.waitForTimeout(400);
   await shot(page,"hero-sword-idle",log);
   // Record what the actors show every frame through the attack (in the
