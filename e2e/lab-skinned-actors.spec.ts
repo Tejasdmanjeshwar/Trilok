@@ -5,7 +5,7 @@ import {mkdirSync,writeFileSync} from "node:fs";
  * Studio's skinned character presents both combatants; combat runs on the
  * same proxies. Screenshots of idle, a sword attack and an enemy attack, with
  * what each actor shows, go to the Chromium evidence. */
-type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;weapon:string};
+type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;weapon:string;fault:string|null};
 type Lab={hero:View;enemy:View;phase:string};
 const output="test-results/studio-pose-forensics";
 async function lab(page:Page):Promise<Lab|null>{
@@ -17,7 +17,7 @@ async function shot(page:Page,name:string,log:Record<string,unknown>[]):Promise<
   log.push({name,lab:await lab(page)});
 }
 test("C6.6 L1: skinned actors present the Gameplay Lab",async({page})=>{
-  test.setTimeout(240_000);
+  test.setTimeout(420_000);
   mkdirSync(output,{recursive:true});
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.message));
@@ -39,9 +39,12 @@ test("C6.6 L1: skinned actors present the Gameplay Lab",async({page})=>{
     await page.waitForTimeout(ms-at);at=ms;
     await shot(page,"hero-melee-"+ms,log);
   }
+  await expect(page.locator("#runtime-fault")).toBeHidden();
+  const struck=log.find(x=>x.name==="hero-melee-1450")?.lab as Lab|undefined;
+  expect(struck?.hero.motion,"the hero plays its melee").not.toBe("idle");
   // The enemy's turn: its attack and the hero's reaction.
-  await page.waitForTimeout(1500);
-  if(await page.locator("#end-turn").isEnabled())await page.locator("#end-turn").click();
+  await expect(page.locator("#end-turn")).toBeEnabled({timeout:20_000});
+  await page.locator("#end-turn").click();
   for(const name of ["enemy-1","enemy-2","enemy-3","enemy-4"]){
     await page.waitForTimeout(500);
     await shot(page,name,log);
@@ -49,5 +52,7 @@ test("C6.6 L1: skinned actors present the Gameplay Lab",async({page})=>{
   writeFileSync(output+"/lab--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
     morphology:"default",clip:"lab-skinned-actors",issues:errors,samples:log.map(x=>({snapshot:x}))},null,2));
   await expect(page.locator("#runtime-fault")).toBeHidden();
+  const last=await lab(page);
+  expect([last?.hero.fault,last?.enemy.fault]).toEqual([null,null]);
   expect(errors).toEqual([]);
 });

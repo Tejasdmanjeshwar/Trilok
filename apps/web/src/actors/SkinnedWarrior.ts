@@ -97,7 +97,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** The skinned character is loaded and drawn (the proxy until then). */
   readonly skinnedReady:boolean;
   /** What the skinned character shows now, for the Lab review metrics. */
-  readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;weapon:LabWeapon};
+  readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;weapon:LabWeapon;fault:string|null};
 }
 
 export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
@@ -116,6 +116,7 @@ export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
   let blendFrom:readonly SampledJointV1[]|undefined,blendSeconds=0,blendLength=BLEND_SECONDS;
   let shown={clip:null as string|null,clipSeconds:0};
   let disposed=false,ready=false;
+  let presentationFault:string|undefined;
   const loadedClips=new Map<string,AnimationClipV1>();
   const proxyMaterials:THREE.Material[]=[];
   let studio:StudioModules|undefined;
@@ -184,7 +185,7 @@ export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
     if(!ready||!pose||!mixer||!model)return;
     if(actionMs!==undefined&&Number.isFinite(actionMs))ownMs=actionMs;
     else ownMs+=deltaSeconds*1000;
-    mixer.setIntent(intent);
+    mixer.setIntent(limitBackward(intent));
     const moving=mixer.advance(deltaSeconds);
     let target:readonly SampledJointV1[]=moving;
     shown={clip:null,clipSeconds:0};
@@ -220,7 +221,7 @@ export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
     root,
     get locomotionSource(){return proxy.locomotionSource;},
     get skinnedReady(){return ready;},
-    get presentation(){return {motion,...shown,weapon};},
+    get presentation(){return {motion,...shown,weapon,fault:presentationFault??null};},
     face:target=>proxy.face(target),
     socketWorld:target=>proxy.socketWorld(target),
     equip(id:WeaponId){
@@ -241,7 +242,13 @@ export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
     },
     update(delta,elapsedMs){
       proxy.update(delta,elapsedMs);
-      frame(Math.max(0,Math.min(.05,delta)),elapsedMs);
+      // Presentation must never stop the fight: a failing frame keeps the
+      // last pose and is reported once.
+      try{frame(Math.max(0,Math.min(.05,delta)),elapsedMs);}
+      catch(error){
+        if(!presentationFault){presentationFault=String((error as Error)?.message??error);
+          console.warn("Skinned Lab presentation frame failed",error);}
+      }
     },
     dispose(){
       disposed=true;
@@ -252,6 +259,14 @@ export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
       proxy.dispose();
     },
   };
+}
+/** The locomotion library has no backward sprint: backward travel is capped
+ * at a jog, as the proxy's leg projection does (no reverse playback). */
+function limitBackward(input:LocomotionIntent):LocomotionIntent{
+  const magnitude=Math.hypot(input.forward,input.lateral);
+  if(input.forward>=0||magnitude<=.65)return input;
+  const k=.65/magnitude;
+  return {...input,forward:input.forward*k,lateral:input.lateral*k};
 }
 function isUnder(o:THREE.Object3D,ancestor:THREE.Object3D):boolean{
   for(let p:THREE.Object3D|null=o;p;p=p.parent)if(p===ancestor)return true;
