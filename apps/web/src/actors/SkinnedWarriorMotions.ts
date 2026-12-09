@@ -104,6 +104,8 @@ export const LAB_DEFAULT_TIMING:Readonly<Record<Motion,LabMotionTiming>>=Object.
   victory:{durationMs:1500,impactsMs:[]},
 });
 
+export const LAB_MOTIONS=Object.freeze(Object.keys(LAB_DEFAULT_TIMING) as Motion[]);
+
 /** One point of the time map: action time (ms) ↔ chain time (s). */
 export interface WarpAnchor {readonly ms:number;readonly s:number}
 /**

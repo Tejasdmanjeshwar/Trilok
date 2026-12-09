@@ -5,7 +5,7 @@ import type {
 import type {WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
 import type {WarriorRole} from "./warrior";
-import {chainAt,LAB_CLIPS,LAB_DEFAULT_TIMING,labMotionSource,labWarp,sampleWarp,
+import {chainAt,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_MOTIONS,labMotionSource,labWarp,sampleWarp,
   type LabMotionSource,type LabMotionTiming,type LabWeapon,type WarpAnchor} from "./SkinnedWarriorMotions";
 import type {StudioHumanModel} from "../studio/StudioHumanModel";
 import type {StudioPosePreview} from "../studio/StudioPosePreview";
@@ -97,7 +97,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** The skinned character is loaded and drawn (the proxy until then). */
   readonly skinnedReady:boolean;
   /** What the skinned character shows now, for the Lab review metrics. */
-  readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;weapon:LabWeapon;fault:string|null};
+  readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;weapon:LabWeapon;
+    clipsReady:boolean;fault:string|null};
 }
 
 export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
@@ -137,6 +138,17 @@ export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
     finally{pose.setGrip("none");pose.setPose("neutral");}
     if(prop)root.add(prop.object);
   };
+  /** Every clip this weapon's motions use, fetched up front so the first
+   * attack never waits on a download. */
+  let clipsReady=false;
+  const preload=():void=>{
+    clipsReady=false;
+    const ids=new Set(LAB_MOTIONS.flatMap(m=>labMotionSource(weapon,m).clips.map(c=>c.id)));
+    const forWeapon=weapon;
+    Promise.all([...ids].map(id=>loadClip(id).then(clip=>{loadedClips.set(id,clip);})))
+      .then(()=>{if(weapon===forWeapon)clipsReady=true;})
+      .catch(error=>console.warn("Lab clips unavailable",error));
+  };
   const startMotion=(name:Motion,timing:LabMotionTiming|undefined):void=>{
     motion=name;ownMs=0;
     source=labMotionSource(weapon,name);
@@ -172,8 +184,7 @@ export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
         const hidden=(m:THREE.Material)=>{const c=m.clone();c.visible=false;proxyMaterials.push(c);return c;};
         o.material=Array.isArray(o.material)?o.material.map(hidden):hidden(o.material);
       });
-      for(const c of source.clips)if(!loadedClips.has(c.id))
-        loadClip(c.id).then(clip=>{loadedClips.set(c.id,clip);}).catch(error=>console.warn(error));
+      preload();
       ready=true;
     }catch(error){
       // The proxy stays drawn: combat never depends on this download.
@@ -221,13 +232,13 @@ export function createSkinnedWarrior(role:WarriorRole):SkinnedWarrior{
     root,
     get locomotionSource(){return proxy.locomotionSource;},
     get skinnedReady(){return ready;},
-    get presentation(){return {motion,...shown,weapon,fault:presentationFault??null};},
+    get presentation(){return {motion,...shown,weapon,clipsReady,fault:presentationFault??null};},
     face:target=>proxy.face(target),
     socketWorld:target=>proxy.socketWorld(target),
     equip(id:WeaponId){
       proxy.equip(id);
       const next:LabWeapon=id==="bow"?"bow":"sword";
-      if(next!==weapon){weapon=next;buildProp();startMotion(motion,undefined);}
+      if(next!==weapon){weapon=next;buildProp();preload();startMotion(motion,undefined);}
     },
     setLocomotion:moving=>proxy.setLocomotion(moving),
     setLocomotionIntent(value){

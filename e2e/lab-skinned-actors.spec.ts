@@ -5,7 +5,8 @@ import {mkdirSync,writeFileSync} from "node:fs";
  * Studio's skinned character presents both combatants; combat runs on the
  * same proxies. Screenshots of idle, a sword attack and an enemy attack, with
  * what each actor shows, go to the Chromium evidence. */
-type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;weapon:string;fault:string|null};
+type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;weapon:string;
+  clipsReady:boolean;fault:string|null};
 type Lab={hero:View;enemy:View;phase:string};
 const output="test-results/studio-pose-forensics";
 async function lab(page:Page):Promise<Lab|null>{
@@ -31,11 +32,13 @@ test("C6.6 L1: skinned actors present the Gameplay Lab",async({page})=>{
   // A sword attack by the hero: approach, strike, recover.
   await page.keyboard.press("Digit2");
   await expect(page.locator("#weapon-deck .is-equipped")).toContainText("Sword");
+  await expect.poll(async()=>(await lab(page))?.hero.clipsReady,
+    {timeout:60_000,message:"Sword clips must load"}).toBe(true);
   await page.waitForTimeout(400);
   await shot(page,"hero-sword-idle",log);
   await page.locator("#attack").click();
   let at=0;
-  for(const ms of [300,900,1450,2000]){
+  for(const ms of [200,450,700,1000,1450]){
     await page.waitForTimeout(ms-at);at=ms;
     await shot(page,"hero-melee-"+ms,log);
   }
