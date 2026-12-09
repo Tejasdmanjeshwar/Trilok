@@ -81,3 +81,82 @@ Owner review of batch 3b: the grip works. Two follow-ups:
 - **Frame shown on load:** picking a clip or changing the loadout on a paused clip showed a frame without its grip solve, for every solver (melee, bow, throw, clearance). Cause: the clip poses its first frame as it is created, and the held props were built just after; a loadout change rebuilt the props without posing the frame again. Fix: rebuilding the held props poses the shown frame again (guarded so a pose in progress is not repeated). Chromium: a clip whose frame on load differs in its hold from the same frame after a seek fails.
 - **Gada:** a two-handed Indian gada is added next to the mace (kept): fluted brass head (22 cm, 8 ribs) with a band and crown finial, collar rings and flared neck, wooden shaft with a wrapped grip and a round knob, about 1.2 m overall. The grip sweep covers it on every pack clip (other fist within 0.5 mm when holding).
 
+## Batch 4 — Draw and sheathe: holders on the body (2026-12-08)
+
+Owner review (batch 1): drawing and sheathing clipped through the body and the weapon teleported between hand and body. PR #161 (batches 1–3c) was merged first; batch 4 is on its own branch.
+
+Changes:
+- **Swap markers and holders (catalog and bake):** the ten draw, sheathe, equip and disarm clips carry a `swap` marker where the hand is at the holder (measured from the retargeted hands: draw 1 and sheathe 1 end there, draw 2 and sheathe 2 start there; the axe equip and disarm clips swap mid-clip) and a holder bone (chest for the back, pelvis for the hip). The timeline marker reads "Hand ⇄ holder".
+- **Holder from the clip** (`StudioMeleeHolder.ts`): at the swap the weapon's pose in the hand, in the holder bone's frame, is where it rests, so it never jumps. A one-time fit (per clip, weapon, hand and body shape; about 0.5–1 s) turns it about its grip and moves it up to 8 cm so it and its holder rest against the body without entering it: flat on the back (handle in the back's plane, blade or bit flat), or hanging from the belt (blade tip down and back).
+- **Turn in the hand:** for 0.3 s on the hand side of the swap the weapon turns about the grip into (or out of) its holder pose; it reaches the holder pose exactly at the swap. The other hand does not grab during the turn, and the fingers follow the clip while it rests.
+- **Holders:** a leather scabbard with a brass throat and chape for the sword and greatsword; a leather strap loop for the hafted weapons. Shown in draw and sheathe clips.
+- **Checks:**
+  - Vitest: every holder clip with every weapon at 60 Hz. The clip's own weapon rests within 6 mm of the skin (others within 2 cm); the turn adds at most 1.5 cm of depth beyond what the clip's hand motion already has (4 cm for other weapons); and no step exceeds the weapon's own motion by more than 8 cm per 1/60 s. Measured on the clip's own weapons: rest at most 3 mm inside.
+  - Chromium: the holder fit fails above 1 cm; the main-socket check is skipped while the weapon rests or turns.
+- Known:
+  - In the axe over-shoulder clips the clip's hand moves the axe 2–3 cm into the upper back while placing it; that motion is not changed.
+  - Other weapons in clips made for a different one (for example a gada in the sword belt draw) can sit oddly.
+  - The scabbard shows only in draw and sheathe clips.
+
+## Batch 4b — No clipping in draw and sheathe; melee shield as Sword and shield (2026-12-08)
+
+Owner review of batch 4: the sword went through the hip in the sword and shield draw and sheathe, and the shield in Melee weapon + shield sat differently from Sword and shield. No clipping is acceptable.
+
+Causes:
+- The inside test only looked about 8–12 cm around each point: a blade point deep in the hip or buttock is farther than that from any skin and read as outside, so the holder fit and the tests both passed while the blade went through the hip.
+- In the hand the weapon followed the clip exactly; the clips were made for other weapons, so ours passed into the body (for example 2–3 cm with the axe over the shoulder).
+- The melee shield was fitted in whatever clip frame was showing, and the shield hand's wrist and fingers were not kept as Sword and shield keeps them.
+- A preferred belt hang turned the rested sword up to 58° from where the hand leaves it, and that turn in the hand passed through the body.
+
+Changes:
+- **Inside test:** the nearest skin is searched outward until certain; far from any skin a point is inside when its cell is enclosed by the body's cross-section at that height (each horizontal layer flood filled from outside, arms left out so an arm against the torso doesn't close a pocket). Skinning for the test is done in one typed-array pass (exact to three's own, about 20x faster).
+- **Margin:** the weapon and holder keep 5 mm off the skin in every fitted frame.
+- **Holder fit:** scored at least every 0.08 s while the weapon rests, and on the empty holder across the rest of the clip; no belt-hang preference (it rests where the hand leaves it, turned and moved only as needed to clear and lie flat on the back).
+- **Clearance in the hand:** a turn about the grip, keyed every 1/30 s from the swap outward (starting at the holder's turn so the weapon meets its holder pose exactly), easing back toward none where it stays clear; keys are added where the interpolated turn would enter the body, and fast changes are smoothed where the body allows. Fitted once per clip, weapon, hand and body shape (about 0.5–5 s the first time).
+- **Shield:** the melee shield is fitted in the Sword and shield guard pose, and the shield hand's wrist, palm and fingers are kept as that pose holds them in every clip.
+- **Checks:** every draw and sheathe clip with every weapon: the clip's own weapon at 60 Hz, others at 15 Hz. Each clip's own weapon and its holder never enter the body (under 1 mm on the skin) and never jump; other weapons are listed where they still do (hand axe in the sword belt draw 9 mm and sheathe 7 mm). Chromium images at five points of each clip, and Sword and shield next to the melee shield.
+
+
+## Batch 4c — One weapon system; fist on the handle; shields and weapons off the body (2026-12-09)
+
+Owner review of batch 4b:
+1. The shield clipped through the forearm and thigh (Idle (alt), Melee weapon and shield: sword and heater shield).
+2. In draw and sheathe the hand missed the handle (Greatsword · draw 1 at its end, 0.47 s).
+3. Sword and shield (the "Weapon and grip" choice) and Melee weapon and shield with a sword and shield played the same clip differently, and Sword and shield still put the sword through the chest in its draw. Every version has to be checked, not one.
+
+Causes:
+- **(3)** The Studio had two systems for the same weapons. The C5 choices (One-handed sword, Two-handed greatsword, Sword and shield) kept the C5 path in clips: the sword fixed in the hand and the C5 clearance push, with no holders, hand-over or grip solver. Batches 2–4b only changed the melee loadout, and the checks only covered the loadout.
+- **(1)** Idle (alt) is a base motion, not a full-body clip. There the melee shield arm followed the idle (hanging, so the shield went into the thigh), and the shield hand was not held in the guard angle the shield was fitted to, so the forearm went through the board. Inside the clearance test, the source rig's forearm helper bones (`C2_SKIN_PROXIMAL_FOREARM_*`) were not counted as forearm.
+- **(2)** The holder fit turns and shifts the resting weapon (up to 8 cm) to clear the body, but the hand followed the clip and never reached the moved handle. In the hand, the holder shift and the clearance turn moved the weapon about the grip, off the fist. The Chromium grip check was skipped in exactly those frames.
+
+Changes:
+- **One system per kind of motion** (`StudioHeldResolution.ts`): what you pick is resolved for what plays. In full-body clips One-handed sword, Two-handed greatsword and Sword and shield become the melee loadout (sword, greatsword, sword with heater shield, or round shield for the round type). Outside full-body clips (poses and base motions with upper-body layers), a sword, greatsword or sword-and-shield loadout uses the C5 grip and guard. Staff, bow and throwing weapons stay C5; the axes, mace, war hammer and gada stay melee. Changing either control re-enters the shown clip at the same time.
+- **Fist on the handle** (`StudioMeleePropPreview.follow`): the weapon goes where the clip's fist, the holder shift and the clearance turn put it, and a two-bone arm solve (elbow plane kept, pronation into the forearm) moves the main fist there. In draw and sheathe, the hand closes onto the resting handle over the 0.3 s before a take's swap (and lets go over 0.3 s after a put's), so at the swap the fist holds it. The weapon is never off the fist.
+- **Shield off the body:**
+  - Base motions and static poses: a melee shield arm takes the Sword and shield guard (whole arm), as Sword and shield does.
+  - Full-body clips: the shield hand keeps the guard angle, and a turn of the shield arm at the shoulder is fitted across the clip (keys every 1/30 s, checked between keys, three times where the arm turns) so the board, rim and straps stay 1.5 cm off the body. The turn is applied to the shoulder after the pose and its correctives are set, so only the arm and the shield move. The shield arm itself is left out of the skin (it carries the shield), and stuck searches restart from more seeds.
+- **Weapon off the body in every full-body clip** (draw and sheathe keep their holder track): a turn of the weapon wrist is fitted the same way, so the fist and weapon turn together and the arm stays as the clip moves it (at most 90°, 1.5 cm off the skin).
+- **Clearance skin:** the forearm helper bones count as forearm, per-body vertex classes and morphed positions are cached, and skin weights are read straight from their arrays (about 40 % faster per frame).
+- **No stall when choosing a clip:** the weapon and shield fits run as steps, about 8 ms per animation frame, while the clip plays; the turns apply once fitted (cached per clip, weapon, shield and body shape). Draw and sheathe holder fits stay as in batch 4b.
+- **Metrics and Chromium:** the Studio metrics report the weapon and shield fits and what the choice resolved to. The main-fist check now runs in every frame the hand holds the weapon (the hand-over included), and a weapon or shield fit that leaves more than 1 mm inside the body fails. `fullBodyEquipment` takes a list, so one clip is shown once per weapon choice: Sword and shield next to Melee weapon + heater in the draws, sheathe and idle; Two-handed greatsword next to the melee greatsword in draw 1; One-handed sword next to the melee sword in a UAL attack; and Idle (alt) with Sword and shield, the melee sword and heater, and a hand axe and heater.
+
+Checks (Vitest, `tests/studio-melee-held-4c.test.ts`, on the skinned body with the Studio's frame order):
+- Resolution: each C5 melee choice becomes its loadout in full-body clips and comes back unchanged outside them; choices with no counterpart stay as they are.
+- Draw and sheathe, each clip with its own weapon at 60 Hz and at the swap: the main fist is within 1 mm and 1° of the handle whenever it holds it, and the weapon stays out of the body. Greatsword · draw 1 at its end: the fist closes on the resting handle, and the weapon does not move at the swap.
+- Shields: every sword and shield clip with a heater (sword right) and a round shield (sword left), played at 30 Hz: under 1 mm inside the body.
+- Weapons: every clip of each pack with its own weapon (not the draws), at 30 Hz: under 2 mm inside, with the fist on the handle.
+
+Wider sweep (local, same harness, every full-body clip the Studio plays: 249 clips, 234 outside draw and sheathe; played at 30 Hz, failing above 1 mm inside):
+
+| Loadout | Clips | Still entering the body |
+|---|---|---|
+| Heater shield, sword right / left | 249 / 249 | none / none |
+| Round shield, sword right | 249 | Greatsword · death 2 (one frame at 0.47 s, 32 mm, a sub-millisecond spike where the fall changes direction) |
+| Round shield, sword left | 249 | UAL roll (44 mm at 0.03 s) |
+| Sword, greatsword, hand axe (right hand) | 234 each | none |
+| Battle axe (right hand) | 234 | Kevin idles 01→04 and 04 (arms folded: 19 and 45 mm) |
+| Sword (left hand) | 234 | UAL roll |
+
+Known:
+- The exceptions above: the floor roll, a death fall, and a two-handed axe in the folded-arms idles (the off hand lets go when the wrist turns, and the main arm then holds the haft where the fit did not expect it).
+- The fits apply a fraction of a second to a few seconds after a clip is first chosen (longer clips take longer); until then the clip plays without them.

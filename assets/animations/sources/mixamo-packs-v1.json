@@ -26,7 +26,12 @@
           "sourceFile": "draw a great sword 1.fbx",
           "sourceSha256": "e2cf1e0fd9357992ee2b7d1f9c08b30f14b32e7e2d81ca0a3103e671da2546f7",
           "sourceBytes": 408545,
-          "durationSeconds": 0.5
+          "durationSeconds": 0.5,
+          "holder": {
+            "bone": "chest",
+            "direction": "take",
+            "swapAt": 1.0
+          }
         },
         {
           "id": "greatsword-draw-2",
@@ -37,7 +42,12 @@
           "sourceFile": "draw a great sword 2.fbx",
           "sourceSha256": "73e63d69b9c68981d97f20e9a45c1d79716cb241ff742a9ef478a6cf30c12d56",
           "sourceBytes": 350225,
-          "durationSeconds": 0.8
+          "durationSeconds": 0.8,
+          "holder": {
+            "bone": "chest",
+            "direction": "take",
+            "swapAt": 0.0
+          }
         },
         {
           "id": "greatsword-180-turn-2",
@@ -596,7 +606,12 @@
           "sourceFile": "draw sword 1.fbx",
           "sourceSha256": "a340c6838405375ac2bdd32e3562843f705ae21543b6fadde47ecf237434b526",
           "sourceBytes": 429601,
-          "durationSeconds": 0.5
+          "durationSeconds": 0.5,
+          "holder": {
+            "bone": "pelvis",
+            "direction": "take",
+            "swapAt": 1.0
+          }
         },
         {
           "id": "sword-shield-draw-2",
@@ -607,7 +622,12 @@
           "sourceFile": "draw sword 2.fbx",
           "sourceSha256": "c003c8bd52fb7449dc5dcf9744f3c278cf30199437d88731053a0ac151f7c408",
           "sourceBytes": 338625,
-          "durationSeconds": 0.7667
+          "durationSeconds": 0.7667,
+          "holder": {
+            "bone": "pelvis",
+            "direction": "take",
+            "swapAt": 0.0
+          }
         },
         {
           "id": "sword-shield-sheathe-1",
@@ -618,7 +638,12 @@
           "sourceFile": "sheath sword 1.fbx",
           "sourceSha256": "5e5d4b4acecc691eb12219f2e7e7e8083892ec2f5d2dc618b19f420abba7f8a1",
           "sourceBytes": 378977,
-          "durationSeconds": 1.2667
+          "durationSeconds": 1.2667,
+          "holder": {
+            "bone": "pelvis",
+            "direction": "put",
+            "swapAt": 0.79
+          }
         },
         {
           "id": "sword-shield-sheathe-2",
@@ -629,7 +654,12 @@
           "sourceFile": "sheath sword 2.fbx",
           "sourceSha256": "e876acf6446fd841518b593b4b476b3c5ffa036c31bcdc598d7e30d0b96d8109",
           "sourceBytes": 348273,
-          "durationSeconds": 0.8333
+          "durationSeconds": 0.8333,
+          "holder": {
+            "bone": "pelvis",
+            "direction": "put",
+            "swapAt": 0.0
+          }
         },
         {
           "id": "sword-shield-180-turn-2",
@@ -1210,7 +1240,12 @@
           "sourceFile": "standing disarm over shoulder.fbx",
           "sourceSha256": "2aa5ab7681c33c0bf9ced50a4dd2a4e7f781b52ea21ddf8459924520f40a7464",
           "sourceBytes": 437057,
-          "durationSeconds": 1.6667
+          "durationSeconds": 1.6667,
+          "holder": {
+            "bone": "chest",
+            "direction": "put",
+            "swapAt": 0.54
+          }
         },
         {
           "id": "axe-disarm-underarm",
@@ -1221,7 +1256,12 @@
           "sourceFile": "standing disarm underarm.fbx",
           "sourceSha256": "b171991dcbfafac381523cb1cc4a4b81747df94c9760a6dc4244bc30e76fcbc1",
           "sourceBytes": 427473,
-          "durationSeconds": 1.7
+          "durationSeconds": 1.7,
+          "holder": {
+            "bone": "pelvis",
+            "direction": "put",
+            "swapAt": 0.374
+          }
         },
         {
           "id": "axe-idle-looking-1",
@@ -1540,7 +1580,12 @@
           "sourceFile": "unarmed equip over shoulder.fbx",
           "sourceSha256": "5466a53537921929a7b93c4076956d4142b5c256abf8eaa4621f39804c8911d5",
           "sourceBytes": 438961,
-          "durationSeconds": 1.6667
+          "durationSeconds": 1.6667,
+          "holder": {
+            "bone": "chest",
+            "direction": "take",
+            "swapAt": 0.539
+          }
         },
         {
           "id": "axe-equip-underarm",
@@ -1551,7 +1596,12 @@
           "sourceFile": "unarmed equip underarm.fbx",
           "sourceSha256": "3f41116c7b5c9d16b08651b3db697c9a1b97532812792da1567753e38f5baa51",
           "sourceBytes": 395537,
-          "durationSeconds": 1.2333
+          "durationSeconds": 1.2333,
+          "holder": {
+            "bone": "pelvis",
+            "direction": "take",
+            "swapAt": 0.545
+          }
         },
         {
           "id": "axe-unarmed-idle-looking-1",

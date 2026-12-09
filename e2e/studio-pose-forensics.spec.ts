@@ -50,6 +50,14 @@ const fullGroups=process.env.POSE_FORENSICS_THROWING_ONLY==="1"?{
 type Morph="default"|"short"|"tall"|"muscular";
 /** "side-wide": the side view pulled back to the camera limit, for thrown
  * weapons on their way to a near target (use the throw-target query). */
+/** Melee metrics from the Studio (grip solver, draw and sheathe holder). */
+type Fit={depthBeforeMeters:number;depthAfterMeters:number}|null;
+type MeleeMetrics={twoHandShare:number;residual:{main:{meters:number;degrees:number};
+  off:{meters:number;degrees:number}};holder:null|{body:boolean;correction:number;grab?:number;
+  depthBeforeMeters:number|null;depthAfterMeters:number|null};
+  /** Fitted clearance in the hand (outside draw and sheathe) and of the
+   * shield arm (batch 4c), on the fit's key frames. */
+  clearance?:{weapon:Fit;shield:Fit;fitting?:boolean}};
 type Angle="front"|"side"|"three-quarter"|"rear"|"left-shoulder"|"right-shoulder"|"side-wide"|
   "three-quarter-close"|"right-hand"|"left-hand";
 /** Focus close-ups use the Studio's own body-area focus (View → Body area);
@@ -68,8 +76,9 @@ type Targets={clips:string[];morphologies:Morph[];screenshotFractions:number[];
    * do not apply; images are taken from the timeline at each fraction. */
   fullBodyClips?:string[];
   /** Weapon for the full-body clips: one "Weapon and grip" value (e.g.
-   * "right") for all, or a map from clip to value ("default" for the rest). */
-  fullBodyEquipment?:string|Record<string,string>;
+   * "right") for all, or a map from clip to value ("default" for the rest).
+   * A list runs the clip once per value (same clip, each weapon choice). */
+  fullBodyEquipment?:string|Record<string,string|string[]>;
   /** Optional archery positions (Prop · held item): each {state, draw?} is
    * picked in the Pose tab with the bow in the left hand and rendered at
    * every angle; "draw" (0-100) sets Draw amount for Partial draw. */
@@ -443,9 +452,10 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
         browserErrors.push(message.text());
     });
     await studio(page,morph,variant.query);
-    const equipmentFor=(clip:string):string|undefined=>{
+    const equipmentFor=(clip:string):(string|undefined)[]=>{
       const e=targets?.fullBodyEquipment;
-      return typeof e==="string"?e:e?(e[clip]??e.default):undefined;
+      const v=typeof e==="string"?e:e?(e[clip]??e.default):undefined;
+      return Array.isArray(v)?v:[v];
     };
     const selector=page.locator("#studio-animation-select");
     const available=await selector.locator("option").evaluateAll(options=>
@@ -456,28 +466,27 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
     const allFailures:string[]=[];
     /** Blade clearance on the shown (seeked) frame; null without a sword. */
     const clearanceNow=()=>page.evaluate(()=>new Promise<{before:number;after:number;bow:unknown;throwFlight:unknown;
-      melee:{twoHandShare:number;residual:{main:{meters:number;degrees:number};
-        off:{meters:number;degrees:number}}}|null}|null>(resolve=>{
+      melee:MeleeMetrics|null}|null>(resolve=>{
       window.addEventListener("trilok:studio:metrics",event=>{
         const detail=(event as CustomEvent<{weaponClearance:null|
           {lastPenetrationBeforeMeters:number;lastPenetrationAfterMeters:number};liveBow:unknown;
           throwFlight:unknown}>).detail;
         const stats=detail.weaponClearance;
-        const melee=(detail as {melee?:{twoHandShare:number;residual:{main:{meters:number;degrees:number};
-          off:{meters:number;degrees:number}}}|null}).melee??null;
+        const melee=(detail as {melee?:MeleeMetrics|null}).melee??null;
         resolve(stats||detail.liveBow||detail.throwFlight||melee?{before:stats?.lastPenetrationBeforeMeters??0,melee,
           after:stats?.lastPenetrationAfterMeters??0,bow:detail.liveBow??null,
           throwFlight:detail.throwFlight??null}:null);
       },{once:true});
       window.dispatchEvent(new CustomEvent("trilok:studio:request-metrics"));
     }));
-    for(const clip of fullBodyClips){
+    for(const clip of fullBodyClips)for(const equipment of equipmentFor(clip)){
+      // Several weapon choices for one clip: images and metrics per choice.
+      const choice=equipmentFor(clip).length>1&&equipment?"--"+equipment.replace(/[^a-z0-9-]+/gi,"-"):"";
       const issues:string[]=[];
       const clearance:{fraction:number;beforeMeters:number;afterMeters:number;bow:unknown;throwFlight:unknown;
         melee:unknown}[]=[];
       let durationSeconds=0;
       try{
-        const equipment=equipmentFor(clip);
         if(equipment)await chooseEquipment(page,equipment);
         await selector.selectOption(clip);
         // Pack clips are fetched on demand; wait until this one is showing.
@@ -486,6 +495,13 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
         if(await play.innerText()==="Pause")await play.click();
         durationSeconds=Number(await time.getAttribute("max"));
         if(!(durationSeconds>0))issues.push("clip has no duration");
+        // Weapon and shield fits run over animation frames after the clip is
+        // chosen (batch 4c): wait for them before measuring.
+        for(let wait=0;wait<180;wait++){
+          const now=await clearanceNow();
+          if(!now?.melee?.clearance?.fitting)break;
+          await page.waitForTimeout(500);
+        }
         // The frame shown on load, before any seek, is solved like any other
         // (props are built after the clip samples its first frame).
         const onLoad=await clearanceNow();
@@ -511,25 +527,41 @@ for(const morph of fullBodyClips.length?morphologies:[])for(const variant of var
           // Grip solver: the handle runs through the main fist's socket,
           // and through the other fist's whenever it holds the handle.
           const grip=blade?.melee?.residual;
+          // Draw and sheathe: resting in its holder, turning into it or
+          // turning about the grip to clear the body, the weapon is not on
+          // the main socket; the holder fit must clear.
+          const holder=blade?.melee?.holder;
+          const inHolder=!!holder;
+          if(holder&&(holder.depthAfterMeters??0)>.01)
+            issues.push("holder rests "+((holder.depthAfterMeters??0)*1000).toFixed(0)+" mm inside the body");
+          // Batch 4c: the main arm follows the weapon (holder shift and
+          // clearance turn), so the fist is on the handle in every frame the
+          // hand holds it, the hand-over at the holder included (grab 1).
+          void inHolder;
           if(grip&&(grip.main.meters>.001||grip.main.degrees>1))
             issues.push("main fist "+(grip.main.meters*1000).toFixed(1)+" mm / "+
-              grip.main.degrees.toFixed(1)+"° off the handle at "+fraction);
+              grip.main.degrees.toFixed(1)+"° off the handle at "+fraction+
+              (holder?" ("+(holder.body?"on the body, grab "+(holder.grab??0).toFixed(2):"in the hand")+")":""));
+          const fits=blade?.melee?.clearance;
+          for(const [part,fit] of [["weapon",fits?.weapon],["shield",fits?.shield]] as const)
+            if(fit&&fit.depthAfterMeters>.001)
+              issues.push(part+" clearance fit leaves "+(fit.depthAfterMeters*1000).toFixed(1)+" mm inside the body");
           if(grip&&blade!.melee!.twoHandShare>.99&&(grip.off.meters>.003||grip.off.degrees>2))
             issues.push("other fist "+(grip.off.meters*1000).toFixed(1)+" mm / "+
               grip.off.degrees.toFixed(1)+"° off the handle at "+fraction);
           for(const angle of angles){
             await view(page,angle);
-            await screenshot(page,join(output,tag+"--"+clip+"--"+fraction+"--"+angle+".jpg"),issues);
+            await screenshot(page,join(output,tag+"--"+clip+choice+"--"+fraction+"--"+angle+".jpg"),issues);
           }
         }
       }catch(error){
         issues.push("clip failed: "+String(error));
       }finally{
-        persist(tag+"--"+clip+"--metrics",{testedSha:testedSha,morphology:morph,
-          group:"full-body",clip,equipment:equipmentFor(clip)??"none",
+        persist(tag+"--"+clip+choice+"--metrics",{testedSha:testedSha,morphology:morph,
+          group:"full-body",clip,equipment:equipment??"none",
           query:variant.query,durationSeconds,samples:[],clearance,issues,browserErrors,consoleErrors});
       }
-      allFailures.push(...issues.map(issue=>clip+": "+issue));
+      allFailures.push(...issues.map(issue=>clip+choice+": "+issue));
     }
     for(const run of targets?.playbackClips??[]){
       const issues:string[]=[];

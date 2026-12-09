@@ -68,6 +68,9 @@ C6 as a whole), never per commit, batch or sub-phase. Mid-phase, edit
   if the handle is more than 1 mm or 1° off the main hand's socket, or 3 mm
   or 2° off the other hand's socket while it holds the handle, or if the
   frame shown on load holds differently from the same frame after a seek.
+  In draw and sheathe clips the main-socket check is skipped while the weapon
+  rests in its holder or turns into it, and a holder fit more than 1 cm
+  inside the body fails.
   `clips` may then be empty.
 - Optional `playbackClips` (list of `{clip, equipment?, seconds}`) play each
   clip in real time with loop off and read the Studio metrics every animation

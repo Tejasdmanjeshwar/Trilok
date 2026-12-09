@@ -110,7 +110,8 @@ const archeryActionManifest=Object.values(import.meta.glob<{default:ArcheryActio
 type MixamoPackManifest={pack:string;label:string;
   grip?:{handleLeftToRightInWrist:{right:[number,number,number];left:[number,number,number]};
     rightHandUpperShare:number};
-  entries:{id:string;playback:"loop"|"once";events:{kind:string;at:number}[]}[]};
+  entries:{id:string;playback:"loop"|"once";events:{kind:string;at:number}[];
+    holder?:{bone:"chest"|"pelvis";direction:"take"|"put"}}[]};
 const mixamoPackManifests=Object.values(import.meta.glob<{default:MixamoPackManifest}>(
   "../../../../assets/animations/library/mixamo-packs/*/manifest.json",{eager:true})).map(m=>m.default);
 const mixamoPackLoaders=import.meta.glob<{default:AnimationClipV1}>(
@@ -125,6 +126,22 @@ export function studioClipSourceGrip(id:string|null|undefined):
     readonly left:readonly [number,number,number]};readonly rightHandUpperShare:number}|undefined{
   if(!id||!mixamoSourceGrip)return undefined;
   return mixamoPackClipPack.has(assetIdFor(id))?mixamoSourceGrip:undefined;
+}
+/** Draw and sheathe clips (C6.6 batch 4): the bone that carries the weapon's
+ * holder, whether the clip takes the weapon from it or puts it there, and
+ * the swap marker (0..1) where it changes between body and hand. */
+export function studioClipHolder(id:string|null|undefined):
+  {readonly bone:"chest"|"pelvis";readonly direction:"take"|"put";readonly swapAt:number}|undefined{
+  if(!id)return undefined;
+  const asset=assetIdFor(id);
+  for(const m of mixamoPackManifests){
+    const e=m.entries.find(x=>x.id===asset);
+    if(!e?.holder)continue;
+    const swap=e.events.find(x=>x.kind==="swap");
+    if(!swap)throw new Error("Holder clip without a swap marker: "+asset);
+    return {bone:e.holder.bone,direction:e.holder.direction,swapAt:swap.at};
+  }
+  return undefined;
 }
 const mixamoPackClipPack=new Map(mixamoPackManifests.flatMap(m=>m.entries.map(e=>[e.id,m.pack] as const)));
 /** The arrow in the draw hand from the grab to the nock: its direction in
@@ -153,7 +170,8 @@ function fullBodyClip(clip:AnimationClipV1):AnimationClipV1 {
  * Studio timeline and effects only; they never decide hits or blocks. */
 export type StudioClipEventKind="windup"|"strike"|"release"|"recover"|
   "guard-on"|"guard-off"|"takeoff"|"land"|"impact"|
-  /** A carried prop changes holder (bow between hand and back). */
+  /** A carried prop changes holder: a bow between hand and back, a melee
+   * weapon between hand and its scabbard or strap (draw and sheathe). */
   "swap"|
   /** The draw hand takes an arrow from the quiver; the arrow reaches the string. */
   "grab"|"nock";

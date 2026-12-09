@@ -253,6 +253,27 @@ export class StudioMeleePropPreview {
   offHandGapMeters=0;
   /** After the solve: each hand's socket off the handle (m, degrees). */
   residual={main:{meters:0,degrees:0},off:{meters:0,degrees:0}};
+  /** Draw and sheathe clips (StudioMeleeHolder): where the weapon rests on
+   * the body (holder bone and the weapon's frame in it) and its scabbard or
+   * strap mesh, placed there every update. */
+  rest:{readonly bone:THREE.Object3D;readonly local:THREE.Matrix4;readonly mesh:THREE.Object3D;
+    /** Holder pose relative to the hand's pose at the swap (prop frame). */
+    readonly correction:THREE.Matrix4}|undefined;
+  /** This frame: resting on the body, or in the hand with this share of the
+   * holder correction (StudioMeleeHolder.holderPhase). */
+  phase:{readonly body:boolean;readonly correction:number;
+    /** Clearance turn about the grip while in the hand (any clip). */
+    readonly turn?:THREE.Quaternion;
+    /** On the body: how far the hand is on the resting handle (0..1). */
+    readonly grab?:number}={body:false,correction:0};
+  /** This frame the main arm was moved so its fist holds the weapon where
+   * the holder shift and clearance turn put it (follow()). */
+  private followed=false;
+  /** Where the weapon was to be this frame when the arm followed it. */
+  private followTarget:THREE.Matrix4|undefined;
+  /** The weapon frame in the clip's own fist this frame, before the holder
+   * shift and clearance turn (set by follow() in the hand). */
+  clipFrame:THREE.Matrix4|undefined;
   constructor(private readonly model:StudioHumanModel,id:MeleePropId,readonly hand:Hand,
     frames:ReadonlyMap<string,JointFrame>,options:{readonly twoHands?:boolean}={}){
     this.spec=MELEE_PROPS[id];
@@ -311,7 +332,11 @@ export class StudioMeleePropPreview {
   solve(samples:readonly SampledJointV1[]):readonly SampledJointV1[]|undefined{
     this.twoHandShare=0;this.offHandGapMeters=0;
     const off=this.other;
-    if(!off)return undefined;
+    // The other hand takes hold of a weapon in the main fist, not while it
+    // turns into or out of its holder (one hand sheathes and draws). A
+    // clearance turn is held by the main fist (follow()), so it may.
+    if(!off||this.phase.body||this.phase.correction>0||
+      (!this.followed&&this.phase.turn&&this.phase.turn.w<.9999))return undefined;
     const place=this.placement();
     if(!place.slot)return undefined;
     const sock=socketWorld(off.socket);
@@ -342,14 +367,82 @@ export class StudioMeleePropPreview {
     const arm=this.armSolve(off,wristTarget,handWorld,true);
     if(!arm)return undefined;
     this.writeArm(off,arm,w,updates);
+    // The other hand's fingers close on the handle as it takes hold.
+    const fingers=new Map(off.socket.fingers.map(f=>[f.jointId,f.rotation!] as const));
+    const out=this.toSamples(samples,updates,fingers,w);
+    this.twoHandShare=w;
+    return out;
+  }
+  /** No main-arm solve this frame (fits pose the clip's own hand). */
+  unfollow():void{this.followed=false;this.followTarget=undefined;}
+  /** The main fist's socket in the prop's frame (below the origin by a
+   * fist when the other fist holds the top grip). */
+  private mainInProp():THREE.Matrix4{
+    if(!this.other||!this.otherAbove())return new THREE.Matrix4();
+    return new THREE.Matrix4().makeTranslation(0,-this.fistSpacing(),0);
+  }
+  /** The weapon frame the main fist holds now (socket world, prop frame). */
+  private heldFrame():THREE.Matrix4{
+    const s=socketWorld(this.main.socket);
+    return new THREE.Matrix4().compose(s.origin,s.rotation,new THREE.Vector3(1,1,1))
+      .multiply(this.mainInProp().invert());
+  }
+  /**
+   * Main hand on the weapon (batch 4c): the weapon goes where the clip's fist
+   * puts it plus the holder shift and the clearance turn (in the hand), or
+   * rests on the body; the main arm is solved (two-bone, elbow plane kept,
+   * pronation into the forearm) so the fist holds the handle there instead
+   * of the weapon leaving the fist. On the body the hand closes onto the
+   * resting handle by `phase.grab`. Takes the samples just applied (FK
+   * posed); returns them changed, or undefined when nothing moves.
+   */
+  follow(samples:readonly SampledJointV1[]):readonly SampledJointV1[]|undefined{
+    this.followed=false;this.followTarget=undefined;this.clipFrame=undefined;
+    const rest=this.rest;
+    let target:THREE.Matrix4,weight=1,fingers=0;
+    if(this.phase.body){
+      weight=fingers=this.phase.grab??0;
+      if(!rest||weight<=1e-4)return undefined;
+      target=rest.bone.matrixWorld.clone().multiply(rest.local);
+    }else{
+      const k=rest?this.phase.correction:0,q=this.phase.turn;
+      const turned=q!==undefined&&Math.abs(q.w)<.99999;
+      if(k<=0&&!turned)return undefined;
+      target=this.heldFrame();
+      this.clipFrame=target.clone();
+      if(k>0&&rest){
+        const t=new THREE.Vector3().setFromMatrixPosition(rest.correction).multiplyScalar(k);
+        target.multiply(new THREE.Matrix4().makeTranslation(t));
+      }
+      if(turned)target.multiply(new THREE.Matrix4().makeRotationFromQuaternion(q));
+    }
+    // Wrist where the socket lands on the target, the palm kept as posed.
+    const arm=this.main;
+    arm.wrist.updateWorldMatrix(true,true);
+    const socketNow=arm.socket.palm.matrixWorld.clone().multiply(arm.socket.local);
+    const wristToSocket=arm.wrist.matrixWorld.clone().invert().multiply(socketNow);
+    const wristWanted=target.clone().multiply(this.mainInProp()).multiply(wristToSocket.invert());
+    const at=new THREE.Vector3(),q=new THREE.Quaternion(),sc=new THREE.Vector3();
+    wristWanted.decompose(at,q,sc);
+    const solved=this.armSolve(arm,at,q,true);
+    if(!solved)return undefined;
+    const updates=new Map<string,THREE.Quaternion>();
+    this.writeArm(arm,solved,weight,updates);
+    const grip=fingers>0?new Map(arm.socket.fingers.map(f=>[f.jointId,f.rotation!] as const)):new Map();
+    this.followed=!this.phase.body;
+    this.followTarget=target;
+    return this.toSamples(samples,updates,grip,fingers);
+  }
+  /** Samples with arm updates (world-derived local rotations) and fingers
+   * eased toward a grip by `w`. */
+  private toSamples(samples:readonly SampledJointV1[],updates:ReadonlyMap<string,THREE.Quaternion>,
+    fingers:ReadonlyMap<string,readonly [number,number,number,number]>,w:number):SampledJointV1[]{
     const toDelta=(jointId:string,q:THREE.Quaternion)=>{
       const frame=this.frames.get(jointId);
       if(!frame)return undefined;
       const d=frame.rest.clone().invert().multiply(q).normalize();
       return [d.x,d.y,d.z,d.w] as const;
     };
-    // The other hand's fingers close on the handle as it takes hold.
-    const fingers=new Map(off.socket.fingers.map(f=>[f.jointId,f.rotation!] as const));
     const out:SampledJointV1[]=[];
     const done=new Set<string>();
     for(const sample of samples){
@@ -370,7 +463,6 @@ export class StudioMeleePropPreview {
       const q=new THREE.Quaternion().slerp(new THREE.Quaternion(...grip),w);
       out.push({jointId,rotation:[q.x,q.y,q.z,q.w]});
     }
-    this.twoHandShare=w;
     return out;
   }
   /** How far a wrist target lies outside an arm's reach (world vector from
@@ -449,9 +541,56 @@ export class StudioMeleePropPreview {
     this.residual={main:measure(this.main.socket,place.origin),
       off:this.other&&place.slot&&this.twoHandShare>.99?measure(this.other.socket,place.slot):{meters:0,degrees:0}};
     this.object.matrix.compose(place.origin,place.rotation,new THREE.Vector3(1,1,1));
+    let resting:THREE.Matrix4|undefined;
+    if(this.rest){
+      resting=this.rest.bone.matrixWorld.clone().multiply(this.rest.local);
+      this.rest.mesh.matrix.copy(resting);
+      this.rest.mesh.matrixWorldNeedsUpdate=true;
+    }
+    if(this.phase.body&&resting){
+      this.object.matrix.copy(resting);
+      // The fist on the resting handle (fully at the swap side's end).
+      this.residual={main:(this.phase.grab??0)>=.999?this.fistOff(resting):{meters:0,degrees:0},
+        off:{meters:0,degrees:0}};
+    }else if(this.followed&&this.followTarget){
+      // The main arm was solved to hold it where it should be: it rides the
+      // fist; the residual is how far the fist is from that pose.
+      this.residual={main:this.fistOff(this.followTarget),off:this.residual.off};
+    }else if(!this.phase.body){
+      // Not followed (no solve this frame): the turn and shift about the
+      // grip are applied to the weapon itself.
+      let meters=0,degrees=0;
+      if(this.rest&&this.phase.correction>0){
+        const t=new THREE.Vector3().setFromMatrixPosition(this.rest.correction).multiplyScalar(this.phase.correction);
+        this.object.matrix.multiply(new THREE.Matrix4().makeTranslation(t));
+        meters=t.length();
+      }
+      if(this.phase.turn&&Math.abs(this.phase.turn.w)<.99999){
+        this.object.matrix.multiply(new THREE.Matrix4().makeRotationFromQuaternion(this.phase.turn));
+        degrees=THREE.MathUtils.radToDeg(2*Math.acos(Math.min(1,Math.abs(this.phase.turn.w))));
+      }
+      if(meters>0||degrees>0)this.residual={main:{meters,degrees},off:{meters:0,degrees:0}};
+    }
     this.object.matrixWorldNeedsUpdate=true;
   }
+  /** Main socket off a weapon frame: distance from its handle axis (m) and
+   * the angle between the socket and weapon frames (degrees). */
+  private fistOff(frame:THREE.Matrix4):{meters:number;degrees:number}{
+    const want=frame.clone().multiply(this.mainInProp());
+    const o=new THREE.Vector3(),r=new THREE.Quaternion(),sc=new THREE.Vector3();
+    want.decompose(o,r,sc);
+    const at=socketWorld(this.main.socket);
+    const axis=new THREE.Vector3(0,1,0).applyQuaternion(r);
+    const off=at.origin.clone().sub(o);off.addScaledVector(axis,-off.dot(axis));
+    return {meters:off.length(),degrees:THREE.MathUtils.radToDeg(at.rotation.angleTo(r))};
+  }
   dispose():void{
+    if(this.rest){
+      this.rest.mesh.removeFromParent();
+      this.rest.mesh.traverse(o=>{
+        if(o instanceof THREE.Mesh){o.geometry.dispose();(o.material as THREE.Material).dispose();}
+      });
+    }
     this.object.removeFromParent();
     this.object.traverse(o=>{
       if(o instanceof THREE.Mesh){

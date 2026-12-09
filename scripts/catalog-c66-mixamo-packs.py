@@ -71,6 +71,19 @@ def loops(name):
     if re.search(r'to standing|jump|attack|turn|stop', name): return False
     return bool(re.search(r'idle|walk|run|strafe|crouching', name))
 
+# Draw and sheathe clips (C6.6 batch 4): when the weapon changes holder (the
+# hand takes it from the body, or leaves it there), as a fraction of the clip,
+# and which body bone carries the holder. Measured from the retargeted hands:
+# the moment the hand rests at the holder (draw 1 ends there and draw 2
+# starts there; sheathe 1 ends there and sheathe 2 starts there).
+HOLDERS = {
+    "greatsword-draw-1": ("chest", "take", 1.0), "greatsword-draw-2": ("chest", "take", 0.0),
+    "sword-shield-draw-1": ("pelvis", "take", 1.0), "sword-shield-draw-2": ("pelvis", "take", 0.0),
+    "sword-shield-sheathe-1": ("pelvis", "put", 0.79), "sword-shield-sheathe-2": ("pelvis", "put", 0.0),
+    "axe-equip-over-shoulder": ("chest", "take", 0.539), "axe-disarm-over-shoulder": ("chest", "put", 0.54),
+    "axe-equip-underarm": ("pelvis", "take", 0.545), "axe-disarm-underarm": ("pelvis", "put", 0.374),
+}
+
 def main(paths):
     seen = {}; packs = []
     for path in paths:
@@ -110,6 +123,10 @@ def main(paths):
                           "behavior": "loop" if loops(r['base']) else "one_shot",
                           "sourceFile": r['file'], "sourceSha256": r['sha'], "sourceBytes": r['bytes'],
                           "durationSeconds": r['seconds']})
+        for c in clips:
+            if c['id'] in HOLDERS:
+                bone, direction, at = HOLDERS[c['id']]
+                c['holder'] = {"bone": bone, "direction": direction, "swapAt": at}
         ids = [c['id'] for c in clips]
         if len(set(ids)) != len(ids): raise SystemExit("Duplicate ids in " + slug)
         pack = {"id": slug, "label": label, "archive": zipname,

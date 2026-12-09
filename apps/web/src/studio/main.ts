@@ -736,6 +736,8 @@ swordSelect.addEventListener("change",()=>{
   meleePanel.hidden=swordSelect.value!=="melee";
   if(swordSelect.value==="melee"){
     applyMeleeLoadout();
+    // Same as a weapon choice: the viewport shows the held weapon's layer.
+    upperMode.value="equipment";
     swordFocus.disabled=true;
     shieldPose.hidden=true;shieldFocus.hidden=true;archeryPose.hidden=true;
     return;

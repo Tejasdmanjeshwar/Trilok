@@ -49,14 +49,15 @@ describe("C6.6 Mixamo packs",()=>{
     }
     expect(STUDIO_ANIMATIONS.at(-1)?.id).toBe("locomotion-preview");
   });
-  it("marks one-shot attacks and spells with ordered wind-up, strike or release and recover",()=>{
+  it("marks one-shot attacks and spells with ordered wind-up, strike or release and recover, and draws and sheathes with a swap",()=>{
     for(const {manifest} of manifests)for(const entry of manifest.entries){
       const events=studioClipEvents(entry.id);
       if(entry.playback==="once"&&(entry.category==="attack"||entry.category==="spell")){
         expect(events.map(e=>e.kind),entry.id).toEqual(
           ["windup",entry.category==="attack"?"strike":"release","recover"]);
         for(let i=1;i<events.length;i++)expect(events[i]!.at).toBeGreaterThanOrEqual(events[i-1]!.at);
-      }else expect(events,entry.id).toEqual([]);
+      }else if((entry as {holder?:unknown}).holder)expect(events.map(e=>e.kind),entry.id).toEqual(["swap"]);
+      else expect(events,entry.id).toEqual([]);
     }
   });
   it("loads a pack clip on demand as a locked full-body clip with its hip path",async()=>{
