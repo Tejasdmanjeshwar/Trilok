@@ -177,12 +177,33 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const proxyMaterials:THREE.Material[]=[];
   let studio:StudioModules|undefined;
 
+  /** Every weapon the fighter carries, fitted once on the fresh body (the
+   * Studio fits from the rest pose; a refit after combat frames failed in
+   * Chromium), then shown by the equipped weapon class. */
+  type Kit={bow?:Prop;melee?:StudioMeleePropPreview;shield?:StudioRoundShieldPreview;
+    shieldGrip:readonly SampledJointV1[];meleeLength:number;faults:string[]};
+  let kit:Kit={shieldGrip:[],meleeLength:0,faults:[]};
   const disposeProps=():void=>{
-    prop?.dispose();prop=undefined;meleeProp=undefined;
-    shield?.dispose();shield=undefined;shieldGrip=[];weaponLength=0;
+    kit.bow?.dispose();kit.melee?.dispose();kit.shield?.dispose();
+    kit={shieldGrip:[],meleeLength:0,faults:[]};
+    prop=undefined;meleeProp=undefined;shield=undefined;shieldGrip=[];weaponLength=0;heldId=null;weaponFault=null;
+  };
+  /** Shows the equipped class's weapons and hides the other's. */
+  const selectProps=():void=>{
+    const bow=domainWeapon==="bow";
+    prop=bow?kit.bow:kit.melee;
+    meleeProp=bow?undefined:kit.melee;
+    shield=bow?undefined:kit.shield;
+    shieldGrip=bow?[]:kit.shieldGrip;
+    weaponLength=bow?0:kit.meleeLength;
+    heldId=prop?(bow?"bow":look.loadout.melee?.prop??"sword"):null;
+    weaponFault=prop?null:kit.faults.join("; ")||"no weapon for "+domainWeapon;
+    if(kit.bow)kit.bow.object.visible=bow;
+    if(kit.melee)kit.melee.object.visible=!bow;
+    if(kit.shield)kit.shield.object.visible=!bow;
   };
   const buildProps=():void=>{
-    disposeProps();heldId=null;weaponFault=null;
+    disposeProps();
     if(!model||!pose||!studio)return;
     const {StudioBowPreview,StudioMeleePropPreview,StudioRoundShieldPreview}=studio;
     // The Studio's grip, bow and shield fits measure the body in its own
@@ -191,48 +212,52 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const character=model.human.spike.character.root;
     const parent=character.parent;
     parent?.remove(character);
-    // From the rest pose, as the Studio fits (a weapon swap mid-fight finds
-    // the body in its last clip frame).
     pose.applyAnimationSamples([]);
     pose.setGrip("none");pose.setPose("neutral");
     character.updateWorldMatrix(true,true);
-    try{
-      if(domainWeapon==="bow"){
+    const fault=(what:string,error:unknown)=>{
+      console.warn("Lab "+what+" not fitted",error);
+      kit.faults.push(what+": "+String((error as Error)?.message??error));
+    };
+    // The player carries both; an opponent what its look lists.
+    const melee=look.loadout.melee??(player?{prop:"sword" as const,shield:false}:undefined);
+    if(look.loadout.bow||player){
+      try{
         pose.setGrip("bow-left");pose.setPose("neutral");
         const result=pose.bowPoseResult;
-        if(result?.reachable){prop=new StudioBowPreview(model,result);heldId="bow";}
-        else weaponFault="bow pose unreachable";
-      }else{
-        const melee=look.loadout.melee??{prop:"sword" as const,shield:false};
-        if(melee.shield){
-          // The shield is fitted in the sword and shield guard, its fist
-          // closed on the grip; clips then carry it with the left hand.
-          pose.setGrip("sword-shield-right");pose.setPose("neutral");
-          const graph=model.human.spike.graph;
-          const kept=new Set(graph.joints.filter(j=>j.id.includes("arm[left,0]")&&
-            (j.role.startsWith("finger_")||j.role==="wrist_left"||j.role==="palm_left")).map(j=>j.id));
-          shieldGrip=pose.captureUpperBodyPose().filter(s=>kept.has(s.jointId)&&!s.jointId.includes("wrist"));
-          shield=new StudioRoundShieldPreview(model,"left");
-          root.add(shield.object);
-          pose.setGrip("none");pose.setPose("neutral");
-        }
-        const held=new StudioMeleePropPreview(model,melee.prop,"right",pose.animationFrames,
+        if(!result?.reachable)throw new Error("bow pose unreachable");
+        kit.bow=new StudioBowPreview(model,result);
+      }catch(error){fault("bow",error);}
+      finally{pose.setGrip("none");pose.setPose("neutral");}
+    }
+    if(melee?.shield){
+      try{
+        // Fitted in the sword and shield guard, its fist closed on the grip;
+        // clips then carry it with the left hand.
+        pose.setGrip("sword-shield-right");pose.setPose("neutral");
+        const graph=model.human.spike.graph;
+        const kept=new Set(graph.joints.filter(j=>j.id.includes("arm[left,0]")&&
+          (j.role.startsWith("finger_")||j.role==="palm_left")).map(j=>j.id));
+        kit.shieldGrip=pose.captureUpperBodyPose().filter(s=>kept.has(s.jointId));
+        kit.shield=new StudioRoundShieldPreview(model,"left");
+      }catch(error){fault("shield",error);}
+      finally{pose.setGrip("none");pose.setPose("neutral");}
+    }
+    if(melee){
+      try{
+        kit.melee=new StudioMeleePropPreview(model,melee.prop,"right",pose.animationFrames,
           {twoHands:!melee.shield});
-        prop=held;meleeProp=held;heldId=melee.prop;
-        const size=new THREE.Box3().setFromObject(held.object).getSize(new THREE.Vector3());
-        weaponLength=Math.max(size.x,size.y,size.z);
-      }
-    }catch(error){
-      console.warn("Lab weapon not fitted",error);
-      weaponFault=String((error as Error)?.message??error);
-      prop?.dispose();prop=undefined;meleeProp=undefined;heldId=null;
+        const size=new THREE.Box3().setFromObject(kit.melee.object).getSize(new THREE.Vector3());
+        kit.meleeLength=Math.max(size.x,size.y,size.z);
+      }catch(error){fault(melee.prop,error);}
     }
-    finally{
-      pose.setGrip("none");pose.setPose("neutral");
-      parent?.add(character);
-      character.updateWorldMatrix(true,true);
+    parent?.add(character);
+    character.updateWorldMatrix(true,true);
+    for(const p of [kit.bow,kit.melee,kit.shield])if(p){
+      p.object.traverse(x=>{x.userData.skinnedLab=true;});
+      root.add(p.object);
     }
-    if(prop)root.add(prop.object);
+    selectProps();
   };
   /** Every clip the current family may play, fetched up front so the first
    * attack never waits on a download. */
@@ -338,7 +363,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       root.add(character);
       root.updateWorldMatrix(true,true);
       buildProps();
-      for(const o of [prop?.object,shield?.object])o?.traverse(x=>{x.userData.skinnedLab=true;});
       const box=new THREE.Box3().setFromObject(built.human.mesh,true);
       heightMeters=box.max.y-box.min.y;
       look=next;
@@ -464,8 +488,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       proxy.equip(id);
       const next=id==="bow"?"bow":"melee";
       if(next!==domainWeapon){
-        domainWeapon=next;buildProps();
-        for(const o of [prop?.object,shield?.object])o?.traverse(x=>{x.userData.skinnedLab=true;});
+        domainWeapon=next;selectProps();
         preload();pickIdle();startMotion(motion,undefined);
       }
     },
