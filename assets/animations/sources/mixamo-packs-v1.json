@@ -1725,6 +1725,189 @@
           "durationSeconds": 1.3667
         }
       ]
+    },
+    {
+      "id": "dodge",
+      "label": "Dodge",
+      "archive": "Dodge_Pack.zip",
+      "archiveSha256": "3ee5507a800478c72287203da3851a31ec751b708a04b4c5a51d27c781dbb8c4",
+      "archiveBytes": 3987822,
+      "clips": [
+        {
+          "id": "dodge-duck",
+          "productId": "dodge.dodge.duck",
+          "label": "Dodge · duck",
+          "category": "dodge",
+          "behavior": "one_shot",
+          "sourceFile": "Dodging.fbx",
+          "sourceSha256": "2444abb7e2b6dce9ba3dfb07d67aa15df00bbbecd8fe833ed5c205c48dcdbafd",
+          "sourceBytes": 1916688,
+          "durationSeconds": 3.3333
+        },
+        {
+          "id": "dodge-back",
+          "productId": "dodge.dodge.back",
+          "label": "Dodge · back",
+          "category": "dodge",
+          "behavior": "one_shot",
+          "sourceFile": "Dodging_Back.fbx",
+          "sourceSha256": "7e6da879e124230177b58cbe63356a8cd1ddb733da229c9ac610ab5fdf0b8856",
+          "sourceBytes": 2009376,
+          "durationSeconds": 3.3333
+        },
+        {
+          "id": "dodge-right",
+          "productId": "dodge.dodge.right",
+          "label": "Dodge · right",
+          "category": "dodge",
+          "behavior": "one_shot",
+          "sourceFile": "Dodging_Right.fbx",
+          "sourceSha256": "a52fef52aa0ed09090a9e8204546e46caef832d849b5ffe500a89611c237179a",
+          "sourceBytes": 1853424,
+          "durationSeconds": 3.3333
+        }
+      ]
+    },
+    {
+      "id": "locomotion",
+      "label": "Locomotion",
+      "archive": "Locomotion_Pack_1.zip",
+      "archiveSha256": "2074458981689396bb86257fc4431144216e2cd89c85b59d06bc98cf5b99fb8b",
+      "archiveBytes": 2209228,
+      "clips": [
+        {
+          "id": "locomotion-idle",
+          "productId": "idle.locomotion.idle",
+          "label": "Locomotion · idle",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "idle.fbx",
+          "sourceSha256": "fcb62bb05a71164fe21db7a1cd4e3a89a6137a1ef5946746553eddddd1e530b2",
+          "sourceBytes": 710193,
+          "durationSeconds": 8.3333
+        },
+        {
+          "id": "locomotion-jump",
+          "productId": "move.locomotion.jump",
+          "label": "Locomotion · jump",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "jump.fbx",
+          "sourceSha256": "cb44c6f5927dc1b3fac0ea2bc6d6c8d77a1fb6e08e92e31613b9ea2e1cac8541",
+          "sourceBytes": 495665,
+          "durationSeconds": 2.1667
+        },
+        {
+          "id": "locomotion-left-strafe-walking",
+          "productId": "move.locomotion.left-strafe-walking",
+          "label": "Locomotion · left strafe walking",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "left strafe walking.fbx",
+          "sourceSha256": "90e9508348887165aa1f53ae9e9fe9131049783a6b952f17374e6f4755283580",
+          "sourceBytes": 376721,
+          "durationSeconds": 1.0333
+        },
+        {
+          "id": "locomotion-left-strafe",
+          "productId": "move.locomotion.left-strafe",
+          "label": "Locomotion · left strafe",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "left strafe.fbx",
+          "sourceSha256": "aa1df8973d2c43799b71953038e3c8ff1ef61af9ceddc98033a8f19a8ff7f0bc",
+          "sourceBytes": 344641,
+          "durationSeconds": 0.6667
+        },
+        {
+          "id": "locomotion-left-quarter-turn",
+          "productId": "turn.locomotion.left-quarter-turn",
+          "label": "Locomotion · left quarter turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "left turn 90.fbx",
+          "sourceSha256": "f93f2b44961bb51a24cc5e4716e8930ff60ad215f65735a79a727e9f1d7eb3f0",
+          "sourceBytes": 360081,
+          "durationSeconds": 0.9333
+        },
+        {
+          "id": "locomotion-left-turn",
+          "productId": "turn.locomotion.left-turn",
+          "label": "Locomotion · left turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "left turn.fbx",
+          "sourceSha256": "de99bafd723fbdac4a309657f0e38b7bc3c4bae62b77a53f976c24a8a963a59b",
+          "sourceBytes": 428769,
+          "durationSeconds": 1.6333
+        },
+        {
+          "id": "locomotion-right-strafe-walking",
+          "productId": "move.locomotion.right-strafe-walking",
+          "label": "Locomotion · right strafe walking",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "right strafe walking.fbx",
+          "sourceSha256": "13e67188a886a1d00aefd7a9fbb7c86113def4d5cbbab643ee0261de2f2d065f",
+          "sourceBytes": 378545,
+          "durationSeconds": 1.0333
+        },
+        {
+          "id": "locomotion-right-strafe",
+          "productId": "move.locomotion.right-strafe",
+          "label": "Locomotion · right strafe",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "right strafe.fbx",
+          "sourceSha256": "2ab7c97a4a117183aa3a58d0403095a3608bb4f3659cdc43e04578799340b531",
+          "sourceBytes": 342737,
+          "durationSeconds": 0.6667
+        },
+        {
+          "id": "locomotion-right-quarter-turn",
+          "productId": "turn.locomotion.right-quarter-turn",
+          "label": "Locomotion · right quarter turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "right turn 90.fbx",
+          "sourceSha256": "0c614cfb08b91ee901729fd2274e5894a00a2e1d6da5f3bcd04cd7f411482030",
+          "sourceBytes": 363761,
+          "durationSeconds": 0.9333
+        },
+        {
+          "id": "locomotion-right-turn",
+          "productId": "turn.locomotion.right-turn",
+          "label": "Locomotion · right turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "right turn.fbx",
+          "sourceSha256": "2b8b156f770e2c636c738446b8fa20cf4157fc57a798198ee22bf4d7e807ce77",
+          "sourceBytes": 432449,
+          "durationSeconds": 1.6333
+        },
+        {
+          "id": "locomotion-running",
+          "productId": "move.locomotion.running",
+          "label": "Locomotion · running",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "running.fbx",
+          "sourceSha256": "b6c14d4ff63a1840b30aec475a2f8ec688a4951dbb2091bcd01d6ccebdbf9bb0",
+          "sourceBytes": 345137,
+          "durationSeconds": 0.7
+        },
+        {
+          "id": "locomotion-walking",
+          "productId": "move.locomotion.walking",
+          "label": "Locomotion · walking",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "walking.fbx",
+          "sourceSha256": "0a36c163c242e045b1fa79c4d51157d71aa872eab499950e25ce8ef1aeacad3b",
+          "sourceBytes": 378545,
+          "durationSeconds": 1.0333
+        }
+      ]
     }
   ]
 }
