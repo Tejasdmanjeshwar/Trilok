@@ -160,3 +160,26 @@ Wider sweep (local, same harness, every full-body clip the Studio plays: 249 cli
 Known:
 - The exceptions above: the floor roll, a death fall, and a two-handed axe in the folded-arms idles (the off hand lets go when the wrist turns, and the main arm then holds the haft where the fit did not expect it).
 - The fits apply a fraction of a second to a few seconds after a clip is first chosen (longer clips take longer); until then the clip plays without them.
+
+## Gameplay Lab integration (C6.6 main goal)
+
+Plan (owner, 2026-12-10: "start with 1"):
+- **L1 — Skinned actors behind `?actors=skinned`.** The Studio's skinned character presents both combatants. Locomotion comes from the movement intent; combat motions come from source clips timed to the combat's ticks; the sword and bow ride the hands. The legacy proxy stays the authority-facing rig (root, hit volumes, projectile sockets, attachments) and keeps animating, only undrawn. The default Lab is unchanged until the owner accepts.
+- **L2 — Motion quality.** Combat idles per weapon (sword ready, bow hold) over the locomotion legs, upper-body masking while moving, the approach blend, reaction choice by hit region, dodge direction, and per-role variety.
+- **L3 — Weapons and attachments.** Live bowstring and arrow on the bow attack (Studio live bow), sword holder and draw on weapon swaps, embedded arrows and wounds attached to the skinned body, the rakshasa's own look (a body preset; C7 keeps nonhuman anatomy).
+- **L4 — Proof and switch-over.** A check that combat state and replays are identical with and without skinned actors, desktop and touch Chromium passes, frame-time and memory measurements, then the default switched to skinned with `?actors=legacy` kept as a fallback.
+
+### Batch L1 (2026-12-10)
+
+- `actors/SkinnedWarrior.ts`: `createSkinnedWarrior(role)` implements the Lab actor contract. It wraps the proxy (`createAnimatedWarrior`): root, facing, sockets, hit volumes and attachments are the proxy's. The proxy's own surfaces get invisible material clones (raycasts and attached arrows unaffected). The Studio code (MakeHuman build, pose preview, locomotion library, props) is a lazy chunk loaded only with the flag. The proxy stays drawn if loading fails.
+- `actors/SkinnedWarriorMotions.ts`: a source clip chain per motion and weapon, plus the time map. Strikes (or the bow release) land on the combat's impact ticks; the windup runs at the clip's own speed when there is time (the first frame is held, with the locomotion pose, while the attacker closes in) or is sped up when the impact comes sooner. Between strikes the clip is stretched; after the last strike it runs at its own speed and holds its end. Reactions play at their own speed.
+  - Sword: melee → Sword and shield · slash 1; rapid → UAL sword regular C; heavy and feint → slash 3; overhead windup and delayed → attack 3; flurry → UAL sword combo (three strikes); riposte → regular C; parry → UAL sword block; dodge → UAL roll; hits → UAL chest, head and knockback hits and Sword and shield · impact 1; victory → power up.
+  - Bow: attack → Kevin draw from the quiver, then Bow · release at the release cue.
+- `main.ts`: `?actors=skinned` picks the actor; `play()` now passes the sequence length and impact ticks (the proxy ignores them); the canvas carries `data-lab-actors` review metrics in that mode.
+- Checks: `tests/lab-skinned-warrior.test.ts` covers the clip table against the baked clips and markers, every motion having a clip, strikes landing on ticks, monotone time, reactions and chains, and the skinned actor giving the same root and sockets as the plain proxy. `e2e/lab-skinned-actors.spec.ts` (run by the targeted Chromium workflow) captures idle, a sword attack and the enemy turn.
+
+Known in L1:
+- Idle is the locomotion idle (no weapon-ready stance yet).
+- The bow has no live string or arrow.
+- Embedded arrows and wounds follow the hidden proxy's body.
+- The rakshasa is the default human at the proxy's larger scale.

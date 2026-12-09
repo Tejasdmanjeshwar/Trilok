@@ -16,6 +16,7 @@ on:
       - 'e2e/chromium-targets.json'
       - 'e2e/studio-pose-forensics.spec.ts'
       - 'e2e/studio-pose-workspace.spec.ts'
+      - 'e2e/lab-skinned-actors.spec.ts'
       - 'apps/web/**'
       - 'packages/**'
       - 'assets/animations/**'
@@ -96,7 +97,7 @@ jobs:
       - name: Render ${{ steps.mode.outputs.mode }} clips in Chromium
         run: |
           pnpm exec playwright test e2e/studio-pose-forensics.spec.ts \
-            e2e/studio-pose-workspace.spec.ts \
+            e2e/studio-pose-workspace.spec.ts e2e/lab-skinned-actors.spec.ts \
             --project=desktop-chromium --workers=1 --retries=0 \
             --reporter=list --output=test-results/chromium-targeted/playwright
       - name: Summarize evidence

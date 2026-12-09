@@ -124,7 +124,9 @@ export interface AnimatedWarrior {
   readonly root: THREE.Group;
   /** Opt-in QA inspection of which leg-presentation data is active. */
   readonly locomotionSource?:"legacy"|"kevin";
-  play(name: Motion): void;
+  /** `timing` (optional): the combat sequence's length and impact ticks,
+   * for presenters that time source clips to them (C6.6 skinned actor). */
+  play(name: Motion, timing?: { readonly durationMs: number; readonly impactsMs: readonly number[] }): void;
   update(deltaSeconds: number, actionElapsedMs?: number): void;
   socketWorld(target: THREE.Vector3): THREE.Vector3;
   face(target: THREE.Vector3): void;

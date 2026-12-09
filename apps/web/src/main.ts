@@ -10,6 +10,7 @@ import { EnemyCombatBrain, ENEMY_PROFILES, type DefenseIntent } from "@trilok/co
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior } from "./actors/AnimatedWarrior";
+import { createSkinnedWarrior, type SkinnedWarrior } from "./actors/SkinnedWarrior";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
 import { CombatEffects } from "./effects/CombatEffects";
 import { ProjectileClashEffects } from "./effects/ProjectileClashEffects";
@@ -199,8 +200,13 @@ applyQuality();
 
 let arena: ArenaInstance = createArena(119, quality);
 scene.add(arena.root);
-const hero: AnimatedWarrior = createAnimatedWarrior("archer");
-const enemy: AnimatedWarrior = createAnimatedWarrior("rakshasa");
+// C6.6 (batch L1): `?actors=skinned` presents both combatants with the
+// Studio's skinned character; combat runs on the same proxies either way.
+const skinnedActors=new URLSearchParams(location.search).get("actors")==="skinned";
+const createActor=(role:"archer"|"rakshasa"):AnimatedWarrior=>
+  skinnedActors?createSkinnedWarrior(role):createAnimatedWarrior(role);
+const hero: AnimatedWarrior = createActor("archer");
+const enemy: AnimatedWarrior = createActor("rakshasa");
 hero.root.position.set(-3.8, 0.15, 2.7);
 enemy.root.position.set(3.3, 0.12, -3.8);
 scene.add(hero.root, enemy.root);
@@ -575,7 +581,7 @@ function startPlayerAttack(now = performance.now()): void {
       presentationPlan.approachDurationMs);
     dust(hero, now);
   }
-  hero.play(presentationPlan.motion);
+  hero.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
   enemy.play("idle");
   effects.clear();
   projectiles.clearActive();
@@ -588,6 +594,16 @@ function startPlayerAttack(now = performance.now()): void {
     move.resourceCost + " Energy spent.";
   updateHud();
 }
+
+/** A sequence's length and the ticks a presenter times its strike or
+ * release markers to (C6.6 skinned actors; the proxy ignores them). */
+function motionTiming(sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}):
+  {durationMs:number;impactsMs:number[]}{
+  const marked=new Set(["melee_impact","enemy_impact","bow_release","counter_impact"]);
+  return {durationMs:sequence.durationMs,
+    impactsMs:sequence.cues.filter(cue=>marked.has(cue.type)).map(cue=>cue.atMs).sort((a,b)=>a-b)};
+}
+type CombatCueLike={readonly type:string;readonly atMs:number};
 
 function showEnemyIntent(text: string): void {
   enemyIntent = text;
@@ -623,7 +639,7 @@ function beginEnemyAttack(moveId: string, now: number): void {
       presentationPlan.approachDurationMs);
     dust(enemy, now);
     sound.play(presentationPlan.feel?.windupSound ?? "melee_ready");
-    enemy.play(presentationPlan.motion);
+    enemy.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
     showEnemyIntent(move.pattern ? move.pattern.kind.toUpperCase()+" · "+
       moveId.replaceAll("_"," ").toUpperCase() :
       "MELEE · " + moveId.replaceAll("_", " ").toUpperCase());
@@ -635,7 +651,7 @@ function beginEnemyAttack(moveId: string, now: number): void {
       ? "DELAYED HEAVY · Wait for the actual impact!"
       : "Rakshasa melee attack incoming. React at the impact!";
   } else {
-    enemy.play(presentationPlan.motion);
+    enemy.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
     sound.play("draw");
     showEnemyIntent("RANGED · " + moveId.replaceAll("_", " ").toUpperCase());
     lastMessage = "Rakshasa arrow incoming. Ranged timing is tighter!";
@@ -1128,7 +1144,7 @@ function beginPerfectCounter(counter: PendingCounter, now: number): void {
   if (ranged) throw new Error("Ranged interception continues its existing arrow, not a second attack.");
   setPhase("counter", "counter", now);
   fighter.face(target.root.position);
-  fighter.play("riposte");
+  fighter.play("riposte",motionTiming(SWORD_RIPOSTE_COUNTER));
   sound.play("slash");
   effects.swing(fighter.root.position, fighter.root.rotation.y, now);
   choreography.start(SWORD_RIPOSTE_COUNTER, now);
@@ -1491,6 +1507,14 @@ function frame(now: number): void {
     enemy.update(delta,
       counter && counter.attackerId === "enemy" ? motionElapsed :
       presentation === "windup" ? motionElapsed : undefined);
+  }
+  if(skinnedActors){
+    // Review metrics for the skinned Lab actors (C6.6 L1): what each shows.
+    const view=(w:AnimatedWarrior)=>{
+      const s=w as SkinnedWarrior;
+      return {ready:s.skinnedReady,...s.presentation};
+    };
+    renderer.domElement.dataset.labActors=JSON.stringify({hero:view(hero),enemy:view(enemy),phase:presentation});
   }
   if(c63GameplayReview)renderer.domElement.dataset.c63Gameplay=JSON.stringify({
     hero:hero.locomotionSource,enemy:enemy.locomotionSource,
