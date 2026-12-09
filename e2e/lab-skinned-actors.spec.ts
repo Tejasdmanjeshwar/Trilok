@@ -86,6 +86,8 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   await expect(page.locator("#weapon-deck .is-equipped")).toContainText("Sword");
   await expect.poll(async()=>(await lab(page))?.hero.clipsReady,
     {timeout:60_000,message:"Sword clips must load"}).toBe(true);
+  const armed=(await lab(page))!;
+  expect([armed.hero.held,armed.hero.weaponFault]).toEqual(["sword",null]);
   await page.waitForTimeout(400);
   await shot(page,"hero-sword-idle",log);
   // Record what the actors show every frame through the attack (in the

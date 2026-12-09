@@ -191,6 +191,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const character=model.human.spike.character.root;
     const parent=character.parent;
     parent?.remove(character);
+    // From the rest pose, as the Studio fits (a weapon swap mid-fight finds
+    // the body in its last clip frame).
+    pose.applyAnimationSamples([]);
+    pose.setGrip("none");pose.setPose("neutral");
     character.updateWorldMatrix(true,true);
     try{
       if(domainWeapon==="bow"){
