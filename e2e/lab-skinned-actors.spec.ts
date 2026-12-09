@@ -40,8 +40,9 @@ test("C6.6 L1: skinned actors present the Gameplay Lab",async({page})=>{
     await shot(page,"hero-melee-"+ms,log);
   }
   await expect(page.locator("#runtime-fault")).toBeHidden();
-  const struck=log.find(x=>x.name==="hero-melee-1450")?.lab as Lab|undefined;
-  expect(struck?.hero.motion,"the hero plays its melee").not.toBe("idle");
+  // The default sword move is the free Rapid Slash (strike at 720 ms).
+  const melee=log.filter(x=>String(x.name).startsWith("hero-melee-")).map(x=>(x.lab as Lab|null)?.hero);
+  expect(melee.some(v=>v&&v.motion!=="idle"&&v.clip!==null),"the hero plays its melee clip").toBe(true);
   // The enemy's turn: its attack and the hero's reaction.
   await expect(page.locator("#end-turn")).toBeEnabled({timeout:20_000});
   await page.locator("#end-turn").click();
