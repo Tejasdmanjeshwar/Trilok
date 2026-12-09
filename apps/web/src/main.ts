@@ -236,8 +236,10 @@ const chestHeight=(actor:AnimatedWarrior,proxy:number):number=>{
   const body=skinned(actor);
   return body?.skinnedReady?body.heightMeters*.62:proxy;
 };
-hero.root.position.set(-3.8, 0.15, 2.7);
-enemy.root.position.set(3.3, 0.12, -3.8);
+const HERO_HOME=new THREE.Vector3(-3.8, 0.15, 2.7);
+const ENEMY_HOME=new THREE.Vector3(3.3, 0.12, -3.8);
+hero.root.position.copy(HERO_HOME);
+enemy.root.position.copy(ENEMY_HOME);
 scene.add(hero.root, enemy.root);
 hero.face(enemy.root.position);
 enemy.face(hero.root.position);
@@ -305,7 +307,22 @@ const enemyHitVolumes = new CombatHitVolumes(enemy.root, session.state.actors.en
 // camera frames each fighter by its measured height.
 skinned(hero)?.onBody(info=>{
   heroHitVolumes.rebind(info.hitVolumes);
-  director.setFraming(info.heightMeters/PROXY_HEIGHT_METERS.archer,undefined);
+  // The old composition at human scale: the fighters' places close in about
+  // their midpoint by the player's height over the proxy's, and the camera's
+  // offsets scale the same way, so the player keeps its screen share and
+  // the opponent shows its true size beside it (C6.6 phase A). The combat
+  // ranges are unaffected: the start stays beyond 5 m and inside every
+  // engage range.
+  const k=info.heightMeters/PROXY_HEIGHT_METERS.archer;
+  const middle=HERO_HOME.clone().add(ENEMY_HOME).multiplyScalar(.5);
+  const place=(home:THREE.Vector3)=>{
+    const p=middle.clone().addScaledVector(home.clone().sub(middle),k);
+    p.y=home.y;return p;
+  };
+  movement.rehome(hero.root,place(HERO_HOME));
+  movement.rehome(enemy.root,place(ENEMY_HOME));
+  hero.face(enemy.root.position);enemy.face(hero.root.position);
+  director.setFraming(k,undefined);
 });
 skinned(enemy)?.onBody(info=>{
   enemyHitVolumes.rebind(info.hitVolumes);

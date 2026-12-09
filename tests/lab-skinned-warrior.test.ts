@@ -253,34 +253,46 @@ describe("C6.6 Lab phase A: hit volumes on the body",()=>{
 });
 
 describe("C6.6 Lab phase A: camera framing by height",()=>{
-  it("is unchanged at proxy scale, and keeps the fighters' screen share at human scale",()=>{
+  it("is unchanged at proxy scale, and keeps the old composition at human scale",()=>{
     vi.stubGlobal("window",{matchMedia:()=>({matches:false})});
     try{
-      const hero=new THREE.Group();hero.position.set(-3.8,0,2.7);
-      const enemy=new THREE.Group();enemy.position.set(3.3,0,-3.8);
+      const HERO=new THREE.Vector3(-3.8,0,2.7),ENEMY=new THREE.Vector3(3.3,0,-3.8);
       const shoot=(kh:number,ke:number)=>{
+        // The Lab closes the fighters' places in by the player's scale.
+        const middle=HERO.clone().add(ENEMY).multiplyScalar(.5);
+        const hero=new THREE.Group();hero.position.copy(middle.clone().addScaledVector(HERO.clone().sub(middle),kh));
+        const enemy=new THREE.Group();enemy.position.copy(middle.clone().addScaledVector(ENEMY.clone().sub(middle),kh));
         const camera=new THREE.PerspectiveCamera(44,1.5,.1,180);
         const director=new CombatCameraDirector(camera,hero,enemy);
         director.setFraming(kh,ke);
-        director.setShot("decision");
-        for(let i=0;i<4;i++)director.update(.016,true);
-        camera.updateMatrixWorld(true);
-        // Projected height of each fighter (normalized screen units).
-        const share=(at:THREE.Object3D,height:number)=>{
-          const a=at.position.clone().project(camera),b=at.position.clone().add(new THREE.Vector3(0,height,0)).project(camera);
-          return b.y-a.y;
-        };
-        return {camera,hero:share(hero,2.75*kh),enemy:share(enemy,3.3*ke)};
+        const out:Record<string,{hero:number;enemy:number;z:number;dz:number}>={};
+        for(const shot of ["decision","aim","enemy_attack","windup","defense","attack"] as const){
+          director.setShot(shot);
+          for(let i=0;i<3;i++)director.update(.016,true);
+          camera.updateMatrixWorld(true);
+          const share=(at:THREE.Object3D,height:number)=>{
+            const a=at.position.clone().project(camera),b=at.position.clone().add(new THREE.Vector3(0,height,0)).project(camera);
+            return b.y-a.y;
+          };
+          out[shot]={hero:share(hero,2.75*kh),enemy:share(enemy,3.3*ke),
+            z:camera.position.z-hero.position.z,dz:camera.getWorldDirection(new THREE.Vector3()).z};
+        }
+        return out;
       };
       const old=shoot(1,1);
-      expect(()=>shoot(1,1)).not.toThrow();
       const human=shoot(1.75/2.75,1.75/3.3);
-      // Each keeps its share within the split (about ±25 %).
-      expect(human.hero/old.hero).toBeGreaterThan(.8);expect(human.hero/old.hero).toBeLessThan(1.35);
-      expect(human.enemy/old.enemy).toBeGreaterThan(.7);expect(human.enemy/old.enemy).toBeLessThan(1.25);
-      // Still behind the player, looking toward the opponent.
-      expect(human.camera.position.z).toBeGreaterThan(hero.position.z);
-      expect(human.camera.getWorldDirection(new THREE.Vector3()).z).toBeLessThan(0);
+      for(const shot of Object.keys(old)){
+        // The player's share is kept; the opponent shows its true size
+        // beside it (human beside human, where the rakshasa proxy was 1.2×).
+        expect(human[shot]!.hero/old[shot]!.hero,shot).toBeGreaterThan(.96);
+        expect(human[shot]!.hero/old[shot]!.hero,shot).toBeLessThan(1.04);
+        const expected=(1.75/3.3)/(1.75/2.75);
+        expect(human[shot]!.enemy/old[shot]!.enemy/expected,shot).toBeGreaterThan(.9);
+        expect(human[shot]!.enemy/old[shot]!.enemy/expected,shot).toBeLessThan(1.1);
+        // Still behind the player, looking toward the opponent.
+        expect(human[shot]!.z,shot).toBeGreaterThan(0);
+        expect(human[shot]!.dz,shot).toBeLessThan(0);
+      }
     }finally{vi.unstubAllGlobals();}
   });
 });

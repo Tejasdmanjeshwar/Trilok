@@ -154,7 +154,9 @@ const ONE_HAND:Pools={
   intercept:natural("ual2-sword-block"),
   dodge:DODGES,
   hit:natural("ual1-hit-chest","sword-shield-impact-2","axe-react-large-gut"),
-  hit_heavy:natural("ual2-hit-knockback","axe-react-large-from-left","axe-react-large-from-right"),
+  // Heavy hits stagger (a knockdown would leave the fighter on the ground
+  // into its next turn).
+  hit_heavy:natural("axe-react-large-from-left","axe-react-large-from-right","axe-react-large-gut"),
   hit_arm:natural("sword-shield-impact-1","sword-shield-impact-3"),
   hit_head:natural("ual1-hit-head","sword-shield-impact-3"),
   victory:natural("axe-taunt-battlecry","axe-taunt-chest-thump","sword-shield-power-up"),
@@ -193,7 +195,7 @@ const TWO_HAND:Pools={
   intercept:natural("greatsword-blocking-1","greatsword-blocking-3"),
   dodge:DODGES,
   hit:natural("greatsword-impact-1","greatsword-impact-3","greatsword-impact-5"),
-  hit_heavy:natural("ual2-hit-knockback","greatsword-impact-2"),
+  hit_heavy:natural("greatsword-impact-2","greatsword-impact-3","axe-react-large-gut"),
   hit_arm:natural("greatsword-impact-4","greatsword-impact-1"),
   hit_head:natural("greatsword-impact-2","ual1-hit-head"),
   victory:natural("greatsword-power-up","axe-taunt-battlecry"),
@@ -210,7 +212,7 @@ const BOW:Pools={
   hit:natural("ual1-hit-chest"),
   hit_arm:natural("ual1-hit-chest"),
   hit_head:natural("ual1-hit-head"),
-  hit_heavy:natural("ual2-hit-knockback"),
+  hit_heavy:natural("axe-react-large-gut","ual1-hit-chest"),
   victory:natural("sword-shield-power-up"),
   defeat:natural("ual1-death01"),
 };

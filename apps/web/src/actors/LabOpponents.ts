@@ -69,9 +69,10 @@ export function rollLabOpponent(seed:number):LabFighterLook{
   const sexRoll=r();
   const sex=sexRoll<.45?range(r,0,.15):sexRoll<.9?range(r,.85,1):range(r,.25,.75);
   const shape={
-    tank:{weight:[.68,1],muscle:[.6,1],height:[.5,1]},
-    balanced:{weight:[.4,.65],muscle:[.5,.82],height:[.35,.75]},
-    nimble:{weight:[.12,.4],muscle:[.45,.75],height:[.25,.65]},
+    // Height capped short of the slider's giants (its top is about 2.4 m).
+    tank:{weight:[.68,1],muscle:[.6,1],height:[.45,.8]},
+    balanced:{weight:[.4,.65],muscle:[.5,.82],height:[.35,.72]},
+    nimble:{weight:[.12,.4],muscle:[.45,.75],height:[.25,.62]},
   }[build];
   // Ancestry: three weights summing to exactly 1.
   const a=r(),b=r(),cc=r(),sum=a+b+cc;

@@ -138,7 +138,10 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   meleeStopMeters(reachMeters:number):number;
   /** What the skinned character shows now, for the Lab review metrics. */
   readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;
-    clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null};
+    clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
+    /** The weapon in hand (bow or melee prop id), the shield, and why a
+     * weapon could not be fitted. */
+    held:string|null;shield:boolean;weaponFault:string|null};
 }
 
 export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number}={}):SkinnedWarrior{
@@ -161,7 +164,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   type Prop={object:THREE.Object3D;update():void;dispose():void};
   let prop:Prop|undefined,meleeProp:StudioMeleePropPreview|undefined;
   let shield:StudioRoundShieldPreview|undefined,shieldGrip:readonly SampledJointV1[]=[];
-  let weaponLength=0;
+  let weaponLength=0,heldId:string|null=null,weaponFault:string|null=null;
   let lastPose:readonly SampledJointV1[]=[];
   let blendFrom:readonly SampledJointV1[]|undefined,blendSeconds=0,blendLength=BLEND_SECONDS;
   let shown={clip:null as string|null,clipSeconds:0};
@@ -179,14 +182,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     shield?.dispose();shield=undefined;shieldGrip=[];weaponLength=0;
   };
   const buildProps=():void=>{
-    disposeProps();
+    disposeProps();heldId=null;weaponFault=null;
     if(!model||!pose||!studio)return;
     const {StudioBowPreview,StudioMeleePropPreview,StudioRoundShieldPreview}=studio;
     try{
       if(domainWeapon==="bow"){
         pose.setGrip("bow-left");pose.setPose("neutral");
         const result=pose.bowPoseResult;
-        if(result?.reachable)prop=new StudioBowPreview(model,result);
+        if(result?.reachable){prop=new StudioBowPreview(model,result);heldId="bow";}
+        else weaponFault="bow pose unreachable";
       }else{
         const melee=look.loadout.melee??{prop:"sword" as const,shield:false};
         if(melee.shield){
@@ -203,11 +207,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         }
         const held=new StudioMeleePropPreview(model,melee.prop,"right",pose.animationFrames,
           {twoHands:!melee.shield});
-        prop=held;meleeProp=held;
+        prop=held;meleeProp=held;heldId=melee.prop;
         const size=new THREE.Box3().setFromObject(held.object).getSize(new THREE.Vector3());
         weaponLength=Math.max(size.x,size.y,size.z);
       }
-    }catch(error){console.warn("Lab weapon not fitted",error);prop?.dispose();prop=undefined;meleeProp=undefined;}
+    }catch(error){
+      console.warn("Lab weapon not fitted",error);
+      weaponFault=String((error as Error)?.message??error);
+      prop?.dispose();prop=undefined;meleeProp=undefined;heldId=null;
+    }
     finally{pose.setGrip("none");pose.setPose("neutral");}
     if(prop)root.add(prop.object);
   };
@@ -415,7 +423,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get look(){return look;},
     get heightMeters(){return heightMeters;},
     get presentation(){return {motion,...shown,family:family(),clipsReady,fault:presentationFault??null,
-      look:look.label,heightMeters,idle:idleSource?.clips[0]?.id??null};},
+      look:look.label,heightMeters,idle:idleSource?.clips[0]?.id??null,
+      held:heldId,shield:!!shield,weaponFault};},
     face:target=>proxy.face(target),
     socketWorld(target){
       // Projectiles leave the bow hand (or the weapon hand) of the body.

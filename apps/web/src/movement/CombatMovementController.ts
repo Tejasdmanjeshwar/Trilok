@@ -151,6 +151,18 @@ export class CombatMovementController {
     return this.moves.get(actor)?.kind ?? null;
   }
 
+  /** A new home (the C6.6 Lab's human-size layout); the actor moves there
+   * now unless it is moving, in which case its next retreat goes there. */
+  rehome(actor: THREE.Object3D, position: THREE.Vector3): void {
+    const home = this.home.get(actor);
+    if (!home) throw new Error("Unregistered combatant.");
+    home.copy(position);
+    if (!this.moves.has(actor)) {
+      actor.position.copy(position);
+      this.previousPresentation.get(actor)?.copy(position);
+    }
+  }
+
   reset(): void {
     this.moves.clear();
     for (const [actor, home] of this.home) {

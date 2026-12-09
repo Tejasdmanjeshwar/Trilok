@@ -150,18 +150,6 @@ export class CombatCameraDirector {
     }
     const p = this.desiredPosition.copy(anchor).addScaledVector(offset, anchorScale);
     const t = this.desiredFocus.copy(focus).addScaledVector(lift, focusScale);
-    if (kh !== 1 || ke !== 1) {
-      // The player keeps its screen share (offsets scale with it); the
-      // opponent, at the combat's own distance, would shrink. Split the
-      // difference with the field of view: each is off by the same factor.
-      const oldCamera = anchor.clone().add(offset);
-      const oldEnemy = enemy.clone().add(new THREE.Vector3(0, 1.5, 0));
-      const newEnemy = enemy.clone().add(new THREE.Vector3(0, 1.5 * ke, 0));
-      const ratio = ke * oldCamera.distanceTo(oldEnemy) / Math.max(.5, p.distanceTo(newEnemy));
-      const half = THREE.MathUtils.degToRad(fov / 2);
-      fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) *
-        THREE.MathUtils.clamp(Math.sqrt(ratio), .6, 1.2)));
-    }
     const factor = immediate || this.reduceMotion ? 1 : 1 - Math.exp(-speed * Math.min(delta, 0.1));
     this.camera.position.lerp(p, factor);
     this.focus.lerp(t, factor);

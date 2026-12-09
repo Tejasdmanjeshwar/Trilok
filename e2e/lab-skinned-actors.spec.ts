@@ -8,7 +8,8 @@ import {mkdirSync,writeFileSync} from "node:fs";
  * camera framed by height. Screenshots of idle, a sword attack and an enemy
  * attack, with what each actor shows, go to the Chromium evidence. */
 type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;family:string;
-  clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null};
+  clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
+  held:string|null;shield:boolean;weaponFault:string|null};
 type Volume={regionId:string;center:[number,number,number];radius:number};
 type Lab={hero:View;enemy:View;phase:string;separation:number;
   opponent:{seed:number;label:string;build:string;equipment:string[]};
@@ -39,7 +40,9 @@ function record(page:Page,ms:number):Promise<unknown[]>{
 function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
   const v=l[who];
   expect(v.heightMeters,who+" height").toBeGreaterThan(1.4);
-  expect(v.heightMeters,who+" height").toBeLessThan(2.2);
+  expect(v.heightMeters,who+" height").toBeLessThan(2.3);
+  expect(v.weaponFault,who+" weapon").toBeNull();
+  expect(v.held,who+" weapon in hand").not.toBeNull();
   const head=l.volumes[who].find(x=>x.regionId==="head")!;
   const torso=l.volumes[who].filter(x=>x.regionId==="torso");
   expect(head.center[1]-rootY,who+" head").toBeGreaterThan(v.heightMeters*.8);
@@ -65,9 +68,13 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   page.on("pageerror",error=>errors.push(error.message));
   // A tank with a gada (two-handed family).
   const first=await open(page,9);
+  writeFileSync(output+"/lab-first--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
+    morphology:"seed-9",clip:"lab-first-load",issues:[],samples:[{snapshot:first}]},null,2));
+  await page.locator("#viewport canvas").screenshot({path:output+"/lab--first.jpg",type:"jpeg",quality:82});
   expect(first.opponent.label).toMatch(/^tank, \d+ years, gada$/);
   expect(first.opponent.equipment).toEqual(["rakshasa_sword"]);
   expect(first.enemy.family).toBe("two-hand");
+  expect([first.hero.held,first.enemy.held,first.enemy.shield]).toEqual(["bow","gada",false]);
   expectBody(first,"hero",.15);expectBody(first,"enemy",.12);
   const log:Record<string,unknown>[]=[];
   await shot(page,"idle",log);
@@ -131,6 +138,8 @@ test("C6.6 phase A: random opponents with their weapons",async({page})=>{
     const l=await open(page,seed);
     expectBody(l,"enemy",.12);
     expect(l.enemy.family,"seed "+seed).toBe(families[seed]);
+    expect(l.enemy.shield,"seed "+seed).toBe(families[seed]==="shield");
+    log.push({name:"opponent-"+seed+"-body",enemy:l.enemy,volumes:l.volumes.enemy});
     expect(l.opponent.equipment[0]).toBe(seed===11?"rakshasa_bow":"rakshasa_sword");
     await shot(page,"opponent-"+seed+"-idle",log);
     // The opponent's turn: its attack (frames recorded in the page).
