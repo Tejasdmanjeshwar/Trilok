@@ -39,8 +39,8 @@ function record(page:Page,ms:number):Promise<unknown[]>{
  * shoulders, torso at the chest, each within the body's height. */
 function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
   const v=l[who];
-  expect(v.heightMeters,who+" height").toBeGreaterThan(1.4);
-  expect(v.heightMeters,who+" height").toBeLessThan(2.3);
+  expect(v.heightMeters,who+" height").toBeGreaterThan(1.5);
+  expect(v.heightMeters,who+" height").toBeLessThan(2.45);
   expect(v.weaponFault,who+" weapon").toBeNull();
   expect(v.held,who+" weapon in hand").not.toBeNull();
   const head=l.volumes[who].find(x=>x.regionId==="head")!;

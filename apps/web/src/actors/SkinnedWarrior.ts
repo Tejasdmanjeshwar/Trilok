@@ -185,6 +185,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     disposeProps();heldId=null;weaponFault=null;
     if(!model||!pose||!studio)return;
     const {StudioBowPreview,StudioMeleePropPreview,StudioRoundShieldPreview}=studio;
+    // The Studio's grip, bow and shield fits measure the body in its own
+    // frame (the Studio keeps it at the origin): fit with the body off the
+    // actor root, then put it back. Props follow their hand sockets after.
+    const character=model.human.spike.character.root;
+    const parent=character.parent;
+    parent?.remove(character);
+    character.updateWorldMatrix(true,true);
     try{
       if(domainWeapon==="bow"){
         pose.setGrip("bow-left");pose.setPose("neutral");
@@ -216,7 +223,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       weaponFault=String((error as Error)?.message??error);
       prop?.dispose();prop=undefined;meleeProp=undefined;heldId=null;
     }
-    finally{pose.setGrip("none");pose.setPose("neutral");}
+    finally{
+      pose.setGrip("none");pose.setPose("neutral");
+      parent?.add(character);
+      character.updateWorldMatrix(true,true);
+    }
     if(prop)root.add(prop.object);
   };
   /** Every clip the current family may play, fetched up front so the first
