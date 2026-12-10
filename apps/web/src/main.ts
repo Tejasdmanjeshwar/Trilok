@@ -425,8 +425,10 @@ const ESCAPE_METERS=2.4,ESCAPE_STEP_MS=620;
 /** How far a reaction dodge carries the body: back out of a blade's reach,
  * or sideways off an arrow's line (m). */
 const DODGE_CLEAR_METERS=1.3,DODGE_SIDE_METERS=1.1;
-/** Their durations (ms): an average of ~3.4 m/s, a steady burst. */
-const DODGE_BACK_MS=380,DODGE_SIDE_MS=330;
+/** Their durations (ms): a steady burst of ~4.3 m/s that clears 15 cm in
+ * ~45 ms (it must read as clearing the strike it is timed against: at 380
+ * ms it cleared 97 ms after the strike in CI), under the 5 m/s limit. */
+const DODGE_BACK_MS=300,DODGE_SIDE_MS=270;
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number):void{
   const body=skinned(actor);
   if(body&&!legacyMotion){
@@ -449,7 +451,7 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number):vo
     }
     body.pickDodge(way==="back"?"back":way==="left"?"left":"right");
     body.suppressDodgeTravel();
-    // It ends where it lands (no spring back) at a body's speed: ~3.8 m/s
+    // It ends where it lands (no spring back) at a body's speed: ~4.7 m/s
     // at its peak where the old 0.3 s dash peaked near 24 m/s.
     movement.dodge(actor.root,attacker.root,now,way==="back"?DODGE_BACK_MS:DODGE_SIDE_MS,
       way==="back"?DODGE_CLEAR_METERS:DODGE_SIDE_METERS,way,"evade");

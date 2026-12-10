@@ -147,7 +147,7 @@ export class CombatMovementController {
       // Dodging peaks quickly so the model visibly clears the strike at impact.
       const blend = movement.kind === "dodge"
         ? t < .18 ? dash(t / .18) : 1 - ease((t - .18) / .82)
-        : movement.kind === "evade" ? travel(t, .12)
+        : movement.kind === "evade" ? travel(t, .08)
         : this.physicalTravel || movement.kind === "step" ? travel(t)
         : movement.kind === "approach" ? dash(t)
         : ease(t);
