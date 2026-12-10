@@ -10,10 +10,10 @@ import {mkdirSync,writeFileSync} from "node:fs";
 type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;family:string;
   clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
   held:string|null;shield:boolean;weaponFault:string|null;proxyDrawn:number;
-  idleBreak:string|null;idleBreaks:number;aiming:boolean;
+  idleBreak:string|null;idleBreaks:number;aiming:boolean;load?:Record<string,number>;
   bow:{clip:string|null;mode:"carry"|"quiver"|"release";nocked:boolean;released:boolean;arrowInHand:boolean}|null};
 type Volume={regionId:string;center:[number,number,number];radius:number};
-type Lab={hero:View;enemy:View;phase:string;separation:number;
+type Lab={openedAfterMs?:number|null;hero:View;enemy:View;phase:string;separation:number;
   opponent:{seed:number;label:string;build:string;equipment:string[];
     loadout:{melee?:{prop:string;shield:boolean};bow:boolean}};
   volumes:{hero:Volume[];enemy:Volume[]};
@@ -83,10 +83,26 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   mkdirSync(output,{recursive:true});
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.message));
+  // C6.6 loading: what the page downloads before the fight opens.
+  const downloads:{url:string;bytes:number}[]=[];
+  page.on("response",response=>{
+    const url=response.url();
+    if(!/\/anatomy\/|clip|\.json/.test(url))return;
+    void response.body().then(b=>downloads.push({url:new URL(url).pathname,bytes:b.length})).catch(()=>{});
+  });
   // A tank with a gada (two-handed family).
   const first=await open(page,9);
+  const sum=(re:RegExp)=>downloads.filter(d=>re.test(d.url)).reduce((n,d)=>n+d.bytes,0);
+  const loadReport={openedAfterMs:first.openedAfterMs,hero:first.hero.load,enemy:first.enemy.load,
+    bodyFiles:downloads.filter(d=>/makehuman-body-v1-bin\//.test(d.url)).length,
+    bodyBytes:sum(/makehuman-body-v1/),anatomyBytes:sum(/\/anatomy\//),allJsonBytes:sum(/\.json/),
+    atlasChunks:downloads.filter(d=>/makehuman-body-v1-0[0-9]{2}\.json\.gz/.test(d.url)).length};
   writeFileSync(output+"/lab-first--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
-    morphology:"seed-9",clip:"lab-first-load",issues:[],samples:[{snapshot:first}]},null,2));
+    morphology:"seed-9",clip:"lab-first-load",issues:[],samples:[{snapshot:{...first,loadReport}}]},null,2));
+  // The Lab never downloads the 846-target atlas (37 MB); only its bodies' targets.
+  expect(loadReport.atlasChunks,"atlas chunks downloaded").toBe(0);
+  expect(loadReport.bodyFiles).toBeGreaterThan(10);
+  expect(loadReport.bodyFiles).toBeLessThan(200);
   await page.locator("#viewport canvas").screenshot({path:output+"/lab--first.jpg",type:"jpeg",quality:82});
   expect(first.opponent.label).toMatch(/^tank, \d+ years, gada$/);
   expect(first.opponent.equipment).toEqual(["rakshasa_sword"]);

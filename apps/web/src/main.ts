@@ -175,12 +175,13 @@ const actorStatus = query<HTMLElement>("#actor-status");
  * placeholder and says why in the status line. */
 const CHARACTER_WAIT_MS = 90_000;
 let charactersWaitSince = labNow();
+let battleOpenedAfterMs: number | null = null;
 /** The opponent is named when the first turn opens. */
 let announceOpponent = true;
 function charactersReady(now: number): boolean {
   if (!skinnedActors) return true;
   const bodies = [skinned(hero)!, skinned(enemy)!];
-  if (bodies.some(b => b.buildFault)) return true;
+  if (bodies.some(b => b.buildFault || b.clipFault)) return true;
   if (bodies.every(b => b.presentReady)) return true;
   return now - charactersWaitSince > CHARACTER_WAIT_MS;
 }
@@ -188,9 +189,14 @@ function updateActorStatus(): void {
   if (!skinnedActors) return;
   const bodies = [skinned(hero)!, skinned(enemy)!];
   const fault = bodies.map(b => b.buildFault).find(Boolean);
+  const clipFault = bodies.map(b => b.clipFault).find(Boolean);
+  // Say what is actually on screen: the placeholder only while a body is
+  // not built; a built body still fetching animations is not a placeholder.
   const text = fault ? "Character model failed to load (placeholder shown): " + fault :
-    bodies.every(b => b.presentReady) ? "" :
-    presentation === "intro" ? "" : "Character model still loading (placeholder shown).";
+    clipFault ? "Some character animations failed to load: " + clipFault :
+    bodies.every(b => b.presentReady) || presentation === "intro" ? "" :
+    bodies.some(b => !b.skinnedReady) ? "Character model still loading (placeholder shown)." :
+    "Loading character animations…";
   if (actorStatus.textContent !== text) actorStatus.textContent = text;
   actorStatus.hidden = !text;
   actorStatus.classList.toggle("is-fault", !!fault);
@@ -1818,6 +1824,8 @@ function frame(now: number): void {
   if (expiredArrows > 0) updateHud();
   if (presentation === "intro" && now - phaseAt >= INTRO_MS && charactersReady(now)) {
     loading.classList.add("hidden");
+    // C6.6 loading: how long the fighters took to be ready (ms).
+    battleOpenedAfterMs = now - charactersWaitSince;
     enterNextTurn(now);
   }
   if (presentation === "enemy_pause" && now >= enemyPauseUntil && !scheduledAction) {
@@ -1935,11 +1943,12 @@ function frame(now: number): void {
     // Review metrics for the skinned Lab actors (C6.6 L1): what each shows.
     const view=(w:AnimatedWarrior)=>{
       const s=w as SkinnedWarrior;
-      return {ready:s.skinnedReady,...s.presentation};
+      return {ready:s.skinnedReady,...s.presentation,load:s.loadTimings,clipFault:s.clipFault};
     };
     const volumes=(v:CombatHitVolumes)=>v.describe().map(d=>({...d,
       center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));
     renderer.domElement.dataset.labActors=JSON.stringify({hero:view(hero),enemy:view(enemy),phase:presentation,
+      openedAfterMs:battleOpenedAfterMs,
       opponent:{seed:opponentSeed,label:opponent.label,build:opponent.build,body:opponent.body,
         loadout:opponent.loadout,equipment:session.state.actors.enemy?.loadoutIds},
       separation:movement.separation(hero.root,enemy.root),

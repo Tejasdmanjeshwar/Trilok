@@ -293,3 +293,18 @@ The Chromium review of R3/R4 (fixed step, legacy against current motion) showed:
 - **A boss** keeps the three-phase fight (Sentinel, Veil of Deceit, Unbound Fury, with its transitions and stronger AI per phase) and has 170 HP, 7 Energy and a helmet. Its body is any build, taller and more muscled than its build's regulars: a nimble boss is lean and quick, a tank boss a giant (about 2.2 m).
 - **A regular opponent** never transforms: it fights with the first stage's moves throughout, has 60 (nimble), 70 (balanced) or 80 (tank) HP and 5 Energy, and only tanks wear the helmet. The phase banner is hidden.
 - Not changed yet: move damage is the same for bosses and regulars (a per-fighter damage scale is a Phase B rule change).
+
+## Loading (owner report, 2026-12-10: over a minute, sometimes a placeholder)
+
+Causes found:
+- **Body data:** every Lab body waited for the whole 846-target MakeHuman atlas: 36.6 MB of gzip that becomes 158 MB of JSON to parse, although one body uses about 84 targets (one opponent: 84; the player: 15).
+- **Animations:** each fighter fetched every clip its weapon's pool has (8–12 MB of JSON; R3 had widened this to whole pools), and the fight opened only when all had arrived.
+- **No retry:** one failed clip download left the fighter "not ready" for good, so the fight opened only at the 90 s timeout.
+- **A wrong status line:** "Character model still loading (placeholder shown)" showed while the real bodies were on screen and only animations were still arriving.
+
+Changes:
+- **Per-target body files** (`scripts/fetch-makehuman-body.mjs`): the same pinned rows, one gzip file per target, generated in the build from the verified chunks (not committed). The format is lossless: every displacement has at most three decimals (the build fails otherwise), stored as int16 thousandths, with vertex ids as uint16 steps; each file's SHA-256 is pinned in its index. `loadBodyTargets` fetches only a recipe's targets (bounded concurrency, retried, cached for the page) and checks every file. `buildStudioHuman(…, {bodyTargets:"per-target"})` uses it for the Lab; the Studio's sliders keep the full atlas.
+  - Measured on a desktop, before → after: 36.6 MB → 4.6 MB to download for the first body, and 1,170 ms → 71 ms to unpack. A second body downloads only the targets it doesn't share. `tests/lab-body-targets.test.ts` checks that the files decode to exactly the atlas rows and that a body built from them is identical, vertex for vertex.
+- **Animations:** the fight waits only for the clips this fighter's own moves use; the rest of its pool (longer lunges, idle breaks) follows in the background. Failed downloads are retried twice and then forgotten so a later request tries again; a required clip that still fails is reported as a fault (the fight opens) instead of a silent 90 s wait.
+- **The status line** says what is on screen: the placeholder only while a body isn't built, "Loading character animations…" otherwise.
+- **Measurements:** the Lab reports each fighter's load stages (`load`: code, source, body-atlas, body-morph, body, clips, ms) and how long the battle took to open (`openedAfterMs`). The Chromium review records the bytes downloaded and fails if the atlas chunks are fetched.

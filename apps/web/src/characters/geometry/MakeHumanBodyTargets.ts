@@ -96,6 +96,36 @@ export function validateBodyWeights(weights:BodyWeights):void{
   if(Math.abs(ancestry.reduce((a,n)=>a+n,0)-1)>1e-7)
     throw new Error("MakeHuman native ancestry weights must sum to 1");
 }
+/** C6.6: only the targets one body recipe uses (loadBodyTargets). */
+export type BodyTargetSubset=Readonly<{subset:true;revision:string;sourceManifestHash:string;
+  targets:readonly BodyTarget[]}>;
+function validateBodyTarget(t:BodyTarget,sourceCount:number):void{
+  if(!/^(neck|torso|hip|stomach|buttocks|pelvis|armslegs|breast|genitals|bodyshapes|measure|macrodetails)(\/|$)/.test(t.id)||
+     !(Array.isArray(t.rows)||t.rows instanceof Float64Array)||t.rows.length%4!==0||
+     t.rows.length>sourceCount*4)
+    throw new Error("Malformed MakeHuman source body target "+t.id);
+  const seen=new Set<number>();
+  for(let i=0;i<t.rows.length;i+=4){
+    const id=t.rows[i]!;
+    if(!Number.isSafeInteger(id)||id<0||id>=sourceCount||seen.has(id)||
+       t.rows.slice(i+1,i+4).some((x:number)=>!Number.isFinite(x)||Math.abs(x)>100))
+      throw new Error("Invalid source body vertex "+t.id);
+    seen.add(id);
+  }
+}
+export function validateBodyTargetSubset(subset:BodyTargetSubset,sourceCount:number):ReadonlyMap<string,BodyTarget>{
+  if(subset?.subset!==true||subset.revision!==PINNED_BODY_REVISION||
+     !/^[a-f0-9]{64}$/.test(subset.sourceManifestHash)||!Array.isArray(subset.targets)||
+     !Number.isSafeInteger(sourceCount)||sourceCount<=0)
+    throw new Error("Invalid pinned MakeHuman body target subset");
+  const result=new Map<string,BodyTarget>();
+  for(const t of subset.targets){
+    if(result.has(t.id))throw new Error("Duplicate MakeHuman body target "+t.id);
+    validateBodyTarget(t,sourceCount);
+    result.set(t.id,t);
+  }
+  return result;
+}
 export function validateBodyAtlas(atlas:BodyAtlas,sourceCount:number):ReadonlyMap<string,BodyTarget>{
   if(atlas?.payload?.schemaVersion!==1||
      atlas.payload.revision!==PINNED_BODY_REVISION||
@@ -176,6 +206,20 @@ export function setBodyAncestryChannel(previous:BodyWeights,
     ["macro/"+others[1]!]:total>0?(1-value)*prior[1]!/total:(1-value)/2};
 }
 /** Numerically stable, sorted target factors; independent of recipe key order. */
+/** Every target a body recipe uses, with its factor (what apply sums). */
+export function bodyTargetFactors(weights:BodyWeights):Map<string,number>{
+  const factors=new Map<string,number>();
+  for(const control of BODY_CONTROLS){
+    if(!control.positive)continue;
+    const value=weights[control.id]??0;
+    if(!value)continue;
+    const id=value<0?control.negative!:control.positive;
+    factors.set(id,(factors.get(id)??0)+Math.abs(value));
+  }
+  for(const [id,value] of resolveBodyMacroFactors(weights))
+    factors.set(id,(factors.get(id)??0)+value);
+  return factors;
+}
 export function resolveBodyMacroFactors(weights:BodyWeights):ReadonlyMap<string,number>{
   validateBodyWeights(weights);
   const w=(key:string)=>weights["macro/"+key]??BODY_MACRO_DEFAULTS["macro/"+key]!;
@@ -257,10 +301,11 @@ export class MakeHumanBodyController {
   private readonly sourceJointIds:readonly (readonly number[] | undefined)[];
   private readonly sourceJawTipIds?:readonly number[];
   private disposed=false;
-  constructor(human:AnatomicalHuman,atlas:BodyAtlas){
+  constructor(human:AnatomicalHuman,atlas:BodyAtlas|BodyTargetSubset){
     this.human=human;
     this.assertNeutralRest();
-    this.atlas=validateBodyAtlas(atlas,human.template.sourceVertexCount);
+    this.atlas="subset" in atlas?validateBodyTargetSubset(atlas,human.template.sourceVertexCount)
+      :validateBodyAtlas(atlas,human.template.sourceVertexCount);
     this.position=human.mesh.geometry.getAttribute("position");
     if(!this.position||this.position.itemSize!==3||
        this.position.count!==human.template.sourceVertexIds.length)
@@ -351,16 +396,7 @@ export class MakeHumanBodyController {
     const gain=weights["stress/gain"]??1;
     const scale=this.human.template.conversionMetersPerSourceUnit*gain;
     const delta=new Float64Array(this.human.template.sourceVertexCount*3);
-    const factors=new Map<string,number>();
-    for(const control of BODY_CONTROLS){
-      if(!control.positive)continue;
-      const value=weights[control.id]??0;
-      if(!value)continue;
-      const id=value<0?control.negative!:control.positive;
-      factors.set(id,(factors.get(id)??0)+Math.abs(value));
-    }
-    for(const [id,value] of resolveBodyMacroFactors(weights))
-      factors.set(id,(factors.get(id)??0)+value);
+    const factors=bodyTargetFactors(weights);
     let activeTargets=0;
     for(const [id,factor] of [...factors].sort(([a],[b])=>a.localeCompare(b))){
       if(!factor)continue;
@@ -663,4 +699,89 @@ export function loadBodyAtlas(signal?:AbortSignal):Promise<BodyAtlas>{
     return loadBodyAtlasOnThread();
   }).catch(error=>{workerRequest=undefined;throw error;});
   return workerRequest;
+}
+
+/**
+ * C6.6 loading: the targets one body uses, from the per-target binary files
+ * (scripts/fetch-makehuman-body.mjs): about 80 files, ~4 MB, instead of the
+ * 846-target atlas. Each file is checked against its pinned SHA-256 and
+ * decoded exactly (thousandths as int16, ids as uint16 steps). Targets are
+ * cached for the page; a failed file is fetched again next time.
+ */
+type BodyBinIndex=Readonly<{schemaVersion:1;revision:string;license:"CC0-1.0";
+  sourceManifestHash:string;targets:readonly Readonly<{id:string;file:string;rows:number;sha256:string}>[]}>;
+let binIndex:Promise<BodyBinIndex>|undefined;
+const binTargets=new Map<string,Promise<BodyTarget>>();
+const sha256Hex=async(buffer:ArrayBuffer):Promise<string>=>
+  Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",buffer)))
+    .map(v=>v.toString(16).padStart(2,"0")).join("");
+async function fetchRetrying(url:string,signal?:AbortSignal):Promise<ArrayBuffer>{
+  let last:unknown;
+  for(let attempt=0;attempt<3;attempt++){
+    try{
+      const response=await fetch(url,{signal});
+      if(!response.ok)throw new Error("HTTP "+response.status+" "+url);
+      return await response.arrayBuffer();
+    }catch(error){
+      if(signal?.aborted)throw error;
+      last=error;
+      await new Promise(r=>setTimeout(r,300*(attempt+1)));
+    }
+  }
+  throw last instanceof Error?last:new Error("Unavailable "+url);
+}
+export function decodeBodyTargetBinary(id:string,raw:ArrayBuffer):BodyTarget{
+  const view=new DataView(raw);
+  if(raw.byteLength<8||String.fromCharCode(view.getUint8(0),view.getUint8(1),view.getUint8(2),view.getUint8(3))!=="MHB1")
+    throw new Error("Malformed body target file "+id);
+  const count=view.getUint32(4,true);
+  if(raw.byteLength!==8+count*8)throw new Error("Body target file size mismatch "+id);
+  const rows=new Float64Array(count*4);
+  let vertex=0;
+  for(let i=0;i<count;i++){
+    vertex=(i?vertex:0)+view.getUint16(8+2*i,true);
+    rows[4*i]=vertex;
+    for(let axis=0;axis<3;axis++)
+      rows[4*i+1+axis]=view.getInt16(8+2*count+2*count*axis+2*i,true)/1000;
+  }
+  return {id,rows};
+}
+export async function loadBodyTargets(ids:readonly string[],signal?:AbortSignal):Promise<BodyTargetSubset>{
+  binIndex??=(async()=>{
+    const index=JSON.parse(new TextDecoder().decode(
+      await fetchRetrying("/anatomy/makehuman-body-v1-bin.json",signal))) as BodyBinIndex;
+    if(index.schemaVersion!==1||index.revision!==PINNED_BODY_REVISION||index.license!=="CC0-1.0"||
+       !/^[a-f0-9]{64}$/.test(index.sourceManifestHash)||!Array.isArray(index.targets)||index.targets.length!==846)
+      throw new Error("Invalid MakeHuman per-target body index");
+    return index;
+  })().catch(error=>{binIndex=undefined;throw error;});
+  const index=await binIndex;
+  const entries=new Map(index.targets.map(t=>[t.id,t]));
+  const one=(id:string):Promise<BodyTarget>=>{
+    const known=binTargets.get(id);
+    if(known)return known;
+    const entry=entries.get(id);
+    if(!entry||!/^[0-9]{3}\.bin\.gz$/.test(entry.file))return Promise.reject(new Error("Unknown body target "+id));
+    const loading=(async()=>{
+      const bytes=await fetchRetrying("/anatomy/makehuman-body-v1-bin/"+entry.file,signal);
+      const head=new Uint8Array(bytes,0,2);
+      // A server may already have undone the gzip (Content-Encoding).
+      const raw=head[0]===0x1f&&head[1]===0x8b
+        ?await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()
+        :bytes;
+      if(await sha256Hex(raw)!==entry.sha256)throw new Error("Body target checksum mismatch "+id);
+      const target=decodeBodyTargetBinary(id,raw);
+      if(target.rows.length/4!==entry.rows)throw new Error("Body target row count mismatch "+id);
+      return target;
+    })().catch(error=>{binTargets.delete(id);throw error;});
+    binTargets.set(id,loading);
+    return loading;
+  };
+  // Bounded concurrency: browsers queue past ~6 per host anyway.
+  const wanted=[...new Set(ids)],out:BodyTarget[]=new Array(wanted.length);
+  let cursor=0;
+  await Promise.all(Array.from({length:Math.min(8,wanted.length)},async()=>{
+    while(cursor<wanted.length){const i=cursor++;out[i]=await one(wanted[i]!);}
+  }));
+  return {subset:true,revision:index.revision,sourceManifestHash:index.sourceManifestHash,targets:out};
 }

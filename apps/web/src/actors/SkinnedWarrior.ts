@@ -80,7 +80,11 @@ function loadClip(id:string):Promise<AnimationClipV1>{
   const file=LAB_CLIPS[id]?.file;
   const loader=file&&clipFiles["../../../../assets/animations/library/"+file+".clip.json"];
   if(!loader)return Promise.reject(new Error("Unknown Lab clip "+id));
-  let loading=loader();
+  // A failed download is retried (twice, with a pause), and forgotten if it
+  // still fails, so a later request tries again (C6.6 loading).
+  const attempt=(n:number):Promise<AnimationClipV1>=>loader().catch(error=>n>=2?Promise.reject(error):
+    new Promise<void>(r=>setTimeout(r,400*(n+1))).then(()=>attempt(n+1)));
+  let loading=attempt(0);
   if(id===RELEASE_CLIP){
     // As in the Studio: Bow · release starts where Bow · arrow from quiver
     // ends (full draw), easing into its own motion (StudioPoseMatch).
@@ -89,6 +93,7 @@ function loadClip(id:string):Promise<AnimationClipV1>{
       import("../studio/StudioAnimationLibrary")])
       .then(([release,quiver,match,library])=>match.matchClipStart(release,quiver,library.RELEASE_MATCH_SECONDS));
   }
+  loading=loading.catch(error=>{clipCache.delete(id);throw error;});
   clipCache.set(id,loading);
   return loading;
 }
@@ -148,6 +153,11 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** The body asked for last is built and its clips are loaded: it can be
    * shown (false while a new opponent's body is being built). */
   readonly presentReady:boolean;
+  /** Its required animations failed to download (after retries). */
+  readonly clipFault:string|null;
+  /** C6.6 loading, ms: code, body (download and morph; with the Studio's
+   * stages: source, body-atlas, body-morph), clips. */
+  readonly loadTimings:Readonly<Record<string,number>>;
   readonly look:LabFighterLook;
   /** Measured standing height (m) of the body shown, or the proxy's. */
   readonly heightMeters:number;
@@ -356,19 +366,35 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     selectProps();
   };
-  /** Every clip the current family may play, fetched up front so the first
-   * attack never waits on a download. */
-  let clipsReady=false;
+  /** The clips this fighter's own moves use, fetched before the fight opens
+   * so the first attack never waits; the rest of its weapon's pool (longer
+   * lunges and leaps, R3) and its idle breaks follow in the background
+   * (C6.6 loading: the full pools were 8-12 MB per fighter). */
+  let clipsReady=false,clipFault:string|null=null,clipsStarted=0;
+  const loadTimings:Record<string,number>={};
   const preload=():void=>{
-    clipsReady=false;
+    clipsReady=false;clipFault=null;clipsStarted=labNow();
     const f=family();
-    // R3: every attack clip of the pool too (a long gap picks a closer).
-    const ids=new Set([...LAB_MOTIONS.flatMap(m=>(LAB_ROOT_MOTIONS.has(m)?labMotionPool(f,m):style.subset(f,m))
-      .flatMap(s=>s.clips.map(c=>c.id))),
-      ...LAB_IDLE_BREAKS[f],...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[])]);
-    Promise.all([...ids].map(id=>loadClip(id).then(clip=>{loadedClips.set(id,clip);})))
-      .then(()=>{if(family()===f)clipsReady=true;})
-      .catch(error=>console.warn("Lab clips unavailable",error));
+    const required=new Set([...LAB_MOTIONS.flatMap(m=>style.subset(f,m).flatMap(s=>s.clips.map(c=>c.id))),
+      ...(idleSource?idleSource.clips.map(c=>c.id):[]),
+      ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[])]);
+    const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m))
+      .flatMap(m=>labMotionPool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f]]
+      .filter(id=>!required.has(id)));
+    const fetchAll=(ids:Iterable<string>)=>Promise.all([...ids].map(id=>
+      loadClip(id).then(clip=>{loadedClips.set(id,clip);})));
+    fetchAll(required)
+      .then(()=>{
+        if(family()!==f)return;
+        clipsReady=true;
+        loadTimings.clips=labNow()-clipsStarted;
+        void fetchAll(extra).catch(error=>console.warn("Lab extra clips unavailable",error));
+      })
+      .catch(error=>{
+        if(family()!==f)return;
+        clipFault="animations unavailable ("+(error instanceof Error?error.message:String(error))+")";
+        console.warn("Lab clips unavailable",error);
+      });
   };
   const ensure=(s:LabMotionSource):void=>{
     for(const c of s.clips)if(!loadedClips.has(c.id))
@@ -486,10 +512,16 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const ticket=++building;
     buildFault=null;
     try{
+      const started=labNow();
+      for(const k of Object.keys(loadTimings))delete loadTimings[k];
       studio??=await studioModules();
+      loadTimings.code=labNow()-started;
       if(disposed||ticket!==building)return;
       studio.installDirectionalLocomotion();
-      const built=await studio.buildStudioHuman({...studio.defaultStudioMorphState(),body:next.body});
+      // Only the ~80 body targets this recipe uses (C6.6 loading).
+      const built=await studio.buildStudioHuman({...studio.defaultStudioMorphState(),body:next.body},
+        undefined,(stage,ms)=>{loadTimings[stage]=ms;},undefined,undefined,{bodyTargets:"per-target"});
+      loadTimings.body=labNow()-started-loadTimings.code;
       if(disposed||ticket!==building){built.dispose();return;}
       studio.applyStudioSkinMaterial(built.human.mesh,{tone:next.tone,roughness:.74});
       // Swap bodies: the old one (if any) and its weapons go.
@@ -744,6 +776,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get skinnedReady(){return ready;},
     get buildFault(){return buildFault;},
     get presentReady(){return ready&&clipsReady&&settled===building&&!buildFault;},
+    get clipFault(){return clipFault;},
+    get loadTimings(){return {...loadTimings};},
     get look(){return look;},
     get heightMeters(){return heightMeters;},
     get presentation(){return {motion,...shown,family:family(),clipsReady,fault:presentationFault??null,
