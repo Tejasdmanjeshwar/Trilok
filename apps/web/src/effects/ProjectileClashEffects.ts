@@ -71,6 +71,11 @@ export class ProjectileClashEffects {
    * scale (1 for the proxies). */
   private effectScale=1;
   private readonly arrowScale=new THREE.Vector3(1,1,1);
+  /** Clash rings and sparks only (the arrows keep their size). */
+  setEffectScale(effect:number):void{
+    if(!(effect>0))throw new Error("Invalid effect scale.");
+    this.effectScale=effect;
+  }
   setScale(effect:number,arrow:THREE.Vector3=new THREE.Vector3(1,1,1)):void {
     if(!(effect>0)||![arrow.x,arrow.y,arrow.z].every(v=>v>0))throw new Error("Invalid effect scale.");
     this.effectScale=effect;

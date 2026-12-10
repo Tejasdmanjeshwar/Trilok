@@ -340,6 +340,20 @@ const heroHitVolumes = new CombatHitVolumes(hero.root, session.state.actors.hero
 const enemyHitVolumes = new CombatHitVolumes(enemy.root, session.state.actors.enemy!, session.catalog);
 // Skinned actors: the hit volumes ride the human body's bones, and the
 // camera frames each fighter by its measured height.
+/** Hit marker, damage numbers and banner, impact rings, sparks and wounds
+ * at the fighters' human size (C6.6): the old sizes over the proxies' height
+ * ratio. The opponent's ratio is the smaller (its proxy was the taller), so
+ * the marks sized for it fit both. */
+let heroFraming=1,enemyFraming=1;
+const markScale=():number=>Math.min(heroFraming,enemyFraming);
+function applyMarkScale():void{
+  const k=markScale();
+  (host as HTMLElement).style.setProperty("--lab-mark-scale",k.toFixed(3));
+  visualFeedback.setScale(k);
+  surfaceMarks.setScale(k);
+  effects.setEffectScale(k);
+  projectiles.setEffectScale(k);
+}
 skinned(hero)?.onBody(info=>{
   heroHitVolumes.rebind(info.hitVolumes);
   // The old composition at human scale: the fighters' places close in about
@@ -358,15 +372,17 @@ skinned(hero)?.onBody(info=>{
   movement.rehome(enemy.root,place(ENEMY_HOME));
   hero.face(enemy.root.position);enemy.face(hero.root.position);
   director.setFraming(k,undefined);
-  // Arrows, sparks, wounds and damage numbers at human size too.
+  heroFraming=k;
+  applyMarkScale();
+  // Arrows sized to the archer.
   const arrow=arrowVisualScale(info.heightMeters);
-  effects.setScale(k,arrow);
-  projectiles.setScale(k,arrow);
-  visualFeedback.setScale(k);
-  surfaceMarks.setScale(k);
+  effects.setScale(markScale(),arrow);
+  projectiles.setScale(markScale(),arrow);
 });
 skinned(enemy)?.onBody(info=>{
   enemyHitVolumes.rebind(info.hitVolumes);
+  enemyFraming=info.heightMeters/PROXY_HEIGHT_METERS.rakshasa;
+  applyMarkScale();
   director.setFraming(undefined,info.heightMeters/PROXY_HEIGHT_METERS.rakshasa);
 });
 const aimCursor = new AimCursor();
@@ -511,6 +527,8 @@ function updateMovePicker(): void {
     move?.targeting?.mode === "free_aim" && available.includes(selected);
   aimControls.hidden = !canAim;
   aimMarker.hidden = !canAim;
+  // The archer draws while the shot is aimed (C6.6: the Studio's archery).
+  skinned(hero)?.setAiming(canAim);
   if (canAim) director.setShot("aim");
   else if (isPlayerDecision()) director.setShot("decision");
   moveHint.textContent = move ? moveDescription(selected) :

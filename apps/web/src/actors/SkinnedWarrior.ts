@@ -5,14 +5,16 @@ import type {
 import type {WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
 import type {WarriorRole} from "./warrior";
-import {chainAt,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_MOTIONS,LabMoveStyle,labWarp,sampleWarp,
-  type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
+import {chainAt,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
+  LabMoveStyle,labBowWarp,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
 import type {StudioHumanModel} from "../studio/StudioHumanModel";
 import type {StudioPosePreview} from "../studio/StudioPosePreview";
 import type {StudioMeleePropPreview} from "../studio/StudioMeleeProps";
 import type {StudioRoundShieldPreview} from "../studio/StudioShieldGrip";
+import type {StudioBowPreview} from "../studio/StudioArchery";
+import type {LabBow} from "./LabBow";
 
 /** The Studio character code, loaded only when a skinned actor is made (it
  * is large; the default Lab never downloads it). */
@@ -25,13 +27,14 @@ async function studioModules(){
     import("../studio/StudioFullBodyGrip"),import("../studio/StudioShieldGrip"),
     import("../studio/StudioSkinMaterial"),
   ]);
+  const bow=await import("./LabBow");
   return {buildStudioHuman:human.buildStudioHuman,defaultStudioMorphState:morph.defaultStudioMorphState,
     StudioPosePreview:posing.StudioPosePreview,StudioMeleePropPreview:melee.StudioMeleePropPreview,
     StudioBowPreview:archery.StudioBowPreview,installDirectionalLocomotion:directional.installDirectionalLocomotion,
     loadStudioLocomotionLibrary:library.loadStudioLocomotionLibrary,
     CanonicalLocomotionMixer:core.CanonicalLocomotionMixer,withHeldGrip:grip.withHeldGrip,
     StudioRoundShieldPreview:shield.StudioRoundShieldPreview,
-    applyStudioSkinMaterial:skin.applyStudioSkinMaterial};
+    applyStudioSkinMaterial:skin.applyStudioSkinMaterial,LabBow:bow.LabBow};
 }
 type StudioModules=Awaited<ReturnType<typeof studioModules>>;
 
@@ -61,13 +64,22 @@ const clipFiles=import.meta.glob<AnimationClipV1>([
   "../../../../assets/animations/library/mixamo-packs/dodge/*.clip.json",
 ],{import:"default"});
 const clipCache=new Map<string,Promise<AnimationClipV1>>();
+const QUIVER_CLIP="archer-draw-arrow-from-quiver",RELEASE_CLIP="archer-bow-shot-release";
 function loadClip(id:string):Promise<AnimationClipV1>{
   const known=clipCache.get(id);
   if(known)return known;
   const file=LAB_CLIPS[id]?.file;
   const loader=file&&clipFiles["../../../../assets/animations/library/"+file+".clip.json"];
   if(!loader)return Promise.reject(new Error("Unknown Lab clip "+id));
-  const loading=loader();
+  let loading=loader();
+  if(id===RELEASE_CLIP){
+    // As in the Studio: Bow · release starts where Bow · arrow from quiver
+    // ends (full draw), easing into its own motion (StudioPoseMatch).
+    const raw=loading;
+    loading=Promise.all([raw,loadClip(QUIVER_CLIP),import("../studio/StudioPoseMatch"),
+      import("../studio/StudioAnimationLibrary")])
+      .then(([release,quiver,match,library])=>match.matchClipStart(release,quiver,library.RELEASE_MATCH_SECONDS));
+  }
   clipCache.set(id,loading);
   return loading;
 }
@@ -138,6 +150,10 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** Chooses the next dodge clip and says which way it travels, so the
    * root moves the way the body does. */
   pickDodge():DodgeTravel;
+  /** The player is aiming a bow shot: the archer takes an arrow from the
+   * quiver, nocks and draws to the anchor, and holds the full draw (as the
+   * Studio's Bow · arrow from quiver); off, it lowers back to the idle. */
+  setAiming(on:boolean):void;
   /** Where a melee attacker stops (m): the combat reach, or closer when the
    * body and weapon can't reach that far (presentation only). */
   meleeStopMeters(reachMeters:number):number;
@@ -148,7 +164,11 @@ export interface SkinnedWarrior extends AnimatedWarrior {
      * weapon could not be fitted. */
     held:string|null;shield:boolean;weaponFault:string|null;
     /** Proxy surfaces still drawn (0 once the body shows). */
-    proxyDrawn:number};
+    proxyDrawn:number;
+    /** The idle break playing (null: the base loop), and how many played. */
+    idleBreak:string|null;idleBreaks:number;
+    /** Aiming (drawn or drawing) and the bow presentation's state. */
+    aiming:boolean;bow:LabBow["state"]|null};
 }
 
 export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number}={}):SkinnedWarrior{
@@ -164,6 +184,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let warp:readonly WarpAnchor[]=[{ms:0,s:0}];
   let ownMs=0;
   let idleSource:LabMotionSource|undefined,idleSeconds=0;
+  // Idle breaks (LAB_IDLE_BREAKS): the one playing, when the next comes.
+  const breakRandom=labRandom(((options.seed??(player?7:11))*2654435761)>>>0);
+  const breakRange=(r:readonly [number,number])=>r[0]+(r[1]-r[0])*breakRandom();
+  let idleBreak:{id:string;seconds:number}|undefined,lastBreak:string|undefined;
+  let idleBreaks=0,nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);
+  // Bow aim: the draw from the quiver, held at full draw.
+  let aiming=false,aimSeconds=0;
   let pendingDodge:LabMotionSource|undefined;
   let intent:LocomotionIntent={forward:0,lateral:0,turn:0,grounded:true};
   let model:StudioHumanModel|undefined,pose:StudioPosePreview|undefined;
@@ -190,11 +217,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** Every weapon the fighter carries, fitted once on the fresh body (the
    * Studio fits from the rest pose; a refit after combat frames failed in
    * Chromium), then shown by the equipped weapon class. */
-  type Kit={bow?:Prop;melee?:StudioMeleePropPreview;shield?:StudioRoundShieldPreview;
+  type Kit={bow?:StudioBowPreview;labBow?:LabBow;melee?:StudioMeleePropPreview;shield?:StudioRoundShieldPreview;
     shieldGrip:readonly SampledJointV1[];meleeLength:number;faults:string[]};
   let kit:Kit={shieldGrip:[],meleeLength:0,faults:[]};
   const disposeProps=():void=>{
-    kit.bow?.dispose();kit.melee?.dispose();kit.shield?.dispose();
+    kit.labBow?.dispose();kit.bow?.dispose();kit.melee?.dispose();kit.shield?.dispose();
     kit={shieldGrip:[],meleeLength:0,faults:[]};
     prop=undefined;meleeProp=undefined;shield=undefined;shieldGrip=[];weaponLength=0;heldId=null;weaponFault=null;
   };
@@ -209,6 +236,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     heldId=prop?(bow?"bow":look.loadout.melee?.prop??"sword"):null;
     weaponFault=prop?null:kit.faults.join("; ")||"no weapon for "+domainWeapon;
     if(kit.bow)kit.bow.object.visible=bow;
+    // The quiver stays on the back whatever is in hand.
     if(kit.melee)kit.melee.object.visible=!bow;
     if(kit.shield)kit.shield.object.visible=!bow;
   };
@@ -237,6 +265,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         const result=pose.bowPoseResult;
         if(!result?.reachable)throw new Error("bow pose unreachable");
         kit.bow=new StudioBowPreview(model,result);
+        // The Studio's bow presentation: live string and arrow, quiver.
+        kit.labBow=new studio.LabBow(model,kit.bow,pose.animationFrames);
+        kit.labBow.quiverSeconds=LAB_CLIPS[QUIVER_CLIP]!.durationSeconds;
+        kit.labBow.releaseSeconds=LAB_CLIPS[RELEASE_CLIP]!.durationSeconds;
       }catch(error){fault("bow",error);}
       finally{pose.setGrip("none");pose.setPose("neutral");}
     }
@@ -263,7 +295,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     parent?.add(character);
     character.updateWorldMatrix(true,true);
-    for(const p of [kit.bow,kit.melee,kit.shield])if(p){
+    for(const p of [kit.bow,kit.melee,kit.shield,kit.labBow?.gear])if(p){
       p.object.traverse(x=>{x.userData.skinnedLab=true;});
       root.add(p.object);
     }
@@ -275,7 +307,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const preload=():void=>{
     clipsReady=false;
     const f=family();
-    const ids=new Set(LAB_MOTIONS.flatMap(m=>style.subset(f,m).flatMap(s=>s.clips.map(c=>c.id))));
+    const ids=new Set([...LAB_MOTIONS.flatMap(m=>style.subset(f,m).flatMap(s=>s.clips.map(c=>c.id))),
+      ...LAB_IDLE_BREAKS[f],...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[])]);
     Promise.all([...ids].map(id=>loadClip(id).then(clip=>{loadedClips.set(id,clip);})))
       .then(()=>{if(family()===f)clipsReady=true;})
       .catch(error=>console.warn("Lab clips unavailable",error));
@@ -284,13 +317,23 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     for(const c of s.clips)if(!loadedClips.has(c.id))
       loadClip(c.id).then(clip=>{loadedClips.set(c.id,clip);}).catch(error=>console.warn(error));
   };
-  const pickIdle=():void=>{idleSource=style.pick(family(),"idle");idleSeconds=0;ensure(idleSource);};
+  const pickIdle=():void=>{
+    idleSource=style.pick(family(),"idle");idleSeconds=0;ensure(idleSource);
+    idleBreak=undefined;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);
+  };
   const startMotion=(name:Motion,timing:LabMotionTiming|undefined):void=>{
     motion=name;ownMs=0;
     if(name==="idle"){source={clips:[]};if(!idleSource)pickIdle();}
     else if(name==="dodge"&&pendingDodge){source=pendingDodge;pendingDodge=undefined;}
     else source=style.pick(family(),name);
     warp=labWarp(source,timing??LAB_DEFAULT_TIMING[name]);
+    if((name==="attack"||name==="intercept")&&family()==="bow"){
+      // The shot: from wherever the aim's draw has reached, the release on
+      // the combat's release cue (labBowWarp).
+      const t=timing??LAB_DEFAULT_TIMING[name];
+      warp=labBowWarp(aimSeconds,t.impactsMs[0]??t.durationMs*.5);
+    }
+    aimSeconds=0;
     ensure(source);
     blendFrom=lastPose;blendSeconds=0;
     blendLength=name.startsWith("hit")?HIT_BLEND_SECONDS:player?PLAYER_BLEND_SECONDS:BLEND_SECONDS;
@@ -426,10 +469,43 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // Standing still: the weapon idle; moving: the locomotion mixer.
     idleSeconds+=deltaSeconds;
     const speed=Math.min(1,Math.hypot(intent.forward,intent.lateral)*2.2+Math.abs(intent.turn)*1.5);
-    const idlePose=idleSource&&sampleSource(idleSource,idleSeconds);
+    let idlePose=idleSource&&sampleSource(idleSource,idleSeconds);
+    // Idle breaks: only while standing in the idle (any motion, a step or
+    // the aim cancels one; the countdown restarts after).
+    const drawing=aiming&&domainWeapon==="bow";
+    const standing=motion==="idle"&&speed<.05&&!drawing;
+    if(!standing){
+      idleBreak=undefined;
+      nextBreakIn=Math.max(nextBreakIn,breakRange(LAB_IDLE_BREAK_SECONDS.first));
+    }else if(idleBreak){
+      idleBreak.seconds+=deltaSeconds;
+      if(idleBreak.seconds>=(loadedClips.get(idleBreak.id)?.durationSeconds??0)){
+        idleBreak=undefined;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.next);
+      }
+    }else if((nextBreakIn-=deltaSeconds)<=0){
+      const options=LAB_IDLE_BREAKS[family()].filter(id=>loadedClips.has(id));
+      const fresh=options.length>1?options.filter(id=>id!==lastBreak):options;
+      const id=fresh[Math.floor(breakRandom()*fresh.length)];
+      if(id){idleBreak={id,seconds:0};lastBreak=id;idleBreaks++;}
+      else nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.next);
+    }
+    if(idleBreak&&idlePose){
+      const clip=loadedClips.get(idleBreak.id)!;
+      const t=idleBreak.seconds,{blendIn,blendOut}=LAB_IDLE_BREAK_SECONDS;
+      const smooth=(x:number)=>{const c=Math.min(1,Math.max(0,x));return c*c*(3-2*c);};
+      const w=Math.min(smooth(t/blendIn),smooth((clip.durationSeconds-t)/blendOut));
+      idlePose=blendPoses(idlePose,clipPose(clip,t),w);
+    }
     const resting=idlePose?blendPoses(idlePose,moving,speed):moving;
     let target:readonly SampledJointV1[]=resting;
     shown={clip:null,clipSeconds:0};
+    // Aiming a bow: take an arrow, nock, draw, then hold the full draw.
+    const quiver=loadedClips.get(QUIVER_CLIP);
+    if(motion==="idle"&&drawing&&quiver){
+      aimSeconds=Math.min(quiver.durationSeconds,aimSeconds+deltaSeconds);
+      target=clipPose(quiver,aimSeconds);
+      shown={clip:QUIVER_CLIP,clipSeconds:aimSeconds};
+    }
     if(motion!=="idle"&&source.clips.length){
       const end=warp[warp.length-1]!.ms;
       if(ownMs>end+RETURN_TO_IDLE_MS&&motion!=="defeat"&&motion!=="victory"){
@@ -460,6 +536,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(meleeProp)held=withGrip(held,meleeProp.mainFingers);
     held=withGrip(held,shieldGrip);
     pose.applyAnimationSamples(held);
+    // A bow in hand: the Studio's bow presentation (live string and arrow,
+    // the quiver), on the clip shown.
+    if(kit.labBow&&domainWeapon==="bow"&&kit.bow&&prop===kit.bow){
+      root.updateWorldMatrix(true,true);
+      kit.labBow.update(shown.clip,shown.clipSeconds,root.getWorldPosition(new THREE.Vector3()).y);
+    }
     // A two-handed weapon: the other fist onto the handle where it reaches.
     if(meleeProp){
       meleeProp.update();
@@ -470,7 +552,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // they ride the actor root, so take its transform back out.
     root.updateWorldMatrix(true,false);
     const inverse=root.matrixWorld.clone().invert();
-    for(const p of [prop,shield]){
+    for(const p of [prop,shield,kit.labBow?.gear]){
       if(!p)continue;
       p.update();
       p.object.matrix.premultiply(inverse);
@@ -496,7 +578,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get heightMeters(){return heightMeters;},
     get presentation(){return {motion,...shown,family:family(),clipsReady,fault:presentationFault??null,
       look:look.label,heightMeters,idle:idleSource?.clips[0]?.id??null,
-      held:heldId,shield:!!shield,weaponFault,proxyDrawn:ready?proxyDrawn():0};},
+      held:heldId,shield:!!shield,weaponFault,proxyDrawn:ready?proxyDrawn():0,
+      idleBreak:idleBreak?.id??null,idleBreaks,aiming:aiming&&domainWeapon==="bow",
+      bow:kit.labBow&&domainWeapon==="bow"?{...kit.labBow.state}:null};},
     face:target=>proxy.face(target),
     socketWorld(target){
       // Projectiles leave the bow hand (or the weapon hand) of the body.
@@ -506,6 +590,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     restyle(next,seed){
       style=new LabMoveStyle(seed);
       void build(next);
+    },
+    setAiming(on){
+      if(on===aiming)return;
+      aiming=on;
+      if(motion==="idle"){blendFrom=lastPose;blendSeconds=0;blendLength=on?.12:.25;}
+      if(!on&&motion==="idle")aimSeconds=0;
     },
     pickDodge(){
       pendingDodge=style.pick(family(),"dodge");

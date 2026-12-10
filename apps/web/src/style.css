@@ -447,3 +447,8 @@
   color:#e9dcb8;font:600 12px/1.4 system-ui,sans-serif;letter-spacing:.04em;border-radius:3px;
   max-width:min(90vw,640px);text-align:center;pointer-events:none}
 .actor-status.is-fault{border-color:rgba(220,110,90,.7);color:#f3c3b5}
+
+/* C6.6 human-size fighters: the hit marker and the damage banner shrink with
+   them (--lab-mark-scale, set by the Lab from the measured bodies). */
+#app .aim-marker{transform:translate(-50%,-50%) scale(var(--lab-mark-scale,1))}
+#app .feedback{transform:translate(-50%,-50%) scale(var(--lab-mark-scale,1))}

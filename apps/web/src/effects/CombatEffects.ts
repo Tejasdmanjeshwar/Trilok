@@ -29,6 +29,11 @@ export class CombatEffects {
   private effectScale = 1;
   private arrowLength = 1;
 
+  /** Rings and swing streaks only (the arrow keeps its size). */
+  setEffectScale(effect:number):void{
+    if(!(effect>0))throw new Error("Invalid effect scale.");
+    this.effectScale=effect;
+  }
   /** `effect` scales rings and swing streaks; `arrow` is the arrow visual's
    * scale (arrowVisualScale), 1 for the proxies. */
   setScale(effect:number,arrow:THREE.Vector3=new THREE.Vector3(1,1,1)):void {

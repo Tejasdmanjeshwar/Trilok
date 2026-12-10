@@ -9,7 +9,9 @@ import {mkdirSync,writeFileSync} from "node:fs";
  * attack, with what each actor shows, go to the Chromium evidence. */
 type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;family:string;
   clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
-  held:string|null;shield:boolean;weaponFault:string|null;proxyDrawn:number};
+  held:string|null;shield:boolean;weaponFault:string|null;proxyDrawn:number;
+  idleBreak:string|null;idleBreaks:number;aiming:boolean;
+  bow:{clip:string|null;mode:"carry"|"quiver"|"release";nocked:boolean;released:boolean;arrowInHand:boolean}|null};
 type Volume={regionId:string;center:[number,number,number];radius:number};
 type Lab={hero:View;enemy:View;phase:string;separation:number;
   opponent:{seed:number;label:string;build:string;equipment:string[];
@@ -90,6 +92,32 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   // Standing still, each plays its weapon idle.
   await expect.poll(async()=>{const l=await lab(page);return [l?.hero.idle,l?.enemy.idle?.startsWith("greatsword-idle")];},
     {timeout:30_000}).toEqual([expect.stringMatching(/^archer-bow-idle/),true]);
+  // The hit marker, damage banner and numbers are scaled to the fighters.
+  const markScale=await page.evaluate(()=>Number(getComputedStyle(document.querySelector("#app")!)
+    .getPropertyValue("--lab-mark-scale")));
+  expect(markScale).toBeGreaterThan(.4);expect(markScale).toBeLessThan(.8);
+  // Aiming the bow (Precision Arrow is chosen): the Studio's archery: an
+  // arrow from the quiver, nocked on the string, held at full draw.
+  await expect.poll(async()=>{const h=(await lab(page))?.hero;return [h?.aiming,h?.bow?.mode,h?.bow?.nocked];},
+    {timeout:30_000,message:"The archer must draw while aiming"}).toEqual([true,"quiver",true]);
+  await page.waitForTimeout(1200);
+  await shot(page,"hero-bow-full-draw",log);
+  // Idle breaks: the opponent breaks its base idle within its first wait.
+  await expect.poll(async()=>(await lab(page))?.enemy.idleBreaks??0,
+    {timeout:45_000,message:"An idle break must play"}).toBeGreaterThan(0);
+  await shot(page,"enemy-idle-break",log);
+  // The shot: held full draw, then the release on the combat's cue.
+  const shooting=record(page,2400);
+  await page.locator("#attack").click();
+  const shotFrames=await shooting as {ms:number;lab:Lab|null}[];
+  const bowFrames=shotFrames.map(f=>({ms:f.ms,clip:f.lab?.hero.clip,bow:f.lab?.hero.bow}));
+  log.push({name:"hero-bow-shot-frames",frames:bowFrames});
+  expect(bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released),"the release plays and the arrow leaves").toBe(true);
+  const firstRelease=bowFrames.findIndex(f=>f.bow?.mode==="release");
+  expect(bowFrames.slice(0,Math.max(0,firstRelease)).every(f=>!f.bow||f.bow.mode!=="carry"),
+    "held at full draw until the release").toBe(true);
+  await shot(page,"hero-bow-after-release",log);
+  await expect(page.locator("#attack")).toBeEnabled({timeout:30_000});
   // A sword attack by the hero: approach, strike, recover.
   await page.keyboard.press("Digit2");
   await expect(page.locator("#weapon-deck .is-equipped")).toContainText("Sword");

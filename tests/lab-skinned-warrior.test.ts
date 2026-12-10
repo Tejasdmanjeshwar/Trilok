@@ -358,3 +358,57 @@ describe("C6.6 Lab: arrows and effects at human size",()=>{
     fx.dispose();
   });
 });
+
+describe("C6.6 Lab: idles with breaks",()=>{
+  it("loops one quiet base idle per family and breaks it with the larger idles",async()=>{
+    const {LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS}=await import("../apps/web/src/actors/SkinnedWarriorMotions");
+    type Clip={durationSeconds:number;tracks:{channel:string;values:number[][]}[]};
+    const read=(id:string)=>JSON.parse(readFileSync(LIB+LAB_CLIPS[id]!.file+".clip.json","utf8")) as Clip;
+    const seam=(c:Clip)=>Math.max(...c.tracks.filter(t=>t.channel==="rotation").map(t=>{
+      const a=t.values[0]!,b=t.values[t.values.length-1]!;
+      const d=Math.abs(a[0]!*b[0]!+a[1]!*b[1]!+a[2]!*b[2]!+a[3]!*b[3]!);
+      return 2*Math.acos(Math.min(1,d))*180/Math.PI;}));
+    for(const family of LAB_FAMILIES){
+      const base=labMotionPool(family,"idle");
+      expect(base).toHaveLength(1);
+      const id=base[0]!.clips[0]!.id;
+      // The base loop closes cleanly (no visible hitch at the seam).
+      expect(seam(read(id)),family+" "+id).toBeLessThan(2);
+      const breaks=LAB_IDLE_BREAKS[family];
+      expect(breaks.length,family).toBeGreaterThan(0);
+      for(const b of breaks){
+        expect(LAB_CLIPS[b],b).toBeDefined();
+        expect(b).not.toBe(id);
+        // Long enough to blend in and back out.
+        expect(LAB_CLIPS[b]!.durationSeconds).toBeGreaterThan(LAB_IDLE_BREAK_SECONDS.blendIn+LAB_IDLE_BREAK_SECONDS.blendOut);
+      }
+    }
+    expect(LAB_IDLE_BREAK_SECONDS.next[0]).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe("C6.6 Lab: the bow shot on the combat's release cue",()=>{
+  it("draws at its own speed and holds the full draw, or draws faster, releasing on the cue",async()=>{
+    const {labBowWarp}=await import("../apps/web/src/actors/SkinnedWarriorMotions");
+    const draw=LAB_CLIPS["archer-draw-arrow-from-quiver"]!.durationSeconds;
+    const marker=draw+LAB_CLIPS["archer-bow-shot-release"]!.strikes[0]!;
+    // Unaimed: 1.07 s of draw before a 715 ms cue: drawn faster.
+    const quick=labBowWarp(0,715);
+    expect(sampleWarp(quick,715)).toBeCloseTo(marker,6);
+    // Aimed (already at full draw): held until the release.
+    const aimed=labBowWarp(draw,715);
+    expect(sampleWarp(aimed,0)).toBeCloseTo(draw,6);
+    expect(sampleWarp(aimed,600)).toBeCloseTo(draw,6);
+    expect(sampleWarp(aimed,715)).toBeCloseTo(marker,6);
+    // Plenty of time: the clip's own speed, then the hold.
+    const slow=labBowWarp(0,3000);
+    expect(sampleWarp(slow,500)).toBeCloseTo(.5,6);
+    expect(sampleWarp(slow,2000)).toBeCloseTo(draw,6);
+    expect(sampleWarp(slow,3000)).toBeCloseTo(marker,6);
+    for(const w of [quick,aimed,slow,labBowWarp(.4,715)]){
+      for(let i=1;i<w.length;i++)expect(w[i]!.ms).toBeGreaterThan(w[i-1]!.ms);
+      let last=-1;
+      for(let ms=0;ms<4000;ms+=10){const s=sampleWarp(w,ms);expect(s).toBeGreaterThanOrEqual(last-1e-9);last=s;}
+    }
+  });
+});

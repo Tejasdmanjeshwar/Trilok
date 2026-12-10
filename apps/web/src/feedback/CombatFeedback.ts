@@ -209,7 +209,7 @@ export class CombatFeedback {
       view.element.style.top = y.toFixed(1) + "px";
       view.element.style.opacity = String(Math.min(1, age / 80, (950 - age) / 360));
       view.element.style.transform = "translate(-50%, -50%) scale(" +
-        ((1 + .19 * falloff(age, 330)) * Math.max(.6, Math.min(1, this.scale))).toFixed(3) + ")";
+        ((1 + .19 * falloff(age, 330)) * Math.max(.35, Math.min(1, this.scale))).toFixed(3) + ")";
     }
   }
 

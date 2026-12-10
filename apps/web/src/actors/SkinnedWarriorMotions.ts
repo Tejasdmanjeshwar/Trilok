@@ -79,6 +79,7 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "greatsword-idle-2":{file:"mixamo-packs/greatsword/greatsword-idle-2",durationSeconds:2.9,strikes:[]},
   "greatsword-idle-3":{file:"mixamo-packs/greatsword/greatsword-idle-3",durationSeconds:3.6,strikes:[]},
   "greatsword-idle-4":{file:"mixamo-packs/greatsword/greatsword-idle-4",durationSeconds:3.7,strikes:[]},
+  "greatsword-idle-5":{file:"mixamo-packs/greatsword/greatsword-idle-5",durationSeconds:7.5,strikes:[]},
   "greatsword-death-1":{file:"mixamo-packs/greatsword/greatsword-death-1",durationSeconds:2.4,strikes:[]},
   "greatsword-death-2":{file:"mixamo-packs/greatsword/greatsword-death-2",durationSeconds:2.5,strikes:[]},
   "axe-horizontal":{file:"mixamo-packs/axe/axe-horizontal",durationSeconds:2.4,strikes:[0.9504]},
@@ -138,7 +139,7 @@ const DODGES:readonly LabMotionSource[]=[
 ];
 /** One-handed weapons without a shield (sword, hand axe, mace). */
 const ONE_HAND:Pools={
-  idle:loops("axe-idle","axe-idle-looking-1","axe-idle-looking-2"),
+  idle:loops("axe-idle"),
   attack:one("sword-shield-slash-1","sword-shield-slash-5","axe-horizontal","ual2-sword-regular-c"),
   melee:one("sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5","sword-shield-attack-3",
     "axe-horizontal","ual2-sword-regular-c"),
@@ -166,7 +167,7 @@ const ONE_HAND:Pools={
  * (its off arm guards), singles from the others. */
 const SHIELD:Pools={
   ...ONE_HAND,
-  idle:loops("sword-shield-idle-1","sword-shield-idle-2","sword-shield-idle-3","sword-shield-idle-4"),
+  idle:loops("sword-shield-idle-4"),
   attack:one("sword-shield-slash-1","sword-shield-slash-5","sword-shield-attack-3"),
   melee:one("sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5","sword-shield-attack-3",
     "axe-horizontal"),
@@ -181,7 +182,7 @@ const SHIELD:Pools={
 /** Two-handed weapons (greatsword, battle axe, war hammer, gada): the
  * greatsword pack, and axe swings held in both hands by the grip solver. */
 const TWO_HAND:Pools={
-  idle:loops("greatsword-idle-1","greatsword-idle-2","greatsword-idle-3","greatsword-idle-4"),
+  idle:loops("greatsword-idle-1"),
   attack:one("greatsword-slash-1","greatsword-slash-5","axe-horizontal"),
   melee:one("greatsword-slash-1","greatsword-slash-3","greatsword-slash-5","axe-horizontal","axe-360-low"),
   rapid_melee:one("greatsword-slash-4","greatsword-slash-5","greatsword-attack"),
@@ -205,9 +206,12 @@ const TWO_HAND:Pools={
  * cue; the countershot is the release alone. */
 const BOW:Pools={
   ...ONE_HAND,
-  idle:loops("archer-bow-idle-01","archer-bow-idle-02"),
+  idle:loops("archer-bow-idle-02"),
+  // The Studio's archery: Bow · arrow from quiver (grab, nock, draw to the
+  // anchor), then Bow · release (pose-matched to the full draw). The Lab
+  // times the pair itself (labBowWarp): an aiming archer is already drawn.
   attack:[{clips:[c("archer-draw-arrow-from-quiver"),c("archer-bow-shot-release")]}],
-  intercept:one("archer-bow-shot-release"),
+  intercept:[{clips:[c("archer-draw-arrow-from-quiver"),c("archer-bow-shot-release")]}],
   parry:natural("ual1-hit-chest"),
   hit:natural("ual1-hit-chest"),
   hit_arm:natural("ual1-hit-chest"),
@@ -217,6 +221,44 @@ const BOW:Pools={
   defeat:natural("ual1-death01"),
 };
 const POOLS:Readonly<Record<LabFamily,Pools>>={"one-hand":ONE_HAND,shield:SHIELD,"two-hand":TWO_HAND,bow:BOW};
+/**
+ * Idles (game animation practice: a base loop most of the time, broken now
+ * and then by an idle break that plays once and hands back): each family's
+ * base loop is the quietest clip with a clean loop seam (measured), its
+ * breaks the larger idles (look around, shift, adjust the grip). A break
+ * comes after a random 6-14 s of standing (4-9 s the first time), never the
+ * same one twice running, blended in and out of the base, and only while
+ * standing still out of combat motions.
+ */
+export const LAB_IDLE_BREAKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
+  "one-hand":["axe-idle-looking-1","axe-idle-looking-2"],
+  shield:["sword-shield-idle-1","sword-shield-idle-2","sword-shield-idle-3"],
+  "two-hand":["greatsword-idle-2","greatsword-idle-3","greatsword-idle-4","greatsword-idle-5"],
+  bow:["archer-bow-idle-01"],
+});
+export const LAB_IDLE_BREAK_SECONDS={first:[4,9] as const,next:[6,14] as const,blendIn:.4,blendOut:.5};
+/** The bow shot's clip time against the combat's release cue (ms): from
+ * clip time `fromSeconds` (an aiming archer may already be at full draw),
+ * draw at the clip's own speed and hold the full draw until the release,
+ * or draw faster when there isn't time; the release clip's marker lands on
+ * the cue; the follow-through plays at its own speed. */
+export function labBowWarp(fromSeconds:number,releaseCueMs:number):WarpAnchor[]{
+  const draw=LAB_CLIPS["archer-draw-arrow-from-quiver"]!.durationSeconds;
+  const release=LAB_CLIPS["archer-bow-shot-release"]!;
+  const marker=draw+release.strikes[0]!;
+  const end=draw+release.durationSeconds;
+  const from=Math.min(Math.max(0,fromSeconds),draw);
+  const anchors:WarpAnchor[]=[{ms:0,s:from}];
+  const drawn=(draw-from)*1000,holdUntil=releaseCueMs-release.strikes[0]!*1000;
+  if(drawn<holdUntil){
+    if(drawn>0)anchors.push({ms:drawn,s:draw});
+    anchors.push({ms:holdUntil,s:draw});
+  }
+  anchors.push({ms:Math.max(releaseCueMs,1),s:marker});
+  anchors.push({ms:Math.max(releaseCueMs,1)+(end-marker)*1000,s:end});
+  return anchors;
+}
+
 /** Every clip a family's motion may play. */
 export function labMotionPool(family:LabFamily,motion:Motion):readonly LabMotionSource[]{
   return POOLS[family][motion];
