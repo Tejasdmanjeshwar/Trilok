@@ -14,6 +14,7 @@ import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "
 import { LAB_PLAYER_LOOK, labEnemyEquipment, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
+import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
 import { CombatEffects } from "./effects/CombatEffects";
 import { ProjectileClashEffects } from "./effects/ProjectileClashEffects";
@@ -345,6 +346,38 @@ const enemyHitVolumes = new CombatHitVolumes(enemy.root, session.state.actors.en
  * ratio. The opponent's ratio is the smaller (its proxy was the taller), so
  * the marks sized for it fit both. */
 let heroFraming=1,enemyFraming=1;
+/** R0 feel measurements (skinned Lab): defence response timelines and the
+ * weapon-to-body gap at each melee impact. */
+const feelDefences:DefenceTimeline[]=[];
+const feelContacts:{attacker:string;moveId:string;gapMeters:number|null;atMs:number}[]=[];
+/** R0 report: slide per actor and state, defence latencies, contact gaps. */
+function feelReport(){
+  const d=skinned(hero)?.feel.defence;
+  const timelines=feelDefences.map(t=>{
+    // The actor's own timeline belongs to the latest defence only.
+    const own=t===feelDefences[feelDefences.length-1]&&d&&d.motionAt>=t.inputAt-1?d:null;
+    return defenceLatencies({...t,motionAt:own?.motionAt,firstFrameAt:own?.firstFrameAt??undefined,
+      evadedAt:own?.evadedAt??undefined});
+  });
+  return {slide:{hero:skinned(hero)?.feel.slide,enemy:skinned(enemy)?.feel.slide},
+    defences:timelines,contacts:feelContacts};
+}
+// The slide report sorts its samples: refreshed twice a second, not per frame.
+let feelAt=-Infinity,feelLast:ReturnType<typeof feelReport>|undefined;
+function feelCached(now:number){
+  if(!feelLast||now-feelAt>=500){feelLast=feelReport();feelAt=now;}
+  return feelLast;
+}
+function recordContact(attacker:AnimatedWarrior,defender:"hero"|"enemy",now:number):void{
+  if(!skinnedActors)return;
+  const pending=session.state.pending;
+  const segment=skinned(attacker)?.weaponSegment()??null;
+  const volumes=(defender==="hero"?heroHitVolumes:enemyHitVolumes).describe();
+  const gap=segment?segmentSphereGap(segment.base,segment.tip,volumes):null;
+  feelContacts.push({attacker:attacker===hero?"hero":"enemy",moveId:pending?.moveId??"?",
+    gapMeters:gap===null?null:Math.round(gap*1000)/1000,atMs:Math.round(now)});
+  if(feelContacts.length>40)feelContacts.shift();
+}
 const markScale=():number=>Math.min(heroFraming,enemyFraming);
 function applyMarkScale():void{
   const k=markScale();
@@ -921,6 +954,11 @@ function attemptDefense(kind: "dodge" | "parry",
     return;
   }
   defenseBuffer.clear();
+  if (skinnedActors) {
+    const pending = session.state.pending;
+    feelDefences.push({kind, inputAt: now, strikeAt: pending?.impactTick});
+    if (feelDefences.length > 20) feelDefences.shift();
+  }
   runtimeGuard.record(inputTime,fromBuffer?"buffered-defense":"defense",
     kind+" / "+capture.option.moveId);
   if (kind === "dodge") {
@@ -939,6 +977,8 @@ function attemptDefense(kind: "dodge" | "parry",
     " TIMED · " + option.resourceCost + " ENERGY");
   updateHud();
   finishEnemyImpact(now);
+  const timeline = feelDefences[feelDefences.length - 1];
+  if (timeline && timeline.inputAt === now) timeline.resultAt = performance.now();
 }
 
 function changeWeapon(id: string): void {
@@ -1443,8 +1483,13 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       break;
     }
     case "melee_impact":
-      if (session.state.pending?.attackerId === "enemy") finishEnemyImpact(now);
-      else landPlayerHit(now);
+      if (session.state.pending?.attackerId === "enemy") {
+        recordContact(enemy, "hero", now);
+        finishEnemyImpact(now);
+      } else {
+        recordContact(hero, "enemy", now);
+        landPlayerHit(now);
+      }
       break;
     case "arrow_hit":
       // Deadline fallback only. Swept projectile-body contact normally wins
@@ -1488,6 +1533,7 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       break;
     }
     case "enemy_impact":
+      if (session.state.pending?.attackerId === "enemy") recordContact(enemy, "hero", now);
       finishEnemyImpact(now);
       break;
     case "reaction_close":
@@ -1662,7 +1708,8 @@ function frame(now: number): void {
         loadout:opponent.loadout,equipment:session.state.actors.enemy?.loadoutIds},
       separation:movement.separation(hero.root,enemy.root),
       camera:{position:camera.position.toArray(),fov:camera.fov},
-      volumes:{hero:volumes(heroHitVolumes),enemy:volumes(enemyHitVolumes)}});
+      volumes:{hero:volumes(heroHitVolumes),enemy:volumes(enemyHitVolumes)},
+      feel:feelCached(now)});
   }
   if(c63GameplayReview)renderer.domElement.dataset.c63Gameplay=JSON.stringify({
     hero:hero.locomotionSource,enemy:enemy.locomotionSource,

@@ -16,7 +16,9 @@ type Volume={regionId:string;center:[number,number,number];radius:number};
 type Lab={hero:View;enemy:View;phase:string;separation:number;
   opponent:{seed:number;label:string;build:string;equipment:string[];
     loadout:{melee?:{prop:string;shield:boolean};bow:boolean}};
-  volumes:{hero:Volume[];enemy:Volume[]}};
+  volumes:{hero:Volume[];enemy:Volume[]};
+  feel:{slide:{hero?:Record<string,unknown>;enemy?:Record<string,unknown>};
+    defences:Record<string,unknown>[];contacts:{gapMeters:number|null}[]}};
 const output="test-results/studio-pose-forensics";
 async function lab(page:Page):Promise<Lab|null>{
   const raw=await page.locator("#viewport canvas").getAttribute("data-lab-actors");
@@ -150,16 +152,27 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   await expect(page.locator("#end-turn")).toBeEnabled({timeout:20_000});
   const enemyRecording=record(page,6000);
   await page.locator("#end-turn").click();
-  for(const name of ["enemy-1","enemy-2"]){
-    await page.waitForTimeout(900);
-    await shot(page,name,log);
-  }
+  // R0: dodge the incoming strike as soon as its windup shows (accepted or
+  // buffered), to time the defence response.
+  await expect.poll(async()=>(await lab(page))?.phase,{timeout:20_000}).toBe("windup");
+  await page.keyboard.press("KeyD");
+  await page.waitForTimeout(500);
+  await shot(page,"enemy-1",log);
+  await page.waitForTimeout(900);
+  await shot(page,"enemy-2",log);
   const enemyFrames=await enemyRecording as {ms:number;lab:Lab|null}[];
   log.push({name:"enemy-turn-frames",frames:enemyFrames.map(f=>({ms:f.ms,
     enemy:f.lab&&{motion:f.lab.enemy.motion,clip:f.lab.enemy.clip,clipSeconds:f.lab.enemy.clipSeconds},
     hero:f.lab&&{motion:f.lab.hero.motion,clip:f.lab.hero.clip}}))});
   writeFileSync(output+"/lab--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
     morphology:"default",clip:"lab-skinned-actors",issues:errors,samples:log.map(x=>({snapshot:x}))},null,2));
+  // R0 baseline: foot slide per state, defence response, contact gaps.
+  await page.waitForTimeout(1500);
+  const feel=(await lab(page))!.feel;
+  writeFileSync(output+"/lab-feel--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
+    morphology:"seed-9",clip:"lab-feel-r0",issues:[],samples:[{snapshot:feel}]},null,2));
+  expect(Object.keys(feel.slide.hero??{}).length,"foot slide measured").toBeGreaterThan(0);
+  expect(feel.contacts.length,"contact gaps measured").toBeGreaterThan(0);
   expect(meleeShown,"the hero plays its melee clip").toBe(true);
   await expect(page.locator("#runtime-fault")).toBeHidden();
   const last=await lab(page);

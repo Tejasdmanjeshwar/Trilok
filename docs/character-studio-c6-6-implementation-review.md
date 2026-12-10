@@ -224,3 +224,16 @@ Fixed:
 - The archer draws while the player aims (Precision Arrow selected): arrow from the quiver, nock, full draw held; firing releases on the cue (`labBowWarp`: from wherever the draw has reached, at the clip's own speed with a hold, or faster when there isn't time).
 - Idles: one quiet base loop per weapon family (the measured quietest with a clean seam: axe idle, sword and shield idle 4, greatsword idle 1, bow ready 2) and idle breaks (look around, shifts, grip adjustments: the family's larger idles), the first after 4–9 s of standing, then every 6–14 s, never the same twice running, blended in over 0.4 s and out over 0.5 s, cancelled by any step, aim or combat motion.
 - Hit marker (the aim reticle and label), the damage banner, damage numbers, impact and clash rings, sparks and wound marks scale by the smaller of the two fighters' height ratios over their proxies (about 0.57–0.64), from `--lab-mark-scale`. Arrows stay sized to the archer.
+
+## Combat feel rework (R0–R4), before Phase B (2026-12-10)
+
+Owner direction: turn-based combat inspired by Expedition 33, slightly skewed to real time, respecting skill and tactics; attacks feel misaligned and unresponsive; feet slide when running and moving back; dodge and parry don't feel responsive and their effect is barely visible; combatants should strafe and circle while a decision is made; spacing by loadouts (melee vs melee close, melee vs ranged a slight distance, ranged vs ranged far); a melee attacker closes by walking, running or jumping; an archer keeps its distance (a quick dodge or escape sideways or back, by the arena) before shooting or switching. "Let's do R0-R4 first, hopefully ai adjusts to this."
+
+Defaults taken while the owner's two questions are open: distance shapes movement and the AI's choices in R0–R4 but not damage or hit rules (rules change with Phase B balancing); the player's fighter moves on its own during decisions (as in Expedition 33).
+
+### R0 — measurements
+
+`actors/LabFeelProbe.ts`, reported in the Lab metrics (`feel`) and the Chromium evidence (`lab-feel--metrics.json`):
+- **Foot slide:** per actor and state (idle, locomotion, aim, each combat motion): planted seconds, slide metres, mean and 95th percentile planted-foot speed, share of planted time above 0.15 m/s. A foot is planted within 3.5 cm of its lowest height in the last 1.2 s and moving under 0.12 m/s vertically.
+- **Defence response:** from the key press to the defence motion, its first frame, the body visibly evading (pelvis 15 cm away), and the result shown; each against the strike's impact time.
+- **Contact:** at every melee impact, the gap from the attacker's weapon (its long axis) to the defender's nearest hit volume.

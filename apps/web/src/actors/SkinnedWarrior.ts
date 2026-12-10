@@ -15,6 +15,7 @@ import type {StudioMeleePropPreview} from "../studio/StudioMeleeProps";
 import type {StudioRoundShieldPreview} from "../studio/StudioShieldGrip";
 import type {StudioBowPreview} from "../studio/StudioArchery";
 import type {LabBow} from "./LabBow";
+import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
 
 /** The Studio character code, loaded only when a skinned actor is made (it
  * is large; the default Lab never downloads it). */
@@ -154,6 +155,12 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * quiver, nocks and draws to the anchor, and holds the full draw (as the
    * Studio's Bow · arrow from quiver); off, it lowers back to the idle. */
   setAiming(on:boolean):void;
+  /** R0 feel measurements: planted-foot slide per state, and the last
+   * defence's response times (page clock, ms). */
+  readonly feel:{slide:Record<string,SlideStats>;
+    defence:{motion:Motion;motionAt:number;firstFrameAt:number|null;evadedAt:number|null}|null};
+  /** The held melee weapon's long axis in world space (base, tip), if any. */
+  weaponSegment():{base:THREE.Vector3;tip:THREE.Vector3}|null;
   /** Where a melee attacker stops (m): the combat reach, or closer when the
    * body and weapon can't reach that far (presentation only). */
   meleeStopMeters(reachMeters:number):number;
@@ -218,8 +225,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * Studio fits from the rest pose; a refit after combat frames failed in
    * Chromium), then shown by the equipped weapon class. */
   type Kit={bow?:StudioBowPreview;labBow?:LabBow;melee?:StudioMeleePropPreview;shield?:StudioRoundShieldPreview;
-    shieldGrip:readonly SampledJointV1[];meleeLength:number;faults:string[]};
+    shieldGrip:readonly SampledJointV1[];meleeLength:number;faults:string[];
+    /** The melee weapon's long axis in its own frame (base, tip). */
+    meleeAxis?:[THREE.Vector3,THREE.Vector3]};
   let kit:Kit={shieldGrip:[],meleeLength:0,faults:[]};
+  // R0 measurements.
+  const footProbe=new FootSlideProbe();
+  let defence:{motion:Motion;motionAt:number;firstFrameAt:number|null;evadedAt:number|null;
+    pelvis:THREE.Vector3|null}|null=null;
   const disposeProps=():void=>{
     kit.labBow?.dispose();kit.bow?.dispose();kit.melee?.dispose();kit.shield?.dispose();
     kit={shieldGrip:[],meleeLength:0,faults:[]};
@@ -291,6 +304,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           {twoHands:!melee.shield});
         const size=new THREE.Box3().setFromObject(kit.melee.object).getSize(new THREE.Vector3());
         kit.meleeLength=Math.max(size.x,size.y,size.z);
+        kit.meleeAxis=longAxis(kit.melee.object);
       }catch(error){fault(melee.prop,error);}
     }
     parent?.add(character);
@@ -559,6 +573,30 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       p.object.matrix.premultiply(inverse);
       p.object.matrixWorldNeedsUpdate=true;
     }
+    // R0: planted-foot slide, and the defence's response.
+    root.updateWorldMatrix(true,true);
+    const feet:Record<string,{x:number;y:number;z:number}>={};
+    for(const side of ["left","right"] as const){
+      const a=boneWorld("foot_"+side),b=boneWorld("toe_"+side);
+      const low=a&&b?(a.y<b.y?a:b):a??b;
+      if(low)feet[side]=low;
+    }
+    footProbe.sample(feet,motion!=="idle"?motion:shown.clip===QUIVER_CLIP?"aim":speed>.05?"locomotion":"idle",deltaSeconds);
+    if(defence&&motion===defence.motion){
+      const now=performance.now();
+      if(defence.firstFrameAt===null&&shown.clip)defence.firstFrameAt=now;
+      const pelvis=boneWorld("pelvis");
+      if(pelvis&&!defence.pelvis)defence.pelvis=pelvis;
+      else if(pelvis&&defence.pelvis&&defence.evadedAt===null&&
+        Math.hypot(pelvis.x-defence.pelvis.x,pelvis.z-defence.pelvis.z,pelvis.y-defence.pelvis.y)>=.15)
+        defence.evadedAt=now;
+    }
+  };
+  const boneWorld=(role:string):THREE.Vector3|undefined=>{
+    if(!model)return undefined;
+    const j=model.human.spike.graph.joints.find(x=>x.role===role);
+    const b=j&&model.human.spike.bones.get(j.id);
+    return b?b.getWorldPosition(new THREE.Vector3()):undefined;
   };
   const handWorld=(side:"left"|"right",out:THREE.Vector3):THREE.Vector3|undefined=>{
     if(!ready||!model)return undefined;
@@ -591,6 +629,16 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     restyle(next,seed){
       style=new LabMoveStyle(seed);
       void build(next);
+    },
+    get feel(){
+      return {slide:footProbe.report(),defence:defence?{motion:defence.motion,motionAt:defence.motionAt,
+        firstFrameAt:defence.firstFrameAt,evadedAt:defence.evadedAt}:null};
+    },
+    weaponSegment(){
+      if(!kit.melee||!kit.meleeAxis||domainWeapon!=="melee")return null;
+      kit.melee.object.updateWorldMatrix(true,false);
+      const m=kit.melee.object.matrixWorld;
+      return {base:kit.meleeAxis[0].clone().applyMatrix4(m),tip:kit.meleeAxis[1].clone().applyMatrix4(m)};
     },
     setAiming(on){
       if(on===aiming)return;
@@ -627,6 +675,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       proxy.play(name);
       if(same&&name==="idle")return;
       startMotion(name,timing);
+      if(name==="dodge"||name==="parry"||name==="intercept")
+        defence={motion:name,motionAt:performance.now(),firstFrameAt:null,evadedAt:null,pelvis:null};
     },
     update(delta,elapsedMs){
       proxy.update(delta,elapsedMs);
@@ -655,4 +705,22 @@ function limitBackward(input:LocomotionIntent):LocomotionIntent{
   if(input.forward>=0||magnitude<=.65)return input;
   const k=.65/magnitude;
   return {...input,forward:input.forward*k,lateral:input.lateral*k};
+}
+
+/** A prop's long axis in its own frame: its local bounding box (all mesh
+ * vertices), the two ends of the longest side through the box centre. */
+function longAxis(object:THREE.Object3D):[THREE.Vector3,THREE.Vector3]{
+  object.updateWorldMatrix(true,true);
+  const toLocal=object.matrixWorld.clone().invert();
+  const box=new THREE.Box3(),v=new THREE.Vector3();
+  object.traverse(o=>{
+    if(!(o instanceof THREE.Mesh))return;
+    const position=o.geometry.getAttribute("position");
+    const m=toLocal.clone().multiply(o.matrixWorld);
+    for(let i=0;i<position.count;i++)box.expandByPoint(v.fromBufferAttribute(position,i).applyMatrix4(m));
+  });
+  const size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
+  const axis=size.x>=size.y&&size.x>=size.z?new THREE.Vector3(size.x/2,0,0):
+    size.y>=size.z?new THREE.Vector3(0,size.y/2,0):new THREE.Vector3(0,0,size.z/2);
+  return [center.clone().sub(axis),center.clone().add(axis)];
 }
