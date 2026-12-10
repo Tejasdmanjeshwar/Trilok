@@ -34,6 +34,8 @@ const CLOSE_SPEED=1.4;         // m/s toward or away from the band
 const CENTERING_SPEED=.7;
 /** A lone circler's speed against the pair's (1.0: the same 0.85 m/s). */
 const HOLD_CIRCLE_FACTOR=1.3;
+/** How fast circling speeds up or slows (m/s²): about a second to reverse. */
+const CIRCLE_ACCELERATION=1.6;
 const TURN_SECONDS=[2.5,5.5] as const;
 
 export class CombatSpacing {
@@ -42,6 +44,7 @@ export class CombatSpacing {
   private readonly random:()=>number;
   /** Last frame (review metrics). */
   state={circling:0,distance:0,ideal:0};
+  private circlingSpeed=0;
   constructor(seed:number,private readonly arena:ArenaBounds=LAB_ARENA){
     let a=seed>>>0;
     this.random=()=>{a=(a+0x6d2b79f5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);
@@ -70,7 +73,12 @@ export class CombatSpacing {
     axis.divideScalar(distance);
     // Circling: both move tangentially about the midpoint.
     const tangent=new THREE.Vector3(-axis.z,0,axis.x);
-    const circling=CIRCLE_SPEED*this.direction*Math.max(0,Math.min(1,calm));
+    // Eased: a fighter accelerates into a step and slows out of it (no
+    // instant reversals, which read as jitter; owner report).
+    const wanted=CIRCLE_SPEED*this.direction*Math.max(0,Math.min(1,calm));
+    const change=CIRCLE_ACCELERATION*dt;
+    this.circlingSpeed+=Math.max(-change,Math.min(change,wanted-this.circlingSpeed));
+    const circling=this.circlingSpeed;
     // Holding `a`: `b` alone circles, a little faster (the same feel of
     // movement, half the angular rate).
     if(holdA)nb.addScaledVector(tangent,circling*HOLD_CIRCLE_FACTOR*dt);

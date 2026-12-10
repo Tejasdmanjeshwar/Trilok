@@ -317,3 +317,23 @@ Changes:
 - **Layering:** a light hit while the fighter is stepping (circling) is a flinch on the upper body only (`canonicalBodyMask(…, "upper-body")`, 300 ms stagger); the legs keep stepping. Standing, it is a full hit reaction.
 - **Defeat** is final until the next encounter resets the machine.
 - `tests/lab-action-states.test.ts` covers the rules; the Lab's metrics show each fighter's state and whether it is recovering.
+
+## Grounding and walking (owner report: floating, friction, sliding, jitter)
+
+Causes found:
+- **Floating:** the idles and locomotion turn the joints only; nothing lowered the hips. The axe and sword-and-shield guards bend the knees about 15 cm (their clips' own hip path says so: -0.15 m) and the greatsword's 5 cm, so the feet hung that far above the floor.
+- **Walking:**
+  - One forward walk, jog and sprint set was turned to fake strafes and backpedals.
+  - Circling (0.85 m/s) played the 2.3 m/s walk at 45% while fading toward the idle: a shuffle.
+  - The foot lock then pinned that, re-anchoring when a foot strayed 14 cm (pops).
+  - Circling reversed instantly.
+
+Changes:
+- **Grounding** (`actors/LabGrounding.ts`): the standard pelvis offset. After the pose, the lower sole is set on the floor (down when floating, up when sinking, eased over 60 ms, clamped). Clips with their own hip path (jumps, rolls, falls) keep it. The Lab reports the offset and the gap it closed.
+- **Directional locomotion** (`actors/LabLocomotion.ts`, `LAB_LOCOMOTION`): each weapon pack's own combat locomotion, the guarded walks forward, back, left and right (about 1–1.5 m/s), with runs and strafe runs where the pack has them. The bow uses the generic pack.
+  - The two clips either side of the travel direction blend by angle, walk to run by speed.
+  - The playback rate makes the blend's authored ground speed (measured from each clip's own root path, scaled to the body) equal the real speed, within 0.55–1.45×.
+  - All clips share one phase, aligned on each clip's left-foot contact (measured by posing this body).
+  - Faster than a pack's runs can show (a closing sprint), the general sprint takes over.
+  - `tests/lab-locomotion.test.ts` checks each clip travels the way it is filed, the speed match, the direction blend and the phase sync.
+- **Circling eases** (1.6 m/s²: about a second to reverse) instead of flipping direction instantly.

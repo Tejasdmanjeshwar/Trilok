@@ -98,6 +98,37 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "axe-taunt-battlecry":{file:"mixamo-packs/axe/axe-taunt-battlecry",durationSeconds:2.8333,strikes:[]},
   "axe-taunt-chest-thump":{file:"mixamo-packs/axe/axe-taunt-chest-thump",durationSeconds:2.5333,strikes:[]},
   "axe-idle":{file:"mixamo-packs/axe/axe-idle",durationSeconds:1.8,strikes:[]},
+  // C6.6 walking: each weapon pack's combat locomotion (LAB_LOCOMOTION).
+  "axe-run-back":{file:"mixamo-packs/axe/axe-run-back",durationSeconds:0.8,strikes:[]},
+  "axe-run-forward":{file:"mixamo-packs/axe/axe-run-forward",durationSeconds:0.7333,strikes:[]},
+  "axe-unarmed-run-back":{file:"mixamo-packs/axe/axe-unarmed-run-back",durationSeconds:0.7667,strikes:[]},
+  "axe-unarmed-walk-back":{file:"mixamo-packs/axe/axe-unarmed-walk-back",durationSeconds:1.3,strikes:[]},
+  "axe-walk-back":{file:"mixamo-packs/axe/axe-walk-back",durationSeconds:1.3667,strikes:[]},
+  "axe-walk-forward":{file:"mixamo-packs/axe/axe-walk-forward",durationSeconds:1.3333,strikes:[]},
+  "axe-walk-left":{file:"mixamo-packs/axe/axe-walk-left",durationSeconds:1.2333,strikes:[]},
+  "axe-walk-right":{file:"mixamo-packs/axe/axe-walk-right",durationSeconds:1.2667,strikes:[]},
+  "greatsword-run-1":{file:"mixamo-packs/greatsword/greatsword-run-1",durationSeconds:0.7333,strikes:[]},
+  "greatsword-run-2":{file:"mixamo-packs/greatsword/greatsword-run-2",durationSeconds:0.6,strikes:[]},
+  "greatsword-strafe-1":{file:"mixamo-packs/greatsword/greatsword-strafe-1",durationSeconds:1.1,strikes:[]},
+  "greatsword-strafe-2":{file:"mixamo-packs/greatsword/greatsword-strafe-2",durationSeconds:1.1667,strikes:[]},
+  "greatsword-strafe-3":{file:"mixamo-packs/greatsword/greatsword-strafe-3",durationSeconds:0.5667,strikes:[]},
+  "greatsword-strafe-4":{file:"mixamo-packs/greatsword/greatsword-strafe-4",durationSeconds:0.6333,strikes:[]},
+  "greatsword-walk-1":{file:"mixamo-packs/greatsword/greatsword-walk-1",durationSeconds:1.3667,strikes:[]},
+  "greatsword-walk-2":{file:"mixamo-packs/greatsword/greatsword-walk-2",durationSeconds:1.3,strikes:[]},
+  "locomotion-left-strafe":{file:"mixamo-packs/locomotion/locomotion-left-strafe",durationSeconds:0.6667,strikes:[]},
+  "locomotion-left-strafe-walking":{file:"mixamo-packs/locomotion/locomotion-left-strafe-walking",durationSeconds:1.0333,strikes:[]},
+  "locomotion-right-strafe":{file:"mixamo-packs/locomotion/locomotion-right-strafe",durationSeconds:0.6333,strikes:[]},
+  "locomotion-right-strafe-walking":{file:"mixamo-packs/locomotion/locomotion-right-strafe-walking",durationSeconds:1.0333,strikes:[]},
+  "locomotion-running":{file:"mixamo-packs/locomotion/locomotion-running",durationSeconds:0.7,strikes:[]},
+  "locomotion-walking":{file:"mixamo-packs/locomotion/locomotion-walking",durationSeconds:1.0333,strikes:[]},
+  "sword-shield-run-1":{file:"mixamo-packs/sword-shield/sword-shield-run-1",durationSeconds:0.7,strikes:[]},
+  "sword-shield-run-2":{file:"mixamo-packs/sword-shield/sword-shield-run-2",durationSeconds:0.5333,strikes:[]},
+  "sword-shield-strafe-1":{file:"mixamo-packs/sword-shield/sword-shield-strafe-1",durationSeconds:1.1333,strikes:[]},
+  "sword-shield-strafe-2":{file:"mixamo-packs/sword-shield/sword-shield-strafe-2",durationSeconds:1.3,strikes:[]},
+  "sword-shield-strafe-3":{file:"mixamo-packs/sword-shield/sword-shield-strafe-3",durationSeconds:0.6667,strikes:[]},
+  "sword-shield-strafe-4":{file:"mixamo-packs/sword-shield/sword-shield-strafe-4",durationSeconds:0.7,strikes:[]},
+  "sword-shield-walk-1":{file:"mixamo-packs/sword-shield/sword-shield-walk-1",durationSeconds:1.1,strikes:[]},
+  "sword-shield-walk-2":{file:"mixamo-packs/sword-shield/sword-shield-walk-2",durationSeconds:1.2667,strikes:[]},
   "axe-idle-looking-1":{file:"mixamo-packs/axe/axe-idle-looking-1",durationSeconds:11.2667,strikes:[]},
   "axe-idle-looking-2":{file:"mixamo-packs/axe/axe-idle-looking-2",durationSeconds:7.6667,strikes:[]},
   "ual2-sword-regular-a":{file:"actions/ual2-sword-regular-a",durationSeconds:0.4333,strikes:[0.25]},
@@ -412,3 +443,16 @@ export function chainAt(source:LabMotionSource,s:number):{index:number;seconds:n
   }
   return {index:0,seconds:0};
 }
+
+/**
+ * C6.6 walking: each weapon's directional locomotion (LabLocomotion): guarded
+ * walks in four directions and runs where its pack has them. The bow uses
+ * the generic locomotion pack (no backward walk there: the unarmed one).
+ */
+export const LAB_LOCOMOTION:Readonly<Record<LabFamily,Readonly<Record<"forward"|"back"|"left"|"right",
+  {readonly walk:string;readonly run?:string}>>>>=Object.freeze({
+  "one-hand":{forward:{walk:"axe-walk-forward",run:"axe-run-forward"},back:{walk:"axe-walk-back",run:"axe-run-back"},left:{walk:"axe-walk-left"},right:{walk:"axe-walk-right"}},
+  "shield":{forward:{walk:"sword-shield-walk-1",run:"sword-shield-run-1"},back:{walk:"sword-shield-walk-2",run:"sword-shield-run-2"},left:{walk:"sword-shield-strafe-2",run:"sword-shield-strafe-3"},right:{walk:"sword-shield-strafe-1",run:"sword-shield-strafe-4"}},
+  "two-hand":{forward:{walk:"greatsword-walk-1",run:"greatsword-run-2"},back:{walk:"greatsword-walk-2",run:"greatsword-run-1"},left:{walk:"greatsword-strafe-1",run:"greatsword-strafe-3"},right:{walk:"greatsword-strafe-2",run:"greatsword-strafe-4"}},
+  "bow":{forward:{walk:"locomotion-walking",run:"locomotion-running"},back:{walk:"axe-unarmed-walk-back",run:"axe-unarmed-run-back"},left:{walk:"locomotion-left-strafe-walking",run:"locomotion-left-strafe"},right:{walk:"locomotion-right-strafe-walking",run:"locomotion-right-strafe"}},
+});
