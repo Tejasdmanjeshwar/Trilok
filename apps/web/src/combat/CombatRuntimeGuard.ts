@@ -76,6 +76,9 @@ export class CombatRuntimeGuard {
     else if(snapshot.presentation==="counter")
       deadline=Math.max(entered+4200,(snapshot.counterImpactTick??entered)+3000);
     else if(snapshot.presentation==="reaction")deadline=entered+5000;
+    // The intro waits for the fighters' bodies (C6.6); the Lab opens the
+    // fight itself after 90 s whatever happens.
+    else if(snapshot.presentation==="intro")deadline=entered+120_000;
     else if(snapshot.presentation==="enemy_pause"||snapshot.presentation==="boss_transition")
       deadline=entered+5000;
     if(snapshot.nowMs>deadline)

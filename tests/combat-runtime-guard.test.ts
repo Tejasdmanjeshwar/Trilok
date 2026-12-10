@@ -88,3 +88,14 @@ describe("D10 runtime phase supervision",()=>{
     expect(guard.inspect(s({presentation:"projectile",nowMs:6000,projectileImpactTick:2200}))).toContain("stalled");
   });
 });
+
+describe("C6.6 intro waits for the characters",()=>{
+  it("lets the intro run while the bodies load, but not forever",()=>{
+    const guard=new CombatRuntimeGuard();
+    const intro=(nowMs:number)=>s({nowMs,phaseAtMs:0,presentation:"intro",domainPhase:"decision",
+      actorId:"hero",pendingImpactTick:null,sequenceId:null});
+    for(let t=1000;t<=60_000;t+=16)expect(guard.inspect(intro(t))).toBeNull();
+    for(let t=60_000;t<=119_000;t+=500)expect(guard.inspect(intro(t))).toBeNull();
+    expect(guard.inspect(intro(120_100))).toContain("stalled in intro");
+  });
+});
