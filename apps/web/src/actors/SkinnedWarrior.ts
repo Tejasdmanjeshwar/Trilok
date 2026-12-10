@@ -16,6 +16,7 @@ import type {StudioRoundShieldPreview} from "../studio/StudioShieldGrip";
 import type {StudioBowPreview} from "../studio/StudioArchery";
 import type {LabBow} from "./LabBow";
 import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
+import {labNow} from "../core/LabClock";
 
 /** The Studio character code, loaded only when a skinned actor is made (it
  * is large; the default Lab never downloads it). */
@@ -231,6 +232,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let kit:Kit={shieldGrip:[],meleeLength:0,faults:[]};
   // R0 measurements.
   const footProbe=new FootSlideProbe();
+  let probeAt:number|undefined;
   let defence:{motion:Motion;motionAt:number;firstFrameAt:number|null;evadedAt:number|null;
     pelvis:THREE.Vector3|null}|null=null;
   const disposeProps=():void=>{
@@ -581,9 +583,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const low=a&&b?(a.y<b.y?a:b):a??b;
       if(low)feet[side]=low;
     }
-    footProbe.sample(feet,motion!=="idle"?motion:shown.clip===QUIVER_CLIP?"aim":speed>.05?"locomotion":"idle",deltaSeconds);
+    const probeNow=labNow(),probeDt=probeAt===undefined?0:(probeNow-probeAt)/1000;
+    probeAt=probeNow;
+    footProbe.sample(feet,motion!=="idle"?motion:shown.clip===QUIVER_CLIP?"aim":speed>.05?"locomotion":"idle",probeDt);
     if(defence&&motion===defence.motion){
-      const now=performance.now();
+      const now=labNow();
       if(defence.firstFrameAt===null&&shown.clip)defence.firstFrameAt=now;
       const pelvis=boneWorld("pelvis");
       if(pelvis&&!defence.pelvis)defence.pelvis=pelvis;
@@ -676,7 +680,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(same&&name==="idle")return;
       startMotion(name,timing);
       if(name==="dodge"||name==="parry"||name==="intercept")
-        defence={motion:name,motionAt:performance.now(),firstFrameAt:null,evadedAt:null,pelvis:null};
+        defence={motion:name,motionAt:labNow(),firstFrameAt:null,evadedAt:null,pelvis:null};
     },
     update(delta,elapsedMs){
       proxy.update(delta,elapsedMs);

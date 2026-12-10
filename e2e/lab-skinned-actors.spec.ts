@@ -59,9 +59,9 @@ function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
   for(const region of ["neck","left_arm","right_arm","left_leg","right_leg"])
     expect(l.volumes[who].some(x=>x.regionId===region),who+" "+region).toBe(true);
 }
-async function open(page:Page,seed:number):Promise<Lab>{
+async function open(page:Page,seed:number,extra=""):Promise<Lab>{
   // The skinned characters are the Lab's default (no flag).
-  await page.goto("/?opponent="+seed);
+  await page.goto("/?opponent="+seed+extra);
   // The battle screen opens only once both bodies are built and their clips
   // loaded: never the placeholder bodies (C6.6).
   await expect(page.locator("#loading")).toBeVisible();
@@ -166,13 +166,6 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
     hero:f.lab&&{motion:f.lab.hero.motion,clip:f.lab.hero.clip}}))});
   writeFileSync(output+"/lab--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
     morphology:"default",clip:"lab-skinned-actors",issues:errors,samples:log.map(x=>({snapshot:x}))},null,2));
-  // R0 baseline: foot slide per state, defence response, contact gaps.
-  await page.waitForTimeout(1500);
-  const feel=(await lab(page))!.feel;
-  writeFileSync(output+"/lab-feel--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
-    morphology:"seed-9",clip:"lab-feel-r0",issues:[],samples:[{snapshot:feel}]},null,2));
-  expect(Object.keys(feel.slide.hero??{}).length,"foot slide measured").toBeGreaterThan(0);
-  expect(feel.contacts.length,"contact gaps measured").toBeGreaterThan(0);
   expect(meleeShown,"the hero plays its melee clip").toBe(true);
   await expect(page.locator("#runtime-fault")).toBeHidden();
   const last=await lab(page);
@@ -225,5 +218,39 @@ test("C6.6 phase A: random opponents with their weapons",async({page})=>{
   }
   writeFileSync(output+"/lab-opponents--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",morphology:"random",
     clip:"lab-random-opponents",issues:errors,samples:log.map(x=>({snapshot:x}))},null,2));
+  expect(errors).toEqual([]);
+});
+
+/** C6.6 rework R0: the feel baseline on the fixed-step clock (every frame
+ * is 1/60 s of game time, so a slow test machine measures what a fast one
+ * would): foot slide per state, the dodge's response and the contact gaps.
+ * One scripted exchange: the archer draws, switches to the sword and
+ * attacks; the opponent attacks and is dodged at its windup. */
+test("C6.6 R0: combat feel baseline (fixed step)",async({page})=>{
+  test.setTimeout(900_000);
+  mkdirSync(output,{recursive:true});
+  const errors:string[]=[];
+  page.on("pageerror",error=>errors.push(error.message));
+  await open(page,9,"&lab-step=60");
+  // The archer draws while aiming.
+  await expect.poll(async()=>(await lab(page))?.hero.bow?.nocked,{timeout:120_000}).toBe(true);
+  await page.keyboard.press("Digit2");
+  await expect.poll(async()=>{const h=(await lab(page))?.hero;return [h?.held,h?.clipsReady];},
+    {timeout:120_000}).toEqual(["sword",true]);
+  await page.locator("#attack").click();
+  await expect.poll(async()=>(await lab(page))?.feel.contacts.length??0,{timeout:180_000}).toBeGreaterThan(0);
+  await expect(page.locator("#end-turn")).toBeEnabled({timeout:180_000});
+  await page.locator("#end-turn").click();
+  await expect.poll(async()=>(await lab(page))?.phase,{timeout:180_000}).toBe("windup");
+  await page.keyboard.press("KeyD");
+  await expect.poll(async()=>(await lab(page))?.feel.defences.length??0,{timeout:60_000}).toBeGreaterThan(0);
+  await expect(page.locator("#end-turn")).toBeEnabled({timeout:240_000});
+  await page.waitForTimeout(1500);
+  const feel=(await lab(page))!.feel;
+  await shot(page,"r0-end",[]);
+  writeFileSync(output+"/lab-feel--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
+    morphology:"seed-9",clip:"lab-feel-r0",issues:errors,samples:[{snapshot:feel}]},null,2));
+  expect(Object.keys(feel.slide.hero??{}).length,"foot slide measured").toBeGreaterThan(0);
+  expect(feel.contacts.length,"contact gaps measured").toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });

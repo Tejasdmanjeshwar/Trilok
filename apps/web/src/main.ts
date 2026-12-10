@@ -14,6 +14,8 @@ import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "
 import { LAB_PLAYER_LOOK, labEnemyEquipment, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
+import { configureLabClock, labFrame, labNow } from "./core/LabClock";
+configureLabClock(location.search);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
 import { CombatEffects } from "./effects/CombatEffects";
@@ -170,7 +172,7 @@ const actorStatus = query<HTMLElement>("#actor-status");
  * load). A failed build, or a wait past this long, opens the fight with the
  * placeholder and says why in the status line. */
 const CHARACTER_WAIT_MS = 90_000;
-let charactersWaitSince = performance.now();
+let charactersWaitSince = labNow();
 /** The opponent is named when the first turn opens. */
 let announceOpponent = true;
 function charactersReady(now: number): boolean {
@@ -434,7 +436,7 @@ let enemyBrain = new EnemyCombatBrain(ENEMY_PROFILES.capable, 119);
 let plannedEnemyDefense: DefenseIntent | null = null;
 let enemyIntent = "OBSERVING";
 let presentation: Presentation = "intro";
-let phaseAt = performance.now();
+let phaseAt = labNow();
 let noticeUntil = 0;
 let enemyPauseUntil = 0;
 let lastMessage = (skinnedActors ? "Your opponent: " + opponent.label + ". " : "") +
@@ -456,10 +458,10 @@ function dust(actor: AnimatedWarrior, now: number): void {
 function notice(message: string, warning = false): void {
   feedback.textContent = message;
   feedback.className = warning ? "feedback visible warning" : "feedback visible";
-  noticeUntil = performance.now() + 1250;
+  noticeUntil = labNow() + 1250;
 }
 
-function setPhase(next: Presentation, shot: CameraShot, now = performance.now()): void {
+function setPhase(next: Presentation, shot: CameraShot, now = labNow()): void {
   if (presentation !== next) defenseBuffer.clear();
   runtimeGuard.record(now,"phase",presentation+" -> "+next+" (turn "+session.state.turn+")");
   presentation = next;
@@ -501,7 +503,7 @@ function updateOffenseRhythm(now:number):void {
 function attemptOffense():void {
   if(runtimeFault||presentation!=="attack" ||
       session.state.pending?.attackerId!=="hero")return;
-  const now=performance.now();
+  const now=labNow();
   const timing=session.state.pending.offense;
   if(!timing||timing.inputTick!==null)return;
   try{
@@ -650,7 +652,7 @@ function updateHud(): void {
     defenseHint.textContent = "HIGH RISK · " + defenseHint.textContent;
   }
   telegraph.classList.toggle("show", presentation === "windup");
-  updateOffenseRhythm(performance.now());
+  updateOffenseRhythm(labNow());
   hero.root.visible = true;
   enemy.root.visible = true;
   updateMovePicker();
@@ -688,7 +690,7 @@ function releaseScheduledInterception(now:number):void {
   sound.play("release");
 }
 
-function startPlayerAttack(now = performance.now()): void {
+function startPlayerAttack(now = labNow()): void {
   if (!isPlayerDecision()) return;
   const moveId = commandDeck.selectedMoveId;
   runtimeGuard.record(now,"player-input","attack "+moveId);
@@ -929,7 +931,7 @@ function attemptDefense(kind: "dodge" | "parry",
   atTick?:number, fromBuffer=false): void {
   if (runtimeFault || presentation !== "windup" ||
       session.state.pending?.defenderId !== "hero") return;
-  const now = performance.now();
+  const now = labNow();
   const inputTime=atTick ?? now;
   const available = session.legalReactions();
   const option = kind === "dodge"
@@ -978,7 +980,7 @@ function attemptDefense(kind: "dodge" | "parry",
   updateHud();
   finishEnemyImpact(now);
   const timeline = feelDefences[feelDefences.length - 1];
-  if (timeline && timeline.inputAt === now) timeline.resultAt = performance.now();
+  if (timeline && timeline.inputAt === now) timeline.resultAt = labNow();
 }
 
 function changeWeapon(id: string): void {
@@ -999,10 +1001,10 @@ function changeWeapon(id: string): void {
 
 function playerEndTurn(): void {
   if (!isPlayerDecision()) return;
-  runtimeGuard.record(performance.now(),"player-input","end-turn");
+  runtimeGuard.record(labNow(),"player-input","end-turn");
   session.end("hero");
   lastMessage = "Turn ended. The guardian considers its next move.";
-  enterNextTurn(performance.now());
+  enterNextTurn(labNow());
 }
 
 function reset(): void {
@@ -1048,7 +1050,7 @@ function reset(): void {
     "Choose a move. Energy and actions determine whether you may continue.";
   if (skinnedActors) {
     // The new opponent's body is being built: cover the arena until it is.
-    charactersWaitSince = performance.now();
+    charactersWaitSince = labNow();
     announceOpponent = true;
     loadingText.textContent = "A NEW OPPONENT APPROACHES";
     loading.classList.remove("hidden");
@@ -1590,7 +1592,7 @@ observer.observe(viewport);
 resize();
 updateHud();
 
-let previous = performance.now();
+let previous = labNow();
 let frames = 0;
 let frameSeconds = 0;
 function frame(now: number): void {
@@ -1759,7 +1761,8 @@ function frame(now: number): void {
  * The browser render loop must never fail silently. No arbitrary state repair:
  * pause the encounter, keep diagnostic context, and offer a clean restart.
  */
-function guardedFrame(now:number):void {
+function guardedFrame(realNow:number):void {
+  const now=labFrame(realNow);
   if(runtimeFault)return;
   try {
     frame(now);
@@ -1779,7 +1782,7 @@ function guardedFrame(now:number):void {
 faultRestartButton.addEventListener("click",reset);
 faultCopyButton.addEventListener("click",async()=>{
   const report=runtimeGuard.report(formatBuildReport(buildIdentity),
-    runtimeSnapshot(performance.now()));
+    runtimeSnapshot(labNow()));
   try {
     await navigator.clipboard.writeText(report);
     faultCopyButton.textContent="REPORT COPIED";
