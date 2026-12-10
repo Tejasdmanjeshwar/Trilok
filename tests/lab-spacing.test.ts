@@ -40,6 +40,22 @@ describe("C6.6 R2 spacing",()=>{
       ({a,b}=n);
     }
   });
+  it("an archer drawing holds its ground while the opponent circles and keeps the band",()=>{
+    const spacing=new CombatSpacing(42);
+    const a0=new THREE.Vector3(-3,.15,1);
+    let a=a0.clone(),b=new THREE.Vector3(5,.12,1);
+    const band=spacingBand("ranged","melee");
+    const angles:number[]=[];
+    for(let i=0;i<900;i++){
+      const n=spacing.step(1/60,a,b,band,1,true);
+      expect(n.b.distanceTo(b)*60).toBeLessThan(2.3);
+      ({a,b}=n);
+      angles.push(Math.atan2(b.z-a.z,b.x-a.x));
+    }
+    expect(a.distanceTo(a0)).toBe(0);
+    expect(Math.abs(a.distanceTo(b)-band.ideal)).toBeLessThan(.3);
+    expect(Math.max(...angles)-Math.min(...angles)).toBeGreaterThan(.1);
+  });
   it("escapes backwards, or sideways toward the centre when the edge is behind",()=>{
     expect(escapeDirection(new THREE.Vector3(0,0,0),new THREE.Vector3(2,0,0),2.4)).toBe("back");
     const edge=new THREE.Vector3(-8.5,0,0);

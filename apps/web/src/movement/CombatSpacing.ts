@@ -32,6 +32,8 @@ export const LAB_ARENA:ArenaBounds={center:new THREE.Vector3(0,0,0),radius:9.5};
 const CIRCLE_SPEED=.85;        // m/s tangential, a slow walk
 const CLOSE_SPEED=1.4;         // m/s toward or away from the band
 const CENTERING_SPEED=.7;
+/** A lone circler's speed against the pair's (1.0: the same 0.85 m/s). */
+const HOLD_CIRCLE_FACTOR=1.3;
 const TURN_SECONDS=[2.5,5.5] as const;
 
 export class CombatSpacing {
@@ -47,7 +49,10 @@ export class CombatSpacing {
   }
   /** New positions for a decision-time frame (both actors free to move).
    * `calm`: 0..1, how much circling to allow (the player aiming slows it). */
-  step(dt:number,a:THREE.Vector3,b:THREE.Vector3,band:SpacingBand,calm=1):{a:THREE.Vector3;b:THREE.Vector3}{
+  step(dt:number,a:THREE.Vector3,b:THREE.Vector3,band:SpacingBand,calm=1,
+    /** `a` holds its ground (the player drawing a bow: the draw is a
+     * standing clip); `b` circles and keeps the band alone. */
+    holdA=false):{a:THREE.Vector3;b:THREE.Vector3}{
     const na=a.clone(),nb=b.clone();
     if(!(dt>0))return {a:na,b:nb};
     this.untilTurn-=dt;
@@ -66,14 +71,22 @@ export class CombatSpacing {
     // Circling: both move tangentially about the midpoint.
     const tangent=new THREE.Vector3(-axis.z,0,axis.x);
     const circling=CIRCLE_SPEED*this.direction*Math.max(0,Math.min(1,calm));
-    na.addScaledVector(tangent,-circling*dt);
-    nb.addScaledVector(tangent,circling*dt);
-    // Back toward the band (each takes half).
+    // Holding `a`: `b` alone circles, a little faster (the same feel of
+    // movement, half the angular rate).
+    if(holdA)nb.addScaledVector(tangent,circling*HOLD_CIRCLE_FACTOR*dt);
+    else{
+      na.addScaledVector(tangent,-circling*dt);
+      nb.addScaledVector(tangent,circling*dt);
+    }
+    // Back toward the band (each takes half, or `b` all of it).
     const error=distance-band.ideal;
     if(Math.abs(error)>.12){
       const speed=Math.min(CLOSE_SPEED,Math.abs(error)*1.2)*Math.sign(error);
-      na.addScaledVector(axis,speed*dt/2);
-      nb.addScaledVector(axis,-speed*dt/2);
+      if(holdA)nb.addScaledVector(axis,-speed*dt);
+      else{
+        na.addScaledVector(axis,speed*dt/2);
+        nb.addScaledVector(axis,-speed*dt/2);
+      }
     }
     // Inside the arena: the pair drifts back toward the centre when either
     // would leave it.
@@ -86,6 +99,7 @@ export class CombatSpacing {
         na.add(toCenter);nb.add(toCenter);
       }
     }
+    if(holdA)na.copy(a);
     for(const p of [na,nb]){
       const offset=p.clone().sub(this.arena.center);offset.y=0;
       if(offset.length()>limit+.5)p.copy(this.arena.center).add(offset.setLength(limit+.5)).setY(p.y);

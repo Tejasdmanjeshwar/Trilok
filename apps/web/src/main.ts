@@ -1818,7 +1818,10 @@ function frame(now: number): void {
       (presentation === "choice" || presentation === "enemy_pause") &&
       session.state.phase === "decision") {
     const band = spacingBand(spacingClass("hero"), spacingClass("enemy"));
-    const next = spacing.step(delta, hero.root.position, enemy.root.position, band, aimMarker.hidden ? 1 : 0);
+    const next = spacing.step(delta, hero.root.position, enemy.root.position, band, 1,
+      // The archer stands while drawing (a standing clip); the opponent
+      // keeps moving around it.
+      !aimMarker.hidden);
     movement.rehome(hero.root, next.a);
     movement.rehome(enemy.root, next.b);
     hero.face(enemy.root.position);

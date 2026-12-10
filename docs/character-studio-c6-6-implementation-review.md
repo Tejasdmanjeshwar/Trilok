@@ -284,4 +284,4 @@ The Chromium review of R3/R4 (fixed step, legacy against current motion) showed:
 - **A rapid strike from range skated** (hero rapid slash at 11 m/s): it has 0.7 s to its strike, and from 7 m no run fits. A melee attack from farther than its windup can close (a half-metre lunge plus a jog until the swing) now starts with a **closing run** (5 m/s average, peak a third faster); the attack, its tells and its windows begin on arrival, the same at any distance (as in Expedition 33). The intent reads "Closing in".
 - **Dodges skated:** the side dodges are in-place sways and rolls, but the root was carried 2 m. A dodge clip with its own travel (the back hop, 2.3 m; the duck back, 0.5 m) now moves the body by it; an in-place one gets a 0.7 m step the gait shows.
 - **A side escape** (the arena's edge behind the archer) is a quick strafe the gait shows, not a dodge clip carried sideways.
-- **Aiming while circling slid the feet** (the draw is a standing clip): the fighters stand while the player aims.
+- **Aiming while circling slid the feet** (the draw is a standing clip): the archer holds its ground while drawing, and the opponent alone circles it and keeps the band.
