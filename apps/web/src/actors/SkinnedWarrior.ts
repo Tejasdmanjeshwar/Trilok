@@ -124,6 +124,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   readonly skinnedReady:boolean;
   /** Why the character could not be built (the proxy stays), or null. */
   readonly buildFault:string|null;
+  /** The body asked for last is built and its clips are loaded: it can be
+   * shown (false while a new opponent's body is being built). */
+  readonly presentReady:boolean;
   readonly look:LabFighterLook;
   /** Measured standing height (m) of the body shown, or the proxy's. */
   readonly heightMeters:number;
@@ -173,6 +176,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let disposed=false,ready=false,building=0;
   let presentationFault:string|undefined;
   let buildFault:string|null=null;
+  /** The last build ticket that finished (built or failed). */
+  let settled=0;
   let heightMeters=PROXY_HEIGHT_METERS[role];
   let bodyInfo:SkinnedBodyInfo|undefined;
   const listeners:((info:SkinnedBodyInfo)=>void)[]=[];
@@ -375,11 +380,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       preload();
       lastPose=[];blendFrom=undefined;
       ready=true;
+      settled=ticket;
       for(const listener of listeners)listener(bodyInfo);
     }catch(error){
       // The proxy stays drawn: combat never depends on this download.
       console.warn("Skinned Lab character unavailable",error);
-      if(ticket===building)buildFault=String((error as Error)?.message??error);
+      if(ticket===building){buildFault=String((error as Error)?.message??error);settled=ticket;}
     }
   };
   void build(look);
@@ -465,6 +471,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get locomotionSource(){return proxy.locomotionSource;},
     get skinnedReady(){return ready;},
     get buildFault(){return buildFault;},
+    get presentReady(){return ready&&clipsReady&&settled===building&&!buildFault;},
     get look(){return look;},
     get heightMeters(){return heightMeters;},
     get presentation(){return {motion,...shown,family:family(),clipsReady,fault:presentationFault??null,

@@ -158,16 +158,33 @@ const rhythmPerfect=query<HTMLElement>("#rhythm-perfect");
 const rhythmInput=query<HTMLButtonElement>("#rhythm-input");
 const heroChain=query<HTMLElement>("#hero-chain");
 const loading = query<HTMLElement>("#loading");
+const loadingText = query<HTMLElement>("#loading span");
 const runtimeFaultPanel = query<HTMLElement>("#runtime-fault");
 const actorStatus = query<HTMLElement>("#actor-status");
 /** Says while the characters load, and why if one can't (the fight goes on
  * with the placeholder body, never silently). */
+/** C6.6: the battle opens only once the fighters' own bodies are built and
+ * their clips loaded (the placeholder bodies are never shown while they
+ * load). A failed build, or a wait past this long, opens the fight with the
+ * placeholder and says why in the status line. */
+const CHARACTER_WAIT_MS = 90_000;
+let charactersWaitSince = performance.now();
+/** The opponent is named when the first turn opens. */
+let announceOpponent = true;
+function charactersReady(now: number): boolean {
+  if (!skinnedActors) return true;
+  const bodies = [skinned(hero)!, skinned(enemy)!];
+  if (bodies.some(b => b.buildFault)) return true;
+  if (bodies.every(b => b.presentReady)) return true;
+  return now - charactersWaitSince > CHARACTER_WAIT_MS;
+}
 function updateActorStatus(): void {
   if (!skinnedActors) return;
   const bodies = [skinned(hero)!, skinned(enemy)!];
   const fault = bodies.map(b => b.buildFault).find(Boolean);
   const text = fault ? "Character model failed to load (placeholder shown): " + fault :
-    bodies.every(b => b.skinnedReady) ? "" : "Loading your characters…";
+    bodies.every(b => b.presentReady) ? "" :
+    presentation === "intro" ? "" : "Character model still loading (placeholder shown).";
   if (actorStatus.textContent !== text) actorStatus.textContent = text;
   actorStatus.hidden = !text;
   actorStatus.classList.toggle("is-fault", !!fault);
@@ -222,6 +239,7 @@ const labQuery=new URLSearchParams(location.search);
 // The Studio's skinned characters are the Lab's fighters (C6.6 phase A);
 // `?actors=proxy` keeps the old placeholder bodies (combat rules reviews).
 const skinnedActors=labQuery.get("actors")!=="proxy";
+if (skinnedActors) loadingText.textContent = "SUMMONING THE FIGHTERS";
 // C6.6 phase A: a random adult opponent every encounter (`?opponent=<n>`
 // fixes the first one, for reviews), its weapons look only.
 const opponentSeeds=(():()=>number=>{
@@ -817,7 +835,9 @@ function enterNextTurn(now: number): void {
   } else {
     hero.play("idle");
     enemy.play("idle");
-    lastMessage = "Your turn. Choose another move or end your turn.";
+    lastMessage = announceOpponent && skinnedActors ? "Your opponent: " + opponent.label + ". Your turn." :
+      "Your turn. Choose another move or end your turn.";
+    announceOpponent = false;
     setPhase("choice", "decision", now);
   }
 }
@@ -961,6 +981,15 @@ function reset(): void {
   noticeUntil = 0;
   lastMessage = (skinnedActors ? "Your opponent: " + opponent.label + ". " : "") +
     "Choose a move. Energy and actions determine whether you may continue.";
+  if (skinnedActors) {
+    // The new opponent's body is being built: cover the arena until it is.
+    charactersWaitSince = performance.now();
+    announceOpponent = true;
+    loadingText.textContent = "A NEW OPPONENT APPROACHES";
+    loading.classList.remove("hidden");
+    setPhase("intro", "intro");
+    return;
+  }
   loading.classList.add("hidden");
   setPhase("choice", "decision");
 }
@@ -1502,7 +1531,7 @@ function frame(now: number): void {
   updateOffenseRhythm(now);
   const expiredArrows = projectiles.expireTurn(session.state.turn);
   if (expiredArrows > 0) updateHud();
-  if (presentation === "intro" && now - phaseAt >= INTRO_MS) {
+  if (presentation === "intro" && now - phaseAt >= INTRO_MS && charactersReady(now)) {
     loading.classList.add("hidden");
     enterNextTurn(now);
   }

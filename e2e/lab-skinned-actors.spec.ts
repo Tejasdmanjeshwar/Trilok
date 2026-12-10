@@ -55,9 +55,13 @@ function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
 async function open(page:Page,seed:number):Promise<Lab>{
   // The skinned characters are the Lab's default (no flag).
   await page.goto("/?opponent="+seed);
-  await expect(page.locator("#loading")).toBeHidden({timeout:30_000});
-  await expect.poll(async()=>{const l=await lab(page);return !!l?.hero.ready&&!!l?.enemy.ready;},
-    {timeout:120_000,message:"Both skinned actors must load"}).toBe(true);
+  // The battle screen opens only once both bodies are built and their clips
+  // loaded: never the placeholder bodies (C6.6).
+  await expect(page.locator("#loading")).toBeVisible();
+  await expect(page.locator("#loading")).toBeHidden({timeout:150_000});
+  const opened=await lab(page);
+  expect([opened?.hero.ready,opened?.enemy.ready,opened?.hero.clipsReady,opened?.enemy.clipsReady],
+    "both characters ready when the battle opens").toEqual([true,true,true,true]);
   // The volumes move onto the body in the frame it is ready.
   await page.waitForTimeout(600);
   await expect(page.locator("#actor-status")).toBeHidden();
@@ -126,6 +130,17 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   await expect(page.locator("#runtime-fault")).toBeHidden();
   const last=await lab(page);
   expect([last?.hero.fault,last?.enemy.fault]).toEqual([null,null]);
+  // Restart: a new opponent, and the arena stays covered until its body is
+  // built.
+  await page.locator("#restart").click();
+  await expect(page.locator("#loading")).toBeVisible();
+  await expect(page.locator("#loading")).toBeHidden({timeout:150_000});
+  const next=(await lab(page))!;
+  expect(next.opponent.seed).toBe(10);
+  expect(next.enemy.look).toBe(next.opponent.label);
+  expect([next.enemy.ready,next.enemy.clipsReady]).toEqual([true,true]);
+  await expect(page.locator("#message")).toContainText("Your opponent: "+next.opponent.label);
+  await shot(page,"restart-new-opponent",log);
   expect(errors).toEqual([]);
 });
 
