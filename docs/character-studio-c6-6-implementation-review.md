@@ -205,3 +205,5 @@ Known in phase A:
 - No clearance fit in the Lab: the batch 4c fits run in the Studio; mace, war hammer and gada still need that sweep.
 - Hit reactions don't yet pick the side of the hit; the right sway is the only sideways dodge (no left mirror yet).
 - The locomotion pack is in the Studio; the Lab's locomotion mixer still uses the existing library.
+
+**Default switched (2026-12-10).** Owner report: the Lab still showed the placeholder bodies (the Studio's "Return to game" link opens `/` without the flag). The skinned characters are now the Lab's default; `?actors=proxy` keeps the placeholders (the combat rules e2e specs pin it). While the characters load, a status line says so; if a body can't be built, the line says why and the placeholder fights on (never silently).

@@ -80,6 +80,7 @@ host.innerHTML = [
   '<button id="restart">↻ <span>RESTART<small>R</small></span></button></div></footer>',
   '<aside class="status"><b id="phase">THE DUEL BEGINS</b><span id="message">Select STRIKE to begin.</span></aside>',
   '<div id="loading" class="loading">✦ <span>ENTERING THE SHRINE</span></div>',
+  '<div id="actor-status" class="actor-status" role="status" hidden></div>',
   '<section id="runtime-fault" class="runtime-fault" role="alert" hidden><div class="fault-panel"><b>COMBAT INTERRUPTED</b><p id="fault-description">A recoverable game error occurred.</p><small>The fight is paused to protect combat state. Restart the encounter or copy a local diagnostic report.</small><div class="fault-actions"><button id="fault-restart" type="button">RESTART ENCOUNTER</button><button id="fault-copy" type="button">COPY DIAGNOSTICS</button></div></div></section></main>',
 ].join("");
 
@@ -158,6 +159,19 @@ const rhythmInput=query<HTMLButtonElement>("#rhythm-input");
 const heroChain=query<HTMLElement>("#hero-chain");
 const loading = query<HTMLElement>("#loading");
 const runtimeFaultPanel = query<HTMLElement>("#runtime-fault");
+const actorStatus = query<HTMLElement>("#actor-status");
+/** Says while the characters load, and why if one can't (the fight goes on
+ * with the placeholder body, never silently). */
+function updateActorStatus(): void {
+  if (!skinnedActors) return;
+  const bodies = [skinned(hero)!, skinned(enemy)!];
+  const fault = bodies.map(b => b.buildFault).find(Boolean);
+  const text = fault ? "Character model failed to load (placeholder shown): " + fault :
+    bodies.every(b => b.skinnedReady) ? "" : "Loading your characters…";
+  if (actorStatus.textContent !== text) actorStatus.textContent = text;
+  actorStatus.hidden = !text;
+  actorStatus.classList.toggle("is-fault", !!fault);
+}
 const faultDescription = query<HTMLElement>("#fault-description");
 const faultRestartButton = query<HTMLButtonElement>("#fault-restart");
 const faultCopyButton = query<HTMLButtonElement>("#fault-copy");
@@ -202,10 +216,12 @@ applyQuality();
 
 let arena: ArenaInstance = createArena(119, quality);
 scene.add(arena.root);
-// C6.6 (batch L1): `?actors=skinned` presents both combatants with the
+// C6.6 (batch L1, default since phase A) presents both combatants with the
 // Studio's skinned character; combat runs on the same proxies either way.
 const labQuery=new URLSearchParams(location.search);
-const skinnedActors=labQuery.get("actors")==="skinned";
+// The Studio's skinned characters are the Lab's fighters (C6.6 phase A);
+// `?actors=proxy` keeps the old placeholder bodies (combat rules reviews).
+const skinnedActors=labQuery.get("actors")!=="proxy";
 // C6.6 phase A: a random adult opponent every encounter (`?opponent=<n>`
 // fixes the first one, for reviews), its weapons look only.
 const opponentSeeds=(():()=>number=>{
@@ -1579,6 +1595,7 @@ function frame(now: number): void {
       presentation === "windup" ? motionElapsed : undefined);
   }
   if(skinnedActors){
+    updateActorStatus();
     // Review metrics for the skinned Lab actors (C6.6 L1): what each shows.
     const view=(w:AnimatedWarrior)=>{
       const s=w as SkinnedWarrior;

@@ -122,6 +122,8 @@ export type DodgeTravel="side"|"back"|"short";
 export interface SkinnedWarrior extends AnimatedWarrior {
   /** The skinned character is loaded and drawn (the proxy until then). */
   readonly skinnedReady:boolean;
+  /** Why the character could not be built (the proxy stays), or null. */
+  readonly buildFault:string|null;
   readonly look:LabFighterLook;
   /** Measured standing height (m) of the body shown, or the proxy's. */
   readonly heightMeters:number;
@@ -170,6 +172,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let shown={clip:null as string|null,clipSeconds:0};
   let disposed=false,ready=false,building=0;
   let presentationFault:string|undefined;
+  let buildFault:string|null=null;
   let heightMeters=PROXY_HEIGHT_METERS[role];
   let bodyInfo:SkinnedBodyInfo|undefined;
   const listeners:((info:SkinnedBodyInfo)=>void)[]=[];
@@ -341,6 +344,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   };
   const build=async(next:LabFighterLook):Promise<void>=>{
     const ticket=++building;
+    buildFault=null;
     try{
       studio??=await studioModules();
       if(disposed||ticket!==building)return;
@@ -375,6 +379,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }catch(error){
       // The proxy stays drawn: combat never depends on this download.
       console.warn("Skinned Lab character unavailable",error);
+      if(ticket===building)buildFault=String((error as Error)?.message??error);
     }
   };
   void build(look);
@@ -459,6 +464,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     root,
     get locomotionSource(){return proxy.locomotionSource;},
     get skinnedReady(){return ready;},
+    get buildFault(){return buildFault;},
     get look(){return look;},
     get heightMeters(){return heightMeters;},
     get presentation(){return {motion,...shown,family:family(),clipsReady,fault:presentationFault??null,

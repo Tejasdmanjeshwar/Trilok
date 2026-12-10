@@ -440,3 +440,10 @@
 /* Player-facing Studio is distinct from the engineering lab. */
 #character-studio-link{border-color:#efcb89;background:#624c2ccf;color:#ffedcb}
 #character-studio-link:hover{background:#81633b}
+
+/* C6.6: the Lab's character model status (loading, or why it failed). */
+.actor-status{position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:6;
+  padding:6px 14px;border:1px solid rgba(214,182,110,.45);background:rgba(16,24,22,.82);
+  color:#e9dcb8;font:600 12px/1.4 system-ui,sans-serif;letter-spacing:.04em;border-radius:3px;
+  max-width:min(90vw,640px);text-align:center;pointer-events:none}
+.actor-status.is-fault{border-color:rgba(220,110,90,.7);color:#f3c3b5}

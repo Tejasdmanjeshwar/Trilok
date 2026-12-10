@@ -53,12 +53,14 @@ function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
     expect(l.volumes[who].some(x=>x.regionId===region),who+" "+region).toBe(true);
 }
 async function open(page:Page,seed:number):Promise<Lab>{
-  await page.goto("/?actors=skinned&opponent="+seed);
+  // The skinned characters are the Lab's default (no flag).
+  await page.goto("/?opponent="+seed);
   await expect(page.locator("#loading")).toBeHidden({timeout:30_000});
   await expect.poll(async()=>{const l=await lab(page);return !!l?.hero.ready&&!!l?.enemy.ready;},
     {timeout:120_000,message:"Both skinned actors must load"}).toBe(true);
   // The volumes move onto the body in the frame it is ready.
   await page.waitForTimeout(600);
+  await expect(page.locator("#actor-status")).toBeHidden();
   return (await lab(page))!;
 }
 test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page})=>{
