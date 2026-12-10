@@ -1030,15 +1030,24 @@ function beginEnemyDecision(now: number): void {
     // The archer makes room before it shoots.
     showEnemyIntent("MAKING ROOM");
     scheduledAction = {at: now + escape(enemy, hero, now), run: t => beginEnemyAttack(moveId, t)};
+    enemyActsAfterMove(now);
     return;
   }
   const run = closingRun(enemy, hero, moveId, now);
   if (run > 0) {
     showEnemyIntent("CLOSING IN");
     scheduledAction = {at: now + run, run: t => beginEnemyAttack(moveId, t)};
+    enemyActsAfterMove(now);
     return;
   }
   beginEnemyAttack(moveId, now);
+}
+
+/** The opponent moves (an escape, a closing run) before its attack: shown as
+ * its pause, so a boss transition's card closes and the stall guard times
+ * the move rather than the transition. */
+function enemyActsAfterMove(now: number): void {
+  if (presentation !== "enemy_pause") setPhase("enemy_pause", "defense", now);
 }
 
 function showEnding(now: number): void {
@@ -1803,7 +1812,10 @@ function frame(now: number): void {
   if (presentation === "enemy_pause" && now >= enemyPauseUntil && !scheduledAction) {
     enterNextTurn(now);
   }
-  if (presentation === "boss_transition" && now - phaseAt >=
+  // Not while the opponent's escape or closing run is under way: the
+  // decision is already made (re-deciding every frame restarted the run and
+  // the action never came: a stall after the phase II transition).
+  if (presentation === "boss_transition" && !scheduledAction && now - phaseAt >=
       (reduceMotion?600:1750)) {
     enterNextTurn(now);
   }
