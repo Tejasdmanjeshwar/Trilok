@@ -371,10 +371,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       character.scale.setScalar(1);
       root.add(character);
       root.updateWorldMatrix(true,true);
+      // The new look first: its weapons are the ones fitted.
+      look=next;
       buildProps();
       const box=new THREE.Box3().setFromObject(built.human.mesh,true);
       heightMeters=box.max.y-box.min.y;
-      look=next;
       bodyInfo={heightMeters,hitVolumes:hitLayout(built,next.body["macro/weight"]??.5)};
       idleSource=undefined;pickIdle();
       preload();

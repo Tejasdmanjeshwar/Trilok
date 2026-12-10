@@ -12,7 +12,8 @@ type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;famil
   held:string|null;shield:boolean;weaponFault:string|null};
 type Volume={regionId:string;center:[number,number,number];radius:number};
 type Lab={hero:View;enemy:View;phase:string;separation:number;
-  opponent:{seed:number;label:string;build:string;equipment:string[]};
+  opponent:{seed:number;label:string;build:string;equipment:string[];
+    loadout:{melee?:{prop:string;shield:boolean};bow:boolean}};
   volumes:{hero:Volume[];enemy:Volume[]}};
 const output="test-results/studio-pose-forensics";
 async function lab(page:Page):Promise<Lab|null>{
@@ -139,6 +140,8 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   expect(next.opponent.seed).toBe(10);
   expect(next.enemy.look).toBe(next.opponent.label);
   expect([next.enemy.ready,next.enemy.clipsReady]).toEqual([true,true]);
+  // Its own weapons, not the last opponent's.
+  expect(next.enemy.held).toBe(next.opponent.loadout.melee?.prop??"bow");
   await expect(page.locator("#message")).toContainText("Your opponent: "+next.opponent.label);
   await shot(page,"restart-new-opponent",log);
   expect(errors).toEqual([]);
