@@ -40,6 +40,22 @@ describe("C6.6 R2 spacing",()=>{
       ({a,b}=n);
     }
   });
+  it("the melee fighter presses (never backs off), the archer opens the distance",()=>{
+    const spacing=new CombatSpacing(5);
+    const band=spacingBand("melee","ranged");
+    // Right after a melee strike: 1.7 m apart.
+    const m0=new THREE.Vector3(0,0,0),r0=new THREE.Vector3(1.7,0,0);
+    let m=m0.clone(),r=r0.clone();
+    for(let i=0;i<120;i++){({a:m,b:r}=spacing.step(1/60,m,r,band,0,false,{a:"melee",b:"ranged"}));}
+    expect(m.distanceTo(m0)).toBeLessThan(.05);
+    expect(r.x).toBeGreaterThan(r0.x+.8);
+    // Far apart: only the melee fighter closes.
+    let m2=new THREE.Vector3(-5,0,0),r2=new THREE.Vector3(5,0,0);
+    const r2start=r2.clone();
+    for(let i=0;i<60;i++){({a:m2,b:r2}=spacing.step(1/60,m2,r2,band,0,false,{a:"melee",b:"ranged"}));}
+    expect(m2.x).toBeGreaterThan(-5+.5);
+    expect(r2.distanceTo(r2start)).toBeLessThan(.05);
+  });
   it("an archer drawing holds its ground while the opponent circles and keeps the band",()=>{
     const spacing=new CombatSpacing(42);
     const a0=new THREE.Vector3(-3,.15,1);

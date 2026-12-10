@@ -87,7 +87,7 @@ export class CombatMovementController {
     distance = 2,
     /** Sideways (to the actor's right) or straight back from the attacker
      * (the skinned Lab's back-hop dodge). */
-    direction: "side" | "left" | "back" = "side",
+    direction: "side" | "left" | "back" | "back-side" = "side",
     /** R3.1: a step with physical acceleration (the gait shows it) instead
      * of the dodge's dash, for in-place dodge clips and side escapes. */
     step = false,
@@ -97,6 +97,8 @@ export class CombatMovementController {
     toward.y = 0;
     toward.normalize();
     const away = direction === "back" ? toward.clone().negate() :
+      // C6.6: a reaction dodge, out of the swing's reach and its arc.
+      direction === "back-side" ? new THREE.Vector3(-toward.z - toward.x, 0, toward.x - toward.z).normalize() :
       direction === "left" ? new THREE.Vector3(toward.z, 0, -toward.x) :
       new THREE.Vector3(-toward.z, 0, toward.x);
     const destination = actor.position.clone().addScaledVector(away, distance);

@@ -337,3 +337,15 @@ Changes:
   - Faster than a pack's runs can show (a closing sprint), the general sprint takes over.
   - `tests/lab-locomotion.test.ts` checks each clip travels the way it is filed, the speed match, the direction blend and the phase sync.
 - **Circling eases** (1.6 m/s²: about a second to reverse) instead of flipping direction instantly.
+
+## Dodges that clear, strike tells, and pressing after a melee strike (owner report)
+
+Causes found:
+- **Dodge:** whether a dodge works is decided by timing alone. Its 0.7 m step (or the clip's slow 2.3 m hop) didn't take the body out of the blade's path before the strike landed, so the blade still crossed the body.
+- **Hit sparks after a dodge:** combinations strike two or three times, each strike needs its own defence, and only the on-screen bar marked each one.
+- **The walk back:** after any melee strike the attacker walked back to its starting place (the old "return to the line" of turn-based combat).
+
+Changes:
+- **A reaction dodge clears the swing:** a 1.2 m burst back and to the side in 0.32 s, fast at the start (a dash), whatever the clip's own travel (the clip plays in place). The swing, warped to where the defender stood when it began, cuts empty air. Escapes keep the clip's own back hop.
+- **Each strike has a tell in the world:** a glint on the opponent's weapon (and a sound) as each strike's reaction window opens, the second and third strikes of a combination included.
+- **Melee presses, archers keep distance:** after its strike a melee attacker stays in (no walk back). Between actions a melee fighter only ever closes a gap and an archer only ever opens one (`CombatSpacing.step(…, classes)`); the archer still escapes before acting when caught inside 4 m.

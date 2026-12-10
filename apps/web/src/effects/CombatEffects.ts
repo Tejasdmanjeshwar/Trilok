@@ -65,8 +65,23 @@ export class CombatEffects {
     this.slash.visible = false;
     this.slash.renderOrder = 2;
     this.group.add(this.slash);
+    // Two crossed flat bars, additive, always facing the camera.
+    const bar=(w:number,h:number)=>new THREE.PlaneGeometry(w,h);
+    const star=new THREE.Group();
+    for(const [w,h,r] of [[.5,.05,0],[.05,.5,0],[.32,.035,Math.PI/4],[.32,.035,-Math.PI/4]] as const){
+      const m=new THREE.Mesh(bar(w,h),this.glintMaterial);m.rotation.z=r;star.add(m);
+    }
+    this.glintMesh=star;
+    star.visible=false;star.renderOrder=3;
+    this.group.add(star);
     scene.add(this.group);
   }
+  private readonly glintMaterial=new THREE.MeshBasicMaterial({color:0xfff3c4,transparent:true,opacity:0,
+    blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,side:THREE.DoubleSide});
+  private readonly glintMesh:THREE.Group;
+  private glintAt=-1;
+  /** The camera the glint faces (set by the presenter). */
+  camera:THREE.Camera|null=null;
 
   launch(from:THREE.Vector3,to:THREE.Vector3,time:number,duration:number):void {
     this.start.copy(from);
@@ -94,7 +109,15 @@ export class CombatEffects {
     this.slash.visible = true;
     this.slashAt = time;
   }
+  /** C6.6: a strike's tell, a short star glint on the weapon (each strike
+   * of a combination gets its own). */
+  glint(at:THREE.Vector3,time:number):void {
+    this.glintMesh.position.copy(at);
+    this.glintMesh.visible=true;
+    this.glintAt=time;
+  }
   clear():void {
+    this.glintAt=-1;this.glintMesh.visible=false;
     this.flightAt = this.burstAt = this.slashAt = -1;
     this.arrow.visible = this.trail.visible = this.ring.visible = this.slash.visible = false;
   }
@@ -123,6 +146,16 @@ export class CombatEffects {
       this.slash.visible=t<1;
       this.slashMaterial.opacity=this.slashInitialOpacity*Math.pow(1-t,1.65);
       if(t>=1)this.slashAt=-1;
+    }
+    if(this.glintAt>=0){
+      const t=Math.min(1,(now-this.glintAt)/260);
+      const pulse=Math.sin(Math.PI*Math.min(1,t*1.4));
+      this.glintMaterial.opacity=Math.max(0,pulse);
+      this.glintMesh.scale.setScalar((.35+.9*pulse)*this.effectScale);
+      this.glintMesh.rotation.z=t*.9;
+      if(this.camera)this.glintMesh.quaternion.copy(this.camera.quaternion);
+      this.glintMesh.rotateZ(t*.9);
+      if(t>=1){this.glintAt=-1;this.glintMesh.visible=false;}
     }
     if(this.burstAt>=0){
       const t=Math.min(1,(now-this.burstAt)/480);

@@ -55,7 +55,11 @@ export class CombatSpacing {
   step(dt:number,a:THREE.Vector3,b:THREE.Vector3,band:SpacingBand,calm=1,
     /** `a` holds its ground (the player drawing a bow: the draw is a
      * standing clip); `b` circles and keeps the band alone. */
-    holdA=false):{a:THREE.Vector3;b:THREE.Vector3}{
+    holdA=false,
+    /** Who holds what. A melee fighter closes a gap but never opens one (it
+     * presses: after its attack it stays in); a ranged one opens a gap but
+     * never closes one (it keeps its distance). Omitted: both do both. */
+    classes?:{readonly a:SpacingClass;readonly b:SpacingClass}):{a:THREE.Vector3;b:THREE.Vector3}{
     const na=a.clone(),nb=b.clone();
     if(!(dt>0))return {a:na,b:nb};
     this.untilTurn-=dt;
@@ -86,15 +90,18 @@ export class CombatSpacing {
       na.addScaledVector(tangent,-circling*dt);
       nb.addScaledVector(tangent,circling*dt);
     }
-    // Back toward the band (each takes half, or `b` all of it).
+    // Back toward the band, by whoever wants it: too far, the melee
+    // fighters close; too close, the archers open (both share it when
+    // both may; holding `a`, only `b` moves).
     const error=distance-band.ideal;
     if(Math.abs(error)>.12){
       const speed=Math.min(CLOSE_SPEED,Math.abs(error)*1.2)*Math.sign(error);
-      if(holdA)nb.addScaledVector(axis,-speed*dt);
-      else{
-        na.addScaledVector(axis,speed*dt/2);
-        nb.addScaledVector(axis,-speed*dt/2);
-      }
+      const may=(c:SpacingClass|undefined)=>!c||(error>0?c==="melee":c==="ranged")||
+        classes?.a===classes?.b;
+      const moveA=!holdA&&may(classes?.a),moveB=may(classes?.b);
+      const share=moveA&&moveB?.5:1;
+      if(moveA)na.addScaledVector(axis,speed*dt*share);
+      if(moveB)nb.addScaledVector(axis,-speed*dt*share);
     }
     // Inside the arena: the pair drifts back toward the centre when either
     // would leave it.

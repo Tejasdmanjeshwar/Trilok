@@ -306,6 +306,7 @@ movement.register(enemy.root);
 hero.equip("bow");
 enemy.equip(enemyStartWeapon());
 const effects = new CombatEffects(scene);
+effects.camera = camera;
 const projectiles = new ProjectileClashEffects(scene);
 const surfaceMarks = new SurfaceMarks();
 const visualFeedback = new CombatFeedback(scene, host!, reduceMotion);
@@ -413,12 +414,17 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
 /** R3.1: a dodge on a strike. A clip with its own travel (a back hop, a duck
  * back) moves the body by it; an in-place one (a sway, a roll on the spot)
  * gets a short step rather than a 2 m skate. */
+/** How far a reaction dodge carries the body out of the swing (m). */
+const DODGE_CLEAR_METERS=1.2;
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number):void{
   const body=skinned(actor);
   const travel=body?.pickDodge();
   if(body&&!legacyMotion){
-    if((body.dodgeTravelMeters()??0)>0)return;
-    movement.dodge(actor.root,attacker.root,now,360,.7,"side",true);
+    // A reaction dodge must clear the blade before the strike lands (it is
+    // pressed at most ~0.3 s before): a quick burst out of the swing's
+    // reach, back and to the side, whatever the clip's own travel.
+    body.suppressDodgeTravel();
+    movement.dodge(actor.root,attacker.root,now,320,DODGE_CLEAR_METERS,"back-side");
     return;
   }
   movement.dodge(actor.root,attacker.root,now,travel==="back"?950:750,
@@ -628,6 +634,7 @@ function attemptOffense():void {
 /** C6.6: a fighter still staggered by a hit may not act yet (its reaction
  * plays out; LabActionStates). */
 let heroWasRecovering = false;
+let lastTellKey = "";
 function recovering(actor: AnimatedWarrior, now = labNow()): boolean {
   return skinnedActors && !legacyMotion && (skinned(actor)?.recovering(now) ?? false);
 }
@@ -1725,12 +1732,17 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       else landPlayerHit(now);
       break;
     case "melee_recover":
-      if (session.state.pending?.attackerId === "enemy") {
-        movement.retreat(enemy.root, now, 675);
-        dust(enemy, now);
-      } else {
-        movement.retreat(hero.root, now, 675);
-        dust(hero, now);
+      // C6.6: a melee attacker stays where its strike took it (it presses);
+      // an archer facing it opens the distance itself (spacing, escapes).
+      // The pre-rework review still walks back to its place.
+      if (!skinnedActors || legacyMotion) {
+        if (session.state.pending?.attackerId === "enemy") {
+          movement.retreat(enemy.root, now, 675);
+          dust(enemy, now);
+        } else {
+          movement.retreat(hero.root, now, 675);
+          dust(hero, now);
+        }
       }
       director.setShot("decision");
       break;
@@ -1860,6 +1872,24 @@ function frame(now: number): void {
     action.run(now);
     }
   }
+  // C6.6: each strike's tell, a glint on the opponent's weapon as its
+  // reaction window opens (every strike of a combination has its own).
+  if (skinnedActors && presentation === "windup") {
+    const pending = session.state.pending;
+    const option = pending?.defenderId === "hero" ? session.legalReactions()[0] : undefined;
+    if (pending && option) {
+      const key = pending.startedTick + ":" + pending.hits[pending.hitIndex]!.id;
+      if (key !== lastTellKey && now >= defenseOpeningTick(pending, option)) {
+        lastTellKey = key;
+        const attacker = pending.attackerId === "hero" ? hero : enemy;
+        const segment = skinned(attacker)?.weaponSegment();
+        const at = segment ? segment.tip.clone() :
+          attacker.root.getWorldPosition(new THREE.Vector3()).setY(attacker.root.position.y + 1.4);
+        if (!reduceMotion) effects.glint(at, now);
+        sound.play("draw");
+      }
+    }
+  }
   // R2: between actions the fighters keep their spacing and circle.
   if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       (presentation === "choice" || presentation === "enemy_pause") &&
@@ -1868,7 +1898,7 @@ function frame(now: number): void {
     const next = spacing.step(delta, hero.root.position, enemy.root.position, band, 1,
       // The archer stands while drawing (a standing clip); the opponent
       // keeps moving around it.
-      !aimMarker.hidden);
+      !aimMarker.hidden, {a: spacingClass("hero"), b: spacingClass("enemy")});
     movement.rehome(hero.root, next.a);
     movement.rehome(enemy.root, next.b);
     hero.face(enemy.root.position);

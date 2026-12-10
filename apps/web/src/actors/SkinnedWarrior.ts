@@ -176,6 +176,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** R3.1: how far the picked dodge's own clip carries the body (m); 0 for
    * an in-place dodge (the caller steps the root instead). */
   dodgeTravelMeters():number;
+  /** The next dodge's clip does not move the body (the caller moves it: a
+   * reaction dodge's quick clearing burst). */
+  suppressDodgeTravel():void;
   /** The action state (LabActionStates) and whether a hit's stagger still
    * holds the fighter (the combat waits before it may act). */
   readonly actionState:LabActionState;
@@ -246,6 +249,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // Bow aim: the draw from the quiver, held at full draw.
   let aiming=false,aimSeconds=0;
   let pendingDodge:LabMotionSource|undefined;
+  let dodgeTravelOff=false;
   // The action state machine, and a light hit's upper-body flinch layer.
   const actions=new LabActionStates<LabMotionTiming|undefined>();
   let flinch:{source:LabMotionSource;seconds:number}|null=null;
@@ -479,7 +483,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // R3.1: a dodge with travel of its own moves the actor by it, both
       // ways (a back hop, a duck back); in-place dodges are stepped by the
       // caller (dodgeTravelMeters is 0 for them).
-      :name==="dodge"&&dodgeTravel(source)>=LAB_DODGE_ROOT_METERS?{scale:1,cap:Infinity,lateral:true}:null;
+      :name==="dodge"&&!dodgeTravelOff&&dodgeTravel(source)>=LAB_DODGE_ROOT_METERS?{scale:1,cap:Infinity,lateral:true}:null;
+    if(name==="dodge")dodgeTravelOff=false;
     pendingStrike=undefined;
     rootTrack={clip:null,z:0,x:0,travel:0};
     warp=labWarp(source,timing??LAB_DEFAULT_TIMING[name]);
@@ -966,6 +971,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       pendingStrike={name,source,scale:plan.scale,cap:plan.capMeters};
       return plan;
     },
+    suppressDodgeTravel(){dodgeTravelOff=true;},
     dodgeTravelMeters(){
       if(!ready||options.legacyMotion||!pendingDodge)return 0;
       const t=dodgeTravel(pendingDodge);
