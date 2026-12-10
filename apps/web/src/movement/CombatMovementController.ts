@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {locomotionIntentFromMovement,type LocomotionIntent} from "@trilok/character-core";
 
-export type MovementKind = "approach" | "retreat" | "dodge";
+export type MovementKind = "approach" | "retreat" | "dodge" | "step";
 
 interface Move {
   readonly actor: THREE.Object3D;
@@ -88,6 +88,9 @@ export class CombatMovementController {
     /** Sideways (to the actor's right) or straight back from the attacker
      * (the skinned Lab's back-hop dodge). */
     direction: "side" | "left" | "back" = "side",
+    /** R3.1: a step with physical acceleration (the gait shows it) instead
+     * of the dodge's dash, for in-place dodge clips and side escapes. */
+    step = false,
   ): void {
     this.update(now);
     const toward = attacker.position.clone().sub(actor.position);
@@ -97,7 +100,7 @@ export class CombatMovementController {
       direction === "left" ? new THREE.Vector3(toward.z, 0, -toward.x) :
       new THREE.Vector3(-toward.z, 0, toward.x);
     const destination = actor.position.clone().addScaledVector(away, distance);
-    this.begin(actor, destination, now, durationMs, "dodge");
+    this.begin(actor, destination, now, durationMs, step ? "step" : "dodge");
   }
 
   private begin(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number, kind: MovementKind): void {
@@ -124,7 +127,7 @@ export class CombatMovementController {
       // Dodging peaks quickly so the model visibly clears the strike at impact.
       const blend = movement.kind === "dodge"
         ? t < .18 ? dash(t / .18) : 1 - ease((t - .18) / .82)
-        : this.physicalTravel ? travel(t)
+        : this.physicalTravel || movement.kind === "step" ? travel(t)
         : movement.kind === "approach" ? dash(t)
         : ease(t);
       actor.position.copy(movement.from).lerp(movement.to, blend);

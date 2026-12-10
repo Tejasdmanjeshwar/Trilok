@@ -37,6 +37,14 @@ export function clipForward(clip:AnimationClipV1,seconds:number):number{
   const sample=sampleAnimationRootTrajectory(clip,seconds);
   return sample?sample.positionMeters[2]:0;
 }
+/** Sideways travel (source meters, + = the body's left) at `seconds`. */
+export function clipLateral(clip:AnimationClipV1,seconds:number):number{
+  const sample=sampleAnimationRootTrajectory(clip,seconds);
+  return sample?sample.positionMeters[0]:0;
+}
+/** A dodge whose clip travels at least this far moves the actor by its own
+ * root motion (m); shorter ones are in-place sways the caller steps. */
+export const LAB_DODGE_ROOT_METERS=.3;
 /** Source meters to this body's meters (hip height ratio). */
 export function travelScale(clip:AnimationClipV1,hipHeightMeters:number):number{
   const source=clip.rootTrajectory?.sourceHipHeightMeters;

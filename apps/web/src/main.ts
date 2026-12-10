@@ -376,11 +376,37 @@ function needsEscape(actorId:"hero"|"enemy",ranged:boolean):boolean{
  * edge. Returns how long it takes (ms). */
 function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
   const way=escapeDirection(actor.root.position,threat.root.position,2.4);
-  skinned(actor)?.pickDodge(way==="back"?"back":"side");
-  actor.play("dodge");
-  movement.dodge(actor.root,threat.root,now,way==="back"?700:560,way==="back"?2.6:2.2,way);
+  const body=skinned(actor);
+  if(way==="back"){
+    body?.pickDodge("back");
+    // R3.1: the back hop's own clip carries the body (2.3 m); the proxy
+    // and the pre-R3 review are moved.
+    const own=body?.dodgeTravelMeters()??0;
+    actor.play("dodge");
+    if(own<=0)movement.dodge(actor.root,threat.root,now,700,2.6,way);
+    sound.play("ui");
+    return own>0?900:760;
+  }
+  // Sideways (the edge behind it): a quick strafe the gait shows, not an
+  // in-place dodge clip skated across the floor.
+  if(body&&!legacyMotion)movement.dodge(actor.root,threat.root,now,620,2.2,way,true);
+  else{body?.pickDodge("side");actor.play("dodge");movement.dodge(actor.root,threat.root,now,560,2.2,way);}
   sound.play("ui");
-  return way==="back"?760:620;
+  return 680;
+}
+/** R3.1: a dodge on a strike. A clip with its own travel (a back hop, a duck
+ * back) moves the body by it; an in-place one (a sway, a roll on the spot)
+ * gets a short step rather than a 2 m skate. */
+function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number):void{
+  const body=skinned(actor);
+  const travel=body?.pickDodge();
+  if(body&&!legacyMotion){
+    if((body.dodgeTravelMeters()??0)>0)return;
+    movement.dodge(actor.root,attacker.root,now,360,.7,"side",true);
+    return;
+  }
+  movement.dodge(actor.root,attacker.root,now,travel==="back"?950:750,
+    travel==="back"?2.2:travel==="short"?.9:2,travel==="back"?"back":"side");
 }
 /** R0 feel measurements (skinned Lab): defence response timelines and the
  * weapon-to-body gap at each melee impact. */
@@ -767,6 +793,15 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
     updateHud();
     return;
   }
+  if (!escaped) {
+    const run = closingRun(hero, enemy, moveId, now);
+    if (run > 0) {
+      scheduledAction = {at: now + run, run: t => startPlayerAttack(t, true)};
+      lastMessage = "Closing in.";
+      updateHud();
+      return;
+    }
+  }
   runtimeGuard.record(now,"player-input","attack "+moveId);
   const move = session.catalog.attacks[moveId];
   if (!move) return;
@@ -841,6 +876,34 @@ function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
   if(warp.approachMeters>.05)
     movement.approach(attacker.root,target.root,stop+warp.strikeTravelMeters,now,warp.approachMs);
 }
+/**
+ * R3.1: a melee attack from farther than its own windup can close at a
+ * believable run (a rapid slash has 0.7 s to its strike) starts with a
+ * closing run, as in Expedition 33; the attack, its tells and its reaction
+ * windows begin on arrival, so they are the same at any distance. Returns
+ * the run's length (ms), 0 when none is needed.
+ */
+function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:string,now:number):number{
+  if(!skinnedActors||legacyMotion||!skinned(attacker)?.skinnedReady)return 0;
+  const move=session.catalog.attacks[moveId];
+  if(!move||move.delivery!=="melee_contact")return 0;
+  const impact=presentationForAttack(move).sequence.cues.find(c=>
+    c.type==="melee_impact"||c.type==="enemy_impact")?.atMs??move.impactOffsetTicks;
+  const stop=meleeStop(attacker,move.reachMeters);
+  const gap=movement.separation(attacker.root,target.root)-stop;
+  const within=closableInWindup(impact);
+  if(gap<=within+.3)return 0;
+  const distance=gap-within*.8;
+  const ms=Math.max(300,distance/CLOSING_RUN_SPEED*1000);
+  movement.approach(attacker.root,target.root,stop+within*.8,now,ms);
+  dust(attacker,now);
+  return ms;
+}
+/** Ground the attack's own windup closes (m): a lunge of about half a
+ * metre, and a jog until the swing starts (it takes ~0.7 s to the strike). */
+const closableInWindup=(impactMs:number)=>.5+4.5*Math.max(0,impactMs-700)/1000;
+/** The closing run's average speed (m/s; its peak is a third faster). */
+const CLOSING_RUN_SPEED=5;
 /** A sequence's length and the ticks a presenter times its strike or
  * release markers to (C6.6 skinned actors; the proxy ignores them). */
 function motionTiming(sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}):
@@ -969,6 +1032,12 @@ function beginEnemyDecision(now: number): void {
     scheduledAction = {at: now + escape(enemy, hero, now), run: t => beginEnemyAttack(moveId, t)};
     return;
   }
+  const run = closingRun(enemy, hero, moveId, now);
+  if (run > 0) {
+    showEnemyIntent("CLOSING IN");
+    scheduledAction = {at: now + run, run: t => beginEnemyAttack(moveId, t)};
+    return;
+  }
   beginEnemyAttack(moveId, now);
 }
 
@@ -1077,9 +1146,7 @@ function attemptDefense(kind: "dodge" | "parry",
   runtimeGuard.record(inputTime,fromBuffer?"buffered-defense":"defense",
     kind+" / "+capture.option.moveId);
   if (kind === "dodge") {
-    const travel=skinned(hero)?.pickDodge();
-    movement.dodge(hero.root, enemy.root, now, travel==="back"?950:750,
-      travel==="back"?2.2:travel==="short"?.9:2,travel==="back"?"back":"side");
+    dodgeMove(hero, enemy, now);
     dust(hero, now);
   }
   hero.play(option.technique === "projectile_intercept" ? "intercept" : kind);
@@ -1423,9 +1490,7 @@ function applyEnemyDefense(now: number): number | undefined {
   const capture = session.captureDefense(chosen.technique, chosen.atTick, "enemy");
   if (capture.accepted) {
     if (chosen.technique === "dodge") {
-      const travel=skinned(enemy)?.pickDodge();
-      movement.dodge(enemy.root, hero.root, now, travel==="back"?950:700,
-        travel==="back"?2.2:travel==="short"?.9:2,travel==="back"?"back":"side");
+      dodgeMove(enemy, hero, now);
       dust(enemy, now);
     }
     enemy.play(chosen.technique === "dodge" ? "dodge" :
@@ -1753,7 +1818,7 @@ function frame(now: number): void {
       (presentation === "choice" || presentation === "enemy_pause") &&
       session.state.phase === "decision") {
     const band = spacingBand(spacingClass("hero"), spacingClass("enemy"));
-    const next = spacing.step(delta, hero.root.position, enemy.root.position, band, aimMarker.hidden ? 1 : .3);
+    const next = spacing.step(delta, hero.root.position, enemy.root.position, band, aimMarker.hidden ? 1 : 0);
     movement.rehome(hero.root, next.a);
     movement.rehome(enemy.root, next.b);
     hero.face(enemy.root.position);

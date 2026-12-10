@@ -277,3 +277,11 @@ Measured causes: a defence started on the press was restarted from its first fra
 - **Whiffs commit:** a press before the window (outside the 110 ms input buffer) plays the defence (a raised guard, a short duck), says "Too early", and locks defences out for 320 ms (parry) or 450 ms (dodge). The strike still lands on its own time.
 - **Windows not changed:** the domain's windows (melee parry: accepted 130 ms early to 70 ms late, good ±70, perfect ±35; melee dodge 280 early to 120 late, perfect ±65) are left as authored. With consistent tells, whiff recovery and feedback in place, their size should be tuned from play, not guessed; the domain already takes a window scale (difficulty, accessibility) for that.
 - The Lab metrics publish the hero's live reaction window (`reaction`); the R0 review now dodges once, just before the strike, instead of mashing.
+
+### R3.1 — from the first R3/R4 measurements
+
+The Chromium review of R3/R4 (fixed step, legacy against current motion) showed: the opponent's run slides far less (95th-percentile planted-foot speed 8.1 → 0.8 m/s), its strikes slide less (windup 12.9 → 2.5 m/s), the combat line turns while circling and settles at 7 m, and the defence result now shows at the strike (+14 ms). It also showed four problems, fixed here:
+- **A rapid strike from range skated** (hero rapid slash at 11 m/s): it has 0.7 s to its strike, and from 7 m no run fits. A melee attack from farther than its windup can close (a half-metre lunge plus a jog until the swing) now starts with a **closing run** (5 m/s average, peak a third faster); the attack, its tells and its windows begin on arrival, the same at any distance (as in Expedition 33). The intent reads "Closing in".
+- **Dodges skated:** the side dodges are in-place sways and rolls, but the root was carried 2 m. A dodge clip with its own travel (the back hop, 2.3 m; the duck back, 0.5 m) now moves the body by it; an in-place one gets a 0.7 m step the gait shows.
+- **A side escape** (the arena's edge behind the archer) is a quick strafe the gait shows, not a dodge clip carried sideways.
+- **Aiming while circling slid the feet** (the draw is a standing clip): the fighters stand while the player aims.

@@ -21,7 +21,7 @@ import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
 import {labNow} from "../core/LabClock";
 import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
-import {clipForward,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
+import {clipForward,clipLateral,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
   type StrikeWarpPlan} from "./LabRootMotion";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
 
@@ -159,6 +159,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** Chooses the next dodge clip and says which way it travels, so the
    * root moves the way the body does. */
   pickDodge(prefer?:DodgeTravel):DodgeTravel;
+  /** R3.1: how far the picked dodge's own clip carries the body (m); 0 for
+   * an in-place dodge (the caller steps the root instead). */
+  dodgeTravelMeters():number;
   /** The player is aiming a bow shot: the archer takes an arrow from the
    * quiver, nocks and draws to the anchor, and holds the full draw (as the
    * Studio's Bow · arrow from quiver); off, it lowers back to the idle. */
@@ -223,8 +226,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // R3: the planned attack clip and its warp; the running motion's warp and
   // forward travel committed so far; the body's visual hip offset.
   let pendingStrike:{name:Motion;source:LabMotionSource;scale:number;cap:number}|undefined;
-  let rootWarp:{scale:number;cap:number}|null=null;
-  let rootTrack={clip:null as string|null,z:0,travel:0};
+  let rootWarp:{scale:number;cap:number;lateral?:boolean}|null=null;
+  let rootTrack={clip:null as string|null,z:0,x:0,travel:0};
   const bodyOffset=new THREE.Vector3();
   let intent:LocomotionIntent={forward:0,lateral:0,turn:0,grounded:true};
   let model:StudioHumanModel|undefined,pose:StudioPosePreview|undefined;
@@ -371,6 +374,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     for(const c of s.clips)if(!loadedClips.has(c.id))
       loadClip(c.id).then(clip=>{loadedClips.set(c.id,clip);}).catch(error=>console.warn(error));
   };
+  /** A dodge clip's own ground travel (body m), 0 if not loaded. */
+  const dodgeTravel=(s:LabMotionSource):number=>{
+    const ref=s.clips[0],clip=ref&&loadedClips.get(ref.id);
+    if(!clip||!clip.rootTrajectory)return 0;
+    const end=clip.durationSeconds;
+    return Math.hypot(clipForward(clip,end),clipLateral(clip,end))*travelScale(clip,hipHeight);
+  };
   const pickIdle=():void=>{
     idleSource=style.pick(family(),"idle");idleSeconds=0;ensure(idleSource);
     idleBreak=undefined;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);
@@ -382,9 +392,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     else if(pendingStrike?.name===name)source=pendingStrike.source;
     else source=style.pick(family(),name);
     rootWarp=pendingStrike?.name===name?{scale:pendingStrike.scale,cap:pendingStrike.cap}
-      :LAB_ROOT_MOTIONS.has(name)&&family()!=="bow"?{scale:1,cap:LAB_UNPLANNED_TRAVEL_METERS}:null;
+      :LAB_ROOT_MOTIONS.has(name)&&family()!=="bow"?{scale:1,cap:LAB_UNPLANNED_TRAVEL_METERS}
+      // R3.1: a dodge with travel of its own moves the actor by it, both
+      // ways (a back hop, a duck back); in-place dodges are stepped by the
+      // caller (dodgeTravelMeters is 0 for them).
+      :name==="dodge"&&dodgeTravel(source)>=LAB_DODGE_ROOT_METERS?{scale:1,cap:Infinity,lateral:true}:null;
     pendingStrike=undefined;
-    rootTrack={clip:null,z:0,travel:0};
+    rootTrack={clip:null,z:0,x:0,travel:0};
     warp=labWarp(source,timing??LAB_DEFAULT_TIMING[name]);
     if((name==="attack"||name==="intercept")&&family()==="bow"){
       // The shot: from wherever the aim's draw has reached, the release on
@@ -633,13 +647,17 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(hasStudioTrajectory(shownClip))
         offsetTarget.set(...studioTrajectoryOffset(shownClip,shown.clipSeconds,hipHeight).offset);
       if(rootWarp&&motion!=="idle"){
-        const z=Math.min(rootWarp.cap,
-          clipForward(shownClip,shown.clipSeconds)*travelScale(shownClip,hipHeight)*rootWarp.scale);
+        const k=travelScale(shownClip,hipHeight);
+        const z=Math.min(rootWarp.cap,clipForward(shownClip,shown.clipSeconds)*k*rootWarp.scale);
+        // The body's left is local +X: in world, the opposite of `right`.
+        const x=rootWarp.lateral?clipLateral(shownClip,shown.clipSeconds)*k*rootWarp.scale:0;
         if(rootTrack.clip===shown.clip){
-          root.position.addScaledVector(ahead,z-rootTrack.z);
-          rootTrack.travel+=z-rootTrack.z;
+          root.position.addScaledVector(ahead,z-rootTrack.z).addScaledVector(right,-(x-rootTrack.x));
+          rootTrack.travel+=Math.hypot(z-rootTrack.z,x-rootTrack.x);
         }
-        rootTrack.clip=shown.clip;rootTrack.z=z;
+        rootTrack.clip=shown.clip;rootTrack.z=z;rootTrack.x=x;
+        // Travel committed to the actor is not shown again as an offset.
+        if(rootWarp.lateral)offsetTarget.x=0;
       }
     }else rootTrack.clip=null;
     bodyOffset.lerp(offsetTarget,1-Math.exp(-deltaSeconds/.06));
@@ -794,6 +812,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const plan=planStrikeWarp({gapMeters,travelMeters:travel,clipStartMs:start,fallbackApproachMs});
       pendingStrike={name,source,scale:plan.scale,cap:plan.capMeters};
       return plan;
+    },
+    dodgeTravelMeters(){
+      if(!ready||options.legacyMotion||!pendingDodge)return 0;
+      const t=dodgeTravel(pendingDodge);
+      return t>=LAB_DODGE_ROOT_METERS?t:0;
     },
     meleeStopMeters(reach){
       if(!ready)return reach;
