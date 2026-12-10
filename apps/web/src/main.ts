@@ -16,7 +16,7 @@ import { LAB_PLAYER_LOOK, labEnemyEquipment, labOpponentStats, rollLabOpponent, 
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow } from "./core/LabClock";
-import { CombatSpacing, ESCAPE_INSIDE_METERS, escapeDirection, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
+import { CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, escapeDirection, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
@@ -31,6 +31,7 @@ import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, type CombatCue } from "./comba
 import { presentationForAttack } from "./combat/attack-presentation";
 import { meleeHitStopMs, type MeleeStyle } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
+import { FighterStates, type FighterEvent } from "./combat/FighterStates";
 import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
 import { BossPhaseDirector, RAKSHASA_PHASES, type BossPhase } from "./combat/BossPhaseDirector";
@@ -65,7 +66,7 @@ host.innerHTML = [
   '<div class="location">ARANYA · THE FORGOTTEN SHRINE</div>',
   '<section class="enemy"><div>RAKSHASA <small>THE GUARDIAN · HFSM + UTILITY AI</small></div><div id="boss-phase-name" class="boss-phase-name" role="status">PHASE I · SENTINEL</div><div class="bar"><span id="enemy-bar"></span></div><p id="enemy-hp"></p><p id="enemy-energy"></p><p id="enemy-weapon"></p><p id="enemy-intent"></p><p id="enemy-wounds"></p></section>',
   '<section id="boss-transition" class="boss-transition" role="status" aria-live="assertive" aria-atomic="true" hidden><small id="boss-transition-index">PHASE II</small><b id="boss-transition-name">VEIL OF DECEIT</b><p id="boss-transition-subtitle"></p></section>',
-  '<section id="telegraph" class="telegraph"><b id="timing-title">⚔ INCOMING STRIKE</b><div class="timing"><span id="timing-fill"></span><i id="timing-feasible"></i><i id="timing-perfect"></i></div><small>PARRY AT THE FLASH</small></section>',
+  '<section id="telegraph" class="telegraph"><b id="timing-title">⚔ INCOMING STRIKE</b><div class="timing"><span id="timing-fill"></span><i id="timing-feasible"></i><i id="timing-perfect"></i><span id="timing-windows"></span></div><small>PARRY AT THE FLASH</small></section>',
   '<div id="feedback" class="feedback" role="status" aria-live="polite"></div>',
   '<section id="offense-rhythm" class="offense-rhythm" aria-label="Offensive rhythm timing" hidden><b id="rhythm-title">STRIKE RHYTHM</b><div class="rhythm-track" aria-hidden="true"><i id="rhythm-good"></i><i id="rhythm-perfect"></i><span id="rhythm-progress"></span></div><button id="rhythm-input" type="button">✦ STRIKE BEAT <small>F</small></button><p id="rhythm-hint">TIME YOUR STRIKE AT THE GOLD FLASH</p></section>',
   '<section class="command-panel" aria-label="Combat command deck">',
@@ -392,6 +393,7 @@ function needsEscape(actorId:"hero"|"enemy",ranged:boolean):boolean{
 /** The escape: a backstep, or a sidestep toward the centre at the arena's
  * edge. Returns how long it takes (ms). */
 function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
+  fighterEvent(actor,"move",now);
   const way=escapeDirection(actor.root.position,threat.root.position,2.4);
   const body=skinned(actor);
   if(way==="back"){
@@ -406,7 +408,7 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
   }
   // Sideways (the edge behind it): a quick strafe the gait shows, not an
   // in-place dodge clip skated across the floor.
-  if(body&&!legacyMotion)movement.dodge(actor.root,threat.root,now,620,2.2,way,true);
+  if(body&&!legacyMotion){actor.play("idle");movement.dodge(actor.root,threat.root,now,620,2.2,way,true);}
   else{body?.pickDodge("side");actor.play("dodge");movement.dodge(actor.root,threat.root,now,560,2.2,way);}
   sound.play("ui");
   return 680;
@@ -414,19 +416,36 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
 /** R3.1: a dodge on a strike. A clip with its own travel (a back hop, a duck
  * back) moves the body by it; an in-place one (a sway, a roll on the spot)
  * gets a short step rather than a 2 m skate. */
-/** How far a reaction dodge carries the body out of the swing (m). */
-const DODGE_CLEAR_METERS=1.2;
+/** How far a reaction dodge carries the body: back out of a blade's reach,
+ * or sideways off an arrow's line (m). */
+const DODGE_CLEAR_METERS=1.3,DODGE_SIDE_METERS=1.1;
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number):void{
   const body=skinned(actor);
-  const travel=body?.pickDodge();
   if(body&&!legacyMotion){
-    // A reaction dodge must clear the blade before the strike lands (it is
-    // pressed at most ~0.3 s before): a quick burst out of the swing's
-    // reach, back and to the side, whatever the clip's own travel.
+    // C6.6: the dodge suits what comes. A blade: back, out of its reach (a
+    // back hop). An arrow or a thrown blade: stepping back keeps you on its
+    // line, so sideways, left or right, whichever stays in the arena (a
+    // sidestep that way). Either way a quick burst, fast at the start, done
+    // before the strike lands (it is pressed at most ~0.3 s before); the
+    // clip plays in place over it.
+    const move=session.state.pending?session.catalog.attacks[session.state.pending.moveId]:undefined;
+    const ranged=move?.delivery==="ranged_projectile";
+    let way:"back"|"left"|"side"="back";
+    if(ranged){
+      const toward=attacker.root.position.clone().sub(actor.root.position).setY(0).normalize();
+      const left=new THREE.Vector3(toward.z,0,-toward.x);
+      const inside=(sign:number)=>actor.root.position.clone().addScaledVector(left,sign*DODGE_SIDE_METERS)
+        .setY(0).length()<LAB_ARENA.radius;
+      const preferLeft=Math.random()<.5;
+      way=inside(preferLeft?1:-1)?(preferLeft?"left":"side"):(preferLeft?"side":"left");
+    }
+    body.pickDodge(way==="back"?"back":way==="left"?"left":"right");
     body.suppressDodgeTravel();
-    movement.dodge(actor.root,attacker.root,now,320,DODGE_CLEAR_METERS,"back-side");
+    movement.dodge(actor.root,attacker.root,now,way==="back"?300:260,
+      way==="back"?DODGE_CLEAR_METERS:DODGE_SIDE_METERS,way);
     return;
   }
+  const travel=body?.pickDodge();
   movement.dodge(actor.root,attacker.root,now,travel==="back"?950:750,
     travel==="back"?2.2:travel==="short"?.9:2,travel==="back"?"back":"side");
 }
@@ -502,6 +521,15 @@ function applyMarkScale():void{
   effects.setEffectScale(k);
   projectiles.setEffectScale(k);
 }
+/** Where each fighter starts an encounter (the circling moves the movement
+ * controller's "home" with them; a new encounter starts from here). */
+const heroStart=HERO_HOME.clone(),enemyStart=ENEMY_HOME.clone();
+function placeAtStart():void{
+  movement.rehome(hero.root,heroStart);
+  movement.rehome(enemy.root,enemyStart);
+  movement.reset();
+  hero.face(enemy.root.position);enemy.face(hero.root.position);
+}
 skinned(hero)?.onBody(info=>{
   heroHitVolumes.rebind(info.hitVolumes);
   // The old composition at human scale: the fighters' places close in about
@@ -516,9 +544,9 @@ skinned(hero)?.onBody(info=>{
     const p=middle.clone().addScaledVector(home.clone().sub(middle),k);
     p.y=home.y;return p;
   };
-  movement.rehome(hero.root,place(HERO_HOME));
-  movement.rehome(enemy.root,place(ENEMY_HOME));
-  hero.face(enemy.root.position);enemy.face(hero.root.position);
+  heroStart.copy(place(HERO_HOME));
+  enemyStart.copy(place(ENEMY_HOME));
+  placeAtStart();
   director.setFraming(k,undefined);
   heroFraming=k;
   applyMarkScale();
@@ -635,8 +663,24 @@ function attemptOffense():void {
  * plays out; LabActionStates). */
 let heroWasRecovering = false;
 let lastTellKey = "";
+/** The strike the hero is answering (its bar marks the result). */
+let currentStrikeKey = "";
 function recovering(actor: AnimatedWarrior, now = labNow()): boolean {
   return skinnedActors && !legacyMotion && (skinned(actor)?.recovering(now) ?? false);
+}
+/** C6.6: each fighter's gameplay state (combat/FighterStates). */
+const fighters = {
+  hero: new FighterStates(now => recovering(hero, now)),
+  enemy: new FighterStates(now => recovering(enemy, now)),
+};
+const fsm = (actor: AnimatedWarrior): FighterStates => actor === hero ? fighters.hero : fighters.enemy;
+/** Sends a gameplay event; a refusal is recorded (the caller waits). */
+function fighterEvent(actor: AnimatedWarrior, event: FighterEvent, now: number): boolean {
+  if (!skinnedActors) return true;
+  const ok = fsm(actor).send(event, now);
+  if (!ok) runtimeGuard.record(now, "state-refused", (actor === hero ? "hero " : "enemy ") +
+    fsm(actor).state + " x " + event);
+  return ok;
 }
 function isPlayerDecision(): boolean {
   return !runtimeFault && presentation === "choice" && !scheduledAction && !recovering(hero) &&
@@ -758,6 +802,7 @@ function updateHud(): void {
     timingTitle.textContent="⚔ INCOMING STRIKE";
     defenseHint.textContent=hints.length?hints.join(" · ")+" AT IMPACT":"NO LEGAL DEFENSE";
   }
+  renderStrikeWindows(window ? null : parry ?? dodge ?? null);
   const pending = state.pending;
   if(pending?.defenderId==="hero" && pending.hits.length>1 && presentation==="windup") {
     timingTitle.textContent="⚔ COMBINATION · HIT "+(pending.hitIndex+1)+"/"+pending.hits.length;
@@ -779,7 +824,51 @@ function updateHud(): void {
   updateMovePicker();
 }
 
- /** One immutable snapshot shared by the reaction planner, renderer and hit test. */
+ /**
+ * C6.6: every strike of what is coming, on one bar: each has its accepted
+ * window (green) and its perfect moment (gold) where it falls in the whole
+ * attack; the one to answer now is bright, past ones are marked as dodged,
+ * parried or taken. A single strike is the same bar with one window.
+ */
+const timingWindows = query<HTMLElement>("#timing-windows");
+const strikeResults = new Map<string, "defended" | "hit">();
+function strikeSpan(pending: NonNullable<typeof session.state.pending>): {start:number;end:number} {
+  const start = pending.startedTick;
+  const last = pending.hits[pending.hits.length - 1]!;
+  const end = (last.impactTick ?? pending.impactTick) + 120;
+  return {start, end: Math.max(start + 1, end)};
+}
+function renderStrikeWindows(option: ReturnType<typeof session.legalReactions>[number] | null): void {
+  const pending = session.state.pending;
+  if (!skinnedActors || presentation !== "windup" || !pending || pending.defenderId !== "hero" || !option) {
+    timingWindows.replaceChildren();
+    return;
+  }
+  const {start, end} = strikeSpan(pending);
+  const percent = (tick: number) => Math.max(0, Math.min(100, (tick - start) / (end - start) * 100));
+  const parts: HTMLElement[] = [];
+  pending.hits.forEach((hit, i) => {
+    const impact = hit.impactTick ?? pending.impactTick;
+    const box = document.createElement("i");
+    box.className = "strike-window" + (i === pending.hitIndex ? " current" : i < pending.hitIndex ? " past" : "");
+    const key = pending.startedTick + ":" + hit.id;
+    const result = strikeResults.get(key);
+    if (result) box.classList.add(result);
+    box.style.left = percent(impact - option.timing.earlyTicks) + "%";
+    box.style.width = Math.max(.8, percent(impact + option.timing.lateTicks) -
+      percent(impact - option.timing.earlyTicks)) + "%";
+    const gold = document.createElement("b");
+    const span = Math.max(.6, percent(impact + option.timing.perfectTicks) - percent(impact - option.timing.perfectTicks));
+    gold.style.left = (percent(impact - option.timing.perfectTicks) - percent(impact - option.timing.earlyTicks)) /
+      Math.max(.8, percent(impact + option.timing.lateTicks) - percent(impact - option.timing.earlyTicks)) * 100 + "%";
+    gold.style.width = span / Math.max(.8, percent(impact + option.timing.lateTicks) -
+      percent(impact - option.timing.earlyTicks)) * 100 + "%";
+    box.append(gold);
+    parts.push(box);
+  });
+  timingWindows.replaceChildren(...parts);
+}
+/** One immutable snapshot shared by the reaction planner, renderer and hit test. */
 function projectileGeometry(
   attacker:AnimatedWarrior, defender:AnimatedWarrior,
   startTick:number,aimAt?:THREE.Vector3,
@@ -832,6 +921,7 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
       return;
     }
   }
+  if (!fighterEvent(hero, "attack", now)) return;
   runtimeGuard.record(now,"player-input","attack "+moveId);
   const move = session.catalog.attacks[moveId];
   if (!move) return;
@@ -923,6 +1013,9 @@ function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:strin
   const gap=movement.separation(attacker.root,target.root)-stop;
   const within=closableInWindup(impact);
   if(gap<=within+.3)return 0;
+  if(!fighterEvent(attacker,"move",now))return 0;
+  // Running: the locomotion shows (out of whatever it was showing).
+  attacker.play("idle");
   const distance=gap-within*.8;
   const ms=Math.max(300,distance/CLOSING_RUN_SPEED*1000);
   movement.approach(attacker.root,target.root,stop+within*.8,now,ms);
@@ -950,6 +1043,11 @@ function showEnemyIntent(text: string): void {
 }
 
 function beginEnemyAttack(moveId: string, now: number): void {
+  // Still reeling (or otherwise busy): the attack waits its turn.
+  if (!fighterEvent(enemy, "attack", now)) {
+    scheduledAction = {at: now + 100, run: t => beginEnemyAttack(moveId, t)};
+    return;
+  }
   const move = session.catalog.attacks[moveId]!;
   const targetRegion=enemyBrain.selectTargetRegion(session.state,session.catalog,"hero",moveId);
   const enemyShot=move.delivery==="ranged_projectile"
@@ -1088,6 +1186,7 @@ function showEnding(now: number): void {
   if (won) hero.play("victory");
   else hero.play(skinnedActors ? "defeat" : "hit");
   if (skinnedActors) enemy.play(won ? "defeat" : "victory");
+  fighterEvent(won ? enemy : hero, "defeat", now);
   updateHud();
 }
 
@@ -1188,6 +1287,7 @@ function attemptDefense(kind: "dodge" | "parry",
     dodgeMove(hero, enemy, now);
     dust(hero, now);
   }
+  fighterEvent(hero, "defend", now);
   hero.play(option.technique === "projectile_intercept" ? "intercept" : kind);
   defenceShownAt.set("hero", now);
   if (option.technique === "projectile_intercept") {
@@ -1244,7 +1344,12 @@ function reset(): void {
   pendingInterceptRelease=null;
   impactDirector.clear();
   visualFeedback.reset();
-  movement.reset();
+  // C6.6: a new encounter starts from the starting places, not where the
+  // last one ended.
+  placeAtStart();
+  spacing.reset();
+  fighters.hero.send("reset", labNow());
+  fighters.enemy.send("reset", labNow());
   if (skinnedActors) {
     // A new opponent every encounter (C6.6 phase A).
     opponentSeed = opponentSeeds();
@@ -1307,6 +1412,7 @@ function presentConfirmedHit(
   effects.impact(targetPoint,now);
   visualFeedback.emit(kind,targetPoint,now,breakdown.finalDamage,isHero);
   const region=breakdown.actualRegionId;
+  fighterEvent(target, "hit", now);
   target.play(breakdown.critical?"hit_heavy":
     region==="head"?"hit_head":
     region==="right_arm"||region==="left_arm"?"hit_arm":"hit");
@@ -1507,8 +1613,15 @@ function playOutcome(result: ReactionResolution, now: number): void {
       (out.breakdown.critical?"PRECISION CRITICAL · ":"")+
       out.damage+" DAMAGE");
   }
-  if(projectileId && out.damage===0)projectiles.stop(projectileId);
+  // A dodged arrow flies on past (a real miss); a parried or intercepted
+  // one is stopped by the guard or the clash.
+  if(projectileId && out.damage===0){
+    if(skinnedActors && out.technique==="dodge")projectiles.flyPast(projectileId,now);
+    else projectiles.stop(projectileId);
+  }
   defenceShownAt.delete(out.defenderId);
+  if (out.defenderId === "hero" && currentStrikeKey)
+    strikeResults.set(currentStrikeKey, out.damage > 0 ? "hit" : "defended");
   impactWorldPoint = null;
   const trace = out.breakdown.reasons;
   const mitigation = trace.some(reason => reason.startsWith("armor:"))
@@ -1536,6 +1649,7 @@ function applyEnemyDefense(now: number): number | undefined {
     enemy.play(chosen.technique === "dodge" ? "dodge" :
       chosen.technique === "projectile_intercept" ? "intercept" : "parry");
     defenceShownAt.set("enemy", now);
+    fighterEvent(enemy, "defend", now);
     if (chosen.technique === "projectile_intercept") {
       launchInterception("enemy", chosen.atTick);
     } else {
@@ -1558,6 +1672,7 @@ function beginPerfectCounter(counter: PendingCounter, now: number): void {
   if (ranged) throw new Error("Ranged interception continues its existing arrow, not a second attack.");
   setPhase("counter", "counter", now);
   fighter.face(target.root.position);
+  fighterEvent(fighter, "attack", now);
   fighter.play("riposte",motionTiming(SWORD_RIPOSTE_COUNTER));
   sound.play("slash");
   effects.swing(fighter.root.position, fighter.root.rotation.y, now);
@@ -1879,6 +1994,7 @@ function frame(now: number): void {
     const option = pending?.defenderId === "hero" ? session.legalReactions()[0] : undefined;
     if (pending && option) {
       const key = pending.startedTick + ":" + pending.hits[pending.hitIndex]!.id;
+      currentStrikeKey = key;
       if (key !== lastTellKey && now >= defenseOpeningTick(pending, option)) {
         lastTellKey = key;
         const attacker = pending.attackerId === "hero" ? hero : enemy;
@@ -1891,7 +2007,16 @@ function frame(now: number): void {
     }
   }
   // R2: between actions the fighters keep their spacing and circle.
+  // Settle each fighter back to ready once its own action is over.
+  if (skinnedActors) {
+    const between = presentation === "choice" || presentation === "enemy_pause" ||
+      presentation === "boss_transition";
+    for (const actor of [hero, enemy])
+      fsm(actor).settle(now, !between || !!movement.activity(actor.root) ||
+        (!!scheduledAction && fsm(actor).state === "moving"));
+  }
   if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
+      fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
       (presentation === "choice" || presentation === "enemy_pause") &&
       session.state.phase === "decision") {
     const band = spacingBand(spacingClass("hero"), spacingClass("enemy"));
@@ -1951,11 +2076,17 @@ function frame(now: number): void {
     const pending = session.state.pending;
     // Each hit's telegraph has its own progress and independently valid
     // reaction window. The previous impact must never freeze the bar at 100%.
+    if (skinnedActors && pending && pending.defenderId === "hero" && timingWindows.childElementCount) {
+      // One bar for the whole attack, every strike's window on it.
+      const span = strikeSpan(pending);
+      timingFill.style.width = Math.min(100, Math.max(0, (now - span.start) / (span.end - span.start) * 100)) + "%";
+    } else {
     const start=pending?.hitIndex ? pending.hits[pending.hitIndex-1]!.impactTick :
       pending?.startedTick??phaseAt;
     const length=pending ? Math.max(1,pending.impactTick-start) : 1;
     timingFill.style.width = Math.min(100, Math.max(0,
       (now - start) / length * 100)) + "%";
+    }
     releaseScheduledInterception(now);
     finishEnemyImpact(now);
   } else {
@@ -2003,6 +2134,7 @@ function frame(now: number): void {
       volumes:{hero:volumes(heroHitVolumes),enemy:volumes(enemyHitVolumes)},
       feel:feelCached(now),
       clock:now,reaction:heroReactionWindow(now),
+      fighters:{hero:fighters.hero.state,enemy:fighters.enemy.state},
       spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
         enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
   }

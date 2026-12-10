@@ -452,3 +452,13 @@
    them (--lab-mark-scale, set by the Lab from the measured bodies). */
 #app .aim-marker{transform:translate(-50%,-50%) scale(var(--lab-mark-scale,1))}
 #app .feedback{transform:translate(-50%,-50%) scale(var(--lab-mark-scale,1))}
+/* C6.6: every strike of an attack on one bar (renderStrikeWindows). */
+.timing #timing-windows{position:absolute;inset:0;z-index:2;pointer-events:none}
+.timing .strike-window{position:absolute;top:-5px;height:18px;background:#79dfb55c;
+  border-left:1px solid #85e5c9;border-right:1px solid #85e5c9;border-radius:2px;right:auto;width:auto;box-shadow:none}
+.timing .strike-window b{position:absolute;top:0;bottom:0;background:linear-gradient(180deg,#ffe5a6,#d8a84d);
+  box-shadow:0 0 10px #efb95aaf;min-width:2px}
+.timing .strike-window.current{background:#79dfb5a8;box-shadow:0 0 10px #79dfb599}
+.timing .strike-window.past{opacity:.45}
+.timing .strike-window.defended{background:#5fd18f;opacity:.75}
+.timing .strike-window.hit{background:#d4524b;opacity:.75}

@@ -93,7 +93,9 @@ export class LabActionStates<T=unknown>{
     if(this.current==="hit"&&now>=this.recoverAt)return this.release(now);
     return null;
   }
-  reset():void{this.current="idle";this.recoverAt=-Infinity;this.queued=null;}
+  /** The running hit reaction's own recovery frame (ms on the page clock). */
+  holdUntil(at:number):void{if(this.current==="hit")this.recoverAt=Math.max(this.recoverAt,at);}
+    reset():void{this.current="idle";this.recoverAt=-Infinity;this.queued=null;}
   private enter(state:LabActionState,_now:number):void{this.current=state;}
   private release(now:number):LabActionRequest<T>|null{
     const q=this.queued;

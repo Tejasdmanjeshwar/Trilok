@@ -137,6 +137,22 @@ export class ProjectileClashEffects {
    * Redirect a previously launched projectile from its current position.
    * This operation retains the same ID and mesh instance.
    */
+  /** C6.6: a dodged arrow flies on past where the target was (along its
+   * flight at the moment) and is gone after `meters`; it does not stop in
+   * mid air. */
+  flyPast(id:string,at:number,meters=10,durationMs=420):void{
+    const f=this.find(id);
+    if(!f||!f.flying)return;
+    const here=this.position(id,at,new THREE.Vector3());
+    const before=this.position(id,Math.max(f.start,at-30),new THREE.Vector3());
+    const direction=here.clone().sub(before);
+    if(direction.lengthSq()<1e-8)direction.copy(f.to).sub(f.from);
+    if(direction.lengthSq()<1e-8){this.stop(id);return;}
+    direction.normalize();
+    this.launch(id,here,here.clone().addScaledVector(direction,meters),at,durationMs);
+    this.passing.add(f);
+  }
+  private readonly passing=new Set<Flight>();
   continue(id:string,to:THREE.Vector3,at:number,duration:number):void{
     const f=this.find(id);
     if(!f || !f.flying)throw new Error("Cannot continue missing projectile: "+id);
@@ -223,6 +239,7 @@ export class ProjectileClashEffects {
   stop(id:string):void{
     const f=this.find(id);
     if(!f)return;
+    this.passing.delete(f);
     f.flying=false;f.id=null;f.trajectory=null;
     f.root.visible=f.trail.visible=false;
   }
@@ -290,6 +307,13 @@ export class ProjectileClashEffects {
         positions.setXYZ(i,f.point.x,f.point.y,f.point.z);
       }
       positions.needsUpdate=true;
+      // A dodged arrow is gone once it has flown on past.
+      if(this.passing.has(f)&&t>=1){
+        this.passing.delete(f);
+        f.flying=false;f.id=null;f.trajectory=null;
+        f.root.visible=f.trail.visible=false;
+        continue;
+      }
       // Stop only once the impact resolver has consumed the flight. At t=1
       // the arrow stays at its destination for slow frames/reaction grace.
     }

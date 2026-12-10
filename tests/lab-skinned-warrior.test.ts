@@ -65,7 +65,7 @@ describe("C6.6 Lab: clip table",()=>{
     for(const family of LAB_FAMILIES){
       for(const s of labMotionPool(family,"idle"))expect(s.loop,family).toBe(true);
       const dodges=labMotionPool(family,"dodge").map(s=>[s.clips[0]!.id,s.travel]);
-      expect(dodges).toEqual(expect.arrayContaining([["dodge-right","side"],["dodge-back","back"],["dodge-duck","short"]]));
+      expect(dodges).toEqual(expect.arrayContaining([["dodge-right","right"],["dodge-left","left"],["dodge-back","back"],["dodge-duck","short"]]));
       for(const motion of ["melee","rapid_melee","heavy_melee","flurry_melee","riposte"] as Motion[])
         if(family!=="bow")for(const s of labMotionPool(family,motion))
           expect(s.clips.some(c=>(c.strikes?.length??0)>0),family+" "+motion+" "+s.clips[0]!.id).toBe(true);

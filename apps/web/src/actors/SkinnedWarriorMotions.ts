@@ -27,7 +27,7 @@ export interface LabMotionSource {
    * anticipation, so the evade or guard shows on the press. */
   readonly startSeconds?:number;
   /** Dodges: which way the body travels (the presenter moves the root). */
-  readonly travel?:"side"|"back"|"short";
+  readonly travel?:"side"|"left"|"right"|"back"|"short";
 }
 export interface LabMotionTiming {
   /** Combat action length (ms): the motion's sequence duration. */
@@ -40,7 +40,10 @@ export interface LabMotionTiming {
  * (checked by tests/lab-skinned-warrior.test.ts against the files). Combo
  * clips carry the swing peaks measured in the animation audit, one per hit. */
 export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly durationSeconds:number;
-  readonly strikes:readonly number[]}>>=Object.freeze({
+  readonly strikes:readonly number[];
+  /** A left/right mirror of this clip, made on the body (C6.6 dodges). */
+  readonly mirrorOf?:string}>>=Object.freeze({
+  "dodge-left":{file:"mixamo-packs/dodge/dodge-right",durationSeconds:1.4333,strikes:[],mirrorOf:"dodge-right"},
   "sword-shield-slash-1":{file:"mixamo-packs/sword-shield/sword-shield-slash-1",durationSeconds:1.5,strikes:[0.6]},
   "sword-shield-slash-2":{file:"mixamo-packs/sword-shield/sword-shield-slash-2",durationSeconds:3.5333,strikes:[0.7,1.23]},
   "sword-shield-slash-3":{file:"mixamo-packs/sword-shield/sword-shield-slash-3",durationSeconds:1.5667,strikes:[0.8163]},
@@ -178,7 +181,9 @@ export const LAB_DEFENCE_STARTS:Readonly<Record<string,number>>=Object.freeze({
 });
 const loops=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)],natural:true,loop:true}));
 const DODGES:readonly LabMotionSource[]=[
-  {clips:[c("dodge-right")],natural:true,travel:"side",startSeconds:LAB_DEFENCE_STARTS["dodge-right"]},
+  // C6.6: a sidestep each way (the left one mirrored on the body).
+  {clips:[c("dodge-right")],natural:true,travel:"right",startSeconds:LAB_DEFENCE_STARTS["dodge-right"]},
+  {clips:[c("dodge-left")],natural:true,travel:"left",startSeconds:LAB_DEFENCE_STARTS["dodge-right"]},
   {clips:[c("dodge-back")],natural:true,travel:"back",rate:1.6,startSeconds:LAB_DEFENCE_STARTS["dodge-back"]},
   {clips:[c("dodge-duck")],natural:true,travel:"short",rate:1.3},
   {clips:[c("ual1-roll")],natural:true,travel:"side"},

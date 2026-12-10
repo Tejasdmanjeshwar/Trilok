@@ -6,7 +6,7 @@ import type {WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
 import type {WarriorRole} from "./warrior";
 import {labMotionPool} from "./SkinnedWarriorMotions";
-const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:"side"|"back"|"short")=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
+const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel)=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
 import {chainAt,LAB_LOCOMOTION,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
   LabMoveStyle,labBowWarp,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
@@ -23,7 +23,7 @@ import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
 import {LabGrounding} from "./LabGrounding";
 import {LabLocomotion,type LocomotionClip} from "./LabLocomotion";
-import {LabActionStates,type LabActionState} from "./LabActionStates";
+import {LabActionStates,labActionState,type LabActionState} from "./LabActionStates";
 import {clipForward,clipLateral,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
   type StrikeWarpPlan} from "./LabRootMotion";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
@@ -45,7 +45,7 @@ async function studioModules(){
     StudioBowPreview:archery.StudioBowPreview,installDirectionalLocomotion:directional.installDirectionalLocomotion,
     loadStudioLocomotionLibrary:library.loadStudioLocomotionLibrary,
     CanonicalLocomotionMixer:core.CanonicalLocomotionMixer,withHeldGrip:grip.withHeldGrip,
-    canonicalBodyMask:core.canonicalBodyMask,
+    canonicalBodyMask:core.canonicalBodyMask,mirrorRestDeltaClip:core.mirrorRestDeltaClip,
     StudioRoundShieldPreview:shield.StudioRoundShieldPreview,
     applyStudioSkinMaterial:skin.applyStudioSkinMaterial,LabBow:bow.LabBow};
 }
@@ -149,7 +149,7 @@ export interface SkinnedBodyInfo {
   readonly heightMeters:number;
   readonly hitVolumes:readonly HitVolumeSpec[];
 }
-export type DodgeTravel="side"|"back"|"short";
+export type DodgeTravel="side"|"left"|"right"|"back"|"short";
 export interface SkinnedWarrior extends AnimatedWarrior {
   /** The skinned character is loaded and drawn (the proxy until then). */
   readonly skinnedReady:boolean;
@@ -444,7 +444,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       .flatMap(m=>labMotionPool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f]]
       .filter(id=>!required.has(id)));
     const fetchAll=(ids:Iterable<string>)=>Promise.all([...ids].map(id=>
-      loadClip(id).then(clip=>{loadedClips.set(id,clip);})));
+      loadClip(id).then(clip=>{loadedClips.set(id,onBody(id,clip));})));
     fetchAll(required)
       .then(()=>{
         if(family()!==f)return;
@@ -460,7 +460,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   };
   const ensure=(s:LabMotionSource):void=>{
     for(const c of s.clips)if(!loadedClips.has(c.id))
-      loadClip(c.id).then(clip=>{loadedClips.set(c.id,clip);}).catch(error=>console.warn(error));
+      loadClip(c.id).then(clip=>{loadedClips.set(c.id,onBody(c.id,clip));}).catch(error=>console.warn(error));
+  };
+  /** A mirrored clip (LAB_CLIPS mirrorOf) is made for this body: each
+   * joint's reflected orientation solved against its own rest. */
+  let restRotations:ReadonlyMap<string,readonly [number,number,number,number]>=new Map();
+  const onBody=(id:string,clip:AnimationClipV1):AnimationClipV1=>{
+    if(!LAB_CLIPS[id]?.mirrorOf||!model)return clip;
+    return studio!.mirrorRestDeltaClip(clip,model.human.spike.graph,restRotations as never,id);
   };
   /** A dodge clip's own ground travel (body m), 0 if not loaded. */
   const dodgeTravel=(s:LabMotionSource):number=>{
@@ -497,6 +504,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     aimSeconds=0;
     ensure(source);
+    // A hit reaction holds the fighter for most of its own length (its
+    // recovery frame), not a fixed time: nothing moves or acts the fighter
+    // while it still reels (owner report: a hit fighter slid in to attack).
+    if(labActionState(name)==="hit"){
+      const length=warp[warp.length-1]!.ms;
+      actions.holdUntil(labNow()+Math.min(1400,Math.max(450,length*.8)));
+    }
     blendFrom=lastPose;blendSeconds=0;
     blendLength=name.startsWith("hit")?HIT_BLEND_SECONDS:player?PLAYER_BLEND_SECONDS:BLEND_SECONDS;
   };
@@ -603,6 +617,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       mixer=new studio.CanonicalLocomotionMixer(built.human.spike.graph,
         studio.loadStudioLocomotionLibrary(built.human.spike.graph));
       upperBody=new Set(studio.canonicalBodyMask(built.human.spike.graph,"upper-body"));
+      // Rest rotations, before any pose (the mirror solves against them).
+      restRotations=new Map(built.human.spike.graph.joints.flatMap(j=>{
+        const b=built.human.spike.bones.get(j.id);
+        return b?[[j.id,[b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w] as const]]:[];
+      }));
       const character=built.human.spike.character.root;
       character.traverse(o=>{o.userData.skinnedLab=true;});
       // Human size: the body is not scaled to the proxy (phase A).

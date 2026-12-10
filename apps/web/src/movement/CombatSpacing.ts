@@ -45,6 +45,8 @@ export class CombatSpacing {
   /** Last frame (review metrics). */
   state={circling:0,distance:0,ideal:0};
   private circlingSpeed=0;
+  /** A new encounter: standing, first turn as at the start. */
+  reset():void{this.circlingSpeed=0;this.direction=1;this.untilTurn=3;}
   constructor(seed:number,private readonly arena:ArenaBounds=LAB_ARENA){
     let a=seed>>>0;
     this.random=()=>{a=(a+0x6d2b79f5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);
