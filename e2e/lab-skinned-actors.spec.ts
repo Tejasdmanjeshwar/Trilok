@@ -19,7 +19,9 @@ type Lab={hero:View;enemy:View;phase:string;separation:number;
   volumes:{hero:Volume[];enemy:Volume[]};
   spacing?:{circling:number;distance:number;ideal:number;line:number;scheduled:boolean};
   feel:{slide:{hero?:Record<string,unknown>;enemy?:Record<string,unknown>};
-    defences:Record<string,unknown>[];contacts:{gapMeters:number|null}[]}};
+    defences:Record<string,unknown>[];contacts:{gapMeters:number|null}[]};
+  clock?:number;
+  reaction?:{now:number;locked:boolean;options:{technique:string;opens:number;target:number;closes:number}[]}|null};
 const output="test-results/studio-pose-forensics";
 async function lab(page:Page):Promise<Lab|null>{
   const raw=await page.locator("#viewport canvas").getAttribute("data-lab-actors");
@@ -107,7 +109,7 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   await shot(page,"hero-bow-full-draw",log);
   // Idle breaks: the opponent breaks its base idle within its first wait.
   await expect.poll(async()=>(await lab(page))?.enemy.idleBreaks??0,
-    {timeout:45_000,message:"An idle break must play"}).toBeGreaterThan(0);
+    {timeout:150_000,message:"An idle break must play"}).toBeGreaterThan(0);
   await shot(page,"enemy-idle-break",log);
   // The shot: held full draw, then the release on the combat's cue.
   const shooting=record(page,4000);
@@ -237,11 +239,15 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
   if(variant==="current"){
     // R2: during the decision the fighters circle and settle at their band
     // (bow against a melee fighter: about 7 m).
+    // Sampled over 2.5 s of game time (the fixed step: a slow machine
+    // renders few frames a second, so real time says little).
     const lines:number[]=[],gaps:number[]=[];
-    for(let i=0;i<24;i++){
+    const begin=(await lab(page))?.clock??0;
+    for(let i=0;i<1200;i++){
       const l=await lab(page);
       if(l?.spacing){lines.push(l.spacing.line);gaps.push(l.separation);}
-      await page.waitForTimeout(500);
+      if((l?.clock??begin)-begin>=2500&&lines.length>=6)break;
+      await page.waitForTimeout(250);
     }
     writeFileSync(output+"/lab-spacing--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
       morphology:"seed-9",clip:"lab-spacing-r2",issues:[],samples:[{snapshot:{lines,gaps}}]},null,2));
@@ -258,12 +264,19 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
   await expect(page.locator("#end-turn")).toBeEnabled({timeout:180_000});
   await page.locator("#end-turn").click();
   await expect.poll(async()=>(await lab(page))?.phase,{timeout:180_000}).toBe("windup");
-  // Press dodge until it is accepted (earlier presses are too early).
-  for(let i=0;i<400;i++){
+  // Dodge once, just before the strike (R4: an early press whiffs and locks
+  // the defence out, so the review waits for the window instead of mashing).
+  for(let i=0;i<3000;i++){
     const l=await lab(page);
     if((l?.feel.defences.length??0)>0||l?.phase!=="windup")break;
-    await page.keyboard.press("KeyD");
-    await page.waitForTimeout(60);
+    const r=l?.reaction;
+    const o=r?.options.find(x=>x.technique==="dodge")??r?.options[0];
+    if(r&&o&&!r.locked&&r.now>=Math.max(o.opens,o.target-60)){
+      await page.keyboard.press("KeyD");
+      await page.waitForTimeout(100);
+      continue;
+    }
+    await page.waitForTimeout(20);
   }
   await expect.poll(async()=>(await lab(page))?.feel.defences.length??0,{timeout:60_000}).toBeGreaterThan(0);
   await expect(page.locator("#end-turn")).toBeEnabled({timeout:240_000});

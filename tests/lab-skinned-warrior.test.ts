@@ -153,7 +153,8 @@ describe("C6.6 Lab: clip time on the combat's ticks",()=>{
     expect(sampleWarp(anchors,9000)).toBeCloseTo(d,6);
     const back=labMotionPool("one-hand","dodge").find(s=>s.travel==="back")!;
     const fast=labWarp(back,LAB_DEFAULT_TIMING.dodge);
-    expect(sampleWarp(fast,500)).toBeCloseTo(.5*(back.rate??1),6);
+    // From its start offset (R4: the anticipation is skipped).
+    expect(sampleWarp(fast,500)).toBeCloseTo((back.startSeconds??0)+.5*(back.rate??1),6);
   });
   it("walks a two-clip chain (draw from the quiver, then release)",()=>{
     const source=labMotionSource("bow","attack");

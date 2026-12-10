@@ -253,6 +253,27 @@ Measured causes of the foot slide: the locomotion clips are in place and their c
 
 `movement/CombatSpacing.ts`, skinned Lab only:
 - **Range bands** by what both hold: two melee fighters 2.2–3.4 m (ideal 2.7, just outside a step-in strike); melee against a bow 5.5–8.5 m (7); two archers 11–15 m (13). The AI reads the distance, so it chooses melee when close and the bow when far, with no rule change.
-- **Circling between actions** (the player's decision and the opponent's pause): both move about their midpoint at a slow walk (0.85 m/s), switching direction or pausing every 2.5–5.5 s, closing or opening toward the band at up to 1.4 m/s, drifting back to the centre when either nears the arena's edge (9.5 m). They keep facing each other; circling slows to 30 % while the player aims. The locomotion (R1) shows the strafes and backpedals at the travel's speed.
+- **Circling between actions** (the player's decision and the opponent's pause): both move about their midpoint at a slow walk (0.85 m/s), switching direction or standing every 2.5–5.5 s (standing half the time: they circle sometimes and mostly hold their guard; idle breaks count standing time only), closing or opening toward the band at up to 1.4 m/s, drifting back to the centre when either nears the arena's edge (9.5 m). They keep facing each other; circling slows to 30 % while the player aims. The locomotion (R1) shows the strafes and backpedals at the travel's speed.
 - **Escapes:** an archer about to shoot, or switching to the bow, while a melee fighter is inside 4 m first makes room: a back hop (2.6 m), or a sidestep toward the centre when the edge is behind it, then acts (the player's shot is aimed after the escape; the opponent's intent reads "Making room").
 - **Camera:** every shot's offsets turn with the hero-to-enemy line, so the camera stays behind the player looking at the opponent as they circle.
+
+### R3 — the strike lands where the clip strikes (root motion with a warp target)
+
+Measured cause: the melee clips carry their own travel in their reference hip path (a step of 0.3–0.5 m in most swings; 0.9–1.8 m lunges in the sword and shield attacks; 2.3 m in the greatsword's jump attack and high spin), and the Lab dropped it: the actor slid in by a timed lerp that could still be running while the swing played, and the swing then stepped in place. Their vertical path (a jump's rise, a crouch, a fall) was dropped too.
+
+- **Root motion** (`actors/LabRootMotion.ts`): an attack clip's forward travel now moves the actor, scaled so its first strike lands at the contact distance ("motion warping"). Its hip rise, fall and sway move the drawn body, as in the Studio (`studioTrajectoryOffset`), eased over 60 ms.
+- **Closing split** (`planStrikeWarp`): the run covers what the clip's lunge can't and finishes as the swing starts. When already close the lunge shrinks (to nothing inside reach). When the run alone would need more than 7 m/s, the lunge stretches (at most 1.5×). A follow-through may carry the attacker 0.3 m past contact distance, never through the target.
+- **Closing by the attack:** a gap over 1.5 m longer than the fighter's own swing picks a longer lunge or leap from its weapon's pool (the greatsword's jump attack or spin, the sword's stepping lunge), so a melee fighter runs and then leaps or lunges in, as the distance asks.
+- **Timing stays the combat's:** the domain's impact ticks and reaction windows are unchanged; the clip is still timed onto them (labWarp). An attack's tell is the same every time, which is what makes a reaction a skill.
+- The Lab metrics report each close (`feel.strike`: gap, run, lunge, warp factor) and the travel each motion committed (`presentation.rootMotion`). `tests/lab-root-motion.test.ts` checks the split and measures every melee clip's travel from the files.
+
+### R4 — defence feel
+
+Measured causes: a defence started on the press was restarted from its first frame when the strike resolved (a visible hitch at the moment that matters); the dodge and parry clips open with a still wind-in of 0.1–0.2 s; a successful dodge had no feedback at all; and pressing early cost nothing, so mashing found the window. (The R0 "result before the strike" reading was a measurement error: the result time was taken at the press, not when the result showed; fixed.)
+
+- **One defence motion per press:** the outcome no longer restarts it (player and opponent).
+- **Defences start at their motion** (`LAB_DEFENCE_STARTS`): one frame before the hips or a joint start moving (measured from the files and checked by the tests).
+- **Weight on success:** a perfect dodge stops time 80 ms with a light camera punch and a whoosh; a good one 40 ms. A perfect parry stops 110 ms with a stronger punch (on top of the existing guard clash, spark and the counter opening).
+- **Whiffs commit:** a press before the window (outside the 110 ms input buffer) plays the defence (a raised guard, a short duck), says "Too early", and locks defences out for 320 ms (parry) or 450 ms (dodge). The strike still lands on its own time.
+- **Windows not changed:** the domain's windows (melee parry: accepted 130 ms early to 70 ms late, good ±70, perfect ±35; melee dodge 280 early to 120 late, perfect ±65) are left as authored. With consistent tells, whiff recovery and feedback in place, their size should be tuned from play, not guessed; the domain already takes a window scale (difficulty, accessibility) for that.
+- The Lab metrics publish the hero's live reaction window (`reaction`); the R0 review now dodges once, just before the strike, instead of mashing.

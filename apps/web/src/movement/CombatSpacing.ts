@@ -52,9 +52,10 @@ export class CombatSpacing {
     if(!(dt>0))return {a:na,b:nb};
     this.untilTurn-=dt;
     if(this.untilTurn<=0){
-      // Circle the other way, or pause (a third of the time).
+      // Circle the other way, or stand (half the time: the fighters
+      // circle sometimes, as the owner asked, and mostly hold their guard).
       const r=this.random();
-      this.direction=r<.33?0:this.direction===0?(r<.66?1:-1):-this.direction;
+      this.direction=r<.5?0:this.direction===0?(r<.75?1:-1):-this.direction;
       this.untilTurn=TURN_SECONDS[0]+(TURN_SECONDS[1]-TURN_SECONDS[0])*this.random();
     }
     const mid=a.clone().add(b).multiplyScalar(.5);

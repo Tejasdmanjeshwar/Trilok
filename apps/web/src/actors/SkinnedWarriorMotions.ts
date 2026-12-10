@@ -23,6 +23,9 @@ export interface LabMotionSource {
   readonly loop?:boolean;
   /** Natural motions: playback speed (1 = the clip's own). */
   readonly rate?:number;
+  /** Natural motions: where the clip starts (s). R4: defences skip their
+   * anticipation, so the evade or guard shows on the press. */
+  readonly startSeconds?:number;
   /** Dodges: which way the body travels (the presenter moves the root). */
   readonly travel?:"side"|"back"|"short";
 }
@@ -129,11 +132,23 @@ export const LAB_FAMILIES:readonly LabFamily[]=["one-hand","shield","two-hand","
 type Pools=Readonly<Record<Motion,readonly LabMotionSource[]>>;
 const c=(id:string):LabClipRef=>({id,strikes:LAB_CLIPS[id]?.strikes});
 const one=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)]}));
-const natural=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)],natural:true}));
+const natural=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)],natural:true,
+  ...(LAB_DEFENCE_STARTS[id]?{startSeconds:LAB_DEFENCE_STARTS[id]}:{})}));
+/**
+ * R4: where each defence clip starts (s): one frame before its motion
+ * begins (measured: hips move 3 cm or a joint turns 12°), so a press shows
+ * the evade or guard at once instead of a still wind-in. Checked against
+ * the clip files by tests/lab-root-motion.test.ts.
+ */
+export const LAB_DEFENCE_STARTS:Readonly<Record<string,number>>=Object.freeze({
+  "dodge-right":.1,"dodge-back":.17,"axe-block-react-large":.1,
+  "sword-shield-block-1":.07,"sword-shield-block-2":.03,
+  "greatsword-blocking-1":.1,"greatsword-blocking-3":.03,
+});
 const loops=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)],natural:true,loop:true}));
 const DODGES:readonly LabMotionSource[]=[
-  {clips:[c("dodge-right")],natural:true,travel:"side"},
-  {clips:[c("dodge-back")],natural:true,travel:"back",rate:1.6},
+  {clips:[c("dodge-right")],natural:true,travel:"side",startSeconds:LAB_DEFENCE_STARTS["dodge-right"]},
+  {clips:[c("dodge-back")],natural:true,travel:"back",rate:1.6,startSeconds:LAB_DEFENCE_STARTS["dodge-back"]},
   {clips:[c("dodge-duck")],natural:true,travel:"short",rate:1.3},
   {clips:[c("ual1-roll")],natural:true,travel:"side"},
 ];
@@ -355,7 +370,10 @@ export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly 
   const lengths=source.clips.map(c=>LAB_CLIPS[c.id]?.durationSeconds??0);
   const total=lengths.reduce((a,b)=>a+b,0);
   if(total<=0)return [{ms:0,s:0}];
-  if(source.natural)return [{ms:0,s:0},{ms:total*1000/(source.rate??1),s:total}];
+  if(source.natural){
+    const from=Math.min(total,Math.max(0,source.startSeconds??0));
+    return [{ms:0,s:from},{ms:Math.max(1,(total-from)*1000/(source.rate??1)),s:total}];
+  }
   const strikes:number[]=[];
   let offset=0;
   source.clips.forEach((c,i)=>{for(const s of c.strikes??[])strikes.push(offset+s);offset+=lengths[i]!;});

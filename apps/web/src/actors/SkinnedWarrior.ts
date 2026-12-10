@@ -21,6 +21,9 @@ import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
 import {labNow} from "../core/LabClock";
 import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
+import {clipForward,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
+  type StrikeWarpPlan} from "./LabRootMotion";
+import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
 
 /** The Studio character code, loaded only when a skinned actor is made (it
  * is large; the default Lab never downloads it). */
@@ -169,6 +172,11 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** Where a melee attacker stops (m): the combat reach, or closer when the
    * body and weapon can't reach that far (presentation only). */
   meleeStopMeters(reachMeters:number):number;
+  /** R3: picks the attack's clip now and splits the closing between a run
+   * and the clip's own lunge (motion warping). `gapMeters`: distance still
+   * to cover to the contact distance. Null when the clip has no travel to
+   * use (the caller approaches as before). The next play(name) uses it. */
+  planStrike(name:Motion,timing:LabMotionTiming,gapMeters:number,fallbackApproachMs:number):StrikeWarpPlan|null;
   /** What the skinned character shows now, for the Lab review metrics. */
   readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;
     clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
@@ -182,7 +190,10 @@ export interface SkinnedWarrior extends AnimatedWarrior {
     /** The idle break playing (null: the base loop), and how many played. */
     idleBreak:string|null;idleBreaks:number;
     /** Aiming (drawn or drawing) and the bow presentation's state. */
-    aiming:boolean;bow:LabBow["state"]|null};
+    aiming:boolean;bow:LabBow["state"]|null;
+    /** R3: the clip's root motion: forward travel committed to the actor
+     * (m, this motion), its warp factor, and the body's visual offset. */
+    rootMotion:{travel:number;scale:number;cap:number;offset:[number,number,number]}};
 }
 
 export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number;
@@ -209,6 +220,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // Bow aim: the draw from the quiver, held at full draw.
   let aiming=false,aimSeconds=0;
   let pendingDodge:LabMotionSource|undefined;
+  // R3: the planned attack clip and its warp; the running motion's warp and
+  // forward travel committed so far; the body's visual hip offset.
+  let pendingStrike:{name:Motion;source:LabMotionSource;scale:number;cap:number}|undefined;
+  let rootWarp:{scale:number;cap:number}|null=null;
+  let rootTrack={clip:null as string|null,z:0,travel:0};
+  const bodyOffset=new THREE.Vector3();
   let intent:LocomotionIntent={forward:0,lateral:0,turn:0,grounded:true};
   let model:StudioHumanModel|undefined,pose:StudioPosePreview|undefined;
   let mixer:CanonicalLocomotionMixer|undefined;
@@ -280,6 +297,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const character=model.human.spike.character.root;
     const parent=character.parent;
     parent?.remove(character);
+    // Fitted at the origin (an R3 hip offset put back after).
+    const fitOffset=character.position.clone();
+    character.position.set(0,0,0);
     pose.applyAnimationSamples([]);
     pose.setGrip("none");pose.setPose("neutral");
     character.updateWorldMatrix(true,true);
@@ -325,6 +345,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       }catch(error){fault(melee.prop,error);}
     }
     parent?.add(character);
+    character.position.copy(fitOffset);
     character.updateWorldMatrix(true,true);
     for(const p of [kit.bow,kit.melee,kit.shield,kit.labBow?.gear])if(p){
       p.object.traverse(x=>{x.userData.skinnedLab=true;});
@@ -338,7 +359,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const preload=():void=>{
     clipsReady=false;
     const f=family();
-    const ids=new Set([...LAB_MOTIONS.flatMap(m=>style.subset(f,m).flatMap(s=>s.clips.map(c=>c.id))),
+    // R3: every attack clip of the pool too (a long gap picks a closer).
+    const ids=new Set([...LAB_MOTIONS.flatMap(m=>(LAB_ROOT_MOTIONS.has(m)?labMotionPool(f,m):style.subset(f,m))
+      .flatMap(s=>s.clips.map(c=>c.id))),
       ...LAB_IDLE_BREAKS[f],...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[])]);
     Promise.all([...ids].map(id=>loadClip(id).then(clip=>{loadedClips.set(id,clip);})))
       .then(()=>{if(family()===f)clipsReady=true;})
@@ -356,7 +379,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     motion=name;ownMs=0;
     if(name==="idle"){source={clips:[]};if(!idleSource)pickIdle();}
     else if(name==="dodge"&&pendingDodge){source=pendingDodge;pendingDodge=undefined;}
+    else if(pendingStrike?.name===name)source=pendingStrike.source;
     else source=style.pick(family(),name);
+    rootWarp=pendingStrike?.name===name?{scale:pendingStrike.scale,cap:pendingStrike.cap}
+      :LAB_ROOT_MOTIONS.has(name)&&family()!=="bow"?{scale:1,cap:LAB_UNPLANNED_TRAVEL_METERS}:null;
+    pendingStrike=undefined;
+    rootTrack={clip:null,z:0,travel:0};
     warp=labWarp(source,timing??LAB_DEFAULT_TIMING[name]);
     if((name==="attack"||name==="intercept")&&family()==="bow"){
       // The shot: from wherever the aim's draw has reached, the release on
@@ -542,12 +570,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const speed=Math.min(1,Math.hypot(gait.forward,gait.lateral)*3.2+Math.abs(turning)*1.5);
     let idlePose=idleSource&&sampleSource(idleSource,idleSeconds);
     // Idle breaks: only while standing in the idle (any motion, a step or
-    // the aim cancels one; the countdown restarts after).
+    // the aim cancels one). The countdown runs while standing and waits
+    // while moving (R2: fighters circle between actions, with pauses).
     const drawing=aiming&&domainWeapon==="bow";
     const standing=motion==="idle"&&speed<.05&&!drawing;
     if(!standing){
-      idleBreak=undefined;
-      nextBreakIn=Math.max(nextBreakIn,breakRange(LAB_IDLE_BREAK_SECONDS.first));
+      if(idleBreak){idleBreak=undefined;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.next);}
     }else if(idleBreak){
       idleBreak.seconds+=deltaSeconds;
       if(idleBreak.seconds>=(loadedClips.get(idleBreak.id)?.durationSeconds??0)){
@@ -596,6 +624,27 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         }
       }
     }
+    // R3: the clip's hip path. Forward travel of an attack moves the actor
+    // (warped to its contact distance, capped short of the target); the
+    // hip's rise, fall and sway move the drawn body (as in the Studio).
+    const offsetTarget=new THREE.Vector3();
+    const shownClip=shown.clip?loadedClips.get(shown.clip):undefined;
+    if(shownClip&&!options.legacyMotion){
+      if(hasStudioTrajectory(shownClip))
+        offsetTarget.set(...studioTrajectoryOffset(shownClip,shown.clipSeconds,hipHeight).offset);
+      if(rootWarp&&motion!=="idle"){
+        const z=Math.min(rootWarp.cap,
+          clipForward(shownClip,shown.clipSeconds)*travelScale(shownClip,hipHeight)*rootWarp.scale);
+        if(rootTrack.clip===shown.clip){
+          root.position.addScaledVector(ahead,z-rootTrack.z);
+          rootTrack.travel+=z-rootTrack.z;
+        }
+        rootTrack.clip=shown.clip;rootTrack.z=z;
+      }
+    }else rootTrack.clip=null;
+    bodyOffset.lerp(offsetTarget,1-Math.exp(-deltaSeconds/.06));
+    if(bodyOffset.lengthSq()<1e-8)bodyOffset.set(0,0,0);
+    model.human.spike.character.root.position.copy(bodyOffset);
     if(blendFrom&&blendFrom.length&&blendSeconds<blendLength){
       blendSeconds+=deltaSeconds;
       target=blendPoses(blendFrom,target,Math.min(1,blendSeconds/blendLength));
@@ -683,7 +732,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       look:look.label,heightMeters,idle:idleSource?.clips[0]?.id??null,gait:{...gaitShown},
       held:heldId,shield:!!shield,weaponFault,proxyDrawn:ready?proxyDrawn():0,
       idleBreak:idleBreak?.id??null,idleBreaks,aiming:aiming&&domainWeapon==="bow",
-      bow:kit.labBow&&domainWeapon==="bow"?{...kit.labBow.state}:null};},
+      bow:kit.labBow&&domainWeapon==="bow"?{...kit.labBow.state}:null,
+      rootMotion:{travel:rootTrack.travel,scale:rootWarp?.scale??0,cap:rootWarp?.cap??0,
+        offset:[bodyOffset.x,bodyOffset.y,bodyOffset.z] as [number,number,number]}};},
     face:target=>proxy.face(target),
     socketWorld(target){
       // Projectiles leave the bow hand (or the weapon hand) of the body.
@@ -718,10 +769,37 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       pendingDodge=pool.length?pool[Math.floor(breakRandom()*pool.length)]!:style.pick(family(),"dodge");
       return pendingDodge.travel??"side";
     },
+    planStrike(name,timing,gapMeters,fallbackApproachMs){
+      if(!ready||options.legacyMotion||!LAB_ROOT_MOTIONS.has(name)||family()==="bow")return null;
+      // Travel of a candidate to its first strike (body meters), if loaded.
+      const travelOf=(s:LabMotionSource):number|null=>{
+        const ref=s.clips[0],clip=ref&&loadedClips.get(ref.id);
+        const strike=ref?.strikes?.[0];
+        if(!clip||strike===undefined||!clip.rootTrajectory)return null;
+        return Math.max(0,clipForward(clip,strike)*travelScale(clip,hipHeight));
+      };
+      // The fighter's own pick, unless the gap asks for a longer lunge or
+      // leap its pool has (run, then jump in: the closing fits the attack).
+      let source=style.pick(family(),name),travel=travelOf(source);
+      if(travel===null)return null;
+      if(gapMeters>travel+1.5){
+        const closers=labMotionPool(family(),name)
+          .map(s=>({s,t:travelOf(s)})).filter((x):x is {s:LabMotionSource;t:number}=>x.t!==null&&x.t>travel!+.5);
+        if(closers.length){
+          const best=closers[Math.floor(breakRandom()*closers.length)]!;
+          source=best.s;travel=best.t;
+        }
+      }
+      const start=labWarp(source,timing)[0]!.ms;
+      const plan=planStrikeWarp({gapMeters,travelMeters:travel,clipStartMs:start,fallbackApproachMs});
+      pendingStrike={name,source,scale:plan.scale,cap:plan.capMeters};
+      return plan;
+    },
     meleeStopMeters(reach){
       if(!ready)return reach;
       // Shoulder reach, the weapon, and a short step in the swing.
-      const stop=heightMeters*.38+weaponLength*.85+.15;
+      // (R3: the step is the clip's own root motion now.)
+      const stop=heightMeters*.38+weaponLength*.85+(options.legacyMotion?.15:0);
       return Math.max(1,Math.min(reach,stop));
     },
     equip(id:WeaponId){

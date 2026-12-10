@@ -1,0 +1,101 @@
+import {describe,expect,it} from "vitest";
+import {readFileSync} from "node:fs";
+import type {AnimationClipV1} from "../packages/character-core/src/animation";
+import {clipForward,LAB_FOLLOW_THROUGH_METERS,LAB_MAX_CLOSE_SPEED,LAB_MAX_TRAVEL_SCALE,
+  LAB_ROOT_MOTIONS,planStrikeWarp,travelScale} from "../apps/web/src/actors/LabRootMotion";
+import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_DEFENCE_STARTS,labMotionPool,labWarp,type LabFamily} from "../apps/web/src/actors/SkinnedWarriorMotions";
+
+const clip=(id:string):AnimationClipV1=>JSON.parse(readFileSync(
+  "assets/animations/library/"+LAB_CLIPS[id]!.file+".clip.json","utf8")) as AnimationClipV1;
+
+/** C6.6 rework R3: clip root motion warped to the contact distance. */
+describe("C6.6 R3 strike warp",()=>{
+  it("runs the part the lunge can't cover, finishing as the swing starts",()=>{
+    const p=planStrikeWarp({gapMeters:4,travelMeters:1,clipStartMs:900,fallbackApproachMs:1100});
+    expect(p.scale).toBe(1);
+    expect(p.approachMeters).toBeCloseTo(3,6);
+    expect(p.approachMs).toBe(900);
+    expect(p.capMeters).toBeCloseTo(1+LAB_FOLLOW_THROUGH_METERS,6);
+  });
+  it("shortens the lunge when already close, to nothing inside reach",()=>{
+    const near=planStrikeWarp({gapMeters:.4,travelMeters:.8,clipStartMs:600,fallbackApproachMs:500});
+    expect(near.approachMeters).toBe(0);
+    expect(near.scale).toBeCloseTo(.5,6);
+    expect(near.strikeTravelMeters).toBeCloseTo(.4,6);
+    const inside=planStrikeWarp({gapMeters:-.3,travelMeters:.8,clipStartMs:600,fallbackApproachMs:500});
+    expect(inside.scale).toBe(0);
+  });
+  it("stretches the lunge (at most 1.5x) when the run alone would skate",()=>{
+    const p=planStrikeWarp({gapMeters:8,travelMeters:2,clipStartMs:500,fallbackApproachMs:1100});
+    const speed=p.approachMeters/(p.approachMs/1000);
+    expect(p.scale).toBeGreaterThan(1);
+    expect(p.scale).toBeLessThanOrEqual(LAB_MAX_TRAVEL_SCALE);
+    expect(p.approachMeters+p.strikeTravelMeters).toBeCloseTo(8,6);
+    // Either the run is at the gait's limit or the lunge is at its limit.
+    expect(speed<=LAB_MAX_CLOSE_SPEED+1e-6||p.scale===LAB_MAX_TRAVEL_SCALE).toBe(true);
+  });
+  it("in-place swings keep the old timed approach",()=>{
+    const p=planStrikeWarp({gapMeters:2,travelMeters:.05,clipStartMs:0,fallbackApproachMs:800});
+    expect(p.approachMeters).toBe(2);expect(p.approachMs).toBe(800);
+  });
+  it("every melee attack clip's strike is ahead of its start, and its travel is measured",()=>{
+    const families:LabFamily[]=["one-hand","shield","two-hand"];
+    const rows:string[]=[];
+    for(const f of families)for(const m of LAB_ROOT_MOTIONS){
+      for(const source of labMotionPool(f,m)){
+        const ref=source.clips[0]!;
+        const c=clip(ref.id);
+        expect(c.rootTrajectory,ref.id).toBeTruthy();
+        const strike=(ref.strikes??LAB_CLIPS[ref.id]!.strikes)[0];
+        if(strike===undefined)continue;
+        const travel=clipForward(c,strike)*travelScale(c,.977);
+        // Clips never pull the attacker backward into its strike.
+        expect(travel,ref.id).toBeGreaterThan(-.1);
+        // The clip's windup fits the domain's impact without a big speed-up.
+        const timing=LAB_DEFAULT_TIMING[m];
+        const start=labWarp(source,timing)[0]!.ms;
+        expect(start,ref.id).toBeGreaterThanOrEqual(0);
+        rows.push(f+"/"+m+"/"+ref.id+" "+travel.toFixed(2)+"m start "+start.toFixed(0)+"ms");
+      }
+    }
+    expect(rows.length).toBeGreaterThan(20);
+  });
+  it("leaps and lunges exist for long closes in each melee family",()=>{
+    const longest=(f:LabFamily)=>Math.max(...[...LAB_ROOT_MOTIONS].flatMap(m=>labMotionPool(f,m).map(s=>{
+      const ref=s.clips[0]!,c=clip(ref.id),strike=(ref.strikes??LAB_CLIPS[ref.id]!.strikes)[0];
+      return strike===undefined?0:clipForward(c,strike)*travelScale(c,.977);
+    })));
+    expect(longest("two-hand")).toBeGreaterThan(1.5);
+    // Sword (with or without a shield): a stepping lunge, the rest is run.
+    expect(longest("shield")).toBeGreaterThan(1.2);
+    expect(longest("one-hand")).toBeGreaterThan(1.2);
+  });
+
+});
+
+/** C6.6 rework R4: defences show on the press. */
+describe("C6.6 R4 defence clip starts",()=>{
+  it("each starts at most a frame or two before its motion begins",()=>{
+    for(const [id,start] of Object.entries(LAB_DEFENCE_STARTS)){
+      const c=clip(id);
+      const t=c.rootTrajectory!;
+      // First of: the hips move 3 cm, or a joint turns 12°.
+      const hips=t.timesSeconds.find((_,i)=>Math.hypot(...t.positionsMeters[i]!)>.03)??Infinity;
+      const turn=(a:readonly number[],b:readonly number[])=>
+        2*Math.acos(Math.min(1,Math.abs(a[0]!*b[0]!+a[1]!*b[1]!+a[2]!*b[2]!+a[3]!*b[3]!)));
+      const rotations=c.tracks.filter(k=>k.channel==="rotation");
+      const joints=rotations[0]!.timesSeconds.find((_,i)=>rotations.some(k=>
+        turn(k.values[0]!,k.values[Math.min(i,k.values.length-1)]!)>12*Math.PI/180))??Infinity;
+      const onset=Math.min(hips,joints);
+      expect(Number.isFinite(onset),id).toBe(true);
+      expect(start,id).toBeLessThan(onset);
+      expect(onset-start,id).toBeLessThanOrEqual(.07);
+    }
+  });
+  it("a defence's warp starts at its offset and plays the rest at its rate",()=>{
+    const dodge=labMotionPool("one-hand","dodge").find(s=>s.clips[0]!.id==="dodge-back")!;
+    const w=labWarp(dodge,LAB_DEFAULT_TIMING.dodge);
+    expect(w[0]).toEqual({ms:0,s:LAB_DEFENCE_STARTS["dodge-back"]});
+    expect(w[1]!.ms).toBeCloseTo((LAB_CLIPS["dodge-back"]!.durationSeconds-.17)*1000/1.6,3);
+  });
+});

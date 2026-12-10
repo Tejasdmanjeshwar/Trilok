@@ -9,7 +9,8 @@ import {
 import { EnemyCombatBrain, ENEMY_PROFILES, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
-import { createAnimatedWarrior, type AnimatedWarrior } from "./actors/AnimatedWarrior";
+import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
+import type { StrikeWarpPlan } from "./actors/LabRootMotion";
 import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "./actors/SkinnedWarrior";
 import { LAB_PLAYER_LOOK, labEnemyEquipment, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
@@ -29,7 +30,7 @@ import { CombatAudio } from "./feedback/CombatAudio";
 import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, type CombatCue } from "./combat/sequences";
 import { presentationForAttack } from "./combat/attack-presentation";
 import { meleeHitStopMs, type MeleeStyle } from "./combat/MeleeFeel";
-import { BufferedDefense } from "./combat/BufferedDefense";
+import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
 import { BossPhaseDirector, type BossPhase } from "./combat/BossPhaseDirector";
@@ -384,6 +385,37 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
 /** R0 feel measurements (skinned Lab): defence response timelines and the
  * weapon-to-body gap at each melee impact. */
 const feelDefences:DefenceTimeline[]=[];
+/** R4: when each fighter's defence motion started (it isn't restarted at
+ * the strike), and the lockout after a whiffed (too early) press. */
+const defenceShownAt=new Map<string,number>();
+const DEFENCE_SHOWN_MS=1500,DODGE_WHIFF_MS=450,PARRY_WHIFF_MS=320;
+let defenceLockUntil=-Infinity;
+/** The hero's reaction window for the strike coming (page clock, ms), for
+ * the review: when a press is accepted, the target, when it closes. */
+function heroReactionWindow(now:number){
+  const pending=session.state.pending;
+  if(!pending||pending.defenderId!=="hero"||presentation!=="windup")return null;
+  const options=session.legalReactions().map(o=>({technique:o.technique,
+    opens:defenseOpeningTick(pending,o),target:o.targetTick,closes:o.targetTick+o.timing.lateTicks,
+    perfect:o.timing.perfectTicks,good:o.timing.goodTicks}));
+  return {now,locked:now<defenceLockUntil,options};
+}
+/** R4: a defence lands with weight: a perfect one stops time briefly and
+ * punches the camera (a parry also sparks, see playOutcome); a good one less. */
+function defenceFeedback(kind:"dodge"|"parry"|"intercept",grade:string,target:AnimatedWarrior,now:number):void{
+  if(reduceMotion)return;
+  const perfect=grade==="perfect";
+  if(kind==="dodge"){
+    visualFeedback.holdImpact(now,perfect?80:grade==="good"?40:0);
+    director.impact(perfect?.18:.08,perfect?.35:.15);
+    if(perfect)effects.swing(target.root.position,target.root.rotation.y,now,"rapid");
+  }else if(kind==="parry"&&perfect){
+    visualFeedback.holdImpact(now,110);
+    director.impact(.5,.6);
+  }
+}
+/** R3: the last melee close (run and lunge split). */
+let lastStrikePlan:(StrikeWarpPlan&{gap:number;stop:number})|null=null;
 const feelContacts:{attacker:string;moveId:string;gapMeters:number|null;atMs:number}[]=[];
 /** R0 report: slide per actor and state, defence latencies, contact gaps. */
 function feelReport(){
@@ -395,7 +427,7 @@ function feelReport(){
       evadedAt:own?.evadedAt??undefined});
   });
   return {slide:{hero:skinned(hero)?.feel.slide,enemy:skinned(enemy)?.feel.slide},
-    defences:timelines,contacts:feelContacts};
+    defences:timelines,contacts:feelContacts,strike:lastStrikePlan};
 }
 // The slide report sorts its samples: refreshed twice a second, not per frame.
 let feelAt=-Infinity,feelLast:ReturnType<typeof feelReport>|undefined;
@@ -771,8 +803,7 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
   setPhase("attack", "attack", now);
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
-    movement.approach(hero.root, enemy.root, meleeStop(hero,move.reachMeters), now,
-      presentationPlan.approachDurationMs);
+    closeIn(hero, enemy, move.reachMeters, presentationPlan, now);
     dust(hero, now);
   }
   hero.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
@@ -789,6 +820,27 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
   updateHud();
 }
 
+/**
+ * R3: a melee attacker closes to its contact distance. A skinned body splits
+ * it between a run (done before the swing starts) and the clip's own lunge
+ * or leap, warped so the strike lands at contact; otherwise (the proxy, the
+ * pre-R3 review) the old timed approach.
+ */
+function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
+  plan:{readonly motion:Motion;readonly approachDurationMs:number;
+    readonly sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}},now:number):void{
+  const stop=meleeStop(attacker,reach);
+  const gap=movement.separation(attacker.root,target.root)-stop;
+  const warp=skinned(attacker)?.planStrike(plan.motion,motionTiming(plan.sequence),gap,
+    plan.approachDurationMs)??null;
+  lastStrikePlan=warp?{...warp,gap,stop}:null;
+  if(!warp){
+    movement.approach(attacker.root,target.root,stop,now,plan.approachDurationMs);
+    return;
+  }
+  if(warp.approachMeters>.05)
+    movement.approach(attacker.root,target.root,stop+warp.strikeTravelMeters,now,warp.approachMs);
+}
 /** A sequence's length and the ticks a presenter times its strike or
  * release markers to (C6.6 skinned actors; the proxy ignores them). */
 function motionTiming(sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}):
@@ -829,8 +881,7 @@ function beginEnemyAttack(moveId: string, now: number): void {
   setPhase("windup", "defense", now);
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
-    movement.approach(enemy.root, hero.root, meleeStop(enemy,move.reachMeters), now,
-      presentationPlan.approachDurationMs);
+    closeIn(enemy, hero, move.reachMeters, presentationPlan, now);
     dust(enemy, now);
     sound.play(presentationPlan.feel?.windupSound ?? "melee_ready");
     enemy.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
@@ -982,6 +1033,9 @@ function attemptDefense(kind: "dodge" | "parry",
   if (runtimeFault || presentation !== "windup" ||
       session.state.pending?.defenderId !== "hero") return;
   const now = labNow();
+  // R4: a whiffed defence is committed to its recovery; presses in it are
+  // ignored (mashing never finds the window).
+  if (skinnedActors && !fromBuffer && now < defenceLockUntil) return;
   const inputTime=atTick ?? now;
   const available = session.legalReactions();
   const option = kind === "dodge"
@@ -998,6 +1052,15 @@ function attemptDefense(kind: "dodge" | "parry",
       runtimeGuard.record(now,"input-buffer",kind+" queued for "+option.targetTick);
       notice("DEFENSE QUEUED · READY AT THE WINDOW");
       return;
+    }
+    if (skinnedActors && capture.reason === "too_early" && !fromBuffer) {
+      // R4: the early press plays (a parry raised, a short duck) and must
+      // recover before another; the strike still lands on its own time.
+      defenceLockUntil = now + (kind === "dodge" ? DODGE_WHIFF_MS : PARRY_WHIFF_MS);
+      if (kind === "dodge") skinned(hero)?.pickDodge("short");
+      hero.play(kind);
+      defenceShownAt.set("hero", now);
+      sound.play(kind);
     }
     if (capture.reason !== "already_selected") {
       notice(capture.reason === "too_early" ? "TOO EARLY" :
@@ -1020,6 +1083,7 @@ function attemptDefense(kind: "dodge" | "parry",
     dust(hero, now);
   }
   hero.play(option.technique === "projectile_intercept" ? "intercept" : kind);
+  defenceShownAt.set("hero", now);
   if (option.technique === "projectile_intercept") {
     launchInterception("hero", inputTime);
   } else {
@@ -1029,8 +1093,6 @@ function attemptDefense(kind: "dodge" | "parry",
     " TIMED · " + option.resourceCost + " ENERGY");
   updateHud();
   finishEnemyImpact(now);
-  const timeline = feelDefences[feelDefences.length - 1];
-  if (timeline && timeline.inputAt === now) timeline.resultAt = labNow();
 }
 
 function changeWeapon(id: string): void {
@@ -1306,8 +1368,18 @@ function playOutcome(result: ReactionResolution, now: number): void {
   } else if (out.technique && out.grade !== "miss") {
     const kind = out.technique === "dodge" ? "dodge" :
       out.technique === "projectile_intercept" ? "intercept" : "parry";
-    target.play(kind === "dodge" ? "dodge" :
-      kind === "intercept" ? "intercept" : "parry");
+    // R4: the defence started at the input keeps playing (restarting it at
+    // the strike hid the evade behind a hitch).
+    const shownAt = defenceShownAt.get(out.defenderId);
+    if (!skinnedActors || shownAt === undefined || now - shownAt > DEFENCE_SHOWN_MS)
+      target.play(kind === "dodge" ? "dodge" :
+        kind === "intercept" ? "intercept" : "parry");
+    defenceShownAt.delete(out.defenderId);
+    if (isHero && skinnedActors) {
+      const timeline = feelDefences[feelDefences.length - 1];
+      if (timeline && timeline.resultAt === undefined) timeline.resultAt = now;
+    }
+    if (skinnedActors) defenceFeedback(kind, out.grade, target, now);
     director.setShot("counter");
     visualFeedback.emit(kind, targetPoint, now, out.damage, isHero);
     if (kind !== "dodge") effects.impact(targetPoint, now);
@@ -1329,6 +1401,7 @@ function playOutcome(result: ReactionResolution, now: number): void {
       out.damage+" DAMAGE");
   }
   if(projectileId && out.damage===0)projectiles.stop(projectileId);
+  defenceShownAt.delete(out.defenderId);
   impactWorldPoint = null;
   const trace = out.breakdown.reasons;
   const mitigation = trace.some(reason => reason.startsWith("armor:"))
@@ -1357,6 +1430,7 @@ function applyEnemyDefense(now: number): number | undefined {
     }
     enemy.play(chosen.technique === "dodge" ? "dodge" :
       chosen.technique === "projectile_intercept" ? "intercept" : "parry");
+    defenceShownAt.set("enemy", now);
     if (chosen.technique === "projectile_intercept") {
       launchInterception("enemy", chosen.atTick);
     } else {
@@ -1781,6 +1855,7 @@ function frame(now: number): void {
       camera:{position:camera.position.toArray(),fov:camera.fov},
       volumes:{hero:volumes(heroHitVolumes),enemy:volumes(enemyHitVolumes)},
       feel:feelCached(now),
+      clock:now,reaction:heroReactionWindow(now),
       spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
         enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
   }
