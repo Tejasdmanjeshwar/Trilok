@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {locomotionIntentFromMovement,type LocomotionIntent} from "@trilok/character-core";
 
-export type MovementKind = "approach" | "retreat" | "dodge" | "step";
+export type MovementKind = "approach" | "retreat" | "dodge" | "step" | "evade";
 
 interface Move {
   readonly actor: THREE.Object3D;
@@ -89,8 +89,11 @@ export class CombatMovementController {
      * (the skinned Lab's back-hop dodge). */
     direction: "side" | "left" | "back" | "back-side" = "side",
     /** R3.1: a step with physical acceleration (the gait shows it) instead
-     * of the dodge's dash, for in-place dodge clips and side escapes. */
-    step = false,
+     * of the dodge's dash, for in-place dodge clips and side escapes.
+     * "evade" (state-machine rework): a reaction dodge that ends where it
+     * lands (the old dash sprang back to where it started) at a speed a
+     * body can show (a short ramp, then a steady burst). */
+    step: boolean | "evade" = false,
   ): void {
     this.update(now);
     const toward = attacker.position.clone().sub(actor.position);
@@ -102,7 +105,22 @@ export class CombatMovementController {
       direction === "left" ? new THREE.Vector3(toward.z, 0, -toward.x) :
       new THREE.Vector3(-toward.z, 0, toward.x);
     const destination = actor.position.clone().addScaledVector(away, distance);
-    this.begin(actor, destination, now, durationMs, step ? "step" : "dodge");
+    this.begin(actor, destination, now, durationMs, step === "evade" ? "evade" : step ? "step" : "dodge");
+  }
+
+  /** Stops a move where it is now (a hit cut it short). */
+  halt(actor: THREE.Object3D, now: number): void {
+    this.update(now);
+    this.moves.delete(actor);
+  }
+
+  /** A step to a chosen point (an escape strafe) with physical
+   * acceleration, the gait showing it. */
+  stepTo(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number): void {
+    this.update(now);
+    const to = destination.clone();
+    to.y = actor.position.y;
+    this.begin(actor, to, now, durationMs, "step");
   }
 
   private begin(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number, kind: MovementKind): void {
@@ -129,6 +147,7 @@ export class CombatMovementController {
       // Dodging peaks quickly so the model visibly clears the strike at impact.
       const blend = movement.kind === "dodge"
         ? t < .18 ? dash(t / .18) : 1 - ease((t - .18) / .82)
+        : movement.kind === "evade" ? travel(t, .12)
         : this.physicalTravel || movement.kind === "step" ? travel(t)
         : movement.kind === "approach" ? dash(t)
         : ease(t);
@@ -156,7 +175,7 @@ export class CombatMovementController {
     this.previousHeading.set(actor,actor.rotation.y);
     // The existing proxy has no authoritative airborne state; its action
     // choreography contains dodge. Do not falsely plant a dodging character.
-    const grounded=this.activity(actor)!=="dodge";
+    const grounded=this.activity(actor)!=="dodge"&&this.activity(actor)!=="evade";
     const intent=locomotionIntentFromMovement({
       displacementMeters:displacement,elapsedSeconds:deltaSeconds,
       headingRadians:actor.rotation.y,grounded,referenceSpeedMetersPerSecond,
@@ -170,6 +189,11 @@ export class CombatMovementController {
         Math.cos(actor.rotation.y-oldHeading))/
           (Math.PI*deltaSeconds),-1,1):0;
     return {...intent,turn};
+  }
+
+  /** Where a retreat would take it. */
+  homeOf(actor: THREE.Object3D): THREE.Vector3 | null {
+    return this.home.get(actor)?.clone() ?? null;
   }
 
   activity(actor: THREE.Object3D): MovementKind | null {
@@ -209,7 +233,7 @@ export class CombatMovementController {
   separationForHit(a: THREE.Object3D, b: THREE.Object3D): number {
     const p = (actor: THREE.Object3D) => {
       const motion = this.moves.get(actor);
-      return motion?.kind === "dodge" ? motion.from : actor.position;
+      return motion?.kind === "dodge" || motion?.kind === "evade" ? motion.from : actor.position;
     };
     const pa = p(a), pb = p(b);
     return Math.hypot(pa.x - pb.x, pa.z - pb.z);

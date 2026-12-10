@@ -139,3 +139,45 @@ export function escapeDirection(actor:THREE.Vector3,threat:THREE.Vector3,distanc
   const center=arena.center.clone().sub(actor);center.y=0;
   return right.dot(center)>=0?"side":"left";
 }
+
+/**
+ * Owner: a cornered archer sidesteps out and keeps its distance, aware of
+ * the arena. Candidate headings fan out from straight away from the threat
+ * (0, ±35, ±70, ±105 degrees); each landing is scored on the distance it
+ * puts between the archer and the threat, with a penalty for ending near
+ * the wall (it would be cornered again) and a hard rule that it stays a
+ * metre inside. Straight back wins when it is open; a wall behind turns it
+ * into a diagonal or a sidestep toward open ground.
+ */
+export interface EscapePlan {
+  /** "back": straight away (a back hop); "step": a strafe to `to`. */
+  readonly way:"back"|"step";
+  readonly to:THREE.Vector3;
+  readonly headingDegrees:number;
+}
+const ESCAPE_HEADINGS=[0,35,-35,70,-70,105,-105];
+const WALL_MARGIN=1;
+export function escapePlan(actor:THREE.Vector3,threat:THREE.Vector3,distance:number,
+  arena:ArenaBounds=LAB_ARENA):EscapePlan{
+  const away=actor.clone().sub(threat);away.y=0;
+  if(away.lengthSq()<1e-6)away.set(1,0,0);
+  away.normalize();
+  let best:{score:number;plan:EscapePlan}|null=null;
+  for(const deg of ESCAPE_HEADINGS){
+    const dir=away.clone().applyAxisAngle(new THREE.Vector3(0,1,0),deg*Math.PI/180);
+    const to=actor.clone().addScaledVector(dir,distance);to.y=actor.y;
+    const inside=arena.radius-Math.hypot(to.x-arena.center.x,to.z-arena.center.z);
+    if(inside<WALL_MARGIN)continue;
+    const gap=Math.hypot(to.x-threat.x,to.z-threat.z);
+    // Room behind it after landing (up to 3 m counts), and a slight
+    // preference for the straighter heading (less turning).
+    const score=gap+.6*Math.min(3,inside)-.004*Math.abs(deg);
+    if(!best||score>best.score)best={score,plan:{way:deg===0?"back":"step",to,headingDegrees:deg}};
+  }
+  if(best)return best.plan;
+  // Nowhere a full step lands inside: toward the centre, as far as it may.
+  const toCenter=arena.center.clone().sub(actor);toCenter.y=0;
+  const room=Math.max(0,Math.min(distance,toCenter.length()));
+  const to=actor.clone().addScaledVector(toCenter.normalize(),room);to.y=actor.y;
+  return {way:"step",to,headingDegrees:Math.round(Math.acos(Math.max(-1,Math.min(1,toCenter.dot(away))))*180/Math.PI)};
+}

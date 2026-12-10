@@ -500,9 +500,12 @@ export function endTurn(
 }
 
 /** Authored perfect-reaction counter selected by the incoming and defensive moves. */
+/** How far a melee counter reaches when its spec names no reach (m). */
+export const MELEE_COUNTER_REACH_METERS = 2.2;
+
 function selectPerfectCounter(
   state: EncounterState, catalog: CombatCatalog, defenseMoveId: string,
-  incomingMoveId: string, startedTick: number,
+  incomingMoveId: string, startedTick: number, distanceMeters: number,
 ): PendingCounter | null {
   const incoming = catalog.attacks[incomingMoveId];
   const defense = catalog.defenses[defenseMoveId];
@@ -512,6 +515,10 @@ function selectPerfectCounter(
   if (!counterId) return null;
   const counter = catalog.counters?.[counterId];
   if (!counter) throw new Error("Perfect counter references missing authored move.");
+  // The defender's own weapon must reach: the incoming move's reach (an
+  // arrow's 36 m) says nothing about whether a sword can answer it.
+  if (counter.delivery === "melee_contact" &&
+      distanceMeters > (counter.reachMeters ?? MELEE_COUNTER_REACH_METERS) + 0.0001) return null;
   const pending = state.pending!;
   return {
     id: counter.id,
@@ -863,7 +870,8 @@ export function resolveReaction(
   const counter = !isClash && finalHit && !complete && grade === "perfect" && chosen &&
     damage === 0 && inReach && input.contact !== false &&
     !breakdown.reasons.includes("region_miss")
-    ? selectPerfectCounter(state, catalog, chosen.moveId, pending.moveId, input.resolvedTick)
+    ? selectPerfectCounter(state, catalog, chosen.moveId, pending.moveId, input.resolvedTick,
+      input.distanceAtImpactMeters)
     : null;
   if (counter) nextState = { ...nextState, pendingCounter: counter };
   if (clash) nextState = { ...nextState, pendingProjectile: clash.continuation };

@@ -21,6 +21,8 @@ type Lab={openedAfterMs?:number|null;hero:View;enemy:View;phase:string;separatio
   feel:{slide:{hero?:Record<string,unknown>;enemy?:Record<string,unknown>};
     defences:Record<string,unknown>[];contacts:{gapMeters:number|null}[]};
   clock?:number;
+  invariants?:{violations:number;phantomHits:number;snaps:number;disagreeSeconds:number;
+    speed:Record<string,{maxSpeed:number;overSeconds:number;limit:number}>;worst:string[]};
   reaction?:{now:number;locked:boolean;options:{technique:string;opens:number;target:number;closes:number}[]}|null};
 const output="test-results/studio-pose-forensics";
 async function lab(page:Page):Promise<Lab|null>{
@@ -302,10 +304,15 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
   await expect.poll(async()=>(await lab(page))?.feel.defences.length??0,{timeout:60_000}).toBeGreaterThan(0);
   await expect(page.locator("#end-turn")).toBeEnabled({timeout:240_000});
   await page.waitForTimeout(1500);
-  const feel=(await lab(page))!.feel;
+  const end=(await lab(page))!;
+  const feel=end.feel;
   await shot(page,"r0-"+variant+"-end",[]);
+  // State-machine rework step 1: the invariants (speed per state, state and
+  // animation agreement, hits through the air, snaps to a mark) recorded with
+  // the feel numbers; reported, not yet asserted.
   writeFileSync(output+"/lab-feel-"+variant+"--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
-    morphology:"seed-9",clip:"lab-feel-"+variant,issues:errors,samples:[{snapshot:feel}]},null,2));
+    morphology:"seed-9",clip:"lab-feel-"+variant,issues:errors,
+    samples:[{snapshot:{...feel,invariants:end.invariants??null}}]},null,2));
   expect(Object.keys(feel.slide.hero??{}).length,"foot slide measured").toBeGreaterThan(0);
   expect(feel.contacts.length,"contact gaps measured").toBeGreaterThan(0);
   expect(errors).toEqual([]);

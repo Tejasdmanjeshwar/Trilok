@@ -1,0 +1,47 @@
+import {describe,expect,it} from "vitest";
+import {CombatInvariants} from "../apps/web/src/combat/CombatInvariants";
+
+const frame=(x:number,state:"ready"|"attacking"|"staggered"|"defending",animation:"idle"|"attack"|"hit"|"defence")=>
+  ({x,z:0,state,animation});
+
+describe("combat invariants (state-machine rework step 1)",()=>{
+  it("flags a fighter gliding faster than its state allows",()=>{
+    const inv=new CombatInvariants();
+    for(let i=0;i<=10;i++){inv.tick(.05);inv.sample("enemy",frame(i*.45,"attacking","idle"),.05);}
+    const r=inv.report();
+    expect(r.speed["enemy:attacking"]!.maxSpeed).toBeCloseTo(9,1);
+    expect(r.speed["enemy:attacking"]!.overSeconds).toBeGreaterThan(.4);
+    expect(r.violations).toBeGreaterThan(0);
+  });
+  it("accepts a walk while circling and a sprint while running in",()=>{
+    const inv=new CombatInvariants();
+    for(let i=0;i<=10;i++){inv.tick(.05);inv.sample("hero",frame(i*.1,"ready","idle"),.05);}
+    expect(inv.report().violations).toBe(0);
+  });
+  it("skips stalls and placements",()=>{
+    const inv=new CombatInvariants();
+    inv.sample("hero",frame(0,"ready","idle"),.05);
+    inv.sample("hero",frame(5,"ready","idle"),.5);
+    inv.forget("hero");
+    inv.sample("hero",frame(-5,"ready","idle"),.05);
+    expect(inv.report().violations).toBe(0);
+  });
+  it("flags a staggered fighter that does not show its hit, after a short grace",()=>{
+    const inv=new CombatInvariants();
+    for(let i=0;i<4;i++){inv.tick(.05);inv.sample("hero",frame(0,"staggered","idle"),.05);}
+    expect(inv.report().disagreeSeconds).toBe(0);
+    for(let i=0;i<10;i++){inv.tick(.05);inv.sample("hero",frame(0,"staggered","idle"),.05);}
+    expect(inv.report().disagreeSeconds).toBeGreaterThan(.3);
+    expect(inv.report().disagreements["hero:staggered/idle"]).toBeGreaterThan(0);
+  });
+  it("counts hits through the air and snaps back to a mark",()=>{
+    const inv=new CombatInvariants();
+    inv.strikeLanded("enemy",2.79,9);
+    inv.strikeLanded("enemy",.2,9);
+    inv.strikeLanded("enemy",2.79,0);
+    inv.snapped("enemy",5.9);
+    inv.snapped("enemy",.1);
+    const r=inv.report();
+    expect([r.phantomHits,r.snaps]).toEqual([1,1]);
+  });
+});

@@ -20,14 +20,45 @@
 export type FighterState="ready"|"moving"|"attacking"|"defending"|"staggered"|"down";
 export type FighterEvent="move"|"attack"|"defend"|"hit"|"defeat"|"settle"|"reset";
 
-const NEXT:Readonly<Record<FighterState,Partial<Record<FighterEvent,FighterState>>>>=Object.freeze({
-  ready:{move:"moving",attack:"attacking",defend:"defending",hit:"staggered",defeat:"down",settle:"ready"},
-  moving:{move:"moving",attack:"attacking",defend:"defending",hit:"staggered",defeat:"down",settle:"ready"},
-  attacking:{attack:"attacking",defend:"defending",hit:"staggered",defeat:"down",settle:"ready"},
-  defending:{defend:"defending",hit:"staggered",defeat:"down",settle:"ready",attack:"attacking"},
-  staggered:{defend:"defending",hit:"staggered",defeat:"down",settle:"ready"},
-  down:{},
+/**
+ * What each state allows, as data (state-machine rework): the transitions,
+ * the speed limit the invariants check (CombatInvariants) and what a later
+ * state needs are all read from here, so a new state is one row.
+ *
+ *   canMove    may start a run, an escape or a reposition
+ *   canAttack  may start (or chain into) an attack
+ *   canDefend  may dodge or parry (a staggered fighter may defend the next
+ *              strike of a combination)
+ *   maxSpeed   the fastest its body may cross the ground (m/s): standing
+ *              guard and circling is a walk (circling plus closing to the
+ *              band), a closing run a sprint (its peak), a dodge a burst; a
+ *              hit or a defeat barely moves it
+ */
+export interface FighterStateRules {
+  readonly canMove:boolean;readonly canAttack:boolean;readonly canDefend:boolean;
+  readonly maxSpeed:number;
+}
+export const FIGHTER_STATE_RULES:Readonly<Record<FighterState,FighterStateRules>>=Object.freeze({
+  ready:{canMove:true,canAttack:true,canDefend:true,maxSpeed:2.6},
+  moving:{canMove:true,canAttack:true,canDefend:true,maxSpeed:7},
+  attacking:{canMove:false,canAttack:true,canDefend:true,maxSpeed:7},
+  defending:{canMove:false,canAttack:true,canDefend:true,maxSpeed:5},
+  staggered:{canMove:false,canAttack:false,canDefend:true,maxSpeed:.8},
+  down:{canMove:false,canAttack:false,canDefend:false,maxSpeed:.5},
 });
+const TARGET:Readonly<Record<Exclude<FighterEvent,"reset">,FighterState>>=Object.freeze({
+  move:"moving",attack:"attacking",defend:"defending",hit:"staggered",defeat:"down",settle:"ready",
+});
+function permits(state:FighterState,event:Exclude<FighterEvent,"reset">):boolean{
+  const r=FIGHTER_STATE_RULES[state];
+  if(state==="down")return false;
+  switch(event){
+    case "move":return r.canMove;
+    case "attack":return r.canAttack;
+    case "defend":return r.canDefend;
+    default:return true;
+  }
+}
 
 export interface FighterTransition{readonly at:number;readonly from:FighterState;readonly event:FighterEvent;
   readonly to:FighterState|null}
@@ -48,12 +79,12 @@ export class FighterStates{
     // aside).
     if(this.current==="staggered"&&event!=="defend"&&event!=="hit"&&event!=="defeat"&&this.recovering(now))
       return false;
-    return NEXT[this.current][event]!==undefined;
+    return permits(this.current,event);
   }
   /** Applies it if allowed; returns whether it was. */
   send(event:FighterEvent,now:number):boolean{
     const from=this.current;
-    const to=event==="reset"?"ready":this.can(event,now)?NEXT[from][event]!:null;
+    const to=event==="reset"?"ready":this.can(event,now)?TARGET[event]:null;
     this.log.push({at:now,from,event,to});
     if(this.log.length>40)this.log.shift();
     if(!to)return false;

@@ -219,7 +219,8 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
         (counter.delivery === "melee_contact" && counter.presentation !== "sword_riposte") ||
         !Number.isSafeInteger(counter.impactOffsetTicks) ||
         counter.impactOffsetTicks < 100 || counter.impactOffsetTicks > 10_000 ||
-        !Number.isFinite(counter.damage) || counter.damage <= 0) {
+        !Number.isFinite(counter.damage) || counter.damage <= 0 ||
+        (counter.reachMeters !== undefined && !(counter.reachMeters > 0 && counter.reachMeters <= 10))) {
       throw new Error("Invalid authored counter: " + id);
     }
     if (!["pierce", "slash", "blunt", "divine"].includes(counter.damageType)) {

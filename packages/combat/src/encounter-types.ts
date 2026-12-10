@@ -166,6 +166,10 @@ export interface CounterSpec {
   readonly damageType: DamageType;
   readonly impactOffsetTicks: number;
   readonly presentation: "bow_shot" | "sword_riposte";
+  /** A melee counter needs the defender's OWN weapon to reach the attacker
+   * (m; default MELEE_COUNTER_REACH_METERS): a perfect parry of an arrow
+   * from across the arena earns no riposte. */
+  readonly reachMeters?: number;
 }
 /** Move-level override applied *after* the equipped defense's authored counter. */
 export interface CounterPolicy {

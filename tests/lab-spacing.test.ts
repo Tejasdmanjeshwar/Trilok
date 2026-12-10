@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {CombatSpacing,LAB_ARENA,escapeDirection,spacingBand} from "../apps/web/src/movement/CombatSpacing";
+import {CombatSpacing,LAB_ARENA,escapeDirection,escapePlan,spacingBand} from "../apps/web/src/movement/CombatSpacing";
 
 /** C6.6 rework R2: spacing bands and the dance between actions. */
 describe("C6.6 R2 spacing",()=>{
@@ -77,5 +77,20 @@ describe("C6.6 R2 spacing",()=>{
     const edge=new THREE.Vector3(-8.5,0,0);
     const way=escapeDirection(edge,new THREE.Vector3(-6.5,0,0),2.4);
     expect(way).not.toBe("back");
+  });
+  it("a cornered archer steps out toward open ground and keeps its distance (arena aware)",()=>{
+    const open=escapePlan(new THREE.Vector3(0,0,0),new THREE.Vector3(2,0,0),2.4);
+    expect(open.way).toBe("back");
+    expect(open.to.x).toBeCloseTo(-2.4,5);
+    // Back to the wall: a diagonal or sidestep that lands a metre inside
+    // and still opens the gap from the threat.
+    const archer=new THREE.Vector3(-8.5,0,0),threat=new THREE.Vector3(-6.5,0,0);
+    const cornered=escapePlan(archer,threat,2.4);
+    expect(cornered.way).toBe("step");
+    expect(cornered.to.length()).toBeLessThanOrEqual(LAB_ARENA.radius-1+1e-6);
+    expect(cornered.to.distanceTo(threat)).toBeGreaterThan(archer.distanceTo(threat));
+    // In a corner-like squeeze (wall behind and to one side) it still finds a way.
+    const tight=escapePlan(new THREE.Vector3(-6,0,-6.3),new THREE.Vector3(-4.6,0,-4.9),2.4);
+    expect(tight.to.length()).toBeLessThanOrEqual(LAB_ARENA.radius-1+1e-6);
   });
 });

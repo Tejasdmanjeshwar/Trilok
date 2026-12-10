@@ -16,7 +16,7 @@ import { LAB_PLAYER_LOOK, labEnemyEquipment, labOpponentStats, rollLabOpponent, 
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow } from "./core/LabClock";
-import { CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, escapeDirection, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
+import { CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, escapePlan, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
@@ -32,6 +32,7 @@ import { presentationForAttack } from "./combat/attack-presentation";
 import { meleeHitStopMs, type MeleeStyle } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { FighterStates, type FighterEvent } from "./combat/FighterStates";
+import { CombatInvariants } from "./combat/CombatInvariants";
 import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
 import { BossPhaseDirector, RAKSHASA_PHASES, type BossPhase } from "./combat/BossPhaseDirector";
@@ -394,31 +395,38 @@ function needsEscape(actorId:"hero"|"enemy",ranged:boolean):boolean{
  * edge. Returns how long it takes (ms). */
 function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
   fighterEvent(actor,"move",now);
-  const way=escapeDirection(actor.root.position,threat.root.position,2.4);
+  // Arena aware (owner): straight back when open, else a diagonal or a
+  // sidestep toward open ground (CombatSpacing.escapePlan).
+  const plan=escapePlan(actor.root.position,threat.root.position,ESCAPE_METERS);
   const body=skinned(actor);
-  if(way==="back"){
+  if(plan.way==="back"){
     body?.pickDodge("back");
     // R3.1: the back hop's own clip carries the body (2.3 m); the proxy
     // and the pre-R3 review are moved.
     const own=body?.dodgeTravelMeters()??0;
     actor.play("dodge");
-    if(own<=0)movement.dodge(actor.root,threat.root,now,700,2.6,way);
+    if(own<=0)movement.dodge(actor.root,threat.root,now,700,2.6,"back");
     sound.play("ui");
     return own>0?900:760;
   }
-  // Sideways (the edge behind it): a quick strafe the gait shows, not an
-  // in-place dodge clip skated across the floor.
-  if(body&&!legacyMotion){actor.play("idle");movement.dodge(actor.root,threat.root,now,620,2.2,way,true);}
-  else{body?.pickDodge("side");actor.play("dodge");movement.dodge(actor.root,threat.root,now,560,2.2,way);}
+  // A strafe the gait shows (not an in-place dodge clip skated across the
+  // floor), at a run's pace: ~3.9 m/s average, under the moving limit.
+  if(body&&!legacyMotion)actor.play("idle");
+  else{body?.pickDodge("side");actor.play("dodge");}
+  movement.stepTo(actor.root,plan.to,now,ESCAPE_STEP_MS);
   sound.play("ui");
-  return 680;
+  return ESCAPE_STEP_MS+60;
 }
+/** How far an escape carries the archer (m), and a strafe's length (ms). */
+const ESCAPE_METERS=2.4,ESCAPE_STEP_MS=620;
 /** R3.1: a dodge on a strike. A clip with its own travel (a back hop, a duck
  * back) moves the body by it; an in-place one (a sway, a roll on the spot)
  * gets a short step rather than a 2 m skate. */
 /** How far a reaction dodge carries the body: back out of a blade's reach,
  * or sideways off an arrow's line (m). */
 const DODGE_CLEAR_METERS=1.3,DODGE_SIDE_METERS=1.1;
+/** Their durations (ms): an average of ~3.4 m/s, a steady burst. */
+const DODGE_BACK_MS=380,DODGE_SIDE_MS=330;
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number):void{
   const body=skinned(actor);
   if(body&&!legacyMotion){
@@ -441,8 +449,10 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number):vo
     }
     body.pickDodge(way==="back"?"back":way==="left"?"left":"right");
     body.suppressDodgeTravel();
-    movement.dodge(actor.root,attacker.root,now,way==="back"?300:260,
-      way==="back"?DODGE_CLEAR_METERS:DODGE_SIDE_METERS,way);
+    // It ends where it lands (no spring back) at a body's speed: ~3.8 m/s
+    // at its peak where the old 0.3 s dash peaked near 24 m/s.
+    movement.dodge(actor.root,attacker.root,now,way==="back"?DODGE_BACK_MS:DODGE_SIDE_MS,
+      way==="back"?DODGE_CLEAR_METERS:DODGE_SIDE_METERS,way,"evade");
     return;
   }
   const travel=body?.pickDodge();
@@ -673,6 +683,20 @@ const fighters = {
   hero: new FighterStates(now => recovering(hero, now)),
   enemy: new FighterStates(now => recovering(enemy, now)),
 };
+/** Step 1 of the state-machine rework: what must always hold, every frame
+ * (combat/CombatInvariants), reported with the Lab's state. */
+const invariants = new CombatInvariants();
+function sampleInvariants(dt: number): void {
+  invariants.tick(dt);
+  for (const actor of [hero, enemy]) {
+    const body = skinned(actor);
+    if (!body?.skinnedReady) continue;
+    invariants.sample(actor === hero ? "hero" : "enemy", {
+      x: actor.root.position.x, z: actor.root.position.z,
+      state: fsm(actor).state, animation: body.actionState,
+    }, dt);
+  }
+}
 const fsm = (actor: AnimatedWarrior): FighterStates => actor === hero ? fighters.hero : fighters.enemy;
 /** Sends a gameplay event; a refusal is recorded (the caller waits). */
 function fighterEvent(actor: AnimatedWarrior, event: FighterEvent, now: number): boolean {
@@ -1333,6 +1357,9 @@ function reset(): void {
   runtimeFaultPanel.hidden=true;
   runtimeGuard.reset();
   defenseBuffer.clear();
+  // A new encounter places the fighters: not a speed.
+  invariants.forget("hero");
+  invariants.forget("enemy");
   choreography.cancel();
   director.resetAccents();
   effects.clear();
@@ -1568,6 +1595,12 @@ function playOutcome(result: ReactionResolution, now: number): void {
     playProjectileClash(out.projectileClash,now);
     return;
   }
+  if (skinnedActors && out.damage > 0) {
+    // A melee strike that landed: its weapon must have been at the body.
+    const contact = feelContacts[feelContacts.length - 1];
+    if (contact && contact.attacker === out.attackerId && now - contact.atMs < 600)
+      invariants.strikeLanded(out.attackerId, contact.gapMeters, out.damage);
+  }
   const projectileId=incomingProjectileId;
   incomingProjectileId=null;
   const target = out.defenderId === "hero" ? hero : enemy;
@@ -1607,6 +1640,9 @@ function playOutcome(result: ReactionResolution, now: number): void {
       director.impact(guardedFeel.cameraShake*.6,guardedFeel.cameraFocus*.45);
     }else sound.play(kind);
   } else if (out.damage > 0) {
+    // A hit cuts a mistimed dodge short: the body stops where the strike
+    // caught it (it no longer carries on clear of a blow that landed).
+    if (skinnedActors && !legacyMotion && movement.activity(target.root) === "evade") movement.halt(target.root, now);
     presentConfirmedHit(out.breakdown,pendingSpatialImpact,projectileId,now);
     notice((out.breakdown.offenseGrade==="perfect"?"✦ PERFECT RHYTHM · ":
       out.breakdown.offenseGrade==="good"?"GOOD RHYTHM · ":"")+
@@ -1782,8 +1818,13 @@ function finishEnemyImpact(now: number): void {
     beginPerfectCounter(result.outcome.counter,now);
     return;
   }
-  movement.retreat(enemy.root,now,ARCHERY_REACTION.durationMs);
-  dust(enemy,now);
+  // Owner: a melee attacker stays close after its strike (it pressed in);
+  // spacing for the weapon it then holds moves it, at a walk the gait
+  // shows. The pre-rework review still walks back to its mark.
+  if (!skinnedActors || legacyMotion) {
+    movement.retreat(enemy.root,now,ARCHERY_REACTION.durationMs);
+    dust(enemy,now);
+  }
   enemyBrain.markRecovering();
   setPhase("reaction","reaction",now);
   choreography.start(ARCHERY_REACTION,now);
@@ -2011,9 +2052,18 @@ function frame(now: number): void {
   if (skinnedActors) {
     const between = presentation === "choice" || presentation === "enemy_pause" ||
       presentation === "boss_transition";
-    for (const actor of [hero, enemy])
-      fsm(actor).settle(now, !between || !!movement.activity(actor.root) ||
-        (!!scheduledAction && fsm(actor).state === "moving"));
+    for (const actor of [hero, enemy]) {
+      // One clock: a state lasts as long as what shows it. A defence or a
+      // hit reaction is over when its animation (and any movement) is, in
+      // any phase (a stagger no longer outlasts its hit clip through the
+      // opponent's whole sequence; a dodge no longer ends at its burst while
+      // the clip still plays). Attacks and runs end between actions.
+      const state = fsm(actor).state;
+      const own = state === "defending" || state === "staggered";
+      const animating = (skinned(actor)?.actionState ?? "idle") !== "idle";
+      fsm(actor).settle(now, (!between && !own) || animating || !!movement.activity(actor.root) ||
+        (!!scheduledAction && state === "moving"));
+    }
   }
   if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
@@ -2135,6 +2185,7 @@ function frame(now: number): void {
       feel:feelCached(now),
       clock:now,reaction:heroReactionWindow(now),
       fighters:{hero:fighters.hero.state,enemy:fighters.enemy.state},
+      invariants:invariants.report(),
       spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
         enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
   }
@@ -2143,6 +2194,7 @@ function frame(now: number): void {
     // The animation path never sets either authoritative actor transform.
   });
   movement.update(now);
+  if (skinnedActors) sampleInvariants(elapsedSeconds);
   effects.update(now);
   projectiles.update(now);
   director.update(frozen ? delta * .18 : delta);
