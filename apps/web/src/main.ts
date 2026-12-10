@@ -255,8 +255,9 @@ const opponentSeeds=(():()=>number=>{
 let opponentSeed=opponentSeeds();
 let opponent:LabFighterLook=rollLabOpponent(opponentSeed);
 const createActor=(role:"archer"|"rakshasa"):AnimatedWarrior=>
-  skinnedActors?createSkinnedWarrior(role,role==="archer"?{look:LAB_PLAYER_LOOK,seed:7}:
-    {look:opponent,seed:opponentSeed}):createAnimatedWarrior(role);
+  skinnedActors?createSkinnedWarrior(role,role==="archer"?
+    {look:LAB_PLAYER_LOOK,seed:7,legacyMotion:labQuery.has("lab-legacy-motion")}:
+    {look:opponent,seed:opponentSeed,legacyMotion:labQuery.has("lab-legacy-motion")}):createAnimatedWarrior(role);
 const hero: AnimatedWarrior = createActor("archer");
 const enemy: AnimatedWarrior = createActor("rakshasa");
 const skinned=(actor:AnimatedWarrior):SkinnedWarrior|undefined=>
@@ -283,6 +284,9 @@ hero.face(enemy.root.position);
 enemy.face(hero.root.position);
 const director = new CombatCameraDirector(camera, hero.root, enemy.root);
 const movement = new CombatMovementController();
+// `?lab-legacy-motion`: the pre-R1 motion, to measure before against after.
+const legacyMotion = labQuery.has("lab-legacy-motion");
+movement.physicalTravel = skinnedActors && !legacyMotion;
 movement.register(hero.root);
 movement.register(enemy.root);
 hero.equip("bow");

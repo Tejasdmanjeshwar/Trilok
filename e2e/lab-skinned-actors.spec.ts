@@ -109,7 +109,7 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
     {timeout:45_000,message:"An idle break must play"}).toBeGreaterThan(0);
   await shot(page,"enemy-idle-break",log);
   // The shot: held full draw, then the release on the combat's cue.
-  const shooting=record(page,2400);
+  const shooting=record(page,4000);
   await page.locator("#attack").click();
   const shotFrames=await shooting as {ms:number;lab:Lab|null}[];
   const bowFrames=shotFrames.map(f=>({ms:f.ms,clip:f.lab?.hero.clip,bow:f.lab?.hero.bow}));
@@ -226,12 +226,13 @@ test("C6.6 phase A: random opponents with their weapons",async({page})=>{
  * would): foot slide per state, the dodge's response and the contact gaps.
  * One scripted exchange: the archer draws, switches to the sword and
  * attacks; the opponent attacks and is dodged at its windup. */
-test("C6.6 R0: combat feel baseline (fixed step)",async({page})=>{
+for(const variant of ["legacy","current"] as const)
+test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
   test.setTimeout(900_000);
   mkdirSync(output,{recursive:true});
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.message));
-  await open(page,9,"&lab-step=60");
+  await open(page,9,"&lab-step=60"+(variant==="legacy"?"&lab-legacy-motion":""));
   // The archer draws while aiming.
   await expect.poll(async()=>(await lab(page))?.hero.bow?.nocked,{timeout:120_000}).toBe(true);
   await page.keyboard.press("Digit2");
@@ -242,14 +243,20 @@ test("C6.6 R0: combat feel baseline (fixed step)",async({page})=>{
   await expect(page.locator("#end-turn")).toBeEnabled({timeout:180_000});
   await page.locator("#end-turn").click();
   await expect.poll(async()=>(await lab(page))?.phase,{timeout:180_000}).toBe("windup");
-  await page.keyboard.press("KeyD");
+  // Press dodge until it is accepted (earlier presses are too early).
+  for(let i=0;i<400;i++){
+    const l=await lab(page);
+    if((l?.feel.defences.length??0)>0||l?.phase!=="windup")break;
+    await page.keyboard.press("KeyD");
+    await page.waitForTimeout(60);
+  }
   await expect.poll(async()=>(await lab(page))?.feel.defences.length??0,{timeout:60_000}).toBeGreaterThan(0);
   await expect(page.locator("#end-turn")).toBeEnabled({timeout:240_000});
   await page.waitForTimeout(1500);
   const feel=(await lab(page))!.feel;
-  await shot(page,"r0-end",[]);
-  writeFileSync(output+"/lab-feel--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
-    morphology:"seed-9",clip:"lab-feel-r0",issues:errors,samples:[{snapshot:feel}]},null,2));
+  await shot(page,"r0-"+variant+"-end",[]);
+  writeFileSync(output+"/lab-feel-"+variant+"--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
+    morphology:"seed-9",clip:"lab-feel-"+variant,issues:errors,samples:[{snapshot:feel}]},null,2));
   expect(Object.keys(feel.slide.hero??{}).length,"foot slide measured").toBeGreaterThan(0);
   expect(feel.contacts.length,"contact gaps measured").toBeGreaterThan(0);
   expect(errors).toEqual([]);

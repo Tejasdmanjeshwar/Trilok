@@ -17,6 +17,8 @@ import type {StudioBowPreview} from "../studio/StudioArchery";
 import type {LabBow} from "./LabBow";
 import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
 import {labNow} from "../core/LabClock";
+import {labGait} from "./LabGait";
+import {LabFootLock} from "./LabFootLock";
 
 /** The Studio character code, loaded only when a skinned actor is made (it
  * is large; the default Lab never downloads it). */
@@ -168,6 +170,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** What the skinned character shows now, for the Lab review metrics. */
   readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;
     clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
+    /** R1: ground speed (m/s), gait cycle rate and the gait's authored speed. */
+    gait:{speed:number;rate:number;authored:number};
     /** The weapon in hand (bow or melee prop id), the shield, and why a
      * weapon could not be fitted. */
     held:string|null;shield:boolean;weaponFault:string|null;
@@ -179,7 +183,10 @@ export interface SkinnedWarrior extends AnimatedWarrior {
     aiming:boolean;bow:LabBow["state"]|null};
 }
 
-export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number}={}):SkinnedWarrior{
+export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number;
+  /** Review only: the pre-R1 locomotion (intent-driven gait at the clips'
+   * own rate, no foot lock), to measure before against after. */
+  legacyMotion?:boolean}={}):SkinnedWarrior{
   const proxy=createAnimatedWarrior(role);
   const root=proxy.root;
   const player=role==="archer";
@@ -233,6 +240,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // R0 measurements.
   const footProbe=new FootSlideProbe();
   let probeAt:number|undefined;
+  // R1: the root's ground velocity (smoothed), and the body's hip height.
+  const lastRoot=new THREE.Vector3();
+  let velocityAt:number|undefined,hipHeight=.977;
+  const velocity=new THREE.Vector3();
+  let gaitShown={speed:0,rate:1,authored:0};
+  let footLock:LabFootLock|undefined;
   let defence:{motion:Motion;motionAt:number;firstFrameAt:number|null;evadedAt:number|null;
     pelvis:THREE.Vector3|null}|null=null;
   const disposeProps=():void=>{
@@ -441,6 +454,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       hideProxy();
       model=built;
       pose=new studio.StudioPosePreview(built);
+      footLock=new LabFootLock(role=>{
+        const j=built.human.spike.graph.joints.find(x=>x.role===role);
+        return j?built.human.spike.bones.get(j.id):undefined;
+      });
       mixer=new studio.CanonicalLocomotionMixer(built.human.spike.graph,
         studio.loadStudioLocomotionLibrary(built.human.spike.graph));
       const character=built.human.spike.character.root;
@@ -454,6 +471,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       buildProps();
       const box=new THREE.Box3().setFromObject(built.human.mesh,true);
       heightMeters=box.max.y-box.min.y;
+      {
+        const j=built.human.spike.graph.joints.find(x=>x.role==="hip_left");
+        const b=j&&built.human.spike.bones.get(j.id);
+        if(b)hipHeight=b.getWorldPosition(new THREE.Vector3()).y-box.min.y;
+      }
       bodyInfo={heightMeters,hitVolumes:hitLayout(built,next.body["macro/weight"]??.5)};
       idleSource=undefined;pickIdle();
       preload();
@@ -480,11 +502,42 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(!ready||!pose||!mixer||!model)return;
     if(actionMs!==undefined&&Number.isFinite(actionMs))ownMs=actionMs;
     else ownMs+=deltaSeconds*1000;
-    mixer.setIntent(limitBackward(intent));
+    // R1: the gait and its cycle rate follow the root's real ground speed
+    // (the movement controller or a clip moves the root), so planted feet
+    // keep pace with the ground. A turn on the spot keeps the caller's.
+    const nowMs=labNow();
+    root.updateWorldMatrix(true,false);
+    const rootAt=root.getWorldPosition(new THREE.Vector3());
+    if(velocityAt!==undefined&&nowMs>velocityAt){
+      const dt=(nowMs-velocityAt)/1000;
+      const raw=rootAt.clone().sub(lastRoot).divideScalar(dt);raw.y=0;
+      // Teleports (a reset, a rehome) are not travel.
+      if(raw.length()>14)raw.set(0,0,0);
+      velocity.lerp(raw,1-Math.exp(-dt/.08));
+    }
+    velocityAt=nowMs;lastRoot.copy(rootAt);
+    // The actor's own axes (its facing may be set by quaternion). The body
+    // faces +Z with its left on +X, so its right is -X: the mixer's
+    // positive lateral plays the "right" clips (measured: they travel -X).
+    const ahead=new THREE.Vector3(0,0,1).applyQuaternion(root.quaternion);ahead.y=0;ahead.normalize();
+    const right=new THREE.Vector3(-1,0,0).applyQuaternion(root.quaternion);right.y=0;right.normalize();
+    const gait=labGait(velocity.dot(ahead),velocity.dot(right),hipHeight);
+    gaitShown={speed:gait.speed,rate:gait.rate,authored:gait.authored};
+    const turning=gait.speed>.12?0:intent.turn;
+    if(options.legacyMotion){
+      // Before R1: the caller's intent (5 m/s at magnitude 1), backward
+      // capped at the jog, the clips' own cycle rate.
+      const m=Math.hypot(intent.forward,intent.lateral),cap=intent.forward<0&&m>.65?.65/m:1;
+      mixer.setIntent({...intent,forward:intent.forward*cap,lateral:intent.lateral*cap});
+      mixer.setPlaybackRate(1);
+    }else{
+      mixer.setIntent({forward:gait.forward,lateral:gait.lateral,turn:turning,grounded:intent.grounded});
+      mixer.setPlaybackRate(gait.rate);
+    }
     const moving=mixer.advance(deltaSeconds);
     // Standing still: the weapon idle; moving: the locomotion mixer.
     idleSeconds+=deltaSeconds;
-    const speed=Math.min(1,Math.hypot(intent.forward,intent.lateral)*2.2+Math.abs(intent.turn)*1.5);
+    const speed=Math.min(1,Math.hypot(gait.forward,gait.lateral)*3.2+Math.abs(turning)*1.5);
     let idlePose=idleSource&&sampleSource(idleSource,idleSeconds);
     // Idle breaks: only while standing in the idle (any motion, a step or
     // the aim cancels one; the countdown restarts after).
@@ -553,6 +606,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(meleeProp)held=withGrip(held,meleeProp.mainFingers);
     held=withGrip(held,shieldGrip);
     pose.applyAnimationSamples(held);
+    // R1: planted feet stay put while the locomotion carries the body.
+    if(footLock&&!options.legacyMotion){
+      root.updateWorldMatrix(true,true);
+      footLock.apply(deltaSeconds,shown.clip===null&&gait.speed>.15);
+    }
     // A bow in hand: the Studio's bow presentation (live string and arrow,
     // the quiver), on the clip shown.
     if(kit.labBow&&domainWeapon==="bow"&&kit.bow&&prop===kit.bow){
@@ -620,7 +678,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get look(){return look;},
     get heightMeters(){return heightMeters;},
     get presentation(){return {motion,...shown,family:family(),clipsReady,fault:presentationFault??null,
-      look:look.label,heightMeters,idle:idleSource?.clips[0]?.id??null,
+      look:look.label,heightMeters,idle:idleSource?.clips[0]?.id??null,gait:{...gaitShown},
       held:heldId,shield:!!shield,weaponFault,proxyDrawn:ready?proxyDrawn():0,
       idleBreak:idleBreak?.id??null,idleBreaks,aiming:aiming&&domainWeapon==="bow",
       bow:kit.labBow&&domainWeapon==="bow"?{...kit.labBow.state}:null};},
@@ -701,14 +759,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       proxy.dispose();
     },
   };
-}
-/** The locomotion library has no backward sprint: backward travel is capped
- * at a jog, as the proxy's leg projection does (no reverse playback). */
-function limitBackward(input:LocomotionIntent):LocomotionIntent{
-  const magnitude=Math.hypot(input.forward,input.lateral);
-  if(input.forward>=0||magnitude<=.65)return input;
-  const k=.65/magnitude;
-  return {...input,forward:input.forward*k,lateral:input.lateral*k};
 }
 
 /** A prop's long axis in its own frame: its local bounding box (all mesh

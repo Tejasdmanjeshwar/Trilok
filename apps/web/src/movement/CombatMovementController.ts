@@ -20,6 +20,20 @@ function dash(t: number): number {
   const x = Math.max(0, Math.min(1, t));
   return 1 - Math.pow(1 - x, 3);
 }
+/**
+ * C6.6 rework R1: travel with physical acceleration. Speeds up over the
+ * first `ramp` of the time, cruises, slows over the last `ramp`, arriving on
+ * time (a trapezoid velocity profile). The peak is only 1/(1-ramp) of the
+ * average speed, where the old curves peaked at 1.5x (ease) and 3x (dash,
+ * at the very first frame): speeds no gait can show, so the feet slid.
+ */
+export function travel(t: number, ramp = .25): number {
+  const x = Math.max(0, Math.min(1, t));
+  const peak = 1 / (1 - ramp);
+  if (x < ramp) return peak * x * x / (2 * ramp);
+  if (x > 1 - ramp) return 1 - peak * (1 - x) * (1 - x) / (2 * ramp);
+  return peak * (ramp / 2 + (x - ramp));
+}
 
 /**
  * Presentation-only root movement. Gameplay reach is defined by equipment.
@@ -98,6 +112,10 @@ export class CombatMovementController {
     });
   }
 
+  /** C6.6 skinned actors: approach and retreat with physical acceleration
+   * (travel); the proxy Lab keeps its original curves. */
+  physicalTravel = false;
+
   update(now: number): void {
     for (const [actor, movement] of this.moves) {
       const t = Math.max(0, Math.min(1, (now - movement.beganAt) / (movement.endsAt - movement.beganAt)));
@@ -105,6 +123,7 @@ export class CombatMovementController {
       // Dodging peaks quickly so the model visibly clears the strike at impact.
       const blend = movement.kind === "dodge"
         ? t < .18 ? dash(t / .18) : 1 - ease((t - .18) / .82)
+        : this.physicalTravel ? travel(t)
         : movement.kind === "approach" ? dash(t)
         : ease(t);
       actor.position.copy(movement.from).lerp(movement.to, blend);

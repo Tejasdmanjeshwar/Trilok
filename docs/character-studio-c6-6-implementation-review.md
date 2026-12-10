@@ -238,3 +238,13 @@ Defaults taken while the owner's two questions are open: distance shapes movemen
 - **Defence response:** from the key press to the defence motion, its first frame, the body visibly evading (pelvis 15 cm away), and the result shown; each against the strike's impact time.
 - **Contact:** at every melee impact, the gap from the attacker's weapon (its long axis) to the defender's nearest hit volume.
 - **Fixed-step clock** (`core/LabClock.ts`, `?lab-step=<fps>`): every rendered frame advances the game by exactly 1/fps s, so the software-rendered test machine (about 20 fps) measures what a fast one would. All Lab game time reads go through `labNow()`. The R0 baseline test runs at 60 steps per second.
+
+### R1 — locomotion matched to the ground
+
+Measured causes of the foot slide: the locomotion clips are in place and their cycles ran at their own rate whatever the body's speed; the gait was picked from a speed normalised to 5 m/s (so 5 m/s showed the sprint, authored at about 8 m/s); approaches started at 3× their average speed (the old dash curve) and retreats peaked at 1.5×; backward travel was capped at a jog while the body moved faster; and the Lab passed strafes mirrored (the body's right is -X; the movement intent's positive lateral is +X).
+
+- **Authored ground speeds** (`LabGait.ts`): measured from the planted feet of each clip on the default body (hip 0.977 m): walk 2.27 m/s, backward walk 1.78, jog 4.6, sprint 7.5; scaled by each body's hip height. `tests/lab-gait.test.ts` measures them again from the clips.
+- **Gait and cycle rate from the root's real ground velocity** (smoothed over 80 ms): below a walk the walk slows to 45 % then fades to idle; between authored speeds the gaits blend and the cycle rate is the speed over the blend's authored speed (60–160 %); backward travel tops out at the jog, played faster. `CanonicalLocomotionMixer.setPlaybackRate` (new, default 1: the Studio is unchanged).
+- **Travel with physical acceleration** (`travel`, a trapezoid velocity profile: 25 % speeding up, 25 % slowing down, peak 1.33× the average) for the skinned Lab's approaches and retreats.
+- **Foot lock** (`LabFootLock.ts`): while the locomotion carries the body, a foot that comes down is anchored and a two-bone leg solve holds it until the clip lifts it (or it would stretch over 14 cm), eased in and out over 80 ms.
+- `?lab-legacy-motion` keeps the pre-R1 motion so one review run measures before and after (the R0 test runs both).

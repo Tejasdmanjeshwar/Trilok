@@ -137,6 +137,10 @@ export class CanonicalLocomotionMixer {
   private turnArmed=true;
   private lastTurnSide:"left"|"right"|undefined;
   private disposed = false;
+  /** Gait cycle speed multiplier (1: the clips' own). A caller that knows
+   * the actual ground speed sets it to speed / the clips' authored speed so
+   * the planted feet keep pace with the ground (no foot sliding). */
+  private rate = 1;
 
   constructor(graph: AnatomicalGraphV1, library: LocomotionLibrary,
     tuning: LocomotionTuning = DEFAULT_LOCOMOTION_TUNING) {
@@ -246,6 +250,12 @@ export class CanonicalLocomotionMixer {
     for(const key of this.turnTimes.keys())this.turnTimes.set(key,0);
     for(const key of this.weights.keys())this.weights.set(key,key==="idle"?1:0);
   }
+  setPlaybackRate(rate:number):void {
+    this.live();
+    if(!finite(rate)||rate<.25||rate>3)throw new Error("Invalid locomotion playback rate");
+    this.rate=rate;
+  }
+  get playbackRate():number {return this.rate;}
   setIntent(intent:LocomotionIntent):void {
     this.live();
     if(![intent.forward,intent.lateral,intent.turn].every(finite) ||
@@ -374,7 +384,7 @@ export class CanonicalLocomotionMixer {
     }
     if(sum>0)for(const [key,current] of this.weights)
       this.weights.set(key,current/sum);
-    this.phase=(this.phase+deltaSeconds*cyclesPerSecond)%1;
+    this.phase=(this.phase+deltaSeconds*cyclesPerSecond*this.rate)%1;
     this.idleTime+=deltaSeconds;
     if(this.playback && !this.playback.running &&
       (this.weights.get(this.playback.key)??0)<1e-5)this.playback=undefined;
