@@ -34,7 +34,52 @@ export interface LabFighterLook {
   readonly label:string;
   /** A boss: rare, bigger and stronger, and fights in phases. */
   readonly boss?:boolean;
+  /** How the body is built (LAB_ARCHETYPES). */
+  readonly archetype?:LabArchetype;
+  /** Face and skull shape (the Studio's head morphology, 1 = neutral). */
+  readonly shape?:Readonly<Record<string,number>>;
 }
+/**
+ * C6.6 body variety (owner report: every opponent the same proportions).
+ * Real builds, each with its own ranges on the full MakeHuman sliders
+ * (weight, muscle, height from short to very tall) and the native shape
+ * controls that make the build read (a belly, a V torso, a double chin):
+ * the build class (tank, balanced, nimble) follows from it.
+ */
+export type LabArchetype="sumo"|"strongman"|"heavyset"|"athletic"|"muscular"|"dad-bod"|"tall"|"short"|
+  "lean"|"wiry"|"lanky";
+type Span=readonly [number,number];
+interface ArchetypeShape{readonly build:LabBuild;readonly weight:Span;readonly muscle:Span;readonly height:Span;
+  readonly native?:Readonly<Record<string,Span>>}
+export const LAB_ARCHETYPES:Readonly<Record<LabArchetype,ArchetypeShape>>=Object.freeze({
+  sumo:{build:"tank",weight:[.94,1],muscle:[.3,.55],height:[.2,.6],native:{
+    "native/stomach/stomach-pregnant-decr-incr":[.6,1],"native/neck/neck-double-decr-incr":[.5,.9],
+    "native/measure/measure-waist-circ-decr-incr":[.4,.8]}},
+  strongman:{build:"tank",weight:[.8,1],muscle:[.75,1],height:[.55,.9],native:{
+    "native/torso/torso-vshape-decr-incr":[.2,.5],"native/measure/measure-upperarm-circ-decr-incr":[.3,.6],
+    "native/measure/measure-neck-circ-decr-incr":[.3,.6]}},
+  heavyset:{build:"tank",weight:[.7,.86],muscle:[.25,.5],height:[.3,.75],native:{
+    "native/stomach/stomach-pregnant-decr-incr":[.3,.6],"native/measure/measure-waist-circ-decr-incr":[.3,.6]}},
+  athletic:{build:"balanced",weight:[.38,.52],muscle:[.7,.88],height:[.35,.8],native:{
+    "native/torso/torso-vshape-decr-incr":[.2,.4]}},
+  muscular:{build:"balanced",weight:[.5,.65],muscle:[.88,1],height:[.4,.85],native:{
+    "native/torso/torso-vshape-decr-incr":[.4,.7],"native/torso/torso-muscle-pectoral-decr-incr":[.3,.6],
+    "native/armslegs/l-upperarm-shoulder-muscle-decr-incr":[.3,.6],"native/armslegs/r-upperarm-shoulder-muscle-decr-incr":[.3,.6]}},
+  "dad-bod":{build:"balanced",weight:[.58,.66],muscle:[.15,.4],height:[.25,.7],native:{
+    "native/stomach/stomach-pregnant-decr-incr":[.2,.45],"native/stomach/stomach-tone-decr-incr":[-.6,-.2]}},
+  tall:{build:"balanced",weight:[.4,.6],muscle:[.5,.8],height:[.85,.94]},
+  short:{build:"balanced",weight:[.4,.64],muscle:[.45,.8],height:[0,.18]},
+  lean:{build:"nimble",weight:[.05,.25],muscle:[.35,.65],height:[.25,.8]},
+  wiry:{build:"nimble",weight:[.1,.35],muscle:[.5,.75],height:[0,.25]},
+  lanky:{build:"nimble",weight:[.1,.3],muscle:[.3,.55],height:[.8,.93],native:{
+    "native/torso/torso-scale-horiz-decr-incr":[-.3,0]}},
+});
+const ARCHETYPES_BY_BUILD=(b:LabBuild)=>(Object.keys(LAB_ARCHETYPES) as LabArchetype[]).filter(k=>LAB_ARCHETYPES[k].build===b);
+/** The Studio's head morphology keys and their limits (character-core). */
+const HEAD_SHAPE:Readonly<Record<string,Span>>=Object.freeze({
+  skullWidth:[.9,1.1],skullHeight:[.93,1.07],forehead:[.93,1.07],brow:[.92,1.08],cheeks:[.92,1.08],
+  jawWidth:[.91,1.09],chin:[.92,1.08],faceDepth:[.94,1.06],eyeSpacing:[.95,1.05],
+});
 /** How often an opponent is a boss (owner: bosses are rare). */
 export const LAB_BOSS_CHANCE=.12;
 /** Combat stats of an opponent (the player has 100 HP and 4 Energy). A
@@ -79,21 +124,18 @@ export function rollLabOpponent(seed:number,force?:{boss?:boolean}):LabFighterLo
   const build:LabBuild=roll<.34?"tank":roll<.7?"balanced":"nimble";
   // Its own stream: a regular opponent's body is the same seed for seed.
   const boss=force?.boss??labRandom((seed^0x0b055eed)>>>0)()<LAB_BOSS_CHANCE;
+  // The build's archetype and the face, from their own stream (the build
+  // and the weapons keep their seeds).
+  const shapeRandom=labRandom((seed^0x5a4e7b1d)>>>0);
+  const kinds=ARCHETYPES_BY_BUILD(build);
+  const archetype=kinds[Math.floor(shapeRandom()*kinds.length)]!;
+  const kind=LAB_ARCHETYPES[archetype];
   // Mostly clearly female or male, sometimes in between.
   const sexRoll=r();
   const sex=sexRoll<.45?range(r,0,.15):sexRoll<.9?range(r,.85,1):range(r,.25,.75);
-  const shape=(boss?{
-    // A boss, nimble to huge: taller and more muscled than its build's
-    // regulars; a tank boss is a giant (to about 2.2 m).
-    tank:{weight:[.8,1],muscle:[.8,1],height:[.85,.97]},
-    balanced:{weight:[.45,.7],muscle:[.75,1],height:[.7,.88]},
-    nimble:{weight:[.15,.4],muscle:[.7,.95],height:[.55,.78]},
-  }:{
-    // Height capped short of the slider's giants (its top is about 2.4 m).
-    tank:{weight:[.68,1],muscle:[.6,1],height:[.45,.8]},
-    balanced:{weight:[.4,.65],muscle:[.5,.82],height:[.35,.72]},
-    nimble:{weight:[.12,.4],muscle:[.45,.75],height:[.25,.62]},
-  })[build];
+  // A boss of the same build: taller and more muscled (a tank boss a giant).
+  const lift=(v:Span,by:number,top:number):Span=>[Math.min(top,v[0]+by),Math.min(top,v[1]+by)];
+  const shape=boss?{weight:kind.weight,muscle:lift(kind.muscle,.15,1),height:lift(kind.height,.15,.97)}:kind;
   // Ancestry: three weights summing to exactly 1.
   const a=r(),b=r(),cc=r(),sum=a+b+cc;
   const african=round(a/sum),asian=round(b/sum),caucasian=round(1-african-asian);
@@ -110,6 +152,8 @@ export function rollLabOpponent(seed:number,force?:{boss?:boolean}):LabFighterLo
     body["macro/breastSize"]=round(range(r,.3,.7));
     body["macro/breastFirmness"]=round(range(r,.4,.8));
   }
+  for(const [id,span] of Object.entries(kind.native??{}))body[id]=round(range(shapeRandom,span[0],span[1]));
+  const face=Object.fromEntries(Object.entries(HEAD_SHAPE).map(([k,span])=>[k,round(range(shapeRandom,span[0],span[1]))]));
   const tone=TONES[Math.floor(r()*TONES.length)]!;
   // One or two weapons: a melee weapon, a bow, or both (the combat has one
   // melee and one ranged slot). A tank always carries one heavy weapon.
@@ -125,7 +169,8 @@ export function rollLabOpponent(seed:number,force?:{boss?:boolean}):LabFighterLo
   const weapons=[loadout.melee&&(loadout.melee.prop+(loadout.melee.shield?" + shield":"")),
     loadout.bow?"bow":undefined].filter(Boolean).join(", ");
   return Object.freeze({seed,build,body:Object.freeze(body),tone,loadout:Object.freeze(loadout),
-    label:`${boss?"BOSS · ":""}${build}, ${years} years, ${weapons}`,boss});
+    label:`${boss?"BOSS · ":""}${build} (${archetype}), ${years} years, ${weapons}`,boss,archetype,
+    shape:Object.freeze(face)});
 }
 
 /** The player: athletic and balanced, with the longbow and the sword. */

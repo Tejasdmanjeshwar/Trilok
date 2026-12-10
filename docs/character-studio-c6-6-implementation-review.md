@@ -349,3 +349,16 @@ Changes:
 - **A reaction dodge clears the swing:** a 1.2 m burst back and to the side in 0.32 s, fast at the start (a dash), whatever the clip's own travel (the clip plays in place). The swing, warped to where the defender stood when it began, cuts empty air. Escapes keep the clip's own back hop.
 - **Each strike has a tell in the world:** a glint on the opponent's weapon (and a sound) as each strike's reaction window opens, the second and third strikes of a combination included.
 - **Melee presses, archers keep distance:** after its strike a melee attacker stays in (no walk back). Between actions a melee fighter only ever closes a gap and an archer only ever opens one (`CombatSpacing.step(…, classes)`); the archer still escapes before acting when caught inside 4 m.
+
+## Body variety (owner report: same proportions, colour changes only)
+
+Cause: four sliders in narrow ranges (measured heights 1.71–2.16 m, nobody short), no shape controls, no face variation.
+
+Change: eleven builds, each with its own ranges on the full sliders and the MakeHuman shape controls that make it read (`LAB_ARCHETYPES`).
+- **Tank:** sumo (belly, double chin, thick waist), strongman (V torso, thick arms and neck), heavyset (belly).
+- **Balanced:** athletic, muscular (V torso, chest, shoulders), dad bod (soft belly), tall, short.
+- **Nimble:** lean, wiry and short, lanky.
+
+Every opponent also gets its own face and skull shape, from the Studio's head morphology: skull width and height, forehead, brow, cheeks, jaw, chin, depth, eye spacing.
+
+A boss is its build, taller and more muscled. The build class (and so the weapons) keeps its seed; the archetype and the face come from their own random stream. The camera was checked: it frames from the player and only aims at the opponent's chest, so a big opponent shows big.

@@ -581,7 +581,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(disposed||ticket!==building)return;
       studio.installDirectionalLocomotion();
       // Only the ~80 body targets this recipe uses (C6.6 loading).
-      const built=await studio.buildStudioHuman({...studio.defaultStudioMorphState(),body:next.body},
+      // The face's own shape too (C6.6 body variety; head morphology).
+      const base=studio.defaultStudioMorphState();
+      const built=await studio.buildStudioHuman({...base,body:next.body,
+        shape:{...base.shape,...(next.shape??{})} as typeof base.shape},
         undefined,(stage,ms)=>{loadTimings[stage]=ms;},undefined,undefined,{bodyTargets:"per-target"});
       loadTimings.body=labNow()-started-loadTimings.code;
       if(disposed||ticket!==building){built.dispose();return;}

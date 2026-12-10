@@ -104,7 +104,7 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   expect(loadReport.bodyFiles).toBeGreaterThan(10);
   expect(loadReport.bodyFiles).toBeLessThan(200);
   await page.locator("#viewport canvas").screenshot({path:output+"/lab--first.jpg",type:"jpeg",quality:82});
-  expect(first.opponent.label).toMatch(/^tank, \d+ years, gada$/);
+  expect(first.opponent.label).toMatch(/^tank \([a-z-]+\), \d+ years, gada$/);
   expect(first.opponent.equipment).toEqual(["rakshasa_sword"]);
   expect(first.enemy.family).toBe("two-hand");
   expect([first.hero.held,first.enemy.held,first.enemy.shield]).toEqual(["bow","gada",false]);

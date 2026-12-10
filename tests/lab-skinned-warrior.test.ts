@@ -4,7 +4,8 @@ import * as THREE from "three";
 import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_FAMILIES,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
   labWarp,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {ADULT_AGE_MACRO,LAB_BUILD_MELEE,LAB_PLAYER_LOOK,labEnemyEquipment,labMeleeFamily,
-  makeHumanAgeYears,rollLabOpponent,labOpponentStats,type LabFighterLook} from "../apps/web/src/actors/LabOpponents";
+  makeHumanAgeYears,rollLabOpponent,labOpponentStats,LAB_ARCHETYPES,type LabFighterLook} from "../apps/web/src/actors/LabOpponents";
+import {createHumanHeadRecipe,DEFAULT_HUMAN_HEAD_MORPHOLOGY} from "../packages/character-core/src/morphology-head";
 import type {Motion} from "../apps/web/src/actors/AnimatedWarrior";
 import {validateBodyWeights} from "../apps/web/src/characters/geometry/MakeHumanBodyTargets";
 import {createPreviewEncounter,PREVIEW_CATALOG} from "../apps/web/src/combat/preview-encounter";
@@ -178,6 +179,21 @@ describe("C6.6 Lab phase A: random adult opponents",()=>{
     expect(new Set(looks.map(l=>JSON.stringify(l.body))).size).toBe(looks.length);
     expect(rollLabOpponent(42)).toEqual(rollLabOpponent(42));
     for(const build of ["tank","balanced","nimble"])expect(looks.some(l=>l.build===build),build).toBe(true);
+  });
+  it("come in real builds: short to very tall, lean to sumo, with their own faces",()=>{
+    const kinds=new Set(looks.map(l=>l.archetype));
+    for(const k of Object.keys(LAB_ARCHETYPES))expect(kinds.has(k as never),k).toBe(true);
+    const h=looks.map(l=>l.body["macro/height"]!),w=looks.map(l=>l.body["macro/weight"]!);
+    expect(Math.min(...h)).toBeLessThan(.1);expect(Math.max(...h)).toBeGreaterThan(.88);
+    expect(Math.min(...w)).toBeLessThan(.1);expect(Math.max(...w)).toBeGreaterThan(.95);
+    for(const l of looks){
+      expect(LAB_ARCHETYPES[l.archetype!].build).toBe(l.build);
+      expect(()=>createHumanHeadRecipe({...DEFAULT_HUMAN_HEAD_MORPHOLOGY,...l.shape} as never)).not.toThrow();
+    }
+    expect(new Set(looks.map(l=>JSON.stringify(l.shape))).size).toBe(looks.length);
+    // A sumo carries a belly; a muscular build a V torso.
+    const sumo=looks.find(l=>l.archetype==="sumo")!;
+    expect(sumo.body["native/stomach/stomach-pregnant-decr-incr"]!).toBeGreaterThan(.5);
   });
   it("are rarely bosses: bigger, stronger, any build; a regular body is the same seed for seed",()=>{
     const bosses=looks.filter(l=>l.boss);
