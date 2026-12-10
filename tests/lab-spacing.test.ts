@@ -93,4 +93,25 @@ describe("C6.6 R2 spacing",()=>{
     const tight=escapePlan(new THREE.Vector3(-6,0,-6.3),new THREE.Vector3(-4.6,0,-4.9),2.4);
     expect(tight.to.length()).toBeLessThanOrEqual(LAB_ARENA.radius-1+1e-6);
   });
+  it("adjusts the gap at a walking pace or not at all (no creeping shuffle)",()=>{
+    const band=spacingBand("melee","ranged");
+    const spacing=new CombatSpacing(7);
+    let a=new THREE.Vector3(-4.5,0,0),b=new THREE.Vector3(4.5,0,0);
+    const radial:number[]=[];
+    for(let i=0;i<60*12;i++){
+      const before=Math.hypot(b.x-a.x,b.z-a.z);
+      ({a,b}=spacing.step(1/60,a,b,band,0,false,{a:"melee",b:"ranged"}));
+      radial.push(Math.abs(Math.hypot(b.x-a.x,b.z-a.z)-before)*60);
+    }
+    // Every frame either stands (circling off: calm 0) or walks at >= 0.7 m/s,
+    // except the final, shortened step that lands on the band.
+    const creeping=radial.filter(v=>v>.02&&v<.7);
+    expect(creeping.length).toBeLessThanOrEqual(1);
+    expect(Math.abs(Math.hypot(b.x-a.x,b.z-a.z)-band.ideal)).toBeLessThan(.13);
+    // Inside the start threshold nothing moves.
+    const still=new CombatSpacing(7);
+    const a2=new THREE.Vector3(-3.65,0,0),b2=new THREE.Vector3(3.65,0,0);
+    const r=still.step(1/60,a2,b2,band,0,false,{a:"melee",b:"ranged"});
+    expect(r.a.distanceTo(a2)+r.b.distanceTo(b2)).toBeLessThan(1e-9);
+  });
 });

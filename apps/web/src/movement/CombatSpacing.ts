@@ -31,6 +31,11 @@ export const LAB_ARENA:ArenaBounds={center:new THREE.Vector3(0,0,0),radius:9.5};
 
 const CIRCLE_SPEED=.85;        // m/s tangential, a slow walk
 const CLOSE_SPEED=1.4;         // m/s toward or away from the band
+/** The slowest a gap adjustment walks (m/s): a walk the clips show at a
+ * believable cadence, not a shuffle. */
+const MIN_ADJUST_SPEED=.75;
+/** A gap adjustment starts past this error and stops inside the other (m). */
+const START_ADJUST=.45,STOP_ADJUST=.12;
 const CENTERING_SPEED=.7;
 /** A lone circler's speed against the pair's (1.0: the same 0.85 m/s). */
 const HOLD_CIRCLE_FACTOR=1.3;
@@ -45,8 +50,9 @@ export class CombatSpacing {
   /** Last frame (review metrics). */
   state={circling:0,distance:0,ideal:0};
   private circlingSpeed=0;
+  private adjusting=false;
   /** A new encounter: standing, first turn as at the start. */
-  reset():void{this.circlingSpeed=0;this.direction=1;this.untilTurn=3;}
+  reset():void{this.circlingSpeed=0;this.direction=1;this.untilTurn=3;this.adjusting=false;}
   constructor(seed:number,private readonly arena:ArenaBounds=LAB_ARENA){
     let a=seed>>>0;
     this.random=()=>{a=(a+0x6d2b79f5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);
@@ -96,14 +102,24 @@ export class CombatSpacing {
     // fighters close; too close, the archers open (both share it when
     // both may; holding `a`, only `b` moves).
     const error=distance-band.ideal;
-    if(Math.abs(error)>.12){
-      const speed=Math.min(CLOSE_SPEED,Math.abs(error)*1.2)*Math.sign(error);
+    // Start and stop (owner: jittery feet backing away): a fighter adjusting
+    // the gap walks at a real walking pace or stands. It starts once the gap
+    // is clearly off (START_ADJUST) and walks until it is right (STOP_ADJUST),
+    // never creeping at a fraction of a step (a shuffle that slides); the
+    // last step is cut so it does not overshoot.
+    if(!this.adjusting&&Math.abs(error)>START_ADJUST)this.adjusting=true;
+    if(this.adjusting&&Math.abs(error)<=STOP_ADJUST)this.adjusting=false;
+    if(this.adjusting){
+      const pace=Math.min(CLOSE_SPEED,Math.abs(error)*1.2);
       const may=(c:SpacingClass|undefined)=>!c||(error>0?c==="melee":c==="ranged")||
         classes?.a===classes?.b;
       const moveA=!holdA&&may(classes?.a),moveB=may(classes?.b);
-      const share=moveA&&moveB?.5:1;
-      if(moveA)na.addScaledVector(axis,speed*dt*share);
-      if(moveB)nb.addScaledVector(axis,-speed*dt*share);
+      // Each mover walks at least a walking pace; together they never
+      // cover more than the error this frame.
+      const movers=(moveA?1:0)+(moveB?1:0);
+      const each=movers?Math.min(Math.max(MIN_ADJUST_SPEED,pace/movers)*dt,Math.abs(error)/movers)*Math.sign(error):0;
+      if(moveA)na.addScaledVector(axis,each);
+      if(moveB)nb.addScaledVector(axis,-each);
     }
     // Inside the arena: the pair drifts back toward the centre when either
     // would leave it.
