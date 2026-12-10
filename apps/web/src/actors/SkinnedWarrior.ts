@@ -21,6 +21,7 @@ import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
 import {labNow} from "../core/LabClock";
 import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
+import {LabActionStates,type LabActionState} from "./LabActionStates";
 import {clipForward,clipLateral,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
   type StrikeWarpPlan} from "./LabRootMotion";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
@@ -42,6 +43,7 @@ async function studioModules(){
     StudioBowPreview:archery.StudioBowPreview,installDirectionalLocomotion:directional.installDirectionalLocomotion,
     loadStudioLocomotionLibrary:library.loadStudioLocomotionLibrary,
     CanonicalLocomotionMixer:core.CanonicalLocomotionMixer,withHeldGrip:grip.withHeldGrip,
+    canonicalBodyMask:core.canonicalBodyMask,
     StudioRoundShieldPreview:shield.StudioRoundShieldPreview,
     applyStudioSkinMaterial:skin.applyStudioSkinMaterial,LabBow:bow.LabBow};
 }
@@ -172,6 +174,12 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** R3.1: how far the picked dodge's own clip carries the body (m); 0 for
    * an in-place dodge (the caller steps the root instead). */
   dodgeTravelMeters():number;
+  /** The action state (LabActionStates) and whether a hit's stagger still
+   * holds the fighter (the combat waits before it may act). */
+  readonly actionState:LabActionState;
+  recovering(now:number):boolean;
+  /** A new encounter: out of any defeat or stagger. */
+  resetActions():void;
   /** The player is aiming a bow shot: the archer takes an arrow from the
    * quiver, nocks and draws to the anchor, and holds the full draw (as the
    * Studio's Bow · arrow from quiver); off, it lowers back to the idle. */
@@ -233,6 +241,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // Bow aim: the draw from the quiver, held at full draw.
   let aiming=false,aimSeconds=0;
   let pendingDodge:LabMotionSource|undefined;
+  // The action state machine, and a light hit's upper-body flinch layer.
+  const actions=new LabActionStates<LabMotionTiming|undefined>();
+  let flinch:{source:LabMotionSource;seconds:number}|null=null;
+  let upperBody:ReadonlySet<string>=new Set();
   // R3: the planned attack clip and its warp; the running motion's warp and
   // forward travel committed so far; the body's visual hip offset.
   let pendingStrike:{name:Motion;source:LabMotionSource;scale:number;cap:number}|undefined;
@@ -536,6 +548,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       });
       mixer=new studio.CanonicalLocomotionMixer(built.human.spike.graph,
         studio.loadStudioLocomotionLibrary(built.human.spike.graph));
+      upperBody=new Set(studio.canonicalBodyMask(built.human.spike.graph,"upper-body"));
       const character=built.human.spike.character.root;
       character.traverse(o=>{o.userData.skinnedLab=true;});
       // Human size: the body is not scaled to the proxy (phase A).
@@ -655,8 +668,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(motion!=="idle"&&source.clips.length){
       const end=warp[warp.length-1]!.ms;
       if(ownMs>end+RETURN_TO_IDLE_MS&&motion!=="defeat"&&motion!=="victory"){
-        // The clip is over: back to the weapon idle (blended).
-        startMotion("idle",undefined);
+        // The clip is over: what waited for it, or the weapon idle (blended).
+        const next=actions.finished(labNow());
+        if(next)startMotion(next.motion,next.payload);
+        else startMotion("idle",undefined);
       }else{
         const s=sampleWarp(warp,ownMs);
         const at=chainAt(source,s);
@@ -668,6 +683,20 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           target=clipPose(clip,at.seconds);
           shown={clip:ref.id,clipSeconds:at.seconds};
         }
+      }
+    }
+    // A light hit while standing or stepping: the upper body flinches over
+    // whatever the legs do (eased in fast, out slower).
+    if(flinch){
+      const clip=loadedClips.get(flinch.source.clips[0]!.id);
+      flinch.seconds+=deltaSeconds*(flinch.source.rate??1);
+      const length=Math.min(.75,clip?.durationSeconds??0);
+      if(!clip||flinch.seconds>=length)flinch=null;
+      else{
+        const t=flinch.seconds,w=Math.min(1,t/.06,(length-t)/.25);
+        const hit=new Map(clipPose(clip,t).map(j=>[j.jointId,j]));
+        const layered=target.map(j=>upperBody.has(j.jointId)?hit.get(j.jointId)??j:j);
+        target=blendPoses(target,layered,Math.max(0,w));
       }
     }
     // R3: the clip's hip path. Forward travel of an attack moves the actor
@@ -793,8 +822,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       return handWorld(domainWeapon==="bow"?"left":"right",target)??proxy.socketWorld(target);
     },
     onBody(listener){listeners.push(listener);if(bodyInfo)listener(bodyInfo);},
+    get actionState(){return actions.state;},
+    recovering(now){return actions.recovering(now);},
+    resetActions(){actions.reset();flinch=null;},
     restyle(next,seed){
       style=new LabMoveStyle(seed);
+      actions.reset();flinch=null;
       void build(next);
     },
     get feel(){
@@ -875,13 +908,27 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     play(name,timing){
       const same=name===motion;
       proxy.play(name);
-      if(same&&name==="idle")return;
+      if(same&&name==="idle"&&actions.state==="idle")return;
+      const now=labNow();
+      const decision=actions.request(name,timing,now,
+        {heavy:name==="hit_heavy",moving:gaitShown.speed>.15});
+      if(decision==="layer"){
+        const source=style.pick(family(),"hit");
+        ensure(source);
+        flinch={source,seconds:source.startSeconds??0};
+        return;
+      }
+      if(decision!=="start")return;
+      if(name!=="idle")flinch=null;
       startMotion(name,timing);
       if(name==="dodge"||name==="parry"||name==="intercept")
         defence={motion:name,motionAt:labNow(),firstFrameAt:null,evadedAt:null,pelvis:null};
     },
     update(delta,elapsedMs){
       proxy.update(delta,elapsedMs);
+      // A request that waited for a stagger's recovery starts now.
+      const released=actions.update(labNow());
+      if(released){flinch=null;startMotion(released.motion,released.payload);}
       // Presentation must never stop the fight: a failing frame keeps the
       // last pose and is reported once.
       try{frame(Math.max(0,Math.min(.05,delta)),elapsedMs);}

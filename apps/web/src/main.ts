@@ -625,8 +625,14 @@ function attemptOffense():void {
   }
   updateOffenseRhythm(now);
 }
+/** C6.6: a fighter still staggered by a hit may not act yet (its reaction
+ * plays out; LabActionStates). */
+let heroWasRecovering = false;
+function recovering(actor: AnimatedWarrior, now = labNow()): boolean {
+  return skinnedActors && !legacyMotion && (skinned(actor)?.recovering(now) ?? false);
+}
 function isPlayerDecision(): boolean {
-  return !runtimeFault && presentation === "choice" && !scheduledAction &&
+  return !runtimeFault && presentation === "choice" && !scheduledAction && !recovering(hero) &&
     session.state.phase === "decision" && session.state.activeActorId === "hero";
 }
 
@@ -1237,6 +1243,7 @@ function reset(): void {
     opponentSeed = opponentSeeds();
     opponent = rollOpponent(opponentSeed);
     skinned(enemy)?.restyle(opponent, opponentSeed);
+    skinned(hero)?.resetActions();
   }
   session.reset();
   bossPhases = opponentPhases();
@@ -1828,21 +1835,30 @@ function frame(now: number): void {
     battleOpenedAfterMs = now - charactersWaitSince;
     enterNextTurn(now);
   }
-  if (presentation === "enemy_pause" && now >= enemyPauseUntil && !scheduledAction) {
+  // C6.6: the opponent acts only once out of a hit's stagger.
+  if (presentation === "enemy_pause" && now >= enemyPauseUntil && !scheduledAction &&
+      !recovering(enemy, now)) {
     enterNextTurn(now);
   }
   // Not while the opponent's escape or closing run is under way: the
   // decision is already made (re-deciding every frame restarted the run and
   // the action never came: a stall after the phase II transition).
-  if (presentation === "boss_transition" && !scheduledAction && now - phaseAt >=
+  if (presentation === "boss_transition" && !scheduledAction && !recovering(enemy, now) && now - phaseAt >=
       (reduceMotion?600:1750)) {
     enterNextTurn(now);
   }
   movement.update(now);
+  // The player's controls follow the hero's stagger (enabled once over).
+  const heroRecovering = recovering(hero, now);
+  if (heroRecovering !== heroWasRecovering) { heroWasRecovering = heroRecovering; updateHud(); }
   if (scheduledAction && now >= scheduledAction.at) {
     const action = scheduledAction;
+    // (A move scheduled before a hit waits out the stagger.)
+    if (recovering(hero, now) || recovering(enemy, now)) scheduledAction.at = now + 50;
+    else {
     scheduledAction = null;
     action.run(now);
+    }
   }
   // R2: between actions the fighters keep their spacing and circle.
   if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
@@ -1943,7 +1959,8 @@ function frame(now: number): void {
     // Review metrics for the skinned Lab actors (C6.6 L1): what each shows.
     const view=(w:AnimatedWarrior)=>{
       const s=w as SkinnedWarrior;
-      return {ready:s.skinnedReady,...s.presentation,load:s.loadTimings,clipFault:s.clipFault};
+      return {ready:s.skinnedReady,...s.presentation,load:s.loadTimings,clipFault:s.clipFault,
+        action:s.actionState,recovering:s.recovering(labNow())};
     };
     const volumes=(v:CombatHitVolumes)=>v.describe().map(d=>({...d,
       center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));

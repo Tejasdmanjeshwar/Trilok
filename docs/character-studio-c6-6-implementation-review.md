@@ -308,3 +308,12 @@ Changes:
 - **Animations:** the fight waits only for the clips this fighter's own moves use; the rest of its pool (longer lunges, idle breaks) follows in the background. Failed downloads are retried twice and then forgotten so a later request tries again; a required clip that still fails is reported as a fault (the fight opens) instead of a silent 90 s wait.
 - **The status line** says what is on screen: the placeholder only while a body isn't built, "Loading character animations…" otherwise.
 - **Measurements:** the Lab reports each fighter's load stages (`load`: code, source, body-atlas, body-morph, body, clips, ms) and how long the battle took to open (`openedAfterMs`). The Chromium review records the bytes downloaded and fails if the atlas chunks are fetched.
+
+## Action states and hit recovery (owner report: a hit fighter attacked at once)
+
+`actors/LabActionStates.ts` is each fighter's action state machine (idle, attack, defence, hit, defeat); every motion request goes through it.
+- **A hit staggers.** Recovery is 520 ms for a light hit and 900 ms for a heavy one. The combat does not let a staggered fighter act (`recovering`): the opponent's next decision, a boss transition, a scheduled escape or closing run, and the player's controls all wait it out, so the reaction plays instead of being cut by the next attack.
+- **Combat-timed motions** (attacks, defences) are never delayed by the presenter: their strike must stay on the combat's own clock. The combat itself doesn't start them during a stagger. Only the return to idle waits for a hit's recovery point.
+- **Layering:** a light hit while the fighter is stepping (circling) is a flinch on the upper body only (`canonicalBodyMask(…, "upper-body")`, 300 ms stagger); the legs keep stepping. Standing, it is a full hit reaction.
+- **Defeat** is final until the next encounter resets the machine.
+- `tests/lab-action-states.test.ts` covers the rules; the Lab's metrics show each fighter's state and whether it is recovering.
