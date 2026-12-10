@@ -1,0 +1,49 @@
+import {describe,expect,it} from "vitest";
+import * as THREE from "three";
+import {CombatSpacing,LAB_ARENA,escapeDirection,spacingBand} from "../apps/web/src/movement/CombatSpacing";
+
+/** C6.6 rework R2: spacing bands and the dance between actions. */
+describe("C6.6 R2 spacing",()=>{
+  it("sets the band by what both hold: melee close, mixed middle, archers far",()=>{
+    const mm=spacingBand("melee","melee"),mr=spacingBand("melee","ranged"),rr=spacingBand("ranged","ranged");
+    expect(mm.ideal).toBeLessThan(mr.ideal);expect(mr.ideal).toBeLessThan(rr.ideal);
+    expect(spacingBand("ranged","melee")).toEqual(mr);
+    // Melee fighters wait just outside a step-in strike (combat reach 1.9 m).
+    expect(mm.min).toBeGreaterThan(1.9);
+    // Two archers fit the arena.
+    expect(rr.max).toBeLessThan(LAB_ARENA.radius*2);
+  });
+  it("brings the pair to its band, circles, and stays in the arena",()=>{
+    for(const [cls,start] of [[["melee","melee"],9],[["ranged","ranged"],4],[["melee","ranged"],2]] as const){
+      const spacing=new CombatSpacing(42);
+      let a=new THREE.Vector3(-start/2,.15,0),b=new THREE.Vector3(start/2,.12,0);
+      const band=spacingBand(cls[0],cls[1]);
+      const angles:number[]=[];
+      for(let i=0;i<60*20;i++){
+        ({a,b}=spacing.step(1/60,a,b,band));
+        angles.push(Math.atan2(b.z-a.z,b.x-a.x));
+        for(const p of [a,b])expect(Math.hypot(p.x,p.z)).toBeLessThan(LAB_ARENA.radius+.51);
+      }
+      const d=Math.hypot(b.x-a.x,b.z-a.z);
+      expect(d,cls.join("-")).toBeGreaterThan(band.min);expect(d).toBeLessThan(band.max);
+      // The line between them turned: they circled.
+      expect(Math.max(...angles)-Math.min(...angles),cls.join("-")).toBeGreaterThan(.3);
+      expect(a.y).toBe(.15);expect(b.y).toBe(.12);
+    }
+  });
+  it("moves at a walk, never faster",()=>{
+    const spacing=new CombatSpacing(7);
+    let a=new THREE.Vector3(-8,0,0),b=new THREE.Vector3(8,0,0);
+    for(let i=0;i<600;i++){
+      const n=spacing.step(1/60,a,b,spacingBand("melee","melee"));
+      expect(n.a.distanceTo(a)*60).toBeLessThan(2.3);
+      ({a,b}=n);
+    }
+  });
+  it("escapes backwards, or sideways toward the centre when the edge is behind",()=>{
+    expect(escapeDirection(new THREE.Vector3(0,0,0),new THREE.Vector3(2,0,0),2.4)).toBe("back");
+    const edge=new THREE.Vector3(-8.5,0,0);
+    const way=escapeDirection(edge,new THREE.Vector3(-6.5,0,0),2.4);
+    expect(way).not.toBe("back");
+  });
+});

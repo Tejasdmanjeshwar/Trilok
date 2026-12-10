@@ -87,13 +87,14 @@ export class CombatMovementController {
     distance = 2,
     /** Sideways (to the actor's right) or straight back from the attacker
      * (the skinned Lab's back-hop dodge). */
-    direction: "side" | "back" = "side",
+    direction: "side" | "left" | "back" = "side",
   ): void {
     this.update(now);
     const toward = attacker.position.clone().sub(actor.position);
     toward.y = 0;
     toward.normalize();
     const away = direction === "back" ? toward.clone().negate() :
+      direction === "left" ? new THREE.Vector3(toward.z, 0, -toward.x) :
       new THREE.Vector3(-toward.z, 0, toward.x);
     const destination = actor.position.clone().addScaledVector(away, distance);
     this.begin(actor, destination, now, durationMs, "dodge");

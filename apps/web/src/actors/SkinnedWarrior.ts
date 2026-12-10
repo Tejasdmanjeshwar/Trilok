@@ -5,6 +5,8 @@ import type {
 import type {WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
 import type {WarriorRole} from "./warrior";
+import {labMotionPool} from "./SkinnedWarriorMotions";
+const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:"side"|"back"|"short")=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
 import {chainAt,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
   LabMoveStyle,labBowWarp,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
@@ -153,7 +155,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   restyle(look:LabFighterLook,seed:number):void;
   /** Chooses the next dodge clip and says which way it travels, so the
    * root moves the way the body does. */
-  pickDodge():DodgeTravel;
+  pickDodge(prefer?:DodgeTravel):DodgeTravel;
   /** The player is aiming a bow shot: the archer takes an arrow from the
    * quiver, nocks and draws to the anchor, and holds the full draw (as the
    * Studio's Bow · arrow from quiver); off, it lowers back to the idle. */
@@ -709,8 +711,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // The draw is kept until the next frame: firing turns the aim off
       // just before the shot starts, and the shot goes from the full draw.
     },
-    pickDodge(){
-      pendingDodge=style.pick(family(),"dodge");
+    pickDodge(prefer){
+      // An escape asks for a way (back or sideways): the fighter's own clip
+      // for it when its pool has one.
+      const pool=prefer?LAB_DODGE_BY_TRAVEL(family(),prefer):[];
+      pendingDodge=pool.length?pool[Math.floor(breakRandom()*pool.length)]!:style.pick(family(),"dodge");
       return pendingDodge.travel??"side";
     },
     meleeStopMeters(reach){

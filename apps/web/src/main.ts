@@ -15,6 +15,7 @@ import { LAB_PLAYER_LOOK, labEnemyEquipment, rollLabOpponent, type LabFighterLoo
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow } from "./core/LabClock";
+import { CombatSpacing, ESCAPE_INSIDE_METERS, escapeDirection, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
@@ -287,6 +288,8 @@ const movement = new CombatMovementController();
 // `?lab-legacy-motion`: the pre-R1 motion, to measure before against after.
 const legacyMotion = labQuery.has("lab-legacy-motion");
 movement.physicalTravel = skinnedActors && !legacyMotion;
+// R2: the camera follows the combat line as the fighters circle.
+if (skinnedActors) director.setCombatAxisReference(ENEMY_HOME.clone().sub(HERO_HOME));
 movement.register(hero.root);
 movement.register(enemy.root);
 hero.equip("bow");
@@ -352,6 +355,32 @@ const enemyHitVolumes = new CombatHitVolumes(enemy.root, session.state.actors.en
  * ratio. The opponent's ratio is the smaller (its proxy was the taller), so
  * the marks sized for it fit both. */
 let heroFraming=1,enemyFraming=1;
+/** C6.6 R2: spacing and the dance between actions (skinned Lab), and an
+ * action deferred until an escape has made room. */
+const spacing=new CombatSpacing(opponentSeed^0x9e3779b9);
+let scheduledAction:{at:number;run:(now:number)=>void}|null=null;
+const spacingClass=(id:"hero"|"enemy"):SpacingClass=>{
+  const equipped=session.state.actors[id]?.equippedId??"";
+  return equipped==="bow"||equipped==="rakshasa_bow"?"ranged":"melee";
+};
+/** An archer acting while a melee fighter is close escapes first. */
+function needsEscape(actorId:"hero"|"enemy",ranged:boolean):boolean{
+  if(!skinnedActors||!ranged)return false;
+  const other=actorId==="hero"?"enemy":"hero";
+  if(spacingClass(other)!=="melee")return false;
+  const [a,b]=actorId==="hero"?[hero,enemy]:[enemy,hero];
+  return movement.separation(a.root,b.root)<ESCAPE_INSIDE_METERS;
+}
+/** The escape: a backstep, or a sidestep toward the centre at the arena's
+ * edge. Returns how long it takes (ms). */
+function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
+  const way=escapeDirection(actor.root.position,threat.root.position,2.4);
+  skinned(actor)?.pickDodge(way==="back"?"back":"side");
+  actor.play("dodge");
+  movement.dodge(actor.root,threat.root,now,way==="back"?700:560,way==="back"?2.6:2.2,way);
+  sound.play("ui");
+  return way==="back"?760:620;
+}
 /** R0 feel measurements (skinned Lab): defence response timelines and the
  * weapon-to-body gap at each melee impact. */
 const feelDefences:DefenceTimeline[]=[];
@@ -523,7 +552,7 @@ function attemptOffense():void {
   updateOffenseRhythm(now);
 }
 function isPlayerDecision(): boolean {
-  return !runtimeFault && presentation === "choice" &&
+  return !runtimeFault && presentation === "choice" && !scheduledAction &&
     session.state.phase === "decision" && session.state.activeActorId === "hero";
 }
 
@@ -694,9 +723,18 @@ function releaseScheduledInterception(now:number):void {
   sound.play("release");
 }
 
-function startPlayerAttack(now = labNow()): void {
-  if (!isPlayerDecision()) return;
+function startPlayerAttack(now = labNow(), escaped = false): void {
+  if (!escaped && !isPlayerDecision()) return;
   const moveId = commandDeck.selectedMoveId;
+  if (!escaped && needsEscape("hero", session.catalog.attacks[moveId]?.delivery === "ranged_projectile")) {
+    // Too close to shoot: make room first, then loose (the aim is taken
+    // after the escape).
+    const at = now + escape(hero, enemy, now);
+    scheduledAction = {at, run: t => startPlayerAttack(t, true)};
+    lastMessage = "Making room to shoot.";
+    updateHud();
+    return;
+  }
   runtimeGuard.record(now,"player-input","attack "+moveId);
   const move = session.catalog.attacks[moveId];
   if (!move) return;
@@ -856,10 +894,11 @@ function beginEnemyDecision(now: number): void {
     const newClass = intent.equipmentId === "rakshasa_bow" ? "bow" : "sword";
     enemy.equip(newClass);
     enemy.play("idle");
+    if (needsEscape("enemy", newClass === "bow")) enemyPauseUntil = now + escape(enemy, hero, now);
     showEnemyIntent("SWITCHING TO " + newClass.toUpperCase());
     lastMessage = "The guardian changes to " + newClass.toUpperCase() +
       ". One free switch per turn.";
-    enemyPauseUntil = now + 640;
+    enemyPauseUntil = Math.max(enemyPauseUntil, now + 640);
     setPhase("enemy_pause", "defense", now);
     return;
   }
@@ -872,7 +911,14 @@ function beginEnemyDecision(now: number): void {
     setPhase("enemy_pause", "decision", now);
     return;
   }
-  beginEnemyAttack(intent.moveId, now);
+  const moveId = intent.moveId;
+  if (needsEscape("enemy", session.catalog.attacks[moveId]?.delivery === "ranged_projectile")) {
+    // The archer makes room before it shoots.
+    showEnemyIntent("MAKING ROOM");
+    scheduledAction = {at: now + escape(enemy, hero, now), run: t => beginEnemyAttack(moveId, t)};
+    return;
+  }
+  beginEnemyAttack(moveId, now);
 }
 
 function showEnding(now: number): void {
@@ -997,6 +1043,8 @@ function changeWeapon(id: string): void {
     return;
   }
   hero.equip(id);
+  // Drawing a bow with a melee fighter close: step out of reach first.
+  if (needsEscape("hero", id === "bow")) escape(hero, enemy, labNow());
   lastMessage = "Equipped " + session.catalog.equipment[id]!.label +
     ". Free switch used for this turn.";
   sound.play("ui");
@@ -1012,6 +1060,7 @@ function playerEndTurn(): void {
 }
 
 function reset(): void {
+  scheduledAction = null;
   runtimeFault=false;
   runtimeFaultPanel.hidden=true;
   runtimeGuard.reset();
@@ -1612,7 +1661,7 @@ function frame(now: number): void {
     loading.classList.add("hidden");
     enterNextTurn(now);
   }
-  if (presentation === "enemy_pause" && now >= enemyPauseUntil) {
+  if (presentation === "enemy_pause" && now >= enemyPauseUntil && !scheduledAction) {
     enterNextTurn(now);
   }
   if (presentation === "boss_transition" && now - phaseAt >=
@@ -1620,6 +1669,22 @@ function frame(now: number): void {
     enterNextTurn(now);
   }
   movement.update(now);
+  if (scheduledAction && now >= scheduledAction.at) {
+    const action = scheduledAction;
+    scheduledAction = null;
+    action.run(now);
+  }
+  // R2: between actions the fighters keep their spacing and circle.
+  if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
+      (presentation === "choice" || presentation === "enemy_pause") &&
+      session.state.phase === "decision") {
+    const band = spacingBand(spacingClass("hero"), spacingClass("enemy"));
+    const next = spacing.step(delta, hero.root.position, enemy.root.position, band, aimMarker.hidden ? 1 : .3);
+    movement.rehome(hero.root, next.a);
+    movement.rehome(enemy.root, next.b);
+    hero.face(enemy.root.position);
+    enemy.face(hero.root.position);
+  }
   if (presentation === "windup") {
     const buffered=defenseBuffer.take(session.state.pending,now);
     if (buffered) attemptDefense(buffered.kind,now,true);
@@ -1715,7 +1780,9 @@ function frame(now: number): void {
       separation:movement.separation(hero.root,enemy.root),
       camera:{position:camera.position.toArray(),fov:camera.fov},
       volumes:{hero:volumes(heroHitVolumes),enemy:volumes(enemyHitVolumes)},
-      feel:feelCached(now)});
+      feel:feelCached(now),
+      spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
+        enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
   }
   if(c63GameplayReview)renderer.domElement.dataset.c63Gameplay=JSON.stringify({
     hero:hero.locomotionSource,enemy:enemy.locomotionSource,

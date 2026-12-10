@@ -31,6 +31,13 @@ export class CombatCameraDirector {
    * human size; the framing follows them). Undefined keeps the current. */
   private heroScale = 1;
   private enemyScale = 1;
+  /** C6.6 R2: the fighters move around the arena; every shot's offsets
+   * were authored for the start layout's hero-to-enemy line, and turn with
+   * the line (behind the player, looking at the opponent). Null: fixed. */
+  private axisReference: number | null = null;
+  setCombatAxisReference(direction: THREE.Vector3 | null): void {
+    this.axisReference = direction ? Math.atan2(direction.x, direction.z) : null;
+  }
   setFraming(hero: number | undefined, enemy: number | undefined): void {
     for (const v of [hero, enemy]) if (v !== undefined && !(v > .2 && v < 3))
       throw new Error("Invalid camera framing scale");
@@ -147,6 +154,12 @@ export class CombatCameraDirector {
         fov = 46;
         speed = 2.7;
         break;
+    }
+    if (this.axisReference !== null) {
+      const now = Math.atan2(enemy.x - hero.x, enemy.z - hero.z);
+      const yaw = now - this.axisReference;
+      offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      lift.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     }
     const p = this.desiredPosition.copy(anchor).addScaledVector(offset, anchorScale);
     const t = this.desiredFocus.copy(focus).addScaledVector(lift, focusScale);

@@ -248,3 +248,11 @@ Measured causes of the foot slide: the locomotion clips are in place and their c
 - **Travel with physical acceleration** (`travel`, a trapezoid velocity profile: 25 % speeding up, 25 % slowing down, peak 1.33× the average) for the skinned Lab's approaches and retreats.
 - **Foot lock** (`LabFootLock.ts`): while the locomotion carries the body, a foot that comes down is anchored and a two-bone leg solve holds it until the clip lifts it (or it would stretch over 14 cm), eased in and out over 80 ms.
 - `?lab-legacy-motion` keeps the pre-R1 motion so one review run measures before and after (the R0 test runs both).
+
+### R2 — spacing and the dance between actions
+
+`movement/CombatSpacing.ts`, skinned Lab only:
+- **Range bands** by what both hold: two melee fighters 2.2–3.4 m (ideal 2.7, just outside a step-in strike); melee against a bow 5.5–8.5 m (7); two archers 11–15 m (13). The AI reads the distance, so it chooses melee when close and the bow when far, with no rule change.
+- **Circling between actions** (the player's decision and the opponent's pause): both move about their midpoint at a slow walk (0.85 m/s), switching direction or pausing every 2.5–5.5 s, closing or opening toward the band at up to 1.4 m/s, drifting back to the centre when either nears the arena's edge (9.5 m). They keep facing each other; circling slows to 30 % while the player aims. The locomotion (R1) shows the strafes and backpedals at the travel's speed.
+- **Escapes:** an archer about to shoot, or switching to the bow, while a melee fighter is inside 4 m first makes room: a back hop (2.6 m), or a sidestep toward the centre when the edge is behind it, then acts (the player's shot is aimed after the escape; the opponent's intent reads "Making room").
+- **Camera:** every shot's offsets turn with the hero-to-enemy line, so the camera stays behind the player looking at the opponent as they circle.

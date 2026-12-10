@@ -1,0 +1,109 @@
+import * as THREE from "three";
+
+/**
+ * C6.6 rework R2: spacing and the dance between actions.
+ *
+ * Fighters keep a distance set by what both hold (the usual range bands of
+ * one-on-one combat): two melee fighters close, just outside a step-in
+ * strike; melee against a bow at a middle distance the archer can shoot
+ * from and the melee fighter must cross; two archers far apart. While a
+ * decision is being made they don't stand still: they circle about their
+ * midpoint at a walk, now one way, now the other, now pausing, and drift
+ * back to their band (closing or opening the gap) inside the arena. When an
+ * archer is caught inside a melee fighter's reach it escapes first (a
+ * backstep, or a sidestep toward the arena's centre when its back is to the
+ * edge) before shooting or switching weapons.
+ *
+ * Presentation: the combat rules are unchanged; the distance is what the
+ * AI reads (it chooses melee when close, bow when far).
+ */
+export type SpacingClass="melee"|"ranged";
+export interface SpacingBand {readonly ideal:number;readonly min:number;readonly max:number}
+export function spacingBand(a:SpacingClass,b:SpacingClass):SpacingBand{
+  if(a==="melee"&&b==="melee")return {ideal:2.7,min:2.2,max:3.4};
+  if(a==="ranged"&&b==="ranged")return {ideal:13,min:11,max:15};
+  return {ideal:7,min:5.5,max:8.5};
+}
+/** Inside this an archer facing a melee fighter escapes before acting. */
+export const ESCAPE_INSIDE_METERS=4;
+export interface ArenaBounds {readonly center:THREE.Vector3;readonly radius:number}
+export const LAB_ARENA:ArenaBounds={center:new THREE.Vector3(0,0,0),radius:9.5};
+
+const CIRCLE_SPEED=.85;        // m/s tangential, a slow walk
+const CLOSE_SPEED=1.4;         // m/s toward or away from the band
+const CENTERING_SPEED=.7;
+const TURN_SECONDS=[2.5,5.5] as const;
+
+export class CombatSpacing {
+  private direction=1;
+  private untilTurn=3;
+  private readonly random:()=>number;
+  /** Last frame (review metrics). */
+  state={circling:0,distance:0,ideal:0};
+  constructor(seed:number,private readonly arena:ArenaBounds=LAB_ARENA){
+    let a=seed>>>0;
+    this.random=()=>{a=(a+0x6d2b79f5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);
+      t^=t+Math.imul(t^(t>>>7),t|61);return ((t^(t>>>14))>>>0)/4294967296;};
+  }
+  /** New positions for a decision-time frame (both actors free to move).
+   * `calm`: 0..1, how much circling to allow (the player aiming slows it). */
+  step(dt:number,a:THREE.Vector3,b:THREE.Vector3,band:SpacingBand,calm=1):{a:THREE.Vector3;b:THREE.Vector3}{
+    const na=a.clone(),nb=b.clone();
+    if(!(dt>0))return {a:na,b:nb};
+    this.untilTurn-=dt;
+    if(this.untilTurn<=0){
+      // Circle the other way, or pause (a third of the time).
+      const r=this.random();
+      this.direction=r<.33?0:this.direction===0?(r<.66?1:-1):-this.direction;
+      this.untilTurn=TURN_SECONDS[0]+(TURN_SECONDS[1]-TURN_SECONDS[0])*this.random();
+    }
+    const mid=a.clone().add(b).multiplyScalar(.5);
+    const axis=b.clone().sub(a);axis.y=0;
+    const distance=axis.length();
+    if(distance<1e-3)return {a:na,b:nb};
+    axis.divideScalar(distance);
+    // Circling: both move tangentially about the midpoint.
+    const tangent=new THREE.Vector3(-axis.z,0,axis.x);
+    const circling=CIRCLE_SPEED*this.direction*Math.max(0,Math.min(1,calm));
+    na.addScaledVector(tangent,-circling*dt);
+    nb.addScaledVector(tangent,circling*dt);
+    // Back toward the band (each takes half).
+    const error=distance-band.ideal;
+    if(Math.abs(error)>.12){
+      const speed=Math.min(CLOSE_SPEED,Math.abs(error)*1.2)*Math.sign(error);
+      na.addScaledVector(axis,speed*dt/2);
+      nb.addScaledVector(axis,-speed*dt/2);
+    }
+    // Inside the arena: the pair drifts back toward the centre when either
+    // would leave it.
+    const limit=this.arena.radius;
+    const outA=na.distanceTo(this.arena.center)-limit,outB=nb.distanceTo(this.arena.center)-limit;
+    if(outA>0||outB>0||mid.distanceTo(this.arena.center)>limit-distance/2){
+      const toCenter=this.arena.center.clone().sub(mid);toCenter.y=0;
+      if(toCenter.lengthSq()>1e-6){
+        toCenter.normalize().multiplyScalar(CENTERING_SPEED*dt);
+        na.add(toCenter);nb.add(toCenter);
+      }
+    }
+    for(const p of [na,nb]){
+      const offset=p.clone().sub(this.arena.center);offset.y=0;
+      if(offset.length()>limit+.5)p.copy(this.arena.center).add(offset.setLength(limit+.5)).setY(p.y);
+    }
+    na.y=a.y;nb.y=b.y;
+    this.state={circling,distance,ideal:band.ideal};
+    return {a:na,b:nb};
+  }
+}
+/** Where an archer caught close escapes: straight back from the threat, or
+ * sideways toward the arena's centre when the edge is behind it. */
+export function escapeDirection(actor:THREE.Vector3,threat:THREE.Vector3,distance:number,
+  arena:ArenaBounds=LAB_ARENA):"back"|"left"|"side"{
+  const away=actor.clone().sub(threat);away.y=0;away.normalize();
+  const landing=actor.clone().addScaledVector(away,distance);
+  if(landing.distanceTo(arena.center)<=arena.radius)return "back";
+  // "side" is the actor's right (facing the threat); pick the side nearer the centre.
+  const toward=away.clone().negate();
+  const right=new THREE.Vector3(-toward.z,0,toward.x);
+  const center=arena.center.clone().sub(actor);center.y=0;
+  return right.dot(center)>=0?"side":"left";
+}
