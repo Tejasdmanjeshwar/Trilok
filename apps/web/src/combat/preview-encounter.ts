@@ -148,11 +148,15 @@ function combatant(id: string, equippedId: string, hp: number, energy: number,
 }
 /** `enemyLoadout` (C6.6 Lab random opponents): the equipment the opponent
  * carries, first equipped; default both the sword and the bow. */
-export function createPreviewEncounter(enemyLoadout?: readonly string[]): EncounterState {
+export function createPreviewEncounter(enemyLoadout?: readonly string[],
+  /** C6.6 Lab: the opponent's HP, Energy and armour (a regular fighter or a
+   * boss); default the guardian's 88 HP, 6 Energy and helmet. */
+  enemyStats?: {readonly hp: number; readonly energy: number; readonly armor: readonly string[]}): EncounterState {
   if (enemyLoadout && !enemyLoadout.length) throw new Error("An opponent needs a weapon.");
   return createEncounter([
     combatant("hero", "bow", 100, 4),
-    combatant("enemy", enemyLoadout?.[0] ?? "rakshasa_sword", 88, 6, ["iron_helmet"], enemyLoadout),
+    combatant("enemy", enemyLoadout?.[0] ?? "rakshasa_sword", enemyStats?.hp ?? 88,
+      enemyStats?.energy ?? 6, enemyStats?.armor ?? ["iron_helmet"], enemyLoadout),
   ], PREVIEW_CATALOG, "hero", STANDARD_ENCOUNTER_RULES);
 }
 /** Retained for existing B0 tests; not used as a hardcoded AI policy. */

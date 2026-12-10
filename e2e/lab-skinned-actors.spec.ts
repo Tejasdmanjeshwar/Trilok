@@ -64,7 +64,8 @@ function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
 }
 async function open(page:Page,seed:number,extra=""):Promise<Lab>{
   // The skinned characters are the Lab's default (no flag).
-  await page.goto("/?opponent="+seed+extra);
+  // Regular opponents unless a test asks for a boss (bosses are rare).
+  await page.goto("/?opponent="+seed+(extra.includes("boss=")?"":"&boss=0")+extra);
   // The battle screen opens only once both bodies are built and their clips
   // loaded: never the placeholder bodies (C6.6).
   await expect(page.locator("#loading")).toBeVisible();
@@ -287,5 +288,21 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
     morphology:"seed-9",clip:"lab-feel-"+variant,issues:errors,samples:[{snapshot:feel}]},null,2));
   expect(Object.keys(feel.slide.hero??{}).length,"foot slide measured").toBeGreaterThan(0);
   expect(feel.contacts.length,"contact gaps measured").toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+/** Owner direction: bosses are rare, stronger, and nimble to huge. A forced
+ * boss: its phase banner, its stats, and a body taller than a regular's. */
+test("C6.6: a boss opponent",async({page})=>{
+  test.setTimeout(300_000);
+  mkdirSync(output,{recursive:true});
+  const errors:string[]=[];
+  page.on("pageerror",error=>errors.push(error.message));
+  const opened=await open(page,3,"&boss=1");
+  expect(opened.opponent.label.startsWith("BOSS")).toBe(true);
+  await expect(page.locator("#boss-phase-name")).toBeVisible();
+  await expect(page.locator("#enemy-hp")).toContainText("170");
+  expect(opened.enemy.heightMeters).toBeGreaterThan(1.6);
+  await shot(page,"boss",[]);
   expect(errors).toEqual([]);
 });

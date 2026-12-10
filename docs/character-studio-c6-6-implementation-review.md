@@ -285,3 +285,11 @@ The Chromium review of R3/R4 (fixed step, legacy against current motion) showed:
 - **Dodges skated:** the side dodges are in-place sways and rolls, but the root was carried 2 m. A dodge clip with its own travel (the back hop, 2.3 m; the duck back, 0.5 m) now moves the body by it; an in-place one gets a 0.7 m step the gait shows.
 - **A side escape** (the arena's edge behind the archer) is a quick strafe the gait shows, not a dodge clip carried sideways.
 - **Aiming while circling slid the feet** (the draw is a standing clip): the archer holds its ground while drawing, and the opponent alone circles it and keeps the band.
+
+### Bosses are rare (owner direction, 2026-12-10)
+
+"Not all opponents need to have phases and be a boss. Boss encounters should be rare, difficulty and stats should be high. A boss can be from nimble to a tanky huge build."
+- About 12 % of opponents are bosses (`LAB_BOSS_CHANCE`, drawn from its own random stream, so a regular opponent's body is unchanged seed for seed). `?boss=1` makes every opponent a boss, `?boss=0` none (the reviews use regulars).
+- **A boss** keeps the three-phase fight (Sentinel, Veil of Deceit, Unbound Fury, with its transitions and stronger AI per phase) and has 170 HP, 7 Energy and a helmet. Its body is any build, taller and more muscled than its build's regulars: a nimble boss is lean and quick, a tank boss a giant (about 2.2 m).
+- **A regular opponent** never transforms: it fights with the first stage's moves throughout, has 60 (nimble), 70 (balanced) or 80 (tank) HP and 5 Energy, and only tanks wear the helmet. The phase banner is hidden.
+- Not changed yet: move damage is the same for bosses and regulars (a per-fighter damage scale is a Phase B rule change).

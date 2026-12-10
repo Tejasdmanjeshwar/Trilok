@@ -32,6 +32,18 @@ export interface LabFighterLook {
   readonly loadout:LabLoadout;
   /** For the HUD and review metrics. */
   readonly label:string;
+  /** A boss: rare, bigger and stronger, and fights in phases. */
+  readonly boss?:boolean;
+}
+/** How often an opponent is a boss (owner: bosses are rare). */
+export const LAB_BOSS_CHANCE=.12;
+/** Combat stats of an opponent (the player has 100 HP and 4 Energy). A
+ * regular fighter is a short fight; a boss is a long, hard one. */
+export interface LabOpponentStats {readonly hp:number;readonly energy:number;readonly armor:readonly string[]}
+export function labOpponentStats(look:LabFighterLook):LabOpponentStats{
+  if(look.boss)return {hp:170,energy:7,armor:["iron_helmet"]};
+  return {hp:look.build==="tank"?80:look.build==="balanced"?70:60,energy:5,
+    armor:look.build==="tank"?["iron_helmet"]:[]};
 }
 
 /** MakeHuman age macro: 0.1875 is 11 years, 0.5 is 25 years, 1 is 90 years
@@ -61,19 +73,27 @@ const BOW_BUILDS:ReadonlySet<LabBuild>=new Set(["balanced","nimble"]);
 const range=(r:()=>number,lo:number,hi:number)=>lo+(hi-lo)*r();
 const round=(v:number)=>Math.round(v*1000)/1000;
 
-export function rollLabOpponent(seed:number):LabFighterLook{
+export function rollLabOpponent(seed:number,force?:{boss?:boolean}):LabFighterLook{
   const r=labRandom(seed);
   const roll=r();
   const build:LabBuild=roll<.34?"tank":roll<.7?"balanced":"nimble";
+  // Its own stream: a regular opponent's body is the same seed for seed.
+  const boss=force?.boss??labRandom((seed^0x0b055eed)>>>0)()<LAB_BOSS_CHANCE;
   // Mostly clearly female or male, sometimes in between.
   const sexRoll=r();
   const sex=sexRoll<.45?range(r,0,.15):sexRoll<.9?range(r,.85,1):range(r,.25,.75);
-  const shape={
+  const shape=(boss?{
+    // A boss, nimble to huge: taller and more muscled than its build's
+    // regulars; a tank boss is a giant (to about 2.2 m).
+    tank:{weight:[.8,1],muscle:[.8,1],height:[.85,.97]},
+    balanced:{weight:[.45,.7],muscle:[.75,1],height:[.7,.88]},
+    nimble:{weight:[.15,.4],muscle:[.7,.95],height:[.55,.78]},
+  }:{
     // Height capped short of the slider's giants (its top is about 2.4 m).
     tank:{weight:[.68,1],muscle:[.6,1],height:[.45,.8]},
     balanced:{weight:[.4,.65],muscle:[.5,.82],height:[.35,.72]},
     nimble:{weight:[.12,.4],muscle:[.45,.75],height:[.25,.62]},
-  }[build];
+  })[build];
   // Ancestry: three weights summing to exactly 1.
   const a=r(),b=r(),cc=r(),sum=a+b+cc;
   const african=round(a/sum),asian=round(b/sum),caucasian=round(1-african-asian);
@@ -105,7 +125,7 @@ export function rollLabOpponent(seed:number):LabFighterLook{
   const weapons=[loadout.melee&&(loadout.melee.prop+(loadout.melee.shield?" + shield":"")),
     loadout.bow?"bow":undefined].filter(Boolean).join(", ");
   return Object.freeze({seed,build,body:Object.freeze(body),tone,loadout:Object.freeze(loadout),
-    label:`${build}, ${years} years, ${weapons}`});
+    label:`${boss?"BOSS · ":""}${build}, ${years} years, ${weapons}`,boss});
 }
 
 /** The player: athletic and balanced, with the longbow and the sword. */

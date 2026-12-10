@@ -12,7 +12,7 @@ import { createArena, type ArenaInstance, type ArenaQuality } from "./world/aren
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
 import type { StrikeWarpPlan } from "./actors/LabRootMotion";
 import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "./actors/SkinnedWarrior";
-import { LAB_PLAYER_LOOK, labEnemyEquipment, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
+import { LAB_PLAYER_LOOK, labEnemyEquipment, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow } from "./core/LabClock";
@@ -33,7 +33,7 @@ import { meleeHitStopMs, type MeleeStyle } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
-import { BossPhaseDirector, type BossPhase } from "./combat/BossPhaseDirector";
+import { BossPhaseDirector, RAKSHASA_PHASES, type BossPhase } from "./combat/BossPhaseDirector";
 import { CombatCommandDeck } from "./ui/CombatCommandDeck";
 import {
   CombatHitVolumes, type AimSnapshot, type SpatialImpact,
@@ -254,8 +254,12 @@ const opponentSeeds=(():()=>number=>{
     (crypto.getRandomValues(new Uint32Array(1))[0]!>>>1)+1;
   return ()=>next++;
 })();
+// Bosses are rare (LAB_BOSS_CHANCE); `?boss=1` makes every opponent one,
+// `?boss=0` none (reviews).
+const forcedBoss=labQuery.get("boss")==="1"?{boss:true}:labQuery.get("boss")==="0"?{boss:false}:undefined;
+const rollOpponent=(seed:number)=>rollLabOpponent(seed,forcedBoss);
 let opponentSeed=opponentSeeds();
-let opponent:LabFighterLook=rollLabOpponent(opponentSeed);
+let opponent:LabFighterLook=rollOpponent(opponentSeed);
 const createActor=(role:"archer"|"rakshasa"):AnimatedWarrior=>
   skinnedActors?createSkinnedWarrior(role,role==="archer"?
     {look:LAB_PLAYER_LOOK,seed:7,legacyMotion:labQuery.has("lab-legacy-motion")}:
@@ -328,8 +332,14 @@ type Presentation =
   | "enemy_pause" | "boss_transition" | "counter" | "projectile" | "victory" | "defeat";
 
 const session = new EncounterSession(PREVIEW_CATALOG,()=>
-  createPreviewEncounter(skinnedActors?labEnemyEquipment(opponent.loadout):undefined));
-const bossPhases=new BossPhaseDirector();
+  skinnedActors?createPreviewEncounter(labEnemyEquipment(opponent.loadout),labOpponentStats(opponent))
+    :createPreviewEncounter());
+/** Only a boss fights in phases; a regular opponent keeps the first
+ * stage's moves and never transforms. */
+const bossFight=():boolean=>!!opponent.boss;
+const opponentPhases=():BossPhaseDirector=>!skinnedActors||opponent.boss
+  ?new BossPhaseDirector():new BossPhaseDirector("enemy",[RAKSHASA_PHASES[0]!]);
+let bossPhases=opponentPhases();
 const runtimeGuard = new CombatRuntimeGuard();
 const defenseBuffer = new BufferedDefense(110);
 let runtimeFault = false;
@@ -680,6 +690,7 @@ function updateHud(): void {
   enemyWeaponLabel.textContent = session.catalog.equipment[opponent.equippedId]?.label ?? opponent.equippedId;
   const bossPhase=bossPhases.current;
   bossPhaseName.textContent="PHASE "+bossPhase.roman+" · "+bossPhase.name;
+  bossPhaseName.style.display=skinnedActors&&!bossFight()?"none":"";
   host!.querySelector(".game")?.setAttribute("data-boss-phase",String(bossPhase.id));
   bossTransition.hidden=presentation!=="boss_transition";
   const enemyArrows = projectiles.embeddedCountFor("enemy");
@@ -1218,11 +1229,11 @@ function reset(): void {
   if (skinnedActors) {
     // A new opponent every encounter (C6.6 phase A).
     opponentSeed = opponentSeeds();
-    opponent = rollLabOpponent(opponentSeed);
+    opponent = rollOpponent(opponentSeed);
     skinned(enemy)?.restyle(opponent, opponentSeed);
   }
   session.reset();
-  bossPhases.reset();
+  bossPhases = opponentPhases();
   shotSnapshot = null;
   aimCursor.recenter();
   hoveredRegion = null;

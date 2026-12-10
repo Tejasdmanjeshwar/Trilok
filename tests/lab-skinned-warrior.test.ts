@@ -4,7 +4,7 @@ import * as THREE from "three";
 import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_FAMILIES,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
   labWarp,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {ADULT_AGE_MACRO,LAB_BUILD_MELEE,LAB_PLAYER_LOOK,labEnemyEquipment,labMeleeFamily,
-  makeHumanAgeYears,rollLabOpponent} from "../apps/web/src/actors/LabOpponents";
+  makeHumanAgeYears,rollLabOpponent,labOpponentStats,type LabFighterLook} from "../apps/web/src/actors/LabOpponents";
 import type {Motion} from "../apps/web/src/actors/AnimatedWarrior";
 import {validateBodyWeights} from "../apps/web/src/characters/geometry/MakeHumanBodyTargets";
 import {createPreviewEncounter,PREVIEW_CATALOG} from "../apps/web/src/combat/preview-encounter";
@@ -178,6 +178,28 @@ describe("C6.6 Lab phase A: random adult opponents",()=>{
     expect(new Set(looks.map(l=>JSON.stringify(l.body))).size).toBe(looks.length);
     expect(rollLabOpponent(42)).toEqual(rollLabOpponent(42));
     for(const build of ["tank","balanced","nimble"])expect(looks.some(l=>l.build===build),build).toBe(true);
+  });
+  it("are rarely bosses: bigger, stronger, any build; a regular body is the same seed for seed",()=>{
+    const bosses=looks.filter(l=>l.boss);
+    expect(bosses.length/looks.length).toBeGreaterThan(.06);
+    expect(bosses.length/looks.length).toBeLessThan(.2);
+    for(const build of ["tank","nimble"])expect(bosses.some(b=>b.build===build),build).toBe(true);
+    const mean=(xs:readonly LabFighterLook[],k:string)=>xs.reduce((t,l)=>t+l.body[k]!,0)/xs.length;
+    const regular=looks.filter(l=>!l.boss);
+    expect(mean(bosses,"macro/height")).toBeGreaterThan(mean(regular,"macro/height")+.1);
+    expect(mean(bosses,"macro/muscle")).toBeGreaterThan(mean(regular,"macro/muscle"));
+    for(const l of bosses){
+      const stats=labOpponentStats(l);
+      expect(stats.hp).toBeGreaterThan(2*labOpponentStats({...l,boss:false}).hp);
+      expect(stats.energy).toBeGreaterThan(5);
+      expect(l.label.startsWith("BOSS")).toBe(true);
+    }
+    // Forcing changes only the boss shaping, never a regular body.
+    const r=regular[0]!;
+    expect(rollLabOpponent(r.seed,{boss:false})).toEqual(r);
+    expect(rollLabOpponent(r.seed,{boss:true}).boss).toBe(true);
+    const enc=createPreviewEncounter(["rakshasa_sword"],labOpponentStats(bosses[0]!));
+    expect(enc.actors.enemy!.maxHp).toBe(170);
   });
   it("carry one or two weapons that suit their build",()=>{
     let one=0,two=0,bowOnly=0;
