@@ -500,6 +500,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     let target:readonly SampledJointV1[]=resting;
     shown={clip:null,clipSeconds:0};
     // Aiming a bow: take an arrow, nock, draw, then hold the full draw.
+    if(motion==="idle"&&!drawing)aimSeconds=0;
     const quiver=loadedClips.get(QUIVER_CLIP);
     if(motion==="idle"&&drawing&&quiver){
       aimSeconds=Math.min(quiver.durationSeconds,aimSeconds+deltaSeconds);
@@ -595,7 +596,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(on===aiming)return;
       aiming=on;
       if(motion==="idle"){blendFrom=lastPose;blendSeconds=0;blendLength=on?.12:.25;}
-      if(!on&&motion==="idle")aimSeconds=0;
+      // The draw is kept until the next frame: firing turns the aim off
+      // just before the shot starts, and the shot goes from the full draw.
     },
     pickDodge(){
       pendingDodge=style.pick(family(),"dodge");

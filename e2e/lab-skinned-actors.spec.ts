@@ -114,7 +114,10 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   log.push({name:"hero-bow-shot-frames",frames:bowFrames});
   expect(bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released),"the release plays and the arrow leaves").toBe(true);
   const firstRelease=bowFrames.findIndex(f=>f.bow?.mode==="release");
-  expect(bowFrames.slice(0,Math.max(0,firstRelease)).every(f=>!f.bow||f.bow.mode!=="carry"),
+  // Already at full draw when fired: nocked and held until the release
+  // (never a second draw from the quiver).
+  expect(firstRelease).toBeGreaterThan(0);
+  expect(bowFrames.slice(0,firstRelease).every(f=>f.bow?.mode==="quiver"&&f.bow.nocked),
     "held at full draw until the release").toBe(true);
   await shot(page,"hero-bow-after-release",log);
   await expect(page.locator("#attack")).toBeEnabled({timeout:30_000});
