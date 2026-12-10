@@ -38,7 +38,7 @@ export interface LocomotionSample{
   readonly authored:number;
 }
 const ANGLE:Readonly<Record<LocomotionDirection,number>>={forward:0,left:Math.PI/2,back:Math.PI,right:-Math.PI/2};
-export const LOCOMOTION_RATE={min:.55,max:1.45};
+export const LOCOMOTION_RATE={min:.35,max:1.45};
 /** Below this speed the locomotion fades out (standing). */
 export const LOCOMOTION_STOP=.06;
 

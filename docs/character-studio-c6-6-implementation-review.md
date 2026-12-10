@@ -332,11 +332,11 @@ Changes:
 - **Grounding** (`actors/LabGrounding.ts`): the standard pelvis offset. After the pose, the lower sole is set on the floor (down when floating, up when sinking, eased over 60 ms, clamped). Clips with their own hip path (jumps, rolls, falls) keep it. The Lab reports the offset and the gap it closed.
 - **Directional locomotion** (`actors/LabLocomotion.ts`, `LAB_LOCOMOTION`): each weapon pack's own combat locomotion, the guarded walks forward, back, left and right (about 1–1.5 m/s), with runs and strafe runs where the pack has them. The bow uses the generic pack.
   - The two clips either side of the travel direction blend by angle, walk to run by speed.
-  - The playback rate makes the blend's authored ground speed (measured from each clip's own root path, scaled to the body) equal the real speed, within 0.55–1.45×.
+  - The playback rate makes the blend's authored ground speed (measured from each clip's own root path, scaled to the body) equal the real speed, within 0.35–1.45×.
   - All clips share one phase, aligned on each clip's left-foot contact (measured by posing this body).
   - Faster than a pack's runs can show (a closing sprint), the general sprint takes over.
   - `tests/lab-locomotion.test.ts` checks each clip travels the way it is filed, the speed match, the direction blend and the phase sync.
-- **Circling eases** (1.6 m/s²: about a second to reverse) instead of flipping direction instantly.
+- **Circling eases** (2.6 m/s²: about 0.65 s to reverse; slow phases are where feet slide) instead of flipping direction instantly.
 
 ## Dodges that clear, strike tells, and pressing after a melee strike (owner report)
 
