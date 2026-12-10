@@ -13,6 +13,7 @@ import { createAnimatedWarrior, type AnimatedWarrior } from "./actors/AnimatedWa
 import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "./actors/SkinnedWarrior";
 import { LAB_PLAYER_LOOK, labEnemyEquipment, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
+import { arrowVisualScale } from "./effects/ArrowVisual";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
 import { CombatEffects } from "./effects/CombatEffects";
 import { ProjectileClashEffects } from "./effects/ProjectileClashEffects";
@@ -357,6 +358,12 @@ skinned(hero)?.onBody(info=>{
   movement.rehome(enemy.root,place(ENEMY_HOME));
   hero.face(enemy.root.position);enemy.face(hero.root.position);
   director.setFraming(k,undefined);
+  // Arrows, sparks, wounds and damage numbers at human size too.
+  const arrow=arrowVisualScale(info.heightMeters);
+  effects.setScale(k,arrow);
+  projectiles.setScale(k,arrow);
+  visualFeedback.setScale(k);
+  surfaceMarks.setScale(k);
 });
 skinned(enemy)?.onBody(info=>{
   enemyHitVolumes.rebind(info.hitVolumes);

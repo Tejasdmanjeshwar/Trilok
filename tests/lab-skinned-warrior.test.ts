@@ -321,3 +321,40 @@ describe("C6.6 Lab: the skinned actor leaves combat on the proxy until its body 
     }finally{plain.dispose();skinned.dispose();}
   });
 });
+
+describe("C6.6 Lab: arrows and effects at human size",()=>{
+  it("sizes the arrow to the archer and keeps its tip on the trajectory and in the wound",async()=>{
+    const {arrowVisualScale,ARROW_TIP_OFFSET,ARROW_VISUAL_LENGTH,createArrowVisual}=await import("../apps/web/src/effects/ArrowVisual");
+    const {ProjectileClashEffects}=await import("../apps/web/src/effects/ProjectileClashEffects");
+    const arrow=arrowVisualScale(2.11);
+    // About 0.89 m for a 2.11 m archer (the proxy arrow is 1.25 m), slimmer.
+    expect(arrow.y*ARROW_VISUAL_LENGTH).toBeCloseTo(.42*2.11,6);
+    expect(arrow.x).toBeLessThan(arrow.y);
+    const visual=createArrowVisual();
+    const length=new THREE.Box3().setFromObject(visual).getSize(new THREE.Vector3()).y;
+    expect(Math.abs(length-ARROW_VISUAL_LENGTH)).toBeLessThan(.06);
+    const scene=new THREE.Scene();
+    const fx=new ProjectileClashEffects(scene);
+    fx.setScale(.77,arrow);
+    const from=new THREE.Vector3(0,1.5,0),to=new THREE.Vector3(0,1.5,-8);
+    fx.launch("a",from,to,0,1000);
+    fx.update(500);
+    const flight=scene.getObjectsByProperty("name","MedievalArrow").find(o=>o.visible)!;
+    expect(flight.scale.y).toBeCloseTo(arrow.y,6);
+    // The visual's tip (local +Y, ARROW_TIP_OFFSET) sits on the path point.
+    flight.updateWorldMatrix(true,false);
+    const tip=new THREE.Vector3(0,ARROW_TIP_OFFSET,0).applyMatrix4(flight.matrixWorld);
+    expect(tip.distanceTo(new THREE.Vector3(0,1.5,-4))).toBeLessThan(1e-6);
+    // Embedded: the tip goes in by the scaled depth.
+    const bone=new THREE.Object3D();scene.add(bone);
+    expect(fx.embed("a",bone,new THREE.Vector3(0,1.5,-8),new THREE.Vector3(0,0,-1),.12)).toBe(true);
+    const lodged=bone.children[0]!;lodged.updateWorldMatrix(true,false);
+    const lodgedTip=new THREE.Vector3(0,ARROW_TIP_OFFSET,0).applyMatrix4(lodged.matrixWorld);
+    expect(lodgedTip.z).toBeCloseTo(-8-.12*arrow.y,6);
+    // The next flight is the same size.
+    fx.launch("b",from,to,0,1000);fx.update(10);
+    const next=scene.getObjectsByProperty("name","MedievalArrow").find(o=>o.visible&&o!==lodged)!;
+    expect(next.scale.y).toBeCloseTo(arrow.y,6);
+    fx.dispose();
+  });
+});

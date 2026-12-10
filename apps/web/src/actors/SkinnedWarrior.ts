@@ -146,7 +146,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
     clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
     /** The weapon in hand (bow or melee prop id), the shield, and why a
      * weapon could not be fitted. */
-    held:string|null;shield:boolean;weaponFault:string|null};
+    held:string|null;shield:boolean;weaponFault:string|null;
+    /** Proxy surfaces still drawn (0 once the body shows). */
+    proxyDrawn:number};
 }
 
 export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number}={}):SkinnedWarrior{
@@ -337,12 +339,29 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     return out;
   };
 
+  /** Proxy surfaces still drawn: the body, its props and anything attached
+   * to them (arrows) are skipped, as are the invisible hit volumes. */
+  const proxyDrawn=():number=>{
+    let count=0;
+    const visit=(o:THREE.Object3D):void=>{
+      if(o.userData.skinnedLab||o.userData.regionId!==undefined||!o.visible)return;
+      if(o instanceof THREE.Mesh||o instanceof THREE.Line||o instanceof THREE.Points){
+        const m=o.material as THREE.Material|THREE.Material[];
+        if((Array.isArray(m)?m:[m]).some(x=>x.visible))count++;
+      }
+      for(const c of o.children)visit(c);
+    };
+    for(const c of root.children)visit(c);
+    return count;
+  };
   const hideProxy=():void=>{
     if(proxyMaterials.length)return;
     // The proxy keeps its sockets; only its own surfaces stop drawing
     // (material, not visibility, so whatever stays attached still draws).
     root.traverse(o=>{
-      if(!(o instanceof THREE.Mesh)||o.userData.regionId!==undefined||o.userData.skinnedLab)return;
+      // Meshes and lines (the proxy bow's string is a line).
+      if(!(o instanceof THREE.Mesh||o instanceof THREE.Line||o instanceof THREE.Points)||
+        o.userData.regionId!==undefined||o.userData.skinnedLab)return;
       const hidden=(m:THREE.Material)=>{const c=m.clone();c.visible=false;proxyMaterials.push(c);return c;};
       o.material=Array.isArray(o.material)?o.material.map(hidden):hidden(o.material);
     });
@@ -477,7 +496,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get heightMeters(){return heightMeters;},
     get presentation(){return {motion,...shown,family:family(),clipsReady,fault:presentationFault??null,
       look:look.label,heightMeters,idle:idleSource?.clips[0]?.id??null,
-      held:heldId,shield:!!shield,weaponFault};},
+      held:heldId,shield:!!shield,weaponFault,proxyDrawn:ready?proxyDrawn():0};},
     face:target=>proxy.face(target),
     socketWorld(target){
       // Projectiles leave the bow hand (or the weapon hand) of the body.

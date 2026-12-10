@@ -67,6 +67,17 @@ export class ProjectileClashEffects {
   private readonly temp=new THREE.Vector3();
   private readonly embedded: EmbeddedArrow[]=[];
   private static readonly MAX_EMBEDDED=16;
+  /** C6.6 human-size fighters: arrow visuals and clash sparks at their
+   * scale (1 for the proxies). */
+  private effectScale=1;
+  private readonly arrowScale=new THREE.Vector3(1,1,1);
+  setScale(effect:number,arrow:THREE.Vector3=new THREE.Vector3(1,1,1)):void {
+    if(!(effect>0)||![arrow.x,arrow.y,arrow.z].every(v=>v>0))throw new Error("Invalid effect scale.");
+    this.effectScale=effect;
+    this.arrowScale.copy(arrow);
+    for(const f of this.flights)f.root.scale.copy(arrow);
+  }
+  private get tipOffset():number{return ARROW_TIP_OFFSET*this.arrowScale.y;}
   get embeddedCount():number { return this.embedded.length; }
   embeddedCountFor(ownerId:string):number {
     return this.embedded.filter(item=>item.ownerId===ownerId).length;
@@ -154,7 +165,7 @@ export class ProjectileClashEffects {
     const flight=this.flights[index]!;
     const direction=velocity.clone().normalize();
     flight.root.position.copy(contact).addScaledVector(direction,
-      -(ARROW_TIP_OFFSET-depth));
+      -(ARROW_TIP_OFFSET-depth)*this.arrowScale.y);
     flight.root.quaternion.setFromUnitVectors(this.up,direction);
     flight.root.updateWorldMatrix(true,false);
     anchor.updateWorldMatrix(true,false);
@@ -173,6 +184,7 @@ export class ProjectileClashEffects {
       this.disposeEmbedded(oldest!.root);
     }
     const replacement=createFlight(index===0?0xf2dcae:0x9de3d7);
+    replacement.root.scale.copy(this.arrowScale);
     this.flights[index]=replacement;
     this.group.add(replacement.root,replacement.trail);
     return true;
@@ -217,7 +229,7 @@ export class ProjectileClashEffects {
     if(verdict!=="incoming_survives")this.stop(incomingId);
     if(verdict!=="interceptor_survives")this.stop(interceptorId);
     this.burstPoint.copy(point);this.burstAt=at;
-    this.ring.position.copy(point);this.ring.scale.setScalar(.3);
+    this.ring.position.copy(point);this.ring.scale.setScalar(.3*this.effectScale);
     this.ring.visible=true;
     this.ring.lookAt(point.x,point.y,point.z+1);
     this.ringMaterial.opacity=1;
@@ -247,12 +259,12 @@ export class ProjectileClashEffects {
       const sample=sampleTrajectory(f.trajectory,now);
       f.direction.set(sample.velocity.x,sample.velocity.y,sample.velocity.z).normalize();
       f.root.position.set(sample.position.x,sample.position.y,sample.position.z)
-        .addScaledVector(f.direction,-ARROW_TIP_OFFSET);
+        .addScaledVector(f.direction,-this.tipOffset);
     }else{
       const t=Math.min(1,Math.max(0,(now-f.start)/f.duration));
       f.direction.copy(f.to).sub(f.from).normalize();
       f.root.position.copy(f.from).lerp(f.to,t)
-        .addScaledVector(f.direction,-ARROW_TIP_OFFSET);
+        .addScaledVector(f.direction,-this.tipOffset);
     }
     f.root.quaternion.setFromUnitVectors(this.up,f.direction);
   }
@@ -279,17 +291,17 @@ export class ProjectileClashEffects {
     if(this.burstAt<0)return;
     const t=Math.min(1,(now-this.burstAt)/430);
     this.ring.visible=t<1;
-    this.ring.scale.setScalar(.3+t*3.7);
+    this.ring.scale.setScalar((.3+t*3.7)*this.effectScale);
     this.ringMaterial.opacity=(1-t)*.9;
     for(let i=0;i<this.shards.length;i++){
       const shard=this.shards[i]!;
       shard.visible=t<1;
       const angle=i*Math.PI*2/this.shards.length;
-      const radius=t*1.4;
+      const radius=t*1.4*this.effectScale;
       shard.position.set(this.burstPoint.x+Math.cos(angle)*radius,
         this.burstPoint.y+Math.sin(angle*1.5)*radius,
         this.burstPoint.z+Math.sin(angle)*radius);
-      shard.scale.setScalar(Math.max(.08,1-t));
+      shard.scale.setScalar(Math.max(.08,1-t)*this.effectScale);
     }
     if(t>=1)this.burstAt=-1;
   }

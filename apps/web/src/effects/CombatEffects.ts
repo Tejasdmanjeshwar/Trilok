@@ -25,6 +25,18 @@ export class CombatEffects {
   private slashAt = -1;
   private slashDurationMs = 380;
   private slashInitialOpacity = .82;
+  /** C6.6 human-size fighters: effects and arrows at their scale. */
+  private effectScale = 1;
+  private arrowLength = 1;
+
+  /** `effect` scales rings and swing streaks; `arrow` is the arrow visual's
+   * scale (arrowVisualScale), 1 for the proxies. */
+  setScale(effect:number,arrow:THREE.Vector3=new THREE.Vector3(1,1,1)):void {
+    if(!(effect>0)||![arrow.x,arrow.y,arrow.z].every(v=>v>0))throw new Error("Invalid effect scale.");
+    this.effectScale=effect;
+    this.arrowLength=arrow.y;
+    this.arrow.scale.copy(arrow);
+  }
 
   constructor(scene: THREE.Scene) {
     this.arrow.add(createArrowVisual());
@@ -70,7 +82,7 @@ export class CombatEffects {
     const feel=MELEE_FEEL[style];
     this.slash.position.copy(origin);
     this.slash.rotation.y = facingRadians;
-    this.slash.scale.setScalar(feel.trailScale);
+    this.slash.scale.setScalar(feel.trailScale*this.effectScale);
     this.slashInitialOpacity=style==="heavy"?1:style==="rapid"?.68:.82;
     this.slashDurationMs=feel.trailDurationMs;
     this.slashMaterial.opacity=this.slashInitialOpacity;
@@ -83,8 +95,8 @@ export class CombatEffects {
   }
   private interpolate(t:number):void {
     this.point.copy(this.start).lerp(this.end,t);
-    this.point.y += Math.sin(t*Math.PI)*.6;
-    this.point.addScaledVector(this.direction,-ARROW_TIP_OFFSET);
+    this.point.y += Math.sin(t*Math.PI)*.6*this.effectScale;
+    this.point.addScaledVector(this.direction,-ARROW_TIP_OFFSET*this.arrowLength);
   }
   update(now:number):void {
     if(this.flightAt >= 0) {
@@ -110,7 +122,7 @@ export class CombatEffects {
     if(this.burstAt>=0){
       const t=Math.min(1,(now-this.burstAt)/480);
       this.ring.visible=t<1;
-      this.ring.scale.setScalar(.4+t*3.1);
+      this.ring.scale.setScalar((.4+t*3.1)*this.effectScale);
       this.ringMaterial.opacity=Math.max(0,.8*(1-t));
       if(t>=1)this.burstAt=-1;
     }

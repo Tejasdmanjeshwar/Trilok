@@ -2,6 +2,15 @@ import * as THREE from "three";
 
 /** Stylized medieval arrow, pointing along local +Y. Shared by both flight renderers. */
 export const ARROW_TIP_OFFSET = .70;
+/** Length of the visual from nock to tip (m), at scale 1 (sized for the
+ * old proxies). */
+export const ARROW_VISUAL_LENGTH = 1.25;
+/** A visual's scale for a fighter of this height (m): a real arrow is about
+ * 0.42 of the archer's height, and slimmer than the stylized one. */
+export function arrowVisualScale(archerHeightMeters:number):THREE.Vector3 {
+  const s=.42*archerHeightMeters/ARROW_VISUAL_LENGTH;
+  return new THREE.Vector3(s*.7,s,s*.7);
+}
 export interface ArrowPalette {
   readonly shaft?: number;
   readonly head?: number;

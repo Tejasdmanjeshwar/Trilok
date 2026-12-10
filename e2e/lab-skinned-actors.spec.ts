@@ -9,7 +9,7 @@ import {mkdirSync,writeFileSync} from "node:fs";
  * attack, with what each actor shows, go to the Chromium evidence. */
 type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;family:string;
   clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
-  held:string|null;shield:boolean;weaponFault:string|null};
+  held:string|null;shield:boolean;weaponFault:string|null;proxyDrawn:number};
 type Volume={regionId:string;center:[number,number,number];radius:number};
 type Lab={hero:View;enemy:View;phase:string;separation:number;
   opponent:{seed:number;label:string;build:string;equipment:string[];
@@ -43,6 +43,8 @@ function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
   expect(v.heightMeters,who+" height").toBeGreaterThan(1.5);
   expect(v.heightMeters,who+" height").toBeLessThan(2.45);
   expect(v.weaponFault,who+" weapon").toBeNull();
+  // None of the placeholder body still drawn (its bow string was a line).
+  expect(v.proxyDrawn,who+" placeholder surfaces drawn").toBe(0);
   expect(v.held,who+" weapon in hand").not.toBeNull();
   const head=l.volumes[who].find(x=>x.regionId==="head")!;
   const torso=l.volumes[who].filter(x=>x.regionId==="torso");
