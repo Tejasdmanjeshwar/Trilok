@@ -155,11 +155,15 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   // Record what the actors show every frame through the attack (in the
   // page: screenshots on a software-rendered runner are slower than the
   // 1.19 s Rapid Slash), then capture the end state.
-  const recording=record(page,2500);
+  // Long enough for a closing run first (R3.1) on a slow software renderer.
+  const recording=record(page,5000);
   await page.locator("#attack").click();
   const frames=await recording as {ms:number;lab:Lab|null}[];
   log.push({name:"hero-melee-frames",frames:frames.map(f=>({ms:f.ms,motion:f.lab?.hero.motion,
-    clip:f.lab?.hero.clip,clipSeconds:f.lab?.hero.clipSeconds,separation:f.lab?.separation}))});
+    clip:f.lab?.hero.clip,clipSeconds:f.lab?.hero.clipSeconds,separation:f.lab?.separation,
+    phase:f.lab?.phase,scheduled:f.lab?.spacing?.scheduled}))});
+  writeFileSync(output+"/lab-hero-melee--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
+    morphology:"seed-9",clip:"lab-hero-melee",issues:[],samples:[{snapshot:{frames:log[log.length-1]}}]},null,2));
   // The swing reaches: the attacker closes to its body's stop point, inside
   // the combat reach (1.9 m).
   const closest=Math.min(...frames.map(f=>f.lab?.separation??99));
