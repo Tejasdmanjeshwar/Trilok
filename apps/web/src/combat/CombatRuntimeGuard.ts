@@ -37,6 +37,10 @@ export class CombatRuntimeGuard {
       throw new Error("Invalid combat diagnostic capacity.");
   }
   get fault():string|null { return this.faultMessage; }
+  /** The latest events (newest last), for the Lab's review state. */
+  recent(count=8):readonly {atMs:number;kind:string;detail:string}[] {
+    return this.history.slice(-count).map(e=>({atMs:Math.round(e.atMs),kind:e.kind,detail:e.detail}));
+  }
   record(atMs:number,kind:string,detail=""):void {
     this.history.push({atMs,kind,detail:detail.slice(0,200)});
     if(this.history.length>this.capacity)this.history.shift();

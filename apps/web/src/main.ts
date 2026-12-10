@@ -927,7 +927,15 @@ function releaseScheduledInterception(now:number):void {
 }
 
 function startPlayerAttack(now = labNow(), escaped = false): void {
-  if (!escaped && !isPlayerDecision()) return;
+  if (!escaped && !isPlayerDecision()) {
+    // Every refused input says why (the review reads it).
+    runtimeGuard.record(now, "input-refused", "attack: " + [
+      runtimeFault ? "fault" : "", presentation !== "choice" ? "phase " + presentation : "",
+      scheduledAction ? "scheduled" : "", recovering(hero) ? "recovering" : "",
+      session.state.phase !== "decision" ? "core " + session.state.phase : "",
+      session.state.activeActorId !== "hero" ? "not hero's turn" : ""].filter(Boolean).join(", "));
+    return;
+  }
   const moveId = commandDeck.selectedMoveId;
   if (!escaped && needsEscape("hero", session.catalog.attacks[moveId]?.delivery === "ranged_projectile")) {
     // Too close to shoot: make room first, then loose (the aim is taken
@@ -2063,7 +2071,9 @@ function frame(now: number): void {
       const state = fsm(actor).state;
       const own = state === "defending" || state === "staggered";
       const animating = (skinned(actor)?.actionState ?? "idle") !== "idle";
-      fsm(actor).settle(now, (!between && !own) || animating || !!movement.activity(actor.root) ||
+      // (An attack's clip may hold, e.g. a bow after its release: attacks
+      // settle between actions as before, or a follow-up could not move.)
+      fsm(actor).settle(now, (!between && !own) || (own && animating) || !!movement.activity(actor.root) ||
         (!!scheduledAction && state === "moving"));
     }
   }
@@ -2188,6 +2198,7 @@ function frame(now: number): void {
       clock:now,reaction:heroReactionWindow(now),
       fighters:{hero:fighters.hero.state,enemy:fighters.enemy.state},
       invariants:invariants.report(),
+      guard:runtimeGuard.recent(),
       spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
         enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
   }

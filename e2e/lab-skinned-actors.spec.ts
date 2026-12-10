@@ -21,6 +21,7 @@ type Lab={openedAfterMs?:number|null;hero:View;enemy:View;phase:string;separatio
   feel:{slide:{hero?:Record<string,unknown>;enemy?:Record<string,unknown>};
     defences:Record<string,unknown>[];contacts:{gapMeters:number|null}[]};
   clock?:number;
+  fighters?:{hero:string;enemy:string};guard?:{atMs:number;kind:string;detail:string}[];
   invariants?:{violations:number;phantomHits:number;snaps:number;disagreeSeconds:number;
     speed:Record<string,{maxSpeed:number;overSeconds:number;limit:number}>;worst:string[]};
   reaction?:{now:number;locked:boolean;options:{technique:string;opens:number;target:number;closes:number}[]}|null};
@@ -163,9 +164,11 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   const frames=await recording as {ms:number;lab:Lab|null}[];
   log.push({name:"hero-melee-frames",frames:frames.map(f=>({ms:f.ms,motion:f.lab?.hero.motion,
     clip:f.lab?.hero.clip,clipSeconds:f.lab?.hero.clipSeconds,separation:f.lab?.separation,
-    phase:f.lab?.phase,scheduled:f.lab?.spacing?.scheduled}))});
+    phase:f.lab?.phase,scheduled:f.lab?.spacing?.scheduled,fighters:f.lab?.fighters}))},
+    // What the Lab did with the click (refusals say why).
+    {name:"hero-melee-guard",guard:(await lab(page))?.guard??null});
   writeFileSync(output+"/lab-hero-melee--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
-    morphology:"seed-9",clip:"lab-hero-melee",issues:[],samples:[{snapshot:{frames:log[log.length-1]}}]},null,2));
+    morphology:"seed-9",clip:"lab-hero-melee",issues:[],samples:[{snapshot:{frames:log[log.length-2],guard:log[log.length-1]}}]},null,2));
   // The swing reaches: the attacker closes to its body's stop point, inside
   // the combat reach (1.9 m).
   const closest=Math.min(...frames.map(f=>f.lab?.separation??99));
