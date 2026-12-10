@@ -75,6 +75,7 @@ const clipFiles=import.meta.glob<AnimationClipV1>([
   "../../../../assets/animations/library/mixamo-packs/greatsword/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/axe/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/dodge/*.clip.json",
+  "../../../../assets/animations/library/mixamo-packs/locomotion/*.clip.json",
 ],{import:"default"});
 const clipCache=new Map<string,Promise<AnimationClipV1>>();
 const QUIVER_CLIP="archer-draw-arrow-from-quiver",RELEASE_CLIP="archer-bow-shot-release";

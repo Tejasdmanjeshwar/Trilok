@@ -24,6 +24,15 @@ describe("C6.6 locomotion",()=>{
       }
     }
   });
+  it("every Lab clip's file is in the actor's bundle (its glob)",()=>{
+    const source=readFileSync("apps/web/src/actors/SkinnedWarrior.ts","utf8");
+    const globs=[...source.matchAll(/"\.\.\/\.\.\/\.\.\/\.\.\/assets\/animations\/library\/([^"*]+)\*\.clip\.json"/g)].map(m=>m[1]!);
+    expect(globs.length).toBeGreaterThan(5);
+    for(const [id,c] of Object.entries(LAB_CLIPS)){
+      const dir=c.file.slice(0,c.file.lastIndexOf("/")+1);
+      expect(globs.includes(dir),id+" in "+dir).toBe(true);
+    }
+  });
   it("matches the authored speed to the real one; walks for circling, runs for closing",()=>{
     const loco=new LabLocomotion(set());
     const walk=loco.step(1/60,.9,0);
