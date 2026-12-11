@@ -167,8 +167,11 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
     phase:f.lab?.phase,scheduled:f.lab?.spacing?.scheduled,fighters:f.lab?.fighters}))},
     // What the Lab did with the click (refusals say why).
     {name:"hero-melee-guard",guard:(await lab(page))?.guard??null});
+  // The combat event log (every event and its timing) goes with it.
+  const combatLog=await page.evaluate(()=>(globalThis as {trilokCombatLog?:()=>string}).trilokCombatLog?.()??"");
   writeFileSync(output+"/lab-hero-melee--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
-    morphology:"seed-9",clip:"lab-hero-melee",issues:[],samples:[{snapshot:{frames:log[log.length-2],guard:log[log.length-1]}}]},null,2));
+    morphology:"seed-9",clip:"lab-hero-melee",issues:[],samples:[{snapshot:{frames:log[log.length-2],guard:log[log.length-1],
+      combatLog:combatLog.split("\n")}}]},null,2));
   // The swing reaches: the attacker closes to its body's stop point, inside
   // the combat reach (1.9 m).
   const closest=Math.min(...frames.map(f=>f.lab?.separation??99));

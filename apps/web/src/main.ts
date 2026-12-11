@@ -408,9 +408,14 @@ function logPending(now: number): void {
   if (move && skinnedActors) {
     const tags: ActionTag[] = [move.delivery === "melee_contact" ? "melee" : "ranged"];
     if (move.resourceCost >= HEAVY_MOVE_COST) tags.push("heavy");
-    fsm(p.attackerId === "hero" ? hero : enemy).begin(attackTimeline(p.moveId,
-      p.hits.map(h => h.impactTick - now), Math.max(presentationForAttack(move).sequence.durationMs,
-        ...p.hits.map(h => h.impactTick - now)), tags), now);
+    // Bookkeeping: a bad timeline is reported, never stops the attack.
+    try {
+      fsm(p.attackerId === "hero" ? hero : enemy).begin(attackTimeline(p.moveId,
+        p.hits.map(h => h.impactTick - now), Math.max(presentationForAttack(move).sequence.durationMs,
+          ...p.hits.map(h => h.impactTick - now)), tags), now);
+    } catch (error) {
+      runtimeGuard.record(now, "timeline-error", error instanceof Error ? error.message : String(error));
+    }
   }
   const windows = session.legalReactions().map(o =>
     `${o.technique} ${Math.round(o.targetTick - o.timing.earlyTicks - now)}..${Math.round(o.targetTick + o.timing.lateTicks - now)}ms`);
@@ -1172,6 +1177,7 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
     impactWorldPoint = null;
     pendingSpatialImpact = null;
   } catch (error) {
+    runtimeGuard.record(now, "attack-error", error instanceof Error ? error.message : String(error));
     notice(error instanceof Error ? error.message : "Attack unavailable", true);
     updateHud();
     return;
