@@ -52,3 +52,17 @@ describe("C6.6 action states",()=>{
     expect(s.recovering(0)).toBe(false);
   });
 });
+
+describe("a hit whose clip ends before its recovery point", () => {
+  it("ends at the recovery point with nothing queued", async () => {
+    const {LabActionStates} = await import("../apps/web/src/actors/LabActionStates");
+    const s = new LabActionStates();
+    s.request("hit", null, 0, {weight: "light"});
+    expect(s.finished(200)).toBeNull(); // the clip ended early: still reeling
+    expect(s.state).toBe("hit");
+    s.update(400);
+    expect(s.state).toBe("hit");
+    s.update(600);
+    expect(s.state).toBe("idle");
+  });
+});

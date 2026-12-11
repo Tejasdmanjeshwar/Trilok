@@ -89,7 +89,11 @@ export class LabActionStates<T=unknown>{
   }
   /** Each frame: a queued request whose wait is over starts. */
   update(now:number):LabActionRequest<T>|null{
-    if(!this.queued||this.current==="defeat")return null;
+    if(this.current==="defeat")return null;
+    // A hit whose clip ended before its recovery point went back to the
+    // idle pose with nothing queued: it is over at the recovery point too
+    // (it stayed "hit" forever, so the fighter never left its stagger and
+    // the opponent's turn stalled: owner's fault report, 11 Dec).
     if(this.current==="hit"&&now>=this.recoverAt)return this.release(now);
     return null;
   }

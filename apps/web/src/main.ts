@@ -835,6 +835,9 @@ function trackStrike(now: number): void {
   trackNote.moves++;
 }
 let trackedStrikes = 0;
+/** Longest a stagger may hold the opponent's turn (ms): past the heaviest
+ * hit's reaction, a stuck state is reported and the turn goes on. */
+const STAGGER_LIMIT_MS = 2500;
 /** The turn the hero last made room to shoot in (once per turn). */
 let heroRoomTurn = -1;
 /** A parry's (or intercept's) active time and any defence's recovery (ms),
@@ -2286,7 +2289,10 @@ function frame(now: number): void {
   // decision taken then had its closing run refused and the attack then
   // glided 5 m at 12 m/s (owner's log, 11 Dec).
   if (presentation === "enemy_pause" && now >= enemyPauseUntil && !scheduledAction &&
-      !recovering(enemy, now) && (!skinnedActors || fsm(enemy).state !== "staggered")) {
+      !recovering(enemy, now) && (!skinnedActors || fsm(enemy).state !== "staggered" ||
+        now - fsm(enemy).states.since > STAGGER_LIMIT_MS)) {
+    if (skinnedActors && fsm(enemy).state === "staggered")
+      combatLog.add(now, "error", "enemy", `still staggered after ${STAGGER_LIMIT_MS} ms: its turn goes on`);
     enterNextTurn(now);
   }
   // Not while the opponent's escape or closing run is under way: the
@@ -2576,8 +2582,10 @@ function guardedFrame(realNow:number):void {
 }
 faultRestartButton.addEventListener("click",reset);
 faultCopyButton.addEventListener("click",async()=>{
+  // The combat event log's latest lines go with it (what led to the fault).
+  const tail=combatLog.text().trimEnd().split("\n");
   const report=runtimeGuard.report(formatBuildReport(buildIdentity),
-    runtimeSnapshot(labNow()));
+    runtimeSnapshot(labNow()))+"\n\n"+[...tail.filter(l=>l.startsWith("#")),...tail.filter(l=>!l.startsWith("#")).slice(-200)].join("\n");
   try {
     await navigator.clipboard.writeText(report);
     faultCopyButton.textContent="REPORT COPIED";
