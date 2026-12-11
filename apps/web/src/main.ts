@@ -365,7 +365,8 @@ const combatLog = new CombatEventLog();
   const record = runtimeGuard.record.bind(runtimeGuard);
   runtimeGuard.record = (atMs: number, kind: string, detail = "") => {
     record(atMs, kind, detail);
-    const k = kind === "phase" ? "phase" : /input|defense|buffer/.test(kind) ? "input" :
+    if (kind === "state-refused") return; // the fighter line already says it
+    const k = /error|fault/.test(kind) ? "error" : kind === "phase" ? "phase" : /input|defense|buffer/.test(kind) ? "input" :
       /attack|feint/.test(kind) ? "attack" : "note";
     combatLog.add(atMs, k, /^enemy/.test(kind) ? "enemy" : /player|input|defense/.test(kind) ? "hero" : "",
       kind + (detail ? " " + detail : ""));
@@ -472,7 +473,10 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
   // sidestep toward open ground (CombatSpacing.escapePlan).
   const plan=escapePlan(actor.root.position,threat.root.position,ESCAPE_METERS);
   const body=skinned(actor);
-  if(plan.way==="back"){
+  // Skinned (current motion): a back-pedal or strafe the gait shows, at a
+  // run's pace (the back hop with a 2.6 m dash peaked at 40 m/s and left
+  // its dodge clip playing after the move ended: owner's log, 11 Dec).
+  if(plan.way==="back"&&(!body||legacyMotion)){
     body?.pickDodge("back");
     // R3.1: the back hop's own clip carries the body (2.3 m); the proxy
     // and the pre-R3 review are moved.
@@ -831,6 +835,8 @@ function trackStrike(now: number): void {
   trackNote.moves++;
 }
 let trackedStrikes = 0;
+/** The turn the hero last made room to shoot in (once per turn). */
+let heroRoomTurn = -1;
 /** A parry's (or intercept's) active time and any defence's recovery (ms),
  * for its action timeline. */
 const DEFENCE_ACTIVE_MS = 250, DEFENCE_RECOVERY_MS = 200;
@@ -1132,7 +1138,16 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
       session.state.activeActorId !== "hero" ? "not hero's turn" : ""].filter(Boolean).join(", "));
     return;
   }
+  // The deck's choice as of now: on a slow frame the click can come before
+  // the HUD refreshed after the last action (CI: Rapid Slash, first action
+  // only, still selected after a bow shot; the attack then threw).
+  if (!escaped) updateMovePicker();
   const moveId = commandDeck.selectedMoveId;
+  if (!escaped && !session.legalAttacks("enemy", movement.separation(hero.root, enemy.root)).includes(moveId)) {
+    runtimeGuard.record(now, "input-refused", "attack: " + moveId + " not legal now");
+    notice("MOVE UNAVAILABLE · CHOOSE ANOTHER", true);
+    return;
+  }
   if (!escaped && needsEscape("hero", session.catalog.attacks[moveId]?.delivery === "ranged_projectile")) {
     // Too close to shoot: make room first, then loose (the aim is taken
     // after the escape).
@@ -2267,8 +2282,11 @@ function frame(now: number): void {
     enterNextTurn(now);
   }
   // C6.6: the opponent acts only once out of a hit's stagger.
+  // The fighter's state too: its hit clip can outlast the hold, and a
+  // decision taken then had its closing run refused and the attack then
+  // glided 5 m at 12 m/s (owner's log, 11 Dec).
   if (presentation === "enemy_pause" && now >= enemyPauseUntil && !scheduledAction &&
-      !recovering(enemy, now)) {
+      !recovering(enemy, now) && (!skinnedActors || fsm(enemy).state !== "staggered")) {
     enterNextTurn(now);
   }
   // Not while the opponent's escape or closing run is under way: the
@@ -2330,6 +2348,16 @@ function frame(now: number): void {
       fsm(actor).settle(now, (!between && !own) || (own && animating) || !!movement.activity(actor.root) ||
         (!!scheduledAction && state === "moving"));
     }
+  }
+  // An archer facing a melee opponent inside its band makes room as its
+  // turn begins, before it draws (owner: it held still in aim mode while
+  // the opponent stood at 1 m).
+  if (skinnedActors && presentation === "choice" && !scheduledAction && !movement.activity(hero.root) &&
+      fighters.hero.state === "ready" && heroRoomTurn !== session.state.turn &&
+      needsEscape("hero", spacingClass("hero") === "ranged")) {
+    heroRoomTurn = session.state.turn;
+    combatLog.add(now, "move", "hero", "makes room to shoot (opponent inside " + ESCAPE_INSIDE_METERS + " m)");
+    escape(hero, enemy, now);
   }
   if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
@@ -2511,6 +2539,22 @@ function frame(now: number): void {
  * The browser render loop must never fail silently. No arbitrary state repair:
  * pause the encounter, keep diagnostic context, and offer a clean restart.
  */
+window.addEventListener("error", e => combatLog.add(labNow(), "error", "",
+  `${e.message} at ${e.filename?.split("/").pop() ?? "?"}:${e.lineno}:${e.colno}`));
+window.addEventListener("unhandledrejection", e => combatLog.add(labNow(), "error", "",
+  "unhandled rejection: " + (e.reason instanceof Error ? e.reason.message : String(e.reason))));
+{
+  const original = console.error.bind(console);
+  console.error = (...args: unknown[]) => {
+    combatLog.add(labNow(), "error", "", "console.error: " + args.map(a => a instanceof Error ? a.message : String(a)).join(" "));
+    original(...args);
+  };
+  const warn = console.warn.bind(console);
+  console.warn = (...args: unknown[]) => {
+    combatLog.add(labNow(), "error", "", "console.warn: " + args.map(a => a instanceof Error ? a.message : String(a)).join(" "));
+    warn(...args);
+  };
+}
 function guardedFrame(realNow:number):void {
   const now=labFrame(realNow);
   if(runtimeFault)return;
@@ -2521,6 +2565,7 @@ function guardedFrame(realNow:number):void {
   }catch(error){
     runtimeFault=true;
     const message=runtimeGuard.fail(error,runtimeSnapshot(now));
+    combatLog.add(now,"error","","runtime fault: "+message);
     console.error("[Trilok combat runtime]",error);
     faultDescription.textContent=message;
     runtimeFaultPanel.hidden=false;

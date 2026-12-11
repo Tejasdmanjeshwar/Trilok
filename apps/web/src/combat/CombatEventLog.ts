@@ -11,7 +11,7 @@
  */
 export type CombatLogKind =
   | "session" | "turn" | "phase" | "fighter" | "action" | "anim" | "cue" | "input" | "defence"
-  | "attack" | "move" | "contact" | "outcome" | "invariant" | "frame" | "camera" | "note";
+  | "attack" | "move" | "contact" | "outcome" | "invariant" | "frame" | "camera" | "error" | "note";
 
 export interface CombatLogEvent {
   readonly atMs: number;
@@ -74,7 +74,9 @@ export class CombatEventLog {
   /** The whole log as text. */
   text(): string {
     const origin = this.originMs ?? 0;
+    const errors = this.events.filter(e => e.kind === "error" || e.kind === "invariant").length;
     const lines = ["# Trilok combat event log", ...this.header.map(h => "# " + h),
+      `# errors and invariant breaches: ${errors}${errors ? " (search for ' error ' and ' invariant ')" : ""}`,
       `# events ${this.events.length}${this.dropped ? ` (oldest ${this.dropped} dropped)` : ""}`,
       "# time      frame  dt   kind       who    detail"];
     for (const e of this.events) {
