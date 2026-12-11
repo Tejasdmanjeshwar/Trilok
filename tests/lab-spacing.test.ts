@@ -56,7 +56,7 @@ describe("C6.6 R2 spacing",()=>{
     expect(m2.x).toBeGreaterThan(-5+.5);
     expect(r2.distanceTo(r2start)).toBeLessThan(.05);
   });
-  it("an archer drawing holds its ground while the opponent circles and keeps the band",()=>{
+  it("an archer drawing at its band holds its ground while the opponent circles and keeps the band",()=>{
     const spacing=new CombatSpacing(42);
     const a0=new THREE.Vector3(-3,.15,1);
     let a=a0.clone(),b=new THREE.Vector3(5,.12,1);
@@ -71,6 +71,17 @@ describe("C6.6 R2 spacing",()=>{
     expect(a.distanceTo(a0)).toBe(0);
     expect(Math.abs(a.distanceTo(b)-band.ideal)).toBeLessThan(.3);
     expect(Math.max(...angles)-Math.min(...angles)).toBeGreaterThan(.1);
+  });
+  it("an archer drawing with a melee opponent too close backs away to its band (owner, 11 Dec)",()=>{
+    const spacing=new CombatSpacing(7);
+    let a=new THREE.Vector3(0,0,0),b=new THREE.Vector3(1.5,0,0);
+    const band=spacingBand("ranged","melee");
+    for(let i=0;i<60*12;i++){
+      const n=spacing.step(1/60,a,b,band,1,true,{a:"ranged",b:"melee"});
+      expect(n.a.distanceTo(a)*60).toBeLessThan(2.6);
+      ({a,b}=n);
+    }
+    expect(a.distanceTo(b)).toBeGreaterThan(band.min);
   });
   it("escapes backwards, or sideways toward the centre when the edge is behind",()=>{
     expect(escapeDirection(new THREE.Vector3(0,0,0),new THREE.Vector3(2,0,0),2.4)).toBe("back");

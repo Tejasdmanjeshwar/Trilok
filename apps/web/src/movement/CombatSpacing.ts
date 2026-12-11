@@ -61,8 +61,11 @@ export class CombatSpacing {
   /** New positions for a decision-time frame (both actors free to move).
    * `calm`: 0..1, how much circling to allow (the player aiming slows it). */
   step(dt:number,a:THREE.Vector3,b:THREE.Vector3,band:SpacingBand,calm=1,
-    /** `a` holds its ground (the player drawing a bow: the draw is a
-     * standing clip); `b` circles and keeps the band alone. */
+    /** `a` aims (the player drawing a bow): it doesn't circle, but an
+     * archer still backs away to its band while it aims (owner, 11 Dec:
+     * repeatedly reported; it stood still while a melee opponent stood at
+     * 1-3 m, and that opponent never opens a gap). Its legs walk under the
+     * held draw (SkinnedWarrior layers the aim over the locomotion). */
     holdA=false,
     /** Who holds what. A melee fighter closes a gap but never opens one (it
      * presses: after its attack it stays in); a ranged one opens a gap but
@@ -102,6 +105,8 @@ export class CombatSpacing {
     // fighters close; too close, the archers open (both share it when
     // both may; holding `a`, only `b` moves).
     const error=distance-band.ideal;
+    let backA=0;
+    const drift=new THREE.Vector3();
     // Start and stop (owner: jittery feet backing away): a fighter adjusting
     // the gap walks at a real walking pace or stands. It starts once the gap
     // is clearly off (START_ADJUST) and walks until it is right (STOP_ADJUST),
@@ -113,12 +118,12 @@ export class CombatSpacing {
       const pace=Math.min(CLOSE_SPEED,Math.abs(error)*1.2);
       const may=(c:SpacingClass|undefined)=>!c||(error>0?c==="melee":c==="ranged")||
         classes?.a===classes?.b;
-      const moveA=!holdA&&may(classes?.a),moveB=may(classes?.b);
+      const moveA=(!holdA||error<0)&&may(classes?.a),moveB=may(classes?.b);
       // Each mover walks at least a walking pace; together they never
       // cover more than the error this frame.
       const movers=(moveA?1:0)+(moveB?1:0);
       const each=movers?Math.min(Math.max(MIN_ADJUST_SPEED,pace/movers)*dt,Math.abs(error)/movers)*Math.sign(error):0;
-      if(moveA)na.addScaledVector(axis,each);
+      if(moveA){na.addScaledVector(axis,each);backA=each;}
       if(moveB)nb.addScaledVector(axis,-each);
     }
     // Inside the arena: the pair drifts back toward the centre when either
@@ -130,9 +135,11 @@ export class CombatSpacing {
       if(toCenter.lengthSq()>1e-6){
         toCenter.normalize().multiplyScalar(CENTERING_SPEED*dt);
         na.add(toCenter);nb.add(toCenter);
+        drift.copy(toCenter);
       }
     }
-    if(holdA)na.copy(a);
+    // Aiming: only its walk back to the band (no circling or drift).
+    if(holdA)na.copy(a).addScaledVector(axis,backA).add(backA?drift:new THREE.Vector3());
     for(const p of [na,nb]){
       const offset=p.clone().sub(this.arena.center);offset.y=0;
       if(offset.length()>limit+.5)p.copy(this.arena.center).add(offset.setLength(limit+.5)).setY(p.y);

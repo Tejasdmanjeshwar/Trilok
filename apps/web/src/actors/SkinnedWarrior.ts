@@ -858,7 +858,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const quiver=loadedClips.get(QUIVER_CLIP);
     if(motion==="idle"&&drawing&&quiver){
       aimSeconds=Math.min(quiver.durationSeconds,aimSeconds+deltaSeconds);
-      target=clipPose(quiver,aimSeconds);
+      const aim=clipPose(quiver,aimSeconds);
+      // Layered (owner: an archer must keep its distance while it aims):
+      // stepping, the legs walk (the locomotion, its feet locked) and the
+      // upper body holds the draw; standing, the whole draw clip.
+      if(speed>.05&&upperBody.size){
+        const upper=new Map(aim.map(j=>[j.jointId,j]));
+        const layered=resting.map(j=>upperBody.has(j.jointId)?upper.get(j.jointId)??j:j);
+        target=blendPoses(aim,layered,Math.min(1,speed*1.5));
+      }else target=aim;
       shown={clip:QUIVER_CLIP,clipSeconds:aimSeconds};
     }
     if(motion!=="idle"&&source.clips.length){
@@ -959,7 +967,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // their planted frames).
     if(footLock&&!options.legacyMotion){
       root.updateWorldMatrix(true,true);
-      footLock.apply(deltaSeconds,shown.clip===null&&gait.speed>.15);
+      footLock.apply(deltaSeconds,(shown.clip===null||(shown.clip===QUIVER_CLIP&&motion==="idle"))&&gait.speed>.15);
     }
     // The props place themselves in world space from the hand sockets;
     // they ride the actor root, so take its transform back out.
