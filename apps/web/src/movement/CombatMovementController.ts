@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {locomotionIntentFromMovement,type LocomotionIntent} from "@trilok/character-core";
 
-export type MovementKind = "approach" | "retreat" | "dodge" | "step" | "evade";
+export type MovementKind = "approach" | "retreat" | "dodge" | "step" | "evade" | "knockback";
 
 interface Move {
   readonly actor: THREE.Object3D;
@@ -123,6 +123,15 @@ export class CombatMovementController {
     this.begin(actor, to, now, durationMs, "step");
   }
 
+  /** A blow's push (combat/ImpactFeel): starts after the hit-stop
+   * (`delayMs`), fast out then settling; it ends where it lands. */
+  push(actor: THREE.Object3D, destination: THREE.Vector3, now: number, delayMs: number, durationMs: number): void {
+    this.update(now);
+    const to = destination.clone();
+    to.y = actor.position.y;
+    this.begin(actor, to, now + Math.max(0, delayMs), durationMs, "knockback");
+  }
+
   private begin(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number, kind: MovementKind): void {
     if (!this.home.has(actor)) throw new Error("Unregistered combatant.");
     if (!Number.isFinite(durationMs) || durationMs <= 0) throw new Error("Invalid movement duration.");
@@ -147,7 +156,7 @@ export class CombatMovementController {
       // Dodging peaks quickly so the model visibly clears the strike at impact.
       const blend = movement.kind === "dodge"
         ? t < .18 ? dash(t / .18) : 1 - ease((t - .18) / .82)
-        : movement.kind === "evade" ? travel(t, .08)
+        : movement.kind === "evade" || movement.kind === "knockback" ? travel(t, .08)
         : this.physicalTravel || movement.kind === "step" ? travel(t)
         : movement.kind === "approach" ? dash(t)
         : ease(t);
@@ -175,7 +184,7 @@ export class CombatMovementController {
     this.previousHeading.set(actor,actor.rotation.y);
     // The existing proxy has no authoritative airborne state; its action
     // choreography contains dodge. Do not falsely plant a dodging character.
-    const grounded=this.activity(actor)!=="dodge"&&this.activity(actor)!=="evade";
+    const grounded=this.activity(actor)!=="dodge"&&this.activity(actor)!=="evade"&&this.activity(actor)!=="knockback";
     const intent=locomotionIntentFromMovement({
       displacementMeters:displacement,elapsedSeconds:deltaSeconds,
       headingRadians:actor.rotation.y,grounded,referenceSpeedMetersPerSecond,

@@ -37,6 +37,7 @@ import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
 import { CombatInvariants } from "./combat/CombatInvariants";
 import { hitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
+import { GUARD_FEEL, IMPACT_FEEL, RANGED_FEEL_SHARE, knockbackTarget } from "./combat/ImpactFeel";
 import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
 import { BossPhaseDirector, RAKSHASA_PHASES, type BossPhase } from "./combat/BossPhaseDirector";
@@ -383,6 +384,7 @@ const combatLog = new CombatEventLog();
       (a[6] ? ` (${a[6] === true ? "step" : a[6]})` : ""),
     halt: () => "",
     stepTo: a => `to ${v(a[1] as THREE.Vector3)} in ${Math.round(a[3] as number)} ms`,
+    push: a => `to ${v(a[1] as THREE.Vector3)} after ${Math.round(a[3] as number)} ms, over ${Math.round(a[4] as number)} ms`,
   };
   for (const [name, text] of Object.entries(describe)) {
     const original = m[name]!.bind(movement);
@@ -1691,13 +1693,34 @@ function presentConfirmedHit(
   }
   const move=session.catalog.attacks[breakdown.moveId];
   const feel=move?.delivery==="melee_contact" ? presentationForAttack(move).feel : null;
+  // Impact feel by the blow's weight (combat/ImpactFeel): both freeze on
+  // contact, the target is driven back, a melee attacker drives through.
+  const attacker=breakdown.attackerId==="hero"?hero:enemy;
+  const impact=IMPACT_FEEL[weight];
+  const share=feel?1:RANGED_FEEL_SHARE;
   if(feel){
     sound.play(feel.contactSound);
-    visualFeedback.holdImpact(now,meleeHitStopMs(feel,breakdown.critical,false,reduceMotion));
-    director.impact(feel.cameraShake+(breakdown.critical?.03:0),feel.cameraFocus);
+    visualFeedback.holdImpact(now,reduceMotion?0:Math.max(impact.hitStopMs,
+      meleeHitStopMs(feel,breakdown.critical,false,reduceMotion)));
+    director.impact(feel.cameraShake+impact.shake+(breakdown.critical?.03:0),feel.cameraFocus);
   }else{
     sound.play("hit");
-    director.impact(breakdown.critical?.23:isHero?.15:.12);
+    if(!reduceMotion)visualFeedback.holdImpact(now,impact.hitStopMs*share);
+    director.impact((breakdown.critical?.23:isHero?.15:.12)+impact.shake*share);
+  }
+  if(skinnedActors&&!legacyMotion){
+    const push=impact.knockbackMeters*share;
+    if(push>.02){
+      const to=knockbackTarget(attacker.root.position,target.root.position,push,LAB_ARENA.radius);
+      movement.push(target.root,new THREE.Vector3(to.x,target.root.position.y,to.z),now,
+        reduceMotion?0:impact.hitStopMs*share,impact.knockbackMs);
+      combatLog.add(now,"move",isHero?"hero":"enemy",`knocked back ${push.toFixed(2)} m (${weight})`);
+    }
+    if(feel&&impact.followMeters>0&&!movement.activity(attacker.root)){
+      const to=knockbackTarget(target.root.position,attacker.root.position,-impact.followMeters,LAB_ARENA.radius);
+      movement.push(attacker.root,new THREE.Vector3(to.x,attacker.root.position.y,to.z),now,
+        reduceMotion?0:impact.hitStopMs,impact.knockbackMs);
+    }
   }
   const context:ImpactVisualContext={
     projectileId,point:targetPoint.clone(),
@@ -1887,6 +1910,14 @@ function playOutcome(result: ReactionResolution, now: number): void {
     const guardedFeel=incoming?.delivery==="melee_contact"
       ?presentationForAttack(incoming).feel:null;
     if(guardedFeel && kind==="parry"){
+      // Blade on guard: the attacker bounces off, the defender gives ground.
+      if(skinnedActors&&!legacyMotion){
+        const striker=out.attackerId==="hero"?hero:enemy;
+        const r=knockbackTarget(target.root.position,striker.root.position,GUARD_FEEL.recoilMeters,LAB_ARENA.radius);
+        movement.push(striker.root,new THREE.Vector3(r.x,striker.root.position.y,r.z),now,0,GUARD_FEEL.recoilMs);
+        const g=knockbackTarget(striker.root.position,target.root.position,GUARD_FEEL.slideMeters,LAB_ARENA.radius);
+        movement.push(target.root,new THREE.Vector3(g.x,target.root.position.y,g.z),now,0,GUARD_FEEL.slideMs);
+      }
       sound.play("guard_clash");
       visualFeedback.holdImpact(now,meleeHitStopMs(guardedFeel,false,true,reduceMotion));
       director.impact(guardedFeel.cameraShake*.6,guardedFeel.cameraFocus*.45);

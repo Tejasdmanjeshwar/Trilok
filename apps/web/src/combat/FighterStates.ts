@@ -32,7 +32,8 @@ export type FighterEvent="move"|"attack"|"defend"|"hit"|"defeat"|"settle"|"reset
  *   maxSpeed   the fastest its body may cross the ground (m/s): standing
  *              guard and circling is a walk (circling plus closing to the
  *              band), a closing run a sprint (its peak), a dodge a burst; a
- *              hit or a defeat barely moves it
+ *              hit drives it back (its knockback, combat/ImpactFeel: a heavy
+ *              blow 0.8 m in 0.36 s); a defeat barely moves it
  */
 export interface FighterStateRules {
   readonly canMove:boolean;readonly canAttack:boolean;readonly canDefend:boolean;
@@ -43,7 +44,7 @@ export const FIGHTER_STATE_RULES:Readonly<Record<FighterState,FighterStateRules>
   moving:{canMove:true,canAttack:true,canDefend:true,maxSpeed:7},
   attacking:{canMove:false,canAttack:true,canDefend:true,maxSpeed:7},
   defending:{canMove:false,canAttack:true,canDefend:true,maxSpeed:5},
-  staggered:{canMove:false,canAttack:false,canDefend:true,maxSpeed:.8},
+  staggered:{canMove:false,canAttack:false,canDefend:true,maxSpeed:5},
   down:{canMove:false,canAttack:false,canDefend:false,maxSpeed:.5},
 });
 const TARGET:Readonly<Record<Exclude<FighterEvent,"reset">,FighterState>>=Object.freeze({
