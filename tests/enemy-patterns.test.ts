@@ -40,7 +40,7 @@ describe("D13 independently defendable enemy attack patterns",()=>{
     expect(session.state.turnBudget.actionsUsed).toBe(1);
     expect(session.state.actors.enemy!.resource).toBe(energy-2);
     expect(session.state.pending?.hits.map(h=>h.id)).toEqual(["crosscut_left","crosscut_right"]);
-    expect(session.captureDefense("dodge",2080).accepted).toBe(true);
+    expect(session.captureDefense("dodge",2000).accepted).toBe(true);
     const first=session.resolveIfReady(2080,1.7,undefined,contact)!;
     expect(first.outcome).toMatchObject({hitIndex:0,finalHit:false,damage:0});
     expect(session.state.phase).toBe("reaction");

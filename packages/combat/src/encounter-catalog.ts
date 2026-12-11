@@ -156,6 +156,11 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
       }
     }
     nonnegative(defense.resourceCost, "defense cost");
+    if (defense.meleeClearanceTicks !== undefined &&
+        (!Number.isSafeInteger(defense.meleeClearanceTicks) || defense.meleeClearanceTicks < 0 ||
+         defense.meleeClearanceTicks > 300)) {
+      throw new Error("Invalid melee clearance ticks: " + id);
+    }
     const clash = defense.projectileInterception;
     if (clash?.flight) {
       const flight=clash.flight;
@@ -295,7 +300,10 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
     },
   },
   defenses: {
-    evade: { id: "evade", technique: "dodge", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "dodge" },
+    evade: { id: "evade", technique: "dodge", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "dodge",
+      // Phase 2 (Tejas, 11 Dec): a dodge must be pressed early enough for
+      // the body to clear the blade (~4.7 m/s: 15-20 cm in 80 ms).
+      meleeClearanceTicks: 80 },
     blade_deflect: { id: "blade_deflect", technique: "weapon_deflect", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "parry", perfectEnergyRefund: 0 },
     countershot: { id: "countershot", technique: "projectile_intercept", resourceCost: 2, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "parry", perfectEnergyRefund: 0 },
   },

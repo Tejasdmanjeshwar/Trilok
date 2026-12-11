@@ -17,6 +17,8 @@ import * as THREE from "three";
  * the rotations it returns.
  */
 export const PROCEDURAL_POSE_CONFIG={
+  /** Phase 2: the weight shifted back off a coming blow (deg, at full anticipation). */
+  brace:{deg:4},
   lean:{
     /** Degrees of lean per m/s^2 of acceleration, and the most (deg). */
     degPerAccel:1.4,maxDeg:7,
@@ -66,6 +68,9 @@ export interface ProceduralInput {
    * chest's share of the look-at). 0 during a strike: the chest carries the
    * arms, and a few degrees there move the blade 10 cm at its tip. */
   readonly torso?:number;
+  /** Phase 2: the anticipation of a blow (0..1) and the ground direction
+   * away from it (unit, world): the weight shifts back off the threat. */
+  readonly brace?:{readonly weight:number;readonly away:THREE.Vector3};
 }
 export interface ProceduralOutput {
   /** World rotations to put on each joint (the chain's corrections stack:
@@ -120,6 +125,7 @@ export class ProceduralPose {
     const ka=1-Math.exp(-dt/c.lean.accelSettle);
     this.accel.lerp(raw,ka);
     const want=this.accel.clone().multiplyScalar(c.lean.degPerAccel*deg*input.allow);
+    if(input.brace&&input.brace.weight>0)want.addScaledVector(input.brace.away,c.brace.deg*deg*input.brace.weight*input.allow);
     const max=c.lean.maxDeg*deg;
     if(want.length()>max)want.setLength(max);
     this.lean.lerp(want,1-Math.exp(-dt/c.lean.settle));

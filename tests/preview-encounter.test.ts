@@ -30,7 +30,7 @@ describe("v0.4-B0 playable encounter adapter", () => {
     expect(session.legalAttacks("hero", 3)).toContain("overhead_slash");
   });
 
-  it("uses domain timing window for early parry, and a dodge only up to the blow", () => {
+  it("uses domain timing window for early parry, and a dodge only until 80 ms before the blow (melee clearance)", () => {
     const session = new EncounterSession();
     session.end("hero");
     session.attack("enemy", "hero", "overhead_slash", 6, 2000);
@@ -38,8 +38,8 @@ describe("v0.4-B0 playable encounter adapter", () => {
     expect(session.legalReactions().map(x => x.technique)).toEqual(["dodge"]);
     expect(session.captureDefense("weapon_deflect", 3810).accepted).toBe(false);
     expect(session.captureDefense("dodge", 3400)).toEqual({ accepted: false, reason: "too_early" });
-    expect(session.captureDefense("dodge", 3851)).toEqual({ accepted: false, reason: "too_late" });
-    const accepted = session.captureDefense("dodge", 3850);
+    expect(session.captureDefense("dodge", 3771)).toEqual({ accepted: false, reason: "too_late" });
+    const accepted = session.captureDefense("dodge", 3770);
     expect(accepted.accepted).toBe(true);
     const outcome = session.resolveIfReady(3850, 1.8)!;
     expect(outcome.outcome).toMatchObject({ grade: "perfect", damage: 0, technique: "dodge" });

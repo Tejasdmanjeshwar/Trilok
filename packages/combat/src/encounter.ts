@@ -384,7 +384,8 @@ export function getLegalReactions(
       ? hit?.interceptionWindows?.[move.id] : undefined;
     if (clash?.flight && pending.projectileGeometry && !computedWindow) return [];
     const targetTick = computedWindow?.recommendedTick ??
-      hit!.impactTick - (clash?.launchLeadTicks ?? 0);
+      hit!.impactTick - (clash?.launchLeadTicks ??
+        (attack.delivery !== "ranged_projectile" ? move.meleeClearanceTicks ?? 0 : 0));
     const recommendedPlan = computedWindow && clash?.flight && pending.projectileGeometry
       ? solveInterceptionPlan(pending, move, targetTick, hit!.impactTick)
       : null;

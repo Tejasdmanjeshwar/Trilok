@@ -59,6 +59,7 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "sword-shield-impact-3":{file:"mixamo-packs/sword-shield/sword-shield-impact-3",durationSeconds:0.7,strikes:[]},
   "sword-shield-power-up":{file:"mixamo-packs/sword-shield/sword-shield-power-up",durationSeconds:2.3667,strikes:[0.4828]},
   "sword-shield-idle-1":{file:"mixamo-packs/sword-shield/sword-shield-idle-1",durationSeconds:3.6,strikes:[]},
+  "sword-shield-block-idle":{file:"mixamo-packs/sword-shield/sword-shield-block-idle",durationSeconds:1.3667,strikes:[]},
   "sword-shield-idle-2":{file:"mixamo-packs/sword-shield/sword-shield-idle-2",durationSeconds:7.4333,strikes:[]},
   "sword-shield-idle-3":{file:"mixamo-packs/sword-shield/sword-shield-idle-3",durationSeconds:8.6667,strikes:[]},
   "sword-shield-idle-4":{file:"mixamo-packs/sword-shield/sword-shield-idle-4",durationSeconds:2.5,strikes:[]},
@@ -101,6 +102,7 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "axe-taunt-battlecry":{file:"mixamo-packs/axe/axe-taunt-battlecry",durationSeconds:2.8333,strikes:[]},
   "axe-taunt-chest-thump":{file:"mixamo-packs/axe/axe-taunt-chest-thump",durationSeconds:2.5333,strikes:[]},
   "axe-idle":{file:"mixamo-packs/axe/axe-idle",durationSeconds:1.8,strikes:[]},
+  "axe-block-idle":{file:"mixamo-packs/axe/axe-block-idle",durationSeconds:1.6667,strikes:[]},
   // C6.6 walking: each weapon pack's combat locomotion (LAB_LOCOMOTION).
   "axe-run-back":{file:"mixamo-packs/axe/axe-run-back",durationSeconds:0.8,strikes:[]},
   "axe-run-forward":{file:"mixamo-packs/axe/axe-run-forward",durationSeconds:0.7333,strikes:[]},
@@ -271,6 +273,19 @@ const BOW:Pools={
   victory:natural("sword-shield-power-up"),
   defeat:natural("ual1-death01"),
 };
+/**
+ * C6.6 Phase 2: the guard a fighter lifts when a blow is coming (on the
+ * upper body, over whatever the legs do). A looping guard idle where the
+ * pack has one; a block clip held at its highest guard otherwise (`hold`:
+ * the frame where the hands are highest, found on the body). An archer has
+ * none (it backs away).
+ */
+export const LAB_GUARD:Readonly<Record<LabFamily,{readonly id:string;readonly hold?:boolean}|null>>=Object.freeze({
+  "one-hand":{id:"axe-block-idle"},
+  shield:{id:"sword-shield-block-idle"},
+  "two-hand":{id:"greatsword-blocking-2",hold:true},
+  bow:null,
+});
 const POOLS:Readonly<Record<LabFamily,Pools>>={"one-hand":ONE_HAND,shield:SHIELD,"two-hand":TWO_HAND,bow:BOW};
 /**
  * Idles (game animation practice: a base loop most of the time, broken now

@@ -108,6 +108,14 @@ export class CombatMovementController {
     this.begin(actor, destination, now, durationMs, step === "evade" ? "evade" : step ? "step" : "dodge");
   }
 
+  /** C6.6 Phase 2: a reaction dodge along a given ground direction (unit,
+   * world), ending where it lands (see dodge, step "evade"). */
+  dodgeAway(actor: THREE.Object3D, away: THREE.Vector3, now: number, durationMs: number, distance: number): void {
+    this.update(now);
+    const dir = away.clone().setY(0).normalize();
+    this.begin(actor, actor.position.clone().addScaledVector(dir, distance), now, durationMs, "evade");
+  }
+
   /** Stops a move where it is now (a hit cut it short). */
   halt(actor: THREE.Object3D, now: number): void {
     this.update(now);

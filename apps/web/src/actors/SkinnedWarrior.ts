@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {classifyStrikeLine,STRIKE_LINE_LEAD_SECONDS,type StrikeLine} from "./StrikeLine";
 import type {
   CanonicalLocomotionMixer,AnimationClipV1,LocomotionIntent,SampledJointV1,
 } from "@trilok/character-core";
@@ -11,7 +12,7 @@ import {labMotionPool} from "./SkinnedWarriorMotions";
 const LAB_CONTACT_DEPTH_METERS=.1;
 const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel)=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
-import {chainAt,LAB_LOCOMOTION,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
+import {chainAt,LAB_GUARD,LAB_LOCOMOTION,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
   LabMoveStyle,labBowWarp,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
@@ -169,6 +170,10 @@ const labMaskable=(m:Motion,f:LabFamily)=>LAB_MASKABLE.has(m)||(f==="bow"&&(m===
 /** Phase 1: how much look-at and lean each motion allows (1 if unlisted). */
 const LAB_PROCEDURAL_ALLOW:Partial<Record<Motion,number>>={dodge:.3,defeat:0,victory:.3,hit:.5,hit_heavy:.3,hit_arm:.5,hit_head:.2};
 /** Phase 1: the recoil kick's first swing by hit weight (deg). */
+/** C6.6 Phase 2: the anticipation of a coming blow: how fast it eases in
+ * and out (s, full range) and how much of the guard clip the upper body
+ * takes (0..1). The weight shift is PROCEDURAL_POSE_CONFIG.brace. */
+export const BRACE_CONFIG={inSeconds:.18,outSeconds:.35,guardWeight:.8};
 const LAB_KICK_DEG={flinch:5,light:8,heavy:12};
 /** The pre-Phase 1 blend lengths (s), for `?poseLayers=off`. */
 const LEGACY_BLEND_SECONDS={default:.15,player:.08,hit:.05,idle:.15};
@@ -228,9 +233,21 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** R0 feel measurements: planted-foot slide per state, and the last
    * defence's response times (page clock, ms). */
   readonly feel:{slide:Record<string,SlideStats>;
-    defence:{motion:Motion;motionAt:number;firstFrameAt:number|null;evadedAt:number|null}|null};
+    defence:{motion:Motion;motionAt:number;firstFrameAt:number|null;evadedAt:number|null;
+      /** Phase 2: the first frame the body visibly answered (a tracked
+       * point 2 cm from where the pose shown before the press had it), and
+       * how many frames after the press. */
+      visibleAt:number|null;visibleFrames:number|null}|null};
   /** The held melee weapon's long axis in world space (base, tip), if any. */
   weaponSegment():{base:THREE.Vector3;tip:THREE.Vector3}|null;
+  /** Phase 2: the line of the running motion's next strike (from the blade
+   * posed on this body) and where its tip will be, in world space from
+   * where the fighter stands and faces now. Null when no strike comes. */
+  nextStrikeLine():(StrikeLine&{tipWorld:THREE.Vector3})|null;
+  /** Phase 2: a blow is coming from `from` (on) or the threat is over
+   * (off): the weight shifts back off it and the guard lifts (LAB_GUARD),
+   * eased in and out (BRACE_CONFIG). */
+  brace(on:boolean,from?:THREE.Vector3):void;
   /** Where a melee attacker stops (m): the combat reach, or closer when the
    * body and weapon can't reach that far (presentation only). */
   meleeStopMeters(reachMeters:number):number;
@@ -374,22 +391,24 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * body (knee to head height, within a body's width of the centre line).
    * Posed once per motion on this body, the two-hand grip solved.
    */
-  const reachCache=new Map<LabMotionSource,number|null>();
-  const strikeReach=(s:LabMotionSource):number|null=>{
-    if(reachCache.has(s))return reachCache.get(s)!;
+  /** The held blade's axis (base, tip) in the actor's own frame at given
+   * times of a motion's clips, posed on this body with the two-hand grip
+   * solved (the pose shown is put back after). Null without a melee weapon
+   * or a loaded clip. */
+  const bladeAt=(s:LabMotionSource,times:(ref:LabMotionSource["clips"][number])=>readonly number[]):
+    {clip:number;t:number;base:THREE.Vector3;tip:THREE.Vector3}[]|null=>{
     if(!pose||!model||!kit.melee||!kit.meleeAxis||!meleeProp||domainWeapon!=="melee")return null;
     const character=model.human.spike.character.root;
     const kept=character.position.clone();
     const graph=model.human.spike.graph;
-    const local=new THREE.Vector3(),a=new THREE.Vector3(),b=new THREE.Vector3();
-    let nearest=Infinity,frames=0;
+    const out:{clip:number;t:number;base:THREE.Vector3;tip:THREE.Vector3}[]=[];
     character.position.set(0,0,0);
     try{
-      for(const ref of s.clips){
+      for(const [index,ref] of s.clips.entries()){
         const clip=loadedClips.get(ref.id);
         if(!clip)return null;
-        for(const t of ref.strikes??[]){
-          let held:readonly SampledJointV1[]=clipPose(clip,t);
+        for(const t of times(ref)){
+          let held:readonly SampledJointV1[]=clipPose(clip,Math.max(0,t));
           held=studio!.withHeldGrip(graph,held,meleeProp.mainFingers,meleeProp.mainFingers.map(g=>g.jointId));
           pose.applyAnimationSamples(held);
           root.updateWorldMatrix(true,true);
@@ -399,16 +418,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           // update() places the prop in world space (the frame then takes
           // the actor root back out of it).
           const m=kit.melee.object.matrix;
-          a.copy(kit.meleeAxis[0]).applyMatrix4(m);root.worldToLocal(a);
-          b.copy(kit.meleeAxis[1]).applyMatrix4(m);root.worldToLocal(b);
-          let reach=-Infinity,any=-Infinity;
-          for(let i=0;i<=12;i++){
-            local.lerpVectors(a,b,i/12);
-            any=Math.max(any,local.z);
-            if(local.y>=heightMeters*.15&&local.y<=heightMeters*1.05&&Math.abs(local.x)<=.45)reach=Math.max(reach,local.z);
-          }
-          nearest=Math.min(nearest,reach>-Infinity?reach:any);
-          frames++;
+          out.push({clip:index,t,base:root.worldToLocal(kit.meleeAxis[0].clone().applyMatrix4(m)),
+            tip:root.worldToLocal(kit.meleeAxis[1].clone().applyMatrix4(m))});
         }
       }
     }finally{
@@ -419,8 +430,57 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       kit.melee.object.matrix.premultiply(root.matrixWorld.clone().invert());
       kit.melee.object.matrixWorldNeedsUpdate=true;
     }
-    const value=frames&&Number.isFinite(nearest)?nearest:null;
+    return out;
+  };
+  /**
+   * How far in front of the fighter (m, along its facing, the clip's own
+   * travel excluded) the weapon reaches at the strikes of a motion: the
+   * nearest of its strikes, sampled along the blade where it could meet a
+   * body (knee to head height, within a body's width of the centre line).
+   * Posed once per motion on this body, the two-hand grip solved.
+   */
+  const reachCache=new Map<LabMotionSource,number|null>();
+  const strikeReach=(s:LabMotionSource):number|null=>{
+    if(reachCache.has(s))return reachCache.get(s)!;
+    const blades=bladeAt(s,ref=>ref.strikes??[]);
+    if(!blades)return null;
+    const local=new THREE.Vector3();
+    let nearest=Infinity;
+    for(const {base,tip} of blades){
+      let reach=-Infinity,any=-Infinity;
+      for(let i=0;i<=12;i++){
+        local.lerpVectors(base,tip,i/12);
+        any=Math.max(any,local.z);
+        if(local.y>=heightMeters*.15&&local.y<=heightMeters*1.05&&Math.abs(local.x)<=.45)reach=Math.max(reach,local.z);
+      }
+      nearest=Math.min(nearest,reach>-Infinity?reach:any);
+    }
+    const value=blades.length&&Number.isFinite(nearest)?nearest:null;
     reachCache.set(s,value);
+    return value;
+  };
+  /**
+   * Phase 2: each strike's line, from the blade itself: how its tip moves
+   * over the last part before the strike (STRIKE_LINE_LEAD_SECONDS), in the
+   * attacker's own frame (x its left, y up, z ahead). A sweep moves mostly
+   * across, an overhead mostly down, a thrust mostly ahead. `tipX` is where
+   * the tip is across the centre line at the strike.
+   */
+  const lineCache=new Map<LabMotionSource,StrikeLine[]|null>();
+  const strikeLines=(s:LabMotionSource):StrikeLine[]|null=>{
+    if(lineCache.has(s))return lineCache.get(s)!;
+    const lead=STRIKE_LINE_LEAD_SECONDS;
+    const blades=bladeAt(s,ref=>(ref.strikes??[]).flatMap(t=>[t-lead,t]));
+    let value:StrikeLine[]|null=null;
+    if(blades&&blades.length>=2){
+      let offset=0;const starts=s.clips.map(c=>{const o=offset;offset+=LAB_CLIPS[c.id]?.durationSeconds??0;return o;});
+      value=[];
+      for(let i=0;i+1<blades.length;i+=2){
+        const from=blades[i]!.tip,to=blades[i+1]!;
+        value.push(classifyStrikeLine(to.tip.clone().sub(from),to.tip,starts[to.clip]!+to.t));
+      }
+    }
+    lineCache.set(s,value);
     return value;
   };
   // R3: the planned attack clip and its warp; the running motion's warp and
@@ -497,7 +557,43 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let gaitShown={speed:0,rate:1,authored:0};
   let footLock:LabFootLock|undefined;
   let defence:{motion:Motion;motionAt:number;firstFrameAt:number|null;evadedAt:number|null;
-    pelvis:THREE.Vector3|null}|null=null;
+    pelvis:THREE.Vector3|null;visibleAt:number|null;visibleFrames:number|null;frames:number;
+    shownBefore:THREE.Vector3[]|null}|null=null;
+  // Phase 2: the anticipation of a blow (eased weight), where it comes
+  // from, and the guard clip's held frame (found on the body) or its clock.
+  let braceOn=false,braceWeight=0,guardSeconds=0;
+  const braceFrom=new THREE.Vector3();
+  const guardHold=new Map<string,number>();
+  let guardApplied=0;
+  const smoothstep=(x:number)=>{const c=Math.min(1,Math.max(0,x));return c*c*(3-2*c);};
+  /** A held guard's frame: where the hands are highest above the hips,
+   * posed on this body once (the pose shown is put back after). */
+  const holdSeconds=(id:string,clip:AnimationClipV1):number=>{
+    const known=guardHold.get(id);
+    if(known!==undefined)return known;
+    let best=clip.durationSeconds*.5,top=-Infinity;
+    if(pose&&model){
+      try{
+        for(let i=0;i<=24;i++){
+          const t=clip.durationSeconds*i/24;
+          pose.applyAnimationSamples(clipPose(clip,t));
+          root.updateWorldMatrix(true,true);
+          const hip=boneWorld("pelvis"),l=boneWorld("palm_left"),r=boneWorld("palm_right");
+          if(!hip||!l||!r)break;
+          const h=(l.y+r.y)/2-hip.y;
+          if(h>top){top=h;best=t;}
+        }
+      }finally{
+        if(lastPose.length)pose.applyAnimationSamples(lastPose);
+        root.updateWorldMatrix(true,true);
+      }
+    }
+    guardHold.set(id,best);
+    return best;
+  };
+  // Phase 2 probe: the tracked points of the pose last shown.
+  let shownPoints:THREE.Vector3[]|null=null;
+  const VISIBLE_ROLES=["pelvis","head","palm_left","palm_right"],VISIBLE_METERS=.02;
   const disposeProps=():void=>{
     kit.labBow?.dispose();kit.bow?.dispose();kit.melee?.dispose();kit.shield?.dispose();
     kit={shieldGrip:[],meleeLength:0,faults:[]};
@@ -595,7 +691,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const f=family();
     const required=new Set([...LAB_MOTIONS.flatMap(m=>style.subset(f,m).flatMap(s=>s.clips.map(c=>c.id))),
       ...(idleSource?idleSource.clips.map(c=>c.id):[]),...locomotionIds(f),
-      ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[])]);
+      ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...(LAB_GUARD[f]?[LAB_GUARD[f]!.id]:[])]);
     const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m))
       .flatMap(m=>labMotionPool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f]]
       .filter(id=>!required.has(id)));
@@ -979,7 +1075,21 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // pose source changing under it) settles from the pose shown.
     if(part("locojump")&&Math.abs(speed-locomotionWeight)>POSE_LAYER_CONFIG.locomotionJump)locomotionJumped=true;
     locomotionWeight=speed;
-    const resting=idlePose?blendPoses(idlePose,moving,speed):moving;
+    let resting=idlePose?blendPoses(idlePose,moving,speed):moving;
+    // Phase 2: the guard lifts on the upper body while a blow is coming
+    // (over the idle or the walk; an action shown takes over from it).
+    {
+      const c=BRACE_CONFIG,k=braceOn?c.inSeconds:c.outSeconds;
+      braceWeight=Math.min(1,Math.max(0,braceWeight+(braceOn?1:-1)*deltaSeconds/Math.max(1e-3,k)));
+      const guard=LAB_GUARD[family()],clip=guard&&loadedClips.get(guard.id);
+      guardApplied=0;
+      if(braceWeight>0&&clip&&motion==="idle"&&!drawing&&upperMask.size&&part("guard")){
+        guardSeconds=(guardSeconds+deltaSeconds)%clip.durationSeconds;
+        const at=guard.hold?holdSeconds(guard.id,clip):guardSeconds;
+        guardApplied=smoothstep(braceWeight)*c.guardWeight;
+        resting=maskedBlend(resting,clipPose(clip,at),upperMask,guardApplied);
+      }
+    }
     // Phase 1 layers. 1: locomotion (the resting pose above). 2: the action
     // (a combat clip or the bow's draw), on the whole body, or on the upper
     // body over the walking legs. 3: additive reactions. 4: procedural.
@@ -1059,7 +1169,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(layersOn&&(lastShownClip!==null||shown.clip!==null))inertia.transition(player?POSE_LAYER_CONFIG.inertia.player:POSE_LAYER_CONFIG.inertia.default);
       lastShownClip=shown.clip;
     }
-    layers={locomotion:actionPose?maskWeight:locomotionWeight,action:actionPose?1:0,reaction:reactionWeight,procedural:0};
+    layers={locomotion:actionPose?maskWeight:locomotionWeight,action:actionPose?1:guardApplied,reaction:reactionWeight,procedural:0};
     // R3: the clip's hip path. Forward travel of an attack moves the actor
     // (warped to its contact distance, capped short of the target); the
     // hip's rise, fall and sway move the drawn body (as in the Studio).
@@ -1163,8 +1273,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     probeAt=probeNow;
     // Phase 1: an action on the upper body over walking legs is "layered".
     footProbe.sample(feet,maskWeight>.5&&shown.clip?"layered":motion!=="idle"?motion:shown.clip===QUIVER_CLIP?"aim":speed>.05?"locomotion":"idle",probeDt);
+    const points=VISIBLE_ROLES.map(r=>boneWorld(r)).filter((v):v is THREE.Vector3=>!!v);
     if(defence&&motion===defence.motion){
       const now=labNow();
+      defence.frames++;
+      if(defence.visibleAt===null&&defence.shownBefore&&points.length===defence.shownBefore.length&&
+        points.some((v,i)=>v.distanceTo(defence!.shownBefore![i]!)>=VISIBLE_METERS)){
+        defence.visibleAt=now;defence.visibleFrames=defence.frames;
+      }
       if(defence.firstFrameAt===null&&shown.clip)defence.firstFrameAt=now;
       const pelvis=boneWorld("pelvis");
       if(pelvis&&!defence.pelvis)defence.pelvis=pelvis;
@@ -1172,6 +1288,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         Math.hypot(pelvis.x-defence.pelvis.x,pelvis.z-defence.pelvis.z,pelvis.y-defence.pelvis.y)>=.15)
         defence.evadedAt=now;
     }
+    shownPoints=points;
   };
   /** Phase 1, layer 4: the procedural rotations (ProceduralPose) put on the
    * spine, chest, neck and head, each converted to its joint's rest delta
@@ -1198,7 +1315,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     const out=procedural.update({dt,forward:ahead,right,velocity,look,allow:LAB_PROCEDURAL_ALLOW[motion]??1,
       // A strike's chest carries the blade: no lean or look on the torso.
-      torso:labActionState(motion)==="attack"&&domainWeapon==="melee"?0:1});
+      torso:labActionState(motion)==="attack"&&domainWeapon==="melee"?0:1,
+      brace:braceWeight>0&&part("guard")?{weight:smoothstep(braceWeight),
+        away:root.position.clone().sub(braceFrom).setY(0).normalize()}:undefined});
     proceduralParts=out.parts;
     layers.procedural=out.sizeDeg>=PROCEDURAL_POSE_CONFIG.activeDeg?Math.min(1,out.sizeDeg/10):0;
     const byId=new Map(pose.map(j=>[j.jointId,j]));
@@ -1266,7 +1385,22 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     },
     get feel(){
       return {slide:footProbe.report(),defence:defence?{motion:defence.motion,motionAt:defence.motionAt,
-        firstFrameAt:defence.firstFrameAt,evadedAt:defence.evadedAt}:null};
+        firstFrameAt:defence.firstFrameAt,evadedAt:defence.evadedAt,
+        visibleAt:defence.visibleAt,visibleFrames:defence.visibleFrames}:null};
+    },
+    brace(on,from){
+      braceOn=on;
+      if(from)braceFrom.copy(from);
+    },
+    nextStrikeLine(){
+      if(!ready||motion==="idle"||!source.clips.length)return null;
+      const lines=strikeLines(source);
+      if(!lines?.length)return null;
+      const now=sampleWarp(warp,ownMs);
+      const line=lines.find(l=>l.atSeconds>=now-.02)??null;
+      if(!line)return null;
+      root.updateWorldMatrix(true,false);
+      return {...line,tipWorld:root.localToWorld(new THREE.Vector3(...line.tip))};
     },
     weaponSegment(){
       if(!kit.melee||!kit.meleeAxis||domainWeapon!=="melee")return null;
@@ -1385,7 +1519,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(name!=="idle")flinch=null;
       startMotion(name,timing);
       if(name==="dodge"||name==="parry"||name==="intercept")
-        defence={motion:name,motionAt:labNow(),firstFrameAt:null,evadedAt:null,pelvis:null};
+        defence={motion:name,motionAt:labNow(),firstFrameAt:null,evadedAt:null,pelvis:null,
+          visibleAt:null,visibleFrames:null,frames:0,shownBefore:shownPoints?.map(v=>v.clone())??null};
     },
     hold(){bodyHeld=true;},
     update(delta,elapsedMs){

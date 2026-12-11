@@ -221,6 +221,13 @@ export interface DefenseSpec {
   /** Only perfect and successful matching defenses can schedule this. */
   readonly perfectCounterId?: string;
   readonly projectileInterception?: ProjectileInterceptionSpec;
+  /**
+   * C6.6 Phase 2: how long a body needs to clear a melee blow with this
+   * defense (ticks, 0..300). Its window closes, and its grades centre, this
+   * long before the impact: a later press is too late (the blade would pass
+   * through a body that had no time to move). Ranged attacks are unaffected.
+   */
+  readonly meleeClearanceTicks?: number;
   /** Optional effects on a surviving defensive projectile's impact. */
   readonly impactEffects?: readonly ImpactEffectSpec[];
 }

@@ -15,11 +15,12 @@ import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "
 import { LAB_PLAYER_LOOK, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
-import { configureLabClock, labFrame, labNow } from "./core/LabClock";
+import { configureLabClock, labFrame, labNow, labSlowMotion } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
 import { CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, escapePlan, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
+import { planDodge } from "./actors/StrikeLine";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
 import { CombatEffects } from "./effects/CombatEffects";
 import { ProjectileClashEffects } from "./effects/ProjectileClashEffects";
@@ -523,21 +524,28 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
     // clip plays in place over it.
     const move=session.state.pending?session.catalog.attacks[session.state.pending.moveId]:undefined;
     const ranged=move?.delivery==="ranged_projectile";
-    let way:"back"|"left"|"side"="back";
-    if(ranged){
-      const toward=attacker.root.position.clone().sub(actor.root.position).setY(0).normalize();
-      const left=new THREE.Vector3(toward.z,0,-toward.x);
-      const inside=(sign:number)=>actor.root.position.clone().addScaledVector(left,sign*DODGE_SIDE_METERS)
-        .setY(0).length()<LAB_ARENA.radius;
-      const preferLeft=Math.random()<.5;
-      way=inside(preferLeft?1:-1)?(preferLeft?"left":"side"):(preferLeft?"side":"left");
-    }
-    body.pickDodge(way==="back"?"back":way==="left"?"left":"right");
+    // Phase 2: the way is chosen from what comes, read from the attacker's
+    // blade (StrikeLine): a sweep, straight back out of its reach; an
+    // overhead or a thrust, back and off its line, away from its side; an
+    // arrow, sideways. Within the arena either way.
+    const line=ranged?null:skinned(attacker)?.nextStrikeLine()??null;
+    const toward=attacker.root.position.clone().sub(actor.root.position).setY(0).normalize();
+    const left=new THREE.Vector3(toward.z,0,-toward.x);
+    const bladeSide=line?line.tipWorld.clone().sub(actor.root.position).setY(0).dot(left):null;
+    const reach=grazed?DODGE_GRAZE_METERS:ranged?DODGE_SIDE_METERS:DODGE_CLEAR_METERS;
+    const plan=planDodge(ranged?"ranged":line?.kind??null,toward,bladeSide,
+      away=>actor.root.position.clone().addScaledVector(away,reach*1.2).setY(0).length()<LAB_ARENA.radius);
+    body.pickDodge(plan.way==="left"?"left":plan.way==="right"?"right":"back");
     body.suppressDodgeTravel();
     // It ends where it lands (no spring back) at a body's speed: ~4.7 m/s
     // at its peak where the old 0.3 s dash peaked near 24 m/s.
-    movement.dodge(actor.root,attacker.root,now,way==="back"?DODGE_BACK_MS:DODGE_SIDE_MS,
-      grazed?DODGE_GRAZE_METERS:way==="back"?DODGE_CLEAR_METERS:DODGE_SIDE_METERS,way,"evade");
+    // A diagonal covers more ground to keep its back share; it takes
+    // longer by the same factor, so its speed stays a body's (the 5 m/s
+    // defending limit in CombatInvariants).
+    const scale=grazed?1:plan.distanceScale;
+    movement.dodgeAway(actor.root,plan.away,now,(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale,reach*scale);
+    combatLog.add(now,"move",actor===hero?"hero":"enemy",`dodge way ${plan.way}`+
+      (line?` from a ${line.kind} (blade ${bladeSide!>=0?"left":"right"} ${Math.abs(bladeSide!).toFixed(2)} m)`:ranged?" from an arrow":" (no strike line)"));
     return;
   }
   const travel=body?.pickDodge();
@@ -599,9 +607,16 @@ function feelCached(now:number){
   if(!feelLast||now-feelAt>=500){feelLast=feelReport();feelAt=now;}
   return feelLast;
 }
+// Phase 2: one contact per blow. The impact cue (due a moment after the
+// blow's tick) and the loop's resolution at that tick both record it, so
+// a blow resolved before its cue still has its weapon-to-body gap.
+let contactKey="";
 function recordContact(attacker:AnimatedWarrior,defender:"hero"|"enemy",now:number):void{
   if(!skinnedActors)return;
   const pending=session.state.pending;
+  const key=pending?`${pending.attackerId}|${pending.moveId}|${pending.impactTick}|${pending.hitIndex}`:"";
+  if(key&&key===contactKey)return;
+  contactKey=key;
   const segment=skinned(attacker)?.weaponSegment()??null;
   const volumes=(defender==="hero"?heroHitVolumes:enemyHitVolumes).describe();
   const gap=segment?segmentSphereGap(segment.base,segment.tip,volumes):null;
@@ -845,8 +860,27 @@ let heroRoomTurn = -1;
 /** A parry's (or intercept's) active time and any defence's recovery (ms),
  * for its action timeline. */
 const DEFENCE_ACTIVE_MS = 250, DEFENCE_RECOVERY_MS = 200;
+/** Phase 2 (Tejas, 11 Dec): a perfect dodge slows the whole fight for a
+ * moment, until just after the blade passes (game ms after the impact),
+ * then eases back. `?slowmo=off` turns it off. */
+/** startAfterMs: full speed this long after the press (two frames), so
+ * the dodge visibly starts at once before time slows. */
+const PERFECT_DODGE_SLOWMO = {scale: .3, startAfterMs: 33, afterImpactMs: 160, easeMs: 120, maxMs: 600};
+const slowmoOff = new URLSearchParams(location.search).get("slowmo") === "off";
+function perfectDodgeMoment(who: "hero" | "enemy", now: number): void {
+  const impact = session.state.pending?.hits[session.state.pending.hitIndex]?.impactTick;
+  if (slowmoOff || impact === undefined) return;
+  const c = PERFECT_DODGE_SLOWMO;
+  const length = Math.min(c.maxMs, Math.max(0, impact - now) + c.afterImpactMs);
+  labSlowMotion(c.scale, length, c.easeMs, c.startAfterMs);
+  combatLog.add(now, "camera", who, `perfect dodge slow motion x${c.scale} from +${c.startAfterMs} ms to +${Math.round(length)} ms of game time`);
+}
+/** Phase 2: without a defence window (none legal), the defender still
+ * braces this long before the blow (ms). */
+const BRACE_FALLBACK_LEAD_MS = 300;
 /** What each body showed last frame, and the invariant count (event log). */
 const shownLast = new Map<string, string>();
+const defenceVisibleLogged = new Map<string, number>();
 let violationsLast = 0;
 function logAnimation(now: number): void {
   for (const [name, actor] of [["hero", hero], ["enemy", enemy]] as const) {
@@ -857,6 +891,14 @@ function logAnimation(now: number): void {
     if (shownLast.get(name) !== key) {
       shownLast.set(name, key);
       combatLog.add(now, "anim", name, `${p.motion} clip ${p.clip ?? "-"} (${body.actionState})`);
+    }
+    // Phase 2: when a defence first visibly moved the body (the input to
+    // the body answering), once per defence.
+    const d = body.feel.defence;
+    if (d && d.visibleAt !== null && defenceVisibleLogged.get(name) !== d.motionAt) {
+      defenceVisibleLogged.set(name, d.motionAt);
+      combatLog.add(now, "anim", name, `${d.motion} visible +${Math.round(d.visibleAt - d.motionAt)} ms (${d.visibleFrames} frames)` +
+        (d.firstFrameAt !== null ? `, clip +${Math.round(d.firstFrameAt - d.motionAt)} ms` : ""));
     }
   }
   const report = invariants.report();
@@ -1515,9 +1557,11 @@ function attemptDefense(kind: "dodge" | "parry",
       notice("DEFENSE QUEUED · READY AT THE WINDOW");
       return;
     }
-    if (skinnedActors && capture.reason === "too_early" && !fromBuffer) {
+    if (skinnedActors && (capture.reason === "too_early" || capture.reason === "too_late") && !fromBuffer) {
       // R4: the early press plays (a parry raised, a short duck) and must
       // recover before another; the strike still lands on its own time.
+      // Phase 2: a late press answers too (the body always answers; the
+      // rules still decide the blow lands).
       defenceLockUntil = now + (kind === "dodge" ? DODGE_WHIFF_MS : PARRY_WHIFF_MS);
       if (kind === "dodge") skinned(hero)?.pickDodge("short");
       hero.play(kind);
@@ -1546,6 +1590,7 @@ function attemptDefense(kind: "dodge" | "parry",
     const grade = gradeReactionV2(Math.floor(inputTime) - capture.option.targetTick, capture.option.timing);
     dodgeMove(hero, enemy, now, grade === "partial");
     dust(hero, now);
+    if (grade === "perfect") perfectDodgeMoment("hero", now);
   }
   fighterEvent(hero, "defend", now, defenceTimeline(kind, kind === "dodge" ? DODGE_BACK_MS : DEFENCE_ACTIVE_MS,
     DEFENCE_RECOVERY_MS, kind === "dodge" ? ["evade"] : ["guard"]));
@@ -1963,9 +2008,10 @@ function applyEnemyDefense(now: number): number | undefined {
   if (capture.accepted) {
     combatLog.add(now, "defence", "enemy", `${chosen.technique} accepted, ${Math.round(chosen.atTick - capture.option.targetTick)} ms from strike`);
     if (chosen.technique === "dodge") {
-      dodgeMove(enemy, hero, now, gradeReactionV2(Math.floor(chosen.atTick) - capture.option.targetTick,
-        capture.option.timing) === "partial");
+      const grade = gradeReactionV2(Math.floor(chosen.atTick) - capture.option.targetTick, capture.option.timing);
+      dodgeMove(enemy, hero, now, grade === "partial");
       dust(enemy, now);
+      if (grade === "perfect") perfectDodgeMoment("enemy", now);
     }
     enemy.play(chosen.technique === "dodge" ? "dodge" :
       chosen.technique === "projectile_intercept" ? "intercept" : "parry");
@@ -2047,6 +2093,7 @@ function landPlayerHit(now: number): void {
   if(!option && !pending.projectileGeometry && !pendingSpatialImpact && shotSnapshot)
     pendingSpatialImpact=enemyHitVolumes.impact(shotSnapshot);
   if(pendingSpatialImpact)impactWorldPoint=pendingSpatialImpact.impactPoint;
+  if(!pending.projectileGeometry&&clashTick===undefined&&!waitingForDefense)recordContact(hero,"enemy",now);
   const result=session.resolveIfReady(now,distance,waitingForDefense,
     pendingSpatialImpact??undefined);
   if(!result)return;
@@ -2080,6 +2127,7 @@ function finishEnemyImpact(now: number): void {
   if(!option && !pending.projectileGeometry && !pendingSpatialImpact && shotSnapshot)
     pendingSpatialImpact=heroHitVolumes.impact(shotSnapshot);
   if(pendingSpatialImpact)impactWorldPoint=pendingSpatialImpact.impactPoint;
+  if(!pending.projectileGeometry&&clashTick===undefined)recordContact(enemy,"hero",now);
   const result=session.resolveIfReady(now,distance,undefined,
     pendingSpatialImpact??undefined);
   if(!result)return;
@@ -2348,6 +2396,21 @@ function frame(now: number): void {
   }
   // C6.6: each strike's tell, a glint on the opponent's weapon as its
   // reaction window opens (every strike of a combination has its own).
+  // C6.6 Phase 2: the defender anticipates the blow (one rule for both
+  // fighters): from the moment its defence window opens until the attack
+  // is over, its weight shifts back off the threat and its guard lifts.
+  if (skinnedActors) {
+    const pending = session.state.pending;
+    let bracing: "hero" | "enemy" | null = null;
+    if (pending && (presentation === "windup" || presentation === "attack" || presentation === "projectile")) {
+      const options = session.legalReactions();
+      const opens = options.length ? Math.min(...options.map(o => defenseOpeningTick(pending, o))) :
+        (pending.impactTick ?? now) - BRACE_FALLBACK_LEAD_MS;
+      if (now >= opens) bracing = pending.defenderId === "hero" ? "hero" : "enemy";
+    }
+    skinned(hero)?.brace(bracing === "hero", enemy.root.position);
+    skinned(enemy)?.brace(bracing === "enemy", hero.root.position);
+  }
   if (skinnedActors && presentation === "windup") {
     const pending = session.state.pending;
     const option = pending?.defenderId === "hero" ? session.legalReactions()[0] : undefined;
