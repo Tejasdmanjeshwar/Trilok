@@ -12,7 +12,7 @@ import { createArena, type ArenaInstance, type ArenaQuality } from "./world/aren
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
 import type { StrikeWarpPlan } from "./actors/LabRootMotion";
 import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "./actors/SkinnedWarrior";
-import { LAB_PLAYER_LOOK, labEnemyEquipment, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
+import { LAB_PLAYER_LOOK, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow } from "./core/LabClock";
@@ -33,6 +33,7 @@ import { meleeHitStopMs, type MeleeStyle } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { FighterStates, type FighterEvent } from "./combat/FighterStates";
 import { CombatInvariants } from "./combat/CombatInvariants";
+import { hitWeight, superArmour, type HitWeight } from "./combat/HitReactions";
 import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
 import { BossPhaseDirector, RAKSHASA_PHASES, type BossPhase } from "./combat/BossPhaseDirector";
@@ -677,6 +678,24 @@ let heroWasRecovering = false;
 let lastTellKey = "";
 /** The strike the hero is answering (its bar marks the result). */
 let currentStrikeKey = "";
+/** The latest hit's weight (the review reads it). */
+let lastHitWeight: {who: string; weight: HitWeight; moveId: string} | null = null;
+function hitWeightFor(breakdown: {readonly finalDamage: number; readonly critical: boolean; readonly moveId: string},
+  target: AnimatedWarrior): HitWeight {
+  const id = target === hero ? "hero" : "enemy";
+  const actor = session.state.actors[id];
+  const move = session.catalog.attacks[breakdown.moveId];
+  const boss = id === "enemy" && skinnedActors && bossFight();
+  return hitWeight({damage: breakdown.finalDamage, defenderMaxHp: actor?.maxHp ?? 100,
+    critical: breakdown.critical, moveCost: move?.resourceCost ?? 0,
+    armour: superArmour({boss, phase: boss ? bossPhases.current.id : 1}),
+    moving: (skinned(target)?.presentation.gait.speed ?? 0) > .15 && fsm(target).state === "ready"});
+}
+/** The opponent's weapon as its body shows it (LabOpponents). */
+function heldWeaponName(equippedId: string): string {
+  const label = session.catalog.equipment[equippedId]?.label ?? equippedId;
+  return skinnedActors ? labHeldWeaponName(opponent, equippedId, label) : label;
+}
 function recovering(actor: AnimatedWarrior, now = labNow()): boolean {
   return skinnedActors && !legacyMotion && (skinned(actor)?.recovering(now) ?? false);
 }
@@ -776,7 +795,7 @@ function updateHud(): void {
   heroEnergyBar.style.width = 100 * player.resource / player.maxResource + "%";
   heroEnergyLabel.textContent = "ENERGY " + player.resource + " / " + player.maxResource;
   enemyEnergyLabel.textContent = "ENERGY " + opponent.resource + " / " + opponent.maxResource;
-  enemyWeaponLabel.textContent = session.catalog.equipment[opponent.equippedId]?.label ?? opponent.equippedId;
+  enemyWeaponLabel.textContent = heldWeaponName(opponent.equippedId);
   const bossPhase=bossPhases.current;
   bossPhaseName.textContent="PHASE "+bossPhase.roman+" · "+bossPhase.name;
   bossPhaseName.style.display=skinnedActors&&!bossFight()?"none":"";
@@ -1449,10 +1468,20 @@ function presentConfirmedHit(
   effects.impact(targetPoint,now);
   visualFeedback.emit(kind,targetPoint,now,breakdown.finalDamage,isHero);
   const region=breakdown.actualRegionId;
+  // Hit-stun and super-armour (combat/HitReactions): the blow's weight
+  // decides flinch, hit or stagger; an armoured boss keeps its footing.
+  const weight = hitWeightFor(breakdown, target);
+  skinned(target)?.hitWeight(weight);
+  lastHitWeight = {who: target === hero ? "hero" : "enemy", weight, moveId: breakdown.moveId};
+  if (weight === "flinch") {
+    // The upper body flinches; the fighter's state does not change.
+    target.play("hit");
+  } else {
   fighterEvent(target, "hit", now);
-  target.play(breakdown.critical?"hit_heavy":
+  target.play(weight==="heavy"?"hit_heavy":
     region==="head"?"hit_head":
     region==="right_arm"||region==="left_arm"?"hit_arm":"hit");
+  }
   const move=session.catalog.attacks[breakdown.moveId];
   const feel=move?.delivery==="melee_contact" ? presentationForAttack(move).feel : null;
   if(feel){
@@ -2192,13 +2221,15 @@ function frame(now: number): void {
       opponent:{seed:opponentSeed,label:opponent.label,build:opponent.build,body:opponent.body,
         loadout:opponent.loadout,equipment:session.state.actors.enemy?.loadoutIds},
       separation:movement.separation(hero.root,enemy.root),
-      camera:{position:camera.position.toArray(),fov:camera.fov},
+      camera:{position:camera.position.toArray(),fov:camera.fov,
+        sightline:director.clearance,sightlineBefore:director.clearanceBefore},
       volumes:{hero:volumes(heroHitVolumes),enemy:volumes(enemyHitVolumes)},
       feel:feelCached(now),
       clock:now,reaction:heroReactionWindow(now),
       fighters:{hero:fighters.hero.state,enemy:fighters.enemy.state},
       invariants:invariants.report(),
       guard:runtimeGuard.recent(),
+      lastHit:lastHitWeight,
       spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
         enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
   }

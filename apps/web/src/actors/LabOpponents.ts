@@ -192,3 +192,14 @@ export function labMeleeFamily(look:LabMeleeLook|undefined):LabFamily{
 export function labEnemyEquipment(loadout:LabLoadout):readonly string[]{
   return [...(loadout.melee?["rakshasa_sword"]:[]),...(loadout.bow?["rakshasa_bow"]:[])];
 }
+
+/** The HUD's name for the weapon a fighter holds (owner: the HUD named a
+ * greatsword while the opponent held a mace and shield). The combat's melee
+ * equipment is shared by every melee prop, so the name comes from what the
+ * body actually carries; a bow keeps the equipment's own name. */
+export function labHeldWeaponName(look:LabFighterLook,equipmentId:string,equipmentLabel:string):string{
+  const melee=look.loadout.melee;
+  if(equipmentId.endsWith("bow")||!melee)return equipmentLabel;
+  const name=melee.prop.split("-").map(w=>w[0]!.toUpperCase()+w.slice(1)).join(" ");
+  return (look.boss?"Boss ":"Rakshasa ")+name+(melee.shield?" + Shield":"");
+}

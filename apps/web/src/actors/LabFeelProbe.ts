@@ -42,11 +42,17 @@ export class FootSlideProbe {
   private readonly feet=new Map<string,FootState>();
   private readonly samples=new Map<string,{dt:number;speed:number}[]>();
   private time=0;
-  /** One frame: each foot's lowest point (world), the state shown and the
-   * frame time. The first frame of a foot only seeds it. */
+  /** One frame: each foot's points (world), the state shown and the frame
+   * time. The first frame of a point only seeds it. A foot can give several
+   * points ("left:ankle", "left:toe"): a planted foot rolls (heel strike,
+   * flat, onto the ball), its ankle travels while the heel or the ball it
+   * pivots on stays put, so a foot's slide is its slowest planted point
+   * (the ankle alone, the previous measure, reported a perfectly played
+   * walk as sliding on 70-100% of its planted frames). */
   sample(feet:Readonly<Record<string,Vec3>>,state:string,dt:number):void{
     if(!(dt>0)||dt>.1){for(const [id,p] of Object.entries(feet))this.foot(id).last=p;return;}
     this.time+=dt;
+    const perFoot=new Map<string,number>();
     for(const [id,p] of Object.entries(feet)){
       const f=this.foot(id);
       f.history.push({t:this.time,y:p.y});
@@ -56,14 +62,17 @@ export class FootSlideProbe {
         const ground=Math.min(...f.history.map(h=>h.y));
         if(vy<PLANT_VERTICAL_SPEED&&p.y-ground<PLANT_HEIGHT){
           const speed=Math.hypot(p.x-f.last.x,p.z-f.last.z)/dt;
-          let list=this.samples.get(state);
-          if(!list)this.samples.set(state,list=[]);
-          list.push({dt,speed});
-          if(list.length>20000)list.splice(0,list.length-20000);
+          const foot=id.split(":")[0]!;
+          perFoot.set(foot,Math.min(perFoot.get(foot)??Infinity,speed));
         }
       }
       f.last=p;
     }
+    if(!perFoot.size)return;
+    let list=this.samples.get(state);
+    if(!list)this.samples.set(state,list=[]);
+    for(const speed of perFoot.values())list.push({dt,speed});
+    if(list.length>20000)list.splice(0,list.length-20000);
   }
   private foot(id:string):FootState{
     let f=this.feet.get(id);

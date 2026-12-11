@@ -1,4 +1,5 @@
 import type {Motion} from "./AnimatedWarrior";
+import {HIT_STUN_MS,type HitWeight} from "../combat/HitReactions";
 
 /**
  * C6.6: the fighter's action state machine (owner report: a fighter that
@@ -23,14 +24,8 @@ import type {Motion} from "./AnimatedWarrior";
  * it is a full hit reaction.
  */
 export type LabActionState="idle"|"attack"|"defence"|"hit"|"defeat";
-export const LAB_RECOVERY_MS=Object.freeze({
-  /** A flinch (light hit, layered): a short beat before acting. */
-  flinch:300,
-  /** A full light hit reaction. */
-  light:520,
-  /** A heavy hit (stagger). */
-  heavy:900,
-});
+/** Recovery after a hit, by its weight (combat/HitReactions: one table). */
+export const LAB_RECOVERY_MS=HIT_STUN_MS;
 export function labActionState(motion:Motion):LabActionState{
   if(motion==="idle"||motion==="victory")return "idle";
   if(motion==="defeat")return "defeat";
@@ -55,15 +50,20 @@ export class LabActionStates<T=unknown>{
    * layered); `clipMs` is how long its reaction plays (recovery is the
    * longer of it and the state's minimum, capped at the clip).
    */
-  request(motion:Motion,payload:T,now:number,info:{heavy?:boolean;moving?:boolean}={}):LabActionDecision{
+  request(motion:Motion,payload:T,now:number,
+    info:{heavy?:boolean;moving?:boolean;
+      /** The hit's weight decided by the combat (HitReactions: hit-stun and
+       * super-armour); overrides `heavy` and `moving`. */
+      weight?:HitWeight}={}):LabActionDecision{
     const next=labActionState(motion);
     if(this.current==="defeat")return "ignore";
     if(next==="defeat"){this.enter("defeat",now);this.queued=null;return "start";}
     if(next==="hit"){
-      const heavy=info.heavy||motion==="hit_heavy";
-      // A light hit on a fighter standing or stepping: a flinch on the
-      // upper body, the legs carry on.
-      if(!heavy&&this.current==="idle"&&info.moving){
+      const heavy=info.weight?info.weight==="heavy":info.heavy||motion==="hit_heavy";
+      const flinch=info.weight?info.weight==="flinch":!heavy&&this.current==="idle"&&!!info.moving;
+      // A flinch (a light hit on a fighter stepping, or on an armoured
+      // one): the upper body only; the legs and any action carry on.
+      if(flinch&&this.current!=="hit"){
         this.recoverAt=Math.max(this.recoverAt,now+LAB_RECOVERY_MS.flinch);
         return "layer";
       }

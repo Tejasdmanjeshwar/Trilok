@@ -22,8 +22,9 @@ import {labNow} from "../core/LabClock";
 import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
 import {LabGrounding} from "./LabGrounding";
-import {LabLocomotion,type LocomotionClip} from "./LabLocomotion";
+import {footSweepSpeed,idealClipSlide,LOCOMOTION_SWEEP_SAMPLES,LabLocomotion,type LocomotionClip} from "./LabLocomotion";
 import {LabActionStates,labActionState,type LabActionState} from "./LabActionStates";
+import type {HitWeight} from "../combat/HitReactions";
 import {clipForward,clipLateral,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
   type StrikeWarpPlan} from "./LabRootMotion";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
@@ -180,6 +181,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** The next dodge's clip does not move the body (the caller moves it: a
    * reaction dodge's quick clearing burst). */
   suppressDodgeTravel():void;
+  /** The next hit's weight, decided by the combat (HitReactions). */
+  hitWeight(weight:HitWeight):void;
   /** The action state (LabActionStates) and whether a hit's stagger still
    * holds the fighter (the combat waits before it may act). */
   readonly actionState:LabActionState;
@@ -214,6 +217,10 @@ export interface SkinnedWarrior extends AnimatedWarrior {
     held:string|null;shield:boolean;weaponFault:string|null;
     /** Proxy surfaces still drawn (0 once the body shows). */
     proxyDrawn:number;
+    /** Each locomotion clip's speed by root path and by foot sweep (m/s). */
+    locomotionSpeeds:readonly {id:string;rootSpeed:number;sweepSpeed:number;
+      /** Slide share the probe reports for the clip played perfectly. */
+      ideal:number}[];
     /** The idle break playing (null: the base loop), and how many played. */
     idleBreak:string|null;idleBreaks:number;
     /** Aiming (drawn or drawing) and the bow presentation's state. */
@@ -251,6 +258,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let aiming=false,aimSeconds=0;
   let pendingDodge:LabMotionSource|undefined;
   let dodgeTravelOff=false;
+  let nextHitWeight:HitWeight|undefined;
   // The action state machine, and a light hit's upper-body flinch layer.
   const actions=new LabActionStates<LabMotionTiming|undefined>();
   let flinch:{source:LabMotionSource;seconds:number}|null=null;
@@ -262,15 +270,21 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const locomotionIds=(f:LabFamily):string[]=>Object.values(LAB_LOCOMOTION[f]).flatMap(d=>d.run?[d.walk,d.run]:[d.walk]);
   /** Builds the blend space: each clip's ground speed from its root path and
    * its left foot's contact from posing this body (a one-off per clip). */
+  const LAB_SWEEP_GAIT_SPEED=typeof location!=="undefined"&&new URLSearchParams(location.search).get("gaitSpeed")==="sweep";
+  /** Each locomotion clip's speed by its root path and by its feet (the
+   * review reads both). */
+  const locomotionMeasures:{id:string;rootSpeed:number;sweepSpeed:number;ideal:number}[]=[];
   const buildLocomotion=():void=>{
     const f=family();
     if(!pose||!model||locomotion?.family===f)return;
     const ids=locomotionIds(f);
     if(!ids.every(id=>loadedClips.has(id)))return;
     const graph=model.human.spike.graph;
-    const footJoint=graph.joints.find(j=>j.role==="foot_left");
-    const foot=footJoint&&model.human.spike.bones.get(footJoint.id);
-    const at=new THREE.Vector3();
+    const boneFor=(role:string)=>{const j=graph.joints.find(x=>x.role===role);return j&&model!.human.spike.bones.get(j.id);};
+    // Each foot's ankle and ball (toe): a planted foot pivots on one of them.
+    const feet=[boneFor("foot_left"),boneFor("toe_left"),boneFor("foot_right"),boneFor("toe_right")];
+    const pelvis=boneFor("pelvis");
+    const at=new THREE.Vector3(),hip=new THREE.Vector3();
     const clips:LocomotionClip[]=[];
     for(const [direction,set] of Object.entries(LAB_LOCOMOTION[f]) as [LocomotionClip["direction"],{walk:string;run?:string}][]){
       for(const [gait,id] of [["walk",set.walk],["run",set.run]] as const){
@@ -278,17 +292,34 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         const clip=loadedClips.get(id)!;
         const d=clip.durationSeconds;
         const end=Math.hypot(clipForward(clip,d),clipLateral(clip,d));
-        let contact=0;
-        if(foot){
-          let low=Infinity;
-          for(let i=0;i<24;i++){
-            pose.applyAnimationSamples(clipPose(clip,d*i/24));
-            model.human.spike.character.root.updateWorldMatrix(true,true);
-            const y=foot.getWorldPosition(at).y;
-            if(y<low){low=y;contact=i/24;}
-          }
+        const rootSpeed=end/d*travelScale(clip,hipHeight);
+        // Foot-sweep speed: how fast a planted foot moves back under the
+        // hips on THIS body, measured from the pose itself (review only).
+        const samples=LOCOMOTION_SWEEP_SAMPLES;
+        const track:{y:number;x:number;z:number}[][]=feet.map(()=>[]);
+        for(let i=0;i<samples;i++){
+          pose.applyAnimationSamples(clipPose(clip,d*i/samples));
+          model.human.spike.character.root.updateWorldMatrix(true,true);
+          if(pelvis)pelvis.getWorldPosition(hip);else hip.set(0,0,0);
+          feet.forEach((foot,k)=>{
+            if(!foot)return;
+            foot.getWorldPosition(at);
+            track[k]!.push({y:at.y,x:at.x-hip.x,z:at.z-hip.z});
+          });
         }
-        clips.push({id,direction,gait,speed:end/d*travelScale(clip,hipHeight),durationSeconds:d,leftContact:contact});
+        const grouped=[[track[0]!,track[1]!],[track[2]!,track[3]!]];
+        let contact=0;
+        const left=track[0]!;
+        if(left.length){let low=Infinity;left.forEach((p,i)=>{if(p.y<low){low=p.y;contact=i/samples;}});}
+        const sweep=footSweepSpeed(grouped,d/samples);
+        // The root path stays the gait's speed: measured with the foot lock
+        // working, it slid less than the foot sweep on every body tried
+        // (two-hand 18% vs 28%, one-hand 10-19% vs 14-23%); the sweep is
+        // kept for review. `?gaitSpeed=sweep` plays by it.
+        const speed=LAB_SWEEP_GAIT_SPEED&&sweep>.2?sweep:rootSpeed;
+        locomotionMeasures.push({id,rootSpeed:Math.round(rootSpeed*1000)/1000,sweepSpeed:Math.round(sweep*1000)/1000,
+          ideal:idealClipSlide(grouped,d/samples,speed)});
+        clips.push({id,direction,gait,speed,durationSeconds:d,leftContact:contact});
       }
     }
     try{
@@ -849,11 +880,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const y=grounding.solve(deltaSeconds,root.getWorldPosition(new THREE.Vector3()).y,bodyOffset.y,free);
       if(!free){bodyOffset.y=y;character.position.y=y;character.updateWorldMatrix(false,true);}
     }
-    // R1: planted feet stay put while the locomotion carries the body.
-    if(footLock&&!options.legacyMotion){
-      root.updateWorldMatrix(true,true);
-      footLock.apply(deltaSeconds,shown.clip===null&&gait.speed>.15);
-    }
     // A bow in hand: the Studio's bow presentation (live string and arrow,
     // the quiver), on the clip shown.
     if(kit.labBow&&domainWeapon==="bow"&&kit.bow&&prop===kit.bow){
@@ -865,6 +891,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       meleeProp.update();
       const solved=meleeProp.solve(held);
       if(solved)pose.applyAnimationSamples(solved);
+    }
+    // R1: planted feet stay put while the locomotion carries the body. Last
+    // of the pose steps: the two-hand grip above re-applies the whole pose,
+    // and ran after the lock, undoing it (two-hand walks slid on ~90% of
+    // their planted frames).
+    if(footLock&&!options.legacyMotion){
+      root.updateWorldMatrix(true,true);
+      footLock.apply(deltaSeconds,shown.clip===null&&gait.speed>.15);
     }
     // The props place themselves in world space from the hand sockets;
     // they ride the actor root, so take its transform back out.
@@ -880,9 +914,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     root.updateWorldMatrix(true,true);
     const feet:Record<string,{x:number;y:number;z:number}>={};
     for(const side of ["left","right"] as const){
+      // The heel end (ankle) and the ball (toe) of each foot: the probe
+      // takes the one the foot pivots on.
       const a=boneWorld("foot_"+side),b=boneWorld("toe_"+side);
-      const low=a&&b?(a.y<b.y?a:b):a??b;
-      if(low)feet[side]=low;
+      if(a)feet[side+":ankle"]=a;
+      if(b)feet[side+":toe"]=b;
     }
     const probeNow=labNow(),probeDt=probeAt===undefined?0:(probeNow-probeAt)/1000;
     probeAt=probeNow;
@@ -926,6 +962,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       look:look.label,heightMeters,idle:idleSource?.clips[0]?.id??null,gait:{...gaitShown},
       held:heldId,shield:!!shield,weaponFault,proxyDrawn:ready?proxyDrawn():0,
       idleBreak:idleBreak?.id??null,idleBreaks,aiming:aiming&&domainWeapon==="bow",
+      locomotionSpeeds:locomotionMeasures.slice(-12),
       bow:kit.labBow&&domainWeapon==="bow"?{...kit.labBow.state}:null,
       grounding:grounding?{offset:grounding.offset,gap:grounding.gap}:null,
       rootMotion:{travel:rootTrack.travel,scale:rootWarp?.scale??0,cap:rootWarp?.cap??0,
@@ -995,6 +1032,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       return plan;
     },
     suppressDodgeTravel(){dodgeTravelOff=true;},
+    hitWeight(w){nextHitWeight=w;},
     dodgeTravelMeters(){
       if(!ready||options.legacyMotion||!pendingDodge)return 0;
       const t=dodgeTravel(pendingDodge);
@@ -1025,8 +1063,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       proxy.play(name);
       if(same&&name==="idle"&&actions.state==="idle")return;
       const now=labNow();
+      const weight=labActionState(name)==="hit"?nextHitWeight:undefined;
+      if(labActionState(name)==="hit")nextHitWeight=undefined;
       const decision=actions.request(name,timing,now,
-        {heavy:name==="hit_heavy",moving:gaitShown.speed>.15});
+        {heavy:name==="hit_heavy",moving:gaitShown.speed>.15,weight});
       if(decision==="layer"){
         const source=style.pick(family(),"hit");
         ensure(source);

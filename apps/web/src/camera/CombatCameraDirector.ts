@@ -2,6 +2,14 @@ import * as THREE from "three";
 
 export type CameraShot = "intro" | "decision" | "attack" | "aim" | "enemy_attack" | "counter" | "windup" | "defense" | "reaction" | "victory";
 
+/** Shots in which the opponent's windup or reaction must be readable. */
+const OPPONENT_SHOTS: ReadonlySet<CameraShot> = new Set(["decision", "enemy_attack", "windup", "defense", "reaction"]);
+/** How far the hero's chest must sit off the sightline (m, at human size):
+ * a torso's half width and a margin. */
+const SIGHTLINE_CLEAR_METERS = .42;
+/** Each turn of the camera around the hero while clearing it (rad). */
+const SIGHTLINE_STEP = THREE.MathUtils.degToRad(5);
+
 /** Presentation-only director. Camera movement never determines combat outcomes. */
 export class CombatCameraDirector {
   private readonly focus = new THREE.Vector3();
@@ -43,6 +51,32 @@ export class CombatCameraDirector {
       throw new Error("Invalid camera framing scale");
     if (hero !== undefined) this.heroScale = hero;
     if (enemy !== undefined) this.enemyScale = enemy;
+  }
+
+  /** The hero's chest to the camera's sightline to the opponent (m), for
+   * shots that must show the opponent; null for the others. Before the
+   * camera turns (the review reads it). */
+  clearanceBefore: number | null = null;
+  clearance: number | null = null;
+  private clearSightline(p: THREE.Vector3, hero: THREE.Vector3, enemy: THREE.Vector3, kh: number, ke: number): void {
+    const heroChest = hero.clone().setY(hero.y + 1.3 * kh);
+    const enemyChest = enemy.clone().setY(enemy.y + 1.3 * ke);
+    const gap = (): number => {
+      const line = new THREE.Line3(p, enemyChest);
+      return line.closestPointToPoint(heroChest, true, new THREE.Vector3()).distanceTo(heroChest);
+    };
+    const need = SIGHTLINE_CLEAR_METERS * kh;
+    this.clearanceBefore = gap();
+    // Turn away from the line, on the side the camera already sits.
+    const toEnemy = enemy.clone().sub(hero).setY(0);
+    const toCamera = p.clone().sub(hero).setY(0);
+    const side = Math.sign(toEnemy.x * toCamera.z - toEnemy.z * toCamera.x) || 1;
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < 14 && gap() < need; i++) {
+      const arm = p.clone().sub(hero).applyAxisAngle(up, -side * SIGHTLINE_STEP);
+      p.copy(hero).add(arm);
+    }
+    this.clearance = gap();
   }
 
   setShot(shot: CameraShot): void {
@@ -163,6 +197,13 @@ export class CombatCameraDirector {
     }
     const p = this.desiredPosition.copy(anchor).addScaledVector(offset, anchorScale);
     const t = this.desiredFocus.copy(focus).addScaledVector(lift, focusScale);
+    // Owner review: in melee the hero's body hid the opponent's windup (the
+    // shots sit over the hero's shoulder; close in, the line to the
+    // opponent ran through the hero). Shots that must show the opponent
+    // swing the camera around the hero, away from the line, until the
+    // hero's chest is clear of the sightline to the opponent's chest.
+    if (OPPONENT_SHOTS.has(this.shot)) this.clearSightline(p, hero, enemy, kh, ke);
+    else this.clearance = null;
     const factor = immediate || this.reduceMotion ? 1 : 1 - Math.exp(-speed * Math.min(delta, 0.1));
     this.camera.position.lerp(p, factor);
     this.focus.lerp(t, factor);
