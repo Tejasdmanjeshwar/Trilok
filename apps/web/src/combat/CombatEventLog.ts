@@ -10,7 +10,7 @@
  * (ms) when the event was seen.
  */
 export type CombatLogKind =
-  | "session" | "turn" | "phase" | "fighter" | "anim" | "cue" | "input" | "defence"
+  | "session" | "turn" | "phase" | "fighter" | "action" | "anim" | "cue" | "input" | "defence"
   | "attack" | "move" | "contact" | "outcome" | "invariant" | "frame" | "camera" | "note";
 
 export interface CombatLogEvent {

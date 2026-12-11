@@ -32,9 +32,11 @@ import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, type CombatCue } from "./comba
 import { presentationForAttack } from "./combat/attack-presentation";
 import { meleeHitStopMs, type MeleeStyle } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
-import { FighterStates, type FighterEvent } from "./combat/FighterStates";
+import { type FighterEvent } from "./combat/FighterStates";
+import { Fighter } from "./combat/Fighter";
+import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
 import { CombatInvariants } from "./combat/CombatInvariants";
-import { hitWeight, superArmour, type HitWeight } from "./combat/HitReactions";
+import { hitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
 import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
 import { BossPhaseDirector, RAKSHASA_PHASES, type BossPhase } from "./combat/BossPhaseDirector";
@@ -303,6 +305,9 @@ const director = new CombatCameraDirector(camera, hero.root, enemy.root);
 const movement = new CombatMovementController();
 // `?lab-legacy-motion`: the pre-R1 motion, to measure before against after.
 const legacyMotion = labQuery.has("lab-legacy-motion");
+/** Action cancel windows (combat/ActionTimeline): observed and logged by
+ * default; `?actionRules=enforce` refuses what they don't allow. */
+const actionRulesMode = labQuery.get("actionRules") === "enforce" ? "enforce" as const : "observe" as const;
 movement.physicalTravel = skinnedActors && !legacyMotion;
 // R2: the camera follows the combat line as the fighters circle.
 if (skinnedActors) director.setCombatAxisReference(ENEMY_HOME.clone().sub(HERO_HOME));
@@ -398,6 +403,15 @@ const combatLog = new CombatEventLog();
 function logPending(now: number): void {
   const p = session.state.pending;
   if (!p) return;
+  // The attacker's action: its timeline from the combat's own impacts.
+  const move = session.catalog.attacks[p.moveId];
+  if (move && skinnedActors) {
+    const tags: ActionTag[] = [move.delivery === "melee_contact" ? "melee" : "ranged"];
+    if (move.resourceCost >= HEAVY_MOVE_COST) tags.push("heavy");
+    fsm(p.attackerId === "hero" ? hero : enemy).begin(attackTimeline(p.moveId,
+      p.hits.map(h => h.impactTick - now), Math.max(presentationForAttack(move).sequence.durationMs,
+        ...p.hits.map(h => h.impactTick - now)), tags), now);
+  }
   const windows = session.legalReactions().map(o =>
     `${o.technique} ${Math.round(o.targetTick - o.timing.earlyTicks - now)}..${Math.round(o.targetTick + o.timing.lateTicks - now)}ms`);
   combatLog.add(now, "attack", p.attackerId, `${p.moveId} -> ${p.defenderId} sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m; ` +
@@ -812,6 +826,9 @@ function trackStrike(now: number): void {
   trackNote.moves++;
 }
 let trackedStrikes = 0;
+/** A parry's (or intercept's) active time and any defence's recovery (ms),
+ * for its action timeline. */
+const DEFENCE_ACTIVE_MS = 250, DEFENCE_RECOVERY_MS = 200;
 /** What each body showed last frame, and the invariant count (event log). */
 const shownLast = new Map<string, string>();
 let violationsLast = 0;
@@ -843,10 +860,16 @@ function recovering(actor: AnimatedWarrior, now = labNow()): boolean {
 }
 /** C6.6: each fighter's gameplay state (combat/FighterStates). */
 const fighters = {
-  hero: new FighterStates(now => recovering(hero, now)),
-  enemy: new FighterStates(now => recovering(enemy, now)),
+  hero: new Fighter("hero", now => recovering(hero, now), actionRulesMode),
+  enemy: new Fighter("enemy", now => recovering(enemy, now), actionRulesMode),
 };
-for (const [name, f] of Object.entries(fighters) as [string, FighterStates][]) {
+for (const [name, f] of Object.entries(fighters) as [string, Fighter][]) {
+  f.onPhase = (action, phase, at, first) => combatLog.add(at, "action", name, `${action.id} ${phase}` +
+    (first ? ` (startup ${Math.round(action.startupMs)} ms, active ${Math.round(action.activeMs)} ms, ` +
+      `recovery ${Math.round(action.recoveryMs)} ms${action.impactsMs.length ? ", impacts +" + action.impactsMs.map(Math.round).join("/+") + " ms" : ""}` +
+      `${action.tags.length ? ", " + action.tags.join(" ") : ""})` : ""));
+  f.onConflict = c => combatLog.add(c.at, "action", name, `${c.event} during ${c.action} ${c.phase}: ` +
+    (actionRulesMode === "enforce" ? "refused" : "would be refused (observing)"));
   f.onTransition = t => {
     if (t.event === "settle" && t.to === t.from) return;
     combatLog.add(t.at, "fighter", name, t.to === null ? `${t.from} x ${t.event} REFUSED` :
@@ -867,11 +890,11 @@ function sampleInvariants(dt: number): void {
     }, dt);
   }
 }
-const fsm = (actor: AnimatedWarrior): FighterStates => actor === hero ? fighters.hero : fighters.enemy;
+const fsm = (actor: AnimatedWarrior): Fighter => actor === hero ? fighters.hero : fighters.enemy;
 /** Sends a gameplay event; a refusal is recorded (the caller waits). */
-function fighterEvent(actor: AnimatedWarrior, event: FighterEvent, now: number): boolean {
+function fighterEvent(actor: AnimatedWarrior, event: FighterEvent, now: number, action?: ActionSpec): boolean {
   if (!skinnedActors) return true;
-  const ok = fsm(actor).send(event, now);
+  const ok = fsm(actor).request(event, now, action);
   if (!ok) runtimeGuard.record(now, "state-refused", (actor === hero ? "hero " : "enemy ") +
     fsm(actor).state + " x " + event);
   return ok;
@@ -1498,7 +1521,8 @@ function attemptDefense(kind: "dodge" | "parry",
     dodgeMove(hero, enemy, now, grade === "partial");
     dust(hero, now);
   }
-  fighterEvent(hero, "defend", now);
+  fighterEvent(hero, "defend", now, defenceTimeline(kind, kind === "dodge" ? DODGE_BACK_MS : DEFENCE_ACTIVE_MS,
+    DEFENCE_RECOVERY_MS, kind === "dodge" ? ["evade"] : ["guard"]));
   hero.play(option.technique === "projectile_intercept" ? "intercept" : kind);
   defenceShownAt.set("hero", now);
   if (option.technique === "projectile_intercept") {
@@ -1563,8 +1587,8 @@ function reset(): void {
   // last one ended.
   placeAtStart();
   spacing.reset();
-  fighters.hero.send("reset", labNow());
-  fighters.enemy.send("reset", labNow());
+  fighters.hero.reset(labNow());
+  fighters.enemy.reset(labNow());
   if (skinnedActors) {
     // A new opponent every encounter (C6.6 phase A).
     opponentSeed = opponentSeeds();
@@ -1636,7 +1660,7 @@ function presentConfirmedHit(
     // The upper body flinches; the fighter's state does not change.
     target.play("hit");
   } else {
-  fighterEvent(target, "hit", now);
+  fighterEvent(target, "hit", now, reactionTimeline(weight));
   target.play(weight==="heavy"?"hit_heavy":
     region==="head"?"hit_head":
     region==="right_arm"||region==="left_arm"?"hit_arm":"hit");
@@ -1891,7 +1915,8 @@ function applyEnemyDefense(now: number): number | undefined {
     enemy.play(chosen.technique === "dodge" ? "dodge" :
       chosen.technique === "projectile_intercept" ? "intercept" : "parry");
     defenceShownAt.set("enemy", now);
-    fighterEvent(enemy, "defend", now);
+    fighterEvent(enemy, "defend", now, defenceTimeline(chosen.technique, chosen.technique === "dodge" ? DODGE_BACK_MS :
+      DEFENCE_ACTIVE_MS, DEFENCE_RECOVERY_MS, chosen.technique === "dodge" ? ["evade"] : ["guard"]));
     if (chosen.technique === "projectile_intercept") {
       launchInterception("enemy", chosen.atTick);
     } else {
@@ -1914,7 +1939,9 @@ function beginPerfectCounter(counter: PendingCounter, now: number): void {
   if (ranged) throw new Error("Ranged interception continues its existing arrow, not a second attack.");
   setPhase("counter", "counter", now);
   fighter.face(target.root.position);
-  fighterEvent(fighter, "attack", now);
+  fighterEvent(fighter, "attack", now, attackTimeline("riposte",
+    SWORD_RIPOSTE_COUNTER.cues.filter(c => c.type === "counter_impact").map(c => c.atMs),
+    SWORD_RIPOSTE_COUNTER.durationMs, ["melee"]));
   fighter.play("riposte",motionTiming(SWORD_RIPOSTE_COUNTER));
   sound.play("slash");
   effects.swing(fighter.root.position, fighter.root.rotation.y, now);
@@ -2279,6 +2306,7 @@ function frame(now: number): void {
   }
   // R2: between actions the fighters keep their spacing and circle.
   // Settle each fighter back to ready once its own action is over.
+  if (skinnedActors) { fighters.hero.tick(now); fighters.enemy.tick(now); }
   if (skinnedActors) {
     const between = presentation === "choice" || presentation === "enemy_pause" ||
       presentation === "boss_transition";
