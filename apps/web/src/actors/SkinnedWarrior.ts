@@ -3,7 +3,7 @@ import {classifyStrikeLine,STRIKE_LINE_LEAD_SECONDS,type StrikeLine} from "./Str
 import type {
   CanonicalLocomotionMixer,AnimationClipV1,LocomotionIntent,SampledJointV1,
 } from "@trilok/character-core";
-import type {WeaponId} from "@trilok/combat";
+import type {IntentCandidate,WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
 import type {WarriorRole} from "./warrior";
 import {labMotionPool} from "./SkinnedWarriorMotions";
@@ -26,6 +26,11 @@ export interface StrikeBodySphere {readonly center:readonly [number,number,numbe
 /** Moments around each strike its reach is measured at (s): the blow's
  * contact window before it (DEFAULT_MELEE_EXECUTION.contactWindowTicks,
  * 75 ms) and its grace after it (contactLateTicks, 50 ms). */
+/** Phase 3b: the aim search (deg) and the least reach gain (m) it must
+ * bring to turn the attacker off the straight line. */
+const INTENT_AIM={maxDegrees:20,stepDegrees:4,minGainMeters:.05};
+/** Phase 3b: the attack pools an intent may draw its execution from. */
+const INTENT_POOLS:readonly Motion[]=["melee","rapid_melee","heavy_melee","windup","attack"];
 const LAB_REACH_WINDOW_OFFSETS=[-.05,-.025,0,.025,.05,.075];
 const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel)=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
@@ -241,6 +246,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * holds the fighter (the combat waits before it may act). */
   readonly actionState:LabActionState;
   recovering(now:number):boolean;
+  /** When the current action's recovery ends (page clock, ms). */
+  readonly recoveryUntil:number;
   /** A new encounter: out of any defeat or stagger. */
   resetActions():void;
   /** The player is aiming a bow shot: the archer takes an arrow from the
@@ -273,7 +280,12 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * to cover to the contact distance. Null when the clip has no travel to
    * use (the caller approaches as before). The next play(name) uses it. */
   planStrike(name:Motion,timing:LabMotionTiming,separationMeters:number,reachMeters:number,
-    fallbackApproachMs:number,body?:readonly StrikeBodySphere[]):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null})|null;
+    fallbackApproachMs:number,body?:readonly StrikeBodySphere[],clipId?:string):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null})|null;
+  /** Phase 3b: the clips that could carry a melee intent now (the
+   * fighter's own pick for `name` first, then its other attack clips),
+   * each with its attack line, its blade's reach into `body` and the
+   * facing offset that best puts the blade through it. */
+  intentCandidates(name:Motion,body:readonly StrikeBodySphere[]):IntentCandidate[];
   /** What the skinned character shows now, for the Lab review metrics. */
   readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;
     clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
@@ -519,6 +531,23 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     return Number.isFinite(least)?least:null;
   };
+  /** Phase 3b: the facing offset (deg, + to the left) that best puts this
+   * motion's blade through the body at the separation it reaches: a blade
+   * that passes beside the body is aimed, not stretched. 0 unless it gains
+   * more than INTENT_AIM.minGainMeters. */
+  const aimFor=(s:LabMotionSource,body:readonly StrikeBodySphere[],reach:number|null):number=>{
+    if(!body.length)return 0;
+    const at=reach??LAB_MIN_CONTACT_METERS;
+    let best=0,bestReach=reach??-Infinity;
+    for(let a=-INTENT_AIM.maxDegrees;a<=INTENT_AIM.maxDegrees+1e-6;a+=INTENT_AIM.stepDegrees){
+      if(Math.abs(a)<1e-6)continue;
+      const dx=at*Math.sin(a*Math.PI/180);
+      const r=bodyReach(s,body.map(sp=>({center:[sp.center[0]+dx,sp.center[1],sp.center[2]] as [number,number,number],radius:sp.radius})));
+      if(r!==null&&r>bestReach+INTENT_AIM.minGainMeters){best=a;bestReach=r;}
+    }
+    return best;
+  };
+  const candidateSources=new Map<string,LabMotionSource>();
   /**
    * Phase 2: each strike's line, from the blade itself: how its tip moves
    * over the last part before the strike (STRIKE_LINE_LEAD_SECONDS), in the
@@ -1457,6 +1486,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     onBody(listener){listeners.push(listener);if(bodyInfo)listener(bodyInfo);},
     get actionState(){return actions.state;},
     recovering(now){return actions.recovering(now);},
+    get recoveryUntil(){return actions.recoveryUntil;},
     resetActions(){actions.reset();flinch=null;procedural.reset();},
     restyle(next,seed){
       style=new LabMoveStyle(seed);
@@ -1502,7 +1532,22 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       pendingDodge=pool.length?pool[Math.floor(breakRandom()*pool.length)]!:style.pick(family(),"dodge");
       return pendingDodge.travel??"side";
     },
-    planStrike(name,timing,separationMeters,reachMeters,fallbackApproachMs,body){
+    intentCandidates(name,body){
+      if(!ready||options.legacyMotion||family()==="bow")return [];
+      const f=family(),seen=new Set<LabMotionSource>(),out:IntentCandidate[]=[];
+      const add=(s:LabMotionSource):void=>{
+        const id=s.clips[0]?.id;
+        if(seen.has(s)||!id||!loadedClips.get(id))return;
+        seen.add(s);candidateSources.set(id,s);
+        const reach=body.length?bodyReach(s,body):strikeReach(s);
+        out.push({id,line:strikeLines(s)?.[0]?.kind??null,reachMeters:reach,aimDegrees:aimFor(s,body,reach)});
+      };
+      add(style.pick(f,name));
+      style.subset(f,name).forEach(add);
+      for(const m of INTENT_POOLS)labMotionPool(f,m).forEach(add);
+      return out;
+    },
+    planStrike(name,timing,separationMeters,reachMeters,fallbackApproachMs,body,clipId){
       if(!ready||options.legacyMotion||!LAB_ROOT_MOTIONS.has(name)||family()==="bow")return null;
       let gapMeters=separationMeters-this.meleeStopMeters(reachMeters);
       // Travel of a candidate to its first strike (body meters), if loaded.
@@ -1514,9 +1559,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       };
       // The fighter's own pick, unless the gap asks for a longer lunge or
       // leap its pool has (run, then jump in: the closing fits the attack).
-      let source=style.pick(family(),name),travel=travelOf(source);
+      const chosen=clipId?candidateSources.get(clipId):undefined;
+      let source=chosen??style.pick(family(),name),travel=travelOf(source);
       if(travel===null)return null;
-      if(gapMeters>travel+1.5){
+      if(!chosen&&gapMeters>travel+1.5){
         const closers=labMotionPool(family(),name)
           .map(s=>({s,t:travelOf(s)})).filter((x):x is {s:LabMotionSource;t:number}=>x.t!==null&&x.t>travel!+.5);
         if(closers.length){
@@ -1531,7 +1577,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // A clip whose blade doesn't come forward at its strike with the
       // weapon in hand (a greatsword leap with a gada lands it beside the
       // body) gives way to one of the pool's that does.
-      if(measuredReach!==null&&measuredReach+LAB_CONTACT_DEPTH_METERS<LAB_MIN_CONTACT_METERS){
+      if(!chosen&&measuredReach!==null&&measuredReach+LAB_CONTACT_DEPTH_METERS<LAB_MIN_CONTACT_METERS){
         const reaching=labMotionPool(family(),name).filter(c=>{
           const r=strikeReach(c);return r!==null&&r+LAB_CONTACT_DEPTH_METERS>=LAB_MIN_CONTACT_METERS&&travelOf(c)!==null;});
         if(reaching.length){

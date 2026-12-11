@@ -5,7 +5,8 @@ import {
   type ProjectileTrajectory, type ProjectileAttackGeometry,
   type InterceptionPlan,
   type ReactionResolution, type PendingCounter, type ProjectileClash,
-  meleeExecution, meleeMissReason, sweepContact, trackYaw, angleBetween, followStep,
+  meleeExecution, meleeMissReason, MELEE_CONTACT_CONFIG, intentExecution, meleeIntent, resolveMeleeIntent,
+  type WeaponStyle, type IntentCandidate, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
   type MeleeMissReason, type SweepSample, type TrackingState, type V3,
 } from "@trilok/combat";
 import { EnemyCombatBrain, ENEMY_PROFILES, type DefenseIntent } from "@trilok/combat-ai";
@@ -495,12 +496,16 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
   // floor), at a run's pace: ~3.9 m/s average, under the moving limit.
   if(body&&!legacyMotion)actor.play("idle");
   else{body?.pickDodge("side");actor.play("dodge");}
-  movement.stepTo(actor.root,plan.to,now,ESCAPE_STEP_MS);
+  // At most a jog's pace: there is no sideways or backward sprint clip
+  // (a 3.9 m/s sideways escape failed the frame, "no verified authored
+  // clip for sprint right": owner's log, 11 Dec).
+  const ms=Math.max(ESCAPE_STEP_MS,plan.to.distanceTo(actor.root.position)/ESCAPE_MAX_SPEED*1000);
+  movement.stepTo(actor.root,plan.to,now,ms);
   sound.play("ui");
-  return ESCAPE_STEP_MS+60;
+  return ms+60;
 }
 /** How far an escape carries the archer (m), and a strafe's length (ms). */
-const ESCAPE_METERS=2.4,ESCAPE_STEP_MS=620;
+const ESCAPE_METERS=2.4,ESCAPE_STEP_MS=620,ESCAPE_MAX_SPEED=3;
 /** R3.1: a dodge on a strike. A clip with its own travel (a back hop, a duck
  * back) moves the body by it; an in-place one (a sway, a roll on the spot)
  * gets a short step rather than a 2 m skate. */
@@ -515,6 +520,13 @@ const DODGE_BACK_MS=300,DODGE_SIDE_MS=270;
  * (the rules deal it chip damage). Measured before: a partial dodge carried
  * the body 0.9 m clear and the weapon struck 0.8-2.4 m short of it. */
 const DODGE_GRAZE_METERS=.2;
+/** Phase 3b (Tejas, 11 Dec): after a dodge beats a melee blow the dodger
+ * keeps moving away: an archer reopens its distance, a melee fighter
+ * steps just out of reach (m), at a back-pedal's pace (m/s, under the
+ * 2.6 m/s limit for a fighter that is not attacking or defending). */
+const DODGE_SPACING_METERS={ranged:1.6,melee:.5} as const;
+const DODGE_SPACING_SPEED=2.3;
+let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;notBefore:number}|null=null;
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false):void{
   const body=skinned(actor);
   if(body&&!legacyMotion){
@@ -839,11 +851,12 @@ function trackStrike(now: number): void {
     }
     // Phase 3a: committed, the attacker follows a target that moved away
     // along the attack's line only within its distance allowance.
-    if (sweep.key === blowKey() && sweep.targetAtCommit && now <= impact && !timedEvade(chosenDefense()) &&
+    // Phase 3b: a timed dodge is followed like any move (geometry decides).
+    if (sweep.key === blowKey() && sweep.targetAtCommit && now <= impact &&
         chosenDefense()?.technique !== "weapon_deflect") {
       if (!sweep.line) sweep.line = sweep.targetAtCommit.clone().sub(attacker.root.position).setY(0).normalize();
       const away = target.root.position.clone().sub(sweep.targetAtCommit).setY(0).dot(sweep.line);
-      const exec = meleeExecution(move.execution);
+      const exec = execOf(attacker, move);
       const step = followStep(away - sweep.followed, now - sweep.followAt, sweep.followed, exec);
       sweep.followAt = now;
       if (step > 1e-4) {
@@ -872,6 +885,14 @@ let trackedStrikes = 0;
 // ---------------------------------------------------------------- Phase 3a
 // One melee blow in space, for either attacker: its commitment point, its
 // bounded turn after it, the blade's sweep and the verdict at impact.
+/** Phase 3b: a fighter's weapon style for its intents (the first duel's
+ * two weapons; other one-handed weapons use the sword-and-shield set,
+ * other two-handed ones the greatsword's). */
+const styleOf = (actor: AnimatedWarrior): WeaponStyle =>
+  skinned(actor)?.presentation.family === "two-hand" ? "greatsword" : "sword_shield";
+/** The execution data a melee blow runs with: its intent's for the
+ * attacker's weapon, the move's own on top. */
+const execOf = (actor: AnimatedWarrior, move: AttackSpec) => meleeExecution(intentExecution(styleOf(actor), move));
 /** The pending melee blow's commitment point (ms): the earlier of the
  * defence window opening and the attack's own commit lead. Before it the
  * attacker closes and turns freely; after it, only within its tracking. */
@@ -879,7 +900,7 @@ function strikeCommitTick(): number {
   const pending = session.state.pending!;
   const move = session.catalog.attacks[pending.moveId]!;
   const impact = pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick;
-  const own = impact - meleeExecution(move.execution).commitLeadTicks;
+  const own = impact - execOf(pending.attackerId === "hero" ? hero : enemy, move).commitLeadTicks;
   const dodge = session.legalReactions().find(o => o.technique === "dodge");
   return dodge ? Math.min(own, defenseOpeningTick(pending, dodge)) : own;
 }
@@ -892,10 +913,6 @@ function chosenDefense(): {technique: string; grade: ReturnType<typeof gradeReac
   if (!option) return null;
   return {technique: option.technique, grade: gradeReactionV2(Math.floor(captured.tick) - option.targetTick, option.timing)};
 }
-/** A timed full evade (perfect or good dodge): the rules decide it and the
- * blade must stay clear (never followed). An early, partial dodge is not. */
-const timedEvade = (d: ReturnType<typeof chosenDefense>): boolean =>
-  !!d && d.technique === "dodge" && (d.grade === "perfect" || d.grade === "good");
 const pendingMelee = (): boolean => {
   const pending = session.state.pending;
   return !!pending && !pending.projectileGeometry &&
@@ -905,11 +922,15 @@ const pendingMelee = (): boolean => {
  * the defender (either fighter) stands, backs off, circles or rushes in,
  * so geometry, bounded tracking and the miss reasons can be checked. */
 const P3_SCENARIO = labQuery.get("p3scenario");
+const P3_ENEMY_MOVES = labQuery.get("p3enemymoves")?.split(",").filter(Boolean) ?? null;
 const P3_SCENARIO_MOVES: Record<string, {back: number; side: number; ms: number}> = {
   ahead: {back: 0, side: 0, ms: 0},
   retreat: {back: 1.1, side: 0, ms: 640},
   circle: {back: 0, side: 1.2, ms: 700},
   rush: {back: -.35, side: 0, ms: 300},
+  // Retarget during commitment: the target goes far round the attacker's
+  // side, beyond any tracking allowance.
+  flank: {back: -.2, side: 1.7, ms: 1000},
 };
 function applyScenario(attacker: AnimatedWarrior, defender: AnimatedWarrior, now: number): void {
   const move = P3_SCENARIO ? P3_SCENARIO_MOVES[P3_SCENARIO] : undefined;
@@ -943,7 +964,7 @@ function recordSweep(now: number): void {
     sweep.followAt = now;
     applyScenario(attacker, defender, now);
   }
-  const exec = meleeExecution(session.catalog.attacks[pending.moveId]!.execution);
+  const exec = execOf(attacker, session.catalog.attacks[pending.moveId]!);
   const impact = pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick;
   if (now < impact - exec.contactWindowTicks) return;
   const blade = skinned(attacker)?.weaponSegment();
@@ -962,15 +983,17 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
   if (!skinnedActors || legacyMotion || !pendingMelee()) return null;
   const pending = session.state.pending!;
   const chosen = chosenDefense();
-  // A parry until Phase 7, and a timed full evade: decided by the rules.
-  if (chosen && (chosen.technique !== "dodge" || timedEvade(chosen))) return null;
+  // A parry until Phase 7: decided by the rules. A dodge, timed or not, is
+  // decided by the blade (Phase 3b: timing always available, geometry has
+  // the final say).
+  if (chosen && chosen.technique !== "dodge") return null;
   if (sweep.key !== blowKey()) return null;
   recordSweep(now);
   if (!sweep.samples.length) return null;
   const attacker = pending.attackerId === "hero" ? hero : enemy;
   const defender = attacker === hero ? enemy : hero;
   const move = session.catalog.attacks[pending.moveId]!;
-  const exec = meleeExecution(move.execution);
+  const exec = execOf(attacker, move);
   const hit = sweepContact(sweep.samples);
   const who = pending.attackerId === "hero" ? "hero" : "enemy";
   const impactTick = pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick;
@@ -1014,10 +1037,12 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
     actor.face(other.root.position);
     return;
   }
-  const exec = meleeExecution(session.catalog.attacks[pending!.moveId]!.execution);
+  const exec = execOf(actor, session.catalog.attacks[pending!.moveId]!);
   const to = other.root.position.clone().sub(actor.root.position).setY(0);
   const committed = now >= strikeCommitTick();
-  const r = trackYaw(actor.root.rotation.y, Math.atan2(to.x, to.z), dtMs, committed, tracking[name], exec);
+  // Phase 3b: aimed so the chosen clip's blade goes through the target.
+  const aim = strikeAim?.attacker === name ? strikeAim.rad : 0;
+  const r = trackYaw(actor.root.rotation.y, Math.atan2(to.x, to.z) + aim, dtMs, committed, tracking[name], exec);
   tracking[name] = r.state;
   const deg = THREE.MathUtils.radToDeg(r.state.trackedRadians);
   if (sweep.key === blowKey()) sweep.trackedDeg = deg;
@@ -1031,6 +1056,7 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
 const STAGGER_LIMIT_MS = 2500;
 /** The turn the hero last made room to shoot in (once per turn). */
 let heroRoomTurn = -1;
+let heroQueueWasOpen = "";
 /** A parry's (or intercept's) active time and any defence's recovery (ms),
  * for its action timeline. */
 const DEFENCE_ACTIVE_MS = 250, DEFENCE_RECOVERY_MS = 200;
@@ -1131,6 +1157,30 @@ function fighterEvent(actor: AnimatedWarrior, event: FighterEvent, now: number, 
     fsm(actor).state + " x " + event);
   return ok;
 }
+/** Phase 3b: the hero's own attack clip still playing out after its blow
+ * resolved (the attack's recovery), or a hit/defence recovery. */
+function heroRecoveryLeftMs(now = labNow()): number {
+  const attackTail = presentation === "attack" && session.state.pending === null && choreography.running
+    ? choreography.remaining(now) : 0;
+  const reaction = recovering(hero, now) ? (skinned(hero)?.recoveryUntil ?? now) - now : 0;
+  return Math.max(0, attackTail, Number.isFinite(reaction) ? reaction : 0);
+}
+/** Phase 3b: the hero's turn, its last blow resolved, only its recovery
+ * left: the next intent may be chosen now. */
+function recoveryChoiceOpen(now = labNow()): boolean {
+  return !runtimeFault && (presentation === "choice" || presentation === "attack") && !scheduledAction &&
+    heroRecoveryLeftMs(now) > 0 && !session.state.pending && !session.state.pendingCounter &&
+    session.state.phase === "decision" && session.state.activeActorId === "hero";
+}
+/** Phase 3b: the hero is only recovering (its turn, nothing else in the
+ * way) and the selected melee intent may queue behind that recovery. */
+function queueableIntent(now = labNow()): {intent: NonNullable<ReturnType<typeof meleeIntent>>; leftMs: number; moveId: string} | null {
+  if (!recoveryChoiceOpen(now)) return null;
+  const move = session.catalog.attacks[commandDeck.selectedMoveId];
+  const intent = move?.intent ? meleeIntent(styleOf(hero), move.intent) : undefined;
+  const leftMs = heroRecoveryLeftMs(now);
+  return intent && intent.available === "now" && leftMs <= intent.queueMs ? {intent, leftMs, moveId: move!.id} : null;
+}
 function isPlayerDecision(): boolean {
   return !runtimeFault && presentation === "choice" && !scheduledAction && !recovering(hero) &&
     session.state.phase === "decision" && session.state.activeActorId === "hero";
@@ -1142,6 +1192,8 @@ const MOVE_NAMES: Readonly<Record<string, string>> = {
   slash: "Quick slash",
   rapid_slash: "Rapid slash",
   rakshasa_rapid_slash: "Rapid slash",
+  thrust: "Thrust",
+  rakshasa_thrust: "Thrust",
   heavy_crush: "Heavy crush",
 };
 function moveDescription(moveId: string): string {
@@ -1158,7 +1210,9 @@ function moveDescription(moveId: string): string {
 /** Use the same domain legality query as the scripted opponent and future AI. */
 function updateMovePicker(): void {
   const player = session.state.actors.hero!;
-  const available = isPlayerDecision()
+  // Phase 3b: the next intent may be chosen during the last action's
+  // recovery (it queues), so the deck is open then too.
+  const available = isPlayerDecision() || recoveryChoiceOpen()
     ? session.legalAttacks("enemy", movement.separation(hero.root, enemy.root))
     : [];
   commandDeck.update({
@@ -1181,7 +1235,7 @@ function updateMovePicker(): void {
   else if (isPlayerDecision()) director.setShot("decision");
   moveHint.textContent = move ? moveDescription(selected) :
     "No move available · End turn to recover Energy";
-  attackButton.disabled = !isPlayerDecision() || !available.includes(selected);
+  attackButton.disabled = !(isPlayerDecision() || queueableIntent()) || !available.includes(selected);
   const action = query<HTMLElement>("#attack span");
   if (action.firstChild) action.firstChild.textContent = canAim ? "FIRE" : "STRIKE";
 }
@@ -1350,6 +1404,29 @@ function releaseScheduledInterception(now:number):void {
 }
 
 function startPlayerAttack(now = labNow(), escaped = false): void {
+  // Phase 3b: an intent chosen while the hero still recovers from its last
+  // action waits for it (queued) when that is soon enough for the intent,
+  // rather than being refused.
+  const queueable = escaped ? null : queueableIntent(now);
+  if (queueable) {
+    const r = resolveMeleeIntent(queueable.intent, {separationMeters: movement.separation(hero.root, enemy.root),
+      bearingDegrees: 0, recoveringMs: queueable.leftMs, committed: false, candidates: []});
+    combatLog.add(now, "input", "hero", `intent ${queueable.intent.kind} during recovery: ${r.stages.join("; ")}`);
+    if (r.status === "queued") {
+      intentStats.queued++;
+      // Runs once the hero is ready and the choice is open (retries until
+      // then, for at most a second).
+      const until = now + r.afterMs + 1000;
+      const run = (t: number): void => {
+        if (presentation !== "choice" && t < until) { scheduledAction = {at: t + 30, run}; return; }
+        startPlayerAttack(t);
+      };
+      scheduledAction = {at: now + r.afterMs + 1, run};
+      lastMessage = (MOVE_NAMES[queueable.moveId] ?? queueable.moveId) + " queued.";
+      updateHud();
+      return;
+    }
+  }
   if (!escaped && !isPlayerDecision()) {
     // Every refused input says why (the review reads it).
     runtimeGuard.record(now, "input-refused", "attack: " + [
@@ -1409,6 +1486,7 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
       move.delivery==="ranged_projectile" ?
         projectileGeometry(hero,enemy,Math.floor(now),candidate?.toward) : undefined);
     logPending(now);
+    arrowTargetAtShot = move.delivery === "ranged_projectile" ? enemy.root.position.clone() : null;
     shotSnapshot = candidate;
     impactWorldPoint = null;
     pendingSpatialImpact = null;
@@ -1426,7 +1504,7 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
   setPhase("attack", "attack", now);
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
-    closeIn(hero, enemy, move.reachMeters, presentationPlan, now);
+    closeIn(hero, enemy, move.reachMeters, presentationPlan, now, move);
     dust(hero, now);
   }
   hero.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
@@ -1443,6 +1521,33 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
   updateHud();
 }
 
+/** Phase 3b: the aim the resolver chose for the coming blow (rad, + to
+ * the attacker's left of its target), applied while it turns freely. */
+let strikeAim:{attacker:"hero"|"enemy";rad:number}|null=null;
+const intentStats={resolved:0,lineFits:0,aimed:0,queued:0,rejected:{} as Record<string,number>,
+  lines:{} as Record<string,number>};
+function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec|undefined,motion:Motion,
+  body:readonly {center:[number,number,number];radius:number}[],now:number):string|undefined{
+  strikeAim=null;
+  const body3=skinned(attacker);
+  if(!move?.intent||!body3)return undefined;
+  const intent=meleeIntent(styleOf(attacker),move.intent);
+  if(!intent)return undefined;
+  const to=target.root.position.clone().sub(attacker.root.position).setY(0);
+  const r=resolveMeleeIntent(intent,{
+    separationMeters:movement.separation(attacker.root,target.root),
+    bearingDegrees:THREE.MathUtils.radToDeg(angleBetween(attacker.root.rotation.y,Math.atan2(to.x,to.z))),
+    recoveringMs:0,committed:false,candidates:body3.intentCandidates(motion,body)});
+  const who=attacker===hero?"hero":"enemy";
+  combatLog.add(now,"attack",who,`intent ${intent.kind} (${styleOf(attacker)}): ${r.stages.join("; ")}`);
+  if(r.status!=="execute"){intentStats.rejected[r.status==="rejected"?r.reason:"queued"]=(intentStats.rejected[r.status==="rejected"?r.reason:"queued"]??0)+1;return undefined;}
+  intentStats.resolved++;
+  if(r.lineFits)intentStats.lineFits++;
+  const key=intent.kind+":"+(r.line??"none");
+  intentStats.lines[key]=(intentStats.lines[key]??0)+1;
+  if(Math.abs(r.aimDegrees)>0){intentStats.aimed++;strikeAim={attacker:who,rad:THREE.MathUtils.degToRad(r.aimDegrees)};}
+  return r.candidateId;
+}
 /**
  * R3: a melee attacker closes to its contact distance. A skinned body splits
  * it between a run (done before the swing starts) and the clip's own lunge
@@ -1451,7 +1556,8 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
  */
 function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
   plan:{readonly motion:Motion;readonly approachDurationMs:number;
-    readonly sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}},now:number):void{
+    readonly sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}},now:number,
+  move?:AttackSpec):void{
   // Phase 3: planned against the target's own hit volumes, in its frame:
   // the core only (torso, head, legs). Arms move between planning and the
   // blow (a raised shield arm planned a greatsword 0.4 m too far out).
@@ -1460,8 +1566,11 @@ function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
   target.root.updateWorldMatrix(true,false);
   const body=targetVolumes.describe().filter(d=>exposed.has(d.regionId)).map(d=>({
     center:target.root.worldToLocal(new THREE.Vector3(...d.center)).toArray() as [number,number,number],radius:d.radius}));
+  // Phase 3b: the intent resolved from the live situation picks the
+  // execution (the clip whose line fits) and its aim.
+  const clipId=resolveIntent(attacker,target,move,plan.motion,body,now);
   const warp=skinned(attacker)?.planStrike(plan.motion,motionTiming(plan.sequence),
-    movement.separation(attacker.root,target.root),reach,plan.approachDurationMs,body)??null;
+    movement.separation(attacker.root,target.root),reach,plan.approachDurationMs,body,clipId)??null;
   lastStrikePlan=warp?{...warp,gap:warp.gapMeters,stop:warp.stopMeters}:null;
   combatLog.add(now,"attack",attacker===hero?"hero":"enemy",warp?`close-in: stop ${warp.stopMeters.toFixed(2)} m `+
     `(weapon reach ${warp.measuredReach?.toFixed(2)??"est."}), run ${warp.approachMeters.toFixed(2)} m in ${Math.round(warp.approachMs)} ms, `+
@@ -1535,6 +1644,7 @@ function beginEnemyAttack(moveId: string, now: number): void {
     movement.separation(enemy.root, hero.root), now, targetRegion,
     enemyShot?projectileGeometry(enemy,hero,Math.floor(now),enemyShot.toward):undefined);
   logPending(now);
+  arrowTargetAtShot=enemyShot?hero.root.position.clone():null;
   shotSnapshot=enemyShot;
   impactWorldPoint = null;
   pendingSpatialImpact = null;
@@ -1550,7 +1660,7 @@ function beginEnemyAttack(moveId: string, now: number): void {
   setPhase("windup", "defense", now);
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
-    closeIn(enemy, hero, move.reachMeters, presentationPlan, now);
+    closeIn(enemy, hero, move.reachMeters, presentationPlan, now, move);
     dust(enemy, now);
     sound.play(presentationPlan.feel?.windupSound ?? "melee_ready");
     enemy.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
@@ -1607,7 +1717,9 @@ function beginEnemyDecision(now: number): void {
     actorId: "enemy", targetId: "hero",
     distanceMeters: movement.separation(enemy.root, hero.root),
     tick: Math.floor(now),
-    attackAllowlist:stage.attackAllowlist,
+    // Lab: `?p3enemymoves=a,b` limits the opponent to these moves (the
+    // Phase 3b intent runs exercise one intent at a time).
+    attackAllowlist:P3_ENEMY_MOVES ?? stage.attackAllowlist,
   });
   if (intent.kind === "equip") {
     session.equip("enemy", intent.equipmentId);
@@ -1745,6 +1857,11 @@ function attemptDefense(kind: "dodge" | "parry",
       // Phase 2: a late press answers too (the body always answers; the
       // rules still decide the blow lands).
       defenceLockUntil = now + (kind === "dodge" ? DODGE_WHIFF_MS : PARRY_WHIFF_MS);
+      // The fighter is defending while its body shows it (a refused dodge
+      // that kept the state "ready" broke the state/animation agreement
+      // for ~0.8 s in the owner's log, 11 Dec); the rules still refused it.
+      fighterEvent(hero, "defend", now, defenceTimeline(kind, kind === "dodge" ? DODGE_WHIFF_MS : PARRY_WHIFF_MS,
+        DEFENCE_RECOVERY_MS, []));
       if (kind === "dodge") skinned(hero)?.pickDodge("short");
       hero.play(kind);
       defenceShownAt.set("hero", now);
@@ -1983,6 +2100,23 @@ function trajectoryImpact(
     impactPoint:new THREE.Vector3(p.x,p.y,p.z)};
 }
 
+/** Phase 3b: arrows fly where they were aimed when loosed (no homing);
+ * the flight against the body's hit volumes decides. Why one missed. */
+let arrowTargetAtShot:THREE.Vector3|null=null;
+function arrowMiss(pending:NonNullable<typeof session.state.pending>,impact:SpatialImpact|null,
+  now:number):MeleeMissReason|undefined{
+  if(!pending.projectileGeometry||!impact||impact.contact)return undefined;
+  const defender=pending.attackerId==="hero"?enemy:hero;
+  const moved=arrowTargetAtShot?arrowTargetAtShot.distanceTo(defender.root.position):0;
+  const reason:MeleeMissReason=chosenDefense()?.technique==="dodge"?"evaded":
+    moved>MELEE_CONTACT_CONFIG.targetMovedMeters?"target_moved":"off_target";
+  combatLog.add(now,"miss",pending.attackerId==="hero"?"hero":"enemy",`${pending.moveId} misses: ${reason} `+
+    `(target moved ${moved.toFixed(2)} m since the shot, flight ends ${impact.impactPoint.distanceTo(
+      defender.root.position.clone().setY(impact.impactPoint.y)).toFixed(2)} m from its centre line)`);
+  sweepStats.misses["arrow:"+reason]=(sweepStats.misses["arrow:"+reason]??0)+1;
+  return reason;
+}
+
 /**
  * One authoritative midair clash: two launched arrows meet, one or both
  * shatter, and the SAME survivor mesh continues without a new release clip.
@@ -2093,6 +2227,15 @@ function playOutcome(result: ReactionResolution, now: number): void {
   if(out.projectileClash){
     playProjectileClash(out.projectileClash,now);
     return;
+  }
+  // Phase 3b: a dodge that beat a melee blow carries on away from the
+  // attacker once it lands: an archer reopens its shooting distance, a
+  // melee fighter takes a short step out of reach.
+  if (skinnedActors && !legacyMotion && out.technique === "dodge" && out.result === "countered" &&
+      !out.counter && session.catalog.attacks[out.breakdown.moveId]?.delivery === "melee_contact") {
+    const id = out.defenderId as "hero" | "enemy";
+    afterDodgeSpacing = {id, meters: DODGE_SPACING_METERS[spacingClass(id) === "ranged" ? "ranged" : "melee"],
+      notBefore: now};
   }
   if (skinnedActors && out.damage > 0) {
     // A melee strike that landed: its weapon must have been at the body.
@@ -2246,6 +2389,9 @@ function finishPerfectCounter(now: number): void {
   effects.impact(targetPoint, now);
   visualFeedback.emit("critical", targetPoint, now,
     result.outcome.damage, result.outcome.defenderId === "hero");
+  // The struck fighter's state follows its body (it was still "attacking"
+  // through the riposte's hit clip: Phase 2/3 duel runs).
+  fighterEvent(victim, "hit", now, reactionTimeline("light"));
   victim.play("hit");
   director.impact(.20);
   sound.play("impact_body");
@@ -2280,8 +2426,10 @@ function landPlayerHit(now: number): void {
   if(verdict==="wait")return;
   if(verdict)pendingSpatialImpact={actualRegionId:verdict.actualRegionId,contact:verdict.contact,
     impactPoint:impactWorldPoint??enemy.root.position.clone()};
+  const arrowReason=arrowMiss(pending,pendingSpatialImpact,now);
+  const missReason=verdict?.missReason??arrowReason;
   const result=session.resolveIfReady(now,distance,waitingForDefense,
-    pendingSpatialImpact?{...pendingSpatialImpact,...(verdict?.missReason?{missReason:verdict.missReason}:{})}:undefined);
+    pendingSpatialImpact?{...pendingSpatialImpact,...(missReason?{missReason}:{})}:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
   playOutcome(result,now);
@@ -2318,8 +2466,10 @@ function finishEnemyImpact(now: number): void {
   if(verdict==="wait")return;
   if(verdict)pendingSpatialImpact={actualRegionId:verdict.actualRegionId,contact:verdict.contact,
     impactPoint:impactWorldPoint??hero.root.position.clone()};
+  const arrowReason=arrowMiss(pending,pendingSpatialImpact,now);
+  const missReason=verdict?.missReason??arrowReason;
   const result=session.resolveIfReady(now,distance,undefined,
-    pendingSpatialImpact?{...pendingSpatialImpact,...(verdict?.missReason?{missReason:verdict.missReason}:{})}:undefined);
+    pendingSpatialImpact?{...pendingSpatialImpact,...(missReason?{missReason}:{})}:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
   playOutcome(result,now);
@@ -2507,6 +2657,7 @@ function downloadCombatLog(): void {
 query<HTMLButtonElement>("#combat-log").addEventListener("click", downloadCombatLog);
 // The same text for automated reviews (e2e evidence).
 (globalThis as {trilokCombatLog?: () => string}).trilokCombatLog = () => combatLog.text();
+// Lab: why the next intent may or may not be chosen during recovery.
 audioButton.addEventListener("click", () => {
   const enabled = sound.toggle();
   audioButton.textContent = enabled ? "♪" : "♫";
@@ -2575,6 +2726,10 @@ function frame(now: number): void {
   // The player's controls follow the hero's stagger (enabled once over).
   const heroRecovering = recovering(hero, now);
   if (heroRecovering !== heroWasRecovering) { heroWasRecovering = heroRecovering; updateHud(); }
+  // Phase 3b: the deck opens for a queued intent once the last blow has
+  // resolved (its recovery can start before that).
+  const queueOpen = String(recoveryChoiceOpen(now)) + "/" + String(!!queueableIntent(now));
+  if (queueOpen !== heroQueueWasOpen) { heroQueueWasOpen = queueOpen; updateHud(); }
   if (scheduledAction && now >= scheduledAction.at) {
     const action = scheduledAction;
     // (A move scheduled before a hit waits out the stagger.)
@@ -2637,6 +2792,21 @@ function frame(now: number): void {
       // settle between actions as before, or a follow-up could not move.)
       fsm(actor).settle(now, (!between && !own) || (own && animating) || !!movement.activity(actor.root) ||
         (!!scheduledAction && state === "moving"));
+    }
+  }
+  if (afterDodgeSpacing && skinnedActors) {
+    const actor = afterDodgeSpacing.id === "hero" ? hero : enemy;
+    const threat = actor === hero ? enemy : hero;
+    if (now - afterDodgeSpacing.notBefore > 2500) afterDodgeSpacing = null;
+    else if (fighters[afterDodgeSpacing.id].state === "ready" && !movement.activity(actor.root)) {
+      const meters = afterDodgeSpacing.meters;
+      afterDodgeSpacing = null;
+      const plan = escapePlan(actor.root.position, threat.root.position, meters);
+      const ms = Math.max(250, meters / DODGE_SPACING_SPEED * 1000);
+      fighterEvent(actor, "move", now);
+      movement.stepTo(actor.root, plan.to, now, ms);
+      combatLog.add(now, "move", actor === hero ? "hero" : "enemy",
+        `keeps its distance after the dodge: ${plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms`);
     }
   }
   // An archer facing a melee opponent inside its band makes room as its
@@ -2777,7 +2947,7 @@ function frame(now: number): void {
       fighters:{hero:fighters.hero.state,enemy:fighters.enemy.state},
       invariants:invariants.report(),
       guard:runtimeGuard.recent(),
-      lastHit:lastHitWeight,tracked:trackedStrikes,strikes:sweepStats,log:{events:combatLog.size,counts:combatLog.counts()},
+      lastHit:lastHitWeight,tracked:trackedStrikes,strikes:sweepStats,intents:intentStats,log:{events:combatLog.size,counts:combatLog.counts()},
       spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
         enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
   }

@@ -11,6 +11,8 @@ describe("C6.6 Phase 2: strike lines read from the blade",()=>{
     expect(classifyStrikeLine(v(-.6,.05,.1),v(-.3,1.2,.8),.5).kind).toBe("sweep");
     expect(classifyStrikeLine(v(.05,-.7,.2),v(.05,1,.9),.5).kind).toBe("overhead");
     expect(classifyStrikeLine(v(.05,-.1,.6),v(0,1.2,1.1),.5).kind).toBe("thrust");
+    // A chop: mostly forward but falling hard is an overhead, not a thrust.
+    expect(classifyStrikeLine(v(.05,-.4,.6),v(0,.9,1),.5).kind).toBe("overhead");
     // A rising cut is dodged like a sweep (it covers the side).
     expect(classifyStrikeLine(v(.1,.6,.2),v(0,1.5,.6),.5).kind).toBe("sweep");
   });

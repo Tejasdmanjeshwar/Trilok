@@ -86,7 +86,10 @@ export function planStrikeWarp(input:{gapMeters:number;travelMeters:number;
     approachMeters:approach,approachMs:Math.max(100,ms),scale,
     strikeTravelMeters:scale*travel,capMeters:scale*travel+LAB_FOLLOW_THROUGH_METERS});
   // An in-place swing (no lunge worth warping): the run covers the gap.
-  if(travel<.15)return plan(gap,start>=150?start:input.fallbackApproachMs,travel>0?1:0);
+  // (Never faster than the closing speed: a 1.67 m run in 270 ms peaked
+  // at 8 m/s.)
+  if(travel<.15)return plan(gap,Math.max(start>=150?start:input.fallbackApproachMs,gap/AVERAGE_CLOSE_SPEED*1000),
+    travel>0?1:0);
   // Already close: shorten the lunge (to nothing if inside reach).
   if(gap<=travel)return plan(0,start,gap/travel);
   // No time to run before the swing starts: the lunge does what it can.

@@ -62,7 +62,7 @@ describe("v0.4-B0 playable encounter adapter", () => {
     const session = new EncounterSession();
     session.equip("hero", "sword");
     expect(session.state.actors.hero!.resource).toBe(4);
-    expect(session.legalAttacks("enemy", 9)).toEqual(["rapid_slash", "slash", "heavy_crush"]);
+    expect(session.legalAttacks("enemy", 9)).toEqual(["rapid_slash", "slash", "thrust", "heavy_crush"]);
     session.end("hero");
     session.attack("enemy", "hero", "overhead_slash", 6, 100);
     const techniques = session.legalReactions().map(x => x.technique);

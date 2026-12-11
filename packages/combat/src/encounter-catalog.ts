@@ -6,6 +6,7 @@ import { validateAttackTurnPolicy } from "./encounter-economy";
 import { STANDARD_RHYTHM, validateOffensiveTiming } from "./offensive-timing";
 import { validateTargetCatalog } from "./encounter-damage";
 import { validateMeleeExecution } from "./melee-execution";
+import { WEAPON_INTENTS, validateMeleeIntents } from "./melee-intents";
 
 const TECHNIQUES: readonly ReactionTechnique[] = ["dodge", "weapon_deflect", "projectile_intercept"];
 const DELIVERIES: readonly AttackDelivery[] = ["melee_contact", "ranged_projectile", "area"];
@@ -54,6 +55,7 @@ function validateTimingReferences(
 /** Validate authored content once at loading; never silently ignore bad IDs. */
 export function validateCombatCatalog(catalog: CombatCatalog): void {
   validateTargetCatalog(catalog);
+  validateMeleeIntents();
   for (const [id, move] of Object.entries(catalog.attacks)) {
     assertId(id);
     if (move.id !== id || !known(move.delivery, DELIVERIES)) throw new Error("Invalid attack definition: " + id);
@@ -62,6 +64,10 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
     nonnegative(move.reachMeters, "reach");
     nonnegative(move.engageRangeMeters, "engagement");
     validateMeleeExecution(id, move.execution);
+    if (move.intent !== undefined && (move.delivery !== "melee_contact" ||
+        !WEAPON_INTENTS.sword_shield.some(i => i.kind === move.intent && i.available === "now"))) {
+      throw new Error("Unknown or unavailable melee intent on " + id + ": " + move.intent);
+    }
     nonnegative(move.impactOffsetTicks, "impact marker");
     if (move.reachMeters <= 0 || move.engageRangeMeters < move.reachMeters || move.impactOffsetTicks <= 0) {
       throw new Error("Invalid attack range or impact timing: " + id);
@@ -270,7 +276,7 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
 export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   equipment: {
     bow: { id: "bow", label: "Longbow", attackMoveIds: ["arrow", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2 },
-    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2 },
+    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "thrust", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2 },
   },
   attacks: {
     arrow: { id: "arrow", delivery: "ranged_projectile", damage: 18, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 1,
@@ -282,17 +288,23 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1, energyGainOnCompletion: 2 } },
     rapid_slash: { id: "rapid_slash", delivery: "melee_contact", damage: 9, reachMeters: 1.9,
       engageRangeMeters: 15, impactOffsetTicks: 720, resourceCost: 0,
-      damageType: "slash", targeting: { mode: "actor" },
+      damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
       turnPolicy: { continuation: "continue", firstActionOnly: true, freeAction: true, maxUsesPerTurn: 1 },
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:560,goodWindowTicks:95,perfectWindowTicks:40 } },
     slash: { id: "slash", delivery: "melee_contact", damage: 22, reachMeters: 1.9, engageRangeMeters: 15, impactOffsetTicks: 1450, resourceCost: 2,
-      damageType: "slash", targeting: { mode: "actor" },
+      damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 3 },
+      offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:1240 } },
+    // Phase 3b: a point attack through an opening; narrow, stiff once
+    // committed, a little longer reach.
+    thrust: { id: "thrust", delivery: "melee_contact", damage: 20, reachMeters: 2.1, engageRangeMeters: 15, impactOffsetTicks: 1450, resourceCost: 2,
+      damageType: "pierce", targeting: { mode: "actor" }, intent: "thrust",
+      turnPolicy: { continuation: "continue", maxUsesPerTurn: 2 },
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:1240 } },
     heavy_crush: {
       id: "heavy_crush", delivery: "melee_contact", damage: 26,
       reachMeters: 2, engageRangeMeters: 15, impactOffsetTicks: 1850, resourceCost: 4,
-      damageType: "blunt", targeting: { mode: "actor" },
+      damageType: "blunt", targeting: { mode: "actor" }, intent: "heavy_strike",
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1 },
       reactionPolicy: { mode: "inherit", deny: ["weapon_deflect"] },
       counterPolicy: { mode: "deny" },

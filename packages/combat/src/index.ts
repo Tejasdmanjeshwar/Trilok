@@ -157,5 +157,6 @@ export { calculateProjectileClash } from "./encounter-clash";
 
 export * from "./projectile-motion";
 export * from "./melee-execution";
+export * from "./melee-intents";
 
 export { selectImpactEffects, effectsForAttack } from "./impact-effects";

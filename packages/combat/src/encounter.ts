@@ -742,6 +742,7 @@ export function resolveReaction(
       input.actualRegionId === undefined) {
     throw new Error("Aimed shots require an authoritative impact region or explicit spatial miss.");
   }
+  const dodgeTouched = !isClash && chosen?.technique === "dodge" && input.contact === true;
   const actualRegionId = isClash || !inReach || input.contact === false
     ? null : input.actualRegionId === undefined
       ? resolveDefaultRegion(defender, catalog) : input.actualRegionId;
@@ -760,7 +761,11 @@ export function resolveReaction(
     targeting: pending.targeting,
     intendedRegionId: pending.intendedRegionId,
     actualRegionId,
-    reactionMultiplier: isClash ? 0 : (outcome?.[grade] ?? 1),
+    // Phase 3b (Tejas, 11 Dec): timing is always available, geometry has
+    // the final say. A dodge the blade still touched is a graze at best
+    // (the partial grade), however well it was timed.
+    reactionMultiplier: isClash ? 0 : dodgeTouched
+      ? Math.max(outcome?.[grade] ?? 1, outcome?.partial ?? 1) : (outcome?.[grade] ?? 1),
     inReach,
     contact: !isClash && input.contact !== false,
   }, catalog);
@@ -872,8 +877,10 @@ export function resolveReaction(
   }
   // Only final, successful perfect defenses may produce a retaliation.
   // Phase 3: a timed evade that the rules grade as a full escape stays an
-  // evade (and keeps its counter) when the blade's sweep also missed.
-  const evadedByTiming = !isClash && chosen?.technique === "dodge" && (outcome?.[grade] ?? 1) === 0;
+  // evade (and keeps its counter) when the blade's sweep also missed; one
+  // the blade touched is not an evade (Phase 3b: geometry decides).
+  const evadedByTiming = !isClash && !dodgeTouched && chosen?.technique === "dodge" &&
+    (outcome?.[grade] ?? 1) === 0;
   const counter = !isClash && finalHit && !complete && grade === "perfect" && chosen &&
     damage === 0 && inReach && (evadedByTiming || input.contact !== false &&
     !breakdown.reasons.includes("region_miss"))

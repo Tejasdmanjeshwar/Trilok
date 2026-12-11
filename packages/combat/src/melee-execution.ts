@@ -44,7 +44,9 @@ export interface MeleeExecution {
 export const DEFAULT_MELEE_EXECUTION: MeleeExecution = Object.freeze({
   arcDegrees: 120,
   commitLeadTicks: 300,
-  tracking: Object.freeze({degreesPerSecond: 90, maxDegrees: 30, maxMeters: .4, metersPerSecond: 2.5}),
+  // Tejas (11 Dec): less allowance, so stepping aside or back beats more
+  // attacks (was 90 deg/s up to 30 deg, 0.4 m at 2.5 m/s).
+  tracking: Object.freeze({degreesPerSecond: 60, maxDegrees: 15, maxMeters: .2, metersPerSecond: 2}),
   contactWindowTicks: 75,
   contactLateTicks: 50,
 });
@@ -201,7 +203,10 @@ export function sweepContact(samples: readonly SweepSample[], config = MELEE_CON
 
 // -------------------------------------------------------------- miss reason
 
-export type MeleeMissReason = "evaded" | "too_close" | "out_of_reach" | "outside_arc" | "target_moved" | "blade_short";
+/** Why a blow or an arrow missed. `off_target`: an arrow whose aimed
+ * flight never crossed the body although the target stayed put. */
+export type MeleeMissReason = "evaded" | "too_close" | "out_of_reach" | "outside_arc" | "target_moved" | "blade_short" |
+  "off_target";
 
 export interface MissContext {
   /** The defender was in an evasive move (a dodge) at impact. */

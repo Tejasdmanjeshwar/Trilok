@@ -24,10 +24,18 @@ export interface StrikeLine {
   readonly atSeconds: number;
 }
 
+/** Tunable: how much of a forward-moving strike must be downward to read
+ * as an overhead (a chop) rather than a thrust. */
+export const STRIKE_LINE_CONFIG = {chopDownShare: .5};
+
 export function classifyStrikeLine(motion: THREE.Vector3, tip: THREE.Vector3, atSeconds: number): StrikeLine {
   const across = Math.max(Math.abs(motion.x), Math.max(0, motion.y));
   const down = Math.max(0, -motion.y), ahead = Math.max(0, motion.z);
-  const kind: StrikeLineKind = down > across && down >= ahead ? "overhead" :
+  // A chop comes forward as it falls: a downward share of at least
+  // STRIKE_LINE_CONFIG.chopDownShare of its forward motion makes it an
+  // overhead, not a thrust (the axe's downward chop read as a thrust in
+  // the owner's log, 11 Dec). A thrust stays level.
+  const kind: StrikeLineKind = down > across && down >= ahead * STRIKE_LINE_CONFIG.chopDownShare ? "overhead" :
     ahead > across && ahead > down ? "thrust" : "sweep";
   const r = (v: number) => Math.round(v * 1000) / 1000;
   return {kind, motion: [r(motion.x), r(motion.y), r(motion.z)], tip: [r(tip.x), r(tip.y), r(tip.z)], atSeconds};

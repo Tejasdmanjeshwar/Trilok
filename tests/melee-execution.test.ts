@@ -12,7 +12,7 @@ describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reason
   it("fills defaults and validates authored execution data", () => {
     expect(meleeExecution()).toEqual(DEFAULT_MELEE_EXECUTION);
     expect(DEFAULT_MELEE_EXECUTION.contactLateTicks).toBe(50);
-    expect(meleeExecution({ tracking: { maxDegrees: 10 } }).tracking).toEqual({ degreesPerSecond: 90, maxDegrees: 10, maxMeters: .4, metersPerSecond: 2.5 });
+    expect(meleeExecution({ tracking: { maxDegrees: 10 } }).tracking).toEqual({ degreesPerSecond: 60, maxDegrees: 10, maxMeters: .2, metersPerSecond: 2 });
     expect(() => validateMeleeExecution("x", { arcDegrees: 0 })).toThrow();
     expect(() => validateMeleeExecution("x", { tracking: { maxDegrees: 400 } })).toThrow();
   });
@@ -36,9 +36,9 @@ describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reason
 
   it("follows a target after commitment only within its distance allowance", () => {
     const exec = meleeExecution();
-    expect(followStep(1, 100, 0, exec)).toBeCloseTo(.25, 6);   // 2.5 m/s
-    expect(followStep(1, 100, .3, exec)).toBeCloseTo(.1, 6);   // .4 m in all
-    expect(followStep(1, 100, .4, exec)).toBe(0);
+    expect(followStep(1, 100, 0, exec)).toBeCloseTo(.2, 6);    // 2 m/s
+    expect(followStep(1, 100, .15, exec)).toBeCloseTo(.05, 6); // .2 m in all
+    expect(followStep(1, 100, .2, exec)).toBe(0);
     expect(followStep(-.2, 100, 0, exec)).toBe(0);             // never backs off
   });
 
@@ -91,6 +91,19 @@ describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reason
     expect(session.captureDefense("dodge", impact - 80).accepted).toBe(true);
     const r = session.resolveIfReady(impact, 1.8, undefined, { actualRegionId: null, contact: false, missReason: "evaded" })!;
     expect(r.outcome).toMatchObject({ result: "countered", grade: "perfect", damage: 0 });
+    expect(r.outcome.missReason).toBeUndefined();
+  });
+
+  it("a timed dodge the blade still touched is a graze, not an evade (geometry has the final say)", () => {
+    const session = new EncounterSession();
+    session.end("hero");
+    session.attack("enemy", "hero", "overhead_slash", 6, 2000);
+    const impact = session.state.pending!.impactTick;
+    expect(session.captureDefense("dodge", impact - 80).accepted).toBe(true);
+    const r = session.resolveIfReady(impact, 1.2, undefined, { actualRegionId: "torso", contact: true })!;
+    expect(r.outcome).toMatchObject({ result: "hit", grade: "perfect", counter: null });
+    // The graze: the dodge outcome's partial share of the blow.
+    expect(r.outcome.damage).toBeGreaterThan(0);
     expect(r.outcome.missReason).toBeUndefined();
   });
 });

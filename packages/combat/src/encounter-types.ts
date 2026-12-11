@@ -1,5 +1,6 @@
 import type { ProjectileTrajectory, Vector3, InterceptionWindow, InterceptionPlan } from "./projectile-motion";
 import type { MeleeExecutionSpec, MeleeMissReason } from "./melee-execution";
+import type { IntentKind } from "./melee-intents";
 /** Immutable, renderer-agnostic combat contracts shared by players and AI. */
 export type AttackDelivery = "melee_contact" | "ranged_projectile" | "area";
 export type ReactionTechnique = "dodge" | "weapon_deflect" | "projectile_intercept";
@@ -160,6 +161,10 @@ export interface AttackSpec {
   /** Phase 3: how a melee blow plays out in space (arc, commitment,
    * bounded tracking, contact window); defaults in DEFAULT_MELEE_EXECUTION. */
   readonly execution?: MeleeExecutionSpec;
+  /** Phase 3b: the intent this attack carries out (melee-intents); its
+   * envelope, footwork, line and execution data apply, the move's own
+   * `execution` on top. */
+  readonly intent?: IntentKind;
 }
 
 /** A pre-authored automatic retaliation. It cannot itself be defended or countered. */

@@ -10,7 +10,7 @@ export const PREVIEW_CATALOG: CombatCatalog = {
     ...DEFAULT_COMBAT_CATALOG.equipment,
     rakshasa_sword: {
       id: "rakshasa_sword", label: "Rakshasa Greatsword",
-      attackMoveIds: ["rakshasa_rapid_slash", "overhead_slash", "rakshasa_quick_slash",
+      attackMoveIds: ["rakshasa_rapid_slash", "overhead_slash", "rakshasa_quick_slash", "rakshasa_thrust",
         "rakshasa_crosscut", "rakshasa_deceiver", "rakshasa_delayed_heavy",
         "rakshasa_heavy"],
       defenseMoveIds: ["evade", "blade_deflect"],
@@ -80,7 +80,7 @@ export const PREVIEW_CATALOG: CombatCatalog = {
       targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2} },
     overhead_slash: {
       ...DEFAULT_COMBAT_CATALOG.attacks.slash!,
-      id: "overhead_slash", damage: 14,
+      id: "overhead_slash", damage: 14, intent: "heavy_strike",
       targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2}, impactOffsetTicks: 1850,
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1 }, resourceCost: 1,
     },
@@ -89,6 +89,12 @@ export const PREVIEW_CATALOG: CombatCatalog = {
       id: "rakshasa_quick_slash", damage: 11,
       targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2}, resourceCost: 2,
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 2 },
+    },
+    rakshasa_thrust: {
+      ...DEFAULT_COMBAT_CATALOG.attacks.thrust!,
+      id: "rakshasa_thrust", damage: 12,
+      targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2}, resourceCost: 2,
+      turnPolicy: { continuation: "continue", maxUsesPerTurn: 1 },
     },
     /** Two real contacts, each independently defendable at its own marker. */
     rakshasa_crosscut: {
