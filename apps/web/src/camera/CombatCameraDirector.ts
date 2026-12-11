@@ -5,8 +5,8 @@ export type CameraShot = "intro" | "decision" | "attack" | "aim" | "enemy_attack
 /** Shots in which the opponent's windup or reaction must be readable. */
 const OPPONENT_SHOTS: ReadonlySet<CameraShot> = new Set(["decision", "enemy_attack", "windup", "defense", "reaction"]);
 /** How far the hero's chest must sit off the sightline (m, at human size):
- * a torso's half width and a margin. */
-const SIGHTLINE_CLEAR_METERS = .42;
+ * a torso and arms either side of the line, and a margin. */
+const SIGHTLINE_CLEAR_METERS = .7;
 /** Each turn of the camera around the hero while clearing it (rad). */
 const SIGHTLINE_STEP = THREE.MathUtils.degToRad(5);
 
@@ -65,14 +65,14 @@ export class CombatCameraDirector {
       const line = new THREE.Line3(p, enemyChest);
       return line.closestPointToPoint(heroChest, true, new THREE.Vector3()).distanceTo(heroChest);
     };
-    const need = SIGHTLINE_CLEAR_METERS * kh;
+    const need = SIGHTLINE_CLEAR_METERS * Math.max(1, kh);
     this.clearanceBefore = gap();
     // Turn away from the line, on the side the camera already sits.
     const toEnemy = enemy.clone().sub(hero).setY(0);
     const toCamera = p.clone().sub(hero).setY(0);
     const side = Math.sign(toEnemy.x * toCamera.z - toEnemy.z * toCamera.x) || 1;
     const up = new THREE.Vector3(0, 1, 0);
-    for (let i = 0; i < 14 && gap() < need; i++) {
+    for (let i = 0; i < 18 && gap() < need; i++) {
       const arm = p.clone().sub(hero).applyAxisAngle(up, -side * SIGHTLINE_STEP);
       p.copy(hero).add(arm);
     }
