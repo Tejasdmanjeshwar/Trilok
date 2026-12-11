@@ -191,6 +191,11 @@ export class CombatMovementController {
     return {...intent,turn};
   }
 
+  /** Where its current move ends (null: not moving). */
+  destination(actor: THREE.Object3D): THREE.Vector3 | null {
+    return this.moves.get(actor)?.to.clone() ?? null;
+  }
+
   /** Where a retreat would take it. */
   homeOf(actor: THREE.Object3D): THREE.Vector3 | null {
     return this.home.get(actor)?.clone() ?? null;

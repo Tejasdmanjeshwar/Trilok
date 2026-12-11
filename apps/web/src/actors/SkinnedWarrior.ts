@@ -6,6 +6,10 @@ import type {WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
 import type {WarriorRole} from "./warrior";
 import {labMotionPool} from "./SkinnedWarriorMotions";
+/** A melee fighter stops this far inside its weapon's measured reach (m),
+ * so the blade meets the front of the body, and never closer than this. */
+const LAB_CONTACT_DEPTH_METERS=.1;
+const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel)=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
 import {chainAt,LAB_LOCOMOTION,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
   LabMoveStyle,labBowWarp,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
@@ -206,7 +210,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * and the clip's own lunge (motion warping). `gapMeters`: distance still
    * to cover to the contact distance. Null when the clip has no travel to
    * use (the caller approaches as before). The next play(name) uses it. */
-  planStrike(name:Motion,timing:LabMotionTiming,gapMeters:number,fallbackApproachMs:number):StrikeWarpPlan|null;
+  planStrike(name:Motion,timing:LabMotionTiming,separationMeters:number,reachMeters:number,
+    fallbackApproachMs:number):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null})|null;
   /** What the skinned character shows now, for the Lab review metrics. */
   readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;
     clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
@@ -325,6 +330,62 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     try{
       locomotion={family:f,blend:new LabLocomotion(clips),fastest:Math.max(...clips.map(c=>c.speed))};
     }catch(error){console.warn("Lab locomotion unavailable",error);}
+  };
+  /**
+   * How far in front of the fighter (m, along its facing, the clip's own
+   * travel excluded) the weapon reaches at the strikes of a motion: the
+   * nearest of its strikes, sampled along the blade where it could meet a
+   * body (knee to head height, within a body's width of the centre line).
+   * Posed once per motion on this body, the two-hand grip solved.
+   */
+  const reachCache=new Map<LabMotionSource,number|null>();
+  const strikeReach=(s:LabMotionSource):number|null=>{
+    if(reachCache.has(s))return reachCache.get(s)!;
+    if(!pose||!model||!kit.melee||!kit.meleeAxis||!meleeProp||domainWeapon!=="melee")return null;
+    const character=model.human.spike.character.root;
+    const kept=character.position.clone();
+    const graph=model.human.spike.graph;
+    const local=new THREE.Vector3(),a=new THREE.Vector3(),b=new THREE.Vector3();
+    let nearest=Infinity,frames=0;
+    character.position.set(0,0,0);
+    try{
+      for(const ref of s.clips){
+        const clip=loadedClips.get(ref.id);
+        if(!clip)return null;
+        for(const t of ref.strikes??[]){
+          let held:readonly SampledJointV1[]=clipPose(clip,t);
+          held=studio!.withHeldGrip(graph,held,meleeProp.mainFingers,meleeProp.mainFingers.map(g=>g.jointId));
+          pose.applyAnimationSamples(held);
+          root.updateWorldMatrix(true,true);
+          meleeProp.update();
+          const solved=meleeProp.solve(held);
+          if(solved){pose.applyAnimationSamples(solved);root.updateWorldMatrix(true,true);meleeProp.update();}
+          // update() places the prop in world space (the frame then takes
+          // the actor root back out of it).
+          const m=kit.melee.object.matrix;
+          a.copy(kit.meleeAxis[0]).applyMatrix4(m);root.worldToLocal(a);
+          b.copy(kit.meleeAxis[1]).applyMatrix4(m);root.worldToLocal(b);
+          let reach=-Infinity,any=-Infinity;
+          for(let i=0;i<=12;i++){
+            local.lerpVectors(a,b,i/12);
+            any=Math.max(any,local.z);
+            if(local.y>=heightMeters*.15&&local.y<=heightMeters*1.05&&Math.abs(local.x)<=.45)reach=Math.max(reach,local.z);
+          }
+          nearest=Math.min(nearest,reach>-Infinity?reach:any);
+          frames++;
+        }
+      }
+    }finally{
+      character.position.copy(kept);
+      if(lastPose.length)pose.applyAnimationSamples(lastPose);
+      root.updateWorldMatrix(true,true);
+      meleeProp.update();
+      kit.melee.object.matrix.premultiply(root.matrixWorld.clone().invert());
+      kit.melee.object.matrixWorldNeedsUpdate=true;
+    }
+    const value=frames&&Number.isFinite(nearest)?nearest:null;
+    reachCache.set(s,value);
+    return value;
   };
   // R3: the planned attack clip and its warp; the running motion's warp and
   // forward travel committed so far; the body's visual hip offset.
@@ -1005,8 +1066,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       pendingDodge=pool.length?pool[Math.floor(breakRandom()*pool.length)]!:style.pick(family(),"dodge");
       return pendingDodge.travel??"side";
     },
-    planStrike(name,timing,gapMeters,fallbackApproachMs){
+    planStrike(name,timing,separationMeters,reachMeters,fallbackApproachMs){
       if(!ready||options.legacyMotion||!LAB_ROOT_MOTIONS.has(name)||family()==="bow")return null;
+      let gapMeters=separationMeters-this.meleeStopMeters(reachMeters);
       // Travel of a candidate to its first strike (body meters), if loaded.
       const travelOf=(s:LabMotionSource):number|null=>{
         const ref=s.clips[0],clip=ref&&loadedClips.get(ref.id);
@@ -1026,10 +1088,28 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           source=best.s;travel=best.t;
         }
       }
+      // Where this clip's weapon actually reaches at its strikes, on this
+      // body: the fighter stops there (a shorter reach than the estimate
+      // left the blow 0.5-1.3 m short of the body).
+      let measuredReach=strikeReach(source);
+      // A clip whose blade doesn't come forward at its strike with the
+      // weapon in hand (a greatsword leap with a gada lands it beside the
+      // body) gives way to one of the pool's that does.
+      if(measuredReach!==null&&measuredReach+LAB_CONTACT_DEPTH_METERS<LAB_MIN_CONTACT_METERS){
+        const reaching=labMotionPool(family(),name).filter(c=>{
+          const r=strikeReach(c);return r!==null&&r+LAB_CONTACT_DEPTH_METERS>=LAB_MIN_CONTACT_METERS&&travelOf(c)!==null;});
+        if(reaching.length){
+          source=reaching[Math.floor(breakRandom()*reaching.length)]!;
+          travel=travelOf(source)!;measuredReach=strikeReach(source);
+        }
+      }
+      const stopMeters=measuredReach===null?this.meleeStopMeters(reachMeters):
+        Math.max(LAB_MIN_CONTACT_METERS,Math.min(reachMeters,measuredReach+LAB_CONTACT_DEPTH_METERS));
+      gapMeters=separationMeters-stopMeters;
       const start=labWarp(source,timing)[0]!.ms;
       const plan=planStrikeWarp({gapMeters,travelMeters:travel,clipStartMs:start,fallbackApproachMs});
       pendingStrike={name,source,scale:plan.scale,cap:plan.capMeters};
-      return plan;
+      return {...plan,stopMeters,gapMeters,measuredReach};
     },
     suppressDodgeTravel(){dodgeTravelOff=true;},
     hitWeight(w){nextHitWeight=w;},

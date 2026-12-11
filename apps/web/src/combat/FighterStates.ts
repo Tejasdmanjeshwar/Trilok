@@ -67,6 +67,8 @@ export class FighterStates{
   private current:FighterState="ready";
   private sinceMs=0;
   readonly log:FighterTransition[]=[];
+  /** Every request (applied or refused), for the combat event log. */
+  onTransition?:(t:FighterTransition)=>void;
   /** `recovering(now)`: whether its hit reaction still holds it. */
   constructor(private readonly recovering:(now:number)=>boolean){}
   get state():FighterState{return this.current;}
@@ -85,7 +87,9 @@ export class FighterStates{
   send(event:FighterEvent,now:number):boolean{
     const from=this.current;
     const to=event==="reset"?"ready":this.can(event,now)?TARGET[event]:null;
-    this.log.push({at:now,from,event,to});
+    const t={at:now,from,event,to};
+    this.log.push(t);
+    this.onTransition?.(t);
     if(this.log.length>40)this.log.shift();
     if(!to)return false;
     if(to!==from)this.sinceMs=now;

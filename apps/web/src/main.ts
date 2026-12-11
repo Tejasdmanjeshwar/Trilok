@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {
-  aimBallisticAt, sampleTrajectory, effectsForAttack,
+  aimBallisticAt, sampleTrajectory, effectsForAttack, gradeReactionV2,
   type DamageBreakdown,
   type ProjectileTrajectory, type ProjectileAttackGeometry,
   type InterceptionPlan,
@@ -16,6 +16,7 @@ import { LAB_PLAYER_LOOK, labEnemyEquipment, labHeldWeaponName, labOpponentStats
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow } from "./core/LabClock";
+import { CombatEventLog } from "./combat/CombatEventLog";
 import { CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, escapePlan, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
@@ -64,6 +65,7 @@ host.innerHTML = [
   '<div class="build-actions"><button type="button" id="copy-build">COPY DETAILS</button><a href="/build-info.json" target="_blank" rel="noopener noreferrer">MANIFEST</a></div>',
   '</div></details><a id="character-studio-link" class="lab-link" href="/studio/" aria-label="Open Character Studio">✦ CHARACTER STUDIO</a></div></div>',
   '<div class="tools"><span id="fps">— FPS</span><button id="quality" type="button" aria-label="Toggle graphics quality">⚙ HIGH</button>',
+  '<button id="combat-log" type="button" aria-label="Download the combat event log (Shift+L)" title="Download the combat event log (Shift+L)">LOG</button>',
   '<button id="audio" aria-label="Toggle sound">♫</button></div></header>',
   '<div class="location">ARANYA · THE FORGOTTEN SHRINE</div>',
   '<section class="enemy"><div>RAKSHASA <small>THE GUARDIAN · HFSM + UTILITY AI</small></div><div id="boss-phase-name" class="boss-phase-name" role="status">PHASE I · SENTINEL</div><div class="bar"><span id="enemy-bar"></span></div><p id="enemy-hp"></p><p id="enemy-energy"></p><p id="enemy-weapon"></p><p id="enemy-intent"></p><p id="enemy-wounds"></p></section>',
@@ -351,6 +353,57 @@ const opponentPhases=():BossPhaseDirector=>!skinnedActors||opponent.boss
   ?new BossPhaseDirector():new BossPhaseDirector("enemy",[RAKSHASA_PHASES[0]!]);
 let bossPhases=opponentPhases();
 const runtimeGuard = new CombatRuntimeGuard();
+/** Owner request: the sequence of combat events with their timings, to
+ * share for diagnosis (Shift+L or LOG downloads it). */
+const combatLog = new CombatEventLog();
+{
+  const record = runtimeGuard.record.bind(runtimeGuard);
+  runtimeGuard.record = (atMs: number, kind: string, detail = "") => {
+    record(atMs, kind, detail);
+    const k = kind === "phase" ? "phase" : /input|defense|buffer/.test(kind) ? "input" :
+      /attack|feint/.test(kind) ? "attack" : "note";
+    combatLog.add(atMs, k, /^enemy/.test(kind) ? "enemy" : /player|input|defense/.test(kind) ? "hero" : "",
+      kind + (detail ? " " + detail : ""));
+  };
+  const who = (o: THREE.Object3D) => o === hero.root ? "hero" : o === enemy.root ? "enemy" : "?";
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const at = (o: THREE.Object3D) => `(${r2(o.position.x)}, ${r2(o.position.z)})`;
+  const m = movement as unknown as Record<string, (...a: unknown[]) => unknown>;
+  const v = (a: THREE.Vector3) => `(${r2(a.x)}, ${r2(a.z)})`;
+  const describe: Record<string, (a: unknown[]) => string> = {
+    approach: a => `to ${r2(a[2] as number)} m of ${who(a[1] as THREE.Object3D)} in ${Math.round(a[4] as number)} ms`,
+    retreat: a => `home in ${Math.round(a[2] as number)} ms`,
+    dodge: a => `${a[5]} ${r2(a[4] as number)} m from ${who(a[1] as THREE.Object3D)} in ${Math.round(a[3] as number)} ms` +
+      (a[6] ? ` (${a[6] === true ? "step" : a[6]})` : ""),
+    halt: () => "",
+    stepTo: a => `to ${v(a[1] as THREE.Vector3)} in ${Math.round(a[3] as number)} ms`,
+  };
+  for (const [name, text] of Object.entries(describe)) {
+    const original = m[name]!.bind(movement);
+    m[name] = (...args: unknown[]) => {
+      const actor = args[0] as THREE.Object3D;
+      combatLog.add(labNow(), "move", who(actor), `${name} from ${at(actor)} ${text(args)}`.trim());
+      return original(...args);
+    };
+  }
+  const setShot = director.setShot.bind(director);
+  let lastShot = "";
+  director.setShot = ((shot: Parameters<typeof director.setShot>[0]) => {
+    if (shot !== lastShot) combatLog.add(labNow(), "camera", "", "shot " + shot);
+    lastShot = shot;
+    return setShot(shot);
+  }) as typeof director.setShot;
+}
+/** The attack just committed: its hits' impacts and defence windows. */
+function logPending(now: number): void {
+  const p = session.state.pending;
+  if (!p) return;
+  const windows = session.legalReactions().map(o =>
+    `${o.technique} ${Math.round(o.targetTick - o.timing.earlyTicks - now)}..${Math.round(o.targetTick + o.timing.lateTicks - now)}ms`);
+  combatLog.add(now, "attack", p.attackerId, `${p.moveId} -> ${p.defenderId} sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m; ` +
+    `hits at ${p.hits.map(h => "+" + Math.round(h.impactTick - now) + "ms").join(", ")}` +
+    (windows.length ? `; windows (hit 1) ${windows.join(", ")}` : ""));
+}
 const defenseBuffer = new BufferedDefense(110);
 let runtimeFault = false;
 function runtimeSnapshot(nowMs:number):RuntimeSnapshot {
@@ -430,7 +483,11 @@ const DODGE_CLEAR_METERS=1.3,DODGE_SIDE_METERS=1.1;
  * ~45 ms (it must read as clearing the strike it is timed against: at 380
  * ms it cleared 97 ms after the strike in CI), under the 5 m/s limit. */
 const DODGE_BACK_MS=300,DODGE_SIDE_MS=270;
-function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number):void{
+/** A partial (grazed) dodge only sways: the blow still clips the body
+ * (the rules deal it chip damage). Measured before: a partial dodge carried
+ * the body 0.9 m clear and the weapon struck 0.8-2.4 m short of it. */
+const DODGE_GRAZE_METERS=.2;
+function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false):void{
   const body=skinned(actor);
   if(body&&!legacyMotion){
     // C6.6: the dodge suits what comes. A blade: back, out of its reach (a
@@ -455,7 +512,7 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number):vo
     // It ends where it lands (no spring back) at a body's speed: ~4.7 m/s
     // at its peak where the old 0.3 s dash peaked near 24 m/s.
     movement.dodge(actor.root,attacker.root,now,way==="back"?DODGE_BACK_MS:DODGE_SIDE_MS,
-      way==="back"?DODGE_CLEAR_METERS:DODGE_SIDE_METERS,way,"evade");
+      grazed?DODGE_GRAZE_METERS:way==="back"?DODGE_CLEAR_METERS:DODGE_SIDE_METERS,way,"evade");
     return;
   }
   const travel=body?.pickDodge();
@@ -496,7 +553,9 @@ function defenceFeedback(kind:"dodge"|"parry"|"intercept",grade:string,target:An
 }
 /** R3: the last melee close (run and lunge split). */
 let lastStrikePlan:(StrikeWarpPlan&{gap:number;stop:number})|null=null;
-const feelContacts:{attacker:string;moveId:string;gapMeters:number|null;atMs:number}[]=[];
+const feelContacts:{attacker:string;moveId:string;gapMeters:number|null;atMs:number;
+  separation?:number;clip?:string|null;clipSeconds?:number|null;motion?:string|null;
+  plan?:Record<string,number>|null;root?:number|null;local?:Record<string,unknown>|null;track?:Record<string,unknown>;outcome?:Record<string,unknown>}[]=[];
 /** R0 report: slide per actor and state, defence latencies, contact gaps. */
 function feelReport(){
   const d=skinned(hero)?.feel.defence;
@@ -521,9 +580,25 @@ function recordContact(attacker:AnimatedWarrior,defender:"hero"|"enemy",now:numb
   const segment=skinned(attacker)?.weaponSegment()??null;
   const volumes=(defender==="hero"?heroHitVolumes:enemyHitVolumes).describe();
   const gap=segment?segmentSphereGap(segment.base,segment.tip,volumes):null;
+  const shown=skinned(attacker)?.presentation;
   feelContacts.push({attacker:attacker===hero?"hero":"enemy",moveId:pending?.moveId??"?",
-    gapMeters:gap===null?null:Math.round(gap*1000)/1000,atMs:Math.round(now)});
+    gapMeters:gap===null?null:Math.round(gap*1000)/1000,atMs:Math.round(now),
+    // What the attacker showed at the contact (the strike's clip and how
+    // far into it), and how far apart the fighters stood.
+    separation:Math.round(movement.separation(hero.root,enemy.root)*1000)/1000,
+    clip:shown?.clip??null,clipSeconds:shown?Math.round(shown.clipSeconds*1000)/1000:null,
+    motion:shown?.motion??null,plan:lastStrikePlan&&{gap:Math.round(lastStrikePlan.gap*100)/100,
+      stop:Math.round(lastStrikePlan.stop*100)/100,approach:Math.round(lastStrikePlan.approachMeters*100)/100,
+      approachMs:Math.round(lastStrikePlan.approachMs),scale:Math.round(lastStrikePlan.scale*100)/100,
+      lunge:Math.round(lastStrikePlan.strikeTravelMeters*100)/100},
+    root:shown?.rootMotion?Math.round(shown.rootMotion.travel*100)/100:null,
+    local:segment?(()=>{const r=attacker.root;const f=(v:THREE.Vector3)=>r.worldToLocal(v.clone()).toArray().map(x=>Math.round(x*100)/100);
+      return {base:f(segment.base),tip:f(segment.tip),reach:(lastStrikePlan as {measuredReach?:number|null}|null)?.measuredReach??null};})():null,
+    track:{...trackNote,sepAtCommit:trackNote.sepAtCommit===null?null:Math.round(trackNote.sepAtCommit*100)/100}});
   if(feelContacts.length>40)feelContacts.shift();
+  const c=feelContacts[feelContacts.length-1]!;
+  combatLog.add(now,"contact",c.attacker,`${c.moveId} weapon-to-body ${c.gapMeters??"?"} m, sep ${c.separation} m, `+
+    `clip ${c.clip??"-"}@${c.clipSeconds??"-"}s, planned stop ${lastStrikePlan?.stop.toFixed(2)??"-"} m`);
 }
 const markScale=():number=>Math.min(heroFraming,enemyFraming);
 function applyMarkScale():void{
@@ -691,6 +766,73 @@ function hitWeightFor(breakdown: {readonly finalDamage: number; readonly critica
     armour: superArmour({boss, phase: boss ? bossPhases.current.id : 1}),
     moving: (skinned(target)?.presentation.gait.speed ?? 0) > .15 && fsm(target).state === "ready"});
 }
+/**
+ * Strike tracking (state-machine rework; owner: hits through the air). A
+ * melee attacker follows its target until the defence window of the strike
+ * coming opens (its commit point), so a fighter that stepped away earlier (a
+ * dodge of a combination's first hit, a stagger) is closed on again and the
+ * blow that lands reaches the body; a dodge timed inside the window escapes
+ * it. Measured before: 12 of 16 landed enemy strikes hit with the weapon
+ * 0.7-2.4 m off the body, the defender having dodged an earlier hit.
+ */
+const TRACK_TOLERANCE_METERS = .15;
+function trackStrike(now: number): void {
+  if (!skinnedActors || legacyMotion) return;
+  const pending = session.state.pending;
+  if (!pending || (presentation !== "windup" && presentation !== "attack")) return;
+  const move = session.catalog.attacks[pending.moveId];
+  if (!move || move.delivery !== "melee_contact") return;
+  const attacker = pending.attackerId === "hero" ? hero : enemy;
+  const target = attacker === hero ? enemy : hero;
+  const hit = pending.hits[pending.hitIndex];
+  const impact = hit?.impactTick ?? pending.impactTick;
+  const dodge = session.legalReactions().find(o => o.technique === "dodge");
+  const commit = dodge ? defenseOpeningTick(pending, dodge) : impact - 250;
+  const key = pending.startedTick + ":" + pending.hitIndex;
+  if (now >= commit) {
+    if (trackNote.key !== key) trackNote = {key, sepAtCommit: movement.separation(attacker.root, target.root),
+      leadMs: impact - commit, moves: 0, late: true};
+    else if (trackNote.sepAtCommit === null) {
+      trackNote.sepAtCommit = movement.separation(attacker.root, target.root);
+      trackNote.leadMs = impact - commit;
+    }
+    return;
+  }
+  if (trackNote.key !== key) trackNote = {key, sepAtCommit: null, leadMs: impact - commit, moves: 0, late: false};
+  const want = (lastStrikePlan?.stop ?? meleeStop(attacker, move.reachMeters)) +
+    (lastStrikePlan?.strikeTravelMeters ?? 0);
+  if (movement.separation(attacker.root, target.root) - want <= TRACK_TOLERANCE_METERS) return;
+  const toward = attacker.root.position.clone().sub(target.root.position).setY(0).normalize();
+  const desired = target.root.position.clone().addScaledVector(toward, want);
+  const planned = movement.destination(attacker.root);
+  if (planned && planned.setY(0).distanceTo(desired.setY(0)) <= TRACK_TOLERANCE_METERS) return;
+  movement.approach(attacker.root, target.root, want, now, Math.max(150, commit - now));
+  trackedStrikes++;
+  combatLog.add(now, "move", attacker === hero ? "hero" : "enemy", `tracks its target (off by ${(movement.separation(attacker.root, target.root) - want).toFixed(2)} m, ${Math.round(commit - now)} ms to commit)`);
+  trackNote.moves++;
+}
+let trackedStrikes = 0;
+/** What each body showed last frame, and the invariant count (event log). */
+const shownLast = new Map<string, string>();
+let violationsLast = 0;
+function logAnimation(now: number): void {
+  for (const [name, actor] of [["hero", hero], ["enemy", enemy]] as const) {
+    const body = skinned(actor);
+    if (!body) continue;
+    const p = body.presentation;
+    const key = `${p.motion}|${p.clip ?? "-"}|${body.actionState}`;
+    if (shownLast.get(name) !== key) {
+      shownLast.set(name, key);
+      combatLog.add(now, "anim", name, `${p.motion} clip ${p.clip ?? "-"} (${body.actionState})`);
+    }
+  }
+  const report = invariants.report();
+  if (report.violations > violationsLast)
+    combatLog.add(now, "invariant", "", `violations ${violationsLast} -> ${report.violations}: ${JSON.stringify(report.worst ?? "")}`.slice(0, 300));
+  violationsLast = report.violations;
+}
+let trackNote: {key: string; sepAtCommit: number | null; leadMs: number; moves: number; late: boolean} =
+  {key: "", sepAtCommit: null, leadMs: 0, moves: 0, late: false};
 /** The opponent's weapon as its body shows it (LabOpponents). */
 function heldWeaponName(equippedId: string): string {
   const label = session.catalog.equipment[equippedId]?.label ?? equippedId;
@@ -704,6 +846,13 @@ const fighters = {
   hero: new FighterStates(now => recovering(hero, now)),
   enemy: new FighterStates(now => recovering(enemy, now)),
 };
+for (const [name, f] of Object.entries(fighters) as [string, FighterStates][]) {
+  f.onTransition = t => {
+    if (t.event === "settle" && t.to === t.from) return;
+    combatLog.add(t.at, "fighter", name, t.to === null ? `${t.from} x ${t.event} REFUSED` :
+      `${t.from} -> ${t.to} (${t.event})`);
+  };
+}
 /** Step 1 of the state-machine rework: what must always hold, every frame
  * (combat/CombatInvariants), reported with the Lab's state. */
 const invariants = new CombatInvariants();
@@ -995,6 +1144,7 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
       manualAim ? candidate?.regionId ?? null : null,
       move.delivery==="ranged_projectile" ?
         projectileGeometry(hero,enemy,Math.floor(now),candidate?.toward) : undefined);
+    logPending(now);
     shotSnapshot = candidate;
     impactWorldPoint = null;
     pendingSpatialImpact = null;
@@ -1037,17 +1187,18 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
 function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
   plan:{readonly motion:Motion;readonly approachDurationMs:number;
     readonly sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}},now:number):void{
-  const stop=meleeStop(attacker,reach);
-  const gap=movement.separation(attacker.root,target.root)-stop;
-  const warp=skinned(attacker)?.planStrike(plan.motion,motionTiming(plan.sequence),gap,
-    plan.approachDurationMs)??null;
-  lastStrikePlan=warp?{...warp,gap,stop}:null;
+  const warp=skinned(attacker)?.planStrike(plan.motion,motionTiming(plan.sequence),
+    movement.separation(attacker.root,target.root),reach,plan.approachDurationMs)??null;
+  lastStrikePlan=warp?{...warp,gap:warp.gapMeters,stop:warp.stopMeters}:null;
+  combatLog.add(now,"attack",attacker===hero?"hero":"enemy",warp?`close-in: stop ${warp.stopMeters.toFixed(2)} m `+
+    `(weapon reach ${warp.measuredReach?.toFixed(2)??"est."}), run ${warp.approachMeters.toFixed(2)} m in ${Math.round(warp.approachMs)} ms, `+
+    `lunge ${warp.strikeTravelMeters.toFixed(2)} m`:"close-in: timed approach");
   if(!warp){
-    movement.approach(attacker.root,target.root,stop,now,plan.approachDurationMs);
+    movement.approach(attacker.root,target.root,meleeStop(attacker,reach),now,plan.approachDurationMs);
     return;
   }
   if(warp.approachMeters>.05)
-    movement.approach(attacker.root,target.root,stop+warp.strikeTravelMeters,now,warp.approachMs);
+    movement.approach(attacker.root,target.root,warp.stopMeters+warp.strikeTravelMeters,now,warp.approachMs);
 }
 /**
  * R3.1: a melee attack from farther than its own windup can close at a
@@ -1110,6 +1261,7 @@ function beginEnemyAttack(moveId: string, now: number): void {
   session.attack("enemy", "hero", moveId,
     movement.separation(enemy.root, hero.root), now, targetRegion,
     enemyShot?projectileGeometry(enemy,hero,Math.floor(now),enemyShot.toward):undefined);
+  logPending(now);
   shotSnapshot=enemyShot;
   impactWorldPoint = null;
   pendingSpatialImpact = null;
@@ -1244,6 +1396,7 @@ function showEnding(now: number): void {
 }
 
 function enterNextTurn(now: number): void {
+  combatLog.add(now, "turn", session.state.activeActorId ?? "", `turn ${session.state.turn} (${session.state.phase})`);
   if (session.state.phase === "complete") {
     showEnding(now);
   } else if (session.state.activeActorId === "enemy") {
@@ -1322,6 +1475,7 @@ function attemptDefense(kind: "dodge" | "parry",
       defenceShownAt.set("hero", now);
       sound.play(kind);
     }
+    combatLog.add(now, "defence", "hero", `${kind} refused: ${capture.reason}`);
     if (capture.reason !== "already_selected") {
       notice(capture.reason === "too_early" ? "TOO EARLY" :
         capture.reason === "too_late" ? "TOO LATE" : "DEFENSE UNAVAILABLE", true);
@@ -1329,6 +1483,8 @@ function attemptDefense(kind: "dodge" | "parry",
     return;
   }
   defenseBuffer.clear();
+  combatLog.add(now, "defence", "hero", `${kind} accepted, ${Math.round(Math.floor(inputTime) - capture.option.targetTick)} ms from strike, ` +
+    `grade ${gradeReactionV2(Math.floor(inputTime) - capture.option.targetTick, capture.option.timing)}` + (fromBuffer ? " (buffered)" : ""));
   if (skinnedActors) {
     const pending = session.state.pending;
     feelDefences.push({kind, inputAt: now, strikeAt: pending?.impactTick});
@@ -1337,7 +1493,9 @@ function attemptDefense(kind: "dodge" | "parry",
   runtimeGuard.record(inputTime,fromBuffer?"buffered-defense":"defense",
     kind+" / "+capture.option.moveId);
   if (kind === "dodge") {
-    dodgeMove(hero, enemy, now);
+    // Its grade is known at the press (its offset from the strike).
+    const grade = gradeReactionV2(Math.floor(inputTime) - capture.option.targetTick, capture.option.timing);
+    dodgeMove(hero, enemy, now, grade === "partial");
     dust(hero, now);
   }
   fighterEvent(hero, "defend", now);
@@ -1385,6 +1543,7 @@ function reset(): void {
   runtimeFault=false;
   runtimeFaultPanel.hidden=true;
   runtimeGuard.reset();
+  combatLog.reset();
   defenseBuffer.clear();
   // A new encounter places the fighters: not a speed.
   invariants.forget("hero");
@@ -1630,6 +1789,9 @@ function finishSurvivingProjectile(now:number):void {
 
 function playOutcome(result: ReactionResolution, now: number): void {
   const out = result.outcome;
+  combatLog.add(now, "outcome", out.attackerId, `${out.breakdown.moveId} on ${out.defenderId}: ${out.result}` +
+    (out.technique ? ` ${out.technique} ${out.grade}` : "") + ` dmg ${out.damage}; hp hero ${session.state.actors.hero?.hp} ` +
+    `enemy ${session.state.actors.enemy?.hp}; sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m`);
   if(out.projectileClash){
     playProjectileClash(out.projectileClash,now);
     return;
@@ -1637,8 +1799,11 @@ function playOutcome(result: ReactionResolution, now: number): void {
   if (skinnedActors && out.damage > 0) {
     // A melee strike that landed: its weapon must have been at the body.
     const contact = feelContacts[feelContacts.length - 1];
-    if (contact && contact.attacker === out.attackerId && now - contact.atMs < 600)
+    if (contact && contact.attacker === out.attackerId && now - contact.atMs < 600) {
       invariants.strikeLanded(out.attackerId, contact.gapMeters, out.damage);
+      contact.outcome = {result: out.result, technique: out.technique ?? null,
+        grade: out.grade ?? null, damage: out.damage, sepNow: Math.round(movement.separation(hero.root, enemy.root)*100)/100};
+    }
   }
   const projectileId=incomingProjectileId;
   incomingProjectileId=null;
@@ -1717,8 +1882,10 @@ function applyEnemyDefense(now: number): number | undefined {
   plannedEnemyDefense = null;
   const capture = session.captureDefense(chosen.technique, chosen.atTick, "enemy");
   if (capture.accepted) {
+    combatLog.add(now, "defence", "enemy", `${chosen.technique} accepted, ${Math.round(chosen.atTick - capture.option.targetTick)} ms from strike`);
     if (chosen.technique === "dodge") {
-      dodgeMove(enemy, hero, now);
+      dodgeMove(enemy, hero, now, gradeReactionV2(Math.floor(chosen.atTick) - capture.option.targetTick,
+        capture.option.timing) === "partial");
       dust(enemy, now);
     }
     enemy.play(chosen.technique === "dodge" ? "dodge" :
@@ -1871,6 +2038,8 @@ function finishEnemyImpact(now: number): void {
 }
 
 function onCue(cue: CombatCue, at: number, now: number): void {
+  combatLog.add(now, "cue", session.state.pending?.attackerId ?? session.state.pendingCounter?.attackerId ?? "",
+    `${cue} (due ${Math.round(now - at)} ms ago)`);
   switch (cue) {
     case "counter_impact":
       finishPerfectCounter(now);
@@ -1981,6 +2150,7 @@ function onCue(cue: CombatCue, at: number, now: number): void {
 
 function keyDown(event: KeyboardEvent): void {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.code === "KeyL" && event.shiftKey) { event.preventDefault(); downloadCombatLog(); return; }
   if (event.code === "Space") { event.preventDefault(); startPlayerAttack(); }
   if (event.code === "KeyF") { event.preventDefault(); attemptOffense(); }
   if (event.code === "KeyP") attemptDefense("parry");
@@ -1997,6 +2167,26 @@ parryButton.addEventListener("click", () => attemptDefense("parry"));
 dodgeButton.addEventListener("click", () => attemptDefense("dodge"));
 endTurnButton.addEventListener("click", playerEndTurn);
 restartButton.addEventListener("click", reset);
+/** Downloads the combat event log as text (owner: to share for diagnosis). */
+function downloadCombatLog(): void {
+  combatLog.describe([
+    `saved ${new Date().toISOString()}`,
+    `page ${location.pathname}${location.search}`,
+    `opponent seed ${opponentSeed} ${opponent.label}; hero ${session.state.actors.hero?.loadoutIds?.join(", ") ?? ""}`,
+    `viewport ${innerWidth}x${innerHeight} @${devicePixelRatio}; quality ${quality}; ${navigator.userAgent}`,
+  ]);
+  const blob = new Blob([combatLog.text()], {type: "text/plain"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `trilok-combat-log-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+query<HTMLButtonElement>("#combat-log").addEventListener("click", downloadCombatLog);
+// The same text for automated reviews (e2e evidence).
+(globalThis as {trilokCombatLog?: () => string}).trilokCombatLog = () => combatLog.text();
 audioButton.addEventListener("click", () => {
   const enabled = sound.toggle();
   audioButton.textContent = enabled ? "♪" : "♫";
@@ -2033,6 +2223,7 @@ function frame(now: number): void {
   // travel speed is derived from the ACTUAL elapsed interval instead.
   const delta = Math.min(.05, elapsedSeconds);
   previous = now;
+  combatLog.frame(now, elapsedSeconds * 1000);
   updateOffenseRhythm(now);
   const expiredArrows = projectiles.expireTurn(session.state.turn);
   if (expiredArrows > 0) updateHud();
@@ -2229,7 +2420,7 @@ function frame(now: number): void {
       fighters:{hero:fighters.hero.state,enemy:fighters.enemy.state},
       invariants:invariants.report(),
       guard:runtimeGuard.recent(),
-      lastHit:lastHitWeight,
+      lastHit:lastHitWeight,tracked:trackedStrikes,log:{events:combatLog.size,counts:combatLog.counts()},
       spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
         enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
   }
@@ -2237,8 +2428,12 @@ function frame(now: number): void {
     hero:hero.locomotionSource,enemy:enemy.locomotionSource,
     // The animation path never sets either authoritative actor transform.
   });
+  trackStrike(now);
   movement.update(now);
-  if (skinnedActors) sampleInvariants(elapsedSeconds);
+  if (skinnedActors) {
+    sampleInvariants(elapsedSeconds);
+    logAnimation(now);
+  }
   effects.update(now);
   projectiles.update(now);
   director.update(frozen ? delta * .18 : delta);
