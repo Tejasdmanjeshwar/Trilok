@@ -312,11 +312,14 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   timings: {
     // Fallback for authored content that does not yet select delivery defaults.
     standard: { earlyTicks: 380, lateTicks: 280, perfectTicks: 90, goodTicks: 200 },
-    melee_dodge: { earlyTicks: 280, lateTicks: 120, perfectTicks: 65, goodTicks: 140 },
-    melee_parry: { earlyTicks: 130, lateTicks: 70, perfectTicks: 35, goodTicks: 70 },
+    // Melee: a defence must beat the blow (owner, 11 Dec): no late side, so
+    // the hit reaction plays the instant the blade lands (a 120 ms late
+    // window held it back after contact).
+    melee_dodge: { earlyTicks: 280, lateTicks: 0, perfectTicks: 65, goodTicks: 140 },
+    melee_parry: { earlyTicks: 130, lateTicks: 0, perfectTicks: 35, goodTicks: 70 },
     ranged_dodge: { earlyTicks: 170, lateTicks: 90, perfectTicks: 50, goodTicks: 95 },
     ranged_parry: { earlyTicks: 90, lateTicks: 50, perfectTicks: 25, goodTicks: 50 },
-    heavy_dodge: { earlyTicks: 360, lateTicks: 140, perfectTicks: 75, goodTicks: 150 },
+    heavy_dodge: { earlyTicks: 360, lateTicks: 0, perfectTicks: 75, goodTicks: 150 },
   },
   reactionTimingDefaults: {
     melee_contact: {

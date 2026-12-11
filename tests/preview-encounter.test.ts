@@ -30,7 +30,7 @@ describe("v0.4-B0 playable encounter adapter", () => {
     expect(session.legalAttacks("hero", 3)).toContain("overhead_slash");
   });
 
-  it("uses domain timing window for both early parry and late dodge", () => {
+  it("uses domain timing window for early parry, and a dodge only up to the blow", () => {
     const session = new EncounterSession();
     session.end("hero");
     session.attack("enemy", "hero", "overhead_slash", 6, 2000);
@@ -38,21 +38,21 @@ describe("v0.4-B0 playable encounter adapter", () => {
     expect(session.legalReactions().map(x => x.technique)).toEqual(["dodge"]);
     expect(session.captureDefense("weapon_deflect", 3810).accepted).toBe(false);
     expect(session.captureDefense("dodge", 3400)).toEqual({ accepted: false, reason: "too_early" });
-    const accepted = session.captureDefense("dodge", 3900);
+    expect(session.captureDefense("dodge", 3851)).toEqual({ accepted: false, reason: "too_late" });
+    const accepted = session.captureDefense("dodge", 3850);
     expect(accepted.accepted).toBe(true);
-    const outcome = session.resolveIfReady(3900, 1.8)!;
+    const outcome = session.resolveIfReady(3850, 1.8)!;
     expect(outcome.outcome).toMatchObject({ grade: "perfect", damage: 0, technique: "dodge" });
     expect(session.state.activeActorId).toBe("hero");
     expect(session.state.actors.hero!.resource).toBe(5); // First dodge free, +1 own-turn regen
   });
 
-  it("waits for late reaction grace before applying an undefended enemy hit", () => {
+  it("applies an undefended melee hit at its impact (no late grace)", () => {
     const session = new EncounterSession();
     session.end("hero");
     session.attack("enemy", "hero", "overhead_slash", 6, 1000);
-    expect(session.resolveIfReady(2850, 1.8)).toBeNull();
-    expect(session.resolveIfReady(2969, 1.8)).toBeNull();
-    const outcome = session.resolveIfReady(2970, 1.8)!;
+    expect(session.resolveIfReady(2849, 1.8)).toBeNull();
+    const outcome = session.resolveIfReady(2850, 1.8)!;
     expect(outcome.outcome.damage).toBe(14);
     expect(session.state.actors.hero!.hp).toBe(86);
     expect(session.resolveIfReady(4000, 1.8)).toBeNull();
