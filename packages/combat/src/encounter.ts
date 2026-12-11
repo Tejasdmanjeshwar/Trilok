@@ -10,6 +10,7 @@ import { gradeOffense, offensiveMultiplier } from "./offensive-timing";
 import { gradeReactionWindow, resolveEffectiveTiming, validateTimingAdjustments } from "./encounter-timing";
 import { resolveDefaultRegion, resolveRegionDamage, validateActorTargets } from "./encounter-damage";
 import { calculateProjectileClash } from "./encounter-clash";
+import type { MeleeMissReason } from "./melee-execution";
 import {
   findInterceptionWindow, planInterception, sampleTrajectory, validateTrajectory,
   type InterceptionMove, type InterceptionPlan, type InterceptionWindow,
@@ -473,6 +474,8 @@ export interface ResolveReactionInput {
   readonly contact?: boolean;
   /** Authoritative first swept contact: only legal for ranged contact=true. */
   readonly contactTick?: number;
+  /** Phase 3: why a melee blow made no contact (with contact=false). */
+  readonly missReason?: MeleeMissReason;
 }
 
 function nextLivingActor(state: EncounterState, currentId: string, actors: Readonly<Record<string, EncounterActor>>): string {
@@ -868,9 +871,12 @@ export function resolveReaction(
     }
   }
   // Only final, successful perfect defenses may produce a retaliation.
+  // Phase 3: a timed evade that the rules grade as a full escape stays an
+  // evade (and keeps its counter) when the blade's sweep also missed.
+  const evadedByTiming = !isClash && chosen?.technique === "dodge" && (outcome?.[grade] ?? 1) === 0;
   const counter = !isClash && finalHit && !complete && grade === "perfect" && chosen &&
-    damage === 0 && inReach && input.contact !== false &&
-    !breakdown.reasons.includes("region_miss")
+    damage === 0 && inReach && (evadedByTiming || input.contact !== false &&
+    !breakdown.reasons.includes("region_miss"))
     ? selectPerfectCounter(state, catalog, chosen.moveId, pending.moveId, input.resolvedTick,
       input.distanceAtImpactMeters)
     : null;
@@ -893,9 +899,10 @@ export function resolveReaction(
       counter,
       projectileClash: clash,
       breakdown,
-      result: clash ? "clash" : !inReach ? "out_of_reach" :
+      result: clash ? "clash" : !inReach ? "out_of_reach" : evadedByTiming ? "countered" :
         input.contact === false || breakdown.reasons.includes("region_miss") ? "missed" :
         damage === 0 ? "countered" : "hit",
+      ...(input.missReason && input.contact === false && !clash && !evadedByTiming ? {missReason: input.missReason} : {}),
     },
   };
 }

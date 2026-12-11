@@ -11,7 +11,7 @@
  */
 export type CombatLogKind =
   | "session" | "turn" | "phase" | "fighter" | "action" | "anim" | "cue" | "input" | "defence"
-  | "attack" | "move" | "contact" | "outcome" | "invariant" | "frame" | "camera" | "error" | "note";
+  | "attack" | "move" | "contact" | "miss" | "outcome" | "invariant" | "frame" | "camera" | "error" | "note";
 
 export interface CombatLogEvent {
   readonly atMs: number;

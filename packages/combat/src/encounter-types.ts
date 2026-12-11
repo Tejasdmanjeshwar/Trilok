@@ -1,4 +1,5 @@
 import type { ProjectileTrajectory, Vector3, InterceptionWindow, InterceptionPlan } from "./projectile-motion";
+import type { MeleeExecutionSpec, MeleeMissReason } from "./melee-execution";
 /** Immutable, renderer-agnostic combat contracts shared by players and AI. */
 export type AttackDelivery = "melee_contact" | "ranged_projectile" | "area";
 export type ReactionTechnique = "dodge" | "weapon_deflect" | "projectile_intercept";
@@ -156,6 +157,9 @@ export interface AttackSpec {
   /** Data-driven visual reactions; e.g. blood, lodged arrow, burn, freeze. */
   readonly impactEffects?: readonly ImpactEffectSpec[];
   readonly pattern?: AttackPatternSpec;
+  /** Phase 3: how a melee blow plays out in space (arc, commitment,
+   * bounded tracking, contact window); defaults in DEFAULT_MELEE_EXECUTION. */
+  readonly execution?: MeleeExecutionSpec;
 }
 
 /** A pre-authored automatic retaliation. It cannot itself be defended or countered. */
@@ -455,5 +459,7 @@ export interface ReactionResolution {
     readonly projectileClash: ProjectileClash | null;
     readonly breakdown: DamageBreakdown;
     readonly result: "hit" | "countered" | "clash" | "out_of_reach" | "missed";
+    /** Phase 3: why a melee blow made no contact (from the spatial adapter). */
+    readonly missReason?: MeleeMissReason;
   };
 }

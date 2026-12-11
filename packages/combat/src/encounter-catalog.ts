@@ -5,6 +5,7 @@ import { validateTimingProfile } from "./encounter-timing";
 import { validateAttackTurnPolicy } from "./encounter-economy";
 import { STANDARD_RHYTHM, validateOffensiveTiming } from "./offensive-timing";
 import { validateTargetCatalog } from "./encounter-damage";
+import { validateMeleeExecution } from "./melee-execution";
 
 const TECHNIQUES: readonly ReactionTechnique[] = ["dodge", "weapon_deflect", "projectile_intercept"];
 const DELIVERIES: readonly AttackDelivery[] = ["melee_contact", "ranged_projectile", "area"];
@@ -60,6 +61,7 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
     nonnegative(move.resourceCost, "attack cost");
     nonnegative(move.reachMeters, "reach");
     nonnegative(move.engageRangeMeters, "engagement");
+    validateMeleeExecution(id, move.execution);
     nonnegative(move.impactOffsetTicks, "impact marker");
     if (move.reachMeters <= 0 || move.engageRangeMeters < move.reachMeters || move.impactOffsetTicks <= 0) {
       throw new Error("Invalid attack range or impact timing: " + id);

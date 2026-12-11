@@ -88,6 +88,32 @@ export function maskedBlend(base:readonly JointSample[],overlay:readonly JointSa
 }
 
 /**
+ * An action masked over walking legs keeps the action's hip turn: the
+ * yaw (about the up axis of the hips' parent, +Y) between the hips shown
+ * and the action's own hips is put into the lower spine, so the upper body
+ * faces where the action's does (an archer's side-on draw over a walk:
+ * without it the bow arm, and the arrow, pointed ~90 deg off). `weight`
+ * scales it (the mask's weight over the walk).
+ */
+export function carryHipTurn(pose:readonly JointSample[],action:readonly JointSample[],
+  hipsId:string,spineId:string,weight:number):JointSample[]{
+  if(weight<=0)return [...pose];
+  const shown=byId(pose),own=byId(action);
+  const pt=shown.get(hipsId),pc=own.get(hipsId),sp=shown.get(spineId);
+  if(!pt||!pc||!sp)return [...pose];
+  // In the hips' parent: D = Pc * Pt^-1; its twist about +Y.
+  const t=new THREE.Quaternion(...pt),c=new THREE.Quaternion(...pc);
+  const d=c.clone().multiply(t.clone().invert());
+  const twist=new THREE.Quaternion(0,d.y,0,d.w);
+  if(twist.lengthSq()<1e-12)return [...pose];
+  twist.normalize();
+  twist.slerp(new THREE.Quaternion(),1-Math.min(1,weight));
+  // Spine' = Pt^-1 * T * Pt * Spine: the upper body turns by T about up.
+  const out=t.clone().invert().multiply(twist).multiply(t).multiply(new THREE.Quaternion(...sp)).normalize();
+  return pose.map(s=>s.jointId===spineId?{jointId:spineId,rotation:tuple(out)}:s);
+}
+
+/**
  * Layer 3: an additive pose. The clip's change from its own reference pose
  * (ref^-1 * clip, in each joint's frame) is added on top of `base`, scaled
  * by `weight` and by the joint's mask weight (all joints if no mask): a

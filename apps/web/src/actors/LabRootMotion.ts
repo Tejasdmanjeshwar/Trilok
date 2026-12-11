@@ -27,6 +27,12 @@ export const LAB_UNPLANNED_TRAVEL_METERS=.35;
 /** Fastest closing run the gait can show without skating (m/s, the
  * measured sprint is ~7.5). */
 export const LAB_MAX_CLOSE_SPEED=7;
+/** A closing run peaks this much above its average (its acceleration
+ * curve): the planned average stays under LAB_MAX_CLOSE_SPEED / this, so
+ * the peak stays under the attacking speed limit (a 1.05 m run in 150 ms
+ * averaged 7 m/s and peaked at 9.3; a short 1.5 m one at 4/3 peaked 7.3). */
+export const LAB_CLOSE_PEAK_FACTOR=1.45;
+const AVERAGE_CLOSE_SPEED=LAB_MAX_CLOSE_SPEED/LAB_CLOSE_PEAK_FACTOR;
 /** Most a clip's lunge may be stretched (and least it may shrink to when
  * the attacker is already close: any amount). */
 export const LAB_MAX_TRAVEL_SCALE=1.5;
@@ -90,8 +96,10 @@ export function planStrikeWarp(input:{gapMeters:number;travelMeters:number;
     return rest>.05?plan(rest,input.fallbackApproachMs,0):plan(0,start,scale);
   }
   const run=gap-travel;
-  if(run<=LAB_MAX_CLOSE_SPEED*start/1000)return plan(run,start,1);
-  // Too far for the run alone: stretch the lunge, the run takes the rest.
-  const scale=Math.min(LAB_MAX_TRAVEL_SCALE,(gap-LAB_MAX_CLOSE_SPEED*start/1000)/travel);
-  return plan(gap-scale*travel,start,scale);
+  if(run<=AVERAGE_CLOSE_SPEED*start/1000)return plan(run,start,1);
+  // Too far for the run alone: stretch the lunge, the run takes the rest;
+  // a run still too long for the time takes longer (never faster).
+  const scale=Math.min(LAB_MAX_TRAVEL_SCALE,(gap-AVERAGE_CLOSE_SPEED*start/1000)/travel);
+  const rest=gap-scale*travel;
+  return plan(rest,Math.max(start,rest/AVERAGE_CLOSE_SPEED*1000),scale);
 }

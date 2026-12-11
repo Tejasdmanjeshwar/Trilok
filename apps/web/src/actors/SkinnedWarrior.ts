@@ -10,6 +10,23 @@ import {labMotionPool} from "./SkinnedWarriorMotions";
 /** A melee fighter stops this far inside its weapon's measured reach (m),
  * so the blade meets the front of the body, and never closer than this. */
 const LAB_CONTACT_DEPTH_METERS=.1;
+/** Phase 3: a strike's reach is measured against a body this wide (m,
+ * about a torso's radius): the farthest separation at which the blade
+ * still meets it. A blade beside the body never does (a reach taken from a
+ * blade 0.4 m to the side left the blow 0.21 m clear of the body). */
+const LAB_BODY_RADIUS_METERS=.22;
+/** Phase 3: planned against the defender's own hit volumes, the stop puts
+ * the blade this far inside the contact distance (m). */
+const LAB_CONTACT_INSIDE_METERS=.04;
+/** Blade thickness plus the contact tolerance (MELEE_CONTACT_CONFIG). */
+const LAB_CONTACT_REACH_METERS=.06;
+/** A defender's hit sphere in its own frame (x its left, y up, z its
+ * forward), for planning a strike against it. */
+export interface StrikeBodySphere {readonly center:readonly [number,number,number];readonly radius:number}
+/** Moments around each strike its reach is measured at (s): the blow's
+ * contact window before it (DEFAULT_MELEE_EXECUTION.contactWindowTicks,
+ * 75 ms) and its grace after it (contactLateTicks, 50 ms). */
+const LAB_REACH_WINDOW_OFFSETS=[-.05,-.025,0,.025,.05,.075];
 const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel)=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
 import {chainAt,LAB_GUARD,LAB_LOCOMOTION,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
@@ -24,7 +41,7 @@ import type {StudioBowPreview} from "../studio/StudioArchery";
 import type {LabBow} from "./LabBow";
 import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
 import {PosePopProbe,type LayerWeights,type PopReport,type Quat} from "./PoseProbe";
-import {additive,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
+import {additive,carryHipTurn,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
 import {PROCEDURAL_POSE_CONFIG,ProceduralPose} from "./ProceduralPose";
 import {labNow} from "../core/LabClock";
 import {labGait} from "./LabGait";
@@ -256,7 +273,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * to cover to the contact distance. Null when the clip has no travel to
    * use (the caller approaches as before). The next play(name) uses it. */
   planStrike(name:Motion,timing:LabMotionTiming,separationMeters:number,reachMeters:number,
-    fallbackApproachMs:number):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null})|null;
+    fallbackApproachMs:number,body?:readonly StrikeBodySphere[]):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null})|null;
   /** What the skinned character shows now, for the Lab review metrics. */
   readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;
     clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
@@ -285,7 +302,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
      * pops (one-frame joint speed spikes) counted so far. */
     layers:LayerWeights;pose:PopReport&{grip:{frames:number;limited:number}};
     /** Phase 1: the procedural layer's parts this frame (deg). */
-    procedural:{leanDeg:number;lookDeg:number;kickDeg:number;breathDeg:number}};
+    procedural:{leanDeg:number;lookDeg:number;kickDeg:number;breathDeg:number};
+    heading:{root:number;chest:number|null;arrow:number|null}|null};
 }
 
 export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number;
@@ -442,22 +460,64 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const reachCache=new Map<LabMotionSource,number|null>();
   const strikeReach=(s:LabMotionSource):number|null=>{
     if(reachCache.has(s))return reachCache.get(s)!;
-    const blades=bladeAt(s,ref=>ref.strikes??[]);
+    // Phase 3: each strike's best moment within the contact window before
+    // it (the blade can cross the line ahead before the marker: a slash's
+    // marker found it 0.3-1 m to the side, the blow then 0.21 m clear).
+    const W=LAB_REACH_WINDOW_OFFSETS;
+    const blades=bladeAt(s,ref=>(ref.strikes??[]).flatMap(t=>W.map(o=>t-o)));
     if(!blades)return null;
     const local=new THREE.Vector3();
     let nearest=Infinity;
-    for(const {base,tip} of blades){
+    const R=LAB_BODY_RADIUS_METERS;
+    for(let g=0;g<blades.length;g+=W.length){
       let reach=-Infinity,any=-Infinity;
+      for(const {base,tip} of blades.slice(g,g+W.length)){
       for(let i=0;i<=12;i++){
         local.lerpVectors(base,tip,i/12);
-        any=Math.max(any,local.z);
-        if(local.y>=heightMeters*.15&&local.y<=heightMeters*1.05&&Math.abs(local.x)<=.45)reach=Math.max(reach,local.z);
+        if(local.y<heightMeters*.15||local.y>heightMeters*1.05)continue;
+        // Old measure, a last resort: the farthest point within the band.
+        if(Math.abs(local.x)<=.45)any=Math.max(any,local.z);
+        // A body (radius R) centred on the line ahead: a point off the line
+        // reaches it that much less far (0 on the line, R at its edge).
+        if(Math.abs(local.x)<R)reach=Math.max(reach,local.z+Math.sqrt(R*R-local.x*local.x)-R);
       }
-      nearest=Math.min(nearest,reach>-Infinity?reach:any);
+      }
+      nearest=Math.min(nearest,reach>-Infinity?reach:any>-Infinity?any:-Infinity);
     }
     const value=blades.length&&Number.isFinite(nearest)?nearest:null;
     reachCache.set(s,value);
     return value;
+  };
+  /**
+   * Phase 3: the farthest separation (m) at which this motion's blade, over
+   * each strike's contact window, still meets the defender's own hit
+   * volumes (facing the attacker); the least over its strikes. Null when
+   * the blade never meets the body.
+   */
+  const windowBlades=new Map<LabMotionSource,{base:THREE.Vector3;tip:THREE.Vector3}[]|null>();
+  const bodyReach=(s:LabMotionSource,body:readonly StrikeBodySphere[]):number|null=>{
+    if(!windowBlades.has(s)){
+      const W=LAB_REACH_WINDOW_OFFSETS;
+      windowBlades.set(s,bladeAt(s,ref=>(ref.strikes??[]).flatMap(t=>W.map(o=>t-o))));
+    }
+    const blades=windowBlades.get(s);
+    if(!blades||!body.length)return null;
+    const n=LAB_REACH_WINDOW_OFFSETS.length,p=new THREE.Vector3();
+    let least=Infinity;
+    for(let g=0;g<blades.length;g+=n){
+      let best=-Infinity;
+      for(const {base,tip} of blades.slice(g,g+n))for(let i=0;i<=12;i++){
+        p.lerpVectors(base,tip,i/12);
+        for(const sp of body){
+          // The sphere at separation D sits at (-x, y, D - z) here.
+          const rr=sp.radius+LAB_CONTACT_REACH_METERS,dx=p.x+sp.center[0],dy=p.y-sp.center[1];
+          const q=rr*rr-dx*dx-dy*dy;
+          if(q>=0)best=Math.max(best,p.z+sp.center[2]+Math.sqrt(q));
+        }
+      }
+      least=Math.min(least,best);
+    }
+    return Number.isFinite(least)?least:null;
   };
   /**
    * Phase 2: each strike's line, from the blade itself: how its tip moves
@@ -544,7 +604,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let upperMask:ReadonlyMap<string,number>=new Map();
   let maskWeight=0,lastShownClip:string|null=null,locomotionWeight=0,sprintWeight=0;
   let lookTarget:THREE.Vector3|null=null;
-  let procJoints:{spine?:{id:string;bone:THREE.Object3D};chest?:{id:string;bone:THREE.Object3D};
+  let procJoints:{hips?:{id:string;bone:THREE.Object3D};spine?:{id:string;bone:THREE.Object3D};chest?:{id:string;bone:THREE.Object3D};
     neck?:{id:string;bone:THREE.Object3D};head?:{id:string;bone:THREE.Object3D}}={};
   let headForwardLocal:THREE.Vector3|null=null;
   const lastHeadCorrection=new THREE.Quaternion();
@@ -888,7 +948,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           const b=j&&built.human.spike.bones.get(j.id);
           return j&&b?{id:j.id,bone:b}:undefined;
         };
-        procJoints={spine:joint("spine_lower"),chest:joint("chest"),neck:joint("neck"),head:joint("head")};
+        procJoints={hips:joint("pelvis"),spine:joint("spine_lower"),chest:joint("chest"),neck:joint("neck"),head:joint("head")};
       }
       // Rest rotations, before any pose (the mirror solves against them).
       restRotations=new Map(built.human.spike.graph.joints.flatMap(j=>{
@@ -1142,6 +1202,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     if(actionPose)target=maskWeight>0?blendPoses(actionPose,maskedBlend(resting,actionPose,
       layersOn?upperMask:new Map([...upperBody].map(id=>[id,1])),1),maskWeight):actionPose;
+    // The bow's draw over walking legs keeps its side-on hip turn (in the
+    // spine): the arrow points where the draw aims, not ~90 deg off.
+    if(actionPose&&maskWeight>0&&shown.clip===QUIVER_CLIP&&procJoints.hips&&procJoints.spine&&part("stance"))
+      target=carryHipTurn(target,actionPose,procJoints.hips.id,procJoints.spine.id,maskWeight);
     // A light hit while standing or stepping: a flinch added on the upper
     // body over whatever plays (eased in fast, out slower).
     if(flinch){
@@ -1339,6 +1403,22 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const b=j&&model.human.spike.bones.get(j.id);
     return b?b.getWorldPosition(new THREE.Vector3()):undefined;
   };
+  // Where the body points, against the way to the opponent (degrees, +
+  // to the fighter's left): the root, the chest (square to the shoulder
+  // line) and the arrow (draw hand to bow hand, while a bow is held).
+  const headingReport=():{root:number;chest:number|null;arrow:number|null}|null=>{
+    if(!ready||!model||!lookTarget)return null;
+    const at=proxy.root.position;
+    const want=Math.atan2(lookTarget.x-at.x,lookTarget.z-at.z);
+    const off=(yaw:number)=>Math.round(THREE.MathUtils.radToDeg(Math.atan2(Math.sin(yaw-want),Math.cos(yaw-want))));
+    const l=boneWorld("shoulder_left"),r=boneWorld("shoulder_right");
+    // Facing +z the left shoulder is at +x: forward = (left - right) x up.
+    const chest=l&&r?off(Math.atan2(-(l.z-r.z),l.x-r.x)):null;
+    const bowHand=boneWorld("palm_left"),drawHand=boneWorld("palm_right");
+    const arrow=domainWeapon==="bow"&&bowHand&&drawHand&&bowHand.distanceTo(drawHand)>.25?
+      off(Math.atan2(bowHand.x-drawHand.x,bowHand.z-drawHand.z)):null;
+    return {root:off(proxy.root.rotation.y),chest,arrow};
+  };
   const handWorld=(side:"left"|"right",out:THREE.Vector3):THREE.Vector3|undefined=>{
     if(!ready||!model)return undefined;
     const j=model.human.spike.graph.joints.find(x=>x.role==="palm_"+side);
@@ -1368,7 +1448,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       rootMotion:{travel:rootTrack.travel,scale:rootWarp?.scale??0,cap:rootWarp?.cap??0,
         offset:[bodyOffset.x,bodyOffset.y,bodyOffset.z] as [number,number,number]},
       layers:{...layers},pose:{...popProbe.report(),grip:{frames:gripLimiter.frames,limited:gripLimiter.limitedFrames}},
-      procedural:{...proceduralParts}};},
+      procedural:{...proceduralParts},heading:headingReport()};},
     face:target=>{proxy.face(target);(lookTarget??=new THREE.Vector3()).copy(target);},
     socketWorld(target){
       // Projectiles leave the bow hand (or the weapon hand) of the body.
@@ -1422,7 +1502,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       pendingDodge=pool.length?pool[Math.floor(breakRandom()*pool.length)]!:style.pick(family(),"dodge");
       return pendingDodge.travel??"side";
     },
-    planStrike(name,timing,separationMeters,reachMeters,fallbackApproachMs){
+    planStrike(name,timing,separationMeters,reachMeters,fallbackApproachMs,body){
       if(!ready||options.legacyMotion||!LAB_ROOT_MOTIONS.has(name)||family()==="bow")return null;
       let gapMeters=separationMeters-this.meleeStopMeters(reachMeters);
       // Travel of a candidate to its first strike (body meters), if loaded.
@@ -1459,6 +1539,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           travel=travelOf(source)!;measuredReach=strikeReach(source);
         }
       }
+      // Phase 3: against the defender's own body when given (the same
+      // geometry the contact check uses).
+      const against=body?bodyReach(source,body):null;
+      if(against!==null)measuredReach=against-LAB_CONTACT_INSIDE_METERS-LAB_CONTACT_DEPTH_METERS;
       const stopMeters=measuredReach===null?this.meleeStopMeters(reachMeters):
         Math.max(LAB_MIN_CONTACT_METERS,Math.min(reachMeters,measuredReach+LAB_CONTACT_DEPTH_METERS));
       gapMeters=separationMeters-stopMeters;

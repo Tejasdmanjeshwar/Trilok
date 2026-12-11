@@ -156,5 +156,6 @@ export { resolveEffectiveTiming, gradeReactionWindow, validateTimingProfile, val
 export { calculateProjectileClash } from "./encounter-clash";
 
 export * from "./projectile-motion";
+export * from "./melee-execution";
 
 export { selectImpactEffects, effectsForAttack } from "./impact-effects";
