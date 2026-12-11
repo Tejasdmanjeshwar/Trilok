@@ -1,0 +1,169 @@
+import * as THREE from "three";
+
+/**
+ * C6.6 Phase 1, layer 4: procedural adjustments on top of the animated pose,
+ * as world-space rotations of the spine, chest, neck and head:
+ *
+ * - lean: the torso tips into the body's acceleration (starting a run,
+ *   braking, cutting sideways) and back as it settles;
+ * - look-at: the head and neck (and a little of the chest) turn toward the
+ *   opponent when the clip's own head looks elsewhere;
+ * - recoil kick: a damped spring that throws the torso away from a blow and
+ *   lets it come back (Phase 4 adds the blow's direction and body part);
+ * - breathing: a slow rise and fall of the chest, faster after exertion.
+ *
+ * Every input is smoothed (springs), so nothing here can snap the pose.
+ * Pure: the actor gives it the body's motion and directions and applies
+ * the rotations it returns.
+ */
+export const PROCEDURAL_POSE_CONFIG={
+  lean:{
+    /** Degrees of lean per m/s^2 of acceleration, and the most (deg). */
+    degPerAccel:1.4,maxDeg:7,
+    /** Smoothing of the acceleration (s) and of the lean (s). */
+    accelSettle:.1,settle:.12,
+    /** Share of the lean on the spine and on the chest. */
+    split:{spine:.55,chest:.45},
+  },
+  look:{
+    /** The most the head turns toward the opponent (deg) beyond what the
+     * clip does, sideways and up or down; smoothing (s). */
+    maxYawDeg:40,maxPitchDeg:20,settle:.1,
+    /** Share of the turn on the chest, neck and head. */
+    split:{chest:.15,neck:.35,head:.5},
+  },
+  kick:{
+    /** Spring frequency (Hz) and damping ratio; the most it throws (deg). */
+    hz:3.2,damping:.42,maxDeg:16,
+    split:{spine:.4,chest:.6},
+  },
+  breath:{
+    /** Rest and exerted: amplitude (deg) and rate (Hz); exertion fades
+     * over this (s). */
+    restDeg:.9,exertedDeg:2.4,restHz:.25,exertedHz:.55,fadeSeconds:6,
+  },
+  /** The procedural layer counts as shaping the frame (the review's layer
+   * count) from this size (deg, lean, look-at and kick; not breathing). */
+  activeDeg:2,
+  /** The torso allowance's smoothing (s). */
+  torsoSettle:.08,
+};
+
+export interface ProceduralInput {
+  readonly dt:number;
+  /** The body's facing and right (world, horizontal, unit). */
+  readonly forward:THREE.Vector3;
+  readonly right:THREE.Vector3;
+  /** Ground velocity (world, m/s). */
+  readonly velocity:THREE.Vector3;
+  /** How far the head must turn to face the opponent, yaw (+ to the body's
+   * left) and pitch (+ up), rad; null when there is nothing to look at. */
+  readonly look:{yaw:number;pitch:number}|null;
+  /** 0..1: how much look-at and lean the motion playing allows (a roll or a
+   * defeat keeps its own head). */
+  readonly allow:number;
+  /** 0..1: how much the torso may be moved (lean, kick, breathing, the
+   * chest's share of the look-at). 0 during a strike: the chest carries the
+   * arms, and a few degrees there move the blade 10 cm at its tip. */
+  readonly torso?:number;
+}
+export interface ProceduralOutput {
+  /** World rotations to put on each joint (the chain's corrections stack:
+   * the chest's is on top of the spine's). */
+  readonly spine:THREE.Quaternion;
+  readonly chest:THREE.Quaternion;
+  readonly neck:THREE.Quaternion;
+  readonly head:THREE.Quaternion;
+  /** Lean, look-at and kick, deg (the layer's size), and each one. */
+  readonly sizeDeg:number;
+  readonly parts:{leanDeg:number;lookDeg:number;kickDeg:number;breathDeg:number};
+}
+
+const UP=new THREE.Vector3(0,1,0);
+const deg=THREE.MathUtils.DEG2RAD;
+/** Critically damped smoothing toward a target (exact exponential step). */
+const settle=(value:number,target:number,dt:number,seconds:number)=>value+(target-value)*(1-Math.exp(-dt/Math.max(1e-3,seconds)));
+
+export class ProceduralPose {
+  private velocity=new THREE.Vector3();
+  private accel=new THREE.Vector3();
+  private lean=new THREE.Vector3(); // tilt toward a horizontal direction (rad per unit)
+  private yaw=0;private pitch=0;
+  private kickAngle=0;private kickSpeed=0;
+  private readonly kickDir=new THREE.Vector3(0,0,-1);
+  private exertion=0;private breathPhase=0;
+  private primed=false;
+  private torso=1;
+  constructor(readonly config=PROCEDURAL_POSE_CONFIG){}
+  /** A blow throws the torso toward `away` (world, horizontal) by about
+   * `degrees` (the spring's first swing). */
+  kick(away:THREE.Vector3,degrees:number):void{
+    const d=away.clone().setY(0);
+    if(d.lengthSq()<1e-8)return;
+    this.kickDir.copy(d.normalize());
+    const k=this.config.kick,w=2*Math.PI*k.hz;
+    // An impulse whose first swing peaks near `degrees`.
+    this.kickSpeed+=Math.min(k.maxDeg,degrees)*deg*w*1.6;
+  }
+  /** Exertion (0..1) raised by an action: breathing quickens, then fades. */
+  exert(amount:number):void{this.exertion=Math.min(1,this.exertion+amount);}
+  reset():void{this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.lean.set(0,0,0);this.yaw=0;this.pitch=0;}
+  update(input:ProceduralInput):ProceduralOutput{
+    const c=this.config,dt=Math.max(0,input.dt);
+    // Lean into acceleration.
+    if(!this.primed){this.velocity.copy(input.velocity);this.primed=true;}
+    const raw=dt>0?input.velocity.clone().sub(this.velocity).divideScalar(dt):new THREE.Vector3();
+    raw.y=0;
+    this.velocity.copy(input.velocity);
+    // A teleport or a clip's root jump is not acceleration.
+    if(raw.length()>40)raw.set(0,0,0);
+    const ka=1-Math.exp(-dt/c.lean.accelSettle);
+    this.accel.lerp(raw,ka);
+    const want=this.accel.clone().multiplyScalar(c.lean.degPerAccel*deg*input.allow);
+    const max=c.lean.maxDeg*deg;
+    if(want.length()>max)want.setLength(max);
+    this.lean.lerp(want,1-Math.exp(-dt/c.lean.settle));
+    // Look-at.
+    const ty=input.look?THREE.MathUtils.clamp(input.look.yaw,-c.look.maxYawDeg*deg,c.look.maxYawDeg*deg)*input.allow:0;
+    const tp=input.look?THREE.MathUtils.clamp(input.look.pitch,-c.look.maxPitchDeg*deg,c.look.maxPitchDeg*deg)*input.allow:0;
+    this.yaw=settle(this.yaw,ty,dt,c.look.settle);
+    this.pitch=settle(this.pitch,tp,dt,c.look.settle);
+    // Recoil kick: a damped spring.
+    const w=2*Math.PI*c.kick.hz;
+    const steps=Math.max(1,Math.ceil(dt/.004));
+    for(let i=0;i<steps;i++){
+      const h=dt/steps;
+      const a=-w*w*this.kickAngle-2*c.kick.damping*w*this.kickSpeed;
+      this.kickSpeed+=a*h;this.kickAngle+=this.kickSpeed*h;
+    }
+    this.kickAngle=THREE.MathUtils.clamp(this.kickAngle,-c.kick.maxDeg*deg,c.kick.maxDeg*deg);
+    // Breathing.
+    this.exertion=Math.max(0,this.exertion-dt/c.breath.fadeSeconds);
+    const hz=c.breath.restHz+(c.breath.exertedHz-c.breath.restHz)*this.exertion;
+    this.breathPhase=(this.breathPhase+dt*hz*2*Math.PI)%(2*Math.PI);
+    const breath=(c.breath.restDeg+(c.breath.exertedDeg-c.breath.restDeg)*this.exertion)*deg*Math.sin(this.breathPhase);
+    // The torso's allowance settles quickly (a strike starting fades it).
+    this.torso=settle(this.torso,input.torso??1,dt,c.torsoSettle);
+    const T=this.torso;
+    // Rotations. Tipping the top toward a direction d: about up x d.
+    const tip=(dir:THREE.Vector3,angle:number)=>{
+      if(Math.abs(angle)<1e-7||dir.lengthSq()<1e-10)return new THREE.Quaternion();
+      return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3().crossVectors(UP,dir).normalize(),angle);
+    };
+    const leanAngle=this.lean.length(),leanDir=leanAngle>0?this.lean.clone().divideScalar(leanAngle):new THREE.Vector3();
+    const kickQ=(share:number)=>tip(this.kickDir,this.kickAngle*share*T);
+    const leanQ=(share:number)=>tip(leanDir,leanAngle*share*T);
+    // Breathing: the chest lifts (tips back a little) on the in-breath.
+    const breathQ=tip(input.forward,-Math.max(0,breath)*T);
+    // Look: yaw about up (+ left), pitch about the body's right (+ looks up).
+    const lookQ=(share:number)=>new THREE.Quaternion().setFromAxisAngle(UP,this.yaw*share)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(input.right,this.pitch*share));
+    const spine=leanQ(c.lean.split.spine).multiply(kickQ(c.kick.split.spine));
+    const chest=leanQ(c.lean.split.chest).multiply(kickQ(c.kick.split.chest)).multiply(lookQ(c.look.split.chest*T)).multiply(breathQ);
+    const neck=lookQ(c.look.split.neck);
+    const head=lookQ(c.look.split.head);
+    const lookDeg=Math.hypot(this.yaw,this.pitch)/deg;
+    const parts={leanDeg:leanAngle*T/deg,lookDeg,kickDeg:Math.abs(this.kickAngle)*T/deg,breathDeg:Math.abs(breath)*T/deg};
+    return {spine,chest,neck,head,sizeDeg:parts.leanDeg+parts.lookDeg+parts.kickDeg,parts};
+  }
+}

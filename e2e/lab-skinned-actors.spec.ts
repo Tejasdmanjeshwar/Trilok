@@ -318,7 +318,9 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
   // the feel numbers; reported, not yet asserted.
   writeFileSync(output+"/lab-feel-"+variant+"--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
     morphology:"seed-9",clip:"lab-feel-"+variant,issues:errors,
-    samples:[{snapshot:{...feel,invariants:end.invariants??null}}]},null,2));
+    samples:[{snapshot:{...feel,invariants:end.invariants??null,
+      // Phase 1: pose pops (one-frame joint speed spikes) per fighter.
+      pose:{hero:(end.hero as {pose?:unknown}).pose??null,enemy:(end.enemy as {pose?:unknown}).pose??null}}}]},null,2));
   expect(Object.keys(feel.slide.hero??{}).length,"foot slide measured").toBeGreaterThan(0);
   expect(feel.contacts.length,"contact gaps measured").toBeGreaterThan(0);
   expect(errors).toEqual([]);

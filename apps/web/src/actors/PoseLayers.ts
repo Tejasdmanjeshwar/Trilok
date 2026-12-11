@@ -1,0 +1,350 @@
+import * as THREE from "three";
+
+/**
+ * C6.6 Phase 1: the pose pipeline's layers, as pure functions on rest-delta
+ * poses (each joint's rotation relative to its rest; a missing joint is at
+ * rest). The actor builds every frame from four layers:
+ *
+ *   1. locomotion  the legs (and the whole body when nothing else plays);
+ *   2. action      a combat clip or the bow's draw, on the whole body or on
+ *                  the upper body over the walking legs (a mask);
+ *   3. additive    reactions (a flinch, a hit's recoil) and breathing, added
+ *                  on top of whatever plays instead of replacing it;
+ *   4. procedural  lean, look-at and a recoil kick (ProceduralPose).
+ *
+ * Every change of what plays is blended from the pose actually shown, with
+ * its velocity (Inertializer): a new motion never restarts from a frozen
+ * pose or from the idle.
+ */
+export type Q=readonly [number,number,number,number];
+export interface JointSample {readonly jointId:string;readonly rotation?:Q}
+const REST:Q=[0,0,0,1];
+
+/** Tunable (Phase 1 review). */
+export const POSE_LAYER_CONFIG={
+  /** Inertial blend lengths (s): how long a change of motion takes to
+   * settle from the pose shown. */
+  inertia:{default:.22,player:.14,hit:.1,idle:.3,aim:.16,locomotion:.2,
+    /** The legs and pelvis settle within this (s), whatever the transition:
+     * planted feet glide for as long as the legs blend. */
+    legs:.06},
+  /** The action's upper-body mask comes in over the walking legs with the
+   * ground speed (weight per m/s); its jumps are blended inertially. */
+  mask:{speedGain:1.5},
+  /** Upper-body mask weights by joint role (others in the mask: 1). The
+   * waist takes part of the action so the seam doesn't show. */
+  maskFeather:{spine_lower:.7} as Record<string,number>,
+  /** Standing to walking and back: a change of the locomotion's weight
+   * over the idle larger than this in one frame is blended inertially
+   * (over `inertia.locomotion`). */
+  locomotionJump:.12,
+  /** A clip whose clock jumped ahead (the hit-stop held the body while the
+   * combat's clock ran on) catches up at this many times real speed, not
+   * in one frame; jumps longer than `catchUpMaxMs` are taken at once. */
+  catchUpRate:2.5,catchUpMaxMs:1500,
+  /** A solver's correction on top of the layers (the two-hand grip) may
+   * change at most this fast (rad/s): a solve that gives up or finds a new
+   * answer in one frame eases over a few. */
+  correctionRate:14,
+  /** The shortest an inertial blend is cut to (s) when the pose shown was
+   * already moving toward the new one. */
+  minInertiaSeconds:.12,
+};
+
+const qa=new THREE.Quaternion(),qb=new THREE.Quaternion(),qc=new THREE.Quaternion();
+const tuple=(q:THREE.Quaternion):Q=>[q.x,q.y,q.z,q.w];
+
+function byId(pose:readonly JointSample[]):Map<string,Q>{
+  return new Map(pose.map(s=>[s.jointId,s.rotation??REST]));
+}
+
+/**
+ * Layer 2: `overlay` on the joints of `mask` (each by its weight times
+ * `weight`) over `base`; the others keep `base`. Joints only in the overlay
+ * are blended from rest.
+ */
+export function maskedBlend(base:readonly JointSample[],overlay:readonly JointSample[],
+  mask:ReadonlyMap<string,number>,weight:number):JointSample[]{
+  if(weight<=0)return [...base];
+  const top=byId(overlay);
+  const out:JointSample[]=[];
+  const seen=new Set<string>();
+  for(const s of base){
+    seen.add(s.jointId);
+    const m=(mask.get(s.jointId)??0)*weight;
+    const o=top.get(s.jointId);
+    if(m<=0||!o){out.push(s);continue;}
+    qa.set(...(s.rotation??REST));qb.set(...o);
+    out.push({jointId:s.jointId,rotation:tuple(qa.slerp(qb,Math.min(1,m)))});
+  }
+  for(const [id,o] of top){
+    if(seen.has(id))continue;
+    const m=(mask.get(id)??0)*weight;
+    if(m<=0)continue;
+    qa.set(...REST);qb.set(...o);
+    out.push({jointId:id,rotation:tuple(qa.slerp(qb,Math.min(1,m)))});
+  }
+  return out;
+}
+
+/**
+ * Layer 3: an additive pose. The clip's change from its own reference pose
+ * (ref^-1 * clip, in each joint's frame) is added on top of `base`, scaled
+ * by `weight` and by the joint's mask weight (all joints if no mask): a
+ * flinch plays over an attack, a walk or a guard alike.
+ */
+export function additive(base:readonly JointSample[],clip:readonly JointSample[],ref:readonly JointSample[],
+  weight:number,mask?:ReadonlyMap<string,number>):JointSample[]{
+  if(weight<=0)return [...base];
+  const c=byId(clip),r=byId(ref);
+  const id=new THREE.Quaternion();
+  return base.map(s=>{
+    const m=(mask?mask.get(s.jointId)??0:1)*weight;
+    const cq=c.get(s.jointId);
+    if(m<=0||!cq)return s;
+    qa.set(...(r.get(s.jointId)??REST)).invert();
+    qb.set(...cq);
+    qc.copy(qa).multiply(qb);                // delta = ref^-1 * clip
+    id.set(0,0,0,1).slerp(qc,Math.min(1,m));
+    qa.set(...(s.rotation??REST)).multiply(id); // base * delta
+    return {jointId:s.jointId,rotation:tuple(qa.normalize())};
+  });
+}
+
+/** A feathered mask from joint ids and their roles. */
+export function featheredMask(ids:Iterable<string>,roleOf:(id:string)=>string|undefined,
+  feather:Readonly<Record<string,number>>=POSE_LAYER_CONFIG.maskFeather):Map<string,number>{
+  const out=new Map<string,number>();
+  for(const id of ids){const role=roleOf(id);out.set(id,role!==undefined&&feather[role]!==undefined?feather[role]!:1);}
+  return out;
+}
+
+/**
+ * Bollo's inertialization, per joint: at a transition, the difference
+ * between the pose shown and the new target (an offset rotation) and how
+ * fast the shown pose was moving are kept, and the offset decays to zero on
+ * a quintic curve that starts at that velocity and ends at rest. The new
+ * motion is visible from its first frame (the target moves under the
+ * offset) and nothing snaps, even when a transition cuts another short.
+ */
+export function inertialDecay(x0:number,v0:number,blendSeconds:number,t:number):number{
+  if(x0<=1e-6)return 0;
+  // Never moving away faster than this (rad/s); toward the target, the
+  // blend is shortened so the curve does not overshoot.
+  const v=Math.min(v0,4);
+  let t1=blendSeconds;
+  // (Never under POSE_LAYER_CONFIG.minInertiaSeconds: a big offset closed
+  // in two or three frames is itself a pop.)
+  if(v<0)t1=Math.max(Math.min(blendSeconds,POSE_LAYER_CONFIG.minInertiaSeconds),Math.min(t1,-5*x0/v));
+  if(t>=t1)return 0;
+  const t2=t1*t1,t3=t2*t1,t4=t3*t1,t5=t4*t1;
+  const a0=(-8*v*t1-20*x0)/t2;
+  const A=-(a0*t2+6*v*t1+12*x0)/(2*t5);
+  const B=(3*a0*t2+16*v*t1+30*x0)/(2*t4);
+  const C=-(3*a0*t2+12*v*t1+20*x0)/(2*t3);
+  return A*t**5+B*t**4+C*t**3+a0/2*t*t+v*t+x0;
+}
+
+interface Offset {axis:THREE.Vector3;x0:number;v0:number;length:number}
+export class Inertializer {
+  /** `frozen`: the pre-Phase 1 blend (from a still copy of the last pose,
+   * linearly), kept for `?poseLayers=off` comparisons. */
+  constructor(private readonly mode:"inertial"|"frozen"="inertial"){}
+  private frozen:Map<string,Q>|null=null;
+  private last=new Map<string,Q>();
+  private before=new Map<string,Q>();
+  private lastDt=0;
+  private offsets=new Map<string,Offset>();
+  private elapsed=0;
+  private length=0;
+  private pending:number|null=null;
+  /** Joints that settle faster (the legs and pelvis: planted feet glide
+   * while the legs blend), and over how long (s). */
+  private fast:ReadonlySet<string>=new Set();
+  private fastSeconds=0;
+  setFastJoints(ids:Iterable<string>,seconds:number):void{this.fast=new Set(ids);this.fastSeconds=seconds;}
+  /** The next frame starts a transition settling over `seconds`. (Legs
+   * cut at once instead, tried: idle slide 2.6% but 2.6 pops an exchange.) */
+  transition(seconds:number):void{this.pending=this.pending===null?seconds:Math.min(this.pending,seconds);}
+  /** Forget the pose shown (a new body): the next frame is taken as is. */
+  reset():void{this.last.clear();this.before.clear();this.offsets.clear();this.pending=null;}
+  /** Is an offset still decaying? */
+  get blending():boolean{return this.mode==="frozen"?this.frozen!==null:this.offsets.size>0&&this.elapsed<this.length;}
+  /** Are the fast joints (the legs) still settling? */
+  get legsBlending():boolean{
+    if(this.mode==="frozen")return this.frozen!==null;
+    for(const [id,o] of this.offsets)if(this.fast.has(id)&&this.elapsed<o.length)return true;
+    return false;
+  }
+  /** The frame's target pose in, the pose to show out. */
+  step(target:readonly JointSample[],dt:number):JointSample[]{
+    // The transition's first frame is already one step along its curve:
+    // the pose never holds still for a frame (that reads as a hitch).
+    if(this.mode==="frozen")return this.stepFrozen(target,dt);
+    if(this.pending!==null){
+      this.capture(target,this.pending);
+      this.pending=null;
+    }
+    this.elapsed+=dt;
+    let out:JointSample[]=[...target];
+    if(this.offsets.size&&this.elapsed<this.length){
+      const t=byId(target);
+      const q=new THREE.Quaternion();
+      const ids=new Set([...t.keys(),...this.offsets.keys()]);
+      out=[...ids].map(id=>{
+        const base=t.get(id)??REST;
+        const o=this.offsets.get(id);
+        if(!o)return {jointId:id,rotation:base};
+        const angle=inertialDecay(o.x0,o.v0,o.length,this.elapsed);
+        if(angle===0)return {jointId:id,rotation:base};
+        q.setFromAxisAngle(o.axis,angle);
+        qa.set(...base);
+        return {jointId:id,rotation:tuple(q.multiply(qa).normalize())};
+      });
+    }else this.offsets.clear();
+    this.before=this.last;this.lastDt=dt;
+    this.last=byId(out);
+    return out;
+  }
+  private stepFrozen(target:readonly JointSample[],dt:number):JointSample[]{
+    if(this.pending!==null){this.frozen=this.last.size?new Map(this.last):null;this.elapsed=0;this.length=this.pending;this.pending=null;}
+    let out:JointSample[]=[...target];
+    if(this.frozen&&this.elapsed<this.length){
+      this.elapsed+=dt;
+      const k=Math.min(1,this.elapsed/this.length);
+      const t=byId(target);
+      const ids=new Set([...t.keys(),...this.frozen.keys()]);
+      out=[...ids].map(id=>{
+        qa.set(...(this.frozen!.get(id)??REST));qb.set(...(t.get(id)??REST));
+        return {jointId:id,rotation:tuple(qa.slerp(qb,k))};
+      });
+    }else this.frozen=null;
+    this.last=byId(out);
+    return out;
+  }
+  private capture(target:readonly JointSample[],seconds:number):void{
+    this.offsets.clear();this.elapsed=0;this.length=seconds;
+    // (step() advances `elapsed` by the frame right after this.)
+    if(!this.last.size)return;
+    const t=byId(target);
+    const ids=new Set([...t.keys(),...this.last.keys()]);
+    const off=new THREE.Quaternion(),vel=new THREE.Quaternion(),axis=new THREE.Vector3(),w=new THREE.Vector3();
+    for(const id of ids){
+      const shown=this.last.get(id)??REST;
+      qa.set(...shown);qb.set(...(t.get(id)??REST)).invert();
+      off.copy(qa).multiply(qb).normalize();   // shown = off * target
+      if(off.w<0)off.set(-off.x,-off.y,-off.z,-off.w);
+      const x0=2*Math.acos(Math.min(1,off.w));
+      if(x0<1e-4)continue;
+      const s=Math.sqrt(Math.max(0,1-off.w*off.w));
+      axis.set(off.x/s,off.y/s,off.z/s);
+      // The shown pose's own angular velocity (left delta, as the offset).
+      let v0=0;
+      const prev=this.before.get(id);
+      if(prev&&this.lastDt>0){
+        qb.set(...prev).invert();
+        vel.copy(qa).multiply(qb).normalize();
+        if(vel.w<0)vel.set(-vel.x,-vel.y,-vel.z,-vel.w);
+        const angle=2*Math.acos(Math.min(1,vel.w));
+        const vs=Math.sqrt(Math.max(0,1-vel.w*vel.w));
+        if(vs>1e-6){w.set(vel.x/vs,vel.y/vs,vel.z/vs).multiplyScalar(angle/this.lastDt);v0=w.dot(axis);}
+      }
+      this.offsets.set(id,{axis:axis.clone(),x0,v0,length:this.fast.has(id)&&this.fastSeconds>0?Math.min(seconds,this.fastSeconds):seconds});
+    }
+  }
+}
+
+/** A world-space rotation applied to a bone whose world rotation at its
+ * rest delta is `frame` (parent world * rest): the rest-delta change that
+ * gives it (frame^-1 * C * frame), applied before the joint's own delta. */
+export function worldToDelta(delta:Q,frame:THREE.Quaternion,world:THREE.Quaternion,out=new THREE.Quaternion()):Q{
+  qa.copy(frame).invert();
+  out.copy(qa).multiply(world).multiply(frame);
+  qb.set(...delta);
+  out.multiply(qb).normalize();
+  return tuple(out);
+}
+
+/**
+ * A solver's correction (solved = correction * layered, per joint) whose
+ * change is rate limited: a continuous solve passes through, one that snaps
+ * (gives up, or jumps to another answer) eases over a few frames.
+ */
+export class CorrectionLimiter {
+  private shown=new Map<string,THREE.Quaternion>();
+  /** Frames stepped, and frames where the limit held a correction back
+   * (the off hand lagged its solve). */
+  frames=0;limitedFrames=0;
+  reset():void{this.shown.clear();}
+  /** A correction is still shown (easing out). */
+  get active():boolean{return this.shown.size>0;}
+  step(layered:readonly JointSample[],solved:readonly JointSample[]|undefined,dt:number,
+    rate:number=POSE_LAYER_CONFIG.correctionRate):JointSample[]{
+    const base=byId(layered);
+    const want=new Map<string,THREE.Quaternion>();
+    if(solved)for(const s of solved){
+      const b=base.get(s.jointId)??REST;
+      qa.set(...(s.rotation??REST));qb.set(...b).invert();
+      const c=qa.clone().multiply(qb).normalize();
+      if(c.w<0)c.set(-c.x,-c.y,-c.z,-c.w);
+      if(c.w<1-1e-9)want.set(s.jointId,c);
+    }
+    const max=Math.max(0,rate*dt);
+    const ids=new Set([...want.keys(),...this.shown.keys()]);
+    const next=new Map<string,THREE.Quaternion>();
+    let limited=false;
+    for(const id of ids){
+      const target=want.get(id)??new THREE.Quaternion();
+      const prev=this.shown.get(id)??new THREE.Quaternion();
+      const angle=prev.angleTo(target);
+      const q=angle<=max||angle<1e-6?target.clone():prev.clone().slerp(target,max/angle);
+      if(angle>max+1e-4)limited=true;
+      if(q.w<1-1e-9)next.set(id,q);
+    }
+    this.shown=next;
+    this.frames++;if(limited)this.limitedFrames++;
+    if(!next.size)return [...layered];
+    const out=layered.map(s=>{
+      const c=next.get(s.jointId);
+      if(!c)return s;
+      qa.copy(c).multiply(qb.set(...(s.rotation??REST)));
+      return {jointId:s.jointId,rotation:tuple(qa.normalize())};
+    });
+    for(const [id,c] of next)if(!base.has(id))out.push({jointId:id,rotation:tuple(c)});
+    return out;
+  }
+}
+
+/**
+ * Phase 1: source-clip jerks. Some retargeted clips have an isolated sample
+ * where a joint jumps (one segment several times faster than the segments
+ * either side: 8.6 rad/s between 3.2 and 2.6 in Dodge Back's hip, 1.6x at
+ * play rate). Each such jump is spread over three segments (the two
+ * samples around it moved along the path), so it plays as a fast move, not
+ * a snap. Returns the repaired tracks' values and how many were repaired.
+ */
+export const CLIP_DESPIKE_CONFIG={minSpeed:6,ratio:2.5};
+/** The rules the Lab repairs clips with, in turn: isolated jumps, and fast
+ * ones that are 1.6x their neighbours (Dodge Back's elbow: 17 rad/s between
+ * 9.8 and 6.7, a snap at 60 fps). 255 clips: 84 touched, 0.05% of samples. */
+export const CLIP_DESPIKE_RULES=[CLIP_DESPIKE_CONFIG,{minSpeed:10,ratio:1.6}];
+export function despikeRotations(times:readonly number[],values:readonly Q[],
+  config=CLIP_DESPIKE_CONFIG):{values:Q[];repaired:number}{
+  const out=values.map(v=>[...v] as unknown as Q);
+  let repaired=0;
+  const angle=(a:Q,b:Q)=>2*Math.acos(Math.min(1,Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3])));
+  const speed=(i:number)=>angle(out[i-1]!,out[i]!)/Math.max(1e-4,times[i]!-times[i-1]!);
+  // Segment i runs from sample i-1 to i; it needs a segment on each side
+  // and a sample before and after to spread into.
+  for(let i=2;i<out.length-1;i++){
+    const s=speed(i),before=speed(i-1),after=speed(i+1);
+    if(s<config.minSpeed||s<config.ratio*Math.max(before,after))continue;
+    const a=new THREE.Quaternion(...out[i-2]!),b=new THREE.Quaternion(...out[i+1]!);
+    const t0=times[i-2]!,span=times[i+1]!-t0;
+    if(!(span>0))continue;
+    const p=a.clone().slerp(b,(times[i-1]!-t0)/span),q=a.clone().slerp(b,(times[i]!-t0)/span);
+    out[i-1]=tuple(p);out[i]=tuple(q);
+    repaired++;
+  }
+  return {values:out,repaired};
+}
