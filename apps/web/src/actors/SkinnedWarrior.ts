@@ -287,7 +287,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let warp:readonly WarpAnchor[]=[{ms:0,s:0}];
   let ownMs=0;
   // Phase 1: the clip clock's sync with the combat's (see frame()).
-  let clockSync=true,clockDebt=0,lastActionMs:number|undefined;
+  let clockSync=true,clockDebt=0,lastActionMs:number|undefined,bodyHeld=false;
 
   let idleSource:LabMotionSource|undefined,idleSeconds=0;
   // Idle breaks (LAB_IDLE_BREAKS): the one playing, when the next comes.
@@ -869,14 +869,18 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       }else{
         let d=given!==undefined&&lastActionMs!==undefined?given-lastActionMs:step;
         if(d<0)d=step;
+        // The combat's own pace is followed as is (a slow frame, its delta
+        // capped, must not leave the clip behind); only what ran on while
+        // the body was held is owed, and caught up at the faster rate.
         if(d>c.catchUpMaxMs){ownMs+=d;clockDebt=0;}
-        else{
-          clockDebt+=d;
-          const take=part("catchup")?Math.min(clockDebt,Math.max(step,step*c.catchUpRate)):clockDebt;
+        else if(bodyHeld&&part("catchup"))clockDebt+=d;
+        else ownMs+=d;
+        if(clockDebt>0){
+          const take=Math.min(clockDebt,step*(c.catchUpRate-1)+(bodyHeld?step:0));
           ownMs+=take;clockDebt-=take;
         }
       }
-      clockSync=false;lastActionMs=given;
+      clockSync=false;lastActionMs=given;bodyHeld=false;
     }
     // R1: the gait and its cycle rate follow the root's real ground speed
     // (the movement controller or a clip moves the root), so planted feet
@@ -1383,6 +1387,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(name==="dodge"||name==="parry"||name==="intercept")
         defence={motion:name,motionAt:labNow(),firstFrameAt:null,evadedAt:null,pelvis:null};
     },
+    hold(){bodyHeld=true;},
     update(delta,elapsedMs){
       proxy.update(delta,elapsedMs);
       // A request that waited for a stagger's recovery starts now.

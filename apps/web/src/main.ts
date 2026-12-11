@@ -2495,6 +2495,9 @@ function frame(now: number): void {
     enemy.update(delta,
       counter && counter.attackerId === "enemy" ? motionElapsed :
       presentation === "windup" ? motionElapsed : undefined);
+  } else {
+    hero.hold?.();
+    enemy.hold?.();
   }
   if(skinnedActors){
     updateActorStatus();

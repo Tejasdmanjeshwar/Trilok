@@ -134,6 +134,9 @@ export interface AnimatedWarrior {
    * for presenters that time source clips to them (C6.6 skinned actor). */
   play(name: Motion, timing?: { readonly durationMs: number; readonly impactsMs: readonly number[] }): void;
   update(deltaSeconds: number, actionElapsedMs?: number): void;
+  /** A frame the body is held (a hit-stop): update is not called, while
+   * the combat's clock runs on (C6.6 Phase 1: the clip catches up after). */
+  hold?(): void;
   socketWorld(target: THREE.Vector3): THREE.Vector3;
   face(target: THREE.Vector3): void;
   equip(weapon: WeaponId): void;
