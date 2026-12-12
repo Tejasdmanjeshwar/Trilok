@@ -276,7 +276,7 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
 export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   equipment: {
     bow: { id: "bow", label: "Longbow", attackMoveIds: ["arrow", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2 },
-    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "thrust", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2 },
+    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2 },
   },
   attacks: {
     arrow: { id: "arrow", delivery: "ranged_projectile", damage: 18, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 1,
@@ -301,6 +301,12 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
       damageType: "pierce", targeting: { mode: "actor" }, intent: "thrust",
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 2 },
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:1240 } },
+    // Phase 4: a quick front kick that drives the target back (its intent's
+    // pushMeters): space for the blade, little damage.
+    kick: { id: "kick", delivery: "melee_contact", damage: 6, reachMeters: 1.3, engageRangeMeters: 15, impactOffsetTicks: 650, resourceCost: 1,
+      damageType: "blunt", targeting: { mode: "actor" }, intent: "kick",
+      turnPolicy: { continuation: "continue", maxUsesPerTurn: 1 },
+      offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:500,goodWindowTicks:95,perfectWindowTicks:40 } },
     heavy_crush: {
       id: "heavy_crush", delivery: "melee_contact", damage: 26,
       reachMeters: 2, engageRangeMeters: 15, impactOffsetTicks: 1850, resourceCost: 4,

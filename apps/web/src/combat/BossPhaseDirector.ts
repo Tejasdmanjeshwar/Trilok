@@ -22,14 +22,14 @@ export const RAKSHASA_PHASES:readonly BossPhase[]=[
     enterAtOrBelow:1,fightingStyle:"duelist" as const,
     aggressionBonus:0,awarenessBonus:0,
     attackAllowlist:Object.freeze(["rakshasa_rapid_slash","rakshasa_quick_slash",
-      "overhead_slash","rakshasa_arrow","rakshasa_recover"]),
+      "overhead_slash","rakshasa_kick","rakshasa_arrow","rakshasa_recover"]),
   }),
   Object.freeze({
     id:2,roman:"II",name:"VEIL OF DECEIT",subtitle:"False swings conceal the true strike",
     enterAtOrBelow:.65,fightingStyle:"trickster" as const,
     aggressionBonus:.07,awarenessBonus:.05,
     attackAllowlist:Object.freeze(["rakshasa_rapid_slash","rakshasa_quick_slash",
-      "rakshasa_deceiver","rakshasa_crosscut","rakshasa_arrow","rakshasa_recover"]),
+      "rakshasa_deceiver","rakshasa_crosscut","rakshasa_kick","rakshasa_arrow","rakshasa_recover"]),
   }),
   Object.freeze({
     id:3,roman:"III",name:"UNBOUND FURY",subtitle:"The guardian abandons restraint",
@@ -37,7 +37,7 @@ export const RAKSHASA_PHASES:readonly BossPhase[]=[
     aggressionBonus:.17,awarenessBonus:.12,
     attackAllowlist:Object.freeze(["rakshasa_rapid_slash","rakshasa_crosscut",
       "rakshasa_delayed_heavy","rakshasa_heavy",
-      "rakshasa_quick_slash","rakshasa_arrow","rakshasa_recover"]),
+      "rakshasa_quick_slash","rakshasa_kick","rakshasa_arrow","rakshasa_recover"]),
   }),
 ];
 

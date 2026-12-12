@@ -4,7 +4,7 @@ import type { Motion } from "../actors/AnimatedWarrior";
 import { MELEE_FEEL, type MeleeFeelProfile, type MeleeStyle } from "./MeleeFeel";
 import type { Sequence } from "@trilok/choreography";
 import {
-  ARCHERY_ATTACK, RAPID_MELEE_ATTACK, MELEE_ATTACK, HEAVY_ATTACK,
+  ARCHERY_ATTACK, RAPID_MELEE_ATTACK, MELEE_ATTACK, HEAVY_ATTACK, KICK_ATTACK,
   ENEMY_STRIKE, type CombatCue,
 } from "./sequences";
 
@@ -22,6 +22,8 @@ const meleeOverrides: Readonly<Record<string, {
   overhead_slash: { sequence: ENEMY_STRIKE, motion: "windup", style:"heavy" },
   heavy_crush: { sequence: HEAVY_ATTACK, motion: "heavy_melee", style:"heavy" },
   rakshasa_heavy: { sequence: HEAVY_ATTACK, motion: "heavy_melee", style:"heavy" },
+  kick: { sequence: KICK_ATTACK, motion: "rapid_melee", style:"rapid" },
+  rakshasa_kick: { sequence: KICK_ATTACK, motion: "rapid_melee", style:"rapid" },
 };
 
 /**

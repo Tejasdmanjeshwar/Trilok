@@ -81,10 +81,20 @@ describe("C6.6 Phase 3b: the resolver", () => {
   });
 
   it("refuses intents that later phases bring, saying which", () => {
-    for (const kind of ["feint", "guard", "counter", "kick"] as const) {
+    for (const kind of ["feint", "guard", "counter"] as const) {
       const r = resolveMeleeIntent(meleeIntent("greatsword", kind)!, ctx());
       expect(r).toMatchObject({ status: "rejected", reason: "unavailable" });
       expect(r.stages[0]).toMatch(/Phase \d/);
+    }
+  });
+
+  it("kicks now (Phase 4): close range only, a shove that makes space", () => {
+    for (const style of ["sword_shield", "greatsword"] as const) {
+      const kick = meleeIntent(style, "kick")!;
+      expect(kick.available).toBe("now");
+      expect(kick.pushMeters).toBeGreaterThan(.5);
+      expect(resolveMeleeIntent(kick, ctx({ separationMeters: 1.2 })).status).toBe("execute");
+      expect(resolveMeleeIntent(kick, ctx({ separationMeters: 3 })).status).not.toBe("execute");
     }
   });
 

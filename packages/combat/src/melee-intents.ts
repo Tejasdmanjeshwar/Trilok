@@ -40,6 +40,9 @@ export interface MeleeIntentSpec {
   /** How long an intent chosen during recovery may wait to start (ms);
    * longer and it is refused rather than queued. */
   readonly queueMs: number;
+  /** How far a landed blow drives the target back (m): the intent's own
+   * space-making (a kick). Absent: the blow's weight decides (ImpactFeel). */
+  readonly pushMeters?: number;
 }
 
 /** Tunable: a clip is an execution only if its blade reaches the body at
@@ -69,11 +72,15 @@ const HEAVY: MeleeIntentSpec = {
   execution: {arcDegrees: 100, commitLeadTicks: 450, tracking: {degreesPerSecond: 40, maxDegrees: 10, maxMeters: .15}},
   cancel: "never", queueMs: 400,
 };
+// Phase 4: available. A short, quick front kick that drives the target back
+// (pushMeters): it makes room for a long weapon or a step away; it barely
+// hurts. Its contact is the foot (the body's own kick clip), not the blade.
 const KICK: MeleeIntentSpec = {
   kind: "kick", label: "Kick", purpose: "Disrupt and create space",
-  available: {phase: 4, why: "creating space belongs with the footwork planner"},
-  lines: ["thrust"], rangeMeters: {min: .5, max: 1.4}, footwork: {advanceMeters: 1, retreatMeters: .3, turnDegrees: 90},
-  execution: {arcDegrees: 70}, cancel: "never", queueMs: 300,
+  available: "now",
+  lines: ["thrust", "sweep"], rangeMeters: {min: .4, max: 1.5}, footwork: {advanceMeters: 1, retreatMeters: .3, turnDegrees: 90},
+  execution: {arcDegrees: 70, tracking: {degreesPerSecond: 50, maxDegrees: 10, maxMeters: .15}}, cancel: "never", queueMs: 300,
+  pushMeters: 1.1,
 };
 const FEINT: MeleeIntentSpec = {
   kind: "feint", label: "Feint", purpose: "Begin a credible threat to draw a defence, then withdraw",
@@ -97,7 +104,9 @@ const guard = (label: string, purpose: string): MeleeIntentSpec => ({
 /** Seven intents per weapon (design plan §7.1, §7.2). */
 export const WEAPON_INTENTS: Readonly<Record<WeaponStyle, readonly MeleeIntentSpec[]>> = Object.freeze({
   sword_shield: [SLASH, THRUST, HEAVY,
-    {...KICK, label: "Shield bash", purpose: "Disrupt, stagger or create space with the shield"},
+    // (The pack's own clip is a front kick, not a shield bash: named for
+    // what it shows.)
+    KICK,
     FEINT, guard("Shield guard", "Cover a threat line and protect the body"), COUNTER],
   greatsword: [
     {...SLASH, rangeMeters: {min: .9, max: 2.6}, execution: {arcDegrees: 140}},

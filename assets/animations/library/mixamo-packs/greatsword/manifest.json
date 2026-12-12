@@ -703,7 +703,7 @@
         },
         {
           "kind": "strike",
-          "at": 0.337
+          "at": 0.4517
         },
         {
           "kind": "recover",
@@ -736,7 +736,7 @@
         },
         {
           "kind": "strike",
-          "at": 0.7
+          "at": 0.4113
         },
         {
           "kind": "recover",

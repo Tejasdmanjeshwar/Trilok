@@ -34,7 +34,7 @@ const INTENT_POOLS:readonly Motion[]=["melee","rapid_melee","heavy_melee","windu
 const LAB_REACH_WINDOW_OFFSETS=[-.05,-.025,0,.025,.05,.075];
 const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel)=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
-import {chainAt,LAB_GUARD,LAB_LOCOMOTION,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
+import {chainAt,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
   LabMoveStyle,labBowWarp,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
@@ -288,7 +288,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * fighter's own pick for `name` first, then its other attack clips),
    * each with its attack line, its blade's reach into `body` and the
    * facing offset that best puts the blade through it. */
-  intentCandidates(name:Motion,body:readonly StrikeBodySphere[]):IntentCandidate[];
+  intentCandidates(name:Motion,body:readonly StrikeBodySphere[],intent?:string):IntentCandidate[];
   /** What the skinned character shows now, for the Lab review metrics. */
   readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;
     clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
@@ -431,6 +431,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const bladeAt=(s:LabMotionSource,times:(ref:LabMotionSource["clips"][number])=>readonly number[]):
     {clip:number;t:number;base:THREE.Vector3;tip:THREE.Vector3}[]|null=>{
     if(!pose||!model||!kit.melee||!kit.meleeAxis||!meleeProp||domainWeapon!=="melee")return null;
+    const kick=s.clips.some(c=>LAB_KICK_CLIPS.has(c.id));
     const character=model.human.spike.character.root;
     const kept=character.position.clone();
     const graph=model.human.spike.graph;
@@ -448,6 +449,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           meleeProp.update();
           const solved=meleeProp.solve(held);
           if(solved){pose.applyAnimationSamples(solved);root.updateWorldMatrix(true,true);meleeProp.update();}
+          // Phase 4: a kick strikes with the foot (ankle to toe of the foot
+          // farther ahead), not the blade.
+          if(kick){
+            const foot=footSegment();
+            if(foot){out.push({clip:index,t,base:root.worldToLocal(foot.base),tip:root.worldToLocal(foot.tip)});continue;}
+          }
           // update() places the prop in world space (the frame then takes
           // the actor root back out of it).
           const m=kit.melee.object.matrix;
@@ -551,6 +558,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     return best;
   };
   const candidateSources=new Map<string,LabMotionSource>();
+  /** Phase 4: one source per kick clip (the reach caches key on it). */
+  const kickSources=new Map<string,LabMotionSource>();
   /**
    * Phase 2: each strike's line, from the blade itself: how its tip moves
    * over the last part before the strike (STRIKE_LINE_LEAD_SECONDS), in the
@@ -783,7 +792,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const f=family();
     const required=new Set([...LAB_MOTIONS.flatMap(m=>style.subset(f,m).flatMap(s=>s.clips.map(c=>c.id))),
       ...(idleSource?idleSource.clips.map(c=>c.id):[]),...locomotionIds(f),
-      ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...(LAB_GUARD[f]?[LAB_GUARD[f]!.id]:[])]);
+      ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...(LAB_GUARD[f]?[LAB_GUARD[f]!.id]:[]),...LAB_KICKS[f]]);
     const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m))
       .flatMap(m=>labMotionPool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f]]
       .filter(id=>!required.has(id)));
@@ -1439,6 +1448,19 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const b=j&&model.human.spike.bones.get(j.id);
     return b?b.getWorldPosition(new THREE.Vector3()):undefined;
   };
+  /** Phase 4: the kicking foot in the world (ankle to toe), the foot whose
+   * toe is farther ahead along the fighter's facing. */
+  function footSegment():{base:THREE.Vector3;tip:THREE.Vector3}|null{
+    const ahead=new THREE.Vector3(0,0,1).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
+    let best:{base:THREE.Vector3;tip:THREE.Vector3}|null=null,bestZ=-Infinity;
+    for(const side of ["left","right"]){
+      const a=boneWorld("foot_"+side),t=boneWorld("toe_"+side);
+      if(!a||!t)continue;
+      const z=t.dot(ahead);
+      if(z>bestZ){bestZ=z;best={base:a,tip:t};}
+    }
+    return best;
+  }
   // Where the body points, against the way to the opponent (degrees, +
   // to the fighter's left): the root, the chest (square to the shoulder
   // line) and the arrow (draw hand to bow hand, while a bow is held).
@@ -1520,6 +1542,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       return {...line,tipWorld:root.localToWorld(new THREE.Vector3(...line.tip))};
     },
     weaponSegment(){
+      // Phase 4: a kick's contact is its foot.
+      if(shown.clip&&LAB_KICK_CLIPS.has(shown.clip))return footSegment();
       if(!kit.melee||!kit.meleeAxis||domainWeapon!=="melee")return null;
       kit.melee.object.updateWorldMatrix(true,false);
       const m=kit.melee.object.matrixWorld;
@@ -1539,19 +1563,27 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       pendingDodge=pool.length?pool[Math.floor(breakRandom()*pool.length)]!:style.pick(family(),"dodge");
       return pendingDodge.travel??"side";
     },
-    intentCandidates(name,body){
+    intentCandidates(name,body,intent){
       if(!ready||options.legacyMotion||family()==="bow")return [];
       const f=family(),seen=new Set<LabMotionSource>(),out:IntentCandidate[]=[];
-      const add=(s:LabMotionSource):void=>{
+      const add=(s:LabMotionSource,kickLine=false):void=>{
         const id=s.clips[0]?.id;
         if(seen.has(s)||!id||!loadedClips.get(id))return;
         seen.add(s);candidateSources.set(id,s);
         const reach=body.length?bodyReach(s,body):strikeReach(s);
-        out.push({id,line:strikeLines(s)?.[0]?.kind??null,reachMeters:reach,aimDegrees:aimFor(s,body,reach)});
+        // A front kick drives the sole straight ahead: a thrust line (the
+        // foot's arc up to it reads as overhead to the blade classifier).
+        out.push({id,line:kickLine?"thrust":strikeLines(s)?.[0]?.kind??null,reachMeters:reach,aimDegrees:aimFor(s,body,reach)});
       };
+      // Phase 4: a kick is executed by the family's kicks only (and they
+      // never execute another intent).
+      if(intent==="kick"){
+        for(const id of LAB_KICKS[f])add(kickSources.get(id)??kickSources.set(id,labKickSource(id)).get(id)!,true);
+        return out;
+      }
       add(style.pick(f,name));
-      style.subset(f,name).forEach(add);
-      for(const m of INTENT_POOLS)labMotionPool(f,m).forEach(add);
+      style.subset(f,name).forEach(s=>add(s));
+      for(const m of INTENT_POOLS)labMotionPool(f,m).forEach(s=>add(s));
       return out;
     },
     planStrike(name,timing,separationMeters,reachMeters,fallbackApproachMs,body,clipId){

@@ -33,6 +33,16 @@ export const RAPID_MELEE_ATTACK: Sequence<CombatCue> = {
     { id: "rapid-retreat", atMs: 890, type: "melee_recover" },
   ],
 };
+/** Phase 4: a front kick (its foot lands at 650 ms, the core's impact). */
+export const KICK_ATTACK: Sequence<CombatCue> = {
+  id: "front_kick", durationMs: 1250,
+  cues: [
+    { id: "kick-approach", atMs: 0, type: "melee_draw" },
+    { id: "kick-swing", atMs: 500, type: "melee_swing" },
+    { id: "kick-impact", atMs: 650, type: "melee_impact" },
+    { id: "kick-retreat", atMs: 820, type: "melee_recover" },
+  ],
+};
 export const MELEE_ATTACK: Sequence<CombatCue> = {
   id: "warrior_melee_lunge", durationMs: 2350,
   cues: [

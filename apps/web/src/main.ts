@@ -853,6 +853,8 @@ const TRACK_TOLERANCE_METERS = .15;
  * away before its commit (m/s, average; its run peaks ~1.45x higher, under
  * the 7 m/s attacking limit). A target that backs off faster opens a gap
  * the blow may not cover: geometry decides. */
+/** Peak speed (m/s) of a kick's shove on the target (Phase 4); the stagger limit is 5. */
+const KICK_PUSH_PEAK_SPEED=4;
 const TRACK_MAX_SPEED = 4.5;
 function trackStrike(now: number): void {
   if (!skinnedActors || legacyMotion) return;
@@ -1226,6 +1228,8 @@ const MOVE_NAMES: Readonly<Record<string, string>> = {
   rakshasa_rapid_slash: "Rapid slash",
   thrust: "Thrust",
   rakshasa_thrust: "Thrust",
+  kick: "Kick",
+  rakshasa_kick: "Kick",
   heavy_crush: "Heavy crush",
 };
 function moveDescription(moveId: string): string {
@@ -1602,10 +1606,14 @@ function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:Atta
   const r=resolveMeleeIntent(intent,{
     separationMeters:movement.separation(attacker.root,target.root),
     bearingDegrees:THREE.MathUtils.radToDeg(angleBetween(attacker.root.rotation.y,Math.atan2(to.x,to.z))),
-    recoveringMs:0,committed:false,candidates:body3.intentCandidates(motion,body)});
+    recoveringMs:0,committed:false,candidates:body3.intentCandidates(motion,body,intent.kind)});
   const who=attacker===hero?"hero":"enemy";
   combatLog.add(now,"attack",who,`intent ${intent.kind} (${styleOf(attacker)}): ${r.stages.join("; ")}`);
-  if(r.status!=="execute"){intentStats.rejected[r.status==="rejected"?r.reason:"queued"]=(intentStats.rejected[r.status==="rejected"?r.reason:"queued"]??0)+1;return undefined;}
+  if(r.status!=="execute"){intentStats.rejected[r.status==="rejected"?r.reason:"queued"]=(intentStats.rejected[r.status==="rejected"?r.reason:"queued"]??0)+1;
+    // A kick never plays another intent's clip: its own kick runs in (the
+    // geometry then decides whether the foot lands).
+    if(intent.kind==="kick")return body3.intentCandidates(motion,body,"kick")[0]?.id;
+    return undefined;}
   intentStats.resolved++;
   if(r.lineFits)intentStats.lineFits++;
   const key=intent.kind+":"+(r.line??"none");
@@ -2147,12 +2155,18 @@ function presentConfirmedHit(
     director.impact((breakdown.critical?.23:isHero?.15:.12)+impact.shake*share);
   }
   if(skinnedActors&&!legacyMotion){
-    const push=impact.knockbackMeters*share;
+    // A kick is a shove: its intent sets the push (makes space), whatever
+    // the blow's weight; the same for both fighters.
+    const kickPush=move?.intent?meleeIntent(styleOf(attacker),move.intent)?.pushMeters:undefined;
+    const push=kickPush??impact.knockbackMeters*share;
     if(push>.02){
       const to=knockbackTarget(attacker.root.position,target.root.position,push,LAB_ARENA.radius);
+      // A shove's length sets its time: the ease-out peaks near twice the
+      // mean speed, kept under KICK_PUSH_PEAK_SPEED.
+      const pushMs=kickPush!==undefined?Math.max(impact.knockbackMs,2*push/KICK_PUSH_PEAK_SPEED*1000):impact.knockbackMs;
       movement.push(target.root,new THREE.Vector3(to.x,target.root.position.y,to.z),now,
-        reduceMotion?0:impact.hitStopMs*share,impact.knockbackMs);
-      combatLog.add(now,"move",isHero?"hero":"enemy",`knocked back ${push.toFixed(2)} m (${weight})`);
+        reduceMotion?0:impact.hitStopMs*share,pushMs);
+      combatLog.add(now,"move",isHero?"hero":"enemy",`knocked back ${push.toFixed(2)} m (${kickPush!==undefined?"kick":weight})`);
     }
     if(feel&&impact.followMeters>0&&!movement.activity(attacker.root)){
       const to=knockbackTarget(target.root.position,attacker.root.position,-impact.followMeters,LAB_ARENA.radius);

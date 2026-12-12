@@ -155,7 +155,24 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "dodge-right":{file:"mixamo-packs/dodge/dodge-right",durationSeconds:1.4333,strikes:[]},
   "dodge-back":{file:"mixamo-packs/dodge/dodge-back",durationSeconds:2.6667,strikes:[]},
   "dodge-duck":{file:"mixamo-packs/dodge/dodge-duck",durationSeconds:2.2333,strikes:[]},
+  // Phase 4: front kicks (the packs' own). Strike: the kicking toe's
+  // farthest reach ahead, measured on the posed body (60 Hz samples).
+  "sword-shield-kick":{file:"mixamo-packs/sword-shield/sword-shield-kick",durationSeconds:1.2,strikes:[0.617]},
+  "greatsword-kick-1":{file:"mixamo-packs/greatsword/greatsword-kick-1",durationSeconds:1.5,strikes:[0.617]},
+  "greatsword-kick-2":{file:"mixamo-packs/greatsword/greatsword-kick-2",durationSeconds:1.7333,strikes:[0.783]},
+  "axe-kick-1":{file:"mixamo-packs/axe/axe-kick-1",durationSeconds:1.8667,strikes:[0.767]},
+  "axe-kick-2":{file:"mixamo-packs/axe/axe-kick-2",durationSeconds:1.4,strikes:[0.8]},
 });
+/** Phase 4: each family's kicks (the kick intent's executions). */
+export const LAB_KICKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
+  "one-hand":["axe-kick-1","axe-kick-2"],
+  shield:["sword-shield-kick"],
+  "two-hand":["greatsword-kick-1","greatsword-kick-2"],
+  bow:[],
+});
+export const LAB_KICK_CLIPS:ReadonlySet<string>=new Set(Object.values(LAB_KICKS).flat());
+/** A kick as a motion source (its strike matched to the combat's impact). */
+export function labKickSource(id:string):LabMotionSource{return {clips:[{id,strikes:LAB_CLIPS[id]?.strikes}]};}
 
 /**
  * Weapon families (C6.6 phase A, docs/character-studio-c6-6-lab-animation-audit.md

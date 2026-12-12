@@ -11,7 +11,7 @@ export const PREVIEW_CATALOG: CombatCatalog = {
     rakshasa_sword: {
       id: "rakshasa_sword", label: "Rakshasa Greatsword",
       attackMoveIds: ["rakshasa_rapid_slash", "overhead_slash", "rakshasa_quick_slash", "rakshasa_thrust",
-        "rakshasa_crosscut", "rakshasa_deceiver", "rakshasa_delayed_heavy",
+        "rakshasa_kick", "rakshasa_crosscut", "rakshasa_deceiver", "rakshasa_delayed_heavy",
         "rakshasa_heavy"],
       defenseMoveIds: ["evade", "blade_deflect"],
       switchCost: 2,
@@ -95,6 +95,11 @@ export const PREVIEW_CATALOG: CombatCatalog = {
       id: "rakshasa_thrust", damage: 12,
       targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2}, resourceCost: 2,
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 1 },
+    },
+    // Phase 4: the same kick as the player's (same rules for both).
+    rakshasa_kick: {
+      ...DEFAULT_COMBAT_CATALOG.attacks.kick!,
+      id: "rakshasa_kick",
     },
     /** Two real contacts, each independently defendable at its own marker. */
     rakshasa_crosscut: {
