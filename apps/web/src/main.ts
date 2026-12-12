@@ -20,7 +20,7 @@ import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encoun
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow, labReview, labSlowMotion } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
-import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
+import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, ESCAPE_ROOM_CONFIG, LAB_ARENA, escapeRoom, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search, navigator.webdriver === true);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { planDodge } from "./actors/StrikeLine";
@@ -567,7 +567,11 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
     const bladeSide=line?line.tipWorld.clone().sub(actor.root.position).setY(0).dot(left):null;
     const reach=grazed?DODGE_GRAZE_METERS:ranged?DODGE_SIDE_METERS:DODGE_CLEAR_METERS;
     const plan=planDodge(ranged?"ranged":line?.kind??null,toward,bladeSide,
-      away=>actor.root.position.clone().addScaledVector(away,reach*1.2).setY(0).length()<OUTSKIRTS.radius);
+      away=>actor.root.position.clone().addScaledVector(away,reach*1.2).setY(0).length()<OUTSKIRTS.radius,
+      undefined,
+      // Lands where the next dodge still has room (owner: never cornered).
+      away=>escapeRoom(actor.root.position.clone().addScaledVector(away,reach),attacker.root.position),
+      ESCAPE_ROOM_CONFIG.needMeters);
     body.pickDodge(plan.way==="left"?"left":plan.way==="right"?"right":"back");
     body.suppressDodgeTravel();
     // It ends where it lands (no spring back) at a body's speed: ~4.7 m/s
@@ -977,6 +981,8 @@ function trackStrike(now: number): void {
   trackNote.moves++;
 }
 let trackedStrikes = 0;
+/** The weapon-to-body gap where the last sweep touched (m), and when. */
+let sweepContactGap: {at: number; gap: number} | null = null;
 
 // ---------------------------------------------------------------- Phase 3a
 // One melee blow in space, for either attacker: its commitment point, its
@@ -1097,6 +1103,7 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
   if (hit.contact) {
     combatLog.add(now, "contact", who, `${pending.moveId} sweep touches ${hit.regionId} (gap ${hit.gapMeters.toFixed(3)} m over ${sweep.samples.length} samples, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit, contact ${hit.tick === null ? "?" : Math.round(hit.tick - (pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick))} ms from impact)`);
     sweepStats.contacts++;
+    sweepContactGap = {at: now, gap: hit.gapMeters};
     return {actualRegionId: hit.regionId, contact: true};
   }
   const to = defender.root.position.clone().sub(attacker.root.position).setY(0);
@@ -1131,8 +1138,10 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
   if (!striking) {
     tracking[name] = {trackedRadians: 0};
     actor.face(other.root.position);
+    skinned(actor)?.aimStrikeHeight(0);
     return;
   }
+  skinned(actor)?.aimStrikeHeight(strikeHeightPitch(actor, other));
   const exec = execOf(actor, session.catalog.attacks[pending!.moveId]!);
   const to = other.root.position.clone().sub(actor.root.position).setY(0);
   const committed = now >= strikeCommitTick();
@@ -1146,6 +1155,23 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
   if (deg > exec.tracking.maxDegrees + 1e-6) sweepStats.overAllowance++;
   const dist = Math.max(1, to.length());
   actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(r.yaw) * dist, 0, Math.cos(r.yaw) * dist)));
+}
+/** C6.6 height fit (owner, 12 Dec: blows between a short and a tall
+ * fighter missed): a strike tilts toward the target's torso by the height
+ * between the two torsos over the distance; under minGapMeters, none. */
+const STRIKE_HEIGHT_CONFIG = {minGapMeters: .12, maxDeg: 18};
+function torsoHeight(volumes: CombatHitVolumes): number | null {
+  let sum = 0, n = 0;
+  for (const v of volumes.describe()) if (v.regionId === "torso") { sum += v.center[1]; n++; }
+  return n ? sum / n : null;
+}
+function strikeHeightPitch(attacker: AnimatedWarrior, target: AnimatedWarrior): number {
+  const own = torsoHeight(attacker === hero ? heroHitVolumes : enemyHitVolumes);
+  const aim = torsoHeight(target === hero ? heroHitVolumes : enemyHitVolumes);
+  if (own === null || aim === null || Math.abs(aim - own) < STRIKE_HEIGHT_CONFIG.minGapMeters) return 0;
+  const along = Math.max(.6, movement.separation(attacker.root, target.root));
+  const max = THREE.MathUtils.degToRad(STRIKE_HEIGHT_CONFIG.maxDeg);
+  return THREE.MathUtils.clamp(Math.atan2(aim - own, along), -max, max);
 }
 /** Longest a stagger may hold the opponent's turn (ms): past the heaviest
  * hit's reaction, a stuck state is reported and the turn goes on. */
@@ -1676,7 +1702,13 @@ function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:Atta
   if(r.status!=="execute"){intentStats.rejected[r.status==="rejected"?r.reason:"queued"]=(intentStats.rejected[r.status==="rejected"?r.reason:"queued"]??0)+1;
     // A kick never plays another intent's clip: its own kick runs in (the
     // geometry then decides whether the foot lands).
-    if(intent.kind==="kick")return body3.intentCandidates(motion,body,"kick")[0]?.id;
+    // It runs in aimed like any execution (a kick without its aim landed
+    // its foot 0.44 m beside the body), the farthest-reaching kick first.
+    if(intent.kind==="kick"){
+      const kick=body3.intentCandidates(motion,body,"kick").sort((a,b)=>(b.reachMeters??-1)-(a.reachMeters??-1))[0];
+      if(kick&&(kick.aimDegrees??0)!==0){intentStats.aimed++;strikeAim={attacker:who,rad:THREE.MathUtils.degToRad(kick.aimDegrees??0)};}
+      return kick?.id;
+    }
     return undefined;}
   intentStats.resolved++;
   if(r.lineFits)intentStats.lineFits++;
@@ -1712,6 +1744,9 @@ function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
   combatLog.add(now,"attack",attacker===hero?"hero":"enemy",warp?`close-in: stop ${warp.stopMeters.toFixed(2)} m `+
     `(weapon reach ${warp.measuredReach?.toFixed(2)??"est."}), run ${warp.approachMeters.toFixed(2)} m in ${Math.round(warp.approachMs)} ms, `+
     `lunge ${warp.strikeTravelMeters.toFixed(2)} m`:"close-in: timed approach");
+  const tilt=strikeHeightPitch(attacker,target);
+  if(tilt!==0)combatLog.add(now,"attack",attacker===hero?"hero":"enemy",
+    `height fit: tilts ${THREE.MathUtils.radToDeg(tilt).toFixed(0)} deg ${tilt>0?"up":"down"} toward the target's torso`);
   // Phase 4: a run that just ended at speed is carried into this attack.
   const runUp=runUps.get(attacker);runUps.delete(attacker);
   const carried=runUp&&Math.abs(now-runUp.at)<=200?runUp.speed:0;
@@ -2500,7 +2535,10 @@ function playOutcome(result: ReactionResolution, now: number): void {
     // A melee strike that landed: its weapon must have been at the body.
     const contact = feelContacts[feelContacts.length - 1];
     if (contact && contact.attacker === out.attackerId && now - contact.atMs < 600) {
-      invariants.strikeLanded(out.attackerId, contact.gapMeters, out.damage);
+      // Where the blade touched (the sweep's verdict), not where it was at
+      // the impact cue (it touches up to the contact window after it).
+      const gap = sweepContactGap && now - sweepContactGap.at < 100 ? sweepContactGap.gap : contact.gapMeters;
+      invariants.strikeLanded(out.attackerId, gap, out.damage);
       contact.outcome = {result: out.result, technique: out.technique ?? null,
         grade: out.grade ?? null, damage: out.damage, sepNow: Math.round(movement.separation(hero.root, enemy.root)*100)/100};
     }
@@ -3110,8 +3148,8 @@ function frame(now: number): void {
     else if (!movement.activity(actor.root)) {
       const {meters, speed, grazed} = afterDodgeSpacing;
       afterDodgeSpacing = null;
-      // Cornered, it may get clear out in the outskirts (and drift back).
-      const plan = escapePlan(actor.root.position, threat.root.position, meters, OUTSKIRTS);
+      // Where it lands leaves room for the next dodge (escapePlan).
+      const plan = escapePlan(actor.root.position, threat.root.position, meters);
       const ms = Math.max(250, plan.to.distanceTo(actor.root.position) / speed * 1000);
       // The gait shows the move (not the dodge clip skated across).
       actor.play("idle");

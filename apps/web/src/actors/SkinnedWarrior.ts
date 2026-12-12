@@ -303,6 +303,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** The motion and clip shown now, and the weapon family and ground speed
    * (cheap, per frame; `presentation` is the full review report). */
   readonly shownNow:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;speed:number};
+  /** C6.6 height fit: tilt strikes toward the target's torso (rad, + up;
+   * 0: none). Applies while a melee strike plays. */
+  aimStrikeHeight(rad:number):void;
   /** The last defence's response times (page clock, ms); `feel` adds the
    * foot slide report. */
   readonly defenceTiming:SkinnedWarrior["feel"]["defence"];
@@ -713,6 +716,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   };
   // Phase 2 probe: the tracked points of the pose last shown.
   let shownPoints:THREE.Vector3[]|null=null;
+  /** C6.6 height fit: the strike's tilt toward the target's torso (rad). */
+  let strikePitch=0;
   const VISIBLE_ROLES=["pelvis","head","palm_left","palm_right"],VISIBLE_METERS=.02;
   const disposeProps=():void=>{
     kit.labBow?.dispose();kit.bow?.dispose();kit.melee?.dispose();kit.shield?.dispose();
@@ -1449,6 +1454,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       }
     }
     const out=procedural.update({dt,forward:ahead,right,velocity,look,allow:LAB_PROCEDURAL_ALLOW[motion]??1,
+      // Height fit: only while a strike plays.
+      strikePitch:labActionState(motion)==="attack"&&domainWeapon==="melee"?strikePitch:0,
       // A strike's chest carries the blade: no lean or look on the torso.
       torso:labActionState(motion)==="attack"&&domainWeapon==="melee"?0:1,
       brace:braceWeight>0&&part("guard")?{weight:smoothstep(braceWeight),
@@ -1555,6 +1562,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         visibleAt:defence.visibleAt,visibleFrames:defence.visibleFrames}:null;
     },
     get feel(){return {slide:footProbe.report(),defence:this.defenceTiming};},
+    aimStrikeHeight(rad){strikePitch=Number.isFinite(rad)?rad:0;},
     brace(on,from){
       braceOn=on;
       if(from)braceFrom.copy(from);

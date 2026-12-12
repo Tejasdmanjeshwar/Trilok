@@ -38,7 +38,11 @@ export interface LabMotionTiming {
 
 /** Clip lengths and marker times (s), from the baked clips and manifests
  * (checked by tests/lab-skinned-warrior.test.ts against the files). Combo
- * clips carry the swing peaks measured in the animation audit, one per hit. */
+ * clips carry the swing peaks measured in the animation audit, one per hit.
+ * C6.6 Phase 4: a few strikes are where the posed blade is out in front
+ * (measured on the body), where the marker had the blade still raised:
+ * ual2-sword-regular-c, sword-shield-attack-1 (one chop; the marker's first
+ * "swing" was its windup peak) and sword-shield-slash-4. */
 export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly durationSeconds:number;
   readonly strikes:readonly number[];
   /** A left/right mirror of this clip, made on the body (C6.6 dodges). */
@@ -47,9 +51,9 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "sword-shield-slash-1":{file:"mixamo-packs/sword-shield/sword-shield-slash-1",durationSeconds:1.5,strikes:[0.6]},
   "sword-shield-slash-2":{file:"mixamo-packs/sword-shield/sword-shield-slash-2",durationSeconds:3.5333,strikes:[0.7,1.23]},
   "sword-shield-slash-3":{file:"mixamo-packs/sword-shield/sword-shield-slash-3",durationSeconds:1.5667,strikes:[0.8163]},
-  "sword-shield-slash-4":{file:"mixamo-packs/sword-shield/sword-shield-slash-4",durationSeconds:2.3,strikes:[0.57,1.35]},
+  "sword-shield-slash-4":{file:"mixamo-packs/sword-shield/sword-shield-slash-4",durationSeconds:2.3,strikes:[0.5,1.38]},
   "sword-shield-slash-5":{file:"mixamo-packs/sword-shield/sword-shield-slash-5",durationSeconds:1.3667,strikes:[0.5836]},
-  "sword-shield-attack-1":{file:"mixamo-packs/sword-shield/sword-shield-attack-1",durationSeconds:2.3333,strikes:[0.43,1.13]},
+  "sword-shield-attack-1":{file:"mixamo-packs/sword-shield/sword-shield-attack-1",durationSeconds:2.3333,strikes:[1.17]},
   "sword-shield-attack-2":{file:"mixamo-packs/sword-shield/sword-shield-attack-2",durationSeconds:1.3,strikes:[0.6162]},
   "sword-shield-attack-3":{file:"mixamo-packs/sword-shield/sword-shield-attack-3",durationSeconds:1.7333,strikes:[0.7505]},
   "sword-shield-block-1":{file:"mixamo-packs/sword-shield/sword-shield-block-1",durationSeconds:0.5667,strikes:[]},
@@ -138,7 +142,7 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "axe-idle-looking-2":{file:"mixamo-packs/axe/axe-idle-looking-2",durationSeconds:7.6667,strikes:[]},
   "ual2-sword-regular-a":{file:"actions/ual2-sword-regular-a",durationSeconds:0.4333,strikes:[0.25]},
   "ual2-sword-regular-b":{file:"actions/ual2-sword-regular-b",durationSeconds:0.5333,strikes:[0.2501]},
-  "ual2-sword-regular-c":{file:"actions/ual2-sword-regular-c",durationSeconds:2,strikes:[0.65]},
+  "ual2-sword-regular-c":{file:"actions/ual2-sword-regular-c",durationSeconds:2,strikes:[0.67]},
   "ual2-sword-regular-combo":{file:"actions/ual2-sword-regular-combo",durationSeconds:3,strikes:[0.249,0.717,1.551]},
   "ual2-sword-block":{file:"actions/ual2-sword-block",durationSeconds:1.2333,strikes:[]},
   "ual1-roll":{file:"locomotion/traversal/ual1-roll",durationSeconds:1.4667,strikes:[]},
@@ -217,7 +221,7 @@ const ONE_HAND:Pools={
     "sword-shield-slash-1"),
   heavy_melee:one("axe-downward","axe-360-high","sword-shield-slash-3"),
   windup:one("axe-downward","ual2-sword-regular-c"),
-  flurry_melee:one("sword-shield-attack-1","sword-shield-slash-2","sword-shield-slash-4","ual2-sword-regular-combo"),
+  flurry_melee:one("sword-shield-slash-2","sword-shield-slash-4","ual2-sword-regular-combo"),
   feint_melee:one("sword-shield-slash-3","axe-horizontal"),
   delayed_melee:one("sword-shield-attack-3","axe-downward"),
   riposte:one("ual2-sword-regular-c","sword-shield-slash-5","ual2-sword-regular-b"),
@@ -242,7 +246,7 @@ const SHIELD:Pools={
   melee:one("sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5","sword-shield-attack-3",
     "axe-horizontal"),
   rapid_melee:one("sword-shield-slash-4","sword-shield-slash-5","sword-shield-slash-1","ual2-sword-regular-a"),
-  flurry_melee:one("sword-shield-attack-1","sword-shield-slash-2","sword-shield-slash-4"),
+  flurry_melee:one("sword-shield-slash-2","sword-shield-slash-4"),
   parry:natural("sword-shield-block-1","sword-shield-block-2"),
   intercept:natural("sword-shield-block-1","sword-shield-block-2"),
   hit:natural("sword-shield-impact-1","sword-shield-impact-2","ual1-hit-chest"),

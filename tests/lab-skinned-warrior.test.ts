@@ -31,7 +31,10 @@ const MOTIONS=Object.keys(LAB_DEFAULT_TIMING) as Motion[];
 /** Combo clips: one reviewed strike per swing, from the audit's measured
  * swing peaks (the manifests mark one). */
 const COMBOS=new Set(["axe-combo-attack-2","axe-combo-attack-3","greatsword-slash-2","sword-shield-slash-2",
-  "sword-shield-slash-4","sword-shield-attack-1"]);
+  "sword-shield-slash-4"]);
+/** Strikes moved to where the posed blade is out in front (C6.6 Phase 4,
+ * measured on the body); the manifest marker had it still raised. */
+const MEASURED:Record<string,number>={"ual2-sword-regular-c":.67,"sword-shield-attack-1":1.17};
 
 describe("C6.6 Lab: clip table",()=>{
   it.each(Object.entries(LAB_CLIPS))("%s: length and strike match the baked clip and its markers",(id,entry)=>{
@@ -49,6 +52,11 @@ describe("C6.6 Lab: clip table",()=>{
       return;
     }
     expect(e.strikes.length).toBe(marked.length);
+    if(id in MEASURED){
+      expect(e.strikes[0]).toBe(MEASURED[id]);
+      expect(Math.abs(e.strikes[0]!-marked[0]!)).toBeLessThan(.1);
+      return;
+    }
     e.strikes.forEach((s,i)=>expect(Math.abs(s-marked[i]!)).toBeLessThan(.002));
   });
   it("gives every motion of every weapon family a pool of known clips",()=>{

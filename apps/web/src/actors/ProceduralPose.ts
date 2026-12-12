@@ -49,6 +49,9 @@ export const PROCEDURAL_POSE_CONFIG={
   activeDeg:2,
   /** The torso allowance's smoothing (s). */
   torsoSettle:.08,
+  /** C6.6 height fit: a strike tilts the spine and chest up or down toward
+   * the target's torso (+ up), at most maxDeg; smoothing (s); shares. */
+  strike:{maxDeg:18,settle:.12,split:{spine:.5,chest:.5}},
 };
 
 export interface ProceduralInput {
@@ -61,6 +64,10 @@ export interface ProceduralInput {
   /** How far the head must turn to face the opponent, yaw (+ to the body's
    * left) and pitch (+ up), rad; null when there is nothing to look at. */
   readonly look:{yaw:number;pitch:number}|null;
+  /** C6.6 height fit: the strike's tilt toward the target's torso (rad,
+   * + up); 0 or omitted: none. Applies during a strike (not the torso
+   * allowance's). */
+  readonly strikePitch?:number;
   /** 0..1: how much look-at and lean the motion playing allows (a roll or a
    * defeat keeps its own head). */
   readonly allow:number;
@@ -93,7 +100,7 @@ export class ProceduralPose {
   private velocity=new THREE.Vector3();
   private accel=new THREE.Vector3();
   private lean=new THREE.Vector3(); // tilt toward a horizontal direction (rad per unit)
-  private yaw=0;private pitch=0;
+  private yaw=0;private pitch=0;private strikePitch=0;
   private kickAngle=0;private kickSpeed=0;
   private readonly kickDir=new THREE.Vector3(0,0,-1);
   private exertion=0;private breathPhase=0;
@@ -112,7 +119,7 @@ export class ProceduralPose {
   }
   /** Exertion (0..1) raised by an action: breathing quickens, then fades. */
   exert(amount:number):void{this.exertion=Math.min(1,this.exertion+amount);}
-  reset():void{this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.lean.set(0,0,0);this.yaw=0;this.pitch=0;}
+  reset():void{this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.lean.set(0,0,0);this.yaw=0;this.pitch=0;this.strikePitch=0;}
   update(input:ProceduralInput):ProceduralOutput{
     const c=this.config,dt=Math.max(0,input.dt);
     // Lean into acceleration.
@@ -134,6 +141,8 @@ export class ProceduralPose {
     const tp=input.look?THREE.MathUtils.clamp(input.look.pitch,-c.look.maxPitchDeg*deg,c.look.maxPitchDeg*deg)*input.allow:0;
     this.yaw=settle(this.yaw,ty,dt,c.look.settle);
     this.pitch=settle(this.pitch,tp,dt,c.look.settle);
+    const ts=THREE.MathUtils.clamp(input.strikePitch??0,-c.strike.maxDeg*deg,c.strike.maxDeg*deg);
+    this.strikePitch=settle(this.strikePitch,ts,dt,c.strike.settle);
     // Recoil kick: a damped spring.
     const w=2*Math.PI*c.kick.hz;
     const steps=Math.max(1,Math.ceil(dt/.004));
@@ -164,8 +173,11 @@ export class ProceduralPose {
     // Look: yaw about up (+ left), pitch about the body's right (+ looks up).
     const lookQ=(share:number)=>new THREE.Quaternion().setFromAxisAngle(UP,this.yaw*share)
       .multiply(new THREE.Quaternion().setFromAxisAngle(input.right,this.pitch*share));
-    const spine=leanQ(c.lean.split.spine).multiply(kickQ(c.kick.split.spine));
-    const chest=leanQ(c.lean.split.chest).multiply(kickQ(c.kick.split.chest)).multiply(lookQ(c.look.split.chest*T)).multiply(breathQ);
+    // Height fit: about the body's right, + tilts the top up and back.
+    const strikeQ=(share:number)=>new THREE.Quaternion().setFromAxisAngle(input.right,this.strikePitch*share);
+    const spine=leanQ(c.lean.split.spine).multiply(kickQ(c.kick.split.spine)).multiply(strikeQ(c.strike.split.spine));
+    const chest=leanQ(c.lean.split.chest).multiply(kickQ(c.kick.split.chest)).multiply(lookQ(c.look.split.chest*T)).multiply(breathQ)
+      .multiply(strikeQ(c.strike.split.chest));
     const neck=lookQ(c.look.split.neck);
     const head=lookQ(c.look.split.head);
     const lookDeg=Math.hypot(this.yaw,this.pitch)/deg;

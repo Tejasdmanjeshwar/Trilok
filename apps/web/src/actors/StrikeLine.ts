@@ -70,7 +70,11 @@ export interface DodgePlan {
  */
 export function planDodge(kind: StrikeLineKind | "ranged" | null, toward: THREE.Vector3,
   bladeSide: number | null, room: (away: THREE.Vector3) => boolean,
-  config = DODGE_DIRECTION_CONFIG): DodgePlan {
+  config = DODGE_DIRECTION_CONFIG,
+  /** Escape room (m) a dodge that way leaves for the next one; with it, an
+   * arrow is dodged to the roomier side and a sweep, when straight back
+   * would corner it, back on a diagonal toward open ground. */
+  space?: (away: THREE.Vector3) => number, needMeters = 4): DodgePlan {
   const back = toward.clone().setY(0).normalize().negate();
   const left = new THREE.Vector3(-back.z, 0, back.x); // the defender's left (facing the attacker)
   const pick = (preferLeft: boolean, ways: [DodgeWay, DodgeWay], dir: (sign: number) => THREE.Vector3, scale: number): DodgePlan => {
@@ -84,7 +88,8 @@ export function planDodge(kind: StrikeLineKind | "ranged" | null, toward: THREE.
   const side = bladeSide === null || Math.abs(bladeSide) < config.centreMeters ? null : bladeSide;
   if (kind === "ranged") {
     // Stepping back keeps you on an arrow's line: sideways.
-    return pick(side === null ? Math.random() < .5 : side < 0, ["left", "right"],
+    const roomier = space ? space(left) >= space(left.clone().negate()) : Math.random() < .5;
+    return pick(side === null ? roomier : side < 0, ["left", "right"],
       sign => left.clone().multiplyScalar(sign), 1);
   }
   if (kind === "overhead" || kind === "thrust") {
@@ -94,6 +99,14 @@ export function planDodge(kind: StrikeLineKind | "ranged" | null, toward: THREE.
     return pick(preferLeft, ["back-left", "back-right"],
       sign => back.clone().addScaledVector(left, sign * w).normalize(), Math.hypot(1, w));
   }
-  // A sweep covers the side: straight back, out of its reach.
+  // A sweep covers the side: straight back, out of its reach; cornered,
+  // back on a diagonal toward the open side (the same back share).
+  if (space && space(back) < needMeters) {
+    const w = Math.max(0, config.sideWeight);
+    const diag = (sign: number) => back.clone().addScaledVector(left, sign * w).normalize();
+    const better = space(diag(1)) >= space(diag(-1)) ? 1 : -1;
+    if (space(diag(better)) > space(back) && room(diag(better)))
+      return {way: better > 0 ? "back-left" : "back-right", away: diag(better), distanceScale: Math.hypot(1, w)};
+  }
   return {way: "back", away: back, distanceScale: 1};
 }

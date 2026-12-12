@@ -214,6 +214,24 @@ export interface EscapePlan {
 }
 const ESCAPE_HEADINGS=[0,35,-35,70,-70,105,-105];
 const WALL_MARGIN=1;
+/**
+ * Owner (12 Dec): a ranged fighter must not get cornered. Where it lands
+ * after a dodge or a step back is scored by the escape room it leaves:
+ * open ground behind it, away from the threat, for the next dodge (up to
+ * needMeters counts, weighted by weight per metre).
+ */
+export const ESCAPE_ROOM_CONFIG={needMeters:4,weight:1.2};
+/** Open ground (m) from `from` to the arena's edge, straight away from the
+ * threat: the room its next back-step or dodge would have. */
+export function escapeRoom(from:THREE.Vector3,threat:THREE.Vector3,arena:ArenaBounds=LAB_ARENA):number{
+  const dir=from.clone().sub(threat);dir.y=0;
+  if(dir.lengthSq()<1e-8)return 0;
+  dir.normalize();
+  const ox=from.x-arena.center.x,oz=from.z-arena.center.z;
+  const b=ox*dir.x+oz*dir.z,c=ox*ox+oz*oz-arena.radius*arena.radius;
+  const disc=b*b-c;
+  return disc<0?0:Math.max(0,-b+Math.sqrt(disc));
+}
 export function escapePlan(actor:THREE.Vector3,threat:THREE.Vector3,distance:number,
   arena:ArenaBounds=LAB_ARENA):EscapePlan{
   const away=actor.clone().sub(threat);away.y=0;
@@ -226,9 +244,11 @@ export function escapePlan(actor:THREE.Vector3,threat:THREE.Vector3,distance:num
     const inside=arena.radius-Math.hypot(to.x-arena.center.x,to.z-arena.center.z);
     if(inside<WALL_MARGIN)continue;
     const gap=Math.hypot(to.x-threat.x,to.z-threat.z);
-    // Room behind it after landing (up to 3 m counts), and a slight
-    // preference for the straighter heading (less turning).
-    const score=gap+.6*Math.min(3,inside)-.004*Math.abs(deg);
+    // The escape room it leaves for the next dodge (away from the threat
+    // from where it lands), and a slight preference for the straighter
+    // heading (less turning).
+    const room=Math.min(ESCAPE_ROOM_CONFIG.needMeters,escapeRoom(to,threat,arena));
+    const score=gap+ESCAPE_ROOM_CONFIG.weight*room-.004*Math.abs(deg);
     if(!best||score>best.score)best={score,plan:{way:deg===0?"back":"step",to,headingDegrees:deg}};
   }
   if(best)return best.plan;
