@@ -2867,7 +2867,7 @@ function perceiveFeint(pending:PendingAttack,key:string,tick:number,now:number):
     if(plan&&plan.atTick<enemyDefenceLockUntil)plan=null;
     plannedEnemyDefense=plan;
     combatLog.add(now,"perceive","enemy",`${pending.moveId}: the real strike seen +${Math.round(tick-breakTick)} ms after the break-off; `+
-      (plan?`answers ${plan.technique} at ${Math.round(plan.atTick-pending.impactTick)} ms from impact`:"no answer"));
+      (plan?`answers ${plan.technique} at ${Math.round(plan.atTick-pending.impactTick)} ms from impact`:`no answer (${enemyBrain.lastRefusal??"its whiff recovery"})`));
     if(plan){enemyIntent="DEFENSE READY";updateHud();}
     return true;
   }

@@ -422,6 +422,8 @@ export class EnemyCombatBrain {
   }
   /** Forget the reaction planned for the pending hit (after a feint, the
    * real strike is planned afresh from when it shows). */
+  /** Why the last planReaction gave no answer (for the log), if it did not. */
+  lastRefusal: string | null = null;
   forgetReaction(): void { this.reactionToken = null; this.plannedReaction = null; }
 
   /**
@@ -455,7 +457,8 @@ export class EnemyCombatBrain {
       state.actors[defenderId]?.regionExposure?.[aimed!]!=="protected";
     const intelligence=this.profile.intelligence??this.profile.awareness;
     const awareness=clamp(threatRecognition(this.profile,repeated,weakThreat)+this.awarenessBonus);
-    if (!available.length || this.random.next() >= awareness) return null;
+    if (!available.length) { this.lastRefusal = "no legal reaction"; return null; }
+    if (this.random.next() >= awareness) { this.lastRefusal = `missed it (awareness ${awareness.toFixed(2)})`; return null; }
     const actor = state.actors[defenderId]!;
     const weighted = available.map(option => {
       const outcome = catalog.outcomes[option.outcomeProfileId]!;
@@ -477,7 +480,11 @@ export class EnemyCombatBrain {
     const perceivedAt = sight ? nowTick : Math.max(nowTick, pending.startedTick + this.profile.perceptionDelayTicks);
     if (targetTick < perceivedAt || targetTick > choice.targetTick + choice.timing.lateTicks ||
         targetTick < choice.targetTick - choice.timing.earlyTicks ||
-        targetTick > choice.clashTick) return null;
+        targetTick > choice.clashTick) {
+      this.lastRefusal = `${choice.technique} timing ${targetTick - choice.targetTick} ms off, outside its window`;
+      return null;
+    }
+    this.lastRefusal = null;
     this.plannedReaction = { moveId: choice.moveId, technique: choice.technique, atTick: targetTick };
     return this.plannedReaction;
   }
