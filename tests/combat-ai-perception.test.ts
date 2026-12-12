@@ -60,10 +60,12 @@ describe("Phase 5 perception", () => {
 import * as THREE from "three";
 import { readVisibleStrike } from "../apps/web/src/actors/StrikeLine";
 describe("Phase 5: reading a strike from the visible weapon", () => {
-  it("a side draw is a sweep, a raised one an overhead, else straight on", () => {
+  it("a side draw is a sweep, one raised well ahead an overhead, else straight on", () => {
     expect(readVisibleStrike(new THREE.Vector3(.7, 1.2, .2), 1.8)).toBe("sweep");
     expect(readVisibleStrike(new THREE.Vector3(-.6, 1.9, 0), 1.8)).toBe("sweep");
-    expect(readVisibleStrike(new THREE.Vector3(.1, 1.9, -.3), 1.8)).toBe("overhead");
+    expect(readVisibleStrike(new THREE.Vector3(.1, 1.9, .6), 1.8)).toBe("overhead");
+    // Cocked over or behind the head, it swings round (measured 12 Dec).
+    expect(readVisibleStrike(new THREE.Vector3(.1, 1.9, -.3), 1.8)).toBe("sweep");
     expect(readVisibleStrike(new THREE.Vector3(.1, 1.1, .4), 1.8)).toBe("thrust");
   });
 });

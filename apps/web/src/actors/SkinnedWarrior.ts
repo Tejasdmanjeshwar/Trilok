@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import {classifyStrikeLine,readVisibleStrike,STRIKE_LINE_LEAD_SECONDS,type StrikeLine,type StrikeLineKind} from "./StrikeLine";
+import {classifyStrikePath,STRIKE_LINE_FOLLOW_SECONDS,readVisibleStrike,VISIBLE_READ_CONFIG,STRIKE_LINE_LEAD_SECONDS,type StrikeLine,type StrikeLineKind} from "./StrikeLine";
 import type {
   CanonicalLocomotionMixer,AnimationClipV1,LocomotionIntent,SampledJointV1,
 } from "@trilok/character-core";
@@ -277,9 +277,14 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * posed on this body) and where its tip will be, in world space from
    * where the fighter stands and faces now. Null when no strike comes. */
   nextStrikeLine():(StrikeLine&{tipWorld:THREE.Vector3})|null;
+  /** Phase 5 (review): each strike's line in a clip, posed on this body. */
+  strikeLinesOf(clipId:string):readonly StrikeLine[]|null;
+  /** Phase 5 (review): the blade tip around each strike of a clip. */
+  strikeTipsOf(clipId:string,offsets:readonly number[]):number[][][]|null;
   /** Phase 5: the strike as a defender reads it now, from the weapon's
    * visible pose (readVisibleStrike); null when no weapon shows. */
-  visibleStrike():{kind:StrikeLineKind;tipWorld:THREE.Vector3}|null;
+  visibleStrike():{kind:StrikeLineKind;tipWorld:THREE.Vector3;tip:THREE.Vector3;
+    motion:THREE.Vector3|null;heightMeters:number}|null;
   /** Phase 2: a blow is coming from `from` (on) or the threat is over
    * (off): the weight shifts back off it and the guard lifts (LAB_GUARD),
    * eased in and out (BRACE_CONFIG). */
@@ -295,7 +300,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * at its own speed (ms from the attack's start: the run still needed to
    * its stop, then the clip's strikes), and which clip; null without one. */
   strikeSchedule(name:Motion,separationMeters:number,reachMeters:number,
-    body?:readonly StrikeBodySphere[],clipId?:string,swing?:readonly [number,number]):{clipId:string;hitsMs:number[];runMs:number}|null;
+    body?:readonly StrikeBodySphere[],clipId?:string,swing?:readonly [number,number,number?]):{clipId:string;hitsMs:number[];runMs:number}|null;
   planStrike(name:Motion,timing:LabMotionTiming,separationMeters:number,reachMeters:number,
     fallbackApproachMs:number,body?:readonly StrikeBodySphere[],clipId?:string):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null;clipStartMs:number})|null;
   /** Phase 4 run-up: the next attack starts on the move; for its first
@@ -586,6 +591,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     return best;
   };
   const candidateSources=new Map<string,LabMotionSource>();
+  /** Phase 5: the weapon tip's recent places (fighter frame) while attacking. */
+  const tipTrail:{t:number;p:THREE.Vector3}[]=[];
   /** Phase 4: one source per kick clip (the reach caches key on it). */
   const kickSources=new Map<string,LabMotionSource>();
   /**
@@ -599,7 +606,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const LAB_ATTACK_MOTIONS:readonly Motion[]=["attack","melee","rapid_melee","heavy_melee","windup","delayed_melee","feint_melee"];
   /** R3: the clip that performs a strike, its lunge, and where it stops. */
   const chooseStrike=(self:{meleeStopMeters(r:number):number},name:Motion,separationMeters:number,reachMeters:number,
-    body?:readonly StrikeBodySphere[],clipId?:string,swing?:readonly [number,number])=>{
+    body?:readonly StrikeBodySphere[],clipId?:string,swing?:readonly [number,number,number?])=>{
       if(!ready||options.legacyMotion||!LAB_ROOT_MOTIONS.has(name)||family()==="bow")return null;
       let gapMeters=separationMeters-self.meleeStopMeters(reachMeters);
       // Travel of a candidate to its first strike (body meters), if loaded.
@@ -617,7 +624,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // first swing may land, ms): a quick move by a quick swing, a heavy one
       // by a long wind-up; from the whole family when its own pool has none.
       const firstMs=(x:LabMotionSource)=>(x.clips[0]?.strikes?.[0]??0)*1000/(x.rate??1);
-      const fits=(x:LabMotionSource)=>!!swing&&firstMs(x)>=swing[0]&&firstMs(x)<=swing[1]&&travelOf(x)!==null;
+      // No more swings than the move has hits (swing[2]): the move's end
+      // would cut the clip off mid-swing.
+      const fits=(x:LabMotionSource)=>!!swing&&firstMs(x)>=swing[0]&&firstMs(x)<=swing[1]&&travelOf(x)!==null&&
+        x.clips.reduce((n,c)=>n+(c.strikes?.length??0),0)<=(swing[2]??Infinity);
       if(!chosen&&swing&&!fits(source)){
         const own=labMotionPool(family(),name).filter(fits);
         const any=own.length?own:LAB_ATTACK_MOTIONS.flatMap(m=>labMotionPool(family(),m)).filter(fits);
@@ -661,14 +671,17 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const strikeLines=(s:LabMotionSource):StrikeLine[]|null=>{
     if(lineCache.has(s))return lineCache.get(s)!;
     const lead=STRIKE_LINE_LEAD_SECONDS;
-    const blades=bladeAt(s,ref=>(ref.strikes??[]).flatMap(t=>[t-lead,t]));
+    // Through the contact: from the lead before the marker to the follow
+    // after it (a marker can sit at the top of a chop, still overhead).
+    const follow=STRIKE_LINE_FOLLOW_SECONDS;
+    const blades=bladeAt(s,ref=>(ref.strikes??[]).flatMap(t=>[t-lead,t,t+follow]));
     let value:StrikeLine[]|null=null;
-    if(blades&&blades.length>=2){
+    if(blades&&blades.length>=3){
       let offset=0;const starts=s.clips.map(c=>{const o=offset;offset+=LAB_CLIPS[c.id]?.durationSeconds??0;return o;});
       value=[];
-      for(let i=0;i+1<blades.length;i+=2){
-        const from=blades[i]!.tip,to=blades[i+1]!;
-        value.push(classifyStrikeLine(to.tip.clone().sub(from),to.tip,starts[to.clip]!+to.t));
+      for(let i=0;i+2<blades.length;i+=3){
+        const at=blades[i+1]!;
+        value.push(classifyStrikePath([blades[i]!.tip,at.tip,blades[i+2]!.tip],at.tip,starts[at.clip]!+at.t));
       }
     }
     lineCache.set(s,value);
@@ -1637,6 +1650,17 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       braceOn=on;
       if(from)braceFrom.copy(from);
     },
+    strikeTipsOf(clipId,offsets){
+      const strikes=LAB_CLIPS[clipId]?.strikes;
+      const b=strikes?.length?bladeAt({clips:[{id:clipId,strikes}]},ref=>(ref.strikes??[]).flatMap(t=>offsets.map(o=>t+o))):null;
+      if(!b)return null;
+      const r=(v:number)=>Math.round(v*1000)/1000;
+      return strikes!.map((_,i)=>b.slice(i*offsets.length,(i+1)*offsets.length).map(x=>x.tip.toArray().map(r)));
+    },
+    strikeLinesOf(clipId){
+      const strikes=LAB_CLIPS[clipId]?.strikes;
+      return strikes?.length?strikeLines({clips:[{id:clipId,strikes}]}):null;
+    },
     nextStrikeLine(){
       if(!ready||motion==="idle"||!source.clips.length)return null;
       const lines=strikeLines(source);
@@ -1653,7 +1677,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(!seg)return null;
       root.updateWorldMatrix(true,false);
       const local=root.worldToLocal(seg.tip.clone());
-      return {kind:readVisibleStrike(local,heightMeters),tipWorld:seg.tip};
+      // Its motion over the last VISIBLE_READ_CONFIG.motionMs (seen, so fair).
+      const now=labNow(),then=tipTrail.find(x=>now-x.t<=VISIBLE_READ_CONFIG.motionMs);
+      const moved=then?local.clone().sub(then.p):null;
+      const seen=tipTrail.filter(x=>now-x.t<=VISIBLE_READ_CONFIG.motionMs).map(x=>x.p);
+      return {kind:readVisibleStrike(local,heightMeters,[...seen,local]),tipWorld:seg.tip,tip:local,motion:moved,heightMeters};
     },
     weaponSegment(){
       // Phase 4: a kick's contact is its foot.
@@ -1794,6 +1822,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         if(!presentationFault){presentationFault=String((error as Error)?.message??error);
           console.warn("Skinned Lab presentation frame failed",error);}
       }
+      // Phase 5: where the weapon has been lately, in the fighter's frame
+      // (what a defender saw of its motion).
+      if(labActionState(motion)==="attack"&&ready){
+        const seg=this.weaponSegment();
+        if(seg){root.updateWorldMatrix(true,false);
+          const now=labNow();tipTrail.push({t:now,p:root.worldToLocal(seg.tip.clone())});
+          while(tipTrail.length&&now-tipTrail[0]!.t>VISIBLE_READ_CONFIG.motionMs*2)tipTrail.shift();}
+      }else if(tipTrail.length)tipTrail.length=0;
     },
     dispose(){
       disposed=true;

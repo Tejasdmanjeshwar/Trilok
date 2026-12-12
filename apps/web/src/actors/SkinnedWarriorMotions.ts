@@ -217,7 +217,9 @@ const ONE_HAND:Pools={
   attack:one("sword-shield-slash-1","sword-shield-slash-5","axe-horizontal","ual2-sword-regular-c"),
   melee:one("sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5","sword-shield-attack-3",
     "axe-horizontal","ual2-sword-regular-c"),
-  rapid_melee:one("ual2-sword-regular-a","ual2-sword-regular-b","sword-shield-slash-4","sword-shield-slash-5",
+  // One swing per hit: sword-shield-slash-4 swings twice (a flurry's), and
+  // a rapid slash cut it off in its heavier second swing (owner, 12 Dec).
+  rapid_melee:one("ual2-sword-regular-a","ual2-sword-regular-b","sword-shield-slash-5",
     "sword-shield-slash-1"),
   heavy_melee:one("axe-downward","axe-360-high","sword-shield-slash-3"),
   windup:one("axe-downward","ual2-sword-regular-c"),
@@ -245,7 +247,7 @@ const SHIELD:Pools={
   attack:one("sword-shield-slash-1","sword-shield-slash-5","sword-shield-attack-3"),
   melee:one("sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5","sword-shield-attack-3",
     "axe-horizontal"),
-  rapid_melee:one("sword-shield-slash-4","sword-shield-slash-5","sword-shield-slash-1","ual2-sword-regular-a"),
+  rapid_melee:one("sword-shield-slash-5","sword-shield-slash-1","ual2-sword-regular-a"),
   flurry_melee:one("sword-shield-slash-2","sword-shield-slash-4"),
   parry:natural("sword-shield-block-1","sword-shield-block-2"),
   intercept:natural("sword-shield-block-1","sword-shield-block-2"),

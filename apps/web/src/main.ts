@@ -1630,6 +1630,11 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
   }
   if (!escaped) {
     const run = closingRun(hero, enemy, moveId, now);
+    if (run < 0) {
+      // Still busy (a dodge): the run, and the attack, wait for it.
+      scheduledAction = {at: now + 100, run: t => startPlayerAttack(t)};
+      return;
+    }
     if (run > 0) {
       scheduledAction = {at: now + run, run: t => startPlayerAttack(t, true)};
       lastMessage = "Closing in.";
@@ -1711,12 +1716,20 @@ const intentStats={resolved:0,lineFits:0,aimed:0,queued:0,rejected:{} as Record<
  * long wind-up (not a quick swing). Tunable.
  */
 const TIMELY_SWING={minShare:.45,maxShare:1.1};
-function swingRange(move:AttackSpec):[number,number]{
+function swingRange(move:AttackSpec):[number,number,number]{
   const first=move.hits?.[0]?.offsetTicks??move.impactOffsetTicks;
-  return [first*TIMELY_SWING.minShare,first*TIMELY_SWING.maxShare];
+  return [first*TIMELY_SWING.minShare,first*TIMELY_SWING.maxShare,moveHits(move)];
 }
-/** The candidates whose swing fits the move; none that fit, the closest. */
-function timelyCandidates<T extends {strikeMs?:number}>(candidates:readonly T[],move:AttackSpec):readonly T[]{
+/** The move's hit count: a clip with more swings than that is cut off
+ * mid-swing when the move ends (a rapid slash played a flurry's two-swing
+ * clip, 12 Dec). */
+const moveHits=(move:AttackSpec)=>move.hits?.length??1;
+const swingsOf=(clipId:string)=>LAB_CLIPS[clipId]?.strikes.length??1;
+/** The candidates whose swing fits the move (no more swings than its
+ * hits, the first landing in its time); none that fit, the closest. */
+function timelyCandidates<T extends {id:string;strikeMs?:number}>(all:readonly T[],move:AttackSpec):readonly T[]{
+  const whole=all.filter(c=>swingsOf(c.id)<=moveHits(move));
+  const candidates=whole.length?whole:all;
   if(!MELEE_TIMING_FROM_CLIP)return candidates;
   const [lo,hi]=swingRange(move);
   const off=(c:T)=>c.strikeMs===undefined?0:Math.max(0,lo-c.strikeMs,c.strikeMs-hi);
@@ -1876,7 +1889,10 @@ function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:strin
   const gap=movement.separation(attacker.root,target.root)-stop;
   const within=closableInWindup(impact);
   if(gap<=within+.3)return 0;
-  if(!fighterEvent(attacker,"move",now))return 0;
+  // Still busy (a dodge, a reaction): the run waits for it (-1), never an
+  // attack from out of range, its swing gliding the distance (owner's log,
+  // 12 Dec: a rapid slash from 5.75 m while its arrow dodge ended).
+  if(!fighterEvent(attacker,"move",now))return -1;
   // Running: the locomotion shows (out of whatever it was showing).
   attacker.play("idle");
   if(RUN_UP_CONFIG.enabled){
@@ -2063,7 +2079,18 @@ function beginEnemyDecision(now: number): void {
     enemyActsAfterMove(now);
     return;
   }
+  closeThenAttack(moveId, now);
+}
+/** Tunable: the longest an attack waits for its run to be allowed (ms). */
+const CLOSE_WAIT_MAX_MS = 3000;
+/** The opponent runs in when the attack needs it (waiting out a dodge or a
+ * reaction first), then attacks. */
+function closeThenAttack(moveId: string, now: number, until = now + CLOSE_WAIT_MAX_MS): void {
   const run = closingRun(enemy, hero, moveId, now);
+  if (run < 0 && now < until) {
+    scheduledAction = {at: now + 100, run: t => closeThenAttack(moveId, t, until)};
+    return;
+  }
   if (run > 0) {
     showEnemyIntent("CLOSING IN");
     scheduledAction = {at: now + run, run: t => beginEnemyAttack(moveId, t)};
@@ -2108,7 +2135,9 @@ function enterNextTurn(now: number): void {
     }
   } else {
     // (The hero's own attack has run its recovery by now: its turn goes on.)
-    hero.play("idle");
+    // Its swing plays out its follow-through, as the opponent's does, unless
+    // the next action cuts it (a rapid slash snapped to idle mid-swing, 12 Dec).
+    idleAfterFollowThrough(hero);
     idleAfterFollowThrough(enemy);
     lastMessage = announceOpponent && skinnedActors ? "Your opponent: " + opponent.label + ". Your turn." :
       "Your turn. Choose another move or end your turn.";
@@ -2736,6 +2765,33 @@ function perceiveEnemyDefense(now:number):void{
     `${Math.round(hit.impactTick-tick)} ms before impact; ${answer}`);
   if(plannedEnemyDefense){enemyIntent="DEFENSE READY";updateHud();}
 }
+/**
+ * C6.6 Phase 5 (review only): what a defender could read of each melee hit,
+ * at its defence window's opening, halfway through it and 60 ms before
+ * impact, beside the swing that is actually coming (the read's accuracy).
+ */
+const readSampled=new Set<string>();
+function sampleStrikeReads(now:number):void{
+  const pending=session.state.pending;
+  if(!pending||session.catalog.attacks[pending.moveId]?.delivery!=="melee_contact")return;
+  const hit=pending.hits[pending.hitIndex]!;
+  const options=session.legalReactions();
+  if(!options.length)return;
+  const opens=Math.min(...options.map(o=>defenseOpeningTick(pending,o)));
+  const attacker=pending.attackerId==="hero"?hero:enemy;
+  for(const [label,at] of [["opens",opens],["mid",(opens+hit.impactTick)/2],["late",hit.impactTick-60]] as const){
+    const key=pending.startedTick+":"+pending.hitIndex+":"+label;
+    if(now<at||readSampled.has(key))continue;
+    readSampled.add(key);
+    if(readSampled.size>400)readSampled.clear();
+    const read=skinned(attacker)?.visibleStrike()??null;
+    const coming=skinned(attacker)?.nextStrikeLine()?.kind??null;
+    if(!read)continue;
+    const f=(v:THREE.Vector3|null)=>v?v.toArray().map(x=>x.toFixed(2)).join(","):"-";
+    combatLog.add(now,"perceive",pending.defenderId,`read ${pending.moveId} hit ${pending.hitIndex+1} ${label} (${Math.round(hit.impactTick-now)} ms to impact): `+
+      `reads ${read.kind}, swing is ${coming??"unknown"}; tip ${f(read.tip)} motion ${f(read.motion)} height ${read.heightMeters.toFixed(2)} clip ${skinned(attacker)?.shownNow?.clip??"-"}`);
+  }
+}
 /** AI reactions are scheduled from the telegraph, not granted at impact. */
 function applyEnemyDefense(now: number): number | undefined {
   perceiveEnemyDefense(now);
@@ -3100,6 +3156,13 @@ function downloadCombatLog(): void {
 query<HTMLButtonElement>("#combat-log").addEventListener("click", downloadCombatLog);
 // The same text for automated reviews (e2e evidence).
 (globalThis as {trilokCombatLog?: () => string}).trilokCombatLog = () => combatLog.text();
+// C6.6 Phase 5 (review only): each clip's strike lines, posed on each body.
+if (labReview()) (globalThis as {trilokStrikeTips?: (o: number[]) => unknown}).trilokStrikeTips = (o: number[]) =>
+  Object.fromEntries(Object.keys(LAB_CLIPS).filter(id => LAB_CLIPS[id]!.strikes.length).map(id => [id,
+    [hero, enemy].map(a => skinned(a)?.strikeTipsOf(id, o) ?? null)]));
+if (labReview()) (globalThis as {trilokStrikeLines?: () => unknown}).trilokStrikeLines = () =>
+  Object.fromEntries(Object.keys(LAB_CLIPS).filter(id => LAB_CLIPS[id]!.strikes.length).map(id => [id,
+    [hero, enemy].map(a => skinned(a)?.strikeLinesOf(id)?.map(l => l.kind+"("+l.tip.join(",")+" m "+l.motion.join(",")+")").join(" ") ?? null)]));
 // Lab: why the next intent may or may not be chosen during recovery.
 audioButton.addEventListener("click", () => {
   const enabled = sound.toggle();
@@ -3225,6 +3288,7 @@ function frame(now: number): void {
       }
     }
   }
+  if (skinnedActors && labReview()) sampleStrikeReads(now);
   // R2: between actions the fighters keep their spacing and circle.
   // Settle each fighter back to ready once its own action is over.
   if (skinnedActors) { fighters.hero.tick(now); fighters.enemy.tick(now); }

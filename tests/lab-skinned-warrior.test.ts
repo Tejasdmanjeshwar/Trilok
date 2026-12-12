@@ -78,6 +78,12 @@ describe("C6.6 Lab: clip table",()=>{
         if(family!=="bow")for(const s of labMotionPool(family,motion))
           expect(s.clips.some(c=>(c.strikes?.length??0)>0),family+" "+motion+" "+s.clips[0]!.id).toBe(true);
     }
+    // One swing per hit: a single-hit move's clip swings once (a two-swing
+    // clip in the rapid pool was cut off in its second swing, 12 Dec).
+    for(const family of LAB_FAMILIES)if(family!=="bow")
+      for(const motion of ["attack","melee","rapid_melee","heavy_melee","windup","feint_melee","delayed_melee","riposte"] as Motion[])
+        for(const s of labMotionPool(family,motion))
+          expect(s.clips.reduce((n,c)=>n+(c.strikes?.length??0),0),family+" "+motion+" "+s.clips[0]!.id).toBeLessThanOrEqual(1);
     // Two-handed weapons swing two-handed clips (the greatsword pack) or the
     // axe swings the grip solver holds in both hands; shields guard.
     expect(labMotionPool("two-hand","melee").every(s=>/^(greatsword|axe)-/.test(s.clips[0]!.id))).toBe(true);
