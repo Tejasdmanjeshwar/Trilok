@@ -471,3 +471,10 @@
 .telegraph .timing{margin:10px 0 8px}
 #telegraph small{line-height:1.6;letter-spacing:.12em;word-spacing:.08em;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:760px){.telegraph{top:20%;width:84vw;padding:8px 10px}}
+
+/* C6.6: the page never grows past the screen. Damage numbers and other marks
+   are placed where the fighters project, so one can land off-screen (a hit on
+   the hero near the camera); unclipped, it widened the page and mobile Chrome
+   zoomed out to fit it, leaving an empty band right and below mid-battle. */
+html,body{overflow:hidden;overscroll-behavior:none}
+#app{position:relative;width:100%;overflow:hidden;overflow:clip}

@@ -366,5 +366,13 @@ test("C6.6: a boss opponent",async({page})=>{
   await expect(page.locator("#enemy-hp")).toContainText("170");
   expect(opened.enemy.heightMeters).toBeGreaterThan(1.6);
   await shot(page,"boss",[]);
+  // A mark placed off-screen (a damage number for a hit near the camera)
+  // never grows the page: unclipped, mobile Chrome zoomed out to fit it.
+  const page0=await page.evaluate(()=>[document.documentElement.scrollWidth,document.documentElement.scrollHeight]);
+  const grown=await page.evaluate(()=>{const d=document.createElement("div");d.style.position="absolute";
+    d.style.left=(innerWidth+140)+"px";d.style.top=(innerHeight+90)+"px";d.textContent="12";
+    document.querySelector("#app")!.append(d);const r=[document.documentElement.scrollWidth,document.documentElement.scrollHeight];
+    d.remove();return r;});
+  expect(grown).toEqual(page0);
   expect(errors).toEqual([]);
 });
