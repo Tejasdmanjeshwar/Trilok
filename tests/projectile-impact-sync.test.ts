@@ -4,6 +4,7 @@ import {
   aimBallisticAt,queueAttack,resolveReaction,resolveProjectileContinuation,
   effectsForAttack,selectImpactEffects,resolveRegionDamage,
   type DamageBreakdown,
+  RANGED_CONTACT_LATE_TICKS,
 } from "../packages/combat/src/index";
 import {PREVIEW_CATALOG,createPreviewEncounter} from "../apps/web/src/combat/preview-encounter";
 import {createWarrior} from "../apps/web/src/actors/warrior";
@@ -65,6 +66,18 @@ describe("v0.4-D5 first-contact synchronization",()=>{
       resolvedTick:contact-1,distanceAtImpactMeters:8,
       contact:true,contactTick:contact,actualRegionId:"torso",
     },PREVIEW_CATALOG)).toThrow();
+  });
+  it("accepts an arrow's contact a little after its planned impact (it flies on), not later",()=>{
+    const state=createPreviewEncounter();
+    const queued=queueAttack(state,{
+      attackerId:"hero",defenderId:"enemy",moveId:"arrow",
+      startedTick:100,distanceAtStartMeters:8,intendedRegionId:"torso",
+    },PREVIEW_CATALOG);
+    const at=(late:number)=>({defenderId:"enemy",defenseMoveId:null,reactionTick:null,
+      resolvedTick:queued.pending!.impactTick+late,distanceAtImpactMeters:8,
+      contact:true,contactTick:queued.pending!.impactTick+late,actualRegionId:"torso"});
+    expect(resolveReaction(queued,at(RANGED_CONTACT_LATE_TICKS),PREVIEW_CATALOG).outcome.damage).toBeGreaterThan(0);
+    expect(()=>resolveReaction(queued,at(RANGED_CONTACT_LATE_TICKS+1),PREVIEW_CATALOG)).toThrow();
   });
   it("never accepts a claimed early contact for melee or missing contact",()=>{
     const state=createPreviewEncounter();

@@ -5,7 +5,7 @@ import {
   type ProjectileTrajectory, type ProjectileAttackGeometry,
   type InterceptionPlan,
   type ReactionResolution, type PendingCounter, type ProjectileClash,
-  meleeExecution, meleeMissReason, MELEE_CONTACT_CONFIG, intentExecution, meleeIntent, resolveMeleeIntent,
+  meleeExecution, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent,
   type WeaponStyle, type IntentCandidate, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
   type MeleeMissReason, type SweepSample, type TrackingState, type V3,
 } from "@trilok/combat";
@@ -20,7 +20,7 @@ import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encoun
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow, labSlowMotion } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
-import { CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, escapePlan, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
+import { CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { planDodge } from "./actors/StrikeLine";
@@ -853,6 +853,41 @@ const TRACK_TOLERANCE_METERS = .15;
  * away before its commit (m/s, average; its run peaks ~1.45x higher, under
  * the 7 m/s attacking limit). A target that backs off faster opens a gap
  * the blow may not cover: geometry decides. */
+/**
+ * Phase 4: a melee fighter stalks an archer through the archer's own turn
+ * too (owner: it waited at 7 m through three shots, then sprinted in). It
+ * moves alone, whenever it is free (ready, not reeling, not already moving)
+ * and no shot it hasn't yet taken is aimed at it (the arrow flies to where
+ * it stood when the shot began). The same rule for the hero and the
+ * opponent.
+ */
+function stalkFrame(now: number, dt: number): void {
+  const heroClass = spacingClass("hero"), enemyClass = spacingClass("enemy");
+  if (heroClass === enemyClass || session.state.phase === "complete") return;
+  const id = heroClass === "melee" ? "hero" : "enemy";
+  const stalker = id === "hero" ? hero : enemy, archer = id === "hero" ? enemy : hero;
+  if (fighters[id].state !== "ready" || recovering(stalker, now) || movement.activity(stalker.root)) return;
+  const pending = session.state.pending;
+  if (pending) {
+    if (pending.attackerId === id) return;
+    if (session.catalog.attacks[pending.moveId]?.delivery !== "ranged_projectile") return;
+    if (!(lastArrowLandedAt >= pending.startedTick)) return;
+  }
+  if (!(now - lastArrowLandedAt < STALK_OPENING_MS)) return;
+  const distance = movement.separation(stalker.root, archer.root);
+  const step = stalkStep(distance, STALK_CONFIG.openingMps, dt);
+  if (step <= 0) return;
+  const toward = archer.root.position.clone().sub(stalker.root.position).setY(0).normalize();
+  const next = stalker.root.position.clone().addScaledVector(toward, step);
+  const offset = next.clone().sub(LAB_ARENA.center).setY(0);
+  if (offset.length() > LAB_ARENA.radius - .5) return;
+  movement.rehome(stalker.root, next);
+  stalker.face(archer.root.position);
+}
+/** Phase 4: how long after an arrow lands its archer is open to a stalker (ms). */
+const STALK_OPENING_MS=2500;
+/** When the last arrow landed or missed (the stalker's opening). */
+let lastArrowLandedAt=-Infinity;
 /** Peak speed (m/s) of a kick's shove on the target (Phase 4); the stagger limit is 5. */
 const KICK_PUSH_PEAK_SPEED=4;
 const TRACK_MAX_SPEED = 4.5;
@@ -1648,8 +1683,22 @@ function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
   combatLog.add(now,"attack",attacker===hero?"hero":"enemy",warp?`close-in: stop ${warp.stopMeters.toFixed(2)} m `+
     `(weapon reach ${warp.measuredReach?.toFixed(2)??"est."}), run ${warp.approachMeters.toFixed(2)} m in ${Math.round(warp.approachMs)} ms, `+
     `lunge ${warp.strikeTravelMeters.toFixed(2)} m`:"close-in: timed approach");
+  // Phase 4: a run that just ended at speed is carried into this attack.
+  const runUp=runUps.get(attacker);runUps.delete(attacker);
+  const carried=runUp&&Math.abs(now-runUp.at)<=200?runUp.speed:0;
+  carriedSpeed.set(attacker,carried);
   if(!warp){
     movement.approach(attacker.root,target.root,meleeStop(attacker,reach),now,plan.approachDurationMs);
+    return;
+  }
+  if(carried>0&&warp.approachMeters>.05){
+    // Slows from the run's speed over the windup (a linear slowing covers
+    // speed * time / 2), the upper body already in the attack.
+    const ms=Math.max(warp.approachMs,Math.min(RUN_UP_CONFIG.slowMs*1.5,2*warp.approachMeters/carried*1000));
+    movement.approach(attacker.root,target.root,warp.stopMeters+warp.strikeTravelMeters,now,ms,{start:carried,end:0});
+    skinned(attacker)?.carryInto(ms);
+    combatLog.add(now,"attack",attacker===hero?"hero":"enemy",
+      `run-up: ${carried.toFixed(1)} m/s carried into the attack, slowing over ${warp.approachMeters.toFixed(2)} m in ${Math.round(ms)} ms`);
     return;
   }
   if(warp.approachMeters>.05)
@@ -1675,12 +1724,43 @@ function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:strin
   if(!fighterEvent(attacker,"move",now))return 0;
   // Running: the locomotion shows (out of whatever it was showing).
   attacker.play("idle");
+  if(RUN_UP_CONFIG.enabled){
+    // Phase 4 run-up: the run doesn't brake before the attack. It ends at
+    // its running speed, farther out by what that speed carries while the
+    // windup slows it (linear, RUN_UP_CONFIG.slowMs), and the attack
+    // begins on the move (closeIn picks the speed up).
+    const speed=RUN_UP_CONFIG.runSpeed,carry=speed*RUN_UP_CONFIG.slowMs/2000;
+    const end=Math.min(gap+stop-.05,stop+within*.8+carry);
+    const distance=gap+stop-end;
+    if(distance>.3){
+      // Speeding up over the first quarter, then at speed to the end.
+      const ms=Math.max(250,distance/(speed/1.14)*1000);
+      movement.approach(attacker.root,target.root,end,now,ms,{start:0,end:speed});
+      runUps.set(attacker,{speed,at:now+ms});
+      dust(attacker,now);
+      return ms;
+    }
+  }
   const distance=gap-within*.8;
   const ms=Math.max(300,distance/CLOSING_RUN_SPEED*1000);
   movement.approach(attacker.root,target.root,stop+within*.8,now,ms);
   dust(attacker,now);
   return ms;
 }
+/**
+ * C6.6 Phase 4: a run handed into the strike (owner, 12 Dec: "use the
+ * momentum... the locomotion is part of the attack"). runSpeed: the run's
+ * speed at the hand-over (m/s); slowMs: how long the windup takes to slow it
+ * to the strike. A blow landed with at least momentumMps carried pushes the
+ * target farther (pushPerMps per m/s over it, at most maxExtraPush m) and
+ * lands as a heavy hit from heavyAboveMps. damageBonus is a share of the
+ * blow's damage, 0: the owner's call (the core's damage is unchanged).
+ */
+const RUN_UP_CONFIG={enabled:true,runSpeed:4.2,slowMs:450,momentumMps:2.5,pushPerMps:.3,maxExtraPush:.7,heavyAboveMps:3.5,damageBonus:0};
+/** A run that ended at speed, waiting to be picked up by its attack. */
+const runUps=new Map<AnimatedWarrior,{speed:number;at:number}>();
+/** The speed an attack started with (m/s), for its blow's momentum. */
+const carriedSpeed=new Map<AnimatedWarrior,number>();
 /** Ground the attack's own windup closes (m): a lunge of about half a
  * metre, and a jog until the swing starts (it takes ~0.7 s to the strike). */
 const closableInWindup=(impactMs:number)=>.5+4.5*Math.max(0,impactMs-700)/1000;
@@ -1869,8 +1949,9 @@ function enterNextTurn(now: number): void {
       setPhase("enemy_pause", "defense", now);
     }
   } else {
+    // (The hero's own attack has run its recovery by now: its turn goes on.)
     hero.play("idle");
-    enemy.play("idle");
+    idleAfterFollowThrough(enemy);
     lastMessage = announceOpponent && skinnedActors ? "Your opponent: " + opponent.label + ". Your turn." :
       "Your turn. Choose another move or end your turn.";
     announceOpponent = false;
@@ -2125,7 +2206,14 @@ function presentConfirmedHit(
   const region=breakdown.actualRegionId;
   // Hit-stun and super-armour (combat/HitReactions): the blow's weight
   // decides flinch, hit or stagger; an armoured boss keeps its footing.
-  const weight = hitWeightFor(breakdown, target);
+  // Phase 4: a blow carried out of a run lands harder (the same for both
+  // fighters): a heavy hit from RUN_UP_CONFIG.heavyAboveMps, unless the
+  // target's super-armour holds it to a flinch.
+  const attackerBody=breakdown.attackerId==="hero"?hero:enemy;
+  const momentum=breakdown.finalDamage>0&&session.catalog.attacks[breakdown.moveId]?.delivery==="melee_contact"?
+    carriedSpeed.get(attackerBody)??0:0;
+  const baseWeight = hitWeightFor(breakdown, target);
+  const weight:HitWeight = momentum>=RUN_UP_CONFIG.heavyAboveMps&&baseWeight==="light"?"heavy":baseWeight;
   skinned(target)?.hitWeight(weight);
   lastHitWeight = {who: target === hero ? "hero" : "enemy", weight, moveId: breakdown.moveId};
   if (weight === "flinch") {
@@ -2158,15 +2246,17 @@ function presentConfirmedHit(
     // A kick is a shove: its intent sets the push (makes space), whatever
     // the blow's weight; the same for both fighters.
     const kickPush=move?.intent?meleeIntent(styleOf(attacker),move.intent)?.pushMeters:undefined;
-    const push=kickPush??impact.knockbackMeters*share;
+    const momentumPush=momentum>=RUN_UP_CONFIG.momentumMps?
+      Math.min(RUN_UP_CONFIG.maxExtraPush,(momentum-RUN_UP_CONFIG.momentumMps)*RUN_UP_CONFIG.pushPerMps+.15):0;
+    const push=(kickPush??impact.knockbackMeters*share)+momentumPush;
     if(push>.02){
       const to=knockbackTarget(attacker.root.position,target.root.position,push,LAB_ARENA.radius);
       // A shove's length sets its time: the ease-out peaks near twice the
       // mean speed, kept under KICK_PUSH_PEAK_SPEED.
-      const pushMs=kickPush!==undefined?Math.max(impact.knockbackMs,2*push/KICK_PUSH_PEAK_SPEED*1000):impact.knockbackMs;
+      const pushMs=kickPush!==undefined||momentumPush>0?Math.max(impact.knockbackMs,2*push/KICK_PUSH_PEAK_SPEED*1000):impact.knockbackMs;
       movement.push(target.root,new THREE.Vector3(to.x,target.root.position.y,to.z),now,
         reduceMotion?0:impact.hitStopMs*share,pushMs);
-      combatLog.add(now,"move",isHero?"hero":"enemy",`knocked back ${push.toFixed(2)} m (${kickPush!==undefined?"kick":weight})`);
+      combatLog.add(now,"move",isHero?"hero":"enemy",`knocked back ${push.toFixed(2)} m (${kickPush!==undefined?"kick":weight}${momentumPush>0?`, ${momentum.toFixed(1)} m/s run-up adds ${momentumPush.toFixed(2)} m`:""})`);
     }
     if(feel&&impact.followMeters>0&&!movement.activity(attacker.root)){
       const to=knockbackTarget(target.root.position,attacker.root.position,-impact.followMeters,LAB_ARENA.radius);
@@ -2199,15 +2289,25 @@ function trajectoryImpact(
   if(!path)return null;
   const release=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
   if(now<release)return null;
-  const end=Math.min(Math.floor(now),pending.impactTick);
+  // Phase 4 (owner, 12 Dec: arrows missed a target that had not moved and
+  // vanished): the flight was planned to END at the aimed point, a shallow
+  // point inside the volume as it stood at the shot; a body that swayed a
+  // few cm since left the arrow stopping just short. An arrow flies on: its
+  // contact is swept along the same path for ARROW_LATE_MS more (at 45 m/s,
+  // ~0.9 m), so a body just behind the aimed point is hit, a real miss
+  // still misses (and the arrow flies on to the ground).
+  const late=pending.impactTick+ARROW_LATE_MS;
+  const end=Math.min(Math.floor(now),late);
   const hit=volumes.firstTrajectoryContact(path,release,end);
   if(hit)return hit;
-  if(now<pending.impactTick)return null;
+  if(now<late)return null;
   const p=sampleTrajectory(path,pending.impactTick).position;
   return {actualRegionId:null,contact:false,
     impactPoint:new THREE.Vector3(p.x,p.y,p.z)};
 }
 
+/** Phase 4: how long past its planned impact an arrow's flight is still swept for contact (ms). */
+const ARROW_LATE_MS=RANGED_CONTACT_LATE_TICKS;
 /** Phase 3b: arrows fly where they were aimed when loosed (no homing);
  * the flight against the body's hit volumes decides. Why one missed. */
 let arrowTargetAtShot:THREE.Vector3|null=null;
@@ -2413,10 +2513,12 @@ function playOutcome(result: ReactionResolution, now: number): void {
       (out.breakdown.critical?"PRECISION CRITICAL · ":"")+
       out.damage+" DAMAGE");
   }
-  // A dodged arrow flies on past (a real miss); a parried or intercepted
-  // one is stopped by the guard or the clash.
+  // A dodged or missed arrow flies on and lands in the ground (a real
+  // miss: owner, 12 Dec, it vanished mid-air); a parried or intercepted one
+  // is stopped by the guard or the clash.
   if(projectileId && out.damage===0){
-    if(skinnedActors && out.technique==="dodge")projectiles.flyPast(projectileId,now);
+    const flewOn=out.technique==="dodge"||!out.technique;
+    if(skinnedActors && flewOn)projectiles.flyOn(projectileId,now,{groundY:LAB_ARENA.center.y,center:LAB_ARENA.center,radius:LAB_ARENA.radius});
     else projectiles.stop(projectileId);
   }
   defenceShownAt.delete(out.defenderId);
@@ -2615,7 +2717,16 @@ function finishEnemyImpact(now: number): void {
   enemyBrain.markRecovering();
   setPhase("reaction","reaction",now);
   choreography.start(ARCHERY_REACTION,now);
-  enemy.play("idle");
+  // Phase 4 (owner, 12 Dec: "it stops midway"): hit, dodged or parried, the
+  // swing plays through its follow-through and recovery and then returns to
+  // idle on its own, as the hero's does (it was cut to idle at the impact).
+  if (!skinnedActors || legacyMotion) enemy.play("idle");
+}
+/** Back to idle, unless the fighter's attack is still following through (it
+ * ends on its own; a new action may still cut in). */
+function idleAfterFollowThrough(w: AnimatedWarrior): void {
+  if (skinnedActors && !legacyMotion && skinned(w)?.actionState === "attack") return;
+  w.play("idle");
 }
 
 function onCue(cue: CombatCue, at: number, now: number): void {
@@ -2687,6 +2798,9 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       }
       break;
     case "arrow_hit":
+      // (Phase 4: the shot's impact time opens the archer to a stalker,
+      // whether it hit or not.)
+      lastArrowLandedAt = at;
       // Deadline fallback only. Swept projectile-body contact normally wins
       // and resolves earlier, using the exact hit point and contact tick.
       if (session.state.pending?.attackerId === "enemy") finishEnemyImpact(now);
@@ -2929,8 +3043,13 @@ function frame(now: number): void {
       const animating = (skinned(actor)?.actionState ?? "idle") !== "idle";
       // (An attack's clip may hold, e.g. a bow after its release: attacks
       // settle between actions as before, or a follow-up could not move.)
-      fsm(actor).settle(now, (!between && !own) || (own && animating) || !!movement.activity(actor.root) ||
-        (!!scheduledAction && state === "moving"));
+      // Phase 4: a melee swing's follow-through is still the attack (the
+      // attacker is committed, an opening): it settles when the clip ends
+      // on its own, about a second on; a bow's hold still settles between.
+      const followingThrough = state === "attacking" && skinned(actor)?.actionState === "attack" &&
+        spacingClass(actor === hero ? "hero" : "enemy") === "melee";
+      fsm(actor).settle(now, (!between && !own) || (own && animating) || followingThrough ||
+        !!movement.activity(actor.root) || (!!scheduledAction && state === "moving"));
     }
   }
   if (afterDodgeSpacing && skinnedActors) {
@@ -2969,14 +3088,23 @@ function frame(now: number): void {
       ((presentation === "choice" || presentation === "enemy_pause") && session.state.phase === "decision" ||
         blowTail())) {
     const band = spacingBand(spacingClass("hero"), spacingClass("enemy"));
+    // Phase 4: a melee fighter stalks an archer in the opening after each
+    // shot lands (the archer nocks again): after the target's action, not
+    // a constant chase (that ran the aiming archer round the arena and left
+    // no still moment). Not while it is being aimed at: the arrow flies to
+    // where the target stood at the shot's start.
+    const opening = now - lastArrowLandedAt < STALK_OPENING_MS;
     const next = spacing.step(delta, hero.root.position, enemy.root.position, band, 1,
       // The archer stands while drawing (a standing clip); the opponent
       // keeps moving around it.
-      !aimMarker.hidden, {a: spacingClass("hero"), b: spacingClass("enemy")});
+      !aimMarker.hidden, {a: spacingClass("hero"), b: spacingClass("enemy")},
+      opening ? STALK_CONFIG.openingMps : 0);
     movement.rehome(hero.root, next.a);
     movement.rehome(enemy.root, next.b);
     hero.face(enemy.root.position);
     enemy.face(hero.root.position);
+  } else if (skinnedActors && !legacyMotion) {
+    stalkFrame(now, delta);
   }
   if (presentation === "windup") {
     const buffered=defenseBuffer.take(session.state.pending,now);
@@ -3092,7 +3220,7 @@ function frame(now: number): void {
       fighters:{hero:fighters.hero.state,enemy:fighters.enemy.state},
       invariants:invariants.report(),
       guard:runtimeGuard.recent(),
-      lastHit:lastHitWeight,tracked:trackedStrikes,strikes:sweepStats,intents:intentStats,log:{events:combatLog.size,counts:combatLog.counts()},
+      lastHit:lastHitWeight,arrowPool:projectiles.poolState,tracked:trackedStrikes,strikes:sweepStats,intents:intentStats,log:{events:combatLog.size,counts:combatLog.counts()},
       spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
         enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
   }

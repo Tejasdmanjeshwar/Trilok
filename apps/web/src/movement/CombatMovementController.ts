@@ -10,6 +10,9 @@ interface Move {
   readonly beganAt: number;
   readonly endsAt: number;
   readonly kind: MovementKind;
+  /** Phase 4 run-up: speeds at the ends (m/s), when the move starts or ends
+   * moving (a run handed into a strike). */
+  readonly speeds?: {readonly start: number; readonly end: number};
 }
 
 function ease(t: number): number {
@@ -36,6 +39,30 @@ export function travel(t: number, ramp = .25): number {
 }
 
 /**
+ * C6.6 Phase 4: a trapezoid profile that may start and end moving, for a
+ * run handed into a strike. Normalised: distance 1 over time 1; `s0`, `s1`
+ * are the end speeds in those units (speed * time / distance); `a`, `b` the
+ * shares of the time spent changing speed at each end. The cruise speed is
+ * what covers the distance on time (never below 0; an infeasible pair is
+ * eased toward the mean).
+ */
+export function travelProfile(t: number, s0: number, s1: number, a = .25, b = .25): number {
+  const x = Math.max(0, Math.min(1, t));
+  let v0 = Math.max(0, s0), v1 = Math.max(0, s1);
+  // Ends faster than the mean can't all fit: scale them toward it.
+  const over = (a * v0 + b * v1) / 2;
+  const room = 1 - (a + b) / 2;
+  if (over > 1 - 1e-6 || room <= 1e-6) { v0 = v1 = 1; a = b = 0; }
+  const vc = Math.max(0, (1 - (a * v0 + b * v1) / 2) / Math.max(1e-6, 1 - (a + b) / 2));
+  const cruiseFrom = a, cruiseTo = 1 - b;
+  const p1 = a * (v0 + vc) / 2;
+  if (x < cruiseFrom) return v0 * x + (vc - v0) * x * x / (2 * a);
+  if (x <= cruiseTo) return p1 + vc * (x - cruiseFrom);
+  const p2 = p1 + vc * (cruiseTo - cruiseFrom), u = x - cruiseTo;
+  return Math.min(1, p2 + vc * u + (v1 - vc) * u * u / (2 * Math.max(1e-6, b)));
+}
+
+/**
  * Presentation-only root movement. Gameplay reach is defined by equipment.
  * Moves sample absolute timestamps, independent of the number of rendered frames.
  */
@@ -57,6 +84,8 @@ export class CombatMovementController {
     reachMeters: number,
     now: number,
     durationMs: number,
+    /** Phase 4 run-up: speeds at the ends (m/s); omitted, from and to rest. */
+    speeds?: {readonly start: number; readonly end: number},
   ): void {
     this.update(now);
     const toward = actor.position.clone().sub(target.position);
@@ -69,7 +98,7 @@ export class CombatMovementController {
     toward.multiplyScalar(1 / distance);
     const desired = target.position.clone().addScaledVector(toward, reachMeters);
     desired.y = actor.position.y;
-    this.begin(actor, desired, now, durationMs, "approach");
+    this.begin(actor, desired, now, durationMs, "approach", speeds);
   }
 
   retreat(actor: THREE.Object3D, now: number, durationMs: number): void {
@@ -140,7 +169,8 @@ export class CombatMovementController {
     this.begin(actor, to, now + Math.max(0, delayMs), durationMs, "knockback");
   }
 
-  private begin(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number, kind: MovementKind): void {
+  private begin(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number, kind: MovementKind,
+    speeds?: {readonly start: number; readonly end: number}): void {
     if (!this.home.has(actor)) throw new Error("Unregistered combatant.");
     if (!Number.isFinite(durationMs) || durationMs <= 0) throw new Error("Invalid movement duration.");
     this.moves.set(actor, {
@@ -150,6 +180,7 @@ export class CombatMovementController {
       beganAt: now,
       endsAt: now + durationMs,
       kind,
+      ...(speeds ? {speeds} : {}),
     });
   }
 
@@ -162,7 +193,13 @@ export class CombatMovementController {
       const t = Math.max(0, Math.min(1, (now - movement.beganAt) / (movement.endsAt - movement.beganAt)));
       // Approach accelerates early, avoiding the linear sliding appearance.
       // Dodging peaks quickly so the model visibly clears the strike at impact.
-      const blend = movement.kind === "dodge"
+      const length = movement.from.distanceTo(movement.to), seconds = (movement.endsAt - movement.beganAt) / 1000;
+      const blend = movement.speeds && length > 1e-4
+        ? travelProfile(t, movement.speeds.start * seconds / length, movement.speeds.end * seconds / length,
+          // Moving at the start: it eases from that speed over the first
+          // 30%, then slows to rest (or holds its speed to the end).
+          movement.speeds.start > 0 ? .3 : .25, movement.speeds.end > 0 ? 0 : movement.speeds.start > 0 ? .7 : .25)
+        : movement.kind === "dodge"
         ? t < .18 ? dash(t / .18) : 1 - ease((t - .18) / .82)
         : movement.kind === "evade" || movement.kind === "knockback" ? travel(t, .08)
         : this.physicalTravel || movement.kind === "step" ? travel(t)

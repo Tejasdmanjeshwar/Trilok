@@ -284,6 +284,11 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * use (the caller approaches as before). The next play(name) uses it. */
   planStrike(name:Motion,timing:LabMotionTiming,separationMeters:number,reachMeters:number,
     fallbackApproachMs:number,body?:readonly StrikeBodySphere[],clipId?:string):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null})|null;
+  /** Phase 4 run-up: the next attack starts on the move; for its first
+   * `ms` the clip may play on the upper body over the running legs (the
+   * mask follows the ground speed, so the whole body takes it as the run
+   * slows into the strike). The next play() uses it. */
+  carryInto(ms:number):void;
   /** Phase 3b: the clips that could carry a melee intent now (the
    * fighter's own pick for `name` first, then its other attack clips),
    * each with its attack line, its blade's reach into `body` and the
@@ -587,6 +592,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // R3: the planned attack clip and its warp; the running motion's warp and
   // forward travel committed so far; the body's visual hip offset.
   let pendingStrike:{name:Motion;source:LabMotionSource;scale:number;cap:number}|undefined;
+  /** Phase 4 run-up (carryInto): asked for the next attack, and the current one's. */
+  let pendingCarryMs=0,carryUntilMs=0;
   let rootWarp:{scale:number;cap:number;lateral?:boolean}|null=null;
   let rootTrack={clip:null as string|null,z:0,x:0,travel:0};
   const bodyOffset=new THREE.Vector3();
@@ -847,6 +854,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       :name==="dodge"&&!dodgeTravelOff&&dodgeTravel(source)>=LAB_DODGE_ROOT_METERS?{scale:1,cap:Infinity,lateral:true}:null;
     if(name==="dodge")dodgeTravelOff=false;
     pendingStrike=undefined;
+    carryUntilMs=pendingCarryMs;pendingCarryMs=0;
     rootTrack={clip:null,z:0,x:0,travel:0};
     warp=labWarp(source,timing??LAB_DEFAULT_TIMING[name]);
     if((name==="attack"||name==="intercept")&&family()==="bow"){
@@ -1228,7 +1236,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         if(clip&&!(warp[0]!.ms>0&&ownMs<warp[0]!.ms)){
           // (Never over a clip that carries the body itself, a lunge: its
           // travel is not a walk.)
-          actionPose=clipPose(clip,at.seconds);maskable=labMaskable(motion,family())&&!rootWarp;
+          // (Phase 4: an attack carried out of a run is layered while the
+          // run lasts; its lunge comes after, on the whole body.)
+          actionPose=clipPose(clip,at.seconds);maskable=labMaskable(motion,family())&&!rootWarp||ownMs<carryUntilMs;
           shown={clip:ref.id,clipSeconds:at.seconds};
         }
       }
@@ -1636,6 +1646,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       pendingStrike={name,source,scale:plan.scale,cap:plan.capMeters};
       return {...plan,stopMeters,gapMeters,measuredReach};
     },
+    carryInto(ms){pendingCarryMs=Math.max(0,ms);},
     suppressDodgeTravel(){dodgeTravelOff=true;},
     hitWeight(w){nextHitWeight=w;},
     dodgeTravelMeters(){

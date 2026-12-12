@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { createArrowVisual, ARROW_TIP_OFFSET } from "./ArrowVisual";
 import {
-  sampleTrajectory, type ProjectileTrajectory, type ProjectileClashVerdict,
+  appendTrajectorySegment, sampleTrajectory, type ProjectileTrajectory, type ProjectileClashVerdict,
 } from "@trilok/combat";
 
 /** An embedded projectile belongs to a defender and may expire after a number of turns. */
@@ -28,7 +28,20 @@ interface Flight {
   duration: number;
   flying: boolean;
   trajectory: ProjectileTrajectory | null;
+  /** Phase 4: a missed arrow stuck in the ground since (ms); the slot
+   * returns to the pool once it has faded. */
+  lodgedAt: number | null;
 }
+/**
+ * C6.6 Phase 4 (owner, 12 Dec): arrows are pooled; a missed one is a pool
+ * slot until it is done. maxFlights: the pool's size at most (it starts at
+ * two, never more than two in the air, and grows only for arrows lodged in
+ * the ground; full, the oldest lodged arrow is recycled). A missed arrow back to the pool once farther than
+ * farMeters past the arena's edge (out of the fight's view) or after
+ * flightMs in the air; stuck in the ground, it stays lodgedMs, then fades
+ * over fadeMs and returns.
+ */
+export const PROJECTILE_POOL_CONFIG={maxFlights:6,farMeters:12,flightMs:3000,lodgedMs:4000,fadeMs:600,groundDepth:.18};
 function createFlight(color: number): Flight {
   const root=createArrowVisual({feathers:color===0x9de3d7?0x8ac6ba:0xe2d8bc});
   root.visible=false;
@@ -41,8 +54,17 @@ function createFlight(color: number): Flight {
   return {
     id:null,root,trail,from:new THREE.Vector3(),to:new THREE.Vector3(),
     point:new THREE.Vector3(),direction:new THREE.Vector3(),
-    start:0,duration:1,flying:false,trajectory:null,
+    start:0,duration:1,flying:false,trajectory:null,lodgedAt:null,
   };
+}
+/** Fades a pooled arrow (its own materials: createArrowVisual makes them per arrow). */
+function setOpacity(root:THREE.Object3D,opacity:number):void{
+  root.traverse(o=>{
+    if(!(o instanceof THREE.Mesh))return;
+    for(const m of Array.isArray(o.material)?o.material:[o.material]){
+      m.transparent=opacity<1;m.opacity=opacity;m.depthWrite=opacity>=1;
+    }
+  });
 }
 /**
  * Two stable, pooled in-flight projectile identities; independent attached
@@ -109,7 +131,21 @@ export class ProjectileClashEffects {
   private acquire(id:string):Flight{
     const existing=this.find(id);
     if(existing)return existing;
-    const free=this.flights.find(f=>f.id===null || !f.flying);
+    let free=this.flights.find(f=>(f.id===null || !f.flying)&&f.lodgedAt===null);
+    // Two arrows in the air at most (the clash model's two identities); the
+    // pool grows only for arrows already lodged in the ground.
+    if(!free&&this.flights.filter(f=>f.flying).length>=2)
+      throw new Error("Only two concurrent clash projectiles are supported.");
+    if(!free&&this.flights.length<PROJECTILE_POOL_CONFIG.maxFlights){
+      free=createFlight(this.flights.length%2?0x9de3d7:0xf2dcae);
+      free.root.scale.copy(this.arrowScale);
+      this.flights.push(free);this.group.add(free.root,free.trail);
+    }
+    if(!free){
+      // Every slot busy: the arrow lodged longest goes back first.
+      const lodged=this.flights.filter(f=>f.lodgedAt!==null).sort((a,b)=>a.lodgedAt!-b.lodgedAt!)[0];
+      if(lodged){this.release(lodged);free=lodged;}
+    }
     if(!free)throw new Error("Only two concurrent clash projectiles are supported.");
     free.id=id;return free;
   }
@@ -153,6 +189,38 @@ export class ProjectileClashEffects {
     this.passing.add(f);
   }
   private readonly passing=new Set<Flight>();
+  /**
+   * C6.6 Phase 4 (owner, 12 Dec: "if the arrow had actually missed, it
+   * would have flown past and hit the ground"): a missed arrow keeps its own
+   * flight (speed and drop; gravity is added if its path had none) until it
+   * meets the ground, and sticks there (a temporary lodged arrow, gone at
+   * `expiresAtTurn`). One flying off far past the arena is gone after
+   * `maxMs`. A straight (non-trajectory) flight flies past as before.
+   */
+  flyOn(id:string,at:number,arena:{readonly groundY:number;readonly center:THREE.Vector3;readonly radius:number}):void{
+    const f=this.find(id);
+    if(!f||!f.flying)return;
+    if(!f.trajectory){this.flyPast(id,at);return;}
+    const sample=sampleTrajectory(f.trajectory,at);
+    const segments=f.trajectory.kind==="ballistic"?[f.trajectory]:f.trajectory.segments;
+    const last=segments[segments.length-1]!;
+    if(last.acceleration.y>-1&&at>last.startTick)
+      f.trajectory=appendTrajectorySegment(f.trajectory,at,sample.velocity,{x:0,y:-9.81,z:0});
+    this.landing.set(f,{...arena,until:at+PROJECTILE_POOL_CONFIG.flightMs});
+  }
+  private readonly landing=new Map<Flight,{groundY:number;center:THREE.Vector3;radius:number;until:number}>();
+  /** Back to the pool: hidden, unaddressed, opaque again. */
+  private release(f:Flight):void{
+    this.landing.delete(f);this.passing.delete(f);
+    f.id=null;f.flying=false;f.trajectory=null;f.lodgedAt=null;
+    f.root.visible=f.trail.visible=false;
+    setOpacity(f.root,1);
+  }
+  /** Flights in use (flying or lodged) and the pool's size (review metrics). */
+  get poolState():{inUse:number;lodged:number;size:number}{
+    return {inUse:this.flights.filter(f=>f.flying||f.lodgedAt!==null).length,
+      lodged:this.flights.filter(f=>f.lodgedAt!==null).length,size:this.flights.length};
+  }
   continue(id:string,to:THREE.Vector3,at:number,duration:number):void{
     const f=this.find(id);
     if(!f || !f.flying)throw new Error("Cannot continue missing projectile: "+id);
@@ -239,7 +307,7 @@ export class ProjectileClashEffects {
   stop(id:string):void{
     const f=this.find(id);
     if(!f)return;
-    this.passing.delete(f);
+    this.passing.delete(f);this.landing.delete(f);
     f.flying=false;f.id=null;f.trajectory=null;
     f.root.visible=f.trail.visible=false;
   }
@@ -264,10 +332,7 @@ export class ProjectileClashEffects {
   }
   /** New action: retire shots and clash sparks, but preserve old wounds. */
   clearActive():void{
-    for(const f of this.flights){
-      f.id=null;f.flying=false;f.trajectory=null;
-      f.root.visible=f.trail.visible=false;
-    }
+    for(const f of this.flights)this.release(f);
     this.burstAt=-1;this.ring.visible=false;
     for(const shard of this.shards)shard.visible=false;
   }
@@ -292,6 +357,12 @@ export class ProjectileClashEffects {
   }
   update(now:number):void{
     for(const f of this.flights){
+      if(f.lodgedAt!==null){
+        const fade=(now-f.lodgedAt-PROJECTILE_POOL_CONFIG.lodgedMs)/PROJECTILE_POOL_CONFIG.fadeMs;
+        if(fade>=1)this.release(f);
+        else if(fade>0)setOpacity(f.root,1-fade);
+        continue;
+      }
       if(!f.flying)continue;
       this.place(f,now);
       const t=Math.min(1,Math.max(0,(now-f.start)/f.duration));
@@ -307,6 +378,31 @@ export class ProjectileClashEffects {
         positions.setXYZ(i,f.point.x,f.point.y,f.point.z);
       }
       positions.needsUpdate=true;
+      // A missed arrow lands: it sticks in the ground where its flight meets
+      // it (the same pooled mesh); one far off past the arena, or in the air
+      // too long, goes straight back to the pool.
+      const land=this.landing.get(f);
+      if(land&&f.trajectory){
+        const sample=sampleTrajectory(f.trajectory,now);
+        const p=sample.position;
+        const v=new THREE.Vector3(sample.velocity.x,sample.velocity.y,sample.velocity.z);
+        if(p.y<=land.groundY&&v.y<0){
+          // Back along the flight to the ground plane (a slow frame overshoots).
+          const back=(land.groundY-p.y)/v.y;
+          const contact=new THREE.Vector3(p.x,p.y,p.z).addScaledVector(v,back);contact.y=land.groundY;
+          const dir=v.normalize();
+          f.root.position.copy(contact).addScaledVector(dir,PROJECTILE_POOL_CONFIG.groundDepth-this.tipOffset);
+          f.root.quaternion.setFromUnitVectors(this.up,dir);
+          f.trail.visible=false;
+          this.landing.delete(f);
+          f.flying=false;f.id=null;f.trajectory=null;f.lodgedAt=now;
+          continue;
+        }
+        if(Math.hypot(p.x-land.center.x,p.z-land.center.z)>land.radius+PROJECTILE_POOL_CONFIG.farMeters||now>=land.until){
+          this.release(f);
+          continue;
+        }
+      }
       // A dodged arrow is gone once it has flown on past.
       if(this.passing.has(f)&&t>=1){
         this.passing.delete(f);

@@ -506,6 +506,14 @@ export function endTurn(
 /** Authored perfect-reaction counter selected by the incoming and defensive moves. */
 /** How far a melee counter reaches when its spec names no reach (m). */
 export const MELEE_COUNTER_REACH_METERS = 2.2;
+/**
+ * C6.6 Phase 4: an arrow's flight is planned to end at the aimed point, but
+ * the arrow flies on; a body that swayed just behind that point is met a
+ * few ticks after the planned impact. Contact up to this many ticks late is
+ * accepted (20 ticks: ~0.9 m at 45 m/s); a later one is not a hit of this
+ * shot.
+ */
+export const RANGED_CONTACT_LATE_TICKS = 20;
 
 function selectPerfectCounter(
   state: EncounterState, catalog: CombatCatalog, defenseMoveId: string,
@@ -720,7 +728,7 @@ export function resolveReaction(
   if(input.contactTick!==undefined &&
      (attack.delivery!=="ranged_projectile" || input.contact!==true ||
       !validTick(input.contactTick) ||
-      input.contactTick<pending.startedTick || input.contactTick>pending.impactTick ||
+      input.contactTick<pending.startedTick || input.contactTick>pending.impactTick+RANGED_CONTACT_LATE_TICKS ||
       input.contactTick>input.resolvedTick)){
     throw new Error("Invalid ranged contact tick.");
   }

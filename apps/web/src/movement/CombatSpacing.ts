@@ -24,6 +24,16 @@ export function spacingBand(a:SpacingClass,b:SpacingClass):SpacingBand{
   if(a==="ranged"&&b==="ranged")return {ideal:13,min:11,max:15};
   return {ideal:7,min:5.5,max:8.5};
 }
+/**
+ * C6.6 Phase 4 (owner, 12 Dec: "a melee attacker should slowly get close to
+ * its target after every action the target makes"): a melee fighter facing
+ * an archer stalks it, closing to the edge of its own strike (goalMeters)
+ * in the opening after each shot lands (openingMps), the archer's band
+ * otherwise (walkMps: for a caller that wants a steady stalk). The archer
+ * still opens to its band and escapes when caught inside
+ * ESCAPE_INSIDE_METERS, so the gap becomes a chase, not a standoff.
+ */
+export const STALK_CONFIG={goalMeters:2.7,walkMps:1.1,openingMps:1.9,stopMeters:.12};
 /** Inside this an archer facing a melee fighter escapes before acting. */
 export const ESCAPE_INSIDE_METERS=4;
 export interface ArenaBounds {readonly center:THREE.Vector3;readonly radius:number}
@@ -70,7 +80,10 @@ export class CombatSpacing {
     /** Who holds what. A melee fighter closes a gap but never opens one (it
      * presses: after its attack it stays in); a ranged one opens a gap but
      * never closes one (it keeps its distance). Omitted: both do both. */
-    classes?:{readonly a:SpacingClass;readonly b:SpacingClass}):{a:THREE.Vector3;b:THREE.Vector3}{
+    classes?:{readonly a:SpacingClass;readonly b:SpacingClass},
+    /** Phase 4: a melee fighter facing an archer stalks it (STALK_CONFIG)
+     * at this speed (m/s); 0 or omitted: the band as before. */
+    stalkMps=0):{a:THREE.Vector3;b:THREE.Vector3}{
     const na=a.clone(),nb=b.clone();
     if(!(dt>0))return {a:na,b:nb};
     this.untilTurn-=dt;
@@ -114,10 +127,17 @@ export class CombatSpacing {
     // last step is cut so it does not overshoot.
     if(!this.adjusting&&Math.abs(error)>START_ADJUST)this.adjusting=true;
     if(this.adjusting&&Math.abs(error)<=STOP_ADJUST)this.adjusting=false;
+    const stalker=stalkMps>0&&classes&&classes.a!==classes.b?(classes.a==="melee"?"a":"b"):null;
+    if(stalker){
+      const step=stalkStep(distance,stalkMps,dt);
+      if(stalker==="a"&&!holdA){na.addScaledVector(axis,step);backA=step;}
+      else if(stalker==="b")nb.addScaledVector(axis,-step);
+    }
     if(this.adjusting){
       const pace=Math.min(CLOSE_SPEED,Math.abs(error)*1.2);
-      const may=(c:SpacingClass|undefined)=>!c||(error>0?c==="melee":c==="ranged")||
-        classes?.a===classes?.b;
+      // (A stalker keeps its own goal, not the band.)
+      const may=(c:SpacingClass|undefined)=>!c||(stalker?c==="ranged"&&error<0:(error>0?c==="melee":c==="ranged")||
+        classes?.a===classes?.b);
       const moveA=(!holdA||error<0)&&may(classes?.a),moveB=may(classes?.b);
       // Each mover walks at least a walking pace; together they never
       // cover more than the error this frame.
@@ -148,6 +168,13 @@ export class CombatSpacing {
     this.state={circling,distance,ideal:band.ideal};
     return {a:na,b:nb};
   }
+}
+/** Phase 4: how far a stalker steps toward its target this frame (m): at
+ * `mps` until it is at STALK_CONFIG.goalMeters, never past it. */
+export function stalkStep(distance:number,mps:number,dt:number):number{
+  const left=distance-STALK_CONFIG.goalMeters;
+  if(left<=STALK_CONFIG.stopMeters||!(dt>0))return 0;
+  return Math.min(mps*dt,left);
 }
 /** Where an archer caught close escapes: straight back from the threat, or
  * sideways toward the arena's centre when the edge is behind it. */
