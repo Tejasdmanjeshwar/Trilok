@@ -295,7 +295,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * at its own speed (ms from the attack's start: the run still needed to
    * its stop, then the clip's strikes), and which clip; null without one. */
   strikeSchedule(name:Motion,separationMeters:number,reachMeters:number,
-    body?:readonly StrikeBodySphere[],clipId?:string):{clipId:string;hitsMs:number[];runMs:number}|null;
+    body?:readonly StrikeBodySphere[],clipId?:string,swing?:readonly [number,number]):{clipId:string;hitsMs:number[];runMs:number}|null;
   planStrike(name:Motion,timing:LabMotionTiming,separationMeters:number,reachMeters:number,
     fallbackApproachMs:number,body?:readonly StrikeBodySphere[],clipId?:string):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null;clipStartMs:number})|null;
   /** Phase 4 run-up: the next attack starts on the move; for its first
@@ -595,9 +595,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * across, an overhead mostly down, a thrust mostly ahead. `tipX` is where
    * the tip is across the centre line at the strike.
    */
+  /** The single-strike attack pools a move's swing may come from. */
+  const LAB_ATTACK_MOTIONS:readonly Motion[]=["attack","melee","rapid_melee","heavy_melee","windup","delayed_melee","feint_melee"];
   /** R3: the clip that performs a strike, its lunge, and where it stops. */
   const chooseStrike=(self:{meleeStopMeters(r:number):number},name:Motion,separationMeters:number,reachMeters:number,
-    body?:readonly StrikeBodySphere[],clipId?:string)=>{
+    body?:readonly StrikeBodySphere[],clipId?:string,swing?:readonly [number,number])=>{
       if(!ready||options.legacyMotion||!LAB_ROOT_MOTIONS.has(name)||family()==="bow")return null;
       let gapMeters=separationMeters-self.meleeStopMeters(reachMeters);
       // Travel of a candidate to its first strike (body meters), if loaded.
@@ -610,7 +612,18 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // The fighter's own pick, unless the gap asks for a longer lunge or
       // leap its pool has (run, then jump in: the closing fits the attack).
       const chosen=clipId?candidateSources.get(clipId):undefined;
-      let source=chosen??style.pick(family(),name),travel=travelOf(source);
+      let source=chosen??style.pick(family(),name);
+      // C6.6: a move is played by a swing of its weight (`swing`: when its
+      // first swing may land, ms): a quick move by a quick swing, a heavy one
+      // by a long wind-up; from the whole family when its own pool has none.
+      const firstMs=(x:LabMotionSource)=>(x.clips[0]?.strikes?.[0]??0)*1000/(x.rate??1);
+      const fits=(x:LabMotionSource)=>!!swing&&firstMs(x)>=swing[0]&&firstMs(x)<=swing[1]&&travelOf(x)!==null;
+      if(!chosen&&swing&&!fits(source)){
+        const own=labMotionPool(family(),name).filter(fits);
+        const any=own.length?own:LAB_ATTACK_MOTIONS.flatMap(m=>labMotionPool(family(),m)).filter(fits);
+        if(any.length)source=any[Math.floor(breakRandom()*any.length)]!;
+      }
+      let travel=travelOf(source);
       if(travel===null)return null;
       if(!chosen&&gapMeters>travel+1.5){
         const closers=labMotionPool(family(),name)
@@ -1674,7 +1687,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         const reach=body.length?bodyReach(s,body):strikeReach(s);
         // A front kick drives the sole straight ahead: a thrust line (the
         // foot's arc up to it reads as overhead to the blade classifier).
-        out.push({id,line:kickLine?"thrust":strikeLines(s)?.[0]?.kind??null,reachMeters:reach,aimDegrees:aimFor(s,body,reach)});
+        const first=s.clips[0]?.strikes?.[0];
+        out.push({id,line:kickLine?"thrust":strikeLines(s)?.[0]?.kind??null,reachMeters:reach,aimDegrees:aimFor(s,body,reach),
+          ...(first!==undefined?{strikeMs:Math.round(first*1000/(s.rate??1))}:{})});
       };
       // Phase 4: a kick is executed by the family's kicks only (and they
       // never execute another intent).
@@ -1687,8 +1702,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       for(const m of INTENT_POOLS)labMotionPool(f,m).forEach(s=>add(s));
       return out;
     },
-    strikeSchedule(name,separationMeters,reachMeters,body,clipId){
-      const c=chooseStrike(this,name,separationMeters,reachMeters,body,clipId);
+    strikeSchedule(name,separationMeters,reachMeters,body,clipId,swing){
+      const c=chooseStrike(this,name,separationMeters,reachMeters,body,clipId,swing);
       const id=c?.source.clips[0]?.id;
       if(!c||!id)return null;
       candidateSources.set(id,c.source);

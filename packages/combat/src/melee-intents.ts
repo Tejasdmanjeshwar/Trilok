@@ -127,6 +127,8 @@ export interface IntentCandidate {
   readonly line: AttackLine | null;
   readonly reachMeters: number | null;
   readonly aimDegrees?: number;
+  /** C6.6: when its first swing lands at its own speed (ms). */
+  readonly strikeMs?: number;
 }
 
 export interface IntentContext {

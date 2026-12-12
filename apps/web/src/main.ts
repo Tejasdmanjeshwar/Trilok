@@ -1704,6 +1704,27 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
 let strikeAim:{attacker:"hero"|"enemy";rad:number}|null=null;
 const intentStats={resolved:0,lineFits:0,aimed:0,queued:0,rejected:{} as Record<string,number>,
   lines:{} as Record<string,number>};
+/**
+ * C6.6: a move is performed by a swing of its own weight: its clip's first
+ * swing lands between these shares of the move's authored first hit. A
+ * rapid slash is a quick swing (not a slow one hurried), a heavy blow a
+ * long wind-up (not a quick swing). Tunable.
+ */
+const TIMELY_SWING={minShare:.45,maxShare:1.1};
+function swingRange(move:AttackSpec):[number,number]{
+  const first=move.hits?.[0]?.offsetTicks??move.impactOffsetTicks;
+  return [first*TIMELY_SWING.minShare,first*TIMELY_SWING.maxShare];
+}
+/** The candidates whose swing fits the move; none that fit, the closest. */
+function timelyCandidates<T extends {strikeMs?:number}>(candidates:readonly T[],move:AttackSpec):readonly T[]{
+  if(!MELEE_TIMING_FROM_CLIP)return candidates;
+  const [lo,hi]=swingRange(move);
+  const off=(c:T)=>c.strikeMs===undefined?0:Math.max(0,lo-c.strikeMs,c.strikeMs-hi);
+  const timely=candidates.filter(c=>off(c)===0);
+  if(timely.length)return timely;
+  const best=Math.min(...candidates.map(off));
+  return candidates.filter(c=>off(c)===best);
+}
 function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec|undefined,motion:Motion,
   body:readonly {center:[number,number,number];radius:number}[],now:number):string|undefined{
   strikeAim=null;
@@ -1715,7 +1736,7 @@ function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:Atta
   const r=resolveMeleeIntent(intent,{
     separationMeters:movement.separation(attacker.root,target.root),
     bearingDegrees:THREE.MathUtils.radToDeg(angleBetween(attacker.root.rotation.y,Math.atan2(to.x,to.z))),
-    recoveringMs:0,committed:false,candidates:body3.intentCandidates(motion,body,intent.kind)});
+    recoveringMs:0,committed:false,candidates:timelyCandidates(body3.intentCandidates(motion,body,intent.kind),move)});
   const who=attacker===hero?"hero":"enemy";
   combatLog.add(now,"attack",who,`intent ${intent.kind} (${styleOf(attacker)}): ${r.stages.join("; ")}`);
   if(r.status!=="execute"){intentStats.rejected[r.status==="rejected"?r.reason:"queued"]=(intentStats.rejected[r.status==="rejected"?r.reason:"queued"]??0)+1;
@@ -1765,7 +1786,7 @@ function performMelee(attacker:AnimatedWarrior,target:AnimatedWarrior,move:Attac
   // execution (the clip whose line fits) and its aim.
   const clipId=resolveIntent(attacker,target,move,motion,body,now);
   const schedule=MELEE_TIMING_FROM_CLIP?skinned(attacker)?.strikeSchedule(motion,
-    movement.separation(attacker.root,target.root),move.reachMeters,body,clipId)??null:null;
+    movement.separation(attacker.root,target.root),move.reachMeters,body,clipId,swingRange(move))??null:null;
   if(!schedule)return {clipId,body};
   const authored=move.hits?.map(h=>h.offsetTicks)??[move.impactOffsetTicks];
   // A combination with more hits than the clip has swings keeps its
