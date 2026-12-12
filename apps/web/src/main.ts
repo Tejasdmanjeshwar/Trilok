@@ -2059,6 +2059,22 @@ function reset(): void {
   setPhase("choice", "decision");
 }
 
+/** Phase 3b: every shader the fight will need, compiled before it opens
+ * (under the loading cover). The arrows, their trails, clash rings and
+ * other effects wait hidden until first used, and a hidden object's shader
+ * is only compiled when it is first drawn: the first shot stalled the page
+ * (1.6 s in CI, ~0.7 s at 6x CPU throttle locally). Hidden objects are
+ * shown for the compile only, in the same frame. */
+function warmShaders(now: number): void {
+  const hidden: THREE.Object3D[] = [];
+  scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  const started = performance.now();
+  try { renderer.compile(scene, camera); }
+  catch (error) { console.warn("Shader warm-up failed", error); }
+  finally { for (const o of hidden) o.visible = false; }
+  combatLog.add(now, "frame", "", `shaders warmed: ${hidden.length} hidden objects, ${Math.round(performance.now() - started)} ms`);
+}
+
 /** One contact event controls presentation; authors select effects by ID. */
 function presentConfirmedHit(
   breakdown:DamageBreakdown,
@@ -2780,6 +2796,7 @@ function frame(now: number): void {
   const expiredArrows = projectiles.expireTurn(session.state.turn);
   if (expiredArrows > 0) updateHud();
   if (presentation === "intro" && now - phaseAt >= INTRO_MS && charactersReady(now)) {
+    warmShaders(now);
     loading.classList.add("hidden");
     // C6.6 loading: how long the fighters took to be ready (ms).
     battleOpenedAfterMs = now - charactersWaitSince;

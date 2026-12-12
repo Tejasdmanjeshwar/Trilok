@@ -139,7 +139,12 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   const shotFrames=await shooting as {ms:number;lab:Lab|null}[];
   const bowFrames=shotFrames.map(f=>({ms:f.ms,clip:f.lab?.hero.clip,bow:f.lab?.hero.bow}));
   log.push({name:"hero-bow-shot-frames",frames:bowFrames});
-  expect(bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released),"the release plays and the arrow leaves; frames: "+
+  // What the page did meanwhile (its own log: slow frames, the hero's clips
+  // and cues), shown only if the release was not seen.
+  const shotLog=bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released)?"":
+    await page.evaluate(()=>((globalThis as {trilokCombatLog?:()=>string}).trilokCombatLog?.()??"").split("\n")
+      .filter(l=>/slow frame|shaders|hero +(attack|cue|bow|anim)|cue +hero|phase/.test(l)).slice(-30).join("\n"));
+  expect(bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released),shotLog+"\nthe release plays and the arrow leaves; frames: "+
     JSON.stringify(shotFrames.map(f=>[f.ms,f.lab?.clock,f.lab?.phase,f.lab?.hero.clip,f.lab?.hero.bow?.mode,f.lab?.hero.bow?.released]))).toBe(true);
   const firstRelease=bowFrames.findIndex(f=>f.bow?.mode==="release");
   // Already at full draw when fired: nocked and held until the release
