@@ -160,3 +160,205 @@ Wider sweep (local, same harness, every full-body clip the Studio plays: 249 cli
 Known:
 - The exceptions above: the floor roll, a death fall, and a two-handed axe in the folded-arms idles (the off hand lets go when the wrist turns, and the main arm then holds the haft where the fit did not expect it).
 - The fits apply a fraction of a second to a few seconds after a clip is first chosen (longer clips take longer); until then the clip plays without them.
+
+## Gameplay Lab integration (C6.6 main goal)
+
+Plan (owner, 2026-12-10: "start with 1"):
+- **L1 — Skinned actors behind `?actors=skinned`.** The Studio's skinned character presents both combatants. Locomotion comes from the movement intent; combat motions come from source clips timed to the combat's ticks; the sword and bow ride the hands. The legacy proxy stays the authority-facing rig (root, hit volumes, projectile sockets, attachments) and keeps animating, only undrawn. The default Lab is unchanged until the owner accepts.
+- **L2 — Motion quality.** Combat idles per weapon (sword ready, bow hold) over the locomotion legs, upper-body masking while moving, the approach blend, reaction choice by hit region, dodge direction, and per-role variety.
+- **L3 — Weapons and attachments.** Live bowstring and arrow on the bow attack (Studio live bow), sword holder and draw on weapon swaps, embedded arrows and wounds attached to the skinned body, the rakshasa's own look (a body preset; C7 keeps nonhuman anatomy).
+- **L4 — Proof and switch-over.** A check that combat state and replays are identical with and without skinned actors, desktop and touch Chromium passes, frame-time and memory measurements, then the default switched to skinned with `?actors=legacy` kept as a fallback.
+
+### Batch L1 (2026-12-10)
+
+- `actors/SkinnedWarrior.ts`: `createSkinnedWarrior(role)` implements the Lab actor contract. It wraps the proxy (`createAnimatedWarrior`): root, facing, sockets, hit volumes and attachments are the proxy's. The proxy's own surfaces get invisible material clones (raycasts and attached arrows unaffected). The Studio code (MakeHuman build, pose preview, locomotion library, props) is a lazy chunk loaded only with the flag. The proxy stays drawn if loading fails.
+- `actors/SkinnedWarriorMotions.ts`: a source clip chain per motion and weapon, plus the time map. Strikes (or the bow release) land on the combat's impact ticks; the windup runs at the clip's own speed when there is time (the first frame is held, with the locomotion pose, while the attacker closes in) or is sped up when the impact comes sooner. Between strikes the clip is stretched; after the last strike it runs at its own speed and holds its end. Reactions play at their own speed.
+  - Sword: melee → Sword and shield · slash 1; rapid → UAL sword regular C; heavy and feint → slash 3; overhead windup and delayed → attack 3; flurry → UAL sword combo (three strikes); riposte → regular C; parry → UAL sword block; dodge → UAL roll; hits → UAL chest, head and knockback hits and Sword and shield · impact 1; victory → power up.
+  - Bow: attack → Kevin draw from the quiver, then Bow · release at the release cue.
+- `main.ts`: `?actors=skinned` picks the actor; `play()` now passes the sequence length and impact ticks (the proxy ignores them); the canvas carries `data-lab-actors` review metrics in that mode.
+- Checks: `tests/lab-skinned-warrior.test.ts` covers the clip table against the baked clips and markers, every motion having a clip, strikes landing on ticks, monotone time, reactions and chains, and the skinned actor giving the same root and sockets as the plain proxy. `e2e/lab-skinned-actors.spec.ts` (run by the targeted Chromium workflow) captures idle, a sword attack and the enemy turn.
+
+Known in L1:
+- Idle is the locomotion idle (no weapon-ready stance yet).
+- The bow has no live string or arrow.
+- Embedded arrows and wounds follow the hidden proxy's body.
+- The rakshasa is the default human at the proxy's larger scale.
+
+### Phase A — human size, random opponents, weapon families (2026-12-10)
+
+Owner direction (2026-12-10): "in first phase we will do A. So add the animations, appropriate random characters, fix the issues. Then we will plan phase B." A: the new weapons are look only; each reuses the combat's existing sword or bow moves, and the combat rules are unchanged. Phase B (real weapons with their own moves) is planned next.
+
+- **New Mixamo clips** (owner uploads): a dodge pack (the "Dodging", "Dodging Right" and "Dodging Back" FBX files zipped as `Dodge_Pack.zip`; hips measured: a duck low and away right, a torso sway right in place, a hop back of 2.3 m) and "Locomotion Pack" (idle, walk, run, strafes, turns, jump). Catalogued in `mixamo-packs-v1.json`, baked by the pack workflow (run 48409719245; the three existing packs rebaked byte-identical) into `mixamo-packs/dodge` and `mixamo-packs/locomotion`, and listed in the Studio (dodges under the Dodge chip, the locomotion pack on its own chip).
+- **No scaling.** The body stays at its human size (the default MakeHuman body measures 1.88 m in the Lab's units, the athletic player 2.11 m; the proxies were 2.75 m and 3.3 m). The weapon, bow and shield fits run once on the fresh body, off the actor root, in its own frame, as the Studio fits them (on a moved and turned actor, or refitted after combat frames, they failed); a weapon swap shows the other fitted weapon.
+  - **Colliders:** once the body is built, the combat hit volumes move onto its bones (`CombatHitVolumes.rebind`): head (skull from the head bone to the crown), neck, three torso spheres (chest, belly, pelvis; sized from shoulder width and weight), two per upper arm and forearm, two per thigh and shin, each sized from its segment. Region ids are the anatomical sides. Arrows aim at and embed in the visible body; projectiles leave its bow hand; effect points use 62 % of its height.
+  - **Camera and layout:** the old composition at human scale. When the player's body is built, the fighters' starting places close in about their midpoint by the player's height over its proxy's (`CombatMovementController.rehome`; 9.6 m apart becomes about 6.1 m, still beyond the AI's 5 m ranged threshold and inside every engage range), and every camera offset scales the same way (`CombatCameraDirector.setFraming`; focus heights by each fighter's own height). The player keeps its screen share exactly and the opponent shows its true size beside it (the rakshasa proxy was 1.2× the player's). Over-the-shoulder framing as before.
+  - **Melee stop point:** a human-sized attacker closes to where its body and weapon reach (0.38 × height + 0.85 × weapon length + a 0.15 m step), never beyond the combat reach. Presentation only: the combat measures reach as before.
+- **Random adult opponents** (`actors/LabOpponents.ts`), a new one on every restart (`?opponent=<n>` fixes the first): build class (tank, balanced, nimble) with weight, muscle and height ranges (height capped below the slider's 2.4 m giants); age at or above 18 (the MakeHuman age slider's 0.344) up to about 64; sex, ancestry, proportions and skin tone random. Weapons by build, one or two: tank one heavy weapon (mace, gada, battle axe, greatsword, war hammer); balanced and nimble a melee weapon (greatsword, sword, sword or hand axe or mace with a round shield, hand axe), a bow, or both. The combat loadout lists only what the opponent carries, so a bow-only opponent never draws a blade and a melee-only one never switches to a bow.
+- **The player:** athletic, balanced build (muscle 0.72, weight 0.46), longbow and sword.
+- **Weapon families and move pools** (`SkinnedWarriorMotions`, from the audit): one-handed, shield, two-handed and bow pools for every motion. Each fighter draws its own subset of each pool (seeded) and never plays the same clip twice in a row. Combo clips carry one strike per swing (the audit's measured peaks). Two-handed weapons are held in both hands by the grip solver; the shield is fitted in the guard and rides the left fist.
+- **States:** a weapon-ready idle when standing (sword and shield idles, axe idles, greatsword idles, bow idles), blended with the locomotion mixer by speed; finished clips return to the idle on their own. Dodges use the new clips (sway right, duck, hop back, or the roll) and the root moves the way the clip does (sideways, a short step, or 2.2 m back). Hits per region from each family's impact clips (heavy hits stagger rather than knock down, which would leave the fighter on the ground into its turn); a defeat (death clips) for the loser and a victory taunt for the winner. The player's blends are 0.08 s.
+
+Checks: `tests/lab-skinned-warrior.test.ts` (clip table against the baked clips and markers, every family and motion, strikes on ticks for every pool clip, styles, no repeats, opponents adult, valid and suited to their build, the combat loadout, hit volume rebinding, camera shares); `e2e/lab-skinned-actors.spec.ts` (a gada tank: body height, volumes on the body, weapon idles, the attacker's closest approach; five more opponents idle and attacking).
+
+Known in phase A:
+- The new weapons use the existing sword and bow numbers and moves (phase B gives them their own).
+- No clearance fit in the Lab: the batch 4c fits run in the Studio; mace, war hammer and gada still need that sweep.
+- Hit reactions don't yet pick the side of the hit; the right sway is the only sideways dodge (no left mirror yet).
+- The locomotion pack is in the Studio; the Lab's locomotion mixer still uses the existing library.
+
+**Default switched (2026-12-10).** Owner report: the Lab still showed the placeholder bodies (the Studio's "Return to game" link opens `/` without the flag). The skinned characters are now the Lab's default; `?actors=proxy` keeps the placeholders (the combat rules e2e specs pin it). While the characters load, a status line says so; if a body can't be built, the line says why and the placeholder fights on (never silently).
+
+**Battle opens on ready characters (2026-12-10).** Owner: "It is taking time for initial generation and loads the old dummy character first. Show the battle screen only after we have the actual characters ready." The loading screen ("Summoning the fighters") now stays up until both bodies are built and their clips loaded (`SkinnedWarrior.presentReady`); the intro then opens the first turn. A restart covers the arena the same way while the new opponent's body is built ("A new opponent approaches"), and the first turn names the opponent. If a body fails to build, or nothing is ready after 90 s, the fight opens with the placeholder body and the status line says why. The runtime guard gives the intro 120 s (it stopped the loop at its usual 6 s while the bodies built).
+
+**Arrows and effects at human size; placeholder bow string (2026-12-10).** Owner (preview screenshot): "I can see white thread like line in screen. Arrow is still the old scale and is very large. Even hit marker and damage mark."
+- The thread was the placeholder bow's string: a line, which the placeholder hiding (meshes only) missed. Lines and points are hidden too; the review metrics count placeholder surfaces still drawn (`proxyDrawn`, 0 in the e2e).
+- Arrows in flight and lodged are sized to the archer (`arrowVisualScale`: 0.42 × height, slimmer than the stylized proxy arrow; about 0.89 m for the 2.11 m player instead of 1.25 m), with the tip kept on the trajectory and the wound depth scaled. Impact and clash rings, sparks and their spread, wound marks and damage numbers scale by the player's height over the proxy's (`setScale` on CombatEffects, ProjectileClashEffects, CombatFeedback, SurfaceMarks). The default proxy Lab is unchanged (scale 1).
+
+**Bow, idles and mark size (2026-12-10).** Owner: the hit marker and damage marks were still too large; idles should follow practice (a base idle with rarer idles that break the repetition); the bow had no proper draw or release and was misaligned ("I want answer from you").
+
+What was wrong with the bow: the clips were the Studio's own (Bow · arrow from quiver, Bow · release), but the Lab played them on the body only. The bow was welded to the hand in its static fit with the string braced, none of the Studio's bow layer ran: no quiver or arrow taken from it, no string pulled by the draw hand, no nocked arrow, no bow placed by the release clip's own bow-prop track, and the release clip wasn't pose-matched to the end of the draw, so it jumped. The shot was also squeezed: the 1.07 s draw had to fit the combat's 715 ms release cue.
+
+Fixed:
+- `actors/LabBow.ts` runs the Studio's bow presentation (the StudioViewport fullBodyBow / quiverDraw / kevinBow logic with `StudioLiveBow` and `StudioArcheryGear`): quiver on the back; the arrow taken at the grab and carried in the draw fingers, turning onto the arrow line before the nock; from the nock the string on the fingers to full draw; in the release, the bow on the clip's prop track (eased from the full draw), the string braced and the arrow gone at the release marker; every other clip carries the bow fitted to the hand and kept off the body.
+- The release clip is pose-matched to the end of the draw, as in the Studio (`matchClipStart`).
+- The archer draws while the player aims (Precision Arrow selected): arrow from the quiver, nock, full draw held; firing releases on the cue (`labBowWarp`: from wherever the draw has reached, at the clip's own speed with a hold, or faster when there isn't time).
+- Idles: one quiet base loop per weapon family (the measured quietest with a clean seam: axe idle, sword and shield idle 4, greatsword idle 1, bow ready 2) and idle breaks (look around, shifts, grip adjustments: the family's larger idles), the first after 4–9 s of standing, then every 6–14 s, never the same twice running, blended in over 0.4 s and out over 0.5 s, cancelled by any step, aim or combat motion.
+- Hit marker (the aim reticle and label), the damage banner, damage numbers, impact and clash rings, sparks and wound marks scale by the smaller of the two fighters' height ratios over their proxies (about 0.57–0.64), from `--lab-mark-scale`. Arrows stay sized to the archer.
+
+## Combat feel rework (R0–R4), before Phase B (2026-12-10)
+
+Owner direction: turn-based combat inspired by Expedition 33, slightly skewed to real time, respecting skill and tactics; attacks feel misaligned and unresponsive; feet slide when running and moving back; dodge and parry don't feel responsive and their effect is barely visible; combatants should strafe and circle while a decision is made; spacing by loadouts (melee vs melee close, melee vs ranged a slight distance, ranged vs ranged far); a melee attacker closes by walking, running or jumping; an archer keeps its distance (a quick dodge or escape sideways or back, by the arena) before shooting or switching. "Let's do R0-R4 first, hopefully ai adjusts to this."
+
+Defaults taken while the owner's two questions are open: distance shapes movement and the AI's choices in R0–R4 but not damage or hit rules (rules change with Phase B balancing); the player's fighter moves on its own during decisions (as in Expedition 33).
+
+### R0 — measurements
+
+`actors/LabFeelProbe.ts`, reported in the Lab metrics (`feel`) and the Chromium evidence (`lab-feel--metrics.json`):
+- **Foot slide:** per actor and state (idle, locomotion, aim, each combat motion): planted seconds, slide metres, mean and 95th percentile planted-foot speed, share of planted time above 0.15 m/s. A foot is planted within 3.5 cm of its lowest height in the last 1.2 s and moving under 0.12 m/s vertically.
+- **Defence response:** from the key press to the defence motion, its first frame, the body visibly evading (pelvis 15 cm away), and the result shown; each against the strike's impact time.
+- **Contact:** at every melee impact, the gap from the attacker's weapon (its long axis) to the defender's nearest hit volume.
+- **Fixed-step clock** (`core/LabClock.ts`, `?lab-step=<fps>`): every rendered frame advances the game by exactly 1/fps s, so the software-rendered test machine (about 20 fps) measures what a fast one would. All Lab game time reads go through `labNow()`. The R0 baseline test runs at 60 steps per second.
+
+### R1 — locomotion matched to the ground
+
+Measured causes of the foot slide: the locomotion clips are in place and their cycles ran at their own rate whatever the body's speed; the gait was picked from a speed normalised to 5 m/s (so 5 m/s showed the sprint, authored at about 8 m/s); approaches started at 3× their average speed (the old dash curve) and retreats peaked at 1.5×; backward travel was capped at a jog while the body moved faster; and the Lab passed strafes mirrored (the body's right is -X; the movement intent's positive lateral is +X).
+
+- **Authored ground speeds** (`LabGait.ts`): measured from the planted feet of each clip on the default body (hip 0.977 m): walk 2.27 m/s, backward walk 1.78, jog 4.6, sprint 7.5; scaled by each body's hip height. `tests/lab-gait.test.ts` measures them again from the clips.
+- **Gait and cycle rate from the root's real ground velocity** (smoothed over 80 ms): below a walk the walk slows to 45 % then fades to idle; between authored speeds the gaits blend and the cycle rate is the speed over the blend's authored speed (60–160 %); backward travel tops out at the jog, played faster. `CanonicalLocomotionMixer.setPlaybackRate` (new, default 1: the Studio is unchanged).
+- **Travel with physical acceleration** (`travel`, a trapezoid velocity profile: 25 % speeding up, 25 % slowing down, peak 1.33× the average) for the skinned Lab's approaches and retreats.
+- **Foot lock** (`LabFootLock.ts`): while the locomotion carries the body, a foot that comes down is anchored and a two-bone leg solve holds it until the clip lifts it (or it would stretch over 14 cm), eased in and out over 80 ms.
+- `?lab-legacy-motion` keeps the pre-R1 motion so one review run measures before and after (the R0 test runs both).
+
+### R2 — spacing and the dance between actions
+
+`movement/CombatSpacing.ts`, skinned Lab only:
+- **Range bands** by what both hold: two melee fighters 2.2–3.4 m (ideal 2.7, just outside a step-in strike); melee against a bow 5.5–8.5 m (7); two archers 11–15 m (13). The AI reads the distance, so it chooses melee when close and the bow when far, with no rule change.
+- **Circling between actions** (the player's decision and the opponent's pause): both move about their midpoint at a slow walk (0.85 m/s), switching direction or standing every 2.5–5.5 s (standing half the time: they circle sometimes and mostly hold their guard; idle breaks count standing time only), closing or opening toward the band at up to 1.4 m/s, drifting back to the centre when either nears the arena's edge (9.5 m). They keep facing each other; circling slows to 30 % while the player aims. The locomotion (R1) shows the strafes and backpedals at the travel's speed.
+- **Escapes:** an archer about to shoot, or switching to the bow, while a melee fighter is inside 4 m first makes room: a back hop (2.6 m), or a sidestep toward the centre when the edge is behind it, then acts (the player's shot is aimed after the escape; the opponent's intent reads "Making room").
+- **Camera:** every shot's offsets turn with the hero-to-enemy line, so the camera stays behind the player looking at the opponent as they circle.
+
+### R3 — the strike lands where the clip strikes (root motion with a warp target)
+
+Measured cause: the melee clips carry their own travel in their reference hip path (a step of 0.3–0.5 m in most swings; 0.9–1.8 m lunges in the sword and shield attacks; 2.3 m in the greatsword's jump attack and high spin), and the Lab dropped it: the actor slid in by a timed lerp that could still be running while the swing played, and the swing then stepped in place. Their vertical path (a jump's rise, a crouch, a fall) was dropped too.
+
+- **Root motion** (`actors/LabRootMotion.ts`): an attack clip's forward travel now moves the actor, scaled so its first strike lands at the contact distance ("motion warping"). Its hip rise, fall and sway move the drawn body, as in the Studio (`studioTrajectoryOffset`), eased over 60 ms.
+- **Closing split** (`planStrikeWarp`): the run covers what the clip's lunge can't and finishes as the swing starts. When already close the lunge shrinks (to nothing inside reach). When the run alone would need more than 7 m/s, the lunge stretches (at most 1.5×). A follow-through may carry the attacker 0.3 m past contact distance, never through the target.
+- **Closing by the attack:** a gap over 1.5 m longer than the fighter's own swing picks a longer lunge or leap from its weapon's pool (the greatsword's jump attack or spin, the sword's stepping lunge), so a melee fighter runs and then leaps or lunges in, as the distance asks.
+- **Timing stays the combat's:** the domain's impact ticks and reaction windows are unchanged; the clip is still timed onto them (labWarp). An attack's tell is the same every time, which is what makes a reaction a skill.
+- The Lab metrics report each close (`feel.strike`: gap, run, lunge, warp factor) and the travel each motion committed (`presentation.rootMotion`). `tests/lab-root-motion.test.ts` checks the split and measures every melee clip's travel from the files.
+
+### R4 — defence feel
+
+Measured causes: a defence started on the press was restarted from its first frame when the strike resolved (a visible hitch at the moment that matters); the dodge and parry clips open with a still wind-in of 0.1–0.2 s; a successful dodge had no feedback at all; and pressing early cost nothing, so mashing found the window. (The R0 "result before the strike" reading was a measurement error: the result time was taken at the press, not when the result showed; fixed.)
+
+- **One defence motion per press:** the outcome no longer restarts it (player and opponent).
+- **Defences start at their motion** (`LAB_DEFENCE_STARTS`): one frame before the hips or a joint start moving (measured from the files and checked by the tests).
+- **Weight on success:** a perfect dodge stops time 80 ms with a light camera punch and a whoosh; a good one 40 ms. A perfect parry stops 110 ms with a stronger punch (on top of the existing guard clash, spark and the counter opening).
+- **Whiffs commit:** a press before the window (outside the 110 ms input buffer) plays the defence (a raised guard, a short duck), says "Too early", and locks defences out for 320 ms (parry) or 450 ms (dodge). The strike still lands on its own time.
+- **Windows not changed:** the domain's windows (melee parry: accepted 130 ms early to 70 ms late, good ±70, perfect ±35; melee dodge 280 early to 120 late, perfect ±65) are left as authored. With consistent tells, whiff recovery and feedback in place, their size should be tuned from play, not guessed; the domain already takes a window scale (difficulty, accessibility) for that.
+- The Lab metrics publish the hero's live reaction window (`reaction`); the R0 review now dodges once, just before the strike, instead of mashing.
+
+### R3.1 — from the first R3/R4 measurements
+
+The Chromium review of R3/R4 (fixed step, legacy against current motion) showed: the opponent's run slides far less (95th-percentile planted-foot speed 8.1 → 0.8 m/s), its strikes slide less (windup 12.9 → 2.5 m/s), the combat line turns while circling and settles at 7 m, and the defence result now shows at the strike (+14 ms). It also showed four problems, fixed here:
+- **A rapid strike from range skated** (hero rapid slash at 11 m/s): it has 0.7 s to its strike, and from 7 m no run fits. A melee attack from farther than its windup can close (a half-metre lunge plus a jog until the swing) now starts with a **closing run** (5 m/s average, peak a third faster); the attack, its tells and its windows begin on arrival, the same at any distance (as in Expedition 33). The intent reads "Closing in".
+- **Dodges skated:** the side dodges are in-place sways and rolls, but the root was carried 2 m. A dodge clip with its own travel (the back hop, 2.3 m; the duck back, 0.5 m) now moves the body by it; an in-place one gets a 0.7 m step the gait shows.
+- **A side escape** (the arena's edge behind the archer) is a quick strafe the gait shows, not a dodge clip carried sideways.
+- **Aiming while circling slid the feet** (the draw is a standing clip): the archer holds its ground while drawing, and the opponent alone circles it and keeps the band.
+
+### Bosses are rare (owner direction, 2026-12-10)
+
+"Not all opponents need to have phases and be a boss. Boss encounters should be rare, difficulty and stats should be high. A boss can be from nimble to a tanky huge build."
+- About 12 % of opponents are bosses (`LAB_BOSS_CHANCE`, drawn from its own random stream, so a regular opponent's body is unchanged seed for seed). `?boss=1` makes every opponent a boss, `?boss=0` none (the reviews use regulars).
+- **A boss** keeps the three-phase fight (Sentinel, Veil of Deceit, Unbound Fury, with its transitions and stronger AI per phase) and has 170 HP, 7 Energy and a helmet. Its body is any build, taller and more muscled than its build's regulars: a nimble boss is lean and quick, a tank boss a giant (about 2.2 m).
+- **A regular opponent** never transforms: it fights with the first stage's moves throughout, has 60 (nimble), 70 (balanced) or 80 (tank) HP and 5 Energy, and only tanks wear the helmet. The phase banner is hidden.
+- Not changed yet: move damage is the same for bosses and regulars (a per-fighter damage scale is a Phase B rule change).
+
+## Loading (owner report, 2026-12-10: over a minute, sometimes a placeholder)
+
+Causes found:
+- **Body data:** every Lab body waited for the whole 846-target MakeHuman atlas: 36.6 MB of gzip that becomes 158 MB of JSON to parse, although one body uses about 84 targets (one opponent: 84; the player: 15).
+- **Animations:** each fighter fetched every clip its weapon's pool has (8–12 MB of JSON; R3 had widened this to whole pools), and the fight opened only when all had arrived.
+- **No retry:** one failed clip download left the fighter "not ready" for good, so the fight opened only at the 90 s timeout.
+- **A wrong status line:** "Character model still loading (placeholder shown)" showed while the real bodies were on screen and only animations were still arriving.
+
+Changes:
+- **Per-target body files** (`scripts/fetch-makehuman-body.mjs`): the same pinned rows, one gzip file per target, generated in the build from the verified chunks (not committed). The format is lossless: every displacement has at most three decimals (the build fails otherwise), stored as int16 thousandths, with vertex ids as uint16 steps; each file's SHA-256 is pinned in its index. `loadBodyTargets` fetches only a recipe's targets (bounded concurrency, retried, cached for the page) and checks every file. `buildStudioHuman(…, {bodyTargets:"per-target"})` uses it for the Lab; the Studio's sliders keep the full atlas.
+  - Measured on a desktop, before → after: 36.6 MB → 4.6 MB to download for the first body, and 1,170 ms → 71 ms to unpack. A second body downloads only the targets it doesn't share. `tests/lab-body-targets.test.ts` checks that the files decode to exactly the atlas rows and that a body built from them is identical, vertex for vertex.
+- **Animations:** the fight waits only for the clips this fighter's own moves use; the rest of its pool (longer lunges, idle breaks) follows in the background. Failed downloads are retried twice and then forgotten so a later request tries again; a required clip that still fails is reported as a fault (the fight opens) instead of a silent 90 s wait.
+- **The status line** says what is on screen: the placeholder only while a body isn't built, "Loading character animations…" otherwise.
+- **Measurements:** the Lab reports each fighter's load stages (`load`: code, source, body-atlas, body-morph, body, clips, ms) and how long the battle took to open (`openedAfterMs`). The Chromium review records the bytes downloaded and fails if the atlas chunks are fetched.
+
+## Action states and hit recovery (owner report: a hit fighter attacked at once)
+
+`actors/LabActionStates.ts` is each fighter's action state machine (idle, attack, defence, hit, defeat); every motion request goes through it.
+- **A hit staggers.** Recovery is 520 ms for a light hit and 900 ms for a heavy one. The combat does not let a staggered fighter act (`recovering`): the opponent's next decision, a boss transition, a scheduled escape or closing run, and the player's controls all wait it out, so the reaction plays instead of being cut by the next attack.
+- **Combat-timed motions** (attacks, defences) are never delayed by the presenter: their strike must stay on the combat's own clock. The combat itself doesn't start them during a stagger. Only the return to idle waits for a hit's recovery point.
+- **Layering:** a light hit while the fighter is stepping (circling) is a flinch on the upper body only (`canonicalBodyMask(…, "upper-body")`, 300 ms stagger); the legs keep stepping. Standing, it is a full hit reaction.
+- **Defeat** is final until the next encounter resets the machine.
+- `tests/lab-action-states.test.ts` covers the rules; the Lab's metrics show each fighter's state and whether it is recovering.
+
+## Grounding and walking (owner report: floating, friction, sliding, jitter)
+
+Causes found:
+- **Floating:** the idles and locomotion turn the joints only; nothing lowered the hips. The axe and sword-and-shield guards bend the knees about 15 cm (their clips' own hip path says so: -0.15 m) and the greatsword's 5 cm, so the feet hung that far above the floor.
+- **Walking:**
+  - One forward walk, jog and sprint set was turned to fake strafes and backpedals.
+  - Circling (0.85 m/s) played the 2.3 m/s walk at 45% while fading toward the idle: a shuffle.
+  - The foot lock then pinned that, re-anchoring when a foot strayed 14 cm (pops).
+  - Circling reversed instantly.
+
+Changes:
+- **Grounding** (`actors/LabGrounding.ts`): the standard pelvis offset. After the pose, the lower sole is set on the floor (down when floating, up when sinking, eased over 60 ms, clamped). Clips with their own hip path (jumps, rolls, falls) keep it. The Lab reports the offset and the gap it closed.
+- **Directional locomotion** (`actors/LabLocomotion.ts`, `LAB_LOCOMOTION`): each weapon pack's own combat locomotion, the guarded walks forward, back, left and right (about 1–1.5 m/s), with runs and strafe runs where the pack has them. The bow uses the generic pack.
+  - The two clips either side of the travel direction blend by angle, walk to run by speed.
+  - The playback rate makes the blend's authored ground speed (measured from each clip's own root path, scaled to the body) equal the real speed, within 0.35–1.45×.
+  - All clips share one phase, aligned on each clip's left-foot contact (measured by posing this body).
+  - Faster than a pack's runs can show (a closing sprint), the general sprint takes over.
+  - `tests/lab-locomotion.test.ts` checks each clip travels the way it is filed, the speed match, the direction blend and the phase sync.
+- **Circling eases** (2.6 m/s²: about 0.65 s to reverse; slow phases are where feet slide) instead of flipping direction instantly.
+
+## Dodges that clear, strike tells, and pressing after a melee strike (owner report)
+
+Causes found:
+- **Dodge:** whether a dodge works is decided by timing alone. Its 0.7 m step (or the clip's slow 2.3 m hop) didn't take the body out of the blade's path before the strike landed, so the blade still crossed the body.
+- **Hit sparks after a dodge:** combinations strike two or three times, each strike needs its own defence, and only the on-screen bar marked each one.
+- **The walk back:** after any melee strike the attacker walked back to its starting place (the old "return to the line" of turn-based combat).
+
+Changes:
+- **A reaction dodge clears the swing:** a 1.2 m burst back and to the side in 0.32 s, fast at the start (a dash), whatever the clip's own travel (the clip plays in place). The swing, warped to where the defender stood when it began, cuts empty air. Escapes keep the clip's own back hop.
+- **Each strike has a tell in the world:** a glint on the opponent's weapon (and a sound) as each strike's reaction window opens, the second and third strikes of a combination included.
+- **Melee presses, archers keep distance:** after its strike a melee attacker stays in (no walk back). Between actions a melee fighter only ever closes a gap and an archer only ever opens one (`CombatSpacing.step(…, classes)`); the archer still escapes before acting when caught inside 4 m.
+
+## Body variety (owner report: same proportions, colour changes only)
+
+Cause: four sliders in narrow ranges (measured heights 1.71–2.16 m, nobody short), no shape controls, no face variation.
+
+Change: eleven builds, each with its own ranges on the full sliders and the MakeHuman shape controls that make it read (`LAB_ARCHETYPES`).
+- **Tank:** sumo (belly, double chin, thick waist), strongman (V torso, thick arms and neck), heavyset (belly).
+- **Balanced:** athletic, muscular (V torso, chest, shoulders), dad bod (soft belly), tall, short.
+- **Nimble:** lean, wiry and short, lanky.
+
+Every opponent also gets its own face and skull shape, from the Studio's head morphology: skull width and height, forehead, brow, cheeks, jaw, chin, depth, eye spacing.
+
+A boss is its build, taller and more muscled. The build class (and so the weapons) keeps its seed; the archetype and the face come from their own random stream. The camera was checked: it frames from the player and only aims at the opponent's chest, so a big opponent shows big.

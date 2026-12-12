@@ -1,0 +1,495 @@
+import type {Motion} from "./AnimatedWarrior";
+
+/**
+ * C6.6 Lab integration, batch L1: which source clips present each combat
+ * motion on the skinned character, and how their time is mapped onto the
+ * combat's own action time. Presentation only: the combat sequence decides
+ * when a strike lands; the clip is timed so its strike marker shows there.
+ */
+
+/** A clip in a motion's chain, with the markers that are matched to combat
+ * cues (seconds into that clip). */
+export interface LabClipRef {
+  readonly id:string;
+  /** Where the strike (or release) lands in this clip, seconds. */
+  readonly strikes?:readonly number[];
+}
+export interface LabMotionSource {
+  readonly clips:readonly LabClipRef[];
+  /** The clip runs at its own speed and holds its last frame (reactions);
+   * otherwise its strikes are matched to the combat's impacts. */
+  readonly natural?:boolean;
+  /** Loops (idles): sampled modulo its length. */
+  readonly loop?:boolean;
+  /** Natural motions: playback speed (1 = the clip's own). */
+  readonly rate?:number;
+  /** Natural motions: where the clip starts (s). R4: defences skip their
+   * anticipation, so the evade or guard shows on the press. */
+  readonly startSeconds?:number;
+  /** Dodges: which way the body travels (the presenter moves the root). */
+  readonly travel?:"side"|"left"|"right"|"back"|"short";
+}
+export interface LabMotionTiming {
+  /** Combat action length (ms): the motion's sequence duration. */
+  readonly durationMs:number;
+  /** Combat impact (or release) times (ms), in order. */
+  readonly impactsMs:readonly number[];
+}
+
+/** Clip lengths and marker times (s), from the baked clips and manifests
+ * (checked by tests/lab-skinned-warrior.test.ts against the files). Combo
+ * clips carry the swing peaks measured in the animation audit, one per hit. */
+export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly durationSeconds:number;
+  readonly strikes:readonly number[];
+  /** A left/right mirror of this clip, made on the body (C6.6 dodges). */
+  readonly mirrorOf?:string}>>=Object.freeze({
+  "dodge-left":{file:"mixamo-packs/dodge/dodge-right",durationSeconds:1.4333,strikes:[],mirrorOf:"dodge-right"},
+  "sword-shield-slash-1":{file:"mixamo-packs/sword-shield/sword-shield-slash-1",durationSeconds:1.5,strikes:[0.6]},
+  "sword-shield-slash-2":{file:"mixamo-packs/sword-shield/sword-shield-slash-2",durationSeconds:3.5333,strikes:[0.7,1.23]},
+  "sword-shield-slash-3":{file:"mixamo-packs/sword-shield/sword-shield-slash-3",durationSeconds:1.5667,strikes:[0.8163]},
+  "sword-shield-slash-4":{file:"mixamo-packs/sword-shield/sword-shield-slash-4",durationSeconds:2.3,strikes:[0.57,1.35]},
+  "sword-shield-slash-5":{file:"mixamo-packs/sword-shield/sword-shield-slash-5",durationSeconds:1.3667,strikes:[0.5836]},
+  "sword-shield-attack-1":{file:"mixamo-packs/sword-shield/sword-shield-attack-1",durationSeconds:2.3333,strikes:[0.43,1.13]},
+  "sword-shield-attack-2":{file:"mixamo-packs/sword-shield/sword-shield-attack-2",durationSeconds:1.3,strikes:[0.6162]},
+  "sword-shield-attack-3":{file:"mixamo-packs/sword-shield/sword-shield-attack-3",durationSeconds:1.7333,strikes:[0.7505]},
+  "sword-shield-block-1":{file:"mixamo-packs/sword-shield/sword-shield-block-1",durationSeconds:0.5667,strikes:[]},
+  "sword-shield-block-2":{file:"mixamo-packs/sword-shield/sword-shield-block-2",durationSeconds:0.5,strikes:[]},
+  "sword-shield-impact-1":{file:"mixamo-packs/sword-shield/sword-shield-impact-1",durationSeconds:0.7,strikes:[]},
+  "sword-shield-impact-2":{file:"mixamo-packs/sword-shield/sword-shield-impact-2",durationSeconds:0.9667,strikes:[]},
+  "sword-shield-impact-3":{file:"mixamo-packs/sword-shield/sword-shield-impact-3",durationSeconds:0.7,strikes:[]},
+  "sword-shield-power-up":{file:"mixamo-packs/sword-shield/sword-shield-power-up",durationSeconds:2.3667,strikes:[0.4828]},
+  "sword-shield-idle-1":{file:"mixamo-packs/sword-shield/sword-shield-idle-1",durationSeconds:3.6,strikes:[]},
+  "sword-shield-block-idle":{file:"mixamo-packs/sword-shield/sword-shield-block-idle",durationSeconds:1.3667,strikes:[]},
+  "sword-shield-idle-2":{file:"mixamo-packs/sword-shield/sword-shield-idle-2",durationSeconds:7.4333,strikes:[]},
+  "sword-shield-idle-3":{file:"mixamo-packs/sword-shield/sword-shield-idle-3",durationSeconds:8.6667,strikes:[]},
+  "sword-shield-idle-4":{file:"mixamo-packs/sword-shield/sword-shield-idle-4",durationSeconds:2.5,strikes:[]},
+  "sword-shield-death-1":{file:"mixamo-packs/sword-shield/sword-shield-death-1",durationSeconds:2.3,strikes:[]},
+  "sword-shield-death-2":{file:"mixamo-packs/sword-shield/sword-shield-death-2",durationSeconds:3.9,strikes:[]},
+  "greatsword-attack":{file:"mixamo-packs/greatsword/greatsword-attack",durationSeconds:1.2,strikes:[0.45]},
+  "greatsword-slash-1":{file:"mixamo-packs/greatsword/greatsword-slash-1",durationSeconds:1.2667,strikes:[0.5497]},
+  "greatsword-slash-2":{file:"mixamo-packs/greatsword/greatsword-slash-2",durationSeconds:3.5333,strikes:[0.78,1.65]},
+  "greatsword-slash-3":{file:"mixamo-packs/greatsword/greatsword-slash-3",durationSeconds:1.8333,strikes:[0.7498]},
+  "greatsword-slash-4":{file:"mixamo-packs/greatsword/greatsword-slash-4",durationSeconds:1.8,strikes:[0.3168]},
+  "greatsword-slash-5":{file:"mixamo-packs/greatsword/greatsword-slash-5",durationSeconds:1.4333,strikes:[0.3827]},
+  "greatsword-high-spin-attack":{file:"mixamo-packs/greatsword/greatsword-high-spin-attack",durationSeconds:1.8667,strikes:[1.1163]},
+  "greatsword-jump-attack":{file:"mixamo-packs/greatsword/greatsword-jump-attack",durationSeconds:2.1667,strikes:[1.2177]},
+  "greatsword-blocking-1":{file:"mixamo-packs/greatsword/greatsword-blocking-1",durationSeconds:0.5,strikes:[]},
+  "greatsword-blocking-2":{file:"mixamo-packs/greatsword/greatsword-blocking-2",durationSeconds:0.9667,strikes:[]},
+  "greatsword-blocking-3":{file:"mixamo-packs/greatsword/greatsword-blocking-3",durationSeconds:0.5,strikes:[]},
+  "greatsword-impact-1":{file:"mixamo-packs/greatsword/greatsword-impact-1",durationSeconds:0.8667,strikes:[]},
+  "greatsword-impact-2":{file:"mixamo-packs/greatsword/greatsword-impact-2",durationSeconds:1.2,strikes:[]},
+  "greatsword-impact-3":{file:"mixamo-packs/greatsword/greatsword-impact-3",durationSeconds:1.2667,strikes:[]},
+  "greatsword-impact-4":{file:"mixamo-packs/greatsword/greatsword-impact-4",durationSeconds:0.6667,strikes:[]},
+  "greatsword-impact-5":{file:"mixamo-packs/greatsword/greatsword-impact-5",durationSeconds:0.9667,strikes:[]},
+  "greatsword-power-up":{file:"mixamo-packs/greatsword/greatsword-power-up",durationSeconds:3.1,strikes:[2.3839]},
+  "greatsword-idle-1":{file:"mixamo-packs/greatsword/greatsword-idle-1",durationSeconds:2,strikes:[]},
+  "greatsword-idle-2":{file:"mixamo-packs/greatsword/greatsword-idle-2",durationSeconds:2.9,strikes:[]},
+  "greatsword-idle-3":{file:"mixamo-packs/greatsword/greatsword-idle-3",durationSeconds:3.6,strikes:[]},
+  "greatsword-idle-4":{file:"mixamo-packs/greatsword/greatsword-idle-4",durationSeconds:3.7,strikes:[]},
+  "greatsword-idle-5":{file:"mixamo-packs/greatsword/greatsword-idle-5",durationSeconds:7.5,strikes:[]},
+  "greatsword-death-1":{file:"mixamo-packs/greatsword/greatsword-death-1",durationSeconds:2.4,strikes:[]},
+  "greatsword-death-2":{file:"mixamo-packs/greatsword/greatsword-death-2",durationSeconds:2.5,strikes:[]},
+  "axe-horizontal":{file:"mixamo-packs/axe/axe-horizontal",durationSeconds:2.4,strikes:[0.9504]},
+  "axe-360-low":{file:"mixamo-packs/axe/axe-360-low",durationSeconds:2.5,strikes:[0.9175]},
+  "axe-360-high":{file:"mixamo-packs/axe/axe-360-high",durationSeconds:3.1667,strikes:[1.0513]},
+  "axe-downward":{file:"mixamo-packs/axe/axe-downward",durationSeconds:2.2667,strikes:[0.816]},
+  "axe-combo-attack-2":{file:"mixamo-packs/axe/axe-combo-attack-2",durationSeconds:4.2,strikes:[0.93,1.72]},
+  "axe-combo-attack-3":{file:"mixamo-packs/axe/axe-combo-attack-3",durationSeconds:2.7333,strikes:[1.02,1.77]},
+  "axe-block-react-large":{file:"mixamo-packs/axe/axe-block-react-large",durationSeconds:1,strikes:[]},
+  "axe-react-large-from-left":{file:"mixamo-packs/axe/axe-react-large-from-left",durationSeconds:1,strikes:[]},
+  "axe-react-large-from-right":{file:"mixamo-packs/axe/axe-react-large-from-right",durationSeconds:1.7,strikes:[]},
+  "axe-react-large-gut":{file:"mixamo-packs/axe/axe-react-large-gut",durationSeconds:1.4667,strikes:[]},
+  "axe-taunt-battlecry":{file:"mixamo-packs/axe/axe-taunt-battlecry",durationSeconds:2.8333,strikes:[]},
+  "axe-taunt-chest-thump":{file:"mixamo-packs/axe/axe-taunt-chest-thump",durationSeconds:2.5333,strikes:[]},
+  "axe-idle":{file:"mixamo-packs/axe/axe-idle",durationSeconds:1.8,strikes:[]},
+  "axe-block-idle":{file:"mixamo-packs/axe/axe-block-idle",durationSeconds:1.6667,strikes:[]},
+  // C6.6 walking: each weapon pack's combat locomotion (LAB_LOCOMOTION).
+  "axe-run-back":{file:"mixamo-packs/axe/axe-run-back",durationSeconds:0.8,strikes:[]},
+  "axe-run-forward":{file:"mixamo-packs/axe/axe-run-forward",durationSeconds:0.7333,strikes:[]},
+  "axe-unarmed-run-back":{file:"mixamo-packs/axe/axe-unarmed-run-back",durationSeconds:0.7667,strikes:[]},
+  "axe-unarmed-walk-back":{file:"mixamo-packs/axe/axe-unarmed-walk-back",durationSeconds:1.3,strikes:[]},
+  "axe-walk-back":{file:"mixamo-packs/axe/axe-walk-back",durationSeconds:1.3667,strikes:[]},
+  "axe-walk-forward":{file:"mixamo-packs/axe/axe-walk-forward",durationSeconds:1.3333,strikes:[]},
+  "axe-walk-left":{file:"mixamo-packs/axe/axe-walk-left",durationSeconds:1.2333,strikes:[]},
+  "axe-walk-right":{file:"mixamo-packs/axe/axe-walk-right",durationSeconds:1.2667,strikes:[]},
+  "greatsword-run-1":{file:"mixamo-packs/greatsword/greatsword-run-1",durationSeconds:0.7333,strikes:[]},
+  "greatsword-run-2":{file:"mixamo-packs/greatsword/greatsword-run-2",durationSeconds:0.6,strikes:[]},
+  "greatsword-strafe-1":{file:"mixamo-packs/greatsword/greatsword-strafe-1",durationSeconds:1.1,strikes:[]},
+  "greatsword-strafe-2":{file:"mixamo-packs/greatsword/greatsword-strafe-2",durationSeconds:1.1667,strikes:[]},
+  "greatsword-strafe-3":{file:"mixamo-packs/greatsword/greatsword-strafe-3",durationSeconds:0.5667,strikes:[]},
+  "greatsword-strafe-4":{file:"mixamo-packs/greatsword/greatsword-strafe-4",durationSeconds:0.6333,strikes:[]},
+  "greatsword-walk-1":{file:"mixamo-packs/greatsword/greatsword-walk-1",durationSeconds:1.3667,strikes:[]},
+  "greatsword-walk-2":{file:"mixamo-packs/greatsword/greatsword-walk-2",durationSeconds:1.3,strikes:[]},
+  "locomotion-left-strafe":{file:"mixamo-packs/locomotion/locomotion-left-strafe",durationSeconds:0.6667,strikes:[]},
+  "locomotion-left-strafe-walking":{file:"mixamo-packs/locomotion/locomotion-left-strafe-walking",durationSeconds:1.0333,strikes:[]},
+  "locomotion-right-strafe":{file:"mixamo-packs/locomotion/locomotion-right-strafe",durationSeconds:0.6333,strikes:[]},
+  "locomotion-right-strafe-walking":{file:"mixamo-packs/locomotion/locomotion-right-strafe-walking",durationSeconds:1.0333,strikes:[]},
+  "locomotion-running":{file:"mixamo-packs/locomotion/locomotion-running",durationSeconds:0.7,strikes:[]},
+  "locomotion-walking":{file:"mixamo-packs/locomotion/locomotion-walking",durationSeconds:1.0333,strikes:[]},
+  "sword-shield-run-1":{file:"mixamo-packs/sword-shield/sword-shield-run-1",durationSeconds:0.7,strikes:[]},
+  "sword-shield-run-2":{file:"mixamo-packs/sword-shield/sword-shield-run-2",durationSeconds:0.5333,strikes:[]},
+  "sword-shield-strafe-1":{file:"mixamo-packs/sword-shield/sword-shield-strafe-1",durationSeconds:1.1333,strikes:[]},
+  "sword-shield-strafe-2":{file:"mixamo-packs/sword-shield/sword-shield-strafe-2",durationSeconds:1.3,strikes:[]},
+  "sword-shield-strafe-3":{file:"mixamo-packs/sword-shield/sword-shield-strafe-3",durationSeconds:0.6667,strikes:[]},
+  "sword-shield-strafe-4":{file:"mixamo-packs/sword-shield/sword-shield-strafe-4",durationSeconds:0.7,strikes:[]},
+  "sword-shield-walk-1":{file:"mixamo-packs/sword-shield/sword-shield-walk-1",durationSeconds:1.1,strikes:[]},
+  "sword-shield-walk-2":{file:"mixamo-packs/sword-shield/sword-shield-walk-2",durationSeconds:1.2667,strikes:[]},
+  "axe-idle-looking-1":{file:"mixamo-packs/axe/axe-idle-looking-1",durationSeconds:11.2667,strikes:[]},
+  "axe-idle-looking-2":{file:"mixamo-packs/axe/axe-idle-looking-2",durationSeconds:7.6667,strikes:[]},
+  "ual2-sword-regular-a":{file:"actions/ual2-sword-regular-a",durationSeconds:0.4333,strikes:[0.25]},
+  "ual2-sword-regular-b":{file:"actions/ual2-sword-regular-b",durationSeconds:0.5333,strikes:[0.2501]},
+  "ual2-sword-regular-c":{file:"actions/ual2-sword-regular-c",durationSeconds:2,strikes:[0.65]},
+  "ual2-sword-regular-combo":{file:"actions/ual2-sword-regular-combo",durationSeconds:3,strikes:[0.249,0.717,1.551]},
+  "ual2-sword-block":{file:"actions/ual2-sword-block",durationSeconds:1.2333,strikes:[]},
+  "ual1-roll":{file:"locomotion/traversal/ual1-roll",durationSeconds:1.4667,strikes:[]},
+  "ual1-hit-chest":{file:"actions/ual1-hit-chest",durationSeconds:0.3333,strikes:[]},
+  "ual1-hit-head":{file:"actions/ual1-hit-head",durationSeconds:0.4333,strikes:[]},
+  "ual2-hit-knockback":{file:"actions/ual2-hit-knockback",durationSeconds:0.8333,strikes:[]},
+  "ual1-death01":{file:"actions/ual1-death01",durationSeconds:2.4,strikes:[]},
+  "archer-draw-arrow-from-quiver":{file:"archery-actions/archer-draw-arrow-from-quiver",durationSeconds:1.0333,strikes:[]},
+  "archer-bow-shot-release":{file:"combat-actions/archer-bow-shot-release",durationSeconds:0.8,strikes:[0.0336]},
+  "archer-bow-idle-01":{file:"combat/archer-bow-idle-01",durationSeconds:1.3333,strikes:[]},
+  "archer-bow-idle-02":{file:"combat/archer-bow-idle-02",durationSeconds:1.3333,strikes:[]},
+  // Mixamo dodges (Dodge pack, C6.6 phase A): the torso sways right in
+  // place; a hop back about 2.3 m; a duck low and away to the right.
+  "dodge-right":{file:"mixamo-packs/dodge/dodge-right",durationSeconds:1.4333,strikes:[]},
+  "dodge-back":{file:"mixamo-packs/dodge/dodge-back",durationSeconds:2.6667,strikes:[]},
+  "dodge-duck":{file:"mixamo-packs/dodge/dodge-duck",durationSeconds:2.2333,strikes:[]},
+  // Phase 4: front kicks (the packs' own). Strike: the kicking toe's
+  // farthest reach ahead, measured on the posed body (60 Hz samples).
+  "sword-shield-kick":{file:"mixamo-packs/sword-shield/sword-shield-kick",durationSeconds:1.2,strikes:[0.617]},
+  "greatsword-kick-1":{file:"mixamo-packs/greatsword/greatsword-kick-1",durationSeconds:1.5,strikes:[0.617]},
+  "greatsword-kick-2":{file:"mixamo-packs/greatsword/greatsword-kick-2",durationSeconds:1.7333,strikes:[0.783]},
+  "axe-kick-1":{file:"mixamo-packs/axe/axe-kick-1",durationSeconds:1.8667,strikes:[0.767]},
+  "axe-kick-2":{file:"mixamo-packs/axe/axe-kick-2",durationSeconds:1.4,strikes:[0.8]},
+});
+/** Phase 4: each family's kicks (the kick intent's executions). */
+export const LAB_KICKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
+  "one-hand":["axe-kick-1","axe-kick-2"],
+  shield:["sword-shield-kick"],
+  "two-hand":["greatsword-kick-1","greatsword-kick-2"],
+  bow:[],
+});
+export const LAB_KICK_CLIPS:ReadonlySet<string>=new Set(Object.values(LAB_KICKS).flat());
+/** A kick as a motion source (its strike matched to the combat's impact). */
+export function labKickSource(id:string):LabMotionSource{return {clips:[{id,strikes:LAB_CLIPS[id]?.strikes}]};}
+
+/**
+ * Weapon families (C6.6 phase A, docs/character-studio-c6-6-lab-animation-audit.md
+ * §2): which clips suit a weapon. The new weapons are look only: each family
+ * presents the combat's existing sword (or bow) moves with clips that suit
+ * how it is held.
+ */
+export type LabFamily="one-hand"|"shield"|"two-hand"|"bow";
+export const LAB_FAMILIES:readonly LabFamily[]=["one-hand","shield","two-hand","bow"];
+type Pools=Readonly<Record<Motion,readonly LabMotionSource[]>>;
+const c=(id:string):LabClipRef=>({id,strikes:LAB_CLIPS[id]?.strikes});
+const one=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)]}));
+const natural=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)],natural:true,
+  ...(LAB_DEFENCE_STARTS[id]?{startSeconds:LAB_DEFENCE_STARTS[id]}:{})}));
+/**
+ * R4: where each defence clip starts (s): one frame before its motion
+ * begins (measured: hips move 3 cm or a joint turns 12°), so a press shows
+ * the evade or guard at once instead of a still wind-in. Checked against
+ * the clip files by tests/lab-root-motion.test.ts.
+ */
+export const LAB_DEFENCE_STARTS:Readonly<Record<string,number>>=Object.freeze({
+  "dodge-right":.1,"dodge-back":.17,"axe-block-react-large":.1,
+  "sword-shield-block-1":.07,"sword-shield-block-2":.03,
+  "greatsword-blocking-1":.1,"greatsword-blocking-3":.03,
+});
+const loops=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)],natural:true,loop:true}));
+const DODGES:readonly LabMotionSource[]=[
+  // C6.6: a sidestep each way (the left one mirrored on the body).
+  {clips:[c("dodge-right")],natural:true,travel:"right",startSeconds:LAB_DEFENCE_STARTS["dodge-right"]},
+  {clips:[c("dodge-left")],natural:true,travel:"left",startSeconds:LAB_DEFENCE_STARTS["dodge-right"]},
+  {clips:[c("dodge-back")],natural:true,travel:"back",rate:1.6,startSeconds:LAB_DEFENCE_STARTS["dodge-back"]},
+  {clips:[c("dodge-duck")],natural:true,travel:"short",rate:1.3},
+  {clips:[c("ual1-roll")],natural:true,travel:"side"},
+];
+/** One-handed weapons without a shield (sword, hand axe, mace). */
+const ONE_HAND:Pools={
+  idle:loops("axe-idle"),
+  attack:one("sword-shield-slash-1","sword-shield-slash-5","axe-horizontal","ual2-sword-regular-c"),
+  melee:one("sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5","sword-shield-attack-3",
+    "axe-horizontal","ual2-sword-regular-c"),
+  rapid_melee:one("ual2-sword-regular-a","ual2-sword-regular-b","sword-shield-slash-4","sword-shield-slash-5",
+    "sword-shield-slash-1"),
+  heavy_melee:one("axe-downward","axe-360-high","sword-shield-slash-3"),
+  windup:one("axe-downward","ual2-sword-regular-c"),
+  flurry_melee:one("sword-shield-attack-1","sword-shield-slash-2","sword-shield-slash-4","ual2-sword-regular-combo"),
+  feint_melee:one("sword-shield-slash-3","axe-horizontal"),
+  delayed_melee:one("sword-shield-attack-3","axe-downward"),
+  riposte:one("ual2-sword-regular-c","sword-shield-slash-5","ual2-sword-regular-b"),
+  parry:natural("ual2-sword-block","axe-block-react-large"),
+  intercept:natural("ual2-sword-block"),
+  dodge:DODGES,
+  hit:natural("ual1-hit-chest","sword-shield-impact-2","axe-react-large-gut"),
+  // Heavy hits stagger (a knockdown would leave the fighter on the ground
+  // into its next turn).
+  hit_heavy:natural("axe-react-large-from-left","axe-react-large-from-right","axe-react-large-gut"),
+  hit_arm:natural("sword-shield-impact-1","sword-shield-impact-3"),
+  hit_head:natural("ual1-hit-head","sword-shield-impact-3"),
+  victory:natural("axe-taunt-battlecry","axe-taunt-chest-thump","sword-shield-power-up"),
+  defeat:natural("ual1-death01","sword-shield-death-1","sword-shield-death-2"),
+};
+/** One-handed weapon and a round shield: the sword and shield pack first
+ * (its off arm guards), singles from the others. */
+const SHIELD:Pools={
+  ...ONE_HAND,
+  idle:loops("sword-shield-idle-4"),
+  attack:one("sword-shield-slash-1","sword-shield-slash-5","sword-shield-attack-3"),
+  melee:one("sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5","sword-shield-attack-3",
+    "axe-horizontal"),
+  rapid_melee:one("sword-shield-slash-4","sword-shield-slash-5","sword-shield-slash-1","ual2-sword-regular-a"),
+  flurry_melee:one("sword-shield-attack-1","sword-shield-slash-2","sword-shield-slash-4"),
+  parry:natural("sword-shield-block-1","sword-shield-block-2"),
+  intercept:natural("sword-shield-block-1","sword-shield-block-2"),
+  hit:natural("sword-shield-impact-1","sword-shield-impact-2","ual1-hit-chest"),
+  victory:natural("sword-shield-power-up","axe-taunt-battlecry"),
+  defeat:natural("sword-shield-death-1","sword-shield-death-2"),
+};
+/** Two-handed weapons (greatsword, battle axe, war hammer, gada): the
+ * greatsword pack, and axe swings held in both hands by the grip solver. */
+const TWO_HAND:Pools={
+  idle:loops("greatsword-idle-1"),
+  attack:one("greatsword-slash-1","greatsword-slash-5","axe-horizontal"),
+  melee:one("greatsword-slash-1","greatsword-slash-3","greatsword-slash-5","axe-horizontal","axe-360-low"),
+  rapid_melee:one("greatsword-slash-4","greatsword-slash-5","greatsword-attack"),
+  heavy_melee:one("greatsword-high-spin-attack","axe-downward","axe-360-high","greatsword-slash-3"),
+  windup:one("axe-downward","greatsword-jump-attack"),
+  flurry_melee:one("axe-combo-attack-3","axe-combo-attack-2","greatsword-slash-2"),
+  feint_melee:one("greatsword-slash-3","greatsword-high-spin-attack"),
+  delayed_melee:one("greatsword-high-spin-attack","axe-downward"),
+  riposte:one("greatsword-slash-5","greatsword-slash-4"),
+  parry:natural("greatsword-blocking-1","greatsword-blocking-2","greatsword-blocking-3"),
+  intercept:natural("greatsword-blocking-1","greatsword-blocking-3"),
+  dodge:DODGES,
+  hit:natural("greatsword-impact-1","greatsword-impact-3","greatsword-impact-5"),
+  hit_heavy:natural("greatsword-impact-2","greatsword-impact-3","axe-react-large-gut"),
+  hit_arm:natural("greatsword-impact-4","greatsword-impact-1"),
+  hit_head:natural("greatsword-impact-2","ual1-hit-head"),
+  victory:natural("greatsword-power-up","axe-taunt-battlecry"),
+  defeat:natural("greatsword-death-1","greatsword-death-2"),
+};
+/** Bow: the draw from the quiver, then the release at the combat's release
+ * cue; the countershot is the release alone. */
+const BOW:Pools={
+  ...ONE_HAND,
+  idle:loops("archer-bow-idle-02"),
+  // The Studio's archery: Bow · arrow from quiver (grab, nock, draw to the
+  // anchor), then Bow · release (pose-matched to the full draw). The Lab
+  // times the pair itself (labBowWarp): an aiming archer is already drawn.
+  attack:[{clips:[c("archer-draw-arrow-from-quiver"),c("archer-bow-shot-release")]}],
+  intercept:[{clips:[c("archer-draw-arrow-from-quiver"),c("archer-bow-shot-release")]}],
+  parry:natural("ual1-hit-chest"),
+  hit:natural("ual1-hit-chest"),
+  hit_arm:natural("ual1-hit-chest"),
+  hit_head:natural("ual1-hit-head"),
+  hit_heavy:natural("axe-react-large-gut","ual1-hit-chest"),
+  victory:natural("sword-shield-power-up"),
+  defeat:natural("ual1-death01"),
+};
+/**
+ * C6.6 Phase 2: the guard a fighter lifts when a blow is coming (on the
+ * upper body, over whatever the legs do). A looping guard idle where the
+ * pack has one; a block clip held at its highest guard otherwise (`hold`:
+ * the frame where the hands are highest, found on the body). An archer has
+ * none (it backs away).
+ */
+export const LAB_GUARD:Readonly<Record<LabFamily,{readonly id:string;readonly hold?:boolean}|null>>=Object.freeze({
+  "one-hand":{id:"axe-block-idle"},
+  shield:{id:"sword-shield-block-idle"},
+  "two-hand":{id:"greatsword-blocking-2",hold:true},
+  bow:null,
+});
+const POOLS:Readonly<Record<LabFamily,Pools>>={"one-hand":ONE_HAND,shield:SHIELD,"two-hand":TWO_HAND,bow:BOW};
+/**
+ * Idles (game animation practice: a base loop most of the time, broken now
+ * and then by an idle break that plays once and hands back): each family's
+ * base loop is the quietest clip with a clean loop seam (measured), its
+ * breaks the larger idles (look around, shift, adjust the grip). A break
+ * comes after a random 6-14 s of standing (4-9 s the first time), never the
+ * same one twice running, blended in and out of the base, and only while
+ * standing still out of combat motions.
+ */
+export const LAB_IDLE_BREAKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
+  "one-hand":["axe-idle-looking-1","axe-idle-looking-2"],
+  shield:["sword-shield-idle-1","sword-shield-idle-2","sword-shield-idle-3"],
+  "two-hand":["greatsword-idle-2","greatsword-idle-3","greatsword-idle-4","greatsword-idle-5"],
+  bow:["archer-bow-idle-01"],
+});
+export const LAB_IDLE_BREAK_SECONDS={first:[4,9] as const,next:[6,14] as const,blendIn:.4,blendOut:.5};
+/** The bow shot's clip time against the combat's release cue (ms): from
+ * clip time `fromSeconds` (an aiming archer may already be at full draw),
+ * draw at the clip's own speed and hold the full draw until the release,
+ * or draw faster when there isn't time; the release clip's marker lands on
+ * the cue; the follow-through plays at its own speed. */
+export function labBowWarp(fromSeconds:number,releaseCueMs:number):WarpAnchor[]{
+  const draw=LAB_CLIPS["archer-draw-arrow-from-quiver"]!.durationSeconds;
+  const release=LAB_CLIPS["archer-bow-shot-release"]!;
+  const marker=draw+release.strikes[0]!;
+  const end=draw+release.durationSeconds;
+  const from=Math.min(Math.max(0,fromSeconds),draw);
+  const anchors:WarpAnchor[]=[{ms:0,s:from}];
+  const drawn=(draw-from)*1000,holdUntil=releaseCueMs-release.strikes[0]!*1000;
+  if(drawn<holdUntil){
+    if(drawn>0)anchors.push({ms:drawn,s:draw});
+    anchors.push({ms:holdUntil,s:draw});
+  }
+  anchors.push({ms:Math.max(releaseCueMs,1),s:marker});
+  anchors.push({ms:Math.max(releaseCueMs,1)+(end-marker)*1000,s:end});
+  return anchors;
+}
+
+/** Every clip a family's motion may play. */
+export function labMotionPool(family:LabFamily,motion:Motion):readonly LabMotionSource[]{
+  return POOLS[family][motion];
+}
+/** The first (reference) clip choice of a family's motion. */
+export function labMotionSource(family:LabFamily,motion:Motion):LabMotionSource{
+  return POOLS[family][motion][0]!;
+}
+/** Deterministic random numbers (mulberry32) for styles and picks. */
+export function labRandom(seed:number):()=>number{
+  let a=seed>>>0;
+  return ()=>{
+    a=(a+0x6d2b79f5)>>>0;
+    let t=a;
+    t=Math.imul(t^(t>>>15),t|1);
+    t^=t+Math.imul(t^(t>>>7),t|61);
+    return ((t^(t>>>14))>>>0)/4294967296;
+  };
+}
+/**
+ * A fighter's style: its own subset of each pool (two or three clips where
+ * the pool has more), drawn once per fighter, so two opponents with the same
+ * weapon move differently. Picks avoid repeating a motion's last clip.
+ */
+export class LabMoveStyle {
+  private readonly chosen=new Map<string,readonly LabMotionSource[]>();
+  private readonly last=new Map<string,LabMotionSource>();
+  private readonly random:()=>number;
+  constructor(seed:number){this.random=labRandom(seed);}
+  subset(family:LabFamily,motion:Motion):readonly LabMotionSource[]{
+    const key=family+"/"+motion;
+    const known=this.chosen.get(key);
+    if(known)return known;
+    const pool=[...labMotionPool(family,motion)];
+    const size=pool.length>2?2+Math.floor(this.random()*2):pool.length;
+    for(let i=pool.length-1;i>0;i--){const j=Math.floor(this.random()*(i+1));[pool[i],pool[j]]=[pool[j]!,pool[i]!];}
+    const subset=pool.slice(0,size);
+    this.chosen.set(key,subset);
+    return subset;
+  }
+  pick(family:LabFamily,motion:Motion):LabMotionSource{
+    const subset=this.subset(family,motion);
+    const key=family+"/"+motion;
+    const previous=this.last.get(key);
+    const options=subset.length>1?subset.filter(s=>s!==previous):subset;
+    const next=options[Math.floor(this.random()*options.length)]!;
+    this.last.set(key,next);
+    return next;
+  }
+}
+
+/** Combat timing per motion when the caller gives none (from the legacy
+ * proxy's clips and the combat sequences: ARCHERY_ATTACK releases at 715 ms,
+ * MELEE_ATTACK strikes at 1450 ms, ...). */
+export const LAB_DEFAULT_TIMING:Readonly<Record<Motion,LabMotionTiming>>=Object.freeze({
+  idle:{durationMs:2000,impactsMs:[]},
+  attack:{durationMs:1500,impactsMs:[715]},
+  melee:{durationMs:2350,impactsMs:[1450]},
+  rapid_melee:{durationMs:1190,impactsMs:[720]},
+  heavy_melee:{durationMs:2750,impactsMs:[1850]},
+  windup:{durationMs:2180,impactsMs:[1850]},
+  flurry_melee:{durationMs:2160,impactsMs:[900,1080,1500]},
+  feint_melee:{durationMs:2660,impactsMs:[2240]},
+  delayed_melee:{durationMs:2860,impactsMs:[2400]},
+  riposte:{durationMs:950,impactsMs:[560]},
+  intercept:{durationMs:740,impactsMs:[370]},
+  parry:{durationMs:730,impactsMs:[]},
+  dodge:{durationMs:730,impactsMs:[]},
+  hit:{durationMs:730,impactsMs:[]},
+  hit_heavy:{durationMs:880,impactsMs:[]},
+  hit_arm:{durationMs:720,impactsMs:[]},
+  hit_head:{durationMs:760,impactsMs:[]},
+  victory:{durationMs:1500,impactsMs:[]},
+  defeat:{durationMs:2400,impactsMs:[]},
+});
+
+export const LAB_MOTIONS=Object.freeze(Object.keys(LAB_DEFAULT_TIMING) as Motion[]);
+
+/** One point of the time map: action time (ms) ↔ chain time (s). */
+export interface WarpAnchor {readonly ms:number;readonly s:number}
+/**
+ * Maps the motion's action time onto its clip chain (the clips end to end).
+ * - Natural motions play at their own speed and hold their last frame.
+ * - Otherwise the chain's strikes land on the combat's impacts, in order.
+ *   Before the first strike the clip runs at its own speed, started late
+ *   enough (holding its first frame meanwhile, while the attacker closes
+ *   in), or sped up when the impact comes sooner than its windup. Between
+ *   strikes it is stretched to fit; after the last it runs at its own speed
+ *   and holds its end.
+ * Pairs beyond the shorter list are ignored (a pattern with more hits than
+ * the clip has strikes keeps the clip's own timing after its last strike).
+ */
+export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly WarpAnchor[]{
+  const lengths=source.clips.map(c=>LAB_CLIPS[c.id]?.durationSeconds??0);
+  const total=lengths.reduce((a,b)=>a+b,0);
+  if(total<=0)return [{ms:0,s:0}];
+  if(source.natural){
+    const from=Math.min(total,Math.max(0,source.startSeconds??0));
+    return [{ms:0,s:from},{ms:Math.max(1,(total-from)*1000/(source.rate??1)),s:total}];
+  }
+  const strikes:number[]=[];
+  let offset=0;
+  source.clips.forEach((c,i)=>{for(const s of c.strikes??[])strikes.push(offset+s);offset+=lengths[i]!;});
+  const n=Math.min(strikes.length,timing.impactsMs.length);
+  if(!n)return [{ms:0,s:0},{ms:total*1000,s:total}];
+  const anchors:WarpAnchor[]=[];
+  const first=timing.impactsMs[0]!,lead=strikes[0]!*1000;
+  if(first>=lead)anchors.push({ms:first-lead,s:0});
+  else anchors.push({ms:0,s:0});
+  for(let i=0;i<n;i++){
+    const ms=timing.impactsMs[i]!,s=strikes[i]!;
+    const last=anchors[anchors.length-1]!;
+    // Keep the map increasing in both (a later impact never maps earlier).
+    if(ms>last.ms&&s>last.s)anchors.push({ms,s});
+  }
+  const end=anchors[anchors.length-1]!;
+  anchors.push({ms:end.ms+(total-end.s)*1000,s:total});
+  return anchors;
+}
+/** Chain time (s) at action time `ms` (held at both ends). */
+export function sampleWarp(anchors:readonly WarpAnchor[],ms:number):number{
+  if(ms<=anchors[0]!.ms)return anchors[0]!.s;
+  for(let i=1;i<anchors.length;i++){
+    const a=anchors[i-1]!,b=anchors[i]!;
+    if(ms<=b.ms)return a.s+(b.s-a.s)*(ms-a.ms)/Math.max(1e-9,b.ms-a.ms);
+  }
+  return anchors[anchors.length-1]!.s;
+}
+/** Which clip of the chain, and its own time, at chain time `s`. */
+export function chainAt(source:LabMotionSource,s:number):{index:number;seconds:number}{
+  let at=s;
+  for(let i=0;i<source.clips.length;i++){
+    const d=LAB_CLIPS[source.clips[i]!.id]?.durationSeconds??0;
+    if(at<=d||i===source.clips.length-1)return {index:i,seconds:Math.max(0,Math.min(d,at))};
+    at-=d;
+  }
+  return {index:0,seconds:0};
+}
+
+/**
+ * C6.6 walking: each weapon's directional locomotion (LabLocomotion): guarded
+ * walks in four directions and runs where its pack has them. The bow uses
+ * the generic locomotion pack (no backward walk there: the unarmed one).
+ */
+export const LAB_LOCOMOTION:Readonly<Record<LabFamily,Readonly<Record<"forward"|"back"|"left"|"right",
+  {readonly walk:string;readonly run?:string}>>>>=Object.freeze({
+  "one-hand":{forward:{walk:"axe-walk-forward",run:"axe-run-forward"},back:{walk:"axe-walk-back",run:"axe-run-back"},left:{walk:"axe-walk-left"},right:{walk:"axe-walk-right"}},
+  "shield":{forward:{walk:"sword-shield-walk-1",run:"sword-shield-run-1"},back:{walk:"sword-shield-walk-2",run:"sword-shield-run-2"},left:{walk:"sword-shield-strafe-2",run:"sword-shield-strafe-3"},right:{walk:"sword-shield-strafe-1",run:"sword-shield-strafe-4"}},
+  "two-hand":{forward:{walk:"greatsword-walk-1",run:"greatsword-run-2"},back:{walk:"greatsword-walk-2",run:"greatsword-run-1"},left:{walk:"greatsword-strafe-1",run:"greatsword-strafe-3"},right:{walk:"greatsword-strafe-2",run:"greatsword-strafe-4"}},
+  "bow":{forward:{walk:"locomotion-walking",run:"locomotion-running"},back:{walk:"axe-unarmed-walk-back",run:"axe-unarmed-run-back"},left:{walk:"locomotion-left-strafe-walking",run:"locomotion-left-strafe"},right:{walk:"locomotion-right-strafe-walking",run:"locomotion-right-strafe"}},
+});

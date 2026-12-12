@@ -62,10 +62,10 @@ describe("per-delivery reaction windows", () => {
     });
     const meleeSword = pending("slash", "sword", "sword");
     expect(option(meleeSword, "evade").timing).toMatchObject({
-      sourceProfileId: "melee_dodge", earlyTicks: 280, lateTicks: 120,
+      sourceProfileId: "melee_dodge", earlyTicks: 280, lateTicks: 0,
     });
     expect(option(meleeSword, "blade_deflect").timing).toMatchObject({
-      sourceProfileId: "melee_parry", earlyTicks: 130, lateTicks: 70,
+      sourceProfileId: "melee_parry", earlyTicks: 130, lateTicks: 0,
     });
     const rangedBow = pending("arrow", "bow", "bow");
     expect(option(rangedBow, "countershot").timing.sourceProfileId).toBe("ranged_parry");

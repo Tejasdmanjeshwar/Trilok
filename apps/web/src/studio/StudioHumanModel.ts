@@ -5,7 +5,7 @@ import {loadAnatomicalHuman,type AnatomicalHuman, type AnatomicalTimingSink} fro
 import {STUDIO_SHOULDER_WEIGHT_SMOOTHING,type ShoulderWeightSmoothing} from "../characters/geometry/OfficialHumanRig";
 
 import {applyHumanMorphology} from "../characters/geometry/HumanMorphology";
-import {MakeHumanBodyController,loadBodyAtlas} from "../characters/geometry/MakeHumanBodyTargets";
+import {MakeHumanBodyController,bodyTargetFactors,loadBodyAtlas,loadBodyTargets} from "../characters/geometry/MakeHumanBodyTargets";
 import {MakeHumanFacialController,loadFacialAtlas,type FacialWeights} from
   "../characters/geometry/MakeHumanFacialTargets";
 import {validateStudioMorphState,type StudioMorphState} from "./StudioMorphCatalog";
@@ -34,7 +34,10 @@ export interface StudioHumanModel {
 export async function buildStudioHuman(state:StudioMorphState,
   signal?:AbortSignal,onTiming?:StudioHumanBuildTiming,
   onSourceTiming?:AnatomicalTimingSink,
-  onStageStart?:(stage:StudioHumanBuildStage)=>void):Promise<StudioHumanModel>{
+  onStageStart?:(stage:StudioHumanBuildStage)=>void,
+  /** C6.6: "per-target" downloads only the targets this body uses (the
+   * Lab's fighters); the Studio's sliders keep the whole atlas. */
+  options?:{readonly bodyTargets?:"atlas"|"per-target"}):Promise<StudioHumanModel>{
   validateStudioMorphState(state);
   const started=performance.now();
   const sourceStart=performance.now();
@@ -57,7 +60,9 @@ export async function buildStudioHuman(state:StudioMorphState,
     if(Object.keys(state.body).length){
       onStageStart?.("body-atlas");
       const atlasStart=performance.now();
-      const atlas=await loadBodyAtlas();
+      const atlas=options?.bodyTargets==="per-target"
+        ?await loadBodyTargets([...bodyTargetFactors(state.body).keys()],signal)
+        :await loadBodyAtlas();
       onTiming?.("body-atlas",performance.now()-atlasStart);
       if(signal?.aborted)throw new Error("Preview superseded");
       onStageStart?.("body-morph");

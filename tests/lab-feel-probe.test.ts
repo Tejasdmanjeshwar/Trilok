@@ -1,0 +1,43 @@
+import {describe,expect,it} from "vitest";
+import {FootSlideProbe,VISIBLE_SLIDE_SPEED,defenceLatencies,segmentSphereGap} from "../apps/web/src/actors/LabFeelProbe";
+
+/** C6.6 rework R0: the feel measurements themselves. */
+describe("C6.6 R0 foot slide probe",()=>{
+  it("measures a planted foot that slides, and ignores a stepping foot",()=>{
+    const probe=new FootSlideProbe();
+    const dt=1/60;
+    let rightX=0;
+    for(let i=0;i<180;i++){
+      const t=i*dt;
+      // Left: on the ground, sliding forward 0.4 m/s. Right: stepping (up
+      // and down, moving forward only while lifted, still when down).
+      const lift=Math.max(0,Math.sin(t*Math.PI*2))*.12;
+      if(lift>0)rightX+=1.6*dt;
+      probe.sample({left:{x:.4*t,y:.05,z:0},right:{x:rightX,y:.05+lift,z:.2}},"locomotion",dt);
+    }
+    const r=probe.report().locomotion!;
+    expect(r.plantedSeconds).toBeGreaterThan(2.9);
+    // The left foot slides; the right foot, when down, is still.
+    expect(r.slideMeters).toBeGreaterThan(.4*3*.95);
+    expect(r.slideMeters).toBeLessThan(.4*3*1.15);
+  });
+  it("reports a planted, still foot as no slide, per state",()=>{
+    const probe=new FootSlideProbe();
+    for(let i=0;i<120;i++)probe.sample({left:{x:0,y:.04,z:0}},"idle",1/60);
+    const r=probe.report().idle!;
+    expect(r.slideMeters).toBe(0);
+    expect(r.visibleShare).toBe(0);
+    expect(VISIBLE_SLIDE_SPEED).toBeGreaterThan(0);
+  });
+});
+describe("C6.6 R0 defence timeline and contact gap",()=>{
+  it("times the defence from the key press",()=>{
+    const r=defenceLatencies({kind:"dodge",inputAt:1000,motionAt:1002,firstFrameAt:1020,evadedAt:1400,resultAt:1001,strikeAt:1300});
+    expect(r).toEqual({kind:"dodge",motionMs:2,firstFrameMs:20,evadedMs:400,resultMs:1,resultVsStrikeMs:-299,evadedVsStrikeMs:100});
+  });
+  it("measures the weapon's gap to the nearest volume surface",()=>{
+    const spheres=[{center:[0,1,0] as [number,number,number],radius:.2},{center:[0,1,3] as [number,number,number],radius:.2}];
+    expect(segmentSphereGap({x:1,y:1,z:0},{x:.5,y:1,z:0},spheres)).toBeCloseTo(.3,9);
+    expect(segmentSphereGap({x:1,y:1,z:0},{x:-1,y:1,z:0},spheres)).toBe(0);
+  });
+});

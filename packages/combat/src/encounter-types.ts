@@ -1,4 +1,6 @@
 import type { ProjectileTrajectory, Vector3, InterceptionWindow, InterceptionPlan } from "./projectile-motion";
+import type { MeleeExecutionSpec, MeleeMissReason } from "./melee-execution";
+import type { IntentKind } from "./melee-intents";
 /** Immutable, renderer-agnostic combat contracts shared by players and AI. */
 export type AttackDelivery = "melee_contact" | "ranged_projectile" | "area";
 export type ReactionTechnique = "dodge" | "weapon_deflect" | "projectile_intercept";
@@ -156,6 +158,13 @@ export interface AttackSpec {
   /** Data-driven visual reactions; e.g. blood, lodged arrow, burn, freeze. */
   readonly impactEffects?: readonly ImpactEffectSpec[];
   readonly pattern?: AttackPatternSpec;
+  /** Phase 3: how a melee blow plays out in space (arc, commitment,
+   * bounded tracking, contact window); defaults in DEFAULT_MELEE_EXECUTION. */
+  readonly execution?: MeleeExecutionSpec;
+  /** Phase 3b: the intent this attack carries out (melee-intents); its
+   * envelope, footwork, line and execution data apply, the move's own
+   * `execution` on top. */
+  readonly intent?: IntentKind;
 }
 
 /** A pre-authored automatic retaliation. It cannot itself be defended or countered. */
@@ -166,6 +175,10 @@ export interface CounterSpec {
   readonly damageType: DamageType;
   readonly impactOffsetTicks: number;
   readonly presentation: "bow_shot" | "sword_riposte";
+  /** A melee counter needs the defender's OWN weapon to reach the attacker
+   * (m; default MELEE_COUNTER_REACH_METERS): a perfect parry of an arrow
+   * from across the arena earns no riposte. */
+  readonly reachMeters?: number;
 }
 /** Move-level override applied *after* the equipped defense's authored counter. */
 export interface CounterPolicy {
@@ -217,6 +230,13 @@ export interface DefenseSpec {
   /** Only perfect and successful matching defenses can schedule this. */
   readonly perfectCounterId?: string;
   readonly projectileInterception?: ProjectileInterceptionSpec;
+  /**
+   * C6.6 Phase 2: how long a body needs to clear a melee blow with this
+   * defense (ticks, 0..300). Its window closes, and its grades centre, this
+   * long before the impact: a later press is too late (the blade would pass
+   * through a body that had no time to move). Ranged attacks are unaffected.
+   */
+  readonly meleeClearanceTicks?: number;
   /** Optional effects on a surviving defensive projectile's impact. */
   readonly impactEffects?: readonly ImpactEffectSpec[];
 }
@@ -444,5 +464,7 @@ export interface ReactionResolution {
     readonly projectileClash: ProjectileClash | null;
     readonly breakdown: DamageBreakdown;
     readonly result: "hit" | "countered" | "clash" | "out_of_reach" | "missed";
+    /** Phase 3: why a melee blow made no contact (from the spatial adapter). */
+    readonly missReason?: MeleeMissReason;
   };
 }

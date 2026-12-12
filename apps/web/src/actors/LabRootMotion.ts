@@ -1,0 +1,108 @@
+import {sampleAnimationRootTrajectory,type AnimationClipV1} from "@trilok/character-core";
+import type {Motion} from "./AnimatedWarrior";
+
+/**
+ * C6.6 rework R3: root motion with a warp target (the industry's "motion
+ * warping"). The melee clips carry their own step, lunge or leap in their
+ * reference hip path; the Lab used to drop it and slide the actor in by a
+ * timed lerp instead, so the feet skated while the body swung in place.
+ *
+ * Now the clip's forward travel moves the actor, scaled so its strike lands
+ * at the contact distance; the locomotion only covers what the clip can't,
+ * and finishes before the clip begins. The combat's own timing (impact
+ * ticks, reaction windows) is not changed: the clip is still timed onto the
+ * domain's impact (labWarp), so a move's tell stays the same every time.
+ */
+
+/** Motions whose clip travel moves the actor (melee attacks). */
+export const LAB_ROOT_MOTIONS:ReadonlySet<Motion>=new Set<Motion>([
+  "melee","rapid_melee","heavy_melee","windup","flurry_melee","feint_melee",
+  "delayed_melee","riposte",
+]);
+/** How far past the strike's contact distance a follow-through may carry
+ * the attacker (m): a step through, never through the target. */
+export const LAB_FOLLOW_THROUGH_METERS=.3;
+/** Unplanned attacks (a counter, a riposte): the clip's own step, capped. */
+export const LAB_UNPLANNED_TRAVEL_METERS=.35;
+/** Fastest closing run the gait can show without skating (m/s, the
+ * measured sprint is ~7.5). */
+export const LAB_MAX_CLOSE_SPEED=7;
+/** A closing run peaks this much above its average (its acceleration
+ * curve): the planned average stays under LAB_MAX_CLOSE_SPEED / this, so
+ * the peak stays under the attacking speed limit (a 1.05 m run in 150 ms
+ * averaged 7 m/s and peaked at 9.3; a short 1.5 m one at 4/3 peaked 7.3). */
+export const LAB_CLOSE_PEAK_FACTOR=1.45;
+const AVERAGE_CLOSE_SPEED=LAB_MAX_CLOSE_SPEED/LAB_CLOSE_PEAK_FACTOR;
+/** Most a clip's lunge may be stretched (and least it may shrink to when
+ * the attacker is already close: any amount). */
+export const LAB_MAX_TRAVEL_SCALE=1.5;
+
+/** Forward travel (source meters) of a clip's reference hip path at `seconds`,
+ * from its first key. 0 for clips without one. */
+export function clipForward(clip:AnimationClipV1,seconds:number):number{
+  const sample=sampleAnimationRootTrajectory(clip,seconds);
+  return sample?sample.positionMeters[2]:0;
+}
+/** Sideways travel (source meters, + = the body's left) at `seconds`. */
+export function clipLateral(clip:AnimationClipV1,seconds:number):number{
+  const sample=sampleAnimationRootTrajectory(clip,seconds);
+  return sample?sample.positionMeters[0]:0;
+}
+/** A dodge whose clip travels at least this far moves the actor by its own
+ * root motion (m); shorter ones are in-place sways the caller steps. */
+export const LAB_DODGE_ROOT_METERS=.3;
+/** Source meters to this body's meters (hip height ratio). */
+export function travelScale(clip:AnimationClipV1,hipHeightMeters:number):number{
+  const source=clip.rootTrajectory?.sourceHipHeightMeters;
+  return source&&source>0&&hipHeightMeters>0?hipHeightMeters/source:1;
+}
+
+export interface StrikeWarpPlan {
+  /** What the locomotion covers before the clip starts (m). */
+  readonly approachMeters:number;
+  /** How long that run takes (ms): until the clip starts. */
+  readonly approachMs:number;
+  /** Factor on the clip's forward travel (0 = in place). */
+  readonly scale:number;
+  /** The clip's warped travel to its strike (m). */
+  readonly strikeTravelMeters:number;
+  /** Most forward travel the clip may carry the actor (m). */
+  readonly capMeters:number;
+}
+/**
+ * Splits the closing between a run and the clip's own lunge.
+ * - gap: distance still to cover to the contact distance (m).
+ * - travel: the clip's forward travel at its first strike (body meters).
+ * - clipStartMs: when the clip starts (its windup held until then).
+ * - fallbackApproachMs: the old approach time, used when the clip starts at
+ *   once and there's still ground to cover (the run and swing overlap).
+ */
+export function planStrikeWarp(input:{gapMeters:number;travelMeters:number;
+  clipStartMs:number;fallbackApproachMs:number}):StrikeWarpPlan{
+  const gap=Math.max(0,input.gapMeters);
+  const travel=Math.max(0,input.travelMeters);
+  const start=Math.max(0,input.clipStartMs);
+  const plan=(approach:number,ms:number,scale:number):StrikeWarpPlan=>({
+    approachMeters:approach,approachMs:Math.max(100,ms),scale,
+    strikeTravelMeters:scale*travel,capMeters:scale*travel+LAB_FOLLOW_THROUGH_METERS});
+  // An in-place swing (no lunge worth warping): the run covers the gap.
+  // (Never faster than the closing speed: a 1.67 m run in 270 ms peaked
+  // at 8 m/s.)
+  if(travel<.15)return plan(gap,Math.max(start>=150?start:input.fallbackApproachMs,gap/AVERAGE_CLOSE_SPEED*1000),
+    travel>0?1:0);
+  // Already close: shorten the lunge (to nothing if inside reach).
+  if(gap<=travel)return plan(0,start,gap/travel);
+  // No time to run before the swing starts: the lunge does what it can.
+  if(start<150){
+    const scale=Math.min(LAB_MAX_TRAVEL_SCALE,gap/travel);
+    const rest=gap-scale*travel;
+    return rest>.05?plan(rest,input.fallbackApproachMs,0):plan(0,start,scale);
+  }
+  const run=gap-travel;
+  if(run<=AVERAGE_CLOSE_SPEED*start/1000)return plan(run,start,1);
+  // Too far for the run alone: stretch the lunge, the run takes the rest;
+  // a run still too long for the time takes longer (never faster).
+  const scale=Math.min(LAB_MAX_TRAVEL_SCALE,(gap-AVERAGE_CLOSE_SPEED*start/1000)/travel);
+  const rest=gap-scale*travel;
+  return plan(rest,Math.max(start,rest/AVERAGE_CLOSE_SPEED*1000),scale);
+}

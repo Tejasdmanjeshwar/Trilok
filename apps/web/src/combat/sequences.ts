@@ -17,6 +17,13 @@ export const ARCHERY_ATTACK: Sequence<CombatCue> = {
   ],
 };
 
+/** The shot with its release at `releaseMs` (ArrowFlight: the archer
+ * holds full draw and looses by the flight's time before the impact). */
+export function archeryAttackFor(releaseMs: number, followThroughMs = 0): Sequence<CombatCue> {
+  return {...ARCHERY_ATTACK, durationMs: Math.max(ARCHERY_ATTACK.durationMs, Math.ceil(releaseMs + followThroughMs)), cues: ARCHERY_ATTACK.cues.map(cue =>
+    cue.type === "bow_release" ? {...cue, atMs: Math.round(releaseMs)} : cue)};
+}
+
 export const RAPID_MELEE_ATTACK: Sequence<CombatCue> = {
   id: "rapid_melee_opener", durationMs: 1190,
   cues: [
@@ -24,6 +31,16 @@ export const RAPID_MELEE_ATTACK: Sequence<CombatCue> = {
     { id: "rapid-swing", atMs: 560, type: "melee_swing" },
     { id: "rapid-impact", atMs: 720, type: "melee_impact" },
     { id: "rapid-retreat", atMs: 890, type: "melee_recover" },
+  ],
+};
+/** Phase 4: a front kick (its foot lands at 650 ms, the core's impact). */
+export const KICK_ATTACK: Sequence<CombatCue> = {
+  id: "front_kick", durationMs: 1250,
+  cues: [
+    { id: "kick-approach", atMs: 0, type: "melee_draw" },
+    { id: "kick-swing", atMs: 500, type: "melee_swing" },
+    { id: "kick-impact", atMs: 650, type: "melee_impact" },
+    { id: "kick-retreat", atMs: 820, type: "melee_recover" },
   ],
 };
 export const MELEE_ATTACK: Sequence<CombatCue> = {

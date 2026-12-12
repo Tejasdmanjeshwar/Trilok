@@ -20,6 +20,16 @@ export interface SpatialImpact {
   readonly attachment?: THREE.Object3D;
 }
 
+/** One hit sphere on a body bone (C6.6 skinned actors): center and radius
+ * in the bone's own frame. A region may have several (the first is the one
+ * aimed at). */
+export interface HitVolumeSpec {
+  readonly regionId: string;
+  readonly parent: THREE.Object3D;
+  readonly center: THREE.Vector3;
+  readonly radius: number;
+}
+
 /**
  * Rig-following authored coarse hit volumes. The geometry is deliberately not
  * rendered; it is an inexpensive spatial query proxy, not the visual mesh.
@@ -71,6 +81,55 @@ export class CombatHitVolumes {
       this.byRegion.set(regionId, mesh);
     }
     this.caster.layers.set(13);
+  }
+
+  /**
+   * Moves the volumes onto another body (the C6.6 skinned character, whose
+   * bones carry them from then on). Region ids stay the anatomy's; regions
+   * the layout doesn't cover keep their current volume.
+   */
+  rebind(layout: readonly HitVolumeSpec[]): void {
+    const covered = new Set(layout.map(spec => spec.regionId));
+    for (const spec of layout) {
+      if (!this.byRegion.has(spec.regionId)) throw new Error("Unknown hit region: " + spec.regionId);
+      if (!(spec.radius > 0) || ![spec.center.x, spec.center.y, spec.center.z].every(Number.isFinite))
+        throw new Error("Invalid hit volume: " + spec.regionId);
+    }
+    for (let i = this.proxies.length - 1; i >= 0; i--) {
+      const proxy = this.proxies[i]!;
+      if (!covered.has(proxy.userData.regionId as string)) continue;
+      proxy.removeFromParent();
+      proxy.geometry.dispose();
+      (proxy.material as THREE.Material).dispose();
+      this.proxies.splice(i, 1);
+    }
+    for (const id of covered) this.byRegion.delete(id);
+    for (const spec of layout) {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(spec.radius, 10, 8),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      mesh.position.copy(spec.center);
+      mesh.name = "HitVolume_" + spec.regionId;
+      mesh.userData.regionId = spec.regionId;
+      mesh.layers.set(13);
+      spec.parent.add(mesh);
+      this.proxies.push(mesh);
+      if (!this.byRegion.has(spec.regionId)) this.byRegion.set(spec.regionId, mesh);
+    }
+  }
+
+  /** The volumes now (review metrics): region, world center and radius. */
+  describe(): { regionId: string; center: [number, number, number]; radius: number }[] {
+    this.rig.updateWorldMatrix(true, true);
+    const scale = new THREE.Vector3();
+    return this.proxies.map(mesh => {
+      const c = mesh.getWorldPosition(new THREE.Vector3());
+      mesh.getWorldScale(scale);
+      const radius = (mesh.geometry as THREE.SphereGeometry).parameters.radius * scale.x;
+      return { regionId: mesh.userData.regionId as string,
+        center: [c.x, c.y, c.z] as [number, number, number], radius };
+    });
   }
 
   get visibleRegionIds(): readonly string[] {

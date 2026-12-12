@@ -27,6 +27,13 @@ export class SurfaceMarks {
   private readonly disc=new THREE.CircleGeometry(1,18);
   private readonly front=new THREE.Vector3(0,0,1);
   constructor(private readonly maxMarks=12){}
+  /** C6.6 human-size fighters: wound marks at their scale (1 for the
+   * proxies). */
+  private scale=1;
+  setScale(scale:number):void{
+    if(!(scale>0))throw new Error("Invalid surface mark scale.");
+    this.scale=scale;
+  }
   register(id:string,style:SurfaceMarkStyle):this {
     if(!id||this.styles.has(id)||!Number.isFinite(style.radius)||style.radius<=0)
       throw new Error("Invalid or duplicate surface mark style.");
@@ -53,7 +60,8 @@ export class SurfaceMarks {
         polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
       });
       const mesh=new THREE.Mesh(this.disc,material);
-      mesh.scale.set(style.radius*layer.scale,style.radius*layer.scale,1);
+      const r=style.radius*layer.scale*this.scale;
+      mesh.scale.set(r,r,1);
       mesh.position.z=layer.offset;
       mesh.renderOrder=3;
       root.add(mesh);

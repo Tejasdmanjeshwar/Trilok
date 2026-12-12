@@ -2,6 +2,14 @@ import * as THREE from "three";
 
 export type CameraShot = "intro" | "decision" | "attack" | "aim" | "enemy_attack" | "counter" | "windup" | "defense" | "reaction" | "victory";
 
+/** Shots in which the opponent's windup or reaction must be readable. */
+const OPPONENT_SHOTS: ReadonlySet<CameraShot> = new Set(["decision", "enemy_attack", "windup", "defense", "reaction"]);
+/** How far the hero's chest must sit off the sightline (m, at human size):
+ * a torso and arms either side of the line, and a margin. */
+const SIGHTLINE_CLEAR_METERS = .7;
+/** Each turn of the camera around the hero while clearing it (rad). */
+const SIGHTLINE_STEP = THREE.MathUtils.degToRad(5);
+
 /** Presentation-only director. Camera movement never determines combat outcomes. */
 export class CombatCameraDirector {
   private readonly focus = new THREE.Vector3();
@@ -25,6 +33,50 @@ export class CombatCameraDirector {
   ) {
     this.reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.update(0.016, true);
+  }
+
+  /** Fighter heights over the proxies' (C6.6 skinned actors keep their
+   * human size; the framing follows them). Undefined keeps the current. */
+  private heroScale = 1;
+  private enemyScale = 1;
+  /** C6.6 R2: the fighters move around the arena; every shot's offsets
+   * were authored for the start layout's hero-to-enemy line, and turn with
+   * the line (behind the player, looking at the opponent). Null: fixed. */
+  private axisReference: number | null = null;
+  setCombatAxisReference(direction: THREE.Vector3 | null): void {
+    this.axisReference = direction ? Math.atan2(direction.x, direction.z) : null;
+  }
+  setFraming(hero: number | undefined, enemy: number | undefined): void {
+    for (const v of [hero, enemy]) if (v !== undefined && !(v > .2 && v < 3))
+      throw new Error("Invalid camera framing scale");
+    if (hero !== undefined) this.heroScale = hero;
+    if (enemy !== undefined) this.enemyScale = enemy;
+  }
+
+  /** The hero's chest to the camera's sightline to the opponent (m), for
+   * shots that must show the opponent; null for the others. Before the
+   * camera turns (the review reads it). */
+  clearanceBefore: number | null = null;
+  clearance: number | null = null;
+  private clearSightline(p: THREE.Vector3, hero: THREE.Vector3, enemy: THREE.Vector3, kh: number, ke: number): void {
+    const heroChest = hero.clone().setY(hero.y + 1.3 * kh);
+    const enemyChest = enemy.clone().setY(enemy.y + 1.3 * ke);
+    const gap = (): number => {
+      const line = new THREE.Line3(p, enemyChest);
+      return line.closestPointToPoint(heroChest, true, new THREE.Vector3()).distanceTo(heroChest);
+    };
+    const need = SIGHTLINE_CLEAR_METERS * Math.max(1, kh);
+    this.clearanceBefore = gap();
+    // Turn away from the line, on the side the camera already sits.
+    const toEnemy = enemy.clone().sub(hero).setY(0);
+    const toCamera = p.clone().sub(hero).setY(0);
+    const side = Math.sign(toEnemy.x * toCamera.z - toEnemy.z * toCamera.x) || 1;
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < 18 && gap() < need; i++) {
+      const arm = p.clone().sub(hero).applyAxisAngle(up, -side * SIGHTLINE_STEP);
+      p.copy(hero).add(arm);
+    }
+    this.clearance = gap();
   }
 
   setShot(shot: CameraShot): void {
@@ -52,14 +104,24 @@ export class CombatCameraDirector {
     const hero = this.heroPosition;
     const enemy = this.enemyPosition;
     const middle = this.scratch.copy(hero).add(enemy).multiplyScalar(0.5);
-    const p = this.desiredPosition;
-    const t = this.desiredFocus;
+    // Each shot: the camera at an anchor plus an offset, looking at a focus
+    // base plus a height. Offsets and heights were set for the proxies; they
+    // scale by the fighters' measured heights (setFraming).
+    const kh = this.heroScale, ke = this.enemyScale;
+    const anchor = new THREE.Vector3(), offset = new THREE.Vector3();
+    const focus = new THREE.Vector3(), lift = new THREE.Vector3();
+    let anchorScale = kh, focusScale = ke;
     let fov = 47;
     let speed = 3.7;
+    const focusBetween = (k: number): void => {
+      focus.copy(enemy).lerp(hero, k);
+      focusScale = ke + (kh - ke) * k;
+    };
     switch (this.shot) {
       case "intro":
-        p.copy(middle).add(new THREE.Vector3(2.5, 8.0, 15.5));
-        t.copy(middle).add(new THREE.Vector3(0, 1.25, 0));
+        anchor.copy(middle); offset.set(2.5, 8.0, 15.5);
+        focus.copy(middle); lift.set(0, 1.25, 0);
+        anchorScale = focusScale = (kh + ke) / 2;
         fov = 55;
         speed = 2.6;
         break;
@@ -68,63 +130,80 @@ export class CombatCameraDirector {
         // The camera pans a few centimeters, without chasing UI selection.
         const sway = this.reduceMotion ? 0 : Math.sin(this.elapsed * .43) * .19;
         const rise = this.reduceMotion ? 0 : Math.cos(this.elapsed * .31) * .055;
-        p.copy(hero).add(new THREE.Vector3(-3.2 + sway, 2.9 + rise, 6.4));
-        t.copy(enemy).lerp(hero, 0.16)
-          .add(new THREE.Vector3(sway * .08, 1.5 + rise * .3, 0));
+        anchor.copy(hero); offset.set(-3.2 + sway, 2.9 + rise, 6.4);
+        focusBetween(0.16); lift.set(sway * .08, 1.5 + rise * .3, 0);
         fov = 44;
         speed = 3.5;
         break;
       }
       case "aim":
-        p.copy(hero).add(new THREE.Vector3(-1.0, 2.6, 4.3));
-        t.copy(enemy).add(new THREE.Vector3(0, 1.76, 0));
+        anchor.copy(hero); offset.set(-1.0, 2.6, 4.3);
+        focusBetween(0); lift.set(0, 1.76, 0);
         fov = 39;
         speed = 5.4;
         break;
       case "enemy_attack":
         // Never cross behind the opponent: player remains foreground.
-        p.copy(hero).add(new THREE.Vector3(-2.3, 2.7, 5.25));
-        t.copy(enemy).lerp(hero, 0.22).add(new THREE.Vector3(0, 1.55, 0));
+        anchor.copy(hero); offset.set(-2.3, 2.7, 5.25);
+        focusBetween(0.22); lift.set(0, 1.55, 0);
         fov = 44;
         speed = 5.2;
         break;
       case "counter":
-        p.copy(middle).add(new THREE.Vector3(1.1, 2.6, 4.7));
-        t.copy(middle).add(new THREE.Vector3(0, 1.55, 0));
+        anchor.copy(middle); offset.set(1.1, 2.6, 4.7);
+        focus.copy(middle); lift.set(0, 1.55, 0);
+        anchorScale = focusScale = (kh + ke) / 2;
         fov = 43;
         speed = 7.1;
         break;
       case "attack":
-        p.copy(hero).add(new THREE.Vector3(-0.35, 2.15, 3.45));
-        t.copy(enemy).add(new THREE.Vector3(0, 1.55, 0));
+        anchor.copy(hero); offset.set(-0.35, 2.15, 3.45);
+        focusBetween(0); lift.set(0, 1.55, 0);
         fov = 41;
         speed = 5.2;
         break;
       case "windup":
-        p.copy(hero).add(new THREE.Vector3(-2.2, 3.05, 6.0));
-        t.copy(enemy).lerp(hero, 0.30).add(new THREE.Vector3(0, 1.55, 0));
+        anchor.copy(hero); offset.set(-2.2, 3.05, 6.0);
+        focusBetween(0.30); lift.set(0, 1.55, 0);
         fov = 48;
         speed = 4.6;
         break;
       case "defense":
-        p.copy(hero).add(new THREE.Vector3(-2.7, 2.7, 5.1));
-        t.copy(enemy).lerp(hero, 0.24).add(new THREE.Vector3(0, 1.5, 0));
+        anchor.copy(hero); offset.set(-2.7, 2.7, 5.1);
+        focusBetween(0.24); lift.set(0, 1.5, 0);
         fov = 44;
         speed = 6;
         break;
       case "reaction":
-        p.copy(hero).add(new THREE.Vector3(-1.4, 2.4, 4.4));
-        t.copy(middle).add(new THREE.Vector3(0, 1.65, 0));
+        anchor.copy(hero); offset.set(-1.4, 2.4, 4.4);
+        focus.copy(middle); lift.set(0, 1.65, 0);
+        focusScale = (kh + ke) / 2;
         fov = 43;
         speed = 6;
         break;
       case "victory":
-        p.copy(hero).add(new THREE.Vector3(2.7, 2.8, 6.4));
-        t.copy(hero).add(new THREE.Vector3(0, 1.6, 0));
+        anchor.copy(hero); offset.set(2.7, 2.8, 6.4);
+        focus.copy(hero); lift.set(0, 1.6, 0);
+        anchorScale = focusScale = kh;
         fov = 46;
         speed = 2.7;
         break;
     }
+    if (this.axisReference !== null) {
+      const now = Math.atan2(enemy.x - hero.x, enemy.z - hero.z);
+      const yaw = now - this.axisReference;
+      offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+      lift.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    }
+    const p = this.desiredPosition.copy(anchor).addScaledVector(offset, anchorScale);
+    const t = this.desiredFocus.copy(focus).addScaledVector(lift, focusScale);
+    // Owner review: in melee the hero's body hid the opponent's windup (the
+    // shots sit over the hero's shoulder; close in, the line to the
+    // opponent ran through the hero). Shots that must show the opponent
+    // swing the camera around the hero, away from the line, until the
+    // hero's chest is clear of the sightline to the opponent's chest.
+    if (OPPONENT_SHOTS.has(this.shot)) this.clearSightline(p, hero, enemy, kh, ke);
+    else this.clearance = null;
     const factor = immediate || this.reduceMotion ? 1 : 1 - Math.exp(-speed * Math.min(delta, 0.1));
     this.camera.position.lerp(p, factor);
     this.focus.lerp(t, factor);

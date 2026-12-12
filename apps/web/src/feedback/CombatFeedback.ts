@@ -61,6 +61,14 @@ export class CombatFeedback {
   private flashDuration = 1;
   private flashStrength = 0;
   private holdUntil = -1;
+  /** C6.6 human-size fighters: sparks, their spread and the damage numbers
+   * at the fighters' scale (1 for the proxies). */
+  private scale = 1;
+  setScale(scale: number): void {
+    if (!(scale > 0)) throw new Error("Invalid feedback scale.");
+    this.scale = scale;
+    this.material.size = .23 * scale;
+  }
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -113,7 +121,7 @@ export class CombatFeedback {
       const index = (this.cursor++ % MAX_PARTICLES);
       const particle = this.particles[index]!;
       const angle = i * 2.399963 + (this.cursor % 9) * 0.37;
-      const speed = 1.2 + (i % 7) * 0.37;
+      const speed = (1.2 + (i % 7) * 0.37) * this.scale;
       particle.beganAt = nowMs;
       particle.lifetime = (kind === "blood" ? 190 : 260) + (i % 6) * 48;
       particle.activeUntil = nowMs + particle.lifetime;
@@ -121,8 +129,8 @@ export class CombatFeedback {
       particle.y = position.y;
       particle.z = position.z;
       particle.vx = Math.cos(angle) * speed;
-      particle.vy = kind === "step" ? .25 + (i % 4) * .11 :
-        kind === "blood" ? .18 + (i % 5) * .33 : 1.2 + (i % 5) * .41;
+      particle.vy = (kind === "step" ? .25 + (i % 4) * .11 :
+        kind === "blood" ? .18 + (i % 5) * .33 : 1.2 + (i % 5) * .41) * this.scale;
       particle.vz = Math.sin(angle) * speed;
       this.colors[index * 3] = this.tint.r;
       this.colors[index * 3 + 1] = this.tint.g;
@@ -173,7 +181,7 @@ export class CombatFeedback {
       }
       const age = (nowMs - p.beganAt) / 1000;
       this.positions[offset] = p.x + p.vx * age;
-      this.positions[offset + 1] = p.y + p.vy * age - 3.6 * age * age;
+      this.positions[offset + 1] = p.y + p.vy * age - 3.6 * this.scale * age * age;
       this.positions[offset + 2] = p.z + p.vz * age;
     }
     (this.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
@@ -200,7 +208,8 @@ export class CombatFeedback {
       view.element.style.left = x.toFixed(1) + "px";
       view.element.style.top = y.toFixed(1) + "px";
       view.element.style.opacity = String(Math.min(1, age / 80, (950 - age) / 360));
-      view.element.style.transform = "translate(-50%, -50%) scale(" + (1 + .19 * falloff(age, 330)).toFixed(3) + ")";
+      view.element.style.transform = "translate(-50%, -50%) scale(" +
+        ((1 + .19 * falloff(age, 330)) * Math.max(.35, Math.min(1, this.scale))).toFixed(3) + ")";
     }
   }
 

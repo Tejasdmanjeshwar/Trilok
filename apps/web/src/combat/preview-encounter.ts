@@ -10,8 +10,8 @@ export const PREVIEW_CATALOG: CombatCatalog = {
     ...DEFAULT_COMBAT_CATALOG.equipment,
     rakshasa_sword: {
       id: "rakshasa_sword", label: "Rakshasa Greatsword",
-      attackMoveIds: ["rakshasa_rapid_slash", "overhead_slash", "rakshasa_quick_slash",
-        "rakshasa_crosscut", "rakshasa_deceiver", "rakshasa_delayed_heavy",
+      attackMoveIds: ["rakshasa_rapid_slash", "overhead_slash", "rakshasa_quick_slash", "rakshasa_thrust",
+        "rakshasa_kick", "rakshasa_crosscut", "rakshasa_deceiver", "rakshasa_delayed_heavy",
         "rakshasa_heavy"],
       defenseMoveIds: ["evade", "blade_deflect"],
       switchCost: 2,
@@ -80,7 +80,7 @@ export const PREVIEW_CATALOG: CombatCatalog = {
       targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2} },
     overhead_slash: {
       ...DEFAULT_COMBAT_CATALOG.attacks.slash!,
-      id: "overhead_slash", damage: 14,
+      id: "overhead_slash", damage: 14, intent: "heavy_strike",
       targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2}, impactOffsetTicks: 1850,
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1 }, resourceCost: 1,
     },
@@ -89,6 +89,17 @@ export const PREVIEW_CATALOG: CombatCatalog = {
       id: "rakshasa_quick_slash", damage: 11,
       targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2}, resourceCost: 2,
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 2 },
+    },
+    rakshasa_thrust: {
+      ...DEFAULT_COMBAT_CATALOG.attacks.thrust!,
+      id: "rakshasa_thrust", damage: 12,
+      targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2}, resourceCost: 2,
+      turnPolicy: { continuation: "continue", maxUsesPerTurn: 1 },
+    },
+    // Phase 4: the same kick as the player's (same rules for both).
+    rakshasa_kick: {
+      ...DEFAULT_COMBAT_CATALOG.attacks.kick!,
+      id: "rakshasa_kick",
     },
     /** Two real contacts, each independently defendable at its own marker. */
     rakshasa_crosscut: {
@@ -136,19 +147,27 @@ export const PREVIEW_CATALOG: CombatCatalog = {
 };
 
 function combatant(id: string, equippedId: string, hp: number, energy: number,
-  armor: readonly string[] = []): EncounterActor {
+  armor: readonly string[] = [], loadout?: readonly string[]): EncounterActor {
   return {
     id, hp, maxHp: hp, resource: energy, maxResource: 8,
     equippedId,
-    loadoutIds: id === "hero" ? ["bow", "sword"] : ["rakshasa_sword", "rakshasa_bow"],
+    loadoutIds: loadout ? [...loadout] :
+      id === "hero" ? ["bow", "sword"] : ["rakshasa_sword", "rakshasa_bow"],
     status: "ready", cooldownUntilTurn: {}, switchedOnTurn: null,
     anatomyId: "humanoid", equippedArmorIds: armor,
   };
 }
-export function createPreviewEncounter(): EncounterState {
+/** `enemyLoadout` (C6.6 Lab random opponents): the equipment the opponent
+ * carries, first equipped; default both the sword and the bow. */
+export function createPreviewEncounter(enemyLoadout?: readonly string[],
+  /** C6.6 Lab: the opponent's HP, Energy and armour (a regular fighter or a
+   * boss); default the guardian's 88 HP, 6 Energy and helmet. */
+  enemyStats?: {readonly hp: number; readonly energy: number; readonly armor: readonly string[]}): EncounterState {
+  if (enemyLoadout && !enemyLoadout.length) throw new Error("An opponent needs a weapon.");
   return createEncounter([
     combatant("hero", "bow", 100, 4),
-    combatant("enemy", "rakshasa_sword", 88, 6, ["iron_helmet"]),
+    combatant("enemy", enemyLoadout?.[0] ?? "rakshasa_sword", enemyStats?.hp ?? 88,
+      enemyStats?.energy ?? 6, enemyStats?.armor ?? ["iron_helmet"], enemyLoadout),
   ], PREVIEW_CATALOG, "hero", STANDARD_ENCOUNTER_RULES);
 }
 /** Retained for existing B0 tests; not used as a hardcoded AI policy. */

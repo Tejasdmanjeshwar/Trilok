@@ -440,3 +440,34 @@
 /* Player-facing Studio is distinct from the engineering lab. */
 #character-studio-link{border-color:#efcb89;background:#624c2ccf;color:#ffedcb}
 #character-studio-link:hover{background:#81633b}
+
+/* C6.6: the Lab's character model status (loading, or why it failed). */
+.actor-status{position:fixed;left:50%;top:92px;transform:translateX(-50%);z-index:6;
+  padding:6px 14px;border:1px solid rgba(214,182,110,.45);background:rgba(16,24,22,.82);
+  color:#e9dcb8;font:600 12px/1.4 system-ui,sans-serif;letter-spacing:.04em;border-radius:3px;
+  max-width:min(90vw,640px);text-align:center;pointer-events:none}
+.actor-status.is-fault{border-color:rgba(220,110,90,.7);color:#f3c3b5}
+
+/* C6.6 human-size fighters: the hit marker and the damage banner shrink with
+   them (--lab-mark-scale, set by the Lab from the measured bodies). */
+#app .aim-marker{transform:translate(-50%,-50%) scale(var(--lab-mark-scale,1))}
+#app .feedback{transform:translate(-50%,-50%) scale(var(--lab-mark-scale,1))}
+/* C6.6: every strike of an attack on one bar (renderStrikeWindows). */
+.timing #timing-windows{position:absolute;inset:0;z-index:2;pointer-events:none}
+.timing .strike-window{position:absolute;top:-5px;height:18px;background:#79dfb55c;
+  border-left:1px solid #85e5c9;border-right:1px solid #85e5c9;border-radius:2px;right:auto;width:auto;box-shadow:none}
+.timing .strike-window b{position:absolute;top:0;bottom:0;background:linear-gradient(180deg,#ffe5a6,#d8a84d);
+  box-shadow:0 0 10px #efb95aaf;min-width:2px}
+.timing .strike-window.current{background:#79dfb5a8;box-shadow:0 0 10px #79dfb599}
+.timing .strike-window.past{opacity:.45}
+.timing .strike-window.defended{background:#5fd18f;opacity:.75}
+.timing .strike-window.hit{background:#d4524b;opacity:.75}
+/* C6.6 rework (owner review): the strike bar sat on the fighters at 38% and
+   its caption ran into itself. It now sits above their heads, under the
+   location line, on its own readable panel, the caption on separate lines. */
+.telegraph{top:19%;padding:10px 16px 9px;background:#0e1f1acc;border:1px solid #dfc39133;border-radius:6px;
+  box-shadow:0 6px 24px #0007;width:min(420px,70vw)}
+.telegraph b{display:block;line-height:1.35}
+.telegraph .timing{margin:10px 0 8px}
+#telegraph small{line-height:1.6;letter-spacing:.12em;word-spacing:.08em;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:760px){.telegraph{top:20%;width:84vw;padding:8px 10px}}

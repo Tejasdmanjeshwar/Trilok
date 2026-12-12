@@ -7,7 +7,7 @@
 import {
   getLegalAttackMoves, getLegalEquipmentSwitches, getLegalReactions,
   type CombatCatalog, type EncounterActor, type EncounterState,
-  type ReactionOption, type ReactionTechnique,
+  type ReactionTechnique,
 } from "@trilok/combat";
 
 export type Tactic = "observe" | "decide" | "commit" | "react" | "recover" | "defeated";

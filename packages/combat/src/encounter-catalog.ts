@@ -5,6 +5,8 @@ import { validateTimingProfile } from "./encounter-timing";
 import { validateAttackTurnPolicy } from "./encounter-economy";
 import { STANDARD_RHYTHM, validateOffensiveTiming } from "./offensive-timing";
 import { validateTargetCatalog } from "./encounter-damage";
+import { validateMeleeExecution } from "./melee-execution";
+import { WEAPON_INTENTS, validateMeleeIntents } from "./melee-intents";
 
 const TECHNIQUES: readonly ReactionTechnique[] = ["dodge", "weapon_deflect", "projectile_intercept"];
 const DELIVERIES: readonly AttackDelivery[] = ["melee_contact", "ranged_projectile", "area"];
@@ -53,6 +55,7 @@ function validateTimingReferences(
 /** Validate authored content once at loading; never silently ignore bad IDs. */
 export function validateCombatCatalog(catalog: CombatCatalog): void {
   validateTargetCatalog(catalog);
+  validateMeleeIntents();
   for (const [id, move] of Object.entries(catalog.attacks)) {
     assertId(id);
     if (move.id !== id || !known(move.delivery, DELIVERIES)) throw new Error("Invalid attack definition: " + id);
@@ -60,6 +63,11 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
     nonnegative(move.resourceCost, "attack cost");
     nonnegative(move.reachMeters, "reach");
     nonnegative(move.engageRangeMeters, "engagement");
+    validateMeleeExecution(id, move.execution);
+    if (move.intent !== undefined && (move.delivery !== "melee_contact" ||
+        !WEAPON_INTENTS.sword_shield.some(i => i.kind === move.intent && i.available === "now"))) {
+      throw new Error("Unknown or unavailable melee intent on " + id + ": " + move.intent);
+    }
     nonnegative(move.impactOffsetTicks, "impact marker");
     if (move.reachMeters <= 0 || move.engageRangeMeters < move.reachMeters || move.impactOffsetTicks <= 0) {
       throw new Error("Invalid attack range or impact timing: " + id);
@@ -156,6 +164,11 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
       }
     }
     nonnegative(defense.resourceCost, "defense cost");
+    if (defense.meleeClearanceTicks !== undefined &&
+        (!Number.isSafeInteger(defense.meleeClearanceTicks) || defense.meleeClearanceTicks < 0 ||
+         defense.meleeClearanceTicks > 300)) {
+      throw new Error("Invalid melee clearance ticks: " + id);
+    }
     const clash = defense.projectileInterception;
     if (clash?.flight) {
       const flight=clash.flight;
@@ -219,7 +232,8 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
         (counter.delivery === "melee_contact" && counter.presentation !== "sword_riposte") ||
         !Number.isSafeInteger(counter.impactOffsetTicks) ||
         counter.impactOffsetTicks < 100 || counter.impactOffsetTicks > 10_000 ||
-        !Number.isFinite(counter.damage) || counter.damage <= 0) {
+        !Number.isFinite(counter.damage) || counter.damage <= 0 ||
+        (counter.reachMeters !== undefined && !(counter.reachMeters > 0 && counter.reachMeters <= 10))) {
       throw new Error("Invalid authored counter: " + id);
     }
     if (!["pierce", "slash", "blunt", "divine"].includes(counter.damageType)) {
@@ -262,7 +276,7 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
 export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   equipment: {
     bow: { id: "bow", label: "Longbow", attackMoveIds: ["arrow", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2 },
-    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2 },
+    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2 },
   },
   attacks: {
     arrow: { id: "arrow", delivery: "ranged_projectile", damage: 18, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 1,
@@ -274,17 +288,29 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1, energyGainOnCompletion: 2 } },
     rapid_slash: { id: "rapid_slash", delivery: "melee_contact", damage: 9, reachMeters: 1.9,
       engageRangeMeters: 15, impactOffsetTicks: 720, resourceCost: 0,
-      damageType: "slash", targeting: { mode: "actor" },
+      damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
       turnPolicy: { continuation: "continue", firstActionOnly: true, freeAction: true, maxUsesPerTurn: 1 },
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:560,goodWindowTicks:95,perfectWindowTicks:40 } },
     slash: { id: "slash", delivery: "melee_contact", damage: 22, reachMeters: 1.9, engageRangeMeters: 15, impactOffsetTicks: 1450, resourceCost: 2,
-      damageType: "slash", targeting: { mode: "actor" },
+      damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 3 },
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:1240 } },
+    // Phase 3b: a point attack through an opening; narrow, stiff once
+    // committed, a little longer reach.
+    thrust: { id: "thrust", delivery: "melee_contact", damage: 20, reachMeters: 2.1, engageRangeMeters: 15, impactOffsetTicks: 1450, resourceCost: 2,
+      damageType: "pierce", targeting: { mode: "actor" }, intent: "thrust",
+      turnPolicy: { continuation: "continue", maxUsesPerTurn: 2 },
+      offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:1240 } },
+    // Phase 4: a quick front kick that drives the target back (its intent's
+    // pushMeters): space for the blade, little damage.
+    kick: { id: "kick", delivery: "melee_contact", damage: 6, reachMeters: 1.3, engageRangeMeters: 15, impactOffsetTicks: 650, resourceCost: 1,
+      damageType: "blunt", targeting: { mode: "actor" }, intent: "kick",
+      turnPolicy: { continuation: "continue", maxUsesPerTurn: 1 },
+      offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:500,goodWindowTicks:95,perfectWindowTicks:40 } },
     heavy_crush: {
       id: "heavy_crush", delivery: "melee_contact", damage: 26,
       reachMeters: 2, engageRangeMeters: 15, impactOffsetTicks: 1850, resourceCost: 4,
-      damageType: "blunt", targeting: { mode: "actor" },
+      damageType: "blunt", targeting: { mode: "actor" }, intent: "heavy_strike",
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1 },
       reactionPolicy: { mode: "inherit", deny: ["weapon_deflect"] },
       counterPolicy: { mode: "deny" },
@@ -294,7 +320,10 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
     },
   },
   defenses: {
-    evade: { id: "evade", technique: "dodge", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "dodge" },
+    evade: { id: "evade", technique: "dodge", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "dodge",
+      // Phase 2 (Tejas, 11 Dec): a dodge must be pressed early enough for
+      // the body to clear the blade (~4.7 m/s: 15-20 cm in 80 ms).
+      meleeClearanceTicks: 80 },
     blade_deflect: { id: "blade_deflect", technique: "weapon_deflect", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "parry", perfectEnergyRefund: 0 },
     countershot: { id: "countershot", technique: "projectile_intercept", resourceCost: 2, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "parry", perfectEnergyRefund: 0 },
   },
@@ -311,11 +340,14 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   timings: {
     // Fallback for authored content that does not yet select delivery defaults.
     standard: { earlyTicks: 380, lateTicks: 280, perfectTicks: 90, goodTicks: 200 },
-    melee_dodge: { earlyTicks: 280, lateTicks: 120, perfectTicks: 65, goodTicks: 140 },
-    melee_parry: { earlyTicks: 130, lateTicks: 70, perfectTicks: 35, goodTicks: 70 },
+    // Melee: a defence must beat the blow (owner, 11 Dec): no late side, so
+    // the hit reaction plays the instant the blade lands (a 120 ms late
+    // window held it back after contact).
+    melee_dodge: { earlyTicks: 280, lateTicks: 0, perfectTicks: 65, goodTicks: 140 },
+    melee_parry: { earlyTicks: 130, lateTicks: 0, perfectTicks: 35, goodTicks: 70 },
     ranged_dodge: { earlyTicks: 170, lateTicks: 90, perfectTicks: 50, goodTicks: 95 },
     ranged_parry: { earlyTicks: 90, lateTicks: 50, perfectTicks: 25, goodTicks: 50 },
-    heavy_dodge: { earlyTicks: 360, lateTicks: 140, perfectTicks: 75, goodTicks: 150 },
+    heavy_dodge: { earlyTicks: 360, lateTicks: 0, perfectTicks: 75, goodTicks: 150 },
   },
   reactionTimingDefaults: {
     melee_contact: {

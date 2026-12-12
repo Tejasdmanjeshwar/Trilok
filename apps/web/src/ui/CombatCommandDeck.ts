@@ -96,7 +96,10 @@ export class CombatCommandDeck {
     this.snapshot=snapshot;
     const ids=snapshot.catalog.equipment[snapshot.equippedId]?.attackMoveIds ?? [];
     const legal=snapshot.legalMoveIds;
-    if(!legal.includes(this.current)) this.current=legal[0] ?? ids[0] ?? "";
+    // Out of the decision (nothing legal) the choice is kept; it is
+    // re-picked from what is legal once the decision is back.
+    if(legal.length&&!legal.includes(this.current)) this.current=legal[0]!;
+    else if(!this.current||!ids.includes(this.current)) this.current=legal[0] ?? ids[0] ?? "";
     this.render();
   }
   private render(): void {

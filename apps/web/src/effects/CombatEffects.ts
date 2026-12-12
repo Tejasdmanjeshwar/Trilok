@@ -25,6 +25,23 @@ export class CombatEffects {
   private slashAt = -1;
   private slashDurationMs = 380;
   private slashInitialOpacity = .82;
+  /** C6.6 human-size fighters: effects and arrows at their scale. */
+  private effectScale = 1;
+  private arrowLength = 1;
+
+  /** Rings and swing streaks only (the arrow keeps its size). */
+  setEffectScale(effect:number):void{
+    if(!(effect>0))throw new Error("Invalid effect scale.");
+    this.effectScale=effect;
+  }
+  /** `effect` scales rings and swing streaks; `arrow` is the arrow visual's
+   * scale (arrowVisualScale), 1 for the proxies. */
+  setScale(effect:number,arrow:THREE.Vector3=new THREE.Vector3(1,1,1)):void {
+    if(!(effect>0)||![arrow.x,arrow.y,arrow.z].every(v=>v>0))throw new Error("Invalid effect scale.");
+    this.effectScale=effect;
+    this.arrowLength=arrow.y;
+    this.arrow.scale.copy(arrow);
+  }
 
   constructor(scene: THREE.Scene) {
     this.arrow.add(createArrowVisual());
@@ -48,8 +65,23 @@ export class CombatEffects {
     this.slash.visible = false;
     this.slash.renderOrder = 2;
     this.group.add(this.slash);
+    // Two crossed flat bars, additive, always facing the camera.
+    const bar=(w:number,h:number)=>new THREE.PlaneGeometry(w,h);
+    const star=new THREE.Group();
+    for(const [w,h,r] of [[.5,.05,0],[.05,.5,0],[.32,.035,Math.PI/4],[.32,.035,-Math.PI/4]] as const){
+      const m=new THREE.Mesh(bar(w,h),this.glintMaterial);m.rotation.z=r;star.add(m);
+    }
+    this.glintMesh=star;
+    star.visible=false;star.renderOrder=3;
+    this.group.add(star);
     scene.add(this.group);
   }
+  private readonly glintMaterial=new THREE.MeshBasicMaterial({color:0xfff3c4,transparent:true,opacity:0,
+    blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,side:THREE.DoubleSide});
+  private readonly glintMesh:THREE.Group;
+  private glintAt=-1;
+  /** The camera the glint faces (set by the presenter). */
+  camera:THREE.Camera|null=null;
 
   launch(from:THREE.Vector3,to:THREE.Vector3,time:number,duration:number):void {
     this.start.copy(from);
@@ -70,21 +102,29 @@ export class CombatEffects {
     const feel=MELEE_FEEL[style];
     this.slash.position.copy(origin);
     this.slash.rotation.y = facingRadians;
-    this.slash.scale.setScalar(feel.trailScale);
+    this.slash.scale.setScalar(feel.trailScale*this.effectScale);
     this.slashInitialOpacity=style==="heavy"?1:style==="rapid"?.68:.82;
     this.slashDurationMs=feel.trailDurationMs;
     this.slashMaterial.opacity=this.slashInitialOpacity;
     this.slash.visible = true;
     this.slashAt = time;
   }
+  /** C6.6: a strike's tell, a short star glint on the weapon (each strike
+   * of a combination gets its own). */
+  glint(at:THREE.Vector3,time:number):void {
+    this.glintMesh.position.copy(at);
+    this.glintMesh.visible=true;
+    this.glintAt=time;
+  }
   clear():void {
+    this.glintAt=-1;this.glintMesh.visible=false;
     this.flightAt = this.burstAt = this.slashAt = -1;
     this.arrow.visible = this.trail.visible = this.ring.visible = this.slash.visible = false;
   }
   private interpolate(t:number):void {
     this.point.copy(this.start).lerp(this.end,t);
-    this.point.y += Math.sin(t*Math.PI)*.6;
-    this.point.addScaledVector(this.direction,-ARROW_TIP_OFFSET);
+    this.point.y += Math.sin(t*Math.PI)*.6*this.effectScale;
+    this.point.addScaledVector(this.direction,-ARROW_TIP_OFFSET*this.arrowLength);
   }
   update(now:number):void {
     if(this.flightAt >= 0) {
@@ -107,10 +147,20 @@ export class CombatEffects {
       this.slashMaterial.opacity=this.slashInitialOpacity*Math.pow(1-t,1.65);
       if(t>=1)this.slashAt=-1;
     }
+    if(this.glintAt>=0){
+      const t=Math.min(1,(now-this.glintAt)/260);
+      const pulse=Math.sin(Math.PI*Math.min(1,t*1.4));
+      this.glintMaterial.opacity=Math.max(0,pulse);
+      this.glintMesh.scale.setScalar((.35+.9*pulse)*this.effectScale);
+      this.glintMesh.rotation.z=t*.9;
+      if(this.camera)this.glintMesh.quaternion.copy(this.camera.quaternion);
+      this.glintMesh.rotateZ(t*.9);
+      if(t>=1){this.glintAt=-1;this.glintMesh.visible=false;}
+    }
     if(this.burstAt>=0){
       const t=Math.min(1,(now-this.burstAt)/480);
       this.ring.visible=t<1;
-      this.ring.scale.setScalar(.4+t*3.1);
+      this.ring.scale.setScalar((.4+t*3.1)*this.effectScale);
       this.ringMaterial.opacity=Math.max(0,.8*(1-t));
       if(t>=1)this.burstAt=-1;
     }

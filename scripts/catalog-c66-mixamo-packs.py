@@ -15,6 +15,13 @@ PACKS = {
   "Pro_Melee_Axe_Pack.zip": ("axe", "Axe", [
      ("standing melee attack ", ""), ("standing melee ", ""), ("unarmed equip ", "equip "),
      ("standing disarm ", "disarm "), ("standing ", "")]),
+  # Single Mixamo dodges zipped by hand (Lab, C6.6 phase A). Hips path:
+  # "Dodging" ducks low and sways back to the right; "Dodging_Right" sways
+  # the torso right in place; "Dodging_Back" hops back about 2.3 m.
+  "Dodge_Pack.zip": ("dodge", "Dodge", [
+     ("dodging_right", "right"), ("dodging_back", "back"), ("dodging", "duck")]),
+  "Locomotion_Pack_1.zip": ("locomotion", "Locomotion", [
+     ("left turn 90", "left quarter turn"), ("right turn 90", "right quarter turn")]),
 }
 
 def fbx_seconds(b):
@@ -55,6 +62,7 @@ def fbx_seconds(b):
 
 def category(name):
     n = name
+    if re.search(r"^dodg|^(duck|right|back)$", n): return "dodge"
     if re.search(r'death|dying', n): return "react"
     if re.search(r'impact|react', n): return "react"
     if 'block' in n: return "defend"

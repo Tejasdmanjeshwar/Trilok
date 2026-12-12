@@ -7,7 +7,7 @@ import {
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
   type ProjectileContinuationResolution,
   type ProjectileAttackGeometry, type InterceptionPlan,
-  type OffenseGrade,
+  type OffenseGrade, type MeleeMissReason,
 } from "@trilok/combat";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./preview-encounter";
 
@@ -146,6 +146,8 @@ export class EncounterSession {
       readonly actualRegionId: string | null;
       readonly contact: boolean;
       readonly contactTick?: number;
+      /** Phase 3: why a melee blow made no contact. */
+      readonly missReason?: MeleeMissReason;
     },
   ): ReactionResolution | null {
     const pending = this.state.pending;
@@ -182,6 +184,7 @@ export class EncounterSession {
         actualRegionId:spatial.actualRegionId,
         contact:spatial.contact,
         ...(spatial.contactTick!==undefined ? {contactTick:spatial.contactTick}:{}),
+        ...(spatial.missReason ? {missReason:spatial.missReason}:{}),
       } : {}),
     }, this.catalog);
     this.state = result.state;

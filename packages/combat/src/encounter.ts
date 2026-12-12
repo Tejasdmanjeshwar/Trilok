@@ -10,6 +10,7 @@ import { gradeOffense, offensiveMultiplier } from "./offensive-timing";
 import { gradeReactionWindow, resolveEffectiveTiming, validateTimingAdjustments } from "./encounter-timing";
 import { resolveDefaultRegion, resolveRegionDamage, validateActorTargets } from "./encounter-damage";
 import { calculateProjectileClash } from "./encounter-clash";
+import type { MeleeMissReason } from "./melee-execution";
 import {
   findInterceptionWindow, planInterception, sampleTrajectory, validateTrajectory,
   type InterceptionMove, type InterceptionPlan, type InterceptionWindow,
@@ -384,7 +385,8 @@ export function getLegalReactions(
       ? hit?.interceptionWindows?.[move.id] : undefined;
     if (clash?.flight && pending.projectileGeometry && !computedWindow) return [];
     const targetTick = computedWindow?.recommendedTick ??
-      hit!.impactTick - (clash?.launchLeadTicks ?? 0);
+      hit!.impactTick - (clash?.launchLeadTicks ??
+        (attack.delivery !== "ranged_projectile" ? move.meleeClearanceTicks ?? 0 : 0));
     const recommendedPlan = computedWindow && clash?.flight && pending.projectileGeometry
       ? solveInterceptionPlan(pending, move, targetTick, hit!.impactTick)
       : null;
@@ -472,6 +474,8 @@ export interface ResolveReactionInput {
   readonly contact?: boolean;
   /** Authoritative first swept contact: only legal for ranged contact=true. */
   readonly contactTick?: number;
+  /** Phase 3: why a melee blow made no contact (with contact=false). */
+  readonly missReason?: MeleeMissReason;
 }
 
 function nextLivingActor(state: EncounterState, currentId: string, actors: Readonly<Record<string, EncounterActor>>): string {
@@ -500,9 +504,25 @@ export function endTurn(
 }
 
 /** Authored perfect-reaction counter selected by the incoming and defensive moves. */
+/** How far a melee counter reaches when its spec names no reach (m). */
+export const MELEE_COUNTER_REACH_METERS = 2.2;
+/**
+ * C6.6 Phase 4: an arrow's flight is planned to end at the aimed point, but
+ * the arrow flies on; a body that swayed just behind that point is met a
+ * few ticks after the planned impact. Contact up to this many ticks late is
+ * accepted (20 ticks: ~0.9 m at 45 m/s); a later one is not a hit of this
+ * shot.
+ */
+export const RANGED_CONTACT_LATE_TICKS = 20;
+/** C6.6: a blow whose posed geometry touched the defender (contact true)
+ * is in reach up to this far past the move's nominal reach (m): bodies of
+ * different sizes reach different distances (a tall fighter's kick touched
+ * at 1.50 m and was refused by the nominal 1.30). Beyond it, never. */
+export const CONTACT_REACH_SLACK_METERS = 0.5;
+
 function selectPerfectCounter(
   state: EncounterState, catalog: CombatCatalog, defenseMoveId: string,
-  incomingMoveId: string, startedTick: number,
+  incomingMoveId: string, startedTick: number, distanceMeters: number,
 ): PendingCounter | null {
   const incoming = catalog.attacks[incomingMoveId];
   const defense = catalog.defenses[defenseMoveId];
@@ -512,6 +532,10 @@ function selectPerfectCounter(
   if (!counterId) return null;
   const counter = catalog.counters?.[counterId];
   if (!counter) throw new Error("Perfect counter references missing authored move.");
+  // The defender's own weapon must reach: the incoming move's reach (an
+  // arrow's 36 m) says nothing about whether a sword can answer it.
+  if (counter.delivery === "melee_contact" &&
+      distanceMeters > (counter.reachMeters ?? MELEE_COUNTER_REACH_METERS) + 0.0001) return null;
   const pending = state.pending!;
   return {
     id: counter.id,
@@ -709,7 +733,7 @@ export function resolveReaction(
   if(input.contactTick!==undefined &&
      (attack.delivery!=="ranged_projectile" || input.contact!==true ||
       !validTick(input.contactTick) ||
-      input.contactTick<pending.startedTick || input.contactTick>pending.impactTick ||
+      input.contactTick<pending.startedTick || input.contactTick>pending.impactTick+RANGED_CONTACT_LATE_TICKS ||
       input.contactTick>input.resolvedTick)){
     throw new Error("Invalid ranged contact tick.");
   }
@@ -720,7 +744,8 @@ export function resolveReaction(
     throw new Error("Attack cannot resolve before its clash or impact tick.");
   }
   const outcome = chosen ? catalog.outcomes[chosen.outcomeProfileId]! : null;
-  const inReach = input.distanceAtImpactMeters <= attack.reachMeters + 0.0001;
+  const inReach = input.distanceAtImpactMeters <= attack.reachMeters + 0.0001 ||
+    (input.contact === true && input.distanceAtImpactMeters <= attack.reachMeters + CONTACT_REACH_SLACK_METERS);
   // No contact can occur outside reach: an aimed melee swing must resolve
   // as out_of_reach, not demand a spatial hit proxy that is physically impossible.
   // Within reach, actual aimed contacts still require authoritative geometry.
@@ -731,6 +756,7 @@ export function resolveReaction(
       input.actualRegionId === undefined) {
     throw new Error("Aimed shots require an authoritative impact region or explicit spatial miss.");
   }
+  const dodgeTouched = !isClash && chosen?.technique === "dodge" && input.contact === true;
   const actualRegionId = isClash || !inReach || input.contact === false
     ? null : input.actualRegionId === undefined
       ? resolveDefaultRegion(defender, catalog) : input.actualRegionId;
@@ -749,7 +775,11 @@ export function resolveReaction(
     targeting: pending.targeting,
     intendedRegionId: pending.intendedRegionId,
     actualRegionId,
-    reactionMultiplier: isClash ? 0 : (outcome?.[grade] ?? 1),
+    // Phase 3b (Tejas, 11 Dec): timing is always available, geometry has
+    // the final say. A dodge the blade still touched is a graze at best
+    // (the partial grade), however well it was timed.
+    reactionMultiplier: isClash ? 0 : dodgeTouched
+      ? Math.max(outcome?.[grade] ?? 1, outcome?.partial ?? 1) : (outcome?.[grade] ?? 1),
     inReach,
     contact: !isClash && input.contact !== false,
   }, catalog);
@@ -860,10 +890,16 @@ export function resolveReaction(
     }
   }
   // Only final, successful perfect defenses may produce a retaliation.
+  // Phase 3: a timed evade that the rules grade as a full escape stays an
+  // evade (and keeps its counter) when the blade's sweep also missed; one
+  // the blade touched is not an evade (Phase 3b: geometry decides).
+  const evadedByTiming = !isClash && !dodgeTouched && chosen?.technique === "dodge" &&
+    (outcome?.[grade] ?? 1) === 0;
   const counter = !isClash && finalHit && !complete && grade === "perfect" && chosen &&
-    damage === 0 && inReach && input.contact !== false &&
-    !breakdown.reasons.includes("region_miss")
-    ? selectPerfectCounter(state, catalog, chosen.moveId, pending.moveId, input.resolvedTick)
+    damage === 0 && inReach && (evadedByTiming || input.contact !== false &&
+    !breakdown.reasons.includes("region_miss"))
+    ? selectPerfectCounter(state, catalog, chosen.moveId, pending.moveId, input.resolvedTick,
+      input.distanceAtImpactMeters)
     : null;
   if (counter) nextState = { ...nextState, pendingCounter: counter };
   if (clash) nextState = { ...nextState, pendingProjectile: clash.continuation };
@@ -884,9 +920,10 @@ export function resolveReaction(
       counter,
       projectileClash: clash,
       breakdown,
-      result: clash ? "clash" : !inReach ? "out_of_reach" :
+      result: clash ? "clash" : !inReach ? "out_of_reach" : evadedByTiming ? "countered" :
         input.contact === false || breakdown.reasons.includes("region_miss") ? "missed" :
         damage === 0 ? "countered" : "hit",
+      ...(input.missReason && input.contact === false && !clash && !evadedByTiming ? {missReason: input.missReason} : {}),
     },
   };
 }
