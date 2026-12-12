@@ -2857,7 +2857,10 @@ function perceiveFeint(pending:PendingAttack,key:string,tick:number,now:number):
   if(breakTick===null)return false;
   if(feintRecheck?.key===key){
     if(tick<feintRecheck.at||tick<enemyDefenceLockUntil||plannedEnemyDefense)return true;
-    const sight={threatFromTick:feintRecheck.breakTick,aimFromTick:defenderSight(pending).aimFromTick};
+    // Seen from the break-off; a primed reader's shorter delay is already in
+    // `at`, so the brain counts its reaction from where it then perceives.
+    const sight={threatFromTick:Math.min(feintRecheck.breakTick,feintRecheck.at-enemyBrain.profile.perceptionDelayTicks),
+      aimFromTick:defenderSight(pending).aimFromTick};
     feintRecheck=null;
     enemyBrain.forgetReaction();
     let plan=readyOrDodge(enemyBrain.planReaction(session.state,session.catalog,"enemy",tick,sight),tick);
