@@ -30,7 +30,7 @@ describe("D13 independently defendable enemy attack patterns",()=>{
     const originalHp=session.state.actors.hero!.hp;
     expect(session.resolveIfReady(1920,1.7,undefined,contact)).toBeNull();
     expect(session.state.actors.hero!.hp).toBe(originalHp);
-    expect(session.state.pending).toMatchObject({impactTick:3240,hitIndex:0});
+    expect(session.state.pending).toMatchObject({impactTick:2460,hitIndex:0});
   });
   it("crosscut preserves second reaction, independent defense and single move cost",()=>{
     const session=new EncounterSession();
