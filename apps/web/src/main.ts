@@ -1106,6 +1106,10 @@ function perfectDodgeMoment(who: "hero" | "enemy", now: number): void {
 /** Phase 2: without a defence window (none legal), the defender still
  * braces this long before the blow (ms). */
 const BRACE_FALLBACK_LEAD_MS = 300;
+/** Phase 4: the defender guards for the whole threat: a melee blow from
+ * its start (its run in and wind-up), not only once the defence window
+ * opens; a projectile from the window (the archer's draw is far off). */
+const GUARD_WHOLE_MELEE_THREAT = true;
 /** What each body showed last frame, and the invariant count (event log). */
 const shownLast = new Map<string, string>();
 const defenceVisibleLogged = new Map<string, number>();
@@ -1833,6 +1837,9 @@ function enemyActsAfterMove(now: number): void {
 function showEnding(now: number): void {
   if (session.state.phase !== "complete") return;
   const won = session.state.victorId === "hero";
+  // A step still under way (footwork, a move away) ends where it is.
+  movement.halt(hero.root, now);
+  movement.halt(enemy.root, now);
   lastMessage = won ? "Victory! The guardian has fallen." : "Defeat. Restart to try again.";
   setPhase(won ? "victory" : "defeat", won ? "victory" : "reaction", now);
   if (won) hero.play("victory");
@@ -2059,6 +2066,15 @@ function reset(): void {
   setPhase("choice", "decision");
 }
 
+/** Phase 4: a blow's tail: it resolved (nothing pending, no counter), only
+ * the presentation's recovery is left (the camera settling). The fighters
+ * move between actions here as in a decision. */
+function blowTail(): boolean {
+  // (Not once the fight is decided: the fallen fighter must not walk.)
+  return presentation === "reaction" && !session.state.pending && !session.state.pendingCounter &&
+    session.state.phase !== "complete" && (session.state.actors.hero?.hp ?? 0) > 0 &&
+    (session.state.actors.enemy?.hp ?? 0) > 0;
+}
 /** Phase 3b: every shader the fight will need, compiled before it opens
  * (under the loading cover). The arrows, their trails, clash rings and
  * other effects wait hidden until first used, and a hidden object's shader
@@ -2782,6 +2798,9 @@ observer.observe(viewport);
 resize();
 updateHud();
 
+/** The longest step bodies, effects and the camera integrate in one frame
+ * (s): past it a frame is a hitch (a tab switch, a stall) and is clamped. */
+const FRAME_DELTA_CAP_SECONDS = .25;
 let previous = labNow();
 let frames = 0;
 let frameSeconds = 0;
@@ -2789,7 +2808,10 @@ function frame(now: number): void {
   const elapsedSeconds = Math.min(1, Math.max(0, (now - previous) / 1000));
   // Rendering/clip integration is capped to prevent large visual jumps;
   // travel speed is derived from the ACTUAL elapsed interval instead.
-  const delta = Math.min(.05, elapsedSeconds);
+  // (Capped at a real hitch only: at 0.05 s a slow device's bodies played
+  // slower than the world on every frame over 50 ms and then caught up in
+  // bursts, uneven motion; a 3 fps CI frame never showed the bow's release.)
+  const delta = Math.min(FRAME_DELTA_CAP_SECONDS, elapsedSeconds);
   previous = now;
   combatLog.frame(now, elapsedSeconds * 1000);
   updateOffenseRhythm(now);
@@ -2849,7 +2871,9 @@ function frame(now: number): void {
       const options = session.legalReactions();
       const opens = options.length ? Math.min(...options.map(o => defenseOpeningTick(pending, o))) :
         (pending.impactTick ?? now) - BRACE_FALLBACK_LEAD_MS;
-      if (now >= opens) bracing = pending.defenderId === "hero" ? "hero" : "enemy";
+      const melee = session.catalog.attacks[pending.moveId]?.delivery === "melee_contact";
+      const from = GUARD_WHOLE_MELEE_THREAT && melee ? Math.min(opens, pending.startedTick) : opens;
+      if (now >= from) bracing = pending.defenderId === "hero" ? "hero" : "enemy";
     }
     skinned(hero)?.brace(bracing === "hero", enemy.root.position);
     skinned(enemy)?.brace(bracing === "enemy", hero.root.position);
@@ -2875,8 +2899,11 @@ function frame(now: number): void {
   // Settle each fighter back to ready once its own action is over.
   if (skinnedActors) { fighters.hero.tick(now); fighters.enemy.tick(now); }
   if (skinnedActors) {
+    // Phase 4: the blow's tail (resolved, only the camera's recovery left)
+    // is between actions too: a fighter whose clip is done is ready and
+    // moves (it stood ~0.7 s after every exchange).
     const between = presentation === "choice" || presentation === "enemy_pause" ||
-      presentation === "boss_transition";
+      presentation === "boss_transition" || blowTail();
     for (const actor of [hero, enemy]) {
       // One clock: a state lasts as long as what shows it. A defence or a
       // hit reaction is over when its animation (and any movement) is, in
@@ -2925,8 +2952,8 @@ function frame(now: number): void {
   }
   if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
-      (presentation === "choice" || presentation === "enemy_pause") &&
-      session.state.phase === "decision") {
+      ((presentation === "choice" || presentation === "enemy_pause") && session.state.phase === "decision" ||
+        blowTail())) {
     const band = spacingBand(spacingClass("hero"), spacingClass("enemy"));
     const next = spacing.step(delta, hero.root.position, enemy.root.position, band, 1,
       // The archer stands while drawing (a standing clip); the opponent

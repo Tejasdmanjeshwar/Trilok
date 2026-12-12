@@ -109,6 +109,9 @@ const clipFiles=import.meta.glob<AnimationClipV1>([
   "../../../../assets/animations/library/mixamo-packs/locomotion/*.clip.json",
 ],{import:"default"});
 const clipCache=new Map<string,Promise<AnimationClipV1>>();
+/** The longest step a body integrates in one frame (s): the caller's cap
+ * (a real hitch only; at 0.05 a slow device's body lagged its world). */
+const LAB_FRAME_DELTA_CAP=.25;
 const QUIVER_CLIP="archer-draw-arrow-from-quiver",RELEASE_CLIP="archer-bow-shot-release";
 function loadClip(id:string):Promise<AnimationClipV1>{
   const known=clipCache.get(id);
@@ -1664,7 +1667,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(released){flinch=null;startMotion(released.motion,released.payload);}
       // Presentation must never stop the fight: a failing frame keeps the
       // last pose and is reported once.
-      try{frame(Math.max(0,Math.min(.05,delta)),elapsedMs);}
+      try{frame(Math.max(0,Math.min(LAB_FRAME_DELTA_CAP,delta)),elapsedMs);}
       catch(error){
         if(!presentationFault){presentationFault=String((error as Error)?.message??error);
           console.warn("Skinned Lab presentation frame failed",error);}
