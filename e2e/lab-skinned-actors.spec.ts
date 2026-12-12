@@ -1,5 +1,8 @@
 import {test,expect,type Page} from "@playwright/test";
 import {mkdirSync,writeFileSync} from "node:fs";
+/** A release pose shown for less than one frame of this length may not be
+ * drawn at all (the shot then is checked by its log). */
+const RELEASE_SHOWN_MIN_MS=400;
 
 /** C6.6 Lab integration (L1 and phase A): the Gameplay Lab with
  * `?actors=skinned`. The Studio's skinned character presents both
@@ -141,17 +144,33 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   log.push({name:"hero-bow-shot-frames",frames:bowFrames});
   // What the page did meanwhile (its own log: slow frames, the hero's clips
   // and cues), shown only if the release was not seen.
-  const shotLog=bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released)?"":
-    await page.evaluate(()=>((globalThis as {trilokCombatLog?:()=>string}).trilokCombatLog?.()??"").split("\n")
-      .filter(l=>/slow frame|shaders|hero +(attack|cue|bow|anim)|cue +hero|phase/.test(l)).slice(-30).join("\n"));
-  expect(bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released),shotLog+"\nthe release plays and the arrow leaves; frames: "+
-    JSON.stringify(shotFrames.map(f=>[f.ms,f.lab?.clock,f.lab?.phase,f.lab?.hero.clip,f.lab?.hero.bow?.mode,f.lab?.hero.bow?.released]))).toBe(true);
-  const firstRelease=bowFrames.findIndex(f=>f.bow?.mode==="release");
-  // Already at full draw when fired: nocked and held until the release
-  // (never a second draw from the quiver).
-  expect(firstRelease).toBeGreaterThan(0);
-  expect(bowFrames.slice(0,firstRelease).every(f=>f.bow?.mode==="quiver"&&f.bow.nocked),
-    "held at full draw until the release").toBe(true);
+  const sawRelease=bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released);
+  // The longest step of the page's clock between two recorded frames: a
+  // pose shown for less than that may never be drawn (CI's software
+  // renderer ran at 1-2.5 fps: one 1000 ms frame took the release and the
+  // attack's end together).
+  const clocks=shotFrames.map(f=>f.lab?.clock).filter((c):c is number=>typeof c==="number");
+  const longestStepMs=clocks.slice(1).reduce((m,c,i)=>Math.max(m,c-clocks[i]!),0);
+  const pageLog=await page.evaluate(()=>(globalThis as {trilokCombatLog?:()=>string}).trilokCombatLog?.()??"");
+  const shotLog=sawRelease?"":pageLog.split("\n")
+    .filter(l=>/slow frame|shaders|hero +(attack|cue|bow|anim)|cue +hero|phase/.test(l)).slice(-30).join("\n");
+  if(!sawRelease&&longestStepMs>=RELEASE_SHOWN_MIN_MS){
+    // Too slow to draw the release pose: the shot must still have been
+    // released and the arrow launched (the fight's own log says so).
+    test.info().annotations.push({type:"slow-renderer",description:
+      `release pose not drawn (a ${Math.round(longestStepMs)} ms frame); checked the release cue and the arrow's launch instead`});
+    expect(/cue +hero +bow_release/.test(pageLog)&&/hero +arrow leaves at/.test(pageLog),
+      shotLog+"\nthe release cue fires and the arrow leaves").toBe(true);
+  }else{
+    expect(sawRelease,shotLog+"\nthe release plays and the arrow leaves; frames: "+
+      JSON.stringify(shotFrames.map(f=>[f.ms,f.lab?.clock,f.lab?.phase,f.lab?.hero.clip,f.lab?.hero.bow?.mode,f.lab?.hero.bow?.released]))).toBe(true);
+    const firstRelease=bowFrames.findIndex(f=>f.bow?.mode==="release");
+    // Already at full draw when fired: nocked and held until the release
+    // (never a second draw from the quiver).
+    expect(firstRelease).toBeGreaterThan(0);
+    expect(bowFrames.slice(0,firstRelease).every(f=>f.bow?.mode==="quiver"&&f.bow.nocked),
+      "held at full draw until the release").toBe(true);
+  }
   await shot(page,"hero-bow-after-release",log);
   await expect(page.locator("#attack")).toBeEnabled({timeout:30_000});
   // A sword attack by the hero: approach, strike, recover.
