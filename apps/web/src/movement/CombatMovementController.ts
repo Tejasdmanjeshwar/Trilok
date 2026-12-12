@@ -38,6 +38,11 @@ export function travel(t: number, ramp = .25): number {
   return peak * (ramp / 2 + (x - ramp));
 }
 
+/** C6.6 crowd control: a body's ground radius is its widest torso
+ * sphere times radiusScale (shoulders and arms); bodies keep their radii
+ * plus marginMeters apart. */
+export const BODY_COLLISION = {marginMeters: .05, radiusScale: 1.5};
+
 /**
  * C6.6 Phase 4: a trapezoid profile that may start and end moving, for a
  * run handed into a strike. Normalised: distance 1 over time 1; `s0`, `s1`
@@ -189,6 +194,7 @@ export class CombatMovementController {
       const offset = to.clone().sub(this.bounds.center).setY(0);
       if (offset.length() > this.bounds.radius) to.copy(this.bounds.center).add(offset.setLength(this.bounds.radius)).setY(destination.y);
     }
+    this.placed.delete(actor);
     this.moves.set(actor, {
       actor,
       from: actor.position.clone(),
@@ -206,10 +212,74 @@ export class CombatMovementController {
 
   update(now: number): void {
     for (const [actor, movement] of this.moves) {
+      // Ground moved by others since this last placed it (a clip's lunge,
+      // a strike's follow step, crowd control) is kept: the rest of the
+      // path shifts with it instead of the lerp erasing it.
+      const placed = this.placed.get(actor);
+      if (placed) {
+        const dx = actor.position.x - placed.x, dz = actor.position.z - placed.z;
+        if (dx * dx + dz * dz > 1e-12) { movement.from.x += dx; movement.from.z += dz; movement.to.x += dx; movement.to.z += dz; }
+      }
       const t = Math.max(0, Math.min(1, (now - movement.beganAt) / (movement.endsAt - movement.beganAt)));
       actor.position.copy(movement.from).lerp(movement.to, this.blend(movement, t));
-      if (t >= 1) this.moves.delete(actor);
+      if (t >= 1) { this.moves.delete(actor); this.placed.delete(actor); }
+      else this.placed.set(actor, actor.position.clone());
     }
+    this.separateBodies(now);
+  }
+  /** Where update last placed each moving actor. */
+  private readonly placed = new Map<THREE.Object3D, THREE.Vector3>();
+
+  /** Each fighter's body radius on the ground (m); bodies with one never
+   * overlap (BODY_COLLISION). */
+  private readonly bodyRadius = new Map<THREE.Object3D, number>();
+  setBodyRadius(actor: THREE.Object3D, meters: number): void {
+    if (Number.isFinite(meters) && meters > 0) this.bodyRadius.set(actor, meters);
+  }
+  /** The gap two bodies keep between their roots (m), or 0 without radii. */
+  bodyGap(a: THREE.Object3D, b: THREE.Object3D): number {
+    const ra = this.bodyRadius.get(a), rb = this.bodyRadius.get(b);
+    return ra && rb ? ra + rb + BODY_COLLISION.marginMeters : 0;
+  }
+  /**
+   * C6.6 crowd control: two bodies never pass into each other. Overlap is
+   * pushed out along the line between them; a fighter on the move yields
+   * (a still one stays put), and the rest of its move is shifted with it,
+   * so a dodge or a run slides round the other body instead of through.
+   */
+  private separateBodies(now: number): void {
+    const actors = [...this.bodyRadius.keys()];
+    for (let i = 0; i < actors.length; i++) for (let j = i + 1; j < actors.length; j++) {
+      const a = actors[i]!, b = actors[j]!;
+      const gap = this.bodyGap(a, b);
+      const axis = new THREE.Vector3(b.position.x - a.position.x, 0, b.position.z - a.position.z);
+      let d = axis.length();
+      if (d >= gap) continue;
+      if (d < 1e-4) {
+        // Stacked: apart along a's move (or any way).
+        const move = this.moves.get(a) ?? this.moves.get(b);
+        axis.copy(move ? move.to.clone().sub(move.from) : new THREE.Vector3(1, 0, 0)).setY(0);
+        if (axis.lengthSq() < 1e-8) axis.set(1, 0, 0);
+        d = 0;
+      }
+      axis.normalize();
+      const movingA = this.isMoving(a, now), movingB = this.isMoving(b, now);
+      const shareA = movingA === movingB ? .5 : movingA ? 1 : 0;
+      const overlap = gap - d;
+      this.shift(a, axis.clone().multiplyScalar(-overlap * shareA));
+      this.shift(b, axis.clone().multiplyScalar(overlap * (1 - shareA)));
+    }
+  }
+  private isMoving(actor: THREE.Object3D, now: number): boolean {
+    const m = this.moves.get(actor);
+    return !!m && now >= m.beganAt;
+  }
+  private shift(actor: THREE.Object3D, by: THREE.Vector3): void {
+    if (by.lengthSq() < 1e-12) return;
+    actor.position.add(by);
+    const m = this.moves.get(actor);
+    if (m) { m.from.add(by); m.to.add(by); }
+    this.placed.get(actor)?.add(by);
   }
 
   /** Ground speed (m/s) of its current move at `now` (0: not moving). */
@@ -303,6 +373,7 @@ export class CombatMovementController {
 
   reset(): void {
     this.moves.clear();
+    this.placed.clear();
     for (const [actor, home] of this.home) {
       actor.position.copy(home);
       this.previousPresentation.get(actor)?.copy(home);

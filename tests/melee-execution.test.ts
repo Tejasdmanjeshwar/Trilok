@@ -107,3 +107,16 @@ describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reason
     expect(r.outcome.missReason).toBeUndefined();
   });
 });
+
+/** C6.6: a fast swing sampled a few times keeps its arc between samples
+ * (the straight chord between tips cut it 0.29 m short at 45 degrees). */
+describe("sweep between samples follows the blade's arc", () => {
+  it("touches a body on the arc between two samples 90 degrees apart", () => {
+    const body: BodySphere[] = [{ regionId: "torso", center: [Math.SQRT1_2 * .95, 1, Math.SQRT1_2 * .95], radius: .08 }];
+    const samples: SweepSample[] = [
+      { tick: 0, base: [0, 1, 0], tip: [1, 1, 0], body },
+      { tick: 16, base: [0, 1, 0], tip: [0, 1, 1], body },
+    ];
+    expect(sweepContact(samples).contact).toBe(true);
+  });
+});

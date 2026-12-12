@@ -514,6 +514,11 @@ export const MELEE_COUNTER_REACH_METERS = 2.2;
  * shot.
  */
 export const RANGED_CONTACT_LATE_TICKS = 20;
+/** C6.6: a blow whose posed geometry touched the defender (contact true)
+ * is in reach up to this far past the move's nominal reach (m): bodies of
+ * different sizes reach different distances (a tall fighter's kick touched
+ * at 1.50 m and was refused by the nominal 1.30). Beyond it, never. */
+export const CONTACT_REACH_SLACK_METERS = 0.5;
 
 function selectPerfectCounter(
   state: EncounterState, catalog: CombatCatalog, defenseMoveId: string,
@@ -739,7 +744,8 @@ export function resolveReaction(
     throw new Error("Attack cannot resolve before its clash or impact tick.");
   }
   const outcome = chosen ? catalog.outcomes[chosen.outcomeProfileId]! : null;
-  const inReach = input.distanceAtImpactMeters <= attack.reachMeters + 0.0001;
+  const inReach = input.distanceAtImpactMeters <= attack.reachMeters + 0.0001 ||
+    (input.contact === true && input.distanceAtImpactMeters <= attack.reachMeters + CONTACT_REACH_SLACK_METERS);
   // No contact can occur outside reach: an aimed melee swing must resolve
   // as out_of_reach, not demand a spatial hit proxy that is physically impossible.
   // Within reach, actual aimed contacts still require authoritative geometry.

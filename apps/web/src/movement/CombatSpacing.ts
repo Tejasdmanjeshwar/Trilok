@@ -38,6 +38,11 @@ export const STALK_CONFIG={goalMeters:2.7,walkMps:1.1,openingMps:1.9,stopMeters:
 export const ESCAPE_INSIDE_METERS=4;
 export interface ArenaBounds {readonly center:THREE.Vector3;readonly radius:number}
 export const LAB_ARENA:ArenaBounds={center:new THREE.Vector3(0,0,0),radius:9.5};
+/** How far past the arena's edge a fighter may go to get clear (m): a
+ * cornered fighter may step out and come back in rather than pass through
+ * its opponent (owner, 12 Dec). Footwork drifts back inside; nothing ends
+ * beyond it. */
+export const ARENA_OUTSKIRTS_METERS=2;
 
 const CIRCLE_SPEED=.85;        // m/s tangential, a slow walk
 const CLOSE_SPEED=1.4;         // m/s toward or away from the band
@@ -162,7 +167,9 @@ export class CombatSpacing {
     if(holdA)na.copy(a).addScaledVector(axis,backA).add(backA?drift:new THREE.Vector3());
     for(const p of [na,nb]){
       const offset=p.clone().sub(this.arena.center);offset.y=0;
-      if(offset.length()>limit)p.copy(this.arena.center).add(offset.setLength(limit)).setY(p.y);
+      // Out in the outskirts (a cornered dodge): it drifts back in above;
+      // never past them.
+      if(offset.length()>limit+ARENA_OUTSKIRTS_METERS)p.copy(this.arena.center).add(offset.setLength(limit+ARENA_OUTSKIRTS_METERS)).setY(p.y);
     }
     na.y=a.y;nb.y=b.y;
     this.state={circling,distance,ideal:band.ideal};

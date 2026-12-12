@@ -224,3 +224,23 @@ describe("symmetric, equipment-aware encounter domain", () => {
     }, DEFAULT_COMBAT_CATALOG)).toThrow();
   });
 });
+
+/** C6.6: bodies of different sizes reach different distances; a blow whose
+ * geometry touched is in reach within a bounded slack (both fighters). */
+describe("geometry-confirmed contact and nominal reach", () => {
+  const resolveAt = (distance: number, contact?: boolean) => {
+    const kick = DEFAULT_COMBAT_CATALOG.attacks.kick!;
+    const pending = attack(encounter("sword", "sword"), "hero", "enemy", "kick", 1);
+    return resolveReaction(pending, {
+      defenderId: "enemy", defenseMoveId: null, reactionTick: null,
+      resolvedTick: 1000 + kick.impactOffsetTicks, distanceAtImpactMeters: distance,
+      ...(contact === undefined ? {} : {contact}),
+    }, DEFAULT_COMBAT_CATALOG).outcome.result;
+  };
+  it("lands a touching kick just past its nominal reach, not a far one", () => {
+    const reach = DEFAULT_COMBAT_CATALOG.attacks.kick!.reachMeters;
+    expect(resolveAt(reach + .2, true)).toBe("hit");
+    expect(resolveAt(reach + .2)).toBe("out_of_reach");
+    expect(resolveAt(reach + .8, true)).toBe("out_of_reach");
+  });
+});

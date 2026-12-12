@@ -16,8 +16,14 @@ const LAB_CONTACT_DEPTH_METERS=.1;
  * blade 0.4 m to the side left the blow 0.21 m clear of the body). */
 const LAB_BODY_RADIUS_METERS=.22;
 /** Phase 3: planned against the defender's own hit volumes, the stop puts
- * the blade this far inside the contact distance (m). */
-const LAB_CONTACT_INSIDE_METERS=.04;
+ * the blade this far inside the contact distance (m): into the body, not
+ * grazing its edge (at 0.04 m, blows by a short fighter on a tall one's
+ * legs missed by 0.09 m). */
+const LAB_CONTACT_INSIDE_METERS=.15;
+/** The nearest a strike plans to stop (m): bodies keep apart by their own
+ * size (BODY_COLLISION in the movement controller), so this is only a
+ * floor (the 0.75 m clip floor kept a short fighter out of its reach). */
+const LAB_MIN_STOP_METERS=.55;
 /** Blade thickness plus the contact tolerance (MELEE_CONTACT_CONFIG). */
 const LAB_CONTACT_REACH_METERS=.06;
 /** A defender's hit sphere in its own frame (x its left, y up, z its
@@ -1651,7 +1657,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const against=body?bodyReach(source,body):null;
       if(against!==null)measuredReach=against-LAB_CONTACT_INSIDE_METERS-LAB_CONTACT_DEPTH_METERS;
       const stopMeters=measuredReach===null?this.meleeStopMeters(reachMeters):
-        Math.max(LAB_MIN_CONTACT_METERS,Math.min(reachMeters,measuredReach+LAB_CONTACT_DEPTH_METERS));
+        Math.max(LAB_MIN_STOP_METERS,Math.min(reachMeters,measuredReach+LAB_CONTACT_DEPTH_METERS));
       gapMeters=separationMeters-stopMeters;
       const start=labWarp(source,timing)[0]!.ms;
       const plan=planStrikeWarp({gapMeters,travelMeters:travel,clipStartMs:start,fallbackApproachMs});

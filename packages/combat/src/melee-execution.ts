@@ -159,6 +159,30 @@ export interface SweepContact {
 }
 
 const lerp3 = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+/**
+ * The blade between two samples: the hilt moves straight, the blade turns
+ * from one direction to the other at its own length. (Moving the tip
+ * straight too cut the swing's arc short: a fast swing sampled a few times
+ * read as a blade that fell short of the body.)
+ */
+function bladeBetween(prevBase: V3, prevTip: V3, curBase: V3, curTip: V3, t: number): [V3, V3] {
+  const base = lerp3(prevBase, curBase, t);
+  const u: V3 = [prevTip[0] - prevBase[0], prevTip[1] - prevBase[1], prevTip[2] - prevBase[2]];
+  const v: V3 = [curTip[0] - curBase[0], curTip[1] - curBase[1], curTip[2] - curBase[2]];
+  const lu = Math.hypot(...u), lv = Math.hypot(...v);
+  if (lu < 1e-6 || lv < 1e-6) return [base, lerp3(prevTip, curTip, t)];
+  const a: V3 = [u[0] / lu, u[1] / lu, u[2] / lu], b: V3 = [v[0] / lv, v[1] / lv, v[2] / lv];
+  const cos = Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+  const angle = Math.acos(cos);
+  let dir: V3;
+  if (angle < 1e-4 || angle > Math.PI - 1e-3) dir = lerp3(a, b, t);
+  else {
+    const sa = Math.sin(angle), wa = Math.sin((1 - t) * angle) / sa, wb = Math.sin(t * angle) / sa;
+    dir = [a[0] * wa + b[0] * wb, a[1] * wa + b[1] * wb, a[2] * wa + b[2] * wb];
+  }
+  const len = lu + (lv - lu) * t, n = Math.hypot(...dir) || 1;
+  return [base, [base[0] + dir[0] / n * len, base[1] + dir[1] / n * len, base[2] + dir[2] / n * len]];
+}
 
 function segmentSphere(a: V3, b: V3, s: BodySphere): {gap: number; point: V3} {
   const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
@@ -191,8 +215,8 @@ export function sweepContact(samples: readonly SweepSample[], config = MELEE_CON
       const t = k / n;
       // The body moves less within a frame than the blade: its pose of the
       // nearer sample stands in.
-      test(lerp3(prev.base, cur.base, t), lerp3(prev.tip, cur.tip, t), t < .5 ? prev.body : cur.body,
-        Math.round(prev.tick + (cur.tick - prev.tick) * t));
+      const [base, tip] = bladeBetween(prev.base, prev.tip, cur.base, cur.tip, t);
+      test(base, tip, t < .5 ? prev.body : cur.body, Math.round(prev.tick + (cur.tick - prev.tick) * t));
     }
   }
   const reach = config.bladeRadiusMeters + config.toleranceMeters;

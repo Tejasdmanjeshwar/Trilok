@@ -20,7 +20,7 @@ import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encoun
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow, labReview, labSlowMotion } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
-import { CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
+import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search, navigator.webdriver === true);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { planDodge } from "./actors/StrikeLine";
@@ -54,7 +54,7 @@ import {
 import { AimCursor } from "@trilok/input";
 import { BrowserAimInput } from "./input/BrowserAimInput";
 
-import { CombatMovementController } from "./movement/CombatMovementController";
+import { BODY_COLLISION, CombatMovementController } from "./movement/CombatMovementController";
 import { getBuildIdentity, compactBuildLabel, formatBuildReport } from "./build-info";
 import "./style.css";
 
@@ -316,11 +316,9 @@ const legacyMotion = labQuery.has("lab-legacy-motion");
  * default; `?actionRules=enforce` refuses what they don't allow. */
 const actionRulesMode = labQuery.get("actionRules") === "enforce" ? "enforce" as const : "observe" as const;
 movement.physicalTravel = skinnedActors && !legacyMotion;
-/** How far past the arena's edge a fighter may go to get clear (m): a
- * cornered fighter may step out and come back rather than pass through its
- * opponent (owner, 12 Dec); its footwork keeps inside the arena. */
-const ARENA_OUTSKIRTS_METERS = 2;
-if (skinnedActors) movement.bounds = {center: LAB_ARENA.center, radius: LAB_ARENA.radius + ARENA_OUTSKIRTS_METERS};
+/** The arena and its outskirts: where a fighter may go to get clear. */
+const OUTSKIRTS = {center: LAB_ARENA.center, radius: LAB_ARENA.radius + ARENA_OUTSKIRTS_METERS};
+if (skinnedActors) movement.bounds = OUTSKIRTS;
 // R2: the camera follows the combat line as the fighters circle.
 if (skinnedActors) director.setCombatAxisReference(ENEMY_HOME.clone().sub(HERO_HOME));
 movement.register(hero.root);
@@ -569,7 +567,7 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
     const bladeSide=line?line.tipWorld.clone().sub(actor.root.position).setY(0).dot(left):null;
     const reach=grazed?DODGE_GRAZE_METERS:ranged?DODGE_SIDE_METERS:DODGE_CLEAR_METERS;
     const plan=planDodge(ranged?"ranged":line?.kind??null,toward,bladeSide,
-      away=>actor.root.position.clone().addScaledVector(away,reach*1.2).setY(0).length()<LAB_ARENA.radius);
+      away=>actor.root.position.clone().addScaledVector(away,reach*1.2).setY(0).length()<OUTSKIRTS.radius);
     body.pickDodge(plan.way==="left"?"left":plan.way==="right"?"right":"back");
     body.suppressDodgeTravel();
     // It ends where it lands (no spring back) at a body's speed: ~4.7 m/s
@@ -580,7 +578,7 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
     const scale=grazed?1:plan.distanceScale;
     // Never out of the arena: at its edge the dodge is shorter (the way it
     // takes stays; it found none that fits in full).
-    const room=rayToCircle(actor.root.position,plan.away,LAB_ARENA.radius-DODGE_EDGE_METERS);
+    const room=rayToCircle(actor.root.position,plan.away,OUTSKIRTS.radius-DODGE_EDGE_METERS);
     movement.dodgeAway(actor.root,plan.away,now,(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale,Math.min(reach*scale,room));
     combatLog.add(now,"move",actor===hero?"hero":"enemy",`dodge way ${plan.way}`+
       (line?` from a ${line.kind} (blade ${bladeSide!>=0?"left":"right"} ${Math.abs(bladeSide!).toFixed(2)} m)`:ranged?" from an arrow":" (no strike line)"));
@@ -888,6 +886,19 @@ function stalkFrame(now: number, dt: number): void {
   if (offset.length() > LAB_ARENA.radius - .5) return;
   movement.rehome(stalker.root, next);
   stalker.face(archer.root.position);
+}
+/** Crowd control: each body's ground radius from its widest torso sphere
+ * (bodies change with each opponent; refreshed twice a second). */
+let bodyRadiiAt = -Infinity;
+function updateBodyRadii(): void {
+  const now = labNow();
+  if (now - bodyRadiiAt < 500) return;
+  bodyRadiiAt = now;
+  for (const [actor, volumes] of [[hero, heroHitVolumes], [enemy, enemyHitVolumes]] as const) {
+    let torso = 0;
+    for (const v of volumes.describe()) if (v.regionId === "torso") torso = Math.max(torso, v.radius);
+    if (torso > 0) movement.setBodyRadius(actor.root, torso * BODY_COLLISION.radiusScale);
+  }
 }
 /** Audit: what the review metrics cost last frame, and the renderer's load. */
 let metricsCost={ms:0,chars:0};
@@ -1719,8 +1730,20 @@ function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
       `run-up: ${carried.toFixed(1)} m/s carried into the attack, slowing over ${warp.approachMeters.toFixed(2)} m in ${Math.round(ms)} ms`);
     return;
   }
-  if(warp.approachMeters>.05)
+  if(warp.approachMeters>.05){
     movement.approach(attacker.root,target.root,warp.stopMeters+warp.strikeTravelMeters,now,warp.approachMs);
+    return;
+  }
+  // Too close for this blow (it would pass beyond the target): a step back
+  // to its distance during the windup, at a back-pedal.
+  const sep=movement.separation(attacker.root,target.root),want=warp.stopMeters+warp.strikeTravelMeters;
+  if(sep<want-MELEE_CONTACT_CONFIG.tooCloseMeters*.5){
+    const away=attacker.root.position.clone().sub(target.root.position).setY(0).normalize();
+    const to=target.root.position.clone().addScaledVector(away,want).setY(attacker.root.position.y);
+    const ms=Math.max(200,(want-sep)/DODGE_SPACING_SPEED.melee*1000);
+    movement.stepTo(attacker.root,to,now,ms);
+    combatLog.add(now,"move",attacker===hero?"hero":"enemy",`steps back ${(want-sep).toFixed(2)} m to strike (${sep.toFixed(2)} m is too close) in ${Math.round(ms)} ms`);
+  }
 }
 /**
  * R3.1: a melee attack from farther than its own windup can close at a
@@ -3087,7 +3110,8 @@ function frame(now: number): void {
     else if (!movement.activity(actor.root)) {
       const {meters, speed, grazed} = afterDodgeSpacing;
       afterDodgeSpacing = null;
-      const plan = escapePlan(actor.root.position, threat.root.position, meters);
+      // Cornered, it may get clear out in the outskirts (and drift back).
+      const plan = escapePlan(actor.root.position, threat.root.position, meters, OUTSKIRTS);
       const ms = Math.max(250, plan.to.distanceTo(actor.root.position) / speed * 1000);
       // The gait shows the move (not the dodge clip skated across).
       actor.play("idle");
@@ -3258,6 +3282,7 @@ function frame(now: number): void {
   movement.update(now);
   if (skinnedActors) {
     sampleInvariants(elapsedSeconds);
+    updateBodyRadii();
     logAnimation(now);
   }
   effects.update(now);
