@@ -154,6 +154,9 @@ export class SeededRandom {
 
 function clamp(v: number, a = 0, b = 1): number { return Math.min(b, Math.max(a, v)); }
 /** Pure threat recognition model; profiles supply skill, memory supplies pattern frequency. */
+/** C6.6 Phase 5: share of its timing error a defender aims inside a
+ * window that ends at the clash (tunable). */
+export const AIM_INSIDE_EDGE_SHARE = .5;
 export function threatRecognition(profile: AIProfile, repeatCount: number, weakPoint: boolean): number {
   const intelligence = profile.intelligence ?? profile.awareness;
   return clamp(profile.awareness + Math.max(0, Math.min(5, repeatCount)) * .10 * intelligence +
@@ -476,7 +479,13 @@ export class EnemyCombatBrain {
     // that sometimes places the input outside its legal graded window.
     const timingError = Math.round((this.random.next() * 2 - 1) * this.profile.timingErrorTicks *
       (1-Math.min(.6,repeated*.12*intelligence+(weakThreat?.12*intelligence:0))));
-    const targetTick = choice.targetTick + timingError;
+    // Where its window ends at the clash (a melee deflect ends at impact),
+    // it aims a share of its own imprecision ahead of that edge, within the
+    // window, as a fighter would (aiming at the last tick refused every late
+    // error: half its deflects; measured 4 of 5 feint answers refused).
+    const edge = choice.clashTick - Math.round(this.profile.timingErrorTicks * AIM_INSIDE_EDGE_SHARE);
+    const aim = Math.max(choice.targetTick - choice.timing.earlyTicks, Math.min(choice.targetTick, edge));
+    const targetTick = aim + timingError;
     const perceivedAt = sight ? nowTick : Math.max(nowTick, pending.startedTick + this.profile.perceptionDelayTicks);
     if (targetTick < perceivedAt || targetTick > choice.targetTick + choice.timing.lateTicks ||
         targetTick < choice.targetTick - choice.timing.earlyTicks ||
