@@ -157,6 +157,20 @@ function clamp(v: number, a = 0, b = 1): number { return Math.min(b, Math.max(a,
 /** C6.6 Phase 5: share of its timing error a defender aims inside a
  * window that ends at the clash (tunable). */
 export const AIM_INSIDE_EDGE_SHARE = .5;
+/**
+ * C6.6 Phase 5: where a defender aims its press. It aims a share of its own
+ * imprecision inside where the window ends (a countershot also before the
+ * clash), as a fighter would: aiming at the window's last tick (a melee
+ * deflect's ends at impact) refused every late error, half its answers
+ * (4 of 5 feint answers in a probe).
+ */
+export function defenseAimTick(choice: {technique: string; targetTick: number; clashTick: number;
+  timing: {earlyTicks: number; lateTicks: number}}, timingErrorTicks: number): number {
+  const end = choice.targetTick + choice.timing.lateTicks;
+  const windowEnd = choice.technique === "projectile_intercept" ? Math.min(end, choice.clashTick) : end;
+  const edge = windowEnd - Math.round(timingErrorTicks * AIM_INSIDE_EDGE_SHARE);
+  return Math.max(choice.targetTick - choice.timing.earlyTicks, Math.min(choice.targetTick, edge));
+}
 export function threatRecognition(profile: AIProfile, repeatCount: number, weakPoint: boolean): number {
   const intelligence = profile.intelligence ?? profile.awareness;
   return clamp(profile.awareness + Math.max(0, Math.min(5, repeatCount)) * .10 * intelligence +
@@ -479,17 +493,15 @@ export class EnemyCombatBrain {
     // that sometimes places the input outside its legal graded window.
     const timingError = Math.round((this.random.next() * 2 - 1) * this.profile.timingErrorTicks *
       (1-Math.min(.6,repeated*.12*intelligence+(weakThreat?.12*intelligence:0))));
-    // Where its window ends at the clash (a melee deflect ends at impact),
-    // it aims a share of its own imprecision ahead of that edge, within the
-    // window, as a fighter would (aiming at the last tick refused every late
-    // error: half its deflects; measured 4 of 5 feint answers refused).
-    const edge = choice.clashTick - Math.round(this.profile.timingErrorTicks * AIM_INSIDE_EDGE_SHARE);
-    const aim = Math.max(choice.targetTick - choice.timing.earlyTicks, Math.min(choice.targetTick, edge));
+    const intercept = choice.technique === "projectile_intercept";
+    const aim = defenseAimTick(choice, this.profile.timingErrorTicks);
     const targetTick = aim + timingError;
     const perceivedAt = sight ? nowTick : Math.max(nowTick, pending.startedTick + this.profile.perceptionDelayTicks);
+    // The rules' own window decides, as for the player (only a countershot
+    // must also be loosed before the clash).
     if (targetTick < perceivedAt || targetTick > choice.targetTick + choice.timing.lateTicks ||
         targetTick < choice.targetTick - choice.timing.earlyTicks ||
-        targetTick > choice.clashTick) {
+        (intercept && targetTick > choice.clashTick)) {
       this.lastRefusal = `${choice.technique} timing ${targetTick - choice.targetTick} ms off, outside its window`;
       return null;
     }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EnemyCombatBrain, ENEMY_PROFILES, type AIProfile } from "../packages/combat-ai/src/index";
+import { EnemyCombatBrain, ENEMY_PROFILES, defenseAimTick, type AIProfile } from "../packages/combat-ai/src/index";
+import { getLegalReactions } from "../packages/combat/src/index";
 import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 
 /** C6.6 Phase 5: the opponent decides only from what it has seen. */
@@ -49,9 +50,12 @@ describe("Phase 5 perception", () => {
       expect(trace(seed, 5000)).toEqual(trace(seed, null));
       const unseen = trace(seed, null), seen = trace(seed, 100);
       if (!unseen || !seen) continue;
-      // Seen, the repeated aim at a weak spot sharpens its timing.
-      expect(Math.abs(seen.atTick - 1250)).toBeLessThanOrEqual(Math.abs(unseen.atTick - 1250));
-      if (Math.abs(seen.atTick - 1250) < Math.abs(unseen.atTick - 1250)) sharper++;
+      // Seen, the repeated aim at a weak spot sharpens its timing (about
+      // where it aims: defenseAimTick).
+      const choice = getLegalReactions(session.state, session.catalog).find(r => r.moveId === seen.moveId)!;
+      const aim = defenseAimTick(choice, 120);
+      expect(Math.abs(seen.atTick - aim)).toBeLessThanOrEqual(Math.abs(unseen.atTick - aim));
+      if (Math.abs(seen.atTick - aim) < Math.abs(unseen.atTick - aim)) sharper++;
     }
     expect(sharper).toBeGreaterThan(5);
   });
@@ -67,5 +71,15 @@ describe("Phase 5: reading a strike from the visible weapon", () => {
     // Cocked over or behind the head, it swings round (measured 12 Dec).
     expect(readVisibleStrike(new THREE.Vector3(.1, 1.9, -.3), 1.8)).toBe("sweep");
     expect(readVisibleStrike(new THREE.Vector3(.1, 1.1, .4), 1.8)).toBe("thrust");
+  });
+  it("aims inside a window that ends at its target, as far as the window allows", () => {
+    const deflect = {technique: "weapon_deflect", targetTick: 1460, clashTick: 1460, timing: {earlyTicks: 130, lateTicks: 0}};
+    expect(defenseAimTick(deflect, 70)).toBe(1460 - 35);
+    expect(defenseAimTick(deflect, 400)).toBe(1460 - 130);
+    // Room past the target already: it aims at the target.
+    expect(defenseAimTick({...deflect, timing: {earlyTicks: 170, lateTicks: 90}}, 120)).toBe(1460);
+    // A countershot must also be loosed before its clash.
+    expect(defenseAimTick({technique: "projectile_intercept", targetTick: 900, clashTick: 920,
+      timing: {earlyTicks: 100, lateTicks: 90}}, 80)).toBe(880);
   });
 });
