@@ -84,7 +84,8 @@ export class CombatMovementController {
     reachMeters: number,
     now: number,
     durationMs: number,
-    /** Phase 4 run-up: speeds at the ends (m/s); omitted, from and to rest. */
+    /** Phase 4 run-up: speeds at the ends (m/s); omitted, from the speed
+     * it already approaches at (a re-plan keeps its pace) and to rest. */
     speeds?: {readonly start: number; readonly end: number},
   ): void {
     this.update(now);
@@ -98,6 +99,13 @@ export class CombatMovementController {
     toward.multiplyScalar(1 / distance);
     const desired = target.position.clone().addScaledVector(toward, reachMeters);
     desired.y = actor.position.y;
+    const running = this.moves.get(actor);
+    if (!speeds && running?.kind === "approach") {
+      // Still heading the same way: carry the pace in.
+      const was = running.to.clone().sub(running.from).setY(0).normalize();
+      const pace = this.speedOf(actor, now);
+      if (pace > .3 && was.dot(desired.clone().sub(actor.position).setY(0).normalize()) > .7) speeds = {start: pace, end: 0};
+    }
     this.begin(actor, desired, now, durationMs, "approach", speeds);
   }
 
@@ -169,14 +177,22 @@ export class CombatMovementController {
     this.begin(actor, to, now + Math.max(0, delayMs), durationMs, "knockback");
   }
 
+  /** The arena every move ends inside (null: unbounded). */
+  bounds: {readonly center: THREE.Vector3; readonly radius: number} | null = null;
+
   private begin(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number, kind: MovementKind,
     speeds?: {readonly start: number; readonly end: number}): void {
     if (!this.home.has(actor)) throw new Error("Unregistered combatant.");
     if (!Number.isFinite(durationMs) || durationMs <= 0) throw new Error("Invalid movement duration.");
+    const to = destination.clone();
+    if (this.bounds) {
+      const offset = to.clone().sub(this.bounds.center).setY(0);
+      if (offset.length() > this.bounds.radius) to.copy(this.bounds.center).add(offset.setLength(this.bounds.radius)).setY(destination.y);
+    }
     this.moves.set(actor, {
       actor,
       from: actor.position.clone(),
-      to: destination.clone(),
+      to,
       beganAt: now,
       endsAt: now + durationMs,
       kind,
@@ -191,10 +207,27 @@ export class CombatMovementController {
   update(now: number): void {
     for (const [actor, movement] of this.moves) {
       const t = Math.max(0, Math.min(1, (now - movement.beganAt) / (movement.endsAt - movement.beganAt)));
+      actor.position.copy(movement.from).lerp(movement.to, this.blend(movement, t));
+      if (t >= 1) this.moves.delete(actor);
+    }
+  }
+
+  /** Ground speed (m/s) of its current move at `now` (0: not moving). */
+  speedOf(actor: THREE.Object3D, now: number): number {
+    const movement = this.moves.get(actor);
+    if (!movement) return 0;
+    const span = movement.endsAt - movement.beganAt, h = .01;
+    const t = Math.max(h, Math.min(1, (now - movement.beganAt) / span));
+    const along = (this.blend(movement, t) - this.blend(movement, t - h)) * movement.from.distanceTo(movement.to);
+    return Math.max(0, along / (h * span / 1000));
+  }
+
+  /** The share of its path a move has covered at time share `t`. */
+  private blend(movement: Move, t: number): number {
       // Approach accelerates early, avoiding the linear sliding appearance.
       // Dodging peaks quickly so the model visibly clears the strike at impact.
       const length = movement.from.distanceTo(movement.to), seconds = (movement.endsAt - movement.beganAt) / 1000;
-      const blend = movement.speeds && length > 1e-4
+      return movement.speeds && length > 1e-4
         ? travelProfile(t, movement.speeds.start * seconds / length, movement.speeds.end * seconds / length,
           // Moving at the start: it eases from that speed over the first
           // 30%, then slows to rest (or holds its speed to the end).
@@ -205,9 +238,6 @@ export class CombatMovementController {
         : this.physicalTravel || movement.kind === "step" ? travel(t)
         : movement.kind === "approach" ? dash(t)
         : ease(t);
-      actor.position.copy(movement.from).lerp(movement.to, blend);
-      if (t >= 1) this.moves.delete(actor);
-    }
   }
 
   /**

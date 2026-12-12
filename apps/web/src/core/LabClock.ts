@@ -15,8 +15,17 @@ let virtual=0,lastReal=0;
  */
 let slow:{scale:number;from:number;until:number;easeMs:number}|null=null;
 // `from`: game time the slowing starts (a short full-speed lead-in first).
-export function configureLabClock(search:string):void{
-  const fps=Number(new URLSearchParams(search).get("lab-step"));
+/**
+ * Review measurements (the per-frame `data-lab-actors` report, the pose
+ * and foot probes) cost every frame and only tests read them: on under
+ * browser automation or with `?lab-review`, off for players.
+ */
+let review=false;
+export const labReview=():boolean=>review;
+export function configureLabClock(search:string,automated=false):void{
+  const query=new URLSearchParams(search);
+  review=automated||query.has("lab-review");
+  const fps=Number(query.get("lab-step"));
   stepMs=Number.isFinite(fps)&&fps>=10&&fps<=240?1000/fps:null;
   virtual=lastReal=performance.now();
   slow=null;

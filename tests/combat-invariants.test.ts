@@ -45,3 +45,18 @@ describe("combat invariants (state-machine rework step 1)",()=>{
     expect([r.phantomHits,r.snaps]).toEqual([1,1]);
   });
 });
+
+/** Audit: the event log names the newest breach (the list keeps only the
+ * first 40), and a new encounter counts from zero. */
+describe("combat invariants: newest breach and per-encounter reset",()=>{
+  it("keeps the newest breach after the list is full, and resets",()=>{
+    const inv=new CombatInvariants();
+    for(let i=0;i<45;i++)inv.strikeLanded("enemy",1+i/100,9);
+    inv.strikeLanded("hero",3.21,9);
+    expect(inv.latest).toBe("hero hit from 3.21 m away");
+    expect(inv.violations).toBe(inv.report().violations);
+    expect(inv.violations).toBe(46);
+    inv.reset();
+    expect([inv.violations,inv.latest]).toEqual([0,null]);
+  });
+});

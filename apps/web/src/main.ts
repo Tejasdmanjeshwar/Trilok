@@ -2,11 +2,11 @@ import * as THREE from "three";
 import {
   aimBallisticAt, sampleTrajectory, effectsForAttack, gradeReactionV2,
   type DamageBreakdown,
-  type ProjectileTrajectory, type ProjectileAttackGeometry,
+  type ProjectileAttackGeometry,
   type InterceptionPlan,
   type ReactionResolution, type PendingCounter, type ProjectileClash,
   meleeExecution, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent,
-  type WeaponStyle, type IntentCandidate, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
+  type WeaponStyle, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
   type MeleeMissReason, type SweepSample, type TrackingState, type V3,
 } from "@trilok/combat";
 import { EnemyCombatBrain, ENEMY_PROFILES, type DefenseIntent } from "@trilok/combat-ai";
@@ -18,10 +18,10 @@ import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "
 import { LAB_PLAYER_LOOK, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
-import { configureLabClock, labFrame, labNow, labSlowMotion } from "./core/LabClock";
+import { configureLabClock, labFrame, labNow, labReview, labSlowMotion } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
 import { CombatSpacing, ESCAPE_INSIDE_METERS, LAB_ARENA, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
-configureLabClock(location.search);
+configureLabClock(location.search, navigator.webdriver === true);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { planDodge } from "./actors/StrikeLine";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
@@ -36,7 +36,7 @@ import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackFor, type CombatC
 import { LAB_CLIPS } from "./actors/SkinnedWarriorMotions";
 import { arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
 import { presentationForAttack } from "./combat/attack-presentation";
-import { meleeHitStopMs, type MeleeStyle } from "./combat/MeleeFeel";
+import { meleeHitStopMs } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { type FighterEvent } from "./combat/FighterStates";
 import { Fighter } from "./combat/Fighter";
@@ -316,6 +316,11 @@ const legacyMotion = labQuery.has("lab-legacy-motion");
  * default; `?actionRules=enforce` refuses what they don't allow. */
 const actionRulesMode = labQuery.get("actionRules") === "enforce" ? "enforce" as const : "observe" as const;
 movement.physicalTravel = skinnedActors && !legacyMotion;
+/** How far past the arena's edge a fighter may go to get clear (m): a
+ * cornered fighter may step out and come back rather than pass through its
+ * opponent (owner, 12 Dec); its footwork keeps inside the arena. */
+const ARENA_OUTSKIRTS_METERS = 2;
+if (skinnedActors) movement.bounds = {center: LAB_ARENA.center, radius: LAB_ARENA.radius + ARENA_OUTSKIRTS_METERS};
 // R2: the camera follows the combat line as the fighters circle.
 if (skinnedActors) director.setCombatAxisReference(ENEMY_HOME.clone().sub(HERO_HOME));
 movement.register(hero.root);
@@ -624,7 +629,7 @@ const feelContacts:{attacker:string;moveId:string;gapMeters:number|null;atMs:num
   plan?:Record<string,number>|null;root?:number|null;local?:Record<string,unknown>|null;track?:Record<string,unknown>;outcome?:Record<string,unknown>}[]=[];
 /** R0 report: slide per actor and state, defence latencies, contact gaps. */
 function feelReport(){
-  const d=skinned(hero)?.feel.defence;
+  const d=skinned(hero)?.defenceTiming;
   const timelines=feelDefences.map(t=>{
     // The actor's own timeline belongs to the latest defence only.
     const own=t===feelDefences[feelDefences.length-1]&&d&&d.motionAt>=t.inputAt-1?d:null;
@@ -837,7 +842,7 @@ function hitWeightFor(breakdown: {readonly finalDamage: number; readonly critica
   return hitWeight({damage: breakdown.finalDamage, defenderMaxHp: actor?.maxHp ?? 100,
     critical: breakdown.critical, moveCost: move?.resourceCost ?? 0,
     armour: superArmour({boss, phase: boss ? bossPhases.current.id : 1}),
-    moving: (skinned(target)?.presentation.gait.speed ?? 0) > .15 && fsm(target).state === "ready"});
+    moving: (skinned(target)?.shownNow.speed ?? 0) > .15 && fsm(target).state === "ready"});
 }
 /**
  * Strike tracking (state-machine rework; owner: hits through the air). A
@@ -883,6 +888,16 @@ function stalkFrame(now: number, dt: number): void {
   if (offset.length() > LAB_ARENA.radius - .5) return;
   movement.rehome(stalker.root, next);
   stalker.face(archer.root.position);
+}
+/** Audit: what the review metrics cost last frame, and the renderer's load. */
+let metricsCost={ms:0,chars:0};
+let sceneObjects=0,sceneCountedAt=-1;
+function labPerf(){
+  if(++sceneCountedAt%60===0){let n=0;scene.traverse(()=>{n++;});sceneObjects=n;}
+  const heap=(performance as {memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize;
+  return {metricsMs:+metricsCost.ms.toFixed(2),metricsChars:metricsCost.chars,geometries:renderer.info.memory.geometries,
+    textures:renderer.info.memory.textures,programs:renderer.info.programs?.length??0,calls:renderer.info.render.calls,
+    objects:sceneObjects,heapMb:heap?+(heap/1048576).toFixed(1):null,logEvents:combatLog.size};
 }
 /** Phase 4: how long after an arrow lands its archer is open to a stalker (ms). */
 const STALK_OPENING_MS=2500;
@@ -939,6 +954,11 @@ function trackStrike(now: number): void {
   const goal = Math.max(want, reachable);
   const desired = target.root.position.clone().addScaledVector(toward, goal);
   const planned = movement.destination(attacker.root);
+  // Already headed to its striking distance of where the target stands (a
+  // run-up that lands after the commit point included): no re-plan, which
+  // would cut the run short.
+  if (planned && Math.abs(Math.hypot(planned.x - target.root.position.x, planned.z - target.root.position.z) - want) <=
+      TRACK_TOLERANCE_METERS) return;
   if (planned && planned.setY(0).distanceTo(desired.setY(0)) <= TRACK_TOLERANCE_METERS) return;
   movement.approach(attacker.root, target.root, goal, now, leftMs);
   trackedStrikes++;
@@ -954,7 +974,7 @@ let trackedStrikes = 0;
  * two weapons; other one-handed weapons use the sword-and-shield set,
  * other two-handed ones the greatsword's). */
 const styleOf = (actor: AnimatedWarrior): WeaponStyle =>
-  skinned(actor)?.presentation.family === "two-hand" ? "greatsword" : "sword_shield";
+  skinned(actor)?.shownNow.family === "two-hand" ? "greatsword" : "sword_shield";
 /** The execution data a melee blow runs with: its intent's for the
  * attacker's weapon, the move's own on top. */
 const execOf = (actor: AnimatedWarrior, move: AttackSpec) => meleeExecution(intentExecution(styleOf(actor), move));
@@ -1078,7 +1098,7 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
     targetMovedMeters: sweep.targetAtCommit ? sweep.targetAtCommit.distanceTo(defender.root.position) : 0,
     ...(lastStrikePlan ? {plannedMeters: lastStrikePlan.stop} : {}),
   });
-  const shownNow = skinned(attacker)?.presentation;
+  const shownNow = skinned(attacker)?.shownNow;
   const blade = skinned(attacker)?.weaponSegment();
   const local = (v: THREE.Vector3) => attacker.root.worldToLocal(v.clone()).toArray().map(x => x.toFixed(2)).join(",");
   combatLog.add(now, "miss", who, `${pending.moveId} misses: ${reason} (clip ${shownNow?.clip ?? "-"}@${shownNow?.clipSeconds.toFixed(3) ?? "-"}s, blade ${blade ? local(blade.base) + " to " + local(blade.tip) : "-"} local, ${hit.gapMeters.toFixed(3)} m from the body, bearing ${bearing.toFixed(0)} deg, sep ${movement.separation(attacker.root, defender.root).toFixed(2)} m, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit)`);
@@ -1155,7 +1175,7 @@ function logAnimation(now: number): void {
   for (const [name, actor] of [["hero", hero], ["enemy", enemy]] as const) {
     const body = skinned(actor);
     if (!body) continue;
-    const p = body.presentation;
+    const p = body.shownNow;
     const key = `${p.motion}|${p.clip ?? "-"}|${body.actionState}`;
     if (shownLast.get(name) !== key) {
       shownLast.set(name, key);
@@ -1163,17 +1183,17 @@ function logAnimation(now: number): void {
     }
     // Phase 2: when a defence first visibly moved the body (the input to
     // the body answering), once per defence.
-    const d = body.feel.defence;
+    const d = body.defenceTiming;
     if (d && d.visibleAt !== null && defenceVisibleLogged.get(name) !== d.motionAt) {
       defenceVisibleLogged.set(name, d.motionAt);
       combatLog.add(now, "anim", name, `${d.motion} visible +${Math.round(d.visibleAt - d.motionAt)} ms (${d.visibleFrames} frames)` +
         (d.firstFrameAt !== null ? `, clip +${Math.round(d.firstFrameAt - d.motionAt)} ms` : ""));
     }
   }
-  const report = invariants.report();
-  if (report.violations > violationsLast)
-    combatLog.add(now, "invariant", "", `violations ${violationsLast} -> ${report.violations}: ${JSON.stringify(report.worst ?? "")}`.slice(0, 300));
-  violationsLast = report.violations;
+  const violations = invariants.violations;
+  if (violations > violationsLast)
+    combatLog.add(now, "invariant", "", `violations ${violationsLast} -> ${violations}: ${invariants.latest ?? "-"}`);
+  violationsLast = violations;
 }
 let trackNote: {key: string; sepAtCommit: number | null; leadMs: number; moves: number; late: boolean} =
   {key: "", sepAtCommit: null, leadMs: 0, moves: 0, late: false};
@@ -1310,8 +1330,6 @@ function updateMovePicker(): void {
   const action = query<HTMLElement>("#attack span");
   if (action.firstChild) action.firstChild.textContent = canAim ? "FIRE" : "STRIKE";
 }
-
-function heroRig(): AnimatedWarrior { return hero; }
 
 function updateHud(): void {
   const state = session.state;
@@ -2097,9 +2115,16 @@ function reset(): void {
   runtimeGuard.reset();
   combatLog.reset();
   defenseBuffer.clear();
-  // A new encounter places the fighters: not a speed.
-  invariants.forget("hero");
-  invariants.forget("enemy");
+  // A new encounter: its own invariant count (and placing the fighters is
+  // not a speed), and its own review lists.
+  invariants.reset();
+  violationsLast = 0;
+  feelContacts.length = 0;
+  feelDefences.length = 0;
+  lastStrikePlan = null;
+  runUps.clear();
+  carriedSpeed.clear();
+  lastArrowLandedAt = -Infinity;
   choreography.cancel();
   director.resetAccents();
   effects.clear();
@@ -2629,7 +2654,6 @@ function landPlayerHit(now: number): void {
       pendingSpatialImpact=trajectoryImpact(pending,enemyHitVolumes,now);
     if(!pendingSpatialImpact)return; // Projectile has not touched or expired.
   }else if(now<pending.impactTick)return;
-  const move=session.catalog.attacks[pending.moveId]!;
   const distance=movement.separationForHit(hero.root,enemy.root);
   if(!option && !pending.projectileGeometry && !pendingSpatialImpact && shotSnapshot)
     pendingSpatialImpact=enemyHitVolumes.impact(shotSnapshot);
@@ -3197,8 +3221,8 @@ function frame(now: number): void {
   }
   // Phase 3a: the blade's sweep, from the pose this frame shows.
   recordSweep(now);
-  if(skinnedActors){
-    updateActorStatus();
+  if(skinnedActors)updateActorStatus();
+  if(skinnedActors&&labReview()){
     // Review metrics for the skinned Lab actors (C6.6 L1): what each shows.
     const view=(w:AnimatedWarrior)=>{
       const s=w as SkinnedWarrior;
@@ -3207,7 +3231,8 @@ function frame(now: number): void {
     };
     const volumes=(v:CombatHitVolumes)=>v.describe().map(d=>({...d,
       center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));
-    renderer.domElement.dataset.labActors=JSON.stringify({hero:view(hero),enemy:view(enemy),phase:presentation,
+    const metricsStart=performance.now();
+    renderer.domElement.dataset.labActors=JSON.stringify({perf:labPerf(),hero:view(hero),enemy:view(enemy),phase:presentation,
       openedAfterMs:battleOpenedAfterMs,
       opponent:{seed:opponentSeed,label:opponent.label,build:opponent.build,body:opponent.body,
         loadout:opponent.loadout,equipment:session.state.actors.enemy?.loadoutIds},
@@ -3223,6 +3248,7 @@ function frame(now: number): void {
       lastHit:lastHitWeight,arrowPool:projectiles.poolState,tracked:trackedStrikes,strikes:sweepStats,intents:intentStats,log:{events:combatLog.size,counts:combatLog.counts()},
       spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
         enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
+    metricsCost={ms:performance.now()-metricsStart,chars:renderer.domElement.dataset.labActors.length};
   }
   if(c63GameplayReview)renderer.domElement.dataset.c63Gameplay=JSON.stringify({
     hero:hero.locomotionSource,enemy:enemy.locomotionSource,

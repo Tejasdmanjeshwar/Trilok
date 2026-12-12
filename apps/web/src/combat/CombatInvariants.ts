@@ -70,11 +70,13 @@ export class CombatInvariants {
   private phantom=0;
   private snapCount=0;
   private readonly breaches:string[]=[];
+  /** The newest breach (kept after the list of the first 40 is full). */
+  private newest:string|null=null;
   private time=0;
 
   reset():void{
     this.last.clear();this.speed.clear();this.disagree.clear();this.disagreeSince.clear();
-    this.disagreeSeconds=0;this.phantom=0;this.snapCount=0;this.breaches.length=0;this.time=0;
+    this.disagreeSeconds=0;this.phantom=0;this.snapCount=0;this.breaches.length=0;this.newest=null;this.time=0;
   }
   /** A teleport on purpose (a restart, a new encounter): not a speed. */
   forget(who:string):void{this.last.delete(who);this.disagreeSince.delete(who);}
@@ -120,22 +122,27 @@ export class CombatInvariants {
     this.note(`${who} sent ${meters.toFixed(1)} m back to its mark`);
   }
   private note(text:string):void{
+    this.newest=text;
     if(this.breaches.length<40)this.breaches.push(text);
+  }
+  /** The newest breach noted, if any. */
+  get latest():string|null{return this.newest;}
+  /** The violation count alone (per frame; `report` is the whole review).
+   * Speed breaches count per 0.1 s over the limit, so one long glide
+   * weighs more than a single fast frame. */
+  get violations():number{
+    let over=0;
+    for(const s of this.speed.values())over+=s.overSeconds;
+    return Math.ceil(over/.1)+Math.ceil(this.disagreeSeconds/.1)+this.phantom+this.snapCount;
   }
   report():InvariantReport{
     const speed:Record<string,SpeedStats>={};
-    let over=0;
-    for(const [k,s] of this.speed){
+    for(const [k,s] of this.speed)
       speed[k]={seconds:round(s.seconds),maxSpeed:round(s.maxSpeed),overSeconds:round(s.overSeconds),limit:s.limit};
-      over+=s.overSeconds;
-    }
     const disagreements:Record<string,number>={};
     for(const [k,v] of this.disagree)disagreements[k]=round(v);
-    // Speed breaches count per 0.1 s over the limit, so one long glide
-    // weighs more than a single fast frame.
-    const violations=Math.ceil(over/.1)+Math.ceil(this.disagreeSeconds/.1)+this.phantom+this.snapCount;
     return {speed,disagreeSeconds:round(this.disagreeSeconds),disagreements,phantomHits:this.phantom,
-      snaps:this.snapCount,violations,worst:this.breaches.slice(0,12)};
+      snaps:this.snapCount,violations:this.violations,worst:this.breaches.slice(0,12)};
   }
 }
 const round=(n:number)=>Math.round(n*1000)/1000;

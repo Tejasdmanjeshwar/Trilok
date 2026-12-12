@@ -38,9 +38,16 @@ export interface SlideStats {
   /** Share of planted time sliding visibly (above VISIBLE_SLIDE_SPEED). */
   visibleShare:number;
 }
+/** Slide speeds are binned this finely for the 95th percentile (m/s). */
+const SLIDE_BIN=.01;
+const SLIDE_BINS=500;
+/** One state's slide totals: constant memory and cost however long the
+ * fight runs (the per-sample list it replaced grew to 20000 entries per
+ * state and was sorted on every report, slowing long sessions). */
+interface SlideTotals {planted:number;meters:number;visible:number;count:number;bins:Uint32Array}
 export class FootSlideProbe {
   private readonly feet=new Map<string,FootState>();
-  private readonly samples=new Map<string,{dt:number;speed:number}[]>();
+  private readonly totals=new Map<string,SlideTotals>();
   private time=0;
   /** One frame: each foot's points (world), the state shown and the frame
    * time. The first frame of a point only seeds it. A foot can give several
@@ -50,29 +57,39 @@ export class FootSlideProbe {
    * (the ankle alone, the previous measure, reported a perfectly played
    * walk as sliding on 70-100% of its planted frames). */
   sample(feet:Readonly<Record<string,Vec3>>,state:string,dt:number):void{
-    if(!(dt>0)||dt>.1){for(const [id,p] of Object.entries(feet))this.foot(id).last=p;return;}
+    if(!(dt>0)||dt>.1){for(const id in feet)this.foot(id).last=feet[id];return;}
     this.time+=dt;
-    const perFoot=new Map<string,number>();
-    for(const [id,p] of Object.entries(feet)){
-      const f=this.foot(id);
+    let left=Infinity,right=Infinity,other:Map<string,number>|null=null;
+    for(const id in feet){
+      const p=feet[id]!,f=this.foot(id);
       f.history.push({t:this.time,y:p.y});
-      while(f.history.length&&f.history[0]!.t<this.time-GROUND_WINDOW_SECONDS)f.history.shift();
+      let drop=0;
+      while(drop<f.history.length&&f.history[drop]!.t<this.time-GROUND_WINDOW_SECONDS)drop++;
+      if(drop)f.history.splice(0,drop);
       if(f.last){
         const vy=Math.abs(p.y-f.last.y)/dt;
-        const ground=Math.min(...f.history.map(h=>h.y));
+        let ground=Infinity;
+        for(const h of f.history)if(h.y<ground)ground=h.y;
         if(vy<PLANT_VERTICAL_SPEED&&p.y-ground<PLANT_HEIGHT){
           const speed=Math.hypot(p.x-f.last.x,p.z-f.last.z)/dt;
-          const foot=id.split(":")[0]!;
-          perFoot.set(foot,Math.min(perFoot.get(foot)??Infinity,speed));
+          const colon=id.indexOf(":"),foot=colon<0?id:id.slice(0,colon);
+          if(foot==="left")left=Math.min(left,speed);
+          else if(foot==="right")right=Math.min(right,speed);
+          else (other??=new Map()).set(foot,Math.min(other.get(foot)??Infinity,speed));
         }
       }
       f.last=p;
     }
-    if(!perFoot.size)return;
-    let list=this.samples.get(state);
-    if(!list)this.samples.set(state,list=[]);
-    for(const speed of perFoot.values())list.push({dt,speed});
-    if(list.length>20000)list.splice(0,list.length-20000);
+    if(left<Infinity)this.add(state,left,dt);
+    if(right<Infinity)this.add(state,right,dt);
+    if(other)for(const speed of other.values())this.add(state,speed,dt);
+  }
+  private add(state:string,speed:number,dt:number):void{
+    let t=this.totals.get(state);
+    if(!t)this.totals.set(state,t={planted:0,meters:0,visible:0,count:0,bins:new Uint32Array(SLIDE_BINS+1)});
+    t.planted+=dt;t.meters+=dt*speed;t.count++;
+    if(speed>VISIBLE_SLIDE_SPEED)t.visible+=dt;
+    t.bins[Math.min(SLIDE_BINS,Math.floor(speed/SLIDE_BIN))]!++;
   }
   private foot(id:string):FootState{
     let f=this.feet.get(id);
@@ -81,19 +98,19 @@ export class FootSlideProbe {
   }
   report():Record<string,SlideStats>{
     const out:Record<string,SlideStats>={};
-    for(const [state,list] of this.samples){
-      const planted=list.reduce((s,x)=>s+x.dt,0);
-      const meters=list.reduce((s,x)=>s+x.dt*x.speed,0);
-      const sorted=list.map(x=>x.speed).sort((a,b)=>a-b);
-      const visible=list.filter(x=>x.speed>VISIBLE_SLIDE_SPEED).reduce((s,x)=>s+x.dt,0);
-      out[state]={plantedSeconds:round(planted),slideMeters:round(meters),
-        meanSpeed:round(planted>0?meters/planted:0),
-        p95Speed:round(sorted[Math.min(sorted.length-1,Math.floor(sorted.length*.95))]??0),
-        visibleShare:round(planted>0?visible/planted:0)};
+    for(const [state,t] of this.totals){
+      // The 95th percentile sample's bin (its lower edge: within .01 m/s).
+      const rank=Math.min(t.count-1,Math.floor(t.count*.95));
+      let seen=0,bin=0;
+      for(;bin<SLIDE_BINS;bin++){seen+=t.bins[bin]!;if(seen>rank)break;}
+      out[state]={plantedSeconds:round(t.planted),slideMeters:round(t.meters),
+        meanSpeed:round(t.planted>0?t.meters/t.planted:0),
+        p95Speed:round(bin*SLIDE_BIN),
+        visibleShare:round(t.planted>0?t.visible/t.planted:0)};
     }
     return out;
   }
-  reset():void{this.feet.clear();this.samples.clear();this.time=0;}
+  reset():void{this.feet.clear();this.totals.clear();this.time=0;}
 }
 
 /** Defence response timeline (ms, page clock). */

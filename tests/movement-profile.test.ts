@@ -1,5 +1,6 @@
 import {describe,expect,it} from "vitest";
-import {travel,travelProfile} from "../apps/web/src/movement/CombatMovementController";
+import * as THREE from "three";
+import {CombatMovementController,travel,travelProfile} from "../apps/web/src/movement/CombatMovementController";
 
 /** C6.6 Phase 4: a run handed into a strike moves continuously. */
 const speedAt=(f:(t:number)=>number,t:number)=>(f(Math.min(1,t+1e-4))-f(Math.max(0,t-1e-4)))/(Math.min(1,t+1e-4)-Math.max(0,t-1e-4));
@@ -23,5 +24,46 @@ describe("C6.6 Phase 4: travel profiles with moving ends",()=>{
     const f=(t:number)=>travelProfile(t,0,1,.25,0);
     expect(speedAt(f,0)).toBeLessThan(.05);
     expect(speedAt(f,.99)).toBeGreaterThan(1);
+  });
+});
+
+/** Audit: a re-planned approach (strike tracking) keeps the pace it has
+ * instead of starting again from rest (the log showed a stutter). */
+describe("C6.6 audit: re-planned approach keeps its pace",()=>{
+  const setup=()=>{
+    const m=new CombatMovementController();m.physicalTravel=true;
+    const a=new THREE.Object3D(),b=new THREE.Object3D();b.position.set(0,0,8);
+    m.register(a);m.register(b);
+    return {m,a,b};
+  };
+  it("carries the speed into a re-plan the same way",()=>{
+    const {m,a,b}=setup();
+    m.approach(a,b,1,0,2000);
+    const pace=m.speedOf(a,1000);
+    expect(pace).toBeGreaterThan(3);
+    b.position.z=8.3;
+    m.approach(a,b,1,1000,900);
+    expect(m.speedOf(a,1010)).toBeGreaterThan(pace*.8);
+  });
+  it("starts from rest when the new goal lies the other way",()=>{
+    const {m,a,b}=setup();
+    m.approach(a,b,1,0,2000);
+    b.position.set(0,0,-3);
+    m.approach(a,b,1,1000,900);
+    expect(m.speedOf(a,1010)).toBeLessThan(1);
+  });
+});
+
+/** Audit: no move ends outside the arena (the owner's log had the hero
+ * 9.93 m from the centre of a 9.5 m arena). */
+describe("C6.6 audit: moves end inside the arena",()=>{
+  it("clamps a step and a push to the bounds",()=>{
+    const m=new CombatMovementController();
+    m.bounds={center:new THREE.Vector3(),radius:9.5};
+    const a=new THREE.Object3D();a.position.set(9,0,0);m.register(a);
+    m.stepTo(a,new THREE.Vector3(11,0,0),0,500);
+    expect(m.destination(a)!.length()).toBeCloseTo(9.5,6);
+    m.push(a,new THREE.Vector3(0,0,12),600,0,300);
+    expect(m.destination(a)!.length()).toBeCloseTo(9.5,6);
   });
 });

@@ -706,12 +706,26 @@ export function loadBodyAtlas(signal?:AbortSignal):Promise<BodyAtlas>{
  * (scripts/fetch-makehuman-body.mjs): about 80 files, ~4 MB, instead of the
  * 846-target atlas. Each file is checked against its pinned SHA-256 and
  * decoded exactly (thousandths as int16, ids as uint16 steps). Targets are
- * cached for the page; a failed file is fetched again next time.
+ * cached, least recently used first out past BODY_TARGET_CACHE_BYTES (every
+ * random opponent needs its own targets: an unbounded cache grew ~16 MB per
+ * encounter); a failed or evicted file is fetched again when next needed.
  */
+export const BODY_TARGET_CACHE_BYTES=32*1024*1024;
 type BodyBinIndex=Readonly<{schemaVersion:1;revision:string;license:"CC0-1.0";
   sourceManifestHash:string;targets:readonly Readonly<{id:string;file:string;rows:number;sha256:string}>[]}>;
 let binIndex:Promise<BodyBinIndex>|undefined;
 const binTargets=new Map<string,Promise<BodyTarget>>();
+const binTargetBytes=new Map<string,number>();
+/** Keeps the cache within its byte budget, oldest use out first. */
+function trimBodyTargets():void{
+  let total=0;
+  for(const bytes of binTargetBytes.values())total+=bytes;
+  for(const id of binTargetBytes.keys()){
+    if(total<=BODY_TARGET_CACHE_BYTES)break;
+    total-=binTargetBytes.get(id)!;
+    binTargetBytes.delete(id);binTargets.delete(id);
+  }
+}
 const sha256Hex=async(buffer:ArrayBuffer):Promise<string>=>
   Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",buffer)))
     .map(v=>v.toString(16).padStart(2,"0")).join("");
@@ -759,7 +773,13 @@ export async function loadBodyTargets(ids:readonly string[],signal?:AbortSignal)
   const entries=new Map(index.targets.map(t=>[t.id,t]));
   const one=(id:string):Promise<BodyTarget>=>{
     const known=binTargets.get(id);
-    if(known)return known;
+    if(known){
+      // A use moves it to the newest end.
+      binTargets.delete(id);binTargets.set(id,known);
+      const bytes=binTargetBytes.get(id);
+      if(bytes!==undefined){binTargetBytes.delete(id);binTargetBytes.set(id,bytes);}
+      return known;
+    }
     const entry=entries.get(id);
     if(!entry||!/^[0-9]{3}\.bin\.gz$/.test(entry.file))return Promise.reject(new Error("Unknown body target "+id));
     const loading=(async()=>{
@@ -772,6 +792,8 @@ export async function loadBodyTargets(ids:readonly string[],signal?:AbortSignal)
       if(await sha256Hex(raw)!==entry.sha256)throw new Error("Body target checksum mismatch "+id);
       const target=decodeBodyTargetBinary(id,raw);
       if(target.rows.length/4!==entry.rows)throw new Error("Body target row count mismatch "+id);
+      binTargetBytes.set(id,target.rows.length*8);
+      trimBodyTargets();
       return target;
     })().catch(error=>{binTargets.delete(id);throw error;});
     binTargets.set(id,loading);

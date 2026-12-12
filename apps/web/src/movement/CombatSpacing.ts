@@ -162,7 +162,7 @@ export class CombatSpacing {
     if(holdA)na.copy(a).addScaledVector(axis,backA).add(backA?drift:new THREE.Vector3());
     for(const p of [na,nb]){
       const offset=p.clone().sub(this.arena.center);offset.y=0;
-      if(offset.length()>limit+.5)p.copy(this.arena.center).add(offset.setLength(limit+.5)).setY(p.y);
+      if(offset.length()>limit)p.copy(this.arena.center).add(offset.setLength(limit)).setY(p.y);
     }
     na.y=a.y;nb.y=b.y;
     this.state={circling,distance,ideal:band.ideal};

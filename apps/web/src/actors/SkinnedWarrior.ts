@@ -48,7 +48,7 @@ import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
 import {PosePopProbe,type LayerWeights,type PopReport,type Quat} from "./PoseProbe";
 import {additive,carryHipTurn,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
 import {PROCEDURAL_POSE_CONFIG,ProceduralPose} from "./ProceduralPose";
-import {labFrameTime,labNow} from "../core/LabClock";
+import {labFrameTime,labNow,labReview} from "../core/LabClock";
 import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
 import {LabGrounding} from "./LabGrounding";
@@ -294,6 +294,12 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * each with its attack line, its blade's reach into `body` and the
    * facing offset that best puts the blade through it. */
   intentCandidates(name:Motion,body:readonly StrikeBodySphere[],intent?:string):IntentCandidate[];
+  /** The motion and clip shown now, and the weapon family and ground speed
+   * (cheap, per frame; `presentation` is the full review report). */
+  readonly shownNow:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;speed:number};
+  /** The last defence's response times (page clock, ms); `feel` adds the
+   * foot slide report. */
+  readonly defenceTiming:SkinnedWarrior["feel"]["defence"];
   /** What the skinned character shows now, for the Lab review metrics. */
   readonly presentation:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;
     clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
@@ -1372,26 +1378,30 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       p.object.matrixWorldNeedsUpdate=true;
     }
     // Phase 1: pose pops, on the rotations drawn (after every solver).
-    {
+    // Review only: per bone per frame, nothing in play reads it.
+    const review=labReview();
+    if(review){
       const joints=new Map<string,Quat>();
       for(const {id,bone} of popBones){const q=bone.quaternion;joints.set(id,[q.x,q.y,q.z,q.w]);}
       popProbe.sample(joints,deltaSeconds,(motion!=="idle"?motion:shown.clip===QUIVER_CLIP?"aim":speed>.05?"locomotion":"idle")+
         "|"+(shown.clip??"-")+(maskWeight>.05?"|layered":"")+(inertia.blending?"|blending":""),labNow());
     }
-    // R0: planted-foot slide, and the defence's response.
+    // R0: planted-foot slide (review only), and the defence's response.
     root.updateWorldMatrix(true,true);
-    const feet:Record<string,{x:number;y:number;z:number}>={};
-    for(const side of ["left","right"] as const){
-      // The heel end (ankle) and the ball (toe) of each foot: the probe
-      // takes the one the foot pivots on.
-      const a=boneWorld("foot_"+side),b=boneWorld("toe_"+side);
-      if(a)feet[side+":ankle"]=a;
-      if(b)feet[side+":toe"]=b;
-    }
     const probeNow=labFrameTime(),probeDt=probeAt===undefined?0:(probeNow-probeAt)/1000;
     probeAt=probeNow;
-    // Phase 1: an action on the upper body over walking legs is "layered".
-    footProbe.sample(feet,maskWeight>.5&&shown.clip?"layered":motion!=="idle"?motion:shown.clip===QUIVER_CLIP?"aim":speed>.05?"locomotion":"idle",probeDt);
+    if(review){
+      const feet:Record<string,{x:number;y:number;z:number}>={};
+      for(const side of ["left","right"] as const){
+        // The heel end (ankle) and the ball (toe) of each foot: the probe
+        // takes the one the foot pivots on.
+        const a=boneWorld("foot_"+side),b=boneWorld("toe_"+side);
+        if(a)feet[side+":ankle"]=a;
+        if(b)feet[side+":toe"]=b;
+      }
+      // Phase 1: an action on the upper body over walking legs is "layered".
+      footProbe.sample(feet,maskWeight>.5&&shown.clip?"layered":motion!=="idle"?motion:shown.clip===QUIVER_CLIP?"aim":speed>.05?"locomotion":"idle",probeDt);
+    }
     const points=VISIBLE_ROLES.map(r=>boneWorld(r)).filter((v):v is THREE.Vector3=>!!v);
     if(defence&&motion===defence.motion){
       const now=labNow();
@@ -1532,11 +1542,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       actions.reset();flinch=null;
       void build(next);
     },
-    get feel(){
-      return {slide:footProbe.report(),defence:defence?{motion:defence.motion,motionAt:defence.motionAt,
+    get shownNow(){return {motion,clip:shown.clip,clipSeconds:shown.clipSeconds,family:family(),speed:gaitShown.speed};},
+    get defenceTiming(){
+      return defence?{motion:defence.motion,motionAt:defence.motionAt,
         firstFrameAt:defence.firstFrameAt,evadedAt:defence.evadedAt,
-        visibleAt:defence.visibleAt,visibleFrames:defence.visibleFrames}:null};
+        visibleAt:defence.visibleAt,visibleFrames:defence.visibleFrames}:null;
     },
+    get feel(){return {slide:footProbe.report(),defence:this.defenceTiming};},
     brace(on,from){
       braceOn=on;
       if(from)braceFrom.copy(from);
