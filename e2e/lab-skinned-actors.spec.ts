@@ -132,12 +132,15 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
     {timeout:150_000,message:"An idle break must play"}).toBeGreaterThan(0);
   await shot(page,"enemy-idle-break",log);
   // The shot: held full draw, then the release on the combat's cue.
-  const shooting=record(page,4000);
+  // (Phase 3b, ArrowFlight: the release comes by the arrow's flight time
+  // before the impact, at most 435 ms later than the draw's 715 ms.)
+  const shooting=record(page,4435);
   await page.locator("#attack").click();
   const shotFrames=await shooting as {ms:number;lab:Lab|null}[];
   const bowFrames=shotFrames.map(f=>({ms:f.ms,clip:f.lab?.hero.clip,bow:f.lab?.hero.bow}));
   log.push({name:"hero-bow-shot-frames",frames:bowFrames});
-  expect(bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released),"the release plays and the arrow leaves").toBe(true);
+  expect(bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released),"the release plays and the arrow leaves; frames: "+
+    JSON.stringify(shotFrames.map(f=>[f.ms,f.lab?.clock,f.lab?.phase,f.lab?.hero.clip,f.lab?.hero.bow?.mode,f.lab?.hero.bow?.released]))).toBe(true);
   const firstRelease=bowFrames.findIndex(f=>f.bow?.mode==="release");
   // Already at full draw when fired: nocked and held until the release
   // (never a second draw from the quiver).
