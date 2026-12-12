@@ -184,6 +184,45 @@ export interface QueueAttackInput {
   readonly intendedRegionId?: string | null;
   /** Pure snapshots supplied by a spatial adapter, optional for legacy matches. */
   readonly projectileGeometry?: ProjectileAttackGeometry;
+  /**
+   * C6.6: when each hit would land as the attack is performed (ticks after
+   * its start, e.g. the swing of the animation that plays it). The rules
+   * keep each within fairHitOffsets' bounds: never later than authored,
+   * never so soon that a defence window would open before the strike shows.
+   */
+  readonly hitOffsetsTicks?: readonly number[];
+}
+
+/**
+ * C6.6: the hit times an attack may take. Each hit lands at most at its
+ * authored offset, and at least its defender's widest defence window
+ * (earlyTicks) after the strike shows (the attack's start, or the previous
+ * hit): no blow is faster than it can be answered. `wanted`: the times the
+ * performance asks for; the result is each clamped in turn.
+ */
+export function fairHitOffsets(state: EncounterState, input: Pick<QueueAttackInput,
+  "defenderId" | "moveId" | "reactionTiming">, catalog: CombatCatalog,
+  wanted: readonly number[]): number[] {
+  const move = catalog.attacks[input.moveId];
+  if (!move) throw new Error("Unknown attack move.");
+  const authored: readonly AttackHitSpec[] = move.hits ??
+    [{ id: "impact", offsetTicks: move.impactOffsetTicks }];
+  if (wanted.length !== authored.length || wanted.some(t => !Number.isFinite(t)))
+    throw new Error("Hit offsets must give one finite time per hit.");
+  const defender = getActor(state, input.defenderId);
+  const defenseIds = catalog.equipment[defender.equippedId]?.defenseMoveIds ?? [];
+  let previous = 0;
+  return authored.map((hit, i) => {
+    const lead = Math.max(1, ...defenseIds.map(id => {
+      const defense = catalog.defenses[id];
+      return defense ? resolveEffectiveTiming(move, defense, catalog, input.reactionTiming ?? {}, hit).earlyTicks : 0;
+    }));
+    const floor = previous + lead;
+    const t = Math.round(Math.max(floor, Math.min(hit.offsetTicks, wanted[i]!)));
+    // An authored time already inside the floor stays as authored.
+    previous = Math.min(t, Math.max(hit.offsetTicks, previous + 1));
+    return previous;
+  });
 }
 
 /**
@@ -227,8 +266,11 @@ export function queueAttack(
   const policy = move.turnPolicy ?? { continuation: "end" as const };
   const adjustments = input.reactionTiming ?? {};
   validateTimingAdjustments(adjustments);
-  const rawHits: readonly AttackHitSpec[] = move.hits ??
+  const authoredHits: readonly AttackHitSpec[] = move.hits ??
     [{ id: "impact", offsetTicks: move.impactOffsetTicks }];
+  const fitted = input.hitOffsetsTicks ? fairHitOffsets(state, input, catalog, input.hitOffsetsTicks) : null;
+  const rawHits: readonly AttackHitSpec[] = fitted ?
+    authoredHits.map((hit, i) => ({ ...hit, offsetTicks: fitted[i]! })) : authoredHits;
   const defenseIds = catalog.equipment[defender.equippedId]?.defenseMoveIds ?? [];
   const hits: PendingHit[] = rawHits.map(hit => {
     const impactTick = input.startedTick + hit.offsetTicks;

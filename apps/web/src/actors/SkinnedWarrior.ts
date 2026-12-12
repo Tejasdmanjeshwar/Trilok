@@ -62,7 +62,7 @@ import {footSweepSpeed,idealClipSlide,LOCOMOTION_SWEEP_SAMPLES,LabLocomotion,typ
 import {LabActionStates,labActionState,type LabActionState} from "./LabActionStates";
 import type {HitWeight} from "../combat/HitReactions";
 import {clipForward,clipLateral,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
-  type StrikeWarpPlan} from "./LabRootMotion";
+  type StrikeWarpPlan,AVERAGE_CLOSE_SPEED} from "./LabRootMotion";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
 
 /** The Studio character code, loaded only when a skinned actor is made (it
@@ -291,8 +291,13 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * and the clip's own lunge (motion warping). `gapMeters`: distance still
    * to cover to the contact distance. Null when the clip has no travel to
    * use (the caller approaches as before). The next play(name) uses it. */
+  /** C6.6: when the clip that would perform this strike lands its swings,
+   * at its own speed (ms from the attack's start: the run still needed to
+   * its stop, then the clip's strikes), and which clip; null without one. */
+  strikeSchedule(name:Motion,separationMeters:number,reachMeters:number,
+    body?:readonly StrikeBodySphere[],clipId?:string):{clipId:string;hitsMs:number[];runMs:number}|null;
   planStrike(name:Motion,timing:LabMotionTiming,separationMeters:number,reachMeters:number,
-    fallbackApproachMs:number,body?:readonly StrikeBodySphere[],clipId?:string):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null})|null;
+    fallbackApproachMs:number,body?:readonly StrikeBodySphere[],clipId?:string):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null;clipStartMs:number})|null;
   /** Phase 4 run-up: the next attack starts on the move; for its first
    * `ms` the clip may play on the upper body over the running legs (the
    * mask follows the ground speed, so the whole body takes it as the run
@@ -590,6 +595,55 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * across, an overhead mostly down, a thrust mostly ahead. `tipX` is where
    * the tip is across the centre line at the strike.
    */
+  /** R3: the clip that performs a strike, its lunge, and where it stops. */
+  const chooseStrike=(self:{meleeStopMeters(r:number):number},name:Motion,separationMeters:number,reachMeters:number,
+    body?:readonly StrikeBodySphere[],clipId?:string)=>{
+      if(!ready||options.legacyMotion||!LAB_ROOT_MOTIONS.has(name)||family()==="bow")return null;
+      let gapMeters=separationMeters-self.meleeStopMeters(reachMeters);
+      // Travel of a candidate to its first strike (body meters), if loaded.
+      const travelOf=(s:LabMotionSource):number|null=>{
+        const ref=s.clips[0],clip=ref&&loadedClips.get(ref.id);
+        const strike=ref?.strikes?.[0];
+        if(!clip||strike===undefined||!clip.rootTrajectory)return null;
+        return Math.max(0,clipForward(clip,strike)*travelScale(clip,hipHeight));
+      };
+      // The fighter's own pick, unless the gap asks for a longer lunge or
+      // leap its pool has (run, then jump in: the closing fits the attack).
+      const chosen=clipId?candidateSources.get(clipId):undefined;
+      let source=chosen??style.pick(family(),name),travel=travelOf(source);
+      if(travel===null)return null;
+      if(!chosen&&gapMeters>travel+1.5){
+        const closers=labMotionPool(family(),name)
+          .map(s=>({s,t:travelOf(s)})).filter((x):x is {s:LabMotionSource;t:number}=>x.t!==null&&x.t>travel!+.5);
+        if(closers.length){
+          const best=closers[Math.floor(breakRandom()*closers.length)]!;
+          source=best.s;travel=best.t;
+        }
+      }
+      // Where this clip's weapon actually reaches at its strikes, on this
+      // body: the fighter stops there (a shorter reach than the estimate
+      // left the blow 0.5-1.3 m short of the body).
+      let measuredReach=strikeReach(source);
+      // A clip whose blade doesn't come forward at its strike with the
+      // weapon in hand (a greatsword leap with a gada lands it beside the
+      // body) gives way to one of the pool's that does.
+      if(!chosen&&measuredReach!==null&&measuredReach+LAB_CONTACT_DEPTH_METERS<LAB_MIN_CONTACT_METERS){
+        const reaching=labMotionPool(family(),name).filter(c=>{
+          const r=strikeReach(c);return r!==null&&r+LAB_CONTACT_DEPTH_METERS>=LAB_MIN_CONTACT_METERS&&travelOf(c)!==null;});
+        if(reaching.length){
+          source=reaching[Math.floor(breakRandom()*reaching.length)]!;
+          travel=travelOf(source)!;measuredReach=strikeReach(source);
+        }
+      }
+      // Phase 3: against the defender's own body when given (the same
+      // geometry the contact check uses).
+      const against=body?bodyReach(source,body):null;
+      if(against!==null)measuredReach=against-LAB_CONTACT_INSIDE_METERS-LAB_CONTACT_DEPTH_METERS;
+      const stopMeters=measuredReach===null?self.meleeStopMeters(reachMeters):
+        Math.max(LAB_MIN_STOP_METERS,Math.min(reachMeters,measuredReach+LAB_CONTACT_DEPTH_METERS));
+      gapMeters=separationMeters-stopMeters;
+      return {source,travel,stopMeters,gapMeters,measuredReach};
+  };
   const lineCache=new Map<LabMotionSource,StrikeLine[]|null>();
   const strikeLines=(s:LabMotionSource):StrikeLine[]|null=>{
     if(lineCache.has(s))return lineCache.get(s)!;
@@ -1633,55 +1687,28 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       for(const m of INTENT_POOLS)labMotionPool(f,m).forEach(s=>add(s));
       return out;
     },
+    strikeSchedule(name,separationMeters,reachMeters,body,clipId){
+      const c=chooseStrike(this,name,separationMeters,reachMeters,body,clipId);
+      const id=c?.source.clips[0]?.id;
+      if(!c||!id)return null;
+      candidateSources.set(id,c.source);
+      const run=Math.max(0,c.gapMeters-c.travel);
+      const runMs=run/AVERAGE_CLOSE_SPEED*1000;
+      const hitsMs:number[]=[];let offset=0;
+      for(const ref of c.source.clips){
+        for(const t of ref.strikes??[])hitsMs.push(Math.round(runMs+(offset+t)*1000/(c.source.rate??1)));
+        offset+=LAB_CLIPS[ref.id]?.durationSeconds??0;
+      }
+      return hitsMs.length?{clipId:id,hitsMs,runMs:Math.round(runMs)}:null;
+    },
     planStrike(name,timing,separationMeters,reachMeters,fallbackApproachMs,body,clipId){
-      if(!ready||options.legacyMotion||!LAB_ROOT_MOTIONS.has(name)||family()==="bow")return null;
-      let gapMeters=separationMeters-this.meleeStopMeters(reachMeters);
-      // Travel of a candidate to its first strike (body meters), if loaded.
-      const travelOf=(s:LabMotionSource):number|null=>{
-        const ref=s.clips[0],clip=ref&&loadedClips.get(ref.id);
-        const strike=ref?.strikes?.[0];
-        if(!clip||strike===undefined||!clip.rootTrajectory)return null;
-        return Math.max(0,clipForward(clip,strike)*travelScale(clip,hipHeight));
-      };
-      // The fighter's own pick, unless the gap asks for a longer lunge or
-      // leap its pool has (run, then jump in: the closing fits the attack).
-      const chosen=clipId?candidateSources.get(clipId):undefined;
-      let source=chosen??style.pick(family(),name),travel=travelOf(source);
-      if(travel===null)return null;
-      if(!chosen&&gapMeters>travel+1.5){
-        const closers=labMotionPool(family(),name)
-          .map(s=>({s,t:travelOf(s)})).filter((x):x is {s:LabMotionSource;t:number}=>x.t!==null&&x.t>travel!+.5);
-        if(closers.length){
-          const best=closers[Math.floor(breakRandom()*closers.length)]!;
-          source=best.s;travel=best.t;
-        }
-      }
-      // Where this clip's weapon actually reaches at its strikes, on this
-      // body: the fighter stops there (a shorter reach than the estimate
-      // left the blow 0.5-1.3 m short of the body).
-      let measuredReach=strikeReach(source);
-      // A clip whose blade doesn't come forward at its strike with the
-      // weapon in hand (a greatsword leap with a gada lands it beside the
-      // body) gives way to one of the pool's that does.
-      if(!chosen&&measuredReach!==null&&measuredReach+LAB_CONTACT_DEPTH_METERS<LAB_MIN_CONTACT_METERS){
-        const reaching=labMotionPool(family(),name).filter(c=>{
-          const r=strikeReach(c);return r!==null&&r+LAB_CONTACT_DEPTH_METERS>=LAB_MIN_CONTACT_METERS&&travelOf(c)!==null;});
-        if(reaching.length){
-          source=reaching[Math.floor(breakRandom()*reaching.length)]!;
-          travel=travelOf(source)!;measuredReach=strikeReach(source);
-        }
-      }
-      // Phase 3: against the defender's own body when given (the same
-      // geometry the contact check uses).
-      const against=body?bodyReach(source,body):null;
-      if(against!==null)measuredReach=against-LAB_CONTACT_INSIDE_METERS-LAB_CONTACT_DEPTH_METERS;
-      const stopMeters=measuredReach===null?this.meleeStopMeters(reachMeters):
-        Math.max(LAB_MIN_STOP_METERS,Math.min(reachMeters,measuredReach+LAB_CONTACT_DEPTH_METERS));
-      gapMeters=separationMeters-stopMeters;
+      const c=chooseStrike(this,name,separationMeters,reachMeters,body,clipId);
+      if(!c)return null;
+      const {source,travel,stopMeters,gapMeters,measuredReach}=c;
       const start=labWarp(source,timing)[0]!.ms;
       const plan=planStrikeWarp({gapMeters,travelMeters:travel,clipStartMs:start,fallbackApproachMs});
       pendingStrike={name,source,scale:plan.scale,cap:plan.capMeters};
-      return {...plan,stopMeters,gapMeters,measuredReach};
+      return {...plan,stopMeters,gapMeters,measuredReach,clipStartMs:start};
     },
     carryInto(ms){pendingCarryMs=Math.max(0,ms);},
     suppressDodgeTravel(){dodgeTravelOff=true;},

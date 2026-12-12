@@ -35,7 +35,7 @@ import { CombatAudio } from "./feedback/CombatAudio";
 import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackFor, type CombatCue } from "./combat/sequences";
 import { LAB_CLIPS } from "./actors/SkinnedWarriorMotions";
 import { arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
-import { presentationForAttack } from "./combat/attack-presentation";
+import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
 import { meleeHitStopMs } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { type FighterEvent } from "./combat/FighterStates";
@@ -1641,6 +1641,7 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
   runtimeGuard.record(now,"player-input","attack "+moveId);
   const move = session.catalog.attacks[moveId];
   if (!move) return;
+  let heroPerf: MeleePerformance | null = null;
   try {
     // A manual aim ray is selected in screen space, never snapped to a
     // preselected region. The core still resolves actual contact at impact.
@@ -1654,11 +1655,14 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
             "torso", move.reachMeters)
         : null;
     shotReleaseMs = null;
+    heroPerf = move.delivery==="melee_contact" && skinnedActors ?
+      performMelee(hero, enemy, move, presentationForAttack(move).motion, now) : null;
     session.attack("hero", "enemy", moveId,
       movement.separation(hero.root, enemy.root), now,
       manualAim ? candidate?.regionId ?? null : null,
       move.delivery==="ranged_projectile" ?
-        projectileGeometry(hero,enemy,Math.floor(now),candidate?.toward,move.impactOffsetTicks) : undefined);
+        projectileGeometry(hero,enemy,Math.floor(now),candidate?.toward,move.impactOffsetTicks) : undefined,
+      heroPerf?.wantedMs);
     logPending(now);
     arrowTargetAtShot = move.delivery === "ranged_projectile" ? enemy.root.position.clone() : null;
     shotSnapshot = candidate;
@@ -1673,12 +1677,12 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
   // Phase 5: the opponent decides once it has seen the strike (applyEnemyDefense).
   plannedEnemyDefense = null;
   enemyIntent = "WATCHING ATTACK";
-  const presentationPlan = withShotRelease(presentationForAttack(move), move);
+  const presentationPlan = performedPlan(withShotRelease(presentationForAttack(move), move), move, heroPerf, now, "hero");
   if (presentationPlan.feel) director.anticipate(presentationPlan.feel.cameraFocus);
   setPhase("attack", "attack", now);
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
-    closeIn(hero, enemy, move.reachMeters, presentationPlan, now, move);
+    closeIn(hero, enemy, move.reachMeters, presentationPlan, now, move, heroPerf);
     dust(hero, now);
   }
   hero.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
@@ -1738,27 +1742,66 @@ function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:Atta
  * or leap, warped so the strike lands at contact; otherwise (the proxy, the
  * pre-R3 review) the old timed approach.
  */
-function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
-  plan:{readonly motion:Motion;readonly approachDurationMs:number;
-    readonly sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}},now:number,
-  move?:AttackSpec):void{
-  // Phase 3: planned against the target's own hit volumes, in its frame:
-  // the core only (torso, head, legs). Arms move between planning and the
-  // blow (a raised shield arm planned a greatsword 0.4 m too far out).
+/** Phase 3: the target's body to plan a blow against, in its frame: the
+ * core only (torso, head, legs). Arms move between planning and the blow (a
+ * raised shield arm planned a greatsword 0.4 m too far out). */
+function targetBody(target:AnimatedWarrior):{center:[number,number,number];radius:number}[]{
   const targetVolumes=target===hero?heroHitVolumes:enemyHitVolumes;
   const exposed=new Set(targetVolumes.visibleRegionIds.filter(id=>!/arm|hand/.test(id)));
   target.root.updateWorldMatrix(true,false);
-  const body=targetVolumes.describe().filter(d=>exposed.has(d.regionId)).map(d=>({
+  return targetVolumes.describe().filter(d=>exposed.has(d.regionId)).map(d=>({
     center:target.root.worldToLocal(new THREE.Vector3(...d.center)).toArray() as [number,number,number],radius:d.radius}));
+}
+/** C6.6: a melee attack's performance, chosen before it is committed: the
+ * clip that performs it and when its swings land at the clip's own speed
+ * (after the run still needed). The rules take those times (within their
+ * fair bounds, fairHitOffsets), so the swing is never frozen or slowed to
+ * fit an authored time. The same for both fighters. */
+interface MeleePerformance{readonly clipId?:string;readonly body:{center:[number,number,number];radius:number}[];
+  readonly wantedMs?:number[];readonly runMs?:number}
+function performMelee(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec,motion:Motion,now:number):MeleePerformance{
+  const body=targetBody(target);
   // Phase 3b: the intent resolved from the live situation picks the
   // execution (the clip whose line fits) and its aim.
-  const clipId=resolveIntent(attacker,target,move,plan.motion,body,now);
+  const clipId=resolveIntent(attacker,target,move,motion,body,now);
+  const schedule=MELEE_TIMING_FROM_CLIP?skinned(attacker)?.strikeSchedule(motion,
+    movement.separation(attacker.root,target.root),move.reachMeters,body,clipId)??null:null;
+  if(!schedule)return {clipId,body};
+  const authored=move.hits?.map(h=>h.offsetTicks)??[move.impactOffsetTicks];
+  // A combination with more hits than the clip has swings keeps its
+  // authored spacing after the clip's last one.
+  const wantedMs=authored.map((_,i)=>schedule.hitsMs[i]??0);
+  for(let i=schedule.hitsMs.length;i<authored.length;i++)wantedMs[i]=wantedMs[i-1]!+authored[i]!-authored[i-1]!;
+  return {clipId:schedule.clipId,body,wantedMs,runMs:schedule.runMs};
+}
+/** Tunable: melee hits land when the performing clip's swings land (false:
+ * every attack keeps its authored timing, the clip waiting for it). */
+const MELEE_TIMING_FROM_CLIP=labQuery.get("melee-timing")!=="authored";
+/** The pending attack's hit times (ms after its start), and the log line
+ * comparing them with the authored ones. */
+function performedPlan<T extends Parameters<typeof retimePresentation>[0]>(plan:T,move:AttackSpec,perf:MeleePerformance|null,now:number,who:"hero"|"enemy"):T{
+  const pending=session.state.pending;
+  if(!perf?.wantedMs||!pending)return plan;
+  const hits=pending.hits.map(h=>h.impactTick-pending.startedTick);
+  const authored=move.hits?.map(h=>h.offsetTicks)??[move.impactOffsetTicks];
+  combatLog.add(now,"attack",who,`timing: hits at +${hits.join("/")} ms as ${perf.clipId} swings `+
+    `(clip wants +${perf.wantedMs.join("/")}, run ${perf.runMs} ms; authored +${authored.join("/")})`);
+  return retimePresentation(plan,hits) as T;
+}
+function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
+  plan:{readonly motion:Motion;readonly approachDurationMs:number;
+    readonly sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}},now:number,
+  move?:AttackSpec,perf?:MeleePerformance|null):void{
+  const body=perf?.body??targetBody(target);
+  const clipId=perf?perf.clipId:resolveIntent(attacker,target,move,plan.motion,body,now);
   const warp=skinned(attacker)?.planStrike(plan.motion,motionTiming(plan.sequence),
     movement.separation(attacker.root,target.root),reach,plan.approachDurationMs,body,clipId)??null;
   lastStrikePlan=warp?{...warp,gap:warp.gapMeters,stop:warp.stopMeters}:null;
   combatLog.add(now,"attack",attacker===hero?"hero":"enemy",warp?`close-in: stop ${warp.stopMeters.toFixed(2)} m `+
     `(weapon reach ${warp.measuredReach?.toFixed(2)??"est."}), run ${warp.approachMeters.toFixed(2)} m in ${Math.round(warp.approachMs)} ms, `+
-    `lunge ${warp.strikeTravelMeters.toFixed(2)} m`:"close-in: timed approach");
+    `lunge ${warp.strikeTravelMeters.toFixed(2)} m, swing starts +${Math.round(warp.clipStartMs)} ms`+
+    // Standing still before the swing (the run done, the blow not begun).
+    `, waits ${Math.max(0,Math.round(warp.clipStartMs-(warp.approachMeters>.05?warp.approachMs:0)))} ms`:"close-in: timed approach");
   const tilt=strikeHeightPitch(attacker,target);
   if(tilt!==0)combatLog.add(now,"attack",attacker===hero?"hero":"enemy",
     `height fit: tilts ${THREE.MathUtils.radToDeg(tilt).toFixed(0)} deg ${tilt>0?"up":"down"} toward the target's torso`);
@@ -1885,9 +1928,12 @@ function beginEnemyAttack(moveId: string, now: number): void {
     : null;
   runtimeGuard.record(now,"enemy-attack",moveId);
   shotReleaseMs = null;
+  const enemyPerf = move.delivery==="melee_contact" && skinnedActors ?
+    performMelee(enemy, hero, move, presentationForAttack(move).motion, now) : null;
   session.attack("enemy", "hero", moveId,
     movement.separation(enemy.root, hero.root), now, targetRegion,
-    enemyShot?projectileGeometry(enemy,hero,Math.floor(now),enemyShot.toward,move.impactOffsetTicks):undefined);
+    enemyShot?projectileGeometry(enemy,hero,Math.floor(now),enemyShot.toward,move.impactOffsetTicks):undefined,
+    enemyPerf?.wantedMs);
   logPending(now);
   arrowTargetAtShot=enemyShot?hero.root.position.clone():null;
   shotSnapshot=enemyShot;
@@ -1900,12 +1946,12 @@ function beginEnemyAttack(moveId: string, now: number): void {
   interceptorProjectileId = null;
   followthroughAim = null;
   pendingInterceptRelease=null;
-  const presentationPlan = withShotRelease(presentationForAttack(move), move);
+  const presentationPlan = performedPlan(withShotRelease(presentationForAttack(move), move), move, enemyPerf, now, "enemy");
   if (presentationPlan.feel) director.anticipate(presentationPlan.feel.cameraFocus);
   setPhase("windup", "defense", now);
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
-    closeIn(enemy, hero, move.reachMeters, presentationPlan, now, move);
+    closeIn(enemy, hero, move.reachMeters, presentationPlan, now, move, enemyPerf);
     dust(enemy, now);
     sound.play(presentationPlan.feel?.windupSound ?? "melee_ready");
     enemy.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));

@@ -32,7 +32,8 @@ export const LAB_MAX_CLOSE_SPEED=7;
  * the peak stays under the attacking speed limit (a 1.05 m run in 150 ms
  * averaged 7 m/s and peaked at 9.3; a short 1.5 m one at 4/3 peaked 7.3). */
 export const LAB_CLOSE_PEAK_FACTOR=1.45;
-const AVERAGE_CLOSE_SPEED=LAB_MAX_CLOSE_SPEED/LAB_CLOSE_PEAK_FACTOR;
+/** The closing run's average speed (m/s). */
+export const AVERAGE_CLOSE_SPEED=LAB_MAX_CLOSE_SPEED/LAB_CLOSE_PEAK_FACTOR;
 /** Most a clip's lunge may be stretched (and least it may shrink to when
  * the attacker is already close: any amount). */
 export const LAB_MAX_TRAVEL_SCALE=1.5;

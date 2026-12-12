@@ -65,13 +65,14 @@ export class EncounterSession {
   end(actorId: string): void { this.state = endTurn(this.state, actorId); }
   attack(attackerId: string, defenderId: string, moveId: string,
     distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
-    projectileGeometry?: ProjectileAttackGeometry): void {
+    projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[]): void {
     this.selectedDefense = null;
     this.state = queueAttack(this.state, {
       attackerId, defenderId, moveId,
       distanceAtStartMeters: distanceMeters, startedTick: Math.floor(nowMs),
       intendedRegionId,
       ...(projectileGeometry ? { projectileGeometry } : {}),
+      ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
     }, this.catalog);
   }
   /**
