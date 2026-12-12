@@ -1,0 +1,156 @@
+{
+  "testedSha": "d74d11c164395785701eb39545f0e89297353625",
+  "morphology": "default",
+  "group": "full-body",
+  "clip": "sword-shield-draw-1",
+  "equipment": "sword-shield-right",
+  "query": "",
+  "durationSeconds": 0.5,
+  "samples": [],
+  "clearance": [
+    {
+      "fraction": 0,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "sword",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 0,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0,
+        "holder": {
+          "body": true,
+          "correction": 1,
+          "grab": 0,
+          "turn": {
+            "isQuaternion": true,
+            "_x": -0.21791176926324574,
+            "_y": -0.06865052120451469,
+            "_z": -0.028840475440994138,
+            "_w": 0.9731237299188875
+          },
+          "depthBeforeMeters": 0.017814845307672213,
+          "depthAfterMeters": 0
+        },
+        "clearance": {
+          "weapon": null,
+          "shield": {
+            "depthBeforeMeters": 0.06010370920661106,
+            "depthAfterMeters": 0
+          },
+          "fitting": false
+        }
+      }
+    },
+    {
+      "fraction": 0.55,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "sword",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 0,
+        "residual": {
+          "main": {
+            "meters": 0,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0,
+        "holder": {
+          "body": true,
+          "correction": 1,
+          "grab": 0.15625,
+          "turn": {
+            "isQuaternion": true,
+            "_x": -0.21791176926324574,
+            "_y": -0.06865052120451469,
+            "_z": -0.028840475440994138,
+            "_w": 0.9731237299188875
+          },
+          "depthBeforeMeters": 0.017814845307672213,
+          "depthAfterMeters": 0
+        },
+        "clearance": {
+          "weapon": null,
+          "shield": {
+            "depthBeforeMeters": 0.06010370920661106,
+            "depthAfterMeters": 0
+          },
+          "fitting": false
+        }
+      }
+    },
+    {
+      "fraction": 1,
+      "beforeMeters": 0,
+      "afterMeters": 0,
+      "bow": null,
+      "throwFlight": null,
+      "melee": {
+        "weapon": "sword",
+        "hand": "right",
+        "sourceGrip": true,
+        "twoHandShare": 0,
+        "offHandGapMeters": 0,
+        "residual": {
+          "main": {
+            "meters": 2.1495812791894632e-16,
+            "degrees": 0
+          },
+          "off": {
+            "meters": 0,
+            "degrees": 0
+          }
+        },
+        "offHandResidualMeters": 0,
+        "holder": {
+          "body": false,
+          "correction": 1,
+          "grab": 1,
+          "turn": {
+            "isQuaternion": true,
+            "_x": -0.21791176926324574,
+            "_y": -0.06865052120451469,
+            "_z": -0.028840475440994138,
+            "_w": 0.9731237299188875
+          },
+          "depthBeforeMeters": 0.017814845307672213,
+          "depthAfterMeters": 0
+        },
+        "clearance": {
+          "weapon": null,
+          "shield": {
+            "depthBeforeMeters": 0.06010370920661106,
+            "depthAfterMeters": 0
+          },
+          "fitting": false
+        }
+      }
+    }
+  ],
+  "issues": [],
+  "browserErrors": [],
+  "consoleErrors": []
+}

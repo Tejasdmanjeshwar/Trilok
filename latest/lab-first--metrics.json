@@ -1,0 +1,873 @@
+{
+  "testedSha": "d74d11c164395785701eb39545f0e89297353625",
+  "morphology": "seed-9",
+  "clip": "lab-first-load",
+  "issues": [],
+  "samples": [
+    {
+      "snapshot": {
+        "perf": {
+          "metricsMs": 2.4,
+          "metricsChars": 8915,
+          "geometries": 169,
+          "textures": 5,
+          "programs": 15,
+          "calls": 88,
+          "objects": 196,
+          "heapMb": 16.3,
+          "logEvents": 25
+        },
+        "hero": {
+          "ready": true,
+          "motion": "idle",
+          "clip": "archer-draw-arrow-from-quiver",
+          "clipSeconds": 1.0333333015441895,
+          "family": "bow",
+          "clipsReady": true,
+          "fault": null,
+          "look": "player, athletic",
+          "heightMeters": 2.1160085504921518,
+          "idle": "archer-bow-idle-02",
+          "gait": {
+            "speed": 0,
+            "rate": 1,
+            "authored": 0
+          },
+          "held": "bow",
+          "shield": false,
+          "weaponFault": null,
+          "proxyDrawn": 0,
+          "idleBreak": null,
+          "idleBreaks": 0,
+          "aiming": true,
+          "locomotionSpeeds": [
+            {
+              "id": "locomotion-walking",
+              "rootSpeed": 1.596,
+              "sweepSpeed": 1.946,
+              "ideal": 1
+            },
+            {
+              "id": "locomotion-running",
+              "rootSpeed": 4.187,
+              "sweepSpeed": 4.68,
+              "ideal": 1
+            },
+            {
+              "id": "axe-unarmed-walk-back",
+              "rootSpeed": 0.853,
+              "sweepSpeed": 0.743,
+              "ideal": 1
+            },
+            {
+              "id": "axe-unarmed-run-back",
+              "rootSpeed": 2.029,
+              "sweepSpeed": 3.09,
+              "ideal": 1
+            },
+            {
+              "id": "locomotion-left-strafe-walking",
+              "rootSpeed": 1.656,
+              "sweepSpeed": 1.987,
+              "ideal": 1
+            },
+            {
+              "id": "locomotion-left-strafe",
+              "rootSpeed": 4.325,
+              "sweepSpeed": 5.823,
+              "ideal": 1
+            },
+            {
+              "id": "locomotion-right-strafe-walking",
+              "rootSpeed": 1.656,
+              "sweepSpeed": 2.035,
+              "ideal": 1
+            },
+            {
+              "id": "locomotion-right-strafe",
+              "rootSpeed": 4.347,
+              "sweepSpeed": 8.168,
+              "ideal": 1
+            }
+          ],
+          "bow": {
+            "clip": "archer-draw-arrow-from-quiver",
+            "mode": "quiver",
+            "nocked": true,
+            "released": false,
+            "arrowInHand": false
+          },
+          "grounding": {
+            "offset": -0.06835154512183671,
+            "gap": 0.08180089589296205
+          },
+          "rootMotion": {
+            "travel": 0,
+            "scale": 0,
+            "cap": 0,
+            "offset": [
+              0.03248748673887878,
+              -0.06835154512183671,
+              0
+            ]
+          },
+          "layers": {
+            "locomotion": 0,
+            "action": 1,
+            "reaction": 0,
+            "procedural": 1
+          },
+          "pose": {
+            "frames": 16,
+            "pops": 2,
+            "byLabel": {
+              "idle|-": 2
+            },
+            "worst": [
+              {
+                "joint": "wrist_right",
+                "speed": 15.4,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 6494
+              },
+              {
+                "joint": "elbow_right",
+                "speed": 12.2,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 6494
+              }
+            ],
+            "maxSpeed": 16.8,
+            "recent": [
+              {
+                "joint": "elbow_right",
+                "speed": 12.2,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 6494
+              },
+              {
+                "joint": "wrist_right",
+                "speed": 15.4,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 6494
+              }
+            ],
+            "grip": {
+              "frames": 0,
+              "limited": 0
+            }
+          },
+          "procedural": {
+            "leanDeg": 0,
+            "lookDeg": 17.930712727023312,
+            "kickDeg": 0,
+            "breathDeg": 0.4900960859871316
+          },
+          "heading": {
+            "root": 0,
+            "chest": -91,
+            "arrow": 6
+          },
+          "load": {
+            "code": 3693.3000000000175,
+            "source": 684.5,
+            "body-atlas": 211.5,
+            "body-morph": 127.90000000002328,
+            "complete": 1023.9000000000233,
+            "body": 1024,
+            "clips": 411
+          },
+          "clipFault": null,
+          "action": "idle",
+          "recovering": false
+        },
+        "enemy": {
+          "ready": true,
+          "motion": "idle",
+          "clip": null,
+          "clipSeconds": 0,
+          "family": "two-hand",
+          "clipsReady": true,
+          "fault": null,
+          "look": "tank (sumo), 24 years, gada",
+          "heightMeters": 1.8526016894204451,
+          "idle": "greatsword-idle-1",
+          "gait": {
+            "speed": 1.0805998486569355,
+            "rate": 1.0000000000000002,
+            "authored": 1.0805998486569353
+          },
+          "held": "gada",
+          "shield": false,
+          "weaponFault": null,
+          "proxyDrawn": 0,
+          "idleBreak": null,
+          "idleBreaks": 0,
+          "aiming": false,
+          "locomotionSpeeds": [
+            {
+              "id": "greatsword-walk-1",
+              "rootSpeed": 0.911,
+              "sweepSpeed": 0.941,
+              "ideal": 0.607
+            },
+            {
+              "id": "greatsword-run-2",
+              "rootSpeed": 3.59,
+              "sweepSpeed": 4.408,
+              "ideal": 1
+            },
+            {
+              "id": "greatsword-walk-2",
+              "rootSpeed": 0.844,
+              "sweepSpeed": 1.145,
+              "ideal": 0.781
+            },
+            {
+              "id": "greatsword-run-1",
+              "rootSpeed": 2.167,
+              "sweepSpeed": 2.913,
+              "ideal": 1
+            },
+            {
+              "id": "greatsword-strafe-1",
+              "rootSpeed": 0.967,
+              "sweepSpeed": 1.488,
+              "ideal": 1
+            },
+            {
+              "id": "greatsword-strafe-3",
+              "rootSpeed": 1.97,
+              "sweepSpeed": 2.621,
+              "ideal": 1
+            },
+            {
+              "id": "greatsword-strafe-2",
+              "rootSpeed": 1.045,
+              "sweepSpeed": 1.207,
+              "ideal": 0.698
+            },
+            {
+              "id": "greatsword-strafe-4",
+              "rootSpeed": 2.594,
+              "sweepSpeed": 3.087,
+              "ideal": 1
+            }
+          ],
+          "bow": null,
+          "grounding": {
+            "offset": -0.1824346423213231,
+            "gap": 0.07894200871755896
+          },
+          "rootMotion": {
+            "travel": 0,
+            "scale": 0,
+            "cap": 0,
+            "offset": [
+              0,
+              -0.1824346423213231,
+              0
+            ]
+          },
+          "layers": {
+            "locomotion": 1,
+            "action": 0,
+            "reaction": 0,
+            "procedural": 1
+          },
+          "pose": {
+            "frames": 11,
+            "pops": 0,
+            "byLabel": {},
+            "worst": [],
+            "maxSpeed": 3.8,
+            "recent": [],
+            "grip": {
+              "frames": 9,
+              "limited": 0
+            }
+          },
+          "procedural": {
+            "leanDeg": 1.8522620716656715,
+            "lookDeg": 12.038119089412021,
+            "kickDeg": 0,
+            "breathDeg": 0.5291210926194737
+          },
+          "heading": {
+            "root": 0,
+            "chest": -9,
+            "arrow": null
+          },
+          "load": {
+            "code": 3670.100000000006,
+            "source": 615.7000000000116,
+            "head-morph": 64.70000000001164,
+            "body-atlas": 2198.5,
+            "body-morph": 219.29999999998836,
+            "complete": 3098.2999999999884,
+            "body": 3100.7999999999884,
+            "clips": 386.80000000001746
+          },
+          "clipFault": null,
+          "action": "idle",
+          "recovering": false
+        },
+        "phase": "choice",
+        "openedAfterMs": 7648.000000000012,
+        "opponent": {
+          "seed": 9,
+          "label": "tank (sumo), 24 years, gada",
+          "build": "tank",
+          "body": {
+            "macro/sex": 0.871,
+            "macro/age": 0.471,
+            "macro/weight": 0.995,
+            "macro/muscle": 0.333,
+            "macro/height": 0.453,
+            "macro/proportions": 0.749,
+            "macro/african": 0.368,
+            "macro/asian": 0.324,
+            "macro/caucasian": 0.308,
+            "native/stomach/stomach-pregnant-decr-incr": 0.833,
+            "native/neck/neck-double-decr-incr": 0.835,
+            "native/measure/measure-waist-circ-decr-incr": 0.418
+          },
+          "loadout": {
+            "melee": {
+              "prop": "gada",
+              "shield": false
+            },
+            "bow": false
+          },
+          "equipment": [
+            "rakshasa_sword"
+          ]
+        },
+        "separation": 7.42264546841864,
+        "camera": {
+          "position": [
+            -3.8682233331073643,
+            2.362421517852066,
+            5.466015197122646
+          ],
+          "fov": 39.75087861025442,
+          "sightline": null,
+          "sightlineBefore": null
+        },
+        "volumes": {
+          "hero": [
+            {
+              "regionId": "head",
+              "center": [
+                -2.98,
+                2.17,
+                2.021
+              ],
+              "radius": 0.14
+            },
+            {
+              "regionId": "neck",
+              "center": [
+                -2.994,
+                1.951,
+                2.009
+              ],
+              "radius": 0.061
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                -3.066,
+                1.715,
+                1.953
+              ],
+              "radius": 0.21
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                -3.098,
+                1.446,
+                1.981
+              ],
+              "radius": 0.199
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                -3.099,
+                1.254,
+                1.991
+              ],
+              "radius": 0.193
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -2.718,
+                1.763,
+                1.862
+              ],
+              "radius": 0.069
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -2.599,
+                1.772,
+                1.786
+              ],
+              "radius": 0.069
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -2.441,
+                1.785,
+                1.712
+              ],
+              "radius": 0.065
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -2.304,
+                1.798,
+                1.664
+              ],
+              "radius": 0.065
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                -2.923,
+                1.088,
+                1.894
+              ],
+              "radius": 0.109
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                -2.819,
+                0.896,
+                1.871
+              ],
+              "radius": 0.109
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                -2.753,
+                0.609,
+                1.819
+              ],
+              "radius": 0.08
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                -2.757,
+                0.387,
+                1.766
+              ],
+              "radius": 0.08
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                -3.176,
+                1.852,
+                2.257
+              ],
+              "radius": 0.069
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                -3.149,
+                1.85,
+                2.396
+              ],
+              "radius": 0.069
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                -3.073,
+                1.847,
+                2.397
+              ],
+              "radius": 0.065
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                -2.982,
+                1.842,
+                2.284
+              ],
+              "radius": 0.065
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                -3.227,
+                1.09,
+                2.122
+              ],
+              "radius": 0.109
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                -3.244,
+                0.897,
+                2.226
+              ],
+              "radius": 0.109
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                -3.283,
+                0.611,
+                2.329
+              ],
+              "radius": 0.08
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                -3.324,
+                0.392,
+                2.377
+              ],
+              "radius": 0.08
+            }
+          ],
+          "enemy": [
+            {
+              "regionId": "head",
+              "center": [
+                3.024,
+                1.701,
+                -2.155
+              ],
+              "radius": 0.14
+            },
+            {
+              "regionId": "neck",
+              "center": [
+                3.061,
+                1.521,
+                -2.163
+              ],
+              "radius": 0.056
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                3.198,
+                1.343,
+                -2.177
+              ],
+              "radius": 0.22
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                3.27,
+                1.108,
+                -2.171
+              ],
+              "radius": 0.209
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                3.293,
+                0.941,
+                -2.217
+              ],
+              "radius": 0.203
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                3.096,
+                1.245,
+                -1.961
+              ],
+              "radius": 0.059
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                3.073,
+                1.126,
+                -1.949
+              ],
+              "radius": 0.059
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                2.99,
+                1.015,
+                -1.947
+              ],
+              "radius": 0.056
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                2.883,
+                0.947,
+                -1.955
+              ],
+              "radius": 0.056
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                3.218,
+                0.813,
+                -2.058
+              ],
+              "radius": 0.104
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                3.106,
+                0.684,
+                -1.994
+              ],
+              "radius": 0.104
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                3.101,
+                0.479,
+                -1.917
+              ],
+              "radius": 0.071
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                3.198,
+                0.314,
+                -1.869
+              ],
+              "radius": 0.071
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                2.939,
+                1.261,
+                -2.285
+              ],
+              "radius": 0.059
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                2.904,
+                1.146,
+                -2.271
+              ],
+              "radius": 0.059
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                2.833,
+                1.053,
+                -2.202
+              ],
+              "radius": 0.056
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                2.757,
+                1.01,
+                -2.112
+              ],
+              "radius": 0.056
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                3.245,
+                0.82,
+                -2.37
+              ],
+              "radius": 0.104
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                3.146,
+                0.676,
+                -2.422
+              ],
+              "radius": 0.104
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                3.12,
+                0.447,
+                -2.427
+              ],
+              "radius": 0.071
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                3.175,
+                0.262,
+                -2.384
+              ],
+              "radius": 0.071
+            }
+          ]
+        },
+        "feel": {
+          "slide": {
+            "hero": {
+              "idle": {
+                "plantedSeconds": 0.433,
+                "slideMeters": 0.238,
+                "meanSpeed": 0.549,
+                "p95Speed": 2.23,
+                "visibleShare": 0.231
+              }
+            },
+            "enemy": {
+              "locomotion": {
+                "plantedSeconds": 0.083,
+                "slideMeters": 0.026,
+                "meanSpeed": 0.307,
+                "p95Speed": 0.3,
+                "visibleShare": 1
+              }
+            }
+          },
+          "defences": [],
+          "contacts": [],
+          "strike": null
+        },
+        "clock": 8982.2,
+        "reaction": null,
+        "fighters": {
+          "hero": "ready",
+          "enemy": "ready"
+        },
+        "invariants": {
+          "speed": {
+            "hero:ready": {
+              "seconds": 0.833,
+              "maxSpeed": 0,
+              "overSeconds": 0,
+              "limit": 2.6
+            },
+            "enemy:ready": {
+              "seconds": 0.567,
+              "maxSpeed": 1.105,
+              "overSeconds": 0,
+              "limit": 2.6
+            }
+          },
+          "disagreeSeconds": 0,
+          "disagreements": {},
+          "phantomHits": 0,
+          "snaps": 0,
+          "violations": 0,
+          "worst": []
+        },
+        "guard": [
+          {
+            "atMs": 7732,
+            "kind": "phase",
+            "detail": "intro -> choice (turn 1)"
+          }
+        ],
+        "lastHit": null,
+        "arrowPool": {
+          "inUse": 0,
+          "lodged": 0,
+          "size": 2
+        },
+        "tracked": 0,
+        "strikes": {
+          "contacts": 0,
+          "misses": {},
+          "maxTrackedDeg": 0,
+          "overAllowance": 0
+        },
+        "intents": {
+          "resolved": 0,
+          "lineFits": 0,
+          "aimed": 0,
+          "queued": 0,
+          "rejected": {},
+          "lines": {}
+        },
+        "log": {
+          "events": 25,
+          "counts": {
+            "anim": 3,
+            "frame": 18,
+            "turn": 1,
+            "phase": 1,
+            "camera": 2
+          }
+        },
+        "spacing": {
+          "circling": 0.85,
+          "distance": 7.422554261669194,
+          "ideal": 7,
+          "line": 2.1569740076664394,
+          "scheduled": false
+        },
+        "loadReport": {
+          "openedAfterMs": 7648.000000000012,
+          "hero": {
+            "code": 3693.3000000000175,
+            "source": 684.5,
+            "body-atlas": 211.5,
+            "body-morph": 127.90000000002328,
+            "complete": 1023.9000000000233,
+            "body": 1024,
+            "clips": 411
+          },
+          "enemy": {
+            "code": 3670.100000000006,
+            "source": 615.7000000000116,
+            "head-morph": 64.70000000001164,
+            "body-atlas": 2198.5,
+            "body-morph": 219.29999999998836,
+            "complete": 3098.2999999999884,
+            "body": 3100.7999999999884,
+            "clips": 386.80000000001746
+          },
+          "bodyFiles": 73,
+          "bodyBytes": 8100075,
+          "anatomyBytes": 10864689,
+          "allJsonBytes": 143971,
+          "atlasChunks": 0
+        }
+      }
+    }
+  ]
+}

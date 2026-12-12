@@ -1,0 +1,605 @@
+{
+  "testedSha": "d74d11c164395785701eb39545f0e89297353625",
+  "morphology": "seed-9",
+  "clip": "lab-feel-legacy",
+  "issues": [],
+  "samples": [
+    {
+      "snapshot": {
+        "slide": {
+          "hero": {
+            "idle": {
+              "plantedSeconds": 1.25,
+              "slideMeters": 0.034,
+              "meanSpeed": 0.027,
+              "p95Speed": 0.04,
+              "visibleShare": 0
+            },
+            "locomotion": {
+              "plantedSeconds": 0.183,
+              "slideMeters": 0.466,
+              "meanSpeed": 2.541,
+              "p95Speed": 4.75,
+              "visibleShare": 1
+            },
+            "rapid_melee": {
+              "plantedSeconds": 0.017,
+              "slideMeters": 0.431,
+              "meanSpeed": 25.852,
+              "p95Speed": 5,
+              "visibleShare": 1
+            },
+            "dodge": {
+              "plantedSeconds": 0.232,
+              "slideMeters": 0.289,
+              "meanSpeed": 1.246,
+              "p95Speed": 5,
+              "visibleShare": 0.785
+            },
+            "hit": {
+              "plantedSeconds": 0.617,
+              "slideMeters": 0.042,
+              "meanSpeed": 0.068,
+              "p95Speed": 0.12,
+              "visibleShare": 0.027
+            }
+          },
+          "enemy": {
+            "idle": {
+              "plantedSeconds": 2.85,
+              "slideMeters": 0.292,
+              "meanSpeed": 0.103,
+              "p95Speed": 0.17,
+              "visibleShare": 0.053
+            },
+            "locomotion": {
+              "plantedSeconds": 1.78,
+              "slideMeters": 2.167,
+              "meanSpeed": 1.217,
+              "p95Speed": 1.66,
+              "visibleShare": 1
+            },
+            "rapid_melee": {
+              "plantedSeconds": 0.367,
+              "slideMeters": 6.619,
+              "meanSpeed": 18.053,
+              "p95Speed": 5,
+              "visibleShare": 0.909
+            },
+            "windup": {
+              "plantedSeconds": 0.117,
+              "slideMeters": 1.058,
+              "meanSpeed": 9.071,
+              "p95Speed": 5,
+              "visibleShare": 1
+            }
+          }
+        },
+        "defences": [
+          {
+            "kind": "dodge",
+            "motionMs": 0,
+            "firstFrameMs": 17,
+            "evadedMs": 33,
+            "resultMs": 138,
+            "resultVsStrikeMs": 3,
+            "evadedVsStrikeMs": -102
+          }
+        ],
+        "contacts": [
+          {
+            "attacker": "hero",
+            "moveId": "rapid_slash",
+            "gapMeters": 0.154,
+            "atMs": 2972,
+            "separation": 1.607,
+            "clip": "sword-shield-slash-1",
+            "clipSeconds": 0.597,
+            "motion": "rapid_melee",
+            "plan": null,
+            "root": 0,
+            "local": {
+              "base": [
+                -0.12,
+                1.56,
+                0.95
+              ],
+              "tip": [
+                -0.91,
+                2.04,
+                1.1
+              ],
+              "reach": null
+            },
+            "track": {
+              "key": "",
+              "sepAtCommit": null,
+              "leadMs": 0,
+              "moves": 0,
+              "late": false
+            },
+            "outcome": {
+              "result": "hit",
+              "technique": null,
+              "grade": "miss",
+              "damage": 9,
+              "sepNow": 1.61
+            }
+          },
+          {
+            "attacker": "enemy",
+            "moveId": "rakshasa_rapid_slash",
+            "gapMeters": 2.798,
+            "atMs": 4477,
+            "separation": 2.74,
+            "clip": "greatsword-slash-4",
+            "clipSeconds": 0.313,
+            "motion": "rapid_melee",
+            "plan": null,
+            "root": 0,
+            "local": {
+              "base": [
+                -0.49,
+                1.22,
+                -0.56
+              ],
+              "tip": [
+                -0.21,
+                2.4,
+                -0.08
+              ],
+              "reach": null
+            },
+            "track": {
+              "key": "",
+              "sepAtCommit": null,
+              "leadMs": 0,
+              "moves": 0,
+              "late": false
+            },
+            "outcome": {
+              "result": "hit",
+              "technique": "dodge",
+              "grade": "perfect",
+              "damage": 3,
+              "sepNow": 2.74
+            }
+          },
+          {
+            "attacker": "enemy",
+            "moveId": "overhead_slash",
+            "gapMeters": 1.406,
+            "atMs": 7348,
+            "separation": 1.753,
+            "clip": "greatsword-jump-attack",
+            "clipSeconds": 1.201,
+            "motion": "windup",
+            "plan": null,
+            "root": 0,
+            "local": {
+              "base": [
+                0.09,
+                0.67,
+                -0.09
+              ],
+              "tip": [
+                1.39,
+                0.74,
+                0.02
+              ],
+              "reach": null
+            },
+            "track": {
+              "key": "",
+              "sepAtCommit": null,
+              "leadMs": 0,
+              "moves": 0,
+              "late": false
+            },
+            "outcome": {
+              "result": "hit",
+              "technique": null,
+              "grade": "miss",
+              "damage": 14,
+              "sepNow": 1.75
+            }
+          }
+        ],
+        "strike": null,
+        "invariants": {
+          "speed": {
+            "hero:ready": {
+              "seconds": 3.75,
+              "maxSpeed": 1.134,
+              "overSeconds": 0,
+              "limit": 2.6
+            },
+            "enemy:ready": {
+              "seconds": 2.683,
+              "maxSpeed": 1.134,
+              "overSeconds": 0,
+              "limit": 2.6
+            },
+            "hero:attacking": {
+              "seconds": 2.1,
+              "maxSpeed": 26.848,
+              "overSeconds": 0.75,
+              "limit": 7
+            },
+            "enemy:staggered": {
+              "seconds": 0.717,
+              "maxSpeed": 0,
+              "overSeconds": 0,
+              "limit": 5
+            },
+            "enemy:attacking": {
+              "seconds": 4.043,
+              "maxSpeed": 25.593,
+              "overSeconds": 1.533,
+              "limit": 7
+            },
+            "hero:defending": {
+              "seconds": 1.143,
+              "maxSpeed": 39.183,
+              "overSeconds": 0.088,
+              "limit": 5
+            },
+            "hero:staggered": {
+              "seconds": 0.55,
+              "maxSpeed": 0,
+              "overSeconds": 0,
+              "limit": 5
+            }
+          },
+          "disagreeSeconds": 0,
+          "disagreements": {},
+          "phantomHits": 2,
+          "snaps": 0,
+          "violations": 26,
+          "worst": [
+            "hero attacking at 26.8 m/s (limit 7)",
+            "hero attacking at 25.4 m/s (limit 7)",
+            "hero attacking at 24.0 m/s (limit 7)",
+            "hero attacking at 22.6 m/s (limit 7)",
+            "hero attacking at 21.3 m/s (limit 7)",
+            "hero attacking at 20.0 m/s (limit 7)",
+            "hero attacking at 18.8 m/s (limit 7)",
+            "hero attacking at 17.6 m/s (limit 7)",
+            "hero attacking at 16.4 m/s (limit 7)",
+            "hero attacking at 15.3 m/s (limit 7)",
+            "hero attacking at 14.2 m/s (limit 7)",
+            "hero attacking at 13.2 m/s (limit 7)"
+          ]
+        },
+        "pose": {
+          "hero": {
+            "frames": 454,
+            "pops": 12,
+            "byLabel": {
+              "idle|-": 12
+            },
+            "worst": [
+              {
+                "joint": "wrist_right",
+                "speed": 90.8,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "elbow_right",
+                "speed": 71.3,
+                "neighbours": 0.3,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "shoulder_left",
+                "speed": 46,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "wrist_left",
+                "speed": 45.6,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "clavicle_left",
+                "speed": 33,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "neck",
+                "speed": 26.4,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "hip_left",
+                "speed": 21.6,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "chest",
+                "speed": 19.4,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 705
+              }
+            ],
+            "maxSpeed": 90.8,
+            "recent": [
+              {
+                "joint": "pelvis",
+                "speed": 13.5,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "spine_lower",
+                "speed": 15.1,
+                "neighbours": 0,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "chest",
+                "speed": 19.4,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "neck",
+                "speed": 26.4,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "clavicle_left",
+                "speed": 33,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "shoulder_left",
+                "speed": 46,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "elbow_right",
+                "speed": 71.3,
+                "neighbours": 0.3,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "wrist_left",
+                "speed": 45.6,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "wrist_right",
+                "speed": 90.8,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "hip_left",
+                "speed": 21.6,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "hip_right",
+                "speed": 13.2,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 705
+              },
+              {
+                "joint": "ankle_right",
+                "speed": 16.7,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 705
+              }
+            ],
+            "grip": {
+              "frames": 0,
+              "limited": 0
+            }
+          },
+          "enemy": {
+            "frames": 448,
+            "pops": 14,
+            "byLabel": {
+              "idle|-": 14
+            },
+            "worst": [
+              {
+                "joint": "shoulder_right",
+                "speed": 61.5,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "shoulder_left",
+                "speed": 52.8,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "clavicle_right",
+                "speed": 33.4,
+                "neighbours": 0,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "wrist_right",
+                "speed": 28.7,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "neck",
+                "speed": 27.5,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "elbow_right",
+                "speed": 23.1,
+                "neighbours": 0.3,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "clavicle_left",
+                "speed": 22.5,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "ankle_left",
+                "speed": 19.3,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 805
+              }
+            ],
+            "maxSpeed": 71.2,
+            "recent": [
+              {
+                "joint": "spine_lower",
+                "speed": 18.8,
+                "neighbours": 0,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "chest",
+                "speed": 12.1,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "neck",
+                "speed": 27.5,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "head",
+                "speed": 14.7,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "clavicle_left",
+                "speed": 22.5,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "clavicle_right",
+                "speed": 33.4,
+                "neighbours": 0,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "shoulder_left",
+                "speed": 52.8,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "shoulder_right",
+                "speed": 61.5,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "elbow_right",
+                "speed": 23.1,
+                "neighbours": 0.3,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "wrist_right",
+                "speed": 28.7,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "hip_right",
+                "speed": 15.4,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "knee_right",
+                "speed": 12,
+                "neighbours": 0.2,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "ankle_left",
+                "speed": 19.3,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 805
+              },
+              {
+                "joint": "ankle_right",
+                "speed": 16.2,
+                "neighbours": 0.1,
+                "label": "idle|-",
+                "at": 805
+              }
+            ],
+            "grip": {
+              "frames": 281,
+              "limited": 56
+            }
+          }
+        }
+      }
+    }
+  ]
+}

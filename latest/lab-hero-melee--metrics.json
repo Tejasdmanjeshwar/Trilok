@@ -1,0 +1,575 @@
+{
+  "testedSha": "d74d11c164395785701eb39545f0e89297353625",
+  "morphology": "seed-9",
+  "clip": "lab-hero-melee",
+  "issues": [],
+  "samples": [
+    {
+      "snapshot": {
+        "frames": {
+          "name": "hero-melee-frames",
+          "frames": [
+            {
+              "ms": 221,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.825221303902233,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "ready",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 443,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.8529475607559,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "ready",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 691,
+              "motion": "melee",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.3493145593103044,
+              "phase": "attack",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 916,
+              "motion": "melee",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 1.650030463974871,
+              "phase": "attack",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 1142,
+              "motion": "melee",
+              "clip": "axe-horizontal",
+              "clipSeconds": 0.16530000000000872,
+              "separation": 1.6150906526440396,
+              "phase": "attack",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 1569,
+              "motion": "melee",
+              "clip": "axe-horizontal",
+              "clipSeconds": 0.5986000000000044,
+              "separation": 1.6057120475411404,
+              "phase": "attack",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 1746,
+              "motion": "melee",
+              "clip": "axe-horizontal",
+              "clipSeconds": 0.7819000000000073,
+              "separation": 1.5327175945665452,
+              "phase": "attack",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 1979,
+              "motion": "melee",
+              "clip": "axe-horizontal",
+              "clipSeconds": 0.7819000000000073,
+              "separation": 1.5327175945665452,
+              "phase": "attack",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "defending"
+              }
+            },
+            {
+              "ms": 2307,
+              "motion": "melee",
+              "clip": "axe-horizontal",
+              "clipSeconds": 1.3319000000000074,
+              "separation": 1.9597806287135062,
+              "phase": "attack",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "defending"
+              }
+            },
+            {
+              "ms": 2541,
+              "motion": "melee",
+              "clip": "axe-horizontal",
+              "clipSeconds": 1.565200000000003,
+              "separation": 1.9914584642537598,
+              "phase": "attack",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "defending"
+              }
+            },
+            {
+              "ms": 2754,
+              "motion": "melee",
+              "clip": "axe-horizontal",
+              "clipSeconds": 1.7819000000000076,
+              "separation": 2.0255712388586904,
+              "phase": "attack",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "defending"
+              }
+            },
+            {
+              "ms": 2792,
+              "motion": "melee",
+              "clip": "axe-horizontal",
+              "clipSeconds": 1.8319000000000074,
+              "separation": 2.035761924907844,
+              "phase": "attack",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 3175,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.035761924907844,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "attacking",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 3421,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.4479375111684067,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "ready",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 3718,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.7332444091226096,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "ready",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 3814,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.7385260634144055,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "ready",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 4068,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.7713083552719286,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "ready",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 4454,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.803707367041004,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "ready",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 4555,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.8088565289099408,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "ready",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 4802,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.8408273442784235,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "ready",
+                "enemy": "ready"
+              }
+            },
+            {
+              "ms": 5130,
+              "motion": "idle",
+              "clip": null,
+              "clipSeconds": 0,
+              "separation": 2.8724423405875363,
+              "phase": "choice",
+              "scheduled": false,
+              "fighters": {
+                "hero": "ready",
+                "enemy": "ready"
+              }
+            }
+          ]
+        },
+        "guard": {
+          "name": "hero-melee-guard",
+          "guard": [
+            {
+              "atMs": 7732,
+              "kind": "phase",
+              "detail": "intro -> choice (turn 1)"
+            },
+            {
+              "atMs": 30744,
+              "kind": "player-input",
+              "detail": "attack arrow"
+            },
+            {
+              "atMs": 30744,
+              "kind": "phase",
+              "detail": "choice -> attack (turn 1)"
+            },
+            {
+              "atMs": 32331,
+              "kind": "damage",
+              "detail": "arrow / enemy / 18 / torso"
+            },
+            {
+              "atMs": 32565,
+              "kind": "phase",
+              "detail": "attack -> choice (turn 1)"
+            },
+            {
+              "atMs": 44916,
+              "kind": "player-input",
+              "detail": "attack slash"
+            },
+            {
+              "atMs": 44916,
+              "kind": "phase",
+              "detail": "choice -> attack (turn 1)"
+            },
+            {
+              "atMs": 47614,
+              "kind": "phase",
+              "detail": "attack -> choice (turn 1)"
+            }
+          ]
+        },
+        "combatLog": [
+          "# Trilok combat event log",
+          "# errors and invariant breaches: 1 (search for ' error ' and ' invariant ')",
+          "# events 233",
+          "# time      frame  dt   kind       who    detail",
+          "+   0.000s f1     dt0   anim       hero   idle clip - (idle)",
+          "+   0.000s f1     dt0   anim       enemy  idle clip - (idle)",
+          "+   0.333s f2     dt333 frame      -      slow frame 333 ms",
+          "+   0.683s f4     dt300 frame      -      slow frame 300 ms",
+          "+   3.083s f12    dt1000 frame      -      slow frame 1000 ms",
+          "+   3.217s f14    dt117 frame      -      slow frame 117 ms",
+          "+   3.450s f15    dt233 frame      -      slow frame 233 ms",
+          "+   3.766s f28    dt117 frame      -      slow frame 117 ms",
+          "+   4.283s f29    dt517 frame      -      slow frame 517 ms",
+          "+   4.666s f33    dt300 frame      -      slow frame 300 ms",
+          "+   6.016s f34    dt1000 frame      -      slow frame 1000 ms",
+          "+   6.116s f35    dt100 frame      -      slow frame 100 ms",
+          "+   6.283s f37    dt100 frame      -      slow frame 100 ms",
+          "+   6.633s f38    dt350 frame      -      slow frame 350 ms",
+          "+   7.033s f39    dt400 frame      -      slow frame 400 ms",
+          "+   7.516s f40    dt483 frame      -      slow frame 483 ms",
+          "+   7.516s f40    dt483 frame      -      shaders warmed: 25 hidden objects, 12 ms",
+          "+   7.516s f40    dt483 turn       hero   turn 1 (decision)",
+          "+   7.516s f40    dt483 phase      -      phase intro -> choice (turn 1)",
+          "+   7.542s f40    dt483 camera     -      shot decision",
+          "+   7.543s f40    dt483 camera     -      shot aim",
+          "+   7.516s f40    dt483 anim       hero   idle clip archer-draw-arrow-from-quiver (idle)",
+          "+   7.850s f43    dt233 frame      -      slow frame 233 ms",
+          "+   8.500s f44    dt650 frame      -      slow frame 650 ms",
+          "+   8.683s f46    dt167 frame      -      slow frame 167 ms",
+          "+   9.600s f49    dt833 frame      -      slow frame 833 ms",
+          "+   9.733s f50    dt133 frame      -      slow frame 133 ms",
+          "+   9.966s f52    dt217 frame      -      slow frame 217 ms",
+          "+  10.283s f54    dt300 frame      -      slow frame 300 ms",
+          "+  11.166s f56    dt867 frame      -      slow frame 867 ms",
+          "+  12.066s f57    dt900 frame      -      slow frame 900 ms",
+          "+  12.683s f58    dt617 frame      -      slow frame 617 ms",
+          "+  12.983s f59    dt300 frame      -      slow frame 300 ms",
+          "+  13.266s f60    dt283 frame      -      slow frame 283 ms",
+          "+  13.599s f62    dt283 frame      -      slow frame 283 ms",
+          "+  13.883s f63    dt283 frame      -      slow frame 283 ms",
+          "+  14.166s f64    dt283 frame      -      slow frame 283 ms",
+          "+  14.816s f65    dt650 frame      -      slow frame 650 ms",
+          "+  15.066s f66    dt250 frame      -      slow frame 250 ms",
+          "+  15.299s f68    dt217 frame      -      slow frame 217 ms",
+          "+  15.549s f70    dt233 frame      -      slow frame 233 ms",
+          "+  15.766s f71    dt217 frame      -      slow frame 217 ms",
+          "+  15.999s f72    dt233 frame      -      slow frame 233 ms",
+          "+  16.233s f73    dt233 frame      -      slow frame 233 ms",
+          "+  16.633s f74    dt400 frame      -      slow frame 400 ms",
+          "+  16.933s f76    dt233 frame      -      slow frame 233 ms",
+          "+  17.166s f77    dt233 frame      -      slow frame 233 ms",
+          "+  17.366s f78    dt200 frame      -      slow frame 200 ms",
+          "+  17.549s f79    dt183 frame      -      slow frame 183 ms",
+          "+  18.016s f81    dt400 frame      -      slow frame 400 ms",
+          "+  18.566s f82    dt550 frame      -      slow frame 550 ms",
+          "+  18.799s f83    dt233 frame      -      slow frame 233 ms",
+          "+  19.283s f85    dt400 frame      -      slow frame 400 ms",
+          "+  19.733s f87    dt400 frame      -      slow frame 400 ms",
+          "+  19.949s f90    dt167 frame      -      slow frame 167 ms",
+          "+  20.182s f91    dt233 frame      -      slow frame 233 ms",
+          "+  20.416s f92    dt233 frame      -      slow frame 233 ms",
+          "+  20.649s f93    dt233 frame      -      slow frame 233 ms",
+          "+  20.866s f94    dt217 frame      -      slow frame 217 ms",
+          "+  21.083s f95    dt217 frame      -      slow frame 217 ms",
+          "+  21.299s f96    dt217 frame      -      slow frame 217 ms",
+          "+  21.499s f97    dt200 frame      -      slow frame 200 ms",
+          "+  21.732s f98    dt233 frame      -      slow frame 233 ms",
+          "+  21.949s f99    dt217 frame      -      slow frame 217 ms",
+          "+  22.166s f100   dt217 frame      -      slow frame 217 ms",
+          "+  22.349s f101   dt183 frame      -      slow frame 183 ms",
+          "+  22.632s f102   dt283 frame      -      slow frame 283 ms",
+          "+  23.249s f103   dt617 frame      -      slow frame 617 ms",
+          "+  23.499s f105   dt217 frame      -      slow frame 217 ms",
+          "+  23.782s f107   dt250 frame      -      slow frame 250 ms",
+          "+  24.016s f108   dt233 frame      -      slow frame 233 ms",
+          "+  24.232s f109   dt217 frame      -      slow frame 217 ms",
+          "+  24.449s f110   dt217 frame      -      slow frame 217 ms",
+          "+  24.666s f111   dt217 frame      -      slow frame 217 ms",
+          "+  25.016s f112   dt350 frame      -      slow frame 350 ms",
+          "+  25.249s f113   dt233 frame      -      slow frame 233 ms",
+          "+  25.549s f115   dt217 frame      -      slow frame 217 ms",
+          "+  25.866s f116   dt317 frame      -      slow frame 317 ms",
+          "+  26.316s f117   dt450 frame      -      slow frame 450 ms",
+          "+  26.432s f118   dt117 frame      -      slow frame 117 ms",
+          "+  26.649s f119   dt217 frame      -      slow frame 217 ms",
+          "+  26.816s f121   dt150 frame      -      slow frame 150 ms",
+          "+  27.132s f122   dt317 frame      -      slow frame 317 ms",
+          "+  27.349s f123   dt217 frame      -      slow frame 217 ms",
+          "+  27.566s f124   dt217 frame      -      slow frame 217 ms",
+          "+  27.766s f125   dt200 frame      -      slow frame 200 ms",
+          "+  28.032s f126   dt267 frame      -      slow frame 267 ms",
+          "+  28.249s f127   dt217 frame      -      slow frame 217 ms",
+          "+  28.466s f128   dt217 frame      -      slow frame 217 ms",
+          "+  28.649s f129   dt183 frame      -      slow frame 183 ms",
+          "+  28.832s f130   dt183 frame      -      slow frame 183 ms",
+          "+  29.082s f131   dt250 frame      -      slow frame 250 ms",
+          "+  29.849s f133   dt717 frame      -      slow frame 717 ms",
+          "+  30.065s f134   dt217 frame      -      slow frame 217 ms",
+          "+  30.265s f135   dt200 frame      -      slow frame 200 ms",
+          "+  30.499s f136   dt233 frame      -      slow frame 233 ms",
+          "+  30.528s f136   dt233 fighter    hero   ready -> attacking (attack)",
+          "+  30.528s f136   dt233 input      hero   player-input attack arrow",
+          "+  30.528s f136   dt233 action     hero   arrow startup (startup 1070 ms, active 140 ms, recovery 290 ms, impacts +1150 ms, ranged)",
+          "+  30.528s f136   dt233 attack     hero   arrow -> enemy sep 7.14 m; hits at +1150ms; windows (hit 1) dodge 980..1240ms, weapon_deflect 1060..1200ms",
+          "+  30.528s f136   dt233 phase      -      phase choice -> attack (turn 1)",
+          "+  30.531s f136   dt233 camera     -      shot attack",
+          "+  30.749s f137   dt250 frame      -      slow frame 250 ms",
+          "+  30.749s f137   dt250 cue        hero   camera_draw (due 221 ms ago)",
+          "+  30.749s f137   dt250 anim       hero   attack clip archer-draw-arrow-from-quiver (attack)",
+          "+  31.199s f139   dt417 frame      -      slow frame 417 ms",
+          "+  31.549s f140   dt350 frame      -      slow frame 350 ms",
+          "+  31.549s f140   dt350 cue        hero   bow_release (due 13 ms ago)",
+          "+  31.549s f140   dt350 attack     hero   arrow leaves at 44.9 m/s, 142 ms flight; bow hand 0.03 m from the planned start (hand ahead 0.84, up 1.67, left -0.18 m; height 2.12 m)",
+          "+  31.549s f140   dt350 anim       hero   attack clip archer-bow-shot-release (attack)",
+          "+  32.115s f141   dt567 frame      -      slow frame 567 ms",
+          "+  32.028s f141   dt567 action     hero   arrow done",
+          "+  32.115s f141   dt567 cue        hero   arrow_hit (due 437 ms ago)",
+          "+  32.115s f141   dt567 outcome    hero   arrow on enemy: hit dmg 18; hp hero 100 enemy 62; sep 7.14 m",
+          "+  32.115s f141   dt567 note       -      damage arrow / enemy / 18 / torso",
+          "+  32.115s f141   dt567 fighter    enemy  ready -> staggered (hit)",
+          "+  32.115s f141   dt567 action     enemy  hit-light recovery (startup 0 ms, active 0 ms, recovery 520 ms)",
+          "+  32.124s f141   dt567 move       enemy  push from (2.02, -3.13) to (2.15, -3.26) after 41 ms, over 220 ms",
+          "+  32.115s f141   dt567 move       enemy  knocked back 0.18 m (light)",
+          "+  32.115s f141   dt567 anim       enemy  hit clip - (hit)",
+          "+  32.349s f142   dt233 frame      -      slow frame 233 ms",
+          "+  32.349s f142   dt233 turn       hero   turn 1 (decision)",
+          "+  32.349s f142   dt233 phase      -      phase attack -> choice (turn 1)",
+          "+  32.352s f142   dt233 camera     -      shot decision",
+          "+  32.352s f142   dt233 camera     -      shot aim",
+          "+  32.349s f142   dt233 anim       hero   idle clip archer-draw-arrow-from-quiver (idle)",
+          "+  32.349s f142   dt233 anim       enemy  hit clip greatsword-impact-1 (hit)",
+          "+  32.365s f143   dt17  fighter    hero   attacking -> ready (settle)",
+          "+  32.565s f144   dt200 frame      -      slow frame 200 ms",
+          "+  32.782s f145   dt217 frame      -      slow frame 217 ms",
+          "+  32.635s f145   dt217 action     enemy  hit-light done",
+          "+  33.015s f146   dt233 frame      -      slow frame 233 ms",
+          "+  33.015s f146   dt233 anim       enemy  idle clip - (idle)",
+          "+  33.415s f147   dt400 frame      -      slow frame 400 ms",
+          "+  33.415s f147   dt400 fighter    enemy  staggered -> ready (settle)",
+          "+  33.649s f148   dt233 frame      -      slow frame 233 ms",
+          "+  33.865s f149   dt217 frame      -      slow frame 217 ms",
+          "+  34.015s f150   dt150 frame      -      slow frame 150 ms",
+          "+  34.232s f151   dt217 frame      -      slow frame 217 ms",
+          "+  34.765s f152   dt533 frame      -      slow frame 533 ms",
+          "+  35.099s f153   dt333 frame      -      slow frame 333 ms",
+          "+  35.365s f154   dt267 frame      -      slow frame 267 ms",
+          "+  35.749s f156   dt367 frame      -      slow frame 367 ms",
+          "+  36.215s f158   dt450 frame      -      slow frame 450 ms",
+          "+  36.465s f159   dt250 frame      -      slow frame 250 ms",
+          "+  36.749s f161   dt250 frame      -      slow frame 250 ms",
+          "+  37.182s f163   dt400 frame      -      slow frame 400 ms",
+          "+  37.448s f164   dt267 frame      -      slow frame 267 ms",
+          "+  37.698s f165   dt250 frame      -      slow frame 250 ms",
+          "+  37.948s f166   dt250 frame      -      slow frame 250 ms",
+          "+  38.198s f167   dt250 frame      -      slow frame 250 ms",
+          "+  38.465s f168   dt267 frame      -      slow frame 267 ms",
+          "+  38.698s f169   dt233 frame      -      slow frame 233 ms",
+          "+  39.332s f171   dt600 frame      -      slow frame 600 ms",
+          "+  39.389s f171   dt600 camera     -      shot decision",
+          "+  39.698s f172   dt367 frame      -      slow frame 367 ms",
+          "+  39.698s f172   dt367 anim       hero   idle clip - (idle)",
+          "+  40.148s f173   dt450 frame      -      slow frame 450 ms",
+          "+  40.365s f174   dt217 frame      -      slow frame 217 ms",
+          "+  40.615s f175   dt250 frame      -      slow frame 250 ms",
+          "+  40.832s f177   dt200 frame      -      slow frame 200 ms",
+          "+  41.215s f178   dt383 frame      -      slow frame 383 ms",
+          "+  41.465s f179   dt250 frame      -      slow frame 250 ms",
+          "+  41.682s f180   dt217 frame      -      slow frame 217 ms",
+          "+  41.915s f181   dt233 frame      -      slow frame 233 ms",
+          "+  42.148s f182   dt233 frame      -      slow frame 233 ms",
+          "+  42.382s f183   dt233 frame      -      slow frame 233 ms",
+          "+  42.782s f184   dt400 frame      -      slow frame 400 ms",
+          "+  42.965s f185   dt183 frame      -      slow frame 183 ms",
+          "+  43.165s f186   dt200 frame      -      slow frame 200 ms",
+          "+  43.548s f187   dt383 frame      -      slow frame 383 ms",
+          "+  43.715s f188   dt167 frame      -      slow frame 167 ms",
+          "+  43.998s f189   dt283 frame      -      slow frame 283 ms",
+          "+  44.215s f190   dt217 frame      -      slow frame 217 ms",
+          "+  44.448s f191   dt233 frame      -      slow frame 233 ms",
+          "+  44.682s f192   dt233 frame      -      slow frame 233 ms",
+          "+  44.700s f192   dt233 fighter    hero   ready -> attacking (attack)",
+          "+  44.700s f192   dt233 input      hero   player-input attack slash",
+          "+  44.700s f192   dt233 action     hero   slash startup (startup 1369 ms, active 140 ms, recovery 841 ms, impacts +1449 ms, melee)",
+          "+  44.700s f192   dt233 attack     hero   slash -> enemy sep 2.85 m; hits at +1449ms; windows (hit 1) dodge 1089..1369ms, weapon_deflect 1319..1449ms",
+          "+  44.700s f192   dt233 phase      -      phase choice -> attack (turn 1)",
+          "+  44.701s f192   dt233 camera     -      shot attack",
+          "+  44.700s f192   dt233 attack     hero   intent slash (sword_shield): range 2.85 m in 0.7-2.2 m, advance 0.65 m; execution: axe-horizontal (sweep line, reach 1.70 m, aim 4 deg)",
+          "+  44.700s f192   dt233 attack     hero   close-in: stop 1.55 m (weapon reach 1.45), run 1.30 m in 500 ms, lunge 0.06 m",
+          "+  44.733s f192   dt233 move       hero   approach from (-0.68, 0.87) to 1.62 m of enemy in 500 ms",
+          "+  44.915s f193   dt233 frame      -      slow frame 233 ms",
+          "+  44.915s f193   dt233 cue        hero   melee_draw (due 215 ms ago)",
+          "+  44.915s f193   dt233 anim       hero   melee clip - (attack)",
+          "+  45.148s f194   dt233 frame      -      slow frame 233 ms",
+          "+  45.365s f195   dt217 frame      -      slow frame 217 ms",
+          "+  45.365s f195   dt217 anim       hero   melee clip axe-horizontal (attack)",
+          "+  45.798s f196   dt433 frame      -      slow frame 433 ms",
+          "+  45.981s f197   dt183 frame      -      slow frame 183 ms",
+          "+  45.981s f197   dt183 cue        hero   melee_swing (due 42 ms ago)",
+          "+  46.198s f198   dt217 frame      -      slow frame 217 ms",
+          "+  46.069s f198   dt217 action     hero   slash active",
+          "+  46.198s f198   dt217 cue        hero   melee_impact (due 48 ms ago)",
+          "+  46.198s f198   dt217 contact    hero   slash weapon-to-body 1.327 m, sep 1.533 m, clip axe-horizontal@0.782s, planned stop 1.55 m",
+          "+  46.198s f198   dt217 defence    enemy  weapon_deflect accepted, -92 ms from strike",
+          "+  46.198s f198   dt217 fighter    enemy  ready -> defending (defend)",
+          "+  46.198s f198   dt217 action     enemy  weapon_deflect active (startup 0 ms, active 250 ms, recovery 200 ms, guard)",
+          "+  46.198s f198   dt217 outcome    hero   slash on enemy: hit weapon_deflect partial dmg 13; hp hero 100 enemy 49; sep 1.53 m",
+          "+  46.218s f198   dt217 camera     -      shot counter",
+          "+  46.218s f198   dt217 move       hero   push from (-1.76, 0.1) to (-1.51, 0.28) after 0 ms, over 220 ms",
+          "+  46.218s f198   dt217 move       enemy  push from (-3, -0.8) to (-3.12, -0.88) after 0 ms, over 200 ms",
+          "+  46.198s f198   dt217 anim       enemy  parry clip - (defence)",
+          "+  46.198s f198   dt217 invariant  -      violations 0 -> 1: hero hit from 1.33 m away",
+          "+  46.531s f199   dt333 frame      -      slow frame 333 ms",
+          "+  46.209s f199   dt333 action     hero   slash recovery",
+          "+  46.448s f199   dt333 action     enemy  weapon_deflect recovery",
+          "+  46.531s f199   dt333 cue        -      melee_recover (due 182 ms ago)",
+          "+  46.541s f199   dt333 camera     -      shot decision",
+          "+  46.531s f199   dt333 anim       enemy  parry clip greatsword-blocking-3 (defence)",
+          "+  46.531s f199   dt333 anim       enemy  parry visible +326 ms (1 frames), clip +326 ms",
+          "+  46.765s f200   dt233 frame      -      slow frame 233 ms",
+          "+  46.648s f200   dt233 action     enemy  weapon_deflect done",
+          "+  46.981s f201   dt217 frame      -      slow frame 217 ms",
+          "+  46.981s f201   dt217 anim       enemy  idle clip - (idle)",
+          "+  47.031s f202   dt50  fighter    enemy  defending -> ready (settle)",
+          "+  47.398s f203   dt367 frame      -      slow frame 367 ms",
+          "+  47.050s f203   dt367 action     hero   slash done",
+          "+  47.398s f203   dt367 turn       hero   turn 1 (decision)",
+          "+  47.398s f203   dt367 phase      -      phase attack -> choice (turn 1)",
+          "+  47.398s f203   dt367 anim       hero   idle clip - (idle)",
+          "+  47.648s f204   dt250 frame      -      slow frame 250 ms",
+          "+  47.648s f204   dt250 fighter    hero   attacking -> ready (settle)",
+          "+  47.948s f205   dt300 frame      -      slow frame 300 ms",
+          "+  48.048s f206   dt100 frame      -      slow frame 100 ms",
+          "+  48.298s f207   dt250 frame      -      slow frame 250 ms",
+          "+  48.681s f208   dt383 frame      -      slow frame 383 ms",
+          "+  48.781s f209   dt100 frame      -      slow frame 100 ms",
+          "+  49.031s f210   dt250 frame      -      slow frame 250 ms",
+          "+  49.365s f211   dt333 frame      -      slow frame 333 ms",
+          ""
+        ]
+      }
+    }
+  ]
+}
