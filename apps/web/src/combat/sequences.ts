@@ -17,6 +17,13 @@ export const ARCHERY_ATTACK: Sequence<CombatCue> = {
   ],
 };
 
+/** The shot with its release at `releaseMs` (ArrowFlight: the archer
+ * holds full draw and looses by the flight's time before the impact). */
+export function archeryAttackFor(releaseMs: number, followThroughMs = 0): Sequence<CombatCue> {
+  return {...ARCHERY_ATTACK, durationMs: Math.max(ARCHERY_ATTACK.durationMs, Math.ceil(releaseMs + followThroughMs)), cues: ARCHERY_ATTACK.cues.map(cue =>
+    cue.type === "bow_release" ? {...cue, atMs: Math.round(releaseMs)} : cue)};
+}
+
 export const RAPID_MELEE_ATTACK: Sequence<CombatCue> = {
   id: "rapid_melee_opener", durationMs: 1190,
   cues: [

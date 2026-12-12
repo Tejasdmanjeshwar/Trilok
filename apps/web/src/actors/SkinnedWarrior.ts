@@ -48,7 +48,7 @@ import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
 import {PosePopProbe,type LayerWeights,type PopReport,type Quat} from "./PoseProbe";
 import {additive,carryHipTurn,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
 import {PROCEDURAL_POSE_CONFIG,ProceduralPose} from "./ProceduralPose";
-import {labNow} from "../core/LabClock";
+import {labFrameTime,labNow} from "../core/LabClock";
 import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
 import {LabGrounding} from "./LabGrounding";
@@ -1070,7 +1070,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // R1: the gait and its cycle rate follow the root's real ground speed
     // (the movement controller or a clip moves the root), so planted feet
     // keep pace with the ground. A turn on the spot keeps the caller's.
-    const nowMs=labNow();
+    // The frame's time, not the clock mid-frame: the root moved by whole
+    // frames, so its speed is per frame (labNow() runs on within a frame,
+    // by however long the frame's work took: on an uneven phone frame the
+    // speed, the gait rate and the procedural lean read it as jitter).
+    const nowMs=labFrameTime();
     root.updateWorldMatrix(true,false);
     const rootAt=root.getWorldPosition(new THREE.Vector3());
     if(velocityAt!==undefined&&nowMs>velocityAt){
@@ -1362,7 +1366,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(a)feet[side+":ankle"]=a;
       if(b)feet[side+":toe"]=b;
     }
-    const probeNow=labNow(),probeDt=probeAt===undefined?0:(probeNow-probeAt)/1000;
+    const probeNow=labFrameTime(),probeDt=probeAt===undefined?0:(probeNow-probeAt)/1000;
     probeAt=probeNow;
     // Phase 1: an action on the upper body over walking legs is "layered".
     footProbe.sample(feet,maskWeight>.5&&shown.clip?"layered":motion!=="idle"?motion:shown.clip===QUIVER_CLIP?"aim":speed>.05?"locomotion":"idle",probeDt);

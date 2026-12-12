@@ -32,7 +32,9 @@ import { arrowWoundLifetime } from "./effects/ArrowWoundLifetime";
 import { CombatFeedback } from "./feedback/CombatFeedback";
 import { ImpactEffectDirector, type ImpactVisualContext } from "./feedback/ImpactEffectDirector";
 import { CombatAudio } from "./feedback/CombatAudio";
-import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, type CombatCue } from "./combat/sequences";
+import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackFor, type CombatCue } from "./combat/sequences";
+import { LAB_CLIPS } from "./actors/SkinnedWarriorMotions";
+import { arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
 import { presentationForAttack } from "./combat/attack-presentation";
 import { meleeHitStopMs, type MeleeStyle } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
@@ -520,13 +522,27 @@ const DODGE_BACK_MS=300,DODGE_SIDE_MS=270;
  * (the rules deal it chip damage). Measured before: a partial dodge carried
  * the body 0.9 m clear and the weapon struck 0.8-2.4 m short of it. */
 const DODGE_GRAZE_METERS=.2;
-/** Phase 3b (Tejas, 11 Dec): after a dodge beats a melee blow the dodger
- * keeps moving away: an archer reopens its distance, a melee fighter
- * steps just out of reach (m), at a back-pedal's pace (m/s, under the
- * 2.6 m/s limit for a fighter that is not attacking or defending). */
-const DODGE_SPACING_METERS={ranged:1.6,melee:.5} as const;
-const DODGE_SPACING_SPEED=2.3;
-let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;notBefore:number}|null=null;
+/** A dodge stays this far inside the arena's edge (m). */
+const DODGE_EDGE_METERS=.3;
+/** How far from `from` along the flat unit `dir` until the circle (centre
+ * at the origin, `radius`) is crossed (0 when already outside). */
+function rayToCircle(from:THREE.Vector3,dir:THREE.Vector3,radius:number):number{
+  const px=from.x,pz=from.z,dx=dir.x,dz=dir.z;
+  const b=px*dx+pz*dz,c=px*px+pz*pz-radius*radius;
+  if(c>0)return 0;
+  return -b+Math.sqrt(Math.max(0,b*b-c));
+}
+/** Phase 3b (Tejas, 11-12 Dec): after a dodge against a melee blow the
+ * dodger carries straight on away from the attacker, as the dodge's own
+ * follow-through (it starts the moment the dodge clip ends, not at the
+ * turn's end): an archer reopens its shooting distance, a melee fighter
+ * steps just out of reach (m). A dodge the blade still grazed (geometry
+ * decided) carries on less far. Its pace (m/s): an archer at the escape's
+ * run (ESCAPE_MAX_SPEED), a melee fighter at a back-pedal; both under the
+ * 5 m/s limit of a defending fighter. */
+const DODGE_SPACING_METERS={ranged:{clean:2.4,grazed:1.6},melee:{clean:.6,grazed:.3}} as const;
+const DODGE_SPACING_SPEED={ranged:3,melee:2.3} as const;
+let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boolean;notBefore:number}|null=null;
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false):void{
   const body=skinned(actor);
   if(body&&!legacyMotion){
@@ -557,7 +573,10 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
     // longer by the same factor, so its speed stays a body's (the 5 m/s
     // defending limit in CombatInvariants).
     const scale=grazed?1:plan.distanceScale;
-    movement.dodgeAway(actor.root,plan.away,now,(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale,reach*scale);
+    // Never out of the arena: at its edge the dodge is shorter (the way it
+    // takes stays; it found none that fits in full).
+    const room=rayToCircle(actor.root.position,plan.away,LAB_ARENA.radius-DODGE_EDGE_METERS);
+    movement.dodgeAway(actor.root,plan.away,now,(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale,Math.min(reach*scale,room));
     combatLog.add(now,"move",actor===hero?"hero":"enemy",`dodge way ${plan.way}`+
       (line?` from a ${line.kind} (blade ${bladeSide!>=0?"left":"right"} ${Math.abs(bladeSide!).toFixed(2)} m)`:ranged?" from an arrow":" (no strike line)"));
     return;
@@ -830,6 +849,11 @@ function hitWeightFor(breakdown: {readonly finalDamage: number; readonly critica
  * 0.7-2.4 m off the body, the defender having dodged an earlier hit.
  */
 const TRACK_TOLERANCE_METERS = .15;
+/** Phase 3b: the fastest a melee attacker closes on a target that moves
+ * away before its commit (m/s, average; its run peaks ~1.45x higher, under
+ * the 7 m/s attacking limit). A target that backs off faster opens a gap
+ * the blow may not cover: geometry decides. */
+const TRACK_MAX_SPEED = 4.5;
 function trackStrike(now: number): void {
   if (!skinnedActors || legacyMotion) return;
   const pending = session.state.pending;
@@ -872,12 +896,16 @@ function trackStrike(now: number): void {
     (lastStrikePlan?.strikeTravelMeters ?? 0);
   if (movement.separation(attacker.root, target.root) - want <= TRACK_TOLERANCE_METERS) return;
   const toward = attacker.root.position.clone().sub(target.root.position).setY(0).normalize();
-  const desired = target.root.position.clone().addScaledVector(toward, want);
+  const leftMs = Math.max(150, commit - now);
+  // No faster than a body closes: what it cannot cover by its commit stays.
+  const reachable = movement.separation(attacker.root, target.root) - TRACK_MAX_SPEED * leftMs / 1000;
+  const goal = Math.max(want, reachable);
+  const desired = target.root.position.clone().addScaledVector(toward, goal);
   const planned = movement.destination(attacker.root);
   if (planned && planned.setY(0).distanceTo(desired.setY(0)) <= TRACK_TOLERANCE_METERS) return;
-  movement.approach(attacker.root, target.root, want, now, Math.max(150, commit - now));
+  movement.approach(attacker.root, target.root, goal, now, leftMs);
   trackedStrikes++;
-  combatLog.add(now, "move", attacker === hero ? "hero" : "enemy", `tracks its target (off by ${(movement.separation(attacker.root, target.root) - want).toFixed(2)} m, ${Math.round(commit - now)} ms to commit)`);
+  combatLog.add(now, "move", attacker === hero ? "hero" : "enemy", `tracks its target (off by ${(movement.separation(attacker.root, target.root) - want).toFixed(2)} m, ${Math.round(commit - now)} ms to commit${goal > want + 1e-3 ? `, ${(goal - want).toFixed(2)} m out of its reach` : ""})`);
   trackNote.moves++;
 }
 let trackedStrikes = 0;
@@ -1371,20 +1399,45 @@ function renderStrikeWindows(option: ReturnType<typeof session.legalReactions>[n
   });
   timingWindows.replaceChildren(...parts);
 }
+/** Phase 3b: each archer's bow hand at full draw in its own frame, as
+ * measured at its last release (ArrowFlight; a share of its height before
+ * its first). */
+const drawOffsets=new Map<AnimatedWarrior,DrawOffset>();
+/** The archer's frame toward a target: ahead (flat), up, its left. */
+function archerFrame(attacker:AnimatedWarrior,toward:THREE.Vector3):{ahead:THREE.Vector3;left:THREE.Vector3}{
+  const ahead=toward.clone().sub(attacker.root.position).setY(0);
+  if(ahead.lengthSq()<1e-6)ahead.set(0,0,1);
+  ahead.normalize();
+  return {ahead,left:new THREE.Vector3(ahead.z,0,-ahead.x)};
+}
+/** Where the arrow will leave: the bow hand at full draw (predicted at the
+ * shot's start, when the hand may still be low at the quiver). */
+function drawOrigin(attacker:AnimatedWarrior,toward:THREE.Vector3):THREE.Vector3{
+  const o=drawOffsets.get(attacker)??defaultDrawOffset(chestHeight(attacker,1.7)/.62);
+  const {ahead,left}=archerFrame(attacker,toward);
+  return attacker.root.position.clone().setY(attacker.root.position.y+o.up)
+    .addScaledVector(ahead,o.ahead).addScaledVector(left,o.side);
+}
+/** The release of the shot being planned (ms after its start). */
+let shotReleaseMs:number|null=null;
 /** One immutable snapshot shared by the reaction planner, renderer and hit test. */
 function projectileGeometry(
   attacker:AnimatedWarrior, defender:AnimatedWarrior,
-  startTick:number,aimAt?:THREE.Vector3,
+  startTick:number,aimAt?:THREE.Vector3,impactMs=1150,
 ):ProjectileAttackGeometry {
-  const origin=attacker.socketWorld(new THREE.Vector3());
   const defenderHit=defender===hero?heroHitVolumes:enemyHitVolumes;
   const attackerHit=attacker===hero?heroHitVolumes:enemyHitVolumes;
   const destination=aimAt ?? defenderHit.worldCenter("torso",new THREE.Vector3());
+  // Phase 3b (ArrowFlight): from the bow hand at full draw, at one speed:
+  // the archer looses by the flight's time before the impact.
+  const origin=skinnedActors&&!legacyMotion?drawOrigin(attacker,destination):attacker.socketWorld(new THREE.Vector3());
+  const releaseMs=skinnedActors&&!legacyMotion?arrowReleaseMs(origin.distanceTo(destination),impactMs):715;
+  shotReleaseMs=releaseMs;
   const stationaryTarget=attackerHit.worldCenter("torso",new THREE.Vector3());
   const plain=(v:THREE.Vector3)=>({x:v.x,y:v.y,z:v.z});
   return {
-    incoming:aimBallisticAt(startTick+715,plain(origin),plain(destination),
-      startTick+1150,{x:0,y:-9.81,z:0}),
+    incoming:aimBallisticAt(startTick+Math.round(releaseMs),plain(origin),plain(destination),
+      startTick+impactMs,{x:0,y:-9.81,z:0}),
     defenderLaunchOrigin:plain(defender.socketWorld(new THREE.Vector3())),
     attackerPosition:{
       kind:"ballistic",startTick,
@@ -1393,6 +1446,13 @@ function projectileGeometry(
       acceleration:{x:0,y:0,z:0},
     },
   };
+}
+/** The shot's presentation with its release where the flight needs it. */
+function withShotRelease<T extends {sequence:import("@trilok/choreography").Sequence<CombatCue>}>(plan:T,move:AttackSpec):T{
+  if(move.delivery!=="ranged_projectile"||shotReleaseMs===null)return plan;
+  // The follow-through after the release plays out within the shot.
+  const release=LAB_CLIPS["archer-bow-shot-release"]!;
+  return {...plan,sequence:archeryAttackFor(shotReleaseMs,(release.durationSeconds-(release.strikes[0]??0))*1000)};
 }
 
 function releaseScheduledInterception(now:number):void {
@@ -1480,11 +1540,12 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
         ? enemyHitVolumes.snapshot(hero.socketWorld(heroSocket),
             "torso", move.reachMeters)
         : null;
+    shotReleaseMs = null;
     session.attack("hero", "enemy", moveId,
       movement.separation(hero.root, enemy.root), now,
       manualAim ? candidate?.regionId ?? null : null,
       move.delivery==="ranged_projectile" ?
-        projectileGeometry(hero,enemy,Math.floor(now),candidate?.toward) : undefined);
+        projectileGeometry(hero,enemy,Math.floor(now),candidate?.toward,move.impactOffsetTicks) : undefined);
     logPending(now);
     arrowTargetAtShot = move.delivery === "ranged_projectile" ? enemy.root.position.clone() : null;
     shotSnapshot = candidate;
@@ -1499,7 +1560,7 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
   plannedEnemyDefense = enemyBrain.planReaction(
     session.state, session.catalog, "enemy", Math.floor(now));
   enemyIntent = plannedEnemyDefense ? "DEFENSE READY" : "WATCHING ATTACK";
-  const presentationPlan = presentationForAttack(move);
+  const presentationPlan = withShotRelease(presentationForAttack(move), move);
   if (presentationPlan.feel) director.anticipate(presentationPlan.feel.cameraFocus);
   setPhase("attack", "attack", now);
   choreography.start(presentationPlan.sequence, now);
@@ -1640,9 +1701,10 @@ function beginEnemyAttack(moveId: string, now: number): void {
     ? heroHitVolumes.snapshot(enemy.socketWorld(heroSocket),targetRegion??"torso",move.reachMeters)
     : null;
   runtimeGuard.record(now,"enemy-attack",moveId);
+  shotReleaseMs = null;
   session.attack("enemy", "hero", moveId,
     movement.separation(enemy.root, hero.root), now, targetRegion,
-    enemyShot?projectileGeometry(enemy,hero,Math.floor(now),enemyShot.toward):undefined);
+    enemyShot?projectileGeometry(enemy,hero,Math.floor(now),enemyShot.toward,move.impactOffsetTicks):undefined);
   logPending(now);
   arrowTargetAtShot=enemyShot?hero.root.position.clone():null;
   shotSnapshot=enemyShot;
@@ -1655,7 +1717,7 @@ function beginEnemyAttack(moveId: string, now: number): void {
   interceptorProjectileId = null;
   followthroughAim = null;
   pendingInterceptRelease=null;
-  const presentationPlan = presentationForAttack(move);
+  const presentationPlan = withShotRelease(presentationForAttack(move), move);
   if (presentationPlan.feel) director.anticipate(presentationPlan.feel.cameraFocus);
   setPhase("windup", "defense", now);
   choreography.start(presentationPlan.sequence, now);
@@ -2228,14 +2290,17 @@ function playOutcome(result: ReactionResolution, now: number): void {
     playProjectileClash(out.projectileClash,now);
     return;
   }
-  // Phase 3b: a dodge that beat a melee blow carries on away from the
-  // attacker once it lands: an archer reopens its shooting distance, a
-  // melee fighter takes a short step out of reach.
-  if (skinnedActors && !legacyMotion && out.technique === "dodge" && out.result === "countered" &&
-      !out.counter && session.catalog.attacks[out.breakdown.moveId]?.delivery === "melee_contact") {
+  // Phase 3b: a dodge against a melee blow carries on away from the
+  // attacker: an archer reopens its shooting distance, a melee fighter
+  // takes a short step out of reach (less far when the blade grazed it).
+  if (skinnedActors && !legacyMotion && out.technique === "dodge" && !out.counter &&
+      (out.result === "countered" || out.result === "missed" || out.result === "hit") &&
+      session.catalog.attacks[out.breakdown.moveId]?.delivery === "melee_contact") {
     const id = out.defenderId as "hero" | "enemy";
-    afterDodgeSpacing = {id, meters: DODGE_SPACING_METERS[spacingClass(id) === "ranged" ? "ranged" : "melee"],
-      notBefore: now};
+    const kind = spacingClass(id) === "ranged" ? "ranged" : "melee";
+    const grazed = out.damage > 0;
+    afterDodgeSpacing = {id, meters: DODGE_SPACING_METERS[kind][grazed ? "grazed" : "clean"],
+      speed: DODGE_SPACING_SPEED[kind], grazed, notBefore: now};
   }
   if (skinnedActors && out.damage > 0) {
     // A melee strike that landed: its weapon must have been at the body.
@@ -2532,6 +2597,22 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       incomingProjectileId=id;
       if(pending.projectileGeometry){
         projectiles.launchTrajectory(id,pending.projectileGeometry.incoming,at);
+        // Phase 3b (ArrowFlight): how far the bow hand is from where the
+        // flight was planned to leave, and the hand at full draw learned
+        // for the archer's next shot.
+        const path=pending.projectileGeometry.incoming;
+        if(path.kind==="ballistic"&&skinnedActors&&!legacyMotion){
+          const planned=new THREE.Vector3(path.origin.x,path.origin.y,path.origin.z);
+          const aim=new THREE.Vector3(path.origin.x+path.velocity.x,0,path.origin.z+path.velocity.z);
+          const {ahead,left}=archerFrame(attacker,aim);
+          const rel=heroSocket.clone().sub(attacker.root.position);
+          const drawn={ahead:rel.dot(ahead),up:rel.y,side:rel.dot(left)};
+          drawOffsets.set(attacker,drawn);
+          const speed=Math.hypot(path.velocity.x,path.velocity.y,path.velocity.z);
+          combatLog.add(now,"attack",enemyAttacks?"enemy":"hero",`arrow leaves at ${speed.toFixed(1)} m/s, `+
+            `${Math.round(pending.impactTick-path.startTick)} ms flight; bow hand ${heroSocket.distanceTo(planned).toFixed(2)} m from the planned start `+
+            `(hand ahead ${drawn.ahead.toFixed(2)}, up ${drawn.up.toFixed(2)}, left ${drawn.side.toFixed(2)} m; height ${(chestHeight(attacker,1.7)/.62).toFixed(2)} m)`);
+        }
       }else{
         projectiles.launch(id,heroSocket,shotSnapshot?.toward ?? targetPoint,
           at,Math.max(1,pending.impactTick-at));
@@ -2797,16 +2878,22 @@ function frame(now: number): void {
   if (afterDodgeSpacing && skinnedActors) {
     const actor = afterDodgeSpacing.id === "hero" ? hero : enemy;
     const threat = actor === hero ? enemy : hero;
-    if (now - afterDodgeSpacing.notBefore > 2500) afterDodgeSpacing = null;
-    else if (fighters[afterDodgeSpacing.id].state === "ready" && !movement.activity(actor.root)) {
-      const meters = afterDodgeSpacing.meters;
+    const state = fighters[afterDodgeSpacing.id].state;
+    if (now - afterDodgeSpacing.notBefore > 2500 || state === "staggered" || state === "down" ||
+        state === "attacking") afterDodgeSpacing = null;
+    // As soon as the dodge's own burst is over (its clip blends into the
+    // gait rather than playing out first).
+    else if (!movement.activity(actor.root)) {
+      const {meters, speed, grazed} = afterDodgeSpacing;
       afterDodgeSpacing = null;
       const plan = escapePlan(actor.root.position, threat.root.position, meters);
-      const ms = Math.max(250, meters / DODGE_SPACING_SPEED * 1000);
-      fighterEvent(actor, "move", now);
+      const ms = Math.max(250, plan.to.distanceTo(actor.root.position) / speed * 1000);
+      // The gait shows the move (not the dodge clip skated across).
+      actor.play("idle");
+      if (state === "ready") fighterEvent(actor, "move", now);
       movement.stepTo(actor.root, plan.to, now, ms);
       combatLog.add(now, "move", actor === hero ? "hero" : "enemy",
-        `keeps its distance after the dodge: ${plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms`);
+        `keeps its distance after the dodge${grazed ? " (grazed)" : ""}: ${plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms`);
     }
   }
   // An archer facing a melee opponent inside its band makes room as its

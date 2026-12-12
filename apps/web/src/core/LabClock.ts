@@ -44,6 +44,9 @@ export function labSlowMotion(scale:number,gameMs:number,easeMs=Math.min(120,gam
 export function labNow():number{
   return stepMs===null?virtual+(performance.now()-lastReal)*labTimeScale():virtual;
 }
+/** The game time the frame being drawn shows (not advancing within the
+ * frame: per-frame rates divide by whole frames). */
+export function labFrameTime():number{return virtual;}
 /** A rendered frame: the game time it shows. */
 export function labFrame(realNow:number):number{
   const real=stepMs===null?Math.max(0,realNow-lastReal):stepMs;
