@@ -38,6 +38,18 @@ export interface DefenseIntent {
   readonly technique: ReactionTechnique;
   readonly atTick: number;
 }
+/**
+ * C6.6 Phase 5: what the defender can see of the current hit. `threatFromTick`:
+ * when this strike becomes visible (its motion starts: the attack's start for
+ * the first hit, the previous impact for a later one). `aimFromTick`: when
+ * where it is aimed becomes readable (null: never, e.g. no aim shown). The
+ * defender decides only once it has perceived the threat (its reaction delay
+ * after it shows) and only from what it has seen by then.
+ */
+export interface DefenderSight {
+  readonly threatFromTick: number;
+  readonly aimFromTick: number | null;
+}
 export type FightingStyle = "duelist" | "trickster" | "brute";
 export interface AIProfile {
   /** Distinct authored move choices, regardless of combat tier. */
@@ -264,6 +276,10 @@ export class EnemyCombatBrain {
     return this.random.next()<intelligence || target.regionExposure?.[anatomy.defaultRegionId]==="hidden"
       ?scored[0]!.id:anatomy.defaultRegionId;
   }
+  /** When this defender has perceived the hit (its reaction delay after it shows). */
+  perceivesAt(sight: DefenderSight): number {
+    return sight.threatFromTick + this.profile.perceptionDelayTicks;
+  }
   markCommitted(): void { this.transition("commit"); }
   markRecovering(): void { this.transition("recover"); }
   onEncounter(state: EncounterState, actorId: string): void {
@@ -399,7 +415,7 @@ export class EnemyCombatBrain {
    * It never modifies hit results or widens reaction windows.
    */
   planReaction(state: EncounterState, catalog: CombatCatalog, defenderId: string,
-    nowTick: number): DefenseIntent | null {
+    nowTick: number, sight?: DefenderSight): DefenseIntent | null {
     if (!Number.isSafeInteger(nowTick) || nowTick < 0) throw new Error("Invalid perception tick.");
     const pending = state.pending;
     if (!pending || pending.defenderId !== defenderId) return null;
@@ -407,17 +423,21 @@ export class EnemyCombatBrain {
     const token = pending.attackerId + "|" + pending.startedTick + "|" + pending.moveId +
       "|" + pending.hitIndex + "|" + hit.id;
     if (this.reactionToken === token) return this.plannedReaction;
+    // Phase 5: not perceived yet, so nothing is decided (ask again later).
+    if (sight && nowTick < this.perceivesAt(sight)) return null;
     this.reactionToken = token;
     this.plannedReaction = null;
     this.onEncounter(state, defenderId);
     const available = getLegalReactions(state, catalog);
     const memory=this.observedTargets.get(pending.attackerId);
-    const repeated=pending.intendedRegionId && memory?.region===pending.intendedRegionId ? memory.streak : 0;
+    // Where the blow is aimed counts only once it can be seen.
+    const aimed=!sight||(sight.aimFromTick!==null&&sight.aimFromTick<=nowTick)?pending.intendedRegionId:null;
+    const repeated=aimed && memory?.region===aimed ? memory.streak : 0;
     const anatomyId=state.actors[defenderId]?.anatomyId;
-    const vulnerable=pending.intendedRegionId&&anatomyId
-      ?catalog.anatomies?.[anatomyId]?.regions[pending.intendedRegionId] : undefined;
+    const vulnerable=aimed&&anatomyId
+      ?catalog.anatomies?.[anatomyId]?.regions[aimed] : undefined;
     const weakThreat=!!vulnerable && vulnerable.vulnerabilityMultiplier>1 &&
-      state.actors[defenderId]?.regionExposure?.[pending.intendedRegionId!]!=="protected";
+      state.actors[defenderId]?.regionExposure?.[aimed!]!=="protected";
     const intelligence=this.profile.intelligence??this.profile.awareness;
     const awareness=clamp(threatRecognition(this.profile,repeated,weakThreat)+this.awarenessBonus);
     if (!available.length || this.random.next() >= awareness) return null;
@@ -439,7 +459,7 @@ export class EnemyCombatBrain {
     const timingError = Math.round((this.random.next() * 2 - 1) * this.profile.timingErrorTicks *
       (1-Math.min(.6,repeated*.12*intelligence+(weakThreat?.12*intelligence:0))));
     const targetTick = choice.targetTick + timingError;
-    const perceivedAt = Math.max(nowTick, pending.startedTick + this.profile.perceptionDelayTicks);
+    const perceivedAt = sight ? nowTick : Math.max(nowTick, pending.startedTick + this.profile.perceptionDelayTicks);
     if (targetTick < perceivedAt || targetTick > choice.targetTick + choice.timing.lateTicks ||
         targetTick < choice.targetTick - choice.timing.earlyTicks ||
         targetTick > choice.clashTick) return null;

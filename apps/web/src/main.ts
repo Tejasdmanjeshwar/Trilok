@@ -7,9 +7,9 @@ import {
   type ReactionResolution, type PendingCounter, type ProjectileClash,
   meleeExecution, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent,
   type WeaponStyle, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
-  type MeleeMissReason, type SweepSample, type TrackingState, type V3,
+  type MeleeMissReason, type SweepSample, type TrackingState, type V3, type PendingAttack,
 } from "@trilok/combat";
-import { EnemyCombatBrain, ENEMY_PROFILES, type DefenseIntent } from "@trilok/combat-ai";
+import { EnemyCombatBrain, ENEMY_PROFILES, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
@@ -561,7 +561,10 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
     // blade (StrikeLine): a sweep, straight back out of its reach; an
     // overhead or a thrust, back and off its line, away from its side; an
     // arrow, sideways. Within the arena either way.
-    const line=ranged?null:skinned(attacker)?.nextStrikeLine()??null;
+    // Phase 5: read from the weapon as it shows now (readVisibleStrike), not
+    // from the swing still to come; the swing's own line is logged beside it.
+    const line=ranged?null:skinned(attacker)?.visibleStrike()??null;
+    const coming=ranged||!line?null:skinned(attacker)?.nextStrikeLine()?.kind??null;
     const toward=attacker.root.position.clone().sub(actor.root.position).setY(0).normalize();
     const left=new THREE.Vector3(toward.z,0,-toward.x);
     const bladeSide=line?line.tipWorld.clone().sub(actor.root.position).setY(0).dot(left):null;
@@ -585,7 +588,8 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
     const room=rayToCircle(actor.root.position,plan.away,OUTSKIRTS.radius-DODGE_EDGE_METERS);
     movement.dodgeAway(actor.root,plan.away,now,(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale,Math.min(reach*scale,room));
     combatLog.add(now,"move",actor===hero?"hero":"enemy",`dodge way ${plan.way}`+
-      (line?` from a ${line.kind} (blade ${bladeSide!>=0?"left":"right"} ${Math.abs(bladeSide!).toFixed(2)} m)`:ranged?" from an arrow":" (no strike line)"));
+      (line?` from a ${line.kind} as it shows (blade ${bladeSide!>=0?"left":"right"} ${Math.abs(bladeSide!).toFixed(2)} m; the swing is ${coming??"unknown"}${coming&&coming!==line.kind?", misread":""})`:
+        ranged?" from an arrow":" (no strike line)"));
     return;
   }
   const travel=body?.pickDodge();
@@ -741,7 +745,18 @@ let lastClashTick=0;
 const clashPoint = new THREE.Vector3();
 const projectileTarget = new THREE.Vector3();
 let impactWorldPoint: THREE.Vector3 | null = null;
-let enemyBrain = new EnemyCombatBrain(ENEMY_PROFILES.capable, 119);
+/** C6.6 Phase 5: the opponent's skill (reaction delay, awareness, timing
+ * error, from ENEMY_PROFILES); `?skill=novice|capable|elite`. */
+const LAB_SKILL:keyof typeof ENEMY_PROFILES=(()=>{const v=labQuery.get("skill");
+  return v&&v in ENEMY_PROFILES?v as keyof typeof ENEMY_PROFILES:"capable";})();
+/** Encounters so far: with the opponent's seed it seeds the brain, so each
+ * encounter varies but replays the same from its log. */
+let encounterIndex=0;
+const newEnemyBrain=():EnemyCombatBrain=>new EnemyCombatBrain(ENEMY_PROFILES[LAB_SKILL],
+  (Math.imul(opponentSeed|0,0x9e3779b1)^Math.imul(encounterIndex+1,0x85ebca6b))|0||119);
+let enemyBrain = newEnemyBrain();
+/** The hit the opponent has perceived (logged once). */
+let perceivedHitKey:string|null=null;
 let plannedEnemyDefense: DefenseIntent | null = null;
 let enemyIntent = "OBSERVING";
 let presentation: Presentation = "intro";
@@ -1655,9 +1670,9 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
     updateHud();
     return;
   }
-  plannedEnemyDefense = enemyBrain.planReaction(
-    session.state, session.catalog, "enemy", Math.floor(now));
-  enemyIntent = plannedEnemyDefense ? "DEFENSE READY" : "WATCHING ATTACK";
+  // Phase 5: the opponent decides once it has seen the strike (applyEnemyDefense).
+  plannedEnemyDefense = null;
+  enemyIntent = "WATCHING ATTACK";
   const presentationPlan = withShotRelease(presentationForAttack(move), move);
   if (presentationPlan.feel) director.anticipate(presentationPlan.feel.cameraFocus);
   setPhase("attack", "attack", now);
@@ -2214,7 +2229,9 @@ function reset(): void {
   hoveredRegion = null;
   pendingSpatialImpact = null;
   impactWorldPoint = null;
-  enemyBrain = new EnemyCombatBrain(ENEMY_PROFILES.capable, 119);
+  encounterIndex++;
+  enemyBrain = newEnemyBrain();
+  perceivedHitKey = null;
   plannedEnemyDefense = null;
   enemyIntent = "OBSERVING";
   hero.equip("bow");
@@ -2620,8 +2637,41 @@ function playOutcome(result: ReactionResolution, now: number): void {
   updateHud();
 }
 
+/**
+ * C6.6 Phase 5: what a defender can see of the current hit. The strike shows
+ * when its motion starts (the attack's start, or the previous impact for a
+ * later hit of a combination); where it is aimed shows at its tell, when the
+ * defence window opens (the same moment the player's glint shows).
+ */
+function defenderSight(pending:PendingAttack):DefenderSight{
+  const threatFromTick=pending.hitIndex>0?pending.hits[pending.hitIndex-1]!.impactTick:pending.startedTick;
+  const options=session.legalReactions();
+  const aimFromTick=options.length?Math.min(...options.map(o=>defenseOpeningTick(pending,o))):null;
+  return {threatFromTick,aimFromTick};
+}
+/** The opponent perceives each hit after its reaction delay and only then
+ * picks its answer (or none) from what it has seen. */
+function perceiveEnemyDefense(now:number):void{
+  const pending=session.state.pending;
+  if(!pending||pending.defenderId!=="enemy")return;
+  const key=pending.startedTick+":"+pending.hitIndex;
+  if(perceivedHitKey===key)return;
+  const sight=defenderSight(pending);
+  const tick=Math.floor(now);
+  if(tick<enemyBrain.perceivesAt(sight))return;
+  perceivedHitKey=key;
+  plannedEnemyDefense=enemyBrain.planReaction(session.state,session.catalog,"enemy",tick,sight);
+  const hit=pending.hits[pending.hitIndex]!;
+  const answer=plannedEnemyDefense?`answers ${plannedEnemyDefense.technique} at ${Math.round(plannedEnemyDefense.atTick-hit.impactTick)} ms from impact`:
+    "no answer";
+  combatLog.add(now,"perceive","enemy",`${pending.moveId} hit ${pending.hitIndex+1}: seen +${Math.round(tick-sight.threatFromTick)} ms after it shows `+
+    `(${LAB_SKILL}, reaction ${enemyBrain.profile.perceptionDelayTicks} ms; aim ${sight.aimFromTick!==null&&sight.aimFromTick<=tick?"seen":"not yet seen"}), `+
+    `${Math.round(hit.impactTick-tick)} ms before impact; ${answer}`);
+  if(plannedEnemyDefense){enemyIntent="DEFENSE READY";updateHud();}
+}
 /** AI reactions are scheduled from the telegraph, not granted at impact. */
 function applyEnemyDefense(now: number): number | undefined {
+  perceiveEnemyDefense(now);
   const pending = session.state.pending;
   if (!pending || pending.defenderId !== "enemy" || !plannedEnemyDefense) return undefined;
   const scheduled = plannedEnemyDefense.atTick;

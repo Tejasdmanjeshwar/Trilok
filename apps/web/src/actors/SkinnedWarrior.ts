@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import {classifyStrikeLine,STRIKE_LINE_LEAD_SECONDS,type StrikeLine} from "./StrikeLine";
+import {classifyStrikeLine,readVisibleStrike,STRIKE_LINE_LEAD_SECONDS,type StrikeLine,type StrikeLineKind} from "./StrikeLine";
 import type {
   CanonicalLocomotionMixer,AnimationClipV1,LocomotionIntent,SampledJointV1,
 } from "@trilok/character-core";
@@ -277,6 +277,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * posed on this body) and where its tip will be, in world space from
    * where the fighter stands and faces now. Null when no strike comes. */
   nextStrikeLine():(StrikeLine&{tipWorld:THREE.Vector3})|null;
+  /** Phase 5: the strike as a defender reads it now, from the weapon's
+   * visible pose (readVisibleStrike); null when no weapon shows. */
+  visibleStrike():{kind:StrikeLineKind;tipWorld:THREE.Vector3}|null;
   /** Phase 2: a blow is coming from `from` (on) or the threat is over
    * (off): the weight shifts back off it and the guard lifts (LAB_GUARD),
    * eased in and out (BRACE_CONFIG). */
@@ -1576,6 +1579,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(!line)return null;
       root.updateWorldMatrix(true,false);
       return {...line,tipWorld:root.localToWorld(new THREE.Vector3(...line.tip))};
+    },
+    visibleStrike(){
+      if(!ready||motion==="idle")return null;
+      const seg=this.weaponSegment();
+      if(!seg)return null;
+      root.updateWorldMatrix(true,false);
+      const local=root.worldToLocal(seg.tip.clone());
+      return {kind:readVisibleStrike(local,heightMeters),tipWorld:seg.tip};
     },
     weaponSegment(){
       // Phase 4: a kick's contact is its foot.

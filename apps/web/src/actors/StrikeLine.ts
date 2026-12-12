@@ -110,3 +110,23 @@ export function planDodge(kind: StrikeLineKind | "ranged" | null, toward: THREE.
   }
   return {way: "back", away: back, distanceScale: 1};
 }
+
+/**
+ * C6.6 Phase 5: the strike as a defender can read it now, from the weapon's
+ * visible pose (its tip in the attacker's frame: x its left, y up, z ahead),
+ * not from the swing still to come. A weapon drawn well out to a side is a
+ * sweep from that side; one raised above the head is an overhead; otherwise
+ * it is coming straight on (a thrust). A misread is the defender's own.
+ */
+export const VISIBLE_READ_CONFIG = {
+  /** Tip this far to a side of the attacker's centre line reads as a sweep (m). */
+  sideMeters: .45,
+  /** Tip above this share of the attacker's height reads as an overhead. */
+  raisedShare: .85,
+};
+export function readVisibleStrike(tip: THREE.Vector3, heightMeters: number,
+  config = VISIBLE_READ_CONFIG): StrikeLineKind {
+  if (Math.abs(tip.x) >= config.sideMeters) return "sweep";
+  if (tip.y >= heightMeters * config.raisedShare) return "overhead";
+  return "thrust";
+}
