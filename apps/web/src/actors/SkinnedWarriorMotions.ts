@@ -13,6 +13,25 @@ export interface LabClipRef {
   readonly id:string;
   /** Where the strike (or release) lands in this clip, seconds. */
   readonly strikes?:readonly number[];
+  /** C6.6 Phase 5: a feint: the clip is broken off here (s), before its
+   * strike, and the chain goes on into the real one. */
+  readonly untilSeconds?:number;
+}
+/** How long a clip runs in its chain (s): to its break-off when a feint. */
+export function labClipLength(ref:LabClipRef):number{
+  return ref.untilSeconds??LAB_CLIPS[ref.id]?.durationSeconds??0;
+}
+/** Tunable: a feint breaks its swing off this long before the strike it
+ * shows would land (s), the blade already committed and coming. */
+export const FEINT_CONFIG={breakLeadSeconds:.12};
+/**
+ * C6.6 Phase 5: a feint's motion: a real strike clip (`lead`) begun as if
+ * to land, broken off FEINT_CONFIG.breakLeadSeconds before its strike, then
+ * the real one. Its break-off is matched to the move's feint cue.
+ */
+export function labFeintSource(lead:string,real:LabMotionSource):LabMotionSource{
+  const strike=LAB_CLIPS[lead]?.strikes[0]??.5;
+  return {clips:[{id:lead,strikes:[],untilSeconds:Math.max(.15,strike-FEINT_CONFIG.breakLeadSeconds)},...real.clips]};
 }
 export interface LabMotionSource {
   readonly clips:readonly LabClipRef[];
@@ -34,6 +53,8 @@ export interface LabMotionTiming {
   readonly durationMs:number;
   /** Combat impact (or release) times (ms), in order. */
   readonly impactsMs:readonly number[];
+  /** A feint's break-off times (ms), matched to its broken-off clips. */
+  readonly feintsMs?:readonly number[];
 }
 
 /** Clip lengths and marker times (s), from the baked clips and manifests
@@ -441,24 +462,30 @@ export interface WarpAnchor {readonly ms:number;readonly s:number}
  * the clip has strikes keeps the clip's own timing after its last strike).
  */
 export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly WarpAnchor[]{
-  const lengths=source.clips.map(c=>LAB_CLIPS[c.id]?.durationSeconds??0);
+  const lengths=source.clips.map(labClipLength);
   const total=lengths.reduce((a,b)=>a+b,0);
   if(total<=0)return [{ms:0,s:0}];
   if(source.natural){
     const from=Math.min(total,Math.max(0,source.startSeconds??0));
     return [{ms:0,s:from},{ms:Math.max(1,(total-from)*1000/(source.rate??1)),s:total}];
   }
-  const strikes:number[]=[];
+  // Marks in the chain matched to action times: each strike to its impact,
+  // each feint's break-off to its feint cue (Phase 5).
+  const strikes:number[]=[],feints:number[]=[];
   let offset=0;
-  source.clips.forEach((c,i)=>{for(const s of c.strikes??[])strikes.push(offset+s);offset+=lengths[i]!;});
+  source.clips.forEach((c,i)=>{
+    if(c.untilSeconds!==undefined)feints.push(offset+c.untilSeconds);
+    else for(const s of c.strikes??[])strikes.push(offset+s);
+    offset+=lengths[i]!;});
   const n=Math.min(strikes.length,timing.impactsMs.length);
   if(!n)return [{ms:0,s:0},{ms:total*1000,s:total}];
+  const marks=[...strikes.slice(0,n).map((s,i)=>({s,ms:timing.impactsMs[i]!})),
+    ...feints.slice(0,timing.feintsMs?.length??0).map((s,i)=>({s,ms:timing.feintsMs![i]!}))].sort((a,b)=>a.s-b.s);
   const anchors:WarpAnchor[]=[];
-  const first=timing.impactsMs[0]!,lead=strikes[0]!*1000;
+  const first=marks[0]!.ms,lead=marks[0]!.s*1000;
   if(first>=lead)anchors.push({ms:first-lead,s:0});
   else anchors.push({ms:0,s:0});
-  for(let i=0;i<n;i++){
-    const ms=timing.impactsMs[i]!,s=strikes[i]!;
+  for(const {ms,s} of marks){
     const last=anchors[anchors.length-1]!;
     // Keep the map increasing in both (a later impact never maps earlier).
     if(ms>last.ms&&s>last.s)anchors.push({ms,s});
@@ -480,7 +507,7 @@ export function sampleWarp(anchors:readonly WarpAnchor[],ms:number):number{
 export function chainAt(source:LabMotionSource,s:number):{index:number;seconds:number}{
   let at=s;
   for(let i=0;i<source.clips.length;i++){
-    const d=LAB_CLIPS[source.clips[i]!.id]?.durationSeconds??0;
+    const d=labClipLength(source.clips[i]!);
     if(at<=d||i===source.clips.length-1)return {index:i,seconds:Math.max(0,Math.min(d,at))};
     at-=d;
   }

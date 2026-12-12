@@ -12,6 +12,7 @@ const moveViews: Readonly<Record<string, CombatMoveView>> = {
   recover_shot: {label:"Steady Shot",glyph:"✧",description:"Recover Energy",category:"recovery"},
   rapid_slash: {label:"Rapid Slash",glyph:"✦",description:"Free first action · once/turn",category:"blade"},
   slash: {label:"Quick Slash",glyph:"⚔",description:"Flowing strike",category:"blade"},
+  feint_slash: {label:"Feint",glyph:"↯",description:"Break off a swing, strike as they answer · ends turn",category:"blade"},
   heavy_crush: {label:"Heavy Crush",glyph:"◆",description:"Committed blow",category:"heavy"},
 };
 

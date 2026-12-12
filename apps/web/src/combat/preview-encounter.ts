@@ -119,9 +119,11 @@ export const PREVIEW_CATALOG: CombatCatalog = {
     rakshasa_deceiver: {
       ...DEFAULT_COMBAT_CATALOG.attacks.slash!,
       id:"rakshasa_deceiver",damage:15,resourceCost:3,
-      impactOffsetTicks:2240,
+      // C6.6 Phase 5: the real strike ~0.56 s after the break-off: a
+      // defender fooled into answering the feint is still recovering.
+      impactOffsetTicks:1460,
       targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2},
-      pattern:{kind:"feint",feintAtTicks:[920],swingLeadTicks:210},
+      pattern:{kind:"feint",feintAtTicks:[900],swingLeadTicks:210},
       turnPolicy:{continuation:"end",maxUsesPerTurn:1},
       offensiveTiming:undefined,
     },

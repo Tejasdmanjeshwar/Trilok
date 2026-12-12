@@ -41,7 +41,7 @@ const LAB_REACH_WINDOW_OFFSETS=[-.05,-.025,0,.025,.05,.075];
 const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel)=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
 import {chainAt,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
-  LabMoveStyle,labBowWarp,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
+  LabMoveStyle,labBowWarp,labClipLength,labFeintSource,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
 import type {StudioHumanModel} from "../studio/StudioHumanModel";
@@ -277,6 +277,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * posed on this body) and where its tip will be, in world space from
    * where the fighter stands and faces now. Null when no strike comes. */
   nextStrikeLine():(StrikeLine&{tipWorld:THREE.Vector3})|null;
+  /** Phase 5: whether the bow is being drawn or held drawn. */
+  readonly aimingBow:boolean;
   /** Phase 5 (review): each strike's line in a clip, posed on this body. */
   strikeLinesOf(clipId:string):readonly StrikeLine[]|null;
   /** Phase 5 (review): the blade tip around each strike of a clip. */
@@ -677,7 +679,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const blades=bladeAt(s,ref=>(ref.strikes??[]).flatMap(t=>[t-lead,t,t+follow]));
     let value:StrikeLine[]|null=null;
     if(blades&&blades.length>=3){
-      let offset=0;const starts=s.clips.map(c=>{const o=offset;offset+=LAB_CLIPS[c.id]?.durationSeconds??0;return o;});
+      let offset=0;const starts=s.clips.map(c=>{const o=offset;offset+=labClipLength(c);return o;});
       value=[];
       for(let i=0;i+2<blades.length;i+=3){
         const at=blades[i+1]!;
@@ -954,6 +956,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       :name==="dodge"&&!dodgeTravelOff&&dodgeTravel(source)>=LAB_DODGE_ROOT_METERS?{scale:1,cap:Infinity,lateral:true}:null;
     if(name==="dodge")dodgeTravelOff=false;
     pendingStrike=undefined;
+    // Phase 5: a feint begins another real swing, broken off before its
+    // strike (labFeintSource), then the planned strike.
+    if(name==="feint_melee"&&timing?.feintsMs?.length&&source.clips.length&&!source.clips.some(c=>c.untilSeconds!==undefined)){
+      const real=source.clips[0]!.id;
+      const leads=[...labMotionPool(family(),"rapid_melee"),...labMotionPool(family(),"melee")]
+        .map(x=>x.clips[0]!).filter(c=>c.id!==real&&(c.strikes?.length??0)===1&&(c.strikes![0]!)>=.35);
+      if(leads.length)source=labFeintSource(leads[Math.floor(breakRandom()*leads.length)]!.id,source);
+    }
     carryUntilMs=pendingCarryMs;pendingCarryMs=0;
     rootTrack={clip:null,z:0,x:0,travel:0};
     warp=labWarp(source,timing??LAB_DEFAULT_TIMING[name]);
@@ -1308,6 +1318,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // body over the walking legs. 3: additive reactions. 4: procedural.
     let target:readonly SampledJointV1[]=resting;
     shown={clip:null,clipSeconds:0};
+    let shownFeint=false;
     let actionPose:readonly SampledJointV1[]|null=null,maskable=false,reactionWeight=0;
     // Aiming a bow: take an arrow, nock, draw, then hold the full draw.
     if(motion==="idle"&&!drawing)aimSeconds=0;
@@ -1340,6 +1351,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           // run lasts; its lunge comes after, on the whole body.)
           actionPose=clipPose(clip,at.seconds);maskable=labMaskable(motion,family())&&!rootWarp||ownMs<carryUntilMs;
           shown={clip:ref.id,clipSeconds:at.seconds};
+          shownFeint=ref.untilSeconds!==undefined;
         }
       }
     }
@@ -1397,7 +1409,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(shownClip&&!options.legacyMotion){
       if(hasStudioTrajectory(shownClip))
         offsetTarget.set(...studioTrajectoryOffset(shownClip,shown.clipSeconds,hipHeight).offset);
-      if(rootWarp&&motion!=="idle"){
+      // (A feint's broken-off swing carries the body nowhere: the planned
+      // strike's travel is all the attack's.)
+      if(rootWarp&&motion!=="idle"&&!shownFeint){
         const k=travelScale(shownClip,hipHeight);
         const z=Math.min(rootWarp.cap,clipForward(shownClip,shown.clipSeconds)*k*rootWarp.scale);
         // The body's left is local +X: in world, the opposite of `right`.
@@ -1691,6 +1705,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const m=kit.melee.object.matrixWorld;
       return {base:kit.meleeAxis[0].clone().applyMatrix4(m),tip:kit.meleeAxis[1].clone().applyMatrix4(m)};
     },
+    get aimingBow(){return aiming;},
     setAiming(on){
       if(on===aiming)return;
       aiming=on;
@@ -1740,7 +1755,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const hitsMs:number[]=[];let offset=0;
       for(const ref of c.source.clips){
         for(const t of ref.strikes??[])hitsMs.push(Math.round(runMs+(offset+t)*1000/(c.source.rate??1)));
-        offset+=LAB_CLIPS[ref.id]?.durationSeconds??0;
+        offset+=labClipLength(ref);
       }
       return hitsMs.length?{clipId:id,hitsMs,runMs:Math.round(runMs)}:null;
     },

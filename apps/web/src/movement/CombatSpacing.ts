@@ -252,9 +252,21 @@ export function escapePlan(actor:THREE.Vector3,threat:THREE.Vector3,distance:num
     if(!best||score>best.score)best={score,plan:{way:deg===0?"back":"step",to,headingDegrees:deg}};
   }
   if(best)return best.plan;
-  // Nowhere a full step lands inside: toward the centre, as far as it may.
-  const toCenter=arena.center.clone().sub(actor);toCenter.y=0;
-  const room=Math.max(0,Math.min(distance,toCenter.length()));
-  const to=actor.clone().addScaledVector(toCenter.normalize(),room);to.y=actor.y;
-  return {way:"step",to,headingDegrees:Math.round(Math.acos(Math.max(-1,Math.min(1,toCenter.dot(away))))*180/Math.PI)};
+  // Nowhere a full step lands inside (it stands in the outskirts, e.g.
+  // after a dodge carried it there): the heading that brings it furthest
+  // in, among those that do not close on the threat nor go further out (owner log, 12 Dec:
+  // "toward the centre" walked it 2.4 m into the opponent, 1.84 -> 0.61 m).
+  // None: it holds where it is.
+  const gapNow=Math.hypot(actor.x-threat.x,actor.z-threat.z);
+  const insideNow=arena.radius-Math.hypot(actor.x-arena.center.x,actor.z-arena.center.z);
+  let held:{inside:number;plan:EscapePlan}|null=null;
+  for(let deg=-180;deg<180;deg+=15){
+    const dir=away.clone().applyAxisAngle(new THREE.Vector3(0,1,0),deg*Math.PI/180);
+    const to=actor.clone().addScaledVector(dir,distance);to.y=actor.y;
+    if(Math.hypot(to.x-threat.x,to.z-threat.z)<gapNow)continue;
+    const inside=arena.radius-Math.hypot(to.x-arena.center.x,to.z-arena.center.z);
+    if(inside<insideNow)continue;
+    if(!held||inside>held.inside)held={inside,plan:{way:deg===0?"back":"step",to,headingDegrees:deg}};
+  }
+  return held?.plan??{way:"step",to:actor.clone(),headingDegrees:0};
 }

@@ -276,7 +276,7 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
 export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   equipment: {
     bow: { id: "bow", label: "Longbow", attackMoveIds: ["arrow", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2 },
-    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2 },
+    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "feint_slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2 },
   },
   attacks: {
     arrow: { id: "arrow", delivery: "ranged_projectile", damage: 18, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 1,
@@ -295,6 +295,14 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
       damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 3 },
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:1240 } },
+    // C6.6 Phase 5: a swing begun and broken off before it lands (the feint
+    // cue), then the real one: a defender who answers the first is still
+    // recovering when the second comes. The opponent's deceiver, the same
+    // rule for the player.
+    feint_slash: { id: "feint_slash", delivery: "melee_contact", damage: 14, reachMeters: 1.9, engageRangeMeters: 15, impactOffsetTicks: 1460, resourceCost: 2,
+      damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
+      pattern: { kind: "feint", feintAtTicks: [900], swingLeadTicks: 210 },
+      turnPolicy: { continuation: "end", maxUsesPerTurn: 1 } },
     // Phase 3b: a point attack through an opening; narrow, stiff once
     // committed, a little longer reach.
     thrust: { id: "thrust", delivery: "melee_contact", damage: 20, reachMeters: 2.1, engageRangeMeters: 15, impactOffsetTicks: 1450, resourceCost: 2,

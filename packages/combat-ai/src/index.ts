@@ -71,25 +71,28 @@ export interface AIProfile {
   readonly decisionNoise: number;
   readonly minThinkTicks: number;
   readonly intelligence?: number;
+  /** C6.6 Phase 5: chance of reading a feint's swing as false (waiting for
+   * the real strike) rather than answering it; tunable per skill. */
+  readonly feintRead?: number;
 }
 export const ENEMY_PROFILES = {
   novice: {
     id: "novice", fightingStyle:"brute", awareness: .43, perceptionDelayTicks: 330,
     timingErrorTicks: 160, aggression: .48, conservation: .68,
     switchingPreference: .35, defensePreference: .42,
-    decisionNoise: .28, minThinkTicks: 340, intelligence: .2,
+    decisionNoise: .28, minThinkTicks: 340, intelligence: .2, feintRead: .35,
   },
   capable: {
     id: "capable", fightingStyle:"duelist", awareness: .70, perceptionDelayTicks: 250,
     timingErrorTicks: 105, aggression: .62, conservation: .48,
     switchingPreference: .60, defensePreference: .66,
-    decisionNoise: .15, minThinkTicks: 270, intelligence: .6,
+    decisionNoise: .15, minThinkTicks: 270, intelligence: .6, feintRead: .6,
   },
   elite: {
     id: "elite", fightingStyle:"trickster", awareness: .83, perceptionDelayTicks: 190,
     timingErrorTicks: 70, aggression: .73, conservation: .37,
     switchingPreference: .76, defensePreference: .78,
-    decisionNoise: .09, minThinkTicks: 230, intelligence: .95,
+    decisionNoise: .09, minThinkTicks: 230, intelligence: .95, feintRead: .85,
   },
 } satisfies Record<string, AIProfile>;
 
@@ -408,6 +411,18 @@ export class EnemyCombatBrain {
     this.transition(selected.kind === "end_turn" ? "recover" : "commit");
     return selected;
   }
+
+  /**
+   * C6.6 Phase 5: whether this defender reads a feint's swing as false
+   * (seeded, once per call: the caller asks once per feint it sees). The
+   * same swing fools a player who answers it; this is the opponent's eye.
+   */
+  readsFeint(): boolean {
+    return this.random.next() < (this.profile.feintRead ?? this.profile.intelligence ?? .5);
+  }
+  /** Forget the reaction planned for the pending hit (after a feint, the
+   * real strike is planned afresh from when it shows). */
+  forgetReaction(): void { this.reactionToken = null; this.plannedReaction = null; }
 
   /**
    * A single attempt per pending hit. Uses only domain-authorized reactions,

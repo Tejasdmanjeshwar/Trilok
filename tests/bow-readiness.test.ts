@@ -1,0 +1,55 @@
+import {describe,expect,it} from "vitest";
+import {aimBallisticAt,getLegalReactions,queueAttack,type ProjectileTrajectory} from "../packages/combat/src/index";
+import {createPreviewEncounter,PREVIEW_CATALOG} from "../apps/web/src/combat/preview-encounter";
+import {EncounterSession} from "../apps/web/src/combat/EncounterSession";
+import {BOW_READINESS,BowReadiness} from "../apps/web/src/combat/BowReadiness";
+
+describe("C6.6 Phase 5: a bow's readiness",()=>{
+  const full=BOW_READINESS.nockMs+BOW_READINESS.drawMs;
+  it("nocks and draws, then holds the draw only so long",()=>{
+    const bow=new BowReadiness();
+    expect(bow.state(0)).toBe("empty");
+    expect(bow.readyInMs(0)).toBe(full);
+    bow.ready(100);
+    expect(bow.state(100+full-1)).toBe("drawing");
+    expect(bow.readyInMs(100+full/2)).toBe(full/2);
+    expect(bow.state(100+full)).toBe("drawn");
+    // Readying again keeps its time.
+    bow.ready(500);
+    expect(bow.readyInMs(500)).toBe(100+full-500);
+    // A held draw is let down after holdMs.
+    expect(bow.state(100+full+BOW_READINESS.holdMs+1)).toBe("empty");
+  });
+  it("is empty once loosed",()=>{
+    const bow=new BowReadiness();
+    bow.ready(0);
+    bow.loose();
+    expect(bow.state(full)).toBe("empty");
+  });
+});
+
+describe("C6.6 Phase 5: a countershot leaves when the bow is drawn",()=>{
+  const gravity={x:0,y:-9.81,z:0};
+  const A={x:10,y:1.5,z:0},B={x:0,y:1.5,z:0};
+  const stillA:ProjectileTrajectory={kind:"ballistic",startTick:0,origin:A,velocity:{x:0,y:0,z:0},acceleration:{x:0,y:0,z:0}};
+  const session=()=>{
+    const s=new EncounterSession(PREVIEW_CATALOG,()=>{
+      const base=createPreviewEncounter();
+      return {...base,actors:{...base.actors,enemy:{...base.actors.enemy!,equippedId:"rakshasa_bow"}}};
+    });
+    s.state=queueAttack(s.state,{attackerId:"hero",defenderId:"enemy",moveId:"arrow",distanceAtStartMeters:10,startedTick:0,
+      projectileGeometry:{incoming:aimBallisticAt(715,A,B,1150,gravity),defenderLaunchOrigin:B,attackerPosition:stillA}},PREVIEW_CATALOG);
+    return s;
+  };
+  it("a drawn bow answers at the press",()=>{
+    const s=session();
+    const option=getLegalReactions(s.state,PREVIEW_CATALOG).find(o=>o.technique==="projectile_intercept")!;
+    expect(s.captureDefense("projectile_intercept",option.targetTick,"enemy",0).accepted).toBe(true);
+  });
+  it("an empty bow caught by the arrow is not ready in time",()=>{
+    const s=session();
+    const option=getLegalReactions(s.state,PREVIEW_CATALOG).find(o=>o.technique==="projectile_intercept")!;
+    const r=s.captureDefense("projectile_intercept",option.targetTick,"enemy",BOW_READINESS.nockMs+BOW_READINESS.drawMs);
+    expect(r).toEqual({accepted:false,reason:"not_ready"});
+  });
+});

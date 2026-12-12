@@ -18,7 +18,7 @@ export interface CapturedDefense {
 }
 export type DefenseCaptureResult =
   | { readonly accepted: true; readonly option: ReactionOption }
-  | { readonly accepted: false; readonly reason: "unavailable" | "too_early" | "too_late" | "already_selected" };
+  | { readonly accepted: false; readonly reason: "unavailable" | "too_early" | "too_late" | "already_selected" | "not_ready" };
 
 /**
  * Shared browser-agnostic encounter controller.
@@ -80,7 +80,11 @@ export class EncounterSession {
    * applies regardless of whether a player tapped or an AI policy scheduled it.
    */
   captureDefense(technique: ReactionTechnique, nowMs: number,
-    defenderId = "hero"): DefenseCaptureResult {
+    defenderId = "hero",
+    /** C6.6 Phase 5: how long until the defender's weapon can act (a bow
+     * still to be nocked and drawn, BowReadiness); an interception leaves
+     * then, not at the press, and must still be feasible from there. */
+    readyInMs = 0): DefenseCaptureResult {
     const pending = this.state.pending;
     if (!pending || this.state.phase !== "reaction" || pending.defenderId !== defenderId) {
       return { accepted: false, reason: "unavailable" };
@@ -96,12 +100,15 @@ export class EncounterSession {
     if (offset > option.timing.lateTicks || gradeReactionV2(offset, option.timing) === "miss") {
       return { accepted: false, reason: "too_late" };
     }
+    const late=option.technique==="projectile_intercept"?Math.max(0,Math.ceil(readyInMs)):0;
+    // Drawn too late to leave inside the window.
+    if(late>0&&gradeReactionV2(offset+late,option.timing)==="miss")return {accepted:false,reason:"not_ready"};
     const plan=option.feasibleWindow
-      ? getInterceptionPlan(this.state,this.catalog,option.moveId,tick)
+      ? getInterceptionPlan(this.state,this.catalog,option.moveId,tick+late)
       : null;
     if(option.feasibleWindow && !plan)
-      return {accepted:false,reason:"unavailable"};
-    this.selectedDefense = { moveId: option.moveId, tick,
+      return {accepted:false,reason:late>0&&getInterceptionPlan(this.state,this.catalog,option.moveId,tick)?"not_ready":"unavailable"};
+    this.selectedDefense = { moveId: option.moveId, tick: tick+late,
       ...(plan ? {plan}:{}),
     };
     return { accepted: true, option };

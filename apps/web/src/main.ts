@@ -33,11 +33,12 @@ import { CombatFeedback } from "./feedback/CombatFeedback";
 import { ImpactEffectDirector, type ImpactVisualContext } from "./feedback/ImpactEffectDirector";
 import { CombatAudio } from "./feedback/CombatAudio";
 import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackFor, type CombatCue } from "./combat/sequences";
-import { LAB_CLIPS } from "./actors/SkinnedWarriorMotions";
+import { FEINT_CONFIG, LAB_CLIPS } from "./actors/SkinnedWarriorMotions";
 import { arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
 import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
 import { meleeHitStopMs } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
+import { BowReadiness } from "./combat/BowReadiness";
 import { type FighterEvent } from "./combat/FighterStates";
 import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
@@ -758,6 +759,36 @@ let enemyBrain = newEnemyBrain();
 /** The hit the opponent has perceived (logged once). */
 let perceivedHitKey:string|null=null;
 let plannedEnemyDefense: DefenseIntent | null = null;
+/** C6.6 Phase 5: each fighter's bow, nocked and drawn or not (BowReadiness). */
+const bowReady = {hero: new BowReadiness(), enemy: new BowReadiness()};
+function bowEquipped(id: "hero" | "enemy"): boolean {
+  return session.state.actors[id]?.equippedId?.includes("bow") ?? false;
+}
+/** Since when the hero has aimed its shot (visible to the opponent). */
+let heroAimSince: number | null = null;
+/**
+ * Each frame: the opponent sees the hero aiming (after its perception delay)
+ * and readies its bow to answer; a draw let down shows as let down.
+ */
+function bowFrame(now: number): void {
+  if (heroAimSince !== null && now >= heroAimSince + enemyBrain.profile.perceptionDelayTicks)
+    readyBow("enemy", now, "sees the hero aim");
+  if (bowReady.enemy.state(now) === "empty" && skinned(enemy)?.aimingBow) skinned(enemy)?.setAiming(false);
+  if (bowReady.hero.state(now) === "empty" && !heroAimSince && skinned(hero)?.aimingBow) skinned(hero)?.setAiming(false);
+}
+/** A fighter starts readying its bow (it shows the nock and draw). */
+function readyBow(id: "hero" | "enemy", now: number, why: string): void {
+  if (!bowEquipped(id) || bowReady[id].state(now) !== "empty") return;
+  bowReady[id].ready(now);
+  skinned(id === "hero" ? hero : enemy)?.setAiming(true);
+  combatLog.add(now, "move", id, `bow: nocks and draws (${why}), drawn in ${Math.round(bowReady[id].readyInMs(now))} ms`);
+}
+/** The fighter's arrow is loosed (a shot or a countershot). */
+function looseBow(id: "hero" | "enemy", now: number): void {
+  if (bowReady[id].state(now) === "empty") return;
+  bowReady[id].loose();
+  if (id === "enemy") skinned(enemy)?.setAiming(false);
+}
 let enemyIntent = "OBSERVING";
 let presentation: Presentation = "intro";
 let phaseAt = labNow();
@@ -1332,6 +1363,7 @@ const MOVE_NAMES: Readonly<Record<string, string>> = {
   recover_shot: "Recovery shot",
   slash: "Quick slash",
   rapid_slash: "Rapid slash",
+  feint_slash: "Feint",
   rakshasa_rapid_slash: "Rapid slash",
   thrust: "Thrust",
   rakshasa_thrust: "Thrust",
@@ -1373,7 +1405,10 @@ function updateMovePicker(): void {
   aimControls.hidden = !canAim;
   aimMarker.hidden = !canAim;
   // The archer draws while the shot is aimed (C6.6: the Studio's archery).
-  skinned(hero)?.setAiming(canAim);
+  // Aiming its own shot, the archer nocks and draws (the shot looses it).
+  if (canAim) readyBow("hero", labNow(), "aiming");
+  heroAimSince = canAim ? heroAimSince ?? labNow() : null;
+  skinned(hero)?.setAiming(canAim || (bowEquipped("hero") && bowReady.hero.state(labNow()) !== "empty"));
   if (canAim) director.setShot("aim");
   else if (isPlayerDecision()) director.setShot("decision");
   moveHint.textContent = move ? moveDescription(selected) :
@@ -1441,7 +1476,8 @@ function updateHud(): void {
     timingTitle.textContent="➶ INTERCEPT THE INCOMING ARROW";
     defenseHint.textContent="FIRE INSIDE GOLD · "+(window.preferredDualTarget
       ? "COUNTER TRAJECTORY POSSIBLE" : "INTERCEPT TRAJECTORY POSSIBLE")+
-      " · "+parry!.resourceCost+" ENERGY";
+      " · "+parry!.resourceCost+" ENERGY · BOW "+
+      ({empty:"EMPTY",drawing:"DRAWING",drawn:"DRAWN"} as const)[bowReady.hero.state(labNow())];
   }else{
     timingTitle.textContent="⚔ INCOMING STRIKE";
     defenseHint.textContent=hints.length?hints.join(" · ")+" AT IMPACT":"NO LEGAL DEFENSE";
@@ -1482,9 +1518,17 @@ function strikeSpan(pending: NonNullable<typeof session.state.pending>): {start:
   const end = (last.impactTick ?? pending.impactTick) + 120;
   return {start, end: Math.max(start + 1, end)};
 }
+/** C6.6 Phase 5: a feint's real strike isn't shown (on the timing bar)
+ * before its swing breaks off: the defender knows it no sooner than the
+ * opponent would (the bar showed the real window from the start). */
+function feintHidesStrike(pending: NonNullable<typeof session.state.pending>, now: number): boolean {
+  const feints = session.catalog.attacks[pending.moveId]?.pattern?.feintAtTicks ?? [];
+  return feints.length > 0 && now < pending.startedTick + feints[feints.length - 1]!;
+}
 function renderStrikeWindows(option: ReturnType<typeof session.legalReactions>[number] | null): void {
   const pending = session.state.pending;
-  if (!skinnedActors || presentation !== "windup" || !pending || pending.defenderId !== "hero" || !option) {
+  if (!skinnedActors || presentation !== "windup" || !pending || pending.defenderId !== "hero" || !option ||
+      feintHidesStrike(pending, labNow())) {
     timingWindows.replaceChildren();
     return;
   }
@@ -1662,6 +1706,7 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
     shotReleaseMs = null;
     heroPerf = move.delivery==="melee_contact" && skinnedActors ?
       performMelee(hero, enemy, move, presentationForAttack(move).motion, now) : null;
+    if (move.delivery === "ranged_projectile") looseBow("hero", now);
     session.attack("hero", "enemy", moveId,
       movement.separation(hero.root, enemy.root), now,
       manualAim ? candidate?.regionId ?? null : null,
@@ -1798,7 +1843,9 @@ function performMelee(attacker:AnimatedWarrior,target:AnimatedWarrior,move:Attac
   // Phase 3b: the intent resolved from the live situation picks the
   // execution (the clip whose line fits) and its aim.
   const clipId=resolveIntent(attacker,target,move,motion,body,now);
-  const schedule=MELEE_TIMING_FROM_CLIP?skinned(attacker)?.strikeSchedule(motion,
+  // A feint keeps its authored timing: its break-off and real strike are
+  // spaced to catch a defender who answered the first (Phase 5).
+  const schedule=MELEE_TIMING_FROM_CLIP&&move.pattern?.kind!=="feint"?skinned(attacker)?.strikeSchedule(motion,
     movement.separation(attacker.root,target.root),move.reachMeters,body,clipId,swingRange(move))??null:null;
   if(!schedule)return {clipId,body};
   const authored=move.hits?.map(h=>h.offsetTicks)??[move.impactOffsetTicks];
@@ -1940,10 +1987,12 @@ const CLOSING_RUN_SPEED=5;
 /** A sequence's length and the ticks a presenter times its strike or
  * release markers to (C6.6 skinned actors; the proxy ignores them). */
 function motionTiming(sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}):
-  {durationMs:number;impactsMs:number[]}{
+  {durationMs:number;impactsMs:number[];feintsMs?:number[]}{
   const marked=new Set(["melee_impact","enemy_impact","bow_release","counter_impact"]);
+  const feintsMs=sequence.cues.filter(cue=>cue.type==="feint_flash").map(cue=>cue.atMs).sort((a,b)=>a-b);
   return {durationMs:sequence.durationMs,
-    impactsMs:sequence.cues.filter(cue=>marked.has(cue.type)).map(cue=>cue.atMs).sort((a,b)=>a-b)};
+    impactsMs:sequence.cues.filter(cue=>marked.has(cue.type)).map(cue=>cue.atMs).sort((a,b)=>a-b),
+    ...(feintsMs.length?{feintsMs}:{})};
 }
 type CombatCueLike={readonly type:string;readonly atMs:number};
 
@@ -1967,6 +2016,7 @@ function beginEnemyAttack(moveId: string, now: number): void {
   shotReleaseMs = null;
   const enemyPerf = move.delivery==="melee_contact" && skinnedActors ?
     performMelee(enemy, hero, move, presentationForAttack(move).motion, now) : null;
+  if (move.delivery === "ranged_projectile") looseBow("enemy", now);
   session.attack("enemy", "hero", moveId,
     movement.separation(enemy.root, hero.root), now, targetRegion,
     enemyShot?projectileGeometry(enemy,hero,Math.floor(now),enemyShot.toward,move.impactOffsetTicks):undefined,
@@ -1992,13 +2042,11 @@ function beginEnemyAttack(moveId: string, now: number): void {
     dust(enemy, now);
     sound.play(presentationPlan.feel?.windupSound ?? "melee_ready");
     enemy.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
-    showEnemyIntent(move.pattern ? move.pattern.kind.toUpperCase()+" · "+
-      moveId.replaceAll("_"," ").toUpperCase() :
-      "MELEE · " + moveId.replaceAll("_", " ").toUpperCase());
+    // (A feint is announced as the strike it pretends to be.)
+    showEnemyIntent(move.pattern && move.pattern.kind!=="feint" ? move.pattern.kind.toUpperCase()+" · "+
+      moveId.replaceAll("_"," ").toUpperCase() : "MELEE · SLASH");
     lastMessage = move.pattern?.kind==="flurry"
       ? "TWO STRIKES INCOMING · React separately to each!"
-      : move.pattern?.kind==="feint"
-      ? "WATCH FOR THE FALSE SWING · Defend the REAL contact!"
       : move.pattern?.kind==="delayed"
       ? "DELAYED HEAVY · Wait for the actual impact!"
       : "Rakshasa melee attack incoming. React at the impact!";
@@ -2051,6 +2099,7 @@ function beginEnemyDecision(now: number): void {
   });
   if (intent.kind === "equip") {
     session.equip("enemy", intent.equipmentId);
+    looseBow("enemy", now);
     const newClass = intent.equipmentId === "rakshasa_bow" ? "bow" : "sword";
     enemy.equip(newClass);
     enemy.play("idle");
@@ -2173,6 +2222,15 @@ function launchInterception(defenderId:"hero"|"enemy",inputTick:number):void {
 
 function attemptDefense(kind: "dodge" | "parry",
   atTick?:number, fromBuffer=false): void {
+  // Phase 5: in the opponent's turn, before any shot of its shows, the
+  // parry key readies the bow (anticipation).
+  if (kind === "parry" && !fromBuffer && presentation !== "windup" && bowEquipped("hero") &&
+      session.state.activeActorId === "enemy" && bowReady.hero.state(labNow()) === "empty") {
+    readyBow("hero", labNow(), "anticipating");
+    notice("NOCKING · READY FOR THEIR SHOT");
+    updateHud();
+    return;
+  }
   if (runtimeFault || presentation !== "windup" ||
       session.state.pending?.defenderId !== "hero") return;
   const now = labNow();
@@ -2188,7 +2246,32 @@ function attemptDefense(kind: "dodge" | "parry",
     notice("DEFENSE UNAVAILABLE · CHECK EQUIPMENT/ENERGY", true);
     return;
   }
-  const capture = session.captureDefense(option.technique, inputTime);
+  // Phase 5: a countershot needs an arrow nocked and drawn. A press while
+  // the opponent's arrow is still to come readies the bow (anticipation),
+  // with no whiff; in the window it looses as soon as the bow is drawn.
+  if (option.technique === "projectile_intercept" && bowEquipped("hero") && !fromBuffer &&
+      Math.floor(inputTime) < defenseOpeningTick(session.state.pending!, option) &&
+      bowReady.hero.state(now) === "empty") {
+    readyBow("hero", now, "anticipating the shot");
+    notice("NOCKING · LOOSE IN THE WINDOW");
+    updateHud();
+    return;
+  }
+  const readyIn = option.technique === "projectile_intercept" ? bowReady.hero.readyInMs(Math.floor(inputTime)) : 0;
+  const capture = session.captureDefense(option.technique, inputTime, "hero", readyIn);
+  if (capture.accepted && option.technique === "projectile_intercept") {
+    if (readyIn > 0) combatLog.add(now, "defence", "hero", `countershot waits ${Math.round(readyIn)} ms for the draw`);
+    looseBow("hero", now);
+  }
+  if (!capture.accepted && capture.reason === "not_ready") {
+    // Caught without an arrow ready: it starts nocking now (too late for
+    // this one, maybe in time for the next).
+    readyBow("hero", now, "caught empty");
+    combatLog.add(now, "defence", "hero", `${kind} refused: not_ready (bow drawn in ${Math.round(readyIn)} ms)`);
+    notice("BOW NOT READY", true);
+    updateHud();
+    return;
+  }
   if (!capture.accepted) {
     if (capture.reason === "too_early" && !fromBuffer &&
         defenseBuffer.offer(kind,session.state.pending!,option,inputTime)) {
@@ -2241,7 +2324,7 @@ function attemptDefense(kind: "dodge" | "parry",
   hero.play(option.technique === "projectile_intercept" ? "intercept" : kind);
   defenceShownAt.set("hero", now);
   if (option.technique === "projectile_intercept") {
-    launchInterception("hero", inputTime);
+    launchInterception("hero", inputTime + readyIn);
   } else {
     sound.play(kind);
   }
@@ -2261,6 +2344,7 @@ function changeWeapon(id: string): void {
     return;
   }
   hero.equip(id);
+  looseBow("hero", labNow());
   // Drawing a bow with a melee fighter close: step out of reach first.
   if (needsEscape("hero", id === "bow")) escape(hero, enemy, labNow());
   lastMessage = "Equipped " + session.catalog.equipment[id]!.label +
@@ -2326,6 +2410,7 @@ function reset(): void {
   pendingSpatialImpact = null;
   impactWorldPoint = null;
   encounterIndex++;
+  bowReady.hero.loose();bowReady.enemy.loose();
   enemyBrain = newEnemyBrain();
   perceivedHitKey = null;
   plannedEnemyDefense = null;
@@ -2452,7 +2537,8 @@ function presentConfirmedHit(
       const pushMs=kickPush!==undefined||momentumPush>0?Math.max(impact.knockbackMs,2*push/KICK_PUSH_PEAK_SPEED*1000):impact.knockbackMs;
       movement.push(target.root,new THREE.Vector3(to.x,target.root.position.y,to.z),now,
         reduceMotion?0:impact.hitStopMs*share,pushMs);
-      combatLog.add(now,"move",isHero?"hero":"enemy",`knocked back ${push.toFixed(2)} m (${kickPush!==undefined?"kick":weight}${momentumPush>0?`, ${momentum.toFixed(1)} m/s run-up adds ${momentumPush.toFixed(2)} m`:""})`);
+      const pushed=Math.hypot(to.x-target.root.position.x,to.z-target.root.position.z);
+      combatLog.add(now,"move",isHero?"hero":"enemy",`knocked back ${pushed.toFixed(2)} m${pushed<push-.01?` of ${push.toFixed(2)} (arena edge)`:""} (${kickPush!==undefined?"kick":weight}${momentumPush>0?`, ${momentum.toFixed(1)} m/s run-up adds ${momentumPush.toFixed(2)} m`:""})`);
     }
     if(feel&&impact.followMeters>0&&!movement.activity(attacker.root)){
       const to=knockbackTarget(target.root.position,attacker.root.position,-impact.followMeters,LAB_ARENA.radius);
@@ -2747,16 +2833,77 @@ function defenderSight(pending:PendingAttack):DefenderSight{
 }
 /** The opponent perceives each hit after its reaction delay and only then
  * picks its answer (or none) from what it has seen. */
+/** C6.6 Phase 5: when a pending feint's swing breaks off (tick), if any. */
+function feintBreakTick(pending:PendingAttack):number|null{
+  const feints=session.catalog.attacks[pending.moveId]?.pattern?.feintAtTicks;
+  return pending.hitIndex===0&&feints?.length?pending.startedTick+feints[feints.length-1]!:null;
+}
+/** C6.6 Phase 5: a defender that read a feint as false sees the real
+ * strike after this share of its reaction delay (it was watching for it). */
+const FEINT_READ_CONFIG={primedDelayShare:.5};
+/** After a feint, the opponent looks again at the real strike from here. */
+let feintRecheck:{key:string;at:number;breakTick:number}|null=null;
+/** The opponent's own whiffed defence recovery (a press refused too early). */
+let enemyDefenceLockUntil=-Infinity;
+/**
+ * C6.6 Phase 5: the opponent sees a feint's swing like any strike. Unless it
+ * reads it as false (enemyBrain.readsFeint, by skill), it answers it where
+ * that swing would land, too early for the rules (a whiff it must recover
+ * from); either way it looks again at the real strike once the swing breaks
+ * off, after its reaction delay.
+ */
+function perceiveFeint(pending:PendingAttack,key:string,tick:number,now:number):boolean{
+  const breakTick=feintBreakTick(pending);
+  if(breakTick===null)return false;
+  if(feintRecheck?.key===key){
+    if(tick<feintRecheck.at||tick<enemyDefenceLockUntil||plannedEnemyDefense)return true;
+    const sight={threatFromTick:feintRecheck.breakTick,aimFromTick:defenderSight(pending).aimFromTick};
+    feintRecheck=null;
+    enemyBrain.forgetReaction();
+    let plan=readyOrDodge(enemyBrain.planReaction(session.state,session.catalog,"enemy",tick,sight),tick);
+    if(plan&&plan.atTick<enemyDefenceLockUntil)plan=null;
+    plannedEnemyDefense=plan;
+    combatLog.add(now,"perceive","enemy",`${pending.moveId}: the real strike seen +${Math.round(tick-breakTick)} ms after the break-off; `+
+      (plan?`answers ${plan.technique} at ${Math.round(plan.atTick-pending.impactTick)} ms from impact`:"no answer"));
+    if(plan){enemyIntent="DEFENSE READY";updateHud();}
+    return true;
+  }
+  if(perceivedHitKey===key)return true;
+  const sight=defenderSight(pending);
+  if(tick<enemyBrain.perceivesAt(sight))return true;
+  perceivedHitKey=key;
+  const reads=tick<breakTick&&enemyBrain.readsFeint();
+  // One that read the feint is watching for the real strike: it sees it
+  // sooner (FEINT_READ_CONFIG.primedDelayShare of its reaction delay).
+  const delay=enemyBrain.profile.perceptionDelayTicks*(reads?FEINT_READ_CONFIG.primedDelayShare:1);
+  feintRecheck={key,at:Math.max(tick,Math.round(breakTick+delay)),breakTick};
+  if(tick>=breakTick)return true;
+  let fooled:DefenseIntent|null=null;
+  if(!reads){
+    const plan=enemyBrain.planReaction(session.state,session.catalog,"enemy",tick,sight);
+    // Where the swing it shows would land (it breaks off just before).
+    const fake=breakTick+Math.round(FEINT_CONFIG.breakLeadSeconds*1000);
+    if(plan)fooled={...plan,atTick:Math.max(tick,plan.atTick+fake-pending.impactTick)};
+    enemyBrain.forgetReaction();
+  }
+  plannedEnemyDefense=fooled;
+  combatLog.add(now,"perceive","enemy",`${pending.moveId}: sees a swing +${Math.round(tick-sight.threatFromTick)} ms after it shows (${LAB_SKILL}); `+
+    (reads?"reads it as a feint, waits for the real strike":fooled?`takes it as real, answers ${fooled.technique} where it would land (${Math.round(fooled.atTick-pending.impactTick)} ms from the real impact)`:
+      "takes it as real, no answer"));
+  return true;
+}
 function perceiveEnemyDefense(now:number):void{
   const pending=session.state.pending;
   if(!pending||pending.defenderId!=="enemy")return;
   const key=pending.startedTick+":"+pending.hitIndex;
+  const tick=Math.floor(now);
+  if(perceiveFeint(pending,key,tick,now))return;
   if(perceivedHitKey===key)return;
   const sight=defenderSight(pending);
-  const tick=Math.floor(now);
   if(tick<enemyBrain.perceivesAt(sight))return;
   perceivedHitKey=key;
   plannedEnemyDefense=enemyBrain.planReaction(session.state,session.catalog,"enemy",tick,sight);
+  plannedEnemyDefense=readyOrDodge(plannedEnemyDefense,tick);
   const hit=pending.hits[pending.hitIndex]!;
   const answer=plannedEnemyDefense?`answers ${plannedEnemyDefense.technique} at ${Math.round(plannedEnemyDefense.atTick-hit.impactTick)} ms from impact`:
     "no answer";
@@ -2764,6 +2911,22 @@ function perceiveEnemyDefense(now:number):void{
     `(${LAB_SKILL}, reaction ${enemyBrain.profile.perceptionDelayTicks} ms; aim ${sight.aimFromTick!==null&&sight.aimFromTick<=tick?"seen":"not yet seen"}), `+
     `${Math.round(hit.impactTick-tick)} ms before impact; ${answer}`);
   if(plannedEnemyDefense){enemyIntent="DEFENSE READY";updateHud();}
+}
+/**
+ * C6.6 Phase 5: an opponent planning a countershot readies its bow when it
+ * sees the shot coming; one whose arrow won't be drawn in time to leave
+ * inside the window dodges instead (its own timing error kept).
+ */
+function readyOrDodge(plan:DefenseIntent|null,tick:number):DefenseIntent|null{
+  if(!plan||plan.technique!=="projectile_intercept")return plan;
+  readyBow("enemy",tick,"seeing the shot drawn");
+  const options=session.legalReactions();
+  const intercept=options.find(o=>o.technique==="projectile_intercept");
+  const readyIn=bowReady.enemy.readyInMs(plan.atTick);
+  if(!intercept||gradeReactionV2(plan.atTick+readyIn-intercept.targetTick,intercept.timing)!=="miss")return plan;
+  const dodge=options.find(o=>o.technique==="dodge");
+  combatLog.add(tick,"perceive","enemy",`bow not drawn in time (${Math.round(readyIn)} ms): ${dodge?"dodges instead":"no answer"}`);
+  return dodge?{...plan,technique:"dodge",atTick:dodge.targetTick+(plan.atTick-intercept.targetTick)}:null;
 }
 /**
  * C6.6 Phase 5 (review only): what a defender could read of each melee hit,
@@ -2801,7 +2964,27 @@ function applyEnemyDefense(now: number): number | undefined {
   if (Math.floor(now) < scheduled) return scheduled;
   const chosen = plannedEnemyDefense;
   plannedEnemyDefense = null;
-  const capture = session.captureDefense(chosen.technique, chosen.atTick, "enemy");
+  const readyIn = chosen.technique === "projectile_intercept" ? bowReady.enemy.readyInMs(chosen.atTick) : 0;
+  const capture = session.captureDefense(chosen.technique, chosen.atTick, "enemy", readyIn);
+  if (!capture.accepted) {
+    combatLog.add(now, "defence", "enemy", `${chosen.technique} refused: ${capture.reason}`);
+    if (skinnedActors && capture.reason === "too_early") {
+      // The same whiff as the player's (R4): the body answers, it must
+      // recover before another.
+      const dodge = chosen.technique === "dodge";
+      enemyDefenceLockUntil = now + (dodge ? DODGE_WHIFF_MS : PARRY_WHIFF_MS);
+      fighterEvent(enemy, "defend", now, defenceTimeline(dodge ? "dodge" : "parry", dodge ? DODGE_WHIFF_MS : PARRY_WHIFF_MS,
+        DEFENCE_RECOVERY_MS, []));
+      if (dodge) skinned(enemy)?.pickDodge("short");
+      enemy.play(dodge ? "dodge" : "parry");
+      defenceShownAt.set("enemy", now);
+      sound.play(dodge ? "dodge" : "parry");
+    }
+  }
+  if (capture.accepted && chosen.technique === "projectile_intercept") {
+    if (readyIn > 0) combatLog.add(now, "defence", "enemy", `countershot waits ${Math.round(readyIn)} ms for the draw`);
+    looseBow("enemy", now);
+  }
   if (capture.accepted) {
     combatLog.add(now, "defence", "enemy", `${chosen.technique} accepted, ${Math.round(chosen.atTick - capture.option.targetTick)} ms from strike`);
     if (chosen.technique === "dodge") {
@@ -2816,7 +2999,7 @@ function applyEnemyDefense(now: number): number | undefined {
     fighterEvent(enemy, "defend", now, defenceTimeline(chosen.technique, chosen.technique === "dodge" ? DODGE_BACK_MS :
       DEFENCE_ACTIVE_MS, DEFENCE_RECOVERY_MS, chosen.technique === "dodge" ? ["evade"] : ["guard"]));
     if (chosen.technique === "projectile_intercept") {
-      launchInterception("enemy", chosen.atTick);
+      launchInterception("enemy", chosen.atTick + readyIn);
     } else {
       sound.play(chosen.technique === "dodge" ? "dodge" : "parry");
     }
@@ -3083,12 +3266,14 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       director.setShot("defense");
       break;
     case "feint_flash": {
-      // Presentation-only bait: no hit cursor, no combat resolver, no damage.
-      if(session.state.pending?.attackerId==="enemy"){
-        runtimeGuard.record(now,"enemy-feint",session.state.pending.moveId);
-        showEnemyIntent("FEINT · REAL STRIKE STILL COMING");
-        notice("⚠ FALSE SWING · WAIT FOR CONTACT",true);
-        sound.play("slash_fast");
+      // Presentation-only: the swing breaks off here (no hit cursor, no
+      // damage). C6.6 Phase 5: no text tells it apart; the defender reads
+      // the motion (the old "FALSE SWING" notice told it for them).
+      const pending=session.state.pending;
+      if(pending){
+        runtimeGuard.record(now,pending.attackerId+"-feint",pending.moveId);
+        combatLog.add(now,"attack",pending.attackerId,`${pending.moveId}: the swing breaks off (feint)`);
+        updateHud();
       }
       break;
     }
@@ -3097,14 +3282,21 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       const pending=session.state.pending;
       if(pending){
         const feel=presentationForAttack(session.catalog.attacks[pending.moveId]!).feel;
+        const swinger=pending.attackerId==="hero"?hero:enemy;
         if(feel){
-          effects.swing(enemy.root.position,enemy.root.rotation.y,at,feel.style);
+          effects.swing(swinger.root.position,swinger.root.rotation.y,at,feel.style);
           sound.play(feel.swingSound);
         }
       }
       break;
     }
     case "enemy_impact":
+      // A pattern move's contact (the same for the hero's: Phase 5 feint).
+      if (session.state.pending?.attackerId === "hero") {
+        recordContact(hero, "enemy", now);
+        landPlayerHit(now);
+        break;
+      }
       if (session.state.pending?.attackerId === "enemy") recordContact(enemy, "hero", now);
       finishEnemyImpact(now);
       break;
@@ -3289,6 +3481,7 @@ function frame(now: number): void {
     }
   }
   if (skinnedActors && labReview()) sampleStrikeReads(now);
+  if (skinnedActors) bowFrame(now);
   // R2: between actions the fighters keep their spacing and circle.
   // Settle each fighter back to ready once its own action is over.
   if (skinnedActors) { fighters.hero.tick(now); fighters.enemy.tick(now); }
@@ -3331,13 +3524,15 @@ function frame(now: number): void {
       afterDodgeSpacing = null;
       // Where it lands leaves room for the next dodge (escapePlan).
       const plan = escapePlan(actor.root.position, threat.root.position, meters);
-      const ms = Math.max(250, plan.to.distanceTo(actor.root.position) / speed * 1000);
+      const stepMeters = plan.to.distanceTo(actor.root.position);
+      const ms = Math.max(250, stepMeters / speed * 1000);
       // The gait shows the move (not the dodge clip skated across).
       actor.play("idle");
       if (state === "ready") fighterEvent(actor, "move", now);
       movement.stepTo(actor.root, plan.to, now, ms);
       combatLog.add(now, "move", actor === hero ? "hero" : "enemy",
-        `keeps its distance after the dodge${grazed ? " (grazed)" : ""}: ${plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms`);
+        `keeps its distance after the dodge${grazed ? " (grazed)" : ""}: ${plan.way} ${stepMeters.toFixed(2)} m of ${meters.toFixed(2)} in ${Math.round(ms)} ms, `+
+        `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent`);
     }
   }
   // An archer facing a melee opponent inside its band makes room as its

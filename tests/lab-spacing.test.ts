@@ -89,6 +89,14 @@ describe("C6.6 R2 spacing",()=>{
     const way=escapeDirection(edge,new THREE.Vector3(-6.5,0,0),2.4);
     expect(way).not.toBe("back");
   });
+  it("from the outskirts it never steps toward the threat (owner log 12 Dec: 1.84 -> 0.61 m)",()=>{
+    // The hero after a perfect dodge, 10.8 m out; the opponent between it
+    // and the centre.
+    const hero=new THREE.Vector3(-8.17,0,7.1),threat=new THREE.Vector3(-6.82,0,5.98);
+    const plan=escapePlan(hero,threat,.6);
+    expect(plan.to.distanceTo(threat)).toBeGreaterThanOrEqual(hero.distanceTo(threat)-1e-9);
+    expect(plan.to.length()).toBeLessThanOrEqual(hero.length()+1e-9);
+  });
   it("a cornered archer steps out toward open ground and keeps its distance (arena aware)",()=>{
     const open=escapePlan(new THREE.Vector3(0,0,0),new THREE.Vector3(2,0,0),2.4);
     expect(open.way).toBe("back");
