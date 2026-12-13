@@ -12,36 +12,46 @@ export const BOW_READINESS = {
   nockMs: 450,
   /** Drawing the nocked arrow to full draw (ms). */
   drawMs: 450,
-  /** How long a full draw can be held before the arrow is let down (ms):
-   * readying is a commitment, not a stance kept all fight. */
+  /** How long a full draw can be held before it is eased (ms): readying is
+   * a commitment, not a stance kept all fight. An eased draw keeps its arrow
+   * nocked: drawing it again takes drawMs. */
   holdMs: 4000,
 };
 
-export type BowReadinessState = "empty" | "drawing" | "drawn";
+export type BowReadinessState = "empty" | "nocked" | "drawing" | "drawn";
+/** Drawing or drawn: the bow is being readied (it shows the draw). */
+export const isReadying = (state: BowReadinessState): boolean => state === "drawing" || state === "drawn";
 
 export class BowReadiness {
   /** When the draw completes (ms); null while the bow is empty. */
   private readyAt: number | null = null;
-  constructor(private readonly config = BOW_READINESS) {}
+  /** An eased draw: the arrow stays on the string. */
+  private nocked = false;
+  constructor(readonly config = BOW_READINESS) {}
   private get fullMs(): number { return this.config.nockMs + this.config.drawMs; }
   /** Starts readying (nock and draw); a bow already readying keeps its time. */
   ready(now: number): void {
     this.settle(now);
-    if (this.readyAt === null) this.readyAt = now + this.fullMs;
+    if (this.readyAt === null) this.readyAt = now + (this.nocked ? this.config.drawMs : this.fullMs);
   }
-  /** A draw held past holdMs is let down. */
+  /** A draw held past holdMs is eased (its arrow stays nocked). */
   private settle(now: number): void {
-    if (this.readyAt !== null && now > this.readyAt + this.config.holdMs) this.readyAt = null;
+    if (this.readyAt !== null && now > this.readyAt + this.config.holdMs) { this.readyAt = null; this.nocked = true; }
+  }
+  /** An archer aiming its own shot holds its draw as long as it aims: the
+   * hold limit is for a bow readied against the opponent's shot. */
+  holdAim(now: number): void {
+    if (this.state(now) === "drawn") this.readyAt = now;
   }
   /** The arrow is loosed (a shot or a countershot): the bow is empty. */
-  loose(): void { this.readyAt = null; }
+  loose(): void { this.readyAt = null; this.nocked = false; }
   state(now: number): BowReadinessState {
     this.settle(now);
-    return this.readyAt === null ? "empty" : now >= this.readyAt ? "drawn" : "drawing";
+    return this.readyAt === null ? (this.nocked ? "nocked" : "empty") : now >= this.readyAt ? "drawn" : "drawing";
   }
   /** How long until an arrow could leave, from now (ms). */
   readyInMs(now: number): number {
     this.settle(now);
-    return this.readyAt === null ? this.fullMs : Math.max(0, this.readyAt - now);
+    return this.readyAt === null ? (this.nocked ? this.config.drawMs : this.fullMs) : Math.max(0, this.readyAt - now);
   }
 }

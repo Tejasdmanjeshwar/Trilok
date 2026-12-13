@@ -109,6 +109,23 @@ describe("C6.6 Phase 6b ranged openings", () => {
   });
 });
 
+describe("C6.6 Phase 6b: the precision beat moves with the blow", () => {
+  const arrowAt = (input: object) => queueAttack(createPreviewEncounter(), {attackerId: "hero", defenderId: "enemy",
+    moveId: "arrow", distanceAtStartMeters: 7, startedTick: 0, ...input}, C).pending!.offense!.policy.targetOffsetTicks;
+  it("keeps the authored beat for an authored shot", () => {
+    expect(arrowAt({})).toBe(C.attacks.arrow!.offensiveTiming!.targetOffsetTicks);
+  });
+  it("a drawn bow's fast shot has its beat at its release, before the arrow lands", () => {
+    // Owner log 13 Dec: the beat stayed at +715 ms while the arrow hit at
+    // +387 ms: it could never be pressed in time.
+    expect(arrowAt({hitOffsetsTicks: [387], offenseBeatOffsetTicks: 254})).toBe(254);
+    // Without a tell from the presentation, it keeps its share of the time.
+    expect(arrowAt({hitOffsetsTicks: [575]})).toBe(Math.round(715 * 575 / 1150));
+    // Never at or after the hit.
+    expect(arrowAt({hitOffsetsTicks: [387], offenseBeatOffsetTicks: 900})).toBeLessThan(387);
+  });
+});
+
 describe("C6.6 Phase 6b shooting", () => {
   it("a drawn bow looses at once (after its aim settles), never later than authored", () => {
     const drawn = shotPlan({authoredImpactMs: 1150, authoredReleaseMs: 715, readyInMs: 0, releaseLeadMs: 34, distanceMeters: 9});

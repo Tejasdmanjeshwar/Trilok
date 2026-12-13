@@ -17,8 +17,19 @@ describe("C6.6 Phase 5: a bow's readiness",()=>{
     // Readying again keeps its time.
     bow.ready(500);
     expect(bow.readyInMs(500)).toBe(100+full-500);
-    // A held draw is let down after holdMs.
-    expect(bow.state(100+full+BOW_READINESS.holdMs+1)).toBe("empty");
+    // A held draw is eased after holdMs: its arrow stays nocked, so drawing
+    // it again takes only the draw.
+    const eased=100+full+BOW_READINESS.holdMs+1;
+    expect(bow.state(eased)).toBe("nocked");
+    expect(bow.readyInMs(eased)).toBe(BOW_READINESS.drawMs);
+    bow.ready(eased);
+    expect(bow.state(eased+BOW_READINESS.drawMs)).toBe("drawn");
+  });
+  it("an archer aiming its own shot holds its draw as long as it aims",()=>{
+    const bow=new BowReadiness();
+    bow.ready(0);
+    for(let t=full;t<=full+3*BOW_READINESS.holdMs;t+=500)bow.holdAim(t);
+    expect(bow.state(full+3*BOW_READINESS.holdMs+1)).toBe("drawn");
   });
   it("is empty once loosed",()=>{
     const bow=new BowReadiness();

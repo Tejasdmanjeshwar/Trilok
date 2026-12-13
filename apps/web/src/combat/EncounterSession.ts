@@ -74,7 +74,8 @@ export class EncounterSession {
   end(actorId: string): void { this.state = endTurn(this.state, actorId); }
   attack(attackerId: string, defenderId: string, moveId: string,
     distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
-    projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[]): void {
+    projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
+    offenseBeatOffsetTicks?: number): void {
     this.selectedDefense = null;
     this.state = queueAttack(this.state, {
       attackerId, defenderId, moveId,
@@ -82,16 +83,19 @@ export class EncounterSession {
       intendedRegionId,
       ...(projectileGeometry ? { projectileGeometry } : {}),
       ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
+      ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
     }, this.catalog);
   }
   /** C6.6 Phase 6b: the opening taken with its weapon's opening attack, out of turn. */
   openingAttack(attackerId: string, distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
-    projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[]): void {
+    projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
+    offenseBeatOffsetTicks?: number): void {
     this.selectedDefense = null;
     this.state = queueOpeningAttack(this.state, this.catalog, {
       attackerId, distanceAtStartMeters: distanceMeters, startedTick: Math.floor(nowMs), intendedRegionId,
       ...(projectileGeometry ? { projectileGeometry } : {}),
       ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
+      ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
     });
   }
   /** C6.6 Phase 6b: an archer within a blade's reach in its turn is exposed (openExposedWindow). */

@@ -1,7 +1,7 @@
 import type {
   AttackDelivery, CombatCatalog, CombatantId, EncounterActor, EncounterState,
   ReactionOption, ReactionPolicyOverride, ReactionResolution, ReactionTechnique,
-  TimingAdjustments, PendingHit, AttackHitSpec, EncounterRules, DamageType,
+  TimingAdjustments, PendingHit, AttackHitSpec, AttackSpec, EncounterRules, DamageType,
   PendingCounter, CounterResolution, ProjectileContinuationResolution, ProjectileAttackGeometry,
   OffenseGrade, CounterWindow, OpeningCause, PendingAttack, PendingOpening,
 } from "./encounter-types";
@@ -191,6 +191,13 @@ export interface QueueAttackInput {
    * never so soon that a defence window would open before the strike shows.
    */
   readonly hitOffsetsTicks?: readonly number[];
+  /**
+   * C6.6 Phase 6b: when the attack's beat (its offensive timing target)
+   * shows as performed (ticks after its start), e.g. a bow's release. Kept
+   * before its first hit. Omitted, a retimed attack's beat keeps its share
+   * of the time to its first hit: the beat always moves with the blow.
+   */
+  readonly offenseBeatOffsetTicks?: number;
 }
 
 /**
@@ -362,9 +369,21 @@ function buildPendingAttack(state: EncounterState, input: QueueAttackInput, cata
     impactTick: hits[0]!.impactTick,
     // (An opening's attack is out of the turn's rhythm.)
     ...(move.offensiveTiming && !opening ? {offense:{
-      policy:{...move.offensiveTiming},grade:null,inputTick:null,connected:false,
+      policy:{...move.offensiveTiming,targetOffsetTicks:offenseBeat(move,input,hits[0]!.impactTick-input.startedTick)},
+      grade:null,inputTick:null,connected:false,
     }}:{}),
   };
+}
+
+/** C6.6 Phase 6b: an attack's beat as it is performed (see
+ * QueueAttackInput.offenseBeatOffsetTicks), before its first hit. */
+function offenseBeat(move: AttackSpec, input: QueueAttackInput, firstHitTicks: number): number {
+  const authored = move.offensiveTiming!.targetOffsetTicks;
+  const authoredFirst = move.hits?.[0]?.offsetTicks ?? move.impactOffsetTicks;
+  const beat = input.offenseBeatOffsetTicks ??
+    (firstHitTicks === authoredFirst ? authored : Math.round(authored * firstHitTicks / authoredFirst));
+  if (!Number.isFinite(beat)) throw new Error("Invalid offensive beat.");
+  return Math.max(0, Math.min(firstHitTicks - 1, Math.round(beat)));
 }
 
 /** Capture a single committed attack timing input. Immutable, domain authoritative. */

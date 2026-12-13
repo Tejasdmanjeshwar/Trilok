@@ -41,7 +41,7 @@ import { ARROW_FLIGHT_CONFIG, arrowReleaseMs, defaultDrawOffset, type DrawOffset
 import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
 import { meleeHitStopMs } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
-import { BowReadiness } from "./combat/BowReadiness";
+import { BowReadiness, isReadying, type BowReadinessState } from "./combat/BowReadiness";
 import { type FighterEvent, FIGHTER_STATE_RULES } from "./combat/FighterStates";
 import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
@@ -561,7 +561,12 @@ let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boole
 const MISS_PUNISH_CONFIG={closeMeters:4,closeMps:4};
 let afterMissClose:{id:"hero"|"enemy";notBefore:number}|null=null;
 /** Phase 6b: the turn and reach last seen for exposed openings (offerExposed). */
-let exposedWatch={key:"",inReach:false};
+/** Phase 6b: an archer is exposed only once it could have kept its distance:
+ * in reach for graceMs while able to act (its turn handed to it, not
+ * staggered or defending) and with the blade recovered from its own blow.
+ * Tunable; the same for both fighters. */
+const EXPOSED_OPENING={graceMs:600};
+let exposedWatch:{key:string;since:number|null;offered:boolean}={key:"",since:null,offered:false};
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false):void{
   const body=skinned(actor);
   if(body&&!legacyMotion){
@@ -801,15 +806,27 @@ let heroAimSince: number | null = null;
 function bowFrame(now: number): void {
   if (heroAimSince !== null && now >= heroAimSince + enemyBrain.profile.perceptionDelayTicks)
     readyBow("enemy", now, "sees the hero aim");
-  if (bowReady.enemy.state(now) === "empty" && skinned(enemy)?.aimingBow) skinned(enemy)?.setAiming(false);
-  if (bowReady.hero.state(now) === "empty" && !heroAimSince && skinned(hero)?.aimingBow) skinned(hero)?.setAiming(false);
+  // Aiming its own shot, the hero holds its draw (the opponent's own shot
+  // has no aim phase: it shoots from its decision).
+  if (heroAimSince !== null) bowReady.hero.holdAim(now);
+  for (const id of ["hero", "enemy"] as const) {
+    const state = bowReady[id].state(now);
+    // A draw held too long is eased, in view: the bow lowers (its arrow
+    // stays nocked), so a shot from it draws again first. Both fighters.
+    if (bowShown[id] === "drawn" && state === "nocked")
+      combatLog.add(now, "move", id, `bow: eases its draw after holding it ${(bowReady[id].config.holdMs / 1000).toFixed(1)} s (arrow stays nocked; drawn again in ${Math.round(bowReady[id].readyInMs(now))} ms)`);
+    bowShown[id] = state;
+    if (!isReadying(state) && skinned(id === "hero" ? hero : enemy)?.aimingBow) skinned(id === "hero" ? hero : enemy)?.setAiming(false);
+  }
 }
+const bowShown: Record<"hero" | "enemy", BowReadinessState> = {hero: "empty", enemy: "empty"};
 /** A fighter starts readying its bow (it shows the nock and draw). */
 function readyBow(id: "hero" | "enemy", now: number, why: string): void {
-  if (!bowEquipped(id) || bowReady[id].state(now) !== "empty") return;
+  const was = bowReady[id].state(now);
+  if (!bowEquipped(id) || isReadying(was)) return;
   bowReady[id].ready(now);
   skinned(id === "hero" ? hero : enemy)?.setAiming(true);
-  combatLog.add(now, "move", id, `bow: nocks and draws (${why}), drawn in ${Math.round(bowReady[id].readyInMs(now))} ms`);
+  combatLog.add(now, "move", id, `bow: ${was === "nocked" ? "draws its nocked arrow" : "nocks and draws"} (${why}), drawn in ${Math.round(bowReady[id].readyInMs(now))} ms`);
 }
 /** The fighter's arrow is loosed (a shot or a countershot). */
 function looseBow(id: "hero" | "enemy", now: number): void {
@@ -1460,7 +1477,7 @@ function updateMovePicker(): void {
   // Aiming its own shot, the archer nocks and draws (the shot looses it).
   if (canAim) readyBow("hero", labNow(), "aiming");
   heroAimSince = canAim ? heroAimSince ?? labNow() : null;
-  skinned(hero)?.setAiming(canAim || (bowEquipped("hero") && bowReady.hero.state(labNow()) !== "empty"));
+  skinned(hero)?.setAiming(canAim || (bowEquipped("hero") && isReadying(bowReady.hero.state(labNow()))));
   if (canAim) director.setShot("aim");
   else if (isPlayerDecision()) director.setShot("decision");
   moveHint.textContent = move ? moveDescription(selected) :
@@ -1530,7 +1547,7 @@ function updateHud(): void {
     defenseHint.textContent="FIRE INSIDE GOLD · "+(window.preferredDualTarget
       ? "COUNTER TRAJECTORY POSSIBLE" : "INTERCEPT TRAJECTORY POSSIBLE")+
       " · "+parry!.resourceCost+" ENERGY · BOW "+
-      ({empty:"EMPTY",drawing:"DRAWING",drawn:"DRAWN"} as const)[bowReady.hero.state(labNow())];
+      ({empty:"EMPTY",nocked:"NOCKED",drawing:"DRAWING",drawn:"DRAWN"} as const)[bowReady.hero.state(labNow())];
   }else{
     timingTitle.textContent="⚔ INCOMING STRIKE";
     defenseHint.textContent=hints.length?hints.join(" · ")+" AT IMPACT":"NO LEGAL DEFENSE";
@@ -1700,7 +1717,7 @@ const strayRandom=():number=>{strayState^=strayState<<13;strayState^=strayState>
  * before the bow is loosed. The same for the player and the opponent.
  */
 function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:AttackSpec,now:number,aimAt?:THREE.Vector3):
-  {geometry:ProjectileAttackGeometry;hitOffsets:number[]}{
+  {geometry:ProjectileAttackGeometry;hitOffsets:number[];beatMs:number}{
   const id=attacker===hero?"hero":"enemy";
   const kind=movement.activity(attacker.root);
   const speed=movement.paceOf(attacker.root);
@@ -1729,7 +1746,8 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   combatLog.add(now,"attack",id,`shot: bow ${bowReady[id].state(now)} (drawn in ${Math.round(readyIn)} ms), release +${Math.round(shotReleaseMs??0)} ms, `+
     `hits +${impact} ms (authored +${move.impactOffsetTicks}); ${moving.onTheMove?`on the move at ${moving.paceMps.toFixed(1)} m/s`:walking&&speed>.05?"plants its feet":kind?`from its ${kind}`:"standing"}`+
     (spread>0?`; strays up to ${spread.toFixed(2)} m`:""));
-  return {geometry,hitOffsets:[impact]};
+  // The shot's beat is its release: the one tell a player learns to time.
+  return {geometry,hitOffsets:[impact],beatMs:Math.round(shotReleaseMs??plan.releaseMs)};
 }
 
 function releaseScheduledInterception(now:number):void {
@@ -1834,11 +1852,11 @@ function startPlayerAttack(now = labNow(), escaped = false,
     const shot = move.delivery === "ranged_projectile" ? prepareShot(hero, enemy, move, now, candidate?.toward) : null;
     if (shot) looseBow("hero", now);
     if (openingMove) session.openingAttack("hero", movement.separation(hero.root, enemy.root), now,
-      manualAim ? candidate?.regionId ?? null : null, shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets);
+      manualAim ? candidate?.regionId ?? null : null, shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs);
     else session.attack("hero", "enemy", moveId,
       movement.separation(hero.root, enemy.root), now,
       manualAim ? candidate?.regionId ?? null : null,
-      shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets);
+      shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs);
     logPending(now);
     arrowTargetAtShot = move.delivery === "ranged_projectile" ? enemy.root.position.clone() : null;
     shotSnapshot = candidate;
@@ -2148,10 +2166,10 @@ function beginEnemyAttack(moveId: string, now: number,
   const shot = enemyShot ? prepareShot(enemy, hero, move, now, enemyShot.toward) : null;
   if (shot) looseBow("enemy", now);
   if (opening) session.openingAttack("enemy", movement.separation(enemy.root, hero.root), now, targetRegion,
-    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets);
+    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs);
   else session.attack("enemy", "hero", moveId,
     movement.separation(enemy.root, hero.root), now, targetRegion,
-    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets);
+    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs);
   logPending(now);
   arrowTargetAtShot=enemyShot?hero.root.position.clone():null;
   shotSnapshot=enemyShot;
@@ -2358,7 +2376,7 @@ function attemptDefense(kind: "dodge" | "parry",
   // Phase 5: in the opponent's turn, before any shot of its shows, the
   // parry key readies the bow (anticipation).
   if (kind === "parry" && !fromBuffer && presentation !== "windup" && bowEquipped("hero") &&
-      session.state.activeActorId === "enemy" && bowReady.hero.state(labNow()) === "empty") {
+      session.state.activeActorId === "enemy" && !isReadying(bowReady.hero.state(labNow()))) {
     readyBow("hero", labNow(), "anticipating");
     notice("NOCKING · READY FOR THEIR SHOT");
     updateHud();
@@ -2384,7 +2402,7 @@ function attemptDefense(kind: "dodge" | "parry",
   // with no whiff; in the window it looses as soon as the bow is drawn.
   if (option.technique === "projectile_intercept" && bowEquipped("hero") && !fromBuffer &&
       Math.floor(inputTime) < defenseOpeningTick(session.state.pending!, option) &&
-      bowReady.hero.state(now) === "empty") {
+      !isReadying(bowReady.hero.state(now))) {
     readyBow("hero", now, "anticipating the shot");
     notice("NOCKING · LOOSE IN THE WINDOW");
     updateHud();
@@ -2512,7 +2530,7 @@ function reset(): void {
   carriedSpeed.clear();
   lastArrowLandedAt = -Infinity;
   afterMissClose = null;
-  exposedWatch = {key: "", inReach: false};
+  exposedWatch = {key: "", since: null, offered: false};
   reactionChecks.length = 0;
   blowTravel = null;
   choreography.cancel();
@@ -3283,12 +3301,20 @@ function offerExposed(now:number):void{
   const archer=session.state.activeActorId as "hero"|"enemy",blade=archer==="hero"?"enemy":"hero";
   const reach=exposedReach(session.state,session.catalog,blade);
   const distance=movement.separation(hero.root,enemy.root);
-  const inReach=!!reach&&distance<=reach.max&&distance>=reach.min;
+  const archerActs=(archer==="hero"?presentation==="choice"||presentation==="attack":
+    presentation==="enemy_pause"||presentation==="windup")&&
+    ["ready","moving","attacking"].includes(fsm(archer==="hero"?hero:enemy).state);
+  const bladeFree=["ready","moving"].includes(fsm(blade==="hero"?hero:enemy).state);
+  const exposed=!!reach&&distance<=reach.max&&distance>=reach.min&&archerActs&&bladeFree;
   const key=session.state.turn+":"+archer;
-  const fresh=exposedWatch.key!==key;
-  if(inReach&&(fresh||!exposedWatch.inReach)&&session.offerExposed(blade,now,distance))
-    combatLog.add(now,"counter",blade,`the ${archer} is exposed in its reach (sep ${distance.toFixed(2)} m)`);
-  exposedWatch={key,inReach};
+  if(exposedWatch.key!==key||!exposed){exposedWatch={key,since:exposed?now:null,offered:false};return;}
+  exposedWatch.since??=now;
+  // Once per stretch in reach (the rules cap a turn's openings).
+  if(exposedWatch.offered||now-exposedWatch.since<EXPOSED_OPENING.graceMs)return;
+  exposedWatch.offered=true;
+  if(session.offerExposed(blade,now,distance))
+    combatLog.add(now,"counter",blade,`the ${archer} is exposed in its reach (sep ${distance.toFixed(2)} m, `+
+      `in reach ${Math.round(now-exposedWatch.since)} ms while it could act)`);
 }
 /** Each frame: a newly opened window is announced; the opponent decides on its own. */
 function counterFrame(now:number):void{
