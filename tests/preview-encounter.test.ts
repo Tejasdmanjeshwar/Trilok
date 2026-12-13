@@ -14,19 +14,19 @@ describe("v0.4-B0 playable encounter adapter", () => {
     expect(session.legalAttacks("enemy", 9)).toEqual(["arrow", "quick_draw", "recover_shot"]);
   });
 
-  it("chains two shots a turn, without ending the turn on the first", () => {
+  it("chains the shots its Energy affords (an arrow costs 2), without ending the turn on the first", () => {
     const session = new EncounterSession();
     for (let i = 0; i < 2; i++) {
       const now = 100 + i * 3000;
       session.attack("hero", "enemy", "arrow", 9, now);
-      expect(session.state.actors.hero!.resource).toBe(3 - i);
+      expect(session.state.actors.hero!.resource).toBe(2 - 2 * i);
       expect(session.resolveIfReady(now + 1149, 9)).toBeNull();
       const result = session.resolveIfReady(now + 1150, 9)!;
       expect(result.outcome).toMatchObject({ damage: 18, finalHit: true, attackerId: "hero" });
       expect(session.state.actors.enemy!.hp).toBe(88 - 18 * (i + 1));
       expect(session.state.activeActorId).toBe("hero");
     }
-    // Two arrows a turn: no third, the free recovering shot remains.
+    // Out of Energy: no third arrow, the free recovering shot remains.
     const legal = session.legalAttacks("enemy", 9);
     expect(legal).not.toContain("arrow");
     expect(legal).toContain("recover_shot");

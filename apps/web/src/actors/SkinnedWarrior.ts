@@ -261,6 +261,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** Phase 6: the torso is jolted toward `direction` (world) by about
    * `degrees` (an attacker's blade bouncing off armour). */
   jolt(direction:Flat,degrees:number):void;
+  /** Owner (C6.6 balance): the head slips toward `direction` (world) by
+   * instinct, about `degrees` (ProceduralPose.slip). */
+  slip(direction:Flat,degrees:number):void;
   /** Phase 6: the body glows briefly (0..1, see HIT_FLASH). */
   flash(strength:number):void;
   /** Phase 6: the body's glow now (0..1; review). */
@@ -1930,6 +1933,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     suppressDodgeTravel(){dodgeTravelOff=true;},
     hitWeight(w){nextHitWeight=w;},
     jolt(d,deg){procedural.kick(new THREE.Vector3(d.x,0,d.z),deg);},
+    slip(d,deg){procedural.slip(new THREE.Vector3(d.x,0,d.z),deg);},
     flash(strength){if(strength>0&&flashSurfaces.length)flashPulse={strength:Math.min(1,strength),at:labNow()};},
     get flashLevel(){return flashNow;},
     hitFrom(d,region){nextHitFold=!region||FOLD_REGIONS.has(region);nextHitDir=Number.isFinite(d.x)&&Number.isFinite(d.z)&&Math.hypot(d.x,d.z)>1e-6?{x:d.x,z:d.z}:null;},

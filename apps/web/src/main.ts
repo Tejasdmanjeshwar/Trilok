@@ -9,6 +9,7 @@ import {
   type WeaponStyle, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
   type MeleeMissReason, type SweepSample, type TrackingState, type V3, type PendingAttack,
   fairHitOffsets,
+  gradeOffense,
 } from "@trilok/combat";
 import { HERO_ARCHERY, MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
 import { EnemyCombatBrain, ENEMY_PROFILES, journaledBrain, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
@@ -559,6 +560,23 @@ let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boole
  * what let it in). Tunable; the same for both fighters. */
 const MISS_PUNISH_CONFIG={closeMeters:6,closeMps:5,reachMarginMeters:.25,pinSlackMs:200};
 let afterMissClose:{id:"hero"|"enemy";notBefore:number}|null=null;
+/** Owner (C6.6 balance): the head and neck are guarded by instinct. An
+ * arrow whose flight, as loosed, meets the head or neck is slipped: the
+ * head and torso jerk sideways off its line (ProceduralPose.slip: the
+ * hit volumes move with the bones, so the flight still decides). Only a
+ * perfectly timed release is too quick to read, and then only an aware
+ * fighter slips it (perfectChance scaled by awareness over
+ * referenceAwareness); any other release is always slipped. The hero's
+ * awareness is heroAwareness. The same for both fighters. */
+const HEAD_INSTINCT={regions:["head","neck"],slipDeg:28,
+  chance:{perfect:.25,good:1,miss:1,none:1},referenceAwareness:.7,heroAwareness:.7,
+  /** The slip starts this long before the arrow is due (it is out by
+   * ~50 ms and held, ProceduralPose slip); never earlier than readMs
+   * before the release (the release motion is what is read). */
+  leadMs:70,readMs:150};
+const headInstinctStats={aimed:0,slipped:0};
+/** The shot whose head instinct was decided (once per flight). */
+let headInstinctKey="";
 /** The archer that missed may not make room before `until` (MISS_PUNISH_CONFIG). */
 let missPin:{archer:"hero"|"enemy";until:number}|null=null;
 /** A charge after a miss: when it ends, the opening it may have earned. */
@@ -2608,6 +2626,7 @@ function reset(): void {
   afterMissClose = null;
   missPin = null;
   missCharge = null;
+  headInstinctKey = "";
   exposedWatch = {key: "", since: null, offered: false};
   reactionChecks.length = 0;
   blowTravel = null;
@@ -2876,6 +2895,56 @@ function trajectoryImpact(
     impactPoint:new THREE.Vector3(p.x,p.y,p.z)};
 }
 
+/** HEAD_INSTINCT: once per arrow, leadMs before it arrives (and no earlier
+ * than readMs before its release). */
+function headInstinctFrame(now:number):void{
+  const p=session.state.pending;
+  const path=p?.projectileGeometry?.incoming;
+  if(!p||!path)return;
+  const key=p.attackerId+":"+p.startedTick+":"+p.hitIndex;
+  if(key===headInstinctKey)return;
+  const release=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
+  if(now<Math.max(p.impactTick-HEAD_INSTINCT.leadMs,release-HEAD_INSTINCT.readMs))return;
+  headInstinctKey=key;
+  headInstinct(p,p.attackerId==="hero"?enemy:hero,now);
+}
+/** HEAD_INSTINCT: where the flight would meet the body as it stands; at
+ * the head or neck, the defender may slip it. */
+function headInstinct(pending:NonNullable<typeof session.state.pending>,defender:AnimatedWarrior,now:number):void{
+  const path=pending.projectileGeometry?.incoming;
+  const body=skinned(defender);
+  if(!path||!body||!skinnedActors||legacyMotion)return;
+  const who=defender===hero?"hero":"enemy";
+  if(["staggered","down"].includes(fighters[who].state))return;
+  const release=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
+  const volumes=defender===hero?heroHitVolumes:enemyHitVolumes;
+  const meets=volumes.firstTrajectoryContact(path,release,pending.impactTick+ARROW_LATE_MS);
+  const region=meets?.actualRegionId;
+  if(!meets||!region||!HEAD_INSTINCT.regions.includes(region))return;
+  headInstinctStats.aimed++;
+  // The grade the release gets: captured, else (the opponent's beat is
+  // already decided) the one its planned let-go will get.
+  const planned=pending.attackerId==="enemy"&&pending.offense&&enemyBeat?.key===pending.startedTick+":"+pending.hitIndex?
+    gradeOffense(enemyBeat.at-(pending.startedTick+pending.offense.policy.targetOffsetTicks),pending.offense.policy):null;
+  const grade=pending.offense?.grade??planned??"none";
+  const awareness=who==="hero"?HEAD_INSTINCT.heroAwareness:enemyBrain.profile.awareness;
+  const chance=grade==="perfect"?Math.min(1,HEAD_INSTINCT.chance.perfect*awareness/HEAD_INSTINCT.referenceAwareness):
+    HEAD_INSTINCT.chance[grade];
+  const roll=strayRandom();
+  if(roll>=chance){
+    combatLog.add(now,"defence",who,`does not read the ${grade} shot at its ${region} (instinct ${chance.toFixed(2)})`);
+    return;
+  }
+  // Sideways off the flight's line, away from where it would meet the head.
+  const from=sampleTrajectory(path,release).position,to=sampleTrajectory(path,pending.impactTick).position;
+  const across=new THREE.Vector3(-(to.z-from.z),0,to.x-from.x).normalize();
+  const off=meets.impactPoint.clone().sub(defender.root.position).dot(across);
+  const away=across.multiplyScalar(off>0?-1:1);
+  body.slip({x:away.x,z:away.z},HEAD_INSTINCT.slipDeg);
+  headInstinctStats.slipped++;
+  combatLog.add(now,"defence",who,`slips the ${grade} shot at its ${region} by instinct (chance ${chance.toFixed(2)}): `+
+    `head and torso jerk ${HEAD_INSTINCT.slipDeg} deg off its line`);
+}
 /** Phase 4: how long past its planned impact an arrow's flight is still swept for contact (ms). */
 const ARROW_LATE_MS=RANGED_CONTACT_LATE_TICKS;
 /** Phase 3b: arrows fly where they were aimed when loosed (no homing);
@@ -3931,6 +4000,7 @@ function frame(now: number): void {
   if (skinnedActors) bowFrame(now);
   counterFrame(now);
   enemyBeatFrame(now);
+  headInstinctFrame(now);
   // R2: between actions the fighters keep their spacing and circle.
   // Settle each fighter back to ready once its own action is over.
   if (skinnedActors) { fighters.hero.tick(now); fighters.enemy.tick(now); }

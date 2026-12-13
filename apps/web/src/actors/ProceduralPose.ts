@@ -39,6 +39,13 @@ export const PROCEDURAL_POSE_CONFIG={
     hz:3.2,damping:.42,maxDeg:16,
     split:{spine:.4,chest:.6},
   },
+  /** Owner (C6.6 balance): an instinctive slip of the head off a shot's
+   * line, as a flinch is: out fast (settle s: ~86% in 2x), held for
+   * holdSeconds, back slower (returnSettle s). Mostly from the spine and
+   * chest (the head's centre moves ~20 cm at maxDeg). The neck's share is
+   * not held by a strike (a committed swing still jerks the head a little;
+   * the torso's shares follow the torso allowance). */
+  slip:{settle:.025,holdSeconds:.25,returnSettle:.12,maxDeg:28,split:{spine:.45,chest:.35,neck:.2}},
   breath:{
     /** Rest and exerted: amplitude (deg) and rate (Hz); exertion fades
      * over this (s). */
@@ -103,6 +110,8 @@ export class ProceduralPose {
   private yaw=0;private pitch=0;private strikePitch=0;
   private kickAngle=0;private kickSpeed=0;
   private readonly kickDir=new THREE.Vector3(0,0,-1);
+  private slipAngle=0;private slipTarget=0;private slipHold=0;
+  private readonly slipDir=new THREE.Vector3(1,0,0);
   private exertion=0;private breathPhase=0;
   private primed=false;
   private torso=1;
@@ -117,9 +126,18 @@ export class ProceduralPose {
     // An impulse whose first swing peaks near `degrees`.
     this.kickSpeed+=Math.min(k.maxDeg,degrees)*deg*w*1.6;
   }
+  /** An instinctive slip toward `away` (world, horizontal) of about
+   * `degrees` at its first swing (config.slip). */
+  slip(away:THREE.Vector3,degrees:number):void{
+    const d=away.clone().setY(0);
+    if(d.lengthSq()<1e-8)return;
+    this.slipDir.copy(d.normalize());
+    this.slipTarget=Math.min(this.config.slip.maxDeg,degrees)*deg;
+    this.slipHold=this.config.slip.holdSeconds;
+  }
   /** Exertion (0..1) raised by an action: breathing quickens, then fades. */
   exert(amount:number):void{this.exertion=Math.min(1,this.exertion+amount);}
-  reset():void{this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.lean.set(0,0,0);this.yaw=0;this.pitch=0;this.strikePitch=0;}
+  reset():void{this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.slipAngle=0;this.slipTarget=0;this.slipHold=0;this.lean.set(0,0,0);this.yaw=0;this.pitch=0;this.strikePitch=0;}
   update(input:ProceduralInput):ProceduralOutput{
     const c=this.config,dt=Math.max(0,input.dt);
     // Lean into acceleration.
@@ -152,6 +170,9 @@ export class ProceduralPose {
       this.kickSpeed+=a*h;this.kickAngle+=this.kickSpeed*h;
     }
     this.kickAngle=THREE.MathUtils.clamp(this.kickAngle,-c.kick.maxDeg*deg,c.kick.maxDeg*deg);
+    // Slip: out fast, held, back.
+    if(this.slipHold>0){this.slipHold-=dt;this.slipAngle=settle(this.slipAngle,this.slipTarget,dt,c.slip.settle);}
+    else this.slipAngle=settle(this.slipAngle,0,dt,c.slip.returnSettle);
     // Breathing.
     this.exertion=Math.max(0,this.exertion-dt/c.breath.fadeSeconds);
     const hz=c.breath.restHz+(c.breath.exertedHz-c.breath.restHz)*this.exertion;
@@ -167,6 +188,7 @@ export class ProceduralPose {
     };
     const leanAngle=this.lean.length(),leanDir=leanAngle>0?this.lean.clone().divideScalar(leanAngle):new THREE.Vector3();
     const kickQ=(share:number)=>tip(this.kickDir,this.kickAngle*share*T);
+    const slipQ=(share:number,allow:number)=>tip(this.slipDir,this.slipAngle*share*allow);
     const leanQ=(share:number)=>tip(leanDir,leanAngle*share*T);
     // Breathing: the chest lifts (tips back a little) on the in-breath.
     const breathQ=tip(input.forward,-Math.max(0,breath)*T);
@@ -175,13 +197,13 @@ export class ProceduralPose {
       .multiply(new THREE.Quaternion().setFromAxisAngle(input.right,this.pitch*share));
     // Height fit: about the body's right, + tilts the top up and back.
     const strikeQ=(share:number)=>new THREE.Quaternion().setFromAxisAngle(input.right,this.strikePitch*share);
-    const spine=leanQ(c.lean.split.spine).multiply(kickQ(c.kick.split.spine)).multiply(strikeQ(c.strike.split.spine));
-    const chest=leanQ(c.lean.split.chest).multiply(kickQ(c.kick.split.chest)).multiply(lookQ(c.look.split.chest*T)).multiply(breathQ)
+    const spine=leanQ(c.lean.split.spine).multiply(kickQ(c.kick.split.spine)).multiply(slipQ(c.slip.split.spine,T)).multiply(strikeQ(c.strike.split.spine));
+    const chest=leanQ(c.lean.split.chest).multiply(kickQ(c.kick.split.chest)).multiply(slipQ(c.slip.split.chest,T)).multiply(lookQ(c.look.split.chest*T)).multiply(breathQ)
       .multiply(strikeQ(c.strike.split.chest));
-    const neck=lookQ(c.look.split.neck);
+    const neck=lookQ(c.look.split.neck).multiply(slipQ(c.slip.split.neck,1));
     const head=lookQ(c.look.split.head);
     const lookDeg=Math.hypot(this.yaw,this.pitch)/deg;
-    const parts={leanDeg:leanAngle*T/deg,lookDeg,kickDeg:Math.abs(this.kickAngle)*T/deg,breathDeg:Math.abs(breath)*T/deg};
+    const parts={leanDeg:leanAngle*T/deg,lookDeg,kickDeg:(Math.abs(this.kickAngle)+Math.abs(this.slipAngle))*T/deg,breathDeg:Math.abs(breath)*T/deg};
     return {spine,chest,neck,head,sizeDeg:parts.leanDeg+parts.lookDeg+parts.kickDeg,parts};
   }
 }
