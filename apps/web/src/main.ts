@@ -3033,6 +3033,7 @@ function applyEnemyDefense(now: number): number | undefined {
  * must reach (a dodge that carried the defender away may leave it short).
  */
 let counterWindowSeen:string|null=null;
+let counterRefusalSaid="";
 let enemyCounterAt:{key:string;at:number;take:boolean}|null=null;
 const counterPresentable=():boolean=>presentation==="reaction"||presentation==="choice"||
   presentation==="enemy_pause"||presentation==="attack"||presentation==="windup";
@@ -3047,7 +3048,9 @@ function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
   const refusal=session.counterRefusal(id,now,distance);
   const w=session.state.counterWindow;
   if(refusal||!w){
-    combatLog.add(now,"counter",id,`counter refused: ${refusal} (sep ${distance.toFixed(2)} m)`);
+    const said=(w?w.opensTick:0)+":"+refusal;
+    if(counterRefusalSaid!==said){counterRefusalSaid=said;
+      combatLog.add(now,"counter",id,`counter refused: ${refusal} (sep ${distance.toFixed(2)} m)`);}
     if(id==="hero"){notice(refusal==="out_of_reach"?"TOO FAR TO COUNTER":"OPENING CLOSED");updateHud();}
     return false;
   }
@@ -3597,8 +3600,12 @@ function frame(now: number): void {
     const actor = afterDodgeSpacing.id === "hero" ? hero : enemy;
     const threat = actor === hero ? enemy : hero;
     const state = fighters[afterDodgeSpacing.id].state;
+    const opening = session.state.counterWindow;
     if (now - afterDodgeSpacing.notBefore > 2500 || state === "staggered" || state === "down" ||
-        state === "attacking") afterDodgeSpacing = null;
+        state === "attacking" || session.state.pendingCounter?.attackerId === afterDodgeSpacing.id) afterDodgeSpacing = null;
+    // Phase 5: its own opening holds the step away (it would carry it out
+    // of the counter's reach) until the opening is taken or closes.
+    else if (opening?.actorId === afterDodgeSpacing.id && now <= opening.closesTick) { /* waits */ }
     // As soon as the dodge's own burst is over (its clip blends into the
     // gait rather than playing out first).
     else if (!movement.activity(actor.root)) {
