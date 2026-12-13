@@ -15,12 +15,14 @@ export const PREVIEW_CATALOG: CombatCatalog = {
         "rakshasa_heavy"],
       defenseMoveIds: ["evade", "blade_deflect"],
       switchCost: 2,
+      openingAttackIds: { exposed: "rakshasa_rapid_slash" },
     },
     rakshasa_bow: {
       id: "rakshasa_bow", label: "Rakshasa Warbow",
-      attackMoveIds: ["rakshasa_arrow", "rakshasa_recover"],
+      attackMoveIds: ["rakshasa_arrow", "rakshasa_quick_draw", "rakshasa_recover"],
       defenseMoveIds: ["evade", "countershot"],
       switchCost: 2,
+      openingAttackIds: { missed: "rakshasa_quick_draw", dodge: "rakshasa_quick_draw" },
     },
   },
   defenses: {
@@ -76,6 +78,7 @@ export const PREVIEW_CATALOG: CombatCatalog = {
       ...DEFAULT_COMBAT_CATALOG.attacks.recover_shot!,
       impactEffects: [], // Lightweight recovery attacks never leave wounds.
     },
+    rakshasa_quick_draw: { ...DEFAULT_COMBAT_CATALOG.attacks.quick_draw!, id:"rakshasa_quick_draw", damage:7 },
     rakshasa_rapid_slash: { ...DEFAULT_COMBAT_CATALOG.attacks.rapid_slash!, id:"rakshasa_rapid_slash", damage:7,
       targeting:{mode:"free_aim",precisionCriticalMultiplier:1.2} },
     overhead_slash: {

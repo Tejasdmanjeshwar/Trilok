@@ -10,6 +10,7 @@ export interface CombatMoveView {
 const moveViews: Readonly<Record<string, CombatMoveView>> = {
   arrow: {label:"Precision Arrow",glyph:"➶",description:"Free aim",category:"projectile"},
   recover_shot: {label:"Steady Shot",glyph:"✧",description:"Recover Energy",category:"recovery"},
+  quick_draw: {label:"Quick Draw",glyph:"➹",description:"Free first action · once/turn · strays",category:"projectile"},
   rapid_slash: {label:"Rapid Slash",glyph:"✦",description:"Free first action · once/turn",category:"blade"},
   slash: {label:"Quick Slash",glyph:"⚔",description:"Flowing strike",category:"blade"},
   feint_slash: {label:"Feint",glyph:"↯",description:"Break off a swing, strike as they answer · ends turn",category:"blade"},

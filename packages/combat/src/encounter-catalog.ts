@@ -1,4 +1,5 @@
 import type {
+  OpeningCause,
   AttackDelivery, CombatCatalog, ReactionPolicyOverride, ReactionTechnique,
 } from "./encounter-types";
 import { validateTimingProfile } from "./encounter-timing";
@@ -10,6 +11,7 @@ import { WEAPON_INTENTS, validateMeleeIntents } from "./melee-intents";
 
 const TECHNIQUES: readonly ReactionTechnique[] = ["dodge", "weapon_deflect", "projectile_intercept"];
 const DELIVERIES: readonly AttackDelivery[] = ["melee_contact", "ranged_projectile", "area"];
+const OPENING_CAUSES: readonly OpeningCause[] = ["parry", "dodge", "missed", "exposed"];
 
 function assertId(id: string): void {
   if (!id || typeof id !== "string") throw new Error("Missing catalog identifier.");
@@ -69,6 +71,8 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
       throw new Error("Unknown or unavailable melee intent on " + id + ": " + move.intent);
     }
     nonnegative(move.impactOffsetTicks, "impact marker");
+    if (move.openingMinRangeMeters !== undefined) nonnegative(move.openingMinRangeMeters, "opening range");
+    if (move.targeting?.spreadMeters !== undefined) nonnegative(move.targeting.spreadMeters, "spread");
     if (move.reachMeters <= 0 || move.engageRangeMeters < move.reachMeters || move.impactOffsetTicks <= 0) {
       throw new Error("Invalid attack range or impact timing: " + id);
     }
@@ -252,6 +256,12 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
         equipment.defenseMoveIds.some(move => !catalog.defenses[move])) {
       throw new Error("Equipment references unknown move: " + id);
     }
+    // Phase 6b: an opening is taken with one of the weapon's own attacks.
+    for (const [cause, move] of Object.entries(equipment.openingAttackIds ?? {})) {
+      if (!OPENING_CAUSES.includes(cause as OpeningCause) || !move || !equipment.attackMoveIds.includes(move)) {
+        throw new Error("Invalid opening attack on " + id + ": " + cause);
+      }
+    }
   }
   for (const [delivery, perTechnique] of Object.entries(catalog.reactionTimingDefaults ?? {})) {
     if (!known(delivery, DELIVERIES)) throw new Error("Invalid default timing delivery.");
@@ -275,14 +285,26 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
  */
 export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   equipment: {
-    bow: { id: "bow", label: "Longbow", attackMoveIds: ["arrow", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2 },
-    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "feint_slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2 },
+    // Phase 6b: a bow takes an opening (an arrow that missed it, one it
+    // dodged) with a quick draw; a blade strikes an archer exposed in its
+    // reach with a rapid slash.
+    bow: { id: "bow", label: "Longbow", attackMoveIds: ["arrow", "quick_draw", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2,
+      openingAttackIds: { missed: "quick_draw", dodge: "quick_draw" } },
+    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "feint_slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2,
+      openingAttackIds: { exposed: "rapid_slash" } },
   },
   attacks: {
     arrow: { id: "arrow", delivery: "ranged_projectile", damage: 18, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 1,
       damageType: "pierce", targeting: { mode: "free_aim", precisionCriticalMultiplier: 1.4 },
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 3 },
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:715 } },
+    // Phase 6b: a snap shot: nocked, drawn and loosed in one motion, aimed
+    // but not settled (it strays). Free as a turn's first action (as the
+    // blade's rapid slash), and a bow's counter through an opening, which
+    // needs room to draw.
+    quick_draw: { id: "quick_draw", delivery: "ranged_projectile", damage: 9, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 650, resourceCost: 0,
+      damageType: "pierce", targeting: { mode: "actor", spreadMeters: .15 }, openingMinRangeMeters: 2,
+      turnPolicy: { continuation: "continue", firstActionOnly: true, freeAction: true, maxUsesPerTurn: 1 } },
     recover_shot: { id: "recover_shot", delivery: "ranged_projectile", damage: 8, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 0,
       damageType: "pierce", targeting: { mode: "actor" },
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1, energyGainOnCompletion: 2 } },

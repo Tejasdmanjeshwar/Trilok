@@ -2,7 +2,7 @@ import {
   endTurn, equipCombatant, getLegalAttackMoves, getLegalEquipmentSwitches,
   getLegalReactions, getInterceptionPlan, gradeReactionV2,
   queueAttack, captureOffensiveTiming, resolveReaction, resolveCounter,
-  counterWindowRefusal, takeCounterWindow,
+  counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openExposedWindow,
   resolveProjectileContinuation,
   type CombatCatalog, type EncounterState, type ReactionOption,
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
@@ -83,6 +83,22 @@ export class EncounterSession {
       ...(projectileGeometry ? { projectileGeometry } : {}),
       ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
     }, this.catalog);
+  }
+  /** C6.6 Phase 6b: the opening taken with its weapon's opening attack, out of turn. */
+  openingAttack(attackerId: string, distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
+    projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[]): void {
+    this.selectedDefense = null;
+    this.state = queueOpeningAttack(this.state, this.catalog, {
+      attackerId, distanceAtStartMeters: distanceMeters, startedTick: Math.floor(nowMs), intendedRegionId,
+      ...(projectileGeometry ? { projectileGeometry } : {}),
+      ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
+    });
+  }
+  /** C6.6 Phase 6b: an archer within a blade's reach in its turn is exposed (openExposedWindow). */
+  offerExposed(actorId: string, nowMs: number, distanceMeters: number): boolean {
+    const before = this.state.counterWindow;
+    this.state = openExposedWindow(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
+    return this.state.counterWindow !== before;
   }
   /**
    * The caller submits its observed/scheduled tick. The same domain grade

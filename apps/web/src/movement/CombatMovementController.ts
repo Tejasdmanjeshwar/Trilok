@@ -282,6 +282,34 @@ export class CombatMovementController {
     this.placed.get(actor)?.add(by);
   }
 
+  /** C6.6 Phase 6b: where its current move will have carried it at `at`
+   * (its position now when it is not moving): an archer loosing on the move
+   * looses from there. */
+  positionAt(actor: THREE.Object3D, at: number): THREE.Vector3 {
+    const movement = this.moves.get(actor);
+    if (!movement) return actor.position.clone();
+    const t = Math.max(0, Math.min(1, (at - movement.beganAt) / (movement.endsAt - movement.beganAt)));
+    return movement.from.clone().lerp(movement.to, this.blend(movement, t)).setY(actor.position.y);
+  }
+
+  /** C6.6 Phase 6b: the average pace of its current move (m/s; 0: not moving). */
+  paceOf(actor: THREE.Object3D): number {
+    const movement = this.moves.get(actor);
+    return movement ? movement.from.distanceTo(movement.to) / Math.max(1e-3, (movement.endsAt - movement.beganAt) / 1000) : 0;
+  }
+
+  /** The fastest its current move goes (m/s; 0: not moving): a re-plan
+   * that carries a run's pace into a short move can peak above its average. */
+  peakSpeedOf(actor: THREE.Object3D): number {
+    const movement = this.moves.get(actor);
+    if (!movement) return 0;
+    const span = movement.endsAt - movement.beganAt, length = movement.from.distanceTo(movement.to), n = 24;
+    let peak = 0;
+    for (let i = 1; i <= n; i++)
+      peak = Math.max(peak, (this.blend(movement, i / n) - this.blend(movement, (i - 1) / n)) * length / (span / n / 1000));
+    return peak;
+  }
+
   /** Ground speed (m/s) of its current move at `now` (0: not moving). */
   speedOf(actor: THREE.Object3D, now: number): number {
     const movement = this.moves.get(actor);

@@ -4,7 +4,7 @@ import type { Motion } from "../actors/AnimatedWarrior";
 import { MELEE_FEEL, type MeleeFeelProfile, type MeleeStyle } from "./MeleeFeel";
 import type { Sequence } from "@trilok/choreography";
 import {
-  ARCHERY_ATTACK, RAPID_MELEE_ATTACK, MELEE_ATTACK, HEAVY_ATTACK, KICK_ATTACK,
+  archeryAttackAt, RAPID_MELEE_ATTACK, MELEE_ATTACK, HEAVY_ATTACK, KICK_ATTACK,
   ENEMY_STRIKE, type CombatCue,
 } from "./sequences";
 
@@ -33,7 +33,7 @@ const meleeOverrides: Readonly<Record<string, {
  */
 export function presentationForAttack(move: AttackSpec): AttackPresentationPlan {
   const authored = meleeOverrides[move.id];
-  const sequence = move.delivery === "ranged_projectile" ? ARCHERY_ATTACK
+  const sequence = move.delivery === "ranged_projectile" ? archeryAttackAt(move.impactOffsetTicks)
     : move.pattern ? buildPatternSequence(move)
     : authored?.sequence ?? (move.turnPolicy?.freeAction ? RAPID_MELEE_ATTACK : MELEE_ATTACK);
   const motion: Motion = move.delivery === "ranged_projectile" ? "attack"

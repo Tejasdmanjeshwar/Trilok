@@ -48,6 +48,9 @@ export interface ArmorSpec {
 export interface TargetingSpec {
   readonly mode: TargetMode;
   readonly precisionCriticalMultiplier?: number;
+  /** C6.6 Phase 6b: how far a hurried shot strays from its aim (m, at the
+   * target; the presentation draws the stray). 0 or absent: true. */
+  readonly spreadMeters?: number;
 }
 export interface DamageBreakdown {
   readonly attackerId: CombatantId;
@@ -161,6 +164,9 @@ export interface AttackSpec {
   /** Phase 3: how a melee blow plays out in space (arc, commitment,
    * bounded tracking, contact window); defaults in DEFAULT_MELEE_EXECUTION. */
   readonly execution?: MeleeExecutionSpec;
+  /** C6.6 Phase 6b: taken as an opening, the closest it can be loosed (m):
+   * a bow drawn at arm's length of a blade is refused ("too_close"). */
+  readonly openingMinRangeMeters?: number;
   /** Phase 3b: the intent this attack carries out (melee-intents); its
    * envelope, footwork, line and execution data apply, the move's own
    * `execution` on top. */
@@ -247,6 +253,14 @@ export interface EquipmentSpec {
   readonly attackMoveIds: readonly string[];
   readonly defenseMoveIds: readonly string[];
   readonly switchCost: number;
+  /**
+   * C6.6 Phase 6b: the attack (one of this weapon's) its wielder takes an
+   * opening with, by the opening's cause: a real, out-of-turn attack that
+   * flies or swings like any other and may be defended. A cause not listed
+   * falls back to the automatic counter of the weapon's parry
+   * (perfectCounterId, melee only), as before.
+   */
+  readonly openingAttackIds?: Readonly<Partial<Record<OpeningCause, string>>>;
 }
 
 /** Explicit asymmetric reaction window, measured from the impact marker. */
@@ -335,6 +349,9 @@ export interface PendingAttack {
   readonly intendedRegionId: string | null;
   readonly damageType: DamageType;
   readonly projectileGeometry?: ProjectileAttackGeometry;
+  /** C6.6 Phase 6b: set when the attack is taken through an opening, out of
+   * turn: the turn it interrupts resumes after it. */
+  readonly opening?: PendingOpening;
   readonly offense?: {
     readonly policy: OffensiveTimingSpec;
     readonly grade: OffenseGrade | null;
@@ -414,10 +431,30 @@ export interface CounterWindow {
   /** Who may take it (the original defender). */
   readonly actorId: CombatantId;
   readonly againstId: CombatantId;
+  /** The automatic counter it is taken with (CombatCatalog.counters), or,
+   * with `attackId`, the opening attack's id (Phase 6b). */
   readonly counterId: string;
+  /** C6.6 Phase 6b: taken with this real attack (EquipmentSpec.openingAttackIds). */
+  readonly attackId?: string;
   readonly opensTick: number;
   readonly closesTick: number;
-  readonly cause: "parry" | "dodge" | "missed";
+  readonly cause: OpeningCause;
+  /** C6.6 Phase 6b: how many openings deep (an answer to an answer is the
+   * last: OPENING_CHAIN_LIMIT). */
+  readonly chain?: number;
+}
+/**
+ * Why an opening opened: a good parry, a good or perfect dodge, a blow that
+ * missed, or (C6.6 Phase 6b) an archer taking its turn within a blade's
+ * reach ("exposed").
+ */
+export type OpeningCause = "parry" | "dodge" | "missed" | "exposed";
+/** C6.6 Phase 6b: an attack taken out of turn through an opening. */
+export interface PendingOpening {
+  readonly cause: OpeningCause;
+  /** Its damage is this share of the move's (COUNTER_WINDOW_DAMAGE_SHARE). */
+  readonly damageShare: number;
+  readonly chain: number;
 }
 
 export interface EncounterState {
@@ -434,6 +471,9 @@ export interface EncounterState {
   readonly pendingCounter: PendingCounter | null;
   /** C6.6 Phase 5: an open counter window, if any. */
   readonly counterWindow?: CounterWindow | null;
+  /** C6.6 Phase 6b: exposed openings given in a turn (at most
+   * EXPOSED_OPENINGS_PER_TURN). */
+  readonly exposedOpenings?: { readonly turn: number; readonly count: number };
   readonly pendingProjectile: PendingProjectileContinuation | null;
   readonly victorId: CombatantId | null;
 }

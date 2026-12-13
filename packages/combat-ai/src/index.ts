@@ -76,25 +76,28 @@ export interface AIProfile {
   readonly feintRead?: number;
   /** C6.6 Phase 5: chance it takes a counter window it sees (0-1). */
   readonly counterTake?: number;
+  /** C6.6 Phase 6b: archery on the move (0-1; the web's MOVING_SHOT):
+   * below its threshold the archer plants its feet to shoot. */
+  readonly movingShot?: number;
 }
 export const ENEMY_PROFILES = {
   novice: {
     id: "novice", fightingStyle:"brute", awareness: .43, perceptionDelayTicks: 330,
     timingErrorTicks: 160, aggression: .48, conservation: .68,
     switchingPreference: .35, defensePreference: .42,
-    decisionNoise: .28, minThinkTicks: 340, intelligence: .2, feintRead: .35, counterTake: .3,
+    decisionNoise: .28, minThinkTicks: 340, intelligence: .2, feintRead: .35, counterTake: .3, movingShot: 0,
   },
   capable: {
     id: "capable", fightingStyle:"duelist", awareness: .70, perceptionDelayTicks: 250,
     timingErrorTicks: 105, aggression: .62, conservation: .48,
     switchingPreference: .60, defensePreference: .66,
-    decisionNoise: .15, minThinkTicks: 270, intelligence: .6, feintRead: .6, counterTake: .55,
+    decisionNoise: .15, minThinkTicks: 270, intelligence: .6, feintRead: .6, counterTake: .55, movingShot: .6,
   },
   elite: {
     id: "elite", fightingStyle:"trickster", awareness: .83, perceptionDelayTicks: 190,
     timingErrorTicks: 70, aggression: .73, conservation: .37,
     switchingPreference: .76, defensePreference: .78,
-    decisionNoise: .09, minThinkTicks: 230, intelligence: .95, feintRead: .85, counterTake: .8,
+    decisionNoise: .09, minThinkTicks: 230, intelligence: .95, feintRead: .85, counterTake: .8, movingShot: .9,
   },
 } satisfies Record<string, AIProfile>;
 
@@ -211,6 +214,41 @@ function averageExpectedDamage(actor: EncounterActor, catalog: CombatCatalog, we
  * HFSM is event-driven and owns commitments, not combat legality.
  * The only policy decisions take place in decide/react modes.
  */
+/** C6.6 Phase 6b: what an opening offers the one who may take it. */
+export interface OpeningContext {
+  /** The damage its opening attack would deal. */
+  readonly damage: number;
+  readonly targetHp: number;
+  /** Its own health (0-1). */
+  readonly ownHpShare: number;
+  /** Whether the other could answer if it misses (an answer to an answer is the last). */
+  readonly answerable: boolean;
+}
+/** C6.6 Phase 6b: the opening utility's weights (tunable). */
+export const OPENING_UTILITY = {
+  /** Temper: (aggression - 0.5) x this. */
+  aggression: .3,
+  /** A blow that would end the fight. */
+  finisher: .4,
+  /** Being answered if it misses: x (1 - aggression). */
+  risk: .2,
+  /** Hurt (under `hurtShare`): x conservation. */
+  caution: .25, hurtShare: .3,
+};
+/** The terms of the opening utility (their sum is the chance it takes it). */
+export function openingTerms(profile: AIProfile, context?: OpeningContext): Record<string, number> {
+  const skill = profile.counterTake ?? profile.aggression ?? .5;
+  if (!context) return { skill };
+  const w = OPENING_UTILITY;
+  return {
+    skill,
+    temper: (profile.aggression - .5) * w.aggression,
+    finisher: context.damage >= context.targetHp ? w.finisher : 0,
+    risk: context.answerable ? -w.risk * (1 - profile.aggression) : 0,
+    caution: context.ownHpShare < w.hurtShare ? -w.caution * profile.conservation : 0,
+  };
+}
+
 export class EnemyCombatBrain {
   private readonly random: SeededRandom;
   private tactic: Tactic = "observe";
@@ -463,10 +501,22 @@ export class EnemyCombatBrain {
   readsFeint(): boolean {
     return this.random.next() < (this.profile.feintRead ?? this.profile.intelligence ?? .5);
   }
-  /** C6.6 Phase 5: whether it takes a counter window it has seen (seeded). */
-  takesOpening(): boolean {
-    return this.random.next() < (this.profile.counterTake ?? this.profile.aggression ?? .5);
+  /**
+   * C6.6 Phase 5: whether it takes a counter window it has seen (seeded,
+   * one draw per window). Phase 6b: a utility, not a coin: its skill's
+   * readiness to counter (counterTake), its temper, a blow that would end
+   * the fight, the risk of being answered if it misses, and caution when
+   * hurt (OPENING_UTILITY). The same rules the player's opponent plays by.
+   */
+  takesOpening(context?: OpeningContext): boolean {
+    const terms = openingTerms(this.profile, context);
+    const chance = clamp(Object.values(terms).reduce((a, b) => a + b, 0));
+    const roll = this.random.next();
+    this.lastOpening = { chance, roll, terms };
+    return roll < chance;
   }
+  /** The last opening decision's utility, for the log. */
+  lastOpening: { chance: number; roll: number; terms: Readonly<Record<string, number>> } | null = null;
   /** Forget the reaction planned for the pending hit (after a feint, the
    * real strike is planned afresh from when it shows). */
   /** Why the last planReaction gave no answer (for the log), if it did not. */

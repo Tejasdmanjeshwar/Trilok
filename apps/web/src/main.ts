@@ -5,10 +5,12 @@ import {
   type ProjectileAttackGeometry,
   type InterceptionPlan,
   type ReactionResolution, type PendingCounter, type ProjectileClash,
-  meleeExecution, MELEE_COUNTER_REACH_METERS, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent,
+  meleeExecution, MELEE_COUNTER_REACH_METERS, exposedReach, COUNTER_WINDOW_DAMAGE_SHARE, OPENING_CHAIN_LIMIT, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent,
   type WeaponStyle, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
   type MeleeMissReason, type SweepSample, type TrackingState, type V3, type PendingAttack,
+  fairHitOffsets,
 } from "@trilok/combat";
+import { HERO_ARCHERY, MOVING_SHOT, movingShot, shotPlan } from "./combat/ShotTiming";
 import { EnemyCombatBrain, ENEMY_PROFILES, journaledBrain, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
@@ -33,14 +35,14 @@ import { arrowWoundLifetime } from "./effects/ArrowWoundLifetime";
 import { CombatFeedback } from "./feedback/CombatFeedback";
 import { ImpactEffectDirector, type ImpactVisualContext } from "./feedback/ImpactEffectDirector";
 import { CombatAudio } from "./feedback/CombatAudio";
-import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackFor, type CombatCue } from "./combat/sequences";
+import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackAt, archeryAttackFor, type CombatCue } from "./combat/sequences";
 import { FEINT_CONFIG, LAB_CLIPS } from "./actors/SkinnedWarriorMotions";
-import { arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
+import { ARROW_FLIGHT_CONFIG, arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
 import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
 import { meleeHitStopMs } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { BowReadiness } from "./combat/BowReadiness";
-import { type FighterEvent } from "./combat/FighterStates";
+import { type FighterEvent, FIGHTER_STATE_RULES } from "./combat/FighterStates";
 import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
 import { CombatInvariants } from "./combat/CombatInvariants";
@@ -558,6 +560,8 @@ let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boole
  * closeMps, stopping at the edge of its strike (STALK_CONFIG.goalMeters). */
 const MISS_PUNISH_CONFIG={closeMeters:4,closeMps:4};
 let afterMissClose:{id:"hero"|"enemy";notBefore:number}|null=null;
+/** Phase 6b: the turn and reach last seen for exposed openings (offerExposed). */
+let exposedWatch={key:"",inReach:false};
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false):void{
   const body=skinned(actor);
   if(body&&!legacyMotion){
@@ -1047,6 +1051,10 @@ function trackStrike(now: number): void {
       TRACK_TOLERANCE_METERS) return;
   if (planned && planned.setY(0).distanceTo(desired.setY(0)) <= TRACK_TOLERANCE_METERS) return;
   movement.approach(attacker.root, target.root, goal, now, leftMs);
+  // Never faster than its state allows: a carried pace into a short re-plan
+  // peaks above the average, so it takes a little longer instead.
+  const limit = FIGHTER_STATE_RULES[fsm(attacker).state].maxSpeed, peak = movement.peakSpeedOf(attacker.root);
+  if (peak > limit) movement.approach(attacker.root, target.root, goal, now, leftMs * peak / limit * 1.05);
   trackedStrikes++;
   combatLog.add(now, "move", attacker === hero ? "hero" : "enemy", `tracks its target (off by ${(movement.separation(attacker.root, target.root) - want).toFixed(2)} m, ${Math.round(commit - now)} ms to commit${goal > want + 1e-3 ? `, ${(goal - want).toFixed(2)} m out of its reach` : ""})`);
   trackNote.moves++;
@@ -1403,6 +1411,8 @@ function isPlayerDecision(): boolean {
 const MOVE_NAMES: Readonly<Record<string, string>> = {
   arrow: "Arrow",
   recover_shot: "Recovery shot",
+  quick_draw: "Quick draw",
+  rakshasa_quick_draw: "Quick draw",
   slash: "Quick slash",
   rapid_slash: "Rapid slash",
   feint_slash: "Feint",
@@ -1612,10 +1622,12 @@ function archerFrame(attacker:AnimatedWarrior,toward:THREE.Vector3):{ahead:THREE
 }
 /** Where the arrow will leave: the bow hand at full draw (predicted at the
  * shot's start, when the hand may still be low at the quiver). */
-function drawOrigin(attacker:AnimatedWarrior,toward:THREE.Vector3):THREE.Vector3{
+function drawOrigin(attacker:AnimatedWarrior,toward:THREE.Vector3,
+  /** Phase 6b: where the archer will stand at the release (on the move). */
+  root:THREE.Vector3=attacker.root.position):THREE.Vector3{
   const o=drawOffsets.get(attacker)??defaultDrawOffset(chestHeight(attacker,1.7)/.62);
   const {ahead,left}=archerFrame(attacker,toward);
-  return attacker.root.position.clone().setY(attacker.root.position.y+o.up)
+  return root.clone().setY(root.y+o.up)
     .addScaledVector(ahead,o.ahead).addScaledVector(left,o.side);
 }
 /** The release of the shot being planned (ms after its start). */
@@ -1624,14 +1636,20 @@ let shotReleaseMs:number|null=null;
 function projectileGeometry(
   attacker:AnimatedWarrior, defender:AnimatedWarrior,
   startTick:number,aimAt?:THREE.Vector3,impactMs=1150,
+  /** Phase 6b: the earliest the arrow can leave (ms; a drawn bow, a quick draw). */
+  earliestReleaseMs:number=ARROW_FLIGHT_CONFIG.earliestReleaseMs,
 ):ProjectileAttackGeometry {
   const defenderHit=defender===hero?heroHitVolumes:enemyHitVolumes;
   const attackerHit=attacker===hero?heroHitVolumes:enemyHitVolumes;
   const destination=aimAt ?? defenderHit.worldCenter("torso",new THREE.Vector3());
   // Phase 3b (ArrowFlight): from the bow hand at full draw, at one speed:
-  // the archer looses by the flight's time before the impact.
-  const origin=skinnedActors&&!legacyMotion?drawOrigin(attacker,destination):attacker.socketWorld(new THREE.Vector3());
-  const releaseMs=skinnedActors&&!legacyMotion?arrowReleaseMs(origin.distanceTo(destination),impactMs):715;
+  // the archer looses by the flight's time before the impact. Phase 6b:
+  // from where it will stand then (an archer loosing on the move).
+  const flight={...ARROW_FLIGHT_CONFIG,earliestReleaseMs};
+  const skinnedShot=skinnedActors&&!legacyMotion;
+  const roughRelease=arrowReleaseMs(drawOrigin(attacker,destination).distanceTo(destination),impactMs,flight);
+  const origin=skinnedShot?drawOrigin(attacker,destination,movement.positionAt(attacker.root,startTick+roughRelease)):attacker.socketWorld(new THREE.Vector3());
+  const releaseMs=skinnedShot?arrowReleaseMs(origin.distanceTo(destination),impactMs,flight):715;
   shotReleaseMs=releaseMs;
   const stationaryTarget=attackerHit.worldCenter("torso",new THREE.Vector3());
   const plain=(v:THREE.Vector3)=>({x:v.x,y:v.y,z:v.z});
@@ -1648,11 +1666,70 @@ function projectileGeometry(
   };
 }
 /** The shot's presentation with its release where the flight needs it. */
-function withShotRelease<T extends {sequence:import("@trilok/choreography").Sequence<CombatCue>}>(plan:T,move:AttackSpec):T{
+function withShotRelease<T extends Parameters<typeof retimePresentation>[0]>(plan:T,move:AttackSpec):T{
   if(move.delivery!=="ranged_projectile"||shotReleaseMs===null)return plan;
+  // Phase 6b: at the shot's own hit time (a drawn bow, a quick draw).
+  const pending=session.state.pending;
+  const timed=pending?retimePresentation(plan,pending.hits.map(h=>h.impactTick-pending.startedTick)) as T:plan;
   // The follow-through after the release plays out within the shot.
   const release=LAB_CLIPS["archer-bow-shot-release"]!;
-  return {...plan,sequence:archeryAttackFor(shotReleaseMs,(release.durationSeconds-(release.strikes[0]??0))*1000)};
+  return {...timed,sequence:archeryAttackFor(shotReleaseMs,(release.durationSeconds-(release.strikes[0]??0))*1000,timed.sequence)};
+}
+/** Phase 6b: an archer skilled enough to loose on the move makes its room
+ * and shoots at once (its step carries the shot); true when it did. */
+function shootsWhileEscaping(id:"hero"|"enemy",now:number):boolean{
+  if(!skinnedActors||legacyMotion||archerySkill(id)<MOVING_SHOT.minSkill)return false;
+  const [actor,threat]=id==="hero"?[hero,enemy]:[enemy,hero];
+  escape(actor,threat,now);
+  combatLog.add(now,"move",id,"makes room as it shoots (archery on the move)");
+  return true;
+}
+/** Phase 6b: from full draw to the arrow leaving (the release clip's lead, ms). */
+const RELEASE_LEAD_MS=Math.round((LAB_CLIPS["archer-bow-shot-release"]!.strikes[0]??.25)*1000);
+/** Phase 6b: the player's archery on the move (HERO_ARCHERY; `?moving-shot=0..1`). */
+const heroMovingShot=(()=>{const v=Number(labQuery.get("moving-shot"));return labQuery.has("moving-shot")&&Number.isFinite(v)?v:HERO_ARCHERY.movingShot;})();
+const archerySkill=(id:"hero"|"enemy"):number=>id==="hero"?heroMovingShot:enemyBrain.profile.movingShot??0;
+/** Seeded stray for hurried shots (repeatable runs). */
+let strayState=(opponentSeed*2654435761)>>>0||1;
+const strayRandom=():number=>{strayState^=strayState<<13;strayState^=strayState>>>17;strayState^=strayState<<5;return (strayState>>>0)/4294967296;};
+/**
+ * Phase 6b: a shot as this archer can loose it now. On the move by its skill
+ * (MOVING_SHOT: it keeps its step at its pace, or plants its feet first),
+ * from a drawn bow at once (shotPlan), within the rules' fair bounds, its
+ * arrow straying by its haste (the move's own spread and its pace). Call
+ * before the bow is loosed. The same for the player and the opponent.
+ */
+function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:AttackSpec,now:number,aimAt?:THREE.Vector3):
+  {geometry:ProjectileAttackGeometry;hitOffsets:number[]}{
+  const id=attacker===hero?"hero":"enemy";
+  const kind=movement.activity(attacker.root);
+  const speed=movement.paceOf(attacker.root);
+  const walking=kind==="step"||kind==="retreat"||kind==="approach";
+  const moving=movingShot(archerySkill(id),walking?speed:0);
+  const destination=movement.destination(attacker.root);
+  if(moving.onTheMove&&destination){
+    const left=destination.distanceTo(attacker.root.position);
+    if(left>.05&&speed>moving.paceMps)movement.stepTo(attacker.root,destination,now,Math.max(120,left/moving.paceMps*1000));
+  }else if(walking)movement.halt(attacker.root,now);
+  const target=aimAt?.clone()??(defender===hero?heroHitVolumes:enemyHitVolumes).worldCenter("torso",new THREE.Vector3());
+  const authoredRelease=archeryAttackAt(move.impactOffsetTicks).cues.find(c=>c.type==="bow_release")!.atMs;
+  const readyIn=bowReady[id].readyInMs(now);
+  const plan=shotPlan({authoredImpactMs:move.impactOffsetTicks,authoredReleaseMs:authoredRelease,readyInMs:readyIn,
+    releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target)});
+  const impact=fairHitOffsets(session.state,{defenderId:defender===hero?"hero":"enemy",moveId:move.id},session.catalog,[plan.impactMs])[0]!;
+  // A hurried shot strays: a point within the spread, across the line.
+  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters;
+  if(spread>0){
+    const line=target.clone().sub(attacker.root.position).setY(0).normalize();
+    const across=new THREE.Vector3(-line.z,0,line.x);
+    const r=spread*Math.sqrt(strayRandom()),a=strayRandom()*Math.PI*2;
+    target.addScaledVector(across,r*Math.cos(a)).setY(target.y+r*Math.sin(a));
+  }
+  const geometry=projectileGeometry(attacker,defender,Math.floor(now),target,impact,plan.releaseMs);
+  combatLog.add(now,"attack",id,`shot: bow ${bowReady[id].state(now)} (drawn in ${Math.round(readyIn)} ms), release +${Math.round(shotReleaseMs??0)} ms, `+
+    `hits +${impact} ms (authored +${move.impactOffsetTicks}); ${moving.onTheMove?`on the move at ${moving.paceMps.toFixed(1)} m/s`:walking&&speed>.05?"plants its feet":kind?`from its ${kind}`:"standing"}`+
+    (spread>0?`; strays up to ${spread.toFixed(2)} m`:""));
+  return {geometry,hitOffsets:[impact]};
 }
 
 function releaseScheduledInterception(now:number):void {
@@ -1663,9 +1740,11 @@ function releaseScheduledInterception(now:number):void {
   sound.play("release");
 }
 
-function startPlayerAttack(now = labNow(), escaped = false): void {
+function startPlayerAttack(now = labNow(), escaped = false,
+  /** Phase 6b: an opening taken with this attack (out of turn). */
+  openingMove?: string): void {
   // C6.6 Phase 5: in an opening, the strike is the counter.
-  if (heroCounterOpen(now)) { takeCounterWindow("hero", now); return; }
+  if (!openingMove && heroCounterOpen(now)) { takeCounterWindow("hero", now); return; }
   // Phase 3b: an intent chosen while the hero still recovers from its last
   // action waits for it (queued) when that is soon enough for the intent,
   // rather than being refused.
@@ -1702,15 +1781,16 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
   // the HUD refreshed after the last action (CI: Rapid Slash, first action
   // only, still selected after a bow shot; the attack then threw).
   if (!escaped) updateMovePicker();
-  const moveId = commandDeck.selectedMoveId;
+  const moveId = openingMove ?? commandDeck.selectedMoveId;
   if (!escaped && !session.legalAttacks("enemy", movement.separation(hero.root, enemy.root)).includes(moveId)) {
     runtimeGuard.record(now, "input-refused", "attack: " + moveId + " not legal now");
     notice("MOVE UNAVAILABLE · CHOOSE ANOTHER", true);
     return;
   }
-  if (!escaped && needsEscape("hero", session.catalog.attacks[moveId]?.delivery === "ranged_projectile")) {
+  if (!escaped && needsEscape("hero", session.catalog.attacks[moveId]?.delivery === "ranged_projectile") &&
+      !shootsWhileEscaping("hero", now)) {
     // Too close to shoot: make room first, then loose (the aim is taken
-    // after the escape).
+    // after the escape). Phase 6b: a skilled archer looses as it goes.
     const at = now + escape(hero, enemy, now);
     scheduledAction = {at, run: t => startPlayerAttack(t, true)};
     lastMessage = "Making room to shoot.";
@@ -1751,13 +1831,14 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
     shotReleaseMs = null;
     heroPerf = move.delivery==="melee_contact" && skinnedActors ?
       performMelee(hero, enemy, move, presentationForAttack(move).motion, now) : null;
-    if (move.delivery === "ranged_projectile") looseBow("hero", now);
-    session.attack("hero", "enemy", moveId,
+    const shot = move.delivery === "ranged_projectile" ? prepareShot(hero, enemy, move, now, candidate?.toward) : null;
+    if (shot) looseBow("hero", now);
+    if (openingMove) session.openingAttack("hero", movement.separation(hero.root, enemy.root), now,
+      manualAim ? candidate?.regionId ?? null : null, shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets);
+    else session.attack("hero", "enemy", moveId,
       movement.separation(hero.root, enemy.root), now,
       manualAim ? candidate?.regionId ?? null : null,
-      move.delivery==="ranged_projectile" ?
-        projectileGeometry(hero,enemy,Math.floor(now),candidate?.toward,move.impactOffsetTicks) : undefined,
-      heroPerf?.wantedMs);
+      shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets);
     logPending(now);
     arrowTargetAtShot = move.delivery === "ranged_projectile" ? enemy.root.position.clone() : null;
     shotSnapshot = candidate;
@@ -1789,8 +1870,8 @@ function startPlayerAttack(now = labNow(), escaped = false): void {
   followthroughAim = null;
   pendingInterceptRelease=null;
   sound.play(presentationPlan.feel?.windupSound ?? "draw");
-  lastMessage = (MOVE_NAMES[moveId] ?? moveId) + " committed. " +
-    move.resourceCost + " Energy spent.";
+  lastMessage = (MOVE_NAMES[moveId] ?? moveId) + (openingMove ? " into the opening." : " committed. " +
+    move.resourceCost + " Energy spent.");
   updateHud();
 }
 
@@ -2046,10 +2127,13 @@ function showEnemyIntent(text: string): void {
   enemyIntentLabel.textContent = "AI · " + enemyIntent;
 }
 
-function beginEnemyAttack(moveId: string, now: number): void {
-  // Still reeling (or otherwise busy): the attack waits its turn.
+function beginEnemyAttack(moveId: string, now: number,
+  /** Phase 6b: an opening taken with this attack (out of turn). */
+  opening = false): void {
+  // Still reeling (or otherwise busy): the attack waits its turn (an
+  // opening does not wait: it is gone).
   if (!fighterEvent(enemy, "attack", now)) {
-    scheduledAction = {at: now + 100, run: t => beginEnemyAttack(moveId, t)};
+    if (!opening) scheduledAction = {at: now + 100, run: t => beginEnemyAttack(moveId, t)};
     return;
   }
   const move = session.catalog.attacks[moveId]!;
@@ -2061,11 +2145,13 @@ function beginEnemyAttack(moveId: string, now: number): void {
   shotReleaseMs = null;
   const enemyPerf = move.delivery==="melee_contact" && skinnedActors ?
     performMelee(enemy, hero, move, presentationForAttack(move).motion, now) : null;
-  if (move.delivery === "ranged_projectile") looseBow("enemy", now);
-  session.attack("enemy", "hero", moveId,
+  const shot = enemyShot ? prepareShot(enemy, hero, move, now, enemyShot.toward) : null;
+  if (shot) looseBow("enemy", now);
+  if (opening) session.openingAttack("enemy", movement.separation(enemy.root, hero.root), now, targetRegion,
+    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets);
+  else session.attack("enemy", "hero", moveId,
     movement.separation(enemy.root, hero.root), now, targetRegion,
-    enemyShot?projectileGeometry(enemy,hero,Math.floor(now),enemyShot.toward,move.impactOffsetTicks):undefined,
-    enemyPerf?.wantedMs);
+    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets);
   logPending(now);
   arrowTargetAtShot=enemyShot?hero.root.position.clone():null;
   shotSnapshot=enemyShot;
@@ -2166,8 +2252,10 @@ function beginEnemyDecision(now: number): void {
     return;
   }
   const moveId = intent.moveId;
-  if (needsEscape("enemy", session.catalog.attacks[moveId]?.delivery === "ranged_projectile")) {
-    // The archer makes room before it shoots.
+  if (needsEscape("enemy", session.catalog.attacks[moveId]?.delivery === "ranged_projectile") &&
+      !shootsWhileEscaping("enemy", now)) {
+    // The archer makes room before it shoots (Phase 6b: a skilled one
+    // looses as it goes).
     showEnemyIntent("MAKING ROOM");
     scheduledAction = {at: now + escape(enemy, hero, now), run: t => beginEnemyAttack(moveId, t)};
     enemyActsAfterMove(now);
@@ -2424,6 +2512,7 @@ function reset(): void {
   carriedSpeed.clear();
   lastArrowLandedAt = -Infinity;
   afterMissClose = null;
+  exposedWatch = {key: "", inReach: false};
   reactionChecks.length = 0;
   blowTravel = null;
   choreography.cancel();
@@ -3155,13 +3244,24 @@ function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
     const said=(w?w.opensTick:0)+":"+refusal;
     if(counterRefusalSaid!==said){counterRefusalSaid=said;
       combatLog.add(now,"counter",id,`counter refused: ${refusal} (sep ${distance.toFixed(2)} m)`);}
-    if(id==="hero"){notice(refusal==="out_of_reach"?"TOO FAR TO COUNTER":"OPENING CLOSED");updateHud();}
+    if(id==="hero"){notice(refusal==="out_of_reach"?"TOO FAR TO COUNTER":refusal==="too_close"?"TOO CLOSE TO DRAW":"OPENING CLOSED");updateHud();}
     return false;
   }
-  session.takeCounter(id,now,distance);
   combatLog.add(now,"counter",id,`takes the opening (${w.cause}) ${Math.round(now-w.opensTick)} ms in, `+
-    `${Math.round(w.closesTick-now)} ms left; sep ${distance.toFixed(2)} m`);
+    `${Math.round(w.closesTick-now)} ms left; sep ${distance.toFixed(2)} m`+(w.attackId?` with ${w.attackId}`:""));
   counterStats.taken[id]++;
+  if(w.attackId){
+    // Phase 6b: a real attack, out of turn, through the usual attack (an
+    // exposed archer's draw is cut: its arrow is lost).
+    const interrupted=session.state.pending;
+    if(id==="hero")startPlayerAttack(now,true,w.attackId);else beginEnemyAttack(w.attackId,now,true);
+    if(interrupted&&session.state.pending!==interrupted){
+      looseBow(interrupted.attackerId as "hero"|"enemy",now);
+      combatLog.add(now,"counter",interrupted.attackerId,`its ${interrupted.moveId} is cut short: the arrow is lost (Energy back)`);
+    }
+    return true;
+  }
+  session.takeCounter(id,now,distance);
   // Beyond its reach, the counter lunges in (COUNTER_WINDOW_LUNGE_METERS).
   const reach=session.catalog.counters?.[w.counterId]?.reachMeters??MELEE_COUNTER_REACH_METERS;
   const lunge=distance-(reach-.15);
@@ -3173,8 +3273,26 @@ function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
   beginPerfectCounter(session.state.pendingCounter!,now,w.cause);
   return true;
 }
+/**
+ * Phase 6b: an archer taking its turn within a blade's reach is exposed: the
+ * blade is offered an opening when the turn starts within reach, and when the
+ * archer steps into reach (the rules cap them per turn). The same for both.
+ */
+function offerExposed(now:number):void{
+  if(!skinnedActors||legacyMotion||session.state.phase==="complete")return;
+  const archer=session.state.activeActorId as "hero"|"enemy",blade=archer==="hero"?"enemy":"hero";
+  const reach=exposedReach(session.state,session.catalog,blade);
+  const distance=movement.separation(hero.root,enemy.root);
+  const inReach=!!reach&&distance<=reach.max&&distance>=reach.min;
+  const key=session.state.turn+":"+archer;
+  const fresh=exposedWatch.key!==key;
+  if(inReach&&(fresh||!exposedWatch.inReach)&&session.offerExposed(blade,now,distance))
+    combatLog.add(now,"counter",blade,`the ${archer} is exposed in its reach (sep ${distance.toFixed(2)} m)`);
+  exposedWatch={key,inReach};
+}
 /** Each frame: a newly opened window is announced; the opponent decides on its own. */
 function counterFrame(now:number):void{
+  offerExposed(now);
   const w=session.state.counterWindow;
   if(!w)return;
   const key=w.actorId+":"+w.opensTick;
@@ -3186,9 +3304,15 @@ function counterFrame(now:number):void{
   }
   if(w.actorId==="enemy"&&skinnedActors&&counterPresentable()){
     if(enemyCounterAt?.key!==key){
-      const take=enemyBrain.takesOpening();
+      // Phase 6b: a utility (combat-ai openingTerms), not a coin.
+      const base=w.attackId?session.catalog.attacks[w.attackId]?.damage:session.catalog.counters?.[w.counterId]?.damage;
+      const me=session.state.actors.enemy!,them=session.state.actors.hero!;
+      const take=enemyBrain.takesOpening({damage:Math.round((base??0)*COUNTER_WINDOW_DAMAGE_SHARE[w.cause]),
+        targetHp:them.hp,ownHpShare:me.hp/me.maxHp,answerable:(w.chain??1)+1<=OPENING_CHAIN_LIMIT});
+      const u=enemyBrain.lastOpening;
+      const why=u?` (chance ${u.chance.toFixed(2)}: ${Object.entries(u.terms).filter(([,v])=>v!==0).map(([k,v])=>`${k} ${v>0?"+":""}${v.toFixed(2)}`).join(", ")})`:"";
       enemyCounterAt={key,at:w.opensTick+enemyBrain.profile.perceptionDelayTicks,take};
-      combatLog.add(now,"counter","enemy",take?`sees the opening, counters in ${enemyBrain.profile.perceptionDelayTicks} ms`:"lets the opening pass");
+      combatLog.add(now,"counter","enemy",(take?`sees the opening, counters in ${enemyBrain.profile.perceptionDelayTicks} ms`:"lets the opening pass")+why);
     }
     if(enemyCounterAt.take&&now>=enemyCounterAt.at&&now<=w.closesTick&&fighters.enemy.state!=="staggered"&&
       now>=enemyDefenceLockUntil){
@@ -3719,8 +3843,10 @@ function frame(now: number): void {
       // Phase 4: a melee swing's follow-through is still the attack (the
       // attacker is committed, an opening): it settles when the clip ends
       // on its own, about a second on; a bow's hold still settles between.
-      const followingThrough = state === "attacking" && skinned(actor)?.actionState === "attack" &&
-        spacingClass(actor === hero ? "hero" : "enemy") === "melee";
+      // Phase 6b: a bow's release follow-through too (its clip ends on its
+      // own; it held "ready" while it still showed the shot: ~1.5 breaches
+      // of the state/animation invariant per arrow).
+      const followingThrough = state === "attacking" && skinned(actor)?.actionState === "attack";
       fsm(actor).settle(now, (!between && !own) || (own && animating) || followingThrough ||
         !!movement.activity(actor.root) || (!!scheduledAction && state === "moving"));
     }

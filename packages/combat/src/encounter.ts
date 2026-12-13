@@ -3,7 +3,7 @@ import type {
   ReactionOption, ReactionPolicyOverride, ReactionResolution, ReactionTechnique,
   TimingAdjustments, PendingHit, AttackHitSpec, EncounterRules, DamageType,
   PendingCounter, CounterResolution, ProjectileContinuationResolution, ProjectileAttackGeometry,
-  OffenseGrade, CounterWindow,
+  OffenseGrade, CounterWindow, OpeningCause, PendingAttack, PendingOpening,
 } from "./encounter-types";
 import { validateCombatCatalog } from "./encounter-catalog";
 import { gradeOffense, offensiveMultiplier } from "./offensive-timing";
@@ -250,6 +250,28 @@ export function queueAttack(
     }
     throw new Error("Attack unavailable: equipment, Energy, range or action budget.");
   }
+  const pending = buildPendingAttack(state, input, catalog);
+  const next = withActor(state, { ...attacker, resource: attacker.resource - move.resourceCost });
+  const window = state.counterWindow;
+  return {
+    ...next,
+    // The attacker acting again closes an opening against it, unless the
+    // opening is its own exposure (Phase 6b: an archer drawing within a
+    // blade's reach stays open to it while it draws).
+    counterWindow: window?.cause === "exposed" && window.againstId === input.attackerId ? window : null,
+    turnBudget: recordAttackAction(next.turnBudget, move.id, pending.turnPolicy.freeAction),
+    phase: "reaction",
+    pending,
+  };
+}
+
+/** The pending attack a move becomes when it starts (shared by a turn's
+ * own attack and one taken through an opening). */
+function buildPendingAttack(state: EncounterState, input: QueueAttackInput, catalog: CombatCatalog,
+  opening?: PendingOpening): PendingAttack {
+  const move = catalog.attacks[input.moveId];
+  if (!move) throw new Error("Unknown attack move.");
+  const defender = getActor(state, input.defenderId);
   if(input.projectileGeometry){
     validateTrajectory(input.projectileGeometry.incoming);
     validateTrajectory(input.projectileGeometry.attackerPosition);
@@ -324,30 +346,24 @@ export function queueAttack(
         { interceptionWindows } : {}),
     };
   });
-  const next = withActor(state, { ...attacker, resource: attacker.resource - move.resourceCost });
   return {
-    ...next,
-    // The attacker acting again closes an opening against it.
-    counterWindow: null,
-    turnBudget: recordAttackAction(next.turnBudget, move.id, policy.freeAction),
-    phase: "reaction",
-    pending: {
-      attackerId: input.attackerId,
-      defenderId: input.defenderId,
-      moveId: input.moveId,
-      startedTick: input.startedTick,
-      hitIndex: 0,
-      hits,
-      turnPolicy: { ...policy },
-      targeting: { ...targeting },
-      intendedRegionId,
-      damageType: (move.damageType ?? "blunt") as DamageType,
-      ...(input.projectileGeometry ? { projectileGeometry: input.projectileGeometry } : {}),
-      impactTick: hits[0]!.impactTick,
-      ...(move.offensiveTiming ? {offense:{
-        policy:{...move.offensiveTiming},grade:null,inputTick:null,connected:false,
-      }}:{}),
-    },
+    attackerId: input.attackerId,
+    defenderId: input.defenderId,
+    moveId: input.moveId,
+    startedTick: input.startedTick,
+    hitIndex: 0,
+    hits,
+    turnPolicy: { ...policy },
+    targeting: { ...targeting },
+    intendedRegionId,
+    damageType: (move.damageType ?? "blunt") as DamageType,
+    ...(input.projectileGeometry ? { projectileGeometry: input.projectileGeometry } : {}),
+    ...(opening ? { opening } : {}),
+    impactTick: hits[0]!.impactTick,
+    // (An opening's attack is out of the turn's rhythm.)
+    ...(move.offensiveTiming && !opening ? {offense:{
+      policy:{...move.offensiveTiming},grade:null,inputTick:null,connected:false,
+    }}:{}),
   };
 }
 
@@ -548,15 +564,23 @@ export function endTurn(
 }
 
 /** C6.6 Phase 5: how long a counter window stays open, by its cause (ticks). */
-export const COUNTER_WINDOW_TICKS = { dodge: 700, parry: 450, missed: 550 } as const;
+export const COUNTER_WINDOW_TICKS = { dodge: 700, parry: 450, missed: 550, exposed: 1800 } as const;
 /** A taken window's counter deals this share of the weapon's riposte damage
- * (a perfect parry's automatic riposte deals it all). */
-export const COUNTER_WINDOW_DAMAGE_SHARE = { dodge: .6, parry: .7, missed: .5 } as const;
+ * (a perfect parry's automatic riposte deals it all), or of the opening
+ * attack's own (Phase 6b; an exposed archer is struck in full). */
+export const COUNTER_WINDOW_DAMAGE_SHARE = { dodge: .6, parry: .7, missed: .5, exposed: 1 } as const;
 /** A taken window's counter lunges in up to this far past its reach (m):
  * a riposte from a dodge steps back in. */
 export const COUNTER_WINDOW_LUNGE_METERS = .8;
+/** C6.6 Phase 6b: how many openings deep an answer may go. A fault's
+ * opening is 1 deep, an exposed archer's 0: its strike, missed or dodged,
+ * may still be answered (1); an answer to an answer is the last. */
+export const OPENING_CHAIN_LIMIT = 1;
+/** C6.6 Phase 6b: exposed openings in one turn: when it starts within
+ * reach, and once more when it steps into reach. */
+export const EXPOSED_OPENINGS_PER_TURN = 2;
 function openingCause(technique: string | null, grade: string, evaded: boolean,
-  missed: boolean): CounterWindow["cause"] | null {
+  missed: boolean): OpeningCause | null {
   if (technique === "dodge") return evaded && (grade === "perfect" || grade === "good") ? "dodge" : null;
   if (technique === "weapon_deflect") return grade === "good" ? "parry" : null;
   if (!technique) return missed ? "missed" : null;
@@ -572,16 +596,49 @@ function weaponCounterId(state: EncounterState, catalog: CombatCatalog, actorId:
   }
   return null;
 }
+/**
+ * C6.6 Phase 6b: how an actor takes an opening of this cause: with its
+ * weapon's opening attack (EquipmentSpec.openingAttackIds), or, against a
+ * melee blow, its parry's automatic counter (as before). Null: it cannot.
+ */
+export function openingCounterFor(state: EncounterState, catalog: CombatCatalog, actorId: string,
+  cause: OpeningCause, against: AttackDelivery | null): {counterId: string; attackId?: string} | null {
+  const actor = state.actors[actorId];
+  const attackId = actor ? catalog.equipment[actor.equippedId]?.openingAttackIds?.[cause] : undefined;
+  if (attackId && catalog.attacks[attackId]) return {counterId: attackId, attackId};
+  if (against !== "melee_contact") return null;
+  const counterId = weaponCounterId(state, catalog, actorId);
+  return counterId ? {counterId} : null;
+}
+/** How far an opening can be taken from (m): its attack's or counter's reach. */
+function openingReach(catalog: CombatCatalog, window: CounterWindow): {min: number; max: number} {
+  const attack = window.attackId ? catalog.attacks[window.attackId] : undefined;
+  if (attack) return {min: attack.openingMinRangeMeters ?? 0,
+    max: attack.reachMeters + (attack.delivery === "melee_contact" ? COUNTER_WINDOW_LUNGE_METERS : 0)};
+  const counter = catalog.counters?.[window.counterId];
+  return {min: 0, max: (counter?.reachMeters ?? MELEE_COUNTER_REACH_METERS) + COUNTER_WINDOW_LUNGE_METERS};
+}
+/** The tick an interrupted shot's arrow leaves (it cannot be interrupted after). */
+function releaseTick(pending: PendingAttack): number | null {
+  const path = pending.projectileGeometry?.incoming;
+  return !path ? null : path.kind === "ballistic" ? path.startTick : path.segments[0]!.startTick;
+}
 /** Why a counter window cannot be taken now, or null when it can. */
 export function counterWindowRefusal(state: EncounterState, catalog: CombatCatalog, actorId: string,
-  tick: number, distanceMeters: number): "none" | "closed" | "busy" | "out_of_reach" | null {
+  tick: number, distanceMeters: number): "none" | "closed" | "busy" | "out_of_reach" | "too_close" | null {
   const window = state.counterWindow;
   if (!window || window.actorId !== actorId) return "none";
   if (tick < window.opensTick || tick > window.closesTick) return "closed";
-  if (state.phase === "complete" || state.pending || state.pendingCounter || state.pendingProjectile) return "busy";
-  const counter = catalog.counters?.[window.counterId];
-  if (!counter || distanceMeters > (counter.reachMeters ?? MELEE_COUNTER_REACH_METERS) +
-    COUNTER_WINDOW_LUNGE_METERS + 0.0001) return "out_of_reach";
+  if (state.phase === "complete" || state.pendingCounter || state.pendingProjectile) return "busy";
+  // An exposed archer may be struck while it draws, until its arrow leaves.
+  if (state.pending) {
+    const release = window.cause === "exposed" && state.pending.attackerId === window.againstId
+      ? releaseTick(state.pending) : null;
+    if (release === null || tick >= release) return "busy";
+  }
+  const reach = openingReach(catalog, window);
+  if (distanceMeters > reach.max + 0.0001) return "out_of_reach";
+  if (distanceMeters < reach.min - 0.0001) return "too_close";
   return null;
 }
 /** C6.6 Phase 5: the defender takes its opening; the counter resolves on its own impact like a riposte. */
@@ -590,6 +647,7 @@ export function takeCounterWindow(state: EncounterState, catalog: CombatCatalog,
   const refusal = counterWindowRefusal(state, catalog, actorId, tick, distanceMeters);
   if (refusal) throw new Error("Counter window cannot be taken: " + refusal + ".");
   const window = state.counterWindow!;
+  if (window.attackId) throw new Error("This opening is taken with an attack (queueOpeningAttack).");
   const counter = catalog.counters![window.counterId]!;
   return { ...state, counterWindow: null, pendingCounter: {
     id: counter.id, attackerId: actorId, defenderId: window.againstId,
@@ -598,6 +656,67 @@ export function takeCounterWindow(state: EncounterState, catalog: CombatCatalog,
     damageType: counter.damageType, delivery: counter.delivery,
     presentation: counter.presentation,
   } };
+}
+/**
+ * C6.6 Phase 6b: the defender takes its opening with its weapon's opening
+ * attack: a real attack, out of turn, that flies or swings like any other
+ * (and may be defended). It costs nothing and uses none of the turn; the
+ * turn it interrupts resumes after it. An exposed archer struck while it
+ * draws loses that shot (its Energy is given back).
+ */
+export function queueOpeningAttack(state: EncounterState, catalog: CombatCatalog,
+  input: Omit<QueueAttackInput, "moveId" | "defenderId">): EncounterState {
+  const refusal = counterWindowRefusal(state, catalog, input.attackerId, input.startedTick,
+    input.distanceAtStartMeters);
+  if (refusal) throw new Error("Counter window cannot be taken: " + refusal + ".");
+  const window = state.counterWindow!;
+  if (!window.attackId) throw new Error("This opening is taken with its automatic counter (takeCounterWindow).");
+  const attacker = getActor(state, input.attackerId);
+  if (attacker.hp <= 0 || getActor(state, window.againstId).hp <= 0) throw new Error("Opening combatants must be alive.");
+  const pending = buildPendingAttack(state, {...input, moveId: window.attackId, defenderId: window.againstId}, catalog,
+    {cause: window.cause, damageShare: COUNTER_WINDOW_DAMAGE_SHARE[window.cause], chain: window.chain ?? 0});
+  // The interrupted shot is lost; its Energy comes back.
+  const interrupted = state.pending;
+  const refunded = interrupted ? withActor(state, {...getActor(state, interrupted.attackerId),
+    resource: Math.min(getActor(state, interrupted.attackerId).maxResource,
+      getActor(state, interrupted.attackerId).resource + (catalog.attacks[interrupted.moveId]?.resourceCost ?? 0))}) : state;
+  return {...refunded, counterWindow: null, phase: "reaction", pending};
+}
+/** C6.6 Phase 6b: how near an actor must be to strike an exposed archer
+ * (m), or null when its weapon has no exposed opening attack. */
+export function exposedReach(state: EncounterState, catalog: CombatCatalog, actorId: string): {min: number; max: number} | null {
+  const counter = openingCounterFor(state, catalog, actorId, "exposed", null);
+  return counter?.attackId ? openingReach(catalog, {actorId, againstId: actorId, counterId: counter.counterId,
+    attackId: counter.attackId, cause: "exposed", opensTick: 0, closesTick: 0}) : null;
+}
+/**
+ * C6.6 Phase 6b: an archer taking its turn within a blade's reach is
+ * exposed: the blade may strike it out of turn (an opening, "exposed"),
+ * when its turn starts within reach and once more when it steps into reach
+ * (EXPOSED_OPENINGS_PER_TURN). The caller (which knows where the bodies
+ * stand) offers it; the rules decide. Unchanged state when not eligible.
+ */
+export function openExposedWindow(state: EncounterState, catalog: CombatCatalog, actorId: string,
+  tick: number, distanceMeters: number): EncounterState {
+  const archerId = state.activeActorId;
+  if (actorId === archerId || state.phase === "complete" || state.counterWindow ||
+      state.pendingCounter || state.pendingProjectile || !validTick(tick)) return state;
+  const actor = state.actors[actorId], archer = state.actors[archerId];
+  if (!actor || !archer || actor.hp <= 0 || archer.hp <= 0 || actor.status !== "ready") return state;
+  const archerWeapon = catalog.equipment[archer.equippedId];
+  const ranged = !!archerWeapon?.attackMoveIds.length &&
+    archerWeapon.attackMoveIds.every(id => catalog.attacks[id]?.delivery === "ranged_projectile");
+  if (!ranged) return state;
+  if (state.pending && (state.pending.attackerId !== archerId || (releaseTick(state.pending) ?? -1) <= tick)) return state;
+  const given = state.exposedOpenings?.turn === state.turn ? state.exposedOpenings.count : 0;
+  if (given >= EXPOSED_OPENINGS_PER_TURN) return state;
+  const counter = openingCounterFor(state, catalog, actorId, "exposed", null);
+  if (!counter?.attackId) return state;
+  const window: CounterWindow = {actorId, againstId: archerId, counterId: counter.counterId, attackId: counter.attackId,
+    cause: "exposed", chain: 0, opensTick: tick, closesTick: tick + COUNTER_WINDOW_TICKS.exposed};
+  const reach = openingReach(catalog, window);
+  if (distanceMeters > reach.max || distanceMeters < reach.min) return state;
+  return {...state, counterWindow: window, exposedOpenings: {turn: state.turn, count: given + 1}};
 }
 
 /** Authored perfect-reaction counter selected by the incoming and defensive moves. */
@@ -862,7 +981,7 @@ export function resolveReaction(
     defender,
     moveId: pending.moveId,
     hitId: hit.id,
-    baseDamage: attack.damage * hit.damageMultiplier,
+    baseDamage: attack.damage * hit.damageMultiplier * (pending.opening?.damageShare ?? 1),
     ...(pending.offense ? {
       offenseGrade: pending.offense.grade ?? "miss" as OffenseGrade,
       offenseMultiplier: offensiveMultiplier(pending.offense.grade,
@@ -962,6 +1081,11 @@ export function resolveReaction(
     };
   } else if (!finalHit) {
     nextState = continuing;
+  } else if (pending.opening) {
+    // C6.6 Phase 6b: an attack taken through an opening is out of turn:
+    // the turn it interrupted resumes, its budget and rhythm untouched.
+    nextState = { ...continuing, turnBudget: { ...continuing.turnBudget, rhythmChain: state.turnBudget.rhythmChain },
+      phase: "decision", pending: null };
   } else {
     const completedGain = pending.turnPolicy.energyGainOnCompletion ?? 0;
     // Recovery is awarded once, after the final impact, even on a miss.
@@ -1002,15 +1126,19 @@ export function resolveReaction(
   // C6.6 Phase 5: short of a perfect riposte, a good defence or a blow
   // that missed opens a window the defender may take with a counter.
   // (A good parry may let a little through; a dodge or a miss lets nothing.)
-  const window = !counter && !isClash && finalHit && !complete &&
-    (damage === 0 || chosen?.technique === "weapon_deflect") &&
-    catalog.attacks[pending.moveId]?.delivery === "melee_contact"
+  // Phase 6b: any weapon may take one (its opening attack: a bow's quick
+  // draw after an arrow missed it or it dodged one); an answer to an answer
+  // is the last (OPENING_CHAIN_LIMIT).
+  const openingChain = pending.opening ? pending.opening.chain + 1 : 1;
+  const window = !counter && !isClash && finalHit && !complete && openingChain <= OPENING_CHAIN_LIMIT &&
+    (damage === 0 || chosen?.technique === "weapon_deflect")
     ? openingCause(chosen?.technique ?? null, grade, evadedByTiming, input.contact === false || !inReach)
     : null;
-  const counterId = window ? weaponCounterId(state, catalog, pending.defenderId) : null;
-  nextState = { ...nextState, counterWindow: window && counterId ? {
-    actorId: pending.defenderId, againstId: pending.attackerId, counterId, cause: window,
-    opensTick: input.resolvedTick, closesTick: input.resolvedTick + COUNTER_WINDOW_TICKS[window],
+  const taker = window ? openingCounterFor(nextState, catalog, pending.defenderId, window, attack.delivery) : null;
+  nextState = { ...nextState, counterWindow: window && taker ? {
+    actorId: pending.defenderId, againstId: pending.attackerId, counterId: taker.counterId,
+    ...(taker.attackId ? { attackId: taker.attackId } : {}), chain: openingChain,
+    cause: window, opensTick: input.resolvedTick, closesTick: input.resolvedTick + COUNTER_WINDOW_TICKS[window],
   } : null };
   if (clash) nextState = { ...nextState, pendingProjectile: clash.continuation };
   return {

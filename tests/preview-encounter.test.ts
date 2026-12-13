@@ -11,7 +11,7 @@ describe("v0.4-B0 playable encounter adapter", () => {
     const session = new EncounterSession();
     expect(session.state.actors.hero).toMatchObject({ hp: 100, resource: 4, maxResource: 8, equippedId: "bow" });
     expect(session.state.rules.maxActionsPerTurn).toBe(3);
-    expect(session.legalAttacks("enemy", 9)).toEqual(["arrow", "recover_shot"]);
+    expect(session.legalAttacks("enemy", 9)).toEqual(["arrow", "quick_draw", "recover_shot"]);
   });
 
   it("chains three affordable shots, without ending the turn on the first", () => {
@@ -91,7 +91,7 @@ describe("v0.4-B0 playable encounter adapter", () => {
     let state = createPreviewEncounter();
     expect(getLegalAttackMoves(state, PREVIEW_CATALOG, "enemy", 40)).toEqual([]);
     state = { ...state, actors: { ...state.actors, hero: { ...state.actors.hero!, resource: 0 } } };
-    expect(getLegalAttackMoves(state, PREVIEW_CATALOG, "enemy", 9)).toEqual(["recover_shot"]);
+    expect(getLegalAttackMoves(state, PREVIEW_CATALOG, "enemy", 9)).toEqual(["quick_draw", "recover_shot"]);
     expect(getLegalReactions(state, PREVIEW_CATALOG)).toEqual([]);
   });
 });

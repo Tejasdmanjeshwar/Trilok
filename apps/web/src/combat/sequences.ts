@@ -17,10 +17,21 @@ export const ARCHERY_ATTACK: Sequence<CombatCue> = {
   ],
 };
 
+/** C6.6 Phase 6b: a shot authored to land at `impactMs` (a quick draw, 650):
+ * the precision shot's beats in proportion, its follow-through kept. */
+export function archeryAttackAt(impactMs: number): Sequence<CombatCue> {
+  const authored = ARCHERY_ATTACK.cues.find(c => c.type === "arrow_hit")!.atMs;
+  if (impactMs === authored) return ARCHERY_ATTACK;
+  const k = impactMs / authored;
+  return {...ARCHERY_ATTACK, id: ARCHERY_ATTACK.id + "@" + impactMs,
+    durationMs: ARCHERY_ATTACK.durationMs - authored + impactMs,
+    cues: ARCHERY_ATTACK.cues.map(c => ({...c, atMs: Math.round(c.atMs * k)}))};
+}
 /** The shot with its release at `releaseMs` (ArrowFlight: the archer
  * holds full draw and looses by the flight's time before the impact). */
-export function archeryAttackFor(releaseMs: number, followThroughMs = 0): Sequence<CombatCue> {
-  return {...ARCHERY_ATTACK, durationMs: Math.max(ARCHERY_ATTACK.durationMs, Math.ceil(releaseMs + followThroughMs)), cues: ARCHERY_ATTACK.cues.map(cue =>
+export function archeryAttackFor(releaseMs: number, followThroughMs = 0,
+  base: Sequence<CombatCue> = ARCHERY_ATTACK): Sequence<CombatCue> {
+  return {...base, durationMs: Math.max(base.durationMs, Math.ceil(releaseMs + followThroughMs)), cues: base.cues.map(cue =>
     cue.type === "bow_release" ? {...cue, atMs: Math.round(releaseMs)} : cue)};
 }
 
