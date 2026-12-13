@@ -254,7 +254,8 @@ const ONE_HAND:Pools={
   hit:natural("ual1-hit-chest","sword-shield-impact-2","axe-react-large-gut"),
   // Heavy hits stagger (a knockdown would leave the fighter on the ground
   // into its next turn).
-  hit_heavy:natural("axe-react-large-from-left","axe-react-large-from-right","axe-react-large-gut"),
+  // Phase 6: and one thrown straight back (a heavy frontal blow to the head).
+  hit_heavy:natural("axe-react-large-from-left","axe-react-large-from-right","axe-react-large-gut","greatsword-impact-3"),
   hit_arm:natural("sword-shield-impact-1","sword-shield-impact-3"),
   hit_head:natural("ual1-hit-head","sword-shield-impact-3"),
   victory:natural("axe-taunt-battlecry","axe-taunt-chest-thump","sword-shield-power-up"),
@@ -310,10 +311,13 @@ const BOW:Pools={
   attack:[{clips:[c("archer-draw-arrow-from-quiver"),c("archer-bow-shot-release")]}],
   intercept:[{clips:[c("archer-draw-arrow-from-quiver"),c("archer-bow-shot-release")]}],
   parry:natural("ual1-hit-chest"),
-  hit:natural("ual1-hit-chest"),
-  hit_arm:natural("ual1-hit-chest"),
-  hit_head:natural("ual1-hit-head"),
-  hit_heavy:natural("axe-react-large-gut","ual1-hit-chest"),
+  // Phase 6: the archer's reactions also lean back and to each side
+  // (measured on the body: its own clips only hunch forward, so a blow
+  // pushing it back or sideways had nothing that moved that way).
+  hit:natural("ual1-hit-chest","sword-shield-impact-1","greatsword-impact-1"),
+  hit_arm:natural("ual1-hit-chest","sword-shield-impact-3"),
+  hit_head:natural("ual1-hit-head","sword-shield-impact-3"),
+  hit_heavy:natural("axe-react-large-gut","ual1-hit-chest","axe-react-large-from-left","axe-react-large-from-right"),
   victory:natural("sword-shield-power-up"),
   defeat:natural("ual1-death01"),
 };

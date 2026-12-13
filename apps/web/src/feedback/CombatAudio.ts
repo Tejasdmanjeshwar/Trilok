@@ -2,6 +2,9 @@ export type SoundCue = "boss_awaken" | "boss_enrage" | "ui" | "draw" | "release"
   "melee_ready" | "heavy_charge" | "slash_fast" | "slash_heavy" |
   "impact_light" | "impact_body" | "impact_heavy" | "guard_clash";
 
+import type { ImpactLayer } from "../combat/ImpactFeel";
+export type { ImpactLayer };
+
 interface Voice {
   readonly frequency: number;
   readonly duration: number;
@@ -124,6 +127,46 @@ export class CombatAudio {
     gain.connect(ctx.destination);
     src.start(at);
     src.stop(at + duration);
+  }
+
+  /** Phase 6: extra layers for a landed blow (see ImpactLayer). */
+  layers(names: readonly ImpactLayer[], heavy = false): void {
+    if (!this.enabled || !names.length) return;
+    try {
+      const ctx = this.context ?? (this.context = new AudioContext());
+      if (ctx.state === "suspended") void ctx.resume();
+      const at = ctx.currentTime;
+      for (const name of names) {
+        if (name === "flesh_cut") this.noiseBurst(ctx, at, "bandpass", heavy ? 1700 : 2300, heavy ? .1 : .07, heavy ? .05 : .035);
+        else if (name === "arrow_thunk") { this.noiseBurst(ctx, at, "lowpass", 700, .06, .05); this.tone(ctx, at, "sine", 190, 95, .07, .045); }
+        else if (name === "flesh_thud") this.tone(ctx, at, "sine", heavy ? 105 : 135, 58, heavy ? .16 : .11, heavy ? .07 : .05);
+        else if (name === "armour_ring") { this.tone(ctx, at, "triangle", 1850, 1700, .26, .02); this.tone(ctx, at, "triangle", 2630, 2450, .2, .014); }
+      }
+    } catch {
+      // Unsupported or blocked audio must never interrupt combat.
+    }
+  }
+  private tone(ctx: AudioContext, at: number, wave: OscillatorType, from: number, to: number, duration: number, volume: number): void {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = wave;
+    o.frequency.setValueAtTime(from, at);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, to), at + duration);
+    g.gain.setValueAtTime(.0001, at);
+    g.gain.exponentialRampToValueAtTime(volume, at + .006);
+    g.gain.exponentialRampToValueAtTime(.0001, at + duration);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(at); o.stop(at + duration + .01);
+  }
+  private noiseBurst(ctx: AudioContext, at: number, type: BiquadFilterType, frequency: number, duration: number, volume: number): void {
+    if (!this.noise) this.whoosh(ctx, .001, at);
+    const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noise;
+    f.type = type; f.frequency.setValueAtTime(frequency, at); f.Q.value = 1.1;
+    g.gain.setValueAtTime(.0001, at);
+    g.gain.exponentialRampToValueAtTime(volume, at + .004);
+    g.gain.exponentialRampToValueAtTime(.0001, at + duration);
+    src.connect(f); f.connect(g); g.connect(ctx.destination);
+    src.start(at); src.stop(at + duration + .01);
   }
 
   dispose(): void {

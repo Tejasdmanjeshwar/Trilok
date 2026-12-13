@@ -136,6 +136,21 @@ export class CombatCameraDirector {
     return this.shot === "decision" && this.idleStance ? "stance" : this.shot;
   }
 
+  /** Phase 6: a jolt along the blow (world, on the ground; m), decaying
+   * at `decay` per second (CAMERA_PUNCH). */
+  private readonly punchOffset = new THREE.Vector3();
+  private punchDecay = 14;
+  punch(direction: {x: number; z: number}, meters: number, decay = 14): void {
+    if (this.reduceMotion || !(meters > 0)) return;
+    const d = new THREE.Vector3(direction.x, 0, direction.z);
+    if (d.lengthSq() < 1e-8) return;
+    this.punchOffset.addScaledVector(d.normalize(), meters);
+    if (this.punchOffset.length() > .25) this.punchOffset.setLength(.25);
+    this.punchDecay = decay;
+  }
+  /** The punch's offset now (m; review). */
+  get punchNow(): number { return this.punchOffset.length(); }
+
   impact(strength = 0.12,focus = 0): void {
     if (this.reduceMotion) return;
     this.shake = Math.max(this.shake, Math.min(.35,strength));
@@ -280,6 +295,11 @@ export class CombatCameraDirector {
     const factor = immediate || this.reduceMotion ? 1 : 1 - Math.exp(-speed * Math.min(delta, 0.1));
     this.camera.position.lerp(p, factor);
     this.focus.lerp(t, factor);
+    if (this.punchOffset.lengthSq() > 1e-8) {
+      this.camera.position.add(this.punchOffset);
+      this.punchOffset.multiplyScalar(Math.exp(-this.punchDecay * Math.max(0, delta)));
+      if (this.punchOffset.lengthSq() < 1e-8) this.punchOffset.set(0, 0, 0);
+    }
     if (this.shake > 0.0005) {
       this.camera.position.x += Math.sin(this.elapsed * 97) * this.shake;
       this.camera.position.y += Math.cos(this.elapsed * 71) * this.shake * 0.4;

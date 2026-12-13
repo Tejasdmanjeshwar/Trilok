@@ -27,6 +27,28 @@ export const IMPACT_FEEL: Readonly<Record<HitWeight, ImpactFeel>> = Object.freez
   light: {knockbackMeters: .32, knockbackMs: 220, hitStopMs: 75, shake: .1, followMeters: .12},
   heavy: {knockbackMeters: .8, knockbackMs: 360, hitStopMs: 115, shake: .2, followMeters: .25},
 });
+/** Phase 6: during the hit-stop the attacker holds still while the struck
+ * body starts its reaction at this share of real time, so the reaction
+ * shows on the contact frame (before: both held, the reaction began 4-5
+ * frames after the contact, when the freeze ended). */
+export const HIT_STOP_STRUCK_RATE = .35;
+/** Phase 6: a struck body glows briefly (emissive, fading out over `ms`),
+ * stronger for a heavier blow. */
+export const HIT_FLASH = Object.freeze({color: 0xffe2c8, ms: 140,
+  strength: Object.freeze({flinch: .22, light: .4, heavy: .7} as Record<HitWeight, number>)});
+/** Phase 6: the camera is jolted along the blow (m at the camera; decays
+ * at `decay` per second), by the blow's weight. */
+export const CAMERA_PUNCH = Object.freeze({decay: 14,
+  meters: Object.freeze({flinch: .025, light: .05, heavy: .11} as Record<HitWeight, number>)});
+/** Phase 6: a blade that lands on armour bounces: the attacker is shoved
+ * back this far (m, over `ms`) and its torso jolted back (deg). */
+export const ARMOUR_RECOIL = Object.freeze({meters: .18, ms: 200, deg: 9});
+/** Phase 6: a perfect parry and a finishing blow slow the whole fight (game
+ * time, so the combat's timing stays true) to `scale` for `ms`. */
+export const IMPACT_SLOWMO = Object.freeze({
+  perfectParry: Object.freeze({scale: .35, ms: 260, easeMs: 120}),
+  finishingBlow: Object.freeze({scale: .25, ms: 520, easeMs: 220}),
+});
 /** A parried blow: the attacker bounces off, the defender gives ground. */
 export const GUARD_FEEL = Object.freeze({recoilMeters: .3, recoilMs: 220, slideMeters: .15, slideMs: 200});
 /** An arrow carries less into the body than a blade (a share of the above). */
@@ -49,4 +71,16 @@ export function knockbackTarget(from: {x: number; z: number}, target: {x: number
     if (d < .02) d = 0;
   }
   return {x: target.x + dx * d, z: target.z + dz * d};
+}
+
+/** Phase 6: what a landed blow struck and with what, layered over the
+ * weight's impact cue: a blade cuts (a bright noise burst), a kick thuds,
+ * an arrow thunks in, armour rings. */
+export type ImpactLayer = "flesh_cut" | "flesh_thud" | "arrow_thunk" | "armour_ring";
+/** The layers a landed blow plays (the same for both fighters). */
+export function impactLayers(hit:{readonly melee:boolean;readonly kick:boolean;readonly armoured:boolean;readonly heavy:boolean}):ImpactLayer[]{
+  const layers:ImpactLayer[]=[!hit.melee?"arrow_thunk":hit.kick?"flesh_thud":"flesh_cut"];
+  if(hit.armoured)layers.push("armour_ring");
+  else if(hit.heavy&&hit.melee&&!hit.kick)layers.push("flesh_thud");
+  return layers;
 }

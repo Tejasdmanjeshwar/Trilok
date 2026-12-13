@@ -7,6 +7,8 @@ import type {IntentCandidate,WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
 import type {WarriorRole} from "./warrior";
 import {labMotionPool} from "./SkinnedWarriorMotions";
+import {HIT_FLASH} from "../combat/ImpactFeel";
+import {FOLD_REGIONS,HIT_DIRECTION_CONFIG,pickReaction,reactionScore,type Flat,type ReactionLean} from "../combat/HitDirection";
 /** A melee fighter stops this far inside its weapon's measured reach (m),
  * so the blade meets the front of the body, and never closer than this. */
 const LAB_CONTACT_DEPTH_METERS=.1;
@@ -118,6 +120,8 @@ const clipCache=new Map<string,Promise<AnimationClipV1>>();
 /** The longest step a body integrates in one frame (s): the caller's cap
  * (a real hitch only; at 0.05 a slow device's body lagged its world). */
 const LAB_FRAME_DELTA_CAP=.25;
+/** Phase 6: the hit motions whose clips are chosen by the blow's direction. */
+const HIT_MOTIONS:readonly Motion[]=["hit","hit_heavy","hit_arm","hit_head"];
 const QUIVER_CLIP="archer-draw-arrow-from-quiver",RELEASE_CLIP="archer-bow-shot-release";
 function loadClip(id:string):Promise<AnimationClipV1>{
   const known=clipCache.get(id);
@@ -251,6 +255,19 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   suppressDodgeTravel():void;
   /** The next hit's weight, decided by the combat (HitReactions). */
   hitWeight(weight:HitWeight):void;
+  /** Phase 6: the next hit's blow pushes this way (world, on the ground):
+   * the reaction clip, the torso's kick follow it. */
+  hitFrom(direction:Flat,regionId?:string|null):void;
+  /** Phase 6: the torso is jolted toward `direction` (world) by about
+   * `degrees` (an attacker's blade bouncing off armour). */
+  jolt(direction:Flat,degrees:number):void;
+  /** Phase 6: the body glows briefly (0..1, see HIT_FLASH). */
+  flash(strength:number):void;
+  /** Phase 6: the body's glow now (0..1; review). */
+  readonly flashLevel:number;
+  /** Phase 6: the last directional reaction (clip, how well its lean
+   * matched, both in the fighter's frame), for the log. */
+  readonly lastReaction:{clip:string;score:number;lean:Flat;push:Flat}|null;
   /** The action state (LabActionStates) and whether a hit's stagger still
    * holds the fighter (the combat waits before it may act). */
   readonly actionState:LabActionState;
@@ -285,6 +302,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   strikeTipsOf(clipId:string,offsets:readonly number[]):number[][][]|null;
   /** Review: each joint from the hips up the spine, turned from its rest (deg). */
   spineTwist():{joint:string;deg:number;yaw:number}[];
+  /** Review (Phase 6): where a clip throws the chest and head (see reactionLean). */
+  reactionLeanOf(clipId:string):{t:number;chest:number[];head:number[]}|null;
   /** Phase 5: the strike as a defender reads it now, from the weapon's
    * visible pose (readVisibleStrike); null when no weapon shows. */
   visibleStrike():{kind:StrikeLineKind;tipWorld:THREE.Vector3;tip:THREE.Vector3;
@@ -390,6 +409,28 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // The action state machine, and a light hit's upper-body flinch layer.
   const actions=new LabActionStates<LabMotionTiming|undefined>();
   let flinch:{source:LabMotionSource;seconds:number}|null=null;
+  /** Phase 6: each reaction clip's lean on this body (measured in the
+   * background, one clip a frame), the next blow's direction, the clip
+   * chosen for it and the last choice (for the log). */
+  const leanCache=new Map<string,ReactionLean|null>();
+  let nextHitDir:Flat|null=null,nextHitFold=true;
+  let pendingHitSource:LabMotionSource|undefined;
+  let lastReaction:{clip:string;score:number;lean:Flat;push:Flat}|null=null;
+  /** Phase 6: the hit flash: this body's own surfaces (materials copied at
+   * build so the other fighter never glows) and the current pulse. */
+  let flashSurfaces:{material:THREE.MeshStandardMaterial;base:THREE.Color;intensity:number}[]=[];
+  let flashPulse:{strength:number;at:number}|null=null,flashNow=0;
+  const flashColor=new THREE.Color(HIT_FLASH.color);
+  const applyFlash=():void=>{
+    const level=flashPulse?flashPulse.strength*Math.max(0,1-(labNow()-flashPulse.at)/HIT_FLASH.ms):0;
+    if(level<=0)flashPulse=null;
+    if(level===flashNow)return;
+    flashNow=level;
+    for(const f of flashSurfaces){
+      f.material.emissive.copy(f.base).lerp(flashColor,level);
+      f.material.emissiveIntensity=f.intensity+(1-f.intensity)*level;
+    }
+  };
   let upperBody:ReadonlySet<string>=new Set();
   let grounding:LabGrounding|null=null;
   // C6.6 walking: the weapon's directional blend space (built once its
@@ -453,6 +494,36 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     try{
       locomotion={family:f,blend:new LabLocomotion(clips),fastest:Math.max(...clips.map(c=>c.speed))};
     }catch(error){console.warn("Lab locomotion unavailable",error);}
+  };
+  /** Review (Phase 6): where a clip throws the chest and head, in the
+   * fighter's own frame (x: its left, z: ahead; m), their largest move from
+   * the clip's first frame, the clip's root travel excluded. */
+  const reactionLean=(clipId:string):{t:number;chest:number[];head:number[]}|null=>{
+    const clip=loadedClips.get(clipId);
+    if(!pose||!model||!clip||!procJoints.chest||!procJoints.head)return null;
+    const character=model.human.spike.character.root;
+    const kept=character.position.clone();
+    character.position.set(0,0,0);
+    const at=(b:THREE.Object3D)=>root.worldToLocal(b.getWorldPosition(new THREE.Vector3()));
+    let best:{t:number;chest:number[];head:number[]}|null=null,bestLen=-1;
+    try{
+      let c0:THREE.Vector3|null=null,h0:THREE.Vector3|null=null;
+      for(let t=0;t<=clip.durationSeconds+1e-6;t+=1/30){
+        pose.applyAnimationSamples(clipPose(clip,t));
+        root.updateWorldMatrix(true,true);
+        const travel=new THREE.Vector3(clipLateral(clip,t),0,clipForward(clip,t));
+        const c=at(procJoints.chest.bone).sub(travel),h=at(procJoints.head.bone).sub(travel);
+        if(!c0||!h0){c0=c.clone();h0=h.clone();continue;}
+        const dc=c.sub(c0),dh=h.sub(h0);
+        const len=Math.hypot(dh.x,dh.z);
+        if(len>bestLen){bestLen=len;best={t:+t.toFixed(2),chest:[dc.x,dc.y,dc.z].map(v=>+v.toFixed(3)),head:[dh.x,dh.y,dh.z].map(v=>+v.toFixed(3))};}
+      }
+    }finally{
+      character.position.copy(kept);
+      if(lastPose.length)pose.applyAnimationSamples(lastPose);
+      root.updateWorldMatrix(true,true);
+    }
+    return best;
   };
   /**
    * How far in front of the fighter (m, along its facing, the clip's own
@@ -908,7 +979,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const required=new Set([...LAB_MOTIONS.flatMap(m=>style.subset(f,m).flatMap(s=>s.clips.map(c=>c.id))),
       ...(idleSource?idleSource.clips.map(c=>c.id):[]),...locomotionIds(f),
       ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...(LAB_GUARD[f]?[LAB_GUARD[f]!.id]:[]),...LAB_KICKS[f]]);
-    const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m))
+    const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m)||HIT_MOTIONS.includes(m))
       .flatMap(m=>labMotionPool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f]]
       .filter(id=>!required.has(id)));
     const fetchAll=(ids:Iterable<string>)=>Promise.all([...ids].map(id=>
@@ -948,11 +1019,42 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     idleSource=style.pick(family(),"idle");idleSeconds=0;ensure(idleSource);
     idleBreak=undefined;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);
   };
+  /** Phase 6: the reaction source whose measured lean best answers the
+   * blow (its own motion's pool first, then the other hit pools of the
+   * same weight when none leans that way); undefined: nothing measured. */
+  const ownFrame=(dirWorld:Flat):Flat=>{
+    const q=root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const v=new THREE.Vector3(dirWorld.x,0,dirWorld.z).applyQuaternion(q);
+    return {x:v.x,z:v.z};
+  };
+  /** The log's measure of a source against a blow (whatever chose it). */
+  const noteReaction=(src:LabMotionSource,dirWorld:Flat):void=>{
+    const id=src.clips[0]?.id,l=id?leanCache.get(id):undefined;
+    if(!id||!l){lastReaction=null;return;}
+    const push=ownFrame(dirWorld);
+    lastReaction={clip:id,score:+reactionScore(l,push,HIT_DIRECTION_CONFIG,nextHitFold).toFixed(2),lean:{x:l.x,z:l.z},push};
+  };
+  const directionalHit=(name:Motion,dirWorld:Flat):LabMotionSource|undefined=>{
+    const push=ownFrame(dirWorld);
+    const known=(m:Motion)=>labMotionPool(family(),m).filter(src=>src.clips.length===1&&leanCache.get(src.clips[0]!.id))
+      .map(src=>({src,lean:leanCache.get(src.clips[0]!.id)!}));
+    let best=pickReaction(known(name),push,HIT_DIRECTION_CONFIG,nextHitFold);
+    if(!best||best.score<.3){
+      const wider=(name==="hit_heavy"?["hit_heavy","hit"]:["hit","hit_arm","hit_head"]) as Motion[];
+      const all=pickReaction(wider.flatMap(known),push,HIT_DIRECTION_CONFIG,nextHitFold);
+      if(all&&(!best||all.score>best.score))best=all;
+    }
+    if(!best)return undefined;
+    const l=best.pick.lean;
+    lastReaction={clip:best.pick.src.clips[0]!.id,score:+best.score.toFixed(2),lean:{x:l.x,z:l.z},push};
+    return best.pick.src;
+  };
   const startMotion=(name:Motion,timing:LabMotionTiming|undefined):void=>{
     motion=name;ownMs=0;clockSync=true;clockDebt=0;lastActionMs=undefined;
     if(name==="idle"){source={clips:[]};if(!idleSource)pickIdle();}
     else if(name==="dodge"&&pendingDodge){source=pendingDodge;pendingDodge=undefined;}
     else if(pendingStrike?.name===name)source=pendingStrike.source;
+    else if(pendingHitSource&&HIT_MOTIONS.includes(name)){source=pendingHitSource;pendingHitSource=undefined;}
     else source=style.pick(family(),name);
     rootWarp=pendingStrike?.name===name?{scale:pendingStrike.scale,cap:pendingStrike.cap}
       :LAB_ROOT_MOTIONS.has(name)&&family()!=="bow"?{scale:1,cap:LAB_UNPLANNED_TRAVEL_METERS}
@@ -1122,6 +1224,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           if(id===procJoints.spine?.id)break;
         }
         spineChain=chain[0]===procJoints.spine?.id?chain:[];
+        leanCache.clear();
         spineBones=new Map([procJoints.hips?.id,...chain].flatMap(id=>{const b=id&&built.human.spike.bones.get(id);return b?[[id,b]]:[];}));
       }
       // Rest rotations, before any pose (the mirror solves against them).
@@ -1131,6 +1234,18 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       }));
       const character=built.human.spike.character.root;
       character.traverse(o=>{o.userData.skinnedLab=true;});
+      // Phase 6: the body's own copies of its surfaces, for the hit flash.
+      flashSurfaces=[];flashPulse=null;flashNow=0;
+      character.traverse(o=>{
+        if(!(o instanceof THREE.SkinnedMesh))return;
+        const own=(m:THREE.Material):THREE.Material=>{
+          if(!(m instanceof THREE.MeshStandardMaterial))return m;
+          const c=m.clone();
+          flashSurfaces.push({material:c,base:c.emissive.clone(),intensity:c.emissiveIntensity});
+          return c;
+        };
+        o.material=Array.isArray(o.material)?o.material.map(own):own(o.material);
+      });
       // Human size: the body is not scaled to the proxy (phase A).
       character.scale.setScalar(1);
       root.add(character);
@@ -1259,6 +1374,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // and phase synced (LabLocomotion). Faster than its runs can show (a
     // closing sprint), the general sprint takes over.
     if(!options.legacyMotion&&clipsReady&&locomotion?.family!==family())buildLocomotion();
+    // Phase 6: one reaction clip's lean measured a frame, in the background.
+    if(clipsReady&&!options.legacyMotion){
+      const next=HIT_MOTIONS.flatMap(m=>labMotionPool(family(),m)).flatMap(src=>src.clips.map(c=>c.id))
+        .find(id=>!leanCache.has(id)&&loadedClips.has(id));
+      if(next){const r=reactionLean(next);leanCache.set(next,r?{x:r.head[0]!,y:r.head[1]!,z:r.head[2]!}:null);}
+    }
     if(!options.legacyMotion&&locomotion?.family===family()){
       const ground=Math.hypot(velocity.dot(ahead),velocity.dot(right));
       const legs=travelInTurnedHips(velocity.dot(ahead),-velocity.dot(right),stanceYaw);
@@ -1690,6 +1811,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       braceOn=on;
       if(from)braceFrom.copy(from);
     },
+    reactionLeanOf(clipId){return reactionLean(clipId);},
     spineTwist(){
       const ids=[procJoints.hips?.id,...spineChain].filter((x):x is string=>!!x);
       return ids.flatMap(id=>{
@@ -1807,6 +1929,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     carryInto(ms){pendingCarryMs=Math.max(0,ms);},
     suppressDodgeTravel(){dodgeTravelOff=true;},
     hitWeight(w){nextHitWeight=w;},
+    jolt(d,deg){procedural.kick(new THREE.Vector3(d.x,0,d.z),deg);},
+    flash(strength){if(strength>0&&flashSurfaces.length)flashPulse={strength:Math.min(1,strength),at:labNow()};},
+    get flashLevel(){return flashNow;},
+    hitFrom(d,region){nextHitFold=!region||FOLD_REGIONS.has(region);nextHitDir=Number.isFinite(d.x)&&Number.isFinite(d.z)&&Math.hypot(d.x,d.z)>1e-6?{x:d.x,z:d.z}:null;},
+    get lastReaction(){return lastReaction;},
     dodgeTravelMeters(){
       if(!ready||options.legacyMotion||!pendingDodge)return 0;
       const t=dodgeTravel(pendingDodge);
@@ -1843,12 +1970,24 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         {heavy:name==="hit_heavy",moving:gaitShown.speed>.15,weight});
       // Phase 1: a blow throws the torso away from the opponent (Phase 4
       // gives it the blow's own direction).
-      if(labActionState(name)==="hit"&&(decision==="layer"||decision==="start")&&lookTarget){
-        const away=root.position.clone().sub(lookTarget);
+      // Phase 6: the blow's own direction when the combat gave one.
+      const blow=labActionState(name)==="hit"?nextHitDir:null;
+      if(labActionState(name)==="hit")nextHitDir=null;
+      pendingHitSource=undefined;
+      const directional=HIT_DIRECTION_CONFIG.enabled;
+      lastReaction=null;
+      if(blow&&(decision==="layer"||decision==="start")){
+        // (Off: the old random pick, measured against the blow all the same.)
+        pendingHitSource=directional?directionalHit(decision==="layer"?"hit":name,blow):style.pick(family(),decision==="layer"?"hit":name);
+        if(!directional&&pendingHitSource)noteReaction(pendingHitSource,blow);
+      }
+      if(labActionState(name)==="hit"&&(decision==="layer"||decision==="start")&&((blow&&directional)||lookTarget)){
+        const away=blow&&directional?new THREE.Vector3(blow.x,0,blow.z):root.position.clone().sub(lookTarget!);
         procedural.kick(away,LAB_KICK_DEG[decision==="layer"?"flinch":weight==="heavy"||name==="hit_heavy"?"heavy":"light"]);
       }
       if(decision==="layer"){
-        const source=style.pick(family(),"hit");
+        const source=pendingHitSource??style.pick(family(),"hit");
+        pendingHitSource=undefined;
         ensure(source);
         flinch={source,seconds:source.startSeconds??0};
         return;
@@ -1860,10 +1999,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         defence={motion:name,motionAt:labNow(),firstFrameAt:null,evadedAt:null,pelvis:null,
           visibleAt:null,visibleFrames:null,frames:0,shownBefore:shownPoints?.map(v=>v.clone())??null};
     },
-    hold(){bodyHeld=true;},
+    hold(){bodyHeld=true;applyFlash();},
     update(delta,elapsedMs){
       proxy.update(delta,elapsedMs);
       // A request that waited for a stagger's recovery starts now.
+      applyFlash();
       const released=actions.update(labNow());
       if(released){flinch=null;startMotion(released.motion,released.payload);}
       // Presentation must never stop the fight: a failing frame keeps the

@@ -45,7 +45,8 @@ import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
 import { CombatInvariants } from "./combat/CombatInvariants";
 import { hitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
-import { GUARD_FEEL, IMPACT_FEEL, RANGED_FEEL_SHARE, knockbackTarget } from "./combat/ImpactFeel";
+import { ARMOUR_RECOIL, CAMERA_PUNCH, GUARD_FEEL, HIT_FLASH, HIT_STOP_STRUCK_RATE, IMPACT_FEEL, impactLayers, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget } from "./combat/ImpactFeel";
+import { HIT_DIRECTION_CONFIG, angleDeg, blowDirection, type Flat } from "./combat/HitDirection";
 import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
 import { BossPhaseDirector, RAKSHASA_PHASES, type BossPhase } from "./combat/BossPhaseDirector";
@@ -637,6 +638,12 @@ function defenceFeedback(kind:"dodge"|"parry"|"intercept",grade:string,target:An
   }else if(kind==="parry"&&perfect){
     visualFeedback.holdImpact(now,110);
     director.impact(.5,.6);
+    // Phase 6: and slows the fight for a moment (game time), after the freeze.
+    if(!slowmoOff&&skinnedActors&&!legacyMotion){
+      const c=IMPACT_SLOWMO.perfectParry;
+      labSlowMotion(c.scale,c.ms+110,c.easeMs,110);
+      combatLog.add(now,"camera",target===hero?"hero":"enemy",`perfect parry slow motion x${c.scale} for ${c.ms} ms of game time`);
+    }
   }
 }
 /** R3: the last melee close (run and lunge split). */
@@ -1142,6 +1149,14 @@ function recordSweep(now: number): void {
   sweep.samples.push({tick: Math.round(now), base: v3(blade.base), tip: v3(blade.tip), body});
   if (sweep.samples.length > 120) sweep.samples.shift();
 }
+/** Phase 6: the body struck by the blow whose hit-stop is running. */
+let struckDuringStop: AnimatedWarrior | null = null;
+/** Phase 6: the blade's travel at the last melee contact (world, m per
+ * sample) and when; the blow's direction comes from it. */
+let blowTravel: {x: number; z: number; at: number} | null = null;
+/** Phase 6: each landed hit's target, checked once its push is over: did
+ * it move the way the blow pushed (the log's "reaction check"). */
+const reactionChecks: {who: "hero" | "enemy"; at: number; from: THREE.Vector3; dir: Flat}[] = [];
 /** The verdict for the pending melee blow at its resolution: contact from
  * the blade's sweep, or a miss with its reason. Null: not decided by
  * geometry (a parry until Phase 7, a missing blade, the legacy view). */
@@ -1168,6 +1183,13 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
     combatLog.add(now, "contact", who, `${pending.moveId} sweep touches ${hit.regionId} (gap ${hit.gapMeters.toFixed(3)} m over ${sweep.samples.length} samples, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit, contact ${hit.tick === null ? "?" : Math.round(hit.tick - (pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick))} ms from impact)`);
     sweepStats.contacts++;
     sweepContactGap = {at: now, gap: hit.gapMeters};
+    // Phase 6: the blade's travel at the contact (its tip, the two samples
+    // around the contact tick): the blow's direction.
+    {
+      const i = Math.max(1, sweep.samples.findIndex(sample => hit.tick !== null && sample.tick >= hit.tick));
+      const a = sweep.samples[Math.min(i, sweep.samples.length - 1) - 1], b = sweep.samples[Math.min(i, sweep.samples.length - 1)];
+      blowTravel = a && b && b !== a ? {x: b.tip[0] - a.tip[0], z: b.tip[2] - a.tip[2], at: now} : null;
+    }
     return {actualRegionId: hit.regionId, contact: true};
   }
   const to = defender.root.position.clone().sub(attacker.root.position).setY(0);
@@ -2402,6 +2424,8 @@ function reset(): void {
   carriedSpeed.clear();
   lastArrowLandedAt = -Infinity;
   afterMissClose = null;
+  reactionChecks.length = 0;
+  blowTravel = null;
   choreography.cancel();
   director.resetAccents();
   effects.clear();
@@ -2520,6 +2544,48 @@ function presentConfirmedHit(
   const baseWeight = hitWeightFor(breakdown, target);
   const weight:HitWeight = momentum>=RUN_UP_CONFIG.heavyAboveMps&&baseWeight==="light"?"heavy":baseWeight;
   skinned(target)?.hitWeight(weight);
+  // Phase 6: the blow's direction (the blade's travel or the arrow's
+  // flight, swung off the line between the fighters): the reaction clip,
+  // the torso's kick and the knockback follow it.
+  const melee=session.catalog.attacks[breakdown.moveId]?.delivery==="melee_contact";
+  const travel=melee?(blowTravel&&now-blowTravel.at<300?blowTravel:null):
+    spatial?.velocity&&spatial.velocity.lengthSq()>1e-6?{x:spatial.velocity.x,z:spatial.velocity.z}:null;
+  const blow=skinnedActors&&!legacyMotion?blowDirection({x:attackerBody.root.position.x,z:attackerBody.root.position.z},
+    {x:target.root.position.x,z:target.root.position.z},travel?{x:travel.x,z:travel.z}:null):null;
+  if(blow)skinned(target)?.hitFrom(blow,region);
+  if(skinnedActors&&!legacyMotion){
+    struckDuringStop=target;
+    // Phase 6: the struck body glows; the camera is jolted along the blow.
+    const flash=HIT_FLASH.strength[weight]*(breakdown.critical?1.25:1);
+    skinned(target)?.flash(flash);
+    const share=melee?1:RANGED_FEEL_SHARE;
+    const punch=CAMERA_PUNCH.meters[weight]*share*(breakdown.critical?1.3:1);
+    if(blow)director.punch(blow,punch,CAMERA_PUNCH.decay);
+    // A blade landing on armour bounces: the attacker is shoved back, its
+    // torso jolted (the same for both fighters).
+    const armoured=melee&&breakdown.reasons.some(r=>r.startsWith("armor:"));
+    if(armoured){
+      const back={x:attackerBody.root.position.x-target.root.position.x,z:attackerBody.root.position.z-target.root.position.z};
+      skinned(attackerBody)?.jolt(back,ARMOUR_RECOIL.deg);
+      const to=knockbackTarget(target.root.position,attackerBody.root.position,ARMOUR_RECOIL.meters,LAB_ARENA.radius);
+      movement.push(attackerBody.root,new THREE.Vector3(to.x,attackerBody.root.position.y,to.z),now,0,ARMOUR_RECOIL.ms);
+    }
+    // Layered impact sound: what struck (blade, kick, arrow) and what it
+    // struck (flesh, armour), over the weight's own cue.
+    const hitMove=session.catalog.attacks[breakdown.moveId];
+    const kicked=hitMove?.intent?.includes("kick")??false;
+    const layers=impactLayers({melee,kick:kicked,armoured,heavy:weight==="heavy"});
+    sound.layers(layers,weight==="heavy");
+    combatLog.add(now,"reaction",isHero?"hero":"enemy",`impact: flash ${flash.toFixed(2)}, sound ${weight} + ${layers.join(" + ")}`+
+      (blow?`, camera punch ${punch.toFixed(3)} m along the blow`:"")+(armoured?`, the ${breakdown.attackerId}'s ${kicked?"kick":"blade"} bounces off armour (${ARMOUR_RECOIL.meters} m back)`:""));
+    // A finishing blow slows the fight for a moment (game time).
+    const defenderHp=session.state.actors[breakdown.defenderId]?.hp;
+    if(!slowmoOff&&defenderHp!==undefined&&defenderHp<=0){
+      const c=IMPACT_SLOWMO.finishingBlow;
+      labSlowMotion(c.scale,c.ms,c.easeMs,0);
+      combatLog.add(now,"camera",breakdown.attackerId,`finishing blow slow motion x${c.scale} for ${c.ms} ms of game time`);
+    }
+  }
   lastHitWeight = {who: target === hero ? "hero" : "enemy", weight, moveId: breakdown.moveId};
   if (weight === "flinch") {
     // The upper body flinches; the fighter's state does not change.
@@ -2529,6 +2595,17 @@ function presentConfirmedHit(
   target.play(weight==="heavy"?"hit_heavy":
     region==="head"?"hit_head":
     region==="right_arm"||region==="left_arm"?"hit_arm":"hit");
+  }
+  {
+    const r=skinned(target)?.lastReaction;
+    const who=isHero?"hero":"enemy";
+    if(blow&&r){
+      const deg=(f:Flat)=>Math.round(Math.atan2(f.x,f.z)*180/Math.PI);
+      combatLog.add(now,"reaction",who,`${weight} ${region??"body"} hit from ${travel?(melee?(session.catalog.attacks[breakdown.moveId]?.intent==="kick"?"the kick's travel":"the blade's travel"):"the arrow's flight"):"the line"}: `+
+        `${r.clip} leans ${deg(r.lean)} deg, the blow pushes ${deg(r.push)} deg (own frame; 0 ahead, 90 left), `+
+        `${angleDeg(r.lean,r.push).toFixed(0)} deg apart (score ${r.score})`);
+    }
+    if(blow)reactionChecks.push({who,at:now,from:target.root.position.clone(),dir:blow});
   }
   const move=session.catalog.attacks[breakdown.moveId];
   const feel=move?.delivery==="melee_contact" ? presentationForAttack(move).feel : null;
@@ -2555,7 +2632,9 @@ function presentConfirmedHit(
       Math.min(RUN_UP_CONFIG.maxExtraPush,(momentum-RUN_UP_CONFIG.momentumMps)*RUN_UP_CONFIG.pushPerMps+.15):0;
     const push=(kickPush??impact.knockbackMeters*share)+momentumPush;
     if(push>.02){
-      const to=knockbackTarget(attacker.root.position,target.root.position,push,LAB_ARENA.radius);
+      // Phase 6: driven along the blow, not the line between the fighters.
+      const from=blow&&HIT_DIRECTION_CONFIG.enabled?{x:target.root.position.x-blow.x,z:target.root.position.z-blow.z}:attacker.root.position;
+      const to=knockbackTarget(from,target.root.position,push,LAB_ARENA.radius);
       // A shove's length sets its time: the ease-out peaks near twice the
       // mean speed, kept under KICK_PUSH_PEAK_SPEED.
       const pushMs=kickPush!==undefined||momentumPush>0?Math.max(impact.knockbackMs,2*push/KICK_PUSH_PEAK_SPEED*1000):impact.knockbackMs;
@@ -3479,6 +3558,9 @@ if (labReview()) (globalThis as {trilokSpineTwist?: (chain?: boolean, stance?: b
   if (stance !== undefined) POSE_LAYER_CONFIG.aimStanceLegs = stance;
   return [hero, enemy].map(a => skinned(a)?.spineTwist() ?? null);
 };
+if (labReview()) (globalThis as {trilokHitDirection?: (on: boolean) => void}).trilokHitDirection = on => { HIT_DIRECTION_CONFIG.enabled = on; };
+if (labReview()) (globalThis as {trilokReactionLean?: (ids: string[]) => unknown}).trilokReactionLean = (ids: string[]) =>
+  Object.fromEntries(ids.map(id => [id, [hero, enemy].map(a => skinned(a)?.reactionLeanOf(id) ?? null)]));
 if (labReview()) (globalThis as {trilokStrafe?: (who: "hero" | "enemy", side: number, meters: number, ms: number) => void}).trilokStrafe =
   (who, side, meters, ms) => {
     const a = who === "hero" ? hero : enemy, b = who === "hero" ? enemy : hero;
@@ -3671,6 +3753,16 @@ function frame(now: number): void {
         `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent`);
     }
   }
+  // Phase 6: a landed hit's target, once its push is over (600 ms): how
+  // far it moved and how far off the blow's direction.
+  while (reactionChecks.length && now - reactionChecks[0]!.at > 600) {
+    const c = reactionChecks.shift()!;
+    const body = c.who === "hero" ? hero : enemy;
+    const moved = {x: body.root.position.x - c.from.x, z: body.root.position.z - c.from.z};
+    const meters = Math.hypot(moved.x, moved.z);
+    combatLog.add(now, "reaction", c.who, `check: moved ${meters.toFixed(2)} m` +
+      (meters > .05 ? `, ${angleDeg(moved, c.dir).toFixed(0)} deg off the blow` : " (held its ground)"));
+  }
   if (afterMissClose && skinnedActors) {
     const id = afterMissClose.id;
     const actor = id === "hero" ? hero : enemy, archer = id === "hero" ? enemy : hero;
@@ -3812,9 +3904,14 @@ function frame(now: number): void {
       counter && counter.attackerId === "enemy" ? motionElapsed :
       presentation === "windup" ? motionElapsed : undefined);
   } else {
-    hero.hold?.();
-    enemy.hold?.();
+    // Phase 6: the struck body reacts through the hit-stop (slowed); the
+    // attacker holds.
+    for (const actor of [hero, enemy]) {
+      if (struckDuringStop === actor) actor.update(delta * HIT_STOP_STRUCK_RATE, undefined);
+      else actor.hold?.();
+    }
   }
+  if (!frozen) struckDuringStop = null;
   // Phase 3a: the blade's sweep, from the pose this frame shows.
   recordSweep(now);
   if(skinnedActors)updateActorStatus();
