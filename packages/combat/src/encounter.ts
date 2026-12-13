@@ -3,7 +3,7 @@ import type {
   ReactionOption, ReactionPolicyOverride, ReactionResolution, ReactionTechnique,
   TimingAdjustments, PendingHit, AttackHitSpec, EncounterRules, DamageType,
   PendingCounter, CounterResolution, ProjectileContinuationResolution, ProjectileAttackGeometry,
-  OffenseGrade,
+  OffenseGrade, CounterWindow,
 } from "./encounter-types";
 import { validateCombatCatalog } from "./encounter-catalog";
 import { gradeOffense, offensiveMultiplier } from "./offensive-timing";
@@ -327,6 +327,8 @@ export function queueAttack(
   const next = withActor(state, { ...attacker, resource: attacker.resource - move.resourceCost });
   return {
     ...next,
+    // The attacker acting again closes an opening against it.
+    counterWindow: null,
     turnBudget: recordAttackAction(next.turnBudget, move.id, policy.freeAction),
     phase: "reaction",
     pending: {
@@ -543,6 +545,55 @@ export function endTurn(
   assertDecision(state, actorId);
   const nextId = nextLivingActor(state, actorId, state.actors);
   return transitionTurn(state, state.actors, nextId);
+}
+
+/** C6.6 Phase 5: how long a counter window stays open, by its cause (ticks). */
+export const COUNTER_WINDOW_TICKS = { dodge: 700, parry: 450, missed: 550 } as const;
+/** A taken window's counter deals this share of the weapon's riposte damage
+ * (a perfect parry's automatic riposte deals it all). */
+export const COUNTER_WINDOW_DAMAGE_SHARE = { dodge: .6, parry: .7, missed: .5 } as const;
+function openingCause(technique: string | null, grade: string, evaded: boolean,
+  missed: boolean): CounterWindow["cause"] | null {
+  if (technique === "dodge") return evaded && (grade === "perfect" || grade === "good") ? "dodge" : null;
+  if (technique === "weapon_deflect") return grade === "good" ? "parry" : null;
+  if (!technique) return missed ? "missed" : null;
+  return null;
+}
+/** The melee counter the defender's equipped weapon can strike with. */
+function weaponCounterId(state: EncounterState, catalog: CombatCatalog, actorId: string): string | null {
+  const actor = state.actors[actorId];
+  const ids = actor ? catalog.equipment[actor.equippedId]?.defenseMoveIds ?? [] : [];
+  for (const id of ids) {
+    const counterId = catalog.defenses[id]?.perfectCounterId;
+    if (counterId && catalog.counters?.[counterId]?.delivery === "melee_contact") return counterId;
+  }
+  return null;
+}
+/** Why a counter window cannot be taken now, or null when it can. */
+export function counterWindowRefusal(state: EncounterState, catalog: CombatCatalog, actorId: string,
+  tick: number, distanceMeters: number): "none" | "closed" | "busy" | "out_of_reach" | null {
+  const window = state.counterWindow;
+  if (!window || window.actorId !== actorId) return "none";
+  if (tick < window.opensTick || tick > window.closesTick) return "closed";
+  if (state.phase === "complete" || state.pending || state.pendingCounter || state.pendingProjectile) return "busy";
+  const counter = catalog.counters?.[window.counterId];
+  if (!counter || distanceMeters > (counter.reachMeters ?? MELEE_COUNTER_REACH_METERS) + 0.0001) return "out_of_reach";
+  return null;
+}
+/** C6.6 Phase 5: the defender takes its opening; the counter resolves on its own impact like a riposte. */
+export function takeCounterWindow(state: EncounterState, catalog: CombatCatalog, actorId: string,
+  tick: number, distanceMeters: number): EncounterState {
+  const refusal = counterWindowRefusal(state, catalog, actorId, tick, distanceMeters);
+  if (refusal) throw new Error("Counter window cannot be taken: " + refusal + ".");
+  const window = state.counterWindow!;
+  const counter = catalog.counters![window.counterId]!;
+  return { ...state, counterWindow: null, pendingCounter: {
+    id: counter.id, attackerId: actorId, defenderId: window.againstId,
+    startedTick: tick, impactTick: tick + counter.impactOffsetTicks,
+    damage: Math.max(1, Math.round(counter.damage * COUNTER_WINDOW_DAMAGE_SHARE[window.cause])),
+    damageType: counter.damageType, delivery: counter.delivery,
+    presentation: counter.presentation,
+  } };
 }
 
 /** Authored perfect-reaction counter selected by the incoming and defensive moves. */
@@ -944,6 +995,19 @@ export function resolveReaction(
       input.distanceAtImpactMeters)
     : null;
   if (counter) nextState = { ...nextState, pendingCounter: counter };
+  // C6.6 Phase 5: short of a perfect riposte, a good defence or a blow
+  // that missed opens a window the defender may take with a counter.
+  // (A good parry may let a little through; a dodge or a miss lets nothing.)
+  const window = !counter && !isClash && finalHit && !complete &&
+    (damage === 0 || chosen?.technique === "weapon_deflect") &&
+    catalog.attacks[pending.moveId]?.delivery === "melee_contact"
+    ? openingCause(chosen?.technique ?? null, grade, evadedByTiming, input.contact === false || !inReach)
+    : null;
+  const counterId = window ? weaponCounterId(state, catalog, pending.defenderId) : null;
+  nextState = { ...nextState, counterWindow: window && counterId ? {
+    actorId: pending.defenderId, againstId: pending.attackerId, counterId, cause: window,
+    opensTick: input.resolvedTick, closesTick: input.resolvedTick + COUNTER_WINDOW_TICKS[window],
+  } : null };
   if (clash) nextState = { ...nextState, pendingProjectile: clash.continuation };
   return {
     state: nextState,

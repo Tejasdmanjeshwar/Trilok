@@ -74,25 +74,27 @@ export interface AIProfile {
   /** C6.6 Phase 5: chance of reading a feint's swing as false (waiting for
    * the real strike) rather than answering it; tunable per skill. */
   readonly feintRead?: number;
+  /** C6.6 Phase 5: chance it takes a counter window it sees (0-1). */
+  readonly counterTake?: number;
 }
 export const ENEMY_PROFILES = {
   novice: {
     id: "novice", fightingStyle:"brute", awareness: .43, perceptionDelayTicks: 330,
     timingErrorTicks: 160, aggression: .48, conservation: .68,
     switchingPreference: .35, defensePreference: .42,
-    decisionNoise: .28, minThinkTicks: 340, intelligence: .2, feintRead: .35,
+    decisionNoise: .28, minThinkTicks: 340, intelligence: .2, feintRead: .35, counterTake: .3,
   },
   capable: {
     id: "capable", fightingStyle:"duelist", awareness: .70, perceptionDelayTicks: 250,
     timingErrorTicks: 105, aggression: .62, conservation: .48,
     switchingPreference: .60, defensePreference: .66,
-    decisionNoise: .15, minThinkTicks: 270, intelligence: .6, feintRead: .6,
+    decisionNoise: .15, minThinkTicks: 270, intelligence: .6, feintRead: .6, counterTake: .55,
   },
   elite: {
     id: "elite", fightingStyle:"trickster", awareness: .83, perceptionDelayTicks: 190,
     timingErrorTicks: 70, aggression: .73, conservation: .37,
     switchingPreference: .76, defensePreference: .78,
-    decisionNoise: .09, minThinkTicks: 230, intelligence: .95, feintRead: .85,
+    decisionNoise: .09, minThinkTicks: 230, intelligence: .95, feintRead: .85, counterTake: .8,
   },
 } satisfies Record<string, AIProfile>;
 
@@ -157,6 +159,18 @@ function clamp(v: number, a = 0, b = 1): number { return Math.min(b, Math.max(a,
 /** C6.6 Phase 5: share of its timing error a defender aims inside a
  * window that ends at the clash (tunable). */
 export const AIM_INSIDE_EDGE_SHARE = .5;
+/**
+ * C6.6 Phase 5 (plan 10.6, learning without cheating): each sighting of the
+ * same move in this encounter makes the defender expect it a little more
+ * (awareness, scaled by intelligence) and time it a little better, up to a
+ * bound; habit alone never lifts its awareness above maxAwareness, so it
+ * never answers every one.
+ */
+export const HABIT_CONFIG = { perSighting: .05, maxBonus: .25, timingShare: .35, maxAwareness: .92 };
+/** How much a defender has come to expect a move seen `sightings` times (0..maxBonus). */
+export function habitBonus(sightings: number, intelligence: number): number {
+  return Math.min(HABIT_CONFIG.maxBonus, Math.max(0, sightings) * HABIT_CONFIG.perSighting * intelligence);
+}
 /**
  * C6.6 Phase 5: where a defender aims its press. It aims a share of its own
  * imprecision inside where the window ends (a countershot also before the
@@ -244,6 +258,8 @@ export class EnemyCombatBrain {
     return item?{...item}:null;
   }
   private readonly observedTargets = new Map<string,{region:string;streak:number}>();
+  /** C6.6 Phase 5: how often each attacker's move has been seen (this encounter). */
+  private readonly observedMoves = new Map<string,number>();
   private switchTurn = -1;
   private reactionToken: string | null = null;
   private plannedReaction: DefenseIntent | null = null;
@@ -263,11 +279,21 @@ export class EnemyCombatBrain {
     this.aggressionBonus=0;
     this.awarenessBonus=0;
     this.observedTargets.clear();
+    this.observedMoves.clear();
     this.observedDefenses.clear();
     this.switchTurn = -1;
     this.reactionToken = null;
     this.plannedReaction = null;
     this._trace = null;
+  }
+  /** C6.6 Phase 5: one more sighting of `moveId` by `attackerId` (habit). */
+  observeMove(attackerId: string, moveId: string): void {
+    const key = attackerId + "|" + moveId;
+    this.observedMoves.set(key, (this.observedMoves.get(key) ?? 0) + 1);
+  }
+  /** Times `moveId` by `attackerId` has been seen this encounter. */
+  sightings(attackerId: string, moveId: string): number {
+    return this.observedMoves.get(attackerId + "|" + moveId) ?? 0;
   }
   observeAttack(attackerId: string, regionId: string | null): void {
     if (!regionId) { this.observedTargets.delete(attackerId); return; }
@@ -437,6 +463,10 @@ export class EnemyCombatBrain {
   readsFeint(): boolean {
     return this.random.next() < (this.profile.feintRead ?? this.profile.intelligence ?? .5);
   }
+  /** C6.6 Phase 5: whether it takes a counter window it has seen (seeded). */
+  takesOpening(): boolean {
+    return this.random.next() < (this.profile.counterTake ?? this.profile.aggression ?? .5);
+  }
   /** Forget the reaction planned for the pending hit (after a feint, the
    * real strike is planned afresh from when it shows). */
   /** Why the last planReaction gave no answer (for the log), if it did not. */
@@ -473,7 +503,9 @@ export class EnemyCombatBrain {
     const weakThreat=!!vulnerable && vulnerable.vulnerabilityMultiplier>1 &&
       state.actors[defenderId]?.regionExposure?.[aimed!]!=="protected";
     const intelligence=this.profile.intelligence??this.profile.awareness;
-    const awareness=clamp(threatRecognition(this.profile,repeated,weakThreat)+this.awarenessBonus);
+    const base=clamp(threatRecognition(this.profile,repeated,weakThreat)+this.awarenessBonus);
+    const habit=habitBonus(this.sightings(pending.attackerId,pending.moveId),intelligence);
+    const awareness=habit>0?Math.min(Math.max(base,HABIT_CONFIG.maxAwareness),clamp(base+habit)):base;
     if (!available.length) { this.lastRefusal = "no legal reaction"; return null; }
     if (this.random.next() >= awareness) { this.lastRefusal = `missed it (awareness ${awareness.toFixed(2)})`; return null; }
     const actor = state.actors[defenderId]!;
@@ -492,7 +524,8 @@ export class EnemyCombatBrain {
     // The action is triggered after perceiving the attack, with uncertainty
     // that sometimes places the input outside its legal graded window.
     const timingError = Math.round((this.random.next() * 2 - 1) * this.profile.timingErrorTicks *
-      (1-Math.min(.6,repeated*.12*intelligence+(weakThreat?.12*intelligence:0))));
+      (1-Math.min(.6,repeated*.12*intelligence+(weakThreat?.12*intelligence:0)+
+        habit/HABIT_CONFIG.maxBonus*HABIT_CONFIG.timingShare*intelligence)));
     const intercept = choice.technique === "projectile_intercept";
     const aim = defenseAimTick(choice, this.profile.timingErrorTicks);
     const targetTick = aim + timingError;
@@ -510,3 +543,4 @@ export class EnemyCombatBrain {
     return this.plannedReaction;
   }
 }
+export * from "./decision-journal";

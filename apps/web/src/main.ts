@@ -9,7 +9,7 @@ import {
   type WeaponStyle, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
   type MeleeMissReason, type SweepSample, type TrackingState, type V3, type PendingAttack,
 } from "@trilok/combat";
-import { EnemyCombatBrain, ENEMY_PROFILES, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
+import { EnemyCombatBrain, ENEMY_PROFILES, journaledBrain, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
@@ -753,8 +753,15 @@ const LAB_SKILL:keyof typeof ENEMY_PROFILES=(()=>{const v=labQuery.get("skill");
 /** Encounters so far: with the opponent's seed it seeds the brain, so each
  * encounter varies but replays the same from its log. */
 let encounterIndex=0;
-const newEnemyBrain=():EnemyCombatBrain=>new EnemyCombatBrain(ENEMY_PROFILES[LAB_SKILL],
-  (Math.imul(opponentSeed|0,0x9e3779b1)^Math.imul(encounterIndex+1,0x85ebca6b))|0||119);
+// C6.6 Phase 5: every call to the brain is journaled (decision-journal),
+// so the fight's decisions replay from the saved log and the seed.
+let decisionJournal:DecisionJournal|null=null;
+const newEnemyBrain=():EnemyCombatBrain=>{
+  const made=journaledBrain(ENEMY_PROFILES[LAB_SKILL],
+    (Math.imul(opponentSeed|0,0x9e3779b1)^Math.imul(encounterIndex+1,0x85ebca6b))|0||119,session.catalog);
+  decisionJournal=made.journal;
+  return made.brain;
+};
 let enemyBrain = newEnemyBrain();
 /** The hit the opponent has perceived (logged once). */
 let perceivedHitKey:string|null=null;
@@ -988,9 +995,10 @@ function trackStrike(now: number): void {
     }
     // Phase 3a: committed, the attacker follows a target that moved away
     // along the attack's line only within its distance allowance.
-    // Phase 3b: a timed dodge is followed like any move (geometry decides).
-    if (sweep.key === blowKey() && sweep.targetAtCommit && now <= impact &&
-        chosenDefense()?.technique !== "weapon_deflect") {
+    // Phase 5 (owner, 13 Dec): an accepted dodge escapes this blow; its
+    // attacker no longer follows it (each hit of a combo is dodged on its
+    // own: the next hit follows again). A deflect meets the blade.
+    if (sweep.key === blowKey() && sweep.targetAtCommit && now <= impact && !chosenDefense()) {
       if (!sweep.line) sweep.line = sweep.targetAtCommit.clone().sub(attacker.root.position).setY(0).normalize();
       const away = target.root.position.clone().sub(sweep.targetAtCommit).setY(0).dot(sweep.line);
       const exec = execOf(attacker, move);
@@ -1191,6 +1199,8 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
   const exec = execOf(actor, session.catalog.attacks[pending!.moveId]!);
   const to = other.root.position.clone().sub(actor.root.position).setY(0);
   const committed = now >= strikeCommitTick();
+  // Phase 5: committed and dodged, the blow no longer turns after it.
+  if (committed && chosenDefense()?.technique === "dodge") return;
   // Phase 3b: aimed so the chosen clip's blade goes through the target.
   const aim = strikeAim?.attacker === name ? strikeAim.rad : 0;
   const r = trackYaw(actor.root.rotation.y, Math.atan2(to.x, to.z) + aim, dtMs, committed, tracking[name], exec);
@@ -1413,9 +1423,10 @@ function updateMovePicker(): void {
   else if (isPlayerDecision()) director.setShot("decision");
   moveHint.textContent = move ? moveDescription(selected) :
     "No move available · End turn to recover Energy";
-  attackButton.disabled = !(isPlayerDecision() || queueableIntent()) || !available.includes(selected);
+  const counterOpen = heroCounterOpen(labNow());
+  attackButton.disabled = !counterOpen && (!(isPlayerDecision() || queueableIntent()) || !available.includes(selected));
   const action = query<HTMLElement>("#attack span");
-  if (action.firstChild) action.firstChild.textContent = canAim ? "FIRE" : "STRIKE";
+  if (action.firstChild) action.firstChild.textContent = counterOpen ? "COUNTER" : canAim ? "FIRE" : "STRIKE";
 }
 
 function updateHud(): void {
@@ -1621,6 +1632,8 @@ function releaseScheduledInterception(now:number):void {
 }
 
 function startPlayerAttack(now = labNow(), escaped = false): void {
+  // C6.6 Phase 5: in an opening, the strike is the counter.
+  if (heroCounterOpen(now)) { takeCounterWindow("hero", now); return; }
   // Phase 3b: an intent chosen while the hero still recovers from its last
   // action waits for it (queued) when that is soon enough for the intent,
   // rather than being refused.
@@ -3012,11 +3025,72 @@ function applyEnemyDefense(now: number): number | undefined {
 }
 
 /**
+ * C6.6 Phase 5: counter windows. A good parry, a good or perfect dodge, or
+ * a blow that missed opens one for the defender while the attacker
+ * recovers (the rules core: COUNTER_WINDOW_TICKS). The player takes it with
+ * a strike, the opponent by skill (profile counterTake) after its reaction delay.
+ * Not guaranteed: it closes, the attacker may act first, and the counter
+ * must reach (a dodge that carried the defender away may leave it short).
+ */
+let counterWindowSeen:string|null=null;
+let enemyCounterAt:{key:string;at:number;take:boolean}|null=null;
+const counterPresentable=():boolean=>presentation==="reaction"||presentation==="choice"||
+  presentation==="enemy_pause"||presentation==="attack"||presentation==="windup";
+function heroCounterOpen(now:number):boolean{
+  const w=session.state.counterWindow;
+  return !!w&&w.actorId==="hero"&&counterPresentable()&&now<=w.closesTick&&
+    fighters.hero.state!=="staggered"&&now>=defenceLockUntil;
+}
+function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
+  const actor=id==="hero"?hero:enemy,other=id==="hero"?enemy:hero;
+  const distance=movement.separation(actor.root,other.root);
+  const refusal=session.counterRefusal(id,now,distance);
+  const w=session.state.counterWindow;
+  if(refusal||!w){
+    combatLog.add(now,"counter",id,`counter refused: ${refusal} (sep ${distance.toFixed(2)} m)`);
+    if(id==="hero"){notice(refusal==="out_of_reach"?"TOO FAR TO COUNTER":"OPENING CLOSED");updateHud();}
+    return false;
+  }
+  session.takeCounter(id,now,distance);
+  combatLog.add(now,"counter",id,`takes the opening (${w.cause}) ${Math.round(now-w.opensTick)} ms in, `+
+    `${Math.round(w.closesTick-now)} ms left; sep ${distance.toFixed(2)} m`);
+  counterStats.taken[id]++;
+  beginPerfectCounter(session.state.pendingCounter!,now,w.cause);
+  return true;
+}
+/** Each frame: a newly opened window is announced; the opponent decides on its own. */
+function counterFrame(now:number):void{
+  const w=session.state.counterWindow;
+  if(!w)return;
+  const key=w.actorId+":"+w.opensTick;
+  if(counterWindowSeen!==key){
+    counterWindowSeen=key;
+    counterStats.opened[w.actorId as "hero"|"enemy"]++;
+    combatLog.add(now,"counter",w.actorId,`opening (${w.cause}): may counter for ${w.closesTick-w.opensTick} ms`);
+    if(w.actorId==="hero"){notice("OPENING · COUNTER NOW");updateHud();}
+  }
+  if(w.actorId==="enemy"&&skinnedActors&&counterPresentable()){
+    if(enemyCounterAt?.key!==key){
+      const take=enemyBrain.takesOpening();
+      enemyCounterAt={key,at:w.opensTick+enemyBrain.profile.perceptionDelayTicks,take};
+      combatLog.add(now,"counter","enemy",take?`sees the opening, counters in ${enemyBrain.profile.perceptionDelayTicks} ms`:"lets the opening pass");
+    }
+    if(enemyCounterAt.take&&now>=enemyCounterAt.at&&now<=w.closesTick&&fighters.enemy.state!=="staggered"&&
+      now>=enemyDefenceLockUntil){
+      enemyCounterAt.take=false;
+      takeCounterWindow("enemy",now);
+    }
+  }
+  if(w.actorId==="hero"&&now>w.closesTick&&counterStats.expiredKey!==key){counterStats.expiredKey=key;updateHud();}
+}
+const counterStats={opened:{hero:0,enemy:0},taken:{hero:0,enemy:0},expiredKey:""};
+
+/**
  * A perfect counter is authored gameplay with its own delayed impact.
  * It is not a second player attack, costs no extra action and can never be
  * dodged, intercepted or recursively countered.
  */
-function beginPerfectCounter(counter: PendingCounter, now: number): void {
+function beginPerfectCounter(counter: PendingCounter, now: number, opening?: string): void {
   const fighter = counter.attackerId === "hero" ? hero : enemy;
   const target = counter.defenderId === "hero" ? hero : enemy;
   const ranged = counter.presentation === "bow_shot";
@@ -3031,8 +3105,8 @@ function beginPerfectCounter(counter: PendingCounter, now: number): void {
   effects.swing(fighter.root.position, fighter.root.rotation.y, now);
   choreography.start(SWORD_RIPOSTE_COUNTER, now);
   showEnemyIntent(counter.attackerId === "enemy" ? "AUTOMATIC COUNTER" : "COUNTERED");
-  lastMessage = "PERFECT PARRY · Strong sword riposte!";
-  notice("PERFECT PARRY · RIPOSTE");
+  lastMessage = opening ? "COUNTER · Struck into the opening!" : "PERFECT PARRY · Strong sword riposte!";
+  notice(opening ? "COUNTER" : "PERFECT PARRY · RIPOSTE");
   updateHud();
 }
 
@@ -3089,6 +3163,7 @@ function landPlayerHit(now: number): void {
     pendingSpatialImpact?{...pendingSpatialImpact,...(missReason?{missReason}:{})}:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
+  if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
   playOutcome(result,now);
   pendingSpatialImpact=null;
   plannedEnemyDefense=null;
@@ -3129,6 +3204,7 @@ function finishEnemyImpact(now: number): void {
     pendingSpatialImpact?{...pendingSpatialImpact,...(missReason?{missReason}:{})}:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
+  if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
   playOutcome(result,now);
   pendingSpatialImpact=null;
   // A multi-hit attack is still in the defender's reaction phase after its
@@ -3339,7 +3415,7 @@ function downloadCombatLog(): void {
     `opponent seed ${opponentSeed} ${opponent.label}; hero ${session.state.actors.hero?.loadoutIds?.join(", ") ?? ""}`,
     `viewport ${innerWidth}x${innerHeight} @${devicePixelRatio}; quality ${quality}; ${navigator.userAgent}`,
   ]);
-  const blob = new Blob([combatLog.text()], {type: "text/plain"});
+  const blob = new Blob([combatLog.text()+(decisionJournal?`# decision journal ${journalText(decisionJournal)}\n`:"")], {type: "text/plain"});
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = `trilok-combat-log-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
@@ -3351,6 +3427,8 @@ function downloadCombatLog(): void {
 query<HTMLButtonElement>("#combat-log").addEventListener("click", downloadCombatLog);
 // The same text for automated reviews (e2e evidence).
 (globalThis as {trilokCombatLog?: () => string}).trilokCombatLog = () => combatLog.text();
+(globalThis as {trilokDecisionJournal?: () => string}).trilokDecisionJournal = () =>
+  decisionJournal ? journalText(decisionJournal) : "";
 // C6.6 Phase 5 (review only): each clip's strike lines, posed on each body.
 if (labReview()) (globalThis as {trilokStrikeTips?: (o: number[]) => unknown}).trilokStrikeTips = (o: number[]) =>
   Object.fromEntries(Object.keys(LAB_CLIPS).filter(id => LAB_CLIPS[id]!.strikes.length).map(id => [id,
@@ -3485,6 +3563,7 @@ function frame(now: number): void {
   }
   if (skinnedActors && labReview()) sampleStrikeReads(now);
   if (skinnedActors) bowFrame(now);
+  counterFrame(now);
   // R2: between actions the fighters keep their spacing and circle.
   // Settle each fighter back to ready once its own action is over.
   if (skinnedActors) { fighters.hero.tick(now); fighters.enemy.tick(now); }

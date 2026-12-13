@@ -404,6 +404,22 @@ export interface PendingCounter {
   readonly presentation: CounterSpec["presentation"];
 }
 
+/**
+ * C6.6 Phase 5: an opening the defender may take with a counter: after a
+ * good parry, a good or perfect dodge, or a blow that missed, while the
+ * attacker recovers. Not guaranteed: it closes at closesTick or when the
+ * attacker acts again, and the counter must reach.
+ */
+export interface CounterWindow {
+  /** Who may take it (the original defender). */
+  readonly actorId: CombatantId;
+  readonly againstId: CombatantId;
+  readonly counterId: string;
+  readonly opensTick: number;
+  readonly closesTick: number;
+  readonly cause: "parry" | "dodge" | "missed";
+}
+
 export interface EncounterState {
   readonly actors: Readonly<Record<CombatantId, EncounterActor>>;
   readonly turnOrder: readonly CombatantId[];
@@ -416,6 +432,8 @@ export interface EncounterState {
   readonly phase: "decision" | "reaction" | "complete";
   readonly pending: PendingAttack | null;
   readonly pendingCounter: PendingCounter | null;
+  /** C6.6 Phase 5: an open counter window, if any. */
+  readonly counterWindow?: CounterWindow | null;
   readonly pendingProjectile: PendingProjectileContinuation | null;
   readonly victorId: CombatantId | null;
 }

@@ -2,6 +2,7 @@ import {
   endTurn, equipCombatant, getLegalAttackMoves, getLegalEquipmentSwitches,
   getLegalReactions, getInterceptionPlan, gradeReactionV2,
   queueAttack, captureOffensiveTiming, resolveReaction, resolveCounter,
+  counterWindowRefusal, takeCounterWindow,
   resolveProjectileContinuation,
   type CombatCatalog, type EncounterState, type ReactionOption,
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
@@ -47,6 +48,14 @@ export class EncounterSession {
     const result=captureOffensiveTiming(this.state,attackerId,Math.floor(nowMs));
     this.state=result.state;
     return result.grade;
+  }
+  /** C6.6 Phase 5: why `actorId` cannot take its counter window now (null: it can). */
+  counterRefusal(actorId: string, nowMs: number, distanceMeters: number) {
+    return counterWindowRefusal(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
+  }
+  /** Takes the open counter window; the counter then resolves like a riposte (counterIfReady). */
+  takeCounter(actorId: string, nowMs: number, distanceMeters: number): void {
+    this.state = takeCounterWindow(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
   }
   get activeDefense(): CapturedDefense | null { return this.selectedDefense; }
   get activeInterceptionPlan(): InterceptionPlan | null {
