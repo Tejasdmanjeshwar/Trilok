@@ -15,6 +15,7 @@ import { createArena, type ArenaInstance, type ArenaQuality } from "./world/aren
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
 import type { StrikeWarpPlan } from "./actors/LabRootMotion";
 import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "./actors/SkinnedWarrior";
+import { POSE_LAYER_CONFIG } from "./actors/PoseLayers";
 import { LAB_PLAYER_LOOK, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
@@ -546,7 +547,16 @@ function rayToCircle(from:THREE.Vector3,dir:THREE.Vector3,radius:number):number{
  * 5 m/s limit of a defending fighter. */
 const DODGE_SPACING_METERS={ranged:{clean:2.4,grazed:1.6},melee:{clean:.6,grazed:.3}} as const;
 const DODGE_SPACING_SPEED={ranged:3,melee:2.3} as const;
-let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boolean;notBefore:number}|null=null;
+let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boolean;notBefore:number;
+  cause:"dodge"|"miss"}|null=null;
+/** Owner (13 Dec): a miss is punished by footwork, the same rule for the
+ * hero and the opponent. A melee blow that misses an archer (no defence:
+ * out of reach, short, wide) lets the archer back off as after a dodge
+ * (DODGE_SPACING_METERS.ranged.clean). An arrow that misses a melee
+ * fighter (or that it dodged) sends it running in: up to closeMeters at
+ * closeMps, stopping at the edge of its strike (STALK_CONFIG.goalMeters). */
+const MISS_PUNISH_CONFIG={closeMeters:4,closeMps:4};
+let afterMissClose:{id:"hero"|"enemy";notBefore:number}|null=null;
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false):void{
   const body=skinned(actor);
   if(body&&!legacyMotion){
@@ -2391,6 +2401,7 @@ function reset(): void {
   runUps.clear();
   carriedSpeed.clear();
   lastArrowLandedAt = -Infinity;
+  afterMissClose = null;
   choreography.cancel();
   director.resetAccents();
   effects.clear();
@@ -2741,7 +2752,21 @@ function playOutcome(result: ReactionResolution, now: number): void {
     const kind = spacingClass(id) === "ranged" ? "ranged" : "melee";
     const grazed = out.damage > 0;
     afterDodgeSpacing = {id, meters: DODGE_SPACING_METERS[kind][grazed ? "grazed" : "clean"],
-      speed: DODGE_SPACING_SPEED[kind], grazed, notBefore: now};
+      speed: DODGE_SPACING_SPEED[kind], grazed, notBefore: now, cause: "dodge"};
+  }
+  {
+    const delivery = session.catalog.attacks[out.breakdown.moveId]?.delivery;
+    const id = out.defenderId as "hero" | "enemy";
+    const missed = out.damage === 0 && !out.counter &&
+      (out.result === "missed" || out.result === "out_of_reach" || out.technique === "dodge" && out.result !== "hit");
+    if (skinnedActors && !legacyMotion && missed && spacingClass(out.attackerId as "hero" | "enemy") !== spacingClass(id)) {
+      if (delivery === "melee_contact" && !out.technique && spacingClass(id) === "ranged")
+        afterDodgeSpacing = {id, meters: DODGE_SPACING_METERS.ranged.clean, speed: DODGE_SPACING_SPEED.ranged,
+          grazed: false, notBefore: now, cause: "miss"};
+      else if (delivery === "ranged_projectile" && spacingClass(id) === "melee" &&
+          (!out.technique || out.technique === "dodge"))
+        afterMissClose = {id, notBefore: now};
+    }
   }
   if (skinnedActors && out.damage > 0) {
     // A melee strike that landed: its weapon must have been at the body.
@@ -3441,12 +3466,26 @@ query<HTMLButtonElement>("#combat-log").addEventListener("click", downloadCombat
 (globalThis as {trilokDecisionJournal?: () => string}).trilokDecisionJournal = () =>
   decisionJournal ? journalText(decisionJournal) : "";
 // C6.6 Phase 5 (review only): each clip's strike lines, posed on each body.
+let reviewCamera:{who:"hero"|"enemy";ahead:number;side:number}|null=null;
+if (labReview()) (globalThis as {trilokReviewCamera?: (v: typeof reviewCamera) => void}).trilokReviewCamera = v => { reviewCamera = v; };
 if (labReview()) (globalThis as {trilokStrikeTips?: (o: number[]) => unknown}).trilokStrikeTips = (o: number[]) =>
   Object.fromEntries(Object.keys(LAB_CLIPS).filter(id => LAB_CLIPS[id]!.strikes.length).map(id => [id,
     [hero, enemy].map(a => skinned(a)?.strikeTipsOf(id, o) ?? null)]));
 if (labReview()) (globalThis as {trilokStrikeLines?: () => unknown}).trilokStrikeLines = () =>
   Object.fromEntries(Object.keys(LAB_CLIPS).filter(id => LAB_CLIPS[id]!.strikes.length).map(id => [id,
     [hero, enemy].map(a => skinned(a)?.strikeLinesOf(id)?.map(l => l.kind+"("+l.tip.join(",")+" m "+l.motion.join(",")+")").join(" ") ?? null)]));
+if (labReview()) (globalThis as {trilokSpineTwist?: (chain?: boolean, stance?: boolean) => unknown}).trilokSpineTwist = (chain?: boolean, stance?: boolean) => {
+  if (chain !== undefined) POSE_LAYER_CONFIG.hipTurnChain = chain;
+  if (stance !== undefined) POSE_LAYER_CONFIG.aimStanceLegs = stance;
+  return [hero, enemy].map(a => skinned(a)?.spineTwist() ?? null);
+};
+if (labReview()) (globalThis as {trilokStrafe?: (who: "hero" | "enemy", side: number, meters: number, ms: number) => void}).trilokStrafe =
+  (who, side, meters, ms) => {
+    const a = who === "hero" ? hero : enemy, b = who === "hero" ? enemy : hero;
+    const fwd = b.root.position.clone().sub(a.root.position).setY(0).normalize();
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    movement.stepTo(a.root, a.root.position.clone().addScaledVector(right, side * meters), labNow(), ms);
+  };
 // Lab: why the next intent may or may not be chosen during recovery.
 audioButton.addEventListener("click", () => {
   const enabled = sound.toggle();
@@ -3617,7 +3656,7 @@ function frame(now: number): void {
     // As soon as the dodge's own burst is over (its clip blends into the
     // gait rather than playing out first).
     else if (!movement.activity(actor.root)) {
-      const {meters, speed, grazed} = afterDodgeSpacing;
+      const {meters, speed, grazed, cause} = afterDodgeSpacing;
       afterDodgeSpacing = null;
       // Where it lands leaves room for the next dodge (escapePlan).
       const plan = escapePlan(actor.root.position, threat.root.position, meters);
@@ -3628,8 +3667,30 @@ function frame(now: number): void {
       if (state === "ready") fighterEvent(actor, "move", now);
       movement.stepTo(actor.root, plan.to, now, ms);
       combatLog.add(now, "move", actor === hero ? "hero" : "enemy",
-        `keeps its distance after the dodge${grazed ? " (grazed)" : ""}: ${plan.way} ${stepMeters.toFixed(2)} m of ${meters.toFixed(2)} in ${Math.round(ms)} ms, `+
+        `keeps its distance after the ${cause}${grazed ? " (grazed)" : ""}: ${plan.way} ${stepMeters.toFixed(2)} m of ${meters.toFixed(2)} in ${Math.round(ms)} ms, `+
         `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent`);
+    }
+  }
+  if (afterMissClose && skinnedActors) {
+    const id = afterMissClose.id;
+    const actor = id === "hero" ? hero : enemy, archer = id === "hero" ? enemy : hero;
+    const state = fighters[id].state;
+    if (now - afterMissClose.notBefore > 2500 || session.state.phase === "complete" ||
+        state === "staggered" || state === "down" || state === "attacking") afterMissClose = null;
+    else if (!movement.activity(actor.root) && (state === "ready" || state === "moving")) {
+      afterMissClose = null;
+      const distance = movement.separation(actor.root, archer.root);
+      const run = Math.min(MISS_PUNISH_CONFIG.closeMeters, distance - STALK_CONFIG.goalMeters);
+      if (run > STALK_CONFIG.stopMeters) {
+        const toward = archer.root.position.clone().sub(actor.root.position).setY(0).normalize();
+        const to = actor.root.position.clone().addScaledVector(toward, run);
+        const ms = run / MISS_PUNISH_CONFIG.closeMps * 1000;
+        actor.play("idle");
+        if (state === "ready") fighterEvent(actor, "move", now);
+        movement.stepTo(actor.root, to, now, ms);
+        combatLog.add(now, "move", id, `closes in after the arrow missed: ${run.toFixed(2)} m in ${Math.round(ms)} ms, `+
+          `${to.distanceTo(archer.root.position).toFixed(2)} m from the archer`);
+      }
     }
   }
   // An archer facing a melee opponent inside its band makes room as its
@@ -3826,6 +3887,15 @@ function frame(now: number): void {
     hoveredRegion = null;
   }
   visualFeedback.update(now, camera);
+  // Review only: a fixed camera beside one fighter (body checks).
+  if (reviewCamera) {
+    const who = reviewCamera.who === "hero" ? hero : enemy;
+    const fwd = new THREE.Vector3(Math.sin(who.root.rotation.y), 0, Math.cos(who.root.rotation.y));
+    const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
+    const at = who.root.position.clone().setY(who.root.position.y + 1.0);
+    camera.position.copy(at).addScaledVector(fwd, reviewCamera.ahead).addScaledVector(side, reviewCamera.side).setY(at.y + .3);
+    camera.lookAt(at);
+  }
   renderer.render(scene, camera);
   frames++;
   frameSeconds += delta;

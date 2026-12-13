@@ -34,6 +34,15 @@ export const POSE_LAYER_CONFIG={
   /** Upper-body mask weights by joint role (others in the mask: 1). The
    * waist takes part of the action so the seam doesn't show. */
   maskFeather:{spine_lower:.7} as Record<string,number>,
+  /** The bow's side-on hip turn over walking legs is shared along the
+   * spine (true) instead of put in the waist joint alone (false). */
+  hipTurnChain:true,
+  /** Drawing on the move, the hips keep the draw's side-on stance and the
+   * legs walk in the hips' own frame (strafing away from the draw hand is
+   * a walk forward or back for the legs) instead of the walking hips
+   * facing the target and the spine twisting ~180 deg back to the stance
+   * (owner, 13 Dec: the waist collapsed strafing opposite the draw hand). */
+  aimStanceLegs:true,
   /** Standing to walking and back: a change of the locomotion's weight
    * over the idle larger than this in one frame is blended inertially
    * (over `inertia.locomotion`). */
@@ -111,6 +120,63 @@ export function carryHipTurn(pose:readonly JointSample[],action:readonly JointSa
   // Spine' = Pt^-1 * T * Pt * Spine: the upper body turns by T about up.
   const out=t.clone().invert().multiply(twist).multiply(t).multiply(new THREE.Quaternion(...sp)).normalize();
   return pose.map(s=>s.jointId===spineId?{jointId:spineId,rotation:tuple(out)}:s);
+}
+
+/** The turn of `rotation` from `rest` about the parent's up axis (rad, -pi..pi). */
+export function hipYaw(rotation:Readonly<Q>,rest:Readonly<Q>):number{
+  const d=new THREE.Quaternion(...rotation).multiply(new THREE.Quaternion(...rest).invert());
+  let a=2*Math.atan2(d.y,d.w);
+  if(a>Math.PI)a-=2*Math.PI;else if(a<=-Math.PI)a+=2*Math.PI;
+  return a;
+}
+/** The pose with its hips (and so the legs under them) turned `yaw` rad
+ * about the parent's up axis. */
+export function turnHips(pose:readonly JointSample[],hipsId:string,yaw:number):JointSample[]{
+  if(!yaw)return [...pose];
+  const r=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw);
+  return pose.map(s=>s.jointId===hipsId&&s.rotation?{jointId:hipsId,rotation:tuple(r.clone().multiply(new THREE.Quaternion(...s.rotation)).normalize())}:s);
+}
+/** A ground velocity (forward, left) in the frame of hips turned `yaw` rad
+ * to the left: what the legs walk, for the body to travel the same way. */
+export function travelInTurnedHips(forward:number,left:number,yaw:number):{forward:number;left:number}{
+  const c=Math.cos(yaw),s=Math.sin(yaw);
+  return {forward:forward*c+left*s,left:left*c-forward*s};
+}
+
+/**
+ * The same hip turn spread up the spine (owner, 13 Dec: the archer's hips
+ * deformed while aiming on the move). carryHipTurn puts the whole turn of
+ * the aiming stance (side-on, ~70-90 deg) into the one joint above the
+ * pelvis, which crushes the skin at the waist. Here each joint of `chain`
+ * (spine_lower up to the chest, in order) takes an equal share, turned
+ * about the same up axis (the hips' parent frame), so the upper body ends
+ * facing the same way and no single joint twists more than its share.
+ */
+export function carryHipTurnChain(pose:readonly JointSample[],action:readonly JointSample[],
+  hipsId:string,chain:readonly string[],weight:number):JointSample[]{
+  if(weight<=0||!chain.length)return [...pose];
+  const shown=byId(pose),own=byId(action);
+  const pt=shown.get(hipsId),pc=own.get(hipsId);
+  if(!pt||!pc)return [...pose];
+  const t=new THREE.Quaternion(...pt),c=new THREE.Quaternion(...pc);
+  const d=c.clone().multiply(t.clone().invert());
+  const twist=new THREE.Quaternion(0,d.y,0,d.w);
+  if(twist.lengthSq()<1e-12)return [...pose];
+  twist.normalize();
+  twist.slerp(new THREE.Quaternion(),1-Math.min(1,weight));
+  const share=new THREE.Quaternion().slerp(twist,1/chain.length);
+  const out=new Map<string,Q>();
+  // C: the hips' parent frame to the current joint's parent frame.
+  const cum=t.clone();
+  for(const id of chain){
+    const j=shown.get(id);
+    if(!j)return [...pose];
+    const q=new THREE.Quaternion(...j);
+    const turned=cum.clone().invert().multiply(share).multiply(cum).multiply(q).normalize();
+    out.set(id,tuple(turned));
+    cum.multiply(turned);
+  }
+  return pose.map(s=>out.has(s.jointId)?{jointId:s.jointId,rotation:out.get(s.jointId)!}:s);
 }
 
 /**

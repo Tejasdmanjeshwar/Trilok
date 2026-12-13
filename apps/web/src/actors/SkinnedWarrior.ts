@@ -52,7 +52,7 @@ import type {StudioBowPreview} from "../studio/StudioArchery";
 import type {LabBow} from "./LabBow";
 import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
 import {PosePopProbe,type LayerWeights,type PopReport,type Quat} from "./PoseProbe";
-import {additive,carryHipTurn,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
+import {additive,carryHipTurn,carryHipTurnChain,hipYaw,travelInTurnedHips,turnHips,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
 import {PROCEDURAL_POSE_CONFIG,ProceduralPose} from "./ProceduralPose";
 import {labFrameTime,labNow,labReview} from "../core/LabClock";
 import {labGait} from "./LabGait";
@@ -283,6 +283,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   strikeLinesOf(clipId:string):readonly StrikeLine[]|null;
   /** Phase 5 (review): the blade tip around each strike of a clip. */
   strikeTipsOf(clipId:string,offsets:readonly number[]):number[][][]|null;
+  /** Review: each joint from the hips up the spine, turned from its rest (deg). */
+  spineTwist():{joint:string;deg:number;yaw:number}[];
   /** Phase 5: the strike as a defender reads it now, from the weapon's
    * visible pose (readVisibleStrike); null when no weapon shows. */
   visibleStrike():{kind:StrikeLineKind;tipWorld:THREE.Vector3;tip:THREE.Vector3;
@@ -752,6 +754,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let upperMask:ReadonlyMap<string,number>=new Map();
   let maskWeight=0,lastShownClip:string|null=null,locomotionWeight=0,sprintWeight=0;
   let lookTarget:THREE.Vector3|null=null;
+  let spineChain:string[]=[];
+  /** The draw's side-on hip turn shown over walking legs (rad; see aimStanceLegs). */
+  let stanceYaw=0;
+  let spineBones=new Map<string,THREE.Object3D>();
   let procJoints:{hips?:{id:string;bone:THREE.Object3D};spine?:{id:string;bone:THREE.Object3D};chest?:{id:string;bone:THREE.Object3D};
     neck?:{id:string;bone:THREE.Object3D};head?:{id:string;bone:THREE.Object3D}}={};
   let headForwardLocal:THREE.Vector3|null=null;
@@ -1108,6 +1114,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           return j&&b?{id:j.id,bone:b}:undefined;
         };
         procJoints={hips:joint("pelvis"),spine:joint("spine_lower"),chest:joint("chest"),neck:joint("neck"),head:joint("head")};
+        // spine_lower up to the chest, in order (the aiming hip turn is shared along it).
+        const parentOf=new Map(built.human.spike.graph.joints.map(j=>[j.id,j.parentId]));
+        const chain:string[]=[];
+        for(let id:string|null|undefined=procJoints.chest?.id;id;id=parentOf.get(id)){
+          chain.unshift(id);
+          if(id===procJoints.spine?.id)break;
+        }
+        spineChain=chain[0]===procJoints.spine?.id?chain:[];
+        spineBones=new Map([procJoints.hips?.id,...chain].flatMap(id=>{const b=id&&built.human.spike.bones.get(id);return b?[[id,b]]:[];}));
       }
       // Rest rotations, before any pose (the mirror solves against them).
       restRotations=new Map(built.human.spike.graph.joints.flatMap(j=>{
@@ -1246,7 +1261,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(!options.legacyMotion&&clipsReady&&locomotion?.family!==family())buildLocomotion();
     if(!options.legacyMotion&&locomotion?.family===family()){
       const ground=Math.hypot(velocity.dot(ahead),velocity.dot(right));
-      const sample=locomotion.blend.step(deltaSeconds,velocity.dot(ahead),-velocity.dot(right));
+      const legs=travelInTurnedHips(velocity.dot(ahead),-velocity.dot(right),stanceYaw);
+      const sample=locomotion.blend.step(deltaSeconds,legs.forward,legs.left);
       if(sample.amount>0){
         let packed:readonly SampledJointV1[]=[];let sum=0;
         for(const c of sample.clips){
@@ -1371,8 +1387,18 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       layersOn?upperMask:new Map([...upperBody].map(id=>[id,1])),1),maskWeight):actionPose;
     // The bow's draw over walking legs keeps its side-on hip turn (in the
     // spine): the arrow points where the draw aims, not ~90 deg off.
+    {
+      // The legs this frame walked in hips turned by last frame's stance.
+      const legsYaw=stanceYaw;
+      const hipsId=procJoints.hips?.id,rest=hipsId?restRotations.get(hipsId):undefined;
+      const own=hipsId?actionPose?.find(j=>j.jointId===hipsId)?.rotation:undefined;
+      stanceYaw=POSE_LAYER_CONFIG.aimStanceLegs&&actionPose&&maskWeight>0&&shown.clip===QUIVER_CLIP&&
+        hipsId&&rest&&own&&part("stance")?hipYaw(own,rest)*maskWeight:0;
+      if(legsYaw&&hipsId)target=turnHips(target,hipsId,legsYaw);
+    }
     if(actionPose&&maskWeight>0&&shown.clip===QUIVER_CLIP&&procJoints.hips&&procJoints.spine&&part("stance"))
-      target=carryHipTurn(target,actionPose,procJoints.hips.id,procJoints.spine.id,maskWeight);
+      target=POSE_LAYER_CONFIG.hipTurnChain&&spineChain.length>1?carryHipTurnChain(target,actionPose,procJoints.hips.id,spineChain,maskWeight):
+        carryHipTurn(target,actionPose,procJoints.hips.id,procJoints.spine.id,maskWeight);
     // A light hit while standing or stepping: a flinch added on the upper
     // body over whatever plays (eased in fast, out slower).
     if(flinch){
@@ -1663,6 +1689,16 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     brace(on,from){
       braceOn=on;
       if(from)braceFrom.copy(from);
+    },
+    spineTwist(){
+      const ids=[procJoints.hips?.id,...spineChain].filter((x):x is string=>!!x);
+      return ids.flatMap(id=>{
+        const b=spineBones.get(id),r=restRotations.get(id);
+        if(!b||!r)return [];
+        const d=new THREE.Quaternion(...r).invert().multiply(b.quaternion);
+        return [{joint:id,deg:Math.round(THREE.MathUtils.radToDeg(2*Math.acos(Math.min(1,Math.abs(d.w))))),
+          yaw:Math.round(THREE.MathUtils.radToDeg(hipYaw([b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w],r)))}];
+      }).concat([{joint:"stance",deg:Math.round(THREE.MathUtils.radToDeg(stanceYaw)),yaw:0}]);
     },
     strikeTipsOf(clipId,offsets){
       const strikes=LAB_CLIPS[clipId]?.strikes;
