@@ -28,8 +28,11 @@ export function shotPlan(input: {
    * the aim settles first (SHOT_TIMING.settleMs). */
   readonly releaseLeadMs: number;
   readonly distanceMeters: number;
+  /** C6.6 strike gesture: the archer held the draw and let go itself: the
+   * arrow leaves now (no settle: it already aimed, its draw is done). */
+  readonly letGo?: boolean;
 }, flight = ARROW_FLIGHT_CONFIG): ShotPlan {
-  const releaseMs = Math.max(0, Math.min(input.authoredReleaseMs,
+  const releaseMs = input.letGo ? input.releaseLeadMs : Math.max(0, Math.min(input.authoredReleaseMs,
     input.readyInMs + SHOT_TIMING.settleMs + input.releaseLeadMs));
   const flightMs = Math.max(flight.minFlightMs, input.distanceMeters / flight.speedMetersPerSecond * 1000);
   return {releaseMs, impactMs: Math.min(input.authoredImpactMs, Math.round(releaseMs + flightMs))};
@@ -42,6 +45,17 @@ export function shotPlan(input: {
  * `maxMps` x skill, and its arrow strays by how fast it moves and how little
  * skill it has. Tunable.
  */
+/**
+ * C6.6 strike gesture: a draw held and let go. Its beat is full draw plus
+ * the aim settling (SHOT_TIMING.settleMs); let go before full draw, the
+ * arrow leaves weak and strays by how much of the draw was left
+ * (underDrawSpreadMeters at none). Tunable.
+ */
+export const HELD_DRAW = {underDrawSpreadMeters: .6};
+/** How much a draw let go early strays (m), by the share of it drawn. */
+export const underDrawSpread = (drawnShare: number, config = HELD_DRAW): number =>
+  (1 - Math.max(0, Math.min(1, drawnShare))) * config.underDrawSpreadMeters;
+
 export const MOVING_SHOT = {minSkill: .5, maxMps: 2.6, spreadPerMps: .14};
 export interface MovingShot {
   /** It keeps moving while it shoots. */

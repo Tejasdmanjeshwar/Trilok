@@ -67,3 +67,72 @@ export class AimCursor {
       this.point.y - dy * dt * this.preferences.analogSpeed, device);
   }
 }
+
+/**
+ * C6.6 (owner, 13 Dec): one input for every attack, on every device: hold to
+ * commit (a bow draws, a blade winds up), aim while held when the move is
+ * aimed, let go on the tell (the bow looses, the swing goes). The moment it
+ * is let go is the precision beat. Adapters (touch, mouse, keyboard,
+ * gamepad) report press, release and cancel; nothing here knows a move.
+ */
+export class StrikeGesture {
+  private since: number | null = null;
+  private by: AimDevice | null = null;
+  get held(): boolean { return this.since !== null; }
+  get device(): AimDevice | null { return this.by; }
+  /** How long it has been held (ms; 0 when not held). */
+  heldMs(now: number): number { return this.since === null ? 0 : Math.max(0, now - this.since); }
+  /** Starts the hold; false when one is already held (another device's press is ignored). */
+  press(now: number, device: AimDevice): boolean {
+    if (!Number.isFinite(now)) throw new Error("Invalid gesture time.");
+    if (this.since !== null) return false;
+    this.since = now; this.by = device;
+    return true;
+  }
+  /** Ends the hold; how long it was held (ms), or null when nothing was held
+   * or another device let go. */
+  release(now: number, device: AimDevice): number | null {
+    if (this.since === null || device !== this.by) return null;
+    const held = Math.max(0, now - this.since);
+    this.since = null; this.by = null;
+    return held;
+  }
+  /** Lets the hold go without acting (the bow is lowered): true when one was held. */
+  cancel(): boolean {
+    const was = this.since !== null;
+    this.since = null; this.by = null;
+    return was;
+  }
+}
+
+/**
+ * Slight aim assist, by device: while aiming, the reticle drifts toward the
+ * nearest target point within `radius` (normalized screen units), faster
+ * the nearer it is. A mouse gets none (it is precise); a thumb and a stick
+ * get a little. It never moves the aim onto a target that is not offered.
+ */
+export interface AimAssistConfig {
+  /** Drift rate toward the target (1/s) by device; 0: none. */
+  readonly rate: Readonly<Record<AimDevice, number>>;
+  /** How far a target pulls from (normalized screen units, -1..1 space). */
+  readonly radius: number;
+}
+export const AIM_ASSIST: AimAssistConfig = {
+  rate: {mouse: 0, keyboard: 2, touch: 3, gamepad: 4, programmatic: 0},
+  radius: .12,
+};
+export function assistAim(point: AimInputFrame, targets: readonly AimPoint[], deltaSeconds: number,
+  config: AimAssistConfig = AIM_ASSIST): AimInputFrame {
+  if (!Number.isFinite(deltaSeconds) || deltaSeconds < 0) throw new Error("Invalid aim timestep.");
+  const rate = config.rate[point.device];
+  if (!rate || !targets.length) return point;
+  let best: AimPoint | null = null, bestD = config.radius;
+  for (const t of targets) {
+    const d = Math.hypot(t.x - point.x, t.y - point.y);
+    if (d <= bestD) { best = t; bestD = d; }
+  }
+  if (!best) return point;
+  // Stronger near the centre, fading to nothing at the radius.
+  const k = (1 - Math.exp(-rate * Math.min(deltaSeconds, .05))) * (1 - bestD / config.radius);
+  return {x: clamp(point.x + (best.x - point.x) * k), y: clamp(point.y + (best.y - point.y) * k), device: point.device};
+}

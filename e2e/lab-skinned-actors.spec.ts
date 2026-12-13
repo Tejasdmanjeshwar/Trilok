@@ -27,11 +27,18 @@ type Lab={openedAfterMs?:number|null;hero:View;enemy:View;phase:string;separatio
   fighters?:{hero:string;enemy:string};guard?:{atMs:number;kind:string;detail:string}[];
   invariants?:{violations:number;phantomHits:number;snaps:number;disagreeSeconds:number;
     speed:Record<string,{maxSpeed:number;overSeconds:number;limit:number}>;worst:string[]};
-  reaction?:{now:number;locked:boolean;options:{technique:string;opens:number;target:number;closes:number}[]}|null};
+  reaction?:{now:number;locked:boolean;options:{technique:string;opens:number;target:number;closes:number}[]}|null;
+  strike?:{held:boolean;now:number;beat:number|null}};
 const output="test-results/studio-pose-forensics";
 async function lab(page:Page):Promise<Lab|null>{
   const raw=await page.locator("#viewport canvas").getAttribute("data-lab-actors");
   return raw?JSON.parse(raw) as Lab:null;
+}
+/** Presses the strike and keeps it held (the mouse on #attack): a bow draws. */
+async function holdStrike(page:Page):Promise<void>{
+  const box=(await page.locator("#attack").boundingBox())!;
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+  await page.mouse.down();
 }
 async function shot(page:Page,name:string,log:Record<string,unknown>[]):Promise<void>{
   await page.locator("#viewport canvas").screenshot({path:output+"/lab--"+name+".jpg",type:"jpeg",quality:82});
@@ -124,21 +131,27 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   const markScale=await page.evaluate(()=>Number(getComputedStyle(document.querySelector("#app")!)
     .getPropertyValue("--lab-mark-scale")));
   expect(markScale).toBeGreaterThan(.4);expect(markScale).toBeLessThan(.8);
-  // Aiming the bow (Precision Arrow is chosen): the Studio's archery: an
-  // arrow from the quiver, nocked on the string, held at full draw.
-  await expect.poll(async()=>{const h=(await lab(page))?.hero;return [h?.aiming,h?.bow?.mode,h?.bow?.nocked];},
-    {timeout:30_000,message:"The archer must draw while aiming"}).toEqual([true,"quiver",true]);
-  await page.waitForTimeout(1200);
-  await shot(page,"hero-bow-full-draw",log);
   // Idle breaks: the opponent breaks its base idle within its first wait.
   await expect.poll(async()=>(await lab(page))?.enemy.idleBreaks??0,
     {timeout:150_000,message:"An idle break must play"}).toBeGreaterThan(0);
   await shot(page,"enemy-idle-break",log);
-  // The shot: held full draw, then the release on the combat's cue.
+  // Holding the strike draws the bow (Precision Arrow is chosen): the
+  // Studio's archery: an arrow from the quiver, nocked on the string, held
+  // at full draw until the hold is let go.
+  await holdStrike(page);
+  await expect.poll(async()=>{const h=(await lab(page))?.hero;return [h?.aiming,h?.bow?.mode,h?.bow?.nocked];},
+    {timeout:30_000,message:"The archer must draw while the strike is held"}).toEqual([true,"quiver",true]);
+  // Held to the shot's beat (the settled full draw), on the page's clock.
+  await expect.poll(async()=>{const s=(await lab(page))?.strike;return !!s?.beat&&s.now>=s.beat-150;},
+    {timeout:30_000,message:"The held draw reaches its beat"}).toBe(true);
+  await shot(page,"hero-bow-full-draw",log);
+  // The shot: let go, and the release plays.
   // (Phase 3b, ArrowFlight: the release comes by the arrow's flight time
-  // before the impact, at most 435 ms later than the draw's 715 ms.)
+  // before the impact.)
+  // (Recorded from 300 ms before the let-go: the release follows it at once.)
   const shooting=record(page,4435);
-  await page.locator("#attack").click();
+  await page.waitForTimeout(300);
+  await page.mouse.up();
   const shotFrames=await shooting as {ms:number;lab:Lab|null}[];
   const bowFrames=shotFrames.map(f=>({ms:f.ms,clip:f.lab?.hero.clip,bow:f.lab?.hero.bow}));
   log.push({name:"hero-bow-shot-frames",frames:bowFrames});
@@ -310,8 +323,12 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
     expect(Math.max(...lines)-Math.min(...lines),"the combat line turns (circling)").toBeGreaterThan(.05);
     expect(Math.abs(gaps[gaps.length-1]!-7),"settling toward the 7 m band").toBeLessThan(Math.abs(gaps[0]!-7)+.3);
   }
-  // The archer draws while aiming.
+  // The archer draws while the strike is held, then lowers it (Escape).
+  await holdStrike(page);
   await expect.poll(async()=>(await lab(page))?.hero.bow?.nocked,{timeout:120_000}).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect.poll(async()=>(await lab(page))?.strike?.held,{timeout:30_000}).toBe(false);
+  await page.mouse.up();
   await page.keyboard.press("Digit2");
   await expect.poll(async()=>{const h=(await lab(page))?.hero;return [h?.held,h?.clipsReady];},
     {timeout:120_000}).toEqual(["sword",true]);

@@ -297,7 +297,9 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
     arrow: { id: "arrow", delivery: "ranged_projectile", damage: 18, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 1,
       damageType: "pierce", targeting: { mode: "free_aim", precisionCriticalMultiplier: 1.4 },
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 3 },
-      offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:715 } },
+      // A drawn shot's beat: let go once the aim settles at full draw (a
+      // wider window than a blade's: a draw is held, a swing is not).
+      offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:715,goodWindowTicks:250,perfectWindowTicks:100 } },
     // Phase 6b: a snap shot: nocked, drawn and loosed in one motion, aimed
     // but not settled (it strays). Free as a turn's first action (as the
     // blade's rapid slash), and a bow's counter through an opening, which

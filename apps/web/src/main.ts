@@ -10,7 +10,7 @@ import {
   type MeleeMissReason, type SweepSample, type TrackingState, type V3, type PendingAttack,
   fairHitOffsets,
 } from "@trilok/combat";
-import { HERO_ARCHERY, MOVING_SHOT, movingShot, shotPlan } from "./combat/ShotTiming";
+import { HERO_ARCHERY, MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
 import { EnemyCombatBrain, ENEMY_PROFILES, journaledBrain, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
@@ -56,7 +56,7 @@ import { CombatCommandDeck } from "./ui/CombatCommandDeck";
 import {
   CombatHitVolumes, type AimSnapshot, type SpatialImpact,
 } from "./combat/CombatHitVolumes";
-import { AimCursor } from "@trilok/input";
+import { AimCursor, StrikeGesture, assistAim, type AimDevice } from "@trilok/input";
 import { BrowserAimInput } from "./input/BrowserAimInput";
 
 import { BODY_COLLISION, CombatMovementController } from "./movement/CombatMovementController";
@@ -86,7 +86,6 @@ host.innerHTML = [
   '<section id="boss-transition" class="boss-transition" role="status" aria-live="assertive" aria-atomic="true" hidden><small id="boss-transition-index">PHASE II</small><b id="boss-transition-name">VEIL OF DECEIT</b><p id="boss-transition-subtitle"></p></section>',
   '<section id="telegraph" class="telegraph"><b id="timing-title">⚔ INCOMING STRIKE</b><div class="timing"><span id="timing-fill"></span><i id="timing-feasible"></i><i id="timing-perfect"></i><span id="timing-windows"></span></div><small>PARRY AT THE FLASH</small></section>',
   '<div id="feedback" class="feedback" role="status" aria-live="polite"></div>',
-  '<section id="offense-rhythm" class="offense-rhythm" aria-label="Offensive rhythm timing" hidden><b id="rhythm-title">STRIKE RHYTHM</b><div class="rhythm-track" aria-hidden="true"><i id="rhythm-good"></i><i id="rhythm-perfect"></i><span id="rhythm-progress"></span></div><button id="rhythm-input" type="button">✦ STRIKE BEAT <small>F</small></button><p id="rhythm-hint">TIME YOUR STRIKE AT THE GOLD FLASH</p></section>',
   '<section class="command-panel" aria-label="Combat command deck">',
   '<div class="command-heading"><span class="command-ornament">✦</span><div><b>CHOOSE YOUR ACTION</b><small>THE WARRIOR’S DECREE</small></div><span class="command-key">Q · CYCLE</span></div>',
   '<div id="move-deck" class="move-deck" role="group" aria-label="Available combat actions"></div>',
@@ -174,13 +173,6 @@ const timingFeasible = query<HTMLElement>("#timing-feasible");
 const timingPerfect = query<HTMLElement>("#timing-perfect");
 const timingTitle = query<HTMLElement>("#timing-title");
 const feedback = query<HTMLElement>("#feedback");
-const rhythmPanel=query<HTMLElement>("#offense-rhythm");
-const rhythmTitle=query<HTMLElement>("#rhythm-title");
-const rhythmHint=query<HTMLElement>("#rhythm-hint");
-const rhythmProgress=query<HTMLElement>("#rhythm-progress");
-const rhythmGood=query<HTMLElement>("#rhythm-good");
-const rhythmPerfect=query<HTMLElement>("#rhythm-perfect");
-const rhythmInput=query<HTMLButtonElement>("#rhythm-input");
 const heroChain=query<HTMLElement>("#hero-chain");
 const loading = query<HTMLElement>("#loading");
 const loadingText = query<HTMLElement>("#loading span");
@@ -843,12 +835,125 @@ let lastMessage = (skinnedActors ? "Your opponent: " + opponent.label + ". " : "
   "Choose a move. Energy and actions determine whether you may continue.";
 const INTRO_MS = reduceMotion ? 250 : 1500;
 const browserAim = new BrowserAimInput(renderer.domElement, aimCursor, {
-  active: () => isAimActive(),
-  fire: () => startPlayerAttack(),
+  active: () => strikeAccepted(),
+  aiming: () => aimedMoveChosen,
+  press: device => strikePress(device),
+  release: device => strikeRelease(device),
+  cancel: () => strikeCancel(),
 });
-function isAimActive(): boolean {
-  return isPlayerDecision() && !aimControls.hidden;
+/**
+ * C6.6 strike gesture (owner, 13 Dec): one input for every attack, every
+ * device: hold to commit, aim while held, let go on the tell; the release
+ * is the precision beat (no beat button, no bar). An aimed shot draws while
+ * held and looses when let go (its beat: full draw, the aim settled); any
+ * other move commits on the press and its swing is timed by the release
+ * (each hit of a combo its own hold). Let go without acting: cancel.
+ */
+const strike = new StrikeGesture();
+/** A shot being drawn while held: since when, and when it is fully drawn. */
+let heldDraw: {moveId: string; since: number; fullAt: number} | null = null;
+/** The hero's attack and hit a hold times (a release grades only that hit). */
+let armedBeat: {startedTick: number; hitIndex: number} | null = null;
+/** The hold started or armed a swing: its release reports a beat or its absence. */
+let swingHeld = false;
+/** An aimed move (free aim) is chosen in the hero's decision. */
+let aimedMoveChosen = false;
+const drawsWhileHeld = (move: AttackSpec | undefined): boolean =>
+  move?.delivery === "ranged_projectile" && move.targeting?.mode === "free_aim";
+function heroBeatOpen(): PendingAttack | null {
+  const p = session.state.pending;
+  return p?.attackerId === "hero" && p.offense && p.offense.inputTick === null ? p : null;
 }
+function strikeAccepted(): boolean {
+  return !runtimeFault && (isPlayerDecision() || heroCounterOpen(labNow()) || heroBeatOpen() !== null ||
+    !!queueableIntent() || strike.held);
+}
+function strikePress(device: AimDevice): void {
+  const now = labNow();
+  if (!strikeAccepted() || !strike.press(now, device)) return;
+  combatLog.add(now, "input", "hero", `holds to strike (${device})`);
+  // Within an attack: the hold times its next hit.
+  const open = heroBeatOpen();
+  if (open && presentation === "attack") { armedBeat = {startedTick: open.startedTick, hitIndex: open.hitIndex}; swingHeld = true; return; }
+  const move = session.catalog.attacks[commandDeck.selectedMoveId];
+  if (isPlayerDecision() && !heroCounterOpen(now) && drawsWhileHeld(move)) {
+    readyBow("hero", now, "draws to shoot");
+    heldDraw = {moveId: move!.id, since: now, fullAt: now + bowReady.hero.readyInMs(now)};
+    heroAimSince = now;
+    updateHud();
+    return;
+  }
+  startPlayerAttack(now);
+  const p = heroBeatOpen();
+  armedBeat = p ? {startedTick: p.startedTick, hitIndex: p.hitIndex} : null;
+  swingHeld = true;
+}
+function strikeRelease(device: AimDevice): void {
+  const now = labNow();
+  const held = strike.release(now, device);
+  if (held === null) return;
+  combatLog.add(now, "input", "hero", `lets go (${device}) after ${Math.round(held)} ms`);
+  if (heldDraw) {
+    const draw = heldDraw;
+    heldDraw = null;
+    heroAimSince = null;
+    const share = Math.min(1, (now - draw.since) / Math.max(1, draw.fullAt - draw.since));
+    combatLog.add(now, "input", "hero", `lets the draw go ${Math.round(now - draw.since)} ms after drawing `+
+      `(${share >= 1 ? `full draw +${Math.round(now - draw.fullAt)} ms` : `${Math.round(share * 100)}% drawn`})`);
+    startPlayerAttack(now, false, undefined, {beatTick: draw.fullAt + SHOT_TIMING.settleMs, inputTick: now, drawnShare: share});
+    const grade = session.state.pending?.attackerId === "hero" ? session.state.pending.offense?.grade : null;
+    if (grade) {
+      runtimeGuard.record(now, "offense-beat", grade);
+      combatLog.add(now, "input", "hero", `the shot's beat: ${grade} (${Math.round(now - draw.fullAt - SHOT_TIMING.settleMs)} ms from the settled draw)`);
+      if (grade === "perfect") sound.play("parry");
+    }
+    return;
+  }
+  // The hit the hold was for: the one armed at the press, or the first hit
+  // of an attack that started while it was held (after a closing run or an
+  // escape: the press began it).
+  const p = heroBeatOpen();
+  const armed = armedBeat ?? (p && p.hitIndex === 0 && p.startedTick >= now - held ? {startedTick: p.startedTick, hitIndex: 0} : null);
+  const swung = swingHeld;
+  armedBeat = null;
+  swingHeld = false;
+  const graded = p && armed && p.startedTick === armed.startedTick && p.hitIndex === armed.hitIndex && now < p.impactTick;
+  // Held past the blow (or the swing ended first): it went without a beat.
+  if (!graded) { if (swung) combatLog.add(now, "input", "hero", "lets the swing go after it landed (no beat)"); return; }
+  const grade = session.captureOffense(now, "hero", true);
+  runtimeGuard.record(now, "offense-beat", grade);
+  combatLog.add(now, "input", "hero", `lets the swing go: ${grade} (beat ${Math.round(now - (p.startedTick + p.offense!.policy.targetOffsetTicks))} ms)`);
+  if (grade === "perfect") sound.play("parry");
+}
+function strikeCancel(): void {
+  if (!strike.cancel()) return;
+  armedBeat = null;
+  swingHeld = false;
+  if (heldDraw) {
+    heldDraw = null;
+    heroAimSince = null;
+    combatLog.add(labNow(), "input", "hero", "lowers the draw (let go without shooting)");
+    updateHud();
+  }
+}
+/**
+ * The opponent times its own beats by the same rule: it lets each blow go
+ * at the beat, off by up to its profile's timing error (seeded).
+ */
+let enemyBeat: {key: string; at: number} | null = null;
+function enemyBeatFrame(now: number): void {
+  const p = session.state.pending;
+  if (p?.attackerId !== "enemy" || !p.offense || p.offense.inputTick !== null) { enemyBeat = null; return; }
+  const key = p.startedTick + ":" + p.hitIndex;
+  if (enemyBeat?.key !== key) enemyBeat = {key, at: p.startedTick + p.offense.policy.targetOffsetTicks +
+    (strayRandom() * 2 - 1) * enemyBrain.profile.timingErrorTicks};
+  if (now < enemyBeat.at || now >= p.impactTick) return;
+  try {
+    const grade = session.captureOffense(now, "enemy", true);
+    combatLog.add(now, "input", "enemy", `lets the blow go: ${grade} (beat ${Math.round(now - (p.startedTick + p.offense.policy.targetOffsetTicks))} ms)`);
+  } catch { /* the attack moved on */ }
+}
+
 
 function dust(actor: AnimatedWarrior, now: number): void {
   effectPoint.set(actor.root.position.x, .18, actor.root.position.z);
@@ -873,51 +978,6 @@ function setPhase(next: Presentation, shot: CameraShot, now = labNow()): void {
   updateHud();
 }
 
-/** The active attack owns the timing target. UI cannot grade or modify damage. */
-function updateOffenseRhythm(now:number):void {
-  const pending=session.state.pending;
-  const offense=pending?.attackerId==="hero" && presentation==="attack"
-    ?pending.offense:undefined;
-  rhythmPanel.hidden=!offense;
-  if(!offense||!pending)return;
-  const target=pending.startedTick+offense.policy.targetOffsetTicks;
-  const duration=Math.max(1,target-pending.startedTick+offense.policy.goodWindowTicks+130);
-  const percent=(tick:number)=>Math.max(0,Math.min(100,(tick-pending.startedTick)/duration*100));
-  rhythmProgress.style.width=percent(now)+"%";
-  rhythmGood.style.left=percent(target-offense.policy.goodWindowTicks)+"%";
-  rhythmGood.style.width=(percent(target+offense.policy.goodWindowTicks)-
-    percent(target-offense.policy.goodWindowTicks))+"%";
-  rhythmPerfect.style.left=percent(target-offense.policy.perfectWindowTicks)+"%";
-  rhythmPerfect.style.width=(percent(target+offense.policy.perfectWindowTicks)-
-    percent(target-offense.policy.perfectWindowTicks))+"%";
-  const captured=offense.inputTick!==null;
-  rhythmInput.disabled=captured||now>target+offense.policy.goodWindowTicks||
-    now>=pending.impactTick;
-  rhythmTitle.textContent=captured ? "RHYTHM · "+offense.grade!.toUpperCase() :
-    now>target+offense.policy.goodWindowTicks?"RHYTHM MISSED":"✦ STRIKE RHYTHM";
-  rhythmHint.textContent=captured ?
-    (offense.grade==="perfect"?"PERFECT BEAT · BONUS DAMAGE":
-      offense.grade==="good"?"GOOD BEAT · BONUS DAMAGE":"EARLY BEAT · BASE DAMAGE") :
-    "PRESS F OR TAP AT THE GOLD FLASH · OPTIONAL";
-}
-function attemptOffense():void {
-  if(runtimeFault||presentation!=="attack" ||
-      session.state.pending?.attackerId!=="hero")return;
-  const now=labNow();
-  const timing=session.state.pending.offense;
-  if(!timing||timing.inputTick!==null)return;
-  try{
-    const grade=session.captureOffense(now);
-    runtimeGuard.record(now,"offense-beat",grade);
-    notice(grade==="perfect"?"✦ PERFECT STRIKE":grade==="good"?"GOOD RHYTHM":
-      "EARLY · BASE DAMAGE");
-    if(grade==="perfect")sound.play("parry");
-  }catch(error){
-    notice(error instanceof Error&&error.message.includes("too early")
-      ?"WAIT FOR THE BEAT":"RHYTHM WINDOW PASSED",true);
-  }
-  updateOffenseRhythm(now);
-}
 /** C6.6: a fighter still staggered by a hit may not act yet (its reaction
  * plays out; LabActionStates). */
 let heroWasRecovering = false;
@@ -1471,21 +1531,21 @@ function updateMovePicker(): void {
   const move = session.catalog.attacks[selected];
   const canAim = isPlayerDecision() &&
     move?.targeting?.mode === "free_aim" && available.includes(selected);
-  aimControls.hidden = !canAim;
-  aimMarker.hidden = !canAim;
-  // The archer draws while the shot is aimed (C6.6: the Studio's archery).
-  // Aiming its own shot, the archer nocks and draws (the shot looses it).
-  if (canAim) readyBow("hero", labNow(), "aiming");
-  heroAimSince = canAim ? heroAimSince ?? labNow() : null;
-  skinned(hero)?.setAiming(canAim || (bowEquipped("hero") && isReadying(bowReady.hero.state(labNow()))));
+  aimedMoveChosen = canAim;
+  // C6.6 strike gesture: the reticle shows only while a shot is drawn (held).
+  aimControls.hidden = true;
+  aimMarker.hidden = !(canAim && heldDraw);
+  if (!canAim && heldDraw) strikeCancel();
+  skinned(hero)?.setAiming(heldDraw !== null || (bowEquipped("hero") && isReadying(bowReady.hero.state(labNow()))));
   if (canAim) director.setShot("aim");
   else if (isPlayerDecision()) director.setShot("decision");
   moveHint.textContent = move ? moveDescription(selected) :
     "No move available · End turn to recover Energy";
   const counterOpen = heroCounterOpen(labNow());
-  attackButton.disabled = !counterOpen && (!(isPlayerDecision() || queueableIntent()) || !available.includes(selected));
+  attackButton.disabled = !counterOpen && heroBeatOpen() === null &&
+    (!(isPlayerDecision() || queueableIntent()) || !available.includes(selected));
   const action = query<HTMLElement>("#attack span");
-  if (action.firstChild) action.firstChild.textContent = counterOpen ? "COUNTER" : canAim ? "FIRE" : "STRIKE";
+  if (action.firstChild) action.firstChild.textContent = counterOpen ? "COUNTER" : canAim ? "HOLD · DRAW" : "STRIKE";
 }
 
 function updateHud(): void {
@@ -1568,7 +1628,6 @@ function updateHud(): void {
     defenseHint.textContent = "HIGH RISK · " + defenseHint.textContent;
   }
   telegraph.classList.toggle("show", presentation === "windup");
-  updateOffenseRhythm(labNow());
   hero.root.visible = true;
   enemy.root.visible = true;
   updateMovePicker();
@@ -1716,7 +1775,9 @@ const strayRandom=():number=>{strayState^=strayState<<13;strayState^=strayState>
  * arrow straying by its haste (the move's own spread and its pace). Call
  * before the bow is loosed. The same for the player and the opponent.
  */
-function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:AttackSpec,now:number,aimAt?:THREE.Vector3):
+function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:AttackSpec,now:number,aimAt?:THREE.Vector3,
+  /** C6.6 strike gesture: a draw held and let go, and how much was drawn. */
+  letGoShare?:number):
   {geometry:ProjectileAttackGeometry;hitOffsets:number[];beatMs:number}{
   const id=attacker===hero?"hero":"enemy";
   const kind=movement.activity(attacker.root);
@@ -1732,10 +1793,10 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   const authoredRelease=archeryAttackAt(move.impactOffsetTicks).cues.find(c=>c.type==="bow_release")!.atMs;
   const readyIn=bowReady[id].readyInMs(now);
   const plan=shotPlan({authoredImpactMs:move.impactOffsetTicks,authoredReleaseMs:authoredRelease,readyInMs:readyIn,
-    releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target)});
+    releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target),letGo:letGoShare!==undefined});
   const impact=fairHitOffsets(session.state,{defenderId:defender===hero?"hero":"enemy",moveId:move.id},session.catalog,[plan.impactMs])[0]!;
   // A hurried shot strays: a point within the spread, across the line.
-  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters;
+  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters+(letGoShare===undefined?0:underDrawSpread(letGoShare));
   if(spread>0){
     const line=target.clone().sub(attacker.root.position).setY(0).normalize();
     const across=new THREE.Vector3(-line.z,0,line.x);
@@ -1760,7 +1821,9 @@ function releaseScheduledInterception(now:number):void {
 
 function startPlayerAttack(now = labNow(), escaped = false,
   /** Phase 6b: an opening taken with this attack (out of turn). */
-  openingMove?: string): void {
+  openingMove?: string,
+  /** C6.6 strike gesture: a shot drawn while held and let go now. */
+  letGo?: {readonly beatTick: number; readonly inputTick: number; readonly drawnShare: number}): void {
   // C6.6 Phase 5: in an opening, the strike is the counter.
   if (!openingMove && heroCounterOpen(now)) { takeCounterWindow("hero", now); return; }
   // Phase 3b: an intent chosen while the hero still recovers from its last
@@ -1810,7 +1873,7 @@ function startPlayerAttack(now = labNow(), escaped = false,
     // Too close to shoot: make room first, then loose (the aim is taken
     // after the escape). Phase 6b: a skilled archer looses as it goes.
     const at = now + escape(hero, enemy, now);
-    scheduledAction = {at, run: t => startPlayerAttack(t, true)};
+    scheduledAction = {at, run: t => startPlayerAttack(t, true, undefined, letGo)};
     lastMessage = "Making room to shoot.";
     updateHud();
     return;
@@ -1849,14 +1912,15 @@ function startPlayerAttack(now = labNow(), escaped = false,
     shotReleaseMs = null;
     heroPerf = move.delivery==="melee_contact" && skinnedActors ?
       performMelee(hero, enemy, move, presentationForAttack(move).motion, now) : null;
-    const shot = move.delivery === "ranged_projectile" ? prepareShot(hero, enemy, move, now, candidate?.toward) : null;
+    const shot = move.delivery === "ranged_projectile" ? prepareShot(hero, enemy, move, now, candidate?.toward, letGo?.drawnShare) : null;
     if (shot) looseBow("hero", now);
     if (openingMove) session.openingAttack("hero", movement.separation(hero.root, enemy.root), now,
       manualAim ? candidate?.regionId ?? null : null, shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs);
     else session.attack("hero", "enemy", moveId,
       movement.separation(hero.root, enemy.root), now,
       manualAim ? candidate?.regionId ?? null : null,
-      shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs);
+      shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets,
+      letGo ? letGo.beatTick - Math.floor(now) : shot?.beatMs, letGo?.inputTick);
     logPending(now);
     arrowTargetAtShot = move.delivery === "ranged_projectile" ? enemy.root.position.clone() : null;
     shotSnapshot = candidate;
@@ -2514,6 +2578,7 @@ function playerEndTurn(): void {
 
 function reset(): void {
   scheduledAction = null;
+  strike.cancel(); heldDraw = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
   runtimeFault=false;
   runtimeFaultPanel.hidden=true;
   runtimeGuard.reset();
@@ -3656,8 +3721,6 @@ function onCue(cue: CombatCue, at: number, now: number): void {
 function keyDown(event: KeyboardEvent): void {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.code === "KeyL" && event.shiftKey) { event.preventDefault(); downloadCombatLog(); return; }
-  if (event.code === "Space") { event.preventDefault(); startPlayerAttack(); }
-  if (event.code === "KeyF") { event.preventDefault(); attemptOffense(); }
   if (event.code === "KeyP") attemptDefense("parry");
   if (event.code === "KeyD") attemptDefense("dodge");
   if (event.code === "KeyE") playerEndTurn();
@@ -3666,8 +3729,17 @@ function keyDown(event: KeyboardEvent): void {
   if (event.code === "KeyR") reset();
   if (event.code === "KeyQ") commandDeck.cycle(1);
 }
-attackButton.addEventListener("click", () => startPlayerAttack());
-rhythmInput.addEventListener("click",attemptOffense);
+// C6.6 strike gesture: the strike button is held and let go like the view
+// (a keyboard's Enter on it is a press and let-go at once).
+attackButton.addEventListener("pointerdown", event => {
+  if (event.button !== 0) return;
+  // The release counts wherever the finger or pointer ends up.
+  attackButton.setPointerCapture(event.pointerId);
+  strikePress(event.pointerType === "mouse" ? "mouse" : "touch");
+});
+attackButton.addEventListener("pointerup", event => strikeRelease(event.pointerType === "mouse" ? "mouse" : "touch"));
+attackButton.addEventListener("pointercancel", () => strikeCancel());
+attackButton.addEventListener("click", event => { if (event.detail === 0) { strikePress("keyboard"); strikeRelease("keyboard"); } });
 parryButton.addEventListener("click", () => attemptDefense("parry"));
 dodgeButton.addEventListener("click", () => attemptDefense("dodge"));
 endTurnButton.addEventListener("click", playerEndTurn);
@@ -3762,7 +3834,6 @@ function frame(now: number): void {
   const delta = Math.min(FRAME_DELTA_CAP_SECONDS, elapsedSeconds);
   previous = now;
   combatLog.frame(now, elapsedSeconds * 1000);
-  updateOffenseRhythm(now);
   const expiredArrows = projectiles.expireTurn(session.state.turn);
   if (expiredArrows > 0) updateHud();
   if (presentation === "intro" && now - phaseAt >= INTRO_MS && charactersReady(now)) {
@@ -3846,6 +3917,7 @@ function frame(now: number): void {
   if (skinnedActors && labReview()) sampleStrikeReads(now);
   if (skinnedActors) bowFrame(now);
   counterFrame(now);
+  enemyBeatFrame(now);
   // R2: between actions the fighters keep their spacing and circle.
   // Settle each fighter back to ready once its own action is over.
   if (skinnedActors) { fighters.hero.tick(now); fighters.enemy.tick(now); }
@@ -4088,6 +4160,10 @@ function frame(now: number): void {
       volumes:{hero:volumes(heroHitVolumes),enemy:volumes(enemyHitVolumes)},
       feel:feelCached(now),
       clock:now,reaction:heroReactionWindow(now),
+      // C6.6 strike gesture: the beat the hero's hold is timing (its swing's,
+      // or its drawn shot's: full draw, the aim settled), on this clock.
+      strike:{held:strike.held,now:labNow(),beat:heldDraw?heldDraw.fullAt+SHOT_TIMING.settleMs:
+        (()=>{const p=heroBeatOpen();return p?p.startedTick+p.offense!.policy.targetOffsetTicks:null;})()},
       fighters:{hero:fighters.hero.state,enemy:fighters.enemy.state},
       invariants:invariants.report(),
       guard:runtimeGuard.recent(),
@@ -4116,6 +4192,16 @@ function frame(now: number): void {
     (fighters.hero.state === "ready" || fighters.hero.state === "moving"));
   director.update(frozen ? delta * .18 : delta);
   browserAim.update(delta);
+  // C6.6 strike gesture: slight aim assist while a shot is drawn (by device:
+  // none for a mouse), toward the opponent's visible regions.
+  if (heldDraw && aimedMoveChosen) {
+    const targets = enemyHitVolumes.visibleRegionIds.map(id => {
+      const p = enemyHitVolumes.worldCenter(id, new THREE.Vector3()).project(camera);
+      return {x: p.x, y: p.y};
+    });
+    const assisted = assistAim(aimCursor.value, targets, delta);
+    if (assisted !== aimCursor.value) aimCursor.absolute(assisted.x, assisted.y, assisted.device);
+  }
   if (!aimMarker.hidden) {
     const point = aimCursor.value;
     aimMarker.style.opacity = "1";

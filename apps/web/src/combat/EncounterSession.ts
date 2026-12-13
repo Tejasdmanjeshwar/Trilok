@@ -44,8 +44,8 @@ export class EncounterSession {
     this.state = this.factory();
   }
   /** One domain-authoritative offensive timing input per committed move. */
-  captureOffense(nowMs:number,attackerId="hero"):OffenseGrade {
-    const result=captureOffensiveTiming(this.state,attackerId,Math.floor(nowMs));
+  captureOffense(nowMs:number,attackerId="hero",final=false):OffenseGrade {
+    const result=captureOffensiveTiming(this.state,attackerId,Math.floor(nowMs),{final});
     this.state=result.state;
     return result.grade;
   }
@@ -75,7 +75,7 @@ export class EncounterSession {
   attack(attackerId: string, defenderId: string, moveId: string,
     distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
     projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
-    offenseBeatOffsetTicks?: number): void {
+    offenseBeatOffsetTicks?: number, offenseInputTick?: number): void {
     this.selectedDefense = null;
     this.state = queueAttack(this.state, {
       attackerId, defenderId, moveId,
@@ -84,18 +84,20 @@ export class EncounterSession {
       ...(projectileGeometry ? { projectileGeometry } : {}),
       ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
       ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
+      ...(offenseInputTick !== undefined ? { offenseInputTick: Math.floor(offenseInputTick) } : {}),
     }, this.catalog);
   }
   /** C6.6 Phase 6b: the opening taken with its weapon's opening attack, out of turn. */
   openingAttack(attackerId: string, distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
     projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
-    offenseBeatOffsetTicks?: number): void {
+    offenseBeatOffsetTicks?: number, offenseInputTick?: number): void {
     this.selectedDefense = null;
     this.state = queueOpeningAttack(this.state, this.catalog, {
       attackerId, distanceAtStartMeters: distanceMeters, startedTick: Math.floor(nowMs), intendedRegionId,
       ...(projectileGeometry ? { projectileGeometry } : {}),
       ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
       ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
+      ...(offenseInputTick !== undefined ? { offenseInputTick: Math.floor(offenseInputTick) } : {}),
     });
   }
   /** C6.6 Phase 6b: an archer within a blade's reach in its turn is exposed (openExposedWindow). */

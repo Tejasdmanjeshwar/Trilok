@@ -198,6 +198,13 @@ export interface QueueAttackInput {
    * of the time to its first hit: the beat always moves with the blow.
    */
   readonly offenseBeatOffsetTicks?: number;
+  /**
+   * C6.6 strike gesture: when the beat was already performed as the attack
+   * is queued (a held draw let go: the release queues the shot), the tick
+   * it was let go. Graded at once against the beat, which may then lie
+   * before the attack's start (offenseBeatOffsetTicks <= 0: the draw).
+   */
+  readonly offenseInputTick?: number;
 }
 
 /**
@@ -368,27 +375,44 @@ function buildPendingAttack(state: EncounterState, input: QueueAttackInput, cata
     ...(opening ? { opening } : {}),
     impactTick: hits[0]!.impactTick,
     // (An opening's attack is out of the turn's rhythm.)
-    ...(move.offensiveTiming && !opening ? {offense:{
-      policy:{...move.offensiveTiming,targetOffsetTicks:offenseBeat(move,input,hits[0]!.impactTick-input.startedTick)},
-      grade:null,inputTick:null,connected:false,
-    }}:{}),
+    ...(move.offensiveTiming && !opening ? {offense:performedOffense(move,input,hits[0]!.impactTick-input.startedTick)}:{}),
   };
 }
 
 /** C6.6 Phase 6b: an attack's beat as it is performed (see
- * QueueAttackInput.offenseBeatOffsetTicks), before its first hit. */
+ * QueueAttackInput.offenseBeatOffsetTicks), before its first hit; a beat
+ * performed before the attack was queued (a held draw) may lie before it. */
 function offenseBeat(move: AttackSpec, input: QueueAttackInput, firstHitTicks: number): number {
   const authored = move.offensiveTiming!.targetOffsetTicks;
   const authoredFirst = move.hits?.[0]?.offsetTicks ?? move.impactOffsetTicks;
   const beat = input.offenseBeatOffsetTicks ??
     (firstHitTicks === authoredFirst ? authored : Math.round(authored * firstHitTicks / authoredFirst));
   if (!Number.isFinite(beat)) throw new Error("Invalid offensive beat.");
+  // A held draw's beat is the draw's (it may lie before or after the shot
+  // it queues: let go early, the beat had not come yet).
+  if (input.offenseInputTick !== undefined)
+    return Math.max(-MAX_DRAW_HOLD_TICKS, Math.min(MAX_DRAW_HOLD_TICKS, Math.round(beat)));
   return Math.max(0, Math.min(firstHitTicks - 1, Math.round(beat)));
+}
+/** How long before its attack a held beat (a draw) may lie (ticks). */
+const MAX_DRAW_HOLD_TICKS = 60_000;
+/** The attack's timing state as queued: open, or already graded when its
+ * beat was performed before it (a held draw let go). */
+function performedOffense(move: AttackSpec, input: QueueAttackInput, firstHitTicks: number): NonNullable<PendingAttack["offense"]> {
+  const policy = {...move.offensiveTiming!, targetOffsetTicks: offenseBeat(move, input, firstHitTicks)};
+  if (input.offenseInputTick === undefined) return {policy, grade: null, inputTick: null, connected: false};
+  if (!validTick(input.offenseInputTick) || input.offenseInputTick > input.startedTick)
+    throw new Error("A held beat is let go no later than its attack starts.");
+  const grade = gradeOffense(input.offenseInputTick - (input.startedTick + policy.targetOffsetTicks), policy);
+  return {policy, grade, inputTick: input.offenseInputTick, connected: false};
 }
 
 /** Capture a single committed attack timing input. Immutable, domain authoritative. */
 export function captureOffensiveTiming(
   state:EncounterState,attackerId:string,inputTick:number,
+  /** C6.6 strike gesture: a release is the one chance: too early or too
+   * late is graded a miss (consumed) instead of refused. */
+  options:{readonly final?:boolean}={},
 ):{state:EncounterState;grade:OffenseGrade} {
   const pending=state.pending;
   if(!pending||state.phase!=="reaction"||pending.attackerId!==attackerId||
@@ -401,9 +425,9 @@ export function captureOffensiveTiming(
   const offset=inputTick-target;
   // Reject premature input without consuming the one chance; late presses never
   // earn an unintended second opportunity after the authored cue passes.
-  if(offset < -pending.offense.policy.goodWindowTicks-150)
+  if(!options.final&&offset < -pending.offense.policy.goodWindowTicks-150)
     throw new Error("Offensive timing input too early.");
-  if(offset > pending.offense.policy.goodWindowTicks)
+  if(!options.final&&offset > pending.offense.policy.goodWindowTicks)
     throw new Error("Offensive timing input too late.");
   const grade=gradeOffense(offset,pending.offense.policy);
   return {grade,state:{...state,pending:{...pending,
@@ -1085,7 +1109,12 @@ export function resolveReaction(
       ...pending,
       hitIndex: nextIndex,
       impactTick: nextHit!.impactTick,
-      ...(pending.offense ? {offense:{...pending.offense,connected}} : {}),
+      // C6.6 strike gesture: each hit has its own beat, the same lead
+      // before it as the first hit's.
+      ...(pending.offense ? {offense:{...pending.offense,connected,grade:null,inputTick:null,policy:{
+        ...pending.offense.policy,targetOffsetTicks:Math.max(nextHit!.impactTick-pending.startedTick-
+          (pending.hits[0]!.impactTick-pending.startedTick-pending.offense.policy.targetOffsetTicks),
+          hit.impactTick-pending.startedTick+1)}}} : {}),
     },
   };
   let nextState: EncounterState;
