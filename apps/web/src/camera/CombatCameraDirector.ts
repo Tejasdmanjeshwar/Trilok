@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-export type CameraShot = "intro" | "decision" | "attack" | "aim" | "enemy_attack" | "counter" | "windup" | "defense" | "reaction" | "victory";
+export type CameraShot = "intro" | "decision" | "stance" | "attack" | "aim" | "enemy_attack" | "counter" | "windup" | "defense" | "reaction" | "victory";
 
 /** Shots in which the opponent's windup or reaction must be readable. */
 const OPPONENT_SHOTS: ReadonlySet<CameraShot> = new Set(["decision", "enemy_attack", "windup", "defense", "reaction"]);
@@ -9,6 +9,31 @@ const OPPONENT_SHOTS: ReadonlySet<CameraShot> = new Set(["decision", "enemy_atta
 const SIGHTLINE_CLEAR_METERS = .7;
 /** Each turn of the camera around the hero while clearing it (rad). */
 const SIGHTLINE_STEP = THREE.MathUtils.degToRad(5);
+
+/**
+ * Owner (13 Dec, Expedition 33's battle camera): a melee fighter idling or
+ * strafing in its own turn is framed from close behind its right shoulder
+ * (the "stance" shot): the fighter on the left third, seen three-quarter
+ * from behind and cut around the shins, the opponent in the middle of the
+ * frame beyond it, a slightly wide lens tilted a little down. Measured
+ * from the hero along the line to the opponent (ahead; behind is less
+ * than 0) and square to it on the right, in the fighter's own heights.
+ */
+export const STANCE_SHOT = {
+  side: .5, ahead: -1.05, height: .82,
+  /** Where it looks: this share of the way to the opponent, at this share
+   * of the fighter's height (below the camera: the slight tilt down). */
+  focusToward: .45, focusHeight: .5,
+  fov: 52,
+  /** Close in, the line to the opponent runs through the fighter: the
+   * camera slides out to the right (never round to the other side, which
+   * put the fighter under the menu) up to this many heights. */
+  maxSide: 1.1,
+  /** How fast it settles (1/s): a drift into the stance, not a cut. */
+  speed: 2.6,
+};
+/** setFraming's scales are fighter heights over this (the proxies'). */
+const FRAMING_REFERENCE_METERS = 2.75;
 
 /** Presentation-only director. Camera movement never determines combat outcomes. */
 export class CombatCameraDirector {
@@ -79,8 +104,36 @@ export class CombatCameraDirector {
     this.clearance = gap();
   }
 
+  /** The stance shot's own way to keep the opponent in view: slide out to
+   * the right of the line (STANCE_SHOT.maxSide), the fighter kept on the left. */
+  private clearStanceSightline(p: THREE.Vector3, hero: THREE.Vector3, enemy: THREE.Vector3, kh: number, ke: number): void {
+    const heroChest = hero.clone().setY(hero.y + 1.3 * kh);
+    const enemyChest = enemy.clone().setY(enemy.y + 1.3 * ke);
+    const gap = (): number => new THREE.Line3(p, enemyChest).closestPointToPoint(heroChest, true, new THREE.Vector3()).distanceTo(heroChest);
+    const need = SIGHTLINE_CLEAR_METERS * Math.max(1, kh);
+    this.clearanceBefore = gap();
+    const fwd = enemy.clone().sub(hero).setY(0);
+    if (fwd.lengthSq() < 1e-6) { this.clearance = this.clearanceBefore; return; }
+    fwd.normalize();
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    const step = .05 * FRAMING_REFERENCE_METERS * kh;
+    const room = (STANCE_SHOT.maxSide - STANCE_SHOT.side) * FRAMING_REFERENCE_METERS * kh;
+    for (let moved = 0; moved + step <= room + 1e-9 && gap() < need; moved += step) p.addScaledVector(right, step);
+    this.clearance = gap();
+  }
+
   setShot(shot: CameraShot): void {
     this.shot = shot;
+  }
+  /** The player's turn in a melee stance: its "decision" shot is framed
+   * side-on (STANCE_SHOT) while this is on. */
+  private idleStance = false;
+  setIdleStance(on: boolean): void {
+    this.idleStance = on;
+  }
+  /** The shot being framed (a decision in a melee stance frames "stance"). */
+  get framedShot(): CameraShot {
+    return this.shot === "decision" && this.idleStance ? "stance" : this.shot;
   }
 
   impact(strength = 0.12,focus = 0): void {
@@ -117,7 +170,26 @@ export class CombatCameraDirector {
       focus.copy(enemy).lerp(hero, k);
       focusScale = ke + (kh - ke) * k;
     };
-    switch (this.shot) {
+    const shot = this.framedShot;
+    switch (shot) {
+      case "stance": {
+        const c = STANCE_SHOT;
+        // Built on the fighters' line itself (not turned with the axis
+        // reference): out on the hero's right (its weapon hand).
+        const fwd = enemy.clone().sub(hero).setY(0);
+        if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+        fwd.normalize();
+        const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+        // Offsets in fighter heights (anchorScale turns them to metres).
+        anchor.copy(hero);
+        offset.copy(right).multiplyScalar(c.side).addScaledVector(fwd, c.ahead).setY(c.height)
+          .multiplyScalar(FRAMING_REFERENCE_METERS);
+        focusBetween(1 - c.focusToward); lift.set(0, c.focusHeight * FRAMING_REFERENCE_METERS, 0);
+        anchorScale = focusScale = kh;
+        fov = c.fov;
+        speed = c.speed;
+        break;
+      }
       case "intro":
         anchor.copy(middle); offset.set(2.5, 8.0, 15.5);
         focus.copy(middle); lift.set(0, 1.25, 0);
@@ -189,7 +261,7 @@ export class CombatCameraDirector {
         speed = 2.7;
         break;
     }
-    if (this.axisReference !== null) {
+    if (this.axisReference !== null && shot !== "stance") {
       const now = Math.atan2(enemy.x - hero.x, enemy.z - hero.z);
       const yaw = now - this.axisReference;
       offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
@@ -202,7 +274,8 @@ export class CombatCameraDirector {
     // opponent ran through the hero). Shots that must show the opponent
     // swing the camera around the hero, away from the line, until the
     // hero's chest is clear of the sightline to the opponent's chest.
-    if (OPPONENT_SHOTS.has(this.shot)) this.clearSightline(p, hero, enemy, kh, ke);
+    if (OPPONENT_SHOTS.has(shot)) this.clearSightline(p, hero, enemy, kh, ke);
+    else if (shot === "stance") this.clearStanceSightline(p, hero, enemy, kh, ke);
     else this.clearance = null;
     const factor = immediate || this.reduceMotion ? 1 : 1 - Math.exp(-speed * Math.min(delta, 0.1));
     this.camera.position.lerp(p, factor);

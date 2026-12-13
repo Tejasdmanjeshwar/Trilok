@@ -3833,7 +3833,8 @@ function frame(now: number): void {
       opponent:{seed:opponentSeed,label:opponent.label,build:opponent.build,body:opponent.body,
         loadout:opponent.loadout,equipment:session.state.actors.enemy?.loadoutIds},
       separation:movement.separation(hero.root,enemy.root),
-      camera:{position:camera.position.toArray(),fov:camera.fov,
+      camera:{shot:director.framedShot,position:camera.position.toArray(),fov:camera.fov,
+        heroAt:hero.root.position.toArray(),enemyAt:enemy.root.position.toArray(),
         sightline:director.clearance,sightlineBefore:director.clearanceBefore},
       volumes:{hero:volumes(heroHitVolumes),enemy:volumes(enemyHitVolumes)},
       feel:feelCached(now),
@@ -3859,6 +3860,11 @@ function frame(now: number): void {
   }
   effects.update(now);
   projectiles.update(now);
+  // Owner (13 Dec): a melee hero idling or strafing in its own turn is
+  // framed side-on (STANCE_SHOT); anything else keeps its shot.
+  director.setIdleStance(skinnedActors && !legacyMotion && presentation === "choice" &&
+    spacingClass("hero") === "melee" && !session.state.pending && !reviewCamera &&
+    (fighters.hero.state === "ready" || fighters.hero.state === "moving"));
   director.update(frozen ? delta * .18 : delta);
   browserAim.update(delta);
   if (!aimMarker.hidden) {
