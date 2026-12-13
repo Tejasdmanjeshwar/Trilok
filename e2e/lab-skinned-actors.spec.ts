@@ -49,12 +49,18 @@ function record(page:Page,ms:number):Promise<unknown[]>{
   return page.evaluate(duration=>new Promise<unknown[]>(resolve=>{
     const canvas=document.querySelector("#viewport canvas") as HTMLCanvasElement;
     const out:unknown[]=[];const start=performance.now();
+    const g=globalThis as {labRecorded?:number};g.labRecorded=0;
     const step=()=>{
       out.push({ms:Math.round(performance.now()-start),lab:JSON.parse(canvas.dataset.labActors??"null")});
+      g.labRecorded=out.length;
       if(performance.now()-start<duration)requestAnimationFrame(step);else resolve(out);
     };
     requestAnimationFrame(step);
   }),ms);
+}
+/** Waits until a running record() holds `frames` frames. */
+async function recorded(page:Page,frames:number):Promise<void>{
+  await page.waitForFunction(n=>((globalThis as {labRecorded?:number}).labRecorded??0)>=n,frames,{timeout:30_000});
 }
 /** The body is human sized and carries the hit volumes: head above the
  * shoulders, torso at the chest, each within the body's height. */
@@ -148,9 +154,10 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   // The shot: let go, and the release plays.
   // (Phase 3b, ArrowFlight: the release comes by the arrow's flight time
   // before the impact.)
-  // (Recorded from 300 ms before the let-go: the release follows it at once.)
+  // (Recorded from a few held frames before the let-go: the release follows
+  // it at once.)
   const shooting=record(page,4435);
-  await page.waitForTimeout(300);
+  await recorded(page,3);
   await page.mouse.up();
   const shotFrames=await shooting as {ms:number;lab:Lab|null}[];
   const bowFrames=shotFrames.map(f=>({ms:f.ms,clip:f.lab?.hero.clip,bow:f.lab?.hero.bow}));
