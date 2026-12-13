@@ -6,7 +6,10 @@ import {
   type CombatCatalog, type EncounterActor, type EncounterRules, type EncounterState,
 } from "../packages/combat/src/index";
 
-const catalog = DEFAULT_COMBAT_CATALOG;
+// The economy's rules, tested with a shot usable three times a turn (the
+// catalog's arrow allows two: its limit is the catalog's balance, not these rules).
+const catalog: CombatCatalog = {...DEFAULT_COMBAT_CATALOG, attacks: {...DEFAULT_COMBAT_CATALOG.attacks,
+  arrow: {...DEFAULT_COMBAT_CATALOG.attacks.arrow!, turnPolicy: {continuation: "continue", maxUsesPerTurn: 3}}}};
 
 function actor(id: string, equippedId: string = "bow", energy = 4, maxEnergy = 8): EncounterActor {
   return {

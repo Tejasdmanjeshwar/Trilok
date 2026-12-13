@@ -296,7 +296,9 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   attacks: {
     arrow: { id: "arrow", delivery: "ranged_projectile", damage: 18, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 1,
       damageType: "pierce", targeting: { mode: "free_aim", precisionCriticalMultiplier: 1.4 },
-      turnPolicy: { continuation: "continue", maxUsesPerTurn: 3 },
+      // Two shots a turn (three let an archer kill a melee fighter in two
+      // turns from out of its reach; measured in C6.6 balance duels).
+      turnPolicy: { continuation: "continue", maxUsesPerTurn: 2 },
       // A drawn shot's beat: let go once the aim settles at full draw (a
       // wider window than a blade's: a draw is held, a swing is not).
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:715,goodWindowTicks:250,perfectWindowTicks:100 } },

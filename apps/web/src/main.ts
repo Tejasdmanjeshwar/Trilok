@@ -470,6 +470,8 @@ function needsEscape(actorId:"hero"|"enemy",ranged:boolean):boolean{
   if(!skinnedActors||!ranged)return false;
   const other=actorId==="hero"?"enemy":"hero";
   if(spacingClass(other)!=="melee")return false;
+  // Pinned after its own miss: it acts from where it stands.
+  if(afterMissClose?.id===other||missPin?.archer===actorId&&labNow()<missPin.until)return false;
   const [a,b]=actorId==="hero"?[hero,enemy]:[enemy,hero];
   return movement.separation(a.root,b.root)<ESCAPE_INSIDE_METERS;
 }
@@ -548,10 +550,19 @@ let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boole
  * hero and the opponent. A melee blow that misses an archer (no defence:
  * out of reach, short, wide) lets the archer back off as after a dodge
  * (DODGE_SPACING_METERS.ranged.clean). An arrow that misses a melee
- * fighter (or that it dodged) sends it running in: up to closeMeters at
- * closeMps, stopping at the edge of its strike (STALK_CONFIG.goalMeters). */
-const MISS_PUNISH_CONFIG={closeMeters:4,closeMps:4};
+ * fighter (or that it dodged) sends it charging in while the archer
+ * recovers: up to closeMeters at closeMps, stopping inside its strike's
+ * reach (exposedReach, less reachMarginMeters). The archer that missed is
+ * pinned meanwhile: it makes no room until the charge has ended (pinSlackMs
+ * more). A charge that ends in reach while the archer still holds the turn
+ * catches it recovering: the exposed opening at once (no grace: the miss is
+ * what let it in). Tunable; the same for both fighters. */
+const MISS_PUNISH_CONFIG={closeMeters:6,closeMps:5,reachMarginMeters:.25,pinSlackMs:200};
 let afterMissClose:{id:"hero"|"enemy";notBefore:number}|null=null;
+/** The archer that missed may not make room before `until` (MISS_PUNISH_CONFIG). */
+let missPin:{archer:"hero"|"enemy";until:number}|null=null;
+/** A charge after a miss: when it ends, the opening it may have earned. */
+let missCharge:{id:"hero"|"enemy";endsAt:number}|null=null;
 /** Phase 6b: the turn and reach last seen for exposed openings (offerExposed). */
 /** Phase 6b: an archer is exposed only once it could have kept its distance:
  * in reach for graceMs while able to act (its turn handed to it, not
@@ -2595,6 +2606,8 @@ function reset(): void {
   carriedSpeed.clear();
   lastArrowLandedAt = -Infinity;
   afterMissClose = null;
+  missPin = null;
+  missCharge = null;
   exposedWatch = {key: "", since: null, offered: false};
   reactionChecks.length = 0;
   blowTravel = null;
@@ -3996,11 +4009,16 @@ function frame(now: number): void {
     else if (!movement.activity(actor.root) && (state === "ready" || state === "moving")) {
       afterMissClose = null;
       const distance = movement.separation(actor.root, archer.root);
-      const run = Math.min(MISS_PUNISH_CONFIG.closeMeters, distance - STALK_CONFIG.goalMeters);
+      // Into its strike's reach (the exposed opening's), else the stalk's edge.
+      const reach = exposedReach(session.state, session.catalog, id);
+      const stopAt = reach ? Math.max(reach.min, reach.max - MISS_PUNISH_CONFIG.reachMarginMeters) : STALK_CONFIG.goalMeters;
+      const run = Math.min(MISS_PUNISH_CONFIG.closeMeters, distance - stopAt);
       if (run > STALK_CONFIG.stopMeters) {
         const toward = archer.root.position.clone().sub(actor.root.position).setY(0).normalize();
         const to = actor.root.position.clone().addScaledVector(toward, run);
         const ms = run / MISS_PUNISH_CONFIG.closeMps * 1000;
+        missPin = {archer: id === "hero" ? "enemy" : "hero", until: now + ms + MISS_PUNISH_CONFIG.pinSlackMs};
+        missCharge = {id, endsAt: now + ms};
         actor.play("idle");
         if (state === "ready") fighterEvent(actor, "move", now);
         movement.stepTo(actor.root, to, now, ms);
@@ -4008,6 +4026,13 @@ function frame(now: number): void {
           `${to.distanceTo(archer.root.position).toFixed(2)} m from the archer`);
       }
     }
+  }
+  if (missCharge && now >= missCharge.endsAt) {
+    const {id} = missCharge;
+    missCharge = null;
+    const distance = movement.separation(hero.root, enemy.root);
+    if (skinnedActors && session.offerExposed(id, now, distance))
+      combatLog.add(now, "counter", id, `catches the archer after its miss (sep ${distance.toFixed(2)} m)`);
   }
   // An archer facing a melee opponent inside its band makes room as its
   // turn begins, before it draws (owner: it held still in aim mode while

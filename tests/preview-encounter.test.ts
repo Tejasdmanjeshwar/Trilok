@@ -14,9 +14,9 @@ describe("v0.4-B0 playable encounter adapter", () => {
     expect(session.legalAttacks("enemy", 9)).toEqual(["arrow", "quick_draw", "recover_shot"]);
   });
 
-  it("chains three affordable shots, without ending the turn on the first", () => {
+  it("chains two shots a turn, without ending the turn on the first", () => {
     const session = new EncounterSession();
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const now = 100 + i * 3000;
       session.attack("hero", "enemy", "arrow", 9, now);
       expect(session.state.actors.hero!.resource).toBe(3 - i);
@@ -24,10 +24,12 @@ describe("v0.4-B0 playable encounter adapter", () => {
       const result = session.resolveIfReady(now + 1150, 9)!;
       expect(result.outcome).toMatchObject({ damage: 18, finalHit: true, attackerId: "hero" });
       expect(session.state.actors.enemy!.hp).toBe(88 - 18 * (i + 1));
-      if (i < 2) expect(session.state.activeActorId).toBe("hero");
+      expect(session.state.activeActorId).toBe("hero");
     }
-    expect(session.state.activeActorId).toBe("enemy");
-    expect(session.legalAttacks("hero", 3)).toContain("overhead_slash");
+    // Two arrows a turn: no third, the free recovering shot remains.
+    const legal = session.legalAttacks("enemy", 9);
+    expect(legal).not.toContain("arrow");
+    expect(legal).toContain("recover_shot");
   });
 
   it("uses domain timing window for early parry, and a dodge only until 80 ms before the blow (melee clearance)", () => {
