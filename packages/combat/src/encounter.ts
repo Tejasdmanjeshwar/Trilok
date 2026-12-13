@@ -552,6 +552,9 @@ export const COUNTER_WINDOW_TICKS = { dodge: 700, parry: 450, missed: 550 } as c
 /** A taken window's counter deals this share of the weapon's riposte damage
  * (a perfect parry's automatic riposte deals it all). */
 export const COUNTER_WINDOW_DAMAGE_SHARE = { dodge: .6, parry: .7, missed: .5 } as const;
+/** A taken window's counter lunges in up to this far past its reach (m):
+ * a riposte from a dodge steps back in. */
+export const COUNTER_WINDOW_LUNGE_METERS = .8;
 function openingCause(technique: string | null, grade: string, evaded: boolean,
   missed: boolean): CounterWindow["cause"] | null {
   if (technique === "dodge") return evaded && (grade === "perfect" || grade === "good") ? "dodge" : null;
@@ -577,7 +580,8 @@ export function counterWindowRefusal(state: EncounterState, catalog: CombatCatal
   if (tick < window.opensTick || tick > window.closesTick) return "closed";
   if (state.phase === "complete" || state.pending || state.pendingCounter || state.pendingProjectile) return "busy";
   const counter = catalog.counters?.[window.counterId];
-  if (!counter || distanceMeters > (counter.reachMeters ?? MELEE_COUNTER_REACH_METERS) + 0.0001) return "out_of_reach";
+  if (!counter || distanceMeters > (counter.reachMeters ?? MELEE_COUNTER_REACH_METERS) +
+    COUNTER_WINDOW_LUNGE_METERS + 0.0001) return "out_of_reach";
   return null;
 }
 /** C6.6 Phase 5: the defender takes its opening; the counter resolves on its own impact like a riposte. */

@@ -5,7 +5,7 @@ import {
   type ProjectileAttackGeometry,
   type InterceptionPlan,
   type ReactionResolution, type PendingCounter, type ProjectileClash,
-  meleeExecution, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent,
+  meleeExecution, MELEE_COUNTER_REACH_METERS, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent,
   type WeaponStyle, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
   type MeleeMissReason, type SweepSample, type TrackingState, type V3, type PendingAttack,
 } from "@trilok/combat";
@@ -3058,6 +3058,14 @@ function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
   combatLog.add(now,"counter",id,`takes the opening (${w.cause}) ${Math.round(now-w.opensTick)} ms in, `+
     `${Math.round(w.closesTick-now)} ms left; sep ${distance.toFixed(2)} m`);
   counterStats.taken[id]++;
+  // Beyond its reach, the counter lunges in (COUNTER_WINDOW_LUNGE_METERS).
+  const reach=session.catalog.counters?.[w.counterId]?.reachMeters??MELEE_COUNTER_REACH_METERS;
+  const lunge=distance-(reach-.15);
+  if(lunge>0&&skinnedActors){
+    const to=actor.root.position.clone().add(other.root.position.clone().sub(actor.root.position).setY(0).normalize().multiplyScalar(lunge));
+    movement.stepTo(actor.root,to,now,Math.max(180,lunge/4.5*1000));
+    combatLog.add(now,"move",id,`lunges ${lunge.toFixed(2)} m into the counter`);
+  }
   beginPerfectCounter(session.state.pendingCounter!,now,w.cause);
   return true;
 }

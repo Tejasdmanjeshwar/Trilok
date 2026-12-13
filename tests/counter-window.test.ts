@@ -52,7 +52,8 @@ describe("C6.6 Phase 5 counter windows", () => {
     const r = slashAt("evade", "perfect", false);
     const w = r.state.counterWindow!;
     expect(counterWindowRefusal(r.state, PREVIEW_CATALOG, "enemy", w.closesTick + 1, 1.7)).toBe("closed");
-    expect(counterWindowRefusal(r.state, PREVIEW_CATALOG, "enemy", w.opensTick + 10, 3.5)).toBe("out_of_reach");
+    expect(counterWindowRefusal(r.state, PREVIEW_CATALOG, "enemy", w.opensTick + 10, 2.9)).toBeNull();
+    expect(counterWindowRefusal(r.state, PREVIEW_CATALOG, "enemy", w.opensTick + 10, 3.2)).toBe("out_of_reach");
     expect(counterWindowRefusal(r.state, PREVIEW_CATALOG, "hero", w.opensTick + 10, 1.7)).toBe("none");
     expect(counterWindowRefusal(r.state, PREVIEW_CATALOG, "enemy", w.opensTick + 10, 1.7)).toBeNull();
     expect(() => takeCounterWindow(r.state, PREVIEW_CATALOG, "enemy", w.closesTick + 1, 1.7)).toThrow(/closed/);
