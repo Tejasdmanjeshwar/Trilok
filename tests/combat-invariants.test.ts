@@ -1,7 +1,7 @@
 import {describe,expect,it} from "vitest";
 import {CombatInvariants} from "../apps/web/src/combat/CombatInvariants";
 
-const frame=(x:number,state:"ready"|"attacking"|"staggered"|"defending",animation:"idle"|"attack"|"hit"|"defence")=>
+const frame=(x:number,state:"ready"|"attacking"|"staggered"|"defending"|"down",animation:"idle"|"attack"|"hit"|"defence")=>
   ({x,z:0,state,animation});
 
 describe("combat invariants (state-machine rework step 1)",()=>{
@@ -12,6 +12,16 @@ describe("combat invariants (state-machine rework step 1)",()=>{
     expect(r.speed["enemy:attacking"]!.maxSpeed).toBeCloseTo(9,1);
     expect(r.speed["enemy:attacking"]!.overSeconds).toBeGreaterThan(.4);
     expect(r.violations).toBeGreaterThan(0);
+  });
+  it("a shove still moving on the frame a fighter goes down is the stagger's; still moving after, it is a breach",()=>{
+    const inv=new CombatInvariants();
+    // Staggered and shoved at 1.6 m/s, defeated mid-shove (owner logs, 13 Dec).
+    for(let i=0;i<=4;i++){inv.tick(.05);inv.sample("enemy",frame(i*.08,"staggered","hit"),.05);}
+    inv.tick(.05);inv.sample("enemy",frame(.4,"down","hit"),.05);
+    expect(inv.report().violations).toBe(0);
+    // Sliding on while down is still caught.
+    inv.tick(.05);inv.sample("enemy",frame(.48,"down","hit"),.05);
+    expect(inv.report().violations).toBeGreaterThan(0);
   });
   it("accepts a walk while circling and a sprint while running in",()=>{
     const inv=new CombatInvariants();

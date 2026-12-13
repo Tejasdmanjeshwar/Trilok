@@ -62,7 +62,7 @@ const AGREES:Readonly<Record<FighterState,readonly AnimationFamily[]>>=Object.fr
 const AGREEMENT_GRACE_SECONDS=.25;
 
 export class CombatInvariants {
-  private readonly last=new Map<string,{x:number;z:number}>();
+  private readonly last=new Map<string,{x:number;z:number;state?:FighterState}>();
   private readonly speed=new Map<string,{seconds:number;maxSpeed:number;overSeconds:number;limit:number}>();
   private readonly disagree=new Map<string,number>();
   private readonly disagreeSince=new Map<string,number>();
@@ -85,10 +85,14 @@ export class CombatInvariants {
    * frame (call `tick` first). */
   sample(who:string,f:InvariantFrame,dt:number):void{
     const prev=this.last.get(who);
-    this.last.set(who,{x:f.x,z:f.z});
+    this.last.set(who,{x:f.x,z:f.z,state:f.state});
     if(!prev||!(dt>0)||dt>MAX_FRAME_SECONDS)return;
     const v=Math.hypot(f.x-prev.x,f.z-prev.z)/dt;
-    const limit=FIGHTER_STATE_RULES[f.state].maxSpeed;
+    // A frame's movement happened over the frame: on the frame a state
+    // changes, part of it belongs to the state it left (a killing shove's
+    // last metres were the stagger's, not the defeat's).
+    const limit=Math.max(FIGHTER_STATE_RULES[f.state].maxSpeed,
+      prev.state?FIGHTER_STATE_RULES[prev.state].maxSpeed:0);
     const key=who+":"+f.state;
     const s=this.speed.get(key)??{seconds:0,maxSpeed:0,overSeconds:0,limit};
     s.seconds+=dt;s.maxSpeed=Math.max(s.maxSpeed,v);
