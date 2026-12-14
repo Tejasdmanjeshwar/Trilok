@@ -12,14 +12,14 @@ import {
   gradeOffense,
 } from "@trilok/combat";
 import { MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
-import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, releaseErrorTicks, seesThreat, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
+import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, releaseErrorTicks, seesThreat, PURSUIT, pursuitChance, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
 import type { StrikeWarpPlan } from "./actors/LabRootMotion";
 import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "./actors/SkinnedWarrior";
 import { POSE_LAYER_CONFIG } from "./actors/PoseLayers";
-import { LAB_PLAYER_LOOK, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
+import { LAB_PLAYER_LOOK, meleePace, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow, labReview, labSlowMotion } from "./core/LabClock";
@@ -466,6 +466,70 @@ const spacingClass=(id:"hero"|"enemy"):SpacingClass=>{
   const equipped=session.state.actors[id]?.equippedId??"";
   return equipped==="bow"||equipped==="rakshasa_bow"?"ranged":"melee";
 };
+const bladePace=(id:"hero"|"enemy"):number=>meleePace(id==="hero"?LAB_PLAYER_LOOK:opponent);
+/** Its temper now: the hero's nature, the opponent's with how the fight goes. */
+const aggressionOf=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.aggression:
+  Math.min(1,Math.max(0,enemyBrain.profile.aggression+enemyBrain.temperNow("hero",(session.state.actors.enemy?.hp??1)/Math.max(1,session.state.actors.enemy?.maxHp??1))));
+/**
+ * A blade runs at the archer (or where it is going), at its weapon's pace,
+ * up to maxMeters and stopping inside its strike's reach. Returns how long
+ * the run takes (ms), 0 when there is none.
+ */
+function pressIn(id:"hero"|"enemy",why:string,now:number,maxMeters:number):number{
+  const actor=id==="hero"?hero:enemy,archer=id==="hero"?enemy:hero;
+  // Into its strike's reach (the exposed opening's), else the stalk's edge.
+  const reach=exposedReach(session.state,session.catalog,id);
+  const target=movement.destination(archer.root)??archer.root.position;
+  const flat=target.clone().sub(actor.root.position).setY(0);
+  const stopAt=reach?Math.max(reach.min,reach.max-MISS_PUNISH_CONFIG.reachMarginMeters):STALK_CONFIG.goalMeters;
+  const run=Math.min(maxMeters,flat.length()-stopAt);
+  if(run<=STALK_CONFIG.stopMeters)return 0;
+  const mps=PURSUIT.runMps*bladePace(id);
+  const to=actor.root.position.clone().addScaledVector(flat.normalize(),run);
+  const ms=run/mps*1000;
+  press={id,why,endsAt:now+ms};
+  actor.play("idle");
+  if(fighters[id].state==="ready")fighterEvent(actor,"move",now);
+  movement.stepTo(actor.root,to,now,ms);
+  combatLog.add(now,"move",id,`${why}: ${run.toFixed(2)} m in ${Math.round(ms)} ms at ${mps.toFixed(1)} m/s (weapon pace ${bladePace(id).toFixed(2)}), `+
+    `${to.distanceTo(target).toFixed(2)} m from the archer`);
+  return ms;
+}
+/**
+ * PURSUIT: a melee fighter near an archer that backs away or starts a draw
+ * decides (by its temper) whether to press it, after its reaction time.
+ * The same for both fighters (the hero by its nature: it does not steer).
+ */
+function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:number):void{
+  const other=id==="hero"?"enemy":"hero";
+  if(!skinnedActors||legacyMotion||spacingClass(id)!=="melee"||spacingClass(other)!=="ranged"||press||pressQueued)return;
+  if(!["ready","moving"].includes(fighters[id].state)||session.state.phase==="complete")return;
+  const reach=exposedReach(session.state,session.catalog,id);
+  const distance=movement.separation(hero.root,enemy.root);
+  if(!reach||distance>reach.max+withinMeters)return;
+  const aggression=aggressionOf(id),chance=pursuitChance(aggression);
+  if(strayRandom()>=chance){
+    combatLog.add(now,"move",id,`holds its ground as the archer ${why==="pursues the retreat"?"backs away":"draws"} (aggression ${aggression.toFixed(2)}, chance ${chance.toFixed(2)})`);
+    return;
+  }
+  const reaction=id==="hero"?HERO_NATURE.reactionMs:enemyBrain.profile.perceptionDelayTicks;
+  pressQueued={id,why,startAt:now+reaction,maxMeters:withinMeters+reach.max};
+}
+/** Starts a decided press after its reaction; a press that ends in reach
+ * while the archer holds the turn catches it (the exposed opening). */
+function pressFrame(now:number):void{
+  if(pressQueued&&now>=pressQueued.startAt){
+    const q=pressQueued;pressQueued=null;
+    if(["ready","moving"].includes(fighters[q.id].state)&&session.state.phase!=="complete")pressIn(q.id,q.why,now,q.maxMeters);
+  }
+  if(press&&now>=press.endsAt){
+    const {id,why}=press;
+    press=null;
+    const distance=movement.separation(hero.root,enemy.root);
+    if(session.offerExposed(id,now,distance))
+      combatLog.add(now,"counter",id,`catches the archer (${why}; sep ${distance.toFixed(2)} m)`);
+  }
+}
 /** An archer acting while a melee fighter is close escapes first. */
 function needsEscape(actorId:"hero"|"enemy",ranged:boolean):boolean{
   if(!skinnedActors||!ranged)return false;
@@ -483,6 +547,8 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
   // Arena aware (owner): straight back when open, else a diagonal or a
   // sidestep toward open ground (CombatSpacing.escapePlan).
   const plan=escapePlan(actor.root.position,threat.root.position,ESCAPE_METERS);
+  // A blade near it may run it down (PURSUIT): a backpedal is slower than a run.
+  considerPress(threat===hero?"hero":"enemy","pursues the retreat",now,PURSUIT.withinMeters);
   const body=skinned(actor);
   // Skinned (current motion): a back-pedal or strafe the gait shows, at a
   // run's pace (the back hop with a 2.6 m dash peaked at 40 m/s and left
@@ -552,13 +618,13 @@ let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boole
  * out of reach, short, wide) lets the archer back off as after a dodge
  * (DODGE_SPACING_METERS.ranged.clean). An arrow that misses a melee
  * fighter (or that it dodged) sends it charging in while the archer
- * recovers: up to closeMeters at closeMps, stopping inside its strike's
+ * recovers: up to closeMeters at its weapon's pace (pressIn), stopping inside its strike's
  * reach (exposedReach, less reachMarginMeters). The archer that missed is
  * pinned meanwhile: it makes no room until the charge has ended (pinSlackMs
  * more). A charge that ends in reach while the archer still holds the turn
  * catches it recovering: the exposed opening at once (no grace: the miss is
  * what let it in). Tunable; the same for both fighters. */
-const MISS_PUNISH_CONFIG={closeMeters:6,closeMps:5,reachMarginMeters:.25,pinSlackMs:200};
+const MISS_PUNISH_CONFIG={closeMeters:6,reachMarginMeters:.25,pinSlackMs:200};
 let afterMissClose:{id:"hero"|"enemy";notBefore:number}|null=null;
 /** Owner (C6.6): a sudden threat to a vulnerable region is slipped by
  * instinct. Whether is the general rule (@trilok/combat-ai
@@ -578,7 +644,11 @@ let reflexKey="";
 /** The archer that missed may not make room before `until` (MISS_PUNISH_CONFIG). */
 let missPin:{archer:"hero"|"enemy";until:number}|null=null;
 /** A charge after a miss: when it ends, the opening it may have earned. */
-let missCharge:{id:"hero"|"enemy";endsAt:number}|null=null;
+/** A blade pressing an archer (pressIn): it ends at endsAt, then offers the
+ * exposed opening if it is in reach while the archer holds the turn. */
+let press:{id:"hero"|"enemy";why:string;endsAt:number}|null=null;
+/** A press decided, starting after the presser's reaction (considerPress). */
+let pressQueued:{id:"hero"|"enemy";why:string;startAt:number;maxMeters:number}|null=null;
 /** Phase 6b: the turn and reach last seen for exposed openings (offerExposed). */
 /** Phase 6b: an archer is exposed only once it could have kept its distance:
  * in reach for graceMs while able to act (its turn handed to it, not
@@ -809,9 +879,11 @@ const opponentNature=():{profile:AIProfile;temper:string}=>{
 /** The opponent as the player reads it: its look, skill and temperament. */
 const opponentTitle=():string=>{const t=opponentNature().temper;return `${opponent.label} · ${LAB_SKILL}${t==="tier"?"":", "+t}`;};
 /** The player's own nature: general capability traits read by the same
- * rules as the opponent's (tunable; `?composure=0..1`, `?reflex=0..1`). */
+ * rules as the opponent's (tunable; `?composure=0..1`, `?reflex=0..1`,
+ * `?aggression=0..1`: how eagerly it presses an archer). */
 const HERO_NATURE=(()=>{const q=(k:string,d:number)=>{const v=Number(labQuery.get(k));return labQuery.has(k)&&Number.isFinite(v)?Math.max(0,Math.min(1,v)):d;};
-  return {composure:q("composure",.7),reflex:q("reflex",ENEMY_PROFILES.capable.reflex)};})();
+  return {composure:q("composure",.7),reflex:q("reflex",ENEMY_PROFILES.capable.reflex),
+    aggression:q("aggression",ENEMY_PROFILES.capable.aggression),reactionMs:ENEMY_PROFILES.capable.perceptionDelayTicks};})();
 /** Encounters so far: with the opponent's seed it seeds the brain, so each
  * encounter varies but replays the same from its log. */
 let encounterIndex=0;
@@ -928,6 +1000,7 @@ function strikePress(device: AimDevice): void {
     readyBow("hero", now, "draws to shoot");
     heldDraw = {moveId: move!.id, since: now, fullAt: now + bowReady.hero.readyInMs(now)};
     heroAimSince = now;
+    considerPress("enemy", "charges the draw", now, PURSUIT.chargeWithinMeters);
     updateHud();
     return;
   }
@@ -1834,6 +1907,8 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   letGoShare?:number):
   {geometry:ProjectileAttackGeometry;hitOffsets:number[];beatMs:number}{
   const id=attacker===hero?"hero":"enemy";
+  // A blade near the archer may charge its draw (PURSUIT).
+  considerPress(id==="hero"?"enemy":"hero","charges the draw",now,PURSUIT.chargeWithinMeters);
   const kind=movement.activity(attacker.root);
   const speed=movement.paceOf(attacker.root);
   const walking=kind==="step"||kind==="retreat"||kind==="approach";
@@ -2660,7 +2735,7 @@ function reset(): void {
   lastArrowLandedAt = -Infinity;
   afterMissClose = null;
   missPin = null;
-  missCharge = null;
+  press = null; pressQueued = null;
   reflexKey = "";
   exposedWatch = {key: "", since: null, offered: false};
   reactionChecks.length = 0;
@@ -4191,32 +4266,11 @@ function frame(now: number): void {
         state === "staggered" || state === "down" || state === "attacking") afterMissClose = null;
     else if (!movement.activity(actor.root) && (state === "ready" || state === "moving")) {
       afterMissClose = null;
-      const distance = movement.separation(actor.root, archer.root);
-      // Into its strike's reach (the exposed opening's), else the stalk's edge.
-      const reach = exposedReach(session.state, session.catalog, id);
-      const stopAt = reach ? Math.max(reach.min, reach.max - MISS_PUNISH_CONFIG.reachMarginMeters) : STALK_CONFIG.goalMeters;
-      const run = Math.min(MISS_PUNISH_CONFIG.closeMeters, distance - stopAt);
-      if (run > STALK_CONFIG.stopMeters) {
-        const toward = archer.root.position.clone().sub(actor.root.position).setY(0).normalize();
-        const to = actor.root.position.clone().addScaledVector(toward, run);
-        const ms = run / MISS_PUNISH_CONFIG.closeMps * 1000;
-        missPin = {archer: id === "hero" ? "enemy" : "hero", until: now + ms + MISS_PUNISH_CONFIG.pinSlackMs};
-        missCharge = {id, endsAt: now + ms};
-        actor.play("idle");
-        if (state === "ready") fighterEvent(actor, "move", now);
-        movement.stepTo(actor.root, to, now, ms);
-        combatLog.add(now, "move", id, `closes in after the arrow missed: ${run.toFixed(2)} m in ${Math.round(ms)} ms, `+
-          `${to.distanceTo(archer.root.position).toFixed(2)} m from the archer`);
-      }
+      const ms = pressIn(id, "closes in after the arrow missed", now, MISS_PUNISH_CONFIG.closeMeters);
+      if (ms > 0) missPin = {archer: id === "hero" ? "enemy" : "hero", until: now + ms + MISS_PUNISH_CONFIG.pinSlackMs};
     }
   }
-  if (missCharge && now >= missCharge.endsAt) {
-    const {id} = missCharge;
-    missCharge = null;
-    const distance = movement.separation(hero.root, enemy.root);
-    if (skinnedActors && session.offerExposed(id, now, distance))
-      combatLog.add(now, "counter", id, `catches the archer after its miss (sep ${distance.toFixed(2)} m)`);
-  }
+  pressFrame(now);
   // An archer facing a melee opponent inside its band makes room as its
   // turn begins, before it draws (owner: it held still in aim mode while
   // the opponent stood at 1 m).

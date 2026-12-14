@@ -219,3 +219,16 @@ export function releaseErrorTicks(timingErrorTicks: number, perfectWindowTicks: 
   const u = Math.max(1e-9, 1 - draw()), v = draw();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v) * sigma;
 }
+
+/**
+ * Pressing an archer up close: a melee fighter within reach plus
+ * withinMeters of an archer backing away pursues it, and one within
+ * chargeWithinMeters of an archer starting a draw charges it. Whether it
+ * does is its temper (chance = base + (aggression - 0.5) x aggressionWeight:
+ * a cautious fighter sometimes holds its ground); how fast, its weapon's
+ * pace (runMps x pace; a backpedal is slower than a run). Reaching its
+ * reach while the archer still holds the turn is the exposed opening.
+ */
+export const PURSUIT = { base: .75, aggressionWeight: 1, withinMeters: 4, chargeWithinMeters: 6, runMps: 5 };
+export const pursuitChance = (aggression: number, config = PURSUIT): number =>
+  clamp(config.base + (aggression - .5) * config.aggressionWeight);

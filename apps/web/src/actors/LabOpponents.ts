@@ -203,3 +203,15 @@ export function labHeldWeaponName(look:LabFighterLook,equipmentId:string,equipme
   const name=melee.prop.split("-").map(w=>w[0]!.toUpperCase()+w.slice(1)).join(" ");
   return (look.boss?"Boss ":"Rakshasa ")+name+(melee.shield?" + Shield":"");
 }
+
+/** How fast a melee weapon lets its fighter run someone down (x a run's
+ * pace; @trilok/combat-ai PURSUIT): light blades fastest, heavy two-handed
+ * weapons slowest; a shield slows any of them (shieldPace). Data, tunable. */
+export const MELEE_PACE:Readonly<Record<MeleePropId,number>>={
+  sword:1,"hand-axe":.97,mace:.92,"battle-axe":.86,greatsword:.84,gada:.82,"war-hammer":.8,
+};
+export const MELEE_SHIELD_PACE=.9;
+export function meleePace(look:LabFighterLook):number{
+  const melee=look.loadout.melee;
+  return melee?MELEE_PACE[melee.prop]*(melee.shield?MELEE_SHIELD_PACE:1):1;
+}

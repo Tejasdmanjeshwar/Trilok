@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   EnemyCombatBrain, ENEMY_PROFILES, PROTECTIVE_REFLEX, protectiveReflexChance, sampleNature,
   temperamentFor, temperShift, TEMPERAMENTS, TRAIT_TIME_RANGES, validateProfile, type TemperamentId,
-  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, releaseErrorTicks, seesThreat, SeededRandom, flinchLatencyMs, reflexCanAct, threatPressure,
+  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, PURSUIT, pursuitChance, releaseErrorTicks, seesThreat, SeededRandom, flinchLatencyMs, reflexCanAct, threatPressure,
 } from "../packages/combat-ai/src/index";
 import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
+import { MELEE_PACE, MELEE_SHIELD_PACE } from "../apps/web/src/actors/LabOpponents";
 import { DEFAULT_COMBAT_CATALOG } from "../packages/combat/src/index";
 
 const ids = Object.keys(TEMPERAMENTS) as TemperamentId[];
@@ -183,5 +184,19 @@ describe("a fighter's own release: error relative to the move's window", () => {
 describe("a slip needs sight", () => {
   it("sees within its field of view, not behind", () => {
     expect(seesThreat(0)).toBe(true); expect(seesThreat(-90)).toBe(true); expect(seesThreat(160)).toBe(false);
+  });
+});
+
+describe("pressing an archer: by temper and weapon", () => {
+  it("an aggressive fighter presses more often than a cautious one", () => {
+    expect(pursuitChance(.9)).toBeGreaterThan(pursuitChance(.3));
+    expect(pursuitChance(1)).toBeLessThanOrEqual(1);
+    expect(pursuitChance(0)).toBeGreaterThanOrEqual(0);
+    expect(PURSUIT.runMps).toBeGreaterThan(3); // faster than an archer's backpedal (ESCAPE_MAX_SPEED 3 m/s)
+  });
+  it("light blades run an archer down faster than heavy weapons; a shield slows", () => {
+    expect(MELEE_PACE.sword).toBeGreaterThan(MELEE_PACE["war-hammer"]);
+    expect(MELEE_SHIELD_PACE).toBeLessThan(1);
+    for (const pace of Object.values(MELEE_PACE)) expect(PURSUIT.runMps * pace * MELEE_SHIELD_PACE).toBeGreaterThan(3);
   });
 });
