@@ -468,3 +468,7 @@
    zoomed out to fit it, leaving an empty band right and below mid-battle. */
 html,body{overflow:hidden;overscroll-behavior:none}
 #app{position:relative;width:100%;overflow:hidden;overflow:clip}
+
+/* B: stamina, a temporary readout (the body carries it: breathing, a stoop). */
+.stamina-track{height:3px;margin-top:3px;background:#1a201c;overflow:hidden;opacity:.8}
+.stamina-track span{display:block;height:100%;width:100%;background:#d9c98f}

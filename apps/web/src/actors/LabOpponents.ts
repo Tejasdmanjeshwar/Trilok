@@ -204,6 +204,13 @@ export function labHeldWeaponName(look:LabFighterLook,equipmentId:string,equipme
   return (look.boss?"Boss ":"Rakshasa ")+name+(melee.shield?" + Shield":"");
 }
 
+/** What a fighter trained with, by what it carries (stamina's nudge):
+ * melee only, a bow only, or both. */
+export function labDiscipline(look:LabFighterLook):"melee"|"mixed"|"ranged"{
+  const {melee,bow}=look.loadout;
+  return bow?(melee?"mixed":"ranged"):"melee";
+}
+
 /** How fast a melee weapon lets its fighter run someone down (x a run's
  * pace; @trilok/combat-ai PURSUIT): light blades fastest, heavy two-handed
  * weapons slowest; a shield slows any of them (shieldPace). Data, tunable. */

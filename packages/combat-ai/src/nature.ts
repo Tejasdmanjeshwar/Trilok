@@ -31,6 +31,9 @@ export interface Capability {
   /** Involuntary protection from a sudden threat; how much a region is
    * worth protecting is the body's (protectiveReflexChance). */
   readonly reflex?: number;
+  /** The body's reserve for a long fight (stamina.ts: its build and
+   * training nudge it). */
+  readonly endurance?: number;
 }
 /** What it chooses to do (0-1 unless a time). */
 export interface Temperament {

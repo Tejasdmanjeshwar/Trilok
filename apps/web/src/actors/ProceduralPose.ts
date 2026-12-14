@@ -51,6 +51,9 @@ export const PROCEDURAL_POSE_CONFIG={
      * over this (s). */
     restDeg:.9,exertedDeg:2.4,restHz:.25,exertedHz:.55,fadeSeconds:6,
   },
+  /** Tired (stamina): breathing stays at least this exerted (x fatigue)
+   * and the chest stoops forward (deg x fatigue), settling (s). */
+  fatigue:{breathFloor:1,stoopDeg:7,settle:.8},
   /** The procedural layer counts as shaping the frame (the review's layer
    * count) from this size (deg, lean, look-at and kick; not breathing). */
   activeDeg:2,
@@ -85,6 +88,8 @@ export interface ProceduralInput {
   /** Phase 2: the anticipation of a blow (0..1) and the ground direction
    * away from it (unit, world): the weight shifts back off the threat. */
   readonly brace?:{readonly weight:number;readonly away:THREE.Vector3};
+  /** 0..1: how tired the body is (stamina): laboured breathing, a stoop. */
+  readonly fatigue?:number;
 }
 export interface ProceduralOutput {
   /** World rotations to put on each joint (the chain's corrections stack:
@@ -112,7 +117,7 @@ export class ProceduralPose {
   private readonly kickDir=new THREE.Vector3(0,0,-1);
   private slipAngle=0;private slipTarget=0;private slipHold=0;
   private readonly slipDir=new THREE.Vector3(1,0,0);
-  private exertion=0;private breathPhase=0;
+  private exertion=0;private breathPhase=0;private stoop=0;
   private primed=false;
   private torso=1;
   constructor(readonly config=PROCEDURAL_POSE_CONFIG){}
@@ -137,7 +142,7 @@ export class ProceduralPose {
   }
   /** Exertion (0..1) raised by an action: breathing quickens, then fades. */
   exert(amount:number):void{this.exertion=Math.min(1,this.exertion+amount);}
-  reset():void{this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.slipAngle=0;this.slipTarget=0;this.slipHold=0;this.lean.set(0,0,0);this.yaw=0;this.pitch=0;this.strikePitch=0;}
+  reset():void{this.stoop=0;this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.slipAngle=0;this.slipTarget=0;this.slipHold=0;this.lean.set(0,0,0);this.yaw=0;this.pitch=0;this.strikePitch=0;}
   update(input:ProceduralInput):ProceduralOutput{
     const c=this.config,dt=Math.max(0,input.dt);
     // Lean into acceleration.
@@ -174,7 +179,9 @@ export class ProceduralPose {
     if(this.slipHold>0){this.slipHold-=dt;this.slipAngle=settle(this.slipAngle,this.slipTarget,dt,c.slip.settle);}
     else this.slipAngle=settle(this.slipAngle,0,dt,c.slip.returnSettle);
     // Breathing.
-    this.exertion=Math.max(0,this.exertion-dt/c.breath.fadeSeconds);
+    const fatigue=THREE.MathUtils.clamp(input.fatigue??0,0,1);
+    this.exertion=Math.max(fatigue*c.fatigue.breathFloor,this.exertion-dt/c.breath.fadeSeconds);
+    this.stoop=settle(this.stoop,fatigue*c.fatigue.stoopDeg*deg,dt,c.fatigue.settle);
     const hz=c.breath.restHz+(c.breath.exertedHz-c.breath.restHz)*this.exertion;
     this.breathPhase=(this.breathPhase+dt*hz*2*Math.PI)%(2*Math.PI);
     const breath=(c.breath.restDeg+(c.breath.exertedDeg-c.breath.restDeg)*this.exertion)*deg*Math.sin(this.breathPhase);
@@ -191,7 +198,7 @@ export class ProceduralPose {
     const slipQ=(share:number,allow:number)=>tip(this.slipDir,this.slipAngle*share*allow);
     const leanQ=(share:number)=>tip(leanDir,leanAngle*share*T);
     // Breathing: the chest lifts (tips back a little) on the in-breath.
-    const breathQ=tip(input.forward,-Math.max(0,breath)*T);
+    const breathQ=tip(input.forward,(this.stoop-Math.max(0,breath))*T);
     // Look: yaw about up (+ left), pitch about the body's right (+ looks up).
     const lookQ=(share:number)=>new THREE.Quaternion().setFromAxisAngle(UP,this.yaw*share)
       .multiply(new THREE.Quaternion().setFromAxisAngle(input.right,this.pitch*share));

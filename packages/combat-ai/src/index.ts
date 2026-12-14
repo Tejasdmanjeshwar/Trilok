@@ -75,21 +75,21 @@ export const ENEMY_PROFILES = {
     timingErrorTicks: 160, aggression: .48, conservation: .68,
     switchingPreference: .35, defensePreference: .42,
     decisionNoise: .28, minThinkTicks: 340, intelligence: .2, insight: .35, counterTake: .3, composure: 0,
-    reflex: .45, adaptability: .1,
+    reflex: .45, adaptability: .1, endurance: .45,
   },
   capable: {
     id: "capable", fightingStyle:"duelist", awareness: .70, perceptionDelayTicks: 250,
     timingErrorTicks: 105, aggression: .62, conservation: .48,
     switchingPreference: .60, defensePreference: .66,
     decisionNoise: .15, minThinkTicks: 270, intelligence: .6, insight: .6, counterTake: .55, composure: .6,
-    reflex: .78, adaptability: .25,
+    reflex: .78, adaptability: .25, endurance: .6,
   },
   elite: {
     id: "elite", fightingStyle:"trickster", awareness: .83, perceptionDelayTicks: 190,
     timingErrorTicks: 70, aggression: .73, conservation: .37,
     switchingPreference: .76, defensePreference: .78,
     decisionNoise: .09, minThinkTicks: 230, intelligence: .95, insight: .85, counterTake: .8, composure: .9,
-    reflex: .9, adaptability: .4,
+    reflex: .9, adaptability: .4, endurance: .75,
   },
 } satisfies Record<string, AIProfile>;
 
@@ -125,7 +125,7 @@ export function validateProfile(profile: AIProfile): void {
       throw new Error("Invalid AI profile probability: " + property);
     }
   }
-  for (const property of ["insight", "composure", "reflex", "counterTake", "adaptability"] as const) {
+  for (const property of ["insight", "composure", "reflex", "counterTake", "adaptability", "endurance"] as const) {
     const v = profile[property];
     if (v !== undefined && (!Number.isFinite(v) || v < 0 || v > 1)) throw new Error("Invalid AI profile probability: " + property);
   }
@@ -612,4 +612,5 @@ export class EnemyCombatBrain {
 }
 export * from "./decision-journal";
 export * from "./nature";
+export * from "./stamina";
 export { SeededRandom } from "./random";

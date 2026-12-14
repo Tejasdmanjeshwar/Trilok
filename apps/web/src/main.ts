@@ -16,10 +16,11 @@ import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
+import { FighterStamina } from "./combat/FighterStamina";
 import type { StrikeWarpPlan } from "./actors/LabRootMotion";
 import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type SkinnedWarrior } from "./actors/SkinnedWarrior";
 import { POSE_LAYER_CONFIG } from "./actors/PoseLayers";
-import { LAB_PLAYER_LOOK, meleePace, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
+import { LAB_PLAYER_LOOK, labDiscipline, meleePace, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow, labReview, labSlowMotion } from "./core/LabClock";
@@ -83,7 +84,7 @@ host.innerHTML = [
   '<button id="combat-log" type="button" aria-label="Download the combat event log (Shift+L)" title="Download the combat event log (Shift+L)">LOG</button>',
   '<button id="audio" aria-label="Toggle sound">♫</button></div></header>',
   '<div class="location">ARANYA · THE FORGOTTEN SHRINE</div>',
-  '<section class="enemy"><div>RAKSHASA <small>THE GUARDIAN · HFSM + UTILITY AI</small></div><div id="boss-phase-name" class="boss-phase-name" role="status">PHASE I · SENTINEL</div><div class="bar"><span id="enemy-bar"></span></div><p id="enemy-hp"></p><p id="enemy-energy"></p><p id="enemy-weapon"></p><p id="enemy-intent"></p><p id="enemy-wounds"></p></section>',
+  '<section class="enemy"><div>RAKSHASA <small>THE GUARDIAN · HFSM + UTILITY AI</small></div><div id="boss-phase-name" class="boss-phase-name" role="status">PHASE I · SENTINEL</div><div class="bar"><span id="enemy-bar"></span></div><div class="stamina-track" title="Stamina (temporary)"><span id="enemy-stamina"></span></div><p id="enemy-hp"></p><p id="enemy-energy"></p><p id="enemy-weapon"></p><p id="enemy-intent"></p><p id="enemy-wounds"></p></section>',
   '<section id="boss-transition" class="boss-transition" role="status" aria-live="assertive" aria-atomic="true" hidden><small id="boss-transition-index">PHASE II</small><b id="boss-transition-name">VEIL OF DECEIT</b><p id="boss-transition-subtitle"></p></section>',
   '<section id="telegraph" class="telegraph"><b id="timing-title">⚔ INCOMING STRIKE</b><div class="timing"><span id="timing-fill"></span><i id="timing-feasible"></i><i id="timing-perfect"></i><span id="timing-windows"></span></div><small>PARRY AT THE FLASH</small></section>',
   '<div id="feedback" class="feedback" role="status" aria-live="polite"></div>',
@@ -95,7 +96,7 @@ host.innerHTML = [
   '<div id="aim-marker" class="aim-marker" aria-hidden="true"><span>⊕</span><small id="aim-marker-label"></small></div>',
   '<footer class="hud"><section class="hero"><div class="sigil">✶</div><div class="hero-info"><strong>TRIAL WARRIOR</strong><small>THE WAYFARER · ARMS <span class="weapon-keys">[1 / 2]</span></small>',
   '<div id="weapon-deck" class="weapon-deck" role="group" aria-label="Equipped arms"></div>',
-  '<div class="bar hero-bar"><span id="hero-bar"></span></div><p id="hero-hp"></p>',
+  '<div class="bar hero-bar"><span id="hero-bar"></span></div><div class="stamina-track" title="Stamina (temporary)"><span id="hero-stamina"></span></div><p id="hero-hp"></p>',
   '<p id="hero-wounds"></p><p id="hero-chain"></p><div class="energy-info"><b id="hero-energy-label">ENERGY</b><span id="actions-left"></span></div>',
   '<div class="energy-track"><span id="hero-energy-bar"></span></div></div></section>',
   '<div class="actions"><button id="attack" class="primary">➶ <span>STRIKE<small>SPACE</small></span></button>',
@@ -167,6 +168,9 @@ const heroHp = query<HTMLElement>("#hero-hp");
 const enemyHp = query<HTMLElement>("#enemy-hp");
 const heroBar = query<HTMLElement>("#hero-bar");
 const enemyBar = query<HTMLElement>("#enemy-bar");
+/** B: stamina's readout. Temporary (owner): the body should carry it
+ * (breathing, a stoop, slower moves); remove these two once it reads. */
+const staminaBars = {hero: query<HTMLElement>("#hero-stamina"), enemy: query<HTMLElement>("#enemy-stamina")};
 const telegraph = query<HTMLElement>("#telegraph");
 const defenseHint = query<HTMLElement>("#telegraph small");
 const timingFill = query<HTMLElement>("#timing-fill");
@@ -484,14 +488,15 @@ function pressIn(id:"hero"|"enemy",why:string,now:number,maxMeters:number):numbe
   const stopAt=reach?Math.max(reach.min,reach.max-MISS_PUNISH_CONFIG.reachMarginMeters):STALK_CONFIG.goalMeters;
   const run=Math.min(maxMeters,flat.length()-stopAt);
   if(run<=STALK_CONFIG.stopMeters)return 0;
-  const mps=PURSUIT.runMps*bladePace(id);
+  const tired=stamina.mobility(id).speed;
+  const mps=PURSUIT.runMps*bladePace(id)*tired;
   const to=actor.root.position.clone().addScaledVector(flat.normalize(),run);
   const ms=run/mps*1000;
   press={id,why,endsAt:now+ms};
   actor.play("idle");
   if(fighters[id].state==="ready")fighterEvent(actor,"move",now);
   movement.stepTo(actor.root,to,now,ms);
-  combatLog.add(now,"move",id,`${why}: ${run.toFixed(2)} m in ${Math.round(ms)} ms at ${mps.toFixed(1)} m/s (weapon pace ${bladePace(id).toFixed(2)}), `+
+  combatLog.add(now,"move",id,`${why}: ${run.toFixed(2)} m in ${Math.round(ms)} ms at ${mps.toFixed(1)} m/s (weapon pace ${bladePace(id).toFixed(2)}${tired<1?`, tired x${tired.toFixed(2)}`:""}), `+
     `${to.distanceTo(target).toFixed(2)} m from the archer`);
   return ms;
 }
@@ -514,6 +519,27 @@ function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:numb
   }
   const reaction=id==="hero"?HERO_NATURE.reactionMs:enemyBrain.profile.perceptionDelayTicks;
   pressQueued={id,why,startAt:now+reaction,maxMeters:withinMeters+reach.max};
+}
+/** B: stamina each frame (FighterStamina): a heavy melee swing spends it
+ * as it starts, a drawn bow held spends it, standing still rests it; the
+ * body shows how tired it is (breathing, a stoop). The same for both. */
+let staminaSwing="";
+function staminaFrame(now:number):void{
+  const p=session.state.pending;
+  const move=p?session.catalog.attacks[p.moveId]:undefined;
+  const key=p?`${p.attackerId}|${p.moveId}|${p.startedTick}`:"";
+  if(p&&move&&key!==staminaSwing){
+    staminaSwing=key;
+    if(move.delivery==="melee_contact"&&move.resourceCost>=HEAVY_MOVE_COST)stamina.heavySwing(p.attackerId as "hero"|"enemy",now);
+  }
+  const frame=(id:"hero"|"enemy")=>({
+    drawHeld:bowReady[id].state(now)==="drawn",
+    standing:!movement.activity((id==="hero"?hero:enemy).root)&&fighters[id].state==="ready",
+  });
+  stamina.frame(now,{hero:frame("hero"),enemy:frame("enemy")});
+  for (const id of ["hero", "enemy"] as const) staminaBars[id].style.width = (100 * stamina.share(id)).toFixed(1) + "%";
+  skinned(hero)?.fatigue(stamina.fatigue("hero"));
+  skinned(enemy)?.fatigue(stamina.fatigue("enemy"));
 }
 /** Starts a decided press after its reaction; a press that ends in reach
  * while the archer holds the turn catches it (the exposed opening). */
@@ -570,7 +596,8 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
   // At most a jog's pace: there is no sideways or backward sprint clip
   // (a 3.9 m/s sideways escape failed the frame, "no verified authored
   // clip for sprint right": owner's log, 11 Dec).
-  const ms=Math.max(ESCAPE_STEP_MS,plan.to.distanceTo(actor.root.position)/ESCAPE_MAX_SPEED*1000);
+  // Tired, slower (stamina).
+  const ms=Math.max(ESCAPE_STEP_MS,plan.to.distanceTo(actor.root.position)/ESCAPE_MAX_SPEED*1000)/stamina.mobility(actor===hero?"hero":"enemy").speed;
   movement.stepTo(actor.root,plan.to,now,ms);
   sound.play("ui");
   return ms+60;
@@ -678,7 +705,8 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
     const toward=attacker.root.position.clone().sub(actor.root.position).setY(0).normalize();
     const left=new THREE.Vector3(toward.z,0,-toward.x);
     const bladeSide=line?line.tipWorld.clone().sub(actor.root.position).setY(0).dot(left):null;
-    const reach=grazed?DODGE_GRAZE_METERS:ranged?DODGE_SIDE_METERS:DODGE_CLEAR_METERS;
+    // Tired, it carries less far (stamina).
+    const reach=(grazed?DODGE_GRAZE_METERS:ranged?DODGE_SIDE_METERS:DODGE_CLEAR_METERS)*stamina.mobility(actor===hero?"hero":"enemy").dodgeDistance;
     const plan=planDodge(ranged?"ranged":line?.kind??null,toward,bladeSide,
       away=>actor.root.position.clone().addScaledVector(away,reach*1.2).setY(0).length()<OUTSKIRTS.radius,
       undefined,
@@ -880,10 +908,12 @@ const opponentNature=():{profile:AIProfile;temper:string}=>{
 const opponentTitle=():string=>{const t=opponentNature().temper;return `${opponent.label} · ${LAB_SKILL}${t==="tier"?"":", "+t}`;};
 /** The player's own nature: general capability traits read by the same
  * rules as the opponent's (tunable; `?composure=0..1`, `?reflex=0..1`,
- * `?aggression=0..1`: how eagerly it presses an archer). */
+ * `?aggression=0..1`: how eagerly it presses an archer; `?endurance=0..1`:
+ * its stamina). */
 const HERO_NATURE=(()=>{const q=(k:string,d:number)=>{const v=Number(labQuery.get(k));return labQuery.has(k)&&Number.isFinite(v)?Math.max(0,Math.min(1,v)):d;};
   return {composure:q("composure",.7),reflex:q("reflex",ENEMY_PROFILES.capable.reflex),
-    aggression:q("aggression",ENEMY_PROFILES.capable.aggression),reactionMs:ENEMY_PROFILES.capable.perceptionDelayTicks};})();
+    aggression:q("aggression",ENEMY_PROFILES.capable.aggression),reactionMs:ENEMY_PROFILES.capable.perceptionDelayTicks,
+    endurance:q("endurance",ENEMY_PROFILES.capable.endurance)};})();
 /** Encounters so far: with the opponent's seed it seeds the brain, so each
  * encounter varies but replays the same from its log. */
 let encounterIndex=0;
@@ -901,6 +931,19 @@ const newEnemyBrain=():EnemyCombatBrain=>{
   return made.brain;
 };
 let enemyBrain = newEnemyBrain();
+/** B: both fighters' stamina (@trilok/combat-ai stamina.ts), made with the
+ * opponent's nature; the same rules for both. */
+const newStamina=():FighterStamina=>{
+  const made=new FighterStamina({
+    hero:{endurance:HERO_NATURE.endurance,build:LAB_PLAYER_LOOK.build,discipline:labDiscipline(LAB_PLAYER_LOOK)},
+    enemy:{endurance:enemyBrain.profile.endurance??ENEMY_PROFILES.capable.endurance,build:opponent.build,discipline:labDiscipline(opponent)},
+  },(now,who,text)=>combatLog.add(now,"fighter",who,text));
+  combatLog.add(labNow(),"session","hero",made.describe("hero"));
+  combatLog.add(labNow(),"session","enemy",made.describe("enemy"));
+  return made;
+};
+let stamina = newStamina();
+movement.onTravel=(actor,kind,meters,speed)=>stamina.travel(actor===hero.root?"hero":"enemy",kind,meters,speed,labNow());
 /** The hit the opponent has perceived (logged once). */
 let perceivedHitKey:string|null=null;
 let plannedEnemyDefense: DefenseIntent | null = null;
@@ -2516,6 +2559,8 @@ function showEnding(now: number): void {
   // A step still under way (footwork, a move away) ends where it is.
   movement.halt(hero.root, now);
   movement.halt(enemy.root, now);
+  combatLog.add(now, "fighter", "hero", stamina.summary("hero"));
+  combatLog.add(now, "fighter", "enemy", stamina.summary("enemy"));
   lastMessage = won ? "Victory! The guardian has fallen." : "Defeat. Restart to try again.";
   setPhase(won ? "victory" : "defeat", won ? "victory" : "reaction", now);
   if (won) hero.play("victory");
@@ -2638,7 +2683,7 @@ function attemptDefense(kind: "dodge" | "parry",
       // recover before another; the strike still lands on its own time.
       // Phase 2: a late press answers too (the body always answers; the
       // rules still decide the blow lands).
-      defenceLockUntil = now + (kind === "dodge" ? DODGE_WHIFF_MS : PARRY_WHIFF_MS);
+      defenceLockUntil = now + (kind === "dodge" ? DODGE_WHIFF_MS : PARRY_WHIFF_MS) * stamina.mobility("hero").recoveryTime;
       // The fighter is defending while its body shows it (a refused dodge
       // that kept the state "ready" broke the state/animation agreement
       // for ~0.8 s in the owner's log, 11 Dec); the rules still refused it.
@@ -2774,6 +2819,7 @@ function reset(): void {
   encounterIndex++;
   bowReady.hero.loose();bowReady.enemy.loose();
   enemyBrain = newEnemyBrain();
+  stamina = newStamina();
   perceivedHitKey = null;
   plannedEnemyDefense = null;
   enemyIntent = "OBSERVING";
@@ -3106,7 +3152,7 @@ function protectiveReflex(pending:NonNullable<typeof session.state.pending>,defe
   body.slip({x:away.x,z:away.z},REFLEX_SLIP.slipDeg);
   reflexStats.slipped++;
   // Off balance: no defence for a moment after.
-  const steady=now+PROTECTIVE_REFLEX.offBalanceMs;
+  const steady=now+PROTECTIVE_REFLEX.offBalanceMs*stamina.mobility(who).recoveryTime;
   if(who==="hero")defenceLockUntil=Math.max(defenceLockUntil,steady);
   else enemyDefenceLockUntil=Math.max(enemyDefenceLockUntil,steady);
   combatLog.add(now,"defence",who,`slips the ${grade} shot at its ${region} by reflex (reflex ${reflex.toFixed(2)}, chance ${chance.toFixed(2)}): `+
@@ -3520,7 +3566,7 @@ function applyEnemyDefense(now: number): number | undefined {
       // The same whiff as the player's (R4): the body answers, it must
       // recover before another.
       const dodge = chosen.technique === "dodge";
-      enemyDefenceLockUntil = now + (dodge ? DODGE_WHIFF_MS : PARRY_WHIFF_MS);
+      enemyDefenceLockUntil = now + (dodge ? DODGE_WHIFF_MS : PARRY_WHIFF_MS) * stamina.mobility("enemy").recoveryTime;
       fighterEvent(enemy, "defend", now, defenceTimeline(dodge ? "dodge" : "parry", dodge ? DODGE_WHIFF_MS : PARRY_WHIFF_MS,
         DEFENCE_RECOVERY_MS, []));
       if (dodge) skinned(enemy)?.pickDodge("short");
@@ -4233,12 +4279,12 @@ function frame(now: number): void {
     // As soon as the dodge's own burst is over (its clip blends into the
     // gait rather than playing out first).
     else if (!movement.activity(actor.root)) {
-      const {meters, speed, grazed, cause} = afterDodgeSpacing;
+      const {id, meters, speed, grazed, cause} = afterDodgeSpacing;
       afterDodgeSpacing = null;
       // Where it lands leaves room for the next dodge (escapePlan).
       const plan = escapePlan(actor.root.position, threat.root.position, meters);
       const stepMeters = plan.to.distanceTo(actor.root.position);
-      const ms = Math.max(250, stepMeters / speed * 1000);
+      const ms = Math.max(250, stepMeters / (speed * stamina.mobility(id).speed) * 1000);
       // The gait shows the move (not the dodge clip skated across).
       actor.play("idle");
       if (state === "ready") fighterEvent(actor, "move", now);
@@ -4271,6 +4317,7 @@ function frame(now: number): void {
     }
   }
   pressFrame(now);
+  staminaFrame(now);
   // An archer facing a melee opponent inside its band makes room as its
   // turn begins, before it draws (owner: it held still in aim mode while
   // the opponent stood at 1 m).
@@ -4427,6 +4474,7 @@ function frame(now: number): void {
       strike:{held:strike.held,now:labNow(),beat:heldDraw?heldDraw.fullAt+SHOT_TIMING.settleMs:
         (()=>{const p=heroBeatOpen();return p?p.startedTick+p.offense!.policy.targetOffsetTicks:null;})()},
       fighters:{hero:fighters.hero.state,enemy:fighters.enemy.state},
+      stamina:{hero:{share:stamina.share("hero"),fatigue:stamina.fatigue("hero")},enemy:{share:stamina.share("enemy"),fatigue:stamina.fatigue("enemy")}},
       invariants:invariants.report(),
       guard:runtimeGuard.recent(),
       lastHit:lastHitWeight,arrowPool:projectiles.poolState,tracked:trackedStrikes,strikes:sweepStats,intents:intentStats,log:{events:combatLog.size,counts:combatLog.counts()},

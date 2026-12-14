@@ -210,7 +210,14 @@ export class CombatMovementController {
    * (travel); the proxy Lab keeps its original curves. */
   physicalTravel = false;
 
+  /** Each move's ground covered as it plays (m, at m/s): what it costs
+   * the body is the caller's (stamina). */
+  onTravel: ((actor: THREE.Object3D, kind: MovementKind, meters: number, speedMps: number) => void) | null = null;
+  private lastUpdateAt: number | null = null;
+
   update(now: number): void {
+    const dt = this.lastUpdateAt === null ? 0 : now - this.lastUpdateAt;
+    this.lastUpdateAt = now;
     for (const [actor, movement] of this.moves) {
       // Ground moved by others since this last placed it (a clip's lunge,
       // a strike's follow step, crowd control) is kept: the rest of the
@@ -221,7 +228,12 @@ export class CombatMovementController {
         if (dx * dx + dz * dz > 1e-12) { movement.from.x += dx; movement.from.z += dz; movement.to.x += dx; movement.to.z += dz; }
       }
       const t = Math.max(0, Math.min(1, (now - movement.beganAt) / (movement.endsAt - movement.beganAt)));
+      const was = this.onTravel && dt > 0 ? actor.position.clone() : null;
       actor.position.copy(movement.from).lerp(movement.to, this.blend(movement, t));
+      if (was) {
+        const meters = Math.hypot(actor.position.x - was.x, actor.position.z - was.z);
+        if (meters > 0) this.onTravel!(actor, movement.kind, meters, meters / (dt / 1000));
+      }
       if (t >= 1) { this.moves.delete(actor); this.placed.delete(actor); }
       else this.placed.set(actor, actor.position.clone());
     }
@@ -400,6 +412,7 @@ export class CombatMovementController {
   }
 
   reset(): void {
+    this.lastUpdateAt = null;
     this.moves.clear();
     this.placed.clear();
     for (const [actor, home] of this.home) {
