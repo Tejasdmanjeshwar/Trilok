@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
-  dodgeCost, drawHeldCost, effectiveEndurance, ENEMY_PROFILES, fatigueAt, mobilityAt, runCost, sampleNature,
+  dodgeCost, drawHeldCost, swingCost, effectiveEndurance, ENEMY_PROFILES, fatigueAt, mobilityAt, runCost, sampleNature,
   STAMINA, StaminaPool,
 } from "../packages/combat-ai/src/index";
 import { FighterStamina } from "../apps/web/src/combat/FighterStamina";
@@ -36,6 +36,8 @@ describe("B: stamina, the body's reserve for a fight", () => {
     expect(runCost(3, 4)).toBeCloseTo(3 * STAMINA.cost.runPerMeter);
     expect(dodgeCost(1.3)).toBeCloseTo(1.3 * STAMINA.cost.dodgePerMeter);
     expect(drawHeldCost(2000)).toBeCloseTo(2 * STAMINA.cost.drawHeldPerSecond);
+    expect(swingCost("heavy_strike")).toBeGreaterThan(swingCost("slash"));
+    expect(swingCost(undefined)).toBe(STAMINA.cost.swingDefault);
   });
   it("never stops an action: spending stops at 0 and only mobility falls, to its floor", () => {
     const p = new StaminaPool(.5);
@@ -75,11 +77,11 @@ describe("B: each fighter's stamina in the Lab", () => {
     expect(s.share("hero")).toBe(1);
     s.travel("hero", "step", 4, 5, 0);
     s.travel("hero", "evade", 1.3, 4, 0);
-    s.heavySwing("hero", 0);
+    s.swing("hero", "heavy_strike", 0);
     s.frame(0, { hero: { standing: false, drawHeld: true }, enemy: { standing: true, drawHeld: false } });
     s.frame(1000, { hero: { standing: false, drawHeld: true }, enemy: { standing: true, drawHeld: false } });
     const spent = s.spentBy("hero");
-    expect(Object.keys(spent).sort()).toEqual(["dodge", "heavy swing", "held draw", "run"]);
+    expect(Object.keys(spent).sort()).toEqual(["dodge", "held draw", "run", "swings"]);
     expect(s.share("enemy")).toBe(1);
     expect(s.share("hero")).toBeLessThan(1);
   });

@@ -520,8 +520,8 @@ function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:numb
   const reaction=id==="hero"?HERO_NATURE.reactionMs:enemyBrain.profile.perceptionDelayTicks;
   pressQueued={id,why,startAt:now+reaction,maxMeters:withinMeters+reach.max};
 }
-/** B: stamina each frame (FighterStamina): a heavy melee swing spends it
- * as it starts, a drawn bow held spends it, standing still rests it; the
+/** B: stamina each frame (FighterStamina): a melee blow spends it as it
+ * starts (a heavy strike most), a drawn bow held spends it, standing still rests it; the
  * body shows how tired it is (breathing, a stoop). The same for both. */
 let staminaSwing="";
 function staminaFrame(now:number):void{
@@ -530,7 +530,7 @@ function staminaFrame(now:number):void{
   const key=p?`${p.attackerId}|${p.moveId}|${p.startedTick}`:"";
   if(p&&move&&key!==staminaSwing){
     staminaSwing=key;
-    if(move.delivery==="melee_contact"&&move.resourceCost>=HEAVY_MOVE_COST)stamina.heavySwing(p.attackerId as "hero"|"enemy",now);
+    if(move.delivery==="melee_contact")stamina.swing(p.attackerId as "hero"|"enemy",move.intent,now);
   }
   const frame=(id:"hero"|"enemy")=>({
     drawHeld:bowReady[id].state(now)==="drawn",

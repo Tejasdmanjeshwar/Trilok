@@ -1,7 +1,7 @@
 /**
  * Stamina: a fighter's physical reserve for the whole fight, apart from
  * Energy (which pays for actions, turn by turn). Running, escaping,
- * dodging, heavy swings and held draws spend it; standing still it comes
+ * dodging, swings (a heavy strike most) and held draws spend it; standing still it comes
  * back, slowly. Spent, it never stops an action: it slows the body (its
  * runs and escapes, how far a dodge carries, how long it takes to be ready
  * to defend again), and the body shows it (laboured breathing, a stoop).
@@ -19,20 +19,23 @@ export type StaminaDiscipline = "melee" | "mixed" | "ranged";
 
 export const STAMINA = {
   /** The reserve (points) at endurance 0 and 1. */
-  reserve: { atZero: 60, atOne: 140 },
+  reserve: { atZero: 40, atOne: 100 },
   /** Added to endurance (then kept in 0-1). */
   nudge: {
     build: { tank: .05, balanced: 0, nimble: -.05 } as Readonly<Record<StaminaBuild, number>>,
-    discipline: { melee: .08, mixed: 0, ranged: -.08 } as Readonly<Record<StaminaDiscipline, number>>,
+    discipline: { melee: .12, mixed: 0, ranged: -.12 } as Readonly<Record<StaminaDiscipline, number>>,
   },
   cost: {
     /** Per metre covered faster than walkFreeMps (a run, an escape, a
      * pursuit); footwork and circling at a walk are free. */
-    runPerMeter: 2.5, walkFreeMps: 2.6,
+    runPerMeter: 1.8, walkFreeMps: 2.6,
     /** Per metre of a dodge (a burst). */
     dodgePerMeter: 5,
-    /** A heavy swing (energy cost at or over the heavy mark). */
-    heavySwing: 8,
+    /** A melee blow, by what it intends (combat melee-intents); a heavy
+     * strike is the costly one. */
+    swing: { slash: 2, thrust: 2, kick: 2, feint: 1, counter: 2, guard: 0, heavy_strike: 7 } as Readonly<Record<string, number>>,
+    /** A blow with no intent in its data. */
+    swingDefault: 2,
     /** Each second a drawn bow is held. */
     drawHeldPerSecond: 4,
   },
@@ -62,6 +65,8 @@ export const runCost = (meters: number, speedMps: number, config: StaminaConfig 
   speedMps > config.cost.walkFreeMps ? Math.max(0, meters) * config.cost.runPerMeter : 0;
 export const dodgeCost = (meters: number, config: StaminaConfig = STAMINA): number =>
   Math.max(0, meters) * config.cost.dodgePerMeter;
+export const swingCost = (intent: string | undefined, config: StaminaConfig = STAMINA): number =>
+  (intent !== undefined ? config.cost.swing[intent] : undefined) ?? config.cost.swingDefault;
 export const drawHeldCost = (ms: number, config: StaminaConfig = STAMINA): number =>
   Math.max(0, ms) / 1000 * config.cost.drawHeldPerSecond;
 

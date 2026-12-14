@@ -2,10 +2,10 @@
  * B (owner, C6.6): each fighter's stamina through a fight (the rules are
  * @trilok/combat-ai stamina.ts). This turns what the body does into what it
  * costs: ground covered faster than a walk and dodge bursts (as the
- * movement plays them), heavy swings and a drawn bow held; and it rests a
+ * movement plays them), melee blows (by intent) and a drawn bow held; and it rests a
  * fighter standing still. Pure (no Three.js, no DOM); the same for both.
  */
-import { dodgeCost, drawHeldCost, effectiveEndurance, runCost, StaminaPool, STAMINA,
+import { dodgeCost, drawHeldCost, effectiveEndurance, runCost, StaminaPool, STAMINA, swingCost,
   type Mobility, type StaminaBuild, type StaminaConfig, type StaminaDiscipline } from "@trilok/combat-ai";
 
 export type StaminaFighter = "hero" | "enemy";
@@ -48,7 +48,8 @@ export class FighterStamina {
     if (kind === "dodge" || kind === "evade") this.spend(who, "dodge", dodgeCost(meters, this.config), now);
     else this.spend(who, "run", runCost(meters, speedMps, this.config), now);
   }
-  heavySwing(who: StaminaFighter, now: number): void { this.spend(who, "heavy swing", this.config.cost.heavySwing, now); }
+  /** A melee blow starting, by its intent. */
+  swing(who: StaminaFighter, intent: string | undefined, now: number): void { this.spend(who, "swings", swingCost(intent, this.config), now); }
 
   frame(now: number, frames: Readonly<Record<StaminaFighter, StaminaFrame>>): void {
     const dt = this.lastFrameAt === null ? 0 : Math.max(0, now - this.lastFrameAt);
@@ -77,10 +78,13 @@ export class FighterStamina {
     this.spent[who][cause] = (this.spent[who][cause] ?? 0) + points;
     this.note(who, now);
   }
-  /** Logs crossing into tiredness and back. */
+  /** Logs crossing into tiredness, and back once this share above it
+   * (so it does not flicker at the mark). */
+  static readonly logHysteresis = .05;
   private note(who: StaminaFighter, now: number): void {
     this.lowest[who] = Math.min(this.lowest[who], this.pools[who].share);
-    const tired = this.pools[who].fatigue > 0;
+    const tired = this.tired[who] ? this.share(who) < this.config.effect.fromShare + FighterStamina.logHysteresis
+      : this.pools[who].fatigue > 0;
     if (tired === this.tired[who]) return;
     this.tired[who] = tired;
     const m = this.pools[who].mobility;
