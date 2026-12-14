@@ -566,6 +566,9 @@ function edgeIn(id:"hero"|"enemy",now:number):void{
 /** C6.6 6c: an archer idling in its turn (its bow lowered) gives the blade
  * time; it decides once per idle stretch whether to close (considerPress). */
 let archerIdle:{key:string;since:number;decided:boolean}|null=null;
+/** How long an archer idles before the blade decides (?idle-charge-ms=; "off" never). */
+const IDLE_CHARGE_MS=labQuery.get("idle-charge-ms")==="off"?Infinity:
+  Number.isFinite(Number(labQuery.get("idle-charge-ms")))&&labQuery.has("idle-charge-ms")?Math.max(0,Number(labQuery.get("idle-charge-ms"))):PURSUIT.idleMs;
 function idlePressFrame(now:number):void{
   const archer=session.state.activeActorId as "hero"|"enemy"|undefined;
   if(!archer||!skinnedActors||legacyMotion)return;
@@ -575,7 +578,7 @@ function idlePressFrame(now:number):void{
   const key=session.state.turn+":"+archer;
   if(!idle){archerIdle=null;return;}
   if(archerIdle?.key!==key)archerIdle={key,since:now,decided:false};
-  if(archerIdle.decided||now-archerIdle.since<PURSUIT.idleMs)return;
+  if(archerIdle.decided||now-archerIdle.since<IDLE_CHARGE_MS)return;
   archerIdle.decided=true;
   considerPress(blade,"closes as the archer hesitates",now,PURSUIT.chargeWithinMeters);
 }

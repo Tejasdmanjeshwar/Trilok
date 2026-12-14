@@ -312,7 +312,8 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
   mkdirSync(output,{recursive:true});
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.message));
-  await open(page,9,"&lab-step=60"+(variant==="legacy"?"&lab-legacy-motion":""));
+  // The spacing is measured without the idle charge (6c), which ends it on purpose.
+  await open(page,9,"&lab-step=60&idle-charge-ms=off"+(variant==="legacy"?"&lab-legacy-motion":""));
   if(variant==="current"){
     // R2: during the decision the fighters circle and settle at their band
     // (bow against a melee fighter: about 7 m).
