@@ -12,7 +12,7 @@ import {
   gradeOffense,
 } from "@trilok/combat";
 import { MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
-import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
+import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, releaseErrorTicks, seesThreat, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
@@ -992,7 +992,8 @@ function strikeCancel(): void {
 }
 /**
  * The opponent times its own beats by the same rule: it lets each blow go
- * at the beat, off by up to its profile's timing error (seeded).
+ * at the beat, off by its precision against the move's window
+ * (releaseErrorTicks, seeded).
  */
 let enemyBeat: {key: string; at: number} | null = null;
 function enemyBeatFrame(now: number): void {
@@ -1000,7 +1001,7 @@ function enemyBeatFrame(now: number): void {
   if (p?.attackerId !== "enemy" || !p.offense || p.offense.inputTick !== null) { enemyBeat = null; return; }
   const key = p.startedTick + ":" + p.hitIndex;
   if (enemyBeat?.key !== key) enemyBeat = {key, at: p.startedTick + p.offense.policy.targetOffsetTicks +
-    (strayRandom() * 2 - 1) * enemyBrain.profile.timingErrorTicks};
+    releaseErrorTicks(enemyBrain.profile.timingErrorTicks, p.offense.policy.perfectWindowTicks, strayRandom)};
   if (now < enemyBeat.at || now >= p.impactTick) return;
   try {
     const grade = session.captureOffense(now, "enemy", true);
@@ -3002,6 +3003,14 @@ function protectiveReflex(pending:NonNullable<typeof session.state.pending>,defe
   const chance=protectiveReflexChance(reflex,vulnerability,grade);
   if(!meets||!region||chance<=0)return;
   reflexStats.aimed++;
+  // Only a shot it can see: the archer within its field of view.
+  const archer=defender===hero?enemy:hero;
+  const toArcher=archer.root.position.clone().sub(defender.root.position);
+  const bearing=THREE.MathUtils.radToDeg(angleBetween(defender.root.rotation.y,Math.atan2(toArcher.x,toArcher.z)));
+  if(!seesThreat(bearing)){
+    combatLog.add(now,"defence",who,`does not see the shot at its ${region} (the archer ${Math.round(Math.abs(bearing))} deg off its facing)`);
+    return;
+  }
   // A flinch is a reaction to the shot seen leaving: too quick, no flinch.
   const flight=pending.impactTick-release;
   if(!reflexCanAct(reflex,flight)){
@@ -3021,8 +3030,12 @@ function protectiveReflex(pending:NonNullable<typeof session.state.pending>,defe
   const away=across.multiplyScalar(off>0?-1:1);
   body.slip({x:away.x,z:away.z},REFLEX_SLIP.slipDeg);
   reflexStats.slipped++;
+  // Off balance: no defence for a moment after.
+  const steady=now+PROTECTIVE_REFLEX.offBalanceMs;
+  if(who==="hero")defenceLockUntil=Math.max(defenceLockUntil,steady);
+  else enemyDefenceLockUntil=Math.max(enemyDefenceLockUntil,steady);
   combatLog.add(now,"defence",who,`slips the ${grade} shot at its ${region} by reflex (reflex ${reflex.toFixed(2)}, chance ${chance.toFixed(2)}): `+
-    `upper body jerks ${REFLEX_SLIP.slipDeg} deg off its line`);
+    `upper body jerks ${REFLEX_SLIP.slipDeg} deg off its line, off balance ${PROTECTIVE_REFLEX.offBalanceMs} ms`);
 }
 /** Phase 4: how long past its planned impact an arrow's flight is still swept for contact (ms). */
 const ARROW_LATE_MS=RANGED_CONTACT_LATE_TICKS;

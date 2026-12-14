@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EnemyCombatBrain, ENEMY_PROFILES, PROTECTIVE_REFLEX, protectiveReflexChance, sampleNature,
   temperamentFor, temperShift, TEMPERAMENTS, TRAIT_TIME_RANGES, validateProfile, type TemperamentId,
-  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, reflexCanAct, threatPressure,
+  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, releaseErrorTicks, seesThreat, SeededRandom, flinchLatencyMs, reflexCanAct, threatPressure,
 } from "../packages/combat-ai/src/index";
 import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 import { DEFAULT_COMBAT_CATALOG } from "../packages/combat/src/index";
@@ -163,5 +163,25 @@ describe("nerve: holding a vulnerable aim through the release", () => {
     expect(holdsVulnerableAimChance(.7, 0, "good")).toBeCloseTo(.7);
     expect(holdsVulnerableAimChance(.7, 0, "miss")).toBeLessThan(holdsVulnerableAimChance(.7, 0, "good"));
     expect(holdsVulnerableAimChance(.7, .5, "good")).toBeLessThan(holdsVulnerableAimChance(.7, 0, "good"));
+  });
+});
+
+describe("a fighter's own release: error relative to the move's window", () => {
+  const perfectRate = (timingErrorTicks: number, window: number) => {
+    const r = new SeededRandom(17); let n = 0;
+    for (let i = 0; i < 4000; i++) if (Math.abs(releaseErrorTicks(timingErrorTicks, window, () => r.next())) <= window) n++;
+    return n / 4000;
+  };
+  it("skill sets how often a release is perfect, about the same on any window", () => {
+    const [n, c, e] = tiers.map(p => perfectRate(p.timingErrorTicks, 100));
+    expect(n).toBeGreaterThan(.2); expect(n).toBeLessThan(.34);
+    expect(c).toBeGreaterThan(.34); expect(c).toBeLessThan(.46);
+    expect(e).toBeGreaterThan(.5); expect(e).toBeLessThan(.64);
+    expect(Math.abs(perfectRate(105, 40) - perfectRate(105, 100))).toBeLessThan(.04);
+  });
+});
+describe("a slip needs sight", () => {
+  it("sees within its field of view, not behind", () => {
+    expect(seesThreat(0)).toBe(true); expect(seesThreat(-90)).toBe(true); expect(seesThreat(160)).toBe(false);
   });
 });

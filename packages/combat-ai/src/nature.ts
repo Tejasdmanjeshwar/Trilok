@@ -145,6 +145,11 @@ export const PROTECTIVE_REFLEX = {
    * takes outMs to clear the line. A shot that arrives sooner is not
    * slipped (reflexCanAct). */
   latencyMs: { slowest: 200, fastest: 80 }, outMs: 50,
+  /** Only a threat it can see: within this many degrees of where it faces
+   * (human horizontal vision is about 100 either way). */
+  sightHalfAngleDeg: 100,
+  /** A slip throws it off balance: no defence for this long after (ms). */
+  offBalanceMs: 350,
   difficulty: { perfect: 7, good: 1, miss: 1, none: 1 } as Readonly<Record<string, number>>,
 };
 export function protectiveReflexChance(reflex: number, vulnerability: number, read: string,
@@ -195,4 +200,22 @@ export const NERVE = { gradeShare: { perfect: 1, good: 1, miss: .5, none: .5 } a
 export function holdsVulnerableAimChance(composure: number, pressure: number, grade: string, config = NERVE): number {
   if (grade === "perfect") return 1;
   return clamp(composure) * (1 - clamp(pressure)) * (config.gradeShare[grade] ?? .5);
+}
+/** Whether a threat this far off its facing (degrees) can be seen. */
+export const seesThreat = (bearingDeg: number, config = PROTECTIVE_REFLEX): boolean =>
+  Math.abs(bearingDeg) <= config.sightHalfAngleDeg;
+
+/**
+ * A fighter's own release (letting a blow or shot go on its beat) is off by
+ * a normally distributed error, scaled to the move's perfect window and by
+ * its precision (timingErrorTicks against referenceErrorTicks): so a skill
+ * lands a perfect release about as often on any move, novice ~27%,
+ * capable ~40%, elite ~57%, whatever the window's width.
+ */
+export const OFFENSE_RELEASE = { sigmaPerPerfectWindow: 1.91, referenceErrorTicks: 105 };
+export function releaseErrorTicks(timingErrorTicks: number, perfectWindowTicks: number,
+  draw: () => number, config = OFFENSE_RELEASE): number {
+  const sigma = perfectWindowTicks * config.sigmaPerPerfectWindow * timingErrorTicks / config.referenceErrorTicks;
+  const u = Math.max(1e-9, 1 - draw()), v = draw();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v) * sigma;
 }
