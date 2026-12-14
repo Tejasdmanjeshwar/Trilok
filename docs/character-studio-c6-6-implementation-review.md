@@ -403,3 +403,18 @@ Measured (14 Dec): a duel driver at the fixed step that times every release perf
 | Sword hero vs AI archer | won 3/4 → 1/4 | 3/4 → 2/4 |
 
 Lowest stamina, defend driver: long fights (37–74 s) took one or both sides to 9–47%; short fights (18–43 s) left both above 68%. The sword hero's losses (the archer at 2–9 hp) come from chasing: it tires to 25–36% while the archer it chases stays at 37–89%, and its catches fall (13 → 9, open driver). Chasing an archer that keeps away is honest work, but it is also the run, stop, run pursuit the owner rejected; the committed charge (6c) replaces it, and stamina is re-measured then rather than tuned around the old chase. Run-to-run noise without any change is up to ±60 hp on one seed.
+
+### 6c plan: what comes next (agreed with the owner, 14 Dec)
+
+The game is turn-based inside, but it must never feel turn-based: no abrupt start and stop.
+
+1. **The committed charge** (replaces run, stop, run). The owner's log: the melee fighter ran in, stopped 2.45 m short (the edge of its reach) and rolled again whether to take the opening (declined at 11.7 s and 42.3 s), while the archer's turn lasted 17 s.
+   - The charge is decided once, from the fighter's nature and what it reads, and carries its intent: committed, it runs into its own strike range and swings in one motion. No second roll for an opening it created; the roll stays for openings it did not create.
+   - It reads the bow (BowReadiness, the same rules for both fighters). Drawn and aimed at it: cautious by nature, an advance slowed and angled off the arrow's line (never a hard stop), unless reckless. Empty, nocking or drawing: the window to close or attack.
+   - Physics stays honest: a 0.9 s nock and draw beats a charge from the 7 m band (about 1.2 s of running plus its reaction), so it judges whether it can arrive in time, misjudging by its insight, and a cautious one can lose that race.
+   - It may act during the archer's turn when the archer is idle or reloading, never while its bow is drawn and aimed.
+2. **The archer's ways out are earned, not free.** Today "makes room to shoot" at the start of its turn always succeeds and undoes the blade's gains. A backpedal (about 3 m/s) cannot outrun a run (4–5 m/s): stepping back invites the pursuit (stamina decides a long footrace); real space comes from a dodge or roll that beats a blow (the gap opens in the attacker's recovery) or a counter (quick draw, kick).
+3. **C: secondary effects of moves, as data:** stagger, slow, off balance, combined with the openings, so one close-range mistake by an archer is very costly.
+4. **Measure 6c:** both directions and both drivers (open, defend), wins, hp, catches, charges committed and declined, lowest stamina; re-measure stamina with the charge before any further stamina tuning. Then the preview and the owner's sign-off.
+
+After 6c: Phase 7 (a shield advances confidently but slower and takes arrows; blocks and parries for every prop), then Phase 8.
