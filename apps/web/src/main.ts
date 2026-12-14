@@ -612,6 +612,12 @@ function pressFrame(now:number):void{
       else edgeIn(q.id,now);
     }else if(session.state.phase!=="complete")combatLog.add(now,"move",q.id,`gives up the ${q.committed?"charge":"advance"} (${fighters[q.id].state})`);
   }
+  // A hit, a defence or its own blow breaks a run (the hit's push or the
+  // dodge has taken over its movement): nothing to catch, nothing to follow.
+  if(press&&!["ready","moving"].includes(fighters[press.id].state)){
+    combatLog.add(now,"move",press.id,`its ${press.committed?"charge":"advance"} is broken (${fighters[press.id].state})`);
+    press=null;
+  }
   if(press&&now>=press.endsAt){
     const {id,why,committed,followed}=press;
     press=null;
@@ -624,7 +630,8 @@ function pressFrame(now:number):void{
       const refused=session.exposedRefusal(id,now,distance);
       if(refused)combatLog.add(now,"counter",id,`arrives without an opening (${why}; ${refused})`);
     }
-    if(!session.state.counterWindow&&committed&&!followed&&session.state.phase!=="complete"){
+    // Only while the archer still holds its turn (in its own, it simply acts).
+    if(!session.state.counterWindow&&committed&&!followed&&session.state.phase!=="complete"&&session.state.activeActorId!==id){
       // The archer moved off: a committed charge follows it, once, without
       // a second thought (no stop between the runs).
       const reach=exposedReach(session.state,session.catalog,id);
