@@ -2,7 +2,7 @@ import {
   endTurn, equipCombatant, getLegalAttackMoves, getLegalEquipmentSwitches,
   getLegalReactions, getInterceptionPlan, gradeReactionV2,
   queueAttack, captureOffensiveTiming, resolveReaction, resolveCounter,
-  counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openExposedWindow,
+  counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openExposedWindow, exposedOffer,
   resolveProjectileContinuation,
   type CombatCatalog, type EncounterState, type ReactionOption,
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
@@ -105,6 +105,11 @@ export class EncounterSession {
     const before = this.state.counterWindow;
     this.state = openExposedWindow(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
     return this.state.counterWindow !== before;
+  }
+  /** Why an exposed opening would be refused now (null: it would open). */
+  exposedRefusal(actorId: string, nowMs: number, distanceMeters: number): string | null {
+    const offer = exposedOffer(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
+    return typeof offer === "string" ? offer : null;
   }
   /**
    * The caller submits its observed/scheduled tick. The same domain grade

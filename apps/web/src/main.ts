@@ -518,6 +518,8 @@ function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:numb
   const other=id==="hero"?"enemy":"hero";
   if(!skinnedActors||legacyMotion||spacingClass(id)!=="melee"||spacingClass(other)!=="ranged"||press||pressQueued)return;
   if(!["ready","moving"].includes(fighters[id].state)||session.state.phase==="complete")return;
+  // A shot already on its way leaves nothing to decide (it lands first).
+  if(session.state.pending||session.state.pendingProjectile)return;
   const reach=exposedReach(session.state,session.catalog,id);
   const distance=movement.separation(hero.root,enemy.root);
   if(!reach||distance>reach.max+withinMeters)return;
@@ -605,8 +607,10 @@ function pressFrame(now:number):void{
   if(pressQueued&&now>=pressQueued.startAt){
     const q=pressQueued;pressQueued=null;
     if(["ready","moving"].includes(fighters[q.id].state)&&session.state.phase!=="complete"){
-      if(q.committed)pressIn(q.id,q.why,now,q.maxMeters);else edgeIn(q.id,now);
-    }
+      // Already in reach: no run, it takes the opening where it stands.
+      if(q.committed){if(!pressIn(q.id,q.why,now,q.maxMeters))press={id:q.id,why:q.why,endsAt:now,committed:true,followed:true};}
+      else edgeIn(q.id,now);
+    }else if(session.state.phase!=="complete")combatLog.add(now,"move",q.id,`gives up the ${q.committed?"charge":"advance"} (${fighters[q.id].state})`);
   }
   if(press&&now>=press.endsAt){
     const {id,why,committed,followed}=press;
@@ -616,7 +620,11 @@ function pressFrame(now:number):void{
       // Committed: it strikes as it arrives (no second thought).
       if(committed)committedOpening=id;
       combatLog.add(now,"counter",id,`catches the archer (${why}; sep ${distance.toFixed(2)} m)`);
-    }else if(committed&&!followed&&session.state.phase!=="complete"){
+    }else{
+      const refused=session.exposedRefusal(id,now,distance);
+      if(refused)combatLog.add(now,"counter",id,`arrives without an opening (${why}; ${refused})`);
+    }
+    if(!session.state.counterWindow&&committed&&!followed&&session.state.phase!=="complete"){
       // The archer moved off: a committed charge follows it, once, without
       // a second thought (no stop between the runs).
       const reach=exposedReach(session.state,session.catalog,id);

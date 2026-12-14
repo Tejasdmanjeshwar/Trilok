@@ -741,25 +741,40 @@ export function exposedReach(state: EncounterState, catalog: CombatCatalog, acto
  */
 export function openExposedWindow(state: EncounterState, catalog: CombatCatalog, actorId: string,
   tick: number, distanceMeters: number): EncounterState {
+  const offer = exposedOffer(state, catalog, actorId, tick, distanceMeters);
+  if (typeof offer === "string") return state;
+  const given = state.exposedOpenings?.turn === state.turn ? state.exposedOpenings.count : 0;
+  return {...state, counterWindow: offer, exposedOpenings: {turn: state.turn, count: given + 1}};
+}
+
+/** The exposed window openExposedWindow would open, or why it would not. */
+export function exposedOffer(state: EncounterState, catalog: CombatCatalog, actorId: string,
+  tick: number, distanceMeters: number): CounterWindow | string {
   const archerId = state.activeActorId;
-  if (actorId === archerId || state.phase === "complete" || state.counterWindow ||
-      state.pendingCounter || state.pendingProjectile || !validTick(tick)) return state;
+  if (actorId === archerId) return "its own turn";
+  if (state.phase === "complete") return "the fight is over";
+  if (state.counterWindow || state.pendingCounter) return "another opening is open";
+  if (state.pendingProjectile) return "an arrow is in flight";
+  if (!validTick(tick)) return "invalid tick";
   const actor = state.actors[actorId], archer = state.actors[archerId];
-  if (!actor || !archer || actor.hp <= 0 || archer.hp <= 0 || actor.status !== "ready") return state;
+  if (!actor || !archer || actor.hp <= 0 || archer.hp <= 0) return "a fighter is down";
+  if (actor.status !== "ready") return `it is ${actor.status}`;
   const archerWeapon = catalog.equipment[archer.equippedId];
   const ranged = !!archerWeapon?.attackMoveIds.length &&
     archerWeapon.attackMoveIds.every(id => catalog.attacks[id]?.delivery === "ranged_projectile");
-  if (!ranged) return state;
-  if (state.pending && (state.pending.attackerId !== archerId || (releaseTick(state.pending) ?? -1) <= tick)) return state;
+  if (!ranged) return "the turn's fighter is not an archer";
+  if (state.pending && (state.pending.attackerId !== archerId || (releaseTick(state.pending) ?? -1) <= tick))
+    return "the shot is already loosed";
   const given = state.exposedOpenings?.turn === state.turn ? state.exposedOpenings.count : 0;
-  if (given >= EXPOSED_OPENINGS_PER_TURN) return state;
+  if (given >= EXPOSED_OPENINGS_PER_TURN) return `the turn's ${EXPOSED_OPENINGS_PER_TURN} openings are spent`;
   const counter = openingCounterFor(state, catalog, actorId, "exposed", null);
-  if (!counter?.attackId) return state;
+  if (!counter?.attackId) return "no opening attack";
   const window: CounterWindow = {actorId, againstId: archerId, counterId: counter.counterId, attackId: counter.attackId,
     cause: "exposed", chain: 0, opensTick: tick, closesTick: tick + COUNTER_WINDOW_TICKS.exposed};
   const reach = openingReach(catalog, window);
-  if (distanceMeters > reach.max || distanceMeters < reach.min) return state;
-  return {...state, counterWindow: window, exposedOpenings: {turn: state.turn, count: given + 1}};
+  if (distanceMeters > reach.max || distanceMeters < reach.min)
+    return `out of reach (${distanceMeters.toFixed(2)} m, reach ${reach.min.toFixed(2)}-${reach.max.toFixed(2)})`;
+  return window;
 }
 
 /** Authored perfect-reaction counter selected by the incoming and defensive moves. */

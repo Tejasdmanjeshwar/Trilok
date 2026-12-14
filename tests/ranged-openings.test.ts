@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  COUNTER_WINDOW_DAMAGE_SHARE, EXPOSED_OPENINGS_PER_TURN, counterWindowRefusal, endTurn, exposedReach,
+  COUNTER_WINDOW_DAMAGE_SHARE, EXPOSED_OPENINGS_PER_TURN, counterWindowRefusal, endTurn, exposedOffer, exposedReach,
   openExposedWindow, queueAttack, queueOpeningAttack, resolveReaction, validateCombatCatalog,
   type EncounterState, type ProjectileAttackGeometry,
 } from "../packages/combat/src/index";
@@ -106,6 +106,18 @@ describe("C6.6 Phase 6b ranged openings", () => {
     let st = archerTurn;
     for (let i = 0; i < EXPOSED_OPENINGS_PER_TURN; i++) st = {...openExposedWindow(st, C, "hero", 100 + i, 1.5), counterWindow: null};
     expect(openExposedWindow(st, C, "hero", 200, 1.5)).toBe(st);
+  });
+  it("says why an exposed opening is refused (6c: a committed charge that arrives without one)", () => {
+    const s = duel("sword", "rakshasa_bow");
+    const archerTurn = endTurn(s, "hero");
+    const reach = exposedReach(archerTurn, C, "hero")!;
+    expect(exposedOffer(s, C, "hero", 100, 1.5)).toBe("its own turn");
+    expect(exposedOffer(s, C, "enemy", 100, 1.5)).toBe("the turn's fighter is not an archer");
+    expect(exposedOffer(archerTurn, C, "hero", 100, reach.max + .5)).toMatch(/^out of reach/);
+    expect(exposedOffer(archerTurn, C, "hero", 100, 1.5)).toMatchObject({cause: "exposed", actorId: "hero"});
+    let st = archerTurn;
+    for (let i = 0; i < EXPOSED_OPENINGS_PER_TURN; i++) st = {...openExposedWindow(st, C, "hero", 100 + i, 1.5), counterWindow: null};
+    expect(exposedOffer(st, C, "hero", 200, 1.5)).toMatch(/openings are spent/);
   });
 });
 
