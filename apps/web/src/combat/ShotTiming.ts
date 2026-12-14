@@ -56,6 +56,9 @@ export const HELD_DRAW = {underDrawSpreadMeters: .6};
 export const underDrawSpread = (drawnShare: number, config = HELD_DRAW): number =>
   (1 - Math.max(0, Math.min(1, drawnShare))) * config.underDrawSpreadMeters;
 
+/** What a bow shot on the move demands of the archer's composure (a
+ * general trait, @trilok/combat-ai nature): below minSkill it plants its
+ * feet; its pace and stray scale with it. */
 export const MOVING_SHOT = {minSkill: .5, maxMps: 2.6, spreadPerMps: .14};
 export interface MovingShot {
   /** It keeps moving while it shoots. */
@@ -65,11 +68,9 @@ export interface MovingShot {
   /** How far its arrow strays at the target (m). */
   readonly spreadMeters: number;
 }
-export function movingShot(skill: number, speedMps: number, config = MOVING_SHOT): MovingShot {
-  const s = Math.max(0, Math.min(1, skill));
+export function movingShot(composure: number, speedMps: number, config = MOVING_SHOT): MovingShot {
+  const s = Math.max(0, Math.min(1, composure));
   const onTheMove = s >= config.minSkill && speedMps > .05;
   const paceMps = onTheMove ? Math.min(speedMps, config.maxMps * s) : 0;
   return {onTheMove, paceMps, spreadMeters: (1 - s) * paceMps * config.spreadPerMps};
 }
-/** The player's archery skill (tunable; `?moving-shot=0..1`). */
-export const HERO_ARCHERY = {movingShot: .7};

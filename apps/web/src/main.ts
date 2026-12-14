@@ -11,8 +11,8 @@ import {
   fairHitOffsets,
   gradeOffense,
 } from "@trilok/combat";
-import { HERO_ARCHERY, MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
-import { EnemyCombatBrain, ENEMY_PROFILES, journaledBrain, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
+import { MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
+import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, flinchLatencyMs, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
@@ -560,23 +560,21 @@ let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boole
  * what let it in). Tunable; the same for both fighters. */
 const MISS_PUNISH_CONFIG={closeMeters:6,closeMps:5,reachMarginMeters:.25,pinSlackMs:200};
 let afterMissClose:{id:"hero"|"enemy";notBefore:number}|null=null;
-/** Owner (C6.6 balance): the head and neck are guarded by instinct. An
- * arrow whose flight, as loosed, meets the head or neck is slipped: the
- * head and torso jerk sideways off its line (ProceduralPose.slip: the
- * hit volumes move with the bones, so the flight still decides). Only a
- * perfectly timed release is too quick to read, and then only an aware
- * fighter slips it (perfectChance scaled by awareness over
- * referenceAwareness); any other release is always slipped. The hero's
- * awareness is heroAwareness. The same for both fighters. */
-const HEAD_INSTINCT={regions:["head","neck"],slipDeg:28,
-  chance:{perfect:.25,good:1,miss:1,none:1},referenceAwareness:.7,heroAwareness:.7,
+/** Owner (C6.6): a sudden threat to a vulnerable region is slipped by
+ * instinct. Whether is the general rule (@trilok/combat-ai
+ * protectiveReflexChance: the defender's reflex, the region's vulnerability
+ * from its anatomy, how hard the release was to read); this is how it shows:
+ * the upper body jerks sideways off the flight's line (ProceduralPose.slip:
+ * the hit volumes move with the bones, so the flight still decides). The
+ * same for both fighters (the hero's reflex is HERO_NATURE's). */
+const REFLEX_SLIP={slipDeg:28,
   /** The slip starts this long before the arrow is due (it is out by
-   * ~50 ms and held, ProceduralPose slip); never earlier than readMs
-   * before the release (the release motion is what is read). */
-  leadMs:70,readMs:150};
-const headInstinctStats={aimed:0,slipped:0};
-/** The shot whose head instinct was decided (once per flight). */
-let headInstinctKey="";
+   * ~50 ms and held, ProceduralPose slip), and never before the flinch
+   * can start (the release seen, flinchLatencyMs after). */
+  leadMs:70};
+const reflexStats={aimed:0,slipped:0};
+/** The shot whose reflex was decided (once per flight). */
+let reflexKey="";
 /** The archer that missed may not make room before `until` (MISS_PUNISH_CONFIG). */
 let missPin:{archer:"hero"|"enemy";until:number}|null=null;
 /** A charge after a miss: when it ends, the opening it may have earned. */
@@ -797,6 +795,23 @@ let impactWorldPoint: THREE.Vector3 | null = null;
  * error, from ENEMY_PROFILES); `?skill=novice|capable|elite`. */
 const LAB_SKILL:keyof typeof ENEMY_PROFILES=(()=>{const v=labQuery.get("skill");
   return v&&v in ENEMY_PROFILES?v as keyof typeof ENEMY_PROFILES:"capable";})();
+/** The opponent's temperament (@trilok/combat-ai TEMPERAMENTS), drawn from
+ * its seed, and its own variation around tier and temperament
+ * (sampleNature); `?temper=<id>` picks one, `?temper=fixed` keeps the tier
+ * exactly. The same opponent seed gives the same nature. */
+const LAB_TEMPER=labQuery.get("temper");
+const opponentNature=():{profile:AIProfile;temper:string}=>{
+  const tier=ENEMY_PROFILES[LAB_SKILL];
+  if(LAB_TEMPER==="fixed")return {profile:tier,temper:"tier"};
+  const temper=LAB_TEMPER&&isTemperament(LAB_TEMPER)?LAB_TEMPER:temperamentFor(opponentSeed|0);
+  return {profile:sampleNature(tier,temper,opponentSeed|0),temper};
+};
+/** The opponent as the player reads it: its look, skill and temperament. */
+const opponentTitle=():string=>{const t=opponentNature().temper;return `${opponent.label} · ${LAB_SKILL}${t==="tier"?"":", "+t}`;};
+/** The player's own nature: general capability traits read by the same
+ * rules as the opponent's (tunable; `?composure=0..1`, `?reflex=0..1`). */
+const HERO_NATURE=(()=>{const q=(k:string,d:number)=>{const v=Number(labQuery.get(k));return labQuery.has(k)&&Number.isFinite(v)?Math.max(0,Math.min(1,v)):d;};
+  return {composure:q("composure",.7),reflex:q("reflex",ENEMY_PROFILES.capable.reflex)};})();
 /** Encounters so far: with the opponent's seed it seeds the brain, so each
  * encounter varies but replays the same from its log. */
 let encounterIndex=0;
@@ -804,9 +819,13 @@ let encounterIndex=0;
 // so the fight's decisions replay from the saved log and the seed.
 let decisionJournal:DecisionJournal|null=null;
 const newEnemyBrain=():EnemyCombatBrain=>{
-  const made=journaledBrain(ENEMY_PROFILES[LAB_SKILL],
+  const made=journaledBrain(opponentNature().profile,
     (Math.imul(opponentSeed|0,0x9e3779b1)^Math.imul(encounterIndex+1,0x85ebca6b))|0||119,session.catalog);
   decisionJournal=made.journal;
+  const p=made.brain.profile;
+  combatLog.add(labNow(),"session","enemy",`nature: ${opponentTitle()} (aggression ${p.aggression.toFixed(2)}, defence ${p.defensePreference.toFixed(2)}, `+
+    `reaction ${p.perceptionDelayTicks} ms, insight ${(p.insight??0).toFixed(2)}, composure ${(p.composure??0).toFixed(2)}, `+
+    `reflex ${(p.reflex??0).toFixed(2)}, adaptability ${(p.adaptability??0).toFixed(2)})`);
   return made.brain;
 };
 let enemyBrain = newEnemyBrain();
@@ -860,7 +879,7 @@ let presentation: Presentation = "intro";
 let phaseAt = labNow();
 let noticeUntil = 0;
 let enemyPauseUntil = 0;
-let lastMessage = (skinnedActors ? "Your opponent: " + opponent.label + ". " : "") +
+let lastMessage = (skinnedActors ? "Your opponent: " + opponentTitle() + ". " : "") +
   "Choose a move. Energy and actions determine whether you may continue.";
 const INTRO_MS = reduceMotion ? 250 : 1500;
 const browserAim = new BrowserAimInput(renderer.domElement, aimCursor, {
@@ -934,6 +953,8 @@ function strikeRelease(device: AimDevice): void {
     combatLog.add(now, "input", "hero", `lets the draw go ${Math.round(now - draw.since)} ms after drawing `+
       `(${share >= 1 ? `full draw +${Math.round(now - draw.fullAt)} ms` : `${Math.round(share * 100)}% drawn`})`);
     startPlayerAttack(now, false, undefined, {beatTick: draw.fullAt + SHOT_TIMING.settleMs, inputTick: now, drawnShare: share});
+    const shot = session.state.pending;
+    heldDrawShownAt = shot?.attackerId === "hero" ? {since: draw.since, startedTick: shot.startedTick} : null;
     const grade = session.state.pending?.attackerId === "hero" ? session.state.pending.offense?.grade : null;
     if (grade) {
       runtimeGuard.record(now, "offense-beat", grade);
@@ -1795,9 +1816,8 @@ function shootsWhileEscaping(id:"hero"|"enemy",now:number):boolean{
 }
 /** Phase 6b: from full draw to the arrow leaving (the release clip's lead, ms). */
 const RELEASE_LEAD_MS=Math.round((LAB_CLIPS["archer-bow-shot-release"]!.strikes[0]??.25)*1000);
-/** Phase 6b: the player's archery on the move (HERO_ARCHERY; `?moving-shot=0..1`). */
-const heroMovingShot=(()=>{const v=Number(labQuery.get("moving-shot"));return labQuery.has("moving-shot")&&Number.isFinite(v)?v:HERO_ARCHERY.movingShot;})();
-const archerySkill=(id:"hero"|"enemy"):number=>id==="hero"?heroMovingShot:enemyBrain.profile.movingShot??0;
+/** A bow shot on the move reads the archer's composure (MOVING_SHOT). */
+const archerySkill=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.composure:enemyBrain.profile.composure??0;
 /** Seeded stray for hurried shots (repeatable runs). */
 let strayState=(opponentSeed*2654435761)>>>0||1;
 const strayRandom=():number=>{strayState^=strayState<<13;strayState^=strayState>>>17;strayState^=strayState<<5;return (strayState>>>0)/4294967296;};
@@ -1829,7 +1849,15 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
     releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target),letGo:letGoShare!==undefined});
   const impact=fairHitOffsets(session.state,{defenderId:defender===hero?"hero":"enemy",moveId:move.id},session.catalog,[plan.impactMs])[0]!;
   // A hurried shot strays: a point within the spread, across the line.
-  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters+(letGoShare===undefined?0:underDrawSpread(letGoShare));
+  // Composure under threat: a blade closing on the archer presses its shot
+  // (where the blade will be at the release); a shortfall strays it.
+  const defenderId=defender===hero?"hero":"enemy";
+  const threatReach=exposedReach(session.state,session.catalog,defenderId)?.max;
+  const closing=movement.activity(defender.root)==="approach"?movement.paceOf(defender.root):0;
+  const atRelease=movement.separation(attacker.root,defender.root)-closing*plan.releaseMs/1000;
+  const pressure=threatReach===undefined?0:threatPressure(atRelease,threatReach);
+  const pressed=composureShortfall(archerySkill(id),pressure)*COMPOSURE_UNDER_THREAT.strayMeters;
+  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters+(letGoShare===undefined?0:underDrawSpread(letGoShare))+pressed;
   if(spread>0){
     const line=target.clone().sub(attacker.root.position).setY(0).normalize();
     const across=new THREE.Vector3(-line.z,0,line.x);
@@ -1839,6 +1867,8 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   const geometry=projectileGeometry(attacker,defender,Math.floor(now),target,impact,plan.releaseMs);
   combatLog.add(now,"attack",id,`shot: bow ${bowReady[id].state(now)} (drawn in ${Math.round(readyIn)} ms), release +${Math.round(shotReleaseMs??0)} ms, `+
     `hits +${impact} ms (authored +${move.impactOffsetTicks}); ${moving.onTheMove?`on the move at ${moving.paceMps.toFixed(1)} m/s`:walking&&speed>.05?"plants its feet":kind?`from its ${kind}`:"standing"}`+
+    (pressure>0?`; a blade within ${atRelease.toFixed(1)} m (reach ${threatReach!.toFixed(1)}): pressure ${pressure.toFixed(2)}, composure ${archerySkill(id).toFixed(2)}`+
+      (pressed>0?`, hurried +${pressed.toFixed(2)} m`:", holds its nerve"):"")+
     (spread>0?`; strays up to ${spread.toFixed(2)} m`:""));
   // The shot's beat is its release: the one tell a player learns to time.
   return {geometry,hitOffsets:[impact],beatMs:Math.round(shotReleaseMs??plan.releaseMs)};
@@ -2436,7 +2466,7 @@ function enterNextTurn(now: number): void {
     // the next action cuts it (a rapid slash snapped to idle mid-swing, 12 Dec).
     idleAfterFollowThrough(hero);
     idleAfterFollowThrough(enemy);
-    lastMessage = announceOpponent && skinnedActors ? "Your opponent: " + opponent.label + ". Your turn." :
+    lastMessage = announceOpponent && skinnedActors ? "Your opponent: " + opponentTitle() + ". Your turn." :
       "Your turn. Choose another move or end your turn.";
     announceOpponent = false;
     setPhase("choice", "decision", now);
@@ -2611,7 +2641,7 @@ function playerEndTurn(): void {
 
 function reset(): void {
   scheduledAction = null;
-  strike.cancel(); heldDraw = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
+  strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
   runtimeFault=false;
   runtimeFaultPanel.hidden=true;
   runtimeGuard.reset();
@@ -2630,7 +2660,7 @@ function reset(): void {
   afterMissClose = null;
   missPin = null;
   missCharge = null;
-  headInstinctKey = "";
+  reflexKey = "";
   exposedWatch = {key: "", since: null, offered: false};
   reactionChecks.length = 0;
   blowTravel = null;
@@ -2677,7 +2707,7 @@ function reset(): void {
   enemy.play("idle");
   feedback.classList.remove("visible");
   noticeUntil = 0;
-  lastMessage = (skinnedActors ? "Your opponent: " + opponent.label + ". " : "") +
+  lastMessage = (skinnedActors ? "Your opponent: " + opponentTitle() + ". " : "") +
     "Choose a move. Energy and actions determine whether you may continue.";
   if (skinnedActors) {
     // The new opponent's body is being built: cover the arena until it is.
@@ -2899,22 +2929,27 @@ function trajectoryImpact(
     impactPoint:new THREE.Vector3(p.x,p.y,p.z)};
 }
 
-/** HEAD_INSTINCT: once per arrow, leadMs before it arrives (and no earlier
+const reflexOf=(who:"hero"|"enemy"):number=>who==="hero"?HERO_NATURE.reflex:enemyBrain.profile.reflex??0;
+/** REFLEX_SLIP: once per arrow, leadMs before it arrives (and no earlier
  * than readMs before its release). */
-function headInstinctFrame(now:number):void{
+function reflexFrame(now:number):void{
   const p=session.state.pending;
   const path=p?.projectileGeometry?.incoming;
   if(!p||!path)return;
   const key=p.attackerId+":"+p.startedTick+":"+p.hitIndex;
-  if(key===headInstinctKey)return;
+  if(key===reflexKey)return;
   const release=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
-  if(now<Math.max(p.impactTick-HEAD_INSTINCT.leadMs,release-HEAD_INSTINCT.readMs))return;
-  headInstinctKey=key;
-  headInstinct(p,p.attackerId==="hero"?enemy:hero,now);
+  // Decided when the flinch could start (the release seen), or at once
+  // leadMs before impact when there is no time for one (logged).
+  const reflex=reflexOf(p.attackerId==="hero"?"enemy":"hero");
+  const at=p.impactTick-REFLEX_SLIP.leadMs;
+  if(now<(reflexCanAct(reflex,p.impactTick-release)?Math.max(at,release+flinchLatencyMs(reflex)):at))return;
+  reflexKey=key;
+  protectiveReflex(p,p.attackerId==="hero"?enemy:hero,now);
 }
-/** HEAD_INSTINCT: where the flight would meet the body as it stands; at
- * the head or neck, the defender may slip it. */
-function headInstinct(pending:NonNullable<typeof session.state.pending>,defender:AnimatedWarrior,now:number):void{
+/** Where the flight would meet the body as it stands; a region worth
+ * protecting may be slipped (protectiveReflexChance). */
+function protectiveReflex(pending:NonNullable<typeof session.state.pending>,defender:AnimatedWarrior,now:number):void{
   const path=pending.projectileGeometry?.incoming;
   const body=skinned(defender);
   if(!path||!body||!skinnedActors||legacyMotion)return;
@@ -2924,30 +2959,38 @@ function headInstinct(pending:NonNullable<typeof session.state.pending>,defender
   const volumes=defender===hero?heroHitVolumes:enemyHitVolumes;
   const meets=volumes.firstTrajectoryContact(path,release,pending.impactTick+ARROW_LATE_MS);
   const region=meets?.actualRegionId;
-  if(!meets||!region||!HEAD_INSTINCT.regions.includes(region))return;
-  headInstinctStats.aimed++;
+  const anatomyId=session.state.actors[who]?.anatomyId;
+  const vulnerability=region&&anatomyId?session.catalog.anatomies?.[anatomyId]?.regions[region]?.vulnerabilityMultiplier??1:1;
   // The grade the release gets: captured, else (the opponent's beat is
   // already decided) the one its planned let-go will get.
   const planned=pending.attackerId==="enemy"&&pending.offense&&enemyBeat?.key===pending.startedTick+":"+pending.hitIndex?
     gradeOffense(enemyBeat.at-(pending.startedTick+pending.offense.policy.targetOffsetTicks),pending.offense.policy):null;
   const grade=pending.offense?.grade??planned??"none";
-  const awareness=who==="hero"?HEAD_INSTINCT.heroAwareness:enemyBrain.profile.awareness;
-  const chance=grade==="perfect"?Math.min(1,HEAD_INSTINCT.chance.perfect*awareness/HEAD_INSTINCT.referenceAwareness):
-    HEAD_INSTINCT.chance[grade];
-  const roll=strayRandom();
-  if(roll>=chance){
-    combatLog.add(now,"defence",who,`does not read the ${grade} shot at its ${region} (instinct ${chance.toFixed(2)})`);
+  const reflex=reflexOf(who);
+  const chance=protectiveReflexChance(reflex,vulnerability,grade);
+  if(!meets||!region||chance<=0)return;
+  reflexStats.aimed++;
+  // A flinch is a reaction to the shot seen leaving: too quick, no flinch.
+  const flight=pending.impactTick-release;
+  if(!reflexCanAct(reflex,flight)){
+    combatLog.add(now,"defence",who,`no time to flinch from the shot at its ${region}: it flies ${Math.round(flight)} ms, `+
+      `the flinch needs ${Math.round(flinchLatencyMs(reflex)+PROTECTIVE_REFLEX.outMs)} ms (reflex ${reflex.toFixed(2)})`);
     return;
   }
-  // Sideways off the flight's line, away from where it would meet the head.
+  const roll=strayRandom();
+  if(roll>=chance){
+    combatLog.add(now,"defence",who,`does not read the ${grade} shot at its ${region} (reflex ${reflex.toFixed(2)}, chance ${chance.toFixed(2)})`);
+    return;
+  }
+  // Sideways off the flight's line, away from where it would meet the body.
   const from=sampleTrajectory(path,release).position,to=sampleTrajectory(path,pending.impactTick).position;
   const across=new THREE.Vector3(-(to.z-from.z),0,to.x-from.x).normalize();
   const off=meets.impactPoint.clone().sub(defender.root.position).dot(across);
   const away=across.multiplyScalar(off>0?-1:1);
-  body.slip({x:away.x,z:away.z},HEAD_INSTINCT.slipDeg);
-  headInstinctStats.slipped++;
-  combatLog.add(now,"defence",who,`slips the ${grade} shot at its ${region} by instinct (chance ${chance.toFixed(2)}): `+
-    `head and torso jerk ${HEAD_INSTINCT.slipDeg} deg off its line`);
+  body.slip({x:away.x,z:away.z},REFLEX_SLIP.slipDeg);
+  reflexStats.slipped++;
+  combatLog.add(now,"defence",who,`slips the ${grade} shot at its ${region} by reflex (reflex ${reflex.toFixed(2)}, chance ${chance.toFixed(2)}): `+
+    `upper body jerks ${REFLEX_SLIP.slipDeg} deg off its line`);
 }
 /** Phase 4: how long past its planned impact an arrow's flight is still swept for contact (ms). */
 const ARROW_LATE_MS=RANGED_CONTACT_LATE_TICKS;
@@ -3200,11 +3243,17 @@ function playOutcome(result: ReactionResolution, now: number): void {
  * later hit of a combination); where it is aimed shows at its tell, when the
  * defence window opens (the same moment the player's glint shows).
  */
+/** When the hero's held draw began (it shows from then: the shot it lets go
+ * is seen drawn, not only from the let-go). */
+let heldDrawShownAt:{since:number;startedTick:number}|null=null;
 function defenderSight(pending:PendingAttack):DefenderSight{
-  const threatFromTick=pending.hitIndex>0?pending.hits[pending.hitIndex-1]!.impactTick:pending.startedTick;
+  const drawn=pending.attackerId==="hero"&&pending.hitIndex===0&&heldDrawShownAt?.startedTick===pending.startedTick?Math.floor(heldDrawShownAt.since):null;
+  const threatFromTick=pending.hitIndex>0?pending.hits[pending.hitIndex-1]!.impactTick:drawn??pending.startedTick;
   const options=session.legalReactions();
   const aimFromTick=options.length?Math.min(...options.map(o=>defenseOpeningTick(pending,o))):null;
-  return {threatFromTick,aimFromTick};
+  const path=pending.projectileGeometry?.incoming;
+  const releaseTick=path?(path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick):undefined;
+  return releaseTick===undefined?{threatFromTick,aimFromTick}:{threatFromTick,aimFromTick,releaseTick};
 }
 /** The opponent perceives each hit after its reaction delay and only then
  * picks its answer (or none) from what it has seen. */
@@ -3283,8 +3332,9 @@ function perceiveEnemyDefense(now:number):void{
   plannedEnemyDefense=enemyBrain.planReaction(session.state,session.catalog,"enemy",tick,sight);
   plannedEnemyDefense=readyOrDodge(plannedEnemyDefense,tick);
   const hit=pending.hits[pending.hitIndex]!;
-  const answer=plannedEnemyDefense?`answers ${plannedEnemyDefense.technique} at ${Math.round(plannedEnemyDefense.atTick-hit.impactTick)} ms from impact`:
-    "no answer";
+  const answer=plannedEnemyDefense?`answers ${plannedEnemyDefense.technique} at ${Math.round(plannedEnemyDefense.atTick-hit.impactTick)} ms from impact`+
+    (enemyBrain.lastAnticipated?" (read the release from the draw)":""):
+    `no answer (${enemyBrain.lastRefusal??"none planned"})`;
   combatLog.add(now,"perceive","enemy",`${pending.moveId} hit ${pending.hitIndex+1}: seen +${Math.round(tick-sight.threatFromTick)} ms after it shows `+
     `(${LAB_SKILL}, reaction ${enemyBrain.profile.perceptionDelayTicks} ms; aim ${sight.aimFromTick!==null&&sight.aimFromTick<=tick?"seen":"not yet seen"}), `+
     `${Math.round(hit.impactTick-tick)} ms before impact; ${answer}`);
@@ -3848,7 +3898,7 @@ function downloadCombatLog(): void {
   combatLog.describe([
     `saved ${new Date().toISOString()}`,
     `page ${location.pathname}${location.search}`,
-    `opponent seed ${opponentSeed} ${opponent.label}; hero ${session.state.actors.hero?.loadoutIds?.join(", ") ?? ""}`,
+    `opponent seed ${opponentSeed} ${opponentTitle()}; hero ${session.state.actors.hero?.loadoutIds?.join(", ") ?? ""}`,
     `viewport ${innerWidth}x${innerHeight} @${devicePixelRatio}; quality ${quality}; ${navigator.userAgent}`,
   ]);
   const blob = new Blob([combatLog.text()+(decisionJournal?`# decision journal ${journalText(decisionJournal)}\n`:"")], {type: "text/plain"});
@@ -4017,7 +4067,7 @@ function frame(now: number): void {
   if (skinnedActors) bowFrame(now);
   counterFrame(now);
   enemyBeatFrame(now);
-  headInstinctFrame(now);
+  reflexFrame(now);
   // R2: between actions the fighters keep their spacing and circle.
   // Settle each fighter back to ready once its own action is over.
   if (skinnedActors) { fighters.hero.tick(now); fighters.enemy.tick(now); }

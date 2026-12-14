@@ -4,6 +4,8 @@
  * SRP: this package chooses intents only. It never edits HP, resources,
  * cooldowns, combat phases or reaction outcomes. The core is authoritative.
  */
+import { SeededRandom } from "./random";
+import { ANTICIPATION, temperShift, type Capability, type Temperament } from "./nature";
 import {
   getLegalAttackMoves, getLegalEquipmentSwitches, getLegalReactions,
   type CombatCatalog, type EncounterActor, type EncounterState,
@@ -49,55 +51,45 @@ export interface DefenseIntent {
 export interface DefenderSight {
   readonly threatFromTick: number;
   readonly aimFromTick: number | null;
+  /** A projectile: when it leaves (it can be reacted to only once seen
+   * leaving; before, only anticipated from the draw: ANTICIPATION). */
+  readonly releaseTick?: number;
 }
 export type FightingStyle = "duelist" | "trickster" | "brute";
-export interface AIProfile {
+/**
+ * A fighter's nature: what training and body allow (Capability) and what it
+ * chooses to do (Temperament), both general (never tied to one weapon, move
+ * or body part; see nature.ts). Moves say what they demand, bodies say what
+ * is vulnerable.
+ */
+export interface AIProfile extends Capability, Temperament {
   /** Distinct authored move choices, regardless of combat tier. */
   readonly fightingStyle?: FightingStyle;
   readonly id: string;
-  /** Probability of noticing and attempting a legal defense, 0..1. */
-  readonly awareness: number;
-  /** Min delay from first telegraph (ms/ticks). */
-  readonly perceptionDelayTicks: number;
-  /** Maximum magnitude of seeded reaction-timing error. */
-  readonly timingErrorTicks: number;
-  /** Preferred risk-taking; greater values favor aggressive actions. */
-  readonly aggression: number;
-  /** How much to protect future Energy for defense or key moves. */
-  readonly conservation: number;
-  readonly switchingPreference: number;
-  readonly defensePreference: number;
-  /** Select non-greedy legal candidates by temperature/noise. */
-  readonly decisionNoise: number;
-  readonly minThinkTicks: number;
-  readonly intelligence?: number;
-  /** C6.6 Phase 5: chance of reading a feint's swing as false (waiting for
-   * the real strike) rather than answering it; tunable per skill. */
-  readonly feintRead?: number;
-  /** C6.6 Phase 5: chance it takes a counter window it sees (0-1). */
-  readonly counterTake?: number;
-  /** C6.6 Phase 6b: archery on the move (0-1; the web's MOVING_SHOT):
-   * below its threshold the archer plants its feet to shoot. */
-  readonly movingShot?: number;
 }
+/** The skill tiers: capability by training, with a neutral temperament
+ * (nature.ts TEMPERAMENTS shifts and varies them per fighter). */
 export const ENEMY_PROFILES = {
   novice: {
     id: "novice", fightingStyle:"brute", awareness: .43, perceptionDelayTicks: 330,
     timingErrorTicks: 160, aggression: .48, conservation: .68,
     switchingPreference: .35, defensePreference: .42,
-    decisionNoise: .28, minThinkTicks: 340, intelligence: .2, feintRead: .35, counterTake: .3, movingShot: 0,
+    decisionNoise: .28, minThinkTicks: 340, intelligence: .2, insight: .35, counterTake: .3, composure: 0,
+    reflex: .45, adaptability: .1,
   },
   capable: {
     id: "capable", fightingStyle:"duelist", awareness: .70, perceptionDelayTicks: 250,
     timingErrorTicks: 105, aggression: .62, conservation: .48,
     switchingPreference: .60, defensePreference: .66,
-    decisionNoise: .15, minThinkTicks: 270, intelligence: .6, feintRead: .6, counterTake: .55, movingShot: .6,
+    decisionNoise: .15, minThinkTicks: 270, intelligence: .6, insight: .6, counterTake: .55, composure: .6,
+    reflex: .78, adaptability: .25,
   },
   elite: {
     id: "elite", fightingStyle:"trickster", awareness: .83, perceptionDelayTicks: 190,
     timingErrorTicks: 70, aggression: .73, conservation: .37,
     switchingPreference: .76, defensePreference: .78,
-    decisionNoise: .09, minThinkTicks: 230, intelligence: .95, feintRead: .85, counterTake: .8, movingShot: .9,
+    decisionNoise: .09, minThinkTicks: 230, intelligence: .95, insight: .85, counterTake: .8, composure: .9,
+    reflex: .9, adaptability: .4,
   },
 } satisfies Record<string, AIProfile>;
 
@@ -124,7 +116,7 @@ export interface DecisionTrace {
   readonly selected: CombatIntent;
 }
 
-function validateProfile(profile: AIProfile): void {
+export function validateProfile(profile: AIProfile): void {
   if(profile.fightingStyle && !["duelist","trickster","brute"].includes(profile.fightingStyle))
     throw new Error("Unknown AI fighting style.");
   if (profile.intelligence !== undefined && (!Number.isFinite(profile.intelligence) || profile.intelligence < 0 || profile.intelligence > 1)) throw new Error("Invalid AI intelligence.");
@@ -133,27 +125,14 @@ function validateProfile(profile: AIProfile): void {
       throw new Error("Invalid AI profile probability: " + property);
     }
   }
+  for (const property of ["insight", "composure", "reflex", "counterTake", "adaptability"] as const) {
+    const v = profile[property];
+    if (v !== undefined && (!Number.isFinite(v) || v < 0 || v > 1)) throw new Error("Invalid AI profile probability: " + property);
+  }
   for (const property of ["perceptionDelayTicks", "timingErrorTicks", "minThinkTicks"] as const) {
     if (!Number.isSafeInteger(profile[property]) || profile[property] < 0 || profile[property] > 5000) {
       throw new Error("Invalid AI timing: " + property);
     }
-  }
-}
-
-/** Fast, nonzero xorshift32 PRNG; no browser RNG or wall-clock access. */
-export class SeededRandom {
-  private state: number;
-  constructor(seed: number) {
-    if (!Number.isSafeInteger(seed)) throw new Error("AI seed must be a safe integer.");
-    this.state = (seed | 0) || 0x6d2b79f5;
-  }
-  next(): number {
-    let x = this.state;
-    x ^= x << 13;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    this.state = x;
-    return (x >>> 0) / 0x100000000;
   }
 }
 
@@ -265,6 +244,14 @@ export class EnemyCombatBrain {
   private battleStyle:FightingStyle|null=null;
   private aggressionBonus=0;
   private awarenessBonus=0;
+  private lastTargetId = "hero";
+  /** How far its temper has moved with the fight (nature.ts temperShift):
+   * its blows on `targetId` answered or not, and its own health. */
+  temperNow(targetId: string, ownHpShare: number): number {
+    const seen = this.observedDefenses.get(targetId);
+    return temperShift(this.profile, { landed: seen?.ignored ?? 0,
+      answered: seen ? seen.parry + seen.dodge : 0, ownHpShare });
+  }
   /** Phase changes retain seeded RNG and learned player habits. */
   setBattleStage(style:FightingStyle,aggressionBonus:number,awarenessBonus:number):void {
     if(!["duelist","trickster","brute"].includes(style) ||
@@ -316,6 +303,7 @@ export class EnemyCombatBrain {
     this.battleStyle=null;
     this.aggressionBonus=0;
     this.awarenessBonus=0;
+    this.lastTargetId="hero";
     this.observedTargets.clear();
     this.observedMoves.clear();
     this.observedDefenses.clear();
@@ -392,6 +380,8 @@ export class EnemyCombatBrain {
         state.activeActorId !== actorId) {
       throw new Error("AI cannot decide outside its own decision phase.");
     }
+    this.lastTargetId = targetId;
+    const aggression = clamp(this.profile.aggression + this.aggressionBonus + this.temperNow(targetId, actor.hp / Math.max(1, actor.maxHp)));
     const candidates: ActionScore[] = [];
     const normalizedEnergy = actor.resource / Math.max(1, actor.maxResource);
     const targetFraction = target.hp / Math.max(1, target.maxHp);
@@ -413,7 +403,7 @@ export class EnemyCombatBrain {
       const expected = move.damage / Math.max(1, target.hp);
       const costPenalty = move.resourceCost / Math.max(1, actor.maxResource);
       const ending = move.turnPolicy?.continuation !== "continue";
-      let score = .34 + Math.min(1,this.profile.aggression+this.aggressionBonus) * .23 +
+      let score = .34 + aggression * .23 +
         clamp(expected * 1.8, 0, .5) +
         (isMelee ? .12 * viable : distanceMeters >= 4 ? .14 : -.07);
       // Distant melee attacks require a conspicuous approach. Switching to
@@ -434,7 +424,7 @@ export class EnemyCombatBrain {
         // A wounded enemy becomes less predictable and more willing to commit.
         if(actor.hp/actor.maxHp<.45)
           score+=(move.pattern.kind==="delayed"?.14:.07)*
-            Math.min(1,this.profile.aggression+this.aggressionBonus);
+            aggression;
         const history=this.observedDefenses.get(targetId);
         const total=history ? history.parry+history.dodge+history.ignored : 0;
         const confidence=(this.profile.intelligence??this.profile.awareness)*Math.min(1,total/4);
@@ -499,7 +489,7 @@ export class EnemyCombatBrain {
    * same swing fools a player who answers it; this is the opponent's eye.
    */
   readsFeint(): boolean {
-    return this.random.next() < (this.profile.feintRead ?? this.profile.intelligence ?? .5);
+    return this.random.next() < (this.profile.insight ?? this.profile.intelligence ?? .5);
   }
   /**
    * C6.6 Phase 5: whether it takes a counter window it has seen (seeded,
@@ -509,7 +499,8 @@ export class EnemyCombatBrain {
    * hurt (OPENING_UTILITY). The same rules the player's opponent plays by.
    */
   takesOpening(context?: OpeningContext): boolean {
-    const terms = openingTerms(this.profile, context);
+    const shift = this.temperNow(this.lastTargetId, context?.ownHpShare ?? 1);
+    const terms = openingTerms(shift ? { ...this.profile, aggression: clamp(this.profile.aggression + shift) } : this.profile, context);
     const chance = clamp(Object.values(terms).reduce((a, b) => a + b, 0));
     const roll = this.random.next();
     this.lastOpening = { chance, roll, terms };
@@ -521,6 +512,9 @@ export class EnemyCombatBrain {
    * real strike is planned afresh from when it shows). */
   /** Why the last planReaction gave no answer (for the log), if it did not. */
   lastRefusal: string | null = null;
+  /** Whether its last planned answer to a projectile was a read of the draw
+   * (ANTICIPATION) rather than a reaction to seeing it leave. */
+  lastAnticipated = false;
   forgetReaction(): void { this.reactionToken = null; this.plannedReaction = null; }
 
   /**
@@ -556,6 +550,7 @@ export class EnemyCombatBrain {
     const base=clamp(threatRecognition(this.profile,repeated,weakThreat)+this.awarenessBonus);
     const habit=habitBonus(this.sightings(pending.attackerId,pending.moveId),intelligence);
     const awareness=habit>0?Math.min(Math.max(base,HABIT_CONFIG.maxAwareness),clamp(base+habit)):base;
+    this.lastAnticipated = false;
     if (!available.length) { this.lastRefusal = "no legal reaction"; return null; }
     if (this.random.next() >= awareness) { this.lastRefusal = `missed it (awareness ${awareness.toFixed(2)})`; return null; }
     const actor = state.actors[defenderId]!;
@@ -570,27 +565,51 @@ export class EnemyCombatBrain {
       score += (this.random.next() - .5) * this.profile.decisionNoise;
       return { option, score };
     }).sort((a,b) => b.score - a.score);
-    const choice = weighted[0]!.option;
+    let choice = weighted[0]!.option;
     // The action is triggered after perceiving the attack, with uncertainty
     // that sometimes places the input outside its legal graded window.
     const timingError = Math.round((this.random.next() * 2 - 1) * this.profile.timingErrorTicks *
       (1-Math.min(.6,repeated*.12*intelligence+(weakThreat?.12*intelligence:0)+
         habit/HABIT_CONFIG.maxBonus*HABIT_CONFIG.timingShare*intelligence)));
+    let targetTick = defenseAimTick(choice, this.profile.timingErrorTicks) + timingError;
+    // A projectile too quick to answer after seeing it leave: only a read of
+    // the draw can time it (a guess, by insight; ANTICIPATION).
+    let anticipated = false;
+    if (sight?.releaseTick !== undefined && targetTick < sight.releaseTick + this.profile.perceptionDelayTicks) {
+      const insight = this.profile.insight ?? this.profile.intelligence ?? .5;
+      const read = clamp(insight * ANTICIPATION.readShare);
+      if (this.random.next() >= read) {
+        this.lastRefusal = `too quick to see leave (answer ${targetTick - sight.releaseTick} ms after the release, `+
+          `reaction ${this.profile.perceptionDelayTicks} ms) and the release not read (insight ${read.toFixed(2)})`;
+        return null;
+      }
+      // A read can only take it out of the line: nobody parries a shot it
+      // never saw leave.
+      if (choice.technique !== "dodge") {
+        const dodge = available.find(option => option.technique === "dodge");
+        if (!dodge) { this.lastRefusal = `read the release, but a ${choice.technique} needs the shot seen leaving`; return null; }
+        targetTick += defenseAimTick(dodge, this.profile.timingErrorTicks) - defenseAimTick(choice, this.profile.timingErrorTicks);
+        choice = dodge;
+      }
+      anticipated = true;
+      targetTick += Math.round((this.random.next() * 2 - 1) * ANTICIPATION.guessErrorTicks * (1 - insight));
+    }
     const intercept = choice.technique === "projectile_intercept";
-    const aim = defenseAimTick(choice, this.profile.timingErrorTicks);
-    const targetTick = aim + timingError;
     const perceivedAt = sight ? nowTick : Math.max(nowTick, pending.startedTick + this.profile.perceptionDelayTicks);
     // The rules' own window decides, as for the player (only a countershot
     // must also be loosed before the clash).
     if (targetTick < perceivedAt || targetTick > choice.targetTick + choice.timing.lateTicks ||
         targetTick < choice.targetTick - choice.timing.earlyTicks ||
         (intercept && targetTick > choice.clashTick)) {
-      this.lastRefusal = `${choice.technique} timing ${targetTick - choice.targetTick} ms off, outside its window`;
+      this.lastRefusal = `${choice.technique} timing ${targetTick - choice.targetTick} ms off, outside its window${anticipated ? " (guessed the release)" : ""}`;
       return null;
     }
     this.lastRefusal = null;
+    this.lastAnticipated = anticipated;
     this.plannedReaction = { moveId: choice.moveId, technique: choice.technique, atTick: targetTick };
     return this.plannedReaction;
   }
 }
 export * from "./decision-journal";
+export * from "./nature";
+export { SeededRandom } from "./random";

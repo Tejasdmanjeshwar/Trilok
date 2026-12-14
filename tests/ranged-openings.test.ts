@@ -144,8 +144,8 @@ describe("C6.6 Phase 6b shooting", () => {
     expect(elite.spreadMeters).toBeLessThan(capable.spreadMeters);
     expect(movingShot(.9, 0).onTheMove).toBe(false);
   });
-  it("the opponent's skill tiers rise in archery on the move", () => {
-    const [n, c, e] = [ENEMY_PROFILES.novice, ENEMY_PROFILES.capable, ENEMY_PROFILES.elite].map(p => p.movingShot);
+  it("the opponent's skill tiers rise in composure (archery on the move)", () => {
+    const [n, c, e] = [ENEMY_PROFILES.novice, ENEMY_PROFILES.capable, ENEMY_PROFILES.elite].map(p => p.composure);
     expect(n!).toBeLessThan(MOVING_SHOT.minSkill);
     expect(c!).toBeGreaterThanOrEqual(MOVING_SHOT.minSkill);
     expect(e!).toBeGreaterThan(c!);

@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import {
+  EnemyCombatBrain, ENEMY_PROFILES, PROTECTIVE_REFLEX, protectiveReflexChance, sampleNature,
+  temperamentFor, temperShift, TEMPERAMENTS, TRAIT_TIME_RANGES, validateProfile, type TemperamentId,
+  COMPOSURE_UNDER_THREAT, composureShortfall, flinchLatencyMs, reflexCanAct, threatPressure,
+} from "../packages/combat-ai/src/index";
+import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
+import { DEFAULT_COMBAT_CATALOG } from "../packages/combat/src/index";
+
+const ids = Object.keys(TEMPERAMENTS) as TemperamentId[];
+const tiers = [ENEMY_PROFILES.novice, ENEMY_PROFILES.capable, ENEMY_PROFILES.elite];
+
+describe("fighter nature (general traits, temperaments as data)", () => {
+  it("samples every tier and temperament within bounds, deterministically", () => {
+    for (const tier of tiers) for (const t of ids) for (let seed = 1; seed < 40; seed++) {
+      const p = sampleNature(tier, t, seed);
+      expect(() => validateProfile(p)).not.toThrow();
+      expect(() => new EnemyCombatBrain(p, seed)).not.toThrow();
+      expect(sampleNature(tier, t, seed)).toEqual(p);
+      for (const [k, [lo, hi]] of Object.entries(TRAIT_TIME_RANGES) as [keyof typeof p, readonly [number, number]][]) {
+        expect(p[k]).toBeGreaterThanOrEqual(lo); expect(p[k]).toBeLessThanOrEqual(hi);
+      }
+    }
+  });
+  it("varies fighters of the same tier and temperament by seed", () => {
+    const a = sampleNature(ENEMY_PROFILES.capable, "balanced", 3), b = sampleNature(ENEMY_PROFILES.capable, "balanced", 4);
+    expect(a.aggression).not.toBe(b.aggression);
+    expect(Math.abs(a.aggression - ENEMY_PROFILES.capable.aggression)).toBeLessThanOrEqual(.06 + 1e-9);
+  });
+  it("a temperament reads as its kind across seeds", () => {
+    const mean = (t: TemperamentId, k: "aggression" | "defensePreference" | "composure" | "adaptability") => {
+      let sum = 0; for (let s = 1; s <= 50; s++) sum += sampleNature(ENEMY_PROFILES.capable, t, s)[k] ?? 0; return sum / 50;
+    };
+    expect(mean("aggressive", "aggression")).toBeGreaterThan(mean("defensive", "aggression") + .25);
+    expect(mean("defensive", "defensePreference")).toBeGreaterThan(mean("aggressive", "defensePreference") + .2);
+    expect(mean("agile", "composure")).toBeGreaterThan(mean("balanced", "composure") + .1);
+    expect(mean("adaptive", "adaptability")).toBeGreaterThan(mean("balanced", "adaptability") + .4);
+  });
+  it("draws every temperament from seeds", () => {
+    const seen = new Set<string>(); for (let s = 0; s < 200; s++) seen.add(temperamentFor(s));
+    expect([...seen].sort()).toEqual([...ids].sort());
+  });
+  it("skill raises reflex; temperament may tune it", () => {
+    expect(ENEMY_PROFILES.novice.reflex).toBeLessThan(ENEMY_PROFILES.capable.reflex);
+    expect(ENEMY_PROFILES.capable.reflex).toBeLessThan(ENEMY_PROFILES.elite.reflex);
+  });
+});
+
+describe("protective reflex: the urge is the body's, the chance the fighter's", () => {
+  const anatomy = DEFAULT_COMBAT_CATALOG.anatomies!.humanoid!.regions;
+  it("no urge for regions not more vulnerable than the torso", () => {
+    for (const r of ["torso", "left_arm", "right_leg"]) expect(protectiveReflexChance(1, anatomy[r]!.vulnerabilityMultiplier, "good")).toBe(0);
+  });
+  it("head and neck from their vulnerability, not their names", () => {
+    expect(protectiveReflexChance(.8, anatomy.head!.vulnerabilityMultiplier, "good")).toBeCloseTo(.8);
+    expect(protectiveReflexChance(.8, anatomy.neck!.vulnerabilityMultiplier, "good")).toBeCloseTo(.8);
+    expect(protectiveReflexChance(.8, 1.1, "good")).toBeCloseTo(.4);
+  });
+  it("a low-skilled fighter slips less, and a perfect release is far harder to read", () => {
+    const at = (p: { reflex: number } | undefined, read: string) => protectiveReflexChance(p!.reflex, 1.5, read);
+    const [n, c, e] = tiers;
+    expect(at(n, "good")).toBeLessThan(at(c, "good"));
+    expect(at(c, "good")).toBeLessThan(at(e, "good"));
+    for (const p of tiers) expect(at(p, "perfect")).toBeLessThan(at(p, "good") * .6);
+    expect(at(n, "perfect")).toBeLessThan(.02);
+    expect(PROTECTIVE_REFLEX.difficulty.perfect).toBeGreaterThan(1);
+  });
+});
+
+describe("temper moves with the fight, by adaptability", () => {
+  const p = { conservation: .7, adaptability: 1 };
+  it("presses when its blows land, holds back when answered", () => {
+    expect(temperShift(p, { landed: 4, answered: 0, ownHpShare: 1 })).toBeGreaterThan(0);
+    expect(temperShift(p, { landed: 0, answered: 4, ownHpShare: 1 })).toBeLessThan(0);
+  });
+  it("hurt: a conserving fighter holds back, a reckless one presses", () => {
+    expect(temperShift({ conservation: .8, adaptability: 1 }, { landed: 0, answered: 0, ownHpShare: .2 })).toBeLessThan(0);
+    expect(temperShift({ conservation: .2, adaptability: 1 }, { landed: 0, answered: 0, ownHpShare: .2 })).toBeGreaterThan(0);
+  });
+  it("an unadaptable fighter keeps its temper; the shift is bounded", () => {
+    expect(temperShift({ conservation: .8, adaptability: 0 }, { landed: 9, answered: 0, ownHpShare: .1 })).toBe(0);
+    expect(Math.abs(temperShift({ conservation: 1, adaptability: 1 }, { landed: 0, answered: 99, ownHpShare: 0 }))).toBeLessThanOrEqual(.2);
+  });
+  it("the brain reads its temper from what it has seen of its target", () => {
+    const brain = new EnemyCombatBrain({ ...ENEMY_PROFILES.capable, adaptability: 1 }, 5);
+    expect(brain.temperNow("hero", 1)).toBe(0);
+    for (let i = 0; i < 4; i++) brain.observeDefense("hero", null);
+    expect(brain.temperNow("hero", 1)).toBeGreaterThan(0);
+  });
+});
+
+describe("a projectile is answered only once seen leaving, or by reading the draw", () => {
+  const sure = { ...ENEMY_PROFILES.capable, awareness: 1, timingErrorTicks: 0,
+    perceptionDelayTicks: 250, decisionNoise: 0, defensePreference: 1 };
+  const plan = (insight: number, releaseTick: number) => {
+    const session = new EncounterSession();
+    session.attack("hero", "enemy", "arrow", 8, 100);
+    const brain = new EnemyCombatBrain({ ...sure, insight }, 1);
+    const out = brain.planReaction(session.state, session.catalog, "enemy", 400, { threatFromTick: 100, aimFromTick: null, releaseTick });
+    return { out, brain };
+  };
+  it("a long flight is reacted to after the release is seen", () => {
+    const { out, brain } = plan(0, 500);
+    expect(out).not.toBeNull();
+    expect(brain.lastAnticipated).toBe(false);
+  });
+  it("a short flight needs the release read from the draw: no insight, no answer", () => {
+    const { out, brain } = plan(0, 1200);
+    expect(out).toBeNull();
+    expect(brain.lastRefusal).toMatch(/too quick to see leave/);
+  });
+  it("full insight reads the release (a guess)", () => {
+    const { out, brain } = plan(1, 1200);
+    expect(out).not.toBeNull();
+    expect(brain.lastAnticipated).toBe(true);
+  });
+  it("lower insight anticipates less often", () => {
+    const rate = (insight: number) => { let n = 0; for (let s = 1; s <= 200; s++) {
+      const session = new EncounterSession(); session.attack("hero", "enemy", "arrow", 8, 100);
+      if (new EnemyCombatBrain({ ...sure, insight }, s).planReaction(session.state, session.catalog, "enemy", 400,
+        { threatFromTick: 100, aimFromTick: null, releaseTick: 1200 })) n++; } return n / 200; };
+    expect(rate(ENEMY_PROFILES.novice.insight)).toBeLessThan(rate(ENEMY_PROFILES.elite.insight) - .2);
+  });
+});
+
+describe("the flinch takes time; composure under threat", () => {
+  it("a slower reflex needs a longer flight to flinch", () => {
+    expect(flinchLatencyMs(ENEMY_PROFILES.novice.reflex)).toBeGreaterThan(flinchLatencyMs(ENEMY_PROFILES.elite.reflex));
+    expect(reflexCanAct(.9, 60)).toBe(false);
+    expect(reflexCanAct(.9, 400)).toBe(true);
+    expect(reflexCanAct(.45, 170)).toBe(false);
+    expect(reflexCanAct(.9, 170)).toBe(true);
+  });
+  it("pressure is full within the threat's reach, none beyond its pressure distance", () => {
+    expect(threatPressure(1, 2)).toBe(1);
+    expect(threatPressure(2 + COMPOSURE_UNDER_THREAT.pressureMeters, 2)).toBe(0);
+    expect(threatPressure(4, 2)).toBeCloseTo(.5);
+    expect(composureShortfall(.9, .5)).toBe(0);
+    expect(composureShortfall(.3, 1)).toBeCloseTo(.7);
+  });
+});
+
+describe("a read of the draw only dodges", () => {
+  it("a defender that would parry dodges instead when it must guess the release", () => {
+    const session = new EncounterSession();
+    session.attack("hero", "enemy", "arrow", 8, 100);
+    const brain = new EnemyCombatBrain({ ...ENEMY_PROFILES.capable, awareness: 1, timingErrorTicks: 0, perceptionDelayTicks: 250,
+      decisionNoise: 0, defensePreference: 1, insight: 1 }, 1);
+    const out = brain.planReaction(session.state, session.catalog, "enemy", 400, { threatFromTick: 100, aimFromTick: null, releaseTick: 1200 });
+    expect(out?.technique).toBe("dodge");
+    const seen = new EncounterSession(); seen.attack("hero", "enemy", "arrow", 8, 100);
+    const far = new EnemyCombatBrain({ ...ENEMY_PROFILES.capable, awareness: 1, timingErrorTicks: 0, perceptionDelayTicks: 250,
+      decisionNoise: 0, defensePreference: 1, insight: 1 }, 1)
+      .planReaction(seen.state, seen.catalog, "enemy", 400, { threatFromTick: 100, aimFromTick: null, releaseTick: 500 });
+    expect(far?.technique).toBe("weapon_deflect");
+  });
+});
