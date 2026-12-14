@@ -225,13 +225,39 @@ export function releaseErrorTicks(timingErrorTicks: number, perfectWindowTicks: 
 
 /**
  * Pressing an archer up close: a melee fighter within reach plus
- * withinMeters of an archer backing away pursues it, and one within
- * chargeWithinMeters of an archer starting a draw charges it. Whether it
- * does is its temper (chance = base + (aggression - 0.5) x aggressionWeight:
- * a cautious fighter sometimes holds its ground); how fast, its weapon's
- * pace (runMps x pace; a backpedal is slower than a run). Reaching its
- * reach while the archer still holds the turn is the exposed opening.
+ * withinMeters of an archer backing away, or chargeWithinMeters of one
+ * starting a draw (or idling idleMs in its turn, its bow lowered),
+ * decides once whether to commit (C6.6 6c: the committed charge). Committed,
+ * it runs into its strike and takes the opening it made, no second
+ * thought; not committed, it edges in, slowed and off the arrow's line, never
+ * a hard stop. How fast: its weapon's pace (runMps x pace; a backpedal is
+ * slower than a run).
+ *
+ * What it reads is the bow (the same for both fighters): drawn and aimed at
+ * it, only a reckless fighter commits (aimedBase); nocking or drawing, it
+ * judges whether it arrives before the shot (misjudging by up to
+ * judgeErrorMs x (1 - insight)) and, judging itself late, commits far less
+ * (lateFactor); lowered or empty, it commits by its temper (base).
  */
-export const PURSUIT = { base: .75, aggressionWeight: 1, withinMeters: 4, chargeWithinMeters: 6, runMps: 5 };
-export const pursuitChance = (aggression: number, config = PURSUIT): number =>
-  clamp(config.base + (aggression - .5) * config.aggressionWeight);
+export const PURSUIT = {
+  base: .75, aggressionWeight: 1, withinMeters: 4, chargeWithinMeters: 6, runMps: 5,
+  aimedBase: .15, judgeErrorMs: 400, lateFactor: .35,
+  /** Cautious: an advance of up to meters at speedShare of its run, angled
+   * offLineDeg off the arrow's line, ending this far outside its reach. */
+  edge: { meters: 1.6, speedShare: .35, offLineDeg: 30, outsideReachMeters: .4 },
+  /** The archer idling in its turn this long (bow lowered, within range):
+   * the blade decides whether to close. */
+  idleMs: 1200,
+};
+/** What a melee fighter reads from the archer's bow. */
+export type BowRead = "aimed" | "readying" | "lowered";
+/** The chance it commits to a charge (before judging the race). */
+export const chargeChance = (aggression: number, read: BowRead, config = PURSUIT): number =>
+  clamp((read === "aimed" ? config.aimedBase : config.base) + (aggression - .5) * config.aggressionWeight);
+/** Whether it judges it arrives before the shot: its arrival against when
+ * the shot can leave (ms from now), off by its misjudgement. */
+export function judgesInTime(arrivalMs: number, shotInMs: number, insight: number, draw: () => number,
+  config = PURSUIT): boolean {
+  const error = (draw() * 2 - 1) * config.judgeErrorMs * (1 - clamp(insight));
+  return arrivalMs + error <= shotInMs;
+}

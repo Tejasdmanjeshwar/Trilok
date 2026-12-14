@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EnemyCombatBrain, ENEMY_PROFILES, PROTECTIVE_REFLEX, protectiveReflexChance, sampleNature,
   temperamentFor, temperShift, TEMPERAMENTS, TRAIT_TIME_RANGES, validateProfile, type TemperamentId,
-  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, PURSUIT, pursuitChance, releaseErrorTicks, seesThreat, SeededRandom, flinchLatencyMs, reflexCanAct, threatPressure,
+  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, PURSUIT, chargeChance, judgesInTime, releaseErrorTicks, seesThreat, SeededRandom, flinchLatencyMs, reflexCanAct, threatPressure,
 } from "../packages/combat-ai/src/index";
 import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 import { MELEE_PACE, MELEE_SHIELD_PACE } from "../apps/web/src/actors/LabOpponents";
@@ -189,14 +189,28 @@ describe("a slip needs sight", () => {
 
 describe("pressing an archer: by temper and weapon", () => {
   it("an aggressive fighter presses more often than a cautious one", () => {
-    expect(pursuitChance(.9)).toBeGreaterThan(pursuitChance(.3));
-    expect(pursuitChance(1)).toBeLessThanOrEqual(1);
-    expect(pursuitChance(0)).toBeGreaterThanOrEqual(0);
+    expect(chargeChance(.9, "lowered")).toBeGreaterThan(chargeChance(.3, "lowered"));
+    expect(chargeChance(1, "lowered")).toBeLessThanOrEqual(1);
+    expect(chargeChance(0, "aimed")).toBeGreaterThanOrEqual(0);
+    // A bow drawn and aimed at it holds back all but the reckless.
+    expect(chargeChance(.62, "aimed")).toBeLessThan(chargeChance(.62, "readying") / 2);
+    expect(chargeChance(1, "aimed")).toBeGreaterThan(chargeChance(.3, "aimed"));
     expect(PURSUIT.runMps).toBeGreaterThan(3); // faster than an archer's backpedal (ESCAPE_MAX_SPEED 3 m/s)
   });
   it("light blades run an archer down faster than heavy weapons; a shield slows", () => {
     expect(MELEE_PACE.sword).toBeGreaterThan(MELEE_PACE["war-hammer"]);
     expect(MELEE_SHIELD_PACE).toBeLessThan(1);
     for (const pace of Object.values(MELEE_PACE)) expect(PURSUIT.runMps * pace * MELEE_SHIELD_PACE).toBeGreaterThan(3);
+  });
+});
+
+describe("C6.6 6c: the committed charge judges its race against the shot", () => {
+  it("an arrival well before the shot is judged in time, well after it late; insight narrows the misjudgement", () => {
+    const mid = () => .5;
+    expect(judgesInTime(800, 1200, .5, mid)).toBe(true);
+    expect(judgesInTime(1600, 1200, .5, mid)).toBe(false);
+    // A near thing: an insightless fighter can misjudge it either way, a perfect one never.
+    expect(judgesInTime(1250, 1200, 0, () => 0)).toBe(true);
+    expect(judgesInTime(1250, 1200, 1, () => 0)).toBe(false);
   });
 });

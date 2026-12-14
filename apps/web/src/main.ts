@@ -12,7 +12,7 @@ import {
   gradeOffense,
 } from "@trilok/combat";
 import { MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
-import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, releaseErrorTicks, seesThreat, PURSUIT, pursuitChance, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
+import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, releaseErrorTicks, seesThreat, PURSUIT, chargeChance, judgesInTime, type BowRead, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
@@ -479,7 +479,7 @@ const aggressionOf=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.aggressio
  * up to maxMeters and stopping inside its strike's reach. Returns how long
  * the run takes (ms), 0 when there is none.
  */
-function pressIn(id:"hero"|"enemy",why:string,now:number,maxMeters:number):number{
+function pressIn(id:"hero"|"enemy",why:string,now:number,maxMeters:number,committed=true):number{
   const actor=id==="hero"?hero:enemy,archer=id==="hero"?enemy:hero;
   // Into its strike's reach (the exposed opening's), else the stalk's edge.
   const reach=exposedReach(session.state,session.catalog,id);
@@ -492,7 +492,7 @@ function pressIn(id:"hero"|"enemy",why:string,now:number,maxMeters:number):numbe
   const mps=PURSUIT.runMps*bladePace(id)*tired;
   const to=actor.root.position.clone().addScaledVector(flat.normalize(),run);
   const ms=run/mps*1000;
-  press={id,why,endsAt:now+ms};
+  press={id,why,endsAt:now+ms,committed};
   actor.play("idle");
   if(fighters[id].state==="ready")fighterEvent(actor,"move",now);
   movement.stepTo(actor.root,to,now,ms);
@@ -500,10 +500,19 @@ function pressIn(id:"hero"|"enemy",why:string,now:number,maxMeters:number):numbe
     `${to.distanceTo(target).toFixed(2)} m from the archer`);
   return ms;
 }
+/** What a fighter reads from the archer's bow (PURSUIT): drawn is aimed
+ * at it; nocking or drawing, readying; else lowered. */
+function bowRead(archer:"hero"|"enemy",now:number):BowRead{
+  const state=bowReady[archer].state(now);
+  return state==="drawn"?"aimed":state==="drawing"||heldDraw&&archer==="hero"?"readying":"lowered";
+}
 /**
- * PURSUIT: a melee fighter near an archer that backs away or starts a draw
- * decides (by its temper) whether to press it, after its reaction time.
- * The same for both fighters (the hero by its nature: it does not steer).
+ * C6.6 6c, the committed charge: a melee fighter near an archer that backs
+ * away, starts a draw or idles in its turn decides once, from what it reads
+ * of the bow and its nature (@trilok/combat-ai PURSUIT), after its reaction.
+ * Committed, it runs into its strike and takes the opening it makes (no
+ * second roll); else it edges in, slowed and off the arrow's line (never a
+ * hard stop). The same for both fighters (the hero by its nature).
  */
 function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:number):void{
   const other=id==="hero"?"enemy":"hero";
@@ -512,13 +521,61 @@ function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:numb
   const reach=exposedReach(session.state,session.catalog,id);
   const distance=movement.separation(hero.root,enemy.root);
   if(!reach||distance>reach.max+withinMeters)return;
-  const aggression=aggressionOf(id),chance=pursuitChance(aggression);
-  if(strayRandom()>=chance){
-    combatLog.add(now,"move",id,`holds its ground as the archer ${why==="pursues the retreat"?"backs away":"draws"} (aggression ${aggression.toFixed(2)}, chance ${chance.toFixed(2)})`);
-    return;
-  }
+  const read=bowRead(other,now);
+  const aggression=aggressionOf(id);
   const reaction=id==="hero"?HERO_NATURE.reactionMs:enemyBrain.profile.perceptionDelayTicks;
-  pressQueued={id,why,startAt:now+reaction,maxMeters:withinMeters+reach.max};
+  let chance=chargeChance(aggression,read),race="";
+  if(read==="readying"){
+    // The race: its run against the shot (full draw, the aim settled).
+    const run=Math.max(0,distance-reach.max);
+    const arrival=reaction+run/(PURSUIT.runMps*bladePace(id)*stamina.mobility(id).speed)*1000;
+    const shotIn=bowReady[other].readyInMs(now)+SHOT_TIMING.settleMs;
+    const insight=id==="hero"?HERO_NATURE.insight:enemyBrain.profile.insight??.5;
+    const inTime=judgesInTime(arrival,shotIn,insight,strayRandom);
+    if(!inTime)chance*=PURSUIT.lateFactor;
+    race=`; arrives in ~${Math.round(arrival)} ms, the shot in ${Math.round(shotIn)}: judges it ${inTime?"in time":"late"}`;
+  }
+  const detail=`(bow ${read}, aggression ${aggression.toFixed(2)}, chance ${chance.toFixed(2)}${race})`;
+  const committed=strayRandom()<chance;
+  combatLog.add(now,"move",id,`${committed?"commits":"is cautious"} as the archer ${why==="pursues the retreat"?"backs away":why==="charges the draw"?"draws":"hesitates"} ${detail}`);
+  pressQueued={id,why,startAt:now+reaction,maxMeters:withinMeters+reach.max,committed};
+}
+/** Not committed: an advance slowed and angled off the arrow's line,
+ * ending outside its reach (PURSUIT.edge). */
+function edgeIn(id:"hero"|"enemy",now:number):void{
+  const actor=id==="hero"?hero:enemy,archer=id==="hero"?enemy:hero;
+  const reach=exposedReach(session.state,session.catalog,id);
+  if(!reach)return;
+  const e=PURSUIT.edge;
+  const flat=archer.root.position.clone().sub(actor.root.position).setY(0);
+  const meters=Math.min(e.meters,flat.length()-(reach.max+e.outsideReachMeters));
+  if(meters<=STALK_CONFIG.stopMeters){combatLog.add(now,"move",id,"keeps its distance, cautious");return;}
+  const ahead=flat.normalize();
+  // Off the line, toward whichever side keeps it inside the arena.
+  const way=(sign:number)=>ahead.clone().applyAxisAngle(new THREE.Vector3(0,1,0),sign*e.offLineDeg*Math.PI/180);
+  const inArena=(d:THREE.Vector3)=>actor.root.position.clone().addScaledVector(d,meters).setY(0).length()<OUTSKIRTS.radius-DODGE_EDGE_METERS;
+  const dir=[1,-1].map(way).find(inArena)??ahead;
+  const mps=PURSUIT.runMps*e.speedShare*bladePace(id)*stamina.mobility(id).speed;
+  const ms=meters/mps*1000;
+  if(fighters[id].state==="ready")fighterEvent(actor,"move",now);
+  movement.stepTo(actor.root,actor.root.position.clone().addScaledVector(dir,meters),now,ms);
+  combatLog.add(now,"move",id,`edges in, cautious: ${meters.toFixed(2)} m in ${Math.round(ms)} ms at ${mps.toFixed(1)} m/s, ${e.offLineDeg} deg off the arrow's line`);
+}
+/** C6.6 6c: an archer idling in its turn (its bow lowered) gives the blade
+ * time; it decides once per idle stretch whether to close (considerPress). */
+let archerIdle:{key:string;since:number;decided:boolean}|null=null;
+function idlePressFrame(now:number):void{
+  const archer=session.state.activeActorId as "hero"|"enemy"|undefined;
+  if(!archer||!skinnedActors||legacyMotion)return;
+  const blade=archer==="hero"?"enemy":"hero";
+  const idle=spacingClass(archer)==="ranged"&&spacingClass(blade)==="melee"&&session.state.phase!=="complete"&&
+    !session.state.pending&&bowRead(archer,now)==="lowered"&&fighters[archer].state==="ready"&&canAct(archer);
+  const key=session.state.turn+":"+archer;
+  if(!idle){archerIdle=null;return;}
+  if(archerIdle?.key!==key)archerIdle={key,since:now,decided:false};
+  if(archerIdle.decided||now-archerIdle.since<PURSUIT.idleMs)return;
+  archerIdle.decided=true;
+  considerPress(blade,"closes as the archer hesitates",now,PURSUIT.chargeWithinMeters);
 }
 /** B: stamina each frame (FighterStamina): a melee blow spends it as it
  * starts (a heavy strike most), a drawn bow held spends it, standing still rests it; the
@@ -544,16 +601,28 @@ function staminaFrame(now:number):void{
 /** Starts a decided press after its reaction; a press that ends in reach
  * while the archer holds the turn catches it (the exposed opening). */
 function pressFrame(now:number):void{
+  idlePressFrame(now);
   if(pressQueued&&now>=pressQueued.startAt){
     const q=pressQueued;pressQueued=null;
-    if(["ready","moving"].includes(fighters[q.id].state)&&session.state.phase!=="complete")pressIn(q.id,q.why,now,q.maxMeters);
+    if(["ready","moving"].includes(fighters[q.id].state)&&session.state.phase!=="complete"){
+      if(q.committed)pressIn(q.id,q.why,now,q.maxMeters);else edgeIn(q.id,now);
+    }
   }
   if(press&&now>=press.endsAt){
-    const {id,why}=press;
+    const {id,why,committed,followed}=press;
     press=null;
     const distance=movement.separation(hero.root,enemy.root);
-    if(session.offerExposed(id,now,distance))
+    if(session.offerExposed(id,now,distance)){
+      // Committed: it strikes as it arrives (no second thought).
+      if(committed)committedOpening=id;
       combatLog.add(now,"counter",id,`catches the archer (${why}; sep ${distance.toFixed(2)} m)`);
+    }else if(committed&&!followed&&session.state.phase!=="complete"){
+      // The archer moved off: a committed charge follows it, once, without
+      // a second thought (no stop between the runs).
+      const reach=exposedReach(session.state,session.catalog,id);
+      if(reach&&distance>reach.max&&pressIn(id,"follows the archer",now,PURSUIT.chargeWithinMeters)>0)
+        (press as {followed?:boolean}|null)!.followed=true;
+    }
   }
 }
 /** An archer acting while a melee fighter is close escapes first. */
@@ -673,9 +742,11 @@ let missPin:{archer:"hero"|"enemy";until:number}|null=null;
 /** A charge after a miss: when it ends, the opening it may have earned. */
 /** A blade pressing an archer (pressIn): it ends at endsAt, then offers the
  * exposed opening if it is in reach while the archer holds the turn. */
-let press:{id:"hero"|"enemy";why:string;endsAt:number}|null=null;
+let press:{id:"hero"|"enemy";why:string;endsAt:number;committed:boolean;followed?:boolean}|null=null;
+/** C6.6 6c: the fighter whose committed charge made the opening now open. */
+let committedOpening:"hero"|"enemy"|null=null;
 /** A press decided, starting after the presser's reaction (considerPress). */
-let pressQueued:{id:"hero"|"enemy";why:string;startAt:number;maxMeters:number}|null=null;
+let pressQueued:{id:"hero"|"enemy";why:string;startAt:number;maxMeters:number;committed:boolean}|null=null;
 /** Phase 6b: the turn and reach last seen for exposed openings (offerExposed). */
 /** Phase 6b: an archer is exposed only once it could have kept its distance:
  * in reach for graceMs while able to act (its turn handed to it, not
@@ -913,6 +984,7 @@ const opponentTitle=():string=>{const t=opponentNature().temper;return `${oppone
 const HERO_NATURE=(()=>{const q=(k:string,d:number)=>{const v=Number(labQuery.get(k));return labQuery.has(k)&&Number.isFinite(v)?Math.max(0,Math.min(1,v)):d;};
   return {composure:q("composure",.7),reflex:q("reflex",ENEMY_PROFILES.capable.reflex),
     aggression:q("aggression",ENEMY_PROFILES.capable.aggression),reactionMs:ENEMY_PROFILES.capable.perceptionDelayTicks,
+    insight:q("insight",ENEMY_PROFILES.capable.insight),
     endurance:q("endurance",ENEMY_PROFILES.capable.endurance)};})();
 /** Encounters so far: with the opponent's seed it seeds the brain, so each
  * encounter varies but replays the same from its log. */
@@ -2780,7 +2852,7 @@ function reset(): void {
   lastArrowLandedAt = -Infinity;
   afterMissClose = null;
   missPin = null;
-  press = null; pressQueued = null;
+  press = null; pressQueued = null; committedOpening = null; archerIdle = null;
   reflexKey = "";
   exposedWatch = {key: "", since: null, offered: false};
   reactionChecks.length = 0;
@@ -3663,14 +3735,18 @@ function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
  * blade is offered an opening when the turn starts within reach, and when the
  * archer steps into reach (the rules cap them per turn). The same for both.
  */
+/** Whether a fighter can act in its turn now (handed to it, not staggered or defending). */
+function canAct(id:"hero"|"enemy"):boolean{
+  return (id==="hero"?presentation==="choice"||presentation==="attack":
+    presentation==="enemy_pause"||presentation==="windup")&&
+    ["ready","moving","attacking"].includes(fsm(id==="hero"?hero:enemy).state);
+}
 function offerExposed(now:number):void{
   if(!skinnedActors||legacyMotion||session.state.phase==="complete")return;
   const archer=session.state.activeActorId as "hero"|"enemy",blade=archer==="hero"?"enemy":"hero";
   const reach=exposedReach(session.state,session.catalog,blade);
   const distance=movement.separation(hero.root,enemy.root);
-  const archerActs=(archer==="hero"?presentation==="choice"||presentation==="attack":
-    presentation==="enemy_pause"||presentation==="windup")&&
-    ["ready","moving","attacking"].includes(fsm(archer==="hero"?hero:enemy).state);
+  const archerActs=canAct(archer);
   const bladeFree=["ready","moving"].includes(fsm(blade==="hero"?hero:enemy).state);
   const exposed=!!reach&&distance<=reach.max&&distance>=reach.min&&archerActs&&bladeFree;
   const key=session.state.turn+":"+archer;
@@ -3687,7 +3763,8 @@ function offerExposed(now:number):void{
 function counterFrame(now:number):void{
   offerExposed(now);
   const w=session.state.counterWindow;
-  if(!w)return;
+  // A committed charge's mark lasts only while its opening is open.
+  if(!w){committedOpening=null;return;}
   const key=w.actorId+":"+w.opensTick;
   if(counterWindowSeen!==key){
     counterWindowSeen=key;
@@ -3696,6 +3773,13 @@ function counterFrame(now:number):void{
     if(w.actorId==="hero"){notice("OPENING · COUNTER NOW");updateHud();}
   }
   if(w.actorId==="enemy"&&skinnedActors&&counterPresentable()){
+    if(enemyCounterAt?.key!==key&&w.cause==="exposed"&&committedOpening==="enemy"){
+      // C6.6 6c: an opening its own committed charge made is taken as it
+      // arrives: the strike was the run's intent (no second thought).
+      committedOpening=null;
+      enemyCounterAt={key,at:now,take:true};
+      combatLog.add(now,"counter","enemy","strikes as it arrives (committed charge)");
+    }
     if(enemyCounterAt?.key!==key){
       // Phase 6b: a utility (combat-ai openingTerms), not a coin.
       const base=w.attackId?session.catalog.attacks[w.attackId]?.damage:session.catalog.counters?.[w.counterId]?.damage;
