@@ -362,3 +362,44 @@ Change: eleven builds, each with its own ranges on the full sliders and the Make
 Every opponent also gets its own face and skull shape, from the Studio's head morphology: skull width and height, forehead, brow, cheeks, jaw, chin, depth, eye spacing.
 
 A boss is its build, taller and more muscled. The build class (and so the weapons) keeps its seed; the archetype and the face come from their own random stream. The camera was checked: it frames from the player and only aims at the opponent's chest, so a big opponent shows big.
+
+## Combat phases: from robotic to cinematic (plan and status)
+
+The owner's plan ("Trilok combat: from robotic to cinematic") set eight phases; sub-phases were split while building. Recorded here so the plan lives with the code.
+
+| Phase | Covers | Status |
+|---|---|---|
+| 1. Animation layering | One layered pose pipeline: legs, upper body, additive reactions, lean and look-at; no returns to idle | Built. Pose pops per exchange 6.33 → 0.05 (hero), 11.36 → 0.02 (opponent). Open: the opponent's idle foot slide rose from 1.8% to about 6%. |
+| 2. Responsive defence | Dodge and parry move on the input frame; a brace pose; dodges away from the threat | Built |
+| 3. Intents and contextual resolution (3a, 3b) | 3a: hits decided by geometry, bounded tracking, a reason for every miss. 3b: intents as data, the attack clip fitted to the live situation | Built |
+| 4. Continuous duel | Decision windows, autonomous footwork, stalking, run-ups, attacks started on the move | Built |
+| 5. Perception and fair anticipation (5a–5c) | The opponent decides from what it can see; feints, counter windows, replay from log and seed | Built |
+| 6. Impact and reactions (6a, 6b) | 6a: reactions by the blow's direction. 6b: hit flash, camera punch, slow motion, openings, quick draw, AI utility scoring; then fighter nature, reflex, nerve, AI release timing, pursuit | **Signed off (14 Dec 2026)** at f19d591 |
+| 6c. Effort and commitment | B: stamina (built, being measured). The committed charge: a melee fighter decides once and runs into its strike (no run, stop, run); caution by nature while a bow is drawn and aimed at it, closing while the archer nocks and draws; no hard stops. C: secondary effects of moves as data (stagger, slow, off balance) with the openings | **Current** |
+| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact | Next (block costs need stamina) |
+| 8. Lodged arrows and flesh wounds | Shafts lodged and moving with the bone, wrapped decals, deep cuts painted into the skin; then the wounds' effects on existing traits (head: precision and composure; legs: mobility; arms: power), shown on the body (a limp, a held arm). Dismemberment later (roadmap C8) | Not started |
+
+Order: 6c, then 7, then 8. D (body-part durability) is not a separate rules phase: its effects arrive with the visible wounds in Phase 8, so no injury is a hidden meter.
+
+Also open: #26 (low trailing-sword ready stance), the arrow volley decisions, showing the opponent's nature on screen (battle-first UI: in the long run the body carries state, not bars; stamina's bar is temporary), and shields and detailed dodge and parry (Phase 7).
+
+### 6c B: stamina
+
+A reserve for the whole fight, apart from Energy (@trilok/combat-ai `stamina.ts`, `apps/web/src/combat/FighterStamina.ts`).
+- **Reserve:** 40–100 points by a new endurance trait (by tier: novice .45, capable .6, elite .75; sampled per fighter), nudged by build (tank +.05, nimble −.05) and training (melee +.12, both 0, bow only −.12). The hero: `?endurance=0..1`.
+- **Spent by:** ground covered faster than a walk (1.8 a metre; footwork and circling at a walk are free), dodges (5 a metre), each melee blow by its intent (heavy strike 7; slash, thrust, kick 2; feint 1), a drawn bow held (4 a second). One drain seam: the movement controller reports ground covered (`onTravel`).
+- **Recovers** standing still, 0.8–2.4 a second by endurance, 1.5 s after the last exertion.
+- **Tired** below half, fully at empty: speed (runs, escapes, the step after a dodge) to ×0.7, dodge distance to ×0.6, recovery (defence lockouts, off balance) to ×1.6. It never stops an action.
+- **Shown by the body:** breathing stays laboured and the chest stoops (`ProceduralPose` fatigue). A thin bar under each health bar is temporary.
+
+Measured (14 Dec): a duel driver at the fixed step that times every release perfectly and strikes in every opening; "open" never defends, "defend" dodges each blow. Seeds: bow hero vs melee 9, 13, 699462696; sword hero vs AI archer 11, 22, 18, 38. Before is f19d591.
+- v1 (reserve 60–140; heavy swings by energy cost ≥ 4): almost no one tired (1 of 20 fighter-fights), and no swing ever counted as heavy (the overhead costs 1 energy).
+- v2 (reserve 40–100): the blade side ran itself to 0% (chasing cost 42–86 points).
+- v3 (as above):
+
+| | Open driver | Defend driver |
+|---|---|---|
+| Bow hero vs melee | won 3/3 → 3/3 | 3/3 → 3/3 (hp 75/48/84 → 78/70/76) |
+| Sword hero vs AI archer | won 3/4 → 1/4 | 3/4 → 2/4 |
+
+Lowest stamina, defend driver: long fights (37–74 s) took one or both sides to 9–47%; short fights (18–43 s) left both above 68%. The sword hero's losses (the archer at 2–9 hp) come from chasing: it tires to 25–36% while the archer it chases stays at 37–89%, and its catches fall (13 → 9, open driver). Chasing an archer that keeps away is honest work, but it is also the run, stop, run pursuit the owner rejected; the committed charge (6c) replaces it, and stamina is re-measured then rather than tuned around the old chase. Run-to-run noise without any change is up to ±60 hp on one seed.
