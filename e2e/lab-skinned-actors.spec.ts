@@ -205,8 +205,9 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   // Record what the actors show every frame through the attack (in the
   // page: screenshots on a software-rendered runner are slower than the
   // 1.19 s Rapid Slash), then capture the end state.
-  // Long enough for a closing run first (R3.1) on a slow software renderer.
-  const recording=record(page,5000);
+  // Long enough for a closing run first (R3.1) on a slow software renderer,
+  // after the opponent's pursuit moves (it may still be finishing a charge).
+  const recording=record(page,8000);
   await page.locator("#attack").click();
   const frames=await recording as {ms:number;lab:Lab|null}[];
   log.push({name:"hero-melee-frames",frames:frames.map(f=>({ms:f.ms,motion:f.lab?.hero.motion,
