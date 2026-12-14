@@ -12,7 +12,7 @@ import {
   gradeOffense,
 } from "@trilok/combat";
 import { MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
-import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, flinchLatencyMs, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
+import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
@@ -1855,7 +1855,7 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   const threatReach=exposedReach(session.state,session.catalog,defenderId)?.max;
   const closing=movement.activity(defender.root)==="approach"?movement.paceOf(defender.root):0;
   const atRelease=movement.separation(attacker.root,defender.root)-closing*plan.releaseMs/1000;
-  const pressure=threatReach===undefined?0:threatPressure(atRelease,threatReach);
+  const pressure=bladePressure(attacker,defender,atRelease);
   const pressed=composureShortfall(archerySkill(id),pressure)*COMPOSURE_UNDER_THREAT.strayMeters;
   const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters+(letGoShare===undefined?0:underDrawSpread(letGoShare))+pressed;
   if(spread>0){
@@ -2929,6 +2929,42 @@ function trajectoryImpact(
     impactPoint:new THREE.Vector3(p.x,p.y,p.z)};
 }
 
+/** The grade a shot's release gets: captured, else (the opponent's beat is
+ * already decided) the one its planned let-go will get. */
+function releaseGrade(pending:NonNullable<typeof session.state.pending>):string{
+  const planned=pending.attackerId==="enemy"&&pending.offense&&enemyBeat?.key===pending.startedTick+":"+pending.hitIndex?
+    gradeOffense(enemyBeat.at-(pending.startedTick+pending.offense.policy.targetOffsetTicks),pending.offense.policy):null;
+  return pending.offense?.grade??planned??"none";
+}
+/** A blade's pressure on an archer (threatPressure; 0 with no blade). */
+function bladePressure(archer:AnimatedWarrior,threat:AnimatedWarrior,distanceMeters=movement.separation(archer.root,threat.root)):number{
+  const reach=exposedReach(session.state,session.catalog,threat===hero?"hero":"enemy")?.max;
+  return reach===undefined?0:threatPressure(distanceMeters,reach);
+}
+/**
+ * At the release: a shot aimed at a vulnerable region holds there only on
+ * the archer's nerve (holdsVulnerableAimChance), else it is pulled onto the
+ * body's default region. Returns the point to aim at.
+ */
+function nerveAim(pending:NonNullable<typeof session.state.pending>,attacker:AnimatedWarrior,defender:AnimatedWarrior,
+  planned:NonNullable<NonNullable<typeof session.state.pending>["projectileGeometry"]>["incoming"],aimed:THREE.Vector3,now:number):THREE.Vector3{
+  const who=defender===hero?"hero":"enemy",archer=attacker===hero?"hero":"enemy";
+  const anatomy=session.state.actors[who]?.anatomyId?session.catalog.anatomies?.[session.state.actors[who]!.anatomyId!]:undefined;
+  if(!anatomy)return aimed;
+  const volumes=defender===hero?heroHitVolumes:enemyHitVolumes;
+  const release=planned.kind==="ballistic"?planned.startTick:planned.segments[0]!.startTick;
+  const region=volumes.firstTrajectoryContact(planned,release,pending.impactTick+ARROW_LATE_MS)?.actualRegionId;
+  if(!region||(anatomy.regions[region]?.vulnerabilityMultiplier??1)<=1)return aimed;
+  const grade=releaseGrade(pending),pressure=bladePressure(attacker,defender),composure=archerySkill(archer);
+  const chance=holdsVulnerableAimChance(composure,pressure,grade);
+  if(chance>=1||strayRandom()<chance){
+    combatLog.add(now,"attack",archer,`holds its aim on the ${region} through a ${grade} release (chance ${chance.toFixed(2)})`);
+    return aimed;
+  }
+  combatLog.add(now,"attack",archer,`a ${grade} release pulls the shot off the ${region} onto the ${anatomy.defaultRegionId} `+
+    `(composure ${composure.toFixed(2)}, pressure ${pressure.toFixed(2)}, chance ${chance.toFixed(2)})`);
+  return volumes.worldCenter(anatomy.defaultRegionId,new THREE.Vector3());
+}
 const reflexOf=(who:"hero"|"enemy"):number=>who==="hero"?HERO_NATURE.reflex:enemyBrain.profile.reflex??0;
 /** REFLEX_SLIP: once per arrow, leadMs before it arrives (and no earlier
  * than readMs before its release). */
@@ -2961,11 +2997,7 @@ function protectiveReflex(pending:NonNullable<typeof session.state.pending>,defe
   const region=meets?.actualRegionId;
   const anatomyId=session.state.actors[who]?.anatomyId;
   const vulnerability=region&&anatomyId?session.catalog.anatomies?.[anatomyId]?.regions[region]?.vulnerabilityMultiplier??1:1;
-  // The grade the release gets: captured, else (the opponent's beat is
-  // already decided) the one its planned let-go will get.
-  const planned=pending.attackerId==="enemy"&&pending.offense&&enemyBeat?.key===pending.startedTick+":"+pending.hitIndex?
-    gradeOffense(enemyBeat.at-(pending.startedTick+pending.offense.policy.targetOffsetTicks),pending.offense.policy):null;
-  const grade=pending.offense?.grade??planned??"none";
+  const grade=releaseGrade(pending);
   const reflex=reflexOf(who);
   const chance=protectiveReflexChance(reflex,vulnerability,grade);
   if(!meets||!region||chance<=0)return;
@@ -3746,8 +3778,9 @@ function onCue(cue: CombatCue, at: number, now: number): void {
         // the flight drawn, the hit test and the instincts stay one.
         const planned=pending.projectileGeometry.incoming;
         if(skinnedActors&&!legacyMotion&&planned.kind==="ballistic"&&pending.impactTick-Math.floor(at)>=10){
-          const aimed=sampleTrajectory(planned,pending.impactTick).position;
-          const incoming=aimBallisticAt(Math.floor(at),{x:heroSocket.x,y:heroSocket.y,z:heroSocket.z},aimed,pending.impactTick,planned.acceleration);
+          const aimed=nerveAim(pending,attacker,defender,planned,
+            new THREE.Vector3().copy(sampleTrajectory(planned,pending.impactTick).position as THREE.Vector3Like),now);
+          const incoming=aimBallisticAt(Math.floor(at),{x:heroSocket.x,y:heroSocket.y,z:heroSocket.z},{x:aimed.x,y:aimed.y,z:aimed.z},pending.impactTick,planned.acceleration);
           session.state={...session.state,pending:{...pending,projectileGeometry:{...pending.projectileGeometry,incoming}}};
         }
         const flightPath=session.state.pending!.projectileGeometry!.incoming;

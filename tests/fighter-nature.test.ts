@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EnemyCombatBrain, ENEMY_PROFILES, PROTECTIVE_REFLEX, protectiveReflexChance, sampleNature,
   temperamentFor, temperShift, TEMPERAMENTS, TRAIT_TIME_RANGES, validateProfile, type TemperamentId,
-  COMPOSURE_UNDER_THREAT, composureShortfall, flinchLatencyMs, reflexCanAct, threatPressure,
+  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, reflexCanAct, threatPressure,
 } from "../packages/combat-ai/src/index";
 import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 import { DEFAULT_COMBAT_CATALOG } from "../packages/combat/src/index";
@@ -153,5 +153,15 @@ describe("a read of the draw only dodges", () => {
       decisionNoise: 0, defensePreference: 1, insight: 1 }, 1)
       .planReaction(seen.state, seen.catalog, "enemy", 400, { threatFromTick: 100, aimFromTick: null, releaseTick: 500 });
     expect(far?.technique).toBe("weapon_deflect");
+  });
+});
+
+describe("nerve: holding a vulnerable aim through the release", () => {
+  it("a perfect release always holds; a pressed non-perfect one does not", () => {
+    expect(holdsVulnerableAimChance(.2, 1, "perfect")).toBe(1);
+    expect(holdsVulnerableAimChance(.9, 1, "good")).toBe(0);
+    expect(holdsVulnerableAimChance(.7, 0, "good")).toBeCloseTo(.7);
+    expect(holdsVulnerableAimChance(.7, 0, "miss")).toBeLessThan(holdsVulnerableAimChance(.7, 0, "good"));
+    expect(holdsVulnerableAimChance(.7, .5, "good")).toBeLessThan(holdsVulnerableAimChance(.7, 0, "good"));
   });
 });

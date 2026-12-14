@@ -183,3 +183,16 @@ export function threatPressure(distanceMeters: number, threatReachMeters: number
 }
 export const composureShortfall = (composure: number, demand: number): number =>
   Math.max(0, clamp(demand) - clamp(composure));
+
+/**
+ * Nerve: holding an aim at a vulnerable region (a small, guarded target)
+ * through the release. A perfect release holds it; any other holds it with
+ * composure x (1 - threat pressure) x its grade's share, else the shot is
+ * pulled onto the body's broad default region. Far and unpressed a composed
+ * archer often holds; with a blade at hand, only a perfect release does.
+ */
+export const NERVE = { gradeShare: { perfect: 1, good: 1, miss: .5, none: .5 } as Readonly<Record<string, number>> };
+export function holdsVulnerableAimChance(composure: number, pressure: number, grade: string, config = NERVE): number {
+  if (grade === "perfect") return 1;
+  return clamp(composure) * (1 - clamp(pressure)) * (config.gradeShare[grade] ?? .5);
+}
