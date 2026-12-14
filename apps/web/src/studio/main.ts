@@ -166,6 +166,9 @@ host.innerHTML=String.raw`
             <button type="button" data-chip="sword-shield" aria-pressed="false">Sword &amp; shield</button>
             <button type="button" data-chip="axe" aria-pressed="false">Axe</button>
             <button type="button" data-chip="locomotion" aria-pressed="false">Locomotion pack</button>
+            <button type="button" data-chip="longbow" aria-pressed="false">Longbow</button>
+            <button type="button" data-chip="adventure" aria-pressed="false">Adventure</button>
+            <button type="button" data-chip="injured" aria-pressed="false">Injured</button>
           </div>
           <label class="studio-field-label" for="studio-animation-select">Animation</label>
           <select id="studio-animation-select" aria-label="Studio animation">

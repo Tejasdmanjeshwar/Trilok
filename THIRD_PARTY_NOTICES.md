@@ -135,11 +135,12 @@ Quaternius's CC0 dedications do not confer exclusive Trilok ownership over the u
 - **Source:** Mixamo (Adobe), https://www.mixamo.com, animation packs
   "Great Sword", "Pro Sword and Shield", "Pro Melee Axe" and "Locomotion
   Pack", and the single animations "Dodging", "Dodging Right" and "Dodging
-  Back" (zipped together as the dodge pack); the files were downloaded and
-  supplied by the Trilok owner.
+  Back" (zipped together as the dodge pack); and a selection from "Pro
+  Longbow", "Action Adventure" and "Male Injured"; the files were downloaded
+  and supplied by the Trilok owner.
 - **Source rights:** Mixamo terms of use; no license regrant or exclusive
   ownership is asserted.
-- **Trilok derivative:** 164 canonical 49-joint clips baked by
+- **Trilok derivative:** 201 canonical 49-joint clips baked by
   `scripts/bake-c66-mixamo-packs.mjs` into
   `assets/animations/library/mixamo-packs/<pack>/`.
 - **Reproducibility:** the pack zips are not kept in the repository or its

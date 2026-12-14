@@ -1908,6 +1908,440 @@
           "durationSeconds": 1.0333
         }
       ]
+    },
+    {
+      "id": "longbow",
+      "label": "Longbow",
+      "archive": "Pro_Longbow_Pack.zip",
+      "archiveSha256": "58053a004a11a3a45e380669509c748e4d26dd9006b4cb9f4e92f6ba91a46fa8",
+      "archiveBytes": 4141240,
+      "clips": [
+        {
+          "id": "longbow-aim-recoil",
+          "productId": "bow.longbow.aim-recoil",
+          "label": "Longbow · aim recoil",
+          "category": "bow",
+          "behavior": "one_shot",
+          "sourceFile": "standing aim recoil.fbx",
+          "sourceSha256": "ffa91d991558607a1ee481485ea18e0f444b960e2085a2193d91786dcc9ca13f",
+          "sourceBytes": 331137,
+          "durationSeconds": 0.7
+        },
+        {
+          "id": "longbow-aim-walk-back",
+          "productId": "move.longbow.aim-walk-back",
+          "label": "Longbow · aim walk back",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing aim walk back.fbx",
+          "sourceSha256": "0e2499d3baf7354c3d5e8fb4b4ecff7b1f961149c1563a8cc954fbe7aff7d6ec",
+          "sourceBytes": 381473,
+          "durationSeconds": 1.4667
+        },
+        {
+          "id": "longbow-aim-walk-forward",
+          "productId": "move.longbow.aim-walk-forward",
+          "label": "Longbow · aim walk forward",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing aim walk forward.fbx",
+          "sourceSha256": "2207583152feb7044f3125538a58e6027b581c8cc37f27b1e658f406e23a8491",
+          "sourceBytes": 359873,
+          "durationSeconds": 1.2
+        },
+        {
+          "id": "longbow-aim-walk-left",
+          "productId": "move.longbow.aim-walk-left",
+          "label": "Longbow · aim walk left",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing aim walk left.fbx",
+          "sourceSha256": "0d12d15f145bc0a45e06a6bc32308f68778f5e00d9f50452761f248a32e34d24",
+          "sourceBytes": 361521,
+          "durationSeconds": 1.2
+        },
+        {
+          "id": "longbow-aim-walk-right",
+          "productId": "move.longbow.aim-walk-right",
+          "label": "Longbow · aim walk right",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing aim walk right.fbx",
+          "sourceSha256": "470fb73c353f719aa878227ebeeb4484364f11926afc7bbfc4418e33138af15d",
+          "sourceBytes": 369617,
+          "durationSeconds": 1.3
+        },
+        {
+          "id": "longbow-block",
+          "productId": "defend.longbow.block",
+          "label": "Longbow · block",
+          "category": "defend",
+          "behavior": "one_shot",
+          "sourceFile": "standing block.fbx",
+          "sourceSha256": "3873ed5a0d16d1d8b639b91b376db82746f736f480322873d3ad224ec9993904",
+          "sourceBytes": 440545,
+          "durationSeconds": 2.0
+        },
+        {
+          "id": "longbow-dive-forward",
+          "productId": "dodge.longbow.dive-forward",
+          "label": "Longbow · dive forward",
+          "category": "dodge",
+          "behavior": "one_shot",
+          "sourceFile": "standing dive forward.fbx",
+          "sourceSha256": "db88e7ff909718800c56bcdc3e40689696f2b546db57b1d3f555acc23657ca11",
+          "sourceBytes": 425169,
+          "durationSeconds": 1.6333
+        },
+        {
+          "id": "longbow-dodge-backward",
+          "productId": "dodge.longbow.dodge-backward",
+          "label": "Longbow · dodge backward",
+          "category": "dodge",
+          "behavior": "one_shot",
+          "sourceFile": "standing dodge backward.fbx",
+          "sourceSha256": "726e9f8993fa36f1d71924be34b29f70042b8ca11b18ecca66e322eb3335f171",
+          "sourceBytes": 406449,
+          "durationSeconds": 1.6333
+        },
+        {
+          "id": "longbow-dodge-forward",
+          "productId": "dodge.longbow.dodge-forward",
+          "label": "Longbow · dodge forward",
+          "category": "dodge",
+          "behavior": "one_shot",
+          "sourceFile": "standing dodge forward.fbx",
+          "sourceSha256": "6b8eaeab8a1c409a7b12eb9f76a5e3a8fda469900c4e5f3a4bac7cc5931921eb",
+          "sourceBytes": 364049,
+          "durationSeconds": 1.0
+        },
+        {
+          "id": "longbow-dodge-left",
+          "productId": "dodge.longbow.dodge-left",
+          "label": "Longbow · dodge left",
+          "category": "dodge",
+          "behavior": "one_shot",
+          "sourceFile": "standing dodge left.fbx",
+          "sourceSha256": "de874dc49c2ce4b6d487a96a40d6cee28aeda1dbe3b0b959d00d3af3153a0677",
+          "sourceBytes": 360801,
+          "durationSeconds": 0.9667
+        },
+        {
+          "id": "longbow-dodge-right",
+          "productId": "dodge.longbow.dodge-right",
+          "label": "Longbow · dodge right",
+          "category": "dodge",
+          "behavior": "one_shot",
+          "sourceFile": "standing dodge right.fbx",
+          "sourceSha256": "98995bc00492f562a4180c8ec0e3517dfd0296fabcf220a453b78765d0d55b8b",
+          "sourceBytes": 358065,
+          "durationSeconds": 0.9667
+        },
+        {
+          "id": "longbow-melee-kick",
+          "productId": "attack.longbow.melee-kick",
+          "label": "Longbow · melee kick",
+          "category": "attack",
+          "behavior": "one_shot",
+          "sourceFile": "standing melee kick.fbx",
+          "sourceSha256": "1187d1854a96ae7c4d2ca319f70bd566cc6dee968d6b5e5fb93a9bd0def98c55",
+          "sourceBytes": 404801,
+          "durationSeconds": 1.4333
+        },
+        {
+          "id": "longbow-melee-punch",
+          "productId": "attack.longbow.melee-punch",
+          "label": "Longbow · melee punch",
+          "category": "attack",
+          "behavior": "one_shot",
+          "sourceFile": "standing melee punch.fbx",
+          "sourceSha256": "c758ab0b373723fb7e72fcf411bb725a7c871568e1dcc29b6248630a9f686155",
+          "sourceBytes": 360401,
+          "durationSeconds": 1.0
+        },
+        {
+          "id": "longbow-react-small-from-headshot",
+          "productId": "react.longbow.react-small-from-headshot",
+          "label": "Longbow · react small from headshot",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "standing react small from headshot.fbx",
+          "sourceSha256": "da7deeef2206a0c914a5b6552def6f830a574a922c055fd4f892e6847331480e",
+          "sourceBytes": 351873,
+          "durationSeconds": 0.9667
+        }
+      ]
+    },
+    {
+      "id": "adventure",
+      "label": "Adventure",
+      "archive": "Action_Adventure_Pack.zip",
+      "archiveSha256": "d8501b388d95b42c54bb5a93330bfc5f5a7aebe992bfffebddc0925a42611431",
+      "archiveBytes": 3083395,
+      "clips": [
+        {
+          "id": "adventure-falling-to-roll",
+          "productId": "move.adventure.falling-to-roll",
+          "label": "Adventure · falling to roll",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "falling to roll.fbx",
+          "sourceSha256": "4de7e4950d93b10ac54b933743022b9b401413484135c6c1374875ddeade2338",
+          "sourceBytes": 435505,
+          "durationSeconds": 1.8
+        },
+        {
+          "id": "adventure-hard-landing",
+          "productId": "move.adventure.hard-landing",
+          "label": "Adventure · hard landing",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "hard landing.fbx",
+          "sourceSha256": "a67090856591b5f15e0ed0aac059d05907f01c9e2c587a9d0fa6cb5494fbb866",
+          "sourceBytes": 456017,
+          "durationSeconds": 2.0
+        },
+        {
+          "id": "adventure-run-to-stop",
+          "productId": "move.adventure.run-to-stop",
+          "label": "Adventure · run to stop",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "run to stop.fbx",
+          "sourceSha256": "75cbcbc40d9e8465441d26903e1035f069769284960a8d77bd5a237b74f59f03",
+          "sourceBytes": 346257,
+          "durationSeconds": 0.9
+        }
+      ]
+    },
+    {
+      "id": "injured",
+      "label": "Injured",
+      "archive": "Male_Injured_Pack.zip",
+      "archiveSha256": "3dc90fdda8e3eb412558faf04839e2c52ca2a93084253c745dee8d096cfbca37",
+      "archiveBytes": 3123332,
+      "clips": [
+        {
+          "id": "injured-backwards-turn-left",
+          "productId": "turn.injured.backwards-turn-left",
+          "label": "Injured · backwards turn left",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "injured backwards turn left.fbx",
+          "sourceSha256": "f13dbcdcd3c712a9eecb114a2dc620360049193d9c25c5ff83236cebc49e873f",
+          "sourceBytes": 347697,
+          "durationSeconds": 0.7333
+        },
+        {
+          "id": "injured-backwards-turn-right",
+          "productId": "turn.injured.backwards-turn-right",
+          "label": "Injured · backwards turn right",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "injured backwards turn right.fbx",
+          "sourceSha256": "3ddc1f09e7ad5a575e6d916b7b5982e024475d1dabee248c63dbe67a014f7cf7",
+          "sourceBytes": 344609,
+          "durationSeconds": 0.7
+        },
+        {
+          "id": "injured-hurting-idle",
+          "productId": "idle.injured.hurting-idle",
+          "label": "Injured · hurting idle",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "injured hurting idle.fbx",
+          "sourceSha256": "72ef7e87ce567145e274202e0d22d5169ded2e67b2686b46d177f81e9f506a23",
+          "sourceBytes": 759377,
+          "durationSeconds": 6.0333
+        },
+        {
+          "id": "injured-idle",
+          "productId": "idle.injured.idle",
+          "label": "Injured · idle",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "injured idle.fbx",
+          "sourceSha256": "4f96f90ea9ed0e9832bc14efec3aecaa32403a729ce9c95f05473d24d0da330e",
+          "sourceBytes": 785377,
+          "durationSeconds": 9.3333
+        },
+        {
+          "id": "injured-run-backwards-left-turn",
+          "productId": "turn.injured.run-backwards-left-turn",
+          "label": "Injured · run backwards left turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "injured run backwards left turn.fbx",
+          "sourceSha256": "dcef4728de07c51d73e2e04338cd2ec4c23f89590376aaea93b860c433f07ec0",
+          "sourceBytes": 432305,
+          "durationSeconds": 0.5
+        },
+        {
+          "id": "injured-run-backwards-right-turn",
+          "productId": "turn.injured.run-backwards-right-turn",
+          "label": "Injured · run backwards right turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "injured run backwards right turn.fbx",
+          "sourceSha256": "e64d2c6264f274ff86e8bb2764004b20eaf9352e5b1cda02beb75c53d3bb6ca4",
+          "sourceBytes": 336177,
+          "durationSeconds": 0.5333
+        },
+        {
+          "id": "injured-run-backwards",
+          "productId": "move.injured.run-backwards",
+          "label": "Injured · run backwards",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "injured run backwards.fbx",
+          "sourceSha256": "12787f38ad6a478f9f6030e3b54ca647d00dc805624ac0c641f9ee8afda1313c",
+          "sourceBytes": 333441,
+          "durationSeconds": 0.6
+        },
+        {
+          "id": "injured-run-jump",
+          "productId": "move.injured.run-jump",
+          "label": "Injured · run jump",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "injured run jump.fbx",
+          "sourceSha256": "4734c3ad22a28cd8337e776777460aa378e11eafa32d5f2a56c3ad2f9d5ab029",
+          "sourceBytes": 348129,
+          "durationSeconds": 0.7333
+        },
+        {
+          "id": "injured-run-left-turn",
+          "productId": "turn.injured.run-left-turn",
+          "label": "Injured · run left turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "injured run left turn.fbx",
+          "sourceSha256": "c6f543da549905098f04896090117b106ea76f7dfd33d3408a0f26bf3f1f8c44",
+          "sourceBytes": 334017,
+          "durationSeconds": 0.6
+        },
+        {
+          "id": "injured-run-right-turn",
+          "productId": "turn.injured.run-right-turn",
+          "label": "Injured · run right turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "injured run right turn.fbx",
+          "sourceSha256": "f9db8e4995589d95af8c7323e5417c7f0f163670d1c1bd8a750c4ab4fc0db590",
+          "sourceBytes": 336497,
+          "durationSeconds": 0.6333
+        },
+        {
+          "id": "injured-run",
+          "productId": "move.injured.run",
+          "label": "Injured · run",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "injured run.fbx",
+          "sourceSha256": "1185d3de87013510514d338a154a2661b0ef785c02345b0442d516a395f3f30b",
+          "sourceBytes": 335889,
+          "durationSeconds": 0.6333
+        },
+        {
+          "id": "injured-standing-jump",
+          "productId": "move.injured.standing-jump",
+          "label": "Injured · standing jump",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "injured standing jump.fbx",
+          "sourceSha256": "1bb7d8c86ecf6cbd9d327851069bfeccbccc6c0495e6db9b0338f90b9aa9e470",
+          "sourceBytes": 460449,
+          "durationSeconds": 1.9
+        },
+        {
+          "id": "injured-stumble-idle",
+          "productId": "idle.injured.stumble-idle",
+          "label": "Injured · stumble idle",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "injured stumble idle.fbx",
+          "sourceSha256": "210207764f15a52901acd58c8bee0faac703d191a4bac1f41d459e8ecc8f2a1c",
+          "sourceBytes": 663905,
+          "durationSeconds": 5.0667
+        },
+        {
+          "id": "injured-turn-left",
+          "productId": "turn.injured.turn-left",
+          "label": "Injured · turn left",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "injured turn left.fbx",
+          "sourceSha256": "f743919dba33b7e0eb6873186e12333c3e24e43cf4ab71b93e6a2619ac1cae59",
+          "sourceBytes": 360049,
+          "durationSeconds": 0.9
+        },
+        {
+          "id": "injured-turn-right",
+          "productId": "turn.injured.turn-right",
+          "label": "Injured · turn right",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "injured turn right.fbx",
+          "sourceSha256": "8bf6156d1d1c126271162c9b50f7c5e77b2ce3971e091c70f5e0db1a131f20d5",
+          "sourceBytes": 342449,
+          "durationSeconds": 0.7
+        },
+        {
+          "id": "injured-walk-backwards",
+          "productId": "move.injured.walk-backwards",
+          "label": "Injured · walk backwards",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "injured walk backwards.fbx",
+          "sourceSha256": "7290e89de66f62bd5e11ac507d216d728a679014e50bd39de972f4a24ac3b0ce",
+          "sourceBytes": 438961,
+          "durationSeconds": 1.6667
+        },
+        {
+          "id": "injured-walk-left-turn",
+          "productId": "turn.injured.walk-left-turn",
+          "label": "Injured · walk left turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "injured walk left turn.fbx",
+          "sourceSha256": "ee27e1197e886e8975dc61ac8e1d0202622a8910d767673a3b0718a538370535",
+          "sourceBytes": 473265,
+          "durationSeconds": 2.0
+        },
+        {
+          "id": "injured-walk-right-turn",
+          "productId": "turn.injured.walk-right-turn",
+          "label": "Injured · walk right turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "injured walk right turn.fbx",
+          "sourceSha256": "318fea6cd1f0d80327d5dc85fdfc89c23e98f4d02afbd595a8669882745c42b8",
+          "sourceBytes": 460305,
+          "durationSeconds": 1.8333
+        },
+        {
+          "id": "injured-walk",
+          "productId": "move.injured.walk",
+          "label": "Injured · walk",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "injured walk.fbx",
+          "sourceSha256": "6ab81cbb474b4a25603cacf1f6c5e9ef127f6526211017d41404dfe220f9a8ce",
+          "sourceBytes": 440081,
+          "durationSeconds": 1.6333
+        },
+        {
+          "id": "injured-wave-idle",
+          "productId": "idle.injured.wave-idle",
+          "label": "Injured · wave idle",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "injured wave idle.fbx",
+          "sourceSha256": "4f8adb271aa1f519ec5aaa26c6461b034e31c2c914b07e036ef345ec926bd0ee",
+          "sourceBytes": 630273,
+          "durationSeconds": 5.0667
+        }
+      ]
     }
   ]
 }

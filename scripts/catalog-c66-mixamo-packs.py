@@ -22,6 +22,19 @@ PACKS = {
      ("dodging_right", "right"), ("dodging_back", "back"), ("dodging", "duck")]),
   "Locomotion_Pack_1.zip": ("locomotion", "Locomotion", [
      ("left turn 90", "left quarter turn"), ("right turn 90", "right quarter turn")]),
+  # C6.6 6c-8 (owner, 14 Dec): only the clips the plan uses (an optional
+  # fourth entry lists the kept names, after the prefix is stripped).
+  # Longbow: the archer's dodges, dive, close-range kick and punch, aiming
+  # on the move, recoil (6c), the bow block (7) and the headshot reaction (8).
+  "Pro_Longbow_Pack.zip": ("longbow", "Longbow", [("standing ", "")], {
+     "dodge backward", "dodge forward", "dodge left", "dodge right", "dive forward",
+     "melee kick", "melee punch", "aim walk forward", "aim walk back", "aim walk left",
+     "aim walk right", "aim recoil", "block", "react small from headshot"}),
+  # Action Adventure: landing into a roll, a hard landing, a natural stop (6c).
+  "Action_Adventure_Pack.zip": ("adventure", "Adventure", [], {
+     "falling to roll", "hard landing", "run to stop"}),
+  # Male Injured: wounds shown on the body (8), every clip.
+  "Male_Injured_Pack.zip": ("injured", "Injured", [("injured ", "")]),
 }
 
 def fbx_seconds(b):
@@ -62,21 +75,22 @@ def fbx_seconds(b):
 
 def category(name):
     n = name
-    if re.search(r"^dodg|^(duck|right|back)$", n): return "dodge"
+    if re.search(r"^dodg|^dive|^(duck|right|back)$", n): return "dodge"
     if re.search(r'death|dying', n): return "react"
     if re.search(r'impact|react', n): return "react"
     if 'block' in n: return "defend"
     if re.search(r'casting|power up|spell', n): return "spell"
     if re.search(r'^(draw|sheathe|equip|disarm)', n): return "melee"
     if re.search(r'taunt|roar|flexing', n): return "idle"
-    if re.search(r'attack|slash|kick|combo|spin|backhand|downward|horizontal|360|taunt|battlecry|thump', n): return "attack"
+    if re.search(r'aim recoil', n): return "bow"
+    if re.search(r'attack|slash|kick|punch|combo|spin|backhand|downward|horizontal|360|taunt|battlecry|thump', n): return "attack"
     if re.search(r'\bturn\b', n): return "turn"
-    if re.search(r'walk|run|strafe|jump|crouch', n): return "move"
+    if re.search(r'walk|run|strafe|jump|crouch|roll|landing', n): return "move"
     if 'idle' in n: return "idle"
     raise ValueError("No category for " + name)
 
 def loops(name):
-    if re.search(r'to standing|jump|attack|turn|stop', name): return False
+    if re.search(r'to standing|jump|attack|turn|stop|recoil', name): return False
     return bool(re.search(r'idle|walk|run|strafe|crouching', name))
 
 # Draw and sheathe clips (C6.6 batch 4): when the weapon changes holder (the
@@ -97,7 +111,8 @@ def main(paths):
     for path in paths:
         zipname = path.rsplit('/', 1)[-1].split('-', 1)[-1] if '-' in path.rsplit('/', 1)[-1][:9] else path.rsplit('/', 1)[-1]
         if zipname not in PACKS: raise SystemExit("Unknown pack " + zipname)
-        slug, label, strips = PACKS[zipname]
+        slug, label, strips, *keep = PACKS[zipname]
+        keep = keep[0] if keep else None
         raw = open(path, 'rb').read()
         zf = zipfile.ZipFile(path)
         rows = []
@@ -114,6 +129,7 @@ def main(paths):
             for a, b in strips:
                 if base.startswith(a): base = b + base[len(a):]; break
             base = re.sub(r'\bver\.\s*', '', base).strip()
+            if keep is not None and base not in keep: continue
             mm = re.match(r'^(.*?)\s+(\d+)$', base)
             if mm and number is None: base, number = mm.group(1), int(mm.group(2))
             rows.append(dict(file=info.filename, sha=h, bytes=len(data), base=base, number=number,

@@ -14,7 +14,8 @@
 export type AnimationCategory="idle"|"move"|"turn"|"melee"|"bow"|"spell"|"throw"|
   "attack"|"defend"|"dodge"|"react";
 /** "alt" is the older UAL set; the pack names are the Mixamo packs. */
-export type AnimationLibraryName="primary"|"alt"|"greatsword"|"sword-shield"|"axe"|"dodge"|"locomotion";
+export type AnimationLibraryName="primary"|"alt"|"greatsword"|"sword-shield"|"axe"|"dodge"|"locomotion"|
+  "longbow"|"adventure"|"injured";
 export interface AnimationCatalogEntry {
   readonly productId:string;
   readonly assetId:string;
@@ -380,6 +381,43 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("turn.locomotion.right-turn","locomotion-right-turn","Locomotion · right turn","turn","locomotion"),
   entry("move.locomotion.running","locomotion-running","Locomotion · running","move","locomotion"),
   entry("move.locomotion.walking","locomotion-walking","Locomotion · walking","move","locomotion"),
+  entry("bow.longbow.aim-recoil","longbow-aim-recoil","Longbow · aim recoil","bow","longbow"),
+  entry("move.longbow.aim-walk-back","longbow-aim-walk-back","Longbow · aim walk back","move","longbow"),
+  entry("move.longbow.aim-walk-forward","longbow-aim-walk-forward","Longbow · aim walk forward","move","longbow"),
+  entry("move.longbow.aim-walk-left","longbow-aim-walk-left","Longbow · aim walk left","move","longbow"),
+  entry("move.longbow.aim-walk-right","longbow-aim-walk-right","Longbow · aim walk right","move","longbow"),
+  entry("defend.longbow.block","longbow-block","Longbow · block","defend","longbow"),
+  entry("dodge.longbow.dive-forward","longbow-dive-forward","Longbow · dive forward","dodge","longbow"),
+  entry("dodge.longbow.dodge-backward","longbow-dodge-backward","Longbow · dodge backward","dodge","longbow"),
+  entry("dodge.longbow.dodge-forward","longbow-dodge-forward","Longbow · dodge forward","dodge","longbow"),
+  entry("dodge.longbow.dodge-left","longbow-dodge-left","Longbow · dodge left","dodge","longbow"),
+  entry("dodge.longbow.dodge-right","longbow-dodge-right","Longbow · dodge right","dodge","longbow"),
+  entry("attack.longbow.melee-kick","longbow-melee-kick","Longbow · melee kick","attack","longbow"),
+  entry("attack.longbow.melee-punch","longbow-melee-punch","Longbow · melee punch","attack","longbow"),
+  entry("react.longbow.react-small-from-headshot","longbow-react-small-from-headshot","Longbow · react small from headshot","react","longbow"),
+  entry("move.adventure.falling-to-roll","adventure-falling-to-roll","Adventure · falling to roll","move","adventure"),
+  entry("move.adventure.hard-landing","adventure-hard-landing","Adventure · hard landing","move","adventure"),
+  entry("move.adventure.run-to-stop","adventure-run-to-stop","Adventure · run to stop","move","adventure"),
+  entry("turn.injured.backwards-turn-left","injured-backwards-turn-left","Injured · backwards turn left","turn","injured"),
+  entry("turn.injured.backwards-turn-right","injured-backwards-turn-right","Injured · backwards turn right","turn","injured"),
+  entry("idle.injured.hurting-idle","injured-hurting-idle","Injured · hurting idle","idle","injured"),
+  entry("idle.injured.idle","injured-idle","Injured · idle","idle","injured"),
+  entry("turn.injured.run-backwards-left-turn","injured-run-backwards-left-turn","Injured · run backwards left turn","turn","injured"),
+  entry("turn.injured.run-backwards-right-turn","injured-run-backwards-right-turn","Injured · run backwards right turn","turn","injured"),
+  entry("move.injured.run-backwards","injured-run-backwards","Injured · run backwards","move","injured"),
+  entry("move.injured.run-jump","injured-run-jump","Injured · run jump","move","injured"),
+  entry("turn.injured.run-left-turn","injured-run-left-turn","Injured · run left turn","turn","injured"),
+  entry("turn.injured.run-right-turn","injured-run-right-turn","Injured · run right turn","turn","injured"),
+  entry("move.injured.run","injured-run","Injured · run","move","injured"),
+  entry("move.injured.standing-jump","injured-standing-jump","Injured · standing jump","move","injured"),
+  entry("idle.injured.stumble-idle","injured-stumble-idle","Injured · stumble idle","idle","injured"),
+  entry("turn.injured.turn-left","injured-turn-left","Injured · turn left","turn","injured"),
+  entry("turn.injured.turn-right","injured-turn-right","Injured · turn right","turn","injured"),
+  entry("move.injured.walk-backwards","injured-walk-backwards","Injured · walk backwards","move","injured"),
+  entry("turn.injured.walk-left-turn","injured-walk-left-turn","Injured · walk left turn","turn","injured"),
+  entry("turn.injured.walk-right-turn","injured-walk-right-turn","Injured · walk right turn","turn","injured"),
+  entry("move.injured.walk","injured-walk","Injured · walk","move","injured"),
+  entry("idle.injured.wave-idle","injured-wave-idle","Injured · wave idle","idle","injured"),
 ]);
 
 const byAsset=new Map(ANIMATION_CATALOG.map(e=>[e.assetId,e]));
