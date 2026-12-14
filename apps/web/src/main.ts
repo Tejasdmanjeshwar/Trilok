@@ -903,7 +903,7 @@ function strikePress(device: AimDevice): void {
   combatLog.add(now, "input", "hero", `holds to strike (${device})`);
   // Within an attack: the hold times its next hit.
   const open = heroBeatOpen();
-  if (open && presentation === "attack") { armedBeat = {startedTick: open.startedTick, hitIndex: open.hitIndex}; swingHeld = true; return; }
+  if (open && presentation === "attack") { armedBeat = {startedTick: open.startedTick, hitIndex: open.hitIndex}; swingHeld = isSwing(open.moveId); return; }
   const move = session.catalog.attacks[commandDeck.selectedMoveId];
   if (isPlayerDecision() && !heroCounterOpen(now) && drawsWhileHeld(move)) {
     readyBow("hero", now, "draws to shoot");
@@ -915,8 +915,12 @@ function strikePress(device: AimDevice): void {
   startPlayerAttack(now);
   const p = heroBeatOpen();
   armedBeat = p ? {startedTick: p.startedTick, hitIndex: p.hitIndex} : null;
-  swingHeld = true;
+  // A swing reports its beat at the let-go; a shot that does not draw while
+  // held (a recovering shot, a quick draw) has no let-go to report.
+  swingHeld = isSwing(session.state.pending?.attackerId === "hero" ? session.state.pending.moveId : commandDeck.selectedMoveId);
 }
+const isSwing = (moveId: string | undefined): boolean =>
+  !!moveId && session.catalog.attacks[moveId]?.delivery === "melee_contact";
 function strikeRelease(device: AimDevice): void {
   const now = labNow();
   const held = strike.release(now, device);
@@ -3685,11 +3689,23 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       if(!id)break;
       incomingProjectileId=id;
       if(pending.projectileGeometry){
-        projectiles.launchTrajectory(id,pending.projectileGeometry.incoming,at);
+        // Owner (quick draw log: the arrow left 1.06 m from the bow hand, a
+        // dodge still carrying the archer when the shot was planned): the
+        // arrow leaves from the bow hand where it is now, re-aimed at the
+        // same point at the same tick; the shared geometry is updated, so
+        // the flight drawn, the hit test and the instincts stay one.
+        const planned=pending.projectileGeometry.incoming;
+        if(skinnedActors&&!legacyMotion&&planned.kind==="ballistic"&&pending.impactTick-Math.floor(at)>=10){
+          const aimed=sampleTrajectory(planned,pending.impactTick).position;
+          const incoming=aimBallisticAt(Math.floor(at),{x:heroSocket.x,y:heroSocket.y,z:heroSocket.z},aimed,pending.impactTick,planned.acceleration);
+          session.state={...session.state,pending:{...pending,projectileGeometry:{...pending.projectileGeometry,incoming}}};
+        }
+        const flightPath=session.state.pending!.projectileGeometry!.incoming;
+        projectiles.launchTrajectory(id,flightPath,at);
         // Phase 3b (ArrowFlight): how far the bow hand is from where the
         // flight was planned to leave, and the hand at full draw learned
         // for the archer's next shot.
-        const path=pending.projectileGeometry.incoming;
+        const path=planned;
         if(path.kind==="ballistic"&&skinnedActors&&!legacyMotion){
           const planned=new THREE.Vector3(path.origin.x,path.origin.y,path.origin.z);
           const aim=new THREE.Vector3(path.origin.x+path.velocity.x,0,path.origin.z+path.velocity.z);
@@ -3697,9 +3713,10 @@ function onCue(cue: CombatCue, at: number, now: number): void {
           const rel=heroSocket.clone().sub(attacker.root.position);
           const drawn={ahead:rel.dot(ahead),up:rel.y,side:rel.dot(left)};
           drawOffsets.set(attacker,drawn);
-          const speed=Math.hypot(path.velocity.x,path.velocity.y,path.velocity.z);
+          const flown=flightPath.kind==="ballistic"?flightPath.velocity:path.velocity;
+          const speed=Math.hypot(flown.x,flown.y,flown.z);
           combatLog.add(now,"attack",enemyAttacks?"enemy":"hero",`arrow leaves at ${speed.toFixed(1)} m/s, `+
-            `${Math.round(pending.impactTick-path.startTick)} ms flight; bow hand ${heroSocket.distanceTo(planned).toFixed(2)} m from the planned start `+
+            `${Math.round(pending.impactTick-path.startTick)} ms flight; bow hand ${heroSocket.distanceTo(planned).toFixed(2)} m from the planned start${flightPath!==path?" (leaves from the hand, re-aimed at the same point)":""} `+
             `(hand ahead ${drawn.ahead.toFixed(2)}, up ${drawn.up.toFixed(2)}, left ${drawn.side.toFixed(2)} m; height ${(chestHeight(attacker,1.7)/.62).toFixed(2)} m)`);
         }
       }else{
