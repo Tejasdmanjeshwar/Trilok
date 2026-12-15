@@ -192,9 +192,10 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
       JSON.stringify(shotFrames.map(f=>[f.ms,f.lab?.clock,f.lab?.phase,f.lab?.hero.clip,f.lab?.hero.bow?.mode,f.lab?.hero.bow?.released]))).toBe(true);
     const firstRelease=bowFrames.findIndex(f=>f.bow?.mode==="release");
     // Already at full draw when fired: nocked and held until the release
-    // (never a second draw from the quiver).
+    // (never a second draw from the quiver). 6c: a long wait holds the aim
+    // in the overdraw loop ("drawn"), still nocked.
     expect(firstRelease).toBeGreaterThan(0);
-    expect(bowFrames.slice(0,firstRelease).every(f=>f.bow?.mode==="quiver"&&f.bow.nocked),
+    expect(bowFrames.slice(0,firstRelease).every(f=>(f.bow?.mode==="quiver"||f.bow?.mode==="drawn")&&f.bow.nocked),
       "held at full draw until the release").toBe(true);
   }
   await shot(page,"hero-bow-after-release",log);
