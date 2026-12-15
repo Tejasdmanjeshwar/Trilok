@@ -228,6 +228,9 @@ export interface DefenseSpec {
   readonly resourceCost: number;
   /** Granted only for perfect weapon deflection / projectile interception. */
   readonly perfectEnergyRefund?: number;
+  /** 7a: Energy gained on top of the refund by a perfect parry (owner: a
+   * parry must pay better than a dodge). Within the turn's refund limit. */
+  readonly perfectEnergyGain?: number;
   readonly cooldownTurns: number;
   /** Backwards-compatible fallback when catalog has no delivery × technique profile. */
   readonly timingProfileId: string;
@@ -313,6 +316,9 @@ export interface EncounterActor {
   readonly loadoutIds: readonly string[];
   readonly anatomyId?: string;
   readonly equippedArmorIds?: readonly string[];
+  /** 7a: defences the body carries apart from its weapon (a shield's
+   * guard), offered ahead of the weapon's own. */
+  readonly carriedDefenseMoveIds?: readonly string[];
   readonly regionExposure?: Readonly<Record<string, RegionExposure>>;
   readonly status: "ready" | "stunned";
   readonly cooldownUntilTurn: Readonly<Record<string, number>>;

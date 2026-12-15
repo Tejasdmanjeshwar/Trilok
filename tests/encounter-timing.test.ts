@@ -65,7 +65,8 @@ describe("per-delivery reaction windows", () => {
       sourceProfileId: "melee_dodge", earlyTicks: 280, lateTicks: 0,
     });
     expect(option(meleeSword, "blade_deflect").timing).toMatchObject({
-      sourceProfileId: "melee_parry", earlyTicks: 130, lateTicks: 0,
+      // 7a: the guard is up from 600 ms (a block); within 100 ms it deflects.
+      sourceProfileId: "melee_parry", earlyTicks: 600, lateTicks: 0,
     });
     const rangedBow = pending("arrow", "bow", "bow");
     expect(option(rangedBow, "countershot").timing.sourceProfileId).toBe("ranged_parry");

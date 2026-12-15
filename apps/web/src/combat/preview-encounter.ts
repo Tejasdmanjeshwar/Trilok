@@ -31,6 +31,10 @@ export const PREVIEW_CATALOG: CombatCatalog = {
       ...DEFAULT_COMBAT_CATALOG.defenses.blade_deflect!,
       perfectCounterId: "sword_riposte",
     },
+    shield_guard: {
+      ...DEFAULT_COMBAT_CATALOG.defenses.shield_guard!,
+      perfectCounterId: "sword_riposte",
+    },
     countershot: {
       ...DEFAULT_COMBAT_CATALOG.defenses.countershot!,
       // A second bow release is NOT a counter action: its original arrow
@@ -152,8 +156,9 @@ export const PREVIEW_CATALOG: CombatCatalog = {
 };
 
 function combatant(id: string, equippedId: string, hp: number, energy: number,
-  armor: readonly string[] = [], loadout?: readonly string[]): EncounterActor {
+  armor: readonly string[] = [], loadout?: readonly string[], carried?: readonly string[]): EncounterActor {
   return {
+    ...(carried?.length ? {carriedDefenseMoveIds: [...carried]} : {}),
     id, hp, maxHp: hp, resource: energy, maxResource: 8,
     equippedId,
     loadoutIds: loadout ? [...loadout] :
@@ -167,12 +172,14 @@ function combatant(id: string, equippedId: string, hp: number, energy: number,
 export function createPreviewEncounter(enemyLoadout?: readonly string[],
   /** C6.6 Lab: the opponent's HP, Energy and armour (a regular fighter or a
    * boss); default the guardian's 88 HP, 6 Energy and helmet. */
-  enemyStats?: {readonly hp: number; readonly energy: number; readonly armor: readonly string[]}): EncounterState {
+  enemyStats?: {readonly hp: number; readonly energy: number; readonly armor: readonly string[]},
+  /** 7a: defences each body carries apart from its weapon (a shield's guard). */
+  carried?: {readonly hero?: readonly string[]; readonly enemy?: readonly string[]}): EncounterState {
   if (enemyLoadout && !enemyLoadout.length) throw new Error("An opponent needs a weapon.");
   return createEncounter([
-    combatant("hero", "bow", 100, 4),
+    combatant("hero", "bow", 100, 4, [], undefined, carried?.hero),
     combatant("enemy", enemyLoadout?.[0] ?? "rakshasa_sword", enemyStats?.hp ?? 88,
-      enemyStats?.energy ?? 6, enemyStats?.armor ?? ["iron_helmet"], enemyLoadout),
+      enemyStats?.energy ?? 6, enemyStats?.armor ?? ["iron_helmet"], enemyLoadout, carried?.enemy),
   ], PREVIEW_CATALOG, "hero", STANDARD_ENCOUNTER_RULES);
 }
 /** Retained for existing B0 tests; not used as a hardcoded AI policy. */

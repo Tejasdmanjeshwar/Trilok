@@ -27,6 +27,14 @@ const DEFAULT_BY_DELIVERY: Readonly<Record<AttackDelivery, readonly ReactionTech
   area: [],
 };
 
+/** 7a: an actor's defences: what it carries (a shield's guard) first, then
+ * its weapon's. A carried guard needs a close-combat weapon in hand (one
+ * that parries): with the bow drawn, the shield is slung. */
+export function defenseIdsOf(catalog: CombatCatalog, actor: EncounterActor): readonly string[] {
+  const own = catalog.equipment[actor.equippedId]?.defenseMoveIds ?? [];
+  const inHand = own.some(id => catalog.defenses[id]?.technique === "weapon_deflect");
+  return [...(inHand ? actor.carriedDefenseMoveIds ?? [] : []), ...own];
+}
 function validTick(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0;
 }
@@ -224,7 +232,7 @@ export function fairHitOffsets(state: EncounterState, input: Pick<QueueAttackInp
   if (wanted.length !== authored.length || wanted.some(t => !Number.isFinite(t)))
     throw new Error("Hit offsets must give one finite time per hit.");
   const defender = getActor(state, input.defenderId);
-  const defenseIds = catalog.equipment[defender.equippedId]?.defenseMoveIds ?? [];
+  const defenseIds = defenseIdsOf(catalog, defender);
   let previous = 0;
   return authored.map((hit, i) => {
     const lead = Math.max(1, ...defenseIds.map(id => {
@@ -307,7 +315,7 @@ function buildPendingAttack(state: EncounterState, input: QueueAttackInput, cata
   const fitted = input.hitOffsetsTicks ? fairHitOffsets(state, input, catalog, input.hitOffsetsTicks) : null;
   const rawHits: readonly AttackHitSpec[] = fitted ?
     authoredHits.map((hit, i) => ({ ...hit, offsetTicks: fitted[i]! })) : authoredHits;
-  const defenseIds = catalog.equipment[defender.equippedId]?.defenseMoveIds ?? [];
+  const defenseIds = defenseIdsOf(catalog, defender);
   const hits: PendingHit[] = rawHits.map(hit => {
     const impactTick = input.startedTick + hit.offsetTicks;
     if (!validTick(impactTick)) throw new Error("Invalid attack impact tick.");
@@ -470,7 +478,7 @@ export function getLegalReactions(
   if (!weapon || !attack) throw new Error("Pending attack references invalid content.");
   const permitted = permittedTechniques(attack.delivery, attack.reactionPolicy);
   const uses = state.defenseUsesSinceTurn[defender.id] ?? 0;
-  return weapon.defenseMoveIds.flatMap(moveId => {
+  return defenseIdsOf(catalog, defender).flatMap(moveId => {
     const move = catalog.defenses[moveId];
     if (!move) throw new Error("Unknown equipped reaction move.");
     const denied = attack.reactionPolicy?.deny?.includes(move.technique) ?? false;
@@ -607,7 +615,7 @@ export function endTurn(
 }
 
 /** C6.6 Phase 5: how long a counter window stays open, by its cause (ticks). */
-export const COUNTER_WINDOW_TICKS = { dodge: 700, parry: 450, missed: 550, exposed: 1800, unbalanced: 900 } as const;
+export const COUNTER_WINDOW_TICKS = { dodge: 700, parry: 700, missed: 550, exposed: 1800, unbalanced: 900 } as const;
 /** A taken window's counter deals this share of the weapon's riposte damage
  * (a perfect parry's automatic riposte deals it all), or of the opening
  * attack's own (Phase 6b; an exposed archer is struck in full). */
@@ -642,7 +650,7 @@ export const opensFollowUp = (effects: readonly MoveEffectSpec[]): boolean =>
 /** The melee counter the defender's equipped weapon can strike with. */
 function weaponCounterId(state: EncounterState, catalog: CombatCatalog, actorId: string): string | null {
   const actor = state.actors[actorId];
-  const ids = actor ? catalog.equipment[actor.equippedId]?.defenseMoveIds ?? [] : [];
+  const ids = actor ? defenseIdsOf(catalog, actor) : [];
   for (const id of ids) {
     const counterId = catalog.defenses[id]?.perfectCounterId;
     if (counterId && catalog.counters?.[counterId]?.delivery === "melee_contact") return counterId;
@@ -1094,13 +1102,15 @@ export function resolveReaction(
   // One shared free first reaction per actor; any later dodge, deflect, or
   // intercept pays the authored cost. Changing technique cannot reset it.
   const defenseCost = chosen?.resourceCost ?? 0;
-  const requestedRefund = grade === "perfect" && chosen &&
-    (chosen.technique === "weapon_deflect" || chosen.technique === "projectile_intercept")
-    ? (catalog.defenses[chosen.moveId]?.perfectEnergyRefund ?? 0) : 0;
+  const perfectDeflect = grade === "perfect" && chosen &&
+    (chosen.technique === "weapon_deflect" || chosen.technique === "projectile_intercept");
+  const requestedRefund = perfectDeflect ? (catalog.defenses[chosen!.moveId]?.perfectEnergyRefund ?? 0) : 0;
+  // 7a: a perfect parry may also gain Energy beyond what it cost.
+  const requestedGain = perfectDeflect ? (catalog.defenses[chosen!.moveId]?.perfectEnergyGain ?? 0) : 0;
   const refundedSoFar = state.turnBudget.perfectRefundUsedByActor[defender.id] ?? 0;
   const refundAllowance = Math.max(0, state.rules.maxPerfectDefenseRefundPerTurn - refundedSoFar);
   const energyRefunded = Math.max(0, Math.min(
-    requestedRefund, refundAllowance, defenseCost,
+    Math.min(requestedRefund, defenseCost) + requestedGain, refundAllowance,
     defender.maxResource - (defender.resource - defenseCost),
   ));
   const updatedDefender: EncounterActor = {

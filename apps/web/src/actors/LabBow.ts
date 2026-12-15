@@ -62,7 +62,7 @@ export class LabBow {
   private readonly cant:BowCantStyle="traditional";
   private lastClip:string|null=null;
   /** What the last frame showed (review metrics). */
-  state:{clip:string|null;mode:"carry"|"quiver"|"release";nocked:boolean;released:boolean;arrowInHand:boolean;
+  state:{clip:string|null;mode:"carry"|"quiver"|"release"|"drawn";nocked:boolean;released:boolean;arrowInHand:boolean;
     align?:BowAlignment}=
     {clip:null,mode:"carry",nocked:false,released:false,arrowInHand:false};
   /** While drawn: how the bow, string and draw arm line up (review). */
@@ -96,6 +96,10 @@ export class LabBow {
     let taken=false;
     if(clip===QUIVER_ID)({handArrow,taken}=this.quiver(seconds,floorY));
     else if(clip===RELEASE_ID)this.release(seconds,floorY);
+    // 6c close-out: any other clip baked drawn (a nock marker: the longbow
+    // aim clips, checked in the Studio) holds the nocked draw, braced after
+    // its release marker if it has one.
+    else if(clip&&studioClipEvents(clip).some(e=>e.kind==="nock"))taken=this.drawn(clip,seconds,floorY);
     else{this.live.carry(floorY);this.state={clip,mode:"carry",nocked:false,released:false,arrowInHand:false};}
     this.gear.setArrowTaken(taken||handArrow!==null);
     this.gear.update();
@@ -128,6 +132,18 @@ export class LabBow {
     this.state={clip:QUIVER_ID,mode:"quiver",nocked:t>=nock,released:false,arrowInHand:handArrow!==null,
       align:t>=nock?this.measure(blendFrames(fitted(),aimedAtFingers(fitted(),this.fingers(),this.bow.arrowRestLocal),turning),this.fingers()):undefined};
     return {handArrow,taken:t>=grab};
+  }
+  /** A clip's length (s), for clips other than the quiver and the release. */
+  lengthOf:(id:string)=>number=()=>1;
+  private drawn(clip:string,t:number,floorY:number):boolean{
+    const events=studioClipEvents(clip),length=this.lengthOf(clip);
+    const at=(kind:string)=>{const e=events.find(x=>x.kind===kind);return e?e.at*length:undefined;};
+    const released=t>=(at("release")??Infinity);
+    const world=()=>aimedAtFingers(this.bow.handFittedWorld(),this.fingers(),this.bow.arrowRestLocal);
+    this.live.kevin({world,draw:()=>released?null:this.fingers(),tilt:this.tilt,released,onBack:false,floorY});
+    this.state={clip,mode:"drawn",nocked:!released,released,arrowInHand:false,
+      align:released?undefined:this.measure(world(),this.fingers())};
+    return !released;
   }
   /** The quiver clip's length (s), set by the caller from the loaded clip. */
   quiverSeconds=1.0333;

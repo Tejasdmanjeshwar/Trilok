@@ -89,7 +89,8 @@ describe("v0.4-B1 deterministic HFSM + utility enemy intelligence", () => {
       technique: "weapon_deflect",
     });
     expect(result?.outcome.energySpent).toBe(0);
-    expect(result?.outcome.energyRefunded).toBe(0);
+    // 7a: a perfect parry gains Energy (owner, 15 Dec), the free first one too.
+    expect(result?.outcome.energyRefunded).toBe(1);
   });
 
   it("does not parry a melee move with a ranged-only equipped weapon", () => {

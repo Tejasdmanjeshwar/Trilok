@@ -375,8 +375,8 @@ The owner's plan ("Trilok combat: from robotic to cinematic") set eight phases; 
 | 4. Continuous duel | Decision windows, autonomous footwork, stalking, run-ups, attacks started on the move | Built |
 | 5. Perception and fair anticipation (5a–5c) | The opponent decides from what it can see; feints, counter windows, replay from log and seed | Built |
 | 6. Impact and reactions (6a, 6b) | 6a: reactions by the blow's direction. 6b: hit flash, camera punch, slow motion, openings, quick draw, AI utility scoring; then fighter nature, reflex, nerve, AI release timing, pursuit | **Signed off (14 Dec 2026)** at f19d591 |
-| 6c. Effort and commitment | B: stamina (built, being measured). The committed charge: a melee fighter decides once and runs into its strike (no run, stop, run); caution by nature while a bow is drawn and aimed at it, closing while the archer nocks and draws; no hard stops. C: secondary effects of moves as data (stagger, slow, off balance) with the openings | **Current** |
-| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact | Next (block costs need stamina) |
+| 6c. Effort and commitment | B: stamina (built, being measured). The committed charge: a melee fighter decides once and runs into its strike (no run, stop, run); caution by nature while a bow is drawn and aimed at it, closing while the archer nocks and draws; no hard stops. C: secondary effects of moves as data (stagger, slow, off balance) with the openings. Close-out: roll trimmed to its travel, jump dodges, low stance, aim hold | **Built (15 Dec 2026)**, awaiting the owner's battle test |
+| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | **Current**: 7a built |
 | 8. Lodged arrows and flesh wounds | Shafts lodged and moving with the bone, wrapped decals, deep cuts painted into the skin; then the wounds' effects on existing traits (head: precision and composure; legs: mobility; arms: power), shown on the body (a limp, a held arm). Dismemberment later (roadmap C8) | Not started |
 
 Order: 6c, then 7, then 8. D (body-part durability) is not a separate rules phase: its effects arrive with the visible wounds in Phase 8, so no injury is a hidden meter.
@@ -497,6 +497,38 @@ The opponent's versions inherit these, the same rules for both. So an archer cau
 - No arrow hit a leg, so the slow was never seen in a duel.
 - No stagger was seen.
 - These are scripted drivers: the owner's own battle test is the measure that counts.
+
+### 6c close-out (owner, 15 Dec)
+
+The items left over from 6c, built in the same batch as 7a.
+
+- **The roll follows its own travel.** It no longer plays the whole dive clip, stretched over a shorter distance (the body slid at 54% of the clip's travel). It starts into the clip where the rest of the dive covers the distance it has to go (`clipTravelFrom`, at most 0.7 s in; `LAB_ROLL_TRIM`). The ground moves on the clip's own travel curve (`Move.profile`), so the feet do not skate. A hop plus a 1.95 m roll should take about 1.1 s. **Not measured in a duel.**
+- **Jump dodges.** A fighter can now jump a low sweep, with two clips that jump on the spot: a hop (`greatsword-jump-2`, hips 0.40 m up) and an athletic jump (`sword-shield-jump-2`, 0.52 m). Which one it may use depends on its body and breath (`jumpTier`, `JUMP_ABILITY`): power is muscle less weight. Athletic needs power ≥ 0.15 and stamina ≥ 50%; a hop needs power ≥ −0.25 and stamina ≥ 20%. A jump costs 3 or 6 stamina. The swing's real path against the jumping body still decides: a dwarf's flat sweep is low to a tall defender, and only the geometry says so.
+- **Low stance.** After two swings in a row below 75% of its hip height, a fighter bends its knees into its family's crouch, blended at 30% into the lower body. It keeps this for 5 s (`LOW_SWING`, `LAB_LOW_STANCE`). The log says "lowers its stance".
+- **The aim holds.** After a full draw, the archer plays the longbow overdraw loop while it waits. The bow stays nocked to the fingers through any clip that has a studio "nock" event.
+- **Lab switch:** `&lab-target=<region>` makes the AI aim at that region, for example `left_leg`.
+- **Not done:** the opponent's idle foot slide (a long investigation, left for later), and longbow aim-walk and recoil clips (only the overdraw hold is used).
+
+## Phase 7a — block and guard (owner, 15 Dec)
+
+The owner's decisions: a perfect parry gains Energy; a late or mistimed parry falls back to a block. A heavy blow's risk to the parry is a force contest, left to 7b.
+
+**One defence, graded along its timing.** A block and a parry are the same press. When it lands decides which it is (`melee_parry` and the new `shield_guard` timing):
+
+| Press | Grade | Damage through | Opening | Stamina |
+|---|---|---|---|---|
+| within 45 ms of impact | perfect parry | 0 | riposte, +1 Energy net | 0.5 |
+| within 100 ms | good parry | 0 | counter window 700 ms | 2 |
+| 100–600 ms early | block | 30% blade, 12% shield | none | 4 |
+| later or earlier | miss | full | none | none |
+
+- **Stamina.** Costs are multiplied by 2 against heavy blows and by 0.6 behind a shield (`GUARD_STAMINA`). Below 15% stamina a block gives way: the blow is taken as a block, and the fighter is off balance for 700 ms ("too tired to hold the blow").
+- **Energy.** A perfect parry refunds its cost and gains 1 more (`perfectEnergyGain`). A parry now earns what a dodge does not, which answers the owner's point that dodge and counter beat parry.
+- **The shield guard** (`shield_guard`) is a carried defence: a fighter with a shield (`labCarriedDefenses`) tries it before its weapon's parry. It is slung while a bow is drawn. It lets less through on a block (12%), and its perfect answer is the sword riposte. A shielded fighter reads an aimed bow as only readying, behind its shield.
+- **The look.** A block plays the family's block clip (`LAB_BLOCKS`). The notice reads "BLOCK TIMED", and the opponent's intent shows "BLOCKING".
+- **The AI** needed no change. Its choice already scores each defence by how much its outcome lets through, so the shield and the wider window raise its preference through the rules. The same rules apply to player and AI.
+- **Check** (seed 13, sword vs sword and shield, 3 min capped, 19 s of fight): the opponent parried perfectly on its shield (0.3 stamina, shield factor), and its riposte hit the hero. No block (partial) and no give-way came up in that short run: those grades are covered by `tests/guard-block.test.ts` only.
+- **Next.** 7b: parries decided by real blade contact, with no props clipping through each other; and a force contest (blow force from weapon mass and swing kind, against parry strength × stamina × weapon condition, eased by timing). 7c: arrows stuck in shields, wear and breaking. Open question to the owner: should weapons wear or break?
 
 ## Strike measures belong to the body that made them (owner log, 15 Dec)
 

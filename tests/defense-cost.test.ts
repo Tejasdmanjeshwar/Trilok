@@ -5,7 +5,10 @@ import {
   type CombatCatalog, type EncounterActor, type EncounterState,
 } from "../packages/combat/src/index";
 
-const catalog = DEFAULT_COMBAT_CATALOG;
+/** The cost rules alone: without 7a's perfect-parry reward (refund and
+ * gain, tested in guard-block.test.ts), as these deflects land perfect. */
+const catalog: CombatCatalog = {...DEFAULT_COMBAT_CATALOG, defenses: {...DEFAULT_COMBAT_CATALOG.defenses,
+  blade_deflect: {...DEFAULT_COMBAT_CATALOG.defenses.blade_deflect!, perfectEnergyRefund: 0, perfectEnergyGain: 0}}};
 function actor(id: string, weapon: string, resource = 2): EncounterActor {
   return {
     id, hp: 100, maxHp: 100, resource, maxResource: 8,

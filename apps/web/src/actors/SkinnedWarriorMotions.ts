@@ -46,7 +46,9 @@ export interface LabMotionSource {
    * anticipation, so the evade or guard shows on the press. */
   readonly startSeconds?:number;
   /** Dodges: which way the body travels (the presenter moves the root). */
-  readonly travel?:"side"|"left"|"right"|"back"|"short";
+  readonly travel?:"side"|"left"|"right"|"back"|"short"|"jump";
+  /** 6c close-out: a jump's tier (which bodies can make it, JUMP_ABILITY). */
+  readonly jump?:"hop"|"athletic";
 }
 export interface LabMotionTiming {
   /** Combat action length (ms): the motion's sequence duration. */
@@ -180,6 +182,18 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "dodge-right":{file:"mixamo-packs/dodge/dodge-right",durationSeconds:1.4333,strikes:[]},
   "dodge-back":{file:"mixamo-packs/dodge/dodge-back",durationSeconds:2.6667,strikes:[]},
   "dodge-duck":{file:"mixamo-packs/dodge/dodge-duck",durationSeconds:2.2333,strikes:[]},
+  // 6c close-out: in-place jumps over a low blade (hips, source: the hop
+  // up 0.40 m at 0.30 s, off the ground 0.13-0.63 s; the athletic jump up
+  // 0.52 m at 0.50 s, off 0.17-0.77 s). The others crouch too long first.
+  // 6c close-out: the longbow pack's held aim (baked drawn, nock at 0;
+  // Studio-checked: string at the draw fingers, arrow through the rest).
+  "longbow-aim-overdraw":{file:"mixamo-packs/longbow/longbow-aim-overdraw",durationSeconds:3.6667,strikes:[]},
+  // 6c close-out: crouched guards, blended into the legs for a lowered
+  // stance (LAB_LOW_STANCE): hips 0.43 m (axe) and 0.59 m (shield) down.
+  "axe-crouch-idle":{file:"mixamo-packs/axe/axe-crouch-idle",durationSeconds:1.6667,strikes:[]},
+  "sword-shield-crouch-idle":{file:"mixamo-packs/sword-shield/sword-shield-crouch-idle",durationSeconds:2.4,strikes:[]},
+  "greatsword-jump-2":{file:"mixamo-packs/greatsword/greatsword-jump-2",durationSeconds:.9,strikes:[]},
+  "sword-shield-jump-2":{file:"mixamo-packs/sword-shield/sword-shield-jump-2",durationSeconds:.9667,strikes:[]},
   // Phase 4: front kicks (the packs' own). Strike: the kicking toe's
   // farthest reach ahead, measured on the posed body (60 Hz samples).
   "sword-shield-kick":{file:"mixamo-packs/sword-shield/sword-shield-kick",durationSeconds:1.2,strikes:[0.617]},
@@ -238,6 +252,8 @@ const DODGES:readonly LabMotionSource[]=[
   {clips:[c("dodge-back")],natural:true,travel:"back",rate:1.6,startSeconds:LAB_DEFENCE_STARTS["dodge-back"]},
   {clips:[c("dodge-duck")],natural:true,travel:"short",rate:1.3},
   {clips:[c("ual1-roll")],natural:true,travel:"side"},
+  {clips:[c("greatsword-jump-2")],natural:true,travel:"jump",jump:"hop"},
+  {clips:[c("sword-shield-jump-2")],natural:true,travel:"jump",jump:"athletic"},
 ];
 /** One-handed weapons without a shield (sword, hand axe, mace). */
 const ONE_HAND:Pools={
@@ -343,6 +359,14 @@ export const LAB_GUARD:Readonly<Record<LabFamily,{readonly id:string;readonly ho
   "two-hand":{id:"greatsword-blocking-2",hold:true},
   bow:null,
 });
+/**
+ * 7a: the guard taking a blow (a block: the parry pressed early, its
+ * partial grade), apart from the deflections in each family's parry pool.
+ * An archer has no parry (it dodges or shoots back).
+ */
+export const LAB_BLOCKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
+  "one-hand":["axe-block-react-large"],shield:["sword-shield-block-2"],"two-hand":["greatsword-blocking-2"],bow:[],
+});
 const POOLS:Readonly<Record<LabFamily,Pools>>={"one-hand":ONE_HAND,shield:SHIELD,"two-hand":TWO_HAND,bow:BOW};
 /**
  * Idles (game animation practice: a base loop most of the time, broken now
@@ -374,6 +398,23 @@ export const LAB_ESCAPE_ROLLS:Readonly<Record<LabFamily,readonly string[]>>=Obje
  * rises into its draw starts the draw here, layered on the upper body and
  * full by the roll's end, so it comes up already drawing.
  */
+/**
+ * 6c close-out: an escape roll is trimmed to its distance, starting into
+ * the dive (never later than maxStartSeconds, nor closer than
+ * beforeRiseSeconds to its rise), so the body moves at the clip's own
+ * travel. longbow-dive-forward leaves the ground by 0.3 s and is low and
+ * rolling by 0.7 s.
+ */
+/**
+ * 6c close-out: knees bent ahead of repeated low swings. The family's
+ * crouched guard is blended into the legs and hips (lower body only) at up
+ * to maxWeight while the fighter stands ready, settling over settleSeconds.
+ * A body cue: the evasion still poses the real dodge clips.
+ */
+export const LAB_LOW_STANCE={
+  clips:{"one-hand":"axe-crouch-idle",shield:"sword-shield-crouch-idle","two-hand":"axe-crouch-idle",bow:"axe-crouch-idle"} as Readonly<Record<LabFamily,string>>,
+  maxWeight:.3,settleSeconds:.35};
+export const LAB_ROLL_TRIM={maxStartSeconds:.7,beforeRiseSeconds:.4};
 export const LAB_ESCAPE_ROLL_RISE_SECONDS:Readonly<Record<string,number>>=Object.freeze({
   "longbow-dive-forward":1.233,
 });

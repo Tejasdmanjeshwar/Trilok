@@ -189,6 +189,10 @@ export function labMeleeFamily(look:LabMeleeLook|undefined):LabFamily{
   return ["greatsword","battle-axe","war-hammer","gada"].includes(look.prop)?"two-hand":"one-hand";
 }
 /** The combat loadout (equipment ids) the opponent carries. */
+/** 7a: the defences a fighter carries apart from its weapon: a shield's guard. */
+export function labCarriedDefenses(look:LabFighterLook):readonly string[]{
+  return look.loadout.melee?.shield?["shield_guard"]:[];
+}
 export function labEnemyEquipment(loadout:LabLoadout):readonly string[]{
   return [...(loadout.melee?["rakshasa_sword"]:[]),...(loadout.bow?["rakshasa_bow"]:[])];
 }

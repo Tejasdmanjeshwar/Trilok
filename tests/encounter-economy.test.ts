@@ -137,8 +137,10 @@ describe("v0.4-A.2 Energy action economy", () => {
   });
 
   it("grants one free defense, charges later hits and never refunds spent Energy", () => {
+    // The cost rules alone (7a's perfect-parry reward is in guard-block.test.ts).
     const combo: CombatCatalog = {
       ...catalog,
+      defenses: {...catalog.defenses, blade_deflect: {...catalog.defenses.blade_deflect!, perfectEnergyRefund: 0, perfectEnergyGain: 0}},
       attacks: {
         ...catalog.attacks,
         arrow: {

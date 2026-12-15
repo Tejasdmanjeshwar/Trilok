@@ -58,6 +58,26 @@ export function travelScale(clip:AnimationClipV1,hipHeightMeters:number):number{
   return source&&source>0&&hipHeightMeters>0?hipHeightMeters/source:1;
 }
 
+/**
+ * 6c close-out: where a travelling one-shot clip (an escape roll) starts so
+ * that what is left of it covers `meters` on this body (source travel times
+ * `scale`), never later than `maxStartSeconds`; and its own travel curve
+ * from there, normalised (0..1 over 0..1 of the time left), for the body's
+ * movement to follow. Trimmed rather than stretched: a 1.95 m roll on the
+ * whole 3.6 m dive moved the body at 54% of the clip's travel (slip).
+ */
+export function clipTravelFrom(clip:AnimationClipV1,meters:number,scale:number,maxStartSeconds:number):
+  {startSeconds:number;meters:number;profile:(t:number)=>number}{
+  const end=clip.durationSeconds,total=clipForward(clip,end);
+  const want=meters/Math.max(1e-6,scale);
+  let lo=0,hi=Math.max(0,Math.min(maxStartSeconds,end));
+  if(total-clipForward(clip,hi)>=want)lo=hi;
+  else for(let i=0;i<40;i++){const mid=(lo+hi)/2;if(total-clipForward(clip,mid)>want)lo=mid;else hi=mid;}
+  const start=lo,from=clipForward(clip,start),span=Math.max(1e-6,total-from);
+  return {startSeconds:start,meters:span*scale,
+    profile:t=>Math.max(0,Math.min(1,(clipForward(clip,start+Math.max(0,Math.min(1,t))*(end-start))-from)/span))};
+}
+
 export interface StrikeWarpPlan {
   /** What the locomotion covers before the clip starts (m). */
   readonly approachMeters:number;

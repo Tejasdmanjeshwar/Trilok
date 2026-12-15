@@ -55,6 +55,28 @@ export const EVASION_CONFIG = {
   jump: {meters: .4, ms: 320},
 };
 
+/**
+ * 6c close-out: which jump a body can make (owner: an athletic defender
+ * can use an athletic jump). Power is the body's muscle less its weight
+ * (MakeHuman macros, 0..1): athletic bodies run about +0.2 to +0.5, tanks
+ * -0.2 to -0.7. Tired, it loses the higher jump, then any. A jump costs
+ * effortPoints of stamina (a 1.3 m hop back costs about 6.5). Never a stretched clip:
+ * each tier is its own authored jump.
+ */
+export type JumpTier = "hop" | "athletic";
+export const JUMP_ABILITY = {
+  athletic: {minPower: .15, minStamina: .5},
+  hop: {minPower: -.25, minStamina: .2},
+  effortPoints: {hop: 3, athletic: 6} as Readonly<Record<JumpTier, number>>,
+};
+export function jumpTier(weight: number, muscle: number, staminaShare: number,
+  config = JUMP_ABILITY): JumpTier | null {
+  const power = muscle - weight;
+  if (power >= config.athletic.minPower && staminaShare >= config.athletic.minStamina) return "athletic";
+  if (power >= config.hop.minPower && staminaShare >= config.hop.minStamina) return "hop";
+  return null;
+}
+
 /** The read: the defender's error on the blade, fixed once per blow. */
 export interface EvasionRead {readonly heightMeters: number; readonly sideMeters: number; readonly timingMs: number}
 /** The read error for an insight (0..1) and three uniform draws in [0, 1). */

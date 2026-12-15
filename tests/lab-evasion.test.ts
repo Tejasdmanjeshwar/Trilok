@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {chooseEvasion,evasionRead,EVASION_CONFIG,type EvasionBlade,type EvasionOption,type EvasionSphere} from "../apps/web/src/actors/Evasion";
+import {chooseEvasion,evasionRead,EVASION_CONFIG,jumpTier,type EvasionBlade,type EvasionOption,type EvasionSphere} from "../apps/web/src/actors/Evasion";
 
 /** A standing body (defender frame: x left, y up, z toward the attacker). */
 const STANDING:EvasionSphere[]=[
@@ -45,5 +45,18 @@ describe("6c evasion chosen against the swing's path",()=>{
     const r=evasionRead(0,[0,1,.5]);
     expect(r.heightMeters).toBeCloseTo(-EVASION_CONFIG.read.heightMeters,6);
     expect(r.sideMeters).toBeCloseTo(EVASION_CONFIG.read.sideMeters,6);
+  });
+});
+
+/** 6c close-out: the jump a body can make, from its build and stamina. */
+describe("6c close-out: jump tiers by body and stamina",()=>{
+  it("gives an athletic body the high jump, a balanced one a hop, a heavy one none",()=>{
+    expect(jumpTier(.45,.8,1)).toBe("athletic");
+    expect(jumpTier(.5,.5,1)).toBe("hop");
+    expect(jumpTier(.97,.4,1)).toBeNull();
+  });
+  it("loses the high jump when tired, then any jump",()=>{
+    expect(jumpTier(.45,.8,.4)).toBe("hop");
+    expect(jumpTier(.45,.8,.1)).toBeNull();
   });
 });

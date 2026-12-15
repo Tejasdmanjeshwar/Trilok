@@ -377,7 +377,18 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
       // Phase 2 (Tejas, 11 Dec): a dodge must be pressed early enough for
       // the body to clear the blade (~4.7 m/s: 15-20 cm in 80 ms).
       meleeClearanceTicks: 80 },
-    blade_deflect: { id: "blade_deflect", technique: "weapon_deflect", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "parry", perfectEnergyRefund: 0 },
+    // 7a (owner, 15 Dec): the guard and the parry are one defence along
+    // its timing. Pressed close to the blow it deflects (good: no damage,
+    // an opening; perfect: the riposte, and Energy back plus one). Pressed
+    // earlier, the guard is up in time: a block (partial: a share gets
+    // through, no opening). A mistimed parry falls back to a block.
+    blade_deflect: { id: "blade_deflect", technique: "weapon_deflect", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "parry", perfectEnergyRefund: 1, perfectEnergyGain: 1 },
+    // 7a: a shield's guard (carried, EncounterActor.carriedDefenseMoveIds):
+    // the same timing, a smaller share through a block, and raised against
+    // arrows as well (its own timing for both). Arrows stuck in it and its
+    // wear are 7c.
+    shield_guard: { id: "shield_guard", technique: "weapon_deflect", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard",
+      timingOverrideProfileId: "shield_guard", outcomeProfileId: "shield", perfectEnergyRefund: 1, perfectEnergyGain: 1 },
     countershot: { id: "countershot", technique: "projectile_intercept", resourceCost: 2, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "parry", perfectEnergyRefund: 0 },
   },
   counters: {
@@ -397,7 +408,10 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
     // the hit reaction plays the instant the blade lands (a 120 ms late
     // window held it back after contact).
     melee_dodge: { earlyTicks: 280, lateTicks: 0, perfectTicks: 65, goodTicks: 140 },
-    melee_parry: { earlyTicks: 130, lateTicks: 0, perfectTicks: 35, goodTicks: 70 },
+    // 7a: the guard is up from 600 ms before the blow (a block); within
+    // 100 ms it deflects, within 45 ms perfectly (was 130 / 70 / 35).
+    melee_parry: { earlyTicks: 600, lateTicks: 0, perfectTicks: 45, goodTicks: 100 },
+    shield_guard: { earlyTicks: 600, lateTicks: 0, perfectTicks: 45, goodTicks: 100 },
     ranged_dodge: { earlyTicks: 170, lateTicks: 90, perfectTicks: 50, goodTicks: 95 },
     ranged_parry: { earlyTicks: 90, lateTicks: 50, perfectTicks: 25, goodTicks: 50 },
     heavy_dodge: { earlyTicks: 360, lateTicks: 0, perfectTicks: 75, goodTicks: 150 },
@@ -415,7 +429,9 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   },
   outcomes: {
     dodge: { perfect: 0, good: 0, partial: 0.36, miss: 1 },
-    parry: { perfect: 0, good: 0.14, partial: 0.57, miss: 1 },
+    // 7a: a deflection lets nothing through; a block (partial) a share.
+    parry: { perfect: 0, good: 0, partial: 0.3, miss: 1 },
+    shield: { perfect: 0, good: 0, partial: 0.12, miss: 1 },
   },
   anatomies: {
     humanoid: {

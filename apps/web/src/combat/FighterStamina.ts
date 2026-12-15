@@ -48,6 +48,9 @@ export class FighterStamina {
     if (kind === "dodge" || kind === "evade") this.spend(who, "dodge", dodgeCost(meters, this.config), now);
     else this.spend(who, "run", runCost(meters, speedMps, this.config), now);
   }
+  /** 7a / 6c close-out: an effort that is not travel or a swing (a blow
+   * taken on the guard, a jump), in points. */
+  effort(who: StaminaFighter, cause: "guard" | "jump", points: number, now: number): void { this.spend(who, cause, points, now); }
   /** A melee blow starting, by its intent. */
   swing(who: StaminaFighter, intent: string | undefined, now: number): void { this.spend(who, "swings", swingCost(intent, this.config), now); }
 

@@ -13,6 +13,9 @@ interface Move {
   /** Phase 4 run-up: speeds at the ends (m/s), when the move starts or ends
    * moving (a run handed into a strike). */
   readonly speeds?: {readonly start: number; readonly end: number};
+  /** 6c close-out: the share of the path covered at time share t (a clip's
+   * own travel curve), in place of the kind's profile. */
+  readonly profile?: (t: number) => number;
 }
 
 function ease(t: number): number {
@@ -168,10 +171,11 @@ export class CombatMovementController {
 
   /** C6.6 Phase 2: a reaction dodge along a given ground direction (unit,
    * world), ending where it lands (see dodge, step "evade"). */
-  dodgeAway(actor: THREE.Object3D, away: THREE.Vector3, now: number, durationMs: number, distance: number): void {
+  dodgeAway(actor: THREE.Object3D, away: THREE.Vector3, now: number, durationMs: number, distance: number,
+    profile?: (t: number) => number): void {
     this.update(now);
     const dir = away.clone().setY(0).normalize();
-    this.begin(actor, actor.position.clone().addScaledVector(dir, distance), now, durationMs, "evade");
+    this.begin(actor, actor.position.clone().addScaledVector(dir, distance), now, durationMs, "evade", undefined, profile);
   }
 
   /** Stops a move where it is now (a hit cut it short). */
@@ -202,7 +206,7 @@ export class CombatMovementController {
   bounds: {readonly center: THREE.Vector3; readonly radius: number} | null = null;
 
   private begin(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number, kind: MovementKind,
-    speeds?: {readonly start: number; readonly end: number}): void {
+    speeds?: {readonly start: number; readonly end: number}, profile?: (t: number) => number): void {
     if (!this.home.has(actor)) throw new Error("Unregistered combatant.");
     if (!Number.isFinite(durationMs) || durationMs <= 0) throw new Error("Invalid movement duration.");
     const to = destination.clone();
@@ -219,6 +223,7 @@ export class CombatMovementController {
       endsAt: now + durationMs,
       kind,
       ...(speeds ? {speeds} : {}),
+      ...(profile ? {profile} : {}),
     });
   }
 
@@ -353,6 +358,7 @@ export class CombatMovementController {
       // Approach accelerates early, avoiding the linear sliding appearance.
       // Dodging peaks quickly so the model visibly clears the strike at impact.
       const length = movement.from.distanceTo(movement.to), seconds = (movement.endsAt - movement.beganAt) / 1000;
+      if (movement.profile) return movement.profile(t);
       return movement.speeds && length > 1e-4
         ? travelProfile(t, movement.speeds.start * seconds / length, movement.speeds.end * seconds / length,
           // Moving at the start: it eases from that speed over the first
