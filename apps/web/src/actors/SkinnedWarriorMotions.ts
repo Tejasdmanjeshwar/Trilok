@@ -367,6 +367,16 @@ export const LAB_IDLE_BREAKS:Readonly<Record<LabFamily,readonly string[]>>=Objec
 export const LAB_ESCAPE_ROLLS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
   "one-hand":[],shield:[],"two-hand":[],bow:["longbow-dive-forward"],
 });
+/**
+ * C6.6 6c: the clip time (s) at which each escape roll is back on its feet,
+ * from the source hips (longbow-dive-forward: lowest 0.77 m down at 0.90 s,
+ * 0.50 m down and on its feet at 1.233 s, standing by 1.53 s). An archer that
+ * rises into its draw starts the draw here, layered on the upper body and
+ * full by the roll's end, so it comes up already drawing.
+ */
+export const LAB_ESCAPE_ROLL_RISE_SECONDS:Readonly<Record<string,number>>=Object.freeze({
+  "longbow-dive-forward":1.233,
+});
 export const LAB_IDLE_BREAK_SECONDS={first:[4,9] as const,next:[6,14] as const,blendIn:.4,blendOut:.5};
 /** The bow shot's clip time against the combat's release cue (ms): from
  * clip time `fromSeconds` (an aiming archer may already be at full draw),

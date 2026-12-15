@@ -419,6 +419,19 @@ The game is turn-based inside, but it must never feel turn-based: no abrupt star
 
 After 6c: Phase 7 (a shield advances confidently but slower and takes arrows; blocks and parries for every prop), then Phase 8.
 
+### 6c: the roll rises into the draw (owner, 15 Dec)
+
+The owner asked whether an archer must stand up after its escape roll before it can shoot. It had to: the draw only played on an idle body, so the roll ended, the archer stood, then nocked and drew.
+
+Now, when the roll defers an opening (`ESCAPE_ROLL.riseIntoDraw`), the archer readies its bow at the moment it is back on its feet. That moment is `LAB_ESCAPE_ROLL_RISE_SECONDS`, measured from the source hips: longbow-dive-forward is lowest at 0.90 s, back on its feet (0.50 m low) at 1.233 s, and standing by 1.53 s. At rate 1.3 that is 306 ms before the roll ends. The draw comes in on the upper body over those last frames, full by the roll's end, and the bow follows it. The shot that takes the opening then picks up the draw where it is.
+
+Three local defend-mode duels (seeds 3 and 8, plus a seed-3 screenshot run) each had a rolled opening taken the same way:
+- The bow was readied 306 ms before the roll ended.
+- The shot started "bow drawing (drawn in 583 ms)", not 900, so it released at about +405 ms.
+- The frames go crouch, rise turning into the draw, quiver, nock, release, with no stand-still between.
+
+The same rule applies to both fighters.
+
 ## Prop-specific clip intake (rule, owner direction 15 Dec)
 
 The longbow pack's draw and aim clips first came in like any other pack clip: retargeted and listed, with the bow just carried in the hand. In the Studio the arms were at full draw while the string stayed braced, there was no arrow, and the bow pointed away from the draw hand. The retarget was correct; the intake skipped the bow's own pipeline.

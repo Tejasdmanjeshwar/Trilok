@@ -1,7 +1,7 @@
 import {describe,expect,it,vi} from "vitest";
 import {readFileSync} from "node:fs";
 import * as THREE from "three";
-import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_FAMILIES,LAB_SIGNATURE_MOTIONS,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
+import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_FAMILIES,LAB_SIGNATURE_MOTIONS,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
   labWarp,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {ADULT_AGE_MACRO,LAB_BUILD_MELEE,LAB_PLAYER_LOOK,labEnemyEquipment,labMeleeFamily,
   makeHumanAgeYears,rollLabOpponent,labOpponentStats,LAB_ARCHETYPES,type LabFighterLook} from "../apps/web/src/actors/LabOpponents";
@@ -464,6 +464,22 @@ describe("C6.6 Lab: the bow shot on the combat's release cue",()=>{
       for(let i=1;i<w.length;i++)expect(w[i]!.ms).toBeGreaterThan(w[i-1]!.ms);
       let last=-1;
       for(let ms=0;ms<4000;ms+=10){const s=sampleWarp(w,ms);expect(s).toBeGreaterThanOrEqual(last-1e-9);last=s;}
+    }
+  });
+  it("rises into the draw from where each escape roll is back on its feet (source hips)",()=>{
+    for(const id of new Set(Object.values(LAB_ESCAPE_ROLLS).flat())){
+      const rise=LAB_ESCAPE_ROLL_RISE_SECONDS[id];
+      expect(rise,id).toBeDefined();
+      const clip=JSON.parse(readFileSync(LIB+LAB_CLIPS[id]!.file+".clip.json","utf8")) as
+        {durationSeconds:number;rootTrajectory:{timesSeconds:number[];positionsMeters:number[][]}};
+      const {timesSeconds:t,positionsMeters:p}=clip.rootTrajectory;
+      expect(rise!).toBeLessThan(clip.durationSeconds);
+      // Past the lowest point of the roll, and the hips risen at least
+      // a third of the way back (on its feet, not on the ground).
+      const lowest=p.reduce((k,x,j)=>x[1]!<p[k]![1]!?j:k,0);
+      const at=t.findIndex(x=>x>=rise!-1e-4);
+      expect(t[lowest]!,id).toBeLessThan(rise!);
+      expect(p[at]![1]!,id).toBeGreaterThan(p[lowest]![1]!*2/3);
     }
   });
 });

@@ -42,7 +42,7 @@ const INTENT_POOLS:readonly Motion[]=["melee","rapid_melee","heavy_melee","windu
 const LAB_REACH_WINDOW_OFFSETS=[-.05,-.025,0,.025,.05,.075];
 const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel)=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
-import {chainAt,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION_SETS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_ESCAPE_ROLLS,LAB_MOTIONS,
+import {chainAt,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION_SETS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_MOTIONS,
   LabMoveStyle,labBowWarp,labClipLength,labFeintSource,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
@@ -256,7 +256,10 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   suppressDodgeTravel():void;
   /** C6.6 6c: the next dodge is this weapon's escape roll, played at `rate`
    * (its clip's own speed is 1); false when it has none (or not loaded). */
-  escapeRoll(rate:number):boolean;
+  /** Plays the family's escape roll at `rate`; null without one. The rise
+   * lead: how long before the roll's end it is back on its feet (ms), where
+   * a draw readied then is layered on (LAB_ESCAPE_ROLL_RISE_SECONDS). */
+  escapeRoll(rate:number):{riseLeadMs:number}|null;
   /** The next hit's weight, decided by the combat (HitReactions). */
   hitWeight(weight:HitWeight):void;
   /** Phase 6: the next hit's blow pushes this way (world, on the ground):
@@ -1094,7 +1097,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const t=timing??LAB_DEFAULT_TIMING[name];
       warp=labBowWarp(aimSeconds,t.impactsMs[0]??t.durationMs*.5);
     }
-    aimSeconds=0;
+    // (Into idle the draw goes on from where it is: an archer that rose
+    // into its draw out of a roll.)
+    if(name!=="idle")aimSeconds=0;
     ensure(source);
     // A hit reaction holds the fighter for most of its own length (its
     // recovery frame), not a fixed time: nothing moves or acts the fighter
@@ -1470,6 +1475,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     shown={clip:null,clipSeconds:0};
     let shownFeint=false;
     let actionPose:readonly SampledJointV1[]|null=null,maskable=false,reactionWeight=0;
+    /** Rising into the draw out of a roll: the bow follows the draw. */
+    let risingDraw=false;
     // Aiming a bow: take an arrow, nock, draw, then hold the full draw.
     if(motion==="idle"&&!drawing)aimSeconds=0;
     const quiver=loadedClips.get(QUIVER_CLIP);
@@ -1502,6 +1509,16 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           actionPose=clipPose(clip,at.seconds);maskable=labMaskable(motion,family())&&!rootWarp||ownMs<carryUntilMs;
           shown={clip:ref.id,clipSeconds:at.seconds};
           shownFeint=ref.untilSeconds!==undefined;
+          // Rising out of an escape roll with the bow readied: the draw on
+          // the upper body from the moment it is back on its feet, full by
+          // the roll's end (the idle draw goes on from there).
+          const rise=LAB_ESCAPE_ROLL_RISE_SECONDS[ref.id];
+          if(motion==="dodge"&&drawing&&quiver&&rise!==undefined&&at.seconds>rise&&upperMask.size&&part("rise")){
+            aimSeconds=Math.min(quiver.durationSeconds,aimSeconds+deltaSeconds);
+            risingDraw=true;
+            const w=smoothstep((at.seconds-rise)/Math.max(1e-3,clip.durationSeconds-rise));
+            actionPose=maskedBlend(actionPose,clipPose(quiver,aimSeconds),upperMask,w);
+          }
         }
       }
     }
@@ -1612,7 +1629,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // the quiver), on the clip shown.
     if(kit.labBow&&domainWeapon==="bow"&&kit.bow&&prop===kit.bow){
       root.updateWorldMatrix(true,true);
-      kit.labBow.update(shown.clip,shown.clipSeconds,root.getWorldPosition(new THREE.Vector3()).y);
+      kit.labBow.update(risingDraw?QUIVER_CLIP:shown.clip,risingDraw?aimSeconds:shown.clipSeconds,root.getWorldPosition(new THREE.Vector3()).y);
     }
     // A two-handed weapon: the other fist onto the handle where it reaches.
     if(meleeProp){
@@ -1945,9 +1962,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     suppressDodgeTravel(){dodgeTravelOff=true;},
     escapeRoll(rate){
       const id=LAB_ESCAPE_ROLLS[family()].find(x=>loadedClips.has(x));
-      if(!id)return false;
+      if(!id)return null;
       pendingDodge={clips:[{id,strikes:[]}],natural:true,rate};
-      return true;
+      const length=LAB_CLIPS[id]!.durationSeconds,rise=LAB_ESCAPE_ROLL_RISE_SECONDS[id]??length;
+      return {riseLeadMs:Math.max(0,length-rise)/rate*1000};
     },
     hitWeight(w){nextHitWeight=w;},
     jolt(d,deg){procedural.kick(new THREE.Vector3(d.x,0,d.z),deg);},

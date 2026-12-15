@@ -735,8 +735,14 @@ const DODGE_SPACING_SPEED={ranged:3,melee:2.3} as const;
  * `rate` plays the dive clip faster than authored; `turnDegPerSecond` caps
  * how fast it turns to the way out and back. No clip for its weapon
  * (LAB_ESCAPE_ROLLS) or no room: the ordinary carry. The same for both
- * fighters, by discipline. */
-const ESCAPE_ROLL={meters:2.8,rate:1.3,clipMs:1633,turnDegPerSecond:540,minMeters:1.2} as const;
+ * fighters, by discipline.
+ * With `riseIntoDraw`, an archer whose opening waits for it readies its bow
+ * as it gets back on its feet (the roll's rise lead, measured on the clip):
+ * the draw comes in on its upper body over the end of the roll, so it comes
+ * up drawing rather than standing first. */
+const ESCAPE_ROLL={meters:2.8,rate:1.3,clipMs:1633,turnDegPerSecond:540,minMeters:1.2,riseIntoDraw:true} as const;
+/** A rolling archer readies its bow at `at` (ESCAPE_ROLL.riseIntoDraw). */
+let rollRise:{id:"hero"|"enemy";at:number}|null=null;
 let rollFacing:{id:"hero"|"enemy";yaw:number;ends:number}|null=null;
 /** The opening a roll deferred: the turn is not handed over (the reaction
  * phase's end) until it has been taken or has closed. */
@@ -815,7 +821,8 @@ function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
   const meters=away.length();
   if(meters<ESCAPE_ROLL.minMeters)return false;
   const rate=ESCAPE_ROLL.rate*mobility.speed;
-  if(!body.escapeRoll(rate))return false;
+  const roll=body.escapeRoll(rate);
+  if(!roll)return false;
   const ms=ESCAPE_ROLL.clipMs/rate;
   body.suppressDodgeTravel();
   fighterEvent(actor,"defend",now,defenceTimeline("escape-roll",ms,DEFENCE_RECOVERY_MS,["evade"]));
@@ -824,6 +831,7 @@ function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
   rollFacing={id,yaw:Math.atan2(away.x,away.z),ends:now+ms};
   const opens=session.deferCounterWindow(id,now+ms);
   if(opens)rolledOpening={actorId:id,opensTick:session.state.counterWindow!.opensTick};
+  if(opens&&ESCAPE_ROLL.riseIntoDraw&&bowEquipped(id))rollRise={id,at:now+Math.max(0,ms-roll.riseLeadMs)};
   updateHud();
   combatLog.add(now,"move",id,`rolls clear after the perfect dodge: ${plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms, `+
     `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent`+(opens?"; its opening waits until it comes up":""));
@@ -1106,6 +1114,7 @@ let heroAimSince: number | null = null;
  * and readies its bow to answer; a draw let down shows as let down.
  */
 function bowFrame(now: number): void {
+  if (rollRise && now >= rollRise.at) { readyBow(rollRise.id, now, "rises into the draw out of its roll"); rollRise = null; }
   if (heroAimSince !== null && now >= heroAimSince + enemyBrain.profile.perceptionDelayTicks)
     readyBow("enemy", now, "sees the hero aim");
   // Aiming its own shot, the hero holds its draw (the opponent's own shot
@@ -2928,7 +2937,7 @@ function playerEndTurn(): void {
 }
 
 function reset(): void {
-  scheduledAction = null; rollFacing = null; rolledOpening = null; reactionHeld = false; rollCounterQueued = false;
+  scheduledAction = null; rollFacing = null; rolledOpening = null; rollRise = null; reactionHeld = false; rollCounterQueued = false;
   strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
   runtimeFault=false;
   runtimeFaultPanel.hidden=true;
