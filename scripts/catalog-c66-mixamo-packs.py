@@ -26,13 +26,14 @@ PACKS = {
   # fourth entry lists the kept names, after the prefix is stripped).
   # Longbow: the archer's dodges, dive, close-range kick and punch, aiming
   # on the move, recoil (6c), the bow block (7) and the headshot reaction (8).
-  "Pro_Longbow_Pack.zip": ("longbow", "Longbow", [("standing ", "")], {
-     "dodge backward", "dodge forward", "dodge left", "dodge right", "dive forward",
-     "melee kick", "melee punch", "aim walk forward", "aim walk back", "aim walk left",
-     "aim walk right", "aim recoil", "block", "react small from headshot"}),
-  # Action Adventure: landing into a roll, a hard landing, a natural stop (6c).
+  # Then (owner, 15 Dec) every clip that varies how a character stands,
+  # moves, turns, reacts and dies, so fighters need not share one idle, run
+  # or death: the rest of Longbow, and Action Adventure but its cover and
+  # sneaking (stealth, not variety).
+  "Pro_Longbow_Pack.zip": ("longbow", "Longbow", [("standing ", "")]),
   "Action_Adventure_Pack.zip": ("adventure", "Adventure", [], {
-     "falling to roll", "hard landing", "run to stop"}),
+     "falling to roll", "hard landing", "run to stop", "idle", "running", "walking",
+     "left turn", "right turn", "jumping up", "falling idle"}),
   # Male Injured: wounds shown on the body (8), every clip.
   "Male_Injured_Pack.zip": ("injured", "Injured", [("injured ", "")]),
 }
@@ -76,13 +77,14 @@ def fbx_seconds(b):
 def category(name):
     n = name
     if re.search(r"^dodg|^dive|^(duck|right|back)$", n): return "dodge"
+    if re.search(r'^fall', n): return "move"
+    if re.search(r'\bbow\b|^draw arrow|^aim (overdraw|recoil)', n): return "bow"
     if re.search(r'death|dying', n): return "react"
     if re.search(r'impact|react', n): return "react"
     if 'block' in n: return "defend"
     if re.search(r'casting|power up|spell', n): return "spell"
     if re.search(r'^(draw|sheathe|equip|disarm)', n): return "melee"
     if re.search(r'taunt|roar|flexing', n): return "idle"
-    if re.search(r'aim recoil', n): return "bow"
     if re.search(r'attack|slash|kick|punch|combo|spin|backhand|downward|horizontal|360|taunt|battlecry|thump', n): return "attack"
     if re.search(r'\bturn\b', n): return "turn"
     if re.search(r'walk|run|strafe|jump|crouch|roll|landing', n): return "move"
@@ -90,8 +92,8 @@ def category(name):
     raise ValueError("No category for " + name)
 
 def loops(name):
-    if re.search(r'to standing|jump|attack|turn|stop|recoil', name): return False
-    return bool(re.search(r'idle|walk|run|strafe|crouching', name))
+    if re.search(r'to standing|jump|attack|turn|stop|recoil|land', name): return False
+    return bool(re.search(r'idle|walk|run|strafe|crouching|\bloop\b', name))
 
 # Draw and sheathe clips (C6.6 batch 4): when the weapon changes holder (the
 # hand takes it from the body, or leaves it there), as a fraction of the clip,

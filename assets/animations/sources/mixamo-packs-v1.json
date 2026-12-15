@@ -1917,6 +1917,50 @@
       "archiveBytes": 4141240,
       "clips": [
         {
+          "id": "longbow-fall-a-land-to-run-forward",
+          "productId": "move.longbow.fall-a-land-to-run-forward",
+          "label": "Longbow · fall a land to run forward",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "fall a land to run forward.fbx",
+          "sourceSha256": "5c911d9e37e9407e01a5a4b942af0301577235fc00d63154b182b624d1f90709",
+          "sourceBytes": 367249,
+          "durationSeconds": 0.9333
+        },
+        {
+          "id": "longbow-fall-a-land-to-standing-idle-1",
+          "productId": "move.longbow.fall-a-land-to-standing-idle-1",
+          "label": "Longbow · fall a land to standing idle 1",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "fall a land to standing idle 01.fbx",
+          "sourceSha256": "333e72e58559e936aa7b61877431dfd7a6ef11c83a2bcc4b91ebc2553375a3cf",
+          "sourceBytes": 350321,
+          "durationSeconds": 0.7
+        },
+        {
+          "id": "longbow-fall-a-loop",
+          "productId": "move.longbow.fall-a-loop",
+          "label": "Longbow · fall a loop",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "fall a loop.fbx",
+          "sourceSha256": "432c67ad8301868492a8689b0b5a5370de97fc017eb792f810b4834a29b60629",
+          "sourceBytes": 354785,
+          "durationSeconds": 1.0667
+        },
+        {
+          "id": "longbow-aim-overdraw",
+          "productId": "bow.longbow.aim-overdraw",
+          "label": "Longbow · aim overdraw",
+          "category": "bow",
+          "behavior": "one_shot",
+          "sourceFile": "standing aim overdraw.fbx",
+          "sourceSha256": "99f7807b49b51a0c85a0618aa91a8c8fc899c158e681df8e632a334523c7abdc",
+          "sourceBytes": 513953,
+          "durationSeconds": 3.7667
+        },
+        {
           "id": "longbow-aim-recoil",
           "productId": "bow.longbow.aim-recoil",
           "label": "Longbow · aim recoil",
@@ -1983,6 +2027,39 @@
           "durationSeconds": 2.0
         },
         {
+          "id": "longbow-death-backward-1",
+          "productId": "react.longbow.death-backward-1",
+          "label": "Longbow · death backward 1",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "standing death backward 01.fbx",
+          "sourceSha256": "64e98d8167a77efb367426991926e0663902f98c72cca60c55c2a841f0f0b470",
+          "sourceBytes": 554481,
+          "durationSeconds": 3.1
+        },
+        {
+          "id": "longbow-death-forward-1",
+          "productId": "react.longbow.death-forward-1",
+          "label": "Longbow · death forward 1",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "standing death forward 01.fbx",
+          "sourceSha256": "3252775bbad91a919af616e175dccd256e608b7212b3ec3ea5a391cdd1aa572a",
+          "sourceBytes": 556865,
+          "durationSeconds": 3.1667
+        },
+        {
+          "id": "longbow-disarm-bow",
+          "productId": "bow.longbow.disarm-bow",
+          "label": "Longbow · disarm bow",
+          "category": "bow",
+          "behavior": "one_shot",
+          "sourceFile": "standing disarm bow.fbx",
+          "sourceSha256": "9c2ce2ecced7290650f70dc8cedffe848096bcd505d74c0420a21b3c83b04027",
+          "sourceBytes": 384241,
+          "durationSeconds": 1.1
+        },
+        {
           "id": "longbow-dive-forward",
           "productId": "dodge.longbow.dive-forward",
           "label": "Longbow · dive forward",
@@ -2038,6 +2115,61 @@
           "durationSeconds": 0.9667
         },
         {
+          "id": "longbow-draw-arrow",
+          "productId": "bow.longbow.draw-arrow",
+          "label": "Longbow · draw arrow",
+          "category": "bow",
+          "behavior": "one_shot",
+          "sourceFile": "standing draw arrow.fbx",
+          "sourceSha256": "e92afd48eeb8c8e19f4ca16cc63681248e71c118a178dfa4bda374ef8dfa525e",
+          "sourceBytes": 361377,
+          "durationSeconds": 1.0333
+        },
+        {
+          "id": "longbow-equip-bow",
+          "productId": "bow.longbow.equip-bow",
+          "label": "Longbow · equip bow",
+          "category": "bow",
+          "behavior": "one_shot",
+          "sourceFile": "standing equip bow.fbx",
+          "sourceSha256": "e6421ba68226fe8b51af669a19b7fa54c8047d4ee2b410ce0a0d1d9be34fe869",
+          "sourceBytes": 368433,
+          "durationSeconds": 0.9
+        },
+        {
+          "id": "longbow-idle-1",
+          "productId": "idle.longbow.idle-1",
+          "label": "Longbow · idle 1",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "standing idle 01.fbx",
+          "sourceSha256": "052cae6b54ca33ae9bf94fded83aa4b7e4347c0da2ca68edcbf19d0d5660e1da",
+          "sourceBytes": 572225,
+          "durationSeconds": 5.1
+        },
+        {
+          "id": "longbow-idle-02-looking",
+          "productId": "idle.longbow.idle-02-looking",
+          "label": "Longbow · idle 02 looking",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "standing idle 02 looking.fbx",
+          "sourceSha256": "a9186660aedb0bdd92bab69575b6666627fa80f125dacabac4e54475f24076ba",
+          "sourceBytes": 507937,
+          "durationSeconds": 3.2
+        },
+        {
+          "id": "longbow-idle-03-examine",
+          "productId": "idle.longbow.idle-03-examine",
+          "label": "Longbow · idle 03 examine",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "standing idle 03 examine.fbx",
+          "sourceSha256": "91ac6eacd8d33fc8403e84d9c72050fa142f5f70e29c7f36e355655a3488970b",
+          "sourceBytes": 570641,
+          "durationSeconds": 5.1
+        },
+        {
           "id": "longbow-melee-kick",
           "productId": "attack.longbow.melee-kick",
           "label": "Longbow · melee kick",
@@ -2060,6 +2192,17 @@
           "durationSeconds": 1.0
         },
         {
+          "id": "longbow-react-small-from-front",
+          "productId": "react.longbow.react-small-from-front",
+          "label": "Longbow · react small from front",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "standing react small from front.fbx",
+          "sourceSha256": "cd76cbbb8028017a987379f83057d447c5561711fc3f4d019e6418dd50433654",
+          "sourceBytes": 379377,
+          "durationSeconds": 1.2667
+        },
+        {
           "id": "longbow-react-small-from-headshot",
           "productId": "react.longbow.react-small-from-headshot",
           "label": "Longbow · react small from headshot",
@@ -2069,6 +2212,138 @@
           "sourceSha256": "da7deeef2206a0c914a5b6552def6f830a574a922c055fd4f892e6847331480e",
           "sourceBytes": 351873,
           "durationSeconds": 0.9667
+        },
+        {
+          "id": "longbow-run-back",
+          "productId": "move.longbow.run-back",
+          "label": "Longbow · run back",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing run back.fbx",
+          "sourceSha256": "5f1571e71c1c3b418f1fcaeec357f94f3fa112cedb90f619123351d8a50e264d",
+          "sourceBytes": 333009,
+          "durationSeconds": 0.6667
+        },
+        {
+          "id": "longbow-run-forward-stop",
+          "productId": "move.longbow.run-forward-stop",
+          "label": "Longbow · run forward stop",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "standing run forward stop.fbx",
+          "sourceSha256": "c0c995e7e9befc1e1a2285e21fe06947cb91731248db3b30a2165795287282b3",
+          "sourceBytes": 350225,
+          "durationSeconds": 0.9
+        },
+        {
+          "id": "longbow-run-forward",
+          "productId": "move.longbow.run-forward",
+          "label": "Longbow · run forward",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing run forward.fbx",
+          "sourceSha256": "801e3a9766e3f89d3e198e0e59694363b572dc39bd3c4f753969308fa46839aa",
+          "sourceBytes": 350257,
+          "durationSeconds": 0.8667
+        },
+        {
+          "id": "longbow-run-left",
+          "productId": "move.longbow.run-left",
+          "label": "Longbow · run left",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing run left.fbx",
+          "sourceSha256": "6db44468ac591408dc9960a0db7cc73c9f3381e99c561769120b6656e10d9e69",
+          "sourceBytes": 333009,
+          "durationSeconds": 0.6667
+        },
+        {
+          "id": "longbow-run-right",
+          "productId": "move.longbow.run-right",
+          "label": "Longbow · run right",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing run right.fbx",
+          "sourceSha256": "3ad27a908fac4f907f9e658203fb625bca91e560a4717bc721333721f1125dd6",
+          "sourceBytes": 341217,
+          "durationSeconds": 0.7667
+        },
+        {
+          "id": "longbow-turn-90-left",
+          "productId": "turn.longbow.turn-90-left",
+          "label": "Longbow · turn 90 left",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "standing turn 90 left.fbx",
+          "sourceSha256": "e005c922d047f09596b85076b7cc700f15ef8d131d58cc2e06e0f96278faaf04",
+          "sourceBytes": 383121,
+          "durationSeconds": 1.2667
+        },
+        {
+          "id": "longbow-turn-90-right",
+          "productId": "turn.longbow.turn-90-right",
+          "label": "Longbow · turn 90 right",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "standing turn 90 right.fbx",
+          "sourceSha256": "95fb1a9e61c9d3f49795d70870a6a82c8b097f4487440a846a840ef53ea97016",
+          "sourceBytes": 368289,
+          "durationSeconds": 1.1
+        },
+        {
+          "id": "longbow-walk-back",
+          "productId": "move.longbow.walk-back",
+          "label": "Longbow · walk back",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing walk back.fbx",
+          "sourceSha256": "0499863feaf5b4c393e5ff7b55d5b59655c6db025ecd1885114f4e94294d1e88",
+          "sourceBytes": 391121,
+          "durationSeconds": 1.4667
+        },
+        {
+          "id": "longbow-walk-forward",
+          "productId": "move.longbow.walk-forward",
+          "label": "Longbow · walk forward",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing walk forward.fbx",
+          "sourceSha256": "4f6230e56952ed34da814fed4415a08b6c045427aa32a121fc40d1c11ace5529",
+          "sourceBytes": 368577,
+          "durationSeconds": 1.2
+        },
+        {
+          "id": "longbow-walk-left",
+          "productId": "move.longbow.walk-left",
+          "label": "Longbow · walk left",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing walk left.fbx",
+          "sourceSha256": "4c33e14cab27217b0ed8bf58cd49953e65ff76797ba4aebe3096e988d6e94fcf",
+          "sourceBytes": 371105,
+          "durationSeconds": 1.2
+        },
+        {
+          "id": "longbow-walk-right",
+          "productId": "move.longbow.walk-right",
+          "label": "Longbow · walk right",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "standing walk right.fbx",
+          "sourceSha256": "1368bd840e397423dff95be668db00b7592dbf2ba549e87467e462ffe75fa6f9",
+          "sourceBytes": 372353,
+          "durationSeconds": 1.2
+        },
+        {
+          "id": "longbow-unarmed-idle-1",
+          "productId": "idle.longbow.unarmed-idle-1",
+          "label": "Longbow · unarmed idle 1",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "unarmed idle 01.fbx",
+          "sourceSha256": "c51975407fb70fb8cd4fea9131c5e6e01270452e4d081bd90d121a54b55fa6fe",
+          "sourceBytes": 600737,
+          "durationSeconds": 5.1
         }
       ]
     },
@@ -2079,6 +2354,17 @@
       "archiveSha256": "d8501b388d95b42c54bb5a93330bfc5f5a7aebe992bfffebddc0925a42611431",
       "archiveBytes": 3083395,
       "clips": [
+        {
+          "id": "adventure-falling-idle",
+          "productId": "move.adventure.falling-idle",
+          "label": "Adventure · falling idle",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "falling idle.fbx",
+          "sourceSha256": "1a500d3deca6f8641b9cf413adb1a6ab466f26c91552985a4e660e4540982caa",
+          "sourceBytes": 348961,
+          "durationSeconds": 0.7
+        },
         {
           "id": "adventure-falling-to-roll",
           "productId": "move.adventure.falling-to-roll",
@@ -2102,6 +2388,94 @@
           "durationSeconds": 2.0
         },
         {
+          "id": "adventure-idle-2",
+          "productId": "idle.adventure.idle-2",
+          "label": "Adventure · idle 2",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "idle (2).fbx",
+          "sourceSha256": "0c459478febf135cc74259616dceacf032cdda934ffea1dd450782472347f2d7",
+          "sourceBytes": 851729,
+          "durationSeconds": 10.0
+        },
+        {
+          "id": "adventure-idle-3",
+          "productId": "idle.adventure.idle-3",
+          "label": "Adventure · idle 3",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "idle (3).fbx",
+          "sourceSha256": "366bc2cb3e8b4cc82c4ffe4dfd62a3dfc8a7c0f85de055cf6c6dca72a9b78057",
+          "sourceBytes": 552689,
+          "durationSeconds": 3.2667
+        },
+        {
+          "id": "adventure-idle-4",
+          "productId": "idle.adventure.idle-4",
+          "label": "Adventure · idle 4",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "idle (4).fbx",
+          "sourceSha256": "3c599ee784314cdfd46c852200229a7dc547599c897518901cc09fb5b47c3568",
+          "sourceBytes": 449537,
+          "durationSeconds": 2.5667
+        },
+        {
+          "id": "adventure-idle-5",
+          "productId": "idle.adventure.idle-5",
+          "label": "Adventure · idle 5",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "idle (5).fbx",
+          "sourceSha256": "8e757d6fd5bf199726b8ddabfce237d889e512f535b24a920fa48dcbfd526650",
+          "sourceBytes": 439569,
+          "durationSeconds": 2.2667
+        },
+        {
+          "id": "adventure-idle-1",
+          "productId": "idle.adventure.idle-1",
+          "label": "Adventure · idle 1",
+          "category": "idle",
+          "behavior": "loop",
+          "sourceFile": "idle.fbx",
+          "sourceSha256": "e232f7c7a3ad0f0151b18ff8a632789eb2bf59dbe8022d2b205eb9d302f28c56",
+          "sourceBytes": 611681,
+          "durationSeconds": 4.0
+        },
+        {
+          "id": "adventure-jumping-up",
+          "productId": "move.adventure.jumping-up",
+          "label": "Adventure · jumping up",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "jumping up.fbx",
+          "sourceSha256": "be8186e3e6981cd7d42c05aa9ab0a2064ec66a9a241cfc6b69972f35c0d9f590",
+          "sourceBytes": 338129,
+          "durationSeconds": 0.2333
+        },
+        {
+          "id": "adventure-left-turn",
+          "productId": "turn.adventure.left-turn",
+          "label": "Adventure · left turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "left turn.fbx",
+          "sourceSha256": "d1b8b9ac54b0f246f9445248e4a57ff25639da987bf785272c4ebc292bf6f607",
+          "sourceBytes": 357057,
+          "durationSeconds": 1.0333
+        },
+        {
+          "id": "adventure-right-turn",
+          "productId": "turn.adventure.right-turn",
+          "label": "Adventure · right turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "right turn.fbx",
+          "sourceSha256": "3810cc32ae66cb71179489f4ea3edd44f318ae88cc12f3ae8d5f45104f7ebac7",
+          "sourceBytes": 359937,
+          "durationSeconds": 1.0333
+        },
+        {
           "id": "adventure-run-to-stop",
           "productId": "move.adventure.run-to-stop",
           "label": "Adventure · run to stop",
@@ -2111,6 +2485,28 @@
           "sourceSha256": "75cbcbc40d9e8465441d26903e1035f069769284960a8d77bd5a237b74f59f03",
           "sourceBytes": 346257,
           "durationSeconds": 0.9
+        },
+        {
+          "id": "adventure-running",
+          "productId": "move.adventure.running",
+          "label": "Adventure · running",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "running.fbx",
+          "sourceSha256": "0ad41bebd728821efce8b2f5a684a5e62e8f2a34d39061638b1dcf5a6d1638c9",
+          "sourceBytes": 338305,
+          "durationSeconds": 0.7
+        },
+        {
+          "id": "adventure-walking",
+          "productId": "move.adventure.walking",
+          "label": "Adventure · walking",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "walking.fbx",
+          "sourceSha256": "256141fb863432d61aacffbd3838d834007d07ef68ac5431034e56df3bf8520f",
+          "sourceBytes": 367361,
+          "durationSeconds": 1.0333
         }
       ]
     },

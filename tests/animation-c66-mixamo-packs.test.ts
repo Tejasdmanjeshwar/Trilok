@@ -34,7 +34,7 @@ describe("C6.6 Mixamo packs",()=>{
         expect(entry.playback).toBe(source.behavior==="loop"?"loop":"once");
       }
     }
-    expect(all.size).toBe(201);
+    expect(all.size).toBe(237);
   });
   it("lists each clip under its pack chip with a product name",()=>{
     const listed=new Set(STUDIO_ANIMATIONS.map(a=>a.id));
