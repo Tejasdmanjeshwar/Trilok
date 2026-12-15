@@ -189,6 +189,9 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "axe-kick-2":{file:"mixamo-packs/axe/axe-kick-2",durationSeconds:1.4,strikes:[0.8]},
   // C6.6 6c (owner, 15 Dec): the longbow pack's idles, deaths and bow-held
   // walks and runs, so fighters need not share one idle, run or death.
+  // C6.6 6c: the archer's escape roll (a dive and roll holding the bow,
+  // 3.61 m in 1.63 s on the source).
+  "longbow-dive-forward":{file:"mixamo-packs/longbow/longbow-dive-forward",durationSeconds:1.6333,strikes:[]},
   "longbow-idle-1":{file:"mixamo-packs/longbow/longbow-idle-1",durationSeconds:5.1,strikes:[]},
   "longbow-idle-02-looking":{file:"mixamo-packs/longbow/longbow-idle-02-looking",durationSeconds:3.1,strikes:[]},
   "longbow-idle-03-examine":{file:"mixamo-packs/longbow/longbow-idle-03-examine",durationSeconds:5.0667,strikes:[]},
@@ -366,6 +369,14 @@ export const LAB_IDLE_BREAKS:Readonly<Record<LabFamily,readonly string[]>>=Objec
   shield:["sword-shield-idle-1","sword-shield-idle-2","sword-shield-idle-3"],
   "two-hand":["greatsword-idle-2","greatsword-idle-3","greatsword-idle-4","greatsword-idle-5"],
   bow:["archer-bow-idle-01","longbow-idle-02-looking","longbow-idle-03-examine"],
+});
+/**
+ * C6.6 6c: each family's escape roll after a perfect dodge (a forward dive
+ * and roll: the body turns to the way out and dives). Archers only for
+ * now: a melee fighter wants to stay close, and keeps its short step.
+ */
+export const LAB_ESCAPE_ROLLS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
+  "one-hand":[],shield:[],"two-hand":[],bow:["longbow-dive-forward"],
 });
 export const LAB_IDLE_BREAK_SECONDS={first:[4,9] as const,next:[6,14] as const,blendIn:.4,blendOut:.5};
 /** The bow shot's clip time against the combat's release cue (ms): from

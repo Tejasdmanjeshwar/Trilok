@@ -725,8 +725,21 @@ function rayToCircle(from:THREE.Vector3,dir:THREE.Vector3,radius:number):number{
  * 5 m/s limit of a defending fighter. */
 const DODGE_SPACING_METERS={ranged:{clean:2.4,grazed:1.6},melee:{clean:.6,grazed:.3}} as const;
 const DODGE_SPACING_SPEED={ranged:3,melee:2.3} as const;
+/** Owner (C6.6 6c, earned escapes): a ranged fighter that dodges a melee
+ * blow perfectly (untouched) rolls clear instead of the carry above: it
+ * turns toward the way out (escapePlan), dives forward and comes up facing
+ * the threat. It starts once the dodge's own burst is over (out of the
+ * blade's reach: the blow has resolved). Tired, it rolls shorter (the
+ * dodge's distance share) and slower (its speed share); it costs a dodge's
+ * stamina per metre. Its counter opening (quick draw) opens as it comes up.
+ * `rate` plays the dive clip faster than authored; `turnDegPerSecond` caps
+ * how fast it turns to the way out and back. No clip for its weapon
+ * (LAB_ESCAPE_ROLLS) or no room: the ordinary carry. The same for both
+ * fighters, by discipline. */
+const ESCAPE_ROLL={meters:2.8,rate:1.3,clipMs:1633,turnDegPerSecond:540,minMeters:1.2} as const;
+let rollFacing:{id:"hero"|"enemy";yaw:number;ends:number}|null=null;
 let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boolean;notBefore:number;
-  cause:"dodge"|"miss"}|null=null;
+  cause:"dodge"|"miss"|"roll"}|null=null;
 /** Owner (13 Dec): a miss is punished by footwork, the same rule for the
  * hero and the opponent. A melee blow that misses an archer (no defence:
  * out of reach, short, wide) lets the archer back off as after a dodge
@@ -772,6 +785,35 @@ let pressQueued:{id:"hero"|"enemy";why:string;startAt:number;maxMeters:number;co
  * Tunable; the same for both fighters. */
 const EXPOSED_OPENING={graceMs:600};
 let exposedWatch:{key:string;since:number|null;offered:boolean}={key:"",since:null,offered:false};
+/** 6c: the earned escape roll (ESCAPE_ROLL); false when it cannot roll
+ * (no clip for its weapon, or no room), the caller then carries it on. */
+function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
+  const actor=id==="hero"?hero:enemy,threat=id==="hero"?enemy:hero;
+  const body=skinned(actor);
+  if(!body)return false;
+  const mobility=stamina.mobility(id);
+  const plan=escapePlan(actor.root.position,threat.root.position,ESCAPE_ROLL.meters*mobility.dodgeDistance);
+  const away=plan.to.clone().sub(actor.root.position).setY(0);
+  const meters=away.length();
+  if(meters<ESCAPE_ROLL.minMeters)return false;
+  const rate=ESCAPE_ROLL.rate*mobility.speed;
+  if(!body.escapeRoll(rate))return false;
+  const ms=ESCAPE_ROLL.clipMs/rate;
+  body.suppressDodgeTravel();
+  fighterEvent(actor,"defend",now,defenceTimeline("escape-roll",ms,DEFENCE_RECOVERY_MS,["evade"]));
+  actor.play("dodge");
+  movement.dodgeAway(actor.root,away,now,ms,meters);
+  rollFacing={id,yaw:Math.atan2(away.x,away.z),ends:now+ms};
+  const before=session.state.counterWindow;
+  const opens=session.deferCounterWindow(id,now+ms);
+  // Announced again (and counted once) when it opens as it comes up.
+  if(opens&&before&&counterWindowSeen===before.actorId+":"+before.opensTick){
+    counterWindowSeen=null;counterStats.opened[id]--;
+  }
+  combatLog.add(now,"move",id,`rolls clear after the perfect dodge: ${plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms, `+
+    `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent`+(opens?"; its opening waits until it comes up":""));
+  return true;
+}
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false):void{
   const body=skinned(actor);
   if(body&&!legacyMotion){
@@ -1564,6 +1606,19 @@ const tracking: Record<"hero" | "enemy", TrackingState> = {hero: {trackedRadians
 function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
   const actor = name === "hero" ? hero : enemy;
   const other = name === "hero" ? enemy : hero;
+  // 6c: an escape roll faces its way out, then turns back to the threat,
+  // both at a body's capped rate (never a snap).
+  if (rollFacing?.id === name) {
+    const to = other.root.position.clone().sub(actor.root.position);
+    const goal = now < rollFacing.ends ? rollFacing.yaw : Math.atan2(to.x, to.z);
+    const yaw = actor.root.rotation.y;
+    const diff = Math.atan2(Math.sin(goal - yaw), Math.cos(goal - yaw));
+    const step = THREE.MathUtils.degToRad(ESCAPE_ROLL.turnDegPerSecond) * dtMs / 1000;
+    const next = yaw + Math.sign(diff) * Math.min(Math.abs(diff), step);
+    actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(next), 0, Math.cos(next))));
+    if (now >= rollFacing.ends && Math.abs(diff) <= step) rollFacing = null;
+    return;
+  }
   const pending = session.state.pending;
   const striking = skinnedActors && !legacyMotion && pendingMelee() && pending!.attackerId === name &&
     (presentation === "windup" || presentation === "attack");
@@ -3387,8 +3442,9 @@ function playOutcome(result: ReactionResolution, now: number): void {
     const id = out.defenderId as "hero" | "enemy";
     const kind = spacingClass(id) === "ranged" ? "ranged" : "melee";
     const grazed = out.damage > 0;
-    afterDodgeSpacing = {id, meters: DODGE_SPACING_METERS[kind][grazed ? "grazed" : "clean"],
-      speed: DODGE_SPACING_SPEED[kind], grazed, notBefore: now, cause: "dodge"};
+    const roll = kind === "ranged" && !grazed && out.grade === "perfect";
+    afterDodgeSpacing = {id, meters: roll ? ESCAPE_ROLL.meters : DODGE_SPACING_METERS[kind][grazed ? "grazed" : "clean"],
+      speed: DODGE_SPACING_SPEED[kind], grazed, notBefore: now, cause: roll ? "roll" : "dodge"};
   }
   {
     const delivery = session.catalog.attacks[out.breakdown.moveId]?.delivery;
@@ -3707,7 +3763,7 @@ const counterPresentable=():boolean=>presentation==="reaction"||presentation==="
   presentation==="enemy_pause"||presentation==="attack"||presentation==="windup";
 function heroCounterOpen(now:number):boolean{
   const w=session.state.counterWindow;
-  return !!w&&w.actorId==="hero"&&counterPresentable()&&now<=w.closesTick&&
+  return !!w&&w.actorId==="hero"&&counterPresentable()&&now>=w.opensTick&&now<=w.closesTick&&
     fighters.hero.state!=="staggered"&&now>=defenceLockUntil;
 }
 function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
@@ -3784,7 +3840,7 @@ function counterFrame(now:number):void{
   // A committed charge's mark lasts only while its opening is open.
   if(!w){committedOpening=null;return;}
   const key=w.actorId+":"+w.opensTick;
-  if(counterWindowSeen!==key){
+  if(counterWindowSeen!==key&&now>=w.opensTick){
     counterWindowSeen=key;
     counterStats.opened[w.actorId as "hero"|"enemy"]++;
     combatLog.add(now,"counter",w.actorId,`opening (${w.cause}): may counter for ${w.closesTick-w.opensTick} ms`);
@@ -4377,12 +4433,14 @@ function frame(now: number): void {
         state === "attacking" || session.state.pendingCounter?.attackerId === afterDodgeSpacing.id) afterDodgeSpacing = null;
     // Phase 5: its own opening holds the step away (it would carry it out
     // of the counter's reach) until the opening is taken or closes.
-    else if (opening?.actorId === afterDodgeSpacing.id && now <= opening.closesTick) { /* waits */ }
+    else if (afterDodgeSpacing.cause !== "roll" && opening?.actorId === afterDodgeSpacing.id &&
+      now <= opening.closesTick) { /* waits */ }
     // As soon as the dodge's own burst is over (its clip blends into the
     // gait rather than playing out first).
     else if (!movement.activity(actor.root)) {
       const {id, meters, speed, grazed, cause} = afterDodgeSpacing;
       afterDodgeSpacing = null;
+      if (cause === "roll" && escapeRollMove(id, now)) return;
       // Where it lands leaves room for the next dodge (escapePlan).
       const plan = escapePlan(actor.root.position, threat.root.position, meters);
       const stepMeters = plan.to.distanceTo(actor.root.position);

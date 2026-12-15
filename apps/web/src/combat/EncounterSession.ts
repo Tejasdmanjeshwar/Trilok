@@ -2,7 +2,7 @@ import {
   endTurn, equipCombatant, getLegalAttackMoves, getLegalEquipmentSwitches,
   getLegalReactions, getInterceptionPlan, gradeReactionV2,
   queueAttack, captureOffensiveTiming, resolveReaction, resolveCounter,
-  counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openExposedWindow, exposedOffer,
+  counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openExposedWindow, exposedOffer, deferCounterWindow,
   resolveProjectileContinuation,
   type CombatCatalog, type EncounterState, type ReactionOption,
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
@@ -104,6 +104,12 @@ export class EncounterSession {
   offerExposed(actorId: string, nowMs: number, distanceMeters: number): boolean {
     const before = this.state.counterWindow;
     this.state = openExposedWindow(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
+    return this.state.counterWindow !== before;
+  }
+  /** C6.6 6c: this fighter's own opening opens at `nowMs` instead (keeping its length). */
+  deferCounterWindow(actorId: string, nowMs: number): boolean {
+    const before = this.state.counterWindow;
+    this.state = deferCounterWindow(this.state, actorId, Math.floor(nowMs));
     return this.state.counterWindow !== before;
   }
   /** Why an exposed opening would be refused now (null: it would open). */

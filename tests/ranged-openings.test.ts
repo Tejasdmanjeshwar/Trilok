@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  COUNTER_WINDOW_DAMAGE_SHARE, EXPOSED_OPENINGS_PER_TURN, counterWindowRefusal, endTurn, exposedOffer, exposedReach,
+  COUNTER_WINDOW_DAMAGE_SHARE, EXPOSED_OPENINGS_PER_TURN, counterWindowRefusal, deferCounterWindow, endTurn, exposedOffer, exposedReach,
   openExposedWindow, queueAttack, queueOpeningAttack, resolveReaction, validateCombatCatalog,
   type EncounterState, type ProjectileAttackGeometry,
 } from "../packages/combat/src/index";
@@ -106,6 +106,19 @@ describe("C6.6 Phase 6b ranged openings", () => {
     let st = archerTurn;
     for (let i = 0; i < EXPOSED_OPENINGS_PER_TURN; i++) st = {...openExposedWindow(st, C, "hero", 100 + i, 1.5), counterWindow: null};
     expect(openExposedWindow(st, C, "hero", 200, 1.5)).toBe(st);
+  });
+  it("defers a fighter's own opening, keeping its length (6c: it opens as the roll ends)", () => {
+    const s = duel("sword", "rakshasa_bow");
+    const archerTurn = endTurn(s, "hero");
+    const open = openExposedWindow(archerTurn, C, "hero", 100, 1.5);
+    const w = open.counterWindow!;
+    const later = deferCounterWindow(open, "hero", 900);
+    expect(later.counterWindow).toMatchObject({opensTick: 900, closesTick: w.closesTick + 800});
+    expect(counterWindowRefusal(later, C, "hero", 500, 1.5)).toBe("closed");
+    expect(counterWindowRefusal(later, C, "hero", 950, 1.5)).toBeNull();
+    // Never earlier, never another fighter's.
+    expect(deferCounterWindow(open, "hero", 50)).toBe(open);
+    expect(deferCounterWindow(open, "enemy", 900)).toBe(open);
   });
   it("says why an exposed opening is refused (6c: a committed charge that arrives without one)", () => {
     const s = duel("sword", "rakshasa_bow");

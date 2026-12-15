@@ -684,6 +684,18 @@ export function counterWindowRefusal(state: EncounterState, catalog: CombatCatal
   if (distanceMeters < reach.min - 0.0001) return "too_close";
   return null;
 }
+/**
+ * C6.6 6c: a fighter's own opening opens later, at `opensTick`, keeping its
+ * length (an archer's counter after an escape roll opens as it comes up,
+ * not while it is still rolling). Only later, never earlier; another
+ * fighter's window is left as it is.
+ */
+export function deferCounterWindow(state: EncounterState, actorId: string, opensTick: number): EncounterState {
+  const window = state.counterWindow;
+  if (!window || window.actorId !== actorId || !validTick(opensTick) || opensTick <= window.opensTick) return state;
+  const shift = Math.floor(opensTick) - window.opensTick;
+  return {...state, counterWindow: {...window, opensTick: window.opensTick + shift, closesTick: window.closesTick + shift}};
+}
 /** C6.6 Phase 5: the defender takes its opening; the counter resolves on its own impact like a riposte. */
 export function takeCounterWindow(state: EncounterState, catalog: CombatCatalog, actorId: string,
   tick: number, distanceMeters: number): EncounterState {

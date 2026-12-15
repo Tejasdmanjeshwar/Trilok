@@ -42,7 +42,7 @@ const INTENT_POOLS:readonly Motion[]=["melee","rapid_melee","heavy_melee","windu
 const LAB_REACH_WINDOW_OFFSETS=[-.05,-.025,0,.025,.05,.075];
 const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel)=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
-import {chainAt,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION_SETS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
+import {chainAt,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION_SETS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_ESCAPE_ROLLS,LAB_MOTIONS,
   LabMoveStyle,labBowWarp,labClipLength,labFeintSource,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
@@ -254,6 +254,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** The next dodge's clip does not move the body (the caller moves it: a
    * reaction dodge's quick clearing burst). */
   suppressDodgeTravel():void;
+  /** C6.6 6c: the next dodge is this weapon's escape roll, played at `rate`
+   * (its clip's own speed is 1); false when it has none (or not loaded). */
+  escapeRoll(rate:number):boolean;
   /** The next hit's weight, decided by the combat (HitReactions). */
   hitWeight(weight:HitWeight):void;
   /** Phase 6: the next hit's blow pushes this way (world, on the ground):
@@ -990,7 +993,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       ...(idleSource?idleSource.clips.map(c=>c.id):[]),...locomotionIds(f),
       ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...(LAB_GUARD[f]?[LAB_GUARD[f]!.id]:[]),...LAB_KICKS[f]]);
     const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m)||HIT_MOTIONS.includes(m))
-      .flatMap(m=>labMotionPool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f]]
+      .flatMap(m=>labMotionPool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f],...LAB_ESCAPE_ROLLS[f]]
       .filter(id=>!required.has(id)));
     const fetchAll=(ids:Iterable<string>)=>Promise.all([...ids].map(id=>
       loadClip(id).then(clip=>{loadedClips.set(id,onBody(id,clip));})));
@@ -1940,6 +1943,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     },
     carryInto(ms){pendingCarryMs=Math.max(0,ms);},
     suppressDodgeTravel(){dodgeTravelOff=true;},
+    escapeRoll(rate){
+      const id=LAB_ESCAPE_ROLLS[family()].find(x=>loadedClips.has(x));
+      if(!id)return false;
+      pendingDodge={clips:[{id,strikes:[]}],natural:true,rate};
+      return true;
+    },
     hitWeight(w){nextHitWeight=w;},
     jolt(d,deg){procedural.kick(new THREE.Vector3(d.x,0,d.z),deg);},
     slip(d,deg){procedural.slip(new THREE.Vector3(d.x,0,d.z),deg);},
