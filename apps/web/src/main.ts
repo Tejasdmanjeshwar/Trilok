@@ -738,6 +738,16 @@ const DODGE_SPACING_SPEED={ranged:3,melee:2.3} as const;
  * fighters, by discipline. */
 const ESCAPE_ROLL={meters:2.8,rate:1.3,clipMs:1633,turnDegPerSecond:540,minMeters:1.2} as const;
 let rollFacing:{id:"hero"|"enemy";yaw:number;ends:number}|null=null;
+/** The opening a roll deferred: the turn is not handed over (the reaction
+ * phase's end) until it has been taken or has closed. */
+let rolledOpening:{actorId:string;opensTick:number}|null=null;
+let reactionHeld=false;
+function rolledOpeningHolds(now:number):boolean{
+  const w=session.state.counterWindow;
+  if(!rolledOpening||!w||w.actorId!==rolledOpening.actorId||w.opensTick!==rolledOpening.opensTick||now>w.closesTick)
+    rolledOpening=null;
+  return !!rolledOpening;
+}
 let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boolean;notBefore:number;
   cause:"dodge"|"miss"|"roll"}|null=null;
 /** Owner (13 Dec): a miss is punished by footwork, the same rule for the
@@ -810,6 +820,7 @@ function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
   if(opens&&before&&counterWindowSeen===before.actorId+":"+before.opensTick){
     counterWindowSeen=null;counterStats.opened[id]--;
   }
+  if(opens)rolledOpening={actorId:id,opensTick:session.state.counterWindow!.opensTick};
   combatLog.add(now,"move",id,`rolls clear after the perfect dodge: ${plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms, `+
     `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent`+(opens?"; its opening waits until it comes up":""));
   return true;
@@ -2906,7 +2917,7 @@ function playerEndTurn(): void {
 }
 
 function reset(): void {
-  scheduledAction = null;
+  scheduledAction = null; rollFacing = null; rolledOpening = null; reactionHeld = false;
   strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
   runtimeFault=false;
   runtimeFaultPanel.hidden=true;
@@ -4534,7 +4545,7 @@ function frame(now: number): void {
       } else if (presentation === "windup") {
         finishEnemyImpact(now);
       } else if (presentation === "reaction") {
-        enterNextTurn(now);
+        if (rolledOpeningHolds(now)) reactionHeld = true; else enterNextTurn(now);
       } else if (presentation === "counter") {
         finishPerfectCounter(now);
         if (!session.state.pendingCounter) enterNextTurn(now);
@@ -4551,6 +4562,12 @@ function frame(now: number): void {
   }
   if (presentation === "attack" && !choreography.running && session.state.pending === null) {
     enterNextTurn(now);
+  }
+  // 6c: a reaction held for a rolled fighter's opening ends once it is
+  // taken or closes.
+  if (reactionHeld && (presentation !== "reaction" || !rolledOpeningHolds(now))) {
+    reactionHeld = false;
+    if (presentation === "reaction" && !choreography.running) enterNextTurn(now);
   }
   if (presentation === "counter") finishPerfectCounter(now);
   if (presentation === "projectile") finishSurvivingProjectile(now);

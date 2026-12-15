@@ -130,9 +130,9 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   expectBody(first,"hero",.15);expectBody(first,"enemy",.12);
   const log:Record<string,unknown>[]=[];
   await shot(page,"idle",log);
-  // Standing still, each plays its weapon idle.
+  // Standing still, each plays its weapon idle (each fighter draws its own from its weapon's pool).
   await expect.poll(async()=>{const l=await lab(page);return [l?.hero.idle,l?.enemy.idle?.startsWith("greatsword-idle")];},
-    {timeout:30_000}).toEqual([expect.stringMatching(/^archer-bow-idle/),true]);
+    {timeout:30_000}).toEqual([expect.stringMatching(/^(archer-bow-idle|longbow-idle)/),true]);
   // The hit marker, damage banner and numbers are scaled to the fighters.
   const markScale=await page.evaluate(()=>Number(getComputedStyle(document.querySelector("#app")!)
     .getPropertyValue("--lab-mark-scale")));
