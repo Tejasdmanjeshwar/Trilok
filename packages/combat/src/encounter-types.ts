@@ -248,6 +248,12 @@ export interface DefenseSpec {
    * through a body that had no time to move). Ranged attacks are unaffected.
    */
   readonly meleeClearanceTicks?: number;
+  /**
+   * Physics stage 1: the same for an arrow or a thrown blade (ticks,
+   * 0..300): the sidestep off its line needs this long to carry the body
+   * clear of it. Projectile interceptions keep their own lead.
+   */
+  readonly rangedClearanceTicks?: number;
   /** Optional effects on a surviving defensive projectile's impact. */
   readonly impactEffects?: readonly ImpactEffectSpec[];
 }

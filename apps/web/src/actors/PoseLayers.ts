@@ -179,6 +179,25 @@ export function carryHipTurnChain(pose:readonly JointSample[],action:readonly Jo
   return pose.map(s=>out.has(s.jointId)?{jointId:s.jointId,rotation:out.get(s.jointId)!}:s);
 }
 
+/** Physics stage 2 (aim solve): the spine chain turned `yaw` rad about the
+ * hips' up axis in all, shared evenly along it (the hips and legs stay). */
+export function turnChain(pose:readonly JointSample[],hipsId:string,chain:readonly string[],yaw:number):JointSample[]{
+  if(!yaw||!chain.length)return [...pose];
+  const shown=byId(pose),pt=shown.get(hipsId);
+  if(!pt)return [...pose];
+  const share=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw/chain.length);
+  const out=new Map<string,Q>();
+  const cum=new THREE.Quaternion(...pt);
+  for(const id of chain){
+    const j=shown.get(id);
+    if(!j)return [...pose];
+    const turned=cum.clone().invert().multiply(share).multiply(cum).multiply(new THREE.Quaternion(...j)).normalize();
+    out.set(id,tuple(turned));
+    cum.multiply(turned);
+  }
+  return pose.map(s=>out.has(s.jointId)?{jointId:s.jointId,rotation:out.get(s.jointId)!}:s);
+}
+
 /**
  * Layer 3: an additive pose. The clip's change from its own reference pose
  * (ref^-1 * clip, in each joint's frame) is added on top of `base`, scaled

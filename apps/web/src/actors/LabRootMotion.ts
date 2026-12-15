@@ -78,6 +78,44 @@ export function clipTravelFrom(clip:AnimationClipV1,meters:number,scale:number,m
     profile:t=>Math.max(0,Math.min(1,(clipForward(clip,start+Math.max(0,Math.min(1,t))*(end-start))-from)/span))};
 }
 
+/** Physics stage 1: samples of a clip's travel curve, and the share of its
+ * travel at which its carrying is done. */
+export const CLIP_TRAVEL_CURVE={samples:48,doneShare:.995};
+/**
+ * Physics stage 1: the ground a travelling clip (a dodge, a stepping
+ * reaction) carries the body, played from `startSeconds` at `rate`: how far
+ * (body m: source travel times `scale`), over how long (ms), and its curve
+ * (share of the meters at a share of the time). Along the way it ends up
+ * going, never backing up on a sway (a running max), and ending where the
+ * clip's feet stop carrying it (its recovery plays in place). Null without
+ * a hip path.
+ */
+export function clipTravelCurve(clip:AnimationClipV1,startSeconds:number,rate:number,scale:number,
+  config=CLIP_TRAVEL_CURVE):{meters:number;ms:number;profile:(t:number)=>number}|null{
+  if(!clip.rootTrajectory)return null;
+  const n=config.samples,start=Math.max(0,startSeconds),end=clip.durationSeconds-1e-3;
+  if(end<=start||!(rate>0))return null;
+  const at=(t:number):[number,number]=>[clipLateral(clip,t),clipForward(clip,t)];
+  const [x0,z0]=at(start),[x1,z1]=at(end),len=Math.hypot(x1-x0,z1-z0);
+  if(len<1e-6)return {meters:0,ms:(end-start)/rate*1000,profile:t=>Math.max(0,Math.min(1,t))};
+  const ux=(x1-x0)/len,uz=(z1-z0)/len,share:number[]=[];
+  let most=0;
+  for(let i=0;i<=n;i++){
+    const [x,z]=at(start+(end-start)*i/n);
+    most=Math.max(most,Math.min(1,((x-x0)*ux+(z-z0)*uz)/len));share.push(most);
+  }
+  share[n]=1;
+  const last=Math.max(1,share.findIndex(x=>x>=config.doneShare));
+  const span=last/n;
+  const shareAt=(t:number)=>{
+    const f=Math.max(0,Math.min(1,t))*n,i=Math.min(n-1,Math.floor(f));
+    return share[i]!+(share[i+1]!-share[i]!)*(f-i);
+  };
+  const top=shareAt(span);
+  return {meters:len*scale*top,ms:(end-start)/rate*1000*span,
+    profile:t=>Math.min(1,shareAt(Math.max(0,Math.min(1,t))*span)/top)};
+}
+
 export interface StrikeWarpPlan {
   /** What the locomotion covers before the clip starts (m). */
   readonly approachMeters:number;

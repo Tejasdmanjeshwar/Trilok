@@ -4,6 +4,10 @@ import {
   validateMeleeExecution, type BodySphere, type SweepSample,
 } from "../packages/combat/src/index";
 import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
+import { DEFAULT_COMBAT_CATALOG } from "../packages/combat/src/index";
+
+/** How far ahead of the blow a dodge is timed (the evade's clearance). */
+const CLEAR = DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks!;
 
 const deg = Math.PI / 180;
 const body: BodySphere[] = [{ regionId: "torso", center: [0, 1.2, 0], radius: .2 }];
@@ -88,7 +92,7 @@ describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reason
     session.end("hero");
     session.attack("enemy", "hero", "overhead_slash", 6, 2000);
     const impact = session.state.pending!.impactTick;
-    expect(session.captureDefense("dodge", impact - 80).accepted).toBe(true);
+    expect(session.captureDefense("dodge", impact - CLEAR).accepted).toBe(true);
     const r = session.resolveIfReady(impact, 1.8, undefined, { actualRegionId: null, contact: false, missReason: "evaded" })!;
     expect(r.outcome).toMatchObject({ result: "countered", grade: "perfect", damage: 0 });
     expect(r.outcome.missReason).toBeUndefined();
@@ -99,7 +103,7 @@ describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reason
     session.end("hero");
     session.attack("enemy", "hero", "overhead_slash", 6, 2000);
     const impact = session.state.pending!.impactTick;
-    expect(session.captureDefense("dodge", impact - 80).accepted).toBe(true);
+    expect(session.captureDefense("dodge", impact - CLEAR).accepted).toBe(true);
     const r = session.resolveIfReady(impact, 1.2, undefined, { actualRegionId: "torso", contact: true })!;
     expect(r.outcome).toMatchObject({ result: "hit", grade: "perfect", counter: null });
     // The graze: the dodge outcome's partial share of the blow.

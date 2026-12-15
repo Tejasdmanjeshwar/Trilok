@@ -497,7 +497,7 @@ export function getLegalReactions(
     if (clash?.flight && pending.projectileGeometry && !computedWindow) return [];
     const targetTick = computedWindow?.recommendedTick ??
       hit!.impactTick - (clash?.launchLeadTicks ??
-        (attack.delivery !== "ranged_projectile" ? move.meleeClearanceTicks ?? 0 : 0));
+        (attack.delivery !== "ranged_projectile" ? move.meleeClearanceTicks ?? 0 : move.rangedClearanceTicks ?? 0));
     const recommendedPlan = computedWindow && clash?.flight && pending.projectileGeometry
       ? solveInterceptionPlan(pending, move, targetTick, hit!.impactTick)
       : null;

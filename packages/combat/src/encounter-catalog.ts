@@ -177,10 +177,10 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
       }
     }
     nonnegative(defense.resourceCost, "defense cost");
-    if (defense.meleeClearanceTicks !== undefined &&
-        (!Number.isSafeInteger(defense.meleeClearanceTicks) || defense.meleeClearanceTicks < 0 ||
-         defense.meleeClearanceTicks > 300)) {
-      throw new Error("Invalid melee clearance ticks: " + id);
+    for (const [ticks, what] of [[defense.meleeClearanceTicks, "melee"], [defense.rangedClearanceTicks, "ranged"]] as const) {
+      if (ticks !== undefined && (!Number.isSafeInteger(ticks) || ticks < 0 || ticks > 300)) {
+        throw new Error(`Invalid ${what} clearance ticks: ` + id);
+      }
     }
     const clash = defense.projectileInterception;
     if (clash?.flight) {
@@ -375,8 +375,15 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   defenses: {
     evade: { id: "evade", technique: "dodge", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "dodge",
       // Phase 2 (Tejas, 11 Dec): a dodge must be pressed early enough for
-      // the body to clear the blade (~4.7 m/s: 15-20 cm in 80 ms).
-      meleeClearanceTicks: 80 },
+      // the body to clear the blade. Physics stage 1: the body moves on its
+      // dodge clip's own curve now (the old 80 ms assumed a 4.7 m/s burst
+      // from the first frame, a slide). Measured on the clips (source m) in
+      // the first 180 ms: the quick strafes 0.43-0.65 m, the hop back from
+      // its push-off 0.35 m; in 140 ms a strafe is 0.32-0.51 m off an
+      // arrow's line. So the press comes 180 ms ahead of a blade and 140 ms
+      // ahead of an arrow. Whether that clears a given blade is the evasion
+      // check's (the blade's path against the body on the clip).
+      meleeClearanceTicks: 180, rangedClearanceTicks: 140 },
     // 7a (owner, 15 Dec): the guard and the parry are one defence along
     // its timing. Pressed close to the blow it deflects (good: no damage,
     // an opening; perfect: the riposte, and Energy back plus one). Pressed

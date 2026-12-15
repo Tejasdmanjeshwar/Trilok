@@ -29,7 +29,10 @@ export interface EvasionOption {
   readonly bodyAt: (ms: number) => readonly EvasionSphere[] | null;
   /** Ground covered in the defender's frame (unit x, z), how far (m) and
    * how long (ms): the movement's own evade profile. */
-  readonly move: {readonly dir: readonly [number, number]; readonly meters: number; readonly ms: number};
+  readonly move: {readonly dir: readonly [number, number]; readonly meters: number; readonly ms: number;
+    /** Physics stage 1: the share of `meters` covered at a share of `ms`,
+     * the clip's own travel curve. Without one, the evade profile. */
+    readonly profile?: (share: number) => number};
   /** Stamina it costs (points). */
   readonly stamina: number;
   /** Whether it stays in the arena, and the escape room it leaves (m). */
@@ -126,7 +129,8 @@ export function scoreEvasion(blade: readonly EvasionBlade[], options: readonly E
       const body = o.bodyAt(ms);
       if (!body?.length) continue;
       any = true;
-      const k = o.move.ms > 0 ? travel(ms / o.move.ms, .08) : 1;
+      const t = o.move.ms > 0 ? Math.min(1, ms / o.move.ms) : 1;
+      const k = o.move.profile ? o.move.profile(t) : travel(t, .08);
       offset.set(o.move.dir[0] * o.move.meters * k, 0, o.move.dir[1] * o.move.meters * k);
       least = Math.min(least, bladeGap(b.base.clone().add(shift), b.tip.clone().add(shift), body, offset, config.bladeSamples));
     }

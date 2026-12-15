@@ -1,3 +1,4 @@
+import { DEFAULT_COMBAT_CATALOG } from "../packages/combat/src/index";
 import { describe, expect, it } from "vitest";
 import {
   getLegalAttackMoves, getLegalReactions, getLegalReactions as reactions,
@@ -32,16 +33,18 @@ describe("v0.4-B0 playable encounter adapter", () => {
     expect(legal).toContain("recover_shot");
   });
 
-  it("uses domain timing window for early parry, and a dodge only until 80 ms before the blow (melee clearance)", () => {
+  it("uses domain timing window for early parry, and a dodge only until its clearance before the blow (melee clearance)", () => {
+    const clear = DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks!;
     const session = new EncounterSession();
     session.end("hero");
     session.attack("enemy", "hero", "overhead_slash", 6, 2000);
     expect(session.state.pending?.impactTick).toBe(3850);
+    const early = session.state.pending!.hits[0]!.timingByDefenseId.evade!.earlyTicks;
     expect(session.legalReactions().map(x => x.technique)).toEqual(["dodge"]);
     expect(session.captureDefense("weapon_deflect", 3810).accepted).toBe(false);
-    expect(session.captureDefense("dodge", 3400)).toEqual({ accepted: false, reason: "too_early" });
-    expect(session.captureDefense("dodge", 3771)).toEqual({ accepted: false, reason: "too_late" });
-    const accepted = session.captureDefense("dodge", 3770);
+    expect(session.captureDefense("dodge", 3850 - clear - early - 1)).toEqual({ accepted: false, reason: "too_early" });
+    expect(session.captureDefense("dodge", 3850 - clear + 1)).toEqual({ accepted: false, reason: "too_late" });
+    const accepted = session.captureDefense("dodge", 3850 - clear);
     expect(accepted.accepted).toBe(true);
     const outcome = session.resolveIfReady(3850, 1.8)!;
     expect(outcome.outcome).toMatchObject({ grade: "perfect", damage: 0, technique: "dodge" });

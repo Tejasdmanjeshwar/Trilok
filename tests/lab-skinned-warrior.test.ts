@@ -2,7 +2,7 @@ import {describe,expect,it,vi} from "vitest";
 import {readFileSync} from "node:fs";
 import * as THREE from "three";
 import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_FAMILIES,LAB_SIGNATURE_MOTIONS,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
-  labWarp,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
+  labWarp,LAB_SIDESTEPS,LAB_WINDUP_FIT,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {ADULT_AGE_MACRO,LAB_BUILD_MELEE,LAB_PLAYER_LOOK,labEnemyEquipment,labMeleeFamily,
   makeHumanAgeYears,rollLabOpponent,labOpponentStats,LAB_ARCHETYPES,type LabFighterLook} from "../apps/web/src/actors/LabOpponents";
 import {createHumanHeadRecipe,DEFAULT_HUMAN_HEAD_MORPHOLOGY} from "../packages/character-core/src/morphology-head";
@@ -73,7 +73,9 @@ describe("C6.6 Lab: clip table",()=>{
     for(const family of LAB_FAMILIES){
       for(const s of labMotionPool(family,"idle"))expect(s.loop,family).toBe(true);
       const dodges=labMotionPool(family,"dodge").map(s=>[s.clips[0]!.id,s.travel]);
-      expect(dodges).toEqual(expect.arrayContaining([["dodge-right","right"],["dodge-left","left"],["dodge-back","back"],["dodge-duck","short"]]));
+      // Physics stage 1: the sidesteps are the quick strafes (real steps).
+      const side=LAB_SIDESTEPS[family];
+      expect(dodges).toEqual(expect.arrayContaining([[side.right,"right"],[side.left,"left"],["dodge-back","back"],["dodge-duck","short"]]));
       for(const motion of ["melee","rapid_melee","heavy_melee","flurry_melee","riposte"] as Motion[])
         if(family!=="bow")for(const s of labMotionPool(family,motion))
           expect(s.clips.some(c=>(c.strikes?.length??0)>0),family+" "+motion+" "+s.clips[0]!.id).toBe(true);
@@ -156,11 +158,15 @@ describe("C6.6 Lab: clip time on the combat's ticks",()=>{
     expect(sampleWarp(anchors,0)).toBe(0);
     expect((sampleWarp(anchors,1400)-sampleWarp(anchors,1300))*1000).toBeCloseTo(100,6);
   });
-  it("speeds the windup up when the impact comes sooner than the clip's own strike",()=>{
+  it("speeds the windup up by at most a fifth, coming in further on when time is shorter",()=>{
     const source={clips:[{id:"ual2-sword-regular-c",strikes:LAB_CLIPS["ual2-sword-regular-c"]!.strikes}]};
+    const strike=LAB_CLIPS["ual2-sword-regular-c"]!.strikes[0]!;
     const anchors=labWarp(source,{durationMs:1190,impactsMs:[300]});
-    expect(anchors[0]).toEqual({ms:0,s:0});
-    expect(sampleWarp(anchors,300)).toBeCloseTo(LAB_CLIPS["ual2-sword-regular-c"]!.strikes[0]!,6);
+    expect(anchors[0]!.ms).toBe(0);
+    expect(anchors[0]!.s).toBeCloseTo(Math.max(0,strike-.3*LAB_WINDUP_FIT.maxSpeedUp),6);
+    expect(sampleWarp(anchors,300)).toBeCloseTo(strike,6);
+    const rate=(sampleWarp(anchors,200)-sampleWarp(anchors,100))/.1;
+    expect(rate).toBeLessThanOrEqual(LAB_WINDUP_FIT.maxSpeedUp+1e-6);
   });
   it("plays reactions at their own speed (or the dodge's rate) and holds the last frame",()=>{
     const hit=labMotionSource("one-hand","hit");

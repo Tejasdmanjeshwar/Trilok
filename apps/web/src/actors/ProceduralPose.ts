@@ -31,6 +31,11 @@ export const PROCEDURAL_POSE_CONFIG={
     /** The most the head turns toward the opponent (deg) beyond what the
      * clip does, sideways and up or down; smoothing (s). */
     maxYawDeg:40,maxPitchDeg:20,settle:.1,
+    /** Physics stage 1 (owner: after a roll the head turns back to the
+     * opponent, never abruptly): the head turns no faster than this (deg/s),
+     * and the chest's share follows the head more slowly (s), so the eyes
+     * and head lead and the chest comes after. */
+    maxDegPerSecond:360,chestSettle:.28,
     /** Share of the turn on the chest, neck and head. */
     split:{chest:.15,neck:.35,head:.5},
   },
@@ -112,7 +117,7 @@ export class ProceduralPose {
   private velocity=new THREE.Vector3();
   private accel=new THREE.Vector3();
   private lean=new THREE.Vector3(); // tilt toward a horizontal direction (rad per unit)
-  private yaw=0;private pitch=0;private strikePitch=0;
+  private yaw=0;private chestYaw=0;private pitch=0;private strikePitch=0;
   private kickAngle=0;private kickSpeed=0;
   private readonly kickDir=new THREE.Vector3(0,0,-1);
   private slipAngle=0;private slipTarget=0;private slipHold=0;
@@ -142,7 +147,7 @@ export class ProceduralPose {
   }
   /** Exertion (0..1) raised by an action: breathing quickens, then fades. */
   exert(amount:number):void{this.exertion=Math.min(1,this.exertion+amount);}
-  reset():void{this.stoop=0;this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.slipAngle=0;this.slipTarget=0;this.slipHold=0;this.lean.set(0,0,0);this.yaw=0;this.pitch=0;this.strikePitch=0;}
+  reset():void{this.stoop=0;this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.slipAngle=0;this.slipTarget=0;this.slipHold=0;this.lean.set(0,0,0);this.yaw=0;this.chestYaw=0;this.pitch=0;this.strikePitch=0;}
   update(input:ProceduralInput):ProceduralOutput{
     const c=this.config,dt=Math.max(0,input.dt);
     // Lean into acceleration.
@@ -162,8 +167,13 @@ export class ProceduralPose {
     // Look-at.
     const ty=input.look?THREE.MathUtils.clamp(input.look.yaw,-c.look.maxYawDeg*deg,c.look.maxYawDeg*deg)*input.allow:0;
     const tp=input.look?THREE.MathUtils.clamp(input.look.pitch,-c.look.maxPitchDeg*deg,c.look.maxPitchDeg*deg)*input.allow:0;
-    this.yaw=settle(this.yaw,ty,dt,c.look.settle);
-    this.pitch=settle(this.pitch,tp,dt,c.look.settle);
+    const capped=(value:number,target:number)=>{
+      const next=settle(value,target,dt,c.look.settle),most=c.look.maxDegPerSecond*deg*dt;
+      return value+THREE.MathUtils.clamp(next-value,-most,most);
+    };
+    this.yaw=capped(this.yaw,ty);
+    this.pitch=capped(this.pitch,tp);
+    this.chestYaw=settle(this.chestYaw,this.yaw,dt,c.look.chestSettle);
     const ts=THREE.MathUtils.clamp(input.strikePitch??0,-c.strike.maxDeg*deg,c.strike.maxDeg*deg);
     this.strikePitch=settle(this.strikePitch,ts,dt,c.strike.settle);
     // Recoil kick: a damped spring.
@@ -200,12 +210,12 @@ export class ProceduralPose {
     // Breathing: the chest lifts (tips back a little) on the in-breath.
     const breathQ=tip(input.forward,(this.stoop-Math.max(0,breath))*T);
     // Look: yaw about up (+ left), pitch about the body's right (+ looks up).
-    const lookQ=(share:number)=>new THREE.Quaternion().setFromAxisAngle(UP,this.yaw*share)
+    const lookQ=(share:number,yaw=this.yaw)=>new THREE.Quaternion().setFromAxisAngle(UP,yaw*share)
       .multiply(new THREE.Quaternion().setFromAxisAngle(input.right,this.pitch*share));
     // Height fit: about the body's right, + tilts the top up and back.
     const strikeQ=(share:number)=>new THREE.Quaternion().setFromAxisAngle(input.right,this.strikePitch*share);
     const spine=leanQ(c.lean.split.spine).multiply(kickQ(c.kick.split.spine)).multiply(slipQ(c.slip.split.spine,T)).multiply(strikeQ(c.strike.split.spine));
-    const chest=leanQ(c.lean.split.chest).multiply(kickQ(c.kick.split.chest)).multiply(slipQ(c.slip.split.chest,T)).multiply(lookQ(c.look.split.chest*T)).multiply(breathQ)
+    const chest=leanQ(c.lean.split.chest).multiply(kickQ(c.kick.split.chest)).multiply(slipQ(c.slip.split.chest,T)).multiply(lookQ(c.look.split.chest*T,this.chestYaw)).multiply(breathQ)
       .multiply(strikeQ(c.strike.split.chest));
     const neck=lookQ(c.look.split.neck).multiply(slipQ(c.slip.split.neck,1));
     const head=lookQ(c.look.split.head);

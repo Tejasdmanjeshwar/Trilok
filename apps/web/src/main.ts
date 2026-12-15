@@ -21,6 +21,7 @@ import type { StrikeWarpPlan } from "./actors/LabRootMotion";
 import { LAB_MAX_CLOSE_SPEED } from "./actors/LabRootMotion";
 import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type DodgeTravel, type SkinnedWarrior } from "./actors/SkinnedWarrior";
 import { POSE_LAYER_CONFIG } from "./actors/PoseLayers";
+import { bodyLimits, type BodyLimits } from "./movement/FighterBody";
 import { LAB_PLAYER_LOOK, labCarriedDefenses, labDiscipline, meleePace, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
@@ -30,6 +31,7 @@ import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, ESCAPE_ROO
 configureLabClock(location.search, navigator.webdriver === true);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { planDodge } from "./actors/StrikeLine";
+import { BODY_IMPACT, blowImpulse, bodyImpact, type BodyImpactResult } from "./combat/BodyImpact";
 import { chooseEvasion, EVASION_CONFIG, evasionRead, JUMP_ABILITY, jumpTier, type EvasionOption, type EvasionWay } from "./actors/Evasion";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
 import { CombatEffects } from "./effects/CombatEffects";
@@ -320,6 +322,8 @@ const legacyMotion = labQuery.has("lab-legacy-motion");
  * default; `?actionRules=enforce` refuses what they don't allow. */
 const actionRulesMode = labQuery.get("actionRules") === "enforce" ? "enforce" as const : "observe" as const;
 movement.physicalTravel = skinnedActors && !legacyMotion;
+// C6.6 physics stage 1: bodies follow their plans within their limits.
+movement.physicsBody = skinnedActors && !legacyMotion;
 /** The arena and its outskirts: where a fighter may go to get clear. */
 const OUTSKIRTS = {center: LAB_ARENA.center, radius: LAB_ARENA.radius + ARENA_OUTSKIRTS_METERS};
 if (skinnedActors) movement.bounds = OUTSKIRTS;
@@ -494,11 +498,12 @@ function pressIn(id:"hero"|"enemy",why:string,now:number,maxMeters:number,commit
   const tired=mobility(id).speed;
   const mps=PURSUIT.runMps*bladePace(id)*tired;
   const to=actor.root.position.clone().addScaledVector(flat.normalize(),run);
-  const ms=run/mps*1000;
-  press={id,why,endsAt:now+ms,committed};
   actor.play("idle");
   if(fighters[id].state==="ready")fighterEvent(actor,"move",now);
-  movement.stepTo(actor.root,to,now,ms);
+  // Physics stage 1: the run takes the time its body needs (stretched when
+  // asked faster than it can accelerate).
+  const ms=movement.stepTo(actor.root,to,now,run/mps*1000);
+  press={id,why,endsAt:now+ms,committed};
   combatLog.add(now,"move",id,`${why}: ${run.toFixed(2)} m in ${Math.round(ms)} ms at ${mps.toFixed(1)} m/s (weapon pace ${bladePace(id).toFixed(2)}${tired<1?`, tired x${tired.toFixed(2)}`:""}), `+
     `${to.distanceTo(target).toFixed(2)} m from the archer`);
   return ms;
@@ -592,6 +597,36 @@ function idlePressFrame(now:number):void{
  * starts (a heavy strike most), a drawn bow held spends it, standing still rests it; the
  * body shows how tired it is (breathing, a stoop). The same for both. */
 let staminaSwing="";
+/** C6.6 physics stage 1: a fighter's body limits (build, tiredness, a slow). */
+function limitsOf(id:"hero"|"enemy"):BodyLimits{
+  const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
+  return bodyLimits({weight:look.body["macro/weight"]??.5,muscle:look.body["macro/muscle"]??.5},mobility(id).speed);
+}
+/** Physics stage 2 (aim solve): the drawn arrow's yaw off the opponent at
+ * the release, and the spine's turn that held it there. */
+function aimNote(archer:AnimatedWarrior):string{
+  const b=skinned(archer);
+  if(!b)return "";
+  const e=b.aimErrorDeg;
+  return e===null?"; no arrow on the string at release (aim not measured)":
+    `; the drawn arrow points ${Math.abs(e).toFixed(1)} deg ${e>=0?"right":"left"} of the opponent, spine turned ${b.aimTwistDeg.toFixed(1)} deg to aim`;
+}
+/** Physics stage 2: the blow's impulse and what it does to the struck body. */
+const STEP_REACTION_ID="hit-receiving-an-uppercut";
+function blowShove(breakdown:{readonly moveId:string},attacker:AnimatedWarrior,target:AnimatedWarrior,
+  weight:HitWeight,momentum:number):{impact:BodyImpactResult;what:string;massKg:number;absorbMps:number;stepMps:number}{
+  const move=session.catalog.attacks[breakdown.moveId];
+  const attackerId=attacker===hero?"hero":"enemy",targetId=target===hero?"hero":"enemy";
+  const melee=move?.delivery==="melee_contact";
+  const kicked=move?.intent?.includes("kick")??false;
+  const prop=(attackerId==="hero"?LAB_PLAYER_LOOK:opponent).loadout.melee?.prop;
+  const weapon=!melee?BODY_IMPACT.arrow:kicked?BODY_IMPACT.kick:BODY_IMPACT.weapons[prop??"sword"];
+  const what=!melee?"arrow":kicked?"kick":`${weight} ${prop??"sword"}`;
+  const runUp=momentum>0?{attackerKg:limitsOf(attackerId).massKg,mps:momentum}:undefined;
+  const limits=limitsOf(targetId);
+  return {impact:bodyImpact(blowImpulse(weapon,weight,runUp),limits),what:what+(runUp?` with a ${momentum.toFixed(1)} m/s run-up`:""),
+    massKg:limits.massKg,absorbMps:limits.absorbMps,stepMps:limits.stepMps};
+}
 function staminaFrame(now:number):void{
   const p=session.state.pending;
   const move=p?session.catalog.attacks[p.moveId]:undefined;
@@ -608,6 +643,8 @@ function staminaFrame(now:number):void{
   for (const id of ["hero", "enemy"] as const) staminaBars[id].style.width = (100 * stamina.share(id)).toFixed(1) + "%";
   skinned(hero)?.fatigue(stamina.fatigue("hero"));
   skinned(enemy)?.fatigue(stamina.fatigue("enemy"));
+  // Physics stage 1: each body's limits from its build and how tired it is.
+  for (const id of ["hero", "enemy"] as const) movement.setLimits((id === "hero" ? hero : enemy).root, limitsOf(id));
   for (const id of ["hero", "enemy"] as const) {
     const s = lowSwings[id], on = s.count >= LOW_SWING.after && now - s.at < LOW_SWING.holdSeconds * 1000;
     skinned(id === "hero" ? hero : enemy)?.lowStance(on ? 1 : 0);
@@ -717,6 +754,11 @@ const DODGE_CLEAR_METERS=EVASION_CONFIG.hop.meters,DODGE_SIDE_METERS=EVASION_CON
  * ~45 ms (it must read as clearing the strike it is timed against: at 380
  * ms it cleared 97 ms after the strike in CI), under the 5 m/s limit. */
 const DODGE_BACK_MS=EVASION_CONFIG.hop.ms,DODGE_SIDE_MS=EVASION_CONFIG.sidestep.ms;
+/** Physics stage 1: a dodge on its clip's curve covers the clip's own
+ * ground, a tired body a little less (the stamina's dodge distance, never
+ * under this share, so the feet still read as the clip's steps). */
+const DODGE_CLIP_MIN_SHARE=.8;
+const dodgeShare=(dodgeDistance:number)=>Math.max(DODGE_CLIP_MIN_SHARE,Math.min(1,dodgeDistance));
 /** A partial (grazed) dodge only sways: the blow still clips the body
  * (the rules deal it chip damage). Measured before: a partial dodge carried
  * the body 0.9 m clear and the weapon struck 0.8-2.4 m short of it. */
@@ -930,7 +972,7 @@ const EVASION_TRAVEL:Readonly<Record<EvasionWay,DodgeTravel>>={back:"back",left:
  * own dodge clip. `back` is the arena-aware way back (planDodge). Null when
  * the path or the clips are not there (the line-based choice stands). */
 function evasionFor(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,back:THREE.Vector3,toward:THREE.Vector3):
-  {travel:DodgeTravel;away:THREE.Vector3;meters:number;ms:number;note:string}|null{
+  {travel:DodgeTravel;away:THREE.Vector3;meters:number;ms:number;profile:((t:number)=>number)|undefined;note:string}|null{
   const body=skinned(actor),blade=skinned(attacker)?.strikeAhead(EVASION_BLADE_OFFSETS);
   const pending=session.state.pending;
   if(!body||!blade||!pending)return null;
@@ -955,12 +997,18 @@ function evasionFor(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,ba
     {way:"duck",away:straightBack,meters:EVASION_CONFIG.duck.meters,ms:EVASION_CONFIG.duck.ms},
     {way:"jump",away:straightBack,meters:EVASION_CONFIG.jump.meters,ms:EVASION_CONFIG.jump.ms},
   ];
+  // Physics stage 1: a way with travel of its own goes on its clip's curve.
+  const curves=new Map(ways.map(w=>[w.way,body.dodgeCurve(EVASION_TRAVEL[w.way])] as const));
+  const fit=(w:{way:EvasionWay;meters:number;ms:number})=>{
+    const c=curves.get(w.way);
+    return c?{meters:c.meters*dodgeShare(mob.dodgeDistance),ms:c.ms,profile:c.profile}:{meters:w.meters*mob.dodgeDistance,ms:w.ms};
+  };
   const options:EvasionOption[]=ways.map(w=>{
     const shown=body.evasionBody(EVASION_TRAVEL[w.way]);
-    const meters=w.meters*mob.dodgeDistance,d=local(w.away);
+    const f=fit(w),meters=f.meters,d=local(w.away);
     const land=actor.root.position.clone().addScaledVector(w.away,meters);
     return {way:w.way,clipId:shown?.clipId??null,bodyAt:ms=>shown?.at(ms)??null,
-      move:{dir:[d.x,d.z],meters,ms:w.ms},stamina:meters,
+      move:{dir:[d.x,d.z],meters,ms:f.ms,...(f.profile?{profile:f.profile}:{})},stamina:meters,
       inArena:actor.root.position.clone().addScaledVector(w.away,meters*1.2).setY(0).length()<OUTSKIRTS.radius,
       room:escapeRoom(land,attacker.root.position)};
   });
@@ -973,7 +1021,8 @@ function evasionFor(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,ba
   const all=choice.scores.map(x=>`${x.way} ${x.clearance.toFixed(2)}`).join(", ");
   const offered=options.filter(o=>!o.clipId&&(o.way!=="jump"||tier)).map(o=>o.way);
   if(choice.way==="jump"&&tier)stamina.effort(id,"jump",JUMP_ABILITY.effortPoints[tier],now);
-  return {travel:EVASION_TRAVEL[choice.way],away:w.away,meters:w.meters*mob.dodgeDistance,ms:w.ms,
+  const f=fit(w);
+  return {travel:EVASION_TRAVEL[choice.way],away:w.away,meters:f.meters,ms:f.ms,profile:f.profile,
     note:`evades ${choice.way} against the blade's path as read (${s.clears?"clears":"best"} ${s.clearance.toFixed(2)} m; ${all}; `+
       `read off by ${read.heightMeters.toFixed(2)} m high, ${read.sideMeters.toFixed(2)} m side, ${Math.round(read.timingMs)} ms`+
       (offered.length?`; no clip for ${offered.join(", ")}`:"")+
@@ -1017,7 +1066,7 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
       body.pickDodge(evasion.travel);
       body.suppressDodgeTravel();
       const room=rayToCircle(actor.root.position,evasion.away,OUTSKIRTS.radius-DODGE_EDGE_METERS);
-      movement.dodgeAway(actor.root,evasion.away,now,evasion.ms,Math.min(evasion.meters,room));
+      movement.dodgeAway(actor.root,evasion.away,now,evasion.ms,Math.min(evasion.meters,room),evasion.profile);
       combatLog.add(now,"move",actor===hero?"hero":"enemy",evasion.note+
         (line?` (the blade shows a ${line.kind}; the swing is ${coming??"unknown"})`:""));
       return;
@@ -1033,7 +1082,12 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
     // Never out of the arena: at its edge the dodge is shorter (the way it
     // takes stays; it found none that fits in full).
     const room=rayToCircle(actor.root.position,plan.away,OUTSKIRTS.radius-DODGE_EDGE_METERS);
-    movement.dodgeAway(actor.root,plan.away,now,(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale,Math.min(reach*scale,room));
+    // Physics stage 1: on the picked clip's own curve when it travels (a
+    // sidestep, a hop back), as far as it goes (tired, a little less).
+    const curve=grazed?null:body.dodgeCurve();
+    if(curve)movement.dodgeAway(actor.root,plan.away,now,curve.ms,
+      Math.min(curve.meters*dodgeShare(mobility(actor===hero?"hero":"enemy").dodgeDistance),room),curve.profile);
+    else movement.dodgeAway(actor.root,plan.away,now,(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale,Math.min(reach*scale,room));
     combatLog.add(now,"move",actor===hero?"hero":"enemy",`dodge way ${plan.way}`+
       (line?` from a ${line.kind} as it shows (blade ${bladeSide!>=0?"left":"right"} ${Math.abs(bladeSide!).toFixed(2)} m; the swing is ${coming??"unknown"}${coming&&coming!==line.kind?", misread":""})`:
         ranged?" from an arrow":" (no strike line)"));
@@ -1254,6 +1308,19 @@ const newStamina=():FighterStamina=>{
 };
 let stamina = newStamina();
 movement.onTravel=(actor,kind,meters,speed)=>stamina.travel(actor===hero.root?"hero":"enemy",kind,meters,speed,labNow());
+// Physics stage 1: a plan asked faster than the body can follow is given
+// the time it needs.
+movement.onStretch=(actor,kind,asked,given)=>{
+  const id=actor===hero.root?"hero":"enemy",l=movement.limitsOf(actor);
+  combatLog.add(labNow(),"move",id,`${kind} takes ${Math.round(given)} ms, not the ${Math.round(asked)} ms asked: its body `+
+    `(accel ${l.accel.toFixed(1)} m/s^2, top ${l.topMps.toFixed(1)} m/s) cannot make it sooner`);
+};
+// Physics stage 1: a plan the body could not make (too far, too soon).
+movement.onShortfall=(actor,kind,meters)=>{
+  const id=actor===hero.root?"hero":"enemy",l=movement.limitsOf(actor);
+  combatLog.add(labNow(),"move",id,`${kind} falls ${meters.toFixed(2)} m short of its plan when its time is up `+
+    `(body limits: accel ${l.accel.toFixed(1)}, brake ${l.brake.toFixed(1)} m/s^2)`);
+};
 /** The hit the opponent has perceived (logged once). */
 let perceivedHitKey:string|null=null;
 let plannedEnemyDefense: DefenseIntent | null = null;
@@ -1804,9 +1871,15 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
     const goal = now < rollFacing.ends ? rollFacing.yaw : Math.atan2(to.x, to.z);
     const yaw = actor.root.rotation.y;
     const diff = Math.atan2(Math.sin(goal - yaw), Math.cos(goal - yaw));
-    const step = THREE.MathUtils.degToRad(ESCAPE_ROLL.turnDegPerSecond) * dtMs / 1000;
+    // Out of the roll it turns back at its body's rate (stage 1).
+    const rate = now < rollFacing.ends ? THREE.MathUtils.degToRad(ESCAPE_ROLL.turnDegPerSecond) :
+      Math.min(THREE.MathUtils.degToRad(ESCAPE_ROLL.turnDegPerSecond), movement.limitsOf(actor.root).turnRadPerSecond);
+    const step = rate * dtMs / 1000;
     const next = yaw + Math.sign(diff) * Math.min(Math.abs(diff), step);
     actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(next), 0, Math.cos(next))));
+    // The head keeps the threat (eased in by the roll's allowance, then
+    // turning ahead of the body as it comes up).
+    skinned(actor)?.lookAt(other.root.position);
     if (now >= rollFacing.ends && Math.abs(diff) <= step) rollFacing = null;
     return;
   }
@@ -1815,7 +1888,16 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
     (presentation === "windup" || presentation === "attack");
   if (!striking) {
     tracking[name] = {trackedRadians: 0};
-    actor.face(other.root.position);
+    // Physics stage 1: it turns to face at its body's rate (never a snap).
+    const to = other.root.position.clone().sub(actor.root.position);
+    if (to.x * to.x + to.z * to.z > 1e-6) {
+      const yaw = actor.root.rotation.y, goal = Math.atan2(to.x, to.z);
+      const diff = Math.atan2(Math.sin(goal - yaw), Math.cos(goal - yaw));
+      const step = movement.limitsOf(actor.root).turnRadPerSecond * Math.max(0, dtMs) / 1000;
+      const next = Math.abs(diff) <= step ? goal : yaw + Math.sign(diff) * step;
+      actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(next), 0, Math.cos(next))));
+      skinned(actor)?.lookAt(other.root.position);
+    }
     skinned(actor)?.aimStrikeHeight(0);
     return;
   }
@@ -2715,16 +2797,17 @@ function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:strin
     const distance=gap+stop-end;
     if(distance>.3){
       // Speeding up over the first quarter, then at speed to the end.
-      const ms=Math.max(250,distance/(speed/1.14)*1000);
-      movement.approach(attacker.root,target.root,end,now,ms,{start:0,end:speed});
-      runUps.set(attacker,{speed,at:now+ms});
+      // (Stretched to the body: a slower run hands less speed over.)
+      const asked=Math.max(250,distance/(speed/1.14)*1000);
+      const ms=movement.approach(attacker.root,target.root,end,now,asked,{start:0,end:speed})||asked;
+      runUps.set(attacker,{speed:speed*asked/ms,at:now+ms});
       dust(attacker,now);
       return ms;
     }
   }
   const distance=gap-within*.8;
-  const ms=Math.max(300,distance/CLOSING_RUN_SPEED*1000);
-  movement.approach(attacker.root,target.root,stop+within*.8,now,ms);
+  const asked=Math.max(300,distance/CLOSING_RUN_SPEED*1000);
+  const ms=movement.approach(attacker.root,target.root,stop+within*.8,now,asked)||asked;
   dust(attacker,now);
   return ms;
 }
@@ -3317,9 +3400,9 @@ function presentConfirmedHit(
     const armoured=melee&&breakdown.reasons.some(r=>r.startsWith("armor:"));
     if(armoured){
       const back={x:attackerBody.root.position.x-target.root.position.x,z:attackerBody.root.position.z-target.root.position.z};
+      // Physics stage 2: the bounce is in the arms and torso; the feet
+      // stay where they are (it slid the attacker 0.18 m in 0.2 s before).
       skinned(attackerBody)?.jolt(back,ARMOUR_RECOIL.deg);
-      const to=knockbackTarget(target.root.position,attackerBody.root.position,ARMOUR_RECOIL.meters,LAB_ARENA.radius);
-      movement.push(attackerBody.root,new THREE.Vector3(to.x,attackerBody.root.position.y,to.z),now,0,ARMOUR_RECOIL.ms);
     }
     // Layered impact sound: what struck (blade, kick, arrow) and what it
     // struck (flesh, armour), over the weight's own cue.
@@ -3328,7 +3411,7 @@ function presentConfirmedHit(
     const layers=impactLayers({melee,kick:kicked,armoured,heavy:weight==="heavy"});
     sound.layers(layers,weight==="heavy");
     combatLog.add(now,"reaction",isHero?"hero":"enemy",`impact: flash ${flash.toFixed(2)}, sound ${weight} + ${layers.join(" + ")}`+
-      (blow?`, camera punch ${punch.toFixed(3)} m along the blow`:"")+(armoured?`, the ${breakdown.attackerId}'s ${kicked?"kick":"blade"} bounces off armour (${ARMOUR_RECOIL.meters} m back)`:""));
+      (blow?`, camera punch ${punch.toFixed(3)} m along the blow`:"")+(armoured?`, the ${breakdown.attackerId}'s ${kicked?"kick":"blade"} bounces off armour (its torso jolted ${ARMOUR_RECOIL.deg} deg)`:""));
     // A finishing blow slows the fight for a moment (game time).
     const defenderHp=session.state.actors[breakdown.defenderId]?.hp;
     if(!slowmoOff&&defenderHp!==undefined&&defenderHp<=0){
@@ -3338,7 +3421,20 @@ function presentConfirmedHit(
     }
   }
   lastHitWeight = {who: target === hero ? "hero" : "enemy", weight, moveId: breakdown.moveId};
-  if (weight === "flinch") {
+  // Physics stage 2: the blow as an impulse on the struck body's mass and
+  // balance (combat/BodyImpact). Absorbed: the reaction plays in place, the
+  // feet planted. Over the absorb limit: the stepping reaction, its own feet
+  // carrying the body back. Super-armour (a flinch) keeps its footing.
+  const shove=skinnedActors&&!legacyMotion?blowShove(breakdown,attackerBody,target,weight,momentum):null;
+  // A blow stops what the struck body was doing on its feet (a run, a
+  // step): it brakes from the speed it has (before, the knockback replaced
+  // the move; taken on planted feet, a charge ran on through the hit).
+  if(shove){const act=movement.activity(target.root);if(act&&act!=="carried")movement.halt(target.root,now);}
+  const stepCurve=shove&&shove.impact.kind!=="absorb"&&weight!=="flinch"?skinned(target)?.stepReaction()??null:null;
+  if (stepCurve) {
+    fighterEvent(target, "hit", now, reactionTimeline("heavy"));
+    target.play("hit_heavy");
+  } else if (weight === "flinch") {
     // The upper body flinches; the fighter's state does not change.
     target.play("hit");
   } else {
@@ -3375,30 +3471,25 @@ function presentConfirmedHit(
     if(!reduceMotion)visualFeedback.holdImpact(now,impact.hitStopMs*share);
     director.impact((breakdown.critical?.23:isHero?.15:.12)+impact.shake*share);
   }
-  if(skinnedActors&&!legacyMotion){
-    // A kick is a shove: its intent sets the push (makes space), whatever
-    // the blow's weight; the same for both fighters.
-    const kickPush=move?.intent?meleeIntent(styleOf(attacker),move.intent)?.pushMeters:undefined;
-    const momentumPush=momentum>=RUN_UP_CONFIG.momentumMps?
-      Math.min(RUN_UP_CONFIG.maxExtraPush,(momentum-RUN_UP_CONFIG.momentumMps)*RUN_UP_CONFIG.pushPerMps+.15):0;
-    const push=(kickPush??impact.knockbackMeters*share)+momentumPush;
-    if(push>.02){
-      // Phase 6: driven along the blow, not the line between the fighters.
-      const from=blow&&HIT_DIRECTION_CONFIG.enabled?{x:target.root.position.x-blow.x,z:target.root.position.z-blow.z}:attacker.root.position;
-      const to=knockbackTarget(from,target.root.position,push,LAB_ARENA.radius);
-      // A shove's length sets its time: the ease-out peaks near twice the
-      // mean speed, kept under KICK_PUSH_PEAK_SPEED.
-      const pushMs=kickPush!==undefined||momentumPush>0?Math.max(impact.knockbackMs,2*push/KICK_PUSH_PEAK_SPEED*1000):impact.knockbackMs;
-      movement.push(target.root,new THREE.Vector3(to.x,target.root.position.y,to.z),now,
-        reduceMotion?0:impact.hitStopMs*share,pushMs);
-      const pushed=Math.hypot(to.x-target.root.position.x,to.z-target.root.position.z);
-      combatLog.add(now,"move",isHero?"hero":"enemy",`knocked back ${pushed.toFixed(2)} m${pushed<push-.01?` of ${push.toFixed(2)} (arena edge)`:""} (${kickPush!==undefined?"kick":weight}${momentumPush>0?`, ${momentum.toFixed(1)} m/s run-up adds ${momentumPush.toFixed(2)} m`:""})`);
-    }
-    if(feel&&impact.followMeters>0&&!movement.activity(attacker.root)){
-      const to=knockbackTarget(target.root.position,attacker.root.position,-impact.followMeters,LAB_ARENA.radius);
-      movement.push(attacker.root,new THREE.Vector3(to.x,attacker.root.position.y,to.z),now,
-        reduceMotion?0:impact.hitStopMs,impact.knockbackMs);
-    }
+  if(skinnedActors&&!legacyMotion&&shove){
+    const who=isHero?"hero":"enemy";
+    const body=skinned(target);
+    const i=shove.impact;
+    let moved="";
+    if(stepCurve&&body?.stepTaken){
+      // Back the way its feet go (the clip steps straight back from its facing).
+      const back=new THREE.Vector3(0,0,-1).applyQuaternion(target.root.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
+      const room=rayToCircle(target.root.position,back,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+      const meters=Math.min(stepCurve.meters*i.stepShare,room);
+      movement.carry(target.root,back,now,stepCurve.ms,meters,stepCurve.profile);
+      const off=blow?Math.round(angleDeg({x:back.x,z:back.z},blow)):null;
+      moved=`; steps back ${meters.toFixed(2)} m over ${Math.round(stepCurve.ms)} ms on ${STEP_REACTION_ID}'s own feet`+
+        (meters<stepCurve.meters*i.stepShare-.01?" (arena edge)":"")+(off!==null?`, ${off} deg off the blow`:"")+
+        (i.kind==="down"?"; would go down (no downed state yet: shown as the largest stagger)":"");
+    }else if(i.kind!=="absorb")moved=weight==="flinch"?"; super-armour keeps its footing":"; no stepping clip loaded, taken in place";
+    combatLog.add(now,"move",who,`blow ${shove.what}: impulse ${i.impulse.toFixed(0)} N s, `+
+      `${i.deltaMps.toFixed(2)} m/s on ${shove.massKg.toFixed(0)} kg (absorbs ${shove.absorbMps.toFixed(2)}, steps under ${shove.stepMps.toFixed(2)}): `+
+      `${i.kind==="absorb"?"taken on planted feet":i.kind}`+moved);
   }
   const context:ImpactVisualContext={
     projectileId,point:targetPoint.clone(),
@@ -3763,11 +3854,13 @@ function playOutcome(result: ReactionResolution, now: number): void {
     if(guardedFeel && kind==="parry"){
       // Blade on guard: the attacker bounces off, the defender gives ground.
       if(skinnedActors&&!legacyMotion){
+        // Physics stage 2: both take it in the arms and torso (a jolt each
+        // way), feet planted: it slid the striker 0.3 m and the guard 0.15 m.
+        // (7b: the force contest decides who gives ground, with steps.)
         const striker=out.attackerId==="hero"?hero:enemy;
-        const r=knockbackTarget(target.root.position,striker.root.position,GUARD_FEEL.recoilMeters,LAB_ARENA.radius);
-        movement.push(striker.root,new THREE.Vector3(r.x,striker.root.position.y,r.z),now,0,GUARD_FEEL.recoilMs);
-        const g=knockbackTarget(striker.root.position,target.root.position,GUARD_FEEL.slideMeters,LAB_ARENA.radius);
-        movement.push(target.root,new THREE.Vector3(g.x,target.root.position.y,g.z),now,0,GUARD_FEEL.slideMs);
+        const s2t=target.root.position.clone().sub(striker.root.position);
+        skinned(striker)?.jolt({x:-s2t.x,z:-s2t.z},GUARD_FEEL.recoilDeg);
+        skinned(target)?.jolt({x:s2t.x,z:s2t.z},GUARD_FEEL.guardDeg);
       }
       sound.play("guard_clash");
       visualFeedback.holdImpact(now,meleeHitStopMs(guardedFeel,false,true,reduceMotion));
@@ -4378,7 +4471,8 @@ function onCue(cue: CombatCue, at: number, now: number): void {
           const speed=Math.hypot(flown.x,flown.y,flown.z);
           combatLog.add(now,"attack",enemyAttacks?"enemy":"hero",`arrow leaves at ${speed.toFixed(1)} m/s, `+
             `${Math.round(pending.impactTick-path.startTick)} ms flight; bow hand ${heroSocket.distanceTo(planned).toFixed(2)} m from the planned start${flightPath!==path?" (leaves from the hand, re-aimed at the same point)":""} `+
-            `(hand ahead ${drawn.ahead.toFixed(2)}, up ${drawn.up.toFixed(2)}, left ${drawn.side.toFixed(2)} m; height ${(chestHeight(attacker,1.7)/.62).toFixed(2)} m)`);
+            `(hand ahead ${drawn.ahead.toFixed(2)}, up ${drawn.up.toFixed(2)}, left ${drawn.side.toFixed(2)} m; height ${(chestHeight(attacker,1.7)/.62).toFixed(2)} m)`+
+            aimNote(attacker));
         }
       }else{
         projectiles.launch(id,heroSocket,shotSnapshot?.toward ?? targetPoint,
@@ -4914,7 +5008,8 @@ function frame(now: number): void {
     const view=(w:AnimatedWarrior)=>{
       const s=w as SkinnedWarrior;
       return {ready:s.skinnedReady,...s.presentation,load:s.loadTimings,clipFault:s.clipFault,
-        action:s.actionState,recovering:s.recovering(labNow())};
+        action:s.actionState,recovering:s.recovering(labNow()),
+        aim:s.aimErrorDeg===null?null:{errorDeg:+s.aimErrorDeg.toFixed(2),twistDeg:+s.aimTwistDeg.toFixed(2)}};
     };
     const volumes=(v:CombatHitVolumes)=>v.describe().map(d=>({...d,
       center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));

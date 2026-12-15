@@ -33,6 +33,9 @@ export function labFeintSource(lead:string,real:LabMotionSource):LabMotionSource
   const strike=LAB_CLIPS[lead]?.strikes[0]??.5;
   return {clips:[{id:lead,strikes:[],untilSeconds:Math.max(.15,strike-FEINT_CONFIG.breakLeadSeconds)},...real.clips]};
 }
+/** Physics stage 2: hit-pack clips are authored unarmed (a boxer's guard):
+ * the arms keep the fighter's own guard over them (weapon in hand). */
+export const LAB_KEEP_ARMS:ReadonlySet<string>=new Set(["hit-receiving-an-uppercut"]);
 export interface LabMotionSource {
   readonly clips:readonly LabClipRef[];
   /** The clip runs at its own speed and holds its last frame (reactions);
@@ -126,6 +129,8 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "axe-react-large-from-left":{file:"mixamo-packs/axe/axe-react-large-from-left",durationSeconds:1,strikes:[]},
   "axe-react-large-from-right":{file:"mixamo-packs/axe/axe-react-large-from-right",durationSeconds:1.7,strikes:[]},
   "axe-react-large-gut":{file:"mixamo-packs/axe/axe-react-large-gut",durationSeconds:1.4667,strikes:[]},
+  // Physics stage 2: the stepping reaction (three steps back, standing).
+  "hit-receiving-an-uppercut":{file:"mixamo-packs/hit/hit-receiving-an-uppercut",durationSeconds:1.6667,strikes:[]},
   "axe-taunt-battlecry":{file:"mixamo-packs/axe/axe-taunt-battlecry",durationSeconds:2.8333,strikes:[]},
   "axe-taunt-chest-thump":{file:"mixamo-packs/axe/axe-taunt-chest-thump",durationSeconds:2.5333,strikes:[]},
   "axe-idle":{file:"mixamo-packs/axe/axe-idle",durationSeconds:1.8,strikes:[]},
@@ -240,16 +245,37 @@ const natural=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)],n
  * the clip files by tests/lab-root-motion.test.ts.
  */
 export const LAB_DEFENCE_STARTS:Readonly<Record<string,number>>=Object.freeze({
-  "dodge-right":.1,"dodge-back":.17,"axe-block-react-large":.1,
+  "dodge-right":.1,"axe-block-react-large":.1,
   "sword-shield-block-1":.07,"sword-shield-block-2":.03,
   "greatsword-blocking-1":.1,"greatsword-blocking-3":.03,
 });
+/**
+ * Physics stage 1: where a dodge with a long wind-in starts: at its push-off
+ * (the hips rising out of the crouch, as its travel begins). The hop back
+ * crouches for 0.5 s and only travels from 0.6 s; started at its first
+ * motion (0.17 s) it covered 0.16 m in the 180 ms a dodge has before the
+ * blade, on its own feet. Checked against the clip by tests/lab-root-motion.
+ */
+export const LAB_DODGE_PUSH_OFF:Readonly<Record<string,number>>=Object.freeze({"dodge-back":.6});
 const loops=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)],natural:true,loop:true}));
+/**
+ * Physics stage 1: a sidestep is a real step to the side, the body carried
+ * on the clip's own travel (the quick strafes: 0.5-0.7 m in their first
+ * 0.2 s, 1.4-2.4 m in all). The dodge pack's "right" only leans the torso
+ * (0.1 m of travel); the body used to be slid 1.1 m under it.
+ */
+export const LAB_SIDESTEPS:Readonly<Record<LabFamily,{readonly left:string;readonly right:string}>>={
+  "one-hand":{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
+  shield:{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
+  "two-hand":{left:"greatsword-strafe-3",right:"greatsword-strafe-4"},
+  bow:{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
+};
+const sidesteps=(f:LabFamily):LabMotionSource[]=>[
+  {clips:[c(LAB_SIDESTEPS[f].left)],natural:true,travel:"left"},
+  {clips:[c(LAB_SIDESTEPS[f].right)],natural:true,travel:"right"},
+];
 const DODGES:readonly LabMotionSource[]=[
-  // C6.6: a sidestep each way (the left one mirrored on the body).
-  {clips:[c("dodge-right")],natural:true,travel:"right",startSeconds:LAB_DEFENCE_STARTS["dodge-right"]},
-  {clips:[c("dodge-left")],natural:true,travel:"left",startSeconds:LAB_DEFENCE_STARTS["dodge-right"]},
-  {clips:[c("dodge-back")],natural:true,travel:"back",rate:1.6,startSeconds:LAB_DEFENCE_STARTS["dodge-back"]},
+  {clips:[c("dodge-back")],natural:true,travel:"back",rate:1.6,startSeconds:LAB_DODGE_PUSH_OFF["dodge-back"]},
   {clips:[c("dodge-duck")],natural:true,travel:"short",rate:1.3},
   {clips:[c("ual1-roll")],natural:true,travel:"side"},
   {clips:[c("greatsword-jump-2")],natural:true,travel:"jump",jump:"hop"},
@@ -273,7 +299,7 @@ const ONE_HAND:Pools={
   riposte:one("ual2-sword-regular-c","sword-shield-slash-5","ual2-sword-regular-b"),
   parry:natural("ual2-sword-block","axe-block-react-large"),
   intercept:natural("ual2-sword-block"),
-  dodge:DODGES,
+  dodge:[...sidesteps("one-hand"),...DODGES],
   hit:natural("ual1-hit-chest","sword-shield-impact-2","axe-react-large-gut"),
   // Heavy hits stagger (a knockdown would leave the fighter on the ground
   // into its next turn).
@@ -316,7 +342,7 @@ const TWO_HAND:Pools={
   riposte:one("greatsword-slash-5","greatsword-slash-4"),
   parry:natural("greatsword-blocking-1","greatsword-blocking-2","greatsword-blocking-3"),
   intercept:natural("greatsword-blocking-1","greatsword-blocking-3"),
-  dodge:DODGES,
+  dodge:[...sidesteps("two-hand"),...DODGES],
   hit:natural("greatsword-impact-1","greatsword-impact-3","greatsword-impact-5"),
   hit_heavy:natural("greatsword-impact-2","greatsword-impact-3","axe-react-large-gut"),
   hit_arm:natural("greatsword-impact-4","greatsword-impact-1"),
@@ -543,6 +569,18 @@ export interface WarpAnchor {readonly ms:number;readonly s:number}
  * Pairs beyond the shorter list are ignored (a pattern with more hits than
  * the clip has strikes keeps the clip's own timing after its last strike).
  */
+/** Physics stage 2: how much faster than authored a windup may play. */
+export const LAB_WINDUP_FIT={maxSpeedUp:1.2};
+/** The windup (ms) a source's first strike needs at its own speed; 0 without one. */
+export function labWindupMs(source:LabMotionSource):number{
+  let offset=0;
+  for(const c of source.clips){
+    const t=c.strikes?.[0];
+    if(t!==undefined&&c.untilSeconds===undefined)return (offset+t)*1000;
+    offset+=labClipLength(c);
+  }
+  return 0;
+}
 export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly WarpAnchor[]{
   const lengths=source.clips.map(labClipLength);
   const total=lengths.reduce((a,b)=>a+b,0);
@@ -566,7 +604,11 @@ export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly 
   const anchors:WarpAnchor[]=[];
   const first=marks[0]!.ms,lead=marks[0]!.s*1000;
   if(first>=lead)anchors.push({ms:first-lead,s:0});
-  else anchors.push({ms:0,s:0});
+  // Physics stage 2: a windup is sped up by at most LAB_WINDUP_FIT; with
+  // less time than that, the clip comes in further on (blended from the
+  // pose before), its swing at a body's own speed. A 720 ms windup was
+  // squeezed into 383 ms before (owner's log, 15 Dec).
+  else anchors.push({ms:0,s:Math.max(0,(lead-first*LAB_WINDUP_FIT.maxSpeedUp)/1000)});
   for(const {ms,s} of marks){
     const last=anchors[anchors.length-1]!;
     // Keep the map increasing in both (a later impact never maps earlier).

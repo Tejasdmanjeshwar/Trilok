@@ -48,6 +48,23 @@ describe("6c evasion chosen against the swing's path",()=>{
   });
 });
 
+/** Physics stage 1: a way that travels goes on its clip's own curve. */
+describe("physics stage 1: evasion scored on the clip's travel curve",()=>{
+  // A blade through the body's middle 150 ms after the press.
+  const thrust:EvasionBlade[]=[{ms:150,base:new THREE.Vector3(0,1.3,1.4),tip:new THREE.Vector3(0,1.3,-.3)}];
+  const step=(profile?:(t:number)=>number):EvasionOption=>({way:"left",clipId:"left",bodyAt:()=>STANDING,
+    move:{dir:[1,0],meters:1.5,ms:600,...(profile?{profile}:{})},stamina:1.5,inArena:true,room:5});
+  it("a step that is slow to start does not clear what the eased burst would",()=>{
+    const slowStart=(t:number)=>t*t*t;
+    expect(chooseEvasion(thrust,[step()])!.scores[0]!.clears).toBe(true);
+    expect(chooseEvasion(thrust,[step(slowStart)])!.scores[0]!.clears).toBe(false);
+  });
+  it("a step that is quick off the mark clears",()=>{
+    const quick=(t:number)=>Math.min(1,t*2.2);
+    expect(chooseEvasion(thrust,[step(quick)])!.scores[0]!.clears).toBe(true);
+  });
+});
+
 /** 6c close-out: the jump a body can make, from its build and stamina. */
 describe("6c close-out: jump tiers by body and stamina",()=>{
   it("gives an athletic body the high jump, a balanced one a hop, a heavy one none",()=>{

@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import type {AnimationClipV1} from "../packages/character-core/src/animation";
 import {clipForward,LAB_FOLLOW_THROUGH_METERS,LAB_MAX_CLOSE_SPEED,LAB_MAX_TRAVEL_SCALE,
   LAB_ROOT_MOTIONS,planStrikeWarp,travelScale} from "../apps/web/src/actors/LabRootMotion";
-import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_DEFENCE_STARTS,labMotionPool,labWarp,type LabFamily} from "../apps/web/src/actors/SkinnedWarriorMotions";
+import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_DEFENCE_STARTS,LAB_DODGE_PUSH_OFF,labMotionPool,labWarp,type LabFamily} from "../apps/web/src/actors/SkinnedWarriorMotions";
 
 const clip=(id:string):AnimationClipV1=>JSON.parse(readFileSync(
   "assets/animations/library/"+LAB_CLIPS[id]!.file+".clip.json","utf8")) as AnimationClipV1;
@@ -95,7 +95,21 @@ describe("C6.6 R4 defence clip starts",()=>{
   it("a defence's warp starts at its offset and plays the rest at its rate",()=>{
     const dodge=labMotionPool("one-hand","dodge").find(s=>s.clips[0]!.id==="dodge-back")!;
     const w=labWarp(dodge,LAB_DEFAULT_TIMING.dodge);
-    expect(w[0]).toEqual({ms:0,s:LAB_DEFENCE_STARTS["dodge-back"]});
-    expect(w[1]!.ms).toBeCloseTo((LAB_CLIPS["dodge-back"]!.durationSeconds-.17)*1000/1.6,3);
+    expect(w[0]).toEqual({ms:0,s:LAB_DODGE_PUSH_OFF["dodge-back"]});
+    expect(w[1]!.ms).toBeCloseTo((LAB_CLIPS["dodge-back"]!.durationSeconds-LAB_DODGE_PUSH_OFF["dodge-back"]!)*1000/1.6,3);
+  });
+  it("a long-wind-in dodge starts at its push-off: the hips rising out of the crouch, its travel begun",()=>{
+    for(const [id,start] of Object.entries(LAB_DODGE_PUSH_OFF)){
+      const t=clip(id).rootTrajectory!;
+      const at=(s:number)=>t.positionsMeters[t.timesSeconds.findIndex(x=>x>=s-1e-6)]!;
+      // The crouch's lowest point before the start, and the hips rising from it.
+      const before=t.timesSeconds.map((x,i)=>({x,y:t.positionsMeters[i]![1]})).filter(p=>p.x<=start);
+      const low=before.reduce((a,b)=>b.y<a.y?b:a);
+      expect(start-low.x,id).toBeLessThanOrEqual(.1);
+      expect(at(start+.1)[1]!,id).toBeGreaterThan(at(start)[1]!);
+      // Its travel is under way: faster over the next 0.2 s than over the 0.2 s before.
+      const z=(s:number)=>Math.abs(at(s)[2]!);
+      expect(z(start+.2)-z(start),id).toBeGreaterThan(z(start)-z(start-.2));
+    }
   });
 });

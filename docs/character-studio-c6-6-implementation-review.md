@@ -376,10 +376,11 @@ The owner's plan ("Trilok combat: from robotic to cinematic") set eight phases; 
 | 5. Perception and fair anticipation (5a–5c) | The opponent decides from what it can see; feints, counter windows, replay from log and seed | Built |
 | 6. Impact and reactions (6a, 6b) | 6a: reactions by the blow's direction. 6b: hit flash, camera punch, slow motion, openings, quick draw, AI utility scoring; then fighter nature, reflex, nerve, AI release timing, pursuit | **Signed off (14 Dec 2026)** at f19d591 |
 | 6c. Effort and commitment | B: stamina (built, being measured). The committed charge: a melee fighter decides once and runs into its strike (no run, stop, run); caution by nature while a bow is drawn and aimed at it, closing while the archer nocks and draws; no hard stops. C: secondary effects of moves as data (stagger, slow, off balance) with the openings. Close-out: roll trimmed to its travel, jump dodges, low stance, aim hold | **Built (15 Dec 2026)**, awaiting the owner's battle test |
-| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | **Current**: 7a built |
+| 6d. The physical body (stages 1–4) | 1: mass, momentum, acceleration, braking and turning from the build and stamina; moves as goals within them; dodges and reactions carried on their clips' own feet. 2: blows as impulses against balance (planted, stepping, down); the attacker's recoil in the torso; follow-up windups no longer squeezed; the archer's aim solve. 3: transitions (leg settle, the opponent's idle foot slide, longbow aim-walk and recoil). 4: death: the grip opens, the weapon falls as a physics prop, the body goes from its clip to a ragdoll at ground contact | **Stages 1 and 2 built (15 Dec 2026)**; 3 and 4 next |
+| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | 7a built; 7b and 7c after 6d |
 | 8. Lodged arrows and flesh wounds | Shafts lodged and moving with the bone, wrapped decals, deep cuts painted into the skin; then the wounds' effects on existing traits (head: precision and composure; legs: mobility; arms: power), shown on the body (a limp, a held arm). Dismemberment later (roadmap C8) | Not started |
 
-Order: 6c, then 7, then 8. D (body-part durability) is not a separate rules phase: its effects arrive with the visible wounds in Phase 8, so no injury is a hidden meter.
+Order: 6c, then 6d (owner, 15 Dec: the physics before 7b and 7c), then 7, then 8. D (body-part durability) is not a separate rules phase: its effects arrive with the visible wounds in Phase 8, so no injury is a hidden meter.
 
 Also open: #26 (low trailing-sword ready stance), the arrow volley decisions, showing the opponent's nature on screen (battle-first UI: in the long run the body carries state, not bars; stamina's bar is temporary), and shields and detailed dodge and parry (Phase 7).
 
@@ -528,7 +529,7 @@ The owner's decisions: a perfect parry gains Energy; a late or mistimed parry fa
 - **The look.** A block plays the family's block clip (`LAB_BLOCKS`). The notice reads "BLOCK TIMED", and the opponent's intent shows "BLOCKING".
 - **The AI** needed no change. Its choice already scores each defence by how much its outcome lets through, so the shield and the wider window raise its preference through the rules. The same rules apply to player and AI.
 - **Check** (seed 13, sword vs sword and shield, 3 min capped, 19 s of fight): the opponent parried perfectly on its shield (0.3 stamina, shield factor), and its riposte hit the hero. No block (partial) and no give-way came up in that short run: those grades are covered by `tests/guard-block.test.ts` only.
-- **Next.** 7b: parries decided by real blade contact, with no props clipping through each other; and a force contest (blow force from weapon mass and swing kind, against parry strength × stamina × weapon condition, eased by timing). 7c: arrows stuck in shields, wear and breaking. Open question to the owner: should weapons wear or break?
+- **Next.** 7b: parries decided by real blade contact, with no props clipping through each other; and a force contest (blow force from weapon mass and swing kind, against parry strength × stamina × weapon condition, eased by timing). 7c: arrows stuck in shields, wear and breaking. Weapon wear (owner, 15 Dec): weapons wear, but little within one battle; wear carries across battles in the story, through each weapon's durability. A break in a single battle is very rare: only under extreme force, a blow far past what the weapon's condition can take.
 
 ## Strike measures belong to the body that made them (owner log, 15 Dec)
 
@@ -579,3 +580,41 @@ A clip that cannot meet its prop's constraints is pulled from use, as the longbo
 - Walk forward keeps the hand's roll, a 33° cant.
 
 The Lab does not play these clips yet: archers use the checked archer clips. When it does, LabBow's quiver path is to be generalised the same way.
+
+## Phase 6d — the physical body, stages 1 and 2 (owner, 15 Dec)
+
+The owner's report: animations did not blend naturally (attacks, damage, movement were immediate), a push slid the body, the head snapped to the opponent after a roll, and the archer aimed the wrong way after a hit or a dodge. The owner asked for close-to-real combat physics (acceleration, braking, momentum, force, reaction) with the animation following the physics, at production quality.
+
+What the audit measured before the change:
+- Every hit reaction clip in use is in place (hip sway 0.26 m at most, back to the start), while the code slid the body 0.32 m (light) or 0.8 m (heavy) under it. That is the slide.
+- The side dodge moved the body 1.1 m in 270 ms under a clip that only leans (0.1 m of travel); the hop back moved it 1.3 m in 300 ms.
+- A follow-up re-entered a swing mid-windup, squeezed from 720 to 383 ms.
+
+### Stage 1: a body with mass and limits (`movement/FighterBody`, `CombatMovementController`)
+
+- **Limits from the build** (MakeHuman weight and muscle) and stamina (`BODY_PHYSICS`): mass 52–118 kg; acceleration 8, braking 11 m/s²; top speed 7 m/s; turning 560°/s for a balanced fresh build. Power (muscle less weight) raises or lowers them; a spent body keeps 60%, never under 45%.
+- **Moves are goals.** The body tracks its plan (a critically damped spring plus the plan's own acceleration) within its limits, in 8 ms steps. A new plan starts from the speed and direction it has (momentum); without one it brakes to rest.
+- **A plan the body cannot make is given the time it needs**, before it starts: its peak acceleration and speed are checked against the body's, and its time stretched (`onStretch`, logged: "approach takes 1532 ms, not the 1129 ms asked"). Callers that time on a move (a pursuit, a run into a strike) use the time given. The body never runs faster than its plan's own peak by more than 10%: it never sprints to catch up.
+- **A blow stops the struck body's own move** (a run, a step); it brakes from the speed it has. (In the first check an arrow broke a charge but the move ran on, and the body reached 7.8 m/s while staggered: fixed.)
+- **Facing** turns at the body's rate, never a snap. The head looks at the opponent at most 360°/s and the chest follows it more slowly (`ProceduralPose` look). Out of a roll the body turns back at its rate, the head leading.
+- **Dodges travel on their clip's own curve** (`clipTravelCurve`): as far as the clip's feet go (a tired body 80% at least), ending when the feet stop (the recovery plays in place). The sidesteps are the quick strafes (`LAB_SIDESTEPS`: 1.4–2.4 m, a third of a metre or more in 140 ms) in place of the dodge pack's lean. The hop back starts at its push-off (`LAB_DODGE_PUSH_OFF`, 0.6 s): from its first motion (the crouch) it covered 0.16 m in the 180 ms before a blade, from the push-off 0.35 m. The evasion choice is scored on these curves.
+- **The rules' dodge clearance** follows (`evade`): pressed 180 ms ahead of a blade (was 80) and, new, 140 ms ahead of an arrow (`rangedClearanceTicks`). A dodge pressed later is too late: the body cannot get clear in time.
+
+### Stage 2: blows as impulses (`combat/BodyImpact`)
+
+- **The impulse** is (weapon mass + the body behind the blow) × swing speed × transfer, plus a share of a run-up's momentum. Weapon masses and speeds are data (sword 1.2 kg at 13 m/s, gada 6 kg at 8 m/s; a kick 10 kg at 7 m/s; an edge passes on 60%, a blunt head all). The struck body's change of speed is impulse / its mass.
+- **Balance decides what happens**: under the body's absorb limit (0.45 m/s for a balanced fresh build) the feet stay planted and the reaction plays in place (no slide). Up to its step limit (1.35 m/s) it steps back on the stepping reaction (the Hit pack's "receiving an uppercut"), the body carried on the clip's own feet, 75–125% of its 1.13 m by how hard the shove was. Beyond, it would go down: there is no rules state for a downed fighter yet, so it is shown as the largest stagger and logged.
+- **The stepping clip's arms** are the fighter's own guard (`LAB_KEEP_ARMS`): the Hit pack is authored unarmed.
+- **The attacker's recoil** off armour, and both fighters on a guard, are torso jolts; the feet stay (they slid 0.18–0.3 m before). Who gives ground on a guard is 7b's force contest.
+- **Follow-ups**: a windup plays at most 20% faster than authored (`LAB_WINDUP_FIT`); a swing of the pool whose windup fits is chosen first; with less time the clip comes in further on, blended from the pose before, never squeezed.
+- **The archer's aim solve**: with an arrow on the string the spine turns until the arrow points at the opponent (yaw only), taken in as the draw comes to full, at most 240°/s, easing back off the string. The cause of the owner's report was twofold. First, the hips were left 12–30° off the draw by the kneel and the low stance; the solve corrects that. Second, and worse, the side-on hip turn of the draw was kept only while the draw clip itself showed. The overdraw hold and the release, layered over walking legs, dropped it, so a shot loosed on the move was 93–138° off, with the bow hand 1.4–1.9 m from where the shot was planned (the old logs show it too). Now every aiming clip (draw, hold, release: `aimingClip`) keeps the turn. Each release logs the arrow's error and the spine's turn.
+
+### Checks
+
+- Unit tests: `fighter-body` (limits, stretch, speed cap, momentum, braking, exact carry), `body-impact`, `clip-travel-curve` (on the real clips), `lab-evasion` (scored on the curve), `pose-layers` (the aim turn), `lab-skinned-warrior` (windup cap), `lab-root-motion` (push-off), and the encounter tests on the new clearance.
+- Aim probe (seed 11, the opponent archer, three shots): the arrow is within 0.4–0.5° of the opponent at full draw and release, the spine turned at most about 4° during the draw. Before the solve was changed to take its turn in with the draw, it trailed the draw by 3–7°.
+- Duels (sword, 3 minutes each, capped), 0 errors and 0 invariant breaks on each:
+  - Seed 13 and seed 11: light cuts and arrows taken on planted feet. Step reactions measured "0.61 m/s on 85 kg, steps back 0.50 m over 972 ms" and "0.45 m/s on 91 kg, 0.65 m, 35° off the blow". 4 and 6 stretched plans (e.g. an approach of 1532 ms, not the 1129 ms asked); one shortfall of 0.07 m. One dodge refused as too late under the 180 ms clearance.
+  - Seed 8 (hero archer, defending; rolls and kneel shots): four releases at 4.0°, 3.9°, 0.5° and 8.0° off the opponent, the bow hand 0.02–0.14 m from the planned start. Before the `aimingClip` fix the same seed released on the move 131–138° off.
+  - Seed 11 releases (the opponent archer): 3.3°, 0.3°, 2.9° (a quick shot before full draw), 0.3°.
+- Not checked here: the knockdown (no fight produced a shove over the step limit), a stepping reaction at the arena's edge, the 2-hand and shield families' sidesteps in a fight.

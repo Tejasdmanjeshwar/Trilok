@@ -36,7 +36,21 @@ PACKS = {
      "left turn", "right turn", "jumping up", "falling idle"}),
   # Male Injured: wounds shown on the body (8), every clip.
   "Male_Injured_Pack.zip": ("injured", "Injured", [("injured ", "")]),
+  # Hit reactions, falls and deaths (owner, 15 Dec; physics stages 1-2), with
+  # the attacking clips it holds: stabs (a thrust candidate) and a headbutt
+  # (a bind breaker, 7b). Strangling and the wrestling throw are left out.
+  # Mostly a boxing set: the hands start at the chin, so on an armed body
+  # these drive the legs and torso and the arms keep the weapon's guard.
+  "Mixamo_Hit.zip": ("hit", "Hit", [], {
+     "big hit to head", "big kidney hit", "big rib hit", "big stomach hit", "head hit", "hit to body",
+     "rib hit", "kidney hit", "stomach hit", "receiving an uppercut", "stumble backwards",
+     "shoulder hit and fall", "sweep fall", "hit to the legs", "fall flat", "livershot knockdown",
+     "dying", "stabbing", "illegal headbutt", "kick to the groin"}),
 }
+# Categories decided per clip where the name misleads (Hit pack: "kick to the
+# groin" is the one kicked, a reaction; the stabs and headbutt attack).
+CATEGORY_OF = {("hit", "stabbing"): "attack", ("hit", "illegal headbutt"): "attack",
+               ("hit", "dying"): "react"}
 
 def fbx_seconds(b):
     ver = struct.unpack_from('<I', b, 23)[0]; big = ver >= 7500; stop = [None]
@@ -151,12 +165,18 @@ def main(paths):
                              seconds=fbx_seconds(data)))
         groups = defaultdict(list)
         for r in rows: groups[r['base']].append(r)
+        # Mixamo saves a second download of "X" as "X (1)": with a plain "X"
+        # beside it, "X" is take 1 and "X (n)" take n+1 (no id collides).
+        for g in groups.values():
+            if any(r['number'] is None for r in g):
+                for r in g:
+                    if r['number'] is not None: r['number'] += 1
         clips = []
         for r in rows:
             n = r['number'] if r['number'] is not None else (1 if len(groups[r['base']]) > 1 else None)
             words = r['base'] + (" " + str(n) if n else "")
             s = re.sub(r'[^a-z0-9]+', '-', words).strip('-')
-            cat = category(r['base'])
+            cat = CATEGORY_OF.get((slug, r['base'])) or (category(r['base']) if slug != "hit" else "react")
             clips.append({"id": slug + "-" + s, "productId": cat + "." + slug + "." + s,
                           "label": label + " · " + words, "category": cat,
                           "behavior": "loop" if loops(r['base']) else "one_shot",

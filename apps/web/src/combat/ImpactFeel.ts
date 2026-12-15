@@ -50,7 +50,10 @@ export const IMPACT_SLOWMO = Object.freeze({
   finishingBlow: Object.freeze({scale: .25, ms: 520, easeMs: 220}),
 });
 /** A parried blow: the attacker bounces off, the defender gives ground. */
-export const GUARD_FEEL = Object.freeze({recoilMeters: .3, recoilMs: 220, slideMeters: .15, slideMs: 200});
+export const GUARD_FEEL = Object.freeze({recoilMeters: .3, recoilMs: 220, slideMeters: .15, slideMs: 200,
+  /** Physics stage 2: the torso jolts (deg) that replace the slides above
+   * in the skinned Lab: the striker bounced back, the guard driven in. */
+  recoilDeg: 8, guardDeg: 5});
 /** An arrow carries less into the body than a blade (a share of the above). */
 export const RANGED_FEEL_SHARE = .55;
 /** The knockback stays this far inside the arena's edge (m). */

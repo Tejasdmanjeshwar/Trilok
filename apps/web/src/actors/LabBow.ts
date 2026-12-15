@@ -65,12 +65,19 @@ export class LabBow {
   state:{clip:string|null;mode:"carry"|"quiver"|"release"|"drawn";nocked:boolean;released:boolean;arrowInHand:boolean;
     align?:BowAlignment}=
     {clip:null,mode:"carry",nocked:false,released:false,arrowInHand:false};
+  /** Physics stage 2 (aim solve): the nocked arrow's line this frame, nock
+   * to arrow rest (world); null when no arrow is on the string. */
+  arrowLine:{readonly nock:THREE.Vector3;readonly rest:THREE.Vector3}|null=null;
+  /** How far the draw is toward full (0 at the nock, 1 at full draw and
+   * while held or loosed from it). */
+  drawShare=0;
   /** While drawn: how the bow, string and draw arm line up (review). */
   private measure(world:THREE.Matrix4,draw:THREE.Vector3):BowAlignment{
     const q=new THREE.Quaternion(),fq=new THREE.Quaternion(),p=new THREE.Vector3(),sc=new THREE.Vector3();
     world.decompose(p,q,sc);this.bow.handFittedWorld().decompose(new THREE.Vector3(),fq,sc);
     const rest=this.bow.arrowRestLocal.clone().applyMatrix4(world);
     const line=rest.clone().sub(draw).normalize();
+    this.arrowLine={nock:draw.clone(),rest};
     const {graph,bones}=this.model.human.spike;
     const side=this.drawHand;
     const bone=(role:string)=>{const id=graph.joints.find(j=>j.role===role+"_"+side&&j.id.includes("arm["+side+",0]"))?.id;
@@ -92,6 +99,7 @@ export class LabBow {
   /** After the clip pose is applied (and before the props are placed). */
   update(clip:string|null,seconds:number,floorY:number):void{
     if(clip!==this.lastClip){this.live.reset();this.lastClip=clip;}
+    this.arrowLine=null;this.drawShare=0;
     let handArrow:{nock:THREE.Vector3;tip:THREE.Vector3}|null=null;
     let taken=false;
     if(clip===QUIVER_ID)({handArrow,taken}=this.quiver(seconds,floorY));
@@ -129,6 +137,7 @@ export class LabBow {
         handArrow={nock:nockAt,tip:held.lerp(rest.sub(nockAt).normalize(),turning).normalize()};
       }
     }
+    this.drawShare=t>=nock?smooth((t-nock)/Math.max(1e-3,clipLength-nock)):0;
     this.state={clip:QUIVER_ID,mode:"quiver",nocked:t>=nock,released:false,arrowInHand:handArrow!==null,
       align:t>=nock?this.measure(blendFrames(fitted(),aimedAtFingers(fitted(),this.fingers(),this.bow.arrowRestLocal),turning),this.fingers()):undefined};
     return {handArrow,taken:t>=grab};
@@ -141,6 +150,7 @@ export class LabBow {
     const released=t>=(at("release")??Infinity);
     const world=()=>aimedAtFingers(this.bow.handFittedWorld(),this.fingers(),this.bow.arrowRestLocal);
     this.live.kevin({world,draw:()=>released?null:this.fingers(),tilt:this.tilt,released,onBack:false,floorY});
+    this.drawShare=1;
     this.state={clip,mode:"drawn",nocked:!released,released,arrowInHand:false,
       align:released?undefined:this.measure(world(),this.fingers())};
     return !released;
@@ -171,6 +181,7 @@ export class LabBow {
     const world=k<1?()=>blendFrames(aimedAtFingers(this.bow.handFittedWorld(),this.fingers(),this.bow.arrowRestLocal),kevin(),k):kevin;
     const draw=k<1?()=>this.fingers().lerp(kevinDraw(),k):kevinDraw;
     this.live.kevin({world,draw,tilt:this.tilt,released,onBack:false,floorY});
+    this.drawShare=1;
     this.state={clip:RELEASE_ID,mode:"release",nocked:!released,released,arrowInHand:false,
       align:released?undefined:this.measure(world(),draw())};
   }

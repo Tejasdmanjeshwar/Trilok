@@ -15,7 +15,7 @@ export type AnimationCategory="idle"|"move"|"turn"|"melee"|"bow"|"spell"|"throw"
   "attack"|"defend"|"dodge"|"react";
 /** "alt" is the older UAL set; the pack names are the Mixamo packs. */
 export type AnimationLibraryName="primary"|"alt"|"greatsword"|"sword-shield"|"axe"|"dodge"|"locomotion"|
-  "longbow"|"adventure"|"injured";
+  "longbow"|"adventure"|"injured"|"hit";
 export interface AnimationCatalogEntry {
   readonly productId:string;
   readonly assetId:string;
@@ -453,6 +453,32 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("turn.injured.walk-right-turn","injured-walk-right-turn","Injured · walk right turn","turn","injured"),
   entry("move.injured.walk","injured-walk","Injured · walk","move","injured"),
   entry("idle.injured.wave-idle","injured-wave-idle","Injured · wave idle","idle","injured"),
+  entry("react.hit.big-hit-to-head-2","hit-big-hit-to-head-2","Hit · big hit to head 2","react","hit"),
+  entry("react.hit.big-hit-to-head-3","hit-big-hit-to-head-3","Hit · big hit to head 3","react","hit"),
+  entry("react.hit.big-hit-to-head-1","hit-big-hit-to-head-1","Hit · big hit to head 1","react","hit"),
+  entry("react.hit.big-kidney-hit","hit-big-kidney-hit","Hit · big kidney hit","react","hit"),
+  entry("react.hit.big-rib-hit","hit-big-rib-hit","Hit · big rib hit","react","hit"),
+  entry("react.hit.big-stomach-hit","hit-big-stomach-hit","Hit · big stomach hit","react","hit"),
+  entry("react.hit.dying-2","hit-dying-2","Hit · dying 2","react","hit"),
+  entry("react.hit.dying-1","hit-dying-1","Hit · dying 1","react","hit"),
+  entry("react.hit.fall-flat","hit-fall-flat","Hit · fall flat","react","hit"),
+  entry("react.hit.head-hit","hit-head-hit","Hit · head hit","react","hit"),
+  entry("react.hit.hit-to-body-2","hit-hit-to-body-2","Hit · hit to body 2","react","hit"),
+  entry("react.hit.hit-to-body-1","hit-hit-to-body-1","Hit · hit to body 1","react","hit"),
+  entry("react.hit.hit-to-the-legs","hit-hit-to-the-legs","Hit · hit to the legs","react","hit"),
+  entry("attack.hit.illegal-headbutt","hit-illegal-headbutt","Hit · illegal headbutt","attack","hit"),
+  entry("react.hit.kick-to-the-groin-2","hit-kick-to-the-groin-2","Hit · kick to the groin 2","react","hit"),
+  entry("react.hit.kick-to-the-groin-1","hit-kick-to-the-groin-1","Hit · kick to the groin 1","react","hit"),
+  entry("react.hit.kidney-hit","hit-kidney-hit","Hit · kidney hit","react","hit"),
+  entry("react.hit.livershot-knockdown","hit-livershot-knockdown","Hit · livershot knockdown","react","hit"),
+  entry("react.hit.receiving-an-uppercut","hit-receiving-an-uppercut","Hit · receiving an uppercut","react","hit"),
+  entry("react.hit.rib-hit","hit-rib-hit","Hit · rib hit","react","hit"),
+  entry("react.hit.shoulder-hit-and-fall","hit-shoulder-hit-and-fall","Hit · shoulder hit and fall","react","hit"),
+  entry("attack.hit.stabbing-2","hit-stabbing-2","Hit · stabbing 2","attack","hit"),
+  entry("attack.hit.stabbing-1","hit-stabbing-1","Hit · stabbing 1","attack","hit"),
+  entry("react.hit.stomach-hit","hit-stomach-hit","Hit · stomach hit","react","hit"),
+  entry("react.hit.stumble-backwards","hit-stumble-backwards","Hit · stumble backwards","react","hit"),
+  entry("react.hit.sweep-fall","hit-sweep-fall","Hit · sweep fall","react","hit"),
 ]);
 
 const byAsset=new Map(ANIMATION_CATALOG.map(e=>[e.assetId,e]));

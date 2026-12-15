@@ -2733,6 +2733,301 @@
           "durationSeconds": 5.0667
         }
       ]
+    },
+    {
+      "id": "hit",
+      "label": "Hit",
+      "archive": "Mixamo_Hit.zip",
+      "archiveSha256": "6084d34798a645bbb48ada51937f8669116cb146a9630f330eaa87e706d6a722",
+      "archiveBytes": 6679759,
+      "clips": [
+        {
+          "id": "hit-big-hit-to-head-2",
+          "productId": "react.hit.big-hit-to-head-2",
+          "label": "Hit · big hit to head 2",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Big Hit To Head (1).fbx",
+          "sourceSha256": "60dbb1a81103b41f7f3a1edd603d93f8510e3ccc2f5f25632c275ed560c5784a",
+          "sourceBytes": 385936,
+          "durationSeconds": 1.5667
+        },
+        {
+          "id": "hit-big-hit-to-head-3",
+          "productId": "react.hit.big-hit-to-head-3",
+          "label": "Hit · big hit to head 3",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Big Hit To Head (2).fbx",
+          "sourceSha256": "7486c02c27f73b910e9ec6a04e02ae3b810e57b622b46eb20068c9cea2540401",
+          "sourceBytes": 364912,
+          "durationSeconds": 1.3
+        },
+        {
+          "id": "hit-big-hit-to-head-1",
+          "productId": "react.hit.big-hit-to-head-1",
+          "label": "Hit · big hit to head 1",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Big Hit To Head.fbx",
+          "sourceSha256": "f830735a45d1cedc5ce8f64122132d7441fc3d2cf88930015ac1800582b658b3",
+          "sourceBytes": 394720,
+          "durationSeconds": 1.6333
+        },
+        {
+          "id": "hit-big-kidney-hit",
+          "productId": "react.hit.big-kidney-hit",
+          "label": "Hit · big kidney hit",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Big Kidney Hit.fbx",
+          "sourceSha256": "885746ce14a5734a2de9f5909b4a6c820ddabf6aa2f0203def9a380e518bf5ae",
+          "sourceBytes": 392016,
+          "durationSeconds": 1.6
+        },
+        {
+          "id": "hit-big-rib-hit",
+          "productId": "react.hit.big-rib-hit",
+          "label": "Hit · big rib hit",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Big Rib Hit.fbx",
+          "sourceSha256": "3822a253a3b7c3e35bcd8dcc3021618d9411bbf63903981aa3bf46e108d91997",
+          "sourceBytes": 392016,
+          "durationSeconds": 1.6
+        },
+        {
+          "id": "hit-big-stomach-hit",
+          "productId": "react.hit.big-stomach-hit",
+          "label": "Hit · big stomach hit",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Big Stomach Hit.fbx",
+          "sourceSha256": "e78230dab7fbb682ac50a17ea17863dfca77b492bd3f66d8adce8cd12b24a4f9",
+          "sourceBytes": 377760,
+          "durationSeconds": 1.4
+        },
+        {
+          "id": "hit-dying-2",
+          "productId": "react.hit.dying-2",
+          "label": "Hit · dying 2",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Dying (1).fbx",
+          "sourceSha256": "cfb3741562f32f33784e64ec14e8de02852f2ad4a8fca74906c11589688663dd",
+          "sourceBytes": 683568,
+          "durationSeconds": 4.6667
+        },
+        {
+          "id": "hit-dying-1",
+          "productId": "react.hit.dying-1",
+          "label": "Hit · dying 1",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Dying.fbx",
+          "sourceSha256": "80fd072f5b8264ad201c71cdab5c0da419b2a564ae7631aedac8e35c9d1cf95d",
+          "sourceBytes": 780272,
+          "durationSeconds": 5.7667
+        },
+        {
+          "id": "hit-fall-flat",
+          "productId": "react.hit.fall-flat",
+          "label": "Hit · fall flat",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Fall Flat.fbx",
+          "sourceSha256": "ba840e226529629a3858ea695647a6584494d261819f8b287e579a0f426e0e22",
+          "sourceBytes": 552080,
+          "durationSeconds": 2.5333
+        },
+        {
+          "id": "hit-head-hit",
+          "productId": "react.hit.head-hit",
+          "label": "Hit · head hit",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Head Hit.fbx",
+          "sourceSha256": "f0cb8279a9202b0842f99372ecf55fd455e8badcef13c20a20fa8fe43cb6dcfb",
+          "sourceBytes": 376976,
+          "durationSeconds": 1.4333
+        },
+        {
+          "id": "hit-hit-to-body-2",
+          "productId": "react.hit.hit-to-body-2",
+          "label": "Hit · hit to body 2",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Hit To Body (1).fbx",
+          "sourceSha256": "b83f60d742800773ba119c51f83a0e15a59a0eebc8d03fdba7ebbe945a437ea7",
+          "sourceBytes": 370416,
+          "durationSeconds": 1.3333
+        },
+        {
+          "id": "hit-hit-to-body-1",
+          "productId": "react.hit.hit-to-body-1",
+          "label": "Hit · hit to body 1",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Hit To Body.fbx",
+          "sourceSha256": "33327614d7db104358cded47a45e628a1903de1f6ce80feccf73c1449485d483",
+          "sourceBytes": 356912,
+          "durationSeconds": 1.1667
+        },
+        {
+          "id": "hit-hit-to-the-legs",
+          "productId": "react.hit.hit-to-the-legs",
+          "label": "Hit · hit to the legs",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Hit To The Legs.fbx",
+          "sourceSha256": "b0f43231fb34b6e83caac5194351950d5d0381992833054b07eb89963460a776",
+          "sourceBytes": 623840,
+          "durationSeconds": 3.1667
+        },
+        {
+          "id": "hit-illegal-headbutt",
+          "productId": "attack.hit.illegal-headbutt",
+          "label": "Hit · illegal headbutt",
+          "category": "attack",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Illegal Headbutt.fbx",
+          "sourceSha256": "57bcd57c1adf28d757190640f7702668d56593b49770dfdc6470c41ce4fa6106",
+          "sourceBytes": 443312,
+          "durationSeconds": 2.2333
+        },
+        {
+          "id": "hit-kick-to-the-groin-2",
+          "productId": "react.hit.kick-to-the-groin-2",
+          "label": "Hit · kick to the groin 2",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Kick To The Groin (1).fbx",
+          "sourceSha256": "29e9824b6f79dc6c1eb23908a0e106c98a676df5dcd4d9a4244ce693c66bd951",
+          "sourceBytes": 731136,
+          "durationSeconds": 4.1333
+        },
+        {
+          "id": "hit-kick-to-the-groin-1",
+          "productId": "react.hit.kick-to-the-groin-1",
+          "label": "Hit · kick to the groin 1",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Kick To The Groin.fbx",
+          "sourceSha256": "635ae4e582fa1b9359e2531d5e5c303a737720cd6fd02b36f90e02bdd7049293",
+          "sourceBytes": 632864,
+          "durationSeconds": 3.2667
+        },
+        {
+          "id": "hit-kidney-hit",
+          "productId": "react.hit.kidney-hit",
+          "label": "Hit · kidney hit",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Kidney Hit.fbx",
+          "sourceSha256": "fbb4eb7770a6d802e3de9d2f9af7a372dcd74be66043696c31c5d6d21110dded",
+          "sourceBytes": 354224,
+          "durationSeconds": 1.1333
+        },
+        {
+          "id": "hit-livershot-knockdown",
+          "productId": "react.hit.livershot-knockdown",
+          "label": "Hit · livershot knockdown",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Livershot Knockdown.fbx",
+          "sourceSha256": "7392af487250b246af41504c65681c02e9fb82b5ae0a9272d944b7d5edc17b01",
+          "sourceBytes": 489216,
+          "durationSeconds": 2.8
+        },
+        {
+          "id": "hit-receiving-an-uppercut",
+          "productId": "react.hit.receiving-an-uppercut",
+          "label": "Hit · receiving an uppercut",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Receiving An Uppercut.fbx",
+          "sourceSha256": "95dd509bb570b1498821d2cfe37e5c1f64317981ba49e2e4e7fe27c7536d5aa2",
+          "sourceBytes": 397424,
+          "durationSeconds": 1.6667
+        },
+        {
+          "id": "hit-rib-hit",
+          "productId": "react.hit.rib-hit",
+          "label": "Hit · rib hit",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Rib Hit.fbx",
+          "sourceSha256": "f4fcee17159cb2a577c30d08048a43f31be784336946b8e26b930742ffa23551",
+          "sourceBytes": 1816784,
+          "durationSeconds": 3.3333
+        },
+        {
+          "id": "hit-shoulder-hit-and-fall",
+          "productId": "react.hit.shoulder-hit-and-fall",
+          "label": "Hit · shoulder hit and fall",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Shoulder Hit And Fall.fbx",
+          "sourceSha256": "8a40efaac1d7049694e7b2e0790edb7c1bd3656ba79096ac7b3693b5b49976ee",
+          "sourceBytes": 580480,
+          "durationSeconds": 3.1
+        },
+        {
+          "id": "hit-stabbing-2",
+          "productId": "attack.hit.stabbing-2",
+          "label": "Hit · stabbing 2",
+          "category": "attack",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Stabbing (1).fbx",
+          "sourceSha256": "ade2715d98f214c1325c3cd9b41624bfb9f9399581769c2d1d3c7921f02f6d9d",
+          "sourceBytes": 454112,
+          "durationSeconds": 2.3667
+        },
+        {
+          "id": "hit-stabbing-1",
+          "productId": "attack.hit.stabbing-1",
+          "label": "Hit · stabbing 1",
+          "category": "attack",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Stabbing.fbx",
+          "sourceSha256": "8a11fed814e795da89604969fed0bda058efae9521d5f4fc21ba4501fc9afc3f",
+          "sourceBytes": 435216,
+          "durationSeconds": 2.1333
+        },
+        {
+          "id": "hit-stomach-hit",
+          "productId": "react.hit.stomach-hit",
+          "label": "Hit · stomach hit",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Stomach Hit.fbx",
+          "sourceSha256": "8ca8d61cf29ba1c3e80b95bbf9650af30d7a8766500dddaa9937b11e24901201",
+          "sourceBytes": 359616,
+          "durationSeconds": 1.2
+        },
+        {
+          "id": "hit-stumble-backwards",
+          "productId": "react.hit.stumble-backwards",
+          "label": "Hit · stumble backwards",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Stumble Backwards.fbx",
+          "sourceSha256": "eb4bbc67449ac289148520ea5d996c9590d41d11c358ab7ba1fcb9afe926878e",
+          "sourceBytes": 2077776,
+          "durationSeconds": 3.3333
+        },
+        {
+          "id": "hit-sweep-fall",
+          "productId": "react.hit.sweep-fall",
+          "label": "Hit · sweep fall",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Sweep Fall.fbx",
+          "sourceSha256": "bc57047a99cd984c84f76a7b5f5a107657553f42e7b3934553d00371fab30f49",
+          "sourceBytes": 545920,
+          "durationSeconds": 2.5
+        }
+      ]
     }
   ]
 }

@@ -18,7 +18,7 @@ export interface StaminaFrame {
   readonly drawHeld: boolean;
 }
 /** Ground covered (as the movement controller reports it). */
-export type StaminaTravelKind = "approach" | "retreat" | "dodge" | "step" | "evade" | "knockback";
+export type StaminaTravelKind = "approach" | "retreat" | "dodge" | "step" | "evade" | "knockback" | "carried";
 
 export class FighterStamina {
   private readonly pools: Record<StaminaFighter, StaminaPool>;
@@ -44,7 +44,8 @@ export class FighterStamina {
   spentBy(who: StaminaFighter): Readonly<Record<string, number>> { return this.spent[who]; }
 
   travel(who: StaminaFighter, kind: StaminaTravelKind, meters: number, speedMps: number, now: number): void {
-    if (kind === "knockback") return;
+    // Driven by a blow (a push, a reaction's steps): no effort of its own.
+    if (kind === "knockback" || kind === "carried") return;
     if (kind === "dodge" || kind === "evade") this.spend(who, "dodge", dodgeCost(meters, this.config), now);
     else this.spend(who, "run", runCost(meters, speedMps, this.config), now);
   }

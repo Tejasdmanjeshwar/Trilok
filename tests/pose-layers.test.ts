@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {additive,featheredMask,inertialDecay,Inertializer,maskedBlend,worldToDelta,type JointSample,type Q} from "../apps/web/src/actors/PoseLayers";
+import {additive,turnChain,featheredMask,inertialDecay,Inertializer,maskedBlend,worldToDelta,type JointSample,type Q} from "../apps/web/src/actors/PoseLayers";
 import {PosePopProbe,activeLayers,quatAngle,type Quat} from "../apps/web/src/actors/PoseProbe";
 import {ProceduralPose} from "../apps/web/src/actors/ProceduralPose";
 
@@ -228,5 +228,21 @@ describe("C6.6 Phase 1: a strike's torso",()=>{
     expect(o.spine.angleTo(new THREE.Quaternion())*180/Math.PI).toBeLessThan(.2);
     expect(o.chest.angleTo(new THREE.Quaternion())*180/Math.PI).toBeLessThan(.2);
     expect(o.head.angleTo(new THREE.Quaternion())*180/Math.PI).toBeGreaterThan(5);
+  });
+});
+
+describe("physics stage 2: the aim solve's spine turn",()=>{
+  it("shares the turn along the chain, the hips and legs left as they were",()=>{
+    const hips=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),.3);
+    const t=(q:THREE.Quaternion):Q=>[q.x,q.y,q.z,q.w];
+    const pose:JointSample[]=[{jointId:"hips",rotation:t(hips)},{jointId:"s1",rotation:[0,0,0,1]},{jointId:"s2",rotation:[0,0,0,1]},{jointId:"leg",rotation:[0,0,0,1]}];
+    const out=turnChain(pose,"hips",["s1","s2"],.4);
+    const by=new Map(out.map(s=>[s.jointId,s.rotation!]));
+    expect(by.get("hips")).toEqual(t(hips));
+    expect(by.get("leg")).toEqual([0,0,0,1]);
+    // The chest's frame (hips * s1 * s2) is the hips' turned 0.4 rad about the hips' parent up.
+    const chest=hips.clone().multiply(new THREE.Quaternion(...by.get("s1")!)).multiply(new THREE.Quaternion(...by.get("s2")!));
+    const want=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),.4).multiply(hips);
+    expect(chest.angleTo(want)).toBeLessThan(1e-6);
   });
 });
