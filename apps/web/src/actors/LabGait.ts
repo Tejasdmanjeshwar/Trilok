@@ -40,8 +40,11 @@ export function labGait(forward:number,lateral:number,hipHeight:number):LabGaitR
   const back=Math.max(0,-forward/speed);
   const walk=k*(LAB_GAIT_SPEEDS.walk+(LAB_GAIT_SPEEDS.walkBackward-LAB_GAIT_SPEEDS.walk)*back);
   const jog=k*LAB_GAIT_SPEEDS.jog,sprint=k*LAB_GAIT_SPEEDS.sprint;
-  // Backward-diagonal and backward travel have no sprint clip.
-  const noSprint=forward<-.38*speed;
+  // Sprints are authored from forward round to straight left and right
+  // only: travel with any backward part blends a backward-diagonal
+  // neighbour, which has no sprint clip (a sideways dash leaning back threw
+  // "No verified authored clip for sprint left"). It stays a jog.
+  const noSprint=forward<0;
   let magnitude:number,authored:number;
   if(speed<=walk){
     const slowest=MIN_WALK_RATE*walk;

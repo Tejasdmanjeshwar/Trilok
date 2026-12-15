@@ -456,7 +456,9 @@ An audit of the Lab's module state found 30 per-fight values that `reset()` did 
 
 The fighters: `resetFight()` (it replaces `resetActions`) clears an actor's own fight state for both fighters on every restart, and `restyle` uses it: actions, pending dodge and strike plans, aim and draw progress, brace, fatigue, the coming hit's direction and weight, the hit flash, the look target, idle-break timers, and the weapon trail. Before, the hero, which is not rebuilt, kept all of it. The body and its loaded clips stay. Pose-blend weights ease out on their own (no pop).
 
-Check, a duel restarted after three blows (seed 9, then a new opponent): the second fight ran normally, the enemy landed 7 of 7, and there were no page errors. Seen in that run and in earlier ones from before this change, so not caused by it: one presentation fault, "No verified authored clip for sprint left". To look into separately.
+Check, a duel restarted after three blows (seed 9, then a new opponent): the second fight ran normally, the enemy landed 7 of 7, and there were no page errors. Seen in that run and in earlier ones from before this change, so not caused by it: one presentation fault, "No verified authored clip for sprint left" (the frame's pose was not updated).
+
+The cause: sprints are authored only from forward round to straight left and right. A sideways dash leaning slightly back blended in the backward-diagonal neighbour, which has no sprint, and the mixer rightly refused. `labGait` kept only travel more than about 22° past sideways out of the sprint band; now any travel with a backward part stays a (faster) jog. Test in `tests/lab-gait.test.ts`.
 
 ## Prop-specific clip intake (rule, owner direction 15 Dec)
 

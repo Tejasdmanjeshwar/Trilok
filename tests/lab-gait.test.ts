@@ -35,6 +35,15 @@ describe("C6.6 R1 gait from ground speed",()=>{
     // Backward walking is slower than forward walking (authored).
     expect(labGait(-LAB_GAIT_SPEEDS.walkBackward,0,hip).rate).toBeCloseTo(1,6);
   });
+  it("sprints only where a sprint is authored: never with a backward part",()=>{
+    // A sideways dash leaning back blends the backward-diagonal neighbour,
+    // which has no sprint: it stays in the jog band.
+    const dash=labGait(-.3,6,hip);
+    expect(Math.hypot(dash.forward,dash.lateral)).toBeCloseTo(.65,6);
+    // Straight sideways and forward-diagonal still sprint.
+    expect(Math.hypot(labGait(0,7,hip).forward,labGait(0,7,hip).lateral)).toBeGreaterThan(.65);
+    expect(Math.hypot(labGait(4,4,hip).forward,labGait(4,4,hip).lateral)).toBeGreaterThan(.65);
+  });
   it("scales the authored speeds with the body's legs",()=>{
     const tall=labGait(LAB_GAIT_SPEEDS.walk*1.2,0,hip*1.2);
     expect(tall.rate).toBeCloseTo(1,6);expect(tall.forward).toBeCloseTo(.32,6);
