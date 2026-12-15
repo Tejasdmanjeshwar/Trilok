@@ -897,13 +897,21 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** C6.6 height fit: the strike's tilt toward the target's torso (rad). */
   let strikePitch=0;
   const VISIBLE_ROLES=["pelvis","head","palm_left","palm_right"],VISIBLE_METERS=.02;
+  /** The strike measures are of this body holding this weapon: a new
+   * fighter on the actor (a restart's opponent) or another weapon measures
+   * again. Kept, a short fighter with a mace planned with the last
+   * opponent's reach (owner log: stops 1.55 m with a 0.8 m reach, 19 of 24
+   * blows short). */
+  const clearStrikeMeasures=():void=>{reachCache.clear();windowBlades.clear();lineCache.clear();};
   const disposeProps=():void=>{
+    clearStrikeMeasures();
     kit.labBow?.dispose();kit.bow?.dispose();kit.melee?.dispose();kit.shield?.dispose();
     kit={shieldGrip:[],meleeLength:0,faults:[]};
     prop=undefined;meleeProp=undefined;shield=undefined;shieldGrip=[];weaponLength=0;heldId=null;weaponFault=null;
   };
   /** Shows the equipped class's weapons and hides the other's. */
   const selectProps=():void=>{
+    clearStrikeMeasures();
     const bow=domainWeapon==="bow";
     prop=bow?kit.bow:kit.melee;
     meleeProp=bow?undefined:kit.melee;

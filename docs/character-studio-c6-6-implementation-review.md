@@ -432,6 +432,20 @@ Three local defend-mode duels (seeds 3 and 8, plus a seed-3 screenshot run) each
 
 The same rule applies to both fighters.
 
+**The enemy archer's roll (owner, 15 Dec).** In a duel against an elite archer (seed 11, `?skill=elite`, sword hero), the enemy rolled and rose into its draw, but never took the opening. The enemy rolls during the hero's turn, and the hero still had actions: its next attack started during the roll, before the opening opened, so the archer had to dodge again. The hero's roll already held the opponent's turn hand-off for its opening; now any phase ending while a rolled opening is pending is held (`turnHeld`, `nextTurnUnlessRolled`), the hero's own attack phase included.
+
+The enemy also takes its own rolled opening as it opens, planned as it rises, like the hero's tap kept while rising, instead of after a perception delay.
+
+Same duel after the change: all three rolls went "attack held", bow readied on rising, "takes the opening (dodge) 11 ms in", and the shot started "bow drawing (drawn in 583 ms)". The turn returned to the hero after each counter. No errors.
+
+## Strike measures belong to the body that made them (owner log, 15 Dec)
+
+Owner log: a tank (sumo) with a mace, after a restart. 20 of its 24 blows missed, 19 of them short or out of reach. It stopped at 1.45–1.56 m with a "weapon reach" of 1.35–1.46 m, and the blade passed 0.10–0.19 m short. `sword-shield-slash-1` and `axe-horizontal` measured 1.57–1.71 m. The same seed in a fresh page measured 1.06–1.15 m, stopped at about 0.9 m, and landed 12 of 13 blows.
+
+The cause: every restart puts a new random opponent on the same enemy actor (`restyle`). The strike measures (reach, the blade's path, its line) were cached per clip and never cleared, so the new fighter planned with the last fighter's arms and weapon. They are now cleared whenever the body or weapons are rebuilt and on a weapon switch (`clearStrikeMeasures`).
+
+Check, a duel restarted after three blows of a 2.04 m two-handed fighter: the next opponent (strongman, battle-axe) measured 0.92–1.03 m, stopped at 1.02–1.13 m, and landed 11 of 11.
+
 ## Prop-specific clip intake (rule, owner direction 15 Dec)
 
 The longbow pack's draw and aim clips first came in like any other pack clip: retargeted and listed, with the bow just carried in the hand. In the Studio the arms were at full draw while the string stayed braced, there was no arrow, and the bow pointed away from the draw hand. The retarget was correct; the intake skipped the bow's own pipeline.

@@ -747,7 +747,17 @@ let rollFacing:{id:"hero"|"enemy";yaw:number;ends:number}|null=null;
 /** The opening a roll deferred: the turn is not handed over (the reaction
  * phase's end) until it has been taken or has closed. */
 let rolledOpening:{actorId:string;opensTick:number}|null=null;
-let reactionHeld=false;
+/** The phase held for a rolled fighter's opening (rolledOpeningHolds): the
+ * reaction after a blow the hero rolled from, or the hero's own attack phase
+ * when the opponent rolled from its blow mid-turn (its next action waits, as
+ * the opponent's turn waits for the hero's). The same rule for both. */
+let turnHeld:Presentation|null=null;
+/** Ends a phase into the next turn or action, unless a rolled opening holds it. */
+function nextTurnUnlessRolled(now:number):void{
+  if(!rolledOpeningHolds(now)){enterNextTurn(now);return;}
+  if(turnHeld!==presentation){turnHeld=presentation;
+    combatLog.add(now,"phase","-",`${presentation} held: ${rolledOpening!.actorId}'s rolled opening opens in ${Math.max(0,Math.round(rolledOpening!.opensTick-now))} ms`);}
+}
 /** A tap this long before a rolled fighter's opening opens (as it rises)
  * is kept and taken as it opens (ms). */
 const ROLL_COUNTER_BUFFER_MS=300;
@@ -2937,7 +2947,7 @@ function playerEndTurn(): void {
 }
 
 function reset(): void {
-  scheduledAction = null; rollFacing = null; rolledOpening = null; rollRise = null; reactionHeld = false; rollCounterQueued = false;
+  scheduledAction = null; rollFacing = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
   strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
   runtimeFault=false;
   runtimeFaultPanel.hidden=true;
@@ -3900,8 +3910,13 @@ function counterFrame(now:number):void{
         targetHp:them.hp,ownHpShare:me.hp/me.maxHp,answerable:(w.chain??1)+1<=OPENING_CHAIN_LIMIT});
       const u=enemyBrain.lastOpening;
       const why=u?` (chance ${u.chance.toFixed(2)}: ${Object.entries(u.terms).filter(([,v])=>v!==0).map(([k,v])=>`${k} ${v>0?"+":""}${v.toFixed(2)}`).join(", ")})`:"";
-      enemyCounterAt={key,at:w.opensTick+enemyBrain.profile.perceptionDelayTicks,take};
-      combatLog.add(now,"counter","enemy",(take?`sees the opening, counters in ${enemyBrain.profile.perceptionDelayTicks} ms`:"lets the opening pass")+why);
+      // Its own roll's opening is not seen but planned as it rises: taken as
+      // it opens, as the hero's tap kept while rising (ROLL_COUNTER_BUFFER_MS).
+      const rolled=rolledOpening?.actorId==="enemy"&&rolledOpening.opensTick===w.opensTick;
+      const delay=rolled?0:enemyBrain.profile.perceptionDelayTicks;
+      enemyCounterAt={key,at:w.opensTick+delay,take};
+      combatLog.add(now,"counter","enemy",(take?rolled?"takes its opening as it comes up out of the roll":
+        `sees the opening, counters in ${delay} ms`:"lets the opening pass")+why);
     }
     if(enemyCounterAt.take&&now>=enemyCounterAt.at&&now<=w.closesTick&&fighters.enemy.state!=="staggered"&&
       now>=enemyDefenceLockUntil){
@@ -4576,11 +4591,11 @@ function frame(now: number): void {
         // Normal attacks resolve on their authored impact cue.
         // This fallback handles an interrupted/very slow render callback.
         landPlayerHit(now);
-        if (!session.state.pending) enterNextTurn(now);
+        if (!session.state.pending) nextTurnUnlessRolled(now);
       } else if (presentation === "windup") {
         finishEnemyImpact(now);
       } else if (presentation === "reaction") {
-        if (rolledOpeningHolds(now)) reactionHeld = true; else enterNextTurn(now);
+        nextTurnUnlessRolled(now);
       } else if (presentation === "counter") {
         finishPerfectCounter(now);
         if (!session.state.pendingCounter) enterNextTurn(now);
@@ -4596,13 +4611,14 @@ function frame(now: number): void {
     landPlayerHit(now);
   }
   if (presentation === "attack" && !choreography.running && session.state.pending === null) {
-    enterNextTurn(now);
+    nextTurnUnlessRolled(now);
   }
-  // 6c: a reaction held for a rolled fighter's opening ends once it is
-  // taken or closes.
-  if (reactionHeld && (presentation !== "reaction" || !rolledOpeningHolds(now))) {
-    reactionHeld = false;
-    if (presentation === "reaction" && !choreography.running) enterNextTurn(now);
+  // 6c: a phase held for a rolled fighter's opening ends once it is taken
+  // (the phase moved on) or closes.
+  if (turnHeld && (presentation !== turnHeld || !rolledOpeningHolds(now))) {
+    const held = turnHeld;
+    turnHeld = null;
+    if (presentation === held && !choreography.running) enterNextTurn(now);
   }
   if (presentation === "counter") finishPerfectCounter(now);
   if (presentation === "projectile") finishSurvivingProjectile(now);
