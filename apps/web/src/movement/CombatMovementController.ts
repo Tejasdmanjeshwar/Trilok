@@ -67,6 +67,22 @@ export function travelProfile(t: number, s0: number, s1: number, a = .25, b = .2
   return Math.min(1, p2 + vc * u + (v1 - vc) * u * u / (2 * Math.max(1e-6, b)));
 }
 
+/** Phase 4 carried run: the share of its time spent easing from the
+ * carried speed, then slowing to rest (together the whole run). */
+export const CARRIED_RUN_SHARES = {ease: .3, slow: .7};
+
+/**
+ * 6c: the least time (ms) a run carried in at `startSpeed` (m/s) needs to
+ * cover `meters` and come to rest with its cruise under `peakSpeed`
+ * (m/s). The profile covers time * (ease * start + cruise) / 2 when its
+ * shares fill the run; a long gap (a target that hopped back) given only
+ * the planned time cruised at 8 m/s.
+ */
+export function carriedRunMs(meters: number, startSpeed: number, minMs: number, peakSpeed: number): number {
+  const perSecond = (CARRIED_RUN_SHARES.ease * Math.max(0, startSpeed) + Math.max(1e-3, peakSpeed)) / 2;
+  return Math.max(minMs, meters / perSecond * 1000);
+}
+
 /**
  * Presentation-only root movement. Gameplay reach is defined by equipment.
  * Moves sample absolute timestamps, independent of the number of rendered frames.
@@ -341,7 +357,8 @@ export class CombatMovementController {
         ? travelProfile(t, movement.speeds.start * seconds / length, movement.speeds.end * seconds / length,
           // Moving at the start: it eases from that speed over the first
           // 30%, then slows to rest (or holds its speed to the end).
-          movement.speeds.start > 0 ? .3 : .25, movement.speeds.end > 0 ? 0 : movement.speeds.start > 0 ? .7 : .25)
+          movement.speeds.start > 0 ? CARRIED_RUN_SHARES.ease : .25,
+          movement.speeds.end > 0 ? 0 : movement.speeds.start > 0 ? CARRIED_RUN_SHARES.slow : .25)
         : movement.kind === "dodge"
         ? t < .18 ? dash(t / .18) : 1 - ease((t - .18) / .82)
         : movement.kind === "evade" || movement.kind === "knockback" ? travel(t, .08)

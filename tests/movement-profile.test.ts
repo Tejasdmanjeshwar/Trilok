@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {BODY_COLLISION,CombatMovementController,travel,travelProfile} from "../apps/web/src/movement/CombatMovementController";
+import {BODY_COLLISION,CARRIED_RUN_SHARES,CombatMovementController,carriedRunMs,travel,travelProfile} from "../apps/web/src/movement/CombatMovementController";
 
 /** C6.6 Phase 4: a run handed into a strike moves continuously. */
 const speedAt=(f:(t:number)=>number,t:number)=>(f(Math.min(1,t+1e-4))-f(Math.max(0,t-1e-4)))/(Math.min(1,t+1e-4)-Math.max(0,t-1e-4));
@@ -108,5 +108,21 @@ describe("C6.6: a move keeps ground added to it",()=>{
     a.position.z+=.35;
     m.update(1000);
     expect(a.position.z).toBeCloseTo(6.35,4);
+  });
+});
+
+/** 6c: a carried run across a long gap takes the time it needs to stay
+ * under the closing limit (a 3.55 m run from 4.2 m/s in 735 ms cruised
+ * at ~8 m/s, over the attacking limit of 7). */
+describe("6c: a carried run's time keeps its cruise under the limit",()=>{
+  it("lengthens a run that would cruise too fast, and its peak is the limit",()=>{
+    const ms=carriedRunMs(3.55,4.2,735,6.3);
+    expect(ms).toBeGreaterThan(735);
+    const f=(t:number)=>travelProfile(t,4.2*ms/1000/3.55,0,CARRIED_RUN_SHARES.ease,CARRIED_RUN_SHARES.slow);
+    let peak=0;for(let t=0;t<=1;t+=.005)peak=Math.max(peak,speedAt(f,t)*3.55/(ms/1000));
+    expect(peak).toBeLessThanOrEqual(6.3+.05);
+  });
+  it("keeps a short run's planned time",()=>{
+    expect(carriedRunMs(1,4.2,450,6.3)).toBe(450);
   });
 });

@@ -1,5 +1,5 @@
 import type {
-  OpeningCause,
+  OpeningCause, MoveEffectSpec,
   AttackDelivery, CombatCatalog, ReactionPolicyOverride, ReactionTechnique,
 } from "./encounter-types";
 import { validateTimingProfile } from "./encounter-timing";
@@ -11,7 +11,7 @@ import { WEAPON_INTENTS, validateMeleeIntents } from "./melee-intents";
 
 const TECHNIQUES: readonly ReactionTechnique[] = ["dodge", "weapon_deflect", "projectile_intercept"];
 const DELIVERIES: readonly AttackDelivery[] = ["melee_contact", "ranged_projectile", "area"];
-const OPENING_CAUSES: readonly OpeningCause[] = ["parry", "dodge", "missed", "exposed"];
+const OPENING_CAUSES: readonly OpeningCause[] = ["parry", "dodge", "missed", "exposed", "unbalanced"];
 
 function assertId(id: string): void {
   if (!id || typeof id !== "string") throw new Error("Missing catalog identifier.");
@@ -89,6 +89,15 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
           throw new Error("Invalid or duplicate impact effect: " + id);
         }
         keys.add(effect.id);
+      }
+    }
+    // C6.6 6c: secondary effects (stagger, off balance, slow).
+    for (const effect of move.secondaryEffects ?? []) {
+      if (!["stagger", "off_balance", "slow"].includes(effect.kind) || !(effect.ms > 0) || !Number.isFinite(effect.ms) ||
+          (effect.kind === "slow") !== (effect.speedFactor !== undefined) ||
+          effect.speedFactor !== undefined && !(effect.speedFactor > 0 && effect.speedFactor < 1) ||
+          effect.regions?.some(r => !/^[a-z][a-z0-9_]*$/.test(r))) {
+        throw new Error("Invalid secondary effect: " + id);
       }
     }
     if(move.pattern){
@@ -283,6 +292,8 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
  * Shared data. "Bow intercepts ranged" is an equipped defense technique,
  * not a hardcoded exception in the resolver.
  */
+/** C6.6 6c: an arrow in a leg: the body moves at 70% for 4 s (tunable). */
+export const LEG_WOUND_SLOW = { kind: "slow", ms: 4000, speedFactor: .7, regions: ["left_leg", "right_leg"] } as const satisfies MoveEffectSpec;
 export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   equipment: {
     // Phase 6b: a bow takes an opening (an arrow that missed it, one it
@@ -299,6 +310,8 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
     arrow: { id: "arrow", delivery: "ranged_projectile", damage: 18, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 2,
       damageType: "pierce", targeting: { mode: "free_aim", precisionCriticalMultiplier: 1.4 },
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 3 },
+      // C6.6 6c: an arrow in the leg slows the body for a while.
+      secondaryEffects: [LEG_WOUND_SLOW],
       // A drawn shot's beat: let go once the aim settles at full draw (a
       // wider window than a blade's: a draw is held, a swing is not).
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:715,goodWindowTicks:250,perfectWindowTicks:100 } },
@@ -308,6 +321,7 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
     // needs room to draw.
     quick_draw: { id: "quick_draw", delivery: "ranged_projectile", damage: 9, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 650, resourceCost: 0,
       damageType: "pierce", targeting: { mode: "actor", spreadMeters: .15 }, openingMinRangeMeters: 2,
+      secondaryEffects: [LEG_WOUND_SLOW],
       turnPolicy: { continuation: "continue", firstActionOnly: true, freeAction: true, maxUsesPerTurn: 1 } },
     recover_shot: { id: "recover_shot", delivery: "ranged_projectile", damage: 8, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 0,
       damageType: "pierce", targeting: { mode: "actor" },
@@ -316,6 +330,9 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
       engageRangeMeters: 15, impactOffsetTicks: 720, resourceCost: 0,
       damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
       turnPolicy: { continuation: "continue", firstActionOnly: true, freeAction: true, maxUsesPerTurn: 1 },
+      // C6.6 6c: the quick cut that catches an archer up close throws it
+      // off balance: the blade may follow up (one mistake is costly).
+      secondaryEffects: [{ kind: "off_balance", ms: 700 }],
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:560,goodWindowTicks:95,perfectWindowTicks:40 } },
     slash: { id: "slash", delivery: "melee_contact", damage: 22, reachMeters: 1.9, engageRangeMeters: 15, impactOffsetTicks: 1450, resourceCost: 2,
       damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
@@ -340,12 +357,14 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
     kick: { id: "kick", delivery: "melee_contact", damage: 6, reachMeters: 1.3, engageRangeMeters: 15, impactOffsetTicks: 650, resourceCost: 1,
       damageType: "blunt", targeting: { mode: "actor" }, intent: "kick",
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 1 },
+      secondaryEffects: [{ kind: "off_balance", ms: 900 }],
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:500,goodWindowTicks:95,perfectWindowTicks:40 } },
     heavy_crush: {
       id: "heavy_crush", delivery: "melee_contact", damage: 26,
       reachMeters: 2, engageRangeMeters: 15, impactOffsetTicks: 1850, resourceCost: 4,
       damageType: "blunt", targeting: { mode: "actor" }, intent: "heavy_strike",
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1 },
+      secondaryEffects: [{ kind: "stagger", ms: 800 }],
       reactionPolicy: { mode: "inherit", deny: ["weapon_deflect"] },
       counterPolicy: { mode: "deny" },
       timingProfileOverrides: { dodge: "heavy_dodge" },

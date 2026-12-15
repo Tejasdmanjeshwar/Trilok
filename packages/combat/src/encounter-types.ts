@@ -160,6 +160,8 @@ export interface AttackSpec {
   readonly projectilePower?: number;
   /** Data-driven visual reactions; e.g. blood, lodged arrow, burn, freeze. */
   readonly impactEffects?: readonly ImpactEffectSpec[];
+  /** C6.6 6c: what a landed blow does to the body (MoveEffectSpec). */
+  readonly secondaryEffects?: readonly MoveEffectSpec[];
   readonly pattern?: AttackPatternSpec;
   /** Phase 3: how a melee blow plays out in space (arc, commitment,
    * bounded tracking, contact window); defaults in DEFAULT_MELEE_EXECUTION. */
@@ -448,7 +450,23 @@ export interface CounterWindow {
  * missed, or (C6.6 Phase 6b) an archer taking its turn within a blade's
  * reach ("exposed").
  */
-export type OpeningCause = "parry" | "dodge" | "missed" | "exposed";
+export type OpeningCause = "parry" | "dodge" | "missed" | "exposed" | "unbalanced";
+/**
+ * C6.6 6c (C): what a blow does to the body it lands on, besides damage, as
+ * data. "stagger": it can neither act nor defend for `ms`; "off_balance":
+ * it cannot defend for `ms`; both leave it open: the fighter that landed it
+ * gets a follow-up opening (cause "unbalanced"). "slow": its movement is at
+ * `speedFactor` for `ms` (an arrow in the leg). `regions`: only a hit there
+ * (any region when absent). A tired body recovers slower (the presentation
+ * scales `ms` by its recovery time). The same for every fighter.
+ */
+export type MoveEffectKind = "stagger" | "off_balance" | "slow";
+export interface MoveEffectSpec {
+  readonly kind: MoveEffectKind;
+  readonly ms: number;
+  readonly speedFactor?: number;
+  readonly regions?: readonly string[];
+}
 /** C6.6 Phase 6b: an attack taken out of turn through an opening. */
 export interface PendingOpening {
   readonly cause: OpeningCause;
@@ -524,5 +542,7 @@ export interface ReactionResolution {
     readonly result: "hit" | "countered" | "clash" | "out_of_reach" | "missed";
     /** Phase 3: why a melee blow made no contact (from the spatial adapter). */
     readonly missReason?: MeleeMissReason;
+    /** C6.6 6c: the landed blow's secondary effects (moveEffects). */
+    readonly effects?: readonly MoveEffectSpec[];
   };
 }

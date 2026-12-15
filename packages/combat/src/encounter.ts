@@ -3,7 +3,7 @@ import type {
   ReactionOption, ReactionPolicyOverride, ReactionResolution, ReactionTechnique,
   TimingAdjustments, PendingHit, AttackHitSpec, AttackSpec, EncounterRules, DamageType,
   PendingCounter, CounterResolution, ProjectileContinuationResolution, ProjectileAttackGeometry,
-  OffenseGrade, CounterWindow, OpeningCause, PendingAttack, PendingOpening,
+  OffenseGrade, CounterWindow, OpeningCause, PendingAttack, PendingOpening, MoveEffectSpec,
 } from "./encounter-types";
 import { validateCombatCatalog } from "./encounter-catalog";
 import { gradeOffense, offensiveMultiplier } from "./offensive-timing";
@@ -607,11 +607,11 @@ export function endTurn(
 }
 
 /** C6.6 Phase 5: how long a counter window stays open, by its cause (ticks). */
-export const COUNTER_WINDOW_TICKS = { dodge: 700, parry: 450, missed: 550, exposed: 1800 } as const;
+export const COUNTER_WINDOW_TICKS = { dodge: 700, parry: 450, missed: 550, exposed: 1800, unbalanced: 900 } as const;
 /** A taken window's counter deals this share of the weapon's riposte damage
  * (a perfect parry's automatic riposte deals it all), or of the opening
  * attack's own (Phase 6b; an exposed archer is struck in full). */
-export const COUNTER_WINDOW_DAMAGE_SHARE = { dodge: .6, parry: .7, missed: .5, exposed: 1 } as const;
+export const COUNTER_WINDOW_DAMAGE_SHARE = { dodge: .6, parry: .7, missed: .5, exposed: 1, unbalanced: .8 } as const;
 /** A taken window's counter lunges in up to this far past its reach (m):
  * a riposte from a dodge steps back in. */
 export const COUNTER_WINDOW_LUNGE_METERS = .8;
@@ -629,6 +629,16 @@ function openingCause(technique: string | null, grade: string, evaded: boolean,
   if (!technique) return missed ? "missed" : null;
   return null;
 }
+/** C6.6 6c: the secondary effects a landed blow has on the region it struck. */
+export function moveEffects(catalog: CombatCatalog, moveId: string, regionId: string | null,
+  damage: number): readonly MoveEffectSpec[] {
+  if (!(damage > 0)) return [];
+  return (catalog.attacks[moveId]?.secondaryEffects ?? []).filter(e =>
+    !e.regions?.length || (regionId !== null && e.regions.includes(regionId)));
+}
+/** Whether these effects leave the body open to a follow-up. */
+export const opensFollowUp = (effects: readonly MoveEffectSpec[]): boolean =>
+  effects.some(e => e.kind === "stagger" || e.kind === "off_balance");
 /** The melee counter the defender's equipped weapon can strike with. */
 function weaponCounterId(state: EncounterState, catalog: CombatCatalog, actorId: string): string | null {
   const actor = state.actors[actorId];
@@ -647,8 +657,12 @@ function weaponCounterId(state: EncounterState, catalog: CombatCatalog, actorId:
 export function openingCounterFor(state: EncounterState, catalog: CombatCatalog, actorId: string,
   cause: OpeningCause, against: AttackDelivery | null): {counterId: string; attackId?: string} | null {
   const actor = state.actors[actorId];
-  const attackId = actor ? catalog.equipment[actor.equippedId]?.openingAttackIds?.[cause] : undefined;
+  const own = actor ? catalog.equipment[actor.equippedId]?.openingAttackIds : undefined;
+  // 6c: a follow-up on an unbalanced body is taken, failing its own, with
+  // the weapon's quickest blow (the one that strikes an exposed archer).
+  const attackId = own?.[cause] ?? (cause === "unbalanced" ? own?.exposed : undefined);
   if (attackId && catalog.attacks[attackId]) return {counterId: attackId, attackId};
+  if (cause === "unbalanced") return null;
   if (against !== "melee_contact") return null;
   const counterId = weaponCounterId(state, catalog, actorId);
   return counterId ? {counterId} : null;
@@ -1215,6 +1229,18 @@ export function resolveReaction(
     ...(taker.attackId ? { attackId: taker.attackId } : {}), chain: openingChain,
     cause: window, opensTick: input.resolvedTick, closesTick: input.resolvedTick + COUNTER_WINDOW_TICKS[window],
   } : null };
+  // C6.6 6c (C): a blow that staggers or unbalances the body it lands on
+  // leaves it open: the fighter that landed it may follow up (an answer's
+  // depth, OPENING_CHAIN_LIMIT, as any opening).
+  const effects = moveEffects(catalog, pending.moveId, breakdown.actualRegionId, damage);
+  if (!nextState.counterWindow && !counter && !isClash && finalHit && !complete && opensFollowUp(effects) &&
+      (pending.opening ? pending.opening.chain + 1 : 1) <= OPENING_CHAIN_LIMIT) {
+    const follow = openingCounterFor(nextState, catalog, pending.attackerId, "unbalanced", attack.delivery);
+    if (follow?.attackId) nextState = { ...nextState, counterWindow: {
+      actorId: pending.attackerId, againstId: pending.defenderId, counterId: follow.counterId, attackId: follow.attackId,
+      chain: pending.opening ? pending.opening.chain + 1 : 1, cause: "unbalanced",
+      opensTick: input.resolvedTick, closesTick: input.resolvedTick + COUNTER_WINDOW_TICKS.unbalanced } };
+  }
   if (clash) nextState = { ...nextState, pendingProjectile: clash.continuation };
   return {
     state: nextState,
@@ -1237,6 +1263,7 @@ export function resolveReaction(
         input.contact === false || breakdown.reasons.includes("region_miss") ? "missed" :
         damage === 0 ? "countered" : "hit",
       ...(input.missReason && input.contact === false && !clash && !evadedByTiming ? {missReason: input.missReason} : {}),
+      ...(effects.length ? {effects} : {}),
     },
   };
 }

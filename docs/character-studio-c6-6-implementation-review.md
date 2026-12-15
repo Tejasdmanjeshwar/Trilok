@@ -438,6 +438,66 @@ The enemy also takes its own rolled opening as it opens, planned as it rises, li
 
 Same duel after the change: all three rolls went "attack held", bow readied on rising, "takes the opening (dodge) 11 ms in", and the shot started "bow drawing (drawn in 583 ms)". The turn returned to the hero after each counter. No errors.
 
+### 6c: the rest of the plan, built together (owner, 15 Dec)
+
+The owner asked for the rest of 6c in one batch, with local duels and a single CI run at the end.
+
+**Evasion chosen against the swing's path** (`apps/web/src/actors/Evasion.ts`). When a fighter dodges a blade, it no longer picks its way from the line's kind alone (sweep: back; overhead or thrust: back and off the line).
+- **The swing:** the attacker's blade (or kicking foot) is posed on its own body through the coming strike's contact window, ±0.12 s around it. The lunge it still has to travel is added (`strikeAhead`).
+- **Each way out:** the defender's own hit volumes are posed through its authored dodge clip, as the body shows it, with the trajectory's drop and sway (`evasionBody`). The ground that way covers is added: hop back 1.3 m, sidestep 1.1 m, duck 0.25 m, all at the evade profile and shortened when tired.
+- **The choice:** every way that clears the blade by 6 cm ranks equal; then ground gained from the attacker, then stamina, then room. It is decided once, at the press.
+- **The read:** the blade is read imperfectly, by insight. A reader with none misjudges its height by up to 0.3 m, its side by up to 0.25 m and its timing by up to 90 ms (`EVASION_CONFIG.read`), drawn once per blow.
+- **What it cannot do:** there is no jump clip, so a jump is never offered (the log says "no clip for jump"). Grazed dodges and arrows keep their old ways.
+
+Geometry still has the final say: the blade's real sweep against the real body decides contact, so a misread or a way that does not clear is paid for.
+
+**The whole move is bounded.** The dodge and the roll together cover at most 3.25 m (`ESCAPE_ROLL.totalMeters`); after a 1.3 m hop the roll covers 1.95 m. Measured in duels: hop 300 ms plus roll 1256 ms, so 1.56 s in all. That is over the 1.1–1.3 s planned: playing the dive faster than ×1.3 would only make it skate more. The dive clip covers 3.6 m, so a 1.95 m roll shows its body moving at 54% of the clip's own travel.
+
+**The kneel exit** (`ESCAPE_ROLL.exit: "kneel"`, `KNEEL_EXIT`). An archer whose opening waits for it comes out of the roll low and shoots from there.
+- **The legs and hips** are held at the roll's rise frame (`LAB_ESCAPE_ROLL_RISE_SECONDS`, hips 0.50 m low on the source). The upper body plays the draw and the shot over them.
+- **It rises** through the rest of the roll clip, 0.2 s after the release.
+- **It rises early** when another motion takes over (a hit, a dodge), when it must move (ground speed held for 150 ms; turning to face the threat is done kneeling), or after 2.5 s without a shot.
+- **What it looks like:** a deep lunge (front knee bent, rear leg back), not a knee on the ground: there is no one-knee kneel clip. The hit volumes follow the bones, so it is truly lower.
+- **Check** (bow hero, seed 8, side camera): the archer kneeled at the rise, nocked and drew, took the opening 11 ms in, and rose "after the shot" 0.6 s later. Two rolls, both the same.
+
+**Secondary effects of moves, as data (C)** (`MoveEffectSpec`, `AttackSpec.secondaryEffects`, `moveEffects`). A blow that lands can leave the body:
+- **staggered:** no action, no defence;
+- **off balance:** no defence;
+- **slowed:** its movement at a share of its speed.
+
+A tired body recovers slower (×recovery time). A stagger or off-balance leaves it open: the fighter that landed the blow gets a follow-up opening (cause `"unbalanced"`, 900 ms, 80% damage), taken with its weapon's quickest blow (its exposed-opening attack). An answer's depth applies as for any opening (`OPENING_CHAIN_LIMIT`), so it does not chain on.
+
+| Move | Effect |
+|---|---|
+| rapid slash (the cut that catches an exposed archer) | off balance 700 ms |
+| kick | off balance 900 ms |
+| heavy crush (and the opponent's heavies) | stagger 800 ms |
+| arrow, quick draw, in a leg | slowed to ×0.7 for 4 s (`LEG_WOUND_SLOW`) |
+
+The opponent's versions inherit these, the same rules for both. So an archer caught at close range takes the rapid slash, is thrown off balance, and the blade follows up: one mistake costs two blows. No effect has its own body clip yet: the hit reaction shows the blow, the lock shows in what the fighter cannot do, and the slow in its slower gait. A limp is Phase 8.
+
+**"Makes room" is earned** (plan item 2). This was already in place from the committed charge: an archer backing away at 3 m/s invites the blade's pursuit at its run (5 m/s × weapon pace × stamina), decided once by its nature and what it reads of the bow. A pursuit that ends in reach while the archer still holds its turn catches it (the exposed opening). The measurement below counts how often that happens.
+
+**Combat log:** an opening taken in the frame it opens (a counter tapped while rising) is now announced before it is taken. Before, the "opening (dodge)" line was missing.
+
+**Two faults the duels found, fixed in the same batch.**
+- **The follow-up was dodged.** Off balance locked the guard for 700 ms. A follow-up taken 200 ms into its window landed 640–990 ms after the blow, after the guard was back, so the archer dodged it ("perfect") and often countered. The reward had become a cost: the sword hero threw 2–8 damage rapid slashes into counters instead of its 19–25 damage slash. Now the blow an imbalance invited lands before the guard returns (the victim's defence lock runs to its impact), and the 900 ms window still bounds how late it may be taken. The same for both fighters.
+- **A carried run broke the speed limit.** The hop back leaves gaps the baseline never had: the sword hero slashed from 5.5 m, the farthest its advance allows. A run-up carried into that close-in eases for 30% of its time and slows for 70%, so 3.55 m from 4.2 m/s in 735 ms cruised at about 8 m/s, over the attacking limit of 7 (two breaches, 7.2–8.1 m/s). The fault was already there; 6c only exposed it. A carried run now takes the time it needs to cruise under 90% of the closing limit (`carriedRunMs`, `RUN_UP_CONFIG.peakShare`): that run takes about 0.9 s.
+
+**Measured** (scripted duels, Lab step 60; baseline 17060a5 completed 12 of 14, the final build 10 of 14 before the run was stopped). Hero wins:
+
+| Duels | Baseline | Final |
+|---|---|---|
+| Bow hero vs melee (seeds 9, 13, 699462696, open and defend) | 6/6 | 6/6 |
+| Sword hero vs AI archer, open (11, 18, 22, 38) | 2/4 | 2/4 |
+
+- Speed breaches: 0 (the build before the run-up fix had 2).
+- The AI archer now evades back 3–7 times a fight and kneels out of most rolls.
+- Follow-ups after off balance landed 29 times with the guard locked.
+- No arrow hit a leg, so the slow was never seen in a duel.
+- No stagger was seen.
+- These are scripted drivers: the owner's own battle test is the measure that counts.
+
 ## Strike measures belong to the body that made them (owner log, 15 Dec)
 
 Owner log: a tank (sumo) with a mace, after a restart. 20 of its 24 blows missed, 19 of them short or out of reach. It stopped at 1.45–1.56 m with a "weapon reach" of 1.35–1.46 m, and the blade passed 0.10–0.19 m short. `sword-shield-slash-1` and `axe-horizontal` measured 1.57–1.71 m. The same seed in a fresh page measured 1.06–1.15 m, stopped at about 0.9 m, and landed 12 of 13 blows.
