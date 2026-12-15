@@ -742,6 +742,14 @@ let rollFacing:{id:"hero"|"enemy";yaw:number;ends:number}|null=null;
  * phase's end) until it has been taken or has closed. */
 let rolledOpening:{actorId:string;opensTick:number}|null=null;
 let reactionHeld=false;
+/** A tap this long before a rolled fighter's opening opens (as it rises)
+ * is kept and taken as it opens (ms). */
+const ROLL_COUNTER_BUFFER_MS=300;
+let rollCounterQueued=false;
+let heroCounterWas="";
+/** A perfect dodge that is about to roll: its opening is not shown or taken
+ * until the roll has deferred it (it opens as the fighter comes up). */
+const rollPending=(id:string):boolean=>afterDodgeSpacing?.cause==="roll"&&afterDodgeSpacing.id===id;
 function rolledOpeningHolds(now:number):boolean{
   const w=session.state.counterWindow;
   if(!rolledOpening||!w||w.actorId!==rolledOpening.actorId||w.opensTick!==rolledOpening.opensTick||now>w.closesTick)
@@ -814,13 +822,9 @@ function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
   actor.play("dodge");
   movement.dodgeAway(actor.root,away,now,ms,meters);
   rollFacing={id,yaw:Math.atan2(away.x,away.z),ends:now+ms};
-  const before=session.state.counterWindow;
   const opens=session.deferCounterWindow(id,now+ms);
-  // Announced again (and counted once) when it opens as it comes up.
-  if(opens&&before&&counterWindowSeen===before.actorId+":"+before.opensTick){
-    counterWindowSeen=null;counterStats.opened[id]--;
-  }
   if(opens)rolledOpening={actorId:id,opensTick:session.state.counterWindow!.opensTick};
+  updateHud();
   combatLog.add(now,"move",id,`rolls clear after the perfect dodge: ${plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms, `+
     `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent`+(opens?"; its opening waits until it comes up":""));
   return true;
@@ -1171,12 +1175,19 @@ function heroBeatOpen(): PendingAttack | null {
   return p?.attackerId === "hero" && p.offense && p.offense.inputTick === null ? p : null;
 }
 function strikeAccepted(): boolean {
-  return !runtimeFault && (isPlayerDecision() || heroCounterOpen(labNow()) || heroBeatOpen() !== null ||
+  return !runtimeFault && (isPlayerDecision() || heroCounterOpen(labNow()) || heroCounterRising(labNow()) || heroBeatOpen() !== null ||
     !!queueableIntent() || strike.held);
 }
 function strikePress(device: AimDevice): void {
   const now = labNow();
-  if (!strikeAccepted() || !strike.press(now, device)) return;
+  if (!strikeAccepted()) return;
+  if (heroCounterRising(now)) {
+    // Kept for the opening a moment away (taken as the hero comes up).
+    if (!rollCounterQueued) combatLog.add(now, "input", "hero", `counter tapped as it rises (${device}): taken as its opening opens`);
+    rollCounterQueued = true;
+    return;
+  }
+  if (!strike.press(now, device)) return;
   combatLog.add(now, "input", "hero", `holds to strike (${device})`);
   // Within an attack: the hold times its next hit.
   const open = heroBeatOpen();
@@ -1868,7 +1879,7 @@ function updateMovePicker(): void {
   else if (isPlayerDecision()) director.setShot("decision");
   moveHint.textContent = move ? moveDescription(selected) :
     "No move available · End turn to recover Energy";
-  const counterOpen = heroCounterOpen(labNow());
+  const counterOpen = heroCounterOpen(labNow()) || heroCounterRising(labNow());
   attackButton.disabled = !counterOpen && heroBeatOpen() === null &&
     (!(isPlayerDecision() || queueableIntent()) || !available.includes(selected));
   const action = query<HTMLElement>("#attack span");
@@ -2917,7 +2928,7 @@ function playerEndTurn(): void {
 }
 
 function reset(): void {
-  scheduledAction = null; rollFacing = null; rolledOpening = null; reactionHeld = false;
+  scheduledAction = null; rollFacing = null; rolledOpening = null; reactionHeld = false; rollCounterQueued = false;
   strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
   runtimeFault=false;
   runtimeFaultPanel.hidden=true;
@@ -3772,9 +3783,16 @@ let counterRefusalSaid="";
 let enemyCounterAt:{key:string;at:number;take:boolean}|null=null;
 const counterPresentable=():boolean=>presentation==="reaction"||presentation==="choice"||
   presentation==="enemy_pause"||presentation==="attack"||presentation==="windup";
+/** The hero is rising from a roll and its opening opens within
+ * ROLL_COUNTER_BUFFER_MS: a tap now is kept for it. */
+function heroCounterRising(now:number):boolean{
+  const w=session.state.counterWindow;
+  return !!w&&w.actorId==="hero"&&rolledOpening?.actorId==="hero"&&rolledOpening.opensTick===w.opensTick&&
+    counterPresentable()&&now<w.opensTick&&now>=w.opensTick-ROLL_COUNTER_BUFFER_MS;
+}
 function heroCounterOpen(now:number):boolean{
   const w=session.state.counterWindow;
-  return !!w&&w.actorId==="hero"&&counterPresentable()&&now>=w.opensTick&&now<=w.closesTick&&
+  return !!w&&w.actorId==="hero"&&counterPresentable()&&!rollPending("hero")&&now>=w.opensTick&&now<=w.closesTick&&
     fighters.hero.state!=="staggered"&&now>=defenceLockUntil;
 }
 function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
@@ -3851,13 +3869,13 @@ function counterFrame(now:number):void{
   // A committed charge's mark lasts only while its opening is open.
   if(!w){committedOpening=null;return;}
   const key=w.actorId+":"+w.opensTick;
-  if(counterWindowSeen!==key&&now>=w.opensTick){
+  if(counterWindowSeen!==key&&now>=w.opensTick&&!rollPending(w.actorId)){
     counterWindowSeen=key;
     counterStats.opened[w.actorId as "hero"|"enemy"]++;
     combatLog.add(now,"counter",w.actorId,`opening (${w.cause}): may counter for ${w.closesTick-w.opensTick} ms`);
     if(w.actorId==="hero"){notice("OPENING · COUNTER NOW");updateHud();}
   }
-  if(w.actorId==="enemy"&&skinnedActors&&counterPresentable()){
+  if(w.actorId==="enemy"&&skinnedActors&&counterPresentable()&&!rollPending("enemy")){
     if(enemyCounterAt?.key!==key&&w.cause==="exposed"&&committedOpening==="enemy"){
       // C6.6 6c: an opening its own committed charge made is taken as it
       // arrives: the strike was the run's intent (no second thought).
@@ -4354,6 +4372,14 @@ function frame(now: number): void {
   // resolved (its recovery can start before that).
   const queueOpen = String(recoveryChoiceOpen(now)) + "/" + String(!!queueableIntent(now));
   if (queueOpen !== heroQueueWasOpen) { heroQueueWasOpen = queueOpen; updateHud(); }
+  // 6c: the counter button follows a rolled hero's opening (rising, open,
+  // closed); a tap kept while rising is taken as it opens.
+  const counterNow = heroCounterOpen(now) ? "open" : heroCounterRising(now) ? "rising" : "";
+  if (counterNow !== heroCounterWas) { heroCounterWas = counterNow; updateHud(); }
+  if (rollCounterQueued && counterNow !== "rising") {
+    rollCounterQueued = false;
+    if (counterNow === "open") startPlayerAttack(now);
+  }
   if (scheduledAction && now >= scheduledAction.at) {
     const action = scheduledAction;
     // (A move scheduled before a hit waits out the stagger.)
