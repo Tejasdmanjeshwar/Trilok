@@ -464,30 +464,37 @@ export function createStudioViewport(
     const grab=studioClipEvents(animationId??"").find(e=>e.kind==="grab");
     return !!grab&&state.timeSeconds>=grab.at*state.durationSeconds;
   }
-  /** Bow · arrow from quiver: the bow carried until the nock, then drawn by
-   * the clip's hands. Returns false for any other clip. */
+  /** Bow · nocked draw: any clip whose bake measured a nock marker (the
+   * archery source clip from the quiver, the longbow pack's aim clips). The
+   * bow is carried until the nock, then drawn by the clip's hands; from a
+   * release marker the string is braced and the bow eases back to its fitted
+   * grip. The grab (arrow out of the quiver) is optional. Returns false for
+   * any clip without a nock. */
+  const UNAIM_SECONDS=.25;
   function quiverDraw(bow:StudioBowPreview,live:StudioLiveBow):boolean{
     handArrow=null;
     const local=studioArrowInDrawHand(animationId),state=animation?.state,model=active;
-    if(!local||!state||!model)return false;
+    if(!state||!model)return false;
     const events=studioClipEvents(animationId??"");
     const at=(kind:string)=>{const e=events.find(x=>x.kind===kind);return e?e.at*state.durationSeconds:undefined;};
-    const grab=at("grab"),nock=at("nock"),t=state.timeSeconds;
-    if(grab===undefined||nock===undefined)return false;
+    const grab=at("grab"),nock=at("nock"),release=at("release"),t=state.timeSeconds;
+    if(nock===undefined)return false;
+    const released=release!==undefined&&t>=release;
     // Until the arrow nears the string the bow is carried as fitted to the
     // hand. Then it turns, over NOCK_ALIGN_SECONDS, to point its arrow line
     // at the draw fingers (keeping the hand's roll), and from the nock the
-    // string is on the fingers: the arrow is nocked for the rest of the
-    // clip, whatever the bow arm is doing. The tilt options apply as in
-    // Bow · draw.
+    // string is on the fingers: the arrow is nocked until the release (or the
+    // clip's end), whatever the bow arm is doing. The tilt options apply as
+    // in Bow · draw.
     const drawHand=bow.descriptor.hand==="left"?"right":"left";
     const fingers=()=>drawingFingerContactWorld(model,drawHand);
-    const turning=smooth((t-(nock-NOCK_ALIGN_SECONDS))/NOCK_ALIGN_SECONDS);
+    const turning=released?1-smooth((t-release)/UNAIM_SECONDS)
+      :smooth((t-(nock-NOCK_ALIGN_SECONDS))/NOCK_ALIGN_SECONDS);
     if(turning<=0)live.carry(STUDIO_FLOOR_Y);
     else live.kevin({world:()=>blendFrames(bow.handFittedWorld(),
         aimedAtFingers(bow.handFittedWorld(),fingers(),bow.arrowRestLocal),turning),
-      draw:()=>t>=nock?fingers():null,tilt:bowTiltStyle,released:false,onBack:false,floorY:STUDIO_FLOOR_Y});
-    if(t>=grab&&t<nock){
+      draw:()=>t>=nock&&!released?fingers():null,tilt:bowTiltStyle,released,onBack:false,floorY:STUDIO_FLOOR_Y});
+    if(local&&grab!==undefined&&t>=grab&&t<nock){
       const {graph,bones}=model.human.spike;
       const wristId=graph.joints.find(j=>j.role==="wrist_"+drawHand&&j.id.includes("arm["+drawHand+",0]"))?.id;
       const wrist=wristId?bones.get(wristId):undefined;

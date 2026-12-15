@@ -108,6 +108,19 @@ HOLDERS = {
     "axe-equip-underarm": ("pelvis", "take", 0.545), "axe-disarm-underarm": ("pelvis", "put", 0.374),
 }
 
+# Bow clips drawn from their first frame (C6.6, owner 15 Dec: prop clips go
+# through the prop's own pipeline). The baker measures their markers from the
+# source hands (nocked from the start; "release" where the draw hand snaps
+# off the string) and fails unless every drawn frame, on the target body,
+# keeps the bow's draw limits (apps/web/src/studio/BowDrawLimits.ts).
+ARCHERY_DRAWN = {"longbow-aim-overdraw", "longbow-aim-recoil", "longbow-aim-walk-back",
+                 "longbow-aim-walk-forward", "longbow-aim-walk-left", "longbow-aim-walk-right"}
+# Clips that repeat one already baked through its own pipeline: not baked
+# again. Longbow "standing draw arrow" is the archery source clip
+# (archer-draw-arrow-from-quiver, scripts/bake-c65-archery-source.mjs):
+# same length, every joint within 1.5 deg at every key.
+DUPLICATE_OF = {"longbow-draw-arrow": "archer-draw-arrow-from-quiver"}
+
 def main(paths):
     seen = {}; packs = []
     for path in paths:
@@ -149,6 +162,9 @@ def main(paths):
                           "behavior": "loop" if loops(r['base']) else "one_shot",
                           "sourceFile": r['file'], "sourceSha256": r['sha'], "sourceBytes": r['bytes'],
                           "durationSeconds": r['seconds']})
+        clips = [c for c in clips if c['id'] not in DUPLICATE_OF]
+        for c in clips:
+            if c['id'] in ARCHERY_DRAWN: c['archery'] = "drawn"
         for c in clips:
             if c['id'] in HOLDERS:
                 bone, direction, at = HOLDERS[c['id']]

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {MAX_DRAW_LIMB_LENGTHS,ON_STRING_MAX_DEGREES} from "./BowDrawLimits";
 import type {JointFrame} from "../characters/geometry/AnatomicalFK";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {drawingFingerContactWorld,type BowReferenceV1,type StudioBowPreview} from "./StudioArchery";
@@ -32,12 +33,9 @@ export function studioBowCantStyle(search=typeof location==="undefined"?"":locat
   return new URLSearchParams(search).get("bow-cant")==="target"?"target":"traditional";
 }
 /** Draw hand counts as "on the string" within this angle of the bow forearm. */
-const ON_STRING_MAX_ANGLE=THREE.MathUtils.degToRad(60);
+const ON_STRING_MAX_ANGLE=THREE.MathUtils.degToRad(ON_STRING_MAX_DEGREES);
 /** At full draw the arrow tip sits at least this far in front of the grip. */
 const ARROW_PAST_REST_METERS=.05;
-/** Longest believable draw, in bow limb lengths (about 1.3 m on the default
- * bow): beyond it the hands are apart, not drawing. */
-const MAX_DRAW_LIMB_LENGTHS=2;
 /** A carried bow may touch this much before it is turned toward the travel. */
 const CARRY_TOLERANCE_METERS=.01;
 /** Most the forearms roll to cant the bow (pronation/supination reserve). */

@@ -1958,7 +1958,8 @@
           "sourceFile": "standing aim overdraw.fbx",
           "sourceSha256": "99f7807b49b51a0c85a0618aa91a8c8fc899c158e681df8e632a334523c7abdc",
           "sourceBytes": 513953,
-          "durationSeconds": 3.7667
+          "durationSeconds": 3.7667,
+          "archery": "drawn"
         },
         {
           "id": "longbow-aim-recoil",
@@ -1969,7 +1970,8 @@
           "sourceFile": "standing aim recoil.fbx",
           "sourceSha256": "ffa91d991558607a1ee481485ea18e0f444b960e2085a2193d91786dcc9ca13f",
           "sourceBytes": 331137,
-          "durationSeconds": 0.7
+          "durationSeconds": 0.7,
+          "archery": "drawn"
         },
         {
           "id": "longbow-aim-walk-back",
@@ -1980,7 +1982,8 @@
           "sourceFile": "standing aim walk back.fbx",
           "sourceSha256": "0e2499d3baf7354c3d5e8fb4b4ecff7b1f961149c1563a8cc954fbe7aff7d6ec",
           "sourceBytes": 381473,
-          "durationSeconds": 1.4667
+          "durationSeconds": 1.4667,
+          "archery": "drawn"
         },
         {
           "id": "longbow-aim-walk-forward",
@@ -1991,7 +1994,8 @@
           "sourceFile": "standing aim walk forward.fbx",
           "sourceSha256": "2207583152feb7044f3125538a58e6027b581c8cc37f27b1e658f406e23a8491",
           "sourceBytes": 359873,
-          "durationSeconds": 1.2
+          "durationSeconds": 1.2,
+          "archery": "drawn"
         },
         {
           "id": "longbow-aim-walk-left",
@@ -2002,7 +2006,8 @@
           "sourceFile": "standing aim walk left.fbx",
           "sourceSha256": "0d12d15f145bc0a45e06a6bc32308f68778f5e00d9f50452761f248a32e34d24",
           "sourceBytes": 361521,
-          "durationSeconds": 1.2
+          "durationSeconds": 1.2,
+          "archery": "drawn"
         },
         {
           "id": "longbow-aim-walk-right",
@@ -2013,7 +2018,8 @@
           "sourceFile": "standing aim walk right.fbx",
           "sourceSha256": "470fb73c353f719aa878227ebeeb4484364f11926afc7bbfc4418e33138af15d",
           "sourceBytes": 369617,
-          "durationSeconds": 1.3
+          "durationSeconds": 1.3,
+          "archery": "drawn"
         },
         {
           "id": "longbow-block",
@@ -2113,17 +2119,6 @@
           "sourceSha256": "98995bc00492f562a4180c8ec0e3517dfd0296fabcf220a453b78765d0d55b8b",
           "sourceBytes": 358065,
           "durationSeconds": 0.9667
-        },
-        {
-          "id": "longbow-draw-arrow",
-          "productId": "bow.longbow.draw-arrow",
-          "label": "Longbow · draw arrow",
-          "category": "bow",
-          "behavior": "one_shot",
-          "sourceFile": "standing draw arrow.fbx",
-          "sourceSha256": "e92afd48eeb8c8e19f4ca16cc63681248e71c118a178dfa4bda374ef8dfa525e",
-          "sourceBytes": 361377,
-          "durationSeconds": 1.0333
         },
         {
           "id": "longbow-equip-bow",

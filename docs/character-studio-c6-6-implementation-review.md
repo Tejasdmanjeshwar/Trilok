@@ -418,3 +418,31 @@ The game is turn-based inside, but it must never feel turn-based: no abrupt star
 4. **Measure 6c:** both directions and both drivers (open, defend), wins, hp, catches, charges committed and declined, lowest stamina; re-measure stamina with the charge before any further stamina tuning. Then the preview and the owner's sign-off.
 
 After 6c: Phase 7 (a shield advances confidently but slower and takes arrows; blocks and parries for every prop), then Phase 8.
+
+## Prop-specific clip intake (rule, owner direction 15 Dec)
+
+The longbow pack's draw and aim clips first came in like any other pack clip: retargeted and listed, with the bow just carried in the hand. In the Studio the arms were at full draw while the string stayed braced, there was no arrow, and the bow pointed away from the draw hand. The retarget was correct; the intake skipped the bow's own pipeline.
+
+**Rule:** a clip that uses a prop (bow, shield, two-handed handle, thrown weapon) goes through that prop's established pipeline and constraints at bake time, not only through the body retarget. For each such clip:
+1. **Dedupe** against clips already baked for that prop. A repeat is dropped, not baked twice (`DUPLICATE_OF` in the catalog script). `longbow-draw-arrow` is the archery source clip `archer-draw-arrow-from-quiver` again (same 1.0333 s, worst joint difference 1.49°), so it is dropped.
+2. **Measure the prop's markers from the source hands**, as the archery source bake does (grab, nock, release), and never set them by hand or by eye.
+3. **Check the prop's limits on the target body** with the same numbers the live prop uses, from one shared module. For the bow that is `BowDrawLimits.ts`: string at most 60° off the draw forearm, draw at most two limb lengths, anchor within 0.3 m of the head. Any violation fails the bake.
+4. **Record what was measured** in the manifest so tests can pin it (`archery` summary per clip).
+5. **Play it through the prop's path**, not a generic carry. The Studio's nocked draw now serves any clip with a nock marker; the grab (arrow from the quiver) is optional, and a release marker braces the string and eases the bow back to its fitted grip.
+
+A clip that cannot meet its prop's constraints is pulled from use, as the longbow idles, walks and deaths were for archers (bow under the knuckles, hand opening on the bow), rather than shown with a misaligned prop.
+
+**Longbow aim clips, as baked** (`"archery":"drawn"` in the catalog). The release is the first moment the source draw hand moves faster than 3 m/s relative to the hips over two 1/30 s spans, sampled at 60 Hz.
+
+| Clip | Markers | Draw forearm off string | Draw (m) | Anchor (m) |
+|---|---|---|---|---|
+| aim overdraw | nock 0 | 24.3° | 0.67–0.80 | 0.23 |
+| aim recoil | nock 0, release 0.15 s | 26.3° | 0.67–0.78 | 0.26 |
+| aim walk forward / back / left / right | nock 0 | 29.9 / 29.9 / 37.2 / 31.8° | 0.63–0.67 | 0.20–0.26 |
+
+**Studio check** (forensics at 0.1, 0.6 and 0.9 of each clip, three-quarter and side views):
+- Overdraw, walk forward, and recoil before its release: drawn and nocked, with the string at the draw fingers and the arrow through the rest.
+- Recoil after its release: braced.
+- Walk forward keeps the hand's roll, a 33° cant.
+
+The Lab does not play these clips yet: archers use the checked archer clips. When it does, LabBow's quiver path is to be generalised the same way.

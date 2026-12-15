@@ -399,7 +399,6 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("dodge.longbow.dodge-forward","longbow-dodge-forward","Longbow · dodge forward","dodge","longbow"),
   entry("dodge.longbow.dodge-left","longbow-dodge-left","Longbow · dodge left","dodge","longbow"),
   entry("dodge.longbow.dodge-right","longbow-dodge-right","Longbow · dodge right","dodge","longbow"),
-  entry("bow.longbow.draw-arrow","longbow-draw-arrow","Longbow · draw arrow","bow","longbow"),
   entry("bow.longbow.equip-bow","longbow-equip-bow","Longbow · equip bow","bow","longbow"),
   entry("idle.longbow.idle-1","longbow-idle-1","Longbow · idle 1","idle","longbow"),
   entry("idle.longbow.idle-02-looking","longbow-idle-02-looking","Longbow · idle 02 looking","idle","longbow"),

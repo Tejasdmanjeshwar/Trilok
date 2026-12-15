@@ -140,7 +140,7 @@ Quaternius's CC0 dedications do not confer exclusive Trilok ownership over the u
   and supplied by the Trilok owner.
 - **Source rights:** Mixamo terms of use; no license regrant or exclusive
   ownership is asserted.
-- **Trilok derivative:** 237 canonical 49-joint clips baked by
+- **Trilok derivative:** 236 canonical 49-joint clips baked by
   `scripts/bake-c66-mixamo-packs.mjs` into
   `assets/animations/library/mixamo-packs/<pack>/`.
 - **Reproducibility:** the pack zips are not kept in the repository or its

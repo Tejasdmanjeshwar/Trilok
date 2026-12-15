@@ -83,14 +83,30 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "nock",
+          "at": 0
+        }
+      ],
       "bytes": 192586,
       "bakeSha256": "5be4a2714f223dbf53a33d43cd6a0827a1453bfe89b76294a7bf1d7da2747950",
       "keyCount": 40,
       "sourceKeyCount": 40,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 0.034492466917162144
+      "pelvisMaxDisplacementMeters": 0.034492466917162144,
+      "archery": {
+        "kind": "drawn",
+        "drawnFrames": 40,
+        "releaseSeconds": null,
+        "maxDrawHandOffForearmDegrees": 24.253848,
+        "drawMeters": [
+          0.667847,
+          0.800636
+        ],
+        "maxAnchorMeters": 0.229611
+      }
     },
     {
       "id": "longbow-aim-recoil",
@@ -103,14 +119,34 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "once",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "nock",
+          "at": 0
+        },
+        {
+          "kind": "release",
+          "at": 0.214
+        }
+      ],
       "bytes": 128938,
       "bakeSha256": "42e569a86f9da79e81af32079ccfe8d100dbdd4f388251a3118237a0c0e189ac",
       "keyCount": 26,
       "sourceKeyCount": 26,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 0.04537131292591241
+      "pelvisMaxDisplacementMeters": 0.04537131292591241,
+      "archery": {
+        "kind": "drawn",
+        "drawnFrames": 4,
+        "releaseSeconds": 0.15,
+        "maxDrawHandOffForearmDegrees": 26.316204,
+        "drawMeters": [
+          0.667847,
+          0.783603
+        ],
+        "maxAnchorMeters": 0.264788
+      }
     },
     {
       "id": "longbow-aim-walk-back",
@@ -123,14 +159,30 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "loop",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "nock",
+          "at": 0
+        }
+      ],
       "bytes": 169107,
       "bakeSha256": "615395427d7cdf2ed0e15ef52b1dcdd965781779f6819fc95e400f535d539c64",
       "keyCount": 35,
       "sourceKeyCount": 35,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 1.3879441404343407
+      "pelvisMaxDisplacementMeters": 1.3879441404343407,
+      "archery": {
+        "kind": "drawn",
+        "drawnFrames": 35,
+        "releaseSeconds": null,
+        "maxDrawHandOffForearmDegrees": 29.93533,
+        "drawMeters": [
+          0.66211,
+          0.665234
+        ],
+        "maxAnchorMeters": 0.255513
+      }
     },
     {
       "id": "longbow-aim-walk-forward",
@@ -143,14 +195,30 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "loop",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "nock",
+          "at": 0
+        }
+      ],
       "bytes": 137237,
       "bakeSha256": "8df30e3fa201dbe712ab7a46e8cae28eabebe92967694a3e2bea16c039fa71e1",
       "keyCount": 28,
       "sourceKeyCount": 28,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 1.3879440224172035
+      "pelvisMaxDisplacementMeters": 1.3879440224172035,
+      "archery": {
+        "kind": "drawn",
+        "drawnFrames": 28,
+        "releaseSeconds": null,
+        "maxDrawHandOffForearmDegrees": 29.892,
+        "drawMeters": [
+          0.661723,
+          0.66549
+        ],
+        "maxAnchorMeters": 0.249773
+      }
     },
     {
       "id": "longbow-aim-walk-left",
@@ -163,14 +231,30 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "loop",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "nock",
+          "at": 0
+        }
+      ],
       "bytes": 146078,
       "bakeSha256": "e5174f894b932b47d538c4cde72e3380ec633c8af886512c58108bd1a883a147",
       "keyCount": 30,
       "sourceKeyCount": 30,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 1.7893803668022188
+      "pelvisMaxDisplacementMeters": 1.7893803668022188,
+      "archery": {
+        "kind": "drawn",
+        "drawnFrames": 30,
+        "releaseSeconds": null,
+        "maxDrawHandOffForearmDegrees": 37.159959,
+        "drawMeters": [
+          0.669629,
+          0.671385
+        ],
+        "maxAnchorMeters": 0.244714
+      }
     },
     {
       "id": "longbow-aim-walk-right",
@@ -183,14 +267,30 @@
       "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
       "playback": "loop",
       "root": "trajectory",
-      "events": [],
+      "events": [
+        {
+          "kind": "nock",
+          "at": 0
+        }
+      ],
       "bytes": 155414,
       "bakeSha256": "78f10445bfc0b0a0acf7a7ff8cc623a71bc46b631d889f692faa77f6e54f2db9",
       "keyCount": 32,
       "sourceKeyCount": 32,
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 1.9166431856155433
+      "pelvisMaxDisplacementMeters": 1.9166431856155433,
+      "archery": {
+        "kind": "drawn",
+        "drawnFrames": 32,
+        "releaseSeconds": null,
+        "maxDrawHandOffForearmDegrees": 31.767053,
+        "drawMeters": [
+          0.628768,
+          0.63827
+        ],
+        "maxAnchorMeters": 0.203652
+      }
     },
     {
       "id": "longbow-block",
@@ -371,26 +471,6 @@
       "rootMotion": "locked",
       "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
       "pelvisMaxDisplacementMeters": 1.9213626583066103
-    },
-    {
-      "id": "longbow-draw-arrow",
-      "productId": "bow.longbow.draw-arrow",
-      "label": "Longbow · draw arrow",
-      "category": "bow",
-      "sourceFile": "standing draw arrow.fbx",
-      "sourceSha256": "e92afd48eeb8c8e19f4ca16cc63681248e71c118a178dfa4bda374ef8dfa525e",
-      "sourceRestSha256": "84e01d05a8a1cd935960397937202891432980932cb2e2094b18e1b782531d58",
-      "profileSha256": "6133a07c9ead87e4033179b805edf2b462ad600c9ac42cdf259066b0508a2fec",
-      "playback": "once",
-      "root": "trajectory",
-      "events": [],
-      "bytes": 127426,
-      "bakeSha256": "28754e40be95c134795554698646d57629865b2906feafb6ddaca175354ddcb5",
-      "keyCount": 26,
-      "sourceKeyCount": 26,
-      "rootMotion": "locked",
-      "maxWorldOrientationResidualDegrees": 0.0000024148365394514667,
-      "pelvisMaxDisplacementMeters": 0.06928823355577136
     },
     {
       "id": "longbow-equip-bow",
