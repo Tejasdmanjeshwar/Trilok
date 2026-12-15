@@ -187,24 +187,13 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "greatsword-kick-2":{file:"mixamo-packs/greatsword/greatsword-kick-2",durationSeconds:1.7333,strikes:[0.783]},
   "axe-kick-1":{file:"mixamo-packs/axe/axe-kick-1",durationSeconds:1.8667,strikes:[0.767]},
   "axe-kick-2":{file:"mixamo-packs/axe/axe-kick-2",durationSeconds:1.4,strikes:[0.8]},
-  // C6.6 6c (owner, 15 Dec): the longbow pack's idles, deaths and bow-held
-  // walks and runs, so fighters need not share one idle, run or death.
+  // C6.6 6c (owner, 15 Dec): the longbow pack's deaths (for one-handed
+  // fighters: the bow-held clips are out, see LAB_LOCOMOTION_SETS).
   // C6.6 6c: the archer's escape roll (a dive and roll holding the bow,
   // 3.61 m in 1.63 s on the source).
   "longbow-dive-forward":{file:"mixamo-packs/longbow/longbow-dive-forward",durationSeconds:1.6333,strikes:[]},
-  "longbow-idle-1":{file:"mixamo-packs/longbow/longbow-idle-1",durationSeconds:5.1,strikes:[]},
-  "longbow-idle-02-looking":{file:"mixamo-packs/longbow/longbow-idle-02-looking",durationSeconds:3.1,strikes:[]},
-  "longbow-idle-03-examine":{file:"mixamo-packs/longbow/longbow-idle-03-examine",durationSeconds:5.0667,strikes:[]},
   "longbow-death-backward-1":{file:"mixamo-packs/longbow/longbow-death-backward-1",durationSeconds:3.0667,strikes:[]},
   "longbow-death-forward-1":{file:"mixamo-packs/longbow/longbow-death-forward-1",durationSeconds:3.1667,strikes:[]},
-  "longbow-walk-forward":{file:"mixamo-packs/longbow/longbow-walk-forward",durationSeconds:1.2,strikes:[]},
-  "longbow-walk-back":{file:"mixamo-packs/longbow/longbow-walk-back",durationSeconds:1.4667,strikes:[]},
-  "longbow-walk-left":{file:"mixamo-packs/longbow/longbow-walk-left",durationSeconds:1.2,strikes:[]},
-  "longbow-walk-right":{file:"mixamo-packs/longbow/longbow-walk-right",durationSeconds:1.2,strikes:[]},
-  "longbow-run-forward":{file:"mixamo-packs/longbow/longbow-run-forward",durationSeconds:0.8667,strikes:[]},
-  "longbow-run-back":{file:"mixamo-packs/longbow/longbow-run-back",durationSeconds:0.6667,strikes:[]},
-  "longbow-run-left":{file:"mixamo-packs/longbow/longbow-run-left",durationSeconds:0.6667,strikes:[]},
-  "longbow-run-right":{file:"mixamo-packs/longbow/longbow-run-right",durationSeconds:0.7667,strikes:[]},
 });
 /** Phase 4: each family's kicks (the kick intent's executions). */
 export const LAB_KICKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
@@ -324,7 +313,7 @@ const TWO_HAND:Pools={
 const BOW:Pools={
   ...ONE_HAND,
   // Base loops with a clean seam (under 2 deg); each archer keeps one.
-  idle:loops("archer-bow-idle-02","longbow-idle-1"),
+  idle:loops("archer-bow-idle-02"),
   // The Studio's archery: Bow · arrow from quiver (grab, nock, draw to the
   // anchor), then Bow · release (pose-matched to the full draw). The Lab
   // times the pair itself (labBowWarp): an aiming archer is already drawn.
@@ -339,7 +328,7 @@ const BOW:Pools={
   hit_head:natural("ual1-hit-head","sword-shield-impact-3"),
   hit_heavy:natural("axe-react-large-gut","ual1-hit-chest","axe-react-large-from-left","axe-react-large-from-right"),
   victory:natural("sword-shield-power-up"),
-  defeat:natural("ual1-death01","longbow-death-backward-1","longbow-death-forward-1"),
+  defeat:natural("ual1-death01"),
 };
 /**
  * C6.6 Phase 2: the guard a fighter lifts when a blow is coming (on the
@@ -368,7 +357,7 @@ export const LAB_IDLE_BREAKS:Readonly<Record<LabFamily,readonly string[]>>=Objec
   "one-hand":["axe-idle-looking-1","axe-idle-looking-2"],
   shield:["sword-shield-idle-1","sword-shield-idle-2","sword-shield-idle-3"],
   "two-hand":["greatsword-idle-2","greatsword-idle-3","greatsword-idle-4","greatsword-idle-5"],
-  bow:["archer-bow-idle-01","longbow-idle-02-looking","longbow-idle-03-examine"],
+  bow:["archer-bow-idle-01"],
 });
 /**
  * C6.6 6c: each family's escape roll after a perfect dodge (a forward dive
@@ -564,11 +553,13 @@ export function chainAt(source:LabMotionSource,s:number):{index:number;seconds:n
 export type LabLocomotionSet=Readonly<Record<"forward"|"back"|"left"|"right",
   {readonly walk:string;readonly run?:string}>>;
 /** Each weapon's locomotion sets; a fighter keeps one (LabMoveStyle.choose).
- * Archers: the generic pack, or the longbow pack's bow-held walks and runs. */
+ * Archers: the generic pack. (The longbow pack's bow-held walks and runs,
+ * idles and deaths are out: authored without a bow, the bow hand is half
+ * open with the bow under the knuckles, or opens while the bow stays in it;
+ * owner check, 15 Dec. Back once their bow grip passes the Studio checks.) */
 export const LAB_LOCOMOTION_SETS:Readonly<Record<LabFamily,readonly LabLocomotionSet[]>>=Object.freeze({
   "one-hand":[{forward:{walk:"axe-walk-forward",run:"axe-run-forward"},back:{walk:"axe-walk-back",run:"axe-run-back"},left:{walk:"axe-walk-left"},right:{walk:"axe-walk-right"}}],
   "shield":[{forward:{walk:"sword-shield-walk-1",run:"sword-shield-run-1"},back:{walk:"sword-shield-walk-2",run:"sword-shield-run-2"},left:{walk:"sword-shield-strafe-2",run:"sword-shield-strafe-3"},right:{walk:"sword-shield-strafe-1",run:"sword-shield-strafe-4"}}],
   "two-hand":[{forward:{walk:"greatsword-walk-1",run:"greatsword-run-2"},back:{walk:"greatsword-walk-2",run:"greatsword-run-1"},left:{walk:"greatsword-strafe-1",run:"greatsword-strafe-3"},right:{walk:"greatsword-strafe-2",run:"greatsword-strafe-4"}}],
-  "bow":[{forward:{walk:"locomotion-walking",run:"locomotion-running"},back:{walk:"axe-unarmed-walk-back",run:"axe-unarmed-run-back"},left:{walk:"locomotion-left-strafe-walking",run:"locomotion-left-strafe"},right:{walk:"locomotion-right-strafe-walking",run:"locomotion-right-strafe"}},
-    {forward:{walk:"longbow-walk-forward",run:"longbow-run-forward"},back:{walk:"longbow-walk-back",run:"longbow-run-back"},left:{walk:"longbow-walk-left",run:"longbow-run-left"},right:{walk:"longbow-walk-right",run:"longbow-run-right"}}],
+  "bow":[{forward:{walk:"locomotion-walking",run:"locomotion-running"},back:{walk:"axe-unarmed-walk-back",run:"axe-unarmed-run-back"},left:{walk:"locomotion-left-strafe-walking",run:"locomotion-left-strafe"},right:{walk:"locomotion-right-strafe-walking",run:"locomotion-right-strafe"}}],
 });
