@@ -74,10 +74,16 @@ function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
   expect(v.held,who+" weapon in hand").not.toBeNull();
   const head=l.volumes[who].find(x=>x.regionId==="head")!;
   const torso=l.volumes[who].filter(x=>x.regionId==="torso");
-  expect(head.center[1]-rootY,who+" head").toBeGreaterThan(v.heightMeters*.8);
+  // A guard idle may crouch (sword-shield-idle-4 takes the head to 0.71 of
+  // the standing height), so the head is checked against the torso it sits
+  // on, with a floor no crouch goes under.
+  expect(head.center[1]-rootY,who+" head").toBeGreaterThan(v.heightMeters*.65);
   expect(head.center[1]-rootY,who+" head").toBeLessThan(v.heightMeters*1.02);
   expect(torso.length,who+" torso volumes").toBeGreaterThanOrEqual(2);
-  for(const t of torso)expect(t.center[1]-rootY,who+" torso").toBeLessThan(v.heightMeters*.8);
+  for(const t of torso){
+    expect(t.center[1]-rootY,who+" torso").toBeLessThan(v.heightMeters*.8);
+    expect(head.center[1]-t.center[1],who+" head above the torso").toBeGreaterThan(head.radius);
+  }
   for(const region of ["neck","left_arm","right_arm","left_leg","right_leg"])
     expect(l.volumes[who].some(x=>x.regionId===region),who+" "+region).toBe(true);
 }
