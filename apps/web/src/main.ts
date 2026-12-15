@@ -1544,9 +1544,10 @@ function applyScenario(attacker: AnimatedWarrior, defender: AnimatedWarrior, now
   combatLog.add(now, "note", defender === hero ? "hero" : "enemy", `scenario ${P3_SCENARIO}: moves ${to.distanceTo(defender.root.position).toFixed(2)} m at commitment`);
 }
 /** The current blow's sweep record (reset per blow). */
-let sweep: {key: string; samples: SweepSample[]; targetAtCommit: THREE.Vector3 | null; trackedDeg: number;
-  line: THREE.Vector3 | null; followed: number; followAt: number} =
-  {key: "", samples: [], targetAtCommit: null, trackedDeg: 0, line: null, followed: 0, followAt: 0};
+type Sweep = {key: string; samples: SweepSample[]; targetAtCommit: THREE.Vector3 | null; trackedDeg: number;
+  line: THREE.Vector3 | null; followed: number; followAt: number};
+const freshSweep = (): Sweep => ({key: "", samples: [], targetAtCommit: null, trackedDeg: 0, line: null, followed: 0, followAt: 0});
+let sweep: Sweep = freshSweep();
 const blowKey = (): string => {
   const p = session.state.pending;
   return p ? `${p.attackerId}|${p.moveId}|${p.startedTick}|${p.hitIndex}` : "";
@@ -1762,8 +1763,9 @@ function logAnimation(now: number): void {
     combatLog.add(now, "invariant", "", `violations ${violationsLast} -> ${violations}: ${invariants.latest ?? "-"}`);
   violationsLast = violations;
 }
-let trackNote: {key: string; sepAtCommit: number | null; leadMs: number; moves: number; late: boolean} =
-  {key: "", sepAtCommit: null, leadMs: 0, moves: 0, late: false};
+type TrackNote = {key: string; sepAtCommit: number | null; leadMs: number; moves: number; late: boolean};
+const freshTrackNote = (): TrackNote => ({key: "", sepAtCommit: null, leadMs: 0, moves: 0, late: false});
+let trackNote: TrackNote = freshTrackNote();
 /** The opponent's weapon as its body shows it (LabOpponents). */
 function heldWeaponName(equippedId: string): string {
   const label = session.catalog.equipment[equippedId]?.label ?? equippedId;
@@ -2122,7 +2124,9 @@ const RELEASE_LEAD_MS=Math.round((LAB_CLIPS["archer-bow-shot-release"]!.strikes[
 /** A bow shot on the move reads the archer's composure (MOVING_SHOT). */
 const archerySkill=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.composure:enemyBrain.profile.composure??0;
 /** Seeded stray for hurried shots (repeatable runs). */
-let strayState=(opponentSeed*2654435761)>>>0||1;
+/** The stray draws, seeded by the opponent (reseeded each encounter). */
+const straySeed=():number=>(opponentSeed*2654435761)>>>0||1;
+let strayState=straySeed();
 const strayRandom=():number=>{strayState^=strayState<<13;strayState^=strayState>>>17;strayState^=strayState<<5;return (strayState>>>0)/4294967296;};
 /**
  * Phase 6b: a shot as this archer can loose it now. On the move by its skill
@@ -2993,7 +2997,7 @@ function reset(): void {
     opponentSeed = opponentSeeds();
     opponent = rollOpponent(opponentSeed);
     skinned(enemy)?.restyle(opponent, opponentSeed);
-    skinned(hero)?.resetActions();
+    skinned(hero)?.resetFight();
   }
   session.reset();
   bossPhases = opponentPhases();
@@ -3004,6 +3008,17 @@ function reset(): void {
   impactWorldPoint = null;
   encounterIndex++;
   bowReady.hero.loose();bowReady.enemy.loose();
+  // Every encounter starts clean (owner, 15 Dec): the fight's own state
+  // below; only reusable assets (loaded clips, fitted props, the scene)
+  // carry over. tests/fight-reset.test.ts keeps this list complete.
+  afterDodgeSpacing = null; aimedMoveChosen = false; arrowTargetAtShot = null; shotReleaseMs = null;
+  contactKey = ""; currentStrikeKey = ""; lastTellKey = ""; staminaSwing = "";
+  counterRefusalSaid = ""; counterWindowSeen = null; enemyCounterAt = null; heroCounterWas = ""; heroQueueWasOpen = "";
+  defenceLockUntil = -Infinity; enemyDefenceLockUntil = -Infinity; enemyPauseUntil = 0;
+  feelAt = -Infinity; feelLast = undefined; feintRecheck = null; heroRoomTurn = -1; heroWasRecovering = false;
+  lastClashTick = 0; lastHitWeight = null; strikeAim = null; struckDuringStop = null;
+  sweep = freshSweep(); sweepContactGap = null; trackNote = freshTrackNote(); trackedStrikes = 0;
+  bodyRadiiAt = -Infinity; strayState = straySeed();
   enemyBrain = newEnemyBrain();
   stamina = newStamina();
   perceivedHitKey = null;

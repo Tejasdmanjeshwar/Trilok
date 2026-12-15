@@ -286,8 +286,10 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   recovering(now:number):boolean;
   /** When the current action's recovery ends (page clock, ms). */
   readonly recoveryUntil:number;
-  /** A new encounter: out of any defeat or stagger. */
-  resetActions():void;
+  /** A new encounter (out of any defeat or stagger): the fighter's own fight state is cleared (its
+   * actions, pending moves, aim, brace, fatigue, hit direction, idle
+   * breaks); the body and its loaded clips and props are kept. */
+  resetFight():void;
   /** The player is aiming a bow shot: the archer takes an arrow from the
    * quiver, nocks and draws to the anchor, and holds the full draw (as the
    * Studio's Bow · arrow from quiver); off, it lowers back to the idle. */
@@ -1831,12 +1833,19 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get actionState(){return actions.state;},
     recovering(now){return actions.recovering(now);},
     get recoveryUntil(){return actions.recoveryUntil;},
-    resetActions(){actions.reset();flinch=null;procedural.reset();},
+    resetFight(){
+      actions.reset();flinch=null;procedural.reset();
+      pendingDodge=undefined;dodgeTravelOff=false;pendingStrike=undefined;pendingCarryMs=0;carryUntilMs=0;
+      nextHitWeight=undefined;nextHitDir=null;nextHitFold=true;pendingHitSource=undefined;lastReaction=null;
+      flashPulse=null;aiming=false;aimSeconds=0;braceOn=false;fatigueLevel=0;strikePitch=0;lookTarget=null;
+      idleBreak=undefined;idleBreaks=0;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);tipTrail.length=0;
+      if(motion!=="idle")startMotion("idle",undefined);
+    },
     restyle(next,seed){
       style=new LabMoveStyle(seed);
       // A new fighter may run its own set: rebuild the blend space.
       locomotion=null;
-      actions.reset();flinch=null;
+      this.resetFight();
       void build(next);
     },
     get shownNow(){return {motion,clip:shown.clip,clipSeconds:shown.clipSeconds,family:family(),speed:gaitShown.speed};},

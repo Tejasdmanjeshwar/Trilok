@@ -446,6 +446,18 @@ The cause: every restart puts a new random opponent on the same enemy actor (`re
 
 Check, a duel restarted after three blows of a 2.04 m two-handed fighter: the next opponent (strongman, battle-axe) measured 0.92–1.03 m, stopped at 1.02–1.13 m, and landed 11 of 11.
 
+## Every fight starts clean (owner rule, 15 Dec)
+
+Every encounter clears its own state before it starts; only safe reusable assets carry over: loaded clips, built bodies and fitted props while the fighter is the same, and the arena scene. The strike-measure bug above broke this.
+
+An audit of the Lab's module state found 30 per-fight values that `reset()` did not clear. Among them were the dodge spacing, counter keys, defence locks, the "made room this turn" mark (turns restart at 1, so a restarted fight could skip making room on its first turn), the sweep and tracking notes, and the stray draws, which are now reseeded with the new opponent.
+
+`tests/fight-reset.test.ts` now requires every top-level `let` in `main.ts` to be reset in `reset()` or listed as kept with its reason: frame clocks, quality, load timing, the arena, the review camera, and values that the reset sets indirectly.
+
+The fighters: `resetFight()` (it replaces `resetActions`) clears an actor's own fight state for both fighters on every restart, and `restyle` uses it: actions, pending dodge and strike plans, aim and draw progress, brace, fatigue, the coming hit's direction and weight, the hit flash, the look target, idle-break timers, and the weapon trail. Before, the hero, which is not rebuilt, kept all of it. The body and its loaded clips stay. Pose-blend weights ease out on their own (no pop).
+
+Check, a duel restarted after three blows (seed 9, then a new opponent): the second fight ran normally, the enemy landed 7 of 7, and there were no page errors. Seen in that run and in earlier ones from before this change, so not caused by it: one presentation fault, "No verified authored clip for sprint left". To look into separately.
+
 ## Prop-specific clip intake (rule, owner direction 15 Dec)
 
 The longbow pack's draw and aim clips first came in like any other pack clip: retargeted and listed, with the bow just carried in the hand. In the Studio the arms were at full draw while the string stayed braced, there was no arrow, and the bow pointed away from the draw hand. The retarget was correct; the intake skipped the bow's own pipeline.
