@@ -24,6 +24,14 @@ describe("6c evasion chosen against the swing's path",()=>{
     expect(c.way).toBe("back");
     expect(c.scores.find(s=>s.way==="back")!.clears).toBe(true);
   });
+  it("made with the intent to roll, takes the clearing way most along the roll (owner, 15 Dec)",()=>{
+    // A short cut every way clears: the hop back gains most ground; a
+    // roll heading left makes the sidestep left the dodge that leads into it.
+    expect(chooseEvasion(sweep(1.3,.3),options)!.way).toBe("back");
+    const c=chooseEvasion(sweep(1.3,.3),options,undefined,undefined,[1,0])!;
+    expect(c.scores.find(s=>s.way==="left")!.clears).toBe(true);
+    expect(c.way).toBe("left");
+  });
   it("ducks a long high sweep it cannot outrun or step out of",()=>{
     const c=chooseEvasion(sweep(1.6,3.5),options)!;
     expect(c.way).toBe("duck");

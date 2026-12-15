@@ -333,7 +333,7 @@ const TWO_HAND:Pools={
   idle:loops("greatsword-idle-1"),
   attack:one("greatsword-slash-1","greatsword-slash-5","axe-horizontal"),
   melee:one("greatsword-slash-1","greatsword-slash-3","greatsword-slash-5","axe-horizontal","axe-360-low"),
-  rapid_melee:one("greatsword-slash-4","greatsword-slash-5","greatsword-attack"),
+  rapid_melee:one("greatsword-slash-4","greatsword-slash-5","greatsword-attack","greatsword-slash-1"),
   heavy_melee:one("greatsword-high-spin-attack","axe-downward","axe-360-high","greatsword-slash-3"),
   windup:one("axe-downward","greatsword-jump-attack"),
   flurry_melee:one("axe-combo-attack-3","axe-combo-attack-2","greatsword-slash-2"),

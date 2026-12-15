@@ -31,7 +31,7 @@ import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, ESCAPE_ROO
 configureLabClock(location.search, navigator.webdriver === true);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
 import { planDodge } from "./actors/StrikeLine";
-import { BODY_IMPACT, blowImpulse, bodyImpact, type BodyImpactResult } from "./combat/BodyImpact";
+import { BODY_IMPACT, blowImpulse, bodyImpact, type BodyImpactResult, STEP_ROOM_SHARE } from "./combat/BodyImpact";
 import { chooseEvasion, EVASION_CONFIG, evasionRead, JUMP_ABILITY, jumpTier, type EvasionOption, type EvasionWay } from "./actors/Evasion";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
 import { CombatEffects } from "./effects/CombatEffects";
@@ -53,7 +53,7 @@ import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
 import { CombatInvariants } from "./combat/CombatInvariants";
 import { hitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
-import { ARMOUR_RECOIL, CAMERA_PUNCH, GUARD_FEEL, HIT_FLASH, HIT_STOP_STRUCK_RATE, IMPACT_FEEL, impactLayers, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget } from "./combat/ImpactFeel";
+import { ARMOUR_RECOIL, CAMERA_PUNCH, defenceSlowMotionAllowed, GUARD_FEEL, HIT_FLASH, HIT_STOP_STRUCK_RATE, IMPACT_FEEL, impactLayers, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget, SLOW_MOTION_POLICY } from "./combat/ImpactFeel";
 import { HIT_DIRECTION_CONFIG, angleDeg, blowDirection, type Flat } from "./combat/HitDirection";
 import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
@@ -801,12 +801,31 @@ const DODGE_SPACING_SPEED={ranged:3,melee:2.3} as const;
 const ESCAPE_ROLL={meters:2.8,rate:1.3,turnDegPerSecond:540,minMeters:1.2,riseIntoDraw:true,
   /** 6c: the dodge and the roll together cover at most this (m): the roll
    * is what the dodge left of it. */
-  totalMeters:3.25,
+  totalMeters:4.5,
   /** 6c: an archer whose opening waits for it comes out of the roll
    * kneeling ("kneel": the legs held low where it is back on its feet, the
    * draw and the shot on the upper body, rising after the release) or
    * standing ("rise"). */
-  exit:"kneel" as "kneel"|"rise"} as const;
+  exit:"kneel" as "kneel"|"rise",
+  /** Owner (15 Dec): the roll chains out of the dodge as it lands (its
+   * travel this far along), carrying its momentum, not after it has
+   * settled (it stood ~0.5 s before rolling). */
+  chainAtTravel:.85,
+  /** Owner (15 Dec): a dodge made with the intent to roll (a perfect dodge
+   * by an archer, the grade known at the press) is one action with it: its
+   * travel leans this share toward the roll's way, and the body turns into
+   * the roll from this share of the dodge's time (in the air), so the dive
+   * carries straight on. */
+  intentLeanShare:.4,intentTurnFromShare:.35} as const;
+/** An escape roll peaks at most at this share of the defending speed limit. */
+const ROLL_SPEED_SHARE=.95;
+/** The fastest a move on a travel curve goes (m/s). */
+function peakMps(profile:((t:number)=>number)|undefined,meters:number,ms:number):number{
+  if(!profile||ms<=0)return meters/Math.max(ms,1)*1000;
+  let peak=0;const n=96;
+  for(let i=1;i<=n;i++)peak=Math.max(peak,(profile(i/n)-profile((i-1)/n))*n);
+  return peak*meters/(ms/1000);
+}
 /** Where each fighter's last dodge started (the roll's share of ESCAPE_ROLL.totalMeters). */
 const dodgeFrom:{hero:THREE.Vector3|null;enemy:THREE.Vector3|null}={hero:null,enemy:null};
 const kneelSeen={hero:false,enemy:false};
@@ -852,7 +871,10 @@ function noteSwingHeight(attackerId:"hero"|"enemy",defenderId:"hero"|"enemy",now
 }
 /** A rolling archer readies its bow at `at` (ESCAPE_ROLL.riseIntoDraw). */
 let rollRise:{id:"hero"|"enemy";at:number}|null=null;
-let rollFacing:{id:"hero"|"enemy";yaw:number;ends:number}|null=null;
+let rollFacing:{id:"hero"|"enemy";yaw:number;ends:number;from?:number}|null=null;
+/** Owner (15 Dec): the way a dodge made with the intent to roll heads (the
+ * roll carries on along it), by fighter. */
+const rollWay:{hero:THREE.Vector3|null;enemy:THREE.Vector3|null}={hero:null,enemy:null};
 /** The opening a roll deferred: the turn is not handed over (the reaction
  * phase's end) until it has been taken or has closed. */
 let rolledOpening:{actorId:string;opensTick:number}|null=null;
@@ -937,15 +959,24 @@ function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
   const mob=mobility(id);
   // What the dodge itself covered counts against the whole move.
   const dodged=dodgeFrom[id]?dodgeFrom[id]!.distanceTo(actor.root.position):0;
-  const plan=escapePlan(actor.root.position,threat.root.position,
-    Math.min(ESCAPE_ROLL.meters*mob.dodgeDistance,ESCAPE_ROLL.totalMeters-dodged));
-  const away=plan.to.clone().sub(actor.root.position).setY(0);
+  const want=Math.min(ESCAPE_ROLL.meters*mob.dodgeDistance,ESCAPE_ROLL.totalMeters-dodged);
+  const plan=escapePlan(actor.root.position,threat.root.position,want);
+  // Owner (15 Dec): the roll carries on the way its dodge was heading.
+  const way=rollWay[id];rollWay[id]=null;
+  const away=way?way.clone().multiplyScalar(Math.min(want,rayToCircle(actor.root.position,way,OUTSKIRTS.radius-DODGE_EDGE_METERS))):
+    plan.to.clone().sub(actor.root.position).setY(0);
+  const to=actor.root.position.clone().add(away);
   const meters=away.length();
   if(meters<ESCAPE_ROLL.minMeters)return false;
   const rate=ESCAPE_ROLL.rate*mob.speed;
   const kneel=ESCAPE_ROLL.riseIntoDraw&&ESCAPE_ROLL.exit==="kneel"&&bowEquipped(id)&&session.state.counterWindow?.actorId===id;
-  const roll=body.escapeRoll(rate,kneel,meters);
+  let roll=body.escapeRoll(rate,kneel,meters);
   if(!roll)return false;
+  // Never faster than a defending body moves (FIGHTER_STATE_RULES): the
+  // whole roll trimmed to 2.8 m peaked at 5.5 m/s. Played slower instead,
+  // so its feet still match its travel.
+  const peak=peakMps(roll.profile,meters,roll.ms),limit=FIGHTER_STATE_RULES.defending.maxSpeed*ROLL_SPEED_SHARE;
+  if(peak>limit){roll=body.escapeRoll(rate*limit/peak,kneel,meters)??roll;}
   const ms=roll.ms;
   body.suppressDodgeTravel();
   fighterEvent(actor,"defend",now,defenceTimeline("escape-roll",ms,DEFENCE_RECOVERY_MS,["evade"]));
@@ -957,8 +988,8 @@ function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
   if(opens)rolledOpening={actorId:id,opensTick:session.state.counterWindow!.opensTick};
   if(opens&&ESCAPE_ROLL.riseIntoDraw&&bowEquipped(id))rollRise={id,at:now+Math.max(0,ms-roll.riseLeadMs)};
   updateHud();
-  combatLog.add(now,"move",id,`rolls clear after the perfect dodge: ${plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms, `+
-    `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent (the dodge covered ${dodged.toFixed(2)} m; `+
+  combatLog.add(now,"move",id,`rolls clear after the perfect dodge: ${way?"on along its dodge":plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms, `+
+    `${to.distanceTo(threat.root.position).toFixed(2)} m from the opponent (the dodge covered ${dodged.toFixed(2)} m; `+
     `clip from ${roll.startSeconds.toFixed(2)} s, ${roll.clipMeters?Math.round(meters/roll.clipMeters*100):"?"}% of its travel)`+
     (opens?"; its opening waits until it comes up"+(kneel?", kneeling":""):""));
   return true;
@@ -971,7 +1002,10 @@ const EVASION_TRAVEL:Readonly<Record<EvasionWay,DodgeTravel>>={back:"back",left:
  * the real bodies as this fighter reads it (insight), each way posed by its
  * own dodge clip. `back` is the arena-aware way back (planDodge). Null when
  * the path or the clips are not there (the line-based choice stands). */
-function evasionFor(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,back:THREE.Vector3,toward:THREE.Vector3):
+function evasionFor(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,back:THREE.Vector3,toward:THREE.Vector3,
+  /** Owner (15 Dec): the roll's way, for a dodge made with the intent to
+   * roll: among the ways that clear, the one most along it (Evasion). */
+  rollToward?:THREE.Vector3|null):
   {travel:DodgeTravel;away:THREE.Vector3;meters:number;ms:number;profile:((t:number)=>number)|undefined;note:string}|null{
   const body=skinned(actor),blade=skinned(attacker)?.strikeAhead(EVASION_BLADE_OFFSETS);
   const pending=session.state.pending;
@@ -1014,7 +1048,8 @@ function evasionFor(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,ba
   });
   const insight=id==="hero"?HERO_NATURE.insight:enemyBrain.profile.insight??.5;
   const read=evasionRead(insight,[strayRandom(),strayRandom(),strayRandom()]);
-  const choice=chooseEvasion(path,options,read);
+  const pref=rollToward?local(rollToward):null;
+  const choice=chooseEvasion(path,options,read,undefined,pref?[pref.x,pref.z]:undefined);
   if(!choice)return null;
   const w=ways.find(x=>x.way===choice.way)!;
   const s=choice.scores.find(x=>x.way===choice.way)!;
@@ -1028,9 +1063,32 @@ function evasionFor(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,ba
       (offered.length?`; no clip for ${offered.join(", ")}`:"")+
       (tier?`; can ${tier==="athletic"?"jump high":"hop"}`:"; too heavy or tired to jump")+")"};
 }
-function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false):void{
+/** Owner (15 Dec): a perfect dodge of a blade by a fighter that rolls out of
+ * it (an archer, ESCAPE_ROLL) is made with the intent to roll: known at the
+ * press, as its grade is. The same rule for both fighters. */
+function rollIntended(id:"hero"|"enemy",grade:string):boolean{
+  return skinnedActors&&!legacyMotion&&grade==="perfect"&&pendingMelee()&&spacingClass(id)==="ranged"&&
+    bowEquipped(id);
+}
+/** The way out a roll will take from here (escapePlan), as a unit vector. */
+function rollHeading(actor:AnimatedWarrior,threat:AnimatedWarrior):THREE.Vector3{
+  const plan=escapePlan(actor.root.position,threat.root.position,ESCAPE_ROLL.meters);
+  const d=plan.to.clone().sub(actor.root.position).setY(0);
+  return d.lengthSq()>1e-6?d.normalize():actor.root.position.clone().sub(threat.root.position).setY(0).normalize();
+}
+function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false,rollIntent=false):void{
   const body=skinned(actor);
-  dodgeFrom[actor===hero?"hero":"enemy"]=actor.root.position.clone();
+  const id=actor===hero?"hero":"enemy";
+  dodgeFrom[id]=actor.root.position.clone();
+  const way=rollIntent&&!grazed?rollHeading(actor,attacker):null;
+  rollWay[id]=way;
+  // With the intent to roll: the dodge leans toward the roll's way and the
+  // body turns into it in the air (one action, two clips).
+  const lean=(d:THREE.Vector3):THREE.Vector3=>way?d.clone().setY(0).normalize().multiplyScalar(1-ESCAPE_ROLL.intentLeanShare)
+    .addScaledVector(way,ESCAPE_ROLL.intentLeanShare).normalize():d;
+  const turnInto=(ms:number):void=>{
+    if(way)rollFacing={id,yaw:Math.atan2(way.x,way.z),from:now+ms*ESCAPE_ROLL.intentTurnFromShare,ends:now+ms+ROLL_INTENT_HOLD_MS};
+  };
   if(body&&!legacyMotion){
     // C6.6: the dodge suits what comes. A blade: back, out of its reach (a
     // back hop). An arrow or a thrown blade: stepping back keeps you on its
@@ -1061,14 +1119,17 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
       ESCAPE_ROOM_CONFIG.needMeters);
     // 6c: against a blade, the way is chosen against its coming path as
     // this fighter reads it (Evasion): a hop back, a sidestep, a duck.
-    const evasion=!ranged&&!grazed?evasionFor(actor,attacker,now,plan.away,toward):null;
+    const evasion=!ranged&&!grazed?evasionFor(actor,attacker,now,plan.away,toward,way):null;
     if(evasion){
       body.pickDodge(evasion.travel);
       body.suppressDodgeTravel();
-      const room=rayToCircle(actor.root.position,evasion.away,OUTSKIRTS.radius-DODGE_EDGE_METERS);
-      movement.dodgeAway(actor.root,evasion.away,now,evasion.ms,Math.min(evasion.meters,room),evasion.profile);
+      const dir=lean(evasion.away);
+      const room=rayToCircle(actor.root.position,dir,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+      movement.dodgeAway(actor.root,dir,now,evasion.ms,Math.min(evasion.meters,room),evasion.profile);
+      turnInto(evasion.ms);
       combatLog.add(now,"move",actor===hero?"hero":"enemy",evasion.note+
-        (line?` (the blade shows a ${line.kind}; the swing is ${coming??"unknown"})`:""));
+        (line?` (the blade shows a ${line.kind}; the swing is ${coming??"unknown"})`:"")+
+        (way?`; with the intent to roll: leans ${Math.round(angleDeg({x:evasion.away.x,z:evasion.away.z},{x:dir.x,z:dir.z}))} deg toward the roll's way and turns into it in the air`:""));
       return;
     }
     body.pickDodge(plan.way==="left"?"left":plan.way==="right"?"right":"back");
@@ -1085,9 +1146,11 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
     // Physics stage 1: on the picked clip's own curve when it travels (a
     // sidestep, a hop back), as far as it goes (tired, a little less).
     const curve=grazed?null:body.dodgeCurve();
-    if(curve)movement.dodgeAway(actor.root,plan.away,now,curve.ms,
+    const dir=lean(plan.away);
+    if(curve)movement.dodgeAway(actor.root,dir,now,curve.ms,
       Math.min(curve.meters*dodgeShare(mobility(actor===hero?"hero":"enemy").dodgeDistance),room),curve.profile);
-    else movement.dodgeAway(actor.root,plan.away,now,(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale,Math.min(reach*scale,room));
+    else movement.dodgeAway(actor.root,dir,now,(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale,Math.min(reach*scale,room));
+    turnInto(curve?curve.ms:(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale);
     combatLog.add(now,"move",actor===hero?"hero":"enemy",`dodge way ${plan.way}`+
       (line?` from a ${line.kind} as it shows (blade ${bladeSide!>=0?"left":"right"} ${Math.abs(bladeSide!).toFixed(2)} m; the swing is ${coming??"unknown"}${coming&&coming!==line.kind?", misread":""})`:
         ranged?" from an arrow":" (no strike line)"));
@@ -1121,6 +1184,9 @@ function defenceFeedback(kind:"dodge"|"parry"|"intercept",grade:string,target:An
   if(reduceMotion)return;
   const perfect=grade==="perfect";
   if(kind==="dodge"){
+    // The opponent's dodge plays at full speed (SLOW_MOTION_POLICY: no
+    // freeze or slowing for its defences).
+    if(SLOW_MOTION_POLICY.forHeroOnly&&target!==hero)return;
     visualFeedback.holdImpact(now,perfect?80:grade==="good"?40:0);
     director.impact(perfect?.18:.08,perfect?.35:.15);
     if(perfect)effects.swing(target.root.position,target.root.rotation.y,now,"rapid");
@@ -1128,7 +1194,9 @@ function defenceFeedback(kind:"dodge"|"parry"|"intercept",grade:string,target:An
     visualFeedback.holdImpact(now,110);
     director.impact(.5,.6);
     // Phase 6: and slows the fight for a moment (game time), after the freeze.
-    if(!slowmoOff&&skinnedActors&&!legacyMotion){
+    const parrier=target===hero?"hero":"enemy";
+    if(!slowmoOff&&skinnedActors&&!legacyMotion&&defenceSlowMotionAllowed(parrier,pendingRanged(),now,defenceSlowmoAt)){
+      defenceSlowmoAt=now;
       const c=IMPACT_SLOWMO.perfectParry;
       labSlowMotion(c.scale,c.ms+110,c.easeMs,110);
       combatLog.add(now,"camera",target===hero?"hero":"enemy",`perfect parry slow motion x${c.scale} for ${c.ms} ms of game time`);
@@ -1866,7 +1934,7 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
   const other = name === "hero" ? enemy : hero;
   // 6c: an escape roll faces its way out, then turns back to the threat,
   // both at a body's capped rate (never a snap).
-  if (rollFacing?.id === name) {
+  if (rollFacing?.id === name && now >= (rollFacing.from ?? 0)) {
     const to = other.root.position.clone().sub(actor.root.position);
     const goal = now < rollFacing.ends ? rollFacing.yaw : Math.atan2(to.x, to.z);
     const yaw = actor.root.rotation.y;
@@ -1949,11 +2017,22 @@ const DEFENCE_ACTIVE_MS = 250, DEFENCE_RECOVERY_MS = 200;
  * then eases back. `?slowmo=off` turns it off. */
 /** startAfterMs: full speed this long after the press (two frames), so
  * the dodge visibly starts at once before time slows. */
+/** A turn into a roll that does not come (the dodge was not clean) ends
+ * this long after its dodge (ms). */
+const ROLL_INTENT_HOLD_MS = 600;
 const PERFECT_DODGE_SLOWMO = {scale: .3, startAfterMs: 33, afterImpactMs: 160, easeMs: 120, maxMs: 600};
 const slowmoOff = new URLSearchParams(location.search).get("slowmo") === "off";
+/** When a perfect defence last slowed the fight (SLOW_MOTION_POLICY). */
+let defenceSlowmoAt: number | null = null;
+const pendingRanged = (): boolean => {
+  const p = session.state.pending;
+  return !!p && session.catalog.attacks[p.moveId]?.delivery === "ranged_projectile";
+};
 function perfectDodgeMoment(who: "hero" | "enemy", now: number): void {
   const impact = session.state.pending?.hits[session.state.pending.hitIndex]?.impactTick;
   if (slowmoOff || impact === undefined) return;
+  if (!defenceSlowMotionAllowed(who, pendingRanged(), now, defenceSlowmoAt)) return;
+  defenceSlowmoAt = now;
   const c = PERFECT_DODGE_SLOWMO;
   const length = Math.min(c.maxMs, Math.max(0, impact - now) + c.afterImpactMs);
   labSlowMotion(c.scale, length, c.easeMs, c.startAfterMs);
@@ -1991,7 +2070,10 @@ function logAnimation(now: number): void {
   }
   const violations = invariants.violations;
   if (violations > violationsLast)
-    combatLog.add(now, "invariant", "", `violations ${violationsLast} -> ${violations}: ${invariants.latest ?? "-"}`);
+    combatLog.add(now, "invariant", "", `violations ${violationsLast} -> ${violations}: ${invariants.latest ?? "-"}` +
+      // What each body was doing on its feet (the move and how far along).
+      ` (moves: ${(["hero", "enemy"] as const).map(n => {const r = (n === "hero" ? hero : enemy).root, k = movement.activity(r), sh = movement.travelShare(r, now);
+        return `${n} ${k ?? "none"}${sh !== null ? ` at ${Math.round(sh * 100)}%` : ""}, shown ${skinned(n === "hero" ? hero : enemy)?.shownNow.clip ?? "-"}`;}).join("; ")})`);
   violationsLast = violations;
 }
 type TrackNote = {key: string; sepAtCommit: number | null; leadMs: number; moves: number; late: boolean};
@@ -2601,7 +2683,7 @@ const intentStats={resolved:0,lineFits:0,aimed:0,queued:0,rejected:{} as Record<
  * rapid slash is a quick swing (not a slow one hurried), a heavy blow a
  * long wind-up (not a quick swing). Tunable.
  */
-const TIMELY_SWING={minShare:.45,maxShare:1.1};
+const TIMELY_SWING={minShare:.4,maxShare:1.1};
 function swingRange(move:AttackSpec):[number,number,number]{
   const first=move.hits?.[0]?.offsetTicks??move.impactOffsetTicks;
   return [first*TIMELY_SWING.minShare,first*TIMELY_SWING.maxShare,moveHits(move)];
@@ -2624,6 +2706,8 @@ function timelyCandidates<T extends {id:string;strikeMs?:number}>(all:readonly T
   const best=Math.min(...candidates.map(off));
   return candidates.filter(c=>off(c)===best);
 }
+/** The clip each fighter swung last (resolveIntent: not twice running). */
+const lastSwing:{hero:string|null;enemy:string|null}={hero:null,enemy:null};
 function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec|undefined,motion:Motion,
   body:readonly {center:[number,number,number];radius:number}[],now:number):string|undefined{
   strikeAim=null;
@@ -2632,12 +2716,27 @@ function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:Atta
   const intent=meleeIntent(styleOf(attacker),move.intent);
   if(!intent)return undefined;
   const to=target.root.position.clone().sub(attacker.root.position).setY(0);
+  const who=attacker===hero?"hero":"enemy";
+  // Owner (15 Dec): never the same swing twice running while another fits;
+  // a follow-up out of a swing links on from where that swing left the
+  // weapon (the start nearest the blade now, any line the intent accepts).
+  const timely=timelyCandidates(body3.intentCandidates(motion,body,intent.kind),move);
+  const links=new Map(timely.map(c=>[c.id,body3.linkMeters(c.id)] as const));
+  const following=[...links.values()].some(v=>v!==null);
+  const candidates=following?[...timely].sort((a,b)=>(links.get(a.id)??Infinity)-(links.get(b.id)??Infinity)):timely;
   const r=resolveMeleeIntent(intent,{
     separationMeters:movement.separation(attacker.root,target.root),
     bearingDegrees:THREE.MathUtils.radToDeg(angleBetween(attacker.root.rotation.y,Math.atan2(to.x,to.z))),
-    recoveringMs:0,committed:false,candidates:timelyCandidates(body3.intentCandidates(motion,body,intent.kind),move)});
-  const who=attacker===hero?"hero":"enemy";
-  combatLog.add(now,"attack",who,`intent ${intent.kind} (${styleOf(attacker)}): ${r.stages.join("; ")}`);
+    recoveringMs:0,committed:false,candidates,avoidId:lastSwing[who]??undefined,anyFittingLine:following});
+  let linkNote="";
+  // A follow-up lists what it could link on with (why it picked its swing).
+  if(following)linkNote+=`; follow-up candidates ${candidates.map(c=>`${c.id}(${c.line??"?"}, reach ${c.reachMeters?.toFixed(2)??"-"}, link ${links.get(c.id)?.toFixed(2)??"-"})`).join(", ")}`;
+  if(r.status==="execute"){
+    const link=links.get(r.candidateId);
+    if(link!==null&&link!==undefined)linkNote+=`; links on from ${lastSwing[who]??"its swing"}: the weapon starts ${link.toFixed(2)} m from where it is`;
+    lastSwing[who]=r.candidateId;
+  }
+  combatLog.add(now,"attack",who,`intent ${intent.kind} (${styleOf(attacker)}): ${r.stages.join("; ")}${linkNote}`);
   if(r.status!=="execute"){intentStats.rejected[r.status==="rejected"?r.reason:"queued"]=(intentStats.rejected[r.status==="rejected"?r.reason:"queued"]??0)+1;
     // A kick never plays another intent's clip: its own kick runs in (the
     // geometry then decides whether the foot lands).
@@ -3020,10 +3119,14 @@ function showEnding(now: number): void {
   combatLog.add(now, "fighter", "enemy", stamina.summary("enemy"));
   lastMessage = won ? "Victory! The guardian has fallen." : "Defeat. Restart to try again.";
   setPhase(won ? "victory" : "defeat", won ? "victory" : "reaction", now);
+  // A fighter already down on its killing blow (presentConfirmedHit) keeps
+  // falling: its clip is not started again.
+  const loser = won ? enemy : hero;
+  const fallen = skinnedActors && fsm(loser).state === "down";
   if (won) hero.play("victory");
-  else hero.play(skinnedActors ? "defeat" : "hit");
-  if (skinnedActors) enemy.play(won ? "defeat" : "victory");
-  fighterEvent(won ? enemy : hero, "defeat", now);
+  else if (!fallen) hero.play(skinnedActors ? "defeat" : "hit");
+  if (skinnedActors && !(won && fallen)) enemy.play(won ? "defeat" : "victory");
+  if (!fallen) fighterEvent(loser, "defeat", now);
   updateHud();
 }
 
@@ -3171,7 +3274,7 @@ function attemptDefense(kind: "dodge" | "parry",
   if (kind === "dodge") {
     // Its grade is known at the press (its offset from the strike).
     const grade = gradeReactionV2(Math.floor(inputTime) - capture.option.targetTick, capture.option.timing);
-    dodgeMove(hero, enemy, now, grade === "partial");
+    dodgeMove(hero, enemy, now, grade === "partial", rollIntended("hero", grade));
     dust(hero, now);
     if (grade === "perfect") perfectDodgeMoment("hero", now);
   }
@@ -3222,7 +3325,7 @@ function playerEndTurn(): void {
 }
 
 function reset(): void {
-  scheduledAction = null; rollFacing = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
+  scheduledAction = null; rollFacing = null; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
   dodgeFrom.hero = dodgeFrom.enemy = null; kneelSeen.hero = kneelSeen.enemy = false; lowSwings.hero = {count:0,at:-Infinity}; lowSwings.enemy = {count:0,at:-Infinity};
   bodyEffects.hero = freshBodyEffects(); bodyEffects.enemy = freshBodyEffects();
   strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
@@ -3430,8 +3533,22 @@ function presentConfirmedHit(
   // step): it brakes from the speed it has (before, the knockback replaced
   // the move; taken on planted feet, a charge ran on through the hit).
   if(shove){const act=movement.activity(target.root);if(act&&act!=="carried")movement.halt(target.root,now);}
-  const stepCurve=shove&&shove.impact.kind!=="absorb"&&weight!=="flinch"?skinned(target)?.stepReaction()??null:null;
-  if (stepCurve) {
+  // Owner (15 Dec): the killing blow is the fall itself: the body goes down
+  // on it (it reacted, stood, and only fell ~0.75 s later, as the turn ended).
+  const lethal=skinnedActors&&!legacyMotion&&(session.state.actors[breakdown.defenderId]?.hp??1)<=0;
+  let stepCurve=!lethal&&shove&&shove.impact.kind!=="absorb"&&weight!=="flinch"?skinned(target)?.stepReaction()??null:null;
+  let noRoom=false;
+  if(stepCurve&&shove){
+    const back=new THREE.Vector3(0,0,-1).applyQuaternion(target.root.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
+    const room=rayToCircle(target.root.position,back,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+    if(room<stepCurve.meters*shove.impact.stepShare*STEP_ROOM_SHARE){skinned(target)?.dropStepReaction();stepCurve=null;noRoom=true;}
+  }
+  if (lethal) {
+    movement.halt(target.root,now);
+    fighterEvent(target,"defeat",now);
+    target.play("defeat");
+    combatLog.add(now,"fighter",isHero?"hero":"enemy","falls on the killing blow");
+  } else if (stepCurve) {
     fighterEvent(target, "hit", now, reactionTimeline("heavy"));
     target.play("hit_heavy");
   } else if (weight === "flinch") {
@@ -3486,7 +3603,8 @@ function presentConfirmedHit(
       moved=`; steps back ${meters.toFixed(2)} m over ${Math.round(stepCurve.ms)} ms on ${STEP_REACTION_ID}'s own feet`+
         (meters<stepCurve.meters*i.stepShare-.01?" (arena edge)":"")+(off!==null?`, ${off} deg off the blow`:"")+
         (i.kind==="down"?"; would go down (no downed state yet: shown as the largest stagger)":"");
-    }else if(i.kind!=="absorb")moved=weight==="flinch"?"; super-armour keeps its footing":"; no stepping clip loaded, taken in place";
+    }else if(i.kind!=="absorb")moved=weight==="flinch"?"; super-armour keeps its footing":lethal?"; falls where it stands":
+      noRoom?"; no room behind it to step (arena edge): taken in place":"; no stepping clip loaded, taken in place";
     combatLog.add(now,"move",who,`blow ${shove.what}: impulse ${i.impulse.toFixed(0)} N s, `+
       `${i.deltaMps.toFixed(2)} m/s on ${shove.massKg.toFixed(0)} kg (absorbs ${shove.absorbMps.toFixed(2)}, steps under ${shove.stepMps.toFixed(2)}): `+
       `${i.kind==="absorb"?"taken on planted feet":i.kind}`+moved);
@@ -3789,6 +3907,11 @@ function playOutcome(result: ReactionResolution, now: number): void {
     const kind = spacingClass(id) === "ranged" ? "ranged" : "melee";
     const grazed = out.damage > 0;
     const roll = kind === "ranged" && !grazed && out.grade === "perfect";
+    // A dodge made to roll whose roll does not come turns back to the threat.
+    if (!roll) {
+      rollWay[id] = null;
+      if (rollFacing?.id === id && rollFacing.from !== undefined) rollFacing = null;
+    }
     afterDodgeSpacing = {id, meters: roll ? ESCAPE_ROLL.meters : DODGE_SPACING_METERS[kind][grazed ? "grazed" : "clean"],
       speed: DODGE_SPACING_SPEED[kind], grazed, notBefore: now, cause: roll ? "roll" : "dodge"};
   }
@@ -4077,7 +4200,7 @@ function applyEnemyDefense(now: number): number | undefined {
     combatLog.add(now, "defence", "enemy", `${chosen.technique} accepted, ${Math.round(chosen.atTick - capture.option.targetTick)} ms from strike`);
     if (chosen.technique === "dodge") {
       const grade = gradeReactionV2(Math.floor(chosen.atTick) - capture.option.targetTick, capture.option.timing);
-      dodgeMove(enemy, hero, now, grade === "partial");
+      dodgeMove(enemy, hero, now, grade === "partial", rollIntended("enemy", grade));
       dust(enemy, now);
       if (grade === "perfect") perfectDodgeMoment("enemy", now);
     }
@@ -4825,7 +4948,8 @@ function frame(now: number): void {
       now <= opening.closesTick) { /* waits */ }
     // As soon as the dodge's own burst is over (its clip blends into the
     // gait rather than playing out first).
-    else if (!movement.activity(actor.root)) {
+    else if (!movement.activity(actor.root) || (afterDodgeSpacing.cause === "roll" &&
+      (movement.travelShare(actor.root, now) ?? 1) >= ESCAPE_ROLL.chainAtTravel)) {
       const {id, meters, speed, grazed, cause} = afterDodgeSpacing;
       afterDodgeSpacing = null;
       if (cause === "roll" && escapeRollMove(id, now)) return;

@@ -86,4 +86,8 @@ export function bodyImpact(impulse: number, limits: BodyLimits, config = BODY_IM
  * hit pack's "receiving an uppercut": three steps back, 1.13 m, standing).
  * Played from `fromSeconds`, its travel curve carries the root.
  */
+/** Owner (15 Dec): a step reaction needs this share of its step free
+ * behind the body (the arena's edge); with less it is taken in place (it
+ * stepped 0.05 m on a clip whose feet go back 1.1 m). */
+export const STEP_ROOM_SHARE = .5;
 export const STEP_REACTION = {clipId: "hit-receiving-an-uppercut", fromSeconds: 0} as const;

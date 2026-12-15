@@ -132,6 +132,14 @@ export interface IntentCandidate {
 }
 
 export interface IntentContext {
+  /** Owner (15 Dec): the clip this fighter swung last. It is chosen again
+   * only when no other clip whose line fits the intent can execute it, so
+   * the same swing never plays twice running while another fits. */
+  readonly avoidId?: string;
+  /** A follow-up out of a swing: every line the intent accepts counts the
+   * same, and the caller's order (the swing that links on from where the
+   * weapon is) decides. Absent: the intent's preferred line first. */
+  readonly anyFittingLine?: boolean;
   readonly separationMeters: number;
   /** The target's bearing from the attacker's facing (deg, + left). */
   readonly bearingDegrees: number;
@@ -214,7 +222,10 @@ export function resolveMeleeIntent(intent: MeleeIntentSpec, c: IntentContext): I
   }
   const rank = (k: IntentCandidate): number => {
     const i = k.line ? intent.lines.indexOf(k.line) : -1;
-    return i < 0 ? intent.lines.length : i;
+    if (i < 0) return intent.lines.length + 1;
+    const base = c.anyFittingLine ? 0 : i;
+    // The last swing again only after every other fitting line.
+    return k.id === c.avoidId ? intent.lines.length + .5 : base;
   };
   const best = [...usable].sort((a, b) => rank(a) - rank(b))[0]!;
   const lineFits = best.line !== null && intent.lines.includes(best.line);

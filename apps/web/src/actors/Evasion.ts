@@ -144,12 +144,22 @@ export function scoreEvasion(blade: readonly EvasionBlade[], options: readonly E
 /** Ranks by clearance (every way that clears ranks equal), then distance
  * gained, then stamina, then room; decided once. Null when nothing is offered. */
 export function chooseEvasion(blade: readonly EvasionBlade[], options: readonly EvasionOption[],
-  read?: EvasionRead, config = EVASION_CONFIG): EvasionChoice | null {
+  read?: EvasionRead, config = EVASION_CONFIG,
+  /** Owner (15 Dec): a dodge made with the intent to roll (unit x, z in the
+   * defender's frame: the roll's way). Among the ways that clear, the one
+   * most along it, so the dodge and the roll read as one movement. */
+  prefer?: readonly [number, number]): EvasionChoice | null {
   const scores = scoreEvasion(blade, options, read, config);
   if (!scores.length) return null;
+  const dirOf = new Map(options.map(o => [o.way, o.move.dir] as const));
+  const along = (w: EvasionWay): number => {
+    const d = dirOf.get(w);
+    return prefer && d ? d[0] * prefer[0] + d[1] * prefer[1] : 0;
+  };
   const ranked = [...scores].sort((a, b) =>
     a.clears !== b.clears ? (a.clears ? -1 : 1)
     : !a.clears && Math.abs(a.clearance - b.clearance) > 1e-3 ? b.clearance - a.clearance
+    : prefer && Math.abs(along(a.way) - along(b.way)) > 1e-3 ? along(b.way) - along(a.way)
     : Math.abs(a.gained - b.gained) > 1e-3 ? b.gained - a.gained
     : Math.abs(a.stamina - b.stamina) > 1e-3 ? a.stamina - b.stamina
     : b.room - a.room);

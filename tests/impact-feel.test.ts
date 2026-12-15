@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {IMPACT_FEEL,knockbackTarget,KNOCKBACK_EDGE_METERS} from "../apps/web/src/combat/ImpactFeel";
+import {defenceSlowMotionAllowed,IMPACT_FEEL,knockbackTarget,KNOCKBACK_EDGE_METERS,SLOW_MOTION_POLICY} from "../apps/web/src/combat/ImpactFeel";
 
 describe("impact feel", () => {
   it("heavier blows push further, freeze longer and shake more", () => {
@@ -20,5 +20,16 @@ describe("impact feel", () => {
     expect(Math.hypot(to.x,to.z)).toBeLessThanOrEqual(9.5-KNOCKBACK_EDGE_METERS+1e-6);
     expect(to.z).toBeCloseTo(0);
     expect(to.x).toBeGreaterThanOrEqual(8.6);
+  });
+});
+
+describe("slow motion is rare (owner, 15 Dec)", () => {
+  it("slows only the player's perfect defence of a blade, at most once per cooldown", () => {
+    const c = SLOW_MOTION_POLICY.cooldownMs;
+    expect(defenceSlowMotionAllowed("hero", false, 1000, null)).toBe(true);
+    expect(defenceSlowMotionAllowed("enemy", false, 1000, null)).toBe(false);
+    expect(defenceSlowMotionAllowed("hero", true, 1000, null)).toBe(false);
+    expect(defenceSlowMotionAllowed("hero", false, 1000 + c - 1, 1000)).toBe(false);
+    expect(defenceSlowMotionAllowed("hero", false, 1000 + c, 1000)).toBe(true);
   });
 });

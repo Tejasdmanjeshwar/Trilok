@@ -30,6 +30,10 @@ const LAB_MIN_STOP_METERS=.55;
 const LAB_CONTACT_REACH_METERS=.06;
 /** A defender's hit sphere in its own frame (x its left, y up, z its
  * forward), for planning a strike against it. */
+/** Owner (15 Dec): a follow-up links on at its swing's wind-up, this long
+ * before its strike (s): the linked swing is the one whose wind-up starts
+ * nearest where the last swing left the weapon. */
+const LINK_LEAD_SECONDS=.35;
 /** Physics stage 2: the aim solve (the spine turned to keep a nocked arrow
  * on the opponent): its most turn (deg), how fast it closes the error (per
  * second), its turning speed cap (deg/s), and how fast it eases back off
@@ -283,6 +287,11 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * fighter stands, with the strike's own travel still to come added; null
    * when no strike comes. */
   strikeAhead(offsets:readonly number[]):{dt:number;base:THREE.Vector3;tip:THREE.Vector3}[]|null;
+  /** Owner (15 Dec): how far (m) the weapon's tip is now from where an
+   * intent candidate's swing starts (its clip's first frame, actor frame):
+   * a follow-up links on from where the last swing left the weapon. Null
+   * when either is unknown (no swing shown, no blade). */
+  linkMeters(clipId:string):number|null;
   /** Physics stage 1: a dodge's own ground travel, from where it starts at
    * its rate: how far the clip carries this body (m), over how long (ms),
    * and its curve (share of the meters at a share of the time, never
@@ -293,6 +302,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * (STEP_REACTION), its arms in the fighter's guard; its travel curve, the
    * caller carries the body on it. Null when not loaded. */
   stepReaction():DodgeCurve|null;
+  /** The stepping reaction asked for is not played (no room behind). */
+  dropStepReaction():void;
   /** Physics stage 2 (aim solve): the nocked arrow's yaw error to the
    * opponent (deg; null with none on the string), and the spine's turn. */
   readonly aimErrorDeg:number|null;
@@ -2191,6 +2202,17 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         return {dt:offsets[j]!,base:root.localToWorld(b.base.clone().add(dz)),tip:root.localToWorld(b.tip.clone().add(dz))};
       });
     },
+    linkMeters(clipId){
+      const s=candidateSources.get(clipId),from=shown.clip;
+      if(!ready||!s?.clips[0]||!from||!LAB_CLIPS[from]?.strikes.length)return null;
+      const now=bladeAt({clips:[{id:from,strikes:[]}]},()=>[shown.clipSeconds]);
+      // Where the follow-up enters it: into its wind-up, LINK_LEAD_SECONDS
+      // before its strike (its first frames are the pack's shared guard).
+      const strike=s.clips[0].strikes?.[0];
+      const at=strike!==undefined?Math.max(s.startSeconds??0,strike-LINK_LEAD_SECONDS):s.startSeconds??0;
+      const start=bladeAt({clips:[s.clips[0]]},()=>[at]);
+      return now?.[0]&&start?.[0]?now[0].tip.distanceTo(start[0].tip):null;
+    },
     intentCandidates(name,body,intent){
       if(!ready||options.legacyMotion||family()==="bow")return [];
       const f=family(),seen=new Set<LabMotionSource>(),out:IntentCandidate[]=[];
@@ -2282,6 +2304,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       pendingStep=curve?src:undefined;stepTaken=false;
       return curve;
     },
+    dropStepReaction(){pendingStep=undefined;},
     get stepTaken(){return stepTaken;},
     get aimErrorDeg(){return aimErrorDeg;},
     get aimTwistDeg(){return THREE.MathUtils.radToDeg(aimTwist);},

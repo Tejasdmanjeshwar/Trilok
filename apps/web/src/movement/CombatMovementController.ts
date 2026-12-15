@@ -586,6 +586,15 @@ export class CombatMovementController {
     return this.home.get(actor)?.clone() ?? null;
   }
 
+  /** The share of its planned path the current move has covered (0..1),
+   * by its own curve at the time now; null when it is not moving. */
+  travelShare(actor: THREE.Object3D, now: number): number | null {
+    const m = this.moves.get(actor);
+    if (!m) return null;
+    const span = Math.max(1, m.endsAt - m.beganAt);
+    return Math.max(0, Math.min(1, this.blend(m, (now - m.beganAt) / span)));
+  }
+
   activity(actor: THREE.Object3D): MovementKind | null {
     return this.moves.get(actor)?.kind ?? null;
   }

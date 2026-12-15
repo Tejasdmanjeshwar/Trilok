@@ -98,6 +98,23 @@ describe("C6.6 Phase 3b: the resolver", () => {
     }
   });
 
+  it("never swings the same clip twice running while another fits the intent (owner, 15 Dec)", () => {
+    const slash = meleeIntent("sword_shield", "slash")!;
+    const first = resolveMeleeIntent(slash, ctx());
+    expect(first.status === "execute" && first.candidateId).toBe("sweep-a");
+    const next = resolveMeleeIntent(slash, ctx({ avoidId: "sweep-a" }));
+    expect(next.status === "execute" && next.candidateId).not.toBe("sweep-a");
+    // The only clip that can execute it still does.
+    const only = resolveMeleeIntent(slash, ctx({ avoidId: "sweep-a",
+      candidates: [{ id: "sweep-a", line: "sweep", reachMeters: 1.3 }] }));
+    expect(only.status === "execute" && only.candidateId).toBe("sweep-a");
+  });
+  it("lets a follow-up link on: any line the intent accepts, in the caller's order", () => {
+    const slash = meleeIntent("sword_shield", "slash")!;
+    const linked = resolveMeleeIntent(slash, ctx({ anyFittingLine: true, candidates: [
+      { id: "chop-a", line: "overhead", reachMeters: 1.2 }, { id: "sweep-a", line: "sweep", reachMeters: 1.3 }] }));
+    expect(linked.status === "execute" && linked.candidateId).toBe("chop-a");
+  });
   it("is the same resolver for every fighter: the result depends only on the situation", () => {
     const a = resolveMeleeIntent(meleeIntent("greatsword", "slash")!, ctx({ separationMeters: 2.1 }));
     const b = resolveMeleeIntent(meleeIntent("greatsword", "slash")!, ctx({ separationMeters: 2.1 }));

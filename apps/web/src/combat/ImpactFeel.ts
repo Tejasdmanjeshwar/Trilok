@@ -49,6 +49,19 @@ export const IMPACT_SLOWMO = Object.freeze({
   perfectParry: Object.freeze({scale: .35, ms: 260, easeMs: 120}),
   finishingBlow: Object.freeze({scale: .25, ms: 520, easeMs: 220}),
 });
+/** Owner (15 Dec): slow motion is rare, or it breaks the fight's flow. A
+ * perfect dodge or parry slows time only for the player (the opponent's
+ * defences play at full speed), only against a blade (never an arrow:
+ * its flight is too short to read slowed), and at most once every
+ * `cooldownMs` of fight. The finishing blow always slows. */
+export const SLOW_MOTION_POLICY = Object.freeze({forHeroOnly: true, meleeOnly: true, cooldownMs: 30000});
+/** Whether a perfect defence may slow the fight now (SLOW_MOTION_POLICY). */
+export function defenceSlowMotionAllowed(who: "hero" | "enemy", ranged: boolean, now: number,
+  lastAt: number | null, policy: typeof SLOW_MOTION_POLICY = SLOW_MOTION_POLICY): boolean {
+  if (policy.forHeroOnly && who !== "hero") return false;
+  if (policy.meleeOnly && ranged) return false;
+  return lastAt === null || now - lastAt >= policy.cooldownMs;
+}
 /** A parried blow: the attacker bounces off, the defender gives ground. */
 export const GUARD_FEEL = Object.freeze({recoilMeters: .3, recoilMs: 220, slideMeters: .15, slideMs: 200,
   /** Physics stage 2: the torso jolts (deg) that replace the slides above

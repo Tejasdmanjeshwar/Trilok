@@ -40,6 +40,14 @@ describe("physics stage 1: movement within the body's limits",()=>{
     const limits=m.limitsOf(a);
     expect(m.peakAccel.get(a)!.made).toBeLessThanOrEqual(Math.max(limits.accel,limits.brake)+1e-6);
   });
+  it("reports how far along its path a move is (a roll chains out of a dodge as it lands)",()=>{
+    const {m,a}=rig();
+    m.update(0);
+    expect(m.travelShare(a,0)).toBeNull();
+    m.carry(a,new THREE.Vector3(1,0,0),0,1000,1,t=>t);
+    expect(m.travelShare(a,500)).toBeCloseTo(.5,5);
+    expect(m.travelShare(a,2000)).toBe(1);
+  });
   it("gives a plan beyond it the time it needs, says so, and arrives within its limits",()=>{
     const {m,a}=rig();
     const stretched:[number,number][]=[];m.onStretch=(_,__,asked,given)=>stretched.push([asked,given]);
