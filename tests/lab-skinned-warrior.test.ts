@@ -1,7 +1,7 @@
 import {describe,expect,it,vi} from "vitest";
 import {readFileSync} from "node:fs";
 import * as THREE from "three";
-import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_FAMILIES,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
+import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_FAMILIES,LAB_SIGNATURE_MOTIONS,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
   labWarp,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {ADULT_AGE_MACRO,LAB_BUILD_MELEE,LAB_PLAYER_LOOK,labEnemyEquipment,labMeleeFamily,
   makeHumanAgeYears,rollLabOpponent,labOpponentStats,LAB_ARCHETYPES,type LabFighterLook} from "../apps/web/src/actors/LabOpponents";
@@ -102,6 +102,8 @@ describe("C6.6 Lab: move variety",()=>{
       for(const m of MOTIONS){
         const pool=labMotionPool("two-hand",m);
         const s=style.subset("two-hand",m);
+        // Signature motions (idle, death): one clip, kept by this fighter.
+        if(LAB_SIGNATURE_MOTIONS.has(m)){expect(s).toHaveLength(1);continue;}
         expect(s.length).toBe(pool.length>2?Math.min(s.length,3):pool.length);
         expect(s.length).toBeGreaterThanOrEqual(Math.min(2,pool.length));
       }
@@ -422,16 +424,16 @@ describe("C6.6 Lab: idles with breaks",()=>{
       const d=Math.abs(a[0]!*b[0]!+a[1]!*b[1]!+a[2]!*b[2]!+a[3]!*b[3]!);
       return 2*Math.acos(Math.min(1,d))*180/Math.PI;}));
     for(const family of LAB_FAMILIES){
-      const base=labMotionPool(family,"idle");
-      expect(base).toHaveLength(1);
-      const id=base[0]!.clips[0]!.id;
-      // The base loop closes cleanly (no visible hitch at the seam).
-      expect(seam(read(id)),family+" "+id).toBeLessThan(2);
+      // Each fighter keeps one base loop from its family's (LAB_SIGNATURE_MOTIONS).
+      const base=labMotionPool(family,"idle").map(b=>b.clips[0]!.id);
+      expect(base.length).toBeGreaterThan(0);
+      // Each base loop closes cleanly (no visible hitch at the seam).
+      for(const id of base)expect(seam(read(id)),family+" "+id).toBeLessThan(2);
       const breaks=LAB_IDLE_BREAKS[family];
       expect(breaks.length,family).toBeGreaterThan(0);
       for(const b of breaks){
         expect(LAB_CLIPS[b],b).toBeDefined();
-        expect(b).not.toBe(id);
+        expect(base).not.toContain(b);
         // Long enough to blend in and back out.
         expect(LAB_CLIPS[b]!.durationSeconds).toBeGreaterThan(LAB_IDLE_BREAK_SECONDS.blendIn+LAB_IDLE_BREAK_SECONDS.blendOut);
       }

@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
 import type {AnimationClipV1} from "../packages/character-core/src/animation";
 import {LabLocomotion,LOCOMOTION_RATE,type LocomotionClip} from "../apps/web/src/actors/LabLocomotion";
-import {LAB_CLIPS,LAB_LOCOMOTION} from "../apps/web/src/actors/SkinnedWarriorMotions";
+import {LAB_CLIPS,LAB_LOCOMOTION_SETS} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {clipForward,clipLateral} from "../apps/web/src/actors/LabRootMotion";
 
 const clip=(id:string):AnimationClipV1=>JSON.parse(readFileSync(
@@ -14,7 +14,7 @@ const set=(walk=1,run=3):LocomotionClip[]=>(["forward","back","left","right"] as
 /** C6.6 walking: the directional blend space. */
 describe("C6.6 locomotion",()=>{
   it("each weapon's clips travel the way they are filed",()=>{
-    for(const [family,dirs] of Object.entries(LAB_LOCOMOTION))for(const [direction,ids] of Object.entries(dirs)){
+    for(const [family,sets] of Object.entries(LAB_LOCOMOTION_SETS))for(const dirs of sets)for(const [direction,ids] of Object.entries(dirs)){
       for(const id of [ids.walk,ids.run].filter(Boolean) as string[]){
         const c=clip(id),d=c.durationSeconds;
         const f=clipForward(c,d),l=clipLateral(c,d);

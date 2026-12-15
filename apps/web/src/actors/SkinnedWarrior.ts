@@ -42,7 +42,7 @@ const INTENT_POOLS:readonly Motion[]=["melee","rapid_melee","heavy_melee","windu
 const LAB_REACH_WINDOW_OFFSETS=[-.05,-.025,0,.025,.05,.075];
 const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel)=>labMotionPool(f,"dodge").filter(s=>s.travel===travel);
-import {chainAt,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
+import {chainAt,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION_SETS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_MOTIONS,
   LabMoveStyle,labBowWarp,labClipLength,labFeintSource,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
@@ -115,6 +115,7 @@ const clipFiles=import.meta.glob<AnimationClipV1>([
   "../../../../assets/animations/library/mixamo-packs/axe/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/dodge/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/locomotion/*.clip.json",
+  "../../../../assets/animations/library/mixamo-packs/longbow/*.clip.json",
 ],{import:"default"});
 const clipCache=new Map<string,Promise<AnimationClipV1>>();
 /** The longest step a body integrates in one frame (s): the caller's cap
@@ -441,7 +442,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // C6.6 walking: the weapon's directional blend space (built once its
   // clips are in and their foot contacts measured on this body).
   let locomotion:{family:LabFamily;blend:LabLocomotion;fastest:number}|null=null;
-  const locomotionIds=(f:LabFamily):string[]=>Object.values(LAB_LOCOMOTION[f]).flatMap(d=>d.run?[d.walk,d.run]:[d.walk]);
+  /** This fighter's own locomotion set for a weapon (kept for the fight). */
+  const locomotionSet=(f:LabFamily)=>style.choose("locomotion/"+f,LAB_LOCOMOTION_SETS[f]);
+  const locomotionIds=(f:LabFamily):string[]=>Object.values(locomotionSet(f)).flatMap(d=>d.run?[d.walk,d.run]:[d.walk]);
   /** Builds the blend space: each clip's ground speed from its root path and
    * its left foot's contact from posing this body (a one-off per clip). */
   const LAB_SWEEP_GAIT_SPEED=typeof location!=="undefined"&&new URLSearchParams(location.search).get("gaitSpeed")==="sweep";
@@ -460,7 +463,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const pelvis=boneFor("pelvis");
     const at=new THREE.Vector3(),hip=new THREE.Vector3();
     const clips:LocomotionClip[]=[];
-    for(const [direction,set] of Object.entries(LAB_LOCOMOTION[f]) as [LocomotionClip["direction"],{walk:string;run?:string}][]){
+    for(const [direction,set] of Object.entries(locomotionSet(f)) as [LocomotionClip["direction"],{walk:string;run?:string}][]){
       for(const [gait,id] of [["walk",set.walk],["run",set.run]] as const){
         if(!id)continue;
         const clip=loadedClips.get(id)!;
@@ -1803,6 +1806,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     resetActions(){actions.reset();flinch=null;procedural.reset();},
     restyle(next,seed){
       style=new LabMoveStyle(seed);
+      // A new fighter may run its own set: rebuild the blend space.
+      locomotion=null;
       actions.reset();flinch=null;
       void build(next);
     },

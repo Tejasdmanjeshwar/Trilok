@@ -128,7 +128,7 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "axe-taunt-chest-thump":{file:"mixamo-packs/axe/axe-taunt-chest-thump",durationSeconds:2.5333,strikes:[]},
   "axe-idle":{file:"mixamo-packs/axe/axe-idle",durationSeconds:1.8,strikes:[]},
   "axe-block-idle":{file:"mixamo-packs/axe/axe-block-idle",durationSeconds:1.6667,strikes:[]},
-  // C6.6 walking: each weapon pack's combat locomotion (LAB_LOCOMOTION).
+  // C6.6 walking: each weapon pack's combat locomotion (LAB_LOCOMOTION_SETS).
   "axe-run-back":{file:"mixamo-packs/axe/axe-run-back",durationSeconds:0.8,strikes:[]},
   "axe-run-forward":{file:"mixamo-packs/axe/axe-run-forward",durationSeconds:0.7333,strikes:[]},
   "axe-unarmed-run-back":{file:"mixamo-packs/axe/axe-unarmed-run-back",durationSeconds:0.7667,strikes:[]},
@@ -187,6 +187,21 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "greatsword-kick-2":{file:"mixamo-packs/greatsword/greatsword-kick-2",durationSeconds:1.7333,strikes:[0.783]},
   "axe-kick-1":{file:"mixamo-packs/axe/axe-kick-1",durationSeconds:1.8667,strikes:[0.767]},
   "axe-kick-2":{file:"mixamo-packs/axe/axe-kick-2",durationSeconds:1.4,strikes:[0.8]},
+  // C6.6 6c (owner, 15 Dec): the longbow pack's idles, deaths and bow-held
+  // walks and runs, so fighters need not share one idle, run or death.
+  "longbow-idle-1":{file:"mixamo-packs/longbow/longbow-idle-1",durationSeconds:5.1,strikes:[]},
+  "longbow-idle-02-looking":{file:"mixamo-packs/longbow/longbow-idle-02-looking",durationSeconds:3.1,strikes:[]},
+  "longbow-idle-03-examine":{file:"mixamo-packs/longbow/longbow-idle-03-examine",durationSeconds:5.0667,strikes:[]},
+  "longbow-death-backward-1":{file:"mixamo-packs/longbow/longbow-death-backward-1",durationSeconds:3.0667,strikes:[]},
+  "longbow-death-forward-1":{file:"mixamo-packs/longbow/longbow-death-forward-1",durationSeconds:3.1667,strikes:[]},
+  "longbow-walk-forward":{file:"mixamo-packs/longbow/longbow-walk-forward",durationSeconds:1.2,strikes:[]},
+  "longbow-walk-back":{file:"mixamo-packs/longbow/longbow-walk-back",durationSeconds:1.4667,strikes:[]},
+  "longbow-walk-left":{file:"mixamo-packs/longbow/longbow-walk-left",durationSeconds:1.2,strikes:[]},
+  "longbow-walk-right":{file:"mixamo-packs/longbow/longbow-walk-right",durationSeconds:1.2,strikes:[]},
+  "longbow-run-forward":{file:"mixamo-packs/longbow/longbow-run-forward",durationSeconds:0.8667,strikes:[]},
+  "longbow-run-back":{file:"mixamo-packs/longbow/longbow-run-back",durationSeconds:0.6667,strikes:[]},
+  "longbow-run-left":{file:"mixamo-packs/longbow/longbow-run-left",durationSeconds:0.6667,strikes:[]},
+  "longbow-run-right":{file:"mixamo-packs/longbow/longbow-run-right",durationSeconds:0.7667,strikes:[]},
 });
 /** Phase 4: each family's kicks (the kick intent's executions). */
 export const LAB_KICKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
@@ -259,7 +274,8 @@ const ONE_HAND:Pools={
   hit_arm:natural("sword-shield-impact-1","sword-shield-impact-3"),
   hit_head:natural("ual1-hit-head","sword-shield-impact-3"),
   victory:natural("axe-taunt-battlecry","axe-taunt-chest-thump","sword-shield-power-up"),
-  defeat:natural("ual1-death01","sword-shield-death-1","sword-shield-death-2"),
+  defeat:natural("ual1-death01","sword-shield-death-1","sword-shield-death-2",
+    "longbow-death-backward-1","longbow-death-forward-1"),
 };
 /** One-handed weapon and a round shield: the sword and shield pack first
  * (its off arm guards), singles from the others. */
@@ -304,7 +320,8 @@ const TWO_HAND:Pools={
  * cue; the countershot is the release alone. */
 const BOW:Pools={
   ...ONE_HAND,
-  idle:loops("archer-bow-idle-02"),
+  // Base loops with a clean seam (under 2 deg); each archer keeps one.
+  idle:loops("archer-bow-idle-02","longbow-idle-1"),
   // The Studio's archery: Bow · arrow from quiver (grab, nock, draw to the
   // anchor), then Bow · release (pose-matched to the full draw). The Lab
   // times the pair itself (labBowWarp): an aiming archer is already drawn.
@@ -319,7 +336,7 @@ const BOW:Pools={
   hit_head:natural("ual1-hit-head","sword-shield-impact-3"),
   hit_heavy:natural("axe-react-large-gut","ual1-hit-chest","axe-react-large-from-left","axe-react-large-from-right"),
   victory:natural("sword-shield-power-up"),
-  defeat:natural("ual1-death01"),
+  defeat:natural("ual1-death01","longbow-death-backward-1","longbow-death-forward-1"),
 };
 /**
  * C6.6 Phase 2: the guard a fighter lifts when a blow is coming (on the
@@ -348,7 +365,7 @@ export const LAB_IDLE_BREAKS:Readonly<Record<LabFamily,readonly string[]>>=Objec
   "one-hand":["axe-idle-looking-1","axe-idle-looking-2"],
   shield:["sword-shield-idle-1","sword-shield-idle-2","sword-shield-idle-3"],
   "two-hand":["greatsword-idle-2","greatsword-idle-3","greatsword-idle-4","greatsword-idle-5"],
-  bow:["archer-bow-idle-01"],
+  bow:["archer-bow-idle-01","longbow-idle-02-looking","longbow-idle-03-examine"],
 });
 export const LAB_IDLE_BREAK_SECONDS={first:[4,9] as const,next:[6,14] as const,blendIn:.4,blendOut:.5};
 /** The bow shot's clip time against the combat's release cue (ms): from
@@ -397,8 +414,12 @@ export function labRandom(seed:number):()=>number{
  * the pool has more), drawn once per fighter, so two opponents with the same
  * weapon move differently. Picks avoid repeating a motion's last clip.
  */
+/** A fighter's signature motions (owner, 15 Dec): one clip each, kept for
+ * the whole fight, so each fighter stands and dies its own way. */
+export const LAB_SIGNATURE_MOTIONS:ReadonlySet<Motion>=new Set<Motion>(["idle","defeat"]);
 export class LabMoveStyle {
   private readonly chosen=new Map<string,readonly LabMotionSource[]>();
+  private readonly once=new Map<string,unknown>();
   private readonly last=new Map<string,LabMotionSource>();
   private readonly random:()=>number;
   constructor(seed:number){this.random=labRandom(seed);}
@@ -407,11 +428,17 @@ export class LabMoveStyle {
     const known=this.chosen.get(key);
     if(known)return known;
     const pool=[...labMotionPool(family,motion)];
-    const size=pool.length>2?2+Math.floor(this.random()*2):pool.length;
+    const size=LAB_SIGNATURE_MOTIONS.has(motion)?Math.min(1,pool.length):
+      pool.length>2?2+Math.floor(this.random()*2):pool.length;
     for(let i=pool.length-1;i>0;i--){const j=Math.floor(this.random()*(i+1));[pool[i],pool[j]]=[pool[j]!,pool[i]!];}
     const subset=pool.slice(0,size);
     this.chosen.set(key,subset);
     return subset;
+  }
+  /** One of `options`, drawn once for this fighter and kept (its run set). */
+  choose<T>(key:string,options:readonly T[]):T{
+    if(!this.once.has(key))this.once.set(key,options[Math.floor(this.random()*options.length)]);
+    return this.once.get(key) as T;
   }
   pick(family:LabFamily,motion:Motion):LabMotionSource{
     const subset=this.subset(family,motion);
@@ -523,10 +550,14 @@ export function chainAt(source:LabMotionSource,s:number):{index:number;seconds:n
  * walks in four directions and runs where its pack has them. The bow uses
  * the generic locomotion pack (no backward walk there: the unarmed one).
  */
-export const LAB_LOCOMOTION:Readonly<Record<LabFamily,Readonly<Record<"forward"|"back"|"left"|"right",
-  {readonly walk:string;readonly run?:string}>>>>=Object.freeze({
-  "one-hand":{forward:{walk:"axe-walk-forward",run:"axe-run-forward"},back:{walk:"axe-walk-back",run:"axe-run-back"},left:{walk:"axe-walk-left"},right:{walk:"axe-walk-right"}},
-  "shield":{forward:{walk:"sword-shield-walk-1",run:"sword-shield-run-1"},back:{walk:"sword-shield-walk-2",run:"sword-shield-run-2"},left:{walk:"sword-shield-strafe-2",run:"sword-shield-strafe-3"},right:{walk:"sword-shield-strafe-1",run:"sword-shield-strafe-4"}},
-  "two-hand":{forward:{walk:"greatsword-walk-1",run:"greatsword-run-2"},back:{walk:"greatsword-walk-2",run:"greatsword-run-1"},left:{walk:"greatsword-strafe-1",run:"greatsword-strafe-3"},right:{walk:"greatsword-strafe-2",run:"greatsword-strafe-4"}},
-  "bow":{forward:{walk:"locomotion-walking",run:"locomotion-running"},back:{walk:"axe-unarmed-walk-back",run:"axe-unarmed-run-back"},left:{walk:"locomotion-left-strafe-walking",run:"locomotion-left-strafe"},right:{walk:"locomotion-right-strafe-walking",run:"locomotion-right-strafe"}},
+export type LabLocomotionSet=Readonly<Record<"forward"|"back"|"left"|"right",
+  {readonly walk:string;readonly run?:string}>>;
+/** Each weapon's locomotion sets; a fighter keeps one (LabMoveStyle.choose).
+ * Archers: the generic pack, or the longbow pack's bow-held walks and runs. */
+export const LAB_LOCOMOTION_SETS:Readonly<Record<LabFamily,readonly LabLocomotionSet[]>>=Object.freeze({
+  "one-hand":[{forward:{walk:"axe-walk-forward",run:"axe-run-forward"},back:{walk:"axe-walk-back",run:"axe-run-back"},left:{walk:"axe-walk-left"},right:{walk:"axe-walk-right"}}],
+  "shield":[{forward:{walk:"sword-shield-walk-1",run:"sword-shield-run-1"},back:{walk:"sword-shield-walk-2",run:"sword-shield-run-2"},left:{walk:"sword-shield-strafe-2",run:"sword-shield-strafe-3"},right:{walk:"sword-shield-strafe-1",run:"sword-shield-strafe-4"}}],
+  "two-hand":[{forward:{walk:"greatsword-walk-1",run:"greatsword-run-2"},back:{walk:"greatsword-walk-2",run:"greatsword-run-1"},left:{walk:"greatsword-strafe-1",run:"greatsword-strafe-3"},right:{walk:"greatsword-strafe-2",run:"greatsword-strafe-4"}}],
+  "bow":[{forward:{walk:"locomotion-walking",run:"locomotion-running"},back:{walk:"axe-unarmed-walk-back",run:"axe-unarmed-run-back"},left:{walk:"locomotion-left-strafe-walking",run:"locomotion-left-strafe"},right:{walk:"locomotion-right-strafe-walking",run:"locomotion-right-strafe"}},
+    {forward:{walk:"longbow-walk-forward",run:"longbow-run-forward"},back:{walk:"longbow-walk-back",run:"longbow-run-back"},left:{walk:"longbow-walk-left",run:"longbow-run-left"},right:{walk:"longbow-walk-right",run:"longbow-run-right"}}],
 });
