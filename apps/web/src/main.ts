@@ -3125,7 +3125,10 @@ const swingsOf=(clipId:string)=>LAB_CLIPS[clipId]?.strikes.length??1;
 /** The candidates whose swing fits the move (no more swings than its
  * hits, the first landing in its time); none that fit, the closest. */
 function timelyCandidates<T extends {id:string;strikeMs?:number}>(all:readonly T[],move:AttackSpec):readonly T[]{
-  const whole=all.filter(c=>swingsOf(c.id)<=moveHits(move));
+  // Owner (16 Dec): a clip with a swing for every hit first (a three-blow
+  // combo by a three-blow clip, not a two-swing one with a blow missing).
+  const exact=all.filter(c=>swingsOf(c.id)===moveHits(move));
+  const whole=exact.length?exact:all.filter(c=>swingsOf(c.id)<=moveHits(move));
   const candidates=whole.length?whole:all;
   if(!MELEE_TIMING_FROM_CLIP)return candidates;
   const [lo,hi]=swingRange(move);
@@ -4076,7 +4079,9 @@ function presentConfirmedHit(
     movement.halt(target.root,now);
     fighterEvent(target,"defeat",now);
     target.play("defeat");
-    combatLog.add(now,"fighter",isHero?"hero":"enemy","falls on the killing blow");
+    const death=skinned(target)?.lastDeath;
+    combatLog.add(now,"fighter",isHero?"hero":"enemy","falls on the killing blow"+(death?
+      ` (${death.clip}: struck ${death.push.z>0?"from behind":"from the front"} in the ${death.region??"body"}, ${death.weight??"light"})`:""));
   } else if (stepCurve) {
     fighterEvent(target, "hit", now, reactionTimeline("heavy"));
     target.play("hit_heavy");

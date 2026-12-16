@@ -15,7 +15,7 @@ export type AnimationCategory="idle"|"move"|"turn"|"melee"|"bow"|"spell"|"throw"
   "attack"|"defend"|"dodge"|"react";
 /** "alt" is the older UAL set; the pack names are the Mixamo packs. */
 export type AnimationLibraryName="primary"|"alt"|"greatsword"|"sword-shield"|"axe"|"dodge"|"locomotion"|
-  "longbow"|"adventure"|"injured"|"hit";
+  "longbow"|"adventure"|"injured"|"hit"|"combo"|"death";
 export interface AnimationCatalogEntry {
   readonly productId:string;
   readonly assetId:string;
@@ -479,6 +479,17 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("react.hit.stomach-hit","hit-stomach-hit","Hit · stomach hit","react","hit"),
   entry("react.hit.stumble-backwards","hit-stumble-backwards","Hit · stumble backwards","react","hit"),
   entry("react.hit.sweep-fall","hit-sweep-fall","Hit · sweep fall","react","hit"),
+  // Owner (16 Dec): multi-blow combos and deaths (Combo and Death packs).
+  entry("attack.combo.dual-weapon","combo-dual-weapon","Combo · twin weapons","attack","combo"),
+  entry("attack.combo.one-hand-club","combo-one-hand-club","Combo · one hand club","attack","combo"),
+  entry("attack.combo.two-hand-club","combo-two-hand-club","Combo · two hand club","attack","combo"),
+  entry("attack.combo.two-hand-sword","combo-two-hand-sword","Combo · two hand sword","attack","combo"),
+  entry("react.death.crouching-headshot-front","death-crouching-headshot-front","Death · crouching headshot front","react","death"),
+  entry("react.death.falling-back","death-falling-back","Death · falling back","react","death"),
+  entry("react.death.falling-forward","death-falling-forward","Death · falling forward","react","death"),
+  entry("react.death.flying-back","death-flying-back","Death · flying back","react","death"),
+  entry("react.death.from-back-headshot","death-from-back-headshot","Death · from back headshot","react","death"),
+  entry("react.death.from-the-back","death-from-the-back","Death · from the back","react","death"),
 ]);
 
 const byAsset=new Map(ANIMATION_CATALOG.map(e=>[e.assetId,e]));

@@ -30,6 +30,9 @@ function manifestEvents(file:string):Event[]|undefined{
 const MOTIONS=Object.keys(LAB_DEFAULT_TIMING) as Motion[];
 /** Combo clips: one reviewed strike per swing, from the audit's measured
  * swing peaks (the manifests mark one). */
+/** Owner (16 Dec): the Combo pack's three-blow combos (blows measured on
+ * the source; the manifest marks one of them). */
+const THREE_BLOWS=new Set(["combo-one-hand-club","combo-dual-weapon","combo-two-hand-sword","combo-two-hand-club"]);
 const COMBOS=new Set(["axe-combo-attack-2","axe-combo-attack-3","greatsword-slash-2","sword-shield-slash-2",
   "sword-shield-slash-4"]);
 /** Strikes moved to where the posed blade is out in front (C6.6 Phase 4,
@@ -43,10 +46,11 @@ describe("C6.6 Lab: clip table",()=>{
     expect(Math.abs(clip.durationSeconds-e.durationSeconds)).toBeLessThan(.002);
     const marked=(manifestEvents(e.file)??[]).filter(x=>x.kind==="strike"||x.kind==="release")
       .map(x=>x.at*clip.durationSeconds);
-    if(COMBOS.has(id)){
-      expect(e.strikes.length).toBe(2);
-      expect(e.strikes[0]!).toBeLessThan(e.strikes[1]!);
-      expect(e.strikes[1]!).toBeLessThan(e.durationSeconds);
+    if(COMBOS.has(id)||THREE_BLOWS.has(id)){
+      const n=THREE_BLOWS.has(id)?3:2;
+      expect(e.strikes.length).toBe(n);
+      for(let i=1;i<n;i++)expect(e.strikes[i-1]!).toBeLessThan(e.strikes[i]!);
+      expect(e.strikes[n-1]!).toBeLessThan(e.durationSeconds);
       // The marked strike is one of the swings.
       expect(Math.min(...e.strikes.map(s=>Math.abs(s-marked[0]!)))).toBeLessThan(.15);
       return;

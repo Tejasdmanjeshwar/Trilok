@@ -46,11 +46,20 @@ PACKS = {
      "rib hit", "kidney hit", "stomach hit", "receiving an uppercut", "stumble backwards",
      "shoulder hit and fall", "sweep fall", "hit to the legs", "fall flat", "livershot knockdown",
      "dying", "stabbing", "illegal headbutt", "kick to the groin"}),
+  # Owner (16 Dec): single Mixamo clips zipped by hand. Multi-blow combos:
+  # one-hand club (mace, hand axe), two-hand club (gada, battle axe, war
+  # hammer), two-hand sword (greatsword) and dual weapon (the rare dual
+  # wield, light weapons only). Deaths chosen by where and how hard the
+  # killing blow lands (the crouching headshot only from a kneel).
+  "Combo_Pack.zip": ("combo", "Combo", []),
+  "Death_Pack.zip": ("death", "Death", []),
 }
 # Categories decided per clip where the name misleads (Hit pack: "kick to the
 # groin" is the one kicked, a reaction; the stabs and headbutt attack).
 CATEGORY_OF = {("hit", "stabbing"): "attack", ("hit", "illegal headbutt"): "attack",
                ("hit", "dying"): "react"}
+# Whole packs of one category (their names carry none).
+PACK_CATEGORY = {"combo": "attack", "death": "react"}
 
 def fbx_seconds(b):
     ver = struct.unpack_from('<I', b, 23)[0]; big = ver >= 7500; stop = [None]
@@ -176,10 +185,10 @@ def main(paths):
             n = r['number'] if r['number'] is not None else (1 if len(groups[r['base']]) > 1 else None)
             words = r['base'] + (" " + str(n) if n else "")
             s = re.sub(r'[^a-z0-9]+', '-', words).strip('-')
-            cat = CATEGORY_OF.get((slug, r['base'])) or (category(r['base']) if slug != "hit" else "react")
+            cat = CATEGORY_OF.get((slug, r['base'])) or PACK_CATEGORY.get(slug) or (category(r['base']) if slug != "hit" else "react")
             clips.append({"id": slug + "-" + s, "productId": cat + "." + slug + "." + s,
                           "label": label + " · " + words, "category": cat,
-                          "behavior": "loop" if loops(r['base']) else "one_shot",
+                          "behavior": "loop" if loops(r['base']) and slug not in PACK_CATEGORY else "one_shot",
                           "sourceFile": r['file'], "sourceSha256": r['sha'], "sourceBytes": r['bytes'],
                           "durationSeconds": r['seconds']})
         clips = [c for c in clips if c['id'] not in DUPLICATE_OF]

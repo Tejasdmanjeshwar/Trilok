@@ -11,7 +11,7 @@ export const PREVIEW_CATALOG: CombatCatalog = {
     rakshasa_sword: {
       id: "rakshasa_sword", label: "Rakshasa Greatsword",
       attackMoveIds: ["rakshasa_rapid_slash", "overhead_slash", "rakshasa_quick_slash", "rakshasa_thrust",
-        "rakshasa_kick", "rakshasa_crosscut", "rakshasa_deceiver", "rakshasa_delayed_heavy",
+        "rakshasa_kick", "rakshasa_crosscut", "rakshasa_combo", "rakshasa_deceiver", "rakshasa_delayed_heavy",
         "rakshasa_heavy"],
       defenseMoveIds: ["evade", "blade_deflect"],
       switchCost: 2,
@@ -120,6 +120,26 @@ export const PREVIEW_CATALOG: CombatCatalog = {
       targeting:{mode:"free_aim",precisionCriticalMultiplier:1.15},
       pattern:{kind:"flurry",swingLeadTicks:190},
       turnPolicy:{continuation:"continue",maxUsesPerTurn:1},
+      offensiveTiming:undefined,
+    },
+    /**
+     * Owner (16 Dec): a three-blow combination, each blow its own contact
+     * and defendable at its own marker. Played by the weapon's combo clip
+     * (twin weapons, the club combos, the two-hand sword combo): the hits
+     * land as its blows do, never later than these (fairHitOffsets).
+     */
+    rakshasa_combo: {
+      ...DEFAULT_COMBAT_CATALOG.attacks.slash!,
+      id:"rakshasa_combo",damage:8,resourceCost:3,
+      impactOffsetTicks:1500,
+      hits:[
+        {id:"combo_first",offsetTicks:1500,damageMultiplier:.8},
+        {id:"combo_second",offsetTicks:2850,damageMultiplier:.9},
+        {id:"combo_third",offsetTicks:3950,damageMultiplier:1.3},
+      ],
+      targeting:{mode:"free_aim",precisionCriticalMultiplier:1.15},
+      pattern:{kind:"flurry",swingLeadTicks:190},
+      turnPolicy:{continuation:"end",maxUsesPerTurn:1},
       offensiveTiming:undefined,
     },
     /** False movement is telegraphed, never an invented damage event. */

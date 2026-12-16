@@ -18,6 +18,9 @@ export interface LabMeleeLook {
   readonly prop:MeleePropId;
   /** A round shield in the other hand. */
   readonly shield:boolean;
+  /** Owner (16 Dec): a second one-handed weapon in the left hand instead
+   * (sword, hand axe or mace; never with a shield). Rare. */
+  readonly offhand?:MeleePropId;
 }
 export interface LabLoadout {
   readonly melee?:LabMeleeLook;
@@ -112,6 +115,21 @@ export const LAB_BUILD_MELEE:Readonly<Record<LabBuild,readonly LabMeleeLook[]>>=
   nimble:[{prop:"sword",shield:false},{prop:"sword",shield:true},{prop:"hand-axe",shield:true},
     {prop:"mace",shield:true},{prop:"hand-axe",shield:false}],
 });
+/**
+ * Owner (16 Dec): dual wielding is rare. A fighter with a one-handed weapon
+ * and no shield takes a second one at this chance (its own random stream,
+ * so every other part of a seed's opponent is unchanged); the pair is any
+ * two of the light weapons (sword and axe, two swords, two maces...).
+ * Never a heavy weapon.
+ */
+export const LAB_DUAL_WIELD={chance:.35,weapons:["sword","hand-axe","mace"] as readonly MeleePropId[]};
+function dualWield(seed:number,melee:LabMeleeLook):LabMeleeLook{
+  const w=LAB_DUAL_WIELD.weapons;
+  if(melee.shield||!w.includes(melee.prop))return melee;
+  const r=labRandom((seed^0x2d0a1b17)>>>0);
+  if(r()>=LAB_DUAL_WIELD.chance)return melee;
+  return {prop:melee.prop,shield:false,offhand:w[Math.floor(r()*w.length)]!};
+}
 /** Builds that may carry a bow (a tank's weapons are all heavy melee). */
 const BOW_BUILDS:ReadonlySet<LabBuild>=new Set(["balanced","nimble"]);
 
@@ -158,7 +176,7 @@ export function rollLabOpponent(seed:number,force?:{boss?:boolean}):LabFighterLo
   // One or two weapons: a melee weapon, a bow, or both (the combat has one
   // melee and one ranged slot). A tank always carries one heavy weapon.
   const melees=LAB_BUILD_MELEE[build];
-  const melee=melees[Math.floor(r()*melees.length)]!;
+  const melee=dualWield(seed,melees[Math.floor(r()*melees.length)]!);
   let loadout:LabLoadout;
   if(!BOW_BUILDS.has(build))loadout={melee,bow:false};
   else{
@@ -166,7 +184,8 @@ export function rollLabOpponent(seed:number,force?:{boss?:boolean}):LabFighterLo
     loadout=k<.45?{melee,bow:false}:k<.7?{bow:true}:{melee,bow:true};
   }
   const years=Math.round(makeHumanAgeYears(body["macro/age"]!));
-  const weapons=[loadout.melee&&(loadout.melee.prop+(loadout.melee.shield?" + shield":"")),
+  const weapons=[loadout.melee&&(loadout.melee.prop+(loadout.melee.shield?" + shield":"")+
+    (loadout.melee.offhand?" + "+loadout.melee.offhand:"")),
     loadout.bow?"bow":undefined].filter(Boolean).join(", ");
   return Object.freeze({seed,build,body:Object.freeze(body),tone,loadout:Object.freeze(loadout),
     label:`${boss?"BOSS · ":""}${build} (${archetype}), ${years} years, ${weapons}`,boss,archetype,
@@ -186,6 +205,7 @@ export const LAB_PLAYER_LOOK:LabFighterLook=Object.freeze({
 export function labMeleeFamily(look:LabMeleeLook|undefined):LabFamily{
   if(!look)return "one-hand";
   if(look.shield)return "shield";
+  if(look.offhand)return "dual";
   return ["greatsword","battle-axe","war-hammer","gada"].includes(look.prop)?"two-hand":"one-hand";
 }
 /** The combat loadout (equipment ids) the opponent carries. */
@@ -205,7 +225,8 @@ export function labHeldWeaponName(look:LabFighterLook,equipmentId:string,equipme
   const melee=look.loadout.melee;
   if(equipmentId.endsWith("bow")||!melee)return equipmentLabel;
   const name=melee.prop.split("-").map(w=>w[0]!.toUpperCase()+w.slice(1)).join(" ");
-  return (look.boss?"Boss ":"Rakshasa ")+name+(melee.shield?" + Shield":"");
+  const title=(id:string)=>id.split("-").map(w=>w[0]!.toUpperCase()+w.slice(1)).join(" ");
+  return (look.boss?"Boss ":"Rakshasa ")+name+(melee.shield?" + Shield":"")+(melee.offhand?" + "+title(melee.offhand):"");
 }
 
 /** What a fighter trained with, by what it carries (stamina's nudge):

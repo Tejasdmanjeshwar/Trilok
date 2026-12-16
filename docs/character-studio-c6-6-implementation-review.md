@@ -942,3 +942,50 @@ Log (60 s, greatsword; the player never shot, so it shows the archer's instinct 
   - 0 errors.
 - **Not seen:** the faster edge-in (no edge-in in the first 15 s); the player idling a whole fight as in the owner's log.
 - A short close-in from standing (0.44 m) still takes about 0.5 s. That is its body's acceleration limit (7.6 m/s²), not a plan.
+
+### Owner's Combo and Death packs; rare dual wield (16 Dec)
+
+The owner uploaded 10 Mixamo FBX clips (4 combos, 6 deaths) and asked for them on the mace, gada and axe, plus a rare dual-wield fighter: "most of the time ... sword and shield ... or one handed sword attacks and use dual wield animation as main ... sword and axe combo, two sword combo and 2 axe, two mace ... Not heavy weapon".
+
+- **Sources and bake.**
+  - The zips (`Combo_Pack.zip`, `Death_Pack.zip`) live on the `tmp/mixamo-sources` branch, like the other packs.
+  - Catalogued in `scripts/catalog-c66-mixamo-packs.py`: combos are attacks and deaths are reactions, all one-shot. Only the two new packs were appended to `mixamo-packs-v1.json`, so existing ids keep their numbers.
+  - Baked into `mixamo-packs/combo/` and `mixamo-packs/death/` (retarget residual about 3e-6°). 272 clips in all now.
+  - Studio chips "Combo" and "Death". The twin-weapon combo is labelled "Combo · twin weapons", because "dual" trips the vendor-name label filter.
+- **Combo blows**, measured on the source: the weapon hand's speed peaks with the hand in front of the hips, 60 Hz.
+
+  | Clip | Blows (s) | Played for |
+  |---|---|---|
+  | One-hand club | 0.65, 1.30, 2.22 (a fourth at 2.73 is cut: the clip plays to 2.5 s) | mace, hand axe (one-handed) |
+  | Twin weapons | left 0.73, right 1.15, both 1.78 | dual wield (its main combination) |
+  | Two-hand sword | 0.63, 1.27, 2.20 | greatsword |
+  | Two-hand club | 1.45, 2.82, 3.90 | gada, battle axe, war hammer |
+
+- **The combo move.**
+  - `rakshasa_combo` is a three-hit flurry: each blow is its own contact, defendable at its own marker (damage 8 × .8/.9/1.3, 3 energy; it ends the turn).
+  - The hits land as the clip's blows do, never later than the authored 1500/2850/3950 ms (`fairHitOffsets`).
+  - A flurry now prefers a clip with exactly one blow per hit.
+  - `LabMotionSource.props` keeps each combo to its weapons (`labMotionPool(family, motion, prop)`, `LabMoveStyle` keyed by prop).
+- **Dual wield.**
+  - `LabMeleeLook.offhand`: a second light weapon (sword, hand axe or mace) in the left hand, never with a shield.
+  - A fighter rolled with a light one-handed weapon and no shield takes a second one at `LAB_DUAL_WIELD.chance` (.35). This uses its own random stream, so every other part of a seed's opponent is unchanged.
+  - Measured over seeds 1–2000: 140 of 2000 opponents (7%), or 140 of the 1683 that carry a melee weapon (8%).
+  - The new family "dual" uses the one-handed set for plain moves, and the twin-weapons combo leads its flurries.
+  - The left weapon is fitted with `StudioMeleePropPreview(..., "left")`, its fist closed by the grip, and the right weapon is held one-handed. The HUD names both weapons ("Rakshasa Sword + Hand Axe").
+- **Deaths by the killing blow** (`labDeathFor`, data in `LAB_DEATHS`):
+  - from behind: `death-from-the-back`, or `death-from-back-headshot` for a blow to the head or neck;
+  - from the front:
+    - a heavy blow: `death-flying-back`;
+    - torso: `death-falling-forward`, folding over the wound;
+    - head or limbs: `death-falling-back`;
+  - from the side, or with no blow given: the fighter's own death, as before.
+  - The log names the death chosen.
+  - `death-crouching-headshot-front` is baked but not used yet; it needs a kneel state to start from.
+- **Checked:**
+  - type check;
+  - unit tests: `lab-combos-deaths` (new, 11), `lab-skinned-warrior` (157), `animation-catalog`, `animation-c66-mixamo-packs`, `preview-encounter`, `enemy-patterns`, `enemy-fighting-styles`;
+  - a Lab load of seed 55 (sword + hand axe): both weapons in hand and gripped, the HUD naming both, no clip or fit errors;
+  - 2 duels (seeds 55 and 52, the first ~15 s each): 0 errors.
+- **Not checked:**
+  - no combo and no killing blow fell inside either duel's logged window, so these were not seen in a fight: a combo's swings against its hits, the deaths' falls and their travel near the arena edge, and the cut at 2.5 s blending on;
+  - the reach of the left-hand blows: contact is still measured on the right-hand weapon.

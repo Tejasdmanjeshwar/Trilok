@@ -60,7 +60,7 @@ const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel,jump?:"hop"|"athletic"
   labMotionPool(f,"dodge").filter(s=>s.travel===travel&&(travel!=="jump"||(!!jump&&s.jump===jump)));
 import {STEP_REACTION} from "../combat/BodyImpact";
 import {LAB_SHORT_DODGES,chainAt,labWindupMs,LAB_WINDUP_FIT,LAB_KEEP_ARMS,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION_SETS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_ROLL_TRIM,LAB_LOW_STANCE,LAB_BLOCKS,LAB_MOTIONS,
-  LabMoveStyle,labBowWarp,labClipLength,labFeintSource,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
+  LabMoveStyle,labBowWarp,labClipLength,labDeathFor,LAB_DEATH_CLIPS,labFeintSource,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
 import type {StudioHumanModel} from "../studio/StudioHumanModel";
@@ -135,6 +135,8 @@ const clipFiles=import.meta.glob<AnimationClipV1>([
   "../../../../assets/animations/library/mixamo-packs/locomotion/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/longbow/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/hit/*.clip.json",
+  "../../../../assets/animations/library/mixamo-packs/combo/*.clip.json",
+  "../../../../assets/animations/library/mixamo-packs/death/*.clip.json",
 ],{import:"default"});
 const clipCache=new Map<string,Promise<AnimationClipV1>>();
 /** The longest step a body integrates in one frame (s): the caller's cap
@@ -447,6 +449,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** The motion and clip shown now, and the weapon family and ground speed
    * (cheap, per frame; `presentation` is the full review report). */
   readonly shownNow:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;speed:number};
+  /** Owner (16 Dec): the death the last killing blow chose (null: the
+   * fighter's own), with the blow in its frame (+z ahead), region, weight. */
+  readonly lastDeath:{clip:string;push:Flat;region:string|null;weight:string|undefined}|null;
   /** C6.6 height fit: tilt strikes toward the target's torso (rad, + up;
    * 0: none). Applies while a melee strike plays. */
   aimStrikeHeight(rad:number):void;
@@ -496,6 +501,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let style=new LabMoveStyle(options.seed??(player?7:11));
   let domainWeapon:"melee"|"bow"=player?"bow":"melee";
   const family=():LabFamily=>domainWeapon==="bow"?"bow":labMeleeFamily(look.loadout.melee);
+  /** The melee weapon in hand (a pool's per-weapon clips: a club's combo). */
+  const heldProp=():string|undefined=>domainWeapon==="bow"?undefined:look.loadout.melee?.prop??(player?"sword":undefined);
+  const pool=(f:LabFamily,m:Motion)=>labMotionPool(f,m,heldProp());
   let motion:Motion="idle";
   let source:LabMotionSource={clips:[]};
   let warp:readonly WarpAnchor[]=[{ms:0,s:0}];
@@ -522,6 +530,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * chosen for it and the last choice (for the log). */
   const leanCache=new Map<string,ReactionLean|null>();
   let nextHitDir:Flat|null=null,nextHitFold=true;
+  /** Owner (16 Dec): where the last blow landed, and the death it chose. */
+  let nextHitRegion:string|null=null,pendingDeath:LabMotionSource|undefined;
+  let lastDeath:{clip:string;push:Flat;region:string|null;weight:string|undefined}|null=null;
   let pendingHitSource:LabMotionSource|undefined;
   /** Physics stage 2: the next heavy hit is the stepping reaction; whether it started. */
   let pendingStep:LabMotionSource|undefined,stepTaken=false;
@@ -840,7 +851,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // The fighter's own pick, unless the gap asks for a longer lunge or
       // leap its pool has (run, then jump in: the closing fits the attack).
       const chosen=clipId?candidateSources.get(clipId):undefined;
-      let source=chosen??style.pick(family(),name);
+      let source=chosen??style.pick(family(),name,heldProp());
       // C6.6: a move is played by a swing of its weight (`swing`: when its
       // first swing may land, ms): a quick move by a quick swing, a heavy one
       // by a long wind-up; from the whole family when its own pool has none.
@@ -850,14 +861,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const fits=(x:LabMotionSource)=>!!swing&&firstMs(x)>=swing[0]&&firstMs(x)<=swing[1]&&travelOf(x)!==null&&
         x.clips.reduce((n,c)=>n+(c.strikes?.length??0),0)<=(swing[2]??Infinity);
       if(!chosen&&swing&&!fits(source)){
-        const own=labMotionPool(family(),name).filter(fits);
-        const any=own.length?own:LAB_ATTACK_MOTIONS.flatMap(m=>labMotionPool(family(),m)).filter(fits);
+        const own=pool(family(),name).filter(fits);
+        const any=own.length?own:LAB_ATTACK_MOTIONS.flatMap(m=>pool(family(),m)).filter(fits);
         if(any.length)source=any[Math.floor(breakRandom()*any.length)]!;
       }
       let travel=travelOf(source);
       if(travel===null)return null;
       if(!chosen&&gapMeters>travel+1.5){
-        const closers=labMotionPool(family(),name)
+        const closers=pool(family(),name)
           .map(s=>({s,t:travelOf(s)})).filter((x):x is {s:LabMotionSource;t:number}=>x.t!==null&&x.t>travel!+.5);
         if(closers.length){
           const best=closers[Math.floor(breakRandom()*closers.length)]!;
@@ -872,7 +883,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // weapon in hand (a greatsword leap with a gada lands it beside the
       // body) gives way to one of the pool's that does.
       if(!chosen&&measuredReach!==null&&measuredReach+LAB_CONTACT_DEPTH_METERS<LAB_MIN_CONTACT_METERS){
-        const reaching=labMotionPool(family(),name).filter(c=>{
+        const reaching=pool(family(),name).filter(c=>{
           const r=strikeReach(c);return r!==null&&r+LAB_CONTACT_DEPTH_METERS>=LAB_MIN_CONTACT_METERS&&travelOf(c)!==null;});
         if(reaching.length){
           source=reaching[Math.floor(breakRandom()*reaching.length)]!;
@@ -932,6 +943,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let mixer:CanonicalLocomotionMixer|undefined;
   type Prop={object:THREE.Object3D;update():void;dispose():void};
   let prop:Prop|undefined,meleeProp:StudioMeleePropPreview|undefined;
+  /** Owner (16 Dec): a second one-handed weapon in the left hand (dual). */
+  let offhandProp:StudioMeleePropPreview|undefined;
   let shield:StudioRoundShieldPreview|undefined,shieldGrip:readonly SampledJointV1[]=[];
   let weaponLength=0,heldId:string|null=null,weaponFault:string|null=null;
   let lastPose:readonly SampledJointV1[]=[];
@@ -951,7 +964,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** Every weapon the fighter carries, fitted once on the fresh body (the
    * Studio fits from the rest pose; a refit after combat frames failed in
    * Chromium), then shown by the equipped weapon class. */
-  type Kit={bow?:StudioBowPreview;labBow?:LabBow;melee?:StudioMeleePropPreview;shield?:StudioRoundShieldPreview;
+  type Kit={bow?:StudioBowPreview;labBow?:LabBow;melee?:StudioMeleePropPreview;offhand?:StudioMeleePropPreview;shield?:StudioRoundShieldPreview;
     shieldGrip:readonly SampledJointV1[];meleeLength:number;faults:string[];
     /** The melee weapon's long axis in its own frame (base, tip). */
     meleeAxis?:[THREE.Vector3,THREE.Vector3]};
@@ -1052,9 +1065,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const clearStrikeMeasures=():void=>{reachCache.clear();windowBlades.clear();lineCache.clear();evasionCache.clear();};
   const disposeProps=():void=>{
     clearStrikeMeasures();
-    kit.labBow?.dispose();kit.bow?.dispose();kit.melee?.dispose();kit.shield?.dispose();
+    kit.labBow?.dispose();kit.bow?.dispose();kit.melee?.dispose();kit.offhand?.dispose();kit.shield?.dispose();
     kit={shieldGrip:[],meleeLength:0,faults:[]};
-    prop=undefined;meleeProp=undefined;shield=undefined;shieldGrip=[];weaponLength=0;heldId=null;weaponFault=null;
+    prop=undefined;meleeProp=undefined;offhandProp=undefined;shield=undefined;shieldGrip=[];weaponLength=0;heldId=null;weaponFault=null;
   };
   /** Shows the equipped class's weapons and hides the other's. */
   const selectProps=():void=>{
@@ -1062,6 +1075,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const bow=domainWeapon==="bow";
     prop=bow?kit.bow:kit.melee;
     meleeProp=bow?undefined:kit.melee;
+    offhandProp=bow?undefined:kit.offhand;
     shield=bow?undefined:kit.shield;
     shieldGrip=bow?[]:kit.shieldGrip;
     weaponLength=bow?0:kit.meleeLength;
@@ -1070,6 +1084,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(kit.bow)kit.bow.object.visible=bow;
     // The quiver stays on the back whatever is in hand.
     if(kit.melee)kit.melee.object.visible=!bow;
+    if(kit.offhand)kit.offhand.object.visible=!bow;
     if(kit.shield)kit.shield.object.visible=!bow;
   };
   const buildProps=():void=>{
@@ -1124,16 +1139,20 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(melee){
       try{
         kit.melee=new StudioMeleePropPreview(model,melee.prop,"right",pose.animationFrames,
-          {twoHands:!melee.shield});
+          {twoHands:!melee.shield&&!melee.offhand});
         const size=new THREE.Box3().setFromObject(kit.melee.object).getSize(new THREE.Vector3());
         kit.meleeLength=Math.max(size.x,size.y,size.z);
         kit.meleeAxis=longAxis(kit.melee.object);
       }catch(error){fault(melee.prop,error);}
     }
+    if(melee?.offhand&&!melee.shield){
+      try{kit.offhand=new StudioMeleePropPreview(model,melee.offhand,"left",pose.animationFrames,{twoHands:false});}
+      catch(error){fault(melee.offhand+" (left hand)",error);}
+    }
     parent?.add(character);
     character.position.copy(fitOffset);
     character.updateWorldMatrix(true,true);
-    for(const p of [kit.bow,kit.melee,kit.shield,kit.labBow?.gear])if(p){
+    for(const p of [kit.bow,kit.melee,kit.offhand,kit.shield,kit.labBow?.gear])if(p){
       p.object.traverse(x=>{x.userData.skinnedLab=true;});
       root.add(p.object);
     }
@@ -1148,11 +1167,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const preload=():void=>{
     clipsReady=false;clipFault=null;clipsStarted=labNow();
     const f=family();
-    const required=new Set([...LAB_MOTIONS.flatMap(m=>style.subset(f,m).flatMap(s=>s.clips.map(c=>c.id))),
+    const required=new Set([...LAB_MOTIONS.flatMap(m=>style.subset(f,m,heldProp()).flatMap(s=>s.clips.map(c=>c.id))),
       ...(idleSource?idleSource.clips.map(c=>c.id):[]),...locomotionIds(f),
       ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...(LAB_GUARD[f]?[LAB_GUARD[f]!.id]:[]),...LAB_KICKS[f]]);
     const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m)||HIT_MOTIONS.includes(m))
-      .flatMap(m=>labMotionPool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f],...LAB_ESCAPE_ROLLS[f],LAB_LOW_STANCE.clips[f],STEP_REACTION.clipId,LAB_SHORT_DODGES.slip.left,LAB_SHORT_DODGES.slip.right,LAB_SHORT_DODGES.step.left,LAB_SHORT_DODGES.step.right,...(f==="bow"?[AIM_HOLD_CLIP]:[]),
+      .flatMap(m=>pool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f],...LAB_ESCAPE_ROLLS[f],LAB_LOW_STANCE.clips[f],STEP_REACTION.clipId,LAB_SHORT_DODGES.slip.left,LAB_SHORT_DODGES.slip.right,LAB_SHORT_DODGES.step.left,LAB_SHORT_DODGES.step.right,...(f==="bow"?[AIM_HOLD_CLIP]:[]),...LAB_DEATH_CLIPS,
       // 6c: every way of evading (Evasion) is weighed, so every dodge clip.
       ...labMotionPool(f,"dodge").flatMap(s=>s.clips.map(c=>c.id))]
       .filter(id=>!required.has(id)));
@@ -1196,7 +1215,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     return c&&c.meters>=LAB_DODGE_ROOT_METERS?{clipId:id,...c}:null;
   };
   const pickIdle=():void=>{
-    idleSource=style.pick(family(),"idle");idleSeconds=0;ensure(idleSource);
+    idleSource=style.pick(family(),"idle",heldProp());idleSeconds=0;ensure(idleSource);
     idleBreak=undefined;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);
   };
   /** Phase 6: the reaction source whose measured lean best answers the
@@ -1216,7 +1235,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   };
   const directionalHit=(name:Motion,dirWorld:Flat):LabMotionSource|undefined=>{
     const push=ownFrame(dirWorld);
-    const known=(m:Motion)=>labMotionPool(family(),m).filter(src=>src.clips.length===1&&leanCache.get(src.clips[0]!.id))
+    const known=(m:Motion)=>pool(family(),m).filter(src=>src.clips.length===1&&leanCache.get(src.clips[0]!.id))
       .map(src=>({src,lean:leanCache.get(src.clips[0]!.id)!}));
     let best=pickReaction(known(name),push,HIT_DIRECTION_CONFIG,nextHitFold);
     if(!best||best.score<.3){
@@ -1243,16 +1262,17 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(name==="idle"){source={clips:[]};if(!idleSource)pickIdle();}
     else if(name==="dodge"&&pendingDodge){source=pendingDodge;pendingDodge=undefined;}
     else if(name==="parry"&&pendingParry){source=pendingParry;pendingParry=undefined;}
+    else if(name==="defeat"&&pendingDeath){source=pendingDeath;pendingDeath=undefined;}
     else if(pendingStrike?.name===name)source=pendingStrike.source;
     else if(pendingHitSource&&HIT_MOTIONS.includes(name)){source=pendingHitSource;pendingHitSource=undefined;}
     else{
-      source=style.pick(family(),name);
+      source=style.pick(family(),name,heldProp());
       // Physics stage 2: with less time than its windup needs (a follow-up
       // on an opening), a swing of the pool that fits, the shortest
       // speed-up first, before one that must come in part-way.
       const first=(timing??LAB_DEFAULT_TIMING[name])?.impactsMs[0];
       if(first!==undefined&&!source.natural&&labWindupMs(source)>first*LAB_WINDUP_FIT.maxSpeedUp){
-        const fits=labMotionPool(family(),name).filter(x=>!x.natural&&labWindupMs(x)>0&&labWindupMs(x)<=first*LAB_WINDUP_FIT.maxSpeedUp);
+        const fits=pool(family(),name).filter(x=>!x.natural&&labWindupMs(x)>0&&labWindupMs(x)<=first*LAB_WINDUP_FIT.maxSpeedUp);
         if(fits.length)source=fits[Math.floor(breakRandom()*fits.length)]!;
       }
     }
@@ -1270,7 +1290,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // strike (labFeintSource), then the planned strike.
     if(name==="feint_melee"&&timing?.feintsMs?.length&&source.clips.length&&!source.clips.some(c=>c.untilSeconds!==undefined)){
       const real=source.clips[0]!.id;
-      const leads=[...labMotionPool(family(),"rapid_melee"),...labMotionPool(family(),"melee")]
+      const leads=[...pool(family(),"rapid_melee"),...pool(family(),"melee")]
         .map(x=>x.clips[0]!).filter(c=>c.id!==real&&(c.strikes?.length??0)===1&&(c.strikes![0]!)>=.35);
       if(leads.length)source=labFeintSource(leads[Math.floor(breakRandom()*leads.length)]!.id,source);
     }
@@ -1582,7 +1602,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(!options.legacyMotion&&clipsReady&&locomotion?.family!==family())buildLocomotion();
     // Phase 6: one reaction clip's lean measured a frame, in the background.
     if(clipsReady&&!options.legacyMotion){
-      const next=HIT_MOTIONS.flatMap(m=>labMotionPool(family(),m)).flatMap(src=>src.clips.map(c=>c.id))
+      const next=HIT_MOTIONS.flatMap(m=>pool(family(),m)).flatMap(src=>src.clips.map(c=>c.id))
         .find(id=>!leanCache.has(id)&&loadedClips.has(id));
       if(next){const r=reactionLean(next);leanCache.set(next,r?{x:r.head[0]!,y:r.head[1]!,z:r.head[2]!}:null);}
     }
@@ -1865,6 +1885,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       grip.length?studio!.withHeldGrip(graph,samples,grip,grip.map(g=>g.jointId)):samples;
     let held:readonly SampledJointV1[]=target;
     if(meleeProp)held=withGrip(held,meleeProp.mainFingers);
+    if(offhandProp)held=withGrip(held,offhandProp.mainFingers);
     held=withGrip(held,shieldGrip);
     pose.applyAnimationSamples(held);
     // Grounding: the lower sole on the floor, unless the clip carries its own
@@ -1936,7 +1957,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // they ride the actor root, so take its transform back out.
     root.updateWorldMatrix(true,false);
     const inverse=root.matrixWorld.clone().invert();
-    for(const p of [prop,shield,kit.labBow?.gear]){
+    for(const p of [prop,offhandProp,shield,kit.labBow?.gear]){
       if(!p)continue;
       p.update();
       p.object.matrix.premultiply(inverse);
@@ -2107,7 +2128,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     resetFight(){
       actions.reset();flinch=null;procedural.reset();
       pendingDodge=undefined;pendingParry=undefined;dodgeTravelOff=false;pendingStrike=undefined;pendingCarryMs=0;carryUntilMs=0;
-      nextHitWeight=undefined;nextHitDir=null;nextHitFold=true;pendingHitSource=undefined;lastReaction=null;pendingStep=undefined;stepTaken=false;aimTwist=0;aimErrorDeg=null;
+      nextHitWeight=undefined;nextHitDir=null;nextHitFold=true;nextHitRegion=null;pendingDeath=undefined;lastDeath=null;pendingHitSource=undefined;lastReaction=null;pendingStep=undefined;stepTaken=false;aimTwist=0;aimErrorDeg=null;
       flashPulse=null;aiming=false;aimSeconds=0;braceOn=false;fatigueLevel=0;strikePitch=0;lookTarget=null;kneelPlan=null;kneel=null;lowStanceAsked=0;lowStanceShown=0;
       idleBreak=undefined;idleBreaks=0;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);tipTrail.length=0;
       if(motion!=="idle")startMotion("idle",undefined);
@@ -2120,6 +2141,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       void build(next);
     },
     get shownNow(){return {motion,clip:shown.clip,clipSeconds:shown.clipSeconds,family:family(),speed:gaitShown.speed};},
+    get lastDeath(){return lastDeath;},
     get defenceTiming(){
       return defence?{motion:defence.motion,motionAt:defence.motionAt,
         firstFrameAt:defence.firstFrameAt,evadedAt:defence.evadedAt,
@@ -2195,7 +2217,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // An escape asks for a way (back or sideways): the fighter's own clip
       // for it when its pool has one.
       const pool=prefer?LAB_DODGE_BY_TRAVEL(family(),prefer,jumpTier):[];
-      pendingDodge=pool.length?pool[Math.floor(breakRandom()*pool.length)]!:style.pick(family(),"dodge");
+      pendingDodge=pool.length?pool[Math.floor(breakRandom()*pool.length)]!:style.pick(family(),"dodge",heldProp());
       return pendingDodge.travel??"side";
     },
     evasionBody(prefer){
@@ -2263,9 +2285,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         for(const id of LAB_KICKS[f])add(kickSources.get(id)??kickSources.set(id,labKickSource(id)).get(id)!,true);
         return out;
       }
-      add(style.pick(f,name));
-      style.subset(f,name).forEach(s=>add(s));
-      for(const m of INTENT_POOLS)labMotionPool(f,m).forEach(s=>add(s));
+      add(style.pick(f,name,heldProp()));
+      style.subset(f,name,heldProp()).forEach(s=>add(s));
+      // Owner (16 Dec): a combination may be played by any of the weapon's
+      // combos (its blows matched to the hits), not only this fighter's two.
+      if(name==="flurry_melee")pool(f,name).forEach(s=>add(s));
+      for(const m of INTENT_POOLS)pool(f,m).forEach(s=>add(s));
       return out;
     },
     strikeSchedule(name,separationMeters,reachMeters,body,clipId,swing){
@@ -2325,7 +2350,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     fatigue(level){fatigueLevel=Math.max(0,Math.min(1,level));},
     flash(strength){if(strength>0&&flashSurfaces.length)flashPulse={strength:Math.min(1,strength),at:labNow()};},
     get flashLevel(){return flashNow;},
-    hitFrom(d,region){nextHitFold=!region||FOLD_REGIONS.has(region);nextHitDir=Number.isFinite(d.x)&&Number.isFinite(d.z)&&Math.hypot(d.x,d.z)>1e-6?{x:d.x,z:d.z}:null;},
+    hitFrom(d,region){nextHitRegion=region??null;nextHitFold=!region||FOLD_REGIONS.has(region);nextHitDir=Number.isFinite(d.x)&&Number.isFinite(d.z)&&Math.hypot(d.x,d.z)>1e-6?{x:d.x,z:d.z}:null;},
     get lastReaction(){return lastReaction;},
     stepReaction(){
       if(!ready||options.legacyMotion)return null;
@@ -2392,11 +2417,24 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const blow=labActionState(name)==="hit"?nextHitDir:null;
       if(labActionState(name)==="hit")nextHitDir=null;
       pendingHitSource=undefined;
+      // Owner (16 Dec): the killing blow chooses the fall (labDeathFor): the
+      // body goes the way it was struck; a blow from the side keeps the
+      // fighter's own death.
+      pendingDeath=undefined;
+      if(name==="defeat")lastDeath=null;
+      if(name==="defeat"&&nextHitDir&&!options.legacyMotion){
+        const push=ownFrame(nextHitDir),id=labDeathFor(push,nextHitWeight,nextHitRegion);
+        if(id&&loadedClips.get(id)){
+          pendingDeath={clips:[{id,strikes:[]}],natural:true};
+          lastDeath={clip:id,push,region:nextHitRegion,weight:nextHitWeight};
+        }
+        nextHitDir=null;nextHitWeight=undefined;
+      }
       const directional=HIT_DIRECTION_CONFIG.enabled;
       lastReaction=null;
       if(blow&&(decision==="layer"||decision==="start")){
         // (Off: the old random pick, measured against the blow all the same.)
-        pendingHitSource=directional?directionalHit(decision==="layer"?"hit":name,blow):style.pick(family(),decision==="layer"?"hit":name);
+        pendingHitSource=directional?directionalHit(decision==="layer"?"hit":name,blow):style.pick(family(),decision==="layer"?"hit":name,heldProp());
         if(!directional&&pendingHitSource)noteReaction(pendingHitSource,blow);
       }
       if(labActionState(name)==="hit"){
@@ -2409,7 +2447,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         procedural.kick(away,LAB_KICK_DEG[decision==="layer"?"flinch":weight==="heavy"||name==="hit_heavy"?"heavy":"light"]);
       }
       if(decision==="layer"){
-        const source=pendingHitSource??style.pick(family(),"hit");
+        const source=pendingHitSource??style.pick(family(),"hit",heldProp());
         pendingHitSource=undefined;
         ensure(source);
         flinch={source,seconds:source.startSeconds??0};

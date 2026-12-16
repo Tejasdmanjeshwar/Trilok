@@ -3028,6 +3028,134 @@
           "durationSeconds": 2.5
         }
       ]
+    },
+    {
+      "id": "combo",
+      "label": "Combo",
+      "archive": "Combo_Pack.zip",
+      "archiveSha256": "48cec3c01efac070502fad4d0d11600829d888599e4a5b14ede71d0a05b07523",
+      "archiveBytes": 1734885,
+      "clips": [
+        {
+          "id": "combo-dual-weapon",
+          "productId": "attack.combo.dual-weapon",
+          "label": "Combo · twin weapons",
+          "category": "attack",
+          "behavior": "one_shot",
+          "sourceFile": "Dual Weapon.fbx",
+          "sourceSha256": "e9e6aa937c05381856a7b9f7d0e7785ebce096951c46ad3e872cc283fd8a0ac0",
+          "sourceBytes": 557856,
+          "durationSeconds": 3.6333
+        },
+        {
+          "id": "combo-one-hand-club",
+          "productId": "attack.combo.one-hand-club",
+          "label": "Combo · one hand club",
+          "category": "attack",
+          "behavior": "one_shot",
+          "sourceFile": "One Hand Club.fbx",
+          "sourceSha256": "163ade59707105a80cbe700d747061f2b53a6ea9ffdfebefc150c9ca1814f307",
+          "sourceBytes": 2092368,
+          "durationSeconds": 3.6333
+        },
+        {
+          "id": "combo-two-hand-club",
+          "productId": "attack.combo.two-hand-club",
+          "label": "Combo · two hand club",
+          "category": "attack",
+          "behavior": "one_shot",
+          "sourceFile": "Two Hand Club.fbx",
+          "sourceSha256": "85073d87e4e1d2846d2cd84c6d7e0646180e006913aed478dbe28c2ef1529031",
+          "sourceBytes": 613920,
+          "durationSeconds": 5.4333
+        },
+        {
+          "id": "combo-two-hand-sword",
+          "productId": "attack.combo.two-hand-sword",
+          "label": "Combo · two hand sword",
+          "category": "attack",
+          "behavior": "one_shot",
+          "sourceFile": "Two Hand Sword.fbx",
+          "sourceSha256": "c4aec7e751a436694a4b035c0934f23a63b7bcdac2b7d779c00270288e851c0d",
+          "sourceBytes": 589312,
+          "durationSeconds": 3.2667
+        }
+      ]
+    },
+    {
+      "id": "death",
+      "label": "Death",
+      "archive": "Death_Pack.zip",
+      "archiveSha256": "663587cabf7eeceb6a16562223488aba80f10afd4411553503ef722cc67832ce",
+      "archiveBytes": 660822,
+      "clips": [
+        {
+          "id": "death-crouching-headshot-front",
+          "productId": "react.death.crouching-headshot-front",
+          "label": "Death · crouching headshot front",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Crouching Headshot Front.fbx",
+          "sourceSha256": "9e6818c4ac60b62b4512cef068a38f384490a6b9010fa4be747ac7699e9e16c6",
+          "sourceBytes": 446304,
+          "durationSeconds": 1.9
+        },
+        {
+          "id": "death-falling-back",
+          "productId": "react.death.falling-back",
+          "label": "Death · falling back",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Falling Back.fbx",
+          "sourceSha256": "c9925ffbbe31338ef627acf1b165c9138c3449f8f57b8406773e4074e85b014b",
+          "sourceBytes": 478640,
+          "durationSeconds": 2.2
+        },
+        {
+          "id": "death-falling-forward",
+          "productId": "react.death.falling-forward",
+          "label": "Death · falling forward",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Falling Forward.fbx",
+          "sourceSha256": "b0e47d891d5f98cee506290c8db4a820df3dc7f0cbfad789c48b6150ed98a69b",
+          "sourceBytes": 513264,
+          "durationSeconds": 2.5667
+        },
+        {
+          "id": "death-flying-back",
+          "productId": "react.death.flying-back",
+          "label": "Death · flying back",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Flying Back.fbx",
+          "sourceSha256": "d5e5e137f5b7fe9fd3f5cd8d173b7bf5534cfaacfe20be9a66784909b1b9f1d3",
+          "sourceBytes": 550704,
+          "durationSeconds": 3.0333
+        },
+        {
+          "id": "death-from-back-headshot",
+          "productId": "react.death.from-back-headshot",
+          "label": "Death · from back headshot",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "From Back Headshot.fbx",
+          "sourceSha256": "1aeef346be1ac7a5e470b7ca1ef33f65a4a5276b89e8ffe609aca6eab6988ecd",
+          "sourceBytes": 621824,
+          "durationSeconds": 3.7
+        },
+        {
+          "id": "death-from-the-back",
+          "productId": "react.death.from-the-back",
+          "label": "Death · from the back",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "From The Back.fbx",
+          "sourceSha256": "336d1ab684eef62c5d58b395bd46d4a30f5e059c9aac56a57a694cf0acf00231",
+          "sourceBytes": 553968,
+          "durationSeconds": 2.9667
+        }
+      ]
     }
   ]
 }

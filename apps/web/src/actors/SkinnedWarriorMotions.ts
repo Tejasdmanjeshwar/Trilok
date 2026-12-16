@@ -19,7 +19,8 @@ export interface LabClipRef {
 }
 /** How long a clip runs in its chain (s): to its break-off when a feint. */
 export function labClipLength(ref:LabClipRef):number{
-  return ref.untilSeconds??LAB_CLIPS[ref.id]?.durationSeconds??0;
+  const clip=LAB_CLIPS[ref.id];
+  return ref.untilSeconds??clip?.endSeconds??clip?.durationSeconds??0;
 }
 /** Tunable: a feint breaks its swing off this long before the strike it
  * shows would land (s), the blade already committed and coming. */
@@ -65,6 +66,9 @@ export interface LabMotionSource {
   readonly travel?:"side"|"left"|"right"|"back"|"short"|"jump";
   /** 6c close-out: a jump's tier (which bodies can make it, JUMP_ABILITY). */
   readonly jump?:"hop"|"athletic";
+  /** Owner (16 Dec): only for these weapons in hand (a combo authored for
+   * one weapon: a club's swings are not a greatsword's). Omitted: any. */
+  readonly props?:readonly string[];
 }
 export interface LabMotionTiming {
   /** Combat action length (ms): the motion's sequence duration. */
@@ -85,7 +89,10 @@ export interface LabMotionTiming {
 export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly durationSeconds:number;
   readonly strikes:readonly number[];
   /** A left/right mirror of this clip, made on the body (C6.6 dodges). */
-  readonly mirrorOf?:string}>>=Object.freeze({
+  readonly mirrorOf?:string;
+  /** Played to here (s), not to its end: a combo's blow the move has no
+   * hit for is left out (the body blends on from here). */
+  readonly endSeconds?:number}>>=Object.freeze({
   "dodge-left":{file:"mixamo-packs/dodge/dodge-right",durationSeconds:1.4333,strikes:[],mirrorOf:"dodge-right"},
   "sword-shield-slash-1":{file:"mixamo-packs/sword-shield/sword-shield-slash-1",durationSeconds:1.5,strikes:[0.6]},
   "sword-shield-slash-2":{file:"mixamo-packs/sword-shield/sword-shield-slash-2",durationSeconds:3.5333,strikes:[0.7,1.23]},
@@ -228,10 +235,32 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "longbow-dive-forward":{file:"mixamo-packs/longbow/longbow-dive-forward",durationSeconds:1.6333,strikes:[]},
   "longbow-death-backward-1":{file:"mixamo-packs/longbow/longbow-death-backward-1",durationSeconds:3.0667,strikes:[]},
   "longbow-death-forward-1":{file:"mixamo-packs/longbow/longbow-death-forward-1",durationSeconds:3.1667,strikes:[]},
+  // Owner (16 Dec): the Combo pack (owner's FBX). Strikes: the weapon hand's
+  // speed peaks with the hand out in front of the hips (60 Hz, on the
+  // source). One-hand club: blows at 0.65, 1.30, 2.22 and 2.73 s; it is
+  // played to 2.5 s (three blows, a combo is three hits). Twin weapons:
+  // left 0.73, right 1.15, both 1.78 s. Two-hand sword: 0.63, 1.27, 2.20
+  // (the hands' second peak at 1.53 s is the same cut carried through).
+  // Two-hand club: three heavy blows at 1.45, 2.82 and 3.90 s.
+  "combo-one-hand-club":{file:"mixamo-packs/combo/combo-one-hand-club",durationSeconds:3.6333,strikes:[0.65,1.3,2.22],endSeconds:2.5},
+  "combo-dual-weapon":{file:"mixamo-packs/combo/combo-dual-weapon",durationSeconds:3.6333,strikes:[0.73,1.15,1.78]},
+  "combo-two-hand-sword":{file:"mixamo-packs/combo/combo-two-hand-sword",durationSeconds:3.2667,strikes:[0.63,1.27,2.2]},
+  "combo-two-hand-club":{file:"mixamo-packs/combo/combo-two-hand-club",durationSeconds:5.4333,strikes:[1.45,2.82,3.9]},
+  // Owner (16 Dec): the Death pack, chosen by the killing blow (labDeathFor).
+  // Root travel on the source: flying back 1.42 m back, falling back 0.63 m
+  // back, falling forward 0.87 m, from the back 1.15 m and back headshot
+  // 0.99 m forward, crouching headshot 0.96 m forward from a kneel.
+  "death-flying-back":{file:"mixamo-packs/death/death-flying-back",durationSeconds:3.0333,strikes:[]},
+  "death-falling-back":{file:"mixamo-packs/death/death-falling-back",durationSeconds:2.2,strikes:[]},
+  "death-falling-forward":{file:"mixamo-packs/death/death-falling-forward",durationSeconds:2.5667,strikes:[]},
+  "death-from-the-back":{file:"mixamo-packs/death/death-from-the-back",durationSeconds:2.9667,strikes:[]},
+  "death-from-back-headshot":{file:"mixamo-packs/death/death-from-back-headshot",durationSeconds:3.7,strikes:[]},
+  "death-crouching-headshot-front":{file:"mixamo-packs/death/death-crouching-headshot-front",durationSeconds:1.9,strikes:[]},
 });
 /** Phase 4: each family's kicks (the kick intent's executions). */
 export const LAB_KICKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
   "one-hand":["axe-kick-1","axe-kick-2"],
+  dual:["axe-kick-1","axe-kick-2"],
   shield:["sword-shield-kick"],
   "two-hand":["greatsword-kick-1","greatsword-kick-2"],
   bow:[],
@@ -246,8 +275,8 @@ export function labKickSource(id:string):LabMotionSource{return {clips:[{id,stri
  * presents the combat's existing sword (or bow) moves with clips that suit
  * how it is held.
  */
-export type LabFamily="one-hand"|"shield"|"two-hand"|"bow";
-export const LAB_FAMILIES:readonly LabFamily[]=["one-hand","shield","two-hand","bow"];
+export type LabFamily="one-hand"|"shield"|"two-hand"|"bow"|"dual";
+export const LAB_FAMILIES:readonly LabFamily[]=["one-hand","shield","two-hand","bow","dual"];
 type Pools=Readonly<Record<Motion,readonly LabMotionSource[]>>;
 const c=(id:string):LabClipRef=>({id,strikes:LAB_CLIPS[id]?.strikes});
 const one=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)]}));
@@ -281,6 +310,7 @@ const loops=(...ids:string[]):LabMotionSource[]=>ids.map(id=>({clips:[c(id)],nat
  */
 export const LAB_SIDESTEPS:Readonly<Record<LabFamily,{readonly left:string;readonly right:string}>>={
   "one-hand":{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
+  dual:{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
   shield:{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
   "two-hand":{left:"greatsword-strafe-3",right:"greatsword-strafe-4"},
   bow:{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
@@ -308,7 +338,9 @@ const ONE_HAND:Pools={
     "sword-shield-slash-1"),
   heavy_melee:one("axe-downward","axe-360-high","sword-shield-slash-3"),
   windup:one("axe-downward","ual2-sword-regular-c"),
-  flurry_melee:one("sword-shield-slash-2","sword-shield-slash-4","ual2-sword-regular-combo"),
+  flurry_melee:[...one("sword-shield-slash-2","sword-shield-slash-4","ual2-sword-regular-combo"),
+    // Owner (16 Dec): the club combo for the one-handed axe and mace.
+    {clips:[c("combo-one-hand-club")],props:["mace","hand-axe"]}],
   feint_melee:one("sword-shield-slash-3","axe-horizontal"),
   delayed_melee:one("sword-shield-attack-3","axe-downward"),
   riposte:one("ual2-sword-regular-c","sword-shield-slash-5","ual2-sword-regular-b"),
@@ -351,7 +383,11 @@ const TWO_HAND:Pools={
   rapid_melee:one("greatsword-slash-4","greatsword-slash-5","greatsword-attack","greatsword-slash-1"),
   heavy_melee:one("greatsword-high-spin-attack","axe-downward","axe-360-high","greatsword-slash-3"),
   windup:one("axe-downward","greatsword-jump-attack"),
-  flurry_melee:one("axe-combo-attack-3","axe-combo-attack-2","greatsword-slash-2"),
+  flurry_melee:[...one("axe-combo-attack-3","axe-combo-attack-2","greatsword-slash-2"),
+    // Owner (16 Dec): the club combo for the gada, battle axe and war
+    // hammer; the two-hand sword combo for the greatsword.
+    {clips:[c("combo-two-hand-club")],props:["gada","battle-axe","war-hammer"]},
+    {clips:[c("combo-two-hand-sword")],props:["greatsword"]}],
   feint_melee:one("greatsword-slash-3","greatsword-high-spin-attack"),
   delayed_melee:one("greatsword-high-spin-attack","axe-downward"),
   riposte:one("greatsword-slash-5","greatsword-slash-4"),
@@ -364,6 +400,16 @@ const TWO_HAND:Pools={
   hit_head:natural("greatsword-impact-2","ual1-hit-head"),
   victory:natural("greatsword-power-up","axe-taunt-battlecry"),
   defeat:natural("greatsword-death-1","greatsword-death-2"),
+};
+/**
+ * Owner (16 Dec): two one-handed weapons (sword, hand axe or mace in each
+ * hand, any pair; rare). Plain moves are the one-handed set; the twin
+ * weapons combo is its main combination.
+ */
+const DUAL:Pools={
+  ...ONE_HAND,
+  flurry_melee:[...one("combo-dual-weapon"),...one("sword-shield-slash-2","ual2-sword-regular-combo")],
+  dodge:[...sidesteps("dual"),...DODGES],
 };
 /** Bow: the draw from the quiver, then the release at the combat's release
  * cue; the countershot is the release alone. */
@@ -396,6 +442,7 @@ const BOW:Pools={
  */
 export const LAB_GUARD:Readonly<Record<LabFamily,{readonly id:string;readonly hold?:boolean}|null>>=Object.freeze({
   "one-hand":{id:"axe-block-idle"},
+  dual:{id:"axe-block-idle"},
   shield:{id:"sword-shield-block-idle"},
   "two-hand":{id:"greatsword-blocking-2",hold:true},
   bow:null,
@@ -406,9 +453,9 @@ export const LAB_GUARD:Readonly<Record<LabFamily,{readonly id:string;readonly ho
  * An archer has no parry (it dodges or shoots back).
  */
 export const LAB_BLOCKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
-  "one-hand":["axe-block-react-large"],shield:["sword-shield-block-2"],"two-hand":["greatsword-blocking-2"],bow:[],
+  "one-hand":["axe-block-react-large"],dual:["axe-block-react-large"],shield:["sword-shield-block-2"],"two-hand":["greatsword-blocking-2"],bow:[],
 });
-const POOLS:Readonly<Record<LabFamily,Pools>>={"one-hand":ONE_HAND,shield:SHIELD,"two-hand":TWO_HAND,bow:BOW};
+const POOLS:Readonly<Record<LabFamily,Pools>>={"one-hand":ONE_HAND,shield:SHIELD,"two-hand":TWO_HAND,bow:BOW,dual:DUAL};
 /**
  * Idles (game animation practice: a base loop most of the time, broken now
  * and then by an idle break that plays once and hands back): each family's
@@ -420,6 +467,7 @@ const POOLS:Readonly<Record<LabFamily,Pools>>={"one-hand":ONE_HAND,shield:SHIELD
  */
 export const LAB_IDLE_BREAKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
   "one-hand":["axe-idle-looking-1","axe-idle-looking-2"],
+  dual:["axe-idle-looking-1","axe-idle-looking-2"],
   shield:["sword-shield-idle-1","sword-shield-idle-2","sword-shield-idle-3"],
   "two-hand":["greatsword-idle-2","greatsword-idle-3","greatsword-idle-4","greatsword-idle-5"],
   bow:["archer-bow-idle-01"],
@@ -430,7 +478,7 @@ export const LAB_IDLE_BREAKS:Readonly<Record<LabFamily,readonly string[]>>=Objec
  * now: a melee fighter wants to stay close, and keeps its short step.
  */
 export const LAB_ESCAPE_ROLLS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
-  "one-hand":[],shield:[],"two-hand":[],bow:["longbow-dive-forward"],
+  "one-hand":[],dual:[],shield:[],"two-hand":[],bow:["longbow-dive-forward"],
 });
 /**
  * C6.6 6c: the clip time (s) at which each escape roll is back on its feet,
@@ -453,7 +501,7 @@ export const LAB_ESCAPE_ROLLS:Readonly<Record<LabFamily,readonly string[]>>=Obje
  * A body cue: the evasion still poses the real dodge clips.
  */
 export const LAB_LOW_STANCE={
-  clips:{"one-hand":"axe-crouch-idle",shield:"sword-shield-crouch-idle","two-hand":"axe-crouch-idle",bow:"axe-crouch-idle"} as Readonly<Record<LabFamily,string>>,
+  clips:{"one-hand":"axe-crouch-idle",dual:"axe-crouch-idle",shield:"sword-shield-crouch-idle","two-hand":"axe-crouch-idle",bow:"axe-crouch-idle"} as Readonly<Record<LabFamily,string>>,
   maxWeight:.3,settleSeconds:.35};
 // Owner (16 Dec): starting at 0.68 s skipped the dive (the body already
 // low and rolling): it read as a jump to the kneel. It starts before the
@@ -485,9 +533,14 @@ export function labBowWarp(fromSeconds:number,releaseCueMs:number):WarpAnchor[]{
   return anchors;
 }
 
-/** Every clip a family's motion may play. */
-export function labMotionPool(family:LabFamily,motion:Motion):readonly LabMotionSource[]{
-  return POOLS[family][motion];
+/** Every clip a family's motion may play (with `prop`: those for that
+ * weapon; a source without `props` suits any). */
+export function labMotionPool(family:LabFamily,motion:Motion,prop?:string):readonly LabMotionSource[]{
+  const pool=POOLS[family][motion];
+  return prop===undefined?pool:pool.filter(s=>labSuits(s,prop));
+}
+export function labSuits(s:LabMotionSource,prop:string|undefined):boolean{
+  return !s.props||prop===undefined||s.props.includes(prop);
 }
 /** The first (reference) clip choice of a family's motion. */
 export function labMotionSource(family:LabFamily,motion:Motion):LabMotionSource{
@@ -518,11 +571,11 @@ export class LabMoveStyle {
   private readonly last=new Map<string,LabMotionSource>();
   private readonly random:()=>number;
   constructor(seed:number){this.random=labRandom(seed);}
-  subset(family:LabFamily,motion:Motion):readonly LabMotionSource[]{
-    const key=family+"/"+motion;
+  subset(family:LabFamily,motion:Motion,prop?:string):readonly LabMotionSource[]{
+    const key=family+"/"+(prop??"")+"/"+motion;
     const known=this.chosen.get(key);
     if(known)return known;
-    const pool=[...labMotionPool(family,motion)];
+    const pool=[...labMotionPool(family,motion,prop)];
     const size=LAB_SIGNATURE_MOTIONS.has(motion)?Math.min(1,pool.length):
       pool.length>2?2+Math.floor(this.random()*2):pool.length;
     for(let i=pool.length-1;i>0;i--){const j=Math.floor(this.random()*(i+1));[pool[i],pool[j]]=[pool[j]!,pool[i]!];}
@@ -535,9 +588,9 @@ export class LabMoveStyle {
     if(!this.once.has(key))this.once.set(key,options[Math.floor(this.random()*options.length)]);
     return this.once.get(key) as T;
   }
-  pick(family:LabFamily,motion:Motion):LabMotionSource{
-    const subset=this.subset(family,motion);
-    const key=family+"/"+motion;
+  pick(family:LabFamily,motion:Motion,prop?:string):LabMotionSource{
+    const subset=this.subset(family,motion,prop);
+    const key=family+"/"+(prop??"")+"/"+motion;
     const previous=this.last.get(key);
     const options=subset.length>1?subset.filter(s=>s!==previous):subset;
     const next=options[Math.floor(this.random()*options.length)]!;
@@ -670,7 +723,43 @@ export type LabLocomotionSet=Readonly<Record<"forward"|"back"|"left"|"right",
  * owner check, 15 Dec. Back once their bow grip passes the Studio checks.) */
 export const LAB_LOCOMOTION_SETS:Readonly<Record<LabFamily,readonly LabLocomotionSet[]>>=Object.freeze({
   "one-hand":[{forward:{walk:"axe-walk-forward",run:"axe-run-forward"},back:{walk:"axe-walk-back",run:"axe-run-back"},left:{walk:"axe-walk-left"},right:{walk:"axe-walk-right"}}],
+  dual:[{forward:{walk:"axe-walk-forward",run:"axe-run-forward"},back:{walk:"axe-walk-back",run:"axe-run-back"},left:{walk:"axe-walk-left"},right:{walk:"axe-walk-right"}}],
   "shield":[{forward:{walk:"sword-shield-walk-1",run:"sword-shield-run-1"},back:{walk:"sword-shield-walk-2",run:"sword-shield-run-2"},left:{walk:"sword-shield-strafe-2",run:"sword-shield-strafe-3"},right:{walk:"sword-shield-strafe-1",run:"sword-shield-strafe-4"}}],
   "two-hand":[{forward:{walk:"greatsword-walk-1",run:"greatsword-run-2"},back:{walk:"greatsword-walk-2",run:"greatsword-run-1"},left:{walk:"greatsword-strafe-1",run:"greatsword-strafe-3"},right:{walk:"greatsword-strafe-2",run:"greatsword-strafe-4"}}],
   "bow":[{forward:{walk:"locomotion-walking",run:"locomotion-running"},back:{walk:"axe-unarmed-walk-back",run:"axe-unarmed-run-back"},left:{walk:"locomotion-left-strafe-walking",run:"locomotion-left-strafe"},right:{walk:"locomotion-right-strafe-walking",run:"locomotion-right-strafe"}}],
 });
+
+/**
+ * Owner (16 Dec): the death a killing blow brings, from the blow (the push
+ * in the fighter's own frame: +z ahead, +x its left), its weight and where
+ * it landed. From behind: thrown forward (shot through the head, or struck
+ * in the back). From the front: a heavy blow throws the body back off its
+ * feet; one to the body folds it forward over the wound; one to the head
+ * drops it back. From the side (or no blow given): the fighter's own death.
+ * Data, tunable.
+ */
+export const LAB_DEATHS=Object.freeze({
+  /** A blow counts as from behind/in front within this angle of the line (deg). */
+  lineDeg:60,
+  fromBehind:{head:"death-from-back-headshot",body:"death-from-the-back"},
+  fromFront:{heavy:"death-flying-back",body:"death-falling-forward",head:"death-falling-back"},
+  /** Body regions a frontal blow folds the body over. */
+  foldRegions:Object.freeze(["torso","abdomen","chest","pelvis"]) as readonly string[],
+});
+/** The clips labDeathFor may choose (fetched with a fighter's extras). */
+export const LAB_DEATH_CLIPS:readonly string[]=[...Object.values(LAB_DEATHS.fromBehind),...Object.values(LAB_DEATHS.fromFront)];
+export function labDeathFor(push:{x:number;z:number}|null,weight:"flinch"|"light"|"heavy"|undefined,region:string|null|undefined):string|null{
+  if(!push)return null;
+  const len=Math.hypot(push.x,push.z);
+  if(len<1e-6)return null;
+  const c=Math.cos(LAB_DEATHS.lineDeg*Math.PI/180);
+  const head=!!region&&/head|neck/.test(region);
+  // Pushed ahead: the blow came from behind.
+  if(push.z/len>=c)return head?LAB_DEATHS.fromBehind.head:LAB_DEATHS.fromBehind.body;
+  if(-push.z/len>=c){
+    if(weight==="heavy")return LAB_DEATHS.fromFront.heavy;
+    if(head)return LAB_DEATHS.fromFront.head;
+    return region&&LAB_DEATHS.foldRegions.includes(region)?LAB_DEATHS.fromFront.body:LAB_DEATHS.fromFront.head;
+  }
+  return null;
+}
