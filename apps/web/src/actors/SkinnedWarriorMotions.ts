@@ -35,7 +35,20 @@ export function labFeintSource(lead:string,real:LabMotionSource):LabMotionSource
 }
 /** Physics stage 2: hit-pack clips are authored unarmed (a boxer's guard):
  * the arms keep the fighter's own guard over them (weapon in hand). */
-export const LAB_KEEP_ARMS:ReadonlySet<string>=new Set(["hit-receiving-an-uppercut"]);
+export const LAB_KEEP_ARMS:ReadonlySet<string>=new Set(["hit-receiving-an-uppercut","longbow-dodge-left","longbow-dodge-right"]);
+/**
+ * Owner (16 Dec): the dodge for a shot is not the run a blade's sidestep is.
+ * A shot at the head is slipped: the body bends off its line (the dodge
+ * pack's lean, which sways the hips 0.15 m and comes back: it does not
+ * step). A shot below the head is stepped out of: the first stride of a
+ * side dodge (longbow-dodge-*: 0.24-0.33 m in its first 0.2 s, 1.9 m in
+ * all), cut where the step is done, the fighter's own arms kept. The same
+ * short step answers a blade dodged late (graded partial).
+ */
+export const LAB_SHORT_DODGES=Object.freeze({
+  slip:Object.freeze({left:"dodge-left",right:"dodge-right",startSeconds:.1,rate:1.5}),
+  step:Object.freeze({left:"longbow-dodge-left",right:"longbow-dodge-right"}),
+});
 export interface LabMotionSource {
   readonly clips:readonly LabClipRef[];
   /** The clip runs at its own speed and holds its last frame (reactions);
@@ -185,6 +198,8 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   // Mixamo dodges (Dodge pack, C6.6 phase A): the torso sways right in
   // place; a hop back about 2.3 m; a duck low and away to the right.
   "dodge-right":{file:"mixamo-packs/dodge/dodge-right",durationSeconds:1.4333,strikes:[]},
+  "longbow-dodge-left":{file:"mixamo-packs/longbow/longbow-dodge-left",durationSeconds:.9667,strikes:[]},
+  "longbow-dodge-right":{file:"mixamo-packs/longbow/longbow-dodge-right",durationSeconds:.9667,strikes:[]},
   "dodge-back":{file:"mixamo-packs/dodge/dodge-back",durationSeconds:2.6667,strikes:[]},
   "dodge-duck":{file:"mixamo-packs/dodge/dodge-duck",durationSeconds:2.2333,strikes:[]},
   // 6c close-out: in-place jumps over a low blade (hips, source: the hop

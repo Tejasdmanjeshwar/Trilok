@@ -637,3 +637,31 @@ The owner's log (greatsword tank against the hero archer, 80 s) showed:
 
 - **Follow-up linking, measured.** The greatsword clips all start from the pack's shared guard pose, so measured at frame 0 every candidate scored the same 1.70 m. The link is now measured at the swing's wind-up, 0.35 s before its strike (`LINK_LEAD_SECONDS`), and candidates score 0.70–2.38 m. In the duel, a heavy follow-up after an overhead picked the axe downward cut, whose wind-up starts 0.70 m from where the blade was. The quick slash's timing window now opens at 40% of its authored time (was 45%: `greatsword-slash-4`, striking at 317 ms, missed the 324 ms floor by 7 ms), and `greatsword-slash-1` joins the two-hand quick-slash pool. Limit, measured: at 0.83–0.91 m only `greatsword-slash-5`'s blade reaches the body (the others fall short), so a close-range follow-up after a slash-5 repeats it. A short-range swing for that family needs a clip we do not have.
 - **The roll's speed.** Trimmed to its full 2.8 m, the dive roll's own travel curve peaks at 5.8 m/s at its 1.3 play rate, over the 5 m/s a defending body may move. It now plays slower, just enough to peak at 95% of that limit (`ROLL_SPEED_SHARE`), so its feet still match its travel: 1176–1180 ms where it took 1008.
+
+### Owner's report (16 Dec): "dodge just plays a running animation"
+
+**Root cause.** Two faults in 6d combined:
+- In 6d the one-hand dodge pool gained running strafes (`sidesteps()`), and the bow family inherits that pool. In the owner's archer duel, every arrow dodge played `sword-shield-strafe`.
+- A dodge with a partial grade (most arrow dodges) skipped the clip's own travel curve and fell back to a 270 ms push with no profile. The movement controller stretched that push to the body's limits (560–580 ms) but it carried only 0.09–0.25 m. The result: running legs while the body barely moved.
+
+**Design (the owner's rule: a move clip must move, and a run suits a melee engagement, not an arrow).** An arrow, or a dodge graded partial, is now answered with a short dodge, never a random or running clip:
+- **A shot at the head or neck is slipped.** The body leans out of the shot's line and comes back, on its feet (`dodge-left`/`dodge-right` from 0.1 s at rate 1.5, plus the body slip). Which part the shot will meet is read from the shot's path through the defender's body (`shotRegion`, `SHORT_DODGE.slipRegions`).
+- **A shot below the head is stepped from.** It is a 320 ms side step on the stride of `longbow-dodge-left`/`-right`. The clip's own travel curve is trimmed to that time, so the feet match the ground covered. The step is clipped to the room the arena leaves. It is scaled by the fighter's dodge mobility, then the stride hands back to the guard as the body stops.
+- **The side.** The side is the plan's way if that is left or right. Otherwise it is away from the blade's side, or toward the side with more room.
+- **Missing clips.** If the clip is not loaded, the in-place short dodge is used. All four clips are preloaded.
+- **Melee dodges with a full grade** keep the 6d evasion: the clip's travel curve, the run-out strafe and the roll intent.
+
+**Hit reactions.** The player took `greatsword-impact-1` 16 times. The same reaction no longer plays twice in a row when another clip scores within 0.25 of it (at least 0.6) for the blow's direction (`REACTION_VARIETY`).
+
+**Measured (archer vs archer, seed 2123684203):**
+- Steps of 0.52–0.65 m in 320 ms, on `longbow-dodge-left` (3) and `-right` (4).
+- No strafe or roll clip on an arrow dodge.
+- The stride hands back to the guard 317–333 ms after each step.
+- Arrows were evaded with the target 0.20–0.37 m out of the line.
+- 0 errors.
+
+**Unit test.** On the real clips, the step clips' first 320 ms cover 0.4–0.8 m; the slip clip travels under 0.3 m.
+
+**Kept.**
+- A dodge refused as too late still plays the in-place duck (11 Dec: "the body always answers").
+- A partial dodge can still take the arrow: that is the rules, not the animation.

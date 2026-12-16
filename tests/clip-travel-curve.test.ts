@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
 import type {AnimationClipV1} from "../packages/character-core/src/animation";
 import {clipTravelCurve} from "../apps/web/src/actors/LabRootMotion";
-import {LAB_CLIPS,LAB_DODGE_PUSH_OFF} from "../apps/web/src/actors/SkinnedWarriorMotions";
+import {LAB_CLIPS,LAB_DODGE_PUSH_OFF,LAB_SHORT_DODGES} from "../apps/web/src/actors/SkinnedWarriorMotions";
 
 const load=(id:string)=>JSON.parse(readFileSync(`assets/animations/library/${LAB_CLIPS[id]!.file}.clip.json`,"utf8")) as AnimationClipV1;
 
@@ -34,6 +34,17 @@ describe("physics stage 1: a travelling clip's own curve",()=>{
     // (From its first motion, 0.17 s, it covered 0.16 m.)
     const c=clipTravelCurve(load("dodge-back"),LAB_DODGE_PUSH_OFF["dodge-back"]!,1.6,1)!;
     expect(c.profile(180/c.ms)*c.meters).toBeGreaterThan(.3);
+  });
+  it("a shot is slipped in place and stepped from on a real stride, not a run (owner, 16 Dec)",()=>{
+    // The slip leans and comes back: under the travel that counts as a move.
+    const slip=clipTravelCurve(load(LAB_SHORT_DODGES.slip.right),0,1,1)!;
+    expect(slip.meters).toBeLessThan(.3);
+    // The step's first 320 ms: about half a metre of its own stride.
+    for(const id of [LAB_SHORT_DODGES.step.left,LAB_SHORT_DODGES.step.right]){
+      const c=clipTravelCurve(load(id),0,1,1)!;
+      const m=c.profile(320/c.ms)*c.meters;
+      expect(m,id).toBeGreaterThan(.4);expect(m,id).toBeLessThan(.8);
+    }
   });
   it("scales its meters to the body and its time to the rate",()=>{
     const clip=load("dodge-back");

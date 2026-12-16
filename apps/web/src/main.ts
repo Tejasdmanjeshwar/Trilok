@@ -42,7 +42,7 @@ import { CombatFeedback } from "./feedback/CombatFeedback";
 import { ImpactEffectDirector, type ImpactVisualContext } from "./feedback/ImpactEffectDirector";
 import { CombatAudio } from "./feedback/CombatAudio";
 import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackAt, archeryAttackFor, type CombatCue } from "./combat/sequences";
-import { FEINT_CONFIG, LAB_CLIPS } from "./actors/SkinnedWarriorMotions";
+import { FEINT_CONFIG, LAB_CLIPS, LAB_SHORT_DODGES } from "./actors/SkinnedWarriorMotions";
 import { ARROW_FLIGHT_CONFIG, arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
 import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
 import { meleeHitStopMs } from "./combat/MeleeFeel";
@@ -1063,6 +1063,43 @@ function evasionFor(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,ba
       (offered.length?`; no clip for ${offered.join(", ")}`:"")+
       (tier?`; can ${tier==="athletic"?"jump high":"hop"}`:"; too heavy or tired to jump")+")"};
 }
+/** Owner (16 Dec): the short dodge (LAB_SHORT_DODGES). slipRegions: the
+ * regions a shot is slipped from (the body bends, the feet stay); below
+ * them it steps aside for stepMs of its side dodge's own stride (0.5-0.6 m
+ * on a balanced body), the clip handed back to the guard as the step ends. */
+const SHORT_DODGE={slipRegions:["head","neck"] as readonly string[],stepMs:320};
+/** Where the coming shot would meet this body as it stands (null: none). */
+function shotRegion(defender:AnimatedWarrior):string|null{
+  const pending=session.state.pending,path=pending?.projectileGeometry?.incoming;
+  if(!pending||!path)return null;
+  const release=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
+  const volumes=defender===hero?heroHitVolumes:enemyHitVolumes;
+  return volumes.firstTrajectoryContact(path,release,pending.impactTick+ARROW_LATE_MS)?.actualRegionId??null;
+}
+/** A short step's end: the clip hands back to the guard as the body stops. */
+const shortStepEnds:{hero:number|null;enemy:number|null}={hero:null,enemy:null};
+function shortDodgeMove(actor:AnimatedWarrior,id:"hero"|"enemy",side:"left"|"right",kind:"slip"|"step",
+  dir:THREE.Vector3,now:number,why:string):void{
+  const body=skinned(actor)!;
+  const curve=body.shortDodge(side,kind);
+  body.suppressDodgeTravel();
+  if(kind==="slip"||!curve){
+    // The lean's own sway (0.15 m at the hips) and the upper body slipped
+    // off the flight's line (the hit volumes move with the bones).
+    body.slip({x:dir.x,z:dir.z},REFLEX_SLIP.slipDeg);
+    combatLog.add(now,"move",id,`slips ${why}: bends ${side} off its line, feet planted (${LAB_SHORT_DODGES.slip[side]}, upper body ${REFLEX_SLIP.slipDeg} deg)`);
+    return;
+  }
+  // The stride's first stepMs (less, tired), on the clip's own curve.
+  const ms=Math.min(curve.ms,SHORT_DODGE.stepMs*mobility(id).dodgeDistance);
+  const share=Math.max(1e-3,curve.profile(ms/curve.ms));
+  const room=rayToCircle(actor.root.position,dir,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+  const meters=Math.min(curve.meters*share,room);
+  movement.dodgeAway(actor.root,dir,now,ms,meters,t=>curve.profile(t*ms/curve.ms)/share);
+  shortStepEnds[id]=now+ms;
+  combatLog.add(now,"move",id,`steps ${side} out of ${why}: ${meters.toFixed(2)} m in ${Math.round(ms)} ms on ${curve.clipId}'s own stride`+
+    (meters<curve.meters*share-.01?" (arena edge)":""));
+}
 /** Owner (15 Dec): a perfect dodge of a blade by a fighter that rolls out of
  * it (an archer, ESCAPE_ROLL) is made with the intent to roll: known at the
  * press, as its grade is. The same rule for both fighters. */
@@ -1117,6 +1154,18 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
       // Lands where the next dodge still has room (owner: never cornered).
       away=>escapeRoom(actor.root.position.clone().addScaledVector(away,reach),attacker.root.position),
       ESCAPE_ROOM_CONFIG.needMeters);
+    // Owner (16 Dec): a shot, or a blade dodged late, is answered by a
+    // short dodge, never the blade's running sidestep: a slip for the head,
+    // a side step below it, the body moving exactly as the clip's feet do.
+    if(ranged||grazed){
+      const side:"left"|"right"=plan.way==="left"||plan.way==="right"?plan.way:
+        bladeSide!==null?(bladeSide>=0?"right":"left"):
+        rayToCircle(actor.root.position,left,OUTSKIRTS.radius)>=rayToCircle(actor.root.position,left.clone().negate(),OUTSKIRTS.radius)?"left":"right";
+      const region=ranged?shotRegion(actor):null;
+      shortDodgeMove(actor,id,side,region!==null&&SHORT_DODGE.slipRegions.includes(region)?"slip":"step",
+        side==="left"?left:left.clone().negate(),now,ranged?`a shot at its ${region??"body"}`:"a blade it dodged late");
+      return;
+    }
     // 6c: against a blade, the way is chosen against its coming path as
     // this fighter reads it (Evasion): a hop back, a sidestep, a duck.
     const evasion=!ranged&&!grazed?evasionFor(actor,attacker,now,plan.away,toward,way):null;
@@ -1404,6 +1453,19 @@ let heroAimSince: number | null = null;
  * and readies its bow to answer; a draw let down shows as let down.
  */
 function bowFrame(now: number): void {
+  // A short side step hands its clip back to the guard as the body stops
+  // (its stride would otherwise run on in place).
+  for (const n of ["hero", "enemy"] as const) {
+    const at = shortStepEnds[n];
+    if (at === null || now < at) continue;
+    shortStepEnds[n] = null;
+    const a = n === "hero" ? hero : enemy;
+    const shownMotion = skinned(a)?.shownNow.motion;
+    if (fighters[n].state === "defending" && shownMotion === "dodge") {
+      a.play("idle");
+      combatLog.add(now, "anim", n, "its step is done: the stride hands back to the guard");
+    }
+  }
   if (rollRise && now >= rollRise.at) { readyBow(rollRise.id, now, "rises into the draw out of its roll"); rollRise = null; }
   if (heroAimSince !== null && now >= heroAimSince + enemyBrain.profile.perceptionDelayTicks)
     readyBow("enemy", now, "sees the hero aim");
@@ -3325,7 +3387,7 @@ function playerEndTurn(): void {
 }
 
 function reset(): void {
-  scheduledAction = null; rollFacing = null; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
+  scheduledAction = null; rollFacing = null; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; shortStepEnds.hero = shortStepEnds.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
   dodgeFrom.hero = dodgeFrom.enemy = null; kneelSeen.hero = kneelSeen.enemy = false; lowSwings.hero = {count:0,at:-Infinity}; lowSwings.enemy = {count:0,at:-Infinity};
   bodyEffects.hero = freshBodyEffects(); bodyEffects.enemy = freshBodyEffects();
   strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;

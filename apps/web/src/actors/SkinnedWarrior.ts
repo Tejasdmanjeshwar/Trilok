@@ -33,6 +33,10 @@ const LAB_CONTACT_REACH_METERS=.06;
 /** Owner (15 Dec): a follow-up links on at its swing's wind-up, this long
  * before its strike (s): the linked swing is the one whose wind-up starts
  * nearest where the last swing left the weapon. */
+/** Owner (16 Dec): a reaction other than the last is taken when it scores
+ * at least minScore and within scoreSlack of the best (1 = leans exactly
+ * with the blow). */
+const REACTION_VARIETY={minScore:.6,scoreSlack:.25};
 const LINK_LEAD_SECONDS=.35;
 /** Physics stage 2: the aim solve (the spine turned to keep a nocked arrow
  * on the opponent): its most turn (deg), how fast it closes the error (per
@@ -55,7 +59,7 @@ const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel,jump?:"hop"|"athletic"|null)=>
   labMotionPool(f,"dodge").filter(s=>s.travel===travel&&(travel!=="jump"||(!!jump&&s.jump===jump)));
 import {STEP_REACTION} from "../combat/BodyImpact";
-import {chainAt,labWindupMs,LAB_WINDUP_FIT,LAB_KEEP_ARMS,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION_SETS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_ROLL_TRIM,LAB_LOW_STANCE,LAB_BLOCKS,LAB_MOTIONS,
+import {LAB_SHORT_DODGES,chainAt,labWindupMs,LAB_WINDUP_FIT,LAB_KEEP_ARMS,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION_SETS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_ROLL_TRIM,LAB_LOW_STANCE,LAB_BLOCKS,LAB_MOTIONS,
   LabMoveStyle,labBowWarp,labClipLength,labFeintSource,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
@@ -302,6 +306,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * (STEP_REACTION), its arms in the fighter's guard; its travel curve, the
    * caller carries the body on it. Null when not loaded. */
   stepReaction():DodgeCurve|null;
+  /** Owner (16 Dec): the short dodge (LAB_SHORT_DODGES) plays next: a slip
+   * (in place, null returned) or a side step (its travel curve returned). */
+  shortDodge(way:"left"|"right",kind:"slip"|"step"):DodgeCurve|null;
   /** The stepping reaction asked for is not played (no room behind). */
   dropStepReaction():void;
   /** Physics stage 2 (aim solve): the nocked arrow's yaw error to the
@@ -514,6 +521,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** Physics stage 2: the next heavy hit is the stepping reaction; whether it started. */
   let pendingStep:LabMotionSource|undefined,stepTaken=false;
   let lastReaction:{clip:string;score:number;lean:Flat;push:Flat}|null=null;
+  /** The reaction clip played last (directionalHit: not twice running). */
+  let lastHitClip:string|null=null;
   /** Phase 6: the hit flash: this body's own surfaces (materials copied at
    * build so the other fighter never glows) and the current pulse. */
   let flashSurfaces:{material:THREE.MeshStandardMaterial;base:THREE.Color;intensity:number}[]=[];
@@ -1138,7 +1147,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       ...(idleSource?idleSource.clips.map(c=>c.id):[]),...locomotionIds(f),
       ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...(LAB_GUARD[f]?[LAB_GUARD[f]!.id]:[]),...LAB_KICKS[f]]);
     const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m)||HIT_MOTIONS.includes(m))
-      .flatMap(m=>labMotionPool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f],...LAB_ESCAPE_ROLLS[f],LAB_LOW_STANCE.clips[f],STEP_REACTION.clipId,...(f==="bow"?[AIM_HOLD_CLIP]:[]),
+      .flatMap(m=>labMotionPool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f],...LAB_ESCAPE_ROLLS[f],LAB_LOW_STANCE.clips[f],STEP_REACTION.clipId,LAB_SHORT_DODGES.slip.left,LAB_SHORT_DODGES.slip.right,LAB_SHORT_DODGES.step.left,LAB_SHORT_DODGES.step.right,...(f==="bow"?[AIM_HOLD_CLIP]:[]),
       // 6c: every way of evading (Evasion) is weighed, so every dodge clip.
       ...labMotionPool(f,"dodge").flatMap(s=>s.clips.map(c=>c.id))]
       .filter(id=>!required.has(id)));
@@ -1211,6 +1220,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(all&&(!best||all.score>best.score))best=all;
     }
     if(!best)return undefined;
+    // Owner (16 Dec): not the same reaction twice running while another
+    // leans nearly as well with the blow (an archer showed one clip 16
+    // times to arrows from the front).
+    if(best.pick.src.clips[0]!.id===lastHitClip){
+      const others=known(name).filter(k=>k.src.clips[0]!.id!==lastHitClip);
+      const alt=pickReaction(others,push,HIT_DIRECTION_CONFIG,nextHitFold);
+      if(alt&&alt.score>=Math.max(REACTION_VARIETY.minScore,best.score-REACTION_VARIETY.scoreSlack))best=alt;
+    }
+    lastHitClip=best.pick.src.clips[0]!.id;
     const l=best.pick.lean;
     lastReaction={clip:best.pick.src.clips[0]!.id,score:+best.score.toFixed(2),lean:{x:l.x,z:l.z},push};
     return best.pick.src;
@@ -2305,6 +2323,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       return curve;
     },
     dropStepReaction(){pendingStep=undefined;},
+    shortDodge(way,kind){
+      if(!ready||options.legacyMotion)return null;
+      const d=LAB_SHORT_DODGES[kind],id=d[way];
+      // Never another dodge in its place (a jump or a roll played for a
+      // slip when the clip was not loaded): the lean, or the in-place duck.
+      if(!loadedClips.has(id)){pendingDodge=LAB_DODGE_BY_TRAVEL(family(),"short",jumpTier)[0]??pendingDodge;return null;}
+      pendingDodge={clips:[{id,strikes:[]}],natural:true,travel:way,...("startSeconds" in d?{startSeconds:d.startSeconds,rate:d.rate}:{})};
+      return kind==="step"?dodgeCurveOf(pendingDodge):null;
+    },
     get stepTaken(){return stepTaken;},
     get aimErrorDeg(){return aimErrorDeg;},
     get aimTwistDeg(){return THREE.MathUtils.radToDeg(aimTwist);},
