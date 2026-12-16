@@ -242,9 +242,11 @@ export function releaseErrorTicks(timingErrorTicks: number, perfectWindowTicks: 
 export const PURSUIT = {
   base: .75, aggressionWeight: 1, withinMeters: 4, chargeWithinMeters: 6, runMps: 5,
   aimedBase: .15, judgeErrorMs: 400, lateFactor: .35,
-  /** Cautious: an advance of up to meters at speedShare of its run, angled
-   * offLineDeg off the arrow's line, ending this far outside its reach. */
-  edge: { meters: 1.6, speedShare: .35, offLineDeg: 30, outsideReachMeters: .4 },
+  /** Cautious: an advance of up to meters at speedShare of its run (plus
+   * eagerShare by its aggression), angled offLineDeg off the arrow's line,
+   * ending this far outside its reach. Owner (16 Dec): at 0.35 it edged in
+   * at 1.5 m/s, "like a snail, no intent". */
+  edge: { meters: 1.6, speedShare: .5, eagerShare: .25, offLineDeg: 30, outsideReachMeters: .4 },
   /** The archer idling in its turn this long (bow lowered, within range):
    * the blade decides whether to close. */
   idleMs: 1200,

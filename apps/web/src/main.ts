@@ -608,7 +608,7 @@ function edgeIn(id:"hero"|"enemy",now:number):void{
   const way=(sign:number)=>ahead.clone().applyAxisAngle(new THREE.Vector3(0,1,0),sign*e.offLineDeg*Math.PI/180);
   const inArena=(d:THREE.Vector3)=>actor.root.position.clone().addScaledVector(d,meters).setY(0).length()<OUTSKIRTS.radius-DODGE_EDGE_METERS;
   const dir=[1,-1].map(way).find(inArena)??ahead;
-  const mps=PURSUIT.runMps*e.speedShare*bladePace(id)*mobility(id).speed;
+  const mps=PURSUIT.runMps*(e.speedShare+e.eagerShare*aggressionOf(id))*bladePace(id)*mobility(id).speed;
   const ms=meters/mps*1000;
   if(fighters[id].state==="ready")fighterEvent(actor,"move",now);
   movement.stepTo(actor.root,actor.root.position.clone().addScaledVector(dir,meters),now,ms);
@@ -2290,7 +2290,11 @@ const opponentWasMoving: Record<"hero" | "enemy", boolean> = {hero: false, enemy
  * not holding an opening, and (the opponent) not in its own turn's plan. */
 function spacingFree(id: "hero" | "enemy", now: number): boolean {
   const actor = id === "hero" ? hero : enemy;
-  if (fighters[id].state !== "ready" || recovering(actor, now) || movement.activity(actor.root)) return false;
+  // Owner log (16 Dec): a fighter whose last step ended in the opponent's
+  // turn stays "moving" (it settles only between turns); standing, it is
+  // free (it never backed off once the blade's turn began).
+  const state = fighters[id].state;
+  if ((state !== "ready" && state !== "moving") || recovering(actor, now) || movement.activity(actor.root)) return false;
   if (skinned(actor)?.kneeling || afterDodgeSpacing?.id === id || rollPending(id)) return false;
   const p = session.state.pending;
   // Its own blow, or one coming at it (a dodge's moment): it stays.
@@ -3253,7 +3257,10 @@ function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
     `height fit: tilts ${THREE.MathUtils.radToDeg(tilt).toFixed(0)} deg ${tilt>0?"up":"down"} toward the target's torso`);
   // Phase 4: a run that just ended at speed is carried into this attack.
   const runUp=runUps.get(attacker);runUps.delete(attacker);
-  const carried=runUp&&Math.abs(now-runUp.at)<=200?runUp.speed:0;
+  // Owner (16 Dec): else the pace its body has now (a run cut short, a
+  // closing step): the blow starts on the move, not from a standstill.
+  const moving=movement.paceOf(attacker.root);
+  const carried=runUp&&Math.abs(now-runUp.at)<=200?runUp.speed:moving>.8?moving:0;
   carriedSpeed.set(attacker,carried);
   if(!warp){
     movement.approach(attacker.root,target.root,meleeStop(attacker,reach),now,plan.approachDurationMs);
@@ -3351,6 +3358,7 @@ function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:strin
   if(!fighterEvent(attacker,"move",now))return -1;
   // Running: the locomotion shows (out of whatever it was showing).
   attacker.play("idle");
+  const pace=movement.paceOf(attacker.root);
   if(RUN_UP_CONFIG.enabled){
     // Phase 4 run-up: the run doesn't brake before the attack. It ends at
     // its running speed, farther out by what that speed carries while the
@@ -3363,7 +3371,9 @@ function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:strin
       // Speeding up over the first quarter, then at speed to the end.
       // (Stretched to the body: a slower run hands less speed over.)
       const asked=Math.max(250,distance/(speed/1.14)*1000);
-      const ms=movement.approach(attacker.root,target.root,end,now,asked,{start:0,end:speed})||asked;
+      // Owner (16 Dec): a run already under way goes on from its pace (a
+      // plan from rest braked the body at each link of its chase).
+      const ms=movement.approach(attacker.root,target.root,end,now,asked,{start:Math.min(speed,pace),end:speed})||asked;
       runUps.set(attacker,{speed:speed*asked/ms,at:now+ms});
       dust(attacker,now);
       return ms;
@@ -3371,7 +3381,7 @@ function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:strin
   }
   const distance=gap-within*.8;
   const asked=Math.max(300,distance/CLOSING_RUN_SPEED*1000);
-  const ms=movement.approach(attacker.root,target.root,stop+within*.8,now,asked)||asked;
+  const ms=movement.approach(attacker.root,target.root,stop+within*.8,now,asked,pace>.5?{start:pace,end:0}:undefined)||asked;
   dust(attacker,now);
   return ms;
 }

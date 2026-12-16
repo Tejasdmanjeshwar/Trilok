@@ -920,3 +920,25 @@ Two logs: 280 s against a sword and shield, 88 s against a mace.
   - 0 errors.
 - **Not seen:** the cornered slip-out (the duel's archer never reached the edge); "no room to roll".
 - **Separately:** the full unit suite passes (226 files, 1320 tests). Its 4 "unhandled errors" were vitest worker timeouts under load, not test failures.
+
+### Owner log after cc2689a: the archer frozen in the blade's turn, the snail blade (16 Dec)
+
+Log (60 s, greatsword; the player never shot, so it shows the archer's instinct alone).
+- **The archer never backed off in the blade's turn.**
+  - Its last back-step ended at about 12.5 s, as the blade's turn began. A fighter settles to "ready" only between turns, so it stayed "moving", and `spacingFrame` moved only a "ready" fighter.
+  - It stood through the blade's whole approach (12.5–14.3 s) and was hit at 1.0 m.
+  - Fix: a fighter that is "moving" in state but standing still is free to reposition.
+- **The blade "like a snail".**
+  - Its turn's chase is a chain of `closingRun` calls. Each planned its run from rest (`{start: 0}`) whatever the body's speed, so the body braked at every link. The last 0.86 m, asked for in 179 ms, took 655 ms.
+  - The close-in carried speed only from a run-up handed over within 200 ms.
+  - The stalk's cautious edge-in went at 0.35 of its run: 1.5 m/s.
+  - Fix:
+    - each closing run starts from the body's current pace;
+    - the close-in carries the body's actual pace (above 0.8 m/s);
+    - the edge-in goes at 0.5 + 0.25 × aggression of its run (`PURSUIT.edge.eagerShare`): about 2.6 m/s for this opponent.
+- **Measured** (1 duel, bow defend, seed 1067585192, the first ~15 s of game time):
+  - in the blade's turn (14.9 s) the archer backed off 2.19 m with the blade at 2.24 m;
+  - the blade carried 1.9 m/s into its swing (12.8 s);
+  - 0 errors.
+- **Not seen:** the faster edge-in (no edge-in in the first 15 s); the player idling a whole fight as in the owner's log.
+- A short close-in from standing (0.44 m) still takes about 0.5 s. That is its body's acceleration limit (7.6 m/s²), not a plan.
