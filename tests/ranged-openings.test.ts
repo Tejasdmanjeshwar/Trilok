@@ -84,6 +84,7 @@ describe("C6.6 Phase 6b ranged openings", () => {
     const archerTurn = endTurn(s, "hero");
     const reach = exposedReach(archerTurn, C, "hero")!;
     expect(reach.max).toBeGreaterThan(1.9);
+    expect(reach.attackId).toBe("rapid_slash"); // the blow a run into reach is measured for
     expect(openExposedWindow(archerTurn, C, "hero", 100, reach.max + .5)).toBe(archerTurn);
     expect(openExposedWindow(s, C, "enemy", 100, 1.5)).toBe(s); // a blade's own turn: nothing
     const open = openExposedWindow(archerTurn, C, "hero", 100, 1.5);

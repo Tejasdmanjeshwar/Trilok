@@ -761,10 +761,12 @@ export function queueOpeningAttack(state: EncounterState, catalog: CombatCatalog
 }
 /** C6.6 Phase 6b: how near an actor must be to strike an exposed archer
  * (m), or null when its weapon has no exposed opening attack. */
-export function exposedReach(state: EncounterState, catalog: CombatCatalog, actorId: string): {min: number; max: number} | null {
+export function exposedReach(state: EncounterState, catalog: CombatCatalog, actorId: string): {min: number; max: number; attackId: string} | null {
   const counter = openingCounterFor(state, catalog, actorId, "exposed", null);
-  return counter?.attackId ? openingReach(catalog, {actorId, againstId: actorId, counterId: counter.counterId,
-    attackId: counter.attackId, cause: "exposed", opensTick: 0, closesTick: 0}) : null;
+  if (!counter?.attackId) return null;
+  const reach = openingReach(catalog, {actorId, againstId: actorId, counterId: counter.counterId,
+    attackId: counter.attackId, cause: "exposed", opensTick: 0, closesTick: 0});
+  return reach ? {...reach, attackId: counter.attackId} : null;
 }
 /**
  * C6.6 Phase 6b: an archer taking its turn within a blade's reach is

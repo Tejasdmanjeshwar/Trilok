@@ -808,3 +808,11 @@ The frame now runs on.
 - Measured locally: after the hold the bow shows "quiver" for about 1.25 s, then the held overdraw aim (mode "drawn"). A first look later than that misses the quiver. With a few extra snapshot calls before the check, the local run failed the same way as CI.
 - The check now accepts either the quiver draw or the held aim clip, and first asserts that the bow is not nocked before the hold, so the draw must be the hold's own. The game code is unchanged.
 - Not checked: why CI's first look came later on this commit than on earlier ones (the CI artifacts cannot be fetched from here).
+
+### A charge that stopped short of its own blow (owner log, 16 Dec)
+
+- Owner's question: why didn't the melee attacker strike when it was near the drawing archer? Was it its nature?
+- Not nature: it was aggressive (0.76-0.80), took Stalk, and committed with chance 1.00 at every draw. The cause was a disagreement between two measures. The charge stopped at the rules' opening reach less a margin (2.45 m). The reach check added in 8a23b5e measures what the blow closes from that stop at rest (2.42 m). So 4 of its committed charges ended with "lets the opening pass: its blow would fall short".
+- Fix: a run into reach (`pressIn`) stops no farther than where the opening's own blow lands from at rest (`blowLandsFrom`: the swing's stop plus what its windup closes from 0 m/s, less `BLOW_STOP_MARGIN_METERS` 0.15). This is the same measure the reach check uses, so the two agree. `exposedReach` now also names its attack. A target backing away can still take itself out of reach, and then the opening is let pass, as before.
+- Measured, 2 short duels (bow defend, seeds 1375649049 and 695193910): every run into reach ended 1.97 m from the archer (2.45 m before). In the first duel, one opening was let pass because the archer was backing to 3.09 m. Errors and invariant breaches: 0.
+- Not seen: a committed charge reaching its blow. In both duels each charge was broken by an arrow or by defending first.

@@ -496,7 +496,12 @@ function pressIn(id:"hero"|"enemy",why:string,now:number,maxMeters:number,commit
   const reach=exposedReach(session.state,session.catalog,id);
   const target=movement.destination(archer.root)??archer.root.position;
   const flat=target.clone().sub(actor.root.position).setY(0);
-  const stopAt=reach?Math.max(reach.min,reach.max-MISS_PUNISH_CONFIG.reachMarginMeters):STALK_CONFIG.goalMeters;
+  // Owner (16 Dec): a run that ends where its own blow cannot land from
+  // stood idle at 2.45 m (the blow closes 2.42 from a stop): it runs on to
+  // where the opening's blow lands from, the same measure the opening uses.
+  const rulesStop=reach?Math.max(reach.min,reach.max-MISS_PUNISH_CONFIG.reachMarginMeters):STALK_CONFIG.goalMeters;
+  const lands=reach?blowLandsFrom(actor,reach.attackId):null;
+  const stopAt=lands===null?rulesStop:Math.max(reach!.min,Math.min(rulesStop,lands));
   const run=Math.min(maxMeters,flat.length()-stopAt);
   if(run<=STALK_CONFIG.stopMeters)return 0;
   const tired=mobility(id).speed;
@@ -3094,6 +3099,18 @@ function closingGap(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackS
 }
 /** A gap this much past what the windup closes is still swung at (m). */
 const CLOSING_SLACK_METERS=.3;
+/** The farthest a melee blow lands from when its body starts it at rest
+ * (the end of a run, m), less a margin; null for a move that is not melee
+ * or a body not ready. closingGap allows CLOSING_SLACK_METERS past this. */
+function blowLandsFrom(attacker:AnimatedWarrior,moveId:string):number|null{
+  const move=session.catalog.attacks[moveId];
+  if(!skinnedActors||legacyMotion||!skinned(attacker)?.skinnedReady||move?.delivery!=="melee_contact")return null;
+  const impact=presentationForAttack(move).sequence.cues.find(c=>
+    c.type==="melee_impact"||c.type==="enemy_impact")?.atMs??move.impactOffsetTicks;
+  return meleeStop(attacker,move.reachMeters)+closableInWindup(impact,attacker,0)-BLOW_STOP_MARGIN_METERS;
+}
+/** How far inside the blow's reach a run stops (m): the target may step. */
+const BLOW_STOP_MARGIN_METERS=.15;
 function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:string,now:number):number{
   if(!skinnedActors||legacyMotion||!skinned(attacker)?.skinnedReady)return 0;
   const move=session.catalog.attacks[moveId];
@@ -3147,13 +3164,15 @@ const runUps=new Map<AnimatedWarrior,{speed:number;at:number}>();
 const carriedSpeed=new Map<AnimatedWarrior,number>();
 /** Ground the attack's own windup closes (m): a lunge of about half a
  * metre, and a jog until the swing starts (it takes ~0.7 s to the strike). */
-const closableInWindup=(impactMs:number,attacker?:AnimatedWarrior):number=>{
+const closableInWindup=(impactMs:number,attacker?:AnimatedWarrior,
+  /** The speed it starts at (m/s): default the speed it carries now. */
+  startMps?:number):number=>{
   const t=Math.max(0,impactMs-WINDUP_STRIKE_LEAD_MS)/1000;
   if(!attacker||!skinnedActors)return WINDUP_LUNGE_METERS+4.5*t;
   // Owner (16 Dec): what this body covers before its strike, from the speed
   // it already carries, at its own acceleration and top speed (a tired or
   // braced body less), not a fixed jog.
-  const l=movement.limitsOf(attacker.root),v0=Math.min(l.topMps,movement.paceOf(attacker.root));
+  const l=movement.limitsOf(attacker.root),v0=Math.min(l.topMps,startMps??movement.paceOf(attacker.root));
   const toTop=Math.max(0,(l.topMps-v0)/l.accel);
   const run=t<=toTop?v0*t+.5*l.accel*t*t:v0*toTop+.5*l.accel*toTop*toTop+l.topMps*(t-toTop);
   return WINDUP_LUNGE_METERS+run;
