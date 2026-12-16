@@ -857,3 +857,20 @@ Measured in the owner's log (tank with gada, 58 s): the hero ended at 0/76 (shot
 - **Not changed (15 Dec design, 6c):** the escape roll chains at 85% of the dodge's own travel. After a long strafe dodge (1.92 m) it started 585 ms after the press. One slow 45 ms frame at the dodge, plus the perfect dodge's slow motion, read as a skip.
 - **Measured** (1 duel against the log's opponent, seed 1067585192): the hero kept range as the blade came on (500 ms after it moved), at its full top speed (7.8 m/s). The hero was at 62% at its lowest in the first 15 s of game time; a perfect dodge plus roll (1.92 + 2.58 m) cost about 22 points of that. Errors: 0.
 - **Not seen in the duel:** a draw cut by an opening (the driver's holds did not meet one).
+
+### Continuous, reactive spacing (16 Dec)
+
+Owner: the archer keeps its range continuously while its stamina lasts, the blade closes the gap tactically, an athletic blade gains ground through arrows, and nothing starts or stops in step ("not entangled"), so the fight never reads as turn-based.
+- **`SpacingBrain` (`apps/web/src/combat/SpacingBrain.ts`).** Pure rules, the same for both fighters, all values in `SPACING`:
+  - each fighter looks at the spacing again after its own reaction time × 0.7–1.6 (random). When the opponent starts a move, it is seen only after that look, so the two never start together;
+  - after a move it pauses 120–700 ms, shorter for an aggressive nature;
+  - the archer (stamina ≥ 25%, inside 6.5 m) backs off 1–2.4 m (more and faster the closer the blade), on an arc (±40°) about half the time, scaled by its mobility. Below 25% it logs "too tired to keep its range" and stands;
+  - the blade (stamina ≥ 30%), outside its reach + 0.5 m, closes 0.8–2 m, up to 25° off the line, at 2.2–3.6 m/s by aggression. It never steps inside its reach: committing stays the stalk-and-commit rule (`considerPress`).
+- **`spacingFrame` (main.ts) replaces `keepRangeFrame`.** It runs in both turns, but never for a fighter that is acting, reeling, answering a blow, kneeling, rolling or in the opponent brain's own turn. The archer only moves with its bow lowered, since drawing plants its feet. The player's fighter moves while the player chooses, unless they are holding a draw or a strike. The stances still apply (Keep range, Stalk). An archer's retreat may still be run down (`considerPress`).
+- **Forward dodge through arrows.** An athletic blade (the `jumpTier` "athletic" build at its current stamina, and stamina ≥ 40%) angles its side step out of a shot 15–35° toward the archer, more the more aggressive it is (`FORWARD_DODGE`). No melee forward-roll clip exists (the only travelling forward roll is the longbow's `longbow-dive-forward`), so a real roll through arrows would need a baked clip.
+- **Measured** (2 duels, bow defend, seeds 1067585192 and 458270384, the first ~15 s of game time):
+  - archer: 3 and 2 retreats, 2.0–2.4 m in about 1.0–1.1 s, at blade distances of 1.1–2.8 m;
+  - blade: 2 "closes the gap" steps in each duel (1.4–1.6 m), plus its commits;
+  - idle stretches over 0.8 s per fighter: 1.1 s (archer) and 1.4 s (blade) in duel 1; 1.1 s (archer) in duel 2;
+  - 0 errors.
+- **Not seen:** the forward dodge (both opponents were a tank, not athletic); a hero blade against an enemy archer; a whole fight's idle share.

@@ -27,6 +27,7 @@ import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encoun
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import { configureLabClock, labFrame, labNow, labReview, labSlowMotion } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
+import { nextLookMs, pauseAfterMoveMs, archerMove, bladeMove, forwardDodgeDeg, SPACING } from "./combat/SpacingBrain";
 import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, ESCAPE_ROOM_CONFIG, LAB_ARENA, escapeRoom, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search, navigator.webdriver === true);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
@@ -1226,8 +1227,20 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
         bladeSide!==null?(bladeSide>=0?"right":"left"):
         rayToCircle(actor.root.position,left,OUTSKIRTS.radius)>=rayToCircle(actor.root.position,left.clone().negate(),OUTSKIRTS.radius)?"left":"right";
       const region=ranged?shotRegion(actor):null;
-      shortDodgeMove(actor,id,side,region!==null&&SHORT_DODGE.slipRegions.includes(region)?"slip":"step",
-        side==="left"?left:left.clone().negate(),now,ranged?`a shot at its ${region??"body"}`:"a blade it dodged late");
+      let aside=side==="left"?left:left.clone().negate(),why=ranged?`a shot at its ${region??"body"}`:"a blade it dodged late";
+      // Owner (16 Dec): an athletic blade steps out of an arrow toward the archer.
+      if(ranged&&spacingClass(id)==="melee"){
+        const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
+        const tier=jumpTier(look.body["macro/weight"]??.5,look.body["macro/muscle"]??.5,stamina.share(id));
+        const deg=forwardDodgeDeg(tier==="athletic",stamina.share(id),aggressionOf(id));
+        if(deg>0){
+          const sign=side==="left"?-1:1;
+          aside=aside.clone().applyAxisAngle(new THREE.Vector3(0,1,0),sign*deg*Math.PI/180);
+          if(aside.dot(toward)<0)aside=(side==="left"?left:left.clone().negate()).clone().applyAxisAngle(new THREE.Vector3(0,1,0),-sign*deg*Math.PI/180);
+          why+=`, angled ${Math.round(deg)} deg toward the archer (athletic)`;
+        }
+      }
+      shortDodgeMove(actor,id,side,region!==null&&SHORT_DODGE.slipRegions.includes(region)?"slip":"step",aside,now,why);
       return;
     }
     // 6c: against a blade, the way is chosen against its coming path as
@@ -2156,7 +2169,6 @@ const STAGGER_LIMIT_MS = 2500;
  * its brain (needsEscape before it shoots). The blade may run the retreat
  * down (considerPress), only when it can catch it.
  */
-const KEEP_RANGE = {minShare: .25, everyMs: 900};
 /**
  * Owner (16 Dec): each fighter's stance for the opponent's turn (TurnStance).
  * Null: the stance that fits the situation now (its first offer), which is
@@ -2188,39 +2200,95 @@ function stanceFrame(now: number): void {
     combatLog.add(now, "stance", "enemy", `takes its stance: ${STANCES[chosen].label} (offered ${offer.map(o => STANCES[o].label).join(" / ")}, aggression ${aggressionOf("enemy").toFixed(2)}): ${STANCES[chosen].does}`);
   }
 }
-const keepRangeAt: Record<"hero" | "enemy", number> = {hero: -Infinity, enemy: -Infinity};
 const tooTiredToKeep: Record<"hero" | "enemy", boolean> = {hero: false, enemy: false};
-/** Owner (16 Dec): when the blade comes on in its own turn, the archer
- * sees it after its reaction time (ms) and backs off: since when each
- * fighter has seen its opponent coming (null: not coming). */
-const threatComingSince: Record<"hero" | "enemy", number | null> = {hero: null, enemy: null};
-function keepRangeFrame(now: number): void {
-  if (!skinnedActors || legacyMotion || session.state.phase === "complete" || session.state.pending) return;
+/** Owner (16 Dec): when each fighter looks at the spacing again (ms), and
+ * whether its opponent was moving at its last frame (a move it starts is
+ * seen after this fighter's own reaction time, never at once). */
+const spacingLookAt: Record<"hero" | "enemy", number> = {hero: -Infinity, enemy: -Infinity};
+const opponentWasMoving: Record<"hero" | "enemy", boolean> = {hero: false, enemy: false};
+/** Free to reposition now: not acting, not reeling, not answering a blow,
+ * not holding an opening, and (the opponent) not in its own turn's plan. */
+function spacingFree(id: "hero" | "enemy", now: number): boolean {
+  const actor = id === "hero" ? hero : enemy;
+  if (fighters[id].state !== "ready" || recovering(actor, now) || movement.activity(actor.root)) return false;
+  if (skinned(actor)?.kneeling || afterDodgeSpacing?.id === id || rollPending(id)) return false;
+  const p = session.state.pending;
+  // Its own blow, or one coming at it (a dodge's moment): it stays.
+  if (p && (p.attackerId === id || p.defenderId === id)) return false;
+  if (session.state.counterWindow?.actorId === id || session.state.pendingCounter?.attackerId === id) return false;
+  if (session.state.activeActorId === id) {
+    // The opponent's own turn is its brain's; the player's, while it chooses.
+    if (id === "enemy" || presentation !== "choice" || scheduledAction || strike.held || heldDraw) return false;
+  }
+  return true;
+}
+/**
+ * Owner (16 Dec): continuous, reactive spacing between a bow and a blade
+ * (SpacingBrain): the archer keeps its range while its stamina lasts, in
+ * both turns; the blade closes the gap outside its reach (its commit is the
+ * stalk-and-commit rule, considerPress). Each looks again after its own
+ * reaction time with variance and pauses a varying moment after a move, so
+ * the two never start and stop in step. The same for the player's fighter.
+ */
+function spacingFrame(now: number): void {
+  if (!skinnedActors || legacyMotion || session.state.phase === "complete") return;
   for (const id of ["hero", "enemy"] as const) {
+    const other = id === "hero" ? "enemy" : "hero";
+    const role = spacingClass(id);
+    if (role === spacingClass(other)) continue;
     const actor = id === "hero" ? hero : enemy, threat = id === "hero" ? enemy : hero;
-    const threatId = id === "hero" ? "enemy" : "hero";
-    // Its own turn's plans (a chase, a queued blow) are not interrupted;
-    // the opponent's (its approach in its turn) are what it reacts to.
-    if (session.state.activeActorId === id) { threatComingSince[id] = null; continue; }
-    const coming = session.state.activeActorId === threatId && !!movement.activity(threat.root);
-    if (!coming) threatComingSince[id] = null;
-    else if (threatComingSince[id] === null) threatComingSince[id] = now;
-    if (scheduledAction && !coming) continue;
-    if (coming && now - threatComingSince[id]! < reactionOf(id)) continue;
-    if (id === "hero" && presentation !== "choice" && presentation !== "enemy_pause") continue;
-    if (!stanceOf(id).keepsRange) continue;
-    if (fighters[id].state !== "ready" || movement.activity(actor.root) || now < keepRangeAt[id]) continue;
-    if (bowRead(id, now) !== "lowered" || !needsEscape(id, spacingClass(id) === "ranged")) continue;
-    const share = stamina.share(id);
-    if (share < KEEP_RANGE.minShare) {
-      if (!tooTiredToKeep[id]) combatLog.add(now, "move", id, `too tired to keep its range (stamina ${Math.round(share * 100)}%)`);
-      tooTiredToKeep[id] = true;
-      continue;
+    // The opponent starting to move is seen after its reaction time.
+    const otherMoving = !!movement.activity(threat.root);
+    if (otherMoving && !opponentWasMoving[id]) spacingLookAt[id] = Math.min(spacingLookAt[id], now + nextLookMs(reactionOf(id), strayRandom));
+    opponentWasMoving[id] = otherMoving;
+    if (now < spacingLookAt[id] || !spacingFree(id, now)) continue;
+    spacingLookAt[id] = now + nextLookMs(reactionOf(id), strayRandom);
+    const separation = movement.separation(actor.root, threat.root), share = stamina.share(id);
+    if (role === "ranged") {
+      // Drawing it plants its feet; its stance may be to catch its breath.
+      if (bowRead(id, now) !== "lowered" || !stanceOf(id).keepsRange) continue;
+      if (missPin?.archer === id && now < missPin.until) continue;
+      const move = archerMove({separation, share, mobility: mobility(id).speed}, strayRandom);
+      if (!move) {
+        if (share < SPACING.archer.minShare && separation < SPACING.archer.preferMeters && !tooTiredToKeep[id])
+          combatLog.add(now, "move", id, `too tired to keep its range (stamina ${Math.round(share * 100)}%)`);
+        tooTiredToKeep[id] = share < SPACING.archer.minShare;
+        continue;
+      }
+      tooTiredToKeep[id] = false;
+      const away = actor.root.position.clone().sub(threat.root.position).setY(0).normalize();
+      const turn = (deg: number) => away.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), deg * Math.PI / 180);
+      const room = (dir: THREE.Vector3) => rayToCircle(actor.root.position, dir, OUTSKIRTS.radius - DODGE_EDGE_METERS);
+      // Its way if there is room, else the other arc, else across.
+      const dir = [move.offDeg, -move.offDeg, move.offDeg >= 0 ? 75 : -75, move.offDeg >= 0 ? -75 : 75].map(turn)
+        .find(d => room(d) >= move.meters * .8) ?? null;
+      if (!dir) continue;
+      const meters = Math.min(move.meters, room(dir));
+      const mps = ESCAPE_MAX_SPEED * move.pace * mobility(id).speed;
+      fighterEvent(actor, "move", now);
+      actor.play("idle");
+      const ms = backAwayTo(actor, actor.root.position.clone().addScaledVector(dir, meters), now, meters / mps * 1000);
+      combatLog.add(now, "move", id, `${move.why}: ${meters.toFixed(2)} m ${Math.abs(move.offDeg) < 1 ? "straight back" : `on an arc (${Math.round(move.offDeg)} deg)`} in ${Math.round(ms)} ms (blade at ${separation.toFixed(2)} m; stamina ${Math.round(share * 100)}%)`);
+      spacingLookAt[id] = now + ms + pauseAfterMoveMs(aggressionOf(id), strayRandom);
+      // The blade may run the retreat down (out of its own turn).
+      if (session.state.activeActorId !== other) considerPress(other, "pursues the retreat", now, PURSUIT.withinMeters);
+    } else {
+      if (!stanceOf(id).presses || press || pressQueued) continue;
+      const reach = exposedReach(session.state, session.catalog, id);
+      if (!reach) continue;
+      const move = bladeMove({separation, reachMeters: reach.max, share, aggression: aggressionOf(id)}, strayRandom);
+      if (!move) continue;
+      const toward = threat.root.position.clone().sub(actor.root.position).setY(0).normalize();
+      const dir = [move.offDeg, -move.offDeg, 0].map(deg => toward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), deg * Math.PI / 180))
+        .find(d => rayToCircle(actor.root.position, d, OUTSKIRTS.radius - DODGE_EDGE_METERS) >= move.meters) ?? null;
+      if (!dir) continue;
+      const mps = move.pace * bladePace(id) * mobility(id).speed;
+      fighterEvent(actor, "move", now);
+      actor.play("idle");
+      const ms = movement.stepTo(actor.root, actor.root.position.clone().addScaledVector(dir, move.meters), now, move.meters / mps * 1000);
+      combatLog.add(now, "move", id, `${move.why}: ${move.meters.toFixed(2)} m in ${Math.round(ms)} ms, ${Math.round(Math.abs(move.offDeg))} deg off the line (archer at ${separation.toFixed(2)} m; stamina ${Math.round(share * 100)}%)`);
+      spacingLookAt[id] = now + ms + pauseAfterMoveMs(aggressionOf(id), strayRandom);
     }
-    tooTiredToKeep[id] = false;
-    keepRangeAt[id] = now + KEEP_RANGE.everyMs;
-    combatLog.add(now, "move", id, `keeps its range by instinct${coming ? ` as the blade comes on (seen ${Math.round(now - threatComingSince[id]!)} ms after it moved)` : ""} (opponent at ${movement.separation(actor.root, threat.root).toFixed(2)} m, inside ${ESCAPE_INSIDE_METERS} m; stamina ${Math.round(share * 100)}%)`);
-    keepRangeAt[id] = now + escape(actor, threat, now) + KEEP_RANGE.everyMs;
   }
 }
 let heroQueueWasOpen = "";
@@ -3698,7 +3766,7 @@ function reset(): void {
   afterMissClose = null;
   missPin = null;
   backingUntil.hero = backingUntil.enemy = 0;
-  threatComingSince.hero = threatComingSince.enemy = null;
+  spacingLookAt.hero = spacingLookAt.enemy = -Infinity; opponentWasMoving.hero = opponentWasMoving.enemy = false;
   tooTiredToPress.hero = tooTiredToPress.enemy = false;
   press = null; pressQueued = null; committedOpening = null; archerIdle = null;
   reflexKey = "";
@@ -3745,7 +3813,7 @@ function reset(): void {
   contactKey = ""; currentStrikeKey = ""; lastTellKey = ""; staminaSwing = "";
   counterRefusalSaid = ""; counterWindowSeen = null; enemyCounterAt = null; heroCounterWas = ""; heroQueueWasOpen = "";
   defenceLockUntil = -Infinity; enemyDefenceLockUntil = -Infinity; enemyPauseUntil = 0;
-  feelAt = -Infinity; feelLast = undefined; feintRecheck = null; keepRangeAt.hero = keepRangeAt.enemy = -Infinity; heroChaseSince = null; stances.hero = stances.enemy = null; stanceTurnKey = ""; tooTiredToKeep.hero = tooTiredToKeep.enemy = false; heroWasRecovering = false;
+  feelAt = -Infinity; feelLast = undefined; feintRecheck = null; heroChaseSince = null; stances.hero = stances.enemy = null; stanceTurnKey = ""; tooTiredToKeep.hero = tooTiredToKeep.enemy = false; heroWasRecovering = false;
   lastClashTick = 0; lastHitWeight = null; strikeAim = null; struckDuringStop = null;
   sweep = freshSweep(); sweepContactGap = null; trackNote = freshTrackNote(); trackedStrikes = 0;
   bodyRadiiAt = -Infinity; strayState = straySeed();
@@ -5367,7 +5435,7 @@ function frame(now: number): void {
   pressFrame(now);
   staminaFrame(now);
   stanceFrame(now);
-  keepRangeFrame(now);
+  spacingFrame(now);
   if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
       ((presentation === "choice" || presentation === "enemy_pause") && session.state.phase === "decision" ||
