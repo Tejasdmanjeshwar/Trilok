@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
 import type {AnimationClipV1} from "../packages/character-core/src/animation";
 import {clipForward,LAB_FOLLOW_THROUGH_METERS,LAB_MAX_CLOSE_SPEED,LAB_MAX_TRAVEL_SCALE,
-  LAB_ROOT_MOTIONS,planStrikeWarp,travelScale} from "../apps/web/src/actors/LabRootMotion";
+  LAB_ROOT_MOTIONS,planStrikeWarp,travelScale,MIN_CLOSE_SPEED,AVERAGE_CLOSE_SPEED} from "../apps/web/src/actors/LabRootMotion";
 import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_DEFENCE_STARTS,LAB_DODGE_PUSH_OFF,labMotionPool,labWarp,type LabFamily} from "../apps/web/src/actors/SkinnedWarriorMotions";
 
 const clip=(id:string):AnimationClipV1=>JSON.parse(readFileSync(
@@ -110,6 +110,21 @@ describe("C6.6 R4 defence clip starts",()=>{
       // Its travel is under way: faster over the next 0.2 s than over the 0.2 s before.
       const z=(s:number)=>Math.abs(at(s)[2]!);
       expect(z(start+.2)-z(start),id).toBeGreaterThan(z(start)-z(start-.2));
+    }
+  });
+});
+
+describe("closing pace into a blow (owner, 16 Dec)", () => {
+  it("never walks a short gap in over the whole windup", () => {
+    // The owner's log: 0.61 m over 825 ms (0.7 m/s) as the swing played.
+    for (const input of [
+      {gapMeters:.7,travelMeters:.1,clipStartMs:109,fallbackApproachMs:825},
+      {gapMeters:1.4,travelMeters:.8,clipStartMs:109,fallbackApproachMs:825},
+      {gapMeters:1.2,travelMeters:.5,clipStartMs:900,fallbackApproachMs:1100},
+    ]) {
+      const p = planStrikeWarp(input);
+      if (p.approachMeters > .3) expect(p.approachMeters / (p.approachMs / 1000)).toBeGreaterThanOrEqual(MIN_CLOSE_SPEED - 1e-6);
+      expect(p.approachMeters / (p.approachMs / 1000)).toBeLessThanOrEqual(AVERAGE_CLOSE_SPEED + 1e-6);
     }
   });
 });

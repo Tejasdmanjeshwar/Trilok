@@ -221,3 +221,16 @@ describe("free first-action melee",()=>{
     expect(()=>attack(s,"rapid_slash",3000)).toThrow();
   });
 });
+describe("recovery shot (owner, 16 Dec)", () => {
+  it("costs no Energy or stamina and needs a steady stance", () => {
+    const shot = DEFAULT_COMBAT_CATALOG.attacks.recover_shot!;
+    expect(shot.resourceCost).toBe(0);
+    expect(shot.staminaFree).toBe(true);
+    expect(shot.steadiness).toBeGreaterThan(1);
+    expect(DEFAULT_COMBAT_CATALOG.attacks.arrow!.staminaFree).toBeUndefined();
+  });
+  it("refuses a negative steadiness", () => {
+    expect(() => validateCombatCatalog({...DEFAULT_COMBAT_CATALOG, attacks: {...DEFAULT_COMBAT_CATALOG.attacks,
+      recover_shot: {...DEFAULT_COMBAT_CATALOG.attacks.recover_shot!, steadiness: -1}}})).toThrow();
+  });
+});

@@ -874,3 +874,49 @@ Owner: the archer keeps its range continuously while its stamina lasts, the blad
   - idle stretches over 0.8 s per fighter: 1.1 s (archer) and 1.4 s (blade) in duel 1; 1.1 s (archer) in duel 2;
   - 0 errors.
 - **Not seen:** the forward dodge (both opponents were a tank, not athletic); a hero blade against an enemy archer; a whole fight's idle share.
+
+### Dodging in stride; the automatic shots (16 Dec)
+
+Owner: the dodge window already feels tight, so the melee dodge clearance stays at 180 ms. A fighter charging with intent to strike should dodge an arrow without halting: the dodge is blended and layered on the run. An arrow at the head: only the head and upper body slip. Quick draw stays automatic and quick. The recovery shot is automatic, costs no stamina or Energy, and needs range and a steady stance to land.
+- **Stride dodge (`STRIDE_DODGE` in main.ts).** It applies when a fighter running at 1.5 m/s or more (a charge, a closing step) dodges an arrow. The same rule holds for both fighters.
+  - **Head or neck:** the upper body slips 28 deg (`REFLEX_SLIP`) and the run goes on.
+  - **Lower:** a 0.55 m side step (× its dodge distance) over 240 ms, fast out. Its ground is laid over the run, and the movement controller shifts the rest of the run's path with it. The body leans 12 deg into the step. No dodge clip plays: the run's clip stays.
+  - An athletic blade's step is still angled toward the archer (`FORWARD_DODGE`).
+  - The charge is not broken while that defence lasts, so it still strikes as it arrives.
+  - For the speed invariant, a stride dodge counts as running (limit 7 m/s, not a standing dodge's 5): the step added to the run reached 5.5 m/s.
+  - No melee forward-roll clip exists yet (the only travelling forward roll is the longbow's `longbow-dive-forward`), so a roll through arrows needs a baked clip.
+- **Recovery shot (catalog).** New optional fields on an attack:
+  - `staminaFree: true`: no stamina for the shot (`staminaFrame`). Its Energy cost was already 0, and it still gives 2 back.
+  - `steadiness: 2`: its stray from a blade's pressure and from shooting on the move is doubled (`prepareShot`; the log says "needs a steady stance").
+  - The deck's card says so.
+- **Measured** (1 duel, bow defend, seed 1067585192, the same moment in three builds):
+  - before: the arrow at 7.6 s broke the blade's charge ("its charge is broken (defending)");
+  - after: "steps out of a shot at its torso in its stride: 0.55 m aside in 240 ms … the run goes on", and the blade struck as it arrived 617 ms later;
+  - that arrow still hit (dodge partial or good, 8 damage). The dodge was pressed 29 ms before impact, when the step had covered only part of its 0.55 m;
+  - 0 errors or invariant breaches.
+- **Not seen in a duel:** a head-shot slip in stride; a recovery shot's stamina (the duel's choices took none in the final run; it is covered by a unit test); the recovery shot's doubled stray landing or missing.
+
+### Owner logs after 4fe0044: the archer stood still, the roll jumped, slow blows (16 Dec)
+
+Two logs: 280 s against a sword and shield, 88 s against a mace.
+- **The archer stood still at the arena's edge.**
+  - Measured: it stood 5.9 s (at 9.9 s) and 19 s (at 105.7 s) while the blade edged in and closed to 1.5 m. Both times it was at about 11 m from the centre: (-10.5, 3.26) and (-4.62, 9.72). Every way back had no room, so `spacingFrame` silently did nothing.
+  - Fix: when cornered, it slips out along the edge or past the blade (`escapePlan`), logged "cornered at the edge, slips out along it".
+  - Over a whole fight the archer stood idle for more than 1.5 s in 18 stretches (85 s) of the 280 s fight and 3 stretches (14 s) of the 88 s fight. The rest of the time was its choice or its turn.
+- **The roll "jumps to a kneel, the wrong way".**
+  - The roll is trimmed to fit its distance by starting the dive clip late: from 0.68 s (`LAB_ROLL_TRIM.maxStartSeconds` 0.7), where the body is already low and rolling. The dive never showed.
+  - It also carried on straight back, a forward dive turning the body's back on the blade.
+  - Fix:
+    - the clip starts by 0.25 s, before the body leaves the ground;
+    - the roll covers the clip's own travel from there (past the dodge's 4.5 m share if need be), or does not roll where there is no room (logged "no room to roll");
+    - its way turns at most 110° from facing the blade (`ROLL_MAX_TURN_DEG`): back and across, its lean's side, or the side with more room.
+- **Melee slow while attacking.**
+  - Every close-in run into a blow in the logs moved at 0.59–0.70 m/s: a short gap spread over the whole windup, or over the fallback approach time when the swing starts at once (which also dropped the lunge).
+  - Fix: `MIN_CLOSE_SPEED` 2.5 m/s (`planStrikeWarp`): it arrives sooner and stands set to swing, never faster than the 4.8 m/s average. The quick-swing case keeps its lunge.
+- **Measured** (1 duel, bow defend, seed 1067585192, the first ~15 s of game time):
+  - close-in runs of 0.44 m in 177 ms and 0.80 m in 166 ms;
+  - a roll at 110° from facing the blade, 3.02 m in 1243 ms, its clip from 0.25 s;
+  - the stride dodge as before;
+  - 0 errors.
+- **Not seen:** the cornered slip-out (the duel's archer never reached the edge); "no room to roll".
+- **Separately:** the full unit suite passes (226 files, 1320 tests). Its 4 "unhandled errors" were vitest worker timeouts under load, not test failures.

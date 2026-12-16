@@ -169,6 +169,13 @@ export interface AttackSpec {
   /** C6.6 Phase 6b: taken as an opening, the closest it can be loosed (m):
    * a bow drawn at arm's length of a blade is refused ("too_close"). */
   readonly openingMinRangeMeters?: number;
+  /** Owner (16 Dec): a shot loosed at no stamina cost (the recovery shot:
+   * a breath taken, not an effort). */
+  readonly staminaFree?: boolean;
+  /** Owner (16 Dec): how much the shot needs range and a steady stance: its
+   * stray under a blade's pressure and on the move, multiplied (1, or
+   * omitted: as any shot). */
+  readonly steadiness?: number;
   /** Phase 3b: the intent this attack carries out (melee-intents); its
    * envelope, footwork, line and execution data apply, the move's own
    * `execution` on top. */

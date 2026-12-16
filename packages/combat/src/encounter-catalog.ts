@@ -72,6 +72,7 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
     }
     nonnegative(move.impactOffsetTicks, "impact marker");
     if (move.openingMinRangeMeters !== undefined) nonnegative(move.openingMinRangeMeters, "opening range");
+    if (move.steadiness !== undefined) nonnegative(move.steadiness, "steadiness");
     if (move.targeting?.spreadMeters !== undefined) nonnegative(move.targeting.spreadMeters, "spread");
     if (move.reachMeters <= 0 || move.engageRangeMeters < move.reachMeters || move.impactOffsetTicks <= 0) {
       throw new Error("Invalid attack range or impact timing: " + id);
@@ -325,6 +326,10 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
       turnPolicy: { continuation: "continue", firstActionOnly: true, freeAction: true, maxUsesPerTurn: 1 } },
     recover_shot: { id: "recover_shot", delivery: "ranged_projectile", damage: 8, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 0,
       damageType: "pierce", targeting: { mode: "actor" },
+      // Owner (16 Dec): automatic, and free of stamina and Energy; it needs
+      // range and a steady stance (its stray under pressure or on the move
+      // is doubled).
+      staminaFree: true, steadiness: 2,
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1, energyGainOnCompletion: 2 } },
     rapid_slash: { id: "rapid_slash", delivery: "melee_contact", damage: 9, reachMeters: 1.9,
       engageRangeMeters: 15, impactOffsetTicks: 720, resourceCost: 0,

@@ -331,6 +331,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** Plays the family's escape roll at `rate`; null without one. The rise
    * lead: how long before the roll's end it is back on its feet (ms), where
    * a draw readied then is layered on (LAB_ESCAPE_ROLL_RISE_SECONDS). */
+  /** Drops an escape roll asked for but not played (no room for it). */
+  cancelEscapeRoll():void;
   escapeRoll(rate:number,kneel?:boolean,meters?:number):{riseLeadMs:number;ms:number;startSeconds:number;
     /** What the trimmed clip itself travels on this body (m), and its travel curve. */
     clipMeters?:number;profile?:(t:number)=>number}|null;
@@ -2302,6 +2304,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get hipHeightMeters(){return hipHeight;},
     get jumpTier(){return jumpTier;},
     set jumpTier(t){jumpTier=t;},
+    cancelEscapeRoll(){pendingDodge=undefined;kneelPlan=null;},
     escapeRoll(rate,kneelExit,meters){
       const id=LAB_ESCAPE_ROLLS[family()].find(x=>loadedClips.has(x));
       if(!id)return null;

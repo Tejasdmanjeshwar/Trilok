@@ -455,7 +455,10 @@ export const LAB_ESCAPE_ROLLS:Readonly<Record<LabFamily,readonly string[]>>=Obje
 export const LAB_LOW_STANCE={
   clips:{"one-hand":"axe-crouch-idle",shield:"sword-shield-crouch-idle","two-hand":"axe-crouch-idle",bow:"axe-crouch-idle"} as Readonly<Record<LabFamily,string>>,
   maxWeight:.3,settleSeconds:.35};
-export const LAB_ROLL_TRIM={maxStartSeconds:.7,beforeRiseSeconds:.4};
+// Owner (16 Dec): starting at 0.68 s skipped the dive (the body already
+// low and rolling): it read as a jump to the kneel. It starts before the
+// body leaves the ground (0.3 s).
+export const LAB_ROLL_TRIM={maxStartSeconds:.25,beforeRiseSeconds:.4};
 export const LAB_ESCAPE_ROLL_RISE_SECONDS:Readonly<Record<string,number>>=Object.freeze({
   "longbow-dive-forward":1.233,
 });

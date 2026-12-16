@@ -685,7 +685,7 @@ function staminaFrame(now:number):void{
     staminaSwing=key;
     if(move.delivery==="melee_contact")stamina.swing(p.attackerId as "hero"|"enemy",move.intent,now);
     // Owner (16 Dec): an arrow loosed is work too (a slash's price).
-    else if(move.delivery==="ranged_projectile")stamina.shot(p.attackerId as "hero"|"enemy",now);
+    else if(move.delivery==="ranged_projectile"&&!move.staminaFree)stamina.shot(p.attackerId as "hero"|"enemy",now);
   }
   const frame=(id:"hero"|"enemy")=>({
     drawHeld:bowReady[id].state(now)==="drawn",
@@ -723,7 +723,9 @@ function pressFrame(now:number):void{
   }
   // A hit, a defence or its own blow breaks a run (the hit's push or the
   // dodge has taken over its movement): nothing to catch, nothing to follow.
-  if(press&&!["ready","moving"].includes(fighters[press.id].state)){
+  // Owner (16 Dec): a dodge in its stride does not break it.
+  if(press&&!["ready","moving"].includes(fighters[press.id].state)&&
+     !(fighters[press.id].state==="defending"&&dodgingInStride(press.id,now))){
     combatLog.add(now,"move",press.id,`its ${press.committed?"charge":"advance"} is broken (${fighters[press.id].state})`);
     press=null;
   }
@@ -1027,16 +1029,32 @@ function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
   const want=Math.min(ESCAPE_ROLL.meters*mob.dodgeDistance,ESCAPE_ROLL.totalMeters-dodged);
   const plan=escapePlan(actor.root.position,threat.root.position,want);
   // Owner (15 Dec): the roll carries on the way its dodge was heading.
-  const way=rollWay[id];rollWay[id]=null;
-  const away=way?way.clone().multiplyScalar(Math.min(want,rayToCircle(actor.root.position,way,OUTSKIRTS.radius-DODGE_EDGE_METERS))):
-    plan.to.clone().sub(actor.root.position).setY(0);
-  const to=actor.root.position.clone().add(away);
-  const meters=away.length();
+  const planned=plan.to.clone().sub(actor.root.position).setY(0);
+  const wayOut=capRollTurn(actor,threat,rollWay[id]??(planned.lengthSq()>1e-6?planned:actor.root.position.clone().sub(threat.root.position)));
+  rollWay[id]=null;
+  const roomOut=rayToCircle(actor.root.position,wayOut,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+  let meters=Math.min(want,roomOut);
   if(meters<ESCAPE_ROLL.minMeters)return false;
   const rate=ESCAPE_ROLL.rate*mob.speed;
   const kneel=ESCAPE_ROLL.riseIntoDraw&&ESCAPE_ROLL.exit==="kneel"&&bowEquipped(id)&&session.state.counterWindow?.actorId===id;
   let roll=body.escapeRoll(rate,kneel,meters);
   if(!roll)return false;
+  // Owner (16 Dec): the dive always shows (the clip starts by
+  // LAB_ROLL_TRIM.maxStartSeconds): the roll covers the clip's own travel
+  // from there, past the dodge's share if need be, or, with no room for
+  // it, there is no roll (the hop and the spacing carry it on).
+  if(roll.clipMeters!==undefined&&roll.clipMeters>meters+.05){
+    if(roll.clipMeters>roomOut){
+      combatLog.add(now,"move",id,`no room to roll (the dive needs ${roll.clipMeters.toFixed(2)} m, ${roomOut.toFixed(2)} m to the edge)`);
+      body.cancelEscapeRoll();
+      return false;
+    }
+    meters=roll.clipMeters;
+    roll=body.escapeRoll(rate,kneel,meters)??roll;
+  }
+  const away=wayOut.clone().multiplyScalar(meters);
+  const to=actor.root.position.clone().add(away);
+  const way=wayOut;
   // Never faster than a defending body moves (FIGHTER_STATE_RULES): the
   // whole roll trimmed to 2.8 m peaked at 5.5 m/s. Played slower instead,
   // so its feet still match its travel.
@@ -1053,7 +1071,7 @@ function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
   if(opens)rolledOpening={actorId:id,opensTick:session.state.counterWindow!.opensTick};
   if(opens&&ESCAPE_ROLL.riseIntoDraw&&bowEquipped(id))rollRise={id,at:now+Math.max(0,ms-roll.riseLeadMs)};
   updateHud();
-  combatLog.add(now,"move",id,`rolls clear after the perfect dodge: ${way?"on along its dodge":plan.way} ${meters.toFixed(2)} m in ${Math.round(ms)} ms, `+
+  combatLog.add(now,"move",id,`rolls clear after the perfect dodge: ${Math.round(THREE.MathUtils.radToDeg(threat.root.position.clone().sub(actor.root.position).setY(0).angleTo(way)))} deg from facing the blade, ${meters.toFixed(2)} m in ${Math.round(ms)} ms, `+
     `${to.distanceTo(threat.root.position).toFixed(2)} m from the opponent (the dodge covered ${dodged.toFixed(2)} m; `+
     `clip from ${roll.startSeconds.toFixed(2)} s, ${roll.clipMeters?Math.round(meters/roll.clipMeters*100):"?"}% of its travel)`+
     (opens?"; its opening waits until it comes up"+(kneel?", kneeling":""):""));
@@ -1133,6 +1151,51 @@ function evasionFor(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,ba
  * them it steps aside for stepMs of its side dodge's own stride (0.5-0.6 m
  * on a balanced body), the clip handed back to the guard as the step ends. */
 const SHORT_DODGE={slipRegions:["head","neck"] as readonly string[],stepMs:320};
+/**
+ * Owner (16 Dec): a fighter running (a charge, a closing step) dodges an
+ * arrow in its stride: the run goes on, the dodge layered on it. A shot at
+ * the head: the upper body slips. Below: a quick side step, its ground laid
+ * over the run (the run's path shifts with it), the body leaning into it.
+ * The same rule for both fighters.
+ */
+const STRIDE_DODGE={minMps:1.5,meters:.55,ms:240,leanDeg:12};
+const strideDodgeUntil:Record<"hero"|"enemy",number>={hero:-Infinity,enemy:-Infinity};
+const strideSteps:Record<"hero"|"enemy",{dir:THREE.Vector3;meters:number;from:number;ms:number;done:number}|null>={hero:null,enemy:null};
+/** Running fast enough to dodge in its stride. */
+function inStride(actor:AnimatedWarrior):boolean{
+  const kind=movement.activity(actor.root);
+  return (kind==="step"||kind==="approach")&&movement.paceOf(actor.root)>=STRIDE_DODGE.minMps;
+}
+/** Dodging in its stride now (its clip stays the run's). */
+const dodgingInStride=(id:"hero"|"enemy",now:number):boolean=>now<strideDodgeUntil[id];
+function strideDodge(actor:AnimatedWarrior,id:"hero"|"enemy",region:string|null,aside:THREE.Vector3,now:number,why:string):void{
+  const body=skinned(actor)!;
+  // Until its defence settles (strideStepFrame clears it).
+  strideDodgeUntil[id]=Infinity;
+  const pace=movement.paceOf(actor.root);
+  if(region!==null&&SHORT_DODGE.slipRegions.includes(region)){
+    body.slip({x:aside.x,z:aside.z},REFLEX_SLIP.slipDeg);
+    combatLog.add(now,"move",id,`slips ${why} in its stride: the head and upper body bend ${REFLEX_SLIP.slipDeg} deg off its line, the run goes on at ${pace.toFixed(1)} m/s`);
+    return;
+  }
+  const room=rayToCircle(actor.root.position,aside,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+  const meters=Math.min(STRIDE_DODGE.meters*mobility(id).dodgeDistance,room);
+  strideSteps[id]={dir:aside.clone().setY(0).normalize(),meters,from:now,ms:STRIDE_DODGE.ms,done:0};
+  body.slip({x:aside.x,z:aside.z},STRIDE_DODGE.leanDeg);
+  combatLog.add(now,"move",id,`steps out of ${why} in its stride: ${meters.toFixed(2)} m aside in ${STRIDE_DODGE.ms} ms, leaning ${STRIDE_DODGE.leanDeg} deg, the run goes on at ${pace.toFixed(1)} m/s`);
+}
+/** Lays each stride step's ground over the run, fast out, then settled. */
+function strideStepFrame(now:number):void{
+  for(const id of ["hero","enemy"] as const){
+    if(strideDodgeUntil[id]===Infinity&&fighters[id].state!=="defending")strideDodgeUntil[id]=now;
+    const s=strideSteps[id];
+    if(!s)continue;
+    const t=Math.min(1,(now-s.from)/s.ms),share=1-(1-t)*(1-t);
+    (id==="hero"?hero:enemy).root.position.addScaledVector(s.dir,(share-s.done)*s.meters);
+    s.done=share;
+    if(t>=1)strideSteps[id]=null;
+  }
+}
 /** Where the coming shot would meet this body as it stands (null: none). */
 function shotRegion(defender:AnimatedWarrior):string|null{
   const pending=session.state.pending,path=pending?.projectileGeometry?.incoming;
@@ -1172,11 +1235,27 @@ function rollIntended(id:"hero"|"enemy",grade:string):boolean{
   return skinnedActors&&!legacyMotion&&grade==="perfect"&&pendingMelee()&&spacingClass(id)==="ranged"&&
     bowEquipped(id);
 }
+/** Owner (16 Dec): a dive straight back turned the archer's back on the
+ * blade ("looks wrong direction"): the roll's way turns at most this far
+ * from facing its threat (deg), back and across, the side with more room. */
+const ROLL_MAX_TURN_DEG=110;
+function capRollTurn(actor:AnimatedWarrior,threat:AnimatedWarrior,way:THREE.Vector3):THREE.Vector3{
+  const facing=threat.root.position.clone().sub(actor.root.position).setY(0).normalize();
+  const w=way.clone().setY(0).normalize();
+  if(THREE.MathUtils.radToDeg(facing.angleTo(w))<=ROLL_MAX_TURN_DEG)return w;
+  const up=new THREE.Vector3(0,1,0),rad=ROLL_MAX_TURN_DEG*Math.PI/180;
+  const side=(sign:number)=>facing.clone().applyAxisAngle(up,sign*rad);
+  // Its own side first (the way's lean), else the side with more room.
+  const lean=Math.sign(facing.x*w.z-facing.z*w.x)||1;
+  const room=(d:THREE.Vector3)=>rayToCircle(actor.root.position,d,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+  const a=side(-lean),b=side(lean);
+  return room(a)>=room(b)*.8?a:b;
+}
 /** The way out a roll will take from here (escapePlan), as a unit vector. */
 function rollHeading(actor:AnimatedWarrior,threat:AnimatedWarrior):THREE.Vector3{
   const plan=escapePlan(actor.root.position,threat.root.position,ESCAPE_ROLL.meters);
   const d=plan.to.clone().sub(actor.root.position).setY(0);
-  return d.lengthSq()>1e-6?d.normalize():actor.root.position.clone().sub(threat.root.position).setY(0).normalize();
+  return capRollTurn(actor,threat,d.lengthSq()>1e-6?d.normalize():actor.root.position.clone().sub(threat.root.position).setY(0).normalize());
 }
 function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false,rollIntent=false):void{
   const body=skinned(actor);
@@ -1240,6 +1319,7 @@ function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,gra
           why+=`, angled ${Math.round(deg)} deg toward the archer (athletic)`;
         }
       }
+      if(ranged&&inStride(actor)){strideDodge(actor,id,region,aside,now,why);return;}
       shortDodgeMove(actor,id,side,region!==null&&SHORT_DODGE.slipRegions.includes(region)?"slip":"step",aside,now,why);
       return;
     }
@@ -2260,15 +2340,25 @@ function spacingFrame(now: number): void {
       const turn = (deg: number) => away.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), deg * Math.PI / 180);
       const room = (dir: THREE.Vector3) => rayToCircle(actor.root.position, dir, OUTSKIRTS.radius - DODGE_EDGE_METERS);
       // Its way if there is room, else the other arc, else across.
-      const dir = [move.offDeg, -move.offDeg, move.offDeg >= 0 ? 75 : -75, move.offDeg >= 0 ? -75 : 75].map(turn)
+      let dir = [move.offDeg, -move.offDeg, move.offDeg >= 0 ? 75 : -75, move.offDeg >= 0 ? -75 : 75].map(turn)
         .find(d => room(d) >= move.meters * .8) ?? null;
-      if (!dir) continue;
-      const meters = Math.min(move.meters, room(dir));
+      let meters = dir ? Math.min(move.meters, room(dir)) : 0;
+      let cornered = false;
+      if (!dir) {
+        // Owner logs (16 Dec): at the arena's edge every way back had no
+        // room and it stood 6 s and 19 s while the blade closed. It slips
+        // out along the edge or past the blade instead (escapePlan: the
+        // way that keeps the most distance and room for the next).
+        const plan = escapePlan(actor.root.position, threat.root.position, move.meters);
+        const out = plan.to.clone().sub(actor.root.position).setY(0);
+        if (out.length() < .3) continue;
+        meters = out.length(); dir = out.normalize(); cornered = true;
+      }
       const mps = ESCAPE_MAX_SPEED * move.pace * mobility(id).speed;
       fighterEvent(actor, "move", now);
       actor.play("idle");
       const ms = backAwayTo(actor, actor.root.position.clone().addScaledVector(dir, meters), now, meters / mps * 1000);
-      combatLog.add(now, "move", id, `${move.why}: ${meters.toFixed(2)} m ${Math.abs(move.offDeg) < 1 ? "straight back" : `on an arc (${Math.round(move.offDeg)} deg)`} in ${Math.round(ms)} ms (blade at ${separation.toFixed(2)} m; stamina ${Math.round(share * 100)}%)`);
+      combatLog.add(now, "move", id, `${cornered ? "cornered at the edge, slips out along it" : move.why}: ${meters.toFixed(2)} m ${cornered ? `(${Math.round(THREE.MathUtils.radToDeg(away.angleTo(dir)))} deg off straight back)` : Math.abs(move.offDeg) < 1 ? "straight back" : `on an arc (${Math.round(move.offDeg)} deg)`} in ${Math.round(ms)} ms (blade at ${separation.toFixed(2)} m; stamina ${Math.round(share * 100)}%)`);
       spacingLookAt[id] = now + ms + pauseAfterMoveMs(aggressionOf(id), strayRandom);
       // The blade may run the retreat down (out of its own turn).
       if (session.state.activeActorId !== other) considerPress(other, "pursues the retreat", now, PURSUIT.withinMeters);
@@ -2425,12 +2515,15 @@ for (const [name, f] of Object.entries(fighters) as [string, Fighter][]) {
 const invariants = new CombatInvariants();
 function sampleInvariants(dt: number): void {
   invariants.tick(dt);
+  const now = labNow();
   for (const actor of [hero, enemy]) {
     const body = skinned(actor);
     if (!body?.skinnedReady) continue;
-    invariants.sample(actor === hero ? "hero" : "enemy", {
+    const id = actor === hero ? "hero" : "enemy", state = fsm(actor).state;
+    invariants.sample(id, {
       x: actor.root.position.x, z: actor.root.position.z,
-      state: fsm(actor).state, animation: body.actionState,
+      // Owner (16 Dec): a dodge in its stride is still a run (its limits).
+      state: state === "defending" && dodgingInStride(id, now) ? "moving" : state, animation: body.actionState,
     }, dt);
   }
 }
@@ -2825,8 +2918,11 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   const closing=movement.activity(defender.root)==="approach"?movement.paceOf(defender.root):0;
   const atRelease=movement.separation(attacker.root,defender.root)-closing*plan.releaseMs/1000;
   const pressure=bladePressure(attacker,defender,atRelease);
-  const pressed=composureShortfall(archerySkill(id),pressure)*COMPOSURE_UNDER_THREAT.strayMeters;
-  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters+(letGoShare===undefined?0:underDrawSpread(letGoShare))+pressed;
+  // Owner (16 Dec): a shot that needs range and a steady stance (the
+  // recovery shot) strays more under pressure and on the move.
+  const steadiness=move.steadiness??1;
+  const pressed=composureShortfall(archerySkill(id),pressure)*COMPOSURE_UNDER_THREAT.strayMeters*steadiness;
+  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters*steadiness+(letGoShare===undefined?0:underDrawSpread(letGoShare))+pressed;
   if(spread>0){
     const line=target.clone().sub(attacker.root.position).setY(0).normalize();
     const across=new THREE.Vector3(-line.z,0,line.x);
@@ -2838,7 +2934,7 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
     `hits +${impact} ms (authored +${move.impactOffsetTicks}); ${moving.onTheMove?`on the move at ${moving.paceMps.toFixed(1)} m/s`:walking&&speed>.05?"plants its feet":kind?`from its ${kind}`:"standing"}`+
     (pressure>0?`; a blade within ${atRelease.toFixed(1)} m (reach ${threatReach!.toFixed(1)}): pressure ${pressure.toFixed(2)}, composure ${archerySkill(id).toFixed(2)}`+
       (pressed>0?`, hurried +${pressed.toFixed(2)} m`:", holds its nerve"):"")+
-    (spread>0?`; strays up to ${spread.toFixed(2)} m`:""));
+    (spread>0?`; strays up to ${spread.toFixed(2)} m`:"")+(steadiness!==1&&(pressed>0||moving.spreadMeters>0)?` (needs a steady stance: x${steadiness} under pressure or on the move)`:""));
   // The shot's beat is its release: the one tell a player learns to time.
   return {geometry,hitOffsets:[impact],beatMs:Math.round(shotReleaseMs??plan.releaseMs)};
 }
@@ -3700,7 +3796,7 @@ function attemptDefense(kind: "dodge" | "parry",
   if (blocking) skinned(hero)?.pickParry(true);
   fighterEvent(hero, "defend", now, defenceTimeline(kind, kind === "dodge" ? DODGE_BACK_MS : DEFENCE_ACTIVE_MS,
     DEFENCE_RECOVERY_MS, kind === "dodge" ? ["evade"] : ["guard"]));
-  hero.play(option.technique === "projectile_intercept" ? "intercept" : kind);
+  if (!dodgingInStride("hero", now)) hero.play(option.technique === "projectile_intercept" ? "intercept" : kind);
   defenceShownAt.set("hero", now);
   if (option.technique === "projectile_intercept") {
     launchInterception("hero", inputTime + readyIn);
@@ -3766,6 +3862,7 @@ function reset(): void {
   afterMissClose = null;
   missPin = null;
   backingUntil.hero = backingUntil.enemy = 0;
+  strideDodgeUntil.hero = strideDodgeUntil.enemy = -Infinity; strideSteps.hero = strideSteps.enemy = null;
   spacingLookAt.hero = spacingLookAt.enemy = -Infinity; opponentWasMoving.hero = opponentWasMoving.enemy = false;
   tooTiredToPress.hero = tooTiredToPress.enemy = false;
   press = null; pressQueued = null; committedOpening = null; archerIdle = null;
@@ -4379,7 +4476,7 @@ function playOutcome(result: ReactionResolution, now: number): void {
     // R4: the defence started at the input keeps playing (restarting it at
     // the strike hid the evade behind a hitch).
     const shownAt = defenceShownAt.get(out.defenderId);
-    if (!skinnedActors || shownAt === undefined || now - shownAt > DEFENCE_SHOWN_MS)
+    if ((!skinnedActors || shownAt === undefined || now - shownAt > DEFENCE_SHOWN_MS) && !dodgingInStride(out.defenderId as "hero" | "enemy", now))
       target.play(kind === "dodge" ? "dodge" :
         kind === "intercept" ? "intercept" : "parry");
     defenceShownAt.delete(out.defenderId);
@@ -4630,7 +4727,7 @@ function applyEnemyDefense(now: number): number | undefined {
     const blocking = chosen.technique === "weapon_deflect" &&
       gradeReactionV2(Math.floor(chosen.atTick) - capture.option.targetTick, capture.option.timing) === "partial";
     if (blocking) skinned(enemy)?.pickParry(true);
-    enemy.play(chosen.technique === "dodge" ? "dodge" :
+    if (!dodgingInStride("enemy", now)) enemy.play(chosen.technique === "dodge" ? "dodge" :
       chosen.technique === "projectile_intercept" ? "intercept" : "parry");
     defenceShownAt.set("enemy", now);
     fighterEvent(enemy, "defend", now, defenceTimeline(chosen.technique, chosen.technique === "dodge" ? DODGE_BACK_MS :
@@ -5432,6 +5529,7 @@ function frame(now: number): void {
       if (ms > 0) missPin = {archer: id === "hero" ? "enemy" : "hero", until: now + ms + MISS_PUNISH_CONFIG.pinSlackMs};
     }
   }
+  strideStepFrame(now);
   pressFrame(now);
   staminaFrame(now);
   stanceFrame(now);

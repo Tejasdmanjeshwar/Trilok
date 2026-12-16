@@ -34,6 +34,14 @@ export const LAB_MAX_CLOSE_SPEED=7;
 export const LAB_CLOSE_PEAK_FACTOR=1.45;
 /** The closing run's average speed (m/s). */
 export const AVERAGE_CLOSE_SPEED=LAB_MAX_CLOSE_SPEED/LAB_CLOSE_PEAK_FACTOR;
+/** Owner (16 Dec): the slowest a closing run into a blow may be (m/s): a
+ * short gap spread over the whole windup walked in at 0.6-0.7 m/s ("moves
+ * slowly while attacking"). It arrives sooner and stands set to swing. */
+export const MIN_CLOSE_SPEED=2.5;
+/** A run of `meters` done by `latestMs`, brisk (MIN_CLOSE_SPEED) where
+ * that time allows, never faster than AVERAGE_CLOSE_SPEED. */
+const briskMs=(meters:number,latestMs:number):number=>
+  Math.max(meters/AVERAGE_CLOSE_SPEED*1000,Math.min(latestMs,meters/MIN_CLOSE_SPEED*1000));
 /** Most a clip's lunge may be stretched (and least it may shrink to when
  * the attacker is already close: any amount). */
 export const LAB_MAX_TRAVEL_SCALE=1.5;
@@ -147,7 +155,7 @@ export function planStrikeWarp(input:{gapMeters:number;travelMeters:number;
   // An in-place swing (no lunge worth warping): the run covers the gap.
   // (Never faster than the closing speed: a 1.67 m run in 270 ms peaked
   // at 8 m/s.)
-  if(travel<.15)return plan(gap,Math.max(start>=150?start:input.fallbackApproachMs,gap/AVERAGE_CLOSE_SPEED*1000),
+  if(travel<.15)return plan(gap,briskMs(gap,start>=150?start:input.fallbackApproachMs),
     travel>0?1:0);
   // Already close: shorten the lunge (to nothing if inside reach).
   if(gap<=travel)return plan(0,start,gap/travel);
@@ -155,13 +163,13 @@ export function planStrikeWarp(input:{gapMeters:number;travelMeters:number;
   if(start<150){
     const scale=Math.min(LAB_MAX_TRAVEL_SCALE,gap/travel);
     const rest=gap-scale*travel;
-    return rest>.05?plan(rest,input.fallbackApproachMs,0):plan(0,start,scale);
+    return rest>.05?plan(rest,briskMs(rest,input.fallbackApproachMs),scale):plan(0,start,scale);
   }
   const run=gap-travel;
-  if(run<=AVERAGE_CLOSE_SPEED*start/1000)return plan(run,start,1);
+  if(run<=AVERAGE_CLOSE_SPEED*start/1000)return plan(run,briskMs(run,start),1);
   // Too far for the run alone: stretch the lunge, the run takes the rest;
   // a run still too long for the time takes longer (never faster).
   const scale=Math.min(LAB_MAX_TRAVEL_SCALE,(gap-AVERAGE_CLOSE_SPEED*start/1000)/travel);
   const rest=gap-scale*travel;
-  return plan(rest,Math.max(start,rest/AVERAGE_CLOSE_SPEED*1000),scale);
+  return plan(rest,briskMs(rest,start),scale);
 }
