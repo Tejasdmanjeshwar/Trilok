@@ -1683,9 +1683,19 @@ function strikeCancel(): void {
   armedBeat = null;
   swingHeld = false;
   if (heldDraw) {
+    const now = labNow();
     heldDraw = null;
     heroAimSince = null;
-    combatLog.add(labNow(), "input", "hero", "lowers the draw (let go without shooting)");
+    // Owner (16 Dec): a hold cut short (the blade took its opening first,
+    // or the move can no longer be aimed) lets the draw down in view: the
+    // bow stayed drawn before, costing its held draw and the aiming walk,
+    // and the let-go that followed did nothing.
+    const cut = !isPlayerDecision();
+    bowReady.hero.ease();
+    bowShown.hero = bowReady.hero.state(now);
+    combatLog.add(now, "input", "hero", cut ? "its draw is cut short: the blade took its opening first (the bow lowers, the arrow stays nocked)"
+      : "lowers the draw (let go without shooting)");
+    if (cut) notice("DRAW BROKEN", true);
     updateHud();
   }
 }

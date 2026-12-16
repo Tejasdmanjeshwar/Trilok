@@ -42,8 +42,9 @@ export const STAMINA = {
      * bow): a slash's price, so a fight of shots tires the archer too. */
     shot: 2,
     /** Owner (16 Dec): per metre backed away from a blade at any pace (a
-     * backpedal or a strafe under threat is work, unlike a walk forward). */
-    backPerMeter: 1.2,
+     * backpedal or a strafe under threat is work, unlike a walk forward).
+     * 1.2 drained the owner's archer to 0 in a 58 s fight (16 Dec). */
+    backPerMeter: .6,
   },
   recovery: {
     /** Points a second, standing, at endurance 0 and 1. */

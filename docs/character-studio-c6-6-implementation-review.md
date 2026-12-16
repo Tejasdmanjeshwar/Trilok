@@ -843,3 +843,17 @@ Measured (2 short duels, bow defend, seed 458270384, plus one Lab hold-and-relea
 - After a hold of more than 3.5 s, the held aim stayed at 0.13–0.58 s of the overdraw clip (2.3–2.7 s before).
 - All 1312 unit tests pass; the type check passes; 0 errors or invariant breaches.
 - Not measured: a whole fight's stamina totals (the duel tool's log covers about the first 15 s of game time), and the owner's exact follow-up case (the enemy's second blow of a turn swinging after the archer stepped away).
+
+### Owner log after 8bb8648: "lethargic", the arrow not released (16 Dec)
+
+Measured in the owner's log (tank with gada, 58 s): the hero ended at 0/76 (shots 22, held draw 29, backing away 38, dodge 18); the enemy ended at 50/86.
+- **Held draw 29 was a bug.** When the blade's opening took the turn mid-draw, the hold was cancelled ("lowers the draw"), but the bow stayed drawn. It went on costing the held draw, the archer walked at its aiming share (top 3.5 m/s on its back-steps), and letting go afterwards did nothing.
+  - Fix: a cut hold now lets the draw down in view (`BowReadiness.ease`: the arrow stays nocked, no held-draw cost, normal walk). The log says "its draw is cut short: the blade took its opening first", and the player sees DRAW BROKEN.
+- **Backing away at 1.2 a metre drained the archer.** Now 0.6.
+- **Late releases were Quick draw and Recovery shot, not Precision Arrow.**
+  - Precision Arrow costs 2 Energy. When it is not affordable, the deck falls back to the first legal move, and those two commit on the press and release +404 / +715 ms after it, whatever the hold.
+  - Every Precision Arrow in the log left 116–130 ms after the let-go.
+  - Left for the owner to decide.
+- **Not changed (15 Dec design, 6c):** the escape roll chains at 85% of the dodge's own travel. After a long strafe dodge (1.92 m) it started 585 ms after the press. One slow 45 ms frame at the dodge, plus the perfect dodge's slow motion, read as a skip.
+- **Measured** (1 duel against the log's opponent, seed 1067585192): the hero kept range as the blade came on (500 ms after it moved), at its full top speed (7.8 m/s). The hero was at 62% at its lowest in the first 15 s of game time; a perfect dodge plus roll (1.92 + 2.58 m) cost about 22 points of that. Errors: 0.
+- **Not seen in the duel:** a draw cut by an opening (the driver's holds did not meet one).

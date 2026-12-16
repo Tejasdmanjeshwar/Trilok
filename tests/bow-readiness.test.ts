@@ -64,3 +64,17 @@ describe("C6.6 Phase 5: a countershot leaves when the bow is drawn",()=>{
     expect(r).toEqual({accepted:false,reason:"not_ready"});
   });
 });
+
+describe("owner (16 Dec): a hold cut short lets the draw down", () => {
+  it("eases a drawn bow to nocked (no held draw), and a later draw takes only the draw time", () => {
+    const b = new BowReadiness();
+    b.ready(0);
+    const full = b.config.nockMs + b.config.drawMs;
+    expect(b.state(full + 10)).toBe("drawn");
+    b.ease();
+    expect(b.state(full + 20)).toBe("nocked");
+    expect(b.readyInMs(full + 20)).toBe(b.config.drawMs);
+    // An empty bow stays empty.
+    const e = new BowReadiness(); e.ease(); expect(e.state(0)).toBe("empty");
+  });
+});

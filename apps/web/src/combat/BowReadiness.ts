@@ -43,6 +43,10 @@ export class BowReadiness {
   holdAim(now: number): void {
     if (this.state(now) === "drawn") this.readyAt = now;
   }
+  /** Owner (16 Dec): the draw is let down without a shot (a hold cut
+   * short): the arrow stays on the string, the bow no longer drawn (no held
+   * draw's cost, no aiming walk). */
+  ease(): void { if (this.readyAt !== null) { this.readyAt = null; this.nocked = true; } }
   /** The arrow is loosed (a shot or a countershot): the bow is empty. */
   loose(): void { this.readyAt = null; this.nocked = false; }
   state(now: number): BowReadinessState {
