@@ -331,7 +331,7 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
   await open(page,9,"&lab-step=60&idle-charge-ms=off"+(variant==="legacy"?"&lab-legacy-motion":""));
   if(variant==="current"){
     // R2: during the decision the fighters circle and settle at their band
-    // (bow against a melee fighter: about 7 m).
+    // (a bow against a melee fighter keeps well clear, about 8 m).
     // Sampled over 2.5 s of game time (the fixed step: a slow machine
     // renders few frames a second, so real time says little).
     const lines:number[]=[],gaps:number[]=[];
@@ -345,7 +345,9 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
     writeFileSync(output+"/lab-spacing--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
       morphology:"seed-9",clip:"lab-spacing-r2",issues:[],samples:[{snapshot:{lines,gaps}}]},null,2));
     expect(Math.max(...lines)-Math.min(...lines),"the combat line turns (circling)").toBeGreaterThan(.05);
-    expect(Math.abs(gaps[gaps.length-1]!-7),"settling toward the 7 m band").toBeLessThan(Math.abs(gaps[0]!-7)+.3);
+    // Owner (16 Dec): the archer keeps the blade well away and is never held
+    // to a band; it only must not let the gap close.
+    expect(gaps[gaps.length-1]!,"the archer keeps its range").toBeGreaterThan(Math.min(gaps[0]!,6)-.3);
   }
   // The archer draws while the strike is held, then lowers it (Escape).
   await holdStrike(page);

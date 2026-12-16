@@ -1032,3 +1032,7 @@ Owner: "ranged unit should be hyper active and reactive, moving more distance du
   - 0 errors.
 - **Not checked:** the roll on a good dodge, its rise with the draw, and the late-press rule were not reached in the duel's window.
 - **Unit tests:** `encounter`, `melee-execution`, `preview-encounter` (now with the bow's 90 ms clearance) and `spacing-brain` (+2).
+
+### Archer spacing test (16 Dec, after 32dd4c8)
+
+CI failed the R0 check "settling toward the 7 m band": the archer, with its longer steps, ended at 7.98 m. The owner kept that range ("7.8 still low… keep as it is for now"). The archer's spacing is unchanged. The check now asserts that the archer keeps its range (the gap never closes below min(start, 6 m) − 0.3 m), not that it holds to a 7 m band.
