@@ -989,3 +989,15 @@ The owner uploaded 10 Mixamo FBX clips (4 combos, 6 deaths) and asked for them o
 - **Not checked:**
   - no combo and no killing blow fell inside either duel's logged window, so these were not seen in a fight: a combo's swings against its hits, the deaths' falls and their travel near the arena edge, and the cut at 2.5 s blending on;
   - the reach of the left-hand blows: contact is still measured on the right-hand weapon.
+
+### Owner log: softlock, every button grey (16 Dec)
+
+- **What happened** (log, seed 1716670947, battle-axe tank):
+  - The player's third swing had a 1691 ms recovery.
+  - The turn came back to the player's choice at 16.53 s while that swing still recovered; it was done at 17.37 s.
+  - The HUD drawn at 16.53 s disabled the stance buttons (`isPlayerDecision` is false while recovering). Nothing redrew the HUD when the recovery ended.
+  - The player had 0 energy, so no attack was legal either. Every button stayed grey.
+  - The rules were not stuck: a press at 23.3 s passed the decision gate and was refused only for energy.
+- **Fix:** `decisionFrame` redraws the HUD whenever the player's choice opens or closes. With no attack the player can afford, it says a stance ends the turn.
+- **Checked:** type check.
+- **Not checked:** the exact sequence was not replayed in a duel.

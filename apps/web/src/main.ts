@@ -2575,6 +2575,22 @@ function queueableIntent(now = labNow()): {intent: NonNullable<ReturnType<typeof
   const leftMs = heroRecoveryLeftMs(now);
   return intent && intent.available === "now" && leftMs <= intent.queueMs ? {intent, leftMs, moveId: move!.id} : null;
 }
+/**
+ * Owner log (16 Dec, softlock): the turn came back to the player while its
+ * last swing still recovered; the HUD drawn then disabled the stances, and
+ * nothing redrew it when the recovery ended, so every button stayed grey.
+ * The HUD is redrawn whenever the player's choice opens or closes. With no
+ * attack it can afford, it says a stance ends the turn.
+ */
+let decisionOpen = false;
+function decisionFrame(): void {
+  const open = isPlayerDecision();
+  if (open === decisionOpen) return;
+  decisionOpen = open;
+  if (open && !session.legalAttacks("enemy", movement.separation(hero.root, enemy.root)).length)
+    lastMessage = "No move you can afford. Take a stance to end your turn.";
+  updateHud();
+}
 function isPlayerDecision(): boolean {
   return !runtimeFault && presentation === "choice" && !scheduledAction && !recovering(hero) &&
     session.state.phase === "decision" && session.state.activeActorId === "hero";
@@ -5549,6 +5565,7 @@ function frame(now: number): void {
   staminaFrame(now);
   stanceFrame(now);
   spacingFrame(now);
+  decisionFrame();
   if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
       ((presentation === "choice" || presentation === "enemy_pause") && session.state.phase === "decision" ||
