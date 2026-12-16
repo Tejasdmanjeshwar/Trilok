@@ -222,7 +222,10 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   // 1.19 s Rapid Slash), then capture the end state.
   // Long enough for a closing run first (R3.1) on a slow software renderer,
   // after the opponent's pursuit moves (it may still be finishing a charge).
-  const recording=record(page,8000);
+  // 12 s: the archer now keeps a wider range (owner, 16 Dec), so the run in
+  // is longer; on CI's software renderer 8 s missed the contact twice
+  // (closest 2.01 m and 2.06 m).
+  const recording=record(page,12000);
   await page.locator("#attack").click();
   const frames=await recording as {ms:number;lab:Lab|null}[];
   log.push({name:"hero-melee-frames",frames:frames.map(f=>({ms:f.ms,motion:f.lab?.hero.motion,

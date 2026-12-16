@@ -1036,3 +1036,5 @@ Owner: "ranged unit should be hyper active and reactive, moving more distance du
 ### Archer spacing test (16 Dec, after 32dd4c8)
 
 CI failed the R0 check "settling toward the 7 m band": the archer, with its longer steps, ended at 7.98 m. The owner kept that range ("7.8 still low… keep as it is for now"). The archer's spacing is unchanged. The check now asserts that the archer keeps its range (the gap never closes below min(start, 6 m) − 0.3 m), not that it holds to a 7 m band.
+
+CI on 2d78e37: R0 passed. The hero-sword check missed contact (closest 2.06 m; earlier 2.01 m on 014af01) within its 8 s real-time recording. The recording is now 12 s, because the run in is longer now that the archer keeps a wider range.
