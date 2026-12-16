@@ -801,3 +801,10 @@ The frame now runs on.
   - 0 errors, apart from the roll spike (5 of the 7 archer duels, each the one frame above).
 - **After the frame fix.** Two duels, seeds 8 and 13 as the archer: 2 rolls, 0 breaches, 0 errors.
 - **Not seen in these duels:** a chase given up (no target pulled away faster than the blade could gain), and an opening let pass for falling short.
+
+### CI fix on 8a23b5e: the held-draw e2e check (16 Dec)
+
+- Chromium targeted failed at "The archer must draw while the strike is held" (received mode "drawn", not "quiver"), and failed again on a re-run.
+- Measured locally: after the hold the bow shows "quiver" for about 1.25 s, then the held overdraw aim (mode "drawn"). A first look later than that misses the quiver. With a few extra snapshot calls before the check, the local run failed the same way as CI.
+- The check now accepts either the quiver draw or the held aim clip, and first asserts that the bow is not nocked before the hold, so the draw must be the hold's own. The game code is unchanged.
+- Not checked: why CI's first look came later on this commit than on earlier ones (the CI artifacts cannot be fetched from here).

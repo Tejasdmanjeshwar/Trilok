@@ -150,9 +150,17 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   // Holding the strike draws the bow (Precision Arrow is chosen): the
   // Studio's archery: an arrow from the quiver, nocked on the string, held
   // at full draw until the hold is let go.
+  // Before the hold the bow is carried, no arrow on the string: the draw
+  // seen next is the hold's own.
+  const before=(await lab(page))?.hero;
+  expect([before?.aiming,before?.bow?.nocked],"The bow is not drawn before the hold").toEqual([false,false]);
   await holdStrike(page);
-  await expect.poll(async()=>{const h=(await lab(page))?.hero;return [h?.aiming,h?.bow?.mode,h?.bow?.nocked];},
-    {timeout:30_000,message:"The archer must draw while the strike is held"}).toEqual([true,"quiver",true]);
+  // The quiver draw lasts about 1.2 s and then the held aim (the overdraw
+  // hold, mode "drawn") takes over; a slow page's first look can come after
+  // it (CI on 8a23b5e), so either counts as drawing while held.
+  await expect.poll(async()=>{const h=(await lab(page))?.hero;
+    return [h?.aiming,h?.bow?.nocked,h?.bow?.mode==="quiver"||h?.bow?.mode==="drawn"&&h?.bow?.clip==="longbow-aim-overdraw"];},
+    {timeout:30_000,message:"The archer must draw while the strike is held"}).toEqual([true,true,true]);
   // Held to the shot's beat (the settled full draw), on the page's clock.
   await expect.poll(async()=>{const s=(await lab(page))?.strike;return !!s?.beat&&s.now>=s.beat-150;},
     {timeout:30_000,message:"The held draw reaches its beat"}).toBe(true);
