@@ -12,7 +12,7 @@ import {
   gradeOffense, moveEffects, COUNTER_WINDOW_TICKS, type MoveEffectSpec,
 } from "@trilok/combat";
 import { MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
-import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, releaseErrorTicks, seesThreat, PURSUIT, chargeChance, judgesInTime, type BowRead, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
+import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, releaseErrorTicks, seesThreat, PURSUIT, chargeChance, judgesInTime, STALK_COMMIT, catchMs, loweredCommitChance, readStamina, type BowRead, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
 import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
@@ -538,12 +538,26 @@ function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:numb
   // only a shot it can block (read as readying), at its slower pace.
   const shielded=labCarriedDefenses(id==="hero"?LAB_PLAYER_LOOK:opponent).includes("shield_guard");
   let chance=chargeChance(aggression,shielded&&read==="aimed"?"readying":read),race="";
+  const insight=id==="hero"?HERO_NATURE.insight:enemyBrain.profile.insight??.5;
+  if(read==="lowered"){
+    // Owner (16 Dec): a free archer keeps its range, so the blade commits
+    // only when it can catch it, by the stamina it reads on both bodies and
+    // its nature (STALK_COMMIT); else it stalks.
+    const run=PURSUIT.runMps*bladePace(id)*mobility(id).speed;
+    const back=ESCAPE_MAX_SPEED*mobility(other).speed;
+    const ms=catchMs(distance-reach.max,run,back);
+    const archerShare=readStamina(stamina.share(other),insight,strayRandom);
+    const composure=id==="hero"?HERO_NATURE.composure:enemyBrain.profile.composure??.5;
+    const r={aggression,composure,staminaEdge:stamina.share(id)-archerShare,catchable:ms<=STALK_COMMIT.catchWithinMs};
+    chance=loweredCommitChance(r);
+    race=`; catches it in ${Number.isFinite(ms)?`~${Math.round(ms)} ms`:"never"} (its run ${run.toFixed(1)} m/s, the backpedal ${back.toFixed(1)})`+
+      `${r.catchable?"":": a hopeless chase"}; stamina ${Math.round(stamina.share(id)*100)}% against ~${Math.round(archerShare*100)}%, composure ${composure.toFixed(2)}`;
+  }
   if(read==="readying"){
     // The race: its run against the shot (full draw, the aim settled).
     const run=Math.max(0,distance-reach.max);
     const arrival=reaction+run/(PURSUIT.runMps*bladePace(id)*mobility(id).speed)*1000;
     const shotIn=bowReady[other].readyInMs(now)+SHOT_TIMING.settleMs;
-    const insight=id==="hero"?HERO_NATURE.insight:enemyBrain.profile.insight??.5;
     const inTime=judgesInTime(arrival,shotIn,insight,strayRandom);
     if(!inTime)chance*=PURSUIT.lateFactor;
     race=`; arrives in ~${Math.round(arrival)} ms, the shot in ${Math.round(shotIn)}: judges it ${inTime?"in time":"late"}`;
@@ -576,7 +590,7 @@ function edgeIn(id:"hero"|"enemy",now:number):void{
 }
 /** C6.6 6c: an archer idling in its turn (its bow lowered) gives the blade
  * time; it decides once per idle stretch whether to close (considerPress). */
-let archerIdle:{key:string;since:number;decided:boolean}|null=null;
+let archerIdle:{key:string;since:number}|null=null;
 /** How long an archer idles before the blade decides (?idle-charge-ms=; "off" never). */
 const IDLE_CHARGE_MS=labQuery.get("idle-charge-ms")==="off"?Infinity:
   Number.isFinite(Number(labQuery.get("idle-charge-ms")))&&labQuery.has("idle-charge-ms")?Math.max(0,Number(labQuery.get("idle-charge-ms"))):PURSUIT.idleMs;
@@ -588,9 +602,11 @@ function idlePressFrame(now:number):void{
     !session.state.pending&&bowRead(archer,now)==="lowered"&&fighters[archer].state==="ready"&&canAct(archer);
   const key=session.state.turn+":"+archer;
   if(!idle){archerIdle=null;return;}
-  if(archerIdle?.key!==key)archerIdle={key,since:now,decided:false};
-  if(archerIdle.decided||now-archerIdle.since<IDLE_CHARGE_MS)return;
-  archerIdle.decided=true;
+  if(archerIdle?.key!==key)archerIdle={key,since:now};
+  // Owner (16 Dec): the stalk goes on while the archer idles; the blade
+  // reads it again each stretch (stamina and the gap change).
+  if(now-archerIdle.since<IDLE_CHARGE_MS||press||pressQueued)return;
+  archerIdle.since=now;
   considerPress(blade,"closes as the archer hesitates",now,PURSUIT.chargeWithinMeters);
 }
 /** B: stamina each frame (FighterStamina): a melee blow spends it as it
@@ -600,8 +616,13 @@ let staminaSwing="";
 /** C6.6 physics stage 1: a fighter's body limits (build, tiredness, a slow). */
 function limitsOf(id:"hero"|"enemy"):BodyLimits{
   const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
-  return bodyLimits({weight:look.body["macro/weight"]??.5,muscle:look.body["macro/muscle"]??.5},mobility(id).speed);
+  const limits=bodyLimits({weight:look.body["macro/weight"]??.5,muscle:look.body["macro/muscle"]??.5},mobility(id).speed);
+  // Owner (16 Dec): nocking and drawing take concentration and a steady
+  // stance: the archer walks, it does not run (the blade's chance).
+  return spacingClass(id)==="ranged"&&isReadying(bowReady[id].state(labNow()))?{...limits,topMps:limits.topMps*ARCHER_STANCE.readyingSpeedShare}:limits;
 }
+/** An archer's top speed share while it nocks, draws or holds a draw. */
+const ARCHER_STANCE={readyingSpeedShare:.45};
 /** Physics stage 2 (aim solve): the drawn arrow's yaw off the opponent at
  * the release, and the spine's turn that held it there. */
 function aimNote(archer:AnimatedWarrior):string{
@@ -2069,7 +2090,38 @@ function strikeHeightPitch(attacker: AnimatedWarrior, target: AnimatedWarrior): 
  * hit's reaction, a stuck state is reported and the turn goes on. */
 const STAGGER_LIMIT_MS = 2500;
 /** The turn the hero last made room to shoot in (once per turn). */
-let heroRoomTurn = -1;
+/**
+ * Owner (16 Dec): an archer whose bow is lowered keeps its range by
+ * instinct while a melee opponent comes inside ESCAPE_INSIDE_METERS: it
+ * backs off or circles away (escape), again and again, as long as it has
+ * the stamina (each move spends it as ground covered). In its own turn the
+ * player's archer does it too; the opponent's archer acts in its own turn by
+ * its brain (needsEscape before it shoots). The blade may run the retreat
+ * down (considerPress), only when it can catch it.
+ */
+const KEEP_RANGE = {minShare: .25, everyMs: 900};
+const keepRangeAt: Record<"hero" | "enemy", number> = {hero: -Infinity, enemy: -Infinity};
+const tooTiredToKeep: Record<"hero" | "enemy", boolean> = {hero: false, enemy: false};
+function keepRangeFrame(now: number): void {
+  if (!skinnedActors || legacyMotion || scheduledAction || session.state.phase === "complete" || session.state.pending) return;
+  for (const id of ["hero", "enemy"] as const) {
+    const actor = id === "hero" ? hero : enemy, threat = id === "hero" ? enemy : hero;
+    if (id === "enemy" && session.state.activeActorId === "enemy") continue;
+    if (id === "hero" && presentation !== "choice") continue;
+    if (fighters[id].state !== "ready" || movement.activity(actor.root) || now < keepRangeAt[id]) continue;
+    if (bowRead(id, now) !== "lowered" || !needsEscape(id, spacingClass(id) === "ranged")) continue;
+    const share = stamina.share(id);
+    if (share < KEEP_RANGE.minShare) {
+      if (!tooTiredToKeep[id]) combatLog.add(now, "move", id, `too tired to keep its range (stamina ${Math.round(share * 100)}%)`);
+      tooTiredToKeep[id] = true;
+      continue;
+    }
+    tooTiredToKeep[id] = false;
+    keepRangeAt[id] = now + KEEP_RANGE.everyMs;
+    combatLog.add(now, "move", id, `keeps its range by instinct (opponent at ${movement.separation(actor.root, threat.root).toFixed(2)} m, inside ${ESCAPE_INSIDE_METERS} m; stamina ${Math.round(share * 100)}%)`);
+    keepRangeAt[id] = now + escape(actor, threat, now) + KEEP_RANGE.everyMs;
+  }
+}
 let heroQueueWasOpen = "";
 /** A parry's (or intercept's) active time and any defence's recovery (ms),
  * for its action timeline. */
@@ -3453,7 +3505,7 @@ function reset(): void {
   contactKey = ""; currentStrikeKey = ""; lastTellKey = ""; staminaSwing = "";
   counterRefusalSaid = ""; counterWindowSeen = null; enemyCounterAt = null; heroCounterWas = ""; heroQueueWasOpen = "";
   defenceLockUntil = -Infinity; enemyDefenceLockUntil = -Infinity; enemyPauseUntil = 0;
-  feelAt = -Infinity; feelLast = undefined; feintRecheck = null; heroRoomTurn = -1; heroWasRecovering = false;
+  feelAt = -Infinity; feelLast = undefined; feintRecheck = null; keepRangeAt.hero = keepRangeAt.enemy = -Infinity; tooTiredToKeep.hero = tooTiredToKeep.enemy = false; heroWasRecovering = false;
   lastClashTick = 0; lastHitWeight = null; strikeAim = null; struckDuringStop = null;
   sweep = freshSweep(); sweepContactGap = null; trackNote = freshTrackNote(); trackedStrikes = 0;
   bodyRadiiAt = -Infinity; strayState = straySeed();
@@ -5052,16 +5104,7 @@ function frame(now: number): void {
   }
   pressFrame(now);
   staminaFrame(now);
-  // An archer facing a melee opponent inside its band makes room as its
-  // turn begins, before it draws (owner: it held still in aim mode while
-  // the opponent stood at 1 m).
-  if (skinnedActors && presentation === "choice" && !scheduledAction && !movement.activity(hero.root) &&
-      fighters.hero.state === "ready" && heroRoomTurn !== session.state.turn &&
-      needsEscape("hero", spacingClass("hero") === "ranged")) {
-    heroRoomTurn = session.state.turn;
-    combatLog.add(now, "move", "hero", "makes room to shoot (opponent inside " + ESCAPE_INSIDE_METERS + " m)");
-    escape(hero, enemy, now);
-  }
+  keepRangeFrame(now);
   if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
       ((presentation === "choice" || presentation === "enemy_pause") && session.state.phase === "decision" ||

@@ -249,6 +249,51 @@ export const PURSUIT = {
    * the blade decides whether to close. */
   idleMs: 1200,
 };
+/**
+ * Owner (16 Dec), stalk and commit: a fresh archer free to move (its bow
+ * lowered) keeps its range by instinct, so a melee fighter stalks it rather
+ * than chasing it down, and the turn passes in that dance. Nocking is the
+ * archer's commitment, the moment the blade sees its intent (readying above).
+ * With the bow lowered the blade commits only when it can catch the archer
+ * (never a hopeless charge), and then by:
+ * - the stamina gap it reads on the two bodies: a tired archer facing a
+ *   fresh blade gets no chance (edgeWeight per unit of the gap in its favour);
+ * - its temper: aggression presses harder (aggressionWeight);
+ * - its composure: a rattled fighter rushes, a calm one waits
+ *   (composureWeight x (0.5 - composure)).
+ * Catchable: its run against the archer's backpedal (both at their tired
+ * pace) closes the gap to its reach within catchWithinMs.
+ * The stamina read is off by up to readError x (1 - insight).
+ */
+export const STALK_COMMIT = {
+  loweredBase: .15, aggressionWeight: 1, edgeWeight: 1, composureWeight: .4,
+  catchWithinMs: 2000, readError: .2,
+};
+/** What the blade reads before committing on an archer whose bow is lowered. */
+export interface LoweredRead {
+  readonly aggression: number;
+  readonly composure: number;
+  /** Its stamina share less the archer's, as it reads them (-1..1). */
+  readonly staminaEdge: number;
+  /** Whether its run catches the archer's backpedal in time (catchMs). */
+  readonly catchable: boolean;
+}
+/** How long its run takes to close `gapMeters` on an archer backing off (ms;
+ * Infinity when it cannot gain on it). */
+export function catchMs(gapMeters: number, runMps: number, backpedalMps: number): number {
+  if (gapMeters <= 0) return 0;
+  const gain = runMps - backpedalMps;
+  return gain > 0 ? gapMeters / gain * 1000 : Infinity;
+}
+/** The chance it commits on a lowered bow (0 when it cannot catch it). */
+export function loweredCommitChance(r: LoweredRead, config = STALK_COMMIT): number {
+  if (!r.catchable) return 0;
+  return clamp(config.loweredBase + (r.aggression - .5) * config.aggressionWeight +
+    Math.max(0, r.staminaEdge) * config.edgeWeight + (.5 - clamp(r.composure)) * config.composureWeight);
+}
+/** The archer's stamina as the blade reads it (its insight). */
+export const readStamina = (share: number, insight: number, draw: () => number, config = STALK_COMMIT): number =>
+  clamp(share + (draw() * 2 - 1) * config.readError * (1 - clamp(insight)));
 /** What a melee fighter reads from the archer's bow. */
 export type BowRead = "aimed" | "readying" | "lowered";
 /** The chance it commits to a charge (before judging the race). */

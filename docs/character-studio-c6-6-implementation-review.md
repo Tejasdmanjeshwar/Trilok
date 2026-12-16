@@ -665,3 +665,51 @@ The owner's log (greatsword tank against the hero archer, 80 s) showed:
 **Kept.**
 - A dodge refused as too late still plays the in-place duck (11 Dec: "the body always answers").
 - A partial dodge can still take the arrow: that is the rules, not the animation.
+
+### Owner (16 Dec): stalk and commit, so the turns are respected without freezing anyone
+
+**The owner's log** (seed 853448558, battle-axe tank against the hero archer):
+- The tank charged a fresh, idle archer: "commits as the archer hesitates (bow lowered), chance 0.85".
+- The archer moved once, a single make-room step at 4 m, and was caught standing.
+
+**The design.** Both fighters move between commitments:
+- **The archer.** With its bow lowered it keeps its range by instinct. Nocking is its commitment, and the blade's moment.
+- **The melee fighter.** It stalks a fresh archer rather than chasing it. It commits when:
+  - the nock gives it a race it can win; or
+  - with the bow lowered, it can actually catch the archer, and the stamina gap and its nature push it.
+
+**What changed:**
+- **The commit model** (`STALK_COMMIT` and `loweredCommitChance` in `@trilok/combat-ai`).
+  - **Bow lowered.** The chance is 0 unless the blade's run catches the archer's backpedal within 2 s. Both speeds are taken at their tired pace (`catchMs`). Otherwise the chance is:
+    - 0.15;
+    - plus (aggression − 0.5);
+    - plus the stamina gap in the blade's favour;
+    - plus 0.4 × (0.5 − composure).
+  - **Reading the stamina.** The blade reads the archer's stamina off by up to 0.2 × (1 − insight).
+  - **The resulting chances.**
+    - Fresh against fresh, at aggression 0.6: about 0.25, so it stalks.
+    - A fresh blade against an archer 60% down: over 0.75.
+    - A fresh archer kept at 5.5 m from a 2.7 m reach is out of catch. Tired (×0.7 pace), it is not.
+  - **Readying bow (the nock).** Unchanged: the race against the shot.
+- **Idle stalking.** A blade stalking an idle archer reads it again every 1.2 s (stamina and the gap change). Before, it decided once per idle stretch.
+- **Keeping range** (`keepRangeFrame`, both fighters).
+  - The archer backs off or circles whenever a melee opponent is inside 4 m. This needs:
+    - its bow lowered;
+    - its body free;
+    - stamina at 25% or more.
+  - It repeats at most every 0.9 s after each move ends. Each move spends stamina as ground covered.
+  - Under 25% the log says "too tired to keep its range" and the archer stands.
+  - The opponent's archer does this in the player's turn. In its own turn its brain acts.
+  - This replaces the player's single once-per-turn make-room step.
+- **Aim-walk.** While nocking, drawing or holding a draw, an archer's top speed is 45% of its body's (`ARCHER_STANCE`).
+- **Tiredness on the body** was already there (breathing, a stoop: `fatigue`). The blade reads the same stamina the player sees.
+
+**Measured** (two duels on the owner's seed, 3 minutes each, 0 errors and 0 invariant breaches):
+- The archer kept its range by instinct after its shots, opponent at 2.08–3.02 m.
+- The tank chased the retreat only when it could catch it (catch in 0–244 ms; chance 0.27).
+- On the draw the tank judged its race late and edged in, 30° off the arrow's line. A swing the archer backed out of missed out of reach.
+
+**Not checked in a duel:**
+- The stamina-gap commit: the low-endurance run's archer never fell below 95%. It is covered by unit tests.
+- The repeated idle stalk: the duel driver's archer never idles; it shoots at once.
+- The aim-walk's effect on shots fired on the move.

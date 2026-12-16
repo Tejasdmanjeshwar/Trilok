@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EnemyCombatBrain, ENEMY_PROFILES, PROTECTIVE_REFLEX, protectiveReflexChance, sampleNature,
   temperamentFor, temperShift, TEMPERAMENTS, TRAIT_TIME_RANGES, validateProfile, type TemperamentId,
-  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, PURSUIT, chargeChance, judgesInTime, releaseErrorTicks, seesThreat, SeededRandom, flinchLatencyMs, reflexCanAct, threatPressure,
+  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, PURSUIT, chargeChance, judgesInTime, STALK_COMMIT, catchMs, loweredCommitChance, readStamina, releaseErrorTicks, seesThreat, SeededRandom, flinchLatencyMs, reflexCanAct, threatPressure,
 } from "../packages/combat-ai/src/index";
 import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 import { MELEE_PACE, MELEE_SHIELD_PACE } from "../apps/web/src/actors/LabOpponents";
@@ -201,6 +201,37 @@ describe("pressing an archer: by temper and weapon", () => {
     expect(MELEE_PACE.sword).toBeGreaterThan(MELEE_PACE["war-hammer"]);
     expect(MELEE_SHIELD_PACE).toBeLessThan(1);
     for (const pace of Object.values(MELEE_PACE)) expect(PURSUIT.runMps * pace * MELEE_SHIELD_PACE).toBeGreaterThan(3);
+  });
+});
+
+describe("owner 16 Dec: stalk a free archer, commit on its nock or its fatigue", () => {
+  const fresh = {aggression: .6, composure: .55, staminaEdge: 0, catchable: true};
+  it("a fresh archer free to move is stalked, not charged", () => {
+    expect(loweredCommitChance(fresh)).toBeLessThan(.35);
+    // Its nock is the moment: committing on a readying bow is far likelier.
+    expect(chargeChance(.6, "readying")).toBeGreaterThan(2 * loweredCommitChance(fresh));
+  });
+  it("a tired archer facing a fresh blade gets no chance", () => {
+    expect(loweredCommitChance({...fresh, staminaEdge: .6})).toBeGreaterThan(.75);
+    // A fresher archer than the blade is not pressed harder for it.
+    expect(loweredCommitChance({...fresh, staminaEdge: -.5})).toBe(loweredCommitChance(fresh));
+  });
+  it("aggression presses harder, a rattled fighter rushes, but never a hopeless chase", () => {
+    expect(loweredCommitChance({...fresh, aggression: .9})).toBeGreaterThan(loweredCommitChance(fresh));
+    expect(loweredCommitChance({...fresh, composure: .1})).toBeGreaterThan(loweredCommitChance({...fresh, composure: .9}));
+    expect(loweredCommitChance({...fresh, aggression: 1, composure: 0, staminaEdge: 1, catchable: false})).toBe(0);
+  });
+  it("catching: the run's gain on the backpedal, and the tired backpedal is caught sooner", () => {
+    expect(catchMs(1.3, 4.3, 3)).toBeCloseTo(1000, 0);
+    expect(catchMs(2, 3, 3)).toBe(Infinity);
+    expect(catchMs(0, 1, 3)).toBe(0);
+    // A fresh archer kept at 5.5 m is out of a 2.7 m reach's catch; tired (x0.7), it is not.
+    expect(catchMs(5.5 - 2.7, 4.3, 3)).toBeGreaterThan(STALK_COMMIT.catchWithinMs);
+    expect(catchMs(5.5 - 2.7, 4.3, 3 * .7)).toBeLessThan(STALK_COMMIT.catchWithinMs);
+  });
+  it("insight reads the archer's stamina truer", () => {
+    expect(readStamina(.5, 1, () => 1)).toBe(.5);
+    expect(readStamina(.5, 0, () => 1)).toBeCloseTo(.5 + STALK_COMMIT.readError);
   });
 });
 
