@@ -5,7 +5,7 @@
  * movement plays them), melee blows (by intent) and a drawn bow held; and it rests a
  * fighter standing still. Pure (no Three.js, no DOM); the same for both.
  */
-import { dodgeCost, drawHeldCost, effectiveEndurance, runCost, StaminaPool, STAMINA, swingCost,
+import { backCost, dodgeCost, drawHeldCost, effectiveEndurance, runCost, shotCost, StaminaPool, STAMINA, swingCost,
   type Mobility, type StaminaBuild, type StaminaConfig, type StaminaDiscipline } from "@trilok/combat-ai";
 
 export type StaminaFighter = "hero" | "enemy";
@@ -51,6 +51,13 @@ export class FighterStamina {
     if (kind === "dodge" || kind === "evade") this.spend(who, "dodge", dodgeCost(meters, this.config), now);
     else this.spend(who, "run", runCost(meters, speedMps, this.config), now);
   }
+  /** Owner (16 Dec): ground covered backing away from a blade (keeping its
+   * range, making room): work at any pace. */
+  backAway(who: StaminaFighter, meters: number, speedMps: number, now: number): void {
+    this.spend(who, "backing away", backCost(meters, speedMps, this.config), now);
+  }
+  /** An arrow loosed. */
+  shot(who: StaminaFighter, now: number): void { this.spend(who, "shots", shotCost(this.config), now); }
   /** 7a / 6c close-out: an effort that is not travel or a swing (a blow
    * taken on the guard, a jump), in points. */
   effort(who: StaminaFighter, cause: "guard" | "jump", points: number, now: number): void { this.spend(who, cause, points, now); }

@@ -38,6 +38,12 @@ export const STAMINA = {
     swingDefault: 2,
     /** Each second a drawn bow is held. */
     drawHeldPerSecond: 4,
+    /** Owner (16 Dec): an arrow loosed (the nock and the draw of a war
+     * bow): a slash's price, so a fight of shots tires the archer too. */
+    shot: 2,
+    /** Owner (16 Dec): per metre backed away from a blade at any pace (a
+     * backpedal or a strafe under threat is work, unlike a walk forward). */
+    backPerMeter: 1.2,
   },
   recovery: {
     /** Points a second, standing, at endurance 0 and 1. */
@@ -67,6 +73,11 @@ export const dodgeCost = (meters: number, config: StaminaConfig = STAMINA): numb
   Math.max(0, meters) * config.cost.dodgePerMeter;
 export const swingCost = (intent: string | undefined, config: StaminaConfig = STAMINA): number =>
   (intent !== undefined ? config.cost.swing[intent] : undefined) ?? config.cost.swingDefault;
+export const shotCost = (config: StaminaConfig = STAMINA): number => config.cost.shot;
+/** Ground covered backing away from a blade: at least backPerMeter, a run's
+ * price when it is faster than a walk. */
+export const backCost = (meters: number, speedMps: number, config: StaminaConfig = STAMINA): number =>
+  Math.max(runCost(meters, speedMps, config), Math.max(0, meters) * config.cost.backPerMeter);
 export const drawHeldCost = (ms: number, config: StaminaConfig = STAMINA): number =>
   Math.max(0, ms) / 1000 * config.cost.drawHeldPerSecond;
 

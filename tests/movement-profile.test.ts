@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {BODY_COLLISION,CARRIED_RUN_SHARES,CombatMovementController,carriedRunMs,travel,travelProfile} from "../apps/web/src/movement/CombatMovementController";
+import {BODY_COLLISION,CARRIED_RUN_SHARES,CombatMovementController,carriedRunMs,RUN_RAMP,runRamp,travel,travelProfile} from "../apps/web/src/movement/CombatMovementController";
 
 /** C6.6 Phase 4: a run handed into a strike moves continuously. */
 const speedAt=(f:(t:number)=>number,t:number)=>(f(Math.min(1,t+1e-4))-f(Math.max(0,t-1e-4)))/(Math.min(1,t+1e-4)-Math.max(0,t-1e-4));
@@ -124,5 +124,25 @@ describe("6c: a carried run's time keeps its cruise under the limit",()=>{
   });
   it("keeps a short run's planned time",()=>{
     expect(carriedRunMs(1,4.2,450,6.3)).toBe(450);
+  });
+});
+
+describe("owner (16 Dec): a body-limited run speeds up for longer",()=>{
+  it("a 4.4 m run at 9.4 m/s^2 ramps 42% each end (no top-speed cap), within its peak",()=>{
+    expect(runRamp(4.38,9.4,6.2)).toBeCloseTo(RUN_RAMP.max,6);
+    // Its time at that acceleration: 1.38 s (on 25% ramps it was 1.58 s).
+    const t=(r:number)=>Math.sqrt(4.38/(r*(1-r)*9.4));
+    expect(t(runRamp(4.38,9.4,6.2))).toBeLessThan(t(.25)*.9);
+  });
+  it("a long run capped by its top speed cruises (a shorter ramp, never under the old one)",()=>{
+    const r=runRamp(20,9,7);
+    expect(r).toBeLessThan(RUN_RAMP.max);expect(r).toBeGreaterThanOrEqual(RUN_RAMP.min);
+  });
+  it("the controller gives a stretched step the longer ramp: 4.4 m in under 1.5 s",()=>{
+    const c=new CombatMovementController();c.physicsBody=true;
+    const a=new THREE.Object3D();c.register(a);
+    c.setLimits(a,{...c.limitsOf(a),accel:9.4,brake:11,topMps:6.2});
+    const ms=c.stepTo(a,new THREE.Vector3(4.38,0,0),0,875);
+    expect(ms).toBeGreaterThan(1300);expect(ms).toBeLessThan(1500);
   });
 });

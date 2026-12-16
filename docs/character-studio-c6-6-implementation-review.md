@@ -816,3 +816,30 @@ The frame now runs on.
 - Fix: a run into reach (`pressIn`) stops no farther than where the opening's own blow lands from at rest (`blowLandsFrom`: the swing's stop plus what its windup closes from 0 m/s, less `BLOW_STOP_MARGIN_METERS` 0.15). This is the same measure the reach check uses, so the two agree. `exposedReach` now also names its attack. A target backing away can still take itself out of reach, and then the opening is let pass, as before.
 - Measured, 2 short duels (bow defend, seeds 1375649049 and 695193910): every run into reach ended 1.97 m from the archer (2.45 m before). In the first duel, one opening was let pass because the archer was backing to 3.09 m. Errors and invariant breaches: 0.
 - Not seen: a committed charge reaching its blow. In both duels each charge was broken by an arrow or by defending first.
+
+### Stamina, range and release batch (owner log, 16 Dec)
+
+The owner's report: by the end of the fight the archer still had high stamina but barely kept its distance under attack. The melee fighter was spent and moved slowly. The release also seemed late after a full draw.
+
+Measured in the owner's log (BOSS sword, 94 s): enemy spent 101 points (swings 66, runs 26, dodges 9) and ended at 8/81; the hero spent 3 (runs 3, held draw 0) over 20 shots and ended at 76/76. The causes:
+- An arrow loosed was free.
+- Backing away under 2.6 m/s was free (the range-keeping step ran at about 1.9 m/s).
+- Range keeping never ran during the melee fighter's turn (the scheduled approach blocked it).
+- Runs used 25% ramps, so a 4.4 m run took 1.65 s at a 9.4 m/s² body.
+- A long hold played the overdraw clip past its start: 37° at the shoulder by 3.5 s from the full draw the release starts from.
+
+Changes (the same rules for both fighters):
+1. **Shots cost stamina:** `STAMINA.cost.shot` 2, a slash's price.
+2. **Backing away costs stamina at any pace:** `backPerMeter` 1.2, or a run's price if that is higher. This covers range keeping, making room and spacing after a dodge (`backAwayTo`).
+3. **The archer reacts during the blade's turn:** when the blade comes on in its own turn, the archer keeps its range once its reaction time has passed (`threatComingSince`). In its own turn the blade does not start a second chase; its attack's closing run follows the retreat.
+4. **Pressing needs stamina:** a blade below `PRESS_MIN_SHARE` (0.2) presses no archer out of its turn ("too tired to press").
+5. **Longer ramps for body-limited runs:** a run the body cannot make in its time ramps longer at the same acceleration (`runRamp`: up to 42% each end, capped at 0.9 of top speed). A 4.4 m run at 9.4 m/s² now fits in 1.45 s (1.65 s before); the archer's 2.4 m step takes 1103 ms (1257 ms before).
+6. **The held aim stays near the release pose:** it plays back and forth within the overdraw clip's first second (`AIM_HOLD_SPAN`, within 10° of the release's start), so letting go releases from close to that pose. It no longer loops with a jump.
+- **Fix found during the checks:** the reach check judged the windup by the authored hit time (+1450 ms for a quick slash, whose clip strikes at +751 ms). It counted 3 m of closing where about 0.6 m was possible, and the blow missed out of reach from 2.1 m. It now uses the performing clip's strike time (`strikeLandsInMs`), never later than authored.
+
+Measured (2 short duels, bow defend, seed 458270384, plus one Lab hold-and-release):
+- The archer backed off as the blade came on: 750 ms and 300 ms after it moved.
+- The second duel had no out-of-reach miss.
+- After a hold of more than 3.5 s, the held aim stayed at 0.13–0.58 s of the overdraw clip (2.3–2.7 s before).
+- All 1312 unit tests pass; the type check passes; 0 errors or invariant breaches.
+- Not measured: a whole fight's stamina totals (the duel tool's log covers about the first 15 s of game time), and the owner's exact follow-up case (the enemy's second blow of a turn swinging after the archer stepped away).

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
-  dodgeCost, drawHeldCost, swingCost, effectiveEndurance, ENEMY_PROFILES, fatigueAt, mobilityAt, runCost, sampleNature,
+  backCost, dodgeCost, drawHeldCost, shotCost, swingCost, effectiveEndurance, ENEMY_PROFILES, fatigueAt, mobilityAt, runCost, sampleNature,
   STAMINA, StaminaPool,
 } from "../packages/combat-ai/src/index";
 import { FighterStamina } from "../apps/web/src/combat/FighterStamina";
@@ -131,5 +131,22 @@ describe("B: the body shows how tired it is", () => {
     // A stoop: the chest tips forward on average (sampled at the last frame,
     // with the breath at most lifting it back by its amplitude).
     expect(tiredForward).toBeGreaterThan(Math.sin((7 - 2.4) * Math.PI / 180) - 1e-3);
+  });
+});
+
+describe("owner (16 Dec): an archer's work costs too", () => {
+  it("an arrow loosed costs a slash's price; backing away costs at any pace", () => {
+    expect(shotCost()).toBe(swingCost("slash"));
+    // A 2.4 m backpedal at 1.9 m/s (under the free walk) is paid...
+    expect(runCost(2.4, 1.9)).toBe(0);
+    expect(backCost(2.4, 1.9)).toBeCloseTo(2.4 * STAMINA.cost.backPerMeter, 6);
+    // ...and faster than a walk, at least a run's price.
+    expect(backCost(2.4, 4)).toBe(Math.max(runCost(2.4, 4), 2.4 * STAMINA.cost.backPerMeter));
+  });
+  it("the fight's totals name shots and backing away", () => {
+    const s = new FighterStamina({hero: {endurance: .6, build: "balanced", discipline: "mixed"},
+      enemy: {endurance: .6, build: "balanced", discipline: "melee"}}, () => {});
+    s.shot("hero", 0); s.backAway("hero", 2.4, 1.9, 10);
+    expect(s.spentBy("hero")).toEqual({shots: 2, "backing away": 2.4 * STAMINA.cost.backPerMeter});
   });
 });

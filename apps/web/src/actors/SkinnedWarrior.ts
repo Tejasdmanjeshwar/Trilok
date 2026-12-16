@@ -146,6 +146,9 @@ const QUIVER_CLIP="archer-draw-arrow-from-quiver",RELEASE_CLIP="archer-bow-shot-
 /** 6c close-out: a full draw held past the quiver clip plays the longbow
  * pack's aim (over the walking legs when it steps), not a frozen frame. */
 const AIM_HOLD_CLIP="longbow-aim-overdraw";
+/** How much of the overdraw hold plays, there and back (s): its pose stays
+ * within 10 deg of the full draw the release starts from (measured). */
+export const AIM_HOLD_SPAN={seconds:1};
 /** The clips that hold a drawn bow aimed (the draw, and the held aim past
  * it): layered over walking legs with the draw's side-on hip turn carried
  * in the spine, and the release out of them. Physics stage 2 (owner's
@@ -1671,7 +1674,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // the legs walk (feet locked) and the upper body holds the draw.
       const hold=full?loadedClips.get(AIM_HOLD_CLIP):undefined;
       if(hold){
-        const t=aimHeld%hold.durationSeconds;
+        // Owner (16 Dec): the release looked late after a long hold: the
+        // overdraw clip pulls on past its start (37 deg at the shoulder by
+        // 3.5 s from the quiver's full draw, which the release starts
+        // from), so letting go first went back to that pose. The hold now
+        // breathes back and forth within its first AIM_HOLD_SPAN.seconds
+        // (10 deg at most), and never jumps at a loop.
+        const span=Math.min(AIM_HOLD_SPAN.seconds,hold.durationSeconds),u=aimHeld%(2*span);
+        const t=u<=span?u:2*span-u;
         actionPose=clipPose(hold,t);maskable=true;
         shown={clip:AIM_HOLD_CLIP,clipSeconds:t};
       }else{

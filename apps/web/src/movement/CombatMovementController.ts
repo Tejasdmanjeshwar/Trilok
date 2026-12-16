@@ -51,6 +51,8 @@ interface Move {
   reported?: boolean;
   /** Physics stage 1: the fastest the body follows it (m/s). */
   capMps?: number;
+  /** Owner (16 Dec): its travel ramp share (runRamp), when body-limited. */
+  ramp?: number;
 }
 
 function ease(t: number): number {
@@ -103,6 +105,23 @@ export function travelProfile(t: number, s0: number, s1: number, a = .25, b = .2
   if (x <= cruiseTo) return p1 + vc * (x - cruiseFrom);
   const p2 = p1 + vc * (cruiseTo - cruiseFrom), u = x - cruiseTo;
   return Math.min(1, p2 + vc * u + (v1 - vc) * u * u / (2 * Math.max(1e-6, b)));
+}
+
+/** Owner (16 Dec): a body-limited run's ramp share at each end (of
+ * travel): as long as reaches its peak speed (under `topShare` of its top)
+ * at its acceleration, within [min, max] (max under 0.5 keeps a short
+ * cruise between speeding up and slowing down: no abrupt turn-around). */
+export const RUN_RAMP = {min: .25, max: .42, topShare: .9};
+export function runRamp(meters: number, accel: number, topMps: number, rules = RUN_RAMP): number {
+  if (!(meters > 0) || !(accel > 0)) return rules.min;
+  const r = rules.max;
+  // At the longest ramp: its time and peak speed at this acceleration.
+  const t = Math.sqrt(meters / (r * (1 - r) * accel)), peak = meters / (t * (1 - r));
+  const cap = topMps * rules.topShare;
+  if (peak <= cap) return r;
+  // Capped by its top speed: speed up to it, cruise, slow down.
+  const total = meters / cap + cap / accel;
+  return Math.min(rules.max, Math.max(rules.min, cap / accel / total));
 }
 
 /** Phase 4 carried run: the share of its time spent easing from the
@@ -294,9 +313,18 @@ export class CombatMovementController {
       // Physics stage 1: a plan the body cannot follow in its time is given
       // the time it needs (speeds scale as 1/k, accelerations as 1/k^2).
       const limits = this.limitsOf(actor);
-      const fit = this.planPeaks(move);
-      const k = Math.max(1, Math.sqrt(fit.accel / Math.max(1e-6, limits.accel)) * BODY_TRACKING.fitMargin,
-        fit.speed / Math.max(1e-6, limits.topMps) * BODY_TRACKING.fitMargin);
+      const stretch = (f: {speed: number; accel: number}) => Math.max(1, Math.sqrt(f.accel / Math.max(1e-6, limits.accel)) * BODY_TRACKING.fitMargin,
+        f.speed / Math.max(1e-6, limits.topMps) * BODY_TRACKING.fitMargin);
+      let fit = this.planPeaks(move);
+      // Owner (16 Dec): a run the body cannot make in its time speeds up
+      // for longer (a longer ramp, at the same acceleration) instead of
+      // only touching its limit: a 4.4 m run took 1.65 s on 25% ramps.
+      const travels = !speeds && (move.kind === "step" || this.physicalTravel && (kind === "approach" || kind === "retreat"));
+      if (travels && stretch(fit) > 1.001) {
+        move.ramp = runRamp(move.from.distanceTo(to), Math.min(limits.accel, limits.brake), limits.topMps);
+        fit = this.planPeaks(move);
+      }
+      const k = stretch(fit);
       if (k > 1.001) {
         given = durationMs * k;
         (move as {endsAt: number}).endsAt = now + given;
@@ -536,7 +564,7 @@ export class CombatMovementController {
         : movement.kind === "dodge"
         ? t < .18 ? dash(t / .18) : 1 - ease((t - .18) / .82)
         : movement.kind === "evade" || movement.kind === "knockback" ? travel(t, .08)
-        : this.physicalTravel || movement.kind === "step" ? travel(t)
+        : this.physicalTravel || movement.kind === "step" ? travel(t, movement.ramp)
         : movement.kind === "approach" ? dash(t)
         : ease(t);
   }

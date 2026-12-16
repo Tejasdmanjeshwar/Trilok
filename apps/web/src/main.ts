@@ -66,7 +66,7 @@ import {
 import { AimCursor, StrikeGesture, assistAim, type AimDevice } from "@trilok/input";
 import { BrowserAimInput } from "./input/BrowserAimInput";
 
-import { BODY_COLLISION, CombatMovementController, carriedRunMs } from "./movement/CombatMovementController";
+import { BODY_COLLISION, BODY_TRACKING, CombatMovementController, carriedRunMs } from "./movement/CombatMovementController";
 import { getBuildIdentity, compactBuildLabel, formatBuildReport } from "./build-info";
 import "./style.css";
 
@@ -531,12 +531,24 @@ function bowRead(archer:"hero"|"enemy",now:number):BowRead{
  * second roll); else it edges in, slowed and off the arrow's line (never a
  * hard stop). The same for both fighters (the hero by its nature).
  */
+/** Below this stamina share a blade presses no archer out of its turn. */
+const PRESS_MIN_SHARE=.2;
+const tooTiredToPress:Record<"hero"|"enemy",boolean>={hero:false,enemy:false};
+/** Its reaction time (ms), as its nature has it. */
+const reactionOf=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.reactionMs:enemyBrain.profile.perceptionDelayTicks;
 function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:number):void{
   const other=id==="hero"?"enemy":"hero";
   if(!skinnedActors||legacyMotion||spacingClass(id)!=="melee"||spacingClass(other)!=="ranged"||press||pressQueued)return;
   if(!["ready","moving"].includes(fighters[id].state)||session.state.phase==="complete")return;
   // Its stance: catching its breath, it lets the archer be.
   if(!stanceOf(id).presses)return;
+  // Owner (16 Dec): it chases and strikes out of turn only with the legs
+  // for it; spent, it waits for its own turn.
+  if(stamina.share(id)<PRESS_MIN_SHARE){
+    if(!tooTiredToPress[id])combatLog.add(now,"move",id,`too tired to press the archer (stamina ${Math.round(stamina.share(id)*100)}%)`);
+    tooTiredToPress[id]=true;return;
+  }
+  tooTiredToPress[id]=false;
   // A shot already on its way leaves nothing to decide (it lands first).
   if(session.state.pending||session.state.pendingProjectile)return;
   const reach=exposedReach(session.state,session.catalog,id);
@@ -671,6 +683,8 @@ function staminaFrame(now:number):void{
   if(p&&move&&key!==staminaSwing){
     staminaSwing=key;
     if(move.delivery==="melee_contact")stamina.swing(p.attackerId as "hero"|"enemy",move.intent,now);
+    // Owner (16 Dec): an arrow loosed is work too (a slash's price).
+    else if(move.delivery==="ranged_projectile")stamina.shot(p.attackerId as "hero"|"enemy",now);
   }
   const frame=(id:"hero"|"enemy")=>({
     drawHeld:bowReady[id].state(now)==="drawn",
@@ -752,7 +766,9 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
   // sidestep toward open ground (CombatSpacing.escapePlan).
   const plan=escapePlan(actor.root.position,threat.root.position,ESCAPE_METERS);
   // A blade near it may run it down (PURSUIT): a backpedal is slower than a run.
-  considerPress(threat===hero?"hero":"enemy","pursues the retreat",now,PURSUIT.withinMeters);
+  // (In its own turn it is coming already: its attack follows the retreat.)
+  if(session.state.activeActorId!==(threat===hero?"hero":"enemy"))
+    considerPress(threat===hero?"hero":"enemy","pursues the retreat",now,PURSUIT.withinMeters);
   const body=skinned(actor);
   // Skinned (current motion): a back-pedal or strafe the gait shows, at a
   // run's pace (the back hop with a 2.6 m dash peaked at 40 m/s and left
@@ -776,10 +792,20 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
   // clip for sprint right": owner's log, 11 Dec).
   // Tired, slower (stamina).
   const ms=Math.max(ESCAPE_STEP_MS,plan.to.distanceTo(actor.root.position)/ESCAPE_MAX_SPEED*1000)/mobility(actor===hero?"hero":"enemy").speed;
-  movement.stepTo(actor.root,plan.to,now,ms);
+  const given=backAwayTo(actor,plan.to,now,ms);
   sound.play("ui");
-  return ms+60;
+  return given+60;
 }
+/** Owner (16 Dec): a step away from a blade (keeping range, making room)
+ * is work at any pace: its ground is paid as backing away (stamina
+ * backCost), not as a free walk. Returns the step's time (ms). */
+function backAwayTo(actor:AnimatedWarrior,to:THREE.Vector3,now:number,ms:number):number{
+  const given=movement.stepTo(actor.root,to,now,ms);
+  backingUntil[actor===hero?"hero":"enemy"]=now+given+BODY_TRACKING.overtimeMs;
+  return given;
+}
+/** Until when each fighter's step is a back-away (ms). */
+const backingUntil:Record<"hero"|"enemy",number>={hero:0,enemy:0};
 /** How far an escape carries the archer (m), and a strafe's length (ms). */
 const ESCAPE_METERS=2.4,ESCAPE_STEP_MS=620,ESCAPE_MAX_SPEED=3;
 /** R3.1: a dodge on a strike. A clip with its own travel (a back hop, a duck
@@ -1462,7 +1488,11 @@ const newStamina=():FighterStamina=>{
   return made;
 };
 let stamina = newStamina();
-movement.onTravel=(actor,kind,meters,speed)=>stamina.travel(actor===hero.root?"hero":"enemy",kind,meters,speed,labNow());
+movement.onTravel=(actor,kind,meters,speed)=>{
+  const id=actor===hero.root?"hero":"enemy",now=labNow();
+  if(kind==="step"&&now<backingUntil[id])stamina.backAway(id,meters,speed,now);
+  else stamina.travel(id,kind,meters,speed,now);
+};
 // Physics stage 1: a plan asked faster than the body can follow is given
 // the time it needs.
 movement.onStretch=(actor,kind,asked,given)=>{
@@ -2150,11 +2180,23 @@ function stanceFrame(now: number): void {
 }
 const keepRangeAt: Record<"hero" | "enemy", number> = {hero: -Infinity, enemy: -Infinity};
 const tooTiredToKeep: Record<"hero" | "enemy", boolean> = {hero: false, enemy: false};
+/** Owner (16 Dec): when the blade comes on in its own turn, the archer
+ * sees it after its reaction time (ms) and backs off: since when each
+ * fighter has seen its opponent coming (null: not coming). */
+const threatComingSince: Record<"hero" | "enemy", number | null> = {hero: null, enemy: null};
 function keepRangeFrame(now: number): void {
-  if (!skinnedActors || legacyMotion || scheduledAction || session.state.phase === "complete" || session.state.pending) return;
+  if (!skinnedActors || legacyMotion || session.state.phase === "complete" || session.state.pending) return;
   for (const id of ["hero", "enemy"] as const) {
     const actor = id === "hero" ? hero : enemy, threat = id === "hero" ? enemy : hero;
-    if (id === "enemy" && session.state.activeActorId === "enemy") continue;
+    const threatId = id === "hero" ? "enemy" : "hero";
+    // Its own turn's plans (a chase, a queued blow) are not interrupted;
+    // the opponent's (its approach in its turn) are what it reacts to.
+    if (session.state.activeActorId === id) { threatComingSince[id] = null; continue; }
+    const coming = session.state.activeActorId === threatId && !!movement.activity(threat.root);
+    if (!coming) threatComingSince[id] = null;
+    else if (threatComingSince[id] === null) threatComingSince[id] = now;
+    if (scheduledAction && !coming) continue;
+    if (coming && now - threatComingSince[id]! < reactionOf(id)) continue;
     if (id === "hero" && presentation !== "choice" && presentation !== "enemy_pause") continue;
     if (!stanceOf(id).keepsRange) continue;
     if (fighters[id].state !== "ready" || movement.activity(actor.root) || now < keepRangeAt[id]) continue;
@@ -2167,7 +2209,7 @@ function keepRangeFrame(now: number): void {
     }
     tooTiredToKeep[id] = false;
     keepRangeAt[id] = now + KEEP_RANGE.everyMs;
-    combatLog.add(now, "move", id, `keeps its range by instinct (opponent at ${movement.separation(actor.root, threat.root).toFixed(2)} m, inside ${ESCAPE_INSIDE_METERS} m; stamina ${Math.round(share * 100)}%)`);
+    combatLog.add(now, "move", id, `keeps its range by instinct${coming ? ` as the blade comes on (seen ${Math.round(now - threatComingSince[id]!)} ms after it moved)` : ""} (opponent at ${movement.separation(actor.root, threat.root).toFixed(2)} m, inside ${ESCAPE_INSIDE_METERS} m; stamina ${Math.round(share * 100)}%)`);
     keepRangeAt[id] = now + escape(actor, threat, now) + KEEP_RANGE.everyMs;
   }
 }
@@ -3090,12 +3132,25 @@ function predictedSeparation(attacker:AnimatedWarrior,target:AnimatedWarrior):nu
 /** How much farther than its windup can close a melee attack starts (m;
  * <= 0: the blow lands from here), and what it closes. */
 function closingGap(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec):{over:number;gap:number;within:number;stop:number}{
-  const impact=presentationForAttack(move).sequence.cues.find(c=>
-    c.type==="melee_impact"||c.type==="enemy_impact")?.atMs??move.impactOffsetTicks;
   const stop=meleeStop(attacker,move.reachMeters);
+  const impact=strikeLandsInMs(attacker,target,move,stop);
   const gap=predictedSeparation(attacker,target)-stop;
   const within=closableInWindup(impact,attacker);
   return {over:gap-(within+CLOSING_SLACK_METERS),gap,within,stop};
+}
+/** Owner (16 Dec): when its blow lands after it starts (ms): the clip that
+ * performs it swings at its own speed (performMelee), never later than
+ * authored. Measured from the authored time alone, a quick slash (+751 ms
+ * by its clip, +1450 authored) was judged to close 3 m in its windup and
+ * swung from 2.1 m at an archer backing away. */
+function strikeLandsInMs(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec,fromMeters:number):number{
+  const presentation=presentationForAttack(move);
+  const authored=presentation.sequence.cues.find(c=>
+    c.type==="melee_impact"||c.type==="enemy_impact")?.atMs??move.impactOffsetTicks;
+  if(!MELEE_TIMING_FROM_CLIP||move.pattern?.kind==="feint")return authored;
+  const schedule=skinned(attacker)?.strikeSchedule(presentation.motion,fromMeters,move.reachMeters,targetBody(target),undefined,swingRange(move));
+  const first=schedule?.hitsMs[0];
+  return first===undefined?authored:Math.min(authored,Math.max(0,first-schedule!.runMs));
 }
 /** A gap this much past what the windup closes is still swung at (m). */
 const CLOSING_SLACK_METERS=.3;
@@ -3105,9 +3160,8 @@ const CLOSING_SLACK_METERS=.3;
 function blowLandsFrom(attacker:AnimatedWarrior,moveId:string):number|null{
   const move=session.catalog.attacks[moveId];
   if(!skinnedActors||legacyMotion||!skinned(attacker)?.skinnedReady||move?.delivery!=="melee_contact")return null;
-  const impact=presentationForAttack(move).sequence.cues.find(c=>
-    c.type==="melee_impact"||c.type==="enemy_impact")?.atMs??move.impactOffsetTicks;
-  return meleeStop(attacker,move.reachMeters)+closableInWindup(impact,attacker,0)-BLOW_STOP_MARGIN_METERS;
+  const target=attacker===hero?enemy:hero,stop=meleeStop(attacker,move.reachMeters);
+  return stop+closableInWindup(strikeLandsInMs(attacker,target,move,stop),attacker,0)-BLOW_STOP_MARGIN_METERS;
 }
 /** How far inside the blow's reach a run stops (m): the target may step. */
 const BLOW_STOP_MARGIN_METERS=.15;
@@ -3633,6 +3687,9 @@ function reset(): void {
   lastArrowLandedAt = -Infinity;
   afterMissClose = null;
   missPin = null;
+  backingUntil.hero = backingUntil.enemy = 0;
+  threatComingSince.hero = threatComingSince.enemy = null;
+  tooTiredToPress.hero = tooTiredToPress.enemy = false;
   press = null; pressQueued = null; committedOpening = null; archerIdle = null;
   reflexKey = "";
   exposedWatch = {key: "", since: null, offered: false};
@@ -5268,7 +5325,7 @@ function frame(now: number): void {
       // The gait shows the move (not the dodge clip skated across).
       actor.play("idle");
       if (state === "ready") fighterEvent(actor, "move", now);
-      movement.stepTo(actor.root, plan.to, now, ms);
+      backAwayTo(actor, plan.to, now, ms);
       combatLog.add(now, "move", actor === hero ? "hero" : "enemy",
         `keeps its distance after the ${cause}${grazed ? " (grazed)" : ""}: ${plan.way} ${stepMeters.toFixed(2)} m of ${meters.toFixed(2)} in ${Math.round(ms)} ms, `+
         `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent`);
