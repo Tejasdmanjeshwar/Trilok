@@ -160,6 +160,14 @@ describe("C6.6 Phase 6b shooting", () => {
     expect(empty.releaseMs).toBe(715);
     expect(shotPlan({authoredImpactMs: 650, authoredReleaseMs: 404, readyInMs: 900, releaseLeadMs: 34, distanceMeters: 30}).impactMs).toBe(650);
   });
+  it("an arrow never leaves before the archer faces its target (owner, 16 Dec: loosed 168 deg off)", () => {
+    const base = {authoredImpactMs: 650, authoredReleaseMs: 404, readyInMs: 900, releaseLeadMs: 34, distanceMeters: 4};
+    const faced = shotPlan({...base, faceInMs: 0}), turning = shotPlan({...base, faceInMs: 600});
+    expect(faced.releaseMs).toBe(404);
+    expect(turning.releaseMs).toBe(600);
+    // It still flies its flight after the later release (never lands before it leaves).
+    expect(turning.impactMs).toBeGreaterThan(turning.releaseMs);
+  });
   it("loosing on the move is a skill: planted below it, paced and straying by haste above it", () => {
     expect(movingShot(0, 3)).toEqual({onTheMove: false, paceMps: 0, spreadMeters: 0});
     const capable = movingShot(.6, 3), elite = movingShot(.9, 3);

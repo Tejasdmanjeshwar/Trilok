@@ -2313,6 +2313,17 @@ const fsm = (actor: AnimatedWarrior): Fighter => actor === hero ? fighters.hero 
 /** Sends a gameplay event; a refusal is recorded (the caller waits). */
 function fighterEvent(actor: AnimatedWarrior, event: FighterEvent, now: number, action?: ActionSpec): boolean {
   if (!skinnedActors) return true;
+  // Owner (16 Dec): a fighter that attacks out of a dodge made to roll
+  // gives the roll up: its body turns back to its target, not on into the
+  // roll's way (a counter shot was loosed 168 deg off, facing away).
+  if (event === "attack") {
+    const id = actor === hero ? "hero" : "enemy";
+    if (rollFacing?.id === id) {
+      combatLog.add(now, "move", id, "gives up its roll to attack: turns back to its target");
+      rollFacing = null;
+    }
+    rollWay[id] = null;
+  }
   const ok = fsm(actor).request(event, now, action);
   if (!ok) runtimeGuard.record(now, "state-refused", (actor === hero ? "hero " : "enemy ") +
     fsm(actor).state + " x " + event);
@@ -2645,6 +2656,15 @@ const strayRandom=():number=>{strayState^=strayState<<13;strayState^=strayState>
  * arrow straying by its haste (the move's own spread and its pace). Call
  * before the bow is loosed. The same for the player and the opponent.
  */
+/** How far (deg) a body faces off the point `at`, on the ground. */
+function facingOffDeg(actor:AnimatedWarrior,at:THREE.Vector3):number{
+  const to=at.clone().sub(actor.root.position);
+  if(to.x*to.x+to.z*to.z<1e-6)return 0;
+  const d=Math.atan2(to.x,to.z)-actor.root.rotation.y;
+  return Math.abs(THREE.MathUtils.radToDeg(Math.atan2(Math.sin(d),Math.cos(d))));
+}
+/** Within this the aim solve's spine turn takes up the rest (deg). */
+const SHOT_FACE_ALLOWANCE_DEG=15;
 function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:AttackSpec,now:number,aimAt?:THREE.Vector3,
   /** C6.6 strike gesture: a draw held and let go, and how much was drawn. */
   letGoShare?:number):
@@ -2664,8 +2684,13 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   const target=aimAt?.clone()??(defender===hero?heroHitVolumes:enemyHitVolumes).worldCenter("torso",new THREE.Vector3());
   const authoredRelease=archeryAttackAt(move.impactOffsetTicks).cues.find(c=>c.type==="bow_release")!.atMs;
   const readyIn=bowReady[id].readyInMs(now);
+  // Owner (16 Dec): the body turns to what it shoots first (at its rate);
+  // the aim solve only fine-tunes the spine.
+  const faceDeg=facingOffDeg(attacker,target);
+  const faceInMs=Math.max(0,faceDeg-SHOT_FACE_ALLOWANCE_DEG)/THREE.MathUtils.radToDeg(movement.limitsOf(attacker.root).turnRadPerSecond)*1000;
   const plan=shotPlan({authoredImpactMs:move.impactOffsetTicks,authoredReleaseMs:authoredRelease,readyInMs:readyIn,
-    releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target),letGo:letGoShare!==undefined});
+    releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target),letGo:letGoShare!==undefined,faceInMs});
+  if(faceDeg>SHOT_FACE_ALLOWANCE_DEG)combatLog.add(now,"attack",id,`turns ${faceDeg.toFixed(0)} deg to face its target before it looses (${Math.round(faceInMs)} ms at its body's rate)`);
   const impact=fairHitOffsets(session.state,{defenderId:defender===hero?"hero":"enemy",moveId:move.id},session.catalog,[plan.impactMs])[0]!;
   // A hurried shot strays: a point within the spread, across the line.
   // Composure under threat: a blade closing on the archer presses its shot
@@ -2768,13 +2793,25 @@ function startPlayerAttack(now = labNow(), escaped = false,
       return;
     }
     if (run > 0) {
-      scheduledAction = {at: now + run, run: t => startPlayerAttack(t, true)};
+      // Owner (16 Dec): looks again on arrival (the target may have moved);
+      // a target that keeps away for CLOSE_WAIT_MAX_MS is let go.
+      if (heroChaseSince === null) heroChaseSince = now;
+      const lost = outrunBy(hero, enemy, moveId, CLOSE_WAIT_MAX_MS - (now - heroChaseSince));
+      if (now - heroChaseSince >= CLOSE_WAIT_MAX_MS || lost) {
+        heroChaseSince = null;
+        combatLog.add(now, "move", "hero", `gives up ${moveId}: ${lost ?? "the target kept out of its reach"} (sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m)`);
+        notice("OUT OF REACH", true);
+        updateHud();
+        return;
+      }
+      scheduledAction = {at: now + run, run: t => startPlayerAttack(t)};
       lastMessage = "Closing in.";
       updateHud();
       return;
     }
   }
   if (!fighterEvent(hero, "attack", now)) return;
+  heroChaseSince = null;
   runtimeGuard.record(now,"player-input","attack "+moveId);
   const move = session.catalog.attacks[moveId];
   if (!move) return;
@@ -3037,16 +3074,32 @@ function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
  * windows begin on arrival, so they are the same at any distance. Returns
  * the run's length (ms), 0 when none is needed.
  */
+/** Owner (16 Dec): where the target will be, for a blow planned now: a
+ * target moving away (backing off, keeping its range) is as far as where
+ * its move ends. */
+function predictedSeparation(attacker:AnimatedWarrior,target:AnimatedWarrior):number{
+  const now=movement.separation(attacker.root,target.root);
+  const to=movement.destination(target.root);
+  return to?Math.max(now,to.clone().setY(0).distanceTo(attacker.root.position.clone().setY(0))):now;
+}
+/** How much farther than its windup can close a melee attack starts (m;
+ * <= 0: the blow lands from here), and what it closes. */
+function closingGap(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec):{over:number;gap:number;within:number;stop:number}{
+  const impact=presentationForAttack(move).sequence.cues.find(c=>
+    c.type==="melee_impact"||c.type==="enemy_impact")?.atMs??move.impactOffsetTicks;
+  const stop=meleeStop(attacker,move.reachMeters);
+  const gap=predictedSeparation(attacker,target)-stop;
+  const within=closableInWindup(impact,attacker);
+  return {over:gap-(within+CLOSING_SLACK_METERS),gap,within,stop};
+}
+/** A gap this much past what the windup closes is still swung at (m). */
+const CLOSING_SLACK_METERS=.3;
 function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:string,now:number):number{
   if(!skinnedActors||legacyMotion||!skinned(attacker)?.skinnedReady)return 0;
   const move=session.catalog.attacks[moveId];
   if(!move||move.delivery!=="melee_contact")return 0;
-  const impact=presentationForAttack(move).sequence.cues.find(c=>
-    c.type==="melee_impact"||c.type==="enemy_impact")?.atMs??move.impactOffsetTicks;
-  const stop=meleeStop(attacker,move.reachMeters);
-  const gap=movement.separation(attacker.root,target.root)-stop;
-  const within=closableInWindup(impact);
-  if(gap<=within+.3)return 0;
+  const {over,gap,within,stop}=closingGap(attacker,target,move);
+  if(over<=0)return 0;
   // Still busy (a dodge, a reaction): the run waits for it (-1), never an
   // attack from out of range, its swing gliding the distance (owner's log,
   // 12 Dec: a rapid slash from 5.75 m while its arrow dodge ended).
@@ -3094,7 +3147,20 @@ const runUps=new Map<AnimatedWarrior,{speed:number;at:number}>();
 const carriedSpeed=new Map<AnimatedWarrior,number>();
 /** Ground the attack's own windup closes (m): a lunge of about half a
  * metre, and a jog until the swing starts (it takes ~0.7 s to the strike). */
-const closableInWindup=(impactMs:number)=>.5+4.5*Math.max(0,impactMs-700)/1000;
+const closableInWindup=(impactMs:number,attacker?:AnimatedWarrior):number=>{
+  const t=Math.max(0,impactMs-WINDUP_STRIKE_LEAD_MS)/1000;
+  if(!attacker||!skinnedActors)return WINDUP_LUNGE_METERS+4.5*t;
+  // Owner (16 Dec): what this body covers before its strike, from the speed
+  // it already carries, at its own acceleration and top speed (a tired or
+  // braced body less), not a fixed jog.
+  const l=movement.limitsOf(attacker.root),v0=Math.min(l.topMps,movement.paceOf(attacker.root));
+  const toTop=Math.max(0,(l.topMps-v0)/l.accel);
+  const run=t<=toTop?v0*t+.5*l.accel*t*t:v0*toTop+.5*l.accel*toTop*toTop+l.topMps*(t-toTop);
+  return WINDUP_LUNGE_METERS+run;
+};
+/** The windup's own lunge (m), and its time before the strike not spent
+ * closing (ms). */
+const WINDUP_LUNGE_METERS=.5,WINDUP_STRIKE_LEAD_MS=700;
 /** The closing run's average speed (m/s; its peak is a third faster). */
 const CLOSING_RUN_SPEED=5;
 /** A sequence's length and the ticks a presenter times its strike or
@@ -3252,6 +3318,8 @@ function beginEnemyDecision(now: number): void {
 }
 /** Tunable: the longest an attack waits for its run to be allowed (ms). */
 const CLOSE_WAIT_MAX_MS = 3000;
+/** When the hero's chase for its attack began (null: not chasing). */
+let heroChaseSince: number | null = null;
 /** The opponent runs in when the attack needs it (waiting out a dodge or a
  * reaction first), then attacks. */
 function closeThenAttack(moveId: string, now: number, until = now + CLOSE_WAIT_MAX_MS): void {
@@ -3261,12 +3329,42 @@ function closeThenAttack(moveId: string, now: number, until = now + CLOSE_WAIT_M
     return;
   }
   if (run > 0) {
+    // Owner (16 Dec): it swings only once it arrives where the blow lands:
+    // the target may have moved during the run (an archer keeping its
+    // range), so it looks again on arrival and runs again if it must.
+    if (now >= until) { enemyGivesUpAttack(moveId, now); return; }
+    // The catch rule (stalk and commit): a target pulling away faster than
+    // it can run is not chased; it lets the attack go and stalks.
+    const lost = outrunBy(enemy, hero, moveId, until - now);
+    if (lost) { enemyGivesUpAttack(moveId, now, lost); return; }
     showEnemyIntent("CLOSING IN");
-    scheduledAction = {at: now + run, run: t => beginEnemyAttack(moveId, t)};
+    scheduledAction = {at: now + run, run: t => closeThenAttack(moveId, t, until)};
     enemyActsAfterMove(now);
     return;
   }
   beginEnemyAttack(moveId, now);
+}
+/** The catch rule (stalk and commit), judged on each arrival of a chase:
+ * a target pulling away faster than the attacker gains on it within the
+ * time left is let go (it stalks instead). Returns why, or null to go on.
+ * The same for both fighters. */
+function outrunBy(attacker: AnimatedWarrior, target: AnimatedWarrior, moveId: string, leftMs: number): string | null {
+  const move = session.catalog.attacks[moveId];
+  const id = attacker === hero ? "hero" : "enemy";
+  const away = movement.activity(target.root) ? movement.paceOf(target.root) : 0;
+  const chase = PURSUIT.runMps * bladePace(id) * mobility(id).speed;
+  const gap = move ? Math.max(0, closingGap(attacker, target, move).over) : 0;
+  return away > 0 && catchMs(gap, chase, away) > leftMs ?
+    `it runs ${chase.toFixed(1)} m/s, the target moves off at ${away.toFixed(1)}` : null;
+}
+/** The target kept out of reach through the whole chase: the opponent
+ * gives the attack up and ends its turn (it does not swing at the air). */
+function enemyGivesUpAttack(moveId: string, now: number, why?: string): void {
+  combatLog.add(now, "move", "enemy", `gives up ${moveId}: ${why ?? `the target kept out of its reach for ${CLOSE_WAIT_MAX_MS} ms`} (sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m)`);
+  // Not its own turn to end (never expected): the attack goes ahead, as before.
+  if (session.state.activeActorId !== "enemy" || session.state.phase !== "decision") { beginEnemyAttack(moveId, now); return; }
+  session.end("enemy");
+  enterNextTurn(now);
 }
 
 /** The opponent moves (an escape, a closing run) before its attack: shown as
@@ -3561,7 +3659,7 @@ function reset(): void {
   contactKey = ""; currentStrikeKey = ""; lastTellKey = ""; staminaSwing = "";
   counterRefusalSaid = ""; counterWindowSeen = null; enemyCounterAt = null; heroCounterWas = ""; heroQueueWasOpen = "";
   defenceLockUntil = -Infinity; enemyDefenceLockUntil = -Infinity; enemyPauseUntil = 0;
-  feelAt = -Infinity; feelLast = undefined; feintRecheck = null; keepRangeAt.hero = keepRangeAt.enemy = -Infinity; stances.hero = stances.enemy = null; stanceTurnKey = ""; tooTiredToKeep.hero = tooTiredToKeep.enemy = false; heroWasRecovering = false;
+  feelAt = -Infinity; feelLast = undefined; feintRecheck = null; keepRangeAt.hero = keepRangeAt.enemy = -Infinity; heroChaseSince = null; stances.hero = stances.enemy = null; stanceTurnKey = ""; tooTiredToKeep.hero = tooTiredToKeep.enemy = false; heroWasRecovering = false;
   lastClashTick = 0; lastHitWeight = null; strikeAim = null; struckDuringStop = null;
   sweep = freshSweep(); sweepContactGap = null; trackNote = freshTrackNote(); trackedStrikes = 0;
   bodyRadiiAt = -Infinity; strayState = straySeed();
@@ -4435,6 +4533,18 @@ function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
     `${Math.round(w.closesTick-now)} ms left; sep ${distance.toFixed(2)} m`+(w.attackId?` with ${w.attackId}`:""));
   counterStats.taken[id]++;
   if(w.attackId){
+    // Owner (16 Dec): an opening is taken only when its blow lands from
+    // here (an exposed archer struck at from 2.5 m, backing off: the
+    // blade swung at the air). Too far: it lets it pass.
+    const move=session.catalog.attacks[w.attackId];
+    if(skinnedActors&&!legacyMotion&&move?.delivery==="melee_contact"){
+      const c=closingGap(actor,other,move);
+      if(c.over>0){
+        combatLog.add(now,"counter",id,`lets the opening pass: its blow would fall short (the target will be ${(c.gap+c.stop).toFixed(2)} m away, it closes ${(c.within+c.stop+CLOSING_SLACK_METERS).toFixed(2)} m)`);
+        if(id==="hero"){notice("TOO FAR TO COUNTER");updateHud();}
+        return false;
+      }
+    }
     // Phase 6b: a real attack, out of turn, through the usual attack (an
     // exposed archer's draw is cut: its arrow is lost).
     const interrupted=session.state.pending;
@@ -5126,7 +5236,12 @@ function frame(now: number): void {
       (movement.travelShare(actor.root, now) ?? 1) >= ESCAPE_ROLL.chainAtTravel)) {
       const {id, meters, speed, grazed, cause} = afterDodgeSpacing;
       afterDodgeSpacing = null;
-      if (cause === "roll" && escapeRollMove(id, now)) return;
+      // (A roll never ends the frame early: the rest of it, the movement
+      // and the checks included, still runs. An early return here skipped
+      // them on the roll's first frame, and the next frame moved two
+      // frames' ground at once: the 7 m/s "breach" at its start.)
+      const rolled = cause === "roll" && escapeRollMove(id, now);
+      if (!rolled) {
       // Where it lands leaves room for the next dodge (escapePlan).
       const plan = escapePlan(actor.root.position, threat.root.position, meters);
       const stepMeters = plan.to.distanceTo(actor.root.position);
@@ -5138,6 +5253,7 @@ function frame(now: number): void {
       combatLog.add(now, "move", actor === hero ? "hero" : "enemy",
         `keeps its distance after the ${cause}${grazed ? " (grazed)" : ""}: ${plan.way} ${stepMeters.toFixed(2)} m of ${meters.toFixed(2)} in ${Math.round(ms)} ms, `+
         `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent`);
+      }
     }
   }
   // Phase 6: a landed hit's target, once its push is over (600 ms): how

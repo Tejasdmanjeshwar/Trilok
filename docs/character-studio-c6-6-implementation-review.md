@@ -763,3 +763,41 @@ A fighter that acted instead of passing keeps the stance that fits. Its own turn
 **Not checked in a duel:**
 - The player's pass with F: the duel driver always had a move. The e2e tests pass with E.
 - Brace's raised guard and Stay light's dodges in a fight.
+
+### Owner (16 Dec): blows swung from out of reach, and a counter shot loosed facing away
+
+**Out of reach.** In the owner's log (seed 695193910), 5 of the opponent's 36 attacks missed out of reach, at 2.48–3.09 m. Two causes:
+- **The run was planned at a speed the body can't reach from a standstill.** For example, 2.28 m was planned in 473 ms, and the body needed 1264 ms. The rules keep each hit no later than its authored time (`fairHitOffsets`), so the swing began while the body was still running.
+- **The target moved during the attack.** The archer was keeping its range, and two paths never looked again:
+  - an attack started straight after a closing run ended;
+  - an opening (an exposed archer) was struck at from 2.46 m with no run at all.
+
+**Changes (reactive rather than scripted; the same for both fighters):**
+- **Where the target will be.** A blow is planned against where the target will be: as far as the end of its move when it is moving away (`predictedSeparation`).
+- **The wind-up reach comes from the body** (`closableInWindup`). It is what this body covers before its strike, from the speed it already carries, at its own acceleration and top speed. A tired or braced body covers less. The old fixed jog was 4.5 m/s.
+- **A chase is judged on each arrival.** The attacker runs, looks again, and runs again if it must. It lets the target go as soon as the stalk-and-commit catch rule says it can't gain on it in the time left (`outrunBy`). The opponent then ends its turn and stalks; the player's attack says "OUT OF REACH". A 3 s cap stays as a safety net.
+- **An opening is taken only when its blow lands from where the attacker is.** Otherwise it is let pass, and the log gives the distances.
+
+**Facing away.** In the owner's log (seed 695193912), at 34.81 s a counter shot left with the arrow 168° off the opponent and the bow hand 0.86 m behind the body. The perfect dodge before it was made with the intent to roll, so the body turned toward the roll's way. The player shot instead of rolling, and that turn was never cancelled. Two changes:
+- Attacking gives the roll up: the roll's facing is dropped and the body turns back to its target (`fighterEvent`, "gives up its roll to attack").
+- An arrow never leaves before the archer faces its target. The release waits for the body's turn beyond a 15° allowance that the spine's aim takes up (`shotPlan` `faceInMs`). The flight is kept after the later release.
+
+**The roll's speed spike, found.** The escape roll started from inside the frame function with an early `return`. On the roll's first frame that skipped the rest of the frame:
+- the invariant sample;
+- presses, stamina and stances;
+- the choreography.
+
+The next frame then counted two frames' ground in one: the 7.0–7.5 m/s "breach" at 2–3% of the roll. Instrumented:
+- the body moved 0.124 m in one sampled frame while the movement controller's own speed was 3.82 m/s;
+- over the two frames it is about 3.7 m/s.
+
+The frame now runs on.
+
+**Checks:**
+- **Owner-authorised 14 duels.** Seven seeds (695193910, 695193912, 853448558, 2123684203, 11, 13, 8), each with the player as the archer (defending) and as the sword fighter:
+  - 0 of 24 melee attacks missed out of reach (the owner's log: 5 of 36);
+  - every counter shot after a roll turned 163–173° to face its target first (about 250 ms);
+  - the largest arrow error was 8.7° (the owner's log: 168°);
+  - 0 errors, apart from the roll spike (5 of the 7 archer duels, each the one frame above).
+- **After the frame fix.** Two duels, seeds 8 and 13 as the archer: 2 rolls, 0 breaches, 0 errors.
+- **Not seen in these duels:** a chase given up (no target pulled away faster than the blade could gain), and an opening let pass for falling short.

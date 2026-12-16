@@ -31,11 +31,16 @@ export function shotPlan(input: {
   /** C6.6 strike gesture: the archer held the draw and let go itself: the
    * arrow leaves now (no settle: it already aimed, its draw is done). */
   readonly letGo?: boolean;
+  /** Owner (16 Dec): how long the body needs to turn to its target (ms):
+   * an arrow never leaves before the archer faces what it shoots. */
+  readonly faceInMs?: number;
 }, flight = ARROW_FLIGHT_CONFIG): ShotPlan {
-  const releaseMs = input.letGo ? input.releaseLeadMs : Math.max(0, Math.min(input.authoredReleaseMs,
+  const timed = input.letGo ? input.releaseLeadMs : Math.max(0, Math.min(input.authoredReleaseMs,
     input.readyInMs + SHOT_TIMING.settleMs + input.releaseLeadMs));
+  const releaseMs = Math.max(timed, input.faceInMs ?? 0);
   const flightMs = Math.max(flight.minFlightMs, input.distanceMeters / flight.speedMetersPerSecond * 1000);
-  return {releaseMs, impactMs: Math.min(input.authoredImpactMs, Math.round(releaseMs + flightMs))};
+  const landsMs = Math.round(releaseMs + flightMs);
+  return {releaseMs, impactMs: releaseMs > timed ? landsMs : Math.min(input.authoredImpactMs, landsMs)};
 }
 
 /**
