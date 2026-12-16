@@ -34,7 +34,9 @@ describe("v0.4-B0 playable encounter adapter", () => {
   });
 
   it("uses domain timing window for early parry, and a dodge only until its clearance before the blow (melee clearance)", () => {
-    const clear = DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks!;
+    // The hero holds its bow: a light weapon's clearance (owner, 16 Dec).
+    const clear = Math.round(DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks! *
+      DEFAULT_COMBAT_CATALOG.equipment.bow!.evadeClearanceShare!);
     const session = new EncounterSession();
     session.end("hero");
     session.attack("enemy", "hero", "overhead_slash", 6, 2000);

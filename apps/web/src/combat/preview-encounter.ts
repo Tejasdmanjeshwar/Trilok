@@ -23,6 +23,8 @@ export const PREVIEW_CATALOG: CombatCatalog = {
       defenseMoveIds: ["evade", "countershot"],
       switchCost: 2,
       openingAttackIds: { missed: "rakshasa_quick_draw", dodge: "rakshasa_quick_draw" },
+      // The same light weapon as the player's bow (same rules for both).
+      evadeClearanceShare: .5,
     },
   },
   defenses: {

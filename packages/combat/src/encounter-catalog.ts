@@ -258,6 +258,10 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
     assertId(id);
     if (equipment.id !== id || !equipment.label) throw new Error("Invalid equipment: " + id);
     nonnegative(equipment.switchCost, "switch cost");
+    if (equipment.evadeClearanceShare !== undefined &&
+        (!(equipment.evadeClearanceShare >= 0) || equipment.evadeClearanceShare > 1)) {
+      throw new Error("Invalid evade clearance share: " + id);
+    }
     if (new Set(equipment.attackMoveIds).size !== equipment.attackMoveIds.length ||
         new Set(equipment.defenseMoveIds).size !== equipment.defenseMoveIds.length) {
       throw new Error("Duplicate equipment move references: " + id);
@@ -301,7 +305,10 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
     // dodged) with a quick draw; a blade strikes an archer exposed in its
     // reach with a rapid slash.
     bow: { id: "bow", label: "Longbow", attackMoveIds: ["arrow", "quick_draw", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2,
-      openingAttackIds: { missed: "quick_draw", dodge: "quick_draw" } },
+      openingAttackIds: { missed: "quick_draw", dodge: "quick_draw" },
+      // Owner (16 Dec): a bow is light: the archer is off a blade's line in
+      // half the time a heavy weapon's wielder needs (90 ms, not 180).
+      evadeClearanceShare: .5 },
     sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "feint_slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2,
       openingAttackIds: { exposed: "rapid_slash" } },
   },

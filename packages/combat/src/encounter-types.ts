@@ -279,6 +279,13 @@ export interface EquipmentSpec {
    * (perfectCounterId, melee only), as before.
    */
   readonly openingAttackIds?: Readonly<Partial<Record<OpeningCause, string>>>;
+  /**
+   * Owner (16 Dec): a light weapon leaves its wielder quicker on its feet:
+   * a dodge needs this share of its melee clearance (meleeClearanceTicks)
+   * while it is in hand (a bow: the body is off the blade's line sooner).
+   * Omitted: 1.
+   */
+  readonly evadeClearanceShare?: number;
 }
 
 /** Explicit asymmetric reaction window, measured from the impact marker. */

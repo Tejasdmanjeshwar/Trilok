@@ -269,11 +269,14 @@ export class CombatMovementController {
 
   /** A step to a chosen point (an escape strafe) with physical
    * acceleration, the gait showing it. */
-  stepTo(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number): number {
+  stepTo(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number,
+    /** Owner (16 Dec): speeds at the ends (m/s): a step chained onto one
+     * still under way starts at the pace the body has. Omitted: rest. */
+    speeds?: {readonly start: number; readonly end: number}): number {
     this.update(now);
     const to = destination.clone();
     to.y = actor.position.y;
-    return this.begin(actor, to, now, durationMs, "step");
+    return this.begin(actor, to, now, durationMs, "step", speeds);
   }
 
   /** A blow's push (combat/ImpactFeel): starts after the hit-stop

@@ -144,7 +144,9 @@ describe("symmetric, equipment-aware encounter domain", () => {
     expect(techniques(state)).toEqual(["dodge"]);
     const resolved = resolveReaction(state, {
       defenderId: "hero", defenseMoveId: "evade",
-      reactionTick: 4450 - DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks!,
+      // The hero holds its bow: a light weapon's clearance (owner, 16 Dec).
+      reactionTick: 4450 - Math.round(DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks! *
+        DEFAULT_COMBAT_CATALOG.equipment.bow!.evadeClearanceShare!),
       resolvedTick: 4450, distanceAtImpactMeters: 1.8,
     }, DEFAULT_COMBAT_CATALOG);
     expect(resolved.outcome).toMatchObject({ attackerId: "enemy", defenderId: "hero", grade: "perfect", damage: 0, result: "countered" });

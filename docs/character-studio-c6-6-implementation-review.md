@@ -1001,3 +1001,34 @@ The owner uploaded 10 Mixamo FBX clips (4 combos, 6 deaths) and asked for them o
 - **Fix:** `decisionFrame` redraws the HUD whenever the player's choice opens or closes. With no attack the player can afford, it says a stance ends the turn. Its flag resets with every encounter.
 - **Checked:** type check; `fight-reset` test.
 - **Not checked:** the exact sequence was not replayed in a duel.
+
+### Owner log: the archer unplayable against a blade (16 Dec)
+
+Owner: "ranged unit should be hyper active and reactive, moving more distance due to bow being light weight"; "animations end mid frame"; "the initial version of dodge roll with shooting close to end of the frame while in roll was better".
+
+- **Measured in the log** (71 s, player archer against a mace-and-shield fighter):
+  - The player's arrows hit 0 of 10:
+    - 3 missed because the aim point was fixed at the press, up to a second before the release; the target had moved 0.45–1.18 m by then;
+    - 7 were dodged.
+  - The archer's dodges against the blade: 7 presses, 6 refused as too late, at 35–123 ms before the blow.
+    - A dodge had to come at least 180 ms before the blow (`evade.meleeClearanceTicks`), whatever the body carried.
+    - Each refused press still played a duck, which the hit cut 43–123 ms in: the "mid frame" ends.
+  - No roll in the whole fight: a roll came only after a perfect dodge.
+  - The retreat was 1.3–1.5 m steps, each from standing to standing in about 850 ms, then a pause.
+- **Changes** (the same rules for any archer, the player's or the opponent's):
+  - **Light bow.** `EquipmentSpec.evadeClearanceShare`: with a bow in hand (`bow`, `rakshasa_bow`: .5) a dodge needs 90 ms of clearance before the blow, not 180.
+  - **Roll.** Any clean dodge of a blade, good or perfect (`ESCAPE_ROLL.rollGrades`), rolls the archer out. It comes up drawing (`exit: "rise"`, the first version), not into the kneel.
+  - **Retreat.**
+    - Moves of 1.8–3.5 m (were 1–2.4) at up to 3.8 m/s (was 3).
+    - Under threat it looks again 70% through a step (`chainAtShare`) and goes on into the next from the pace it has (`stepTo` speeds), with no stop between.
+    - At ease, it still pauses.
+  - **Aim** (`ARROW_AIM`): the arrow is aimed at the body where it is at the release, leading its velocity over the flight, at most 2.5 m from the point chosen at the press. A dodge already made against the shot is not tracked.
+  - **Late press:** a dodge pressed within 200 ms of its blow is not shown; the hit answers alone.
+- **Measured** (1 duel, archer vs blade, seed 1067585192, the first ~15 s):
+  - retreat moves of 2.64–3.14 m;
+  - a move chained 850 ms into a 1219 ms step (70%);
+  - the shot at 9.2 s tracked 1.44 m and hit (8);
+  - the shot at 3.25 s tracked 0.70 m and still missed by 0.28 m, because the blade began a charge during the 83 ms flight;
+  - 0 errors.
+- **Not checked:** the roll on a good dodge, its rise with the draw, and the late-press rule were not reached in the duel's window.
+- **Unit tests:** `encounter`, `melee-execution`, `preview-encounter` (now with the bow's 90 ms clearance) and `spacing-brain` (+2).

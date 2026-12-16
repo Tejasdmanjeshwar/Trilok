@@ -35,3 +35,18 @@ describe("SpacingBrain", () => {
     expect(forwardDodgeDeg(true, .9, 1)).toBeGreaterThan(forwardDodgeDeg(true, .9, 0));
   });
 });
+
+describe("owner (16 Dec): a light bow, a quick body", () => {
+  it("halves a dodge's clearance for a bow, keeps it for a blade", async () => {
+    const {DEFAULT_COMBAT_CATALOG} = await import("../packages/combat/src/index");
+    expect(DEFAULT_COMBAT_CATALOG.equipment.bow!.evadeClearanceShare).toBe(.5);
+    expect(DEFAULT_COMBAT_CATALOG.equipment.sword!.evadeClearanceShare).toBeUndefined();
+  });
+  it("moves 1.8-3.5 m and chains on before its step ends", async () => {
+    const {SPACING, archerMove} = await import("../apps/web/src/combat/SpacingBrain");
+    const near = archerMove({separation: 1.5, share: 1, mobility: 1}, () => .9)!;
+    expect(near.meters).toBeCloseTo(SPACING.archer.stepMeters.max, 5);
+    expect(SPACING.archer.stepMeters.min).toBeGreaterThanOrEqual(1.8);
+    expect(SPACING.archer.chainAtShare).toBeLessThan(1);
+  });
+});

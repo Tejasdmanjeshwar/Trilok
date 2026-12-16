@@ -7,7 +7,9 @@ import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 import { DEFAULT_COMBAT_CATALOG } from "../packages/combat/src/index";
 
 /** How far ahead of the blow a dodge is timed (the evade's clearance). */
-const CLEAR = DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks!;
+// The defending hero holds its bow: a light weapon's clearance (owner, 16 Dec).
+const CLEAR = Math.round(DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks! *
+  DEFAULT_COMBAT_CATALOG.equipment.bow!.evadeClearanceShare!);
 
 const deg = Math.PI / 180;
 const body: BodySphere[] = [{ regionId: "torso", center: [0, 1.2, 0], radius: .2 }];

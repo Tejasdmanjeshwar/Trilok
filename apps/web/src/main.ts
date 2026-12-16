@@ -802,15 +802,17 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
 /** Owner (16 Dec): a step away from a blade (keeping range, making room)
  * is work at any pace: its ground is paid as backing away (stamina
  * backCost), not as a free walk. Returns the step's time (ms). */
-function backAwayTo(actor:AnimatedWarrior,to:THREE.Vector3,now:number,ms:number):number{
-  const given=movement.stepTo(actor.root,to,now,ms);
+function backAwayTo(actor:AnimatedWarrior,to:THREE.Vector3,now:number,ms:number,
+  speeds?:{readonly start:number;readonly end:number}):number{
+  const given=movement.stepTo(actor.root,to,now,ms,speeds);
   backingUntil[actor===hero?"hero":"enemy"]=now+given+BODY_TRACKING.overtimeMs;
   return given;
 }
 /** Until when each fighter's step is a back-away (ms). */
 const backingUntil:Record<"hero"|"enemy",number>={hero:0,enemy:0};
 /** How far an escape carries the archer (m), and a strafe's length (ms). */
-const ESCAPE_METERS=2.4,ESCAPE_STEP_MS=620,ESCAPE_MAX_SPEED=3;
+// Owner (16 Dec): a bow is light: the archer's backpedal tops 3.8 m/s (3 before).
+const ESCAPE_METERS=2.4,ESCAPE_STEP_MS=620,ESCAPE_MAX_SPEED=3.8;
 /** R3.1: a dodge on a strike. A clip with its own travel (a back hop, a duck
  * back) moves the body by it; an in-place one (a sway, a roll on the spot)
  * gets a short step rather than a 2 m skate. */
@@ -873,7 +875,12 @@ const ESCAPE_ROLL={meters:2.8,rate:1.3,turnDegPerSecond:540,minMeters:1.2,riseIn
    * kneeling ("kneel": the legs held low where it is back on its feet, the
    * draw and the shot on the upper body, rising after the release) or
    * standing ("rise"). */
-  exit:"kneel" as "kneel"|"rise",
+  // Owner (16 Dec): the first version, coming up drawing and loosing as
+  // it rises, read better than the kneel ("broken animation, robotic").
+  exit:"rise" as "kneel"|"rise",
+  /** Owner (16 Dec): the grades of a blade's dodge an archer rolls out of
+   * (a perfect one only, before: it never rolled in a 71 s fight). */
+  rollGrades:["perfect","good"] as readonly string[],
   /** Owner (15 Dec): the roll chains out of the dodge as it lands (its
    * travel this far along), carrying its momentum, not after it has
    * settled (it stood ~0.5 s before rolling). */
@@ -1232,7 +1239,7 @@ function shortDodgeMove(actor:AnimatedWarrior,id:"hero"|"enemy",side:"left"|"rig
  * it (an archer, ESCAPE_ROLL) is made with the intent to roll: known at the
  * press, as its grade is. The same rule for both fighters. */
 function rollIntended(id:"hero"|"enemy",grade:string):boolean{
-  return skinnedActors&&!legacyMotion&&grade==="perfect"&&pendingMelee()&&spacingClass(id)==="ranged"&&
+  return skinnedActors&&!legacyMotion&&ESCAPE_ROLL.rollGrades.includes(grade)&&pendingMelee()&&spacingClass(id)==="ranged"&&
     bowEquipped(id);
 }
 /** Owner (16 Dec): a dive straight back turned the archer's back on the
@@ -2294,7 +2301,11 @@ function spacingFree(id: "hero" | "enemy", now: number): boolean {
   // turn stays "moving" (it settles only between turns); standing, it is
   // free (it never backed off once the blade's turn began).
   const state = fighters[id].state;
-  if ((state !== "ready" && state !== "moving") || recovering(actor, now) || movement.activity(actor.root)) return false;
+  // Owner (16 Dec): an archer's own back-away step far enough along is
+  // free to chain into the next (it never stops dead between them).
+  const chaining = spacingClass(id) === "ranged" && now < backingUntil[id] &&
+    (movement.travelShare(actor.root, now) ?? 0) >= SPACING.archer.chainAtShare;
+  if ((state !== "ready" && state !== "moving") || recovering(actor, now) || (movement.activity(actor.root) && !chaining)) return false;
   if (skinned(actor)?.kneeling || afterDodgeSpacing?.id === id || rollPending(id)) return false;
   const p = session.state.pending;
   // Its own blow, or one coming at it (a dodge's moment): it stays.
@@ -2359,11 +2370,17 @@ function spacingFrame(now: number): void {
         meters = out.length(); dir = out.normalize(); cornered = true;
       }
       const mps = ESCAPE_MAX_SPEED * move.pace * mobility(id).speed;
-      fighterEvent(actor, "move", now);
+      // Chained onto a step still under way: from the pace it has.
+      const carried = Math.min(mps, movement.paceOf(actor.root));
+      if (fighters[id].state !== "moving") fighterEvent(actor, "move", now);
       actor.play("idle");
-      const ms = backAwayTo(actor, actor.root.position.clone().addScaledVector(dir, meters), now, meters / mps * 1000);
+      const ms = backAwayTo(actor, actor.root.position.clone().addScaledVector(dir, meters), now, meters / mps * 1000,
+        carried > .3 ? {start: carried, end: 0} : undefined);
       combatLog.add(now, "move", id, `${cornered ? "cornered at the edge, slips out along it" : move.why}: ${meters.toFixed(2)} m ${cornered ? `(${Math.round(THREE.MathUtils.radToDeg(away.angleTo(dir)))} deg off straight back)` : Math.abs(move.offDeg) < 1 ? "straight back" : `on an arc (${Math.round(move.offDeg)} deg)`} in ${Math.round(ms)} ms (blade at ${separation.toFixed(2)} m; stamina ${Math.round(share * 100)}%)`);
-      spacingLookAt[id] = now + ms + pauseAfterMoveMs(aggressionOf(id), strayRandom);
+      // Under threat it looks again before the step ends (it chains on);
+      // at ease, it pauses as anyone does.
+      spacingLookAt[id] = now + (move.why === "backs off from the blade" || cornered ? ms * SPACING.archer.chainAtShare
+        : ms + pauseAfterMoveMs(aggressionOf(id), strayRandom));
       // The blade may run the retreat down (out of its own turn).
       if (session.state.activeActorId !== other) considerPress(other, "pursues the retreat", now, PURSUIT.withinMeters);
     } else {
@@ -2385,6 +2402,8 @@ function spacingFrame(now: number): void {
     }
   }
 }
+/** A dodge pressed later than this before its blow is not shown (ms). */
+const LATE_DODGE_SHOWN_MS = 200;
 let heroQueueWasOpen = "";
 /** A parry's (or intercept's) active time and any defence's recovery (ms),
  * for its action timeline. */
@@ -3779,7 +3798,13 @@ function attemptDefense(kind: "dodge" | "parry",
       notice("DEFENSE QUEUED · READY AT THE WINDOW");
       return;
     }
-    if (skinnedActors && (capture.reason === "too_early" || capture.reason === "too_late") && !fromBuffer) {
+    // Owner (16 Dec): a dodge pressed with the blow this close played a
+    // duck the hit cut 43-123 ms in (6 times in one fight: "animations end
+    // mid frame"). The hit answers alone.
+    const blowIn = (session.state.pending?.hits[session.state.pending.hitIndex]?.impactTick ?? Infinity) - now;
+    const cutShort = kind === "dodge" && capture.reason === "too_late" && blowIn < LATE_DODGE_SHOWN_MS;
+    if (cutShort) combatLog.add(now, "defence", "hero", `dodge pressed ${Math.max(0, Math.round(blowIn))} ms before the blow: too late to show (the hit answers)`);
+    if (skinnedActors && !cutShort && (capture.reason === "too_early" || capture.reason === "too_late") && !fromBuffer) {
       // R4: the early press plays (a parry raised, a short duck) and must
       // recover before another; the strike still lands on its own time.
       // Phase 2: a late press answers too (the body always answers; the
@@ -4308,6 +4333,11 @@ function protectiveReflex(pending:NonNullable<typeof session.state.pending>,defe
   combatLog.add(now,"defence",who,`slips the ${grade} shot at its ${region} by reflex (reflex ${reflex.toFixed(2)}, chance ${chance.toFixed(2)}): `+
     `upper body jerks ${REFLEX_SLIP.slipDeg} deg off its line, off balance ${PROTECTIVE_REFLEX.offBalanceMs} ms`);
 }
+/** Owner (16 Dec): an arrow is aimed at the body as it is at the release
+ * (and where it is going over the flight: `leadShare` of its velocity),
+ * at most `maxShiftMeters` from the point chosen at the press. The same
+ * for both archers. */
+const ARROW_AIM={tracks:true,leadShare:1,maxShiftMeters:2.5};
 /** Phase 4: how long past its planned impact an arrow's flight is still swept for contact (ms). */
 const ARROW_LATE_MS=RANGED_CONTACT_LATE_TICKS;
 /** Phase 3b: arrows fly where they were aimed when loosed (no homing);
@@ -4456,7 +4486,7 @@ function playOutcome(result: ReactionResolution, now: number): void {
     const id = out.defenderId as "hero" | "enemy";
     const kind = spacingClass(id) === "ranged" ? "ranged" : "melee";
     const grazed = out.damage > 0;
-    const roll = kind === "ranged" && !grazed && out.grade === "perfect";
+    const roll = kind === "ranged" && !grazed && ESCAPE_ROLL.rollGrades.includes(out.grade);
     // A dodge made to roll whose roll does not come turns back to the threat.
     if (!roll) {
       rollWay[id] = null;
@@ -5134,8 +5164,23 @@ function onCue(cue: CombatCue, at: number, now: number): void {
         // the flight drawn, the hit test and the instincts stay one.
         const planned=pending.projectileGeometry.incoming;
         if(skinnedActors&&!legacyMotion&&planned.kind==="ballistic"&&pending.impactTick-Math.floor(at)>=10){
-          const aimed=nerveAim(pending,attacker,defender,planned,
-            new THREE.Vector3().copy(sampleTrajectory(planned,pending.impactTick).position as THREE.Vector3Like),now);
+          // Owner (16 Dec): the archer aims at the body as it is when the
+          // arrow leaves, leading its motion over the flight (the point
+          // chosen at the press, up to a second earlier, missed a moving
+          // blade by 0.45-1.18 m: 3 of 10 shots). Not a dodge already made
+          // against it: that is the dodge's to decide.
+          const point=new THREE.Vector3().copy(sampleTrajectory(planned,pending.impactTick).position as THREE.Vector3Like);
+          let tracked=0;
+          if(ARROW_AIM.tracks&&arrowTargetAtShot&&chosenDefense()?.technique!=="dodge"){
+            const flight=Math.max(0,pending.impactTick-Math.floor(at))/1000;
+            const shift=defender.root.position.clone().sub(arrowTargetAtShot).setY(0)
+              .addScaledVector(movement.velocityOf(defender.root).setY(0),flight*ARROW_AIM.leadShare);
+            if(shift.length()>ARROW_AIM.maxShiftMeters)shift.setLength(ARROW_AIM.maxShiftMeters);
+            point.add(shift);tracked=shift.length();
+            arrowTargetAtShot=defender.root.position.clone();
+          }
+          const aimed=nerveAim(pending,attacker,defender,planned,point,now);
+          if(tracked>.05)combatLog.add(now,"attack",enemyAttacks?"enemy":"hero",`tracks its target to the release: aim moved ${tracked.toFixed(2)} m`);
           const incoming=aimBallisticAt(Math.floor(at),{x:heroSocket.x,y:heroSocket.y,z:heroSocket.z},{x:aimed.x,y:aimed.y,z:aimed.z},pending.impactTick,planned.acceleration);
           session.state={...session.state,pending:{...pending,projectileGeometry:{...pending.projectileGeometry,incoming}}};
         }

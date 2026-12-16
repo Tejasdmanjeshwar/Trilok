@@ -22,13 +22,19 @@ export const SPACING = {
     preferMeters: 6.5,
     /** Below this stamina share it stops keeping range (it must dodge). */
     minShare: .25,
-    /** A move covers this much (m), more the closer the blade is. */
-    stepMeters: {min: 1, max: 2.4},
+    /** A move covers this much (m), more the closer the blade is. Owner
+     * (16 Dec): a bow is light; the archer moves a lot (1.3-1.5 m steps
+     * read as lifeless). */
+    stepMeters: {min: 1.8, max: 3.5},
+    /** Owner (16 Dec): it looks again this far through a move (share of its
+     * travel) and goes straight on into the next at the pace it has, never
+     * stopping dead between moves; at ease, it pauses as anyone does. */
+    chainAtShare: .7,
     /** The share of its moves that arc to a side rather than back straight
      * (and how far off straight back, deg). */
     arcShare: .55, arcDeg: 40,
     /** Its pace as a share of its backpedal's top (ESCAPE pace). */
-    paceShare: {calm: .75, urgent: 1},
+    paceShare: {calm: .85, urgent: 1},
   },
   blade: {
     /** It closes to this far outside its reach (m); the commit is a charge. */
