@@ -998,6 +998,6 @@ The owner uploaded 10 Mixamo FBX clips (4 combos, 6 deaths) and asked for them o
   - The HUD drawn at 16.53 s disabled the stance buttons (`isPlayerDecision` is false while recovering). Nothing redrew the HUD when the recovery ended.
   - The player had 0 energy, so no attack was legal either. Every button stayed grey.
   - The rules were not stuck: a press at 23.3 s passed the decision gate and was refused only for energy.
-- **Fix:** `decisionFrame` redraws the HUD whenever the player's choice opens or closes. With no attack the player can afford, it says a stance ends the turn.
-- **Checked:** type check.
+- **Fix:** `decisionFrame` redraws the HUD whenever the player's choice opens or closes. With no attack the player can afford, it says a stance ends the turn. Its flag resets with every encounter.
+- **Checked:** type check; `fight-reset` test.
 - **Not checked:** the exact sequence was not replayed in a duel.

@@ -3869,7 +3869,7 @@ function playerEndTurn(which: 0 | 1 = 0): void {
 }
 
 function reset(): void {
-  scheduledAction = null; rollFacing = null; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; shortStepEnds.hero = shortStepEnds.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
+  scheduledAction = null; decisionOpen = false; rollFacing = null; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; shortStepEnds.hero = shortStepEnds.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
   dodgeFrom.hero = dodgeFrom.enemy = null; kneelSeen.hero = kneelSeen.enemy = false; lowSwings.hero = {count:0,at:-Infinity}; lowSwings.enemy = {count:0,at:-Infinity};
   bodyEffects.hero = freshBodyEffects(); bodyEffects.enemy = freshBodyEffects();
   strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
