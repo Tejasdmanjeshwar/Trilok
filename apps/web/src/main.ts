@@ -48,6 +48,7 @@ import { presentationForAttack, retimePresentation } from "./combat/attack-prese
 import { meleeHitStopMs } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { BowReadiness, isReadying, type BowReadinessState } from "./combat/BowReadiness";
+import { chooseStance, STANCES, stanceOptions, type StanceEffect, type StanceId } from "./combat/TurnStance";
 import { type FighterEvent, FIGHTER_STATE_RULES } from "./combat/FighterStates";
 import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
@@ -106,7 +107,8 @@ host.innerHTML = [
   '<div class="actions"><button id="attack" class="primary">➶ <span>STRIKE<small>SPACE</small></span></button>',
   '<button id="react">✦ <span>PARRY<small>P</small></span></button>',
   '<button id="dodge">↝ <span>DODGE<small>D</small></span></button>',
-  '<button id="end-turn">✓ <span>END TURN<small>E</small></span></button>',
+  '<button id="end-turn">✓ <span><b id="stance-main">END TURN</b><small>E</small></span></button>',
+  '<button id="alt-stance">⇄ <span><b id="stance-alt">END TURN</b><small>F</small></span></button>',
   '<button id="restart">↻ <span>RESTART<small>R</small></span></button></div></footer>',
   '<aside class="status"><b id="phase">THE DUEL BEGINS</b><span id="message">Select STRIKE to begin.</span></aside>',
   '<div id="loading" class="loading">✦ <span>ENTERING THE SHRINE</span></div>',
@@ -150,6 +152,8 @@ const aimArmorHint = query<HTMLElement>("#aim-armor-hint");
 const aimMarker = query<HTMLElement>("#aim-marker");
 const aimMarkerLabel = query<HTMLElement>("#aim-marker-label");
 const endTurnButton = query<HTMLButtonElement>("#end-turn");
+const altStanceButton = query<HTMLButtonElement>("#alt-stance");
+const stanceMainLabel = query<HTMLElement>("#stance-main"), stanceAltLabel = query<HTMLElement>("#stance-alt");
 const heroEnergyBar = query<HTMLElement>("#hero-energy-bar");
 const heroEnergyLabel = query<HTMLElement>("#hero-energy-label");
 const enemyEnergyLabel = query<HTMLElement>("#enemy-energy");
@@ -526,6 +530,8 @@ function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:numb
   const other=id==="hero"?"enemy":"hero";
   if(!skinnedActors||legacyMotion||spacingClass(id)!=="melee"||spacingClass(other)!=="ranged"||press||pressQueued)return;
   if(!["ready","moving"].includes(fighters[id].state)||session.state.phase==="complete")return;
+  // Its stance: catching its breath, it lets the archer be.
+  if(!stanceOf(id).presses)return;
   // A shot already on its way leaves nothing to decide (it lands first).
   if(session.state.pending||session.state.pendingProjectile)return;
   const reach=exposedReach(session.state,session.catalog,id);
@@ -562,7 +568,9 @@ function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:numb
     if(!inTime)chance*=PURSUIT.lateFactor;
     race=`; arrives in ~${Math.round(arrival)} ms, the shot in ${Math.round(shotIn)}: judges it ${inTime?"in time":"late"}`;
   }
-  const detail=`(bow ${read}${shielded?", behind its shield":""}, aggression ${aggression.toFixed(2)}, chance ${chance.toFixed(2)}${race})`;
+  const shift=stanceOf(id).commitShift;
+  if(shift)chance=Math.min(1,Math.max(0,chance+shift));
+  const detail=`(${stanceOf(id).label.toLowerCase()}, bow ${read}${shielded?", behind its shield":""}, aggression ${aggression.toFixed(2)}, chance ${chance.toFixed(2)}${race})`;
   const committed=strayRandom()<chance;
   combatLog.add(now,"move",id,`${committed?"commits":"is cautious"} as the archer ${why==="pursues the retreat"?"backs away":why==="charges the draw"?"draws":"hesitates"} ${detail}`);
   pressQueued={id,why,startAt:now+reaction,maxMeters:withinMeters+reach.max,committed};
@@ -605,7 +613,7 @@ function idlePressFrame(now:number):void{
   if(archerIdle?.key!==key)archerIdle={key,since:now};
   // Owner (16 Dec): the stalk goes on while the archer idles; the blade
   // reads it again each stretch (stamina and the gap change).
-  if(now-archerIdle.since<IDLE_CHARGE_MS||press||pressQueued)return;
+  if(now-archerIdle.since<IDLE_CHARGE_MS||press||pressQueued||!stanceOf(blade).stalks)return;
   archerIdle.since=now;
   considerPress(blade,"closes as the archer hesitates",now,PURSUIT.chargeWithinMeters);
 }
@@ -616,7 +624,10 @@ let staminaSwing="";
 /** C6.6 physics stage 1: a fighter's body limits (build, tiredness, a slow). */
 function limitsOf(id:"hero"|"enemy"):BodyLimits{
   const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
-  const limits=bodyLimits({weight:look.body["macro/weight"]??.5,muscle:look.body["macro/muscle"]??.5},mobility(id).speed);
+  const st=stanceOf(id);
+  const own=bodyLimits({weight:look.body["macro/weight"]??.5,muscle:look.body["macro/muscle"]??.5},mobility(id).speed);
+  // Its stance: braced, slower and steadier; on its toes, quicker to step.
+  const limits={...own,topMps:own.topMps*st.speedShare,absorbMps:own.absorbMps*st.balanceShare,stepMps:own.stepMps*st.balanceShare};
   // Owner (16 Dec): nocking and drawing take concentration and a steady
   // stance: the archer walks, it does not run (the blade's chance).
   return spacingClass(id)==="ranged"&&isReadying(bowReady[id].state(labNow()))?{...limits,topMps:limits.topMps*ARCHER_STANCE.readyingSpeedShare}:limits;
@@ -659,6 +670,7 @@ function staminaFrame(now:number):void{
   const frame=(id:"hero"|"enemy")=>({
     drawHeld:bowReady[id].state(now)==="drawn",
     standing:!movement.activity((id==="hero"?hero:enemy).root)&&fighters[id].state==="ready",
+    restRate:stanceOf(id).restRate,
   });
   stamina.frame(now,{hero:frame("hero"),enemy:frame("enemy")});
   for (const id of ["hero", "enemy"] as const) staminaBars[id].style.width = (100 * stamina.share(id)).toFixed(1) + "%";
@@ -2100,6 +2112,37 @@ const STAGGER_LIMIT_MS = 2500;
  * down (considerPress), only when it can catch it.
  */
 const KEEP_RANGE = {minShare: .25, everyMs: 900};
+/**
+ * Owner (16 Dec): each fighter's stance for the opponent's turn (TurnStance).
+ * Null: the stance that fits the situation now (its first offer), which is
+ * also what a fighter that acted rather than passed keeps. The player picks
+ * one of the two offers as it passes; the opponent's brain picks as the
+ * player's turn begins. A fighter's own turn clears it.
+ */
+const stances: Record<"hero" | "enemy", StanceId | null> = {hero: null, enemy: null};
+let stanceTurnKey = "";
+function stanceOffer(id: "hero" | "enemy"): readonly [StanceId, StanceId] {
+  const other = id === "hero" ? "enemy" : "hero";
+  return stanceOptions({self: spacingClass(id), other: spacingClass(other),
+    separation: movement.separation(hero.root, enemy.root), selfShare: stamina.share(id)});
+}
+const stanceOf = (id: "hero" | "enemy"): StanceEffect => STANCES[stances[id] ?? stanceOffer(id)[0]];
+/** As a turn begins: its fighter's stance clears; the opponent's brain takes
+ * one for the player's turn. */
+function stanceFrame(now: number): void {
+  const active = session.state.activeActorId as "hero" | "enemy" | undefined;
+  if (!active || session.state.phase === "complete") return;
+  const key = session.state.turn + ":" + active;
+  if (key === stanceTurnKey) return;
+  stanceTurnKey = key;
+  stances[active] = null;
+  if (active === "hero") {
+    const offer = stanceOffer("enemy");
+    const chosen = chooseStance(offer, aggressionOf("enemy"), strayRandom);
+    stances.enemy = chosen;
+    combatLog.add(now, "stance", "enemy", `takes its stance: ${STANCES[chosen].label} (offered ${offer.map(o => STANCES[o].label).join(" / ")}, aggression ${aggressionOf("enemy").toFixed(2)}): ${STANCES[chosen].does}`);
+  }
+}
 const keepRangeAt: Record<"hero" | "enemy", number> = {hero: -Infinity, enemy: -Infinity};
 const tooTiredToKeep: Record<"hero" | "enemy", boolean> = {hero: false, enemy: false};
 function keepRangeFrame(now: number): void {
@@ -2107,7 +2150,8 @@ function keepRangeFrame(now: number): void {
   for (const id of ["hero", "enemy"] as const) {
     const actor = id === "hero" ? hero : enemy, threat = id === "hero" ? enemy : hero;
     if (id === "enemy" && session.state.activeActorId === "enemy") continue;
-    if (id === "hero" && presentation !== "choice") continue;
+    if (id === "hero" && presentation !== "choice" && presentation !== "enemy_pause") continue;
+    if (!stanceOf(id).keepsRange) continue;
     if (fighters[id].state !== "ready" || movement.activity(actor.root) || now < keepRangeAt[id]) continue;
     if (bowRead(id, now) !== "lowered" || !needsEscape(id, spacingClass(id) === "ranged")) continue;
     const share = stamina.share(id);
@@ -2209,7 +2253,9 @@ const freshBodyEffects = (): BodyEffects => ({staggerUntil: -Infinity, slow: nul
 const bodyEffects: Record<"hero" | "enemy", BodyEffects> = {hero: freshBodyEffects(), enemy: freshBodyEffects()};
 /** A fighter's mobility now: tiredness (stamina), then a slowing wound. */
 function mobility(id: "hero" | "enemy") {
-  const m = stamina.mobility(id), slow = bodyEffects[id].slow;
+  const s = stamina.mobility(id), slow = bodyEffects[id].slow;
+  // Its stance: how far its dodges carry.
+  const m = {...s, dodgeDistance: s.dodgeDistance * stanceOf(id).dodgeShare};
   return slow && labNow() < slow.until ? {...m, speed: m.speed * slow.factor} : m;
 }
 /** Applies a landed blow's secondary effects to `id` (a tired body recovers slower). */
@@ -2393,7 +2439,14 @@ function updateHud(): void {
     ? state.victorId === "hero" ? "VICTORY" : "DEFEAT"
     : "TURN " + state.turn + (state.activeActorId === "hero" ? " · YOUR ACTION" : " · ENEMY");
   messageDisplay.textContent = lastMessage;
-  endTurnButton.disabled = !isPlayerDecision();
+  endTurnButton.disabled = altStanceButton.disabled = !isPlayerDecision();
+  {
+    const [main, alt] = stanceOffer("hero");
+    stanceMainLabel.textContent = STANCES[main].label.toUpperCase();
+    stanceAltLabel.textContent = STANCES[alt].label.toUpperCase();
+    endTurnButton.title = STANCES[main].does;
+    altStanceButton.title = STANCES[alt].does;
+  }
   const reactions = presentation === "windup" ? session.legalReactions() : [];
   const parry = reactions.find(option => option.technique !== "dodge");
   const dodge = reactions.find(option => option.technique === "dodge");
@@ -3430,11 +3483,14 @@ function changeWeapon(id: string): void {
   updateHud();
 }
 
-function playerEndTurn(): void {
+function playerEndTurn(which: 0 | 1 = 0): void {
   if (!isPlayerDecision()) return;
   runtimeGuard.record(labNow(),"player-input","end-turn");
+  const offer = stanceOffer("hero"), chosen = offer[which];
+  stances.hero = chosen;
+  combatLog.add(labNow(), "stance", "hero", `takes its stance: ${STANCES[chosen].label} (${which ? "the other offer" : "the offer that fits"}; offered ${offer.map(o => STANCES[o].label).join(" / ")}): ${STANCES[chosen].does}`);
   session.end("hero");
-  lastMessage = "Turn ended. The guardian considers its next move.";
+  lastMessage = STANCES[chosen].label + ". The guardian considers its next move.";
   enterNextTurn(labNow());
 }
 
@@ -3505,7 +3561,7 @@ function reset(): void {
   contactKey = ""; currentStrikeKey = ""; lastTellKey = ""; staminaSwing = "";
   counterRefusalSaid = ""; counterWindowSeen = null; enemyCounterAt = null; heroCounterWas = ""; heroQueueWasOpen = "";
   defenceLockUntil = -Infinity; enemyDefenceLockUntil = -Infinity; enemyPauseUntil = 0;
-  feelAt = -Infinity; feelLast = undefined; feintRecheck = null; keepRangeAt.hero = keepRangeAt.enemy = -Infinity; tooTiredToKeep.hero = tooTiredToKeep.enemy = false; heroWasRecovering = false;
+  feelAt = -Infinity; feelLast = undefined; feintRecheck = null; keepRangeAt.hero = keepRangeAt.enemy = -Infinity; stances.hero = stances.enemy = null; stanceTurnKey = ""; tooTiredToKeep.hero = tooTiredToKeep.enemy = false; heroWasRecovering = false;
   lastClashTick = 0; lastHitWeight = null; strikeAim = null; struckDuringStop = null;
   sweep = freshSweep(); sweepContactGap = null; trackNote = freshTrackNote(); trackedStrikes = 0;
   bodyRadiiAt = -Infinity; strayState = straySeed();
@@ -4814,7 +4870,8 @@ function keyDown(event: KeyboardEvent): void {
   if (event.code === "KeyL" && event.shiftKey) { event.preventDefault(); downloadCombatLog(); return; }
   if (event.code === "KeyP") attemptDefense("parry");
   if (event.code === "KeyD") attemptDefense("dodge");
-  if (event.code === "KeyE") playerEndTurn();
+  if (event.code === "KeyE") playerEndTurn(0);
+  if (event.code === "KeyF") playerEndTurn(1);
   if (event.code === "Digit1") changeWeapon("bow");
   if (event.code === "Digit2") changeWeapon("sword");
   if (event.code === "KeyR") reset();
@@ -4833,7 +4890,8 @@ attackButton.addEventListener("pointercancel", () => strikeCancel());
 attackButton.addEventListener("click", event => { if (event.detail === 0) { strikePress("keyboard"); strikeRelease("keyboard"); } });
 parryButton.addEventListener("click", () => attemptDefense("parry"));
 dodgeButton.addEventListener("click", () => attemptDefense("dodge"));
-endTurnButton.addEventListener("click", playerEndTurn);
+endTurnButton.addEventListener("click", () => playerEndTurn(0));
+altStanceButton.addEventListener("click", () => playerEndTurn(1));
 restartButton.addEventListener("click", reset);
 /** Downloads the combat event log as text (owner: to share for diagnosis). */
 function downloadCombatLog(): void {
@@ -4993,8 +5051,10 @@ function frame(now: number): void {
       const from = GUARD_WHOLE_MELEE_THREAT && melee ? Math.min(opens, pending.startedTick) : opens;
       if (now >= from) bracing = pending.defenderId === "hero" ? "hero" : "enemy";
     }
-    skinned(hero)?.brace(bracing === "hero", enemy.root.position);
-    skinned(enemy)?.brace(bracing === "enemy", hero.root.position);
+    // Its stance: braced, its guard stays up through the opponent's turn.
+    const guardUp = (id: "hero" | "enemy") => stanceOf(id).guardUp && session.state.activeActorId !== id && fighters[id].state === "ready";
+    skinned(hero)?.brace(bracing === "hero" || guardUp("hero"), enemy.root.position);
+    skinned(enemy)?.brace(bracing === "enemy" || guardUp("enemy"), hero.root.position);
   }
   if (skinnedActors && presentation === "windup") {
     const pending = session.state.pending;
@@ -5104,6 +5164,7 @@ function frame(now: number): void {
   }
   pressFrame(now);
   staminaFrame(now);
+  stanceFrame(now);
   keepRangeFrame(now);
   if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&

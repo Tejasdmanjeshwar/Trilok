@@ -104,13 +104,14 @@ export class StaminaPool {
     this.points = Math.max(0, this.points - points);
     this.lastExertion = now;
   }
-  /** Standing for `dtMs` up to `now`: it comes back after afterMs. */
-  rest(dtMs: number, now: number): void {
+  /** Standing for `dtMs` up to `now`: it comes back after afterMs, at
+   * `share` of its rate (a stance: catching its breath, on its toes). */
+  rest(dtMs: number, now: number, share = 1): void {
     const since = now - this.lastExertion - this.config.recovery.afterMs;
     if (since <= 0 || !(dtMs > 0)) return;
     const p = this.config.recovery.perSecond;
     const rate = p.atZero + (p.atOne - p.atZero) * clamp(this.endurance);
-    this.points = Math.min(this.max, this.points + rate * Math.min(dtMs, since) / 1000);
+    this.points = Math.min(this.max, this.points + Math.max(0, share) * rate * Math.min(dtMs, since) / 1000);
   }
   reset(): void { this.points = this.max; this.lastExertion = -Infinity; }
 }

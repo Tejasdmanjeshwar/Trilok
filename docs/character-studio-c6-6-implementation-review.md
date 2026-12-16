@@ -713,3 +713,53 @@ The owner's log (greatsword tank against the hero archer, 80 s) showed:
 - The stamina-gap commit: the low-endurance run's archer never fell below 95%. It is covered by unit tests.
 - The repeated idle stalk: the duel driver's archer never idles; it shoots at once.
 - The aim-walk's effect on shots fired on the move.
+
+### Owner (16 Dec): a stance for the opponent's turn replaces "End turn"
+
+**The idea.** Passing the turn now means choosing how to meet the opponent's turn. Before, the fighter stood waiting. It is offered by the situation, two at a time:
+- the stance that fits (E);
+- its opposite trade (F).
+
+The player still dodges, parries and blocks live; the stance shifts the body and its odds.
+
+**The rules are shared.** The opponent's brain takes a stance as the player's turn begins:
+- the fitting one, about 80% of the time;
+- an aggressive fighter leans to the forward stance (Stalk, Stay light).
+
+A fighter that acted instead of passing keeps the stance that fits. Its own turn clears it. The rules live in `combat/TurnStance.ts`, as data.
+
+| Matchup | Offers (fresh) | Tired (under 35% stamina) |
+|---|---|---|
+| Archer against a blade | Keep range / Catch breath | Catch breath / Keep range |
+| Blade against an archer | Stalk / Brace | Catch breath / Brace |
+| Melee, inside 3.5 m | Brace / Stay light | Catch breath / Brace |
+| Melee, further | Stay light / Brace | Catch breath / Brace |
+| Archer against an archer | Stay light / Catch breath | Catch breath / Stay light |
+
+**What each changes** (no stance is only a label):
+
+| Stance | Gives | Costs |
+|---|---|---|
+| Keep range | Backs off by instinct while a blade closes (the 16 Dec range-keeping) | Stamina for the ground covered |
+| Catch breath | Stamina back at 2× while standing | Never presses; dodges 0.9×; steps under a blow at 0.9× |
+| Stalk | Edges in and reads an idle archer; +0.15 to commit | Rests at 0.5× |
+| Brace | Guard held up (the body's cue); takes a blow at 1.35× before stepping; −0.15 to commit | Top speed 0.75×; dodges 0.85× |
+| Stay light | Dodges carry 1.15×; keeps range (an archer) | No rest at all; steps under a blow at 0.85× |
+
+**Checks:**
+- Unit tests (`turn-stance`):
+  - the offers for every matchup;
+  - a tired fighter is offered its breath first;
+  - the two offers always differ;
+  - every stance changes something and trades something;
+  - the AI's pick by temper;
+  - the rest rate on the stamina pool.
+- In a duel (owner's seed, 0 errors):
+  - The opponent took Stalk both times, at aggression 0.60 and 0.64.
+  - Its commit chances rose by 0.15 (0.30 → 0.45 on the draw).
+  - The archer kept its range three times.
+- In the browser, the buttons read KEEP RANGE (E) and CATCH BREATH (F) for the archer against the tank.
+
+**Not checked in a duel:**
+- The player's pass with F: the duel driver always had a move. The e2e tests pass with E.
+- Brace's raised guard and Stay light's dodges in a fight.

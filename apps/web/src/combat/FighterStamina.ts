@@ -16,6 +16,8 @@ export interface StaminaFrame {
   readonly standing: boolean;
   /** A drawn bow held. */
   readonly drawHeld: boolean;
+  /** Its standing rest's rate (its stance: x2 catching its breath, 0 on its toes). */
+  readonly restRate?: number;
 }
 /** Ground covered (as the movement controller reports it). */
 export type StaminaTravelKind = "approach" | "retreat" | "dodge" | "step" | "evade" | "knockback" | "carried";
@@ -62,7 +64,7 @@ export class FighterStamina {
     for (const who of ["hero", "enemy"] as const) {
       const f = frames[who];
       if (f.drawHeld) this.spend(who, "held draw", drawHeldCost(dt, this.config), now);
-      else if (f.standing) this.pools[who].rest(dt, now);
+      else if (f.standing) this.pools[who].rest(dt, now, f.restRate ?? 1);
       this.note(who, now);
     }
   }
