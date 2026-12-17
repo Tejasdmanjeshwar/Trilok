@@ -143,10 +143,15 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   const markScale=await page.evaluate(()=>Number(getComputedStyle(document.querySelector("#app")!)
     .getPropertyValue("--lab-mark-scale")));
   expect(markScale).toBeGreaterThan(.4);expect(markScale).toBeLessThan(.8);
-  // Idle breaks: the opponent breaks its base idle within its first wait.
-  await expect.poll(async()=>(await lab(page))?.enemy.idleBreaks??0,
+  // Idle breaks: a fighter standing in its idle breaks it within its first
+  // wait. Either fighter counts: since phase 4 the swordsman stalks the
+  // archer and stands only between advances, so its first break comes at
+  // chance (measured locally, seed 9: 70 s in one run, none in 240 s in
+  // another, on 803eb15 and on 909e2cc alike); the archer stands between
+  // its moves (its first break by 41 s).
+  await expect.poll(async()=>{const l=await lab(page);return (l?.hero.idleBreaks??0)+(l?.enemy.idleBreaks??0);},
     {timeout:150_000,message:"An idle break must play"}).toBeGreaterThan(0);
-  await shot(page,"enemy-idle-break",log);
+  await shot(page,"idle-break",log);
   // Holding the strike draws the bow (Precision Arrow is chosen): the
   // Studio's archery: an arrow from the quiver, nocked on the string, held
   // at full draw until the hold is let go.

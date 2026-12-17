@@ -1245,14 +1245,20 @@ function rollIntended(id:"hero"|"enemy",grade:string):boolean{
     bowEquipped(id);
 }
 /** Owner (16 Dec): a dive straight back turned the archer's back on the
- * blade ("looks wrong direction"): the roll's way turns at most this far
- * from facing its threat (deg), back and across, the side with more room. */
-const ROLL_MAX_TURN_DEG=110;
+ * blade ("looks wrong direction"): the roll's way turns at most
+ * ROLL_MAX_TURN_DEG from facing its threat (deg), back and across, the
+ * side with more room. 6d (seed 13): nor does it close on its threat: the
+ * way the dodge chose is kept from the dodge's start, and a dodge that
+ * carried the archer past the blade left it pointing at the swordsman (7
+ * deg from facing, the roll ending 1.14 m from it and its counter refused
+ * as too close). So it turns at least ROLL_MIN_TURN_DEG (across). */
+const ROLL_MAX_TURN_DEG=110,ROLL_MIN_TURN_DEG=90;
 function capRollTurn(actor:AnimatedWarrior,threat:AnimatedWarrior,way:THREE.Vector3):THREE.Vector3{
   const facing=threat.root.position.clone().sub(actor.root.position).setY(0).normalize();
   const w=way.clone().setY(0).normalize();
-  if(THREE.MathUtils.radToDeg(facing.angleTo(w))<=ROLL_MAX_TURN_DEG)return w;
-  const up=new THREE.Vector3(0,1,0),rad=ROLL_MAX_TURN_DEG*Math.PI/180;
+  const deg=THREE.MathUtils.radToDeg(facing.angleTo(w));
+  if(deg>=ROLL_MIN_TURN_DEG&&deg<=ROLL_MAX_TURN_DEG)return w;
+  const up=new THREE.Vector3(0,1,0),rad=(deg<ROLL_MIN_TURN_DEG?ROLL_MIN_TURN_DEG:ROLL_MAX_TURN_DEG)*Math.PI/180;
   const side=(sign:number)=>facing.clone().applyAxisAngle(up,sign*rad);
   // Its own side first (the way's lean), else the side with more room.
   const lean=Math.sign(facing.x*w.z-facing.z*w.x)||1;

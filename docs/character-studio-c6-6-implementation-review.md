@@ -383,7 +383,8 @@ The owner's plan ("Trilok combat: from robotic to cinematic") set eight phases; 
 Order: 6c, then 6d (owner, 15 Dec: the physics before 7b and 7c), then 7, then 8. D (body-part durability) is not a separate rules phase: its effects arrive with the visible wounds in Phase 8, so no injury is a hidden meter.
 
 Also open (6d, 17 Dec):
-- The forward dive can end about 1 m from a swordsman, where the bow counter is refused, and the risen draw holds until it eases.
+- (Fixed 17 Dec: the roll turns at least across its threat, see "Roll shot, seed 13".) Not yet checked: the risen counter shot after a roll.
+- The CI idle-break check now takes either fighter's first break: the stalking swordsman stands only between advances (owner, 17 Dec: stalking and keeping distance is intended), and its first break came at 70 s in one local run and not within 240 s in another, on 803eb15 as on 909e2cc.
 - The slide probe reports 100% even for perfect playback of moving feet (`idealClipSlide` 1.0 for every locomotion clip), so moving-foot slide is not measured; the idle numbers are valid.
 - The quiver strap stands slightly off the chest in some lying poses; it follows the chest bone, not the skin.
 
@@ -1081,7 +1082,9 @@ CI on 2d78e37: R0 passed. The hero-sword check missed contact (closest 2.06 m; e
 **Roll shot, seed 13.** The roll began at 9.433 s and lasted 1243 ms; the draw began at 10.033 s, 600 ms in, at its lowest point.
 - In that run the dive ended 1.00 m from the swordsman, so the counter was refused (`too_close`, "TOO CLOSE TO DRAW").
 - The risen draw then held in overdraw through the enemy's turn and eased after 4.0 s.
-- That is 6c's roll direction (the turn is capped near facing the threat; owner, 15–16 Dec) meeting the bow counter's minimum range. It is not stage C, and is left for the owner (see open items).
+- Cause (the log's own line: "rolls clear after the perfect dodge: 7 deg from facing the blade, 3.02 m … 1.14 m from the opponent"): the roll keeps the way its dodge chose at the dodge's start; the dodge carried the archer 1.97 m past the blade, so that way then pointed at the swordsman. The 6c cap only limited turning away (at most 110° from facing the threat), never toward it.
+- **Fixed (owner, 17 Dec: "fix the roll too"):** `capRollTurn` turns the roll at least `ROLL_MIN_TURN_DEG` (90°, across) from facing its threat, on the dodge's side unless the other has more room. The 110° cap stays.
+- Re-measured, seed 13, one 60 s run: 4 rolls at 110°, 110°, 90° (turned by the new floor) and 110° from facing the blade, ending 4.55, 4.24, 3.81 and 4.45 m from the swordsman (was 1.14 m); no counter refused. Not checked: the risen counter shot after a roll (the harness's tap did not land in that run).
 
 **Stage D: the 14-duel test.** Seeds 11–17, each with the opponent dying and with the archer dying; five batches, each fixing what the last one found.
 
