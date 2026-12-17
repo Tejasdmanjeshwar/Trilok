@@ -376,11 +376,16 @@ The owner's plan ("Trilok combat: from robotic to cinematic") set eight phases; 
 | 5. Perception and fair anticipation (5a–5c) | The opponent decides from what it can see; feints, counter windows, replay from log and seed | Built |
 | 6. Impact and reactions (6a, 6b) | 6a: reactions by the blow's direction. 6b: hit flash, camera punch, slow motion, openings, quick draw, AI utility scoring; then fighter nature, reflex, nerve, AI release timing, pursuit | **Signed off (14 Dec 2026)** at f19d591 |
 | 6c. Effort and commitment | B: stamina (built, being measured). The committed charge: a melee fighter decides once and runs into its strike (no run, stop, run); caution by nature while a bow is drawn and aimed at it, closing while the archer nocks and draws; no hard stops. C: secondary effects of moves as data (stagger, slow, off balance) with the openings. Close-out: roll trimmed to its travel, jump dodges, low stance, aim hold | **Built (15 Dec 2026)**, awaiting the owner's battle test |
-| 6d. The physical body (stages 1–4) | 1: mass, momentum, acceleration, braking and turning from the build and stamina; moves as goals within them; dodges and reactions carried on their clips' own feet. 2: blows as impulses against balance (planted, stepping, down); the attacker's recoil in the torso; follow-up windups no longer squeezed; the archer's aim solve. 3: transitions (leg settle, the opponent's idle foot slide, longbow aim-walk and recoil). 4: death: the grip opens, the weapon falls as a physics prop, the body goes from its clip to a ragdoll at ground contact | **Stages 1 and 2 built (15 Dec 2026)**; 3 and 4 next |
+| 6d. The physical body (stages 1–4) | 1: mass, momentum, acceleration, braking and turning from the build and stamina; moves as goals within them; dodges and reactions carried on their clips' own feet. 2: blows as impulses against balance (planted, stepping, down); the attacker's recoil in the torso; follow-up windups no longer squeezed; the archer's aim solve. 3: transitions (leg settle, the opponent's idle foot slide, longbow aim-walk and recoil). 4: death: the grip opens, the weapon falls as a physics prop, the death clip plays out, then a ragdoll settles its last pose | **Stages 1 and 2 built (15 Dec 2026); 3 and 4 built (17 Dec 2026)**, awaiting the owner's battle test |
 | 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | 7a built; 7b and 7c after 6d |
 | 8. Lodged arrows and flesh wounds | Shafts lodged and moving with the bone, wrapped decals, deep cuts painted into the skin; then the wounds' effects on existing traits (head: precision and composure; legs: mobility; arms: power), shown on the body (a limp, a held arm). Dismemberment later (roadmap C8) | Not started |
 
 Order: 6c, then 6d (owner, 15 Dec: the physics before 7b and 7c), then 7, then 8. D (body-part durability) is not a separate rules phase: its effects arrive with the visible wounds in Phase 8, so no injury is a hidden meter.
+
+Also open (6d, 17 Dec):
+- The forward dive can end about 1 m from a swordsman, where the bow counter is refused, and the risen draw holds until it eases.
+- The slide probe reports 100% even for perfect playback of moving feet (`idealClipSlide` 1.0 for every locomotion clip), so moving-foot slide is not measured; the idle numbers are valid.
+- The quiver strap stands slightly off the chest in some lying poses; it follows the chest bone, not the skin.
 
 Also open: #26 (low trailing-sword ready stance), the arrow volley decisions, showing the opponent's nature on screen (battle-first UI: in the long run the body carries state, not bars; stamina's bar is temporary), and shields and detailed dodge and parry (Phase 7).
 
@@ -1038,3 +1043,56 @@ Owner: "ranged unit should be hyper active and reactive, moving more distance du
 CI failed the R0 check "settling toward the 7 m band": the archer, with its longer steps, ended at 7.98 m. The owner kept that range ("7.8 still low… keep as it is for now"). The archer's spacing is unchanged. The check now asserts that the archer keeps its range (the gap never closes below min(start, 6 m) − 0.3 m), not that it holds to a 7 m band.
 
 CI on 2d78e37: R0 passed. The hero-sword check missed contact (closest 2.06 m; earlier 2.01 m on 014af01) within its 8 s real-time recording. The recording is now 12 s, because the run in is longer now that the archer keeps a wider range.
+
+## Phase 6d — stages C and D: transitions and death (owner, 17 Dec)
+
+### Stage C: transitions
+
+- **Legs settle on a stop** (`LabLocomotion`, `LOCOMOTION_SETTLE`). Before, the walk faded to the idle the moment the body stopped, mid-stride, and both feet glided to the idle's stance. Now the step in progress finishes onto the next foot contact (the left foot's at phase 0, the right's at 0.5) while the walk eases out (at most 0.35 s; a step that would take longer at its pace is quickened, never past the rate cap). The foot lock holds the planted foot meanwhile (`travelling` includes the settle). Moving again mid-settle carries on walking.
+- **A run's cadence may quicken further** (`LOCOMOTION_RATE.runMax` 1.75, was 1.45 for every gait). Measured: the archer backs off at up to 3.26 m/s on a back run authored at 2.03 m/s on its body, so the 1.45 cap showed 2.94 m/s and its planted feet skated. The cap goes from 1.45 to 1.75 with the blend's run share.
+- **The idle foot slide** (`STANDING_FOOT_LOCK` in `LabFootLock`). While a fighter stands with no clip of its own on the legs (the idle, the guard, the standing draw), its planted feet are held too. Turning on the spot, a guard, a breath or a blend settling no longer drags them. A held foot the pose pulls more than 8 cm away takes a short step to where the pose has it (lifted 5 cm, 0.2 s, one foot at a time) instead of gliding. `?poseLayersOff=standlock` turns it off.
+- **Legs into the idle** (`POSE_LAYER_CONFIG.inertia.legsIntoIdle`). Into the idle the legs settle over 0.18 s instead of 0.06 s (the short legs blend was there to limit glide; the standing lock now holds the feet).
+- **Longbow aim walk** (`LAB_AIM_WALK`). Walking with a held draw, the longbow pack's four aim walks play on the whole body (legs, side-on hips and the drawn bow together), speed-matched and phase-synced like the locomotion (the same blend space and measurement, `measureSet`), in place of the overdraw layered over a walk. Faster than the aim walks can show (their fastest pace × 1.45, plus 0.5 m/s) the layered hold comes back. The bow keeps the overdraw's nocked draw (both are baked drawn, nock at 0). `?poseLayersOff=aimwalk`.
+- **Longbow recoil** (`LAB_AIM_RECOIL`). A shot loosed out of a held aim plays the pack's own recoil (`longbow-aim-recoil`, release at 0.15 s) from the overdraw's pose, its first frame held until its marker lands on the release cue (`labHeldReleaseWarp`), instead of going back through the quiver draw's last frame into its release. `?poseLayersOff=recoil`.
+- **The roll shot** (owner, 16 Dec: "the initial version of dodge roll with shooting close to end of the frame while in roll was better"). An archer whose opening waits for its roll starts drawing at the roll's lowest point (`LAB_ESCAPE_ROLL_DRAW_SECONDS`: 0.90 s into `longbow-dive-forward`), not once back on its feet (1.233 s). The draw comes in on the upper body while it tumbles and is full on the upper body by the rise. At the roll's 1.3 rate that readies the bow about 560 ms before the roll ends (was 306 ms), so with a 583 ms draw the shot can loose as the roll ends rather than about 0.4 s after it.
+
+### Stage D: death
+
+- **The grip opens and the weapons fall** (`LabPropPhysics`, `LAB_DEATH_PHYSICS`). At 30% of the death clip, or when the pelvis comes within 0.32 m of the floor or the chest within 0.34 m if sooner, the weapons in hand (the bow, the melee weapon, a second one) let go. The fingers stop closing on them. Each falls as a rigid body with its own mass (`BODY_IMPACT` weights, a bow 0.9 kg), a box inertia from its size and the hand's speed and spin at the moment it let go (capped: a frame hitch is not a throw). It touches the floor at its box's corners (impulses with restitution 0.22 and friction 0.6), and comes to rest once visibly still for 0.35 s. A strapped shield stays on the arm.
+- **The weapon rests flat, never balanced on an edge.** It touches the floor at its own mesh's outermost points (`localPoints`: 26 directions, plus the widest points along its length every 8 cm; only visible meshes), not its box. Resting spin damping applies, and it may sleep, only while its centre of mass stands over its contacts (`standsOn`). Damping can therefore never hold a slow topple off an edge. It sleeps once visibly still (centre within 3 mm, turn within 1°) for 0.35 s; contact impulses flicker its speeds on a prop that stays put, so speeds are left out.
+- **The death clip plays out whole; the ragdoll only settles its last pose** (owner, 17 Dec: "use ragdoll only for slight adjustment after death animation plays. I don't want unnatural deformity"; `LAB_DEATH_PHYSICS.ragdollAfterClip`, `LabRagdoll`). At the clip's end it hands over to a particle ragdoll (a particle per joint, the bones as distance constraints, the pelvis and chest as rigid blocks, fold limits, the floor with friction). The ragdoll holds the clip's last frame:
+  - **Pose match.** Each bone is pulled, a share of the way per constraint pass (0.2), toward its direction in the clip's last frame, measured in the frame of the block it hangs from (pelvis or chest). The pull is shared by both ends of the bone, so it never pushes the body as a whole.
+  - **Contacts as authored.** Every joint the last frame has within 0.35 m of the floor rests at exactly that height: on its skin, a quiver or a shield, as the clip lies. The body neither sinks nor fights the pose. Raised joints (a knee up) keep their radius and are held by the pose match.
+  - **Fault fallback.** If the pelvis ever moves more than 0.35 m from where the clip left it, the body returns to the clip's last frame and stays there. A fault can never show as deformity.
+  - Its first step lifts a body that starts partly in the floor out of it whole.
+  - Limb bones turn by the least rotation toward their child particle; the pelvis and chest turn with their blocks; hands, feet, head and fingers keep their pose. It freezes once still for 0.6 s.
+- **Guards, without a clip pose only.** When no last frame is given (tests, a missing clip), the chest's twist against the pelvis (±30° from the rest pose) and the knees (never more than 8° past straight; a reading 60° past in one step is a misread bend side, not held) are guarded. Corrections never add speed (`shift`). With a clip pose they are off, because guards measured from the bind pose fought authored poses: batch 1 below.
+- **Every fight starts clean.** `resetFight` ends a death: the pelvis bone goes back, the pose blend forgets the limp body, and the props go back in hand.
+- The death clips are still chosen by the blow's direction, force and region (`labDeathFor`).
+
+### Measured (17 Dec, dev server, `lab-step=60`)
+
+**Stage C (no input, 20–40 s runs).**
+- Idle foot slide, seed 13: hero 3.6% → 0% (0.012 m), opponent 3.4% → 0% (0.010 m).
+- Seed 11: 0.8% / 0.1%.
+- Settles of 0.30–0.35 s; one to three standing steps per run.
+- The aim walk plays with a held draw, and the recoil plays after held draws (release marker at clip 0.150–0.157 s).
+
+**Roll shot, seed 13.** The roll began at 9.433 s and lasted 1243 ms; the draw began at 10.033 s, 600 ms in, at its lowest point.
+- In that run the dive ended 1.00 m from the swordsman, so the counter was refused (`too_close`, "TOO CLOSE TO DRAW").
+- The risen draw then held in overdraw through the enemy's turn and eased after 4.0 s.
+- That is 6c's roll direction (the turn is capped near facing the threat; owner, 15–16 Dec) meeting the bow counter's minimum range. It is not stage C, and is left for the owner (see open items).
+
+**Stage D: the 14-duel test.** Seeds 11–17, each with the opponent dying and with the archer dying; five batches, each fixing what the last one found.
+
+| Batch | Change | Result |
+|---|---|---|
+| 1 | Hand-over at the clip's end, pose match, rest-pose guards | 3 of 13 deaths blew up (pelvis thrown 5–57 m; guard fixes of 60–150°); 8 not asleep at the end |
+| 2 | Guards off with a clip pose; the 0.35 m fault fallback | No blow-ups; 1 fault (fell back to the clip pose); pelvis drop 4–15 cm, creep up to 21 cm, 6 not asleep |
+| 3 | Joint radii capped at their clip height | Unchanged (the joints were not in the floor: they sank onto it) |
+| 4 | Joints within 0.35 m of the floor rest at their clip height | 13 of 13: drop ≤ 1 mm, creep ≤ 1 mm, all asleep, no faults, no errors; every dropped weapon flat (lowest point on the floor, tilt ≤ 4°); 4 of 7 swords still flagged awake while still |
+| 5 | A prop sleeps on stillness alone | 13 of 13 as batch 4, and every dropped weapon asleep |
+
+Seed 17's archer did not die within 22 s (batches 1–4) or 30 s (batch 5); the harness only lowers its health and waits. So 13 of the 14 duels ended in a death.
+
+The archer's bow leaves the hand at 6.3–6.7 m/s and 8.3–9.3 rad/s when it falls back. That is the bow's tip end swinging with the fall, under the 6 m/s cap measured at the centre of mass, averaged over the last 0.1 s.

@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {LabFootLock,solveLeg} from "../apps/web/src/actors/LabFootLock";
+import {LabFootLock,solveLeg,STANDING_FOOT_LOCK} from "../apps/web/src/actors/LabFootLock";
 
 /** C6.6 rework R1: planted feet held by a two-bone leg solve. */
 function leg(){
@@ -49,5 +49,39 @@ describe("C6.6 R1 foot lock",()=>{
       l.root.position.y=1+.01*(i+1);l.root.updateMatrixWorld(true);lock.apply(dt,true);
     }
     expect(lock.last.left).toBe(0);
+  });
+  it("6d stage C: standing, a planted foot is held, and steps when pulled too far",()=>{
+    const l=leg(),r=leg();
+    const bones:Record<string,THREE.Bone>={hip_left:l.hip,knee_left:l.knee,ankle_left:l.ankle,foot_left:l.foot,toe_left:l.toe,
+      hip_right:r.hip,knee_right:r.knee,ankle_right:r.ankle,foot_right:r.foot,toe_right:r.toe};
+    const lock=new LabFootLock(role=>bones[role]);
+    const dt=1/60;
+    const frame=(lz:number)=>{
+      for(const b of [l.hip,l.knee,r.hip,r.knee])b.quaternion.identity();
+      l.root.position.set(0,1,lz);r.root.position.set(.3,1,0);
+      l.root.updateMatrixWorld(true);r.root.updateMatrixWorld(true);
+      lock.apply(dt,false,true);
+    };
+    for(let i=0;i<30;i++)frame(0);
+    const anchored=l.foot.getWorldPosition(new THREE.Vector3());
+    // A small drift of the pose under a standing foot (a blend, a turn) is held.
+    for(let i=1;i<=6;i++)frame(.01*i);
+    const held=l.foot.getWorldPosition(new THREE.Vector3());
+    expect(Math.hypot(held.x-anchored.x,held.z-anchored.z)).toBeLessThan(.01);
+    // Pulled past the reach: a short lifted step to where the pose has it.
+    let lifted=0;
+    for(let i=7;i<=7+Math.ceil(STANDING_FOOT_LOCK.seconds/dt)+12;i++){
+      frame(Math.min(.15,.01*i));
+      lifted=Math.max(lifted,l.foot.getWorldPosition(new THREE.Vector3()).y-anchored.y);
+    }
+    expect(lock.standingSteps).toBe(1);
+    expect(lifted).toBeGreaterThan(STANDING_FOOT_LOCK.lift*.6);
+    // Down again where the pose has it, and held there.
+    expect(Math.abs(l.foot.getWorldPosition(new THREE.Vector3()).z-(anchored.z+.15))).toBeLessThan(.01);
+    // Not standing and not travelling: clips keep their own feet.
+    for(const b of [l.hip,l.knee])b.quaternion.identity();
+    l.root.position.set(0,1,.3);l.root.updateMatrixWorld(true);
+    lock.apply(dt,false,false);
+    expect(lock.last.left).toBeLessThan(.06);
   });
 });

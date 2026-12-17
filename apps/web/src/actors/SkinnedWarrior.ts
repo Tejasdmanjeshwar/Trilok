@@ -6,7 +6,7 @@ import type {
 import type {IntentCandidate,WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
 import type {WarriorRole} from "./warrior";
-import {labMotionPool} from "./SkinnedWarriorMotions";
+import {labMotionPool,LAB_AIM_WALK,LAB_AIM_RECOIL,type LabLocomotionSet} from "./SkinnedWarriorMotions";
 import {HIT_FLASH} from "../combat/ImpactFeel";
 import {FOLD_REGIONS,HIT_DIRECTION_CONFIG,pickReaction,reactionScore,type Flat,type ReactionLean} from "../combat/HitDirection";
 /** A melee fighter stops this far inside its weapon's measured reach (m),
@@ -59,8 +59,8 @@ const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel,jump?:"hop"|"athletic"|null)=>
   labMotionPool(f,"dodge").filter(s=>s.travel===travel&&(travel!=="jump"||(!!jump&&s.jump===jump)));
 import {STEP_REACTION} from "../combat/BodyImpact";
-import {LAB_SHORT_DODGES,chainAt,labWindupMs,LAB_WINDUP_FIT,LAB_KEEP_ARMS,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION_SETS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_ROLL_TRIM,LAB_LOW_STANCE,LAB_BLOCKS,LAB_MOTIONS,
-  LabMoveStyle,labBowWarp,labClipLength,labDeathFor,LAB_DEATH_CLIPS,labFeintSource,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
+import {LAB_SHORT_DODGES,chainAt,labWindupMs,LAB_WINDUP_FIT,LAB_KEEP_ARMS,LAB_GUARD,LAB_KICKS,LAB_KICK_CLIPS,labKickSource,LAB_LOCOMOTION_SETS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_IDLE_BREAKS,LAB_IDLE_BREAK_SECONDS,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_ESCAPE_ROLL_DRAW_SECONDS,LAB_ROLL_TRIM,LAB_LOW_STANCE,LAB_BLOCKS,LAB_MOTIONS,
+  LabMoveStyle,labBowWarp,labHeldReleaseWarp,labClipLength,labDeathFor,LAB_DEATH_CLIPS,labFeintSource,labRandom,labWarp,sampleWarp,type LabFamily,type LabMotionSource,type LabMotionTiming,type WarpAnchor} from "./SkinnedWarriorMotions";
 import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents";
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
 import type {StudioHumanModel} from "../studio/StudioHumanModel";
@@ -78,7 +78,10 @@ import {labFrameTime,labNow,labReview} from "../core/LabClock";
 import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
 import {LabGrounding} from "./LabGrounding";
-import {footSweepSpeed,idealClipSlide,LOCOMOTION_SWEEP_SAMPLES,LabLocomotion,type LocomotionClip} from "./LabLocomotion";
+import {RigidProp,localBox,localPoints} from "./LabPropPhysics";
+import {LabRagdoll} from "./LabRagdoll";
+import {BODY_IMPACT} from "../combat/BodyImpact";
+import {footSweepSpeed,idealClipSlide,LOCOMOTION_SWEEP_SAMPLES,LabLocomotion,LOCOMOTION_RATE,type LocomotionClip} from "./LabLocomotion";
 import {LabActionStates,labActionState,type LabActionState} from "./LabActionStates";
 import type {HitWeight} from "../combat/HitReactions";
 import {clipForward,clipLateral,clipTravelCurve,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
@@ -157,11 +160,33 @@ export const AIM_HOLD_SPAN={seconds:1};
  * report: the archer aimed the wrong way): the held aim and the release were
  * missing here, so walking with them dropped the hip turn and the arrow
  * pointed 93-138 deg off the opponent. */
-const aimingClip=(id:string|null):boolean=>id===QUIVER_CLIP||id===AIM_HOLD_CLIP||id===RELEASE_CLIP;
+const aimingClip=(id:string|null):boolean=>id===QUIVER_CLIP||id===AIM_HOLD_CLIP||id===RELEASE_CLIP||id===LAB_AIM_RECOIL.clipId;
+/** The clip that looses the arrow and its release (s of clip). */
+const releaseAt=(id:string|null):number|null=>id===RELEASE_CLIP||id===LAB_AIM_RECOIL.clipId?LAB_CLIPS[id]?.strikes[0]??0:null;
 /** 6c: the kneel out of an escape roll. It rises this long after the
  * shot's release (s of clip), at `riseRate` through the roll's own rise; at
  * once when the gait asks it to move (share of a walk, for `moveHeldMs`), when another motion
  * takes over (a hit, a dodge), or after `maxHoldMs` without a shot. */
+/**
+ * 6d stage D (owner: death). The grip opens partway into the fall (this
+ * share of the death clip, or at ground contact if sooner) and the weapons
+ * in hand fall as rigid props (LabPropPhysics); the body goes from its death
+ * clip to a ragdoll (LabRagdoll) when it reaches the ground: the pelvis or
+ * the chest within these heights of the floor (m), or the clip's last
+ * `endShare`. A strapped shield stays on the arm.
+ */
+export const LAB_DEATH_PHYSICS={enabled:true,gripOpensShare:.3,contact:{pelvis:.32,chest:.34},endShare:.92,
+  /** Owner (17 Dec): the death clip plays out whole; the ragdoll only
+   * settles its last pose onto the ground (a slight adjustment, never a
+   * different pose), holding that pose (poseMatch). */
+  ragdollAfterClip:true,poseMatch:true,
+  /** A bow's mass (kg; a longbow 0.7-1 kg). Melee weapons: BODY_IMPACT. */
+  bowMassKg:.9,
+  /** Speeds at the hand-over are averaged over this long (s). */
+  speedWindowSeconds:.1,
+  /** The particle roles the ragdoll starts from (their last frame gives its speed). */
+  roles:["pelvis","spine_lower","chest","neck","head",...["shoulder","elbow","wrist","palm","hip","knee","ankle","toe"]
+    .flatMap(r=>[r+"_left",r+"_right"])] as readonly string[]};
 export const KNEEL_EXIT={afterReleaseSeconds:.2,riseRate:1.3,moveGait:.3,moveHeldMs:150,maxHoldMs:2500};
 function loadClip(id:string):Promise<AnimationClipV1>{
   const known=clipCache.get(id);
@@ -335,7 +360,10 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * a draw readied then is layered on (LAB_ESCAPE_ROLL_RISE_SECONDS). */
   /** Drops an escape roll asked for but not played (no room for it). */
   cancelEscapeRoll():void;
-  escapeRoll(rate:number,kneel?:boolean,meters?:number):{riseLeadMs:number;ms:number;startSeconds:number;
+  escapeRoll(rate:number,kneel?:boolean,meters?:number):{riseLeadMs:number;
+    /** 6d stage C: how long before the roll's end a waiting draw starts (ms;
+     * LAB_ESCAPE_ROLL_DRAW_SECONDS, else the rise). */
+    drawLeadMs:number;ms:number;startSeconds:number;
     /** What the trimmed clip itself travels on this body (m), and its travel curve. */
     clipMeters?:number;profile?:(t:number)=>number}|null;
   /** 6c: kneeling out of an escape roll (its legs held low, the upper body
@@ -559,6 +587,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // C6.6 walking: the weapon's directional blend space (built once its
   // clips are in and their foot contacts measured on this body).
   let locomotion:{family:LabFamily;blend:LabLocomotion;fastest:number}|null=null;
+  /** 6d stage C: the legs are finishing their step after a stop (the foot
+   * lock holds the planted foot meanwhile). */
+  let locoSettling=false;
+  let aimWalking=false,aimWalkSettling=false;
+  /** Review: the foot lock's mode this frame (0 off, 1 travelling, 2 standing). */
+  let footLockOn=0;
   /** This fighter's own locomotion set for a weapon (kept for the fight). */
   const locomotionSet=(f:LabFamily)=>style.choose("locomotion/"+f,LAB_LOCOMOTION_SETS[f]);
   const locomotionIds=(f:LabFamily):string[]=>Object.values(locomotionSet(f)).flatMap(d=>d.run?[d.walk,d.run]:[d.walk]);
@@ -568,11 +602,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** Each locomotion clip's speed by its root path and by its feet (the
    * review reads both). */
   const locomotionMeasures:{id:string;rootSpeed:number;sweepSpeed:number;ideal:number}[]=[];
-  const buildLocomotion=():void=>{
-    const f=family();
-    if(!pose||!model||locomotion?.family===f)return;
-    const ids=locomotionIds(f);
-    if(!ids.every(id=>loadedClips.has(id)))return;
+  /** The measured clips of a directional set (null until all are loaded). */
+  const measureSet=(set:LabLocomotionSet):LocomotionClip[]|null=>{
+    if(!pose||!model)return null;
+    const ids=Object.values(set).flatMap(d=>d.run?[d.walk,d.run]:[d.walk]);
+    if(!ids.every(id=>loadedClips.has(id)))return null;
     const graph=model.human.spike.graph;
     const boneFor=(role:string)=>{const j=graph.joints.find(x=>x.role===role);return j&&model!.human.spike.bones.get(j.id);};
     // Each foot's ankle and ball (toe): a planted foot pivots on one of them.
@@ -580,8 +614,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const pelvis=boneFor("pelvis");
     const at=new THREE.Vector3(),hip=new THREE.Vector3();
     const clips:LocomotionClip[]=[];
-    for(const [direction,set] of Object.entries(locomotionSet(f)) as [LocomotionClip["direction"],{walk:string;run?:string}][]){
-      for(const [gait,id] of [["walk",set.walk],["run",set.run]] as const){
+    for(const [direction,entry] of Object.entries(set) as [LocomotionClip["direction"],{walk:string;run?:string}][]){
+      for(const [gait,id] of [["walk",entry.walk],["run",entry.run]] as const){
         if(!id)continue;
         const clip=loadedClips.get(id)!;
         const d=clip.durationSeconds;
@@ -616,9 +650,27 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         clips.push({id,direction,gait,speed,durationSeconds:d,leftContact:contact});
       }
     }
+    return clips;
+  };
+  const buildLocomotion=():void=>{
+    const f=family();
+    if(locomotion?.family===f)return;
+    const clips=measureSet(locomotionSet(f));
+    if(!clips)return;
     try{
       locomotion={family:f,blend:new LabLocomotion(clips),fastest:Math.max(...clips.map(c=>c.speed))};
     }catch(error){console.warn("Lab locomotion unavailable",error);}
+  };
+  /** 6d stage C: the aim walks' blend space (LAB_AIM_WALK), for a bow. */
+  let aimWalk:{blend:LabLocomotion;fastest:number}|null=null;
+  let aimWalkTried=false;
+  const buildAimWalk=():void=>{
+    if(aimWalk||aimWalkTried||!LAB_AIM_WALK.enabled)return;
+    const clips=measureSet(LAB_AIM_WALK.set);
+    if(!clips)return;
+    aimWalkTried=true;
+    try{aimWalk={blend:new LabLocomotion(clips),fastest:Math.max(...clips.map(c=>c.speed))};}
+    catch(error){console.warn("Lab aim walk unavailable",error);}
   };
   /** Review (Phase 6): where a clip throws the chest and head, in the
    * fighter's own frame (x: its left, z: ahead; m), their largest move from
@@ -942,6 +994,16 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let model:StudioHumanModel|undefined,pose:StudioPosePreview|undefined;
   let mixer:CanonicalLocomotionMixer|undefined;
   type Prop={object:THREE.Object3D;update():void;dispose():void};
+  /** 6d stage D: a death in progress (LAB_DEATH_PHYSICS): the props let go,
+   * the ragdoll once down, and last frame's joints and prop frames (for
+   * their speeds). */
+  let death:{dropped:Map<THREE.Object3D,RigidProp>;opened:boolean;ragdoll:LabRagdoll|null;
+    pelvisRest:THREE.Vector3|null;
+    /** Recent frames (oldest first) and their age (s): speeds are taken
+     * over LAB_DEATH_PHYSICS.speedWindowSeconds, not one frame (a clip
+     * catching up after a hit-stop moves a hand several frames' worth). */
+    past:{age:number;joints:Map<string,THREE.Vector3>;props:Map<THREE.Object3D,THREE.Matrix4>}[]}|null=null;
+  const dropped=(o:{object:THREE.Object3D}|undefined):boolean=>!!o&&!!death?.dropped.has(o.object);
   let prop:Prop|undefined,meleeProp:StudioMeleePropPreview|undefined;
   /** Owner (16 Dec): a second one-handed weapon in the left hand (dual). */
   let offhandProp:StudioMeleePropPreview|undefined;
@@ -1171,7 +1233,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       ...(idleSource?idleSource.clips.map(c=>c.id):[]),...locomotionIds(f),
       ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...(LAB_GUARD[f]?[LAB_GUARD[f]!.id]:[]),...LAB_KICKS[f]]);
     const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m)||HIT_MOTIONS.includes(m))
-      .flatMap(m=>pool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f],...LAB_ESCAPE_ROLLS[f],LAB_LOW_STANCE.clips[f],STEP_REACTION.clipId,LAB_SHORT_DODGES.slip.left,LAB_SHORT_DODGES.slip.right,LAB_SHORT_DODGES.step.left,LAB_SHORT_DODGES.step.right,...(f==="bow"?[AIM_HOLD_CLIP]:[]),...LAB_DEATH_CLIPS,
+      .flatMap(m=>pool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f],...LAB_ESCAPE_ROLLS[f],LAB_LOW_STANCE.clips[f],STEP_REACTION.clipId,LAB_SHORT_DODGES.slip.left,LAB_SHORT_DODGES.slip.right,LAB_SHORT_DODGES.step.left,LAB_SHORT_DODGES.step.right,...(f==="bow"?[AIM_HOLD_CLIP,LAB_AIM_RECOIL.clipId,...Object.values(LAB_AIM_WALK.set).map(d=>d.walk)]:[]),...LAB_DEATH_CLIPS,
       // 6c: every way of evading (Evasion) is weighed, so every dodge clip.
       ...labMotionPool(f,"dodge").flatMap(s=>s.clips.map(c=>c.id))]
       .filter(id=>!required.has(id)));
@@ -1259,6 +1321,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   };
   const startMotion=(name:Motion,timing:LabMotionTiming|undefined):void=>{
     motion=name;ownMs=0;clockSync=true;clockDebt=0;lastActionMs=undefined;
+    if(name==="defeat"&&LAB_DEATH_PHYSICS.enabled&&!options.legacyMotion&&part("death"))
+      death={dropped:new Map(),opened:false,ragdoll:null,pelvisRest:null,past:[]};
     if(name==="idle"){source={clips:[]};if(!idleSource)pickIdle();}
     else if(name==="dodge"&&pendingDodge){source=pendingDodge;pendingDodge=undefined;}
     else if(name==="parry"&&pendingParry){source=pendingParry;pendingParry=undefined;}
@@ -1301,7 +1365,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // The shot: from wherever the aim's draw has reached, the release on
       // the combat's release cue (labBowWarp).
       const t=timing??LAB_DEFAULT_TIMING[name];
-      warp=labBowWarp(aimSeconds,t.impactsMs[0]??t.durationMs*.5);
+      const cue=t.impactsMs[0]??t.durationMs*.5;
+      // 6d stage C: out of a held aim (the overdraw), the pack's own
+      // recoil, from the pose the hold shows, not back through the
+      // quiver draw's last frame into its release.
+      const recoil=LAB_AIM_RECOIL.clipId;
+      if(LAB_AIM_RECOIL.enabled&&aimHeld>0&&loadedClips.has(recoil)&&part("recoil")){
+        source={clips:[{id:recoil,strikes:LAB_CLIPS[recoil]!.strikes}],natural:true};
+        warp=labHeldReleaseWarp(cue,recoil);
+      }else warp=labBowWarp(aimSeconds,cue);
     }
     // (Into idle the draw goes on from where it is: an archer that rose
     // into its draw out of a roll.)
@@ -1316,7 +1388,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     // Phase 1: from the pose shown, with its velocity (never from idle).
     const inertial=layersOn?POSE_LAYER_CONFIG.inertia:LEGACY_BLEND_SECONDS;
-    inertia.transition(labActionState(name)==="hit"?inertial.hit:name==="idle"?inertial.idle:player?inertial.player:inertial.default);
+    inertia.transition(labActionState(name)==="hit"?inertial.hit:name==="idle"?inertial.idle:player?inertial.player:inertial.default,
+      name==="idle"&&layersOn&&part("standlock")?POSE_LAYER_CONFIG.inertia.legsIntoIdle:undefined);
     if(labActionState(name)!=="idle")procedural.exert(labActionState(name)==="hit"?.5:.3);
   };
 
@@ -1521,8 +1594,121 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const d=clip.durationSeconds;
     return clipPose(clip,s.loop&&d>0?seconds%d:seconds);
   };
+  /** The props place themselves in world space from the hand sockets (they
+   * ride the actor root, so its transform is taken back out); a dropped one
+   * from its own physics (6d stage D). */
+  const placeProps=(deltaSeconds:number,floorY:number):void=>{
+    root.updateWorldMatrix(true,false);
+    const inverse=root.matrixWorld.clone().invert();
+    for(const p of [prop,offhandProp,shield,kit.labBow?.gear]){
+      if(!p)continue;
+      const body=death?.dropped.get(p.object);
+      if(body){
+        body.step(deltaSeconds,floorY);
+        p.object.matrix.copy(body.matrix());
+      }else p.update();
+      p.object.matrix.premultiply(inverse);
+      p.object.matrixWorldNeedsUpdate=true;
+    }
+  };
+  /** 6d stage D, each frame of a death clip: the weapons let go of, then the
+   * ragdoll from the frame the body reaches the ground. */
+  const deathFrame=(deltaSeconds:number):void=>{
+    if(!death||!model)return;
+    const c=LAB_DEATH_PHYSICS,graph=model.human.spike.graph;
+    for(const f of death.past)f.age+=deltaSeconds;
+    const boneFor=(role:string)=>{const j=graph.joints.find(x=>x.role===role);return j?model!.human.spike.bones.get(j.id):undefined;};
+    root.updateWorldMatrix(true,true);
+    const floorY=root.getWorldPosition(new THREE.Vector3()).y;
+    const end=warp[warp.length-1]?.ms??0;
+    const height=(role:string)=>{const b=boneFor(role);return b?b.getWorldPosition(new THREE.Vector3()).y-floorY:Infinity;};
+    const down=height("pelvis")<c.contact.pelvis||height("chest")<c.contact.chest||end>0&&ownMs>=end*c.endShare;
+    const held=[prop,offhandProp].filter((p):p is Prop=>!!p&&p.object.visible);
+    if(!death.opened&&(down||end>0&&ownMs>=end*c.gripOpensShare)){
+      death.opened=true;
+      const dropReport:{v:number;w:number;size:number[]}[]=[];
+      for(const p of held){
+        p.object.updateWorldMatrix(true,true);
+        const now=p.object.matrixWorld.clone(),from=death.past.find(f=>f.props.has(p.object));
+        const before=from?.props.get(p.object),span=from?.age??0;
+        const v=new THREE.Vector3(),w=new THREE.Vector3();
+        const box=localBox(p.object),centre=box.getCenter(new THREE.Vector3());
+        if(before&&span>0){
+          const a=new THREE.Vector3(),qa=new THREE.Quaternion(),b=new THREE.Vector3(),qb=new THREE.Quaternion(),sc=new THREE.Vector3();
+          now.decompose(a,qa,sc);before.decompose(b,qb,sc);
+          // The centre of mass's speed (a long bow turning about the grip
+          // moves its centre far faster than the hand).
+          v.copy(centre).applyMatrix4(now).sub(centre.clone().applyMatrix4(before)).divideScalar(span);
+          const dq=qa.clone().multiply(qb.clone().invert());
+          if(dq.w<0)dq.set(-dq.x,-dq.y,-dq.z,-dq.w);
+          const angle=2*Math.acos(Math.min(1,dq.w)),sn=Math.sqrt(Math.max(0,1-dq.w*dq.w));
+          if(sn>1e-6)w.set(dq.x/sn,dq.y/sn,dq.z/sn).multiplyScalar(angle/span);
+        }
+        const mass=p===kit.bow?c.bowMassKg:BODY_IMPACT.weapons[(p===offhandProp?look.loadout.melee?.prop:look.loadout.melee?.prop) as keyof typeof BODY_IMPACT.weapons]?.massKg??1.2;
+        death.dropped.set(p.object,new RigidProp({box,massKg:mass,points:localPoints(p.object,box)},now,v,w));
+        dropReport.push({v:+v.length().toFixed(2),w:+w.length().toFixed(2),size:box.getSize(new THREE.Vector3()).toArray().map(n=>+n.toFixed(3))});
+      }
+      lastDeathDrop={props:death.dropped.size,atMs:Math.round(ownMs),drops:dropReport};
+    }
+    const handOver=c.ragdollAfterClip?end>0&&ownMs>=end:down;
+    if(handOver&&!death.ragdoll){
+      const pelvis=boneFor("pelvis");
+      death.pelvisRest=pelvis?pelvis.position.clone():null;
+      const from=death.past[0];
+      // The rest (bind) pose: the ragdoll's neutral for its joint limits.
+      const spike=model.human.spike;
+      const restOf=(role:string)=>{
+        const b=boneFor(role),i=b?spike.skeleton.bones.indexOf(b as THREE.Bone):-1,inv=i>=0?spike.skeleton.boneInverses[i]:undefined;
+        return inv?new THREE.Vector3().applyMatrix4(new THREE.Matrix4().copy(inv).invert().premultiply(spike.mesh.bindMatrix)):undefined;
+      };
+      // The death clip's last frame: the way to lie it relaxes into.
+      let lastFrame:Map<string,THREE.Vector3>|null=null;
+      const deathClip=shown.clip?loadedClips.get(shown.clip):undefined;
+      if(deathClip&&pose&&LAB_DEATH_PHYSICS.poseMatch){
+        try{
+          pose.applyAnimationSamples(clipPose(deathClip,deathClip.durationSeconds));
+          root.updateWorldMatrix(true,true);
+          lastFrame=new Map(c.roles.map(r=>[r,boneFor(r)?.getWorldPosition(new THREE.Vector3())] as const).filter((e):e is [string,THREE.Vector3]=>!!e[1]));
+        }finally{
+          if(lastPose.length)pose.applyAnimationSamples(lastPose);
+          root.updateWorldMatrix(true,true);
+        }
+      }
+      try{death.ragdoll=new LabRagdoll(boneFor,from?.joints??null,from?.age??0,restOf,lastFrame?r=>lastFrame!.get(r):undefined);lastDeathDrop={...(lastDeathDrop??{props:0,atMs:0}),ragdollAtMs:Math.round(ownMs)};}
+      catch(error){console.warn("Lab ragdoll unavailable",error);death.ragdoll=null;}
+      return;
+    }
+    // This frame's joints and held props, for the speeds at the hand-over.
+    const joints=new Map<string,THREE.Vector3>(),props=new Map<THREE.Object3D,THREE.Matrix4>();
+    for(const role of c.roles){const b=boneFor(role);if(b)joints.set(role,b.getWorldPosition(new THREE.Vector3()));}
+    for(const p of held)if(!death.dropped.has(p.object)){p.object.updateWorldMatrix(true,true);props.set(p.object,p.object.matrixWorld.clone());}
+    death.past.push({age:0,joints,props});
+    // Kept: the newest frame at least the window old, and those after it.
+    while(death.past.length>1&&death.past[1]!.age>=c.speedWindowSeconds)death.past.shift();
+  };
+  /** Review: the last death's grip and ragdoll moments (ms into the clip). */
+  let lastDeathDrop:{props:number;atMs:number;ragdollAtMs?:number;drops?:{v:number;w:number;size:number[]}[]}|null=null;
+  /** Ends a death (a new fight): the pelvis back, the props in hand again. */
+  const endDeath=():void=>{
+    if(!death)return;
+    if(death.ragdoll&&death.pelvisRest&&model){
+      const j=model.human.spike.graph.joints.find(x=>x.role==="pelvis");
+      const b=j&&model.human.spike.bones.get(j.id);
+      if(b)b.position.copy(death.pelvisRest);
+      inertia.reset();
+    }
+    death=null;
+  };
   const frame=(deltaSeconds:number,actionMs:number|undefined):void=>{
     if(!ready||!pose||!mixer||!model)return;
+    // 6d stage D: down and limp: the ragdoll poses the body; nothing else.
+    if(death?.ragdoll){
+      const floorY=root.getWorldPosition(new THREE.Vector3()).y;
+      death.ragdoll.step(deltaSeconds,floorY);
+      death.ragdoll.apply();
+      placeProps(deltaSeconds,floorY);
+      return;
+    }
     // The motion's clock. The combat's (actionMs) is taken as is on the
     // motion's first frame (its strikes are timed on it); after that the clip
     // follows its changes. Phase 1: a clock that jumps back (a new phase
@@ -1606,10 +1792,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         .find(id=>!leanCache.has(id)&&loadedClips.has(id));
       if(next){const r=reactionLean(next);leanCache.set(next,r?{x:r.head[0]!,y:r.head[1]!,z:r.head[2]!}:null);}
     }
+    locoSettling=false;
     if(!options.legacyMotion&&locomotion?.family===family()){
       const ground=Math.hypot(velocity.dot(ahead),velocity.dot(right));
       const legs=travelInTurnedHips(velocity.dot(ahead),-velocity.dot(right),stanceYaw);
       const sample=locomotion.blend.step(deltaSeconds,legs.forward,legs.left);
+      locoSettling=!!sample.settling;
       if(sample.amount>0){
         let packed:readonly SampledJointV1[]=[];let sum=0;
         for(const c of sample.clips){
@@ -1685,6 +1873,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     let actionPose:readonly SampledJointV1[]|null=null,maskable=false,reactionWeight=0;
     /** Rising into the draw out of a roll: the bow follows the draw. */
     let risingDraw=false;
+    /** 6d stage C: the aim walk carries the legs (LAB_AIM_WALK). */
+    aimWalking=false;aimWalkSettling=false;
     // Aiming a bow: take an arrow, nock, draw, then hold the full draw.
     if(motion==="idle"&&!drawing)aimSeconds=0;
     const quiver=loadedClips.get(QUIVER_CLIP);
@@ -1706,6 +1896,33 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         const t=u<=span?u:2*span-u;
         actionPose=clipPose(hold,t);maskable=true;
         shown={clip:AIM_HOLD_CLIP,clipSeconds:t};
+        // 6d stage C: walking with the draw held, the pack's aim walks on
+        // the whole body (legs, side-on hips and the drawn bow together)
+        // instead of the held aim layered over a walk; the bow keeps the
+        // overdraw's nocked draw (both are baked drawn, nock at 0).
+        if(family()==="bow"&&part("aimwalk"))buildAimWalk();
+        if(aimWalk&&part("aimwalk")){
+          const ground=Math.hypot(velocity.dot(ahead),velocity.dot(right));
+          const top=aimWalk.fastest*LOCOMOTION_RATE.max;
+          const share=1-Math.min(1,Math.max(0,(ground-top)/LAB_AIM_WALK.fadeMps));
+          const walk=aimWalk.blend.step(deltaSeconds,ground>top+LAB_AIM_WALK.fadeMps?0:velocity.dot(ahead),
+            ground>top+LAB_AIM_WALK.fadeMps?0:-velocity.dot(right));
+          let packed:readonly SampledJointV1[]=[];let sum=0;
+          for(const c of walk.clips){
+            const clip=loadedClips.get(c.id);
+            if(!clip)continue;
+            sum+=c.weight;
+            const p=clipPose(clip,c.seconds);
+            packed=packed.length?blendPoses(packed,p,c.weight/sum):p;
+          }
+          const w=packed.length?walk.amount*share:0;
+          if(w>0){
+            actionPose=blendPoses(actionPose,packed,w);
+            maskable=w<.5;
+            aimWalking=w>=.5;
+            aimWalkSettling=!!walk.settling;
+          }
+        }
       }else{
         actionPose=clipPose(quiver,aimSeconds);maskable=true;
         shown={clip:QUIVER_CLIP,clipSeconds:aimSeconds};
@@ -1742,10 +1959,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
             // back on its feet, low (LAB_ESCAPE_ROLL_RISE_SECONDS), until the shot.
             kneel={clipId:ref.id,seconds:rise,rising:false,since:labNow(),movingMs:0};kneelPlan=null;
           }
-          if(motion==="dodge"&&drawing&&quiver&&rise!==undefined&&at.seconds>rise&&upperMask.size&&part("rise")){
+          // 6d stage C: from the roll's lowest point (LAB_ESCAPE_ROLL_DRAW_SECONDS),
+          // full on the upper body by the rise.
+          const drawFrom=rise===undefined?undefined:Math.min(rise,LAB_ESCAPE_ROLL_DRAW_SECONDS[ref.id]??rise);
+          if(motion==="dodge"&&drawing&&quiver&&rise!==undefined&&drawFrom!==undefined&&at.seconds>drawFrom&&upperMask.size&&part("rise")){
             aimSeconds=Math.min(quiver.durationSeconds,aimSeconds+deltaSeconds);
             risingDraw=true;
-            const w=smoothstep((at.seconds-rise)/Math.max(1e-3,clip.durationSeconds-rise));
+            const w=drawFrom<rise?smoothstep((at.seconds-drawFrom)/(rise-drawFrom)):
+              smoothstep((at.seconds-rise)/Math.max(1e-3,clip.durationSeconds-rise));
             actionPose=maskedBlend(actionPose,clipPose(quiver,aimSeconds),upperMask,w);
           }
         }
@@ -1816,7 +2037,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const roll=loadedClips.get(kneel.clipId);
       // (Moving for a while: the roll's own travel tails off over its last frames.)
       kneel.movingMs=motion!=="dodge"&&Math.hypot(gait.forward,gait.lateral)*3.2>KNEEL_EXIT.moveGait?kneel.movingMs+deltaSeconds*1000:0;
-      const shot=shown.clip===RELEASE_CLIP&&shown.clipSeconds>=(LAB_CLIPS[RELEASE_CLIP]?.strikes[0]??0)+KNEEL_EXIT.afterReleaseSeconds;
+      const loosed=releaseAt(shown.clip);
+      const shot=loosed!==null&&shown.clipSeconds>=loosed+KNEEL_EXIT.afterReleaseSeconds;
       const broken=!["dodge","idle","attack","intercept"].includes(motion)||motion==="dodge"&&shown.clip!==kneel.clipId||
         // (Ground covered only: turning to face the threat is done kneeling.)
         kneel.movingMs>KNEEL_EXIT.moveHeldMs||labNow()-kneel.since>KNEEL_EXIT.maxHoldMs;
@@ -1884,8 +2106,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const withGrip=(samples:readonly SampledJointV1[],grip:readonly SampledJointV1[])=>
       grip.length?studio!.withHeldGrip(graph,samples,grip,grip.map(g=>g.jointId)):samples;
     let held:readonly SampledJointV1[]=target;
-    if(meleeProp)held=withGrip(held,meleeProp.mainFingers);
-    if(offhandProp)held=withGrip(held,offhandProp.mainFingers);
+    if(meleeProp&&!dropped(meleeProp))held=withGrip(held,meleeProp.mainFingers);
+    if(offhandProp&&!dropped(offhandProp))held=withGrip(held,offhandProp.mainFingers);
     held=withGrip(held,shieldGrip);
     pose.applyAnimationSamples(held);
     // Grounding: the lower sole on the floor, unless the clip carries its own
@@ -1899,7 +2121,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     // A bow in hand: the Studio's bow presentation (live string and arrow,
     // the quiver), on the clip shown.
-    if(kit.labBow&&domainWeapon==="bow"&&kit.bow&&prop===kit.bow){
+    if(kit.labBow&&domainWeapon==="bow"&&kit.bow&&prop===kit.bow&&!dropped(kit.bow)){
       root.updateWorldMatrix(true,true);
       kit.labBow.update(risingDraw?QUIVER_CLIP:shown.clip,risingDraw?aimSeconds:shown.clipSeconds,root.getWorldPosition(new THREE.Vector3()).y);
     }
@@ -1933,7 +2155,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       }
     }
     // A two-handed weapon: the other fist onto the handle where it reaches.
-    if(meleeProp){
+    if(meleeProp&&!dropped(meleeProp)){
       meleeProp.update();
       // Phase 1: the grip's correction eases when the solve snaps (it
       // gives up past its turn limit, or finds another answer).
@@ -1951,18 +2173,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // The legs walk under no clip, or under an upper-body action. (Held
       // through a blend as well, the lock's release slid the foot back:
       // measured worse, 8.3% vs 5.8% visible idle slide.)
-      footLock.apply(deltaSeconds,(shown.clip===null||(layersOn?maskWeight>0:aimingClip(shown.clip)&&motion==="idle"))&&gait.speed>.15);
+      // 6d stage C: standing with no clip of its own on the legs (the idle,
+      // the guard, the standing draw), planted feet are held as well.
+      const standingFeet=motion==="idle"&&!kneel&&speed<.05&&(shown.clip===null||aimingClip(shown.clip))&&part("standlock");
+      footLockOn=(shown.clip===null||aimWalking||(layersOn?maskWeight>0:aimingClip(shown.clip)&&motion==="idle"))&&(gait.speed>.15||locoSettling||aimWalkSettling)?1:standingFeet?2:0;
+      footLock.apply(deltaSeconds,(shown.clip===null||aimWalking||(layersOn?maskWeight>0:aimingClip(shown.clip)&&motion==="idle"))&&(gait.speed>.15||locoSettling||aimWalkSettling),standingFeet&&!aimWalking);
     }
-    // The props place themselves in world space from the hand sockets;
-    // they ride the actor root, so take its transform back out.
-    root.updateWorldMatrix(true,false);
-    const inverse=root.matrixWorld.clone().invert();
-    for(const p of [prop,offhandProp,shield,kit.labBow?.gear]){
-      if(!p)continue;
-      p.update();
-      p.object.matrix.premultiply(inverse);
-      p.object.matrixWorldNeedsUpdate=true;
-    }
+    // 6d stage D: the grip opens, then the body goes limp on the ground.
+    if(death&&motion==="defeat")deathFrame(deltaSeconds);
+    placeProps(deltaSeconds,root.getWorldPosition(new THREE.Vector3()).y);
     // Phase 1: pose pops, on the rotations drawn (after every solver).
     // Review only: per bone per frame, nothing in play reads it.
     const review=labReview();
@@ -2114,7 +2333,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       rootMotion:{travel:rootTrack.travel,scale:rootWarp?.scale??0,cap:rootWarp?.cap??0,
         offset:[bodyOffset.x,bodyOffset.y,bodyOffset.z] as [number,number,number]},
       layers:{...layers},pose:{...popProbe.report(),grip:{frames:gripLimiter.frames,limited:gripLimiter.limitedFrames}},
-      procedural:{...proceduralParts},heading:headingReport()};},
+      procedural:{...proceduralParts},heading:headingReport(),
+      // 6d stage C (review): the legs' settle, the aim walk, standing steps.
+      legs:{settling:locoSettling,aimWalking,standingSteps:footLock?.standingSteps??0,
+        lock:footLock?[+footLock.last.left.toFixed(3),+footLock.last.right.toFixed(3)]:null,lockOn:footLockOn},
+      death:death?{opened:death.opened,dropped:death.dropped.size,ragdoll:!!death.ragdoll,asleep:death.ragdoll?.asleep??false,pelvisAt:death.ragdoll?.at("pelvis")?.toArray().map(n=>+n.toFixed(3))??null,limitFix:+(death.ragdoll?.limitFix??0).toFixed(2),faulted:death.ragdoll?.faulted??false,limitBy:Object.fromEntries(Object.entries(death.ragdoll?.limitBy??{}).map(([k,v])=>[k,Math.round(v)])),
+        props:[...death.dropped.values()].map(b=>{const r=b.rest();return {at:b.position.toArray().map(n=>+n.toFixed(3)),asleep:b.asleep,low:+r.low.toFixed(3),tilt:Math.round(r.tilt),floor:+b.floorY.toFixed(3)};})}:null,
+      lastDeath:lastDeathDrop};},
     face:target=>{proxy.face(target);(lookTarget??=new THREE.Vector3()).copy(target);},
     lookAt(target){(lookTarget??=new THREE.Vector3()).copy(target);},
     socketWorld(target){
@@ -2131,12 +2356,16 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       nextHitWeight=undefined;nextHitDir=null;nextHitFold=true;nextHitRegion=null;pendingDeath=undefined;lastDeath=null;pendingHitSource=undefined;lastReaction=null;pendingStep=undefined;stepTaken=false;aimTwist=0;aimErrorDeg=null;
       flashPulse=null;aiming=false;aimSeconds=0;braceOn=false;fatigueLevel=0;strikePitch=0;lookTarget=null;kneelPlan=null;kneel=null;lowStanceAsked=0;lowStanceShown=0;
       idleBreak=undefined;idleBreaks=0;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);tipTrail.length=0;
+      // 6d stage D: the body and the weapons back from a death.
+      endDeath();
+      // 6d stage C: no step left half-settled from the last fight.
+      locomotion?.blend.reset();aimWalk?.blend.reset();locoSettling=false;aimWalking=false;aimWalkSettling=false;
       if(motion!=="idle")startMotion("idle",undefined);
     },
     restyle(next,seed){
       style=new LabMoveStyle(seed);
       // A new fighter may run its own set: rebuild the blend space.
-      locomotion=null;
+      locomotion=null;aimWalk=null;aimWalkTried=false;
       this.resetFight();
       void build(next);
     },
@@ -2341,7 +2570,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         Math.min(LAB_ROLL_TRIM.maxStartSeconds,rise-LAB_ROLL_TRIM.beforeRiseSeconds)):null;
       const start=fit?.startSeconds??0;
       pendingDodge={clips:[{id,strikes:[]}],natural:true,rate,...(start>0?{startSeconds:start}:{})};
-      return {riseLeadMs:Math.max(0,length-rise)/rate*1000,ms:(length-start)/rate*1000,startSeconds:start,
+      const drawFrom=Math.max(start,Math.min(rise,LAB_ESCAPE_ROLL_DRAW_SECONDS[id]??rise));
+      return {riseLeadMs:Math.max(0,length-rise)/rate*1000,drawLeadMs:Math.max(0,length-drawFrom)/rate*1000,ms:(length-start)/rate*1000,startSeconds:start,
         ...(fit?{clipMeters:fit.meters,profile:fit.profile}:{})};
     },
     hitWeight(w){nextHitWeight=w;},

@@ -13,6 +13,16 @@ import * as THREE from "three";
  */
 const PLANT_HEIGHT=.03,PLANT_VERTICAL_SPEED=.25,MAX_REACH=.14,EASE_SECONDS=.08;
 const GROUND_WINDOW_SECONDS=1.2;
+/**
+ * 6d stage C (the idle foot slide, owner: feet glide while standing). While
+ * the body stands (no clip of its own on the legs), planted feet are held
+ * too: turning on the spot, a guard, a breath or a blend settling no longer
+ * drags them over the ground. A held foot the pose pulls more than
+ * `reach` away takes a short step to where the pose has it, lifted
+ * `lift` m at its middle over `seconds` (one foot at a time), instead of
+ * gliding there.
+ */
+export const STANDING_FOOT_LOCK={enabled:true,reach:.08,seconds:.2,lift:.05};
 
 interface Point {history:{t:number;y:number}[];last:THREE.Vector3|null}
 interface Leg {
@@ -28,6 +38,8 @@ interface Leg {
   error:THREE.Vector3;
   /** Released for over-reach: no new anchor until the foot lifts. */
   blocked:boolean;
+  /** Standing: a corrective step under way (from where the foot was held). */
+  step:{from:THREE.Vector3;t:number}|null;
   heel:Point;ball:Point;
 }
 export class LabFootLock {
@@ -39,7 +51,7 @@ export class LabFootLock {
     this.legs=(["left","right"] as const).map(side=>{
       const get=(r:string)=>{const b=bones(r+"_"+side);if(!b)throw new Error("Missing leg joint "+r+"_"+side);return b;};
       return {hip:get("hip"),knee:get("knee"),ankle:get("ankle"),foot:get("foot"),toe:bones("toe_"+side),
-        mode:null,anchor:null,weight:0,error:new THREE.Vector3(),blocked:false,
+        mode:null,anchor:null,weight:0,error:new THREE.Vector3(),blocked:false,step:null,
         heel:{history:[],last:null},ball:{history:[],last:null}};
     });
   }
@@ -53,16 +65,37 @@ export class LabFootLock {
     p.last=at.clone();
     return at.y-ground<PLANT_HEIGHT&&vy<PLANT_VERTICAL_SPEED;
   }
+  /** Corrective steps taken while standing (review). */
+  standingSteps=0;
   /** After the pose is applied. `travelling`: the body is moving over the
-   * ground (locks only then; standing clips keep their own feet). */
-  apply(dt:number,travelling:boolean):void{
+   * ground; `standing` (6d stage C): it stands with no clip of its own on
+   * the legs (STANDING_FOOT_LOCK). Otherwise clips keep their own feet. */
+  apply(dt:number,travelling:boolean,standing=false):void{
     if(!(dt>0)||dt>.2){for(const l of this.legs)this.free(l);return;}
     this.time+=dt;
+    const stand=standing&&!travelling&&STANDING_FOOT_LOCK.enabled;
+    const active=travelling||stand;
+    if(!stand)for(const l of this.legs)l.step=null;
     this.legs.forEach((leg,i)=>{
       const heelAt=leg.foot.getWorldPosition(new THREE.Vector3());
       const ballAt=leg.toe?leg.toe.getWorldPosition(new THREE.Vector3()):heelAt.clone();
-      const heelDown=travelling&&this.planted(leg.heel,heelAt,dt);
-      const ballDown=travelling&&this.planted(leg.ball,ballAt,dt);
+      const heelDown=active&&this.planted(leg.heel,heelAt,dt);
+      const ballDown=active&&this.planted(leg.ball,ballAt,dt);
+      if(leg.step){
+        // A standing step: from where the foot was held to where the pose
+        // has it, lifted at its middle; then it plants again there.
+        const c=STANDING_FOOT_LOCK;
+        leg.step.t+=dt/c.seconds;
+        const k=Math.min(1,leg.step.t),e=k*k*(3-2*k);
+        const point=leg.mode==="toe"?ballAt:heelAt;
+        const at=leg.step.from.clone().lerp(point,e);at.y=point.y+Math.sin(Math.PI*k)*c.lift;
+        const error=at.sub(point);
+        let moved=0;
+        if(error.lengthSq()>4e-6)moved=solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(error));
+        if(k>=1){leg.step=null;leg.mode=null;leg.anchor=null;leg.weight=0;leg.error.set(0,0,0);leg.blocked=false;}
+        if(i===0)this.last.left=moved;else this.last.right=moved;
+        return;
+      }
       if(!heelDown&&!ballDown)leg.blocked=false;
       // Pivot: heel from touchdown; the ball once the heel lifts (the
       // anchor carries last frame's correction so nothing jumps).
@@ -76,6 +109,15 @@ export class LabFootLock {
         }else if(leg.mode==="toe"&&!ballDown)leg.mode=null;
       }
       const point=leg.mode==="toe"?ballAt:heelAt;
+      if(stand&&leg.mode&&leg.anchor&&leg.weight>=1&&leg.anchor.distanceTo(point)>STANDING_FOOT_LOCK.reach&&
+        !this.legs.some(l=>l.step)){
+        // Pulled too far while standing: step there (one foot at a time;
+        // the other holds until this one is down).
+        leg.step={from:leg.anchor.clone(),t:0};
+        this.standingSteps++;
+        if(i===0)this.last.left=0;else this.last.right=0;
+        return;
+      }
       if(leg.mode&&leg.anchor&&leg.anchor.distanceTo(point)>MAX_REACH){
         // Too far from the clip's own pose: let go (ease out), no re-anchor
         // until this foot lifts (re-anchoring mid-stance was a visible hop).
@@ -104,7 +146,7 @@ export class LabFootLock {
       if(i===0)this.last.left=moved;else this.last.right=moved;
     });
   }
-  private free(l:Leg):void{l.mode=null;l.anchor=null;l.weight=0;l.error.set(0,0,0);l.blocked=false;l.heel.last=null;l.ball.last=null;}
+  private free(l:Leg):void{l.mode=null;l.anchor=null;l.weight=0;l.error.set(0,0,0);l.blocked=false;l.step=null;l.heel.last=null;l.ball.last=null;}
   reset():void{for(const l of this.legs){this.free(l);l.heel.history=[];l.ball.history=[];}}
 }
 

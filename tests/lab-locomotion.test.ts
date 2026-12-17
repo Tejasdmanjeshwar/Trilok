@@ -1,7 +1,7 @@
 import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
 import type {AnimationClipV1} from "../packages/character-core/src/animation";
-import {LabLocomotion,LOCOMOTION_RATE,type LocomotionClip} from "../apps/web/src/actors/LabLocomotion";
+import {LabLocomotion,LOCOMOTION_RATE,LOCOMOTION_SETTLE,type LocomotionClip} from "../apps/web/src/actors/LabLocomotion";
 import {LAB_CLIPS,LAB_LOCOMOTION_SETS} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {clipForward,clipLateral} from "../apps/web/src/actors/LabRootMotion";
 
@@ -69,6 +69,35 @@ describe("C6.6 locomotion",()=>{
     const slow=loco.step(1/60,.3,0);
     expect(slow.rate).toBe(LOCOMOTION_RATE.min);
     expect(slow.amount).toBeCloseTo(.3/LOCOMOTION_RATE.min,6);
-    expect(loco.step(1/60,0,0).amount).toBe(0);
+    // Stopped: the step in progress settles, then nothing.
+    let t=0,s=loco.step(1/60,0,0);
+    while(s.amount>0&&t<2){t+=1/60;s=loco.step(1/60,0,0);}
+    expect(s.amount).toBe(0);
+    // (At most half a cycle at the walk's rate limit: 0.5 x 1.2 s / 1.45.)
+    expect(t).toBeLessThan(Math.max(LOCOMOTION_SETTLE.maxSeconds,.5*1.2/LOCOMOTION_RATE.max)+.03);
+  });
+  it("6d stage C: a stop finishes the step onto a foot contact while the walk eases out",()=>{
+    const loco=new LabLocomotion(set());
+    const phase=(c:{id:string;seconds:number})=>{
+      const x=set().find(s=>s.id===c.id)!;
+      return ((c.seconds/x.durationSeconds-x.leftContact)%1+1)%1;
+    };
+    // Walk 0.4 s (phase about a third of the way round), then stop.
+    for(let i=0;i<24;i++)loco.step(1/60,1,0);
+    const amounts:number[]=[];let last=0,s=loco.step(1/60,0,0);
+    while(s.amount>0){expect(s.settling).toBe(true);amounts.push(s.amount);last=phase(s.clips[0]!);s=loco.step(1/60,0,0);}
+    expect(amounts.length).toBeGreaterThan(3);
+    for(let i=1;i<amounts.length;i++)expect(amounts[i]!).toBeLessThanOrEqual(amounts[i-1]!+1e-9);
+    // It ended on the right foot's contact (half a cycle), within a frame.
+    expect(Math.abs(last-.5)).toBeLessThan(.03);
+    // Moving again mid-settle carries on walking.
+    for(let i=0;i<24;i++)loco.step(1/60,1,0);
+    loco.step(1/60,0,0);
+    expect(loco.step(1/60,1,0).settling).toBe(false);
+  });
+  it("6d stage C: a run's cadence may quicken past a walk's limit",()=>{
+    const loco=new LabLocomotion(set(1,2));
+    expect(loco.step(1/60,-4,0).rate).toBeCloseTo(LOCOMOTION_RATE.runMax,6);
+    expect(loco.step(1/60,-3.2,0).rate).toBeCloseTo(1.6,6);
   });
 });

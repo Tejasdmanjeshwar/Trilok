@@ -1076,7 +1076,9 @@ function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
   rollFacing={id,yaw:Math.atan2(away.x,away.z),ends:now+ms};
   const opens=session.deferCounterWindow(id,now+ms);
   if(opens)rolledOpening={actorId:id,opensTick:session.state.counterWindow!.opensTick};
-  if(opens&&ESCAPE_ROLL.riseIntoDraw&&bowEquipped(id))rollRise={id,at:now+Math.max(0,ms-roll.riseLeadMs)};
+  // 6d stage C: the draw starts at the roll's lowest point (drawLeadMs),
+  // so the shot looses as the roll ends (owner, 16 Dec).
+  if(opens&&ESCAPE_ROLL.riseIntoDraw&&bowEquipped(id))rollRise={id,at:now+Math.max(0,ms-roll.drawLeadMs)};
   updateHud();
   combatLog.add(now,"move",id,`rolls clear after the perfect dodge: ${Math.round(THREE.MathUtils.radToDeg(threat.root.position.clone().sub(actor.root.position).setY(0).angleTo(way)))} deg from facing the blade, ${meters.toFixed(2)} m in ${Math.round(ms)} ms, `+
     `${to.distanceTo(threat.root.position).toFixed(2)} m from the opponent (the dodge covered ${dodged.toFixed(2)} m; `+
@@ -5353,7 +5355,7 @@ query<HTMLButtonElement>("#combat-log").addEventListener("click", downloadCombat
 (globalThis as {trilokDecisionJournal?: () => string}).trilokDecisionJournal = () =>
   decisionJournal ? journalText(decisionJournal) : "";
 // C6.6 Phase 5 (review only): each clip's strike lines, posed on each body.
-let reviewCamera:{who:"hero"|"enemy";ahead:number;side:number}|null=null;
+let reviewCamera:{who:"hero"|"enemy";ahead:number;side:number;up?:number;lookY?:number}|null=null;
 if (labReview()) (globalThis as {trilokReviewCamera?: (v: typeof reviewCamera) => void}).trilokReviewCamera = v => { reviewCamera = v; };
 if (labReview()) (globalThis as {trilokStrikeTips?: (o: number[]) => unknown}).trilokStrikeTips = (o: number[]) =>
   Object.fromEntries(Object.keys(LAB_CLIPS).filter(id => LAB_CLIPS[id]!.strikes.length).map(id => [id,
@@ -5376,6 +5378,12 @@ if (labReview()) (globalThis as {trilokStrafe?: (who: "hero" | "enemy", side: nu
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
     movement.stepTo(a.root, a.root.position.clone().addScaledVector(right, side * meters), labNow(), ms);
   };
+// Review (6d stage D checks): a fighter's health set directly, so a duel
+// reaches a death in a few blows.
+if (labReview()) (globalThis as {trilokSetHp?: (who: "hero" | "enemy", hp: number) => void}).trilokSetHp = (who, hp) => {
+  const actor = session.state.actors[who];
+  if (actor) session.state = {...session.state, actors: {...session.state.actors, [who]: {...actor, hp: Math.max(1, Math.min(actor.maxHp, hp))}}};
+};
 // Lab: why the next intent may or may not be chosen during recovery.
 audioButton.addEventListener("click", () => {
   const enabled = sound.toggle();
@@ -5834,8 +5842,8 @@ function frame(now: number): void {
     const who = reviewCamera.who === "hero" ? hero : enemy;
     const fwd = new THREE.Vector3(Math.sin(who.root.rotation.y), 0, Math.cos(who.root.rotation.y));
     const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
-    const at = who.root.position.clone().setY(who.root.position.y + 1.0);
-    camera.position.copy(at).addScaledVector(fwd, reviewCamera.ahead).addScaledVector(side, reviewCamera.side).setY(at.y + .3);
+    const at = who.root.position.clone().setY(who.root.position.y + (reviewCamera.lookY ?? 1.0));
+    camera.position.copy(at).addScaledVector(fwd, reviewCamera.ahead).addScaledVector(side, reviewCamera.side).setY(at.y + (reviewCamera.up ?? .3));
     camera.lookAt(at);
   }
   renderer.render(scene, camera);

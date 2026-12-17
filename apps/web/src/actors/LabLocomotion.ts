@@ -37,14 +37,37 @@ export interface LocomotionSample{
   readonly rate:number;
   /** The blend's authored speed at rate 1 (m/s). */
   readonly authored:number;
+  /** 6d stage C: the body has stopped and the legs are finishing their
+   * step onto a foot contact (LOCOMOTION_SETTLE). */
+  readonly settling?:boolean;
 }
 const ANGLE:Readonly<Record<LocomotionDirection,number>>={forward:0,left:Math.PI/2,back:Math.PI,right:-Math.PI/2};
-export const LOCOMOTION_RATE={min:.35,max:1.45};
+/** Playback rate limits. `runMax` (6d stage C): a run may quicken further
+ * than a walk (a fast backpedal's cadence rises): the archer backs off at
+ * up to 3.3 m/s on a back run authored at about 2 m/s, which at 1.45x left
+ * its planted feet skating. The cap goes from `max` to `runMax` with the
+ * blend's run share. */
+export const LOCOMOTION_RATE={min:.35,max:1.45,runMax:1.75};
 /** Below this speed the locomotion fades out (standing). */
 export const LOCOMOTION_STOP=.06;
+/**
+ * 6d stage C (owner: legs stopped dead). When the body stops, the step in
+ * progress is finished onto the next foot contact (the left foot's, or the
+ * right's half a cycle on) while the walk eases out, instead of the walk
+ * fading to the idle mid-stride (both feet gliding to the idle's stance).
+ * The planted foot is held by the foot lock meanwhile. A step that would
+ * take longer than `maxSeconds` at the pace it had is quickened to fit
+ * (never past LOCOMOTION_RATE.max).
+ */
+export const LOCOMOTION_SETTLE={enabled:true,maxSeconds:.35,
+  /** Contacts per cycle, as phases (the left foot at 0, the right at .5). */
+  contacts:[0,.5] as readonly number[]};
 
 export class LabLocomotion{
   private phase=0;
+  /** The last moving frame's blend, for a settle. */
+  private last:{chosen:{clip:LocomotionClip;weight:number}[];rate:number;cycle:number;amount:number;authored:number}|null=null;
+  private settle:{from:number;to:number;rate:number;elapsed:number;seconds:number;amount:number}|null=null;
   constructor(private readonly clips:readonly LocomotionClip[]){
     for(const d of ["forward","back","left","right"] as const)
       if(!clips.some(c=>c.direction===d&&c.gait==="walk"))throw new Error("Locomotion needs a "+d+" walk");
@@ -53,7 +76,8 @@ export class LabLocomotion{
   /** forward and left: the body's own ground velocity (m/s). */
   step(dt:number,forward:number,left:number):LocomotionSample{
     const speed=Math.hypot(forward,left);
-    if(speed<LOCOMOTION_STOP){return {clips:[],amount:0,rate:1,authored:0};}
+    if(speed<LOCOMOTION_STOP)return this.settleStep(dt);
+    this.settle=null;
     const angle=Math.atan2(left,forward);
     // The two cardinal directions either side, by angle.
     const parts:{direction:LocomotionDirection;weight:number}[]=[];
@@ -78,15 +102,45 @@ export class LabLocomotion{
     // Slower than the walk's pace: play at the slowest believable rate and
     // show less of the step (fading to the guard idle) rather than shuffle.
     const raw=speed/authored;
-    const rate=Math.min(LOCOMOTION_RATE.max,Math.max(LOCOMOTION_RATE.min,raw));
+    const runShare=chosen.reduce((n,c)=>n+(c.clip.gait==="run"?c.weight:0),0);
+    const cap=LOCOMOTION_RATE.max+(LOCOMOTION_RATE.runMax-LOCOMOTION_RATE.max)*runShare;
+    const rate=Math.min(cap,Math.max(LOCOMOTION_RATE.min,raw));
     const amount=Math.min(1,raw/LOCOMOTION_RATE.min);
     this.phase=(this.phase+dt*rate/cycle)%1;
+    this.last={chosen,rate,cycle,amount,authored};
+    return this.sample(chosen,amount,rate,authored,false);
+  }
+  private sample(chosen:readonly {clip:LocomotionClip;weight:number}[],amount:number,rate:number,authored:number,settling:boolean):LocomotionSample{
     return {
       clips:chosen.map(c=>({id:c.clip.id,weight:c.weight,
         seconds:((this.phase+c.clip.leftContact)%1)*c.clip.durationSeconds})),
-      amount,rate,authored,
+      amount,rate,authored,settling,
     };
   }
+  /** Standing: finish the step in progress (LOCOMOTION_SETTLE), then nothing. */
+  private settleStep(dt:number):LocomotionSample{
+    const c=LOCOMOTION_SETTLE,last=this.last;
+    if(!c.enabled||!last||last.amount<=0){this.last=null;this.settle=null;return {clips:[],amount:0,rate:1,authored:0};}
+    if(!this.settle){
+      // The next contact ahead of the phase (a contact just passed counts
+      // as reached: the feet are already down).
+      let ahead=Infinity;
+      for(const k of c.contacts){const d=((k-this.phase)%1+1)%1;ahead=Math.min(ahead,d<.04?0:d);}
+      if(ahead<=0){this.last=null;return {clips:[],amount:0,rate:1,authored:0};}
+      const rate=Math.min(Math.max(LOCOMOTION_RATE.max,last.rate),Math.max(last.rate,ahead*last.cycle/c.maxSeconds));
+      this.settle={from:this.phase,to:this.phase+ahead,rate,elapsed:0,seconds:ahead*last.cycle/rate,amount:last.amount};
+    }
+    const s=this.settle;
+    s.elapsed+=dt;
+    const k=Math.min(1,s.elapsed/Math.max(1e-3,s.seconds));
+    this.phase=(s.from+(s.to-s.from)*k)%1;
+    if(k>=1){this.last=null;this.settle=null;return {clips:[],amount:0,rate:1,authored:0};}
+    // The walk eases out as the foot comes down (smoothstep).
+    const amount=s.amount*(1-k*k*(3-2*k));
+    return this.sample(last.chosen,amount,s.rate,last.authored,true);
+  }
+  /** Forget any step in progress (a new body, a new fight). */
+  reset():void{this.last=null;this.settle=null;}
 }
 
 /** Poses sampled per cycle to measure a clip's foot sweep. */

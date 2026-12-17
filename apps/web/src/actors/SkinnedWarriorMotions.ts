@@ -215,6 +215,14 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   // 6c close-out: the longbow pack's held aim (baked drawn, nock at 0;
   // Studio-checked: string at the draw fingers, arrow through the rest).
   "longbow-aim-overdraw":{file:"mixamo-packs/longbow/longbow-aim-overdraw",durationSeconds:3.6667,strikes:[]},
+  // 6d stage C: the pack's aim walks (loops, baked drawn: nock at 0) and the
+  // release out of the held aim (nock 0, release 0.15 s; Studio-checked, see
+  // "Prop-specific clip intake" in the C6.6 review).
+  "longbow-aim-walk-forward":{file:"mixamo-packs/longbow/longbow-aim-walk-forward",durationSeconds:1.2,strikes:[]},
+  "longbow-aim-walk-back":{file:"mixamo-packs/longbow/longbow-aim-walk-back",durationSeconds:1.4667,strikes:[]},
+  "longbow-aim-walk-left":{file:"mixamo-packs/longbow/longbow-aim-walk-left",durationSeconds:1.2,strikes:[]},
+  "longbow-aim-walk-right":{file:"mixamo-packs/longbow/longbow-aim-walk-right",durationSeconds:1.3,strikes:[]},
+  "longbow-aim-recoil":{file:"mixamo-packs/longbow/longbow-aim-recoil",durationSeconds:.7,strikes:[.15]},
   // 6c close-out: crouched guards, blended into the legs for a lowered
   // stance (LAB_LOW_STANCE): hips 0.43 m (axe) and 0.59 m (shield) down.
   "axe-crouch-idle":{file:"mixamo-packs/axe/axe-crouch-idle",durationSeconds:1.6667,strikes:[]},
@@ -510,6 +518,16 @@ export const LAB_ROLL_TRIM={maxStartSeconds:.25,beforeRiseSeconds:.4};
 export const LAB_ESCAPE_ROLL_RISE_SECONDS:Readonly<Record<string,number>>=Object.freeze({
   "longbow-dive-forward":1.233,
 });
+/** 6d stage C (owner, 16 Dec: "the initial version of dodge roll with
+ * shooting close to the end of the frame while in roll was better"): an
+ * archer whose opening waits for its roll starts drawing at the roll's
+ * lowest point (longbow-dive-forward: 0.90 s, measured from the source
+ * hips), not once it is back on its feet (1.233 s). The draw comes in on
+ * the upper body while it tumbles and is full on the upper body by the
+ * rise, so the shot looses as the roll ends rather than ~0.4 s after it. */
+export const LAB_ESCAPE_ROLL_DRAW_SECONDS:Readonly<Record<string,number>>=Object.freeze({
+  "longbow-dive-forward":.9,
+});
 export const LAB_IDLE_BREAK_SECONDS={first:[4,9] as const,next:[6,14] as const,blendIn:.4,blendOut:.5};
 /** The bow shot's clip time against the combat's release cue (ms): from
  * clip time `fromSeconds` (an aiming archer may already be at full draw),
@@ -533,6 +551,17 @@ export function labBowWarp(fromSeconds:number,releaseCueMs:number):WarpAnchor[]{
   return anchors;
 }
 
+/** 6d stage C: the release out of a held aim (LAB_AIM_RECOIL): its first
+ * frame (the overdraw's pose) held until the marker must come, the marker
+ * on the release cue, the follow-through at its own speed. */
+export function labHeldReleaseWarp(releaseCueMs:number,clipId:string):WarpAnchor[]{
+  const c=LAB_CLIPS[clipId]!,marker=c.strikes[0]??0,cue=Math.max(releaseCueMs,1);
+  const anchors:WarpAnchor[]=[{ms:0,s:0}];
+  const holdUntil=cue-marker*1000;
+  if(holdUntil>1)anchors.push({ms:holdUntil,s:0});
+  anchors.push({ms:cue,s:marker},{ms:cue+(c.durationSeconds-marker)*1000,s:c.durationSeconds});
+  return anchors;
+}
 /** Every clip a family's motion may play (with `prop`: those for that
  * weapon; a source without `props` suits any). */
 export function labMotionPool(family:LabFamily,motion:Motion,prop?:string):readonly LabMotionSource[]{
@@ -763,3 +792,19 @@ export function labDeathFor(push:{x:number;z:number}|null,weight:"flinch"|"light
   }
   return null;
 }
+
+/**
+ * 6d stage C: walking with a held draw, the longbow pack's own aim walks in
+ * four directions (the whole body: legs, side-on hips and the drawn bow
+ * together) in place of the walk with the held aim layered over it.
+ */
+export const LAB_AIM_WALK={enabled:true,
+  set:{forward:{walk:"longbow-aim-walk-forward"},back:{walk:"longbow-aim-walk-back"},
+    left:{walk:"longbow-aim-walk-left"},right:{walk:"longbow-aim-walk-right"}} as LabLocomotionSet,
+  /** Faster than the aim walks can show (their fastest authored pace times
+   * LOCOMOTION_RATE.max), plus this (m/s), the held aim is layered over the
+   * run again. */
+  fadeMps:.5};
+/** 6d stage C: the release out of a held aim (the pack's own recoil, from
+ * the overdraw's pose) in place of the quiver draw's release. */
+export const LAB_AIM_RECOIL={enabled:true,clipId:"longbow-aim-recoil"};

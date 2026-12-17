@@ -27,7 +27,11 @@ export const POSE_LAYER_CONFIG={
   inertia:{default:.22,player:.14,hit:.1,idle:.3,aim:.16,locomotion:.2,
     /** The legs and pelvis settle within this (s), whatever the transition:
      * planted feet glide for as long as the legs blend. */
-    legs:.06},
+    legs:.06,
+    /** 6d stage C (owner: legs stopped dead): into the idle, where the
+     * standing foot lock holds planted feet, the legs settle over this
+     * instead of `legs`. */
+    legsIntoIdle:.18},
   /** The action's upper-body mask comes in over the walking legs with the
    * ground speed (weight per m/s); its jumps are blended inertially. */
   mask:{speedGain:1.5},
@@ -276,9 +280,14 @@ export class Inertializer {
   setFastJoints(ids:Iterable<string>,seconds:number):void{this.fast=new Set(ids);this.fastSeconds=seconds;}
   /** The next frame starts a transition settling over `seconds`. (Legs
    * cut at once instead, tried: idle slide 2.6% but 2.6 pops an exchange.) */
-  transition(seconds:number):void{this.pending=this.pending===null?seconds:Math.min(this.pending,seconds);}
+  transition(seconds:number,legsSeconds?:number):void{
+    this.pending=this.pending===null?seconds:Math.min(this.pending,seconds);
+    if(legsSeconds!==undefined)this.pendingFast=Math.max(this.pendingFast??0,legsSeconds);
+  }
+  /** This transition's settle for the fast joints, if not the usual. */
+  private pendingFast:number|null=null;
   /** Forget the pose shown (a new body): the next frame is taken as is. */
-  reset():void{this.last.clear();this.before.clear();this.offsets.clear();this.pending=null;}
+  reset():void{this.last.clear();this.before.clear();this.offsets.clear();this.pending=null;this.pendingFast=null;}
   /** Is an offset still decaying? */
   get blending():boolean{return this.mode==="frozen"?this.frozen!==null:this.offsets.size>0&&this.elapsed<this.length;}
   /** Are the fast joints (the legs) still settling? */
@@ -293,8 +302,8 @@ export class Inertializer {
     // the pose never holds still for a frame (that reads as a hitch).
     if(this.mode==="frozen")return this.stepFrozen(target,dt);
     if(this.pending!==null){
-      this.capture(target,this.pending);
-      this.pending=null;
+      this.capture(target,this.pending,this.pendingFast??this.fastSeconds);
+      this.pending=null;this.pendingFast=null;
     }
     this.elapsed+=dt;
     let out:JointSample[]=[...target];
@@ -333,7 +342,7 @@ export class Inertializer {
     this.last=byId(out);
     return out;
   }
-  private capture(target:readonly JointSample[],seconds:number):void{
+  private capture(target:readonly JointSample[],seconds:number,fastSeconds=this.fastSeconds):void{
     this.offsets.clear();this.elapsed=0;this.length=seconds;
     // (step() advances `elapsed` by the frame right after this.)
     if(!this.last.size)return;
@@ -360,7 +369,7 @@ export class Inertializer {
         const vs=Math.sqrt(Math.max(0,1-vel.w*vel.w));
         if(vs>1e-6){w.set(vel.x/vs,vel.y/vs,vel.z/vs).multiplyScalar(angle/this.lastDt);v0=w.dot(axis);}
       }
-      this.offsets.set(id,{axis:axis.clone(),x0,v0,length:this.fast.has(id)&&this.fastSeconds>0?Math.min(seconds,this.fastSeconds):seconds});
+      this.offsets.set(id,{axis:axis.clone(),x0,v0,length:this.fast.has(id)&&fastSeconds>0?Math.min(seconds,fastSeconds):seconds});
     }
   }
 }
