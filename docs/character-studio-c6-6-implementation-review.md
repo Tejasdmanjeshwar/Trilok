@@ -377,7 +377,7 @@ The owner's plan ("Trilok combat: from robotic to cinematic") set eight phases; 
 | 6. Impact and reactions (6a, 6b) | 6a: reactions by the blow's direction. 6b: hit flash, camera punch, slow motion, openings, quick draw, AI utility scoring; then fighter nature, reflex, nerve, AI release timing, pursuit | **Signed off (14 Dec 2026)** at f19d591 |
 | 6c. Effort and commitment | B: stamina (built, being measured). The committed charge: a melee fighter decides once and runs into its strike (no run, stop, run); caution by nature while a bow is drawn and aimed at it, closing while the archer nocks and draws; no hard stops. C: secondary effects of moves as data (stagger, slow, off balance) with the openings. Close-out: roll trimmed to its travel, jump dodges, low stance, aim hold | **Built (15 Dec 2026)**, awaiting the owner's battle test |
 | 6d. The physical body (stages 1–4) | 1: mass, momentum, acceleration, braking and turning from the build and stamina; moves as goals within them; dodges and reactions carried on their clips' own feet. 2: blows as impulses against balance (planted, stepping, down); the attacker's recoil in the torso; follow-up windups no longer squeezed; the archer's aim solve. 3: transitions (leg settle, the opponent's idle foot slide, longbow aim-walk and recoil). 4: death: the grip opens, the weapon falls as a physics prop, the death clip plays out, then a ragdoll settles its last pose | **Stages 1 and 2 built (15 Dec 2026); 3 and 4 built (17 Dec 2026)**, awaiting the owner's battle test |
-| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | 7a built; 7b planned (see "Phase 7b: production-grade weapon contact"), 7c after it |
+| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | 7a built; 7b planned (see "Phase 7b: production-grade weapon contact" and its re-plan "7b re-plan after the design audit"), 7c after it |
 | 8. Lodged arrows and flesh wounds | Shafts lodged and moving with the bone, wrapped decals, deep cuts painted into the skin; then the wounds' effects on existing traits (head: precision and composure; legs: mobility; arms: power), shown on the body (a limp, a held arm). Dismemberment later (roadmap C8) | Not started |
 
 Order: 6c, then 6d (owner, 15 Dec: the physics before 7b and 7c), then 7, then 8. D (body-part durability) is not a separate rules phase: its effects arrive with the visible wounds in Phase 8, so no injury is a hidden meter.
@@ -549,6 +549,8 @@ The items left over from 6c, built in the same batch as 7a.
 | 7b.4 | Reactions: authored reactions by direction and force, plus procedural recoil up the arm chain (wrist, elbow, shoulder), blended; the attacker's upper body takes the deflection | Both fighters react as one exchange |
 | 7b.5 | Effects: sparks at the contact point, a clang by material, a 60–90 ms hit-stop on the two weapons only, a camera kick | A clash reads as weight |
 | 7b.6 | Tuning per weapon: gada, two-handed sword, sword and shield, light sword | Each weapon fights like itself |
+
+**Re-planned 18 Dec** after the audit against the owner's two design documents: 7b.1a, Phase C (continuous action economy) and 7b.3b (binds) are inserted, and the order changes. See "7b re-plan after the design audit" at the end of this document; it supersedes the table above where they differ.
 
 ### 7b.0 Rig check (built 18 Dec)
 The owner asked whether the FK and IK work as they do in Blender after auto-rigging, so that later systems (guards that meet a blade, grips) stand on an accurate rig. The Studio's Inspect section now has "Pose by hand" (code: the rig check). The player-facing copy avoids "rig" and "skinning", per the Studio copy rule; the foundation test now also scans this panel.
@@ -1814,3 +1816,63 @@ Not checked:
 - a boss, or a tall or short body;
 - the Studio's planted feet, which are unchanged (they roll by their own
   controls).
+
+## 7b re-plan after the design audit (owner, 18 Dec)
+
+The owner supplied two design documents, now kept in the repository as the reference for all later work:
+- [Continuous-time tactical combat](reference/continuous-time-tactical-combat-design.md): first priority (gameplay mechanics).
+- [Indian epic art, audio, VFX, UI/UX and optimization](reference/indian-epic-art-audio-vfx-ui-ux-optimization-design.md): second priority (visuals and presentation).
+
+### What the audit found (code read at f057c7c; nothing run)
+
+Already in line with the combat document: action phases from clip markers; swept blade-to-body contact with a logged reason for every miss; openings and counter windows; health, stamina and balance kept apart; blows as impulses against balance; defence graded by timing; the same rules for player and AI; perception, feints and nature; evasion checked against the swing's path; root-motion warping; layered poses and inertial blends.
+
+Gaps, by priority:
+1. **Turn ownership.** `@trilok/combat` still alternates turns: `maxActionsPerTurn: 3`, Energy regenerated per turn, free first actions once per turn, the "N / 3 ACTIONS" label, stances for the opponent's turn, `turnHeld`. The combat document (§3.1, §27) rejects alternating action ownership. It also blocks simultaneous attacks, clashes of two swings and fair trades.
+2. **Move-list input.** `CombatCommandDeck` offers named moves. Both documents ask for a small intent vocabulary (attack, defend, evade, move, interact, one contextual special) that the game resolves from the situation.
+3. **Binds** (combat document §12) were not in the 7b plan.
+4. **Missing families and threats:** spear (long against short reach); armour and glancing hits; cover and suppression; area threats.
+5. **Fixed combat step:** `?lab-step` is a test mode; normal play appears to run on the page clock. Not confirmed whether contact runs at a fixed rate; to be settled in Phase C, before 7b.2's blade-to-blade sweeps.
+6. **Audio** is oscillator tones (`CombatAudio`); the material clang of 7b.5 needs a sample-based, event-and-material audio layer.
+7. **Art:** weapons are mostly European; no clothing or armour; placeholder arena; no faction reference dossiers or per-asset intake manifest.
+8. Not audited: pause, settings, rebinding, accessibility, subtitles.
+
+### Owner decisions (18 Dec)
+1. **Continuous action economy: yes.** No turn owner. Energy stays, as a continuous resource whose recovery depends on stamina and other states (below).
+2. **Binds:** added as 7b.3b.
+3. **Weapons:** a planned blend of Western and Indian families, for variety. No crossbow (its reload-commitment role is already covered by the bow's draw and nock).
+
+### Energy, continuous (proposed with the decision; tuned in Phase C)
+The risk is two pools that do the same job; the combat document keeps every resource distinct. So:
+- **Stamina** is the body's reserve for the whole fight: can the fighter physically do it. Slow to recover; tiredness slows, shortens and lengthens recovery (6c B, unchanged).
+- **Energy** is momentum, short-term tempo: has the fighter earned the initiative. It replaces the per-turn action budget as the brake on chains and committed moves.
+  - **Earned** by good play: a perfect parry, a clean evade, a blow that lands; it also recovers slowly over time.
+  - **Recovery rate** scales with stamina (a tired body regains momentum slower), balance (none while staggered or off balance) and later wounds (Phase 8). Taking a hit, being knocked aside, or long passivity bleeds some away.
+  - **Spent** by chains, feints, heavy and committed moves, specials and the free quick openers (the quick draw, the rapid slash: no longer "once per turn", now an Energy cost with a short cooldown).
+  - **Never gates basic play:** guard, evade, movement and a plain attack always remain (combat document §17.3: a resource shapes choices, it does not lock the player out).
+  - **Shown by the body** (tempo, stance, guard height), with a temporary bar as stamina has; the turn stances (Keep range, Catch breath, Stalk, Brace, Stay light) become continuous behaviours chosen by intent and nature, not a pick at a turn hand-off.
+- The same rules for both fighters.
+
+### The order (one batch each, targeted checks only)
+
+| Step | Work | Done when |
+|---|---|---|
+| F | The owner's battle-test findings on 6d stages 3–4 and the Lab foot lock (awaited); the moving-foot slide probe made to measure moving feet; one check of the risen counter shot after a roll | Findings fixed and re-checked; walking slide is measured |
+| 7b.1 | Measurement only, no behaviour change. (a) `PropCollisionShapes`, one module for Studio and Lab, built from each prop's construction data (not fitted to the mesh): capsule chains guard to tip for blades, head and haft shapes for hafted weapons, a disc for round shields and a box for the heater (a box over a round shield adds about 27% area at the corners). (b) A contact report that names weapon A and weapon B, not an attacker and a defender: contact point, position along each blade, time, relative velocity, so it survives Phase C. (c) A debug overlay in the Studio and Lab review: shapes, sweeps between frames, contact point. (d) The inventory of parry and block clips per family and the directions each covers. (e) Offline (vitest, no duels): every attack clip against every opposing parry or block clip, aligned at the impact marker at the Lab's spacing: crosses or not, miss distance, and the guard displacement needed to meet the blade | Baseline and content gaps known; the needed displacement sizes 7b.2's IK reach |
+| 7b.1a | The IK effector becomes the grip socket (wrist → grip → point on the blade); the other hand keeps its per-frame solve. Pose by hand with a weapon held. Measure the full-elbow-flexion edge stretch on high guards; fix only if real guards reach it | A blade point can be placed by IK, by hand and in code |
+| C | Continuous action economy: retire turn ownership, the per-turn budget and the turn stances; continuous Energy (above); intents in place of the move list (attack, defend, evade, move, interact, one contextual special, resolved from weapon, range and opponent state); confirm or build the fixed combat step | Both fighters can act at once; no turn hand-off anywhere in rules or UI |
+| 7b.2 | Predicted interception (unchanged), on the 7b.1a effector | Parries make visible contact, nothing clips through |
+| 7b.3 | Contact resolution and the force contest (unchanged), now including two swings meeting and trades | A gada breaks a light sword's guard; a perfect parry turns the swing aside |
+| 7b.3b | Binds: sustained contact when geometry and relative motion support it; pressure, disengage, bind counter, close strike; resolved by leverage, strength, timing and the weapons; never forced onto a clash that separates | A bind is distinct from a clash, and both fighters can act in it |
+| 7b.4–7b.5 | Reactions; effects. 7b.5 first adds a sample-based audio layer with semantic events and material pairs (combat document §10.2) | As before |
+| 7b.6 | Tuning per family, Western and Indian in a planned blend: sword and shield, greatsword, gada, mace, axes, khanda or talwar, dhal, spear (bhala) | Each weapon fights like itself |
+
+**Reasons for this order:**
+- 7b.1 is independent of the turn model, so it goes first and its contact API is role-free.
+- 7b.1a goes before 7b.2 because steering a guard places a point on the blade, which the wrist effector cannot do; 7b.1 needs neither, since the prop already rides the main hand's socket each frame (batches 3b, 4c).
+- Phase C goes before 7b.2–7b.3, or interception and the force contest would be built for one attacker and one defender and rebuilt.
+- The F batch stays separate from 7b.1 so that behaviour fixes don't move 7b.1's baseline.
+
+**Content gaps already known:** no spear, khanda, talwar or dhal props or clips yet (the dhal can start from the round shield; the spear needs clips); no armour. These are reported by the 7b.1 inventory, not hidden.
+
+**Parked:** the quiver strap off the chest (with the art work); #26; the arrow volley; the opponent's nature shown by body cues rather than a label (owner rule: body cues over UI).
