@@ -1422,3 +1422,82 @@ their exact gizmo motion. Its cause (the ratchet) is fixed and measured.
 
 Not built: rising onto the toes, so the hips cannot go up with both feet
 planted. Not checked: a phone.
+
+### 7b.0: the reverse foot, with roll and toe planting (owner, 18 Dec)
+
+Owner: "build the reverse foot with roll and toe planting." This is the
+industry's foot rig: Maya's and Rigify's reverse foot, and the roll in
+Unity's and Unreal's foot IK.
+
+**Shared module.** `characters/geometry/ReverseFoot.ts` is pure geometry
+and has no Studio code, so the Lab's foot lock can use the same rules next
+(the same rules for every fighter). A planted foot is a rigid sole with
+three nested pivots: the heel (5 cm behind the ankle, on the ground), the
+ball (the toe joint) and the toe tips (5 cm ahead of it). One Roll turns
+it:
+- below 0, on the heel: the toes lift;
+- up to the ball limit, onto the ball: the heel lifts and the toes stay
+  planted (toe planting);
+- beyond that, up onto the toe tips.
+
+The ball limit is min(35°, the toes' own backward bend: 26° here). The roll
+range is -29° to +69°.
+
+**In Pose by hand:**
+- Feet start planted: position, sole and toes.
+- The sole's orientation is a goal of the leg solve itself (weight .05 per
+  radian against metres of reach). The hip's rotation keeps the foot's
+  heading, and the ankle keeps the sole's pitch. This also fixes the foot
+  twist from the owner's earlier log properly.
+- The toes are then fitted to where the roll puts them.
+- The foot rolls about the ankle's own flexion axis, laid level. First
+  measured with a roll straight across the foot: the ball slid 11.2 mm and
+  the toes turned 1.2° at a 25° roll. The real body's feet toe out 9.8°, so
+  a roll across the foot asked the ankle for an inversion it doesn't have.
+  Raising the sole's weight only traded reach for angle (at .4: 13 mm short).
+  Rolled about the ankle's axis: ball 0.0 mm, toes 0.0°, reach 0.0 mm.
+- Panel: a Foot section for a selected ankle, foot, toe, foot control or
+  knee direction, with:
+  - "Keep the sole and toes planted";
+  - a Roll slider (heel → flat → toes), reading "25°, heel up, toes
+    planted" and so on, with a matching aria-valuetext;
+  - "Flat on the ground".
+
+  The held list says each foot's state. The log records roll, flatten,
+  plant sole and free sole.
+- Turning the ankle or toes by hand frees that sole (released "foot_left
+  sole"); its position stays held.
+- Calf raise: the hips remember the height last asked for. Rolling up onto
+  the toes lets held-back hips rise toward it (unit: hips -0.1 → 8.0 cm on
+  the balls).
+
+**Measured** on the real body in the browser (dev server, software GL):
+- roll 25°: heel up, ankle up 72 mm, ball 0.0 mm, toes 0.0°, reach 0.0 mm;
+- roll to 69°: on the tips, ball up 37 mm, reach 1.9 mm, ankle at its
+  plantarflexion limit (the panel says so);
+- Flat: back to 0.0°;
+- hips down 10 cm: sole and toes held to 0.7°, ankles 26° (limit 30°);
+- no page errors.
+
+Unit (`tests/reverse-foot.test.ts`, 10 tests):
+- the pivots' geometry;
+- hips -8 cm: sole 0.0° (it pitched 23.8° with position-only feet);
+- hips -15 cm: the ankle stops at its 30° limit and the foot tips 4.0°, as
+  a body's would;
+- the ball roll keeps the toes planted;
+- tips and heel;
+- calf raise;
+- the ankle slider frees the sole;
+- 7.3 ms per hips step with two planted feet.
+
+**Found, not fixed (owner's call): the knee does not track over the foot.**
+With the sole planted, the knee sits inside the foot's line: 10.3° on the
+ball, 22.7° on the tips, 7.8° in a 10 cm squat. The cause is measured. The
+FK's ankle flexion axis is square to the body, not the foot: it is 9.8° off
+the foot's line, which is exactly the toe-out. A real ankle's axis turns out
+with the foot, so the knee travels over the toes. A knee rule here would
+fight the sole. The fix is to the FK's ankle calibration, which the Lab's
+poses share, so it waits for the owner.
+
+Not built: Bank (the ankle has no inversion or eversion), ground slopes,
+and moving the Lab's foot lock onto this module (next).

@@ -75,6 +75,10 @@ export function rigResultText(r:RigResult):{text:string;short:boolean}{
   }
 }
 
+/** Where a rolled foot stands, in words. */
+const footWhere=(pivot:RigCheckState["feet"][number]["pivot"])=>
+  pivot==="heel"?"on the heel, toes up":pivot==="ball"?"heel up, toes planted":pivot==="tip"?"on the toe tips":"flat";
+
 export const RIG_PANEL_HTML=`
 <section class="studio-posing" aria-labelledby="studio-posing-title">
   <h3 id="studio-posing-title" class="studio-posing-title">Pose by hand</h3>
@@ -126,6 +130,17 @@ export const RIG_PANEL_HTML=`
         </div>
         <button type="button" id="studio-posing-centre" class="studio-posing-small">Centre the hips</button>
       </div>
+      <div id="studio-posing-foot" class="studio-posing-hips" hidden>
+        <h4 class="studio-posing-subhead" id="studio-posing-foot-title">Foot</h4>
+        <label class="studio-switch"><input type="checkbox" id="studio-posing-foot-planted"/> Keep the sole and toes planted</label>
+        <div class="studio-posing-freedom">
+          <div class="studio-posing-freedom-head"><label for="studio-posing-foot-roll">Roll, heel to toes</label><output for="studio-posing-foot-roll"></output></div>
+          <input type="range" id="studio-posing-foot-roll" step="1" aria-describedby="studio-posing-foot-help"/>
+          <div class="studio-posing-limits" aria-hidden="true"><span>Heel</span><span>Flat</span><span>Toes</span></div>
+        </div>
+        <p id="studio-posing-foot-help" class="studio-posing-help">Back rocks onto the heel and lifts the toes. Forward lifts the heel onto the ball while the toes stay planted, then rises onto the toe tips.</p>
+        <button type="button" id="studio-posing-foot-flat" class="studio-posing-small">Flat on the ground</button>
+      </div>
       <button type="button" id="studio-posing-clear-pole" class="studio-posing-small" hidden>Let the solver choose the bend</button>
       <p id="studio-posing-solve" class="studio-posing-solve" aria-live="off">Select a joint or a control to begin.</p>
       <h4 class="studio-posing-subhead" id="studio-posing-freedoms-title">Joint rotation</h4>
@@ -167,6 +182,9 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   const hips=q("#studio-posing-hips"),hipsOffset=q("#studio-posing-hips-offset");
   const tiltForward=q<HTMLInputElement>("#studio-posing-tilt-forward"),tiltSide=q<HTMLInputElement>("#studio-posing-tilt-side");
   const clearPole=q<HTMLButtonElement>("#studio-posing-clear-pole");
+  const footBox=q("#studio-posing-foot"),footTitle=q("#studio-posing-foot-title"),footPlanted=q<HTMLInputElement>("#studio-posing-foot-planted");
+  const footRoll=q<HTMLInputElement>("#studio-posing-foot-roll"),footFlat=q<HTMLButtonElement>("#studio-posing-foot-flat");
+  let footLimb:RigLimb|null=null;
   const solveText=q("#studio-posing-solve"),health=q("#studio-posing-health"),live=q("#studio-posing-live");
   const held=q("#studio-posing-held"),plant=q<HTMLButtonElement>("#studio-posing-plant"),clavicle=q<HTMLInputElement>("#studio-posing-clavicle");
   const legend=q("#studio-posing-legend"),legendText=legend.querySelector<HTMLElement>(".studio-posing-legend-text")!;
@@ -266,12 +284,34 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
         syncRange(input,input.closest(".studio-posing-freedom")!.querySelector("output"),v,lim.min,lim.max,v<=lim.min+.01||v>=lim.max-.01);
       }
     }
+    syncFoot(s);
     const pole=handle?.startsWith("pole_")?handle.slice(5) as RigLimb:null;
     clearPole.hidden=!pole||!s.held.poles.includes(pole);
   }
+  /** The foot section: for a selected ankle, foot, toe, foot control or
+   * knee direction. */
+  function syncFoot(s:RigCheckState):void{
+    const sel=s.selected,role=sel?.role??"",handle=sel?.handle??"";
+    const side=/_(left|right)$/.exec(role)?.[1];
+    footLimb=side&&(/^(ankle|foot|toe)_/.test(role)||handle==="foot_"+side||handle==="pole_foot_"+side)?("foot_"+side) as RigLimb:null;
+    footBox.hidden=!footLimb;
+    if(!footLimb)return;
+    const f=s.feet.find(x=>x.limb===footLimb)!;
+    footTitle.textContent=rigGoalLabel(f.limb);
+    if(document.activeElement!==footPlanted)footPlanted.checked=f.planted;
+    footRoll.min=String(deg(f.rollLimits.min));footRoll.max=String(deg(f.rollLimits.max));
+    footRoll.disabled=!f.planted;footFlat.disabled=!f.planted||f.roll===0;
+    const d=deg(f.roll),where=footWhere(f.pivot);
+    if(document.activeElement!==footRoll)footRoll.value=String(d);
+    footRoll.closest(".studio-posing-freedom")!.querySelector("output")!.textContent=f.planted?`${d}°, ${where}`:"sole free";
+    footRoll.setAttribute("aria-valuetext",f.planted?`${d} degrees, ${where}. Range ${deg(f.rollLimits.min)} to ${deg(f.rollLimits.max)}; the toes stay planted up to ${deg(f.ballRadians)}.`:"The sole is free; plant it to roll the foot.");
+  }
   function syncHeld(s:RigCheckState):void{
     const items:[string,string,string][]=[
-      ...s.held.limbs.map(l=>[l,rigGoalLabel(l)+(s.held.poles.includes(l)?(l.startsWith("hand")?", elbow directed":", knee directed"):""),"limb"] as [string,string,string]),
+      ...s.held.limbs.map(l=>{
+        const f=s.feet.find(x=>x.limb===l),sole=!f?"":f.planted?(f.roll?`, ${footWhere(f.pivot)}`:", sole planted"):", sole free";
+        return [l,rigGoalLabel(l)+sole+(s.held.poles.includes(l)?(l.startsWith("hand")?", elbow directed":", knee directed"):""),"limb"] as [string,string,string];
+      }),
       ...s.held.aims.map(a=>[a,a==="head"?"Head look-at":"Chest aim","aim"] as [string,string,string]),
     ];
     const key=items.map(i=>i[1]).join("|");
@@ -406,6 +446,14 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     const h=state?.selected?.handle;if(!h?.startsWith("pole_"))return;
     rig?.clearPole(h.slice(5) as RigLimb);say("Direction cleared; the solver chooses the bend.");
   });
+  footPlanted.addEventListener("change",()=>{
+    if(!footLimb)return;
+    rig?.setFootPlanted(footLimb,footPlanted.checked);
+    say(footPlanted.checked?"Sole and toes planted where they are.":"Sole free: the foot keeps its place but not its angle.");
+  });
+  footRoll.addEventListener("input",()=>{if(footLimb)rig?.setFootRoll(footLimb,Number(footRoll.value)/DEG);});
+  footRoll.addEventListener("change",()=>{if(state?.last)say(rigResultText(state.last).text);});
+  footFlat.addEventListener("click",()=>{if(!footLimb)return;rig?.setFootRoll(footLimb,0,"flatten");say("Foot flat on the ground.");});
   plant.addEventListener("click",()=>{rig?.plantFeet();say("Both feet planted.");});
   clavicle.addEventListener("change",()=>{rig?.setAutoClavicle(clavicle.checked);say(clavicle.checked?"Shoulders follow the arms.":"Shoulders move only when you move them.");});
   logDetails.addEventListener("toggle",()=>{if(logDetails.open){logText.textContent=logReport();logText.scrollTop=logText.scrollHeight;}});

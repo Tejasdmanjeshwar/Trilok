@@ -1,0 +1,138 @@
+import {describe,expect,it} from "vitest";
+import * as THREE from "three";
+import {createSkinningSpike} from "../apps/web/src/characters/geometry/SkinningSpike";
+import {AnatomicalFK} from "../apps/web/src/characters/geometry/AnatomicalFK";
+import {REVERSE_FOOT_CONFIG,plantFoot,rollFoot,movePlantedFoot} from "../apps/web/src/characters/geometry/ReverseFoot";
+import {RigCheckPose,RIG_CHECK_CONFIG} from "../apps/web/src/studio/StudioRigCheck";
+
+/** C6.6 7b.0: the reverse foot (owner, 18 Dec): roll and toe planting. */
+function fixture(){
+  const rig=createSkinningSpike();
+  const fk=new AnatomicalFK(rig.graph,rig.bones);
+  const pose=new RigCheckPose(rig.graph,fk,rig.bones);
+  pose.reset();pose.plantFoot("foot_left");pose.plantFoot("foot_right");pose.solveAll();
+  const bone=(role:string)=>rig.bones.get(pose.joint(role)!)!;
+  return {rig,pose,bone};
+}
+const pos=(m:THREE.Matrix4)=>new THREE.Vector3().setFromMatrixPosition(m);
+const rot=(m:THREE.Matrix4)=>new THREE.Quaternion().setFromRotationMatrix(m);
+const deg=(q1:THREE.Quaternion,q2:THREE.Quaternion)=>q1.angleTo(q2)*180/Math.PI;
+const worldQ=(b:THREE.Object3D)=>b.getWorldQuaternion(new THREE.Quaternion());
+const worldP=(b:THREE.Object3D)=>b.getWorldPosition(new THREE.Vector3());
+
+describe("7b.0 reverse foot: the geometry",()=>{
+  const {rig,bone}=fixture();
+  const foot=plantFoot(bone("ankle_left"),bone("toe_left"),0);
+  const ballR=REVERSE_FOOT_CONFIG.ballRadians;
+  const heelOf=(m:THREE.Matrix4)=>foot.heel.clone().applyMatrix4(m.clone().multiply(foot.ankle.clone().invert()));
+  it("onto the ball: the heel lifts, the ball and the toes stay put",()=>{
+    const r=rollFoot(foot,.3,ballR);
+    expect(r.pivot).toBe("ball");
+    expect(heelOf(r.ankle).y-foot.heel.y).toBeGreaterThan(.02);
+    expect(r.toe.equals(foot.toe)).toBe(true);
+    expect(pos(r.toe).distanceTo(foot.ball)).toBeLessThan(1e-9);
+  });
+  it("onto the heel: the heel stays, the toes lift",()=>{
+    const r=rollFoot(foot,-.3,ballR);
+    expect(r.pivot).toBe("heel");
+    expect(heelOf(r.ankle).distanceTo(foot.heel)).toBeLessThan(1e-9);
+    expect(pos(r.toe).y-foot.ball.y).toBeGreaterThan(.02);
+  });
+  it("past the ball: up onto the toe tips; the tips stay, the ball rises",()=>{
+    const r=rollFoot(foot,ballR+.3,ballR);
+    expect(r.pivot).toBe("tip");
+    const tipOf=foot.tip.clone().applyMatrix4(r.toe.clone().multiply(foot.toe.clone().invert()));
+    expect(tipOf.distanceTo(foot.tip)).toBeLessThan(1e-9);
+    expect(pos(r.toe).y-foot.ball.y).toBeGreaterThan(.005);
+  });
+  it("a moved foot keeps its orientation and pivots",()=>{
+    const d=new THREE.Vector3(.1,.05,-.2),m=movePlantedFoot(foot,d);
+    expect(deg(rot(m.ankle),rot(foot.ankle))).toBeLessThan(1e-6);
+    expect(m.heel.clone().sub(foot.heel).distanceTo(d)).toBeLessThan(1e-9);
+  });
+  rig.dispose;
+});
+
+describe("7b.0 reverse foot in Pose by hand",()=>{
+  it("hips lowered: the soles stay as planted (the shin tilts, not the foot)",()=>{
+    const {rig,pose,bone}=fixture();
+    const q0=worldQ(bone("ankle_left")),toe0=worldQ(bone("toe_left"));
+    pose.setBody({offset:new THREE.Vector3(0,-.08,0)});
+    const off=deg(worldQ(bone("ankle_left")),q0),toeOff=deg(worldQ(bone("toe_left")),toe0);
+    // Deeper, the shin needs more than the ankle bends (30 degrees): the
+    // ankle stops at its limit and the foot tips by the rest, as a body's
+    // does (it would rise onto the ball or lean).
+    pose.setBody({offset:new THREE.Vector3(0,-.15,0)});
+    const deep=pose.solveAll().limbs.get("foot_left")!,deepOff=deg(worldQ(bone("ankle_left")),q0);
+    console.log(`REVERSE_FOOT hips -15 cm: sole ${deepOff.toFixed(1)} deg, at a limit: ${deep.pinned.join(", ")}`);
+    expect(deep.pinned.some(p=>/ankle_left flexion/.test(p))).toBe(true);
+    // Without the sole held (its position only), the same move pitches the foot.
+    pose.setFootPlanted("foot_left",false);pose.reset();pose.hold("foot_left");pose.plantFoot("foot_right");pose.solveAll();
+    const free0=worldQ(bone("ankle_left"));
+    pose.setBody({offset:new THREE.Vector3(0,-.08,0)});
+    const freeOff=deg(worldQ(bone("ankle_left")),free0);
+    console.log(`REVERSE_FOOT hips -8 cm: planted sole ${off.toFixed(1)} deg, toes ${toeOff.toFixed(1)} deg; position-only foot ${freeOff.toFixed(1)} deg`);
+    expect(off).toBeLessThan(2);
+    expect(toeOff).toBeLessThan(2);
+    expect(freeOff).toBeGreaterThan(off);
+    rig.dispose();
+  });
+  it("roll onto the ball: the heel lifts, the toes stay planted, the knee bends",()=>{
+    const {rig,pose,bone}=fixture();
+    pose.setBody({offset:new THREE.Vector3(0,-.05,0)});
+    const toe0=worldQ(bone("toe_left")),ball0=worldP(bone("toe_left")),ankle0=worldP(bone("ankle_left"));
+    pose.setFootRoll("foot_left",.4);
+    const r=pose.solveAll().limbs.get("foot_left")!;
+    const f=pose.footOf("foot_left");
+    console.log(`REVERSE_FOOT roll 23 deg: ankle up ${((worldP(bone("ankle_left")).y-ankle0.y)*1000).toFixed(0)} mm, ball moved ${(worldP(bone("toe_left")).distanceTo(ball0)*1000).toFixed(1)} mm, toes turned ${deg(worldQ(bone("toe_left")),toe0).toFixed(1)} deg, reach ${(r.reachMeters*1000).toFixed(1)} mm`);
+    expect(f.pivot).toBe("ball");
+    expect(r.reached).toBe(true);
+    expect(worldP(bone("ankle_left")).y-ankle0.y).toBeGreaterThan(.02);
+    expect(worldP(bone("toe_left")).distanceTo(ball0)).toBeLessThan(.005);
+    expect(deg(worldQ(bone("toe_left")),toe0)).toBeLessThan(2);
+    rig.dispose();
+  });
+  it("roll past the toes' bend: up onto the tips; back onto the heel: toes up",()=>{
+    const {rig,pose,bone}=fixture();
+    pose.setBody({offset:new THREE.Vector3(0,-.08,0)});
+    const ball0=worldP(bone("toe_left"));
+    pose.setFootRoll("foot_left",pose.footOf("foot_left").ballRadians+.3);
+    expect(pose.footOf("foot_left").pivot).toBe("tip");
+    expect(worldP(bone("toe_left")).y-ball0.y).toBeGreaterThan(.005);
+    pose.setFootRoll("foot_left",-.3);
+    expect(pose.footOf("foot_left").pivot).toBe("heel");
+    expect(worldP(bone("toe_left")).y-ball0.y).toBeGreaterThan(.01);
+    // Clamped to the roll's range.
+    pose.setFootRoll("foot_left",-5);
+    expect(pose.footOf("foot_left").roll).toBe(REVERSE_FOOT_CONFIG.roll.min);
+    rig.dispose();
+  });
+  it("calf raise: hips asked up, the feet roll onto the ball, and the hips rise with them",()=>{
+    const {rig,pose}=fixture();
+    pose.setBody({offset:new THREE.Vector3(0,.08,0)});
+    const held=pose.body.offset.y;
+    pose.setFootRoll("foot_left",.5);pose.setFootRoll("foot_right",.5);
+    console.log(`REVERSE_FOOT calf raise: hips ${(held*100).toFixed(1)} cm, then ${(pose.body.offset.y*100).toFixed(1)} cm on the balls`);
+    expect(pose.body.offset.y).toBeGreaterThan(held+.03);
+    const r=pose.solveAll();
+    for(const l of ["foot_left","foot_right"] as const)expect(r.limbs.get(l)!.reached).toBe(true);
+    rig.dispose();
+  });
+  it("turning the ankle by hand frees that sole; its position stays held",()=>{
+    const {rig,pose}=fixture();
+    const r=pose.set(pose.joint("ankle_left")!,"flexion",.2);
+    expect(r.released).toEqual(["foot_left sole"]);
+    expect(pose.footOf("foot_left").planted).toBe(false);
+    expect(pose.held.has("foot_left")).toBe(true);
+    expect(pose.footOf("foot_right").planted).toBe(true);
+    rig.dispose();
+  });
+  it("timing: hips move with both feet planted",()=>{
+    const {rig,pose}=fixture();
+    const t0=performance.now();
+    for(let i=1;i<=10;i++)pose.setBody({offset:new THREE.Vector3(0,-.01*i,0)});
+    console.log(`REVERSE_FOOT_TIMING hips step, two planted feet: ${((performance.now()-t0)/10).toFixed(1)} ms`);
+    expect(RIG_CHECK_CONFIG.foot.orientWeight).toBeGreaterThan(0);
+    rig.dispose();
+  });
+});

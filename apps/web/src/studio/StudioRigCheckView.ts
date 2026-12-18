@@ -6,6 +6,7 @@ import type {AnatomicalMotion} from "../characters/geometry/AnatomicalFK";
 import type {StudioPosePreview} from "./StudioPosePreview";
 import {RigCheckPose,RIG_AIMS,RIG_CHECK_CONFIG,RIG_LIMBS,deformationColors,posedPositions,skeletonIndex,skinHealth,weightColors,
   type RigAim,type RigAimSolve,type RigFreedomView,type RigLimb,type RigSolve} from "./StudioRigCheck";
+import {REVERSE_FOOT_CONFIG} from "../characters/geometry/ReverseFoot";
 import {PoseActionLog,poseDegrees,type PoseJointChange,type PoseLogInput,type PoseLogVia} from "./StudioPoseLog";
 
 /**
@@ -30,6 +31,13 @@ export type RigView="skin"|"weights"|"deform";
 export type RigPole=`pole_${RigLimb}`;
 export type RigHandle=RigLimb|RigAim|RigPole|"hips";
 export type RigGizmoMode="translate"|"rotate";
+export interface RigFootState{
+  readonly limb:RigLimb;readonly planted:boolean;readonly roll:number;
+  readonly pivot:"heel"|"flat"|"ball"|"tip"|null;
+  readonly rollLimits:{readonly min:number;readonly max:number};
+  /** Roll taken on the ball before the foot goes up onto its tips (rad). */
+  readonly ballRadians:number;
+}
 export interface RigJointInfo{readonly jointId:string;readonly role:string;readonly label:string}
 export interface RigHandleInfo{readonly id:RigHandle;readonly label:string;readonly group:string}
 export type RigResult=
@@ -53,6 +61,9 @@ export interface RigCheckState{
   readonly body:{readonly offsetMeters:readonly [number,number,number];readonly forward:number;readonly side:number;
     readonly forwardLimits:{readonly min:number;readonly max:number};readonly sideLimits:{readonly min:number;readonly max:number}};
   readonly autoClavicle:boolean;
+  /** Each foot's sole (the reverse foot): planted or free, its roll (rad),
+   * the pivot carrying it, and the roll's range. */
+  readonly feet:readonly RigFootState[];
   readonly health:{readonly vertices:number;readonly unweighted:number;readonly badSum:number};
   readonly weights:{readonly bone:string;readonly influenced:number;readonly maxWeight:number}|null;
   readonly deform:{readonly maxStretch:number;readonly maxCompress:number;readonly over10:number}|null;
@@ -237,6 +248,21 @@ export class StudioRigCheckView{
   clearPole(limb:RigLimb):void{
     this.act({action:"clear direction",target:POLE_LABEL[limb],key:"clearPole:"+limb},()=>{this.pose.setPole(limb,null);this.pose.solveAll();this.last=null;});
   }
+  /** Rolls a planted foot (rad): back onto the heel, forward onto the ball
+   * with the toes planted, then onto the toe tips. */
+  setFootRoll(limb:RigLimb,roll:number,action="roll"):void{
+    this.act({action,target:rigGoalLabel(limb),key:action+":"+limb},()=>{
+      this.pose.setFootRoll(limb,roll);
+      this.last={kind:"limb",solve:this.pose.solveAll().limbs.get(limb)!};
+      const f=this.pose.footOf(limb);
+      return `to ${poseDegrees(f.roll)}° (${f.pivot==="flat"?"flat":"on the "+f.pivot})`;
+    });
+  }
+  /** Keeps a foot's sole and toes planted, or lets them go (the foot's
+   * position stays held). */
+  setFootPlanted(limb:RigLimb,on:boolean):void{
+    this.act({action:on?"plant sole":"free sole",target:rigGoalLabel(limb),key:"sole:"+limb},()=>{this.pose.setFootPlanted(limb,on);this.last=null;});
+  }
   setAutoClavicle(on:boolean):void{
     this.act({action:on?"turn on":"turn off",target:"shoulders follow the arms",key:"clavicle"},()=>{this.pose.autoClavicle=on;this.pose.solveAll();this.last=null;});
   }
@@ -320,6 +346,7 @@ export class StudioRigCheckView{
       held:{limbs:[...p.held.keys()],poles:[...p.heldPoles.keys()],aims:[...p.heldAims.keys()]},
       body:{offsetMeters:b.offset.toArray() as [number,number,number],forward:b.forward,side:b.side,forwardLimits:cfg.forwardTilt,sideLimits:cfg.sideTilt},
       autoClavicle:p.autoClavicle,
+      feet:(["foot_left","foot_right"] as RigLimb[]).map(limb=>{const f=p.footOf(limb);return {limb,...f,rollLimits:REVERSE_FOOT_CONFIG.roll};}),
       health:this.health,weights:this.view==="weights"?this.weightsInfo:null,deform:this.view==="deform"?this.deformInfo:null,
       last:this.last,released:this.released,dragging:this.drag?.handle??(this.gizmo.dragging&&sel?(this.gizmoMode==="translate"&&this.handleOf(sel.jointId))||"joint":null)};
   }
@@ -342,7 +369,8 @@ export class StudioRigCheckView{
    * hips, the settings, and every joint away from rest. */
   poseSummary():string[]{
     const p=this.pose,v=(x:THREE.Vector3)=>`(${x.toArray().map(n=>n.toFixed(3)).join(", ")}) m`;
-    const held=[...p.held].map(([l,at])=>`${l} at ${v(at)}`);
+    const held=[...p.held].map(([l,at])=>{const f=p.footOf(l);
+      return `${l} at ${v(at)}${f.planted?`, sole planted, roll ${poseDegrees(f.roll)}° (${f.pivot})`:l.startsWith("foot")?", sole free":""}`;});
     const poles=[...p.heldPoles].map(([l,at])=>`${l} direction at ${v(at)}`);
     const aims=[...p.heldAims].map(([a,at])=>`${a} aim at ${v(at)}`);
     const angles=p.targets().filter(t=>Math.abs(t.radians)*DEG>=.05).map(t=>`${this.jointLabel(t.jointId)} ${t.motion} ${poseDegrees(t.radians)}°${this.limitOf(t.jointId,t.motion)?` (at ${this.limitOf(t.jointId,t.motion)})`:""}`);
@@ -427,7 +455,7 @@ export class StudioRigCheckView{
     const b=this.pose.body,[x,y,z]=b.offset.toArray().map(v=>(v*100).toFixed(1).replace(/^-0\.0$/,"0.0"));
     return `offset (${x}, ${y}, ${z}) cm (left, up, forward), tilt forward ${poseDegrees(b.forward)}°, side ${poseDegrees(b.side)}°`;
   }
-  private plant():void{this.pose.hold("foot_left");this.pose.hold("foot_right");this.pose.solveAll();}
+  private plant():void{this.pose.plantFoot("foot_left");this.pose.plantFoot("foot_right");this.pose.solveAll();}
   private bodyResult():RigResult{
     const r=this.pose.solveAll();
     return {kind:"body",feet:[...r.limbs.values()].filter(s=>s.limb.startsWith("foot")),heldBackMeters:this.pose.heldBackMeters};

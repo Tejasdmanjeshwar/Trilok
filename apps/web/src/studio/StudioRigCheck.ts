@@ -3,6 +3,7 @@ import type {AnatomicalGraphV1} from "@trilok/character-core";
 import {MAX_PRESENTATION_PELVIS_OFFSET_METERS,type AnatomicalFK,type AnatomicalMotion,type JointTarget} from "../characters/geometry/AnatomicalFK";
 import {fitConstrainedIK,type IKFreedom} from "./ConstrainedIK";
 import {ARM_CONTACT_CHANNELS,mirrorContactDifferenceSign} from "./StudioContactIK";
+import {REVERSE_FOOT_CONFIG,movePlantedFoot,plantFoot,rollFoot,type PlantedFoot,type RolledFoot} from "../characters/geometry/ReverseFoot";
 
 /**
  * C6.6 7b.0 (owner, 18 Dec): a Blender-style rig check, so every system
@@ -65,6 +66,12 @@ export const RIG_CHECK_CONFIG={
    * the girdle: elevation from the arm's elevation, protraction from its
    * forward raise. In IK it is a soft pull, so reach is not lost. */
   clavicle:{startRadians:Math.PI/6,elevationRatio:.5,protractionRatio:.25,ikWeight:.05,ikHoldWeight:.02},
+  /** Planted feet (the reverse foot, ReverseFoot.ts): the sole's
+   * orientation is a goal of the leg solve (per radian of error, against
+   * metres of reach): the hip's rotation keeps the foot's heading and the
+   * ankle keeps the sole's pitch. Then the toes are fitted to where the
+   * roll puts them (toe planting). */
+  foot:{orientWeight:.05,toeIterations:12},
   /** The rotate gizmo: orientation error weight and iterations. */
   rotate:{iterations:20},
   /** A freedom within this of a limit (rad) counts as pinned against it. */
@@ -131,6 +138,9 @@ export class RigCheckPose{
   /** How far the held legs stopped the last hips move short of where it was
    * asked to go (m); 0 when they did not. */
   heldBackMeters=0;
+  /** The hips' offset last asked for (the held legs may keep them short of
+   * it; rolling up onto the toes lets them rise toward it). */
+  private asked=new THREE.Vector3();
   /** Automatic shoulder follow (on by default). */
   autoClavicle=true;
   private readonly root:THREE.Bone;
@@ -145,6 +155,13 @@ export class RigCheckPose{
    * unreachable target a few millimetres (a straight leg's twist) creep
    * further on every step until it hits its limit. */
   private readonly lastReached=new Map<RigLimb,number[]>();
+  /** Planted feet: the sole on the ground and its roll (rad). */
+  private readonly planted=new Map<RigLimb,{foot:PlantedFoot;roll:number}>();
+  /** Per foot: the sign of toe flexion that bends the toes back (up), and
+   * how far they bend back (rad): the most roll the ball can take. */
+  private readonly toeBack=new Map<RigLimb,{sign:number;limit:number}>();
+  /** Where each planted foot's roll put it on the last solve. */
+  private readonly rolled=new Map<RigLimb,RolledFoot>();
   constructor(readonly graph:AnatomicalGraphV1,readonly fk:AnatomicalFK,
     readonly bones:ReadonlyMap<string,THREE.Bone>,
     /** Applies FK targets to the shown body (the Studio adds its correctives). */
@@ -162,6 +179,17 @@ export class RigCheckPose{
       const at=(role:string)=>this.bones.get(this.joint(role+"_"+sideOf(foot))!)!.getWorldPosition(new THREE.Vector3());
       const hip=at("hip"),knee=at("knee"),ankle=at("ankle");
       this.legLength.set(foot,hip.distanceTo(knee)+knee.distanceTo(ankle));
+      // Which way the toes bend back: a small flexion, and does a point
+      // ahead of the toe joint rise?
+      const toeId=this.joint("toe_"+sideOf(foot)),f=toeId?fk.frames.get(toeId)?.freedoms.get("flexion"):undefined;
+      if(toeId&&f){
+        const toe=bones.get(toeId)!,ahead=at("toe").sub(ankle).projectOnPlane(new THREE.Vector3(0,1,0)).normalize().multiplyScalar(.05).add(at("toe"));
+        const local=toe.worldToLocal(ahead.clone());
+        fk.apply([{jointId:toeId,motion:"flexion",radians:.1}]);
+        const sign=toe.localToWorld(local.clone()).y>ahead.y?1:-1;
+        fk.apply([]);
+        this.toeBack.set(foot,{sign,limit:sign>0?f.max:-f.min});
+      }
     }
   }
   joint(role:string):string|undefined{
@@ -191,6 +219,10 @@ export class RigCheckPose{
     this.values.set(key(jointId,motion),value);
     if(this.autoClavicle&&/^shoulder_/.test(this.roleOf(jointId)))this.followClavicle(sideOf(this.roleOf(jointId)));
     const released=this.releaseFor(jointId);
+    // The ankle or toes turned by hand: that foot's sole is no longer held
+    // flat (its position still is).
+    const role=this.roleOf(jointId),foot=/^(ankle|foot|toe)_/.test(role)?("foot_"+sideOf(role)) as RigLimb:null;
+    if(foot&&this.planted.delete(foot))released.push(foot+" sole");
     this.solveAll();
     return {value,released};
   }
@@ -205,8 +237,8 @@ export class RigCheckPose{
   /** Back to rest: every freedom, the hips, and every goal (none held). */
   reset(jointId?:string):void{
     if(!jointId){
-      this.values.clear();this.limbGoals.clear();this.poles.clear();this.aims.clear();this.lastReached.clear();
-      this.offset.set(0,0,0);this.forward=0;this.side=0;
+      this.values.clear();this.limbGoals.clear();this.poles.clear();this.aims.clear();this.lastReached.clear();this.planted.clear();this.rolled.clear();
+      this.offset.set(0,0,0);this.forward=0;this.side=0;this.asked.set(0,0,0);this.heldBackMeters=0;
       this.apply();return;
     }
     for(const k of [...this.values.keys()])if(k.startsWith(jointId+"/"))this.values.delete(k);
@@ -222,7 +254,8 @@ export class RigCheckPose{
     const b=RIG_CHECK_CONFIG.body;
     if(next.forward!==undefined)this.forward=clamp(next.forward,b.forwardTilt.min,b.forwardTilt.max);
     if(next.side!==undefined)this.side=clamp(next.side,b.sideTilt.min,b.sideTilt.max);
-    const want=boxed(next.offset??this.offset,b.offsetMeters),got=this.withinLegs(want);
+    const want=boxed(next.offset??(this.heldBackMeters>0?this.asked:this.offset),b.offsetMeters),got=this.withinLegs(want);
+    this.asked.copy(want);
     this.heldBackMeters=got.distanceTo(want);
     this.offset.copy(got);
     this.solveAll();
@@ -277,10 +310,69 @@ export class RigCheckPose{
   get heldPoles():ReadonlyMap<RigLimb,THREE.Vector3>{return this.poles;}
   get heldAims():ReadonlyMap<RigAim,THREE.Vector3>{return this.aims;}
   /** Holds a hand or foot at a target (default: where it is now). */
-  hold(limb:RigLimb,target=this.effector(limb).getWorldPosition(new THREE.Vector3())):void{this.limbGoals.set(limb,target.clone());}
+  hold(limb:RigLimb,target=this.effector(limb).getWorldPosition(new THREE.Vector3())):void{
+    // A planted foot moved: its sole moves with it, same orientation and roll.
+    const p=this.planted.get(limb);
+    if(p)p.foot=movePlantedFoot(p.foot,target.clone().sub(this.footAnkle(limb)));
+    this.limbGoals.set(limb,target.clone());
+  }
   release(goal:RigLimb|RigAim):void{
     if(RIG_AIMS.includes(goal as RigAim))this.aims.delete(goal as RigAim);
-    else{this.limbGoals.delete(goal as RigLimb);this.poles.delete(goal as RigLimb);this.lastReached.delete(goal as RigLimb);}
+    else{const l=goal as RigLimb;this.limbGoals.delete(l);this.poles.delete(l);this.lastReached.delete(l);this.planted.delete(l);this.rolled.delete(l);}
+  }
+
+  // ---- The reverse foot ----
+  /** Plants a foot where it is now: held there, the sole kept as it is,
+   * roll 0. */
+  plantFoot(limb:RigLimb):void{
+    const side=sideOf(limb),toe=this.joint("toe_"+side);
+    if(!limb.startsWith("foot")||!toe)return;
+    // The ankle's flexion axis (world): a small flexion, and the turn it makes.
+    const ankleId=this.effectorJoint(limb)!,ankle=this.effector(limb),k=key(ankleId,"flexion");
+    const was=this.values.get(k)??0,q0=new THREE.Quaternion(),q1=new THREE.Quaternion();
+    this.apply();ankle.getWorldQuaternion(q0);
+    this.values.set(k,was+.05);this.apply();ankle.getWorldQuaternion(q1);
+    this.values.set(k,was);this.apply();
+    const turn=q1.multiply(q0.invert());
+    const axis=new THREE.Vector3(turn.x,turn.y,turn.z);
+    const ground=this.root.parent?.getWorldPosition(new THREE.Vector3()).y??0;
+    this.planted.set(limb,{foot:plantFoot(ankle,this.bones.get(toe)!,ground,axis.lengthSq()>1e-12?axis:undefined),roll:0});
+    this.limbGoals.set(limb,this.effector(limb).getWorldPosition(new THREE.Vector3()));
+  }
+  /** Stops holding a foot's sole (its position stays held), or plants it
+   * again where it is. */
+  setFootPlanted(limb:RigLimb,on:boolean):void{
+    if(on)this.plantFoot(limb);else{this.planted.delete(limb);this.rolled.delete(limb);}
+    this.solveAll();
+  }
+  /** Rolls a planted foot (rad, clamped): back onto the heel, forward onto
+   * the ball (the toes stay planted), then onto the toe tips. */
+  setFootRoll(limb:RigLimb,roll:number):void{
+    const p=this.planted.get(limb);if(!p||!Number.isFinite(roll))return;
+    p.roll=clamp(roll,REVERSE_FOOT_CONFIG.roll.min,REVERSE_FOOT_CONFIG.roll.max);
+    // The rolled ankles, then the hips: up onto the toes, held hips rise
+    // toward where they were asked to be (a calf raise); back down, they
+    // come down with the feet.
+    for(const l of this.planted.keys())this.limbGoals.set(l,this.footAnkle(l));
+    const got=this.withinLegs(this.asked);
+    this.heldBackMeters=got.distanceTo(this.asked);
+    this.offset.copy(got);
+    this.solveAll();
+  }
+  /** A foot's sole: planted or not, its roll, where the roll has it, and the
+   * most roll the ball takes (the toes' backward bend). */
+  footOf(limb:RigLimb):{planted:boolean;roll:number;pivot:RolledFoot["pivot"]|null;ballRadians:number}{
+    const p=this.planted.get(limb);
+    return {planted:!!p,roll:p?.roll??0,pivot:p?this.rolled.get(limb)?.pivot??"flat":null,ballRadians:this.ballRadians(limb)};
+  }
+  private ballRadians(limb:RigLimb):number{
+    return Math.min(REVERSE_FOOT_CONFIG.ballRadians,this.toeBack.get(limb)?.limit??REVERSE_FOOT_CONFIG.ballRadians);
+  }
+  /** Where a planted foot's ankle goes for its roll (or the held target). */
+  private footAnkle(limb:RigLimb):THREE.Vector3{
+    const p=this.planted.get(limb);
+    if(!p)return this.limbGoals.get(limb)?.clone()??this.effector(limb).getWorldPosition(new THREE.Vector3());
+    return new THREE.Vector3().setFromMatrixPosition(rollFoot(p.foot,p.roll,this.ballRadians(limb)).ankle);
   }
   /** Sets (or clears) the elbow or knee direction target of a limb. */
   setPole(limb:RigLimb,point:THREE.Vector3|null):void{
@@ -306,7 +398,20 @@ export class RigCheckPose{
   solveAll():{limbs:Map<RigLimb,RigSolve>;aims:Map<RigAim,RigAimSolve>}{
     const aims=new Map<RigAim,RigAimSolve>(),limbs=new Map<RigLimb,RigSolve>();
     for(const aim of RIG_AIMS){const t=this.aims.get(aim);if(t)aims.set(aim,this.solveAim(aim,t));}
-    for(const limb of RIG_LIMBS){const t=this.limbGoals.get(limb);if(t)limbs.set(limb,this.solveLimb(limb,t));}
+    for(const limb of RIG_LIMBS){
+      const p=this.planted.get(limb);
+      if(p){
+        // The reverse foot: the roll says where the ankle and toes go.
+        const r=rollFoot(p.foot,p.roll,this.ballRadians(limb));
+        this.rolled.set(limb,r);
+        const at=new THREE.Vector3().setFromMatrixPosition(r.ankle);
+        this.limbGoals.set(limb,at);
+        const s=this.solveLimb(limb,at,new THREE.Quaternion().setFromRotationMatrix(r.ankle));
+        limbs.set(limb,{...s,pinned:[...s.pinned,...this.fitToes(limb,new THREE.Quaternion().setFromRotationMatrix(r.toe))]});
+        continue;
+      }
+      const t=this.limbGoals.get(limb);if(t)limbs.set(limb,this.solveLimb(limb,t));
+    }
     this.apply();
     return {limbs,aims};
   }
@@ -394,7 +499,22 @@ export class RigCheckPose{
   private others(free:readonly Channel[]):JointTarget[]{
     return this.targets().filter(t=>!free.some(f=>f.jointId===t.jointId&&f.motion===t.motion));
   }
-  private solveLimb(limb:RigLimb,target:THREE.Vector3):RigSolve{
+  /** The toes turned to where the roll puts them (toe planting), within
+   * their limit; returns the freedoms held at a limit. */
+  private fitToes(limb:RigLimb,world:THREE.Quaternion):string[]{
+    const toeId=this.joint("toe_"+sideOf(limb)),frame=toeId?this.fk.frames.get(toeId):undefined;
+    if(!toeId||!frame?.freedoms.size)return [];
+    const free:Channel[]=[...frame.freedoms].map(([motion,f])=>({jointId:toeId,motion,min:f.min,max:f.max}));
+    const start=free.map(f=>this.values.get(key(f.jointId,f.motion))??0),others=this.others(free),bone=this.bones.get(toeId)!;
+    const q=new THREE.Quaternion(),d=new THREE.Quaternion();
+    const fit=fitConstrainedIK(start,free,v=>{
+      this.pose([...others,...free.map((f,i)=>({jointId:f.jointId,motion:f.motion,radians:v[i]!})).filter(t=>t.radians!==0)]);
+      return rotationError(world,bone.getWorldQuaternion(q),d);
+    },RIG_CHECK_CONFIG.foot.toeIterations);
+    free.forEach((f,i)=>this.values.set(key(f.jointId,f.motion),fit.values[i]!));
+    return this.pinnedOf(free,fit.values);
+  }
+  private solveLimb(limb:RigLimb,target:THREE.Vector3,sole?:THREE.Quaternion):RigSolve{
     const c=RIG_CHECK_CONFIG,free=this.limbFreedoms(limb),arm=limb.startsWith("hand"),side=sideOf(limb);
     const start=free.map(f=>this.values.get(key(f.jointId,f.motion))??0);
     const effector=this.effector(limb),at=new THREE.Vector3();
@@ -422,6 +542,9 @@ export class RigCheckPose{
       e.normalize();p.normalize();
       return [(e.x-p.x)*w,(e.y-p.y)*w,(e.z-p.z)*w];
     };
+    // A planted foot's sole: the ankle bone's orientation, as a goal.
+    const sq=new THREE.Quaternion(),sd=new THREE.Quaternion();
+    const soleTerms=():number[]=>sole?rotationError(sole,effector.getWorldQuaternion(sq),sd).map(x=>x*c.foot.orientWeight):[];
     const clavicleTerms=(v:readonly number[],w:number):number[]=>{
       if(!arm||!this.autoClavicle||iCl.abduction<0||iSh.abduction<0)return [];
       const r=this.rhythm(side,{abduction:v[iSh.abduction]!,flexion:iSh.flexion>=0?v[iSh.flexion]!:0});
@@ -432,7 +555,7 @@ export class RigCheckPose{
     // left the hand 1.1-1.3 cm short of a reachable target).
     const nearPass=(stayTo:readonly number[])=>fitConstrainedIK(start,free,v=>{
       const q=show(v);
-      return [q.x-target.x,q.y-target.y,q.z-target.z,...poleTerms(c.pole.weight),...clavicleTerms(v,c.clavicle.ikWeight),
+      return [q.x-target.x,q.y-target.y,q.z-target.z,...poleTerms(c.pole.weight),...clavicleTerms(v,c.clavicle.ikWeight),...soleTerms(),
         ...v.map((x,i)=>(x-stayTo[i]!)*c.ik.stayWeight)];
     },c.ik.iterations);
     let near=nearPass(start);
@@ -444,7 +567,7 @@ export class RigCheckPose{
     }
     const exact=fitConstrainedIK(near.values,free,v=>{
       const q=show(v);
-      return [q.x-target.x,q.y-target.y,q.z-target.z,...poleTerms(c.pole.holdWeight),...clavicleTerms(v,c.clavicle.ikHoldWeight),
+      return [q.x-target.x,q.y-target.y,q.z-target.z,...poleTerms(c.pole.holdWeight),...clavicleTerms(v,c.clavicle.ikHoldWeight),...soleTerms(),
         ...v.map((x,i)=>(x-near.values[i]!)*c.ik.exactStayWeight)];
     },c.ik.iterations);
     // Kept only if it reaches (its job is the last centimetre of a reachable
@@ -606,4 +729,11 @@ export function deformationColors(geometry:THREE.BufferGeometry,rest:Float32Arra
 /** An offset inside the box of `bound` on every axis. */
 function boxed(o:THREE.Vector3,bound:number):THREE.Vector3{
   return new THREE.Vector3(clamp(o.x,-bound,bound),clamp(o.y,-bound,bound),clamp(o.z,-bound,bound));
+}
+/** The rotation from `have` to `want` as a small-angle rotation vector
+ * (2 x the vector part of want * have^-1, on the short way round). */
+function rotationError(want:THREE.Quaternion,have:THREE.Quaternion,d=new THREE.Quaternion()):number[]{
+  d.copy(want).multiply(have.clone().invert());
+  if(d.w<0){d.x=-d.x;d.y=-d.y;d.z=-d.z;d.w=-d.w;}
+  return [2*d.x,2*d.y,2*d.z];
 }
