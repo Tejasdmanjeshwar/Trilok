@@ -22,8 +22,9 @@ import * as THREE from "three";
  *  - the floor: a planted foot is never moved below the ground.
  * Pure geometry: it says where the ankle and the toes must be (world
  * transforms); the caller's leg IK and joint fits put them there. Shared by
- * the Studio's posing and, next, the Lab's foot lock (same rules for every
- * fighter).
+ * the Studio's posing (rolled by its controls) and the Lab's foot lock
+ * (moved by clips, below): the same foot for posing by hand and for every
+ * fighter.
  */
 export const REVERSE_FOOT_CONFIG={
   /** The heel's contact point: this far behind the ankle, on the ground (m). */
@@ -166,4 +167,46 @@ export function rollFoot(f:PlantedFoot,roll:number,ballRadians:number):RolledFoo
   if(onTip<=0)return {ankle:ball.clone().multiply(f.ankle),toe:f.toe.clone(),pivot:"ball"};
   const tip=turnAbout(f.tip,f.axis,onTip);
   return {ankle:tip.clone().multiply(ball).multiply(f.ankle),toe:tip.clone().multiply(f.toe),pivot:"tip"};
+}
+
+/**
+ * The same foot moved by a clip (the Lab's foot lock; owner, 18 Dec: "move
+ * the Lab foot lock onto the shared reverse foot"). A clip, not a roll
+ * control, turns the foot, so its contacts are carried in its own bones:
+ * the heel in the ankle's frame, the ball at the toe joint, the toe tips in
+ * the toe's frame, measured once from a planted foot (the rest pose).
+ */
+export interface FootContacts{
+  /** The heel's contact point in the ankle bone's frame. */
+  readonly heel:THREE.Vector3;
+  /** The toe tips' contact point in the toe bone's frame. */
+  readonly tip:THREE.Vector3;
+  /** The ball (the toe joint) above the sole at rest (m). */
+  readonly ballHeight:number;
+}
+/** A planted foot's contacts, carried in its bones from now on. */
+export function footContacts(f:PlantedFoot):FootContacts{
+  return {heel:f.heel.clone().applyMatrix4(f.ankle.clone().invert()),tip:f.tip.clone().applyMatrix4(f.toe.clone().invert()),
+    ballHeight:f.ball.y-f.groundY};
+}
+/** Where a clip-moved foot's contacts are now (world). */
+export function contactsAt(c:FootContacts,ankle:THREE.Object3D,toe:THREE.Object3D):Record<FootPivot,THREE.Vector3>{
+  return {heel:c.heel.clone().applyMatrix4(ankle.matrixWorld),ball:new THREE.Vector3().setFromMatrixPosition(toe.matrixWorld),
+    tip:c.tip.clone().applyMatrix4(toe.matrixWorld)};
+}
+/** Which contact carries a clip-moved foot: the reverse foot's order, by
+ * the foot's roll (the heel's rise against the ball, from rest). Rolled
+ * back: the heel; rolled forward: the ball, then the toe tips once the ball
+ * has left the ground; within `flatRadians` either way the foot is flat,
+ * and the contact holding now (`hold`) keeps it, so a flat foot does not
+ * flicker. Only contacts on the ground (`down`) can carry it. (A "lowest
+ * point" rule picked the tips for standing feet: the tips are 23 cm ahead
+ * of the heel, so a clip's 1-degree toes-down stance put them lowest.) */
+export function carryingPivot(at:Readonly<Record<FootPivot,THREE.Vector3>>,c:FootContacts,
+  down:Readonly<Record<FootPivot,boolean>>,hold:FootPivot|null,flatRadians=.05):FootPivot|null{
+  const run=Math.hypot(at.ball.x-at.heel.x,at.ball.z-at.heel.z);
+  const roll=Math.atan2(at.heel.y-(at.ball.y-c.ballHeight),Math.max(run,1e-6));
+  const order:readonly FootPivot[]=roll<-flatRadians?["heel","ball","tip"]:roll>flatRadians?["ball","tip","heel"]:
+    hold?[hold,"heel","ball","tip"]:["heel","ball","tip"];
+  return order.find(p=>down[p])??null;
 }

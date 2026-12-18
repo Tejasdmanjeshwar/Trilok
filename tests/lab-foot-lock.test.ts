@@ -84,4 +84,32 @@ describe("C6.6 R1 foot lock",()=>{
     lock.apply(dt,false,false);
     expect(lock.last.left).toBeLessThan(.06);
   });
+  it("the shared reverse foot: heel from touchdown, then the ball as the clip lifts the heel; the carrying contact stays put",()=>{
+    const l=leg(),r=leg();
+    const bones:Record<string,THREE.Bone>={hip_left:l.hip,knee_left:l.knee,ankle_left:l.ankle,foot_left:l.foot,toe_left:l.toe,
+      hip_right:r.hip,knee_right:r.knee,ankle_right:r.ankle,foot_right:r.foot,toe_right:r.toe};
+    const lock=new LabFootLock(role=>bones[role]);
+    const dt=1/60,ball=()=>l.toe.getWorldPosition(new THREE.Vector3());
+    // The clip: the body travels forward; from frame 10 the ankle pitches,
+    // heel up (the foot rolls toward its ball), as in a walk's stance.
+    const frame=(i:number)=>{
+      for(const b of [l.hip,l.knee,r.hip,r.knee])b.quaternion.identity();
+      l.ankle.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),Math.max(0,i-10)*.03);
+      l.root.position.set(0,1,.3*i*dt);r.root.position.set(.3,1,0);
+      l.root.updateMatrixWorld(true);r.root.updateMatrixWorld(true);
+      lock.apply(dt,true);
+    };
+    for(let i=-30;i<0;i++){l.root.position.set(0,1,0);r.root.position.set(.3,1,0);
+      l.ankle.quaternion.identity();l.root.updateMatrixWorld(true);r.root.updateMatrixWorld(true);lock.apply(dt,true);}
+    expect(lock.pivots.left).toBe("heel");
+    const seen:string[]=[];let ballAt:THREE.Vector3|null=null,drift=0;
+    for(let i=0;i<=24;i++){
+      frame(i);
+      const p=lock.pivots.left??"free";if(seen[seen.length-1]!==p)seen.push(p);
+      if(p==="ball"){ballAt??=ball();drift=Math.max(drift,Math.hypot(ball().x-ballAt.x,ball().z-ballAt.z));}
+    }
+    console.log(`LAB_REVERSE_FOOT pivots ${seen.join(" -> ")}; the ball held within ${(drift*1000).toFixed(1)} mm`);
+    expect(seen.slice(0,2)).toEqual(["heel","ball"]);
+    expect(drift).toBeLessThan(.01);
+  });
 });

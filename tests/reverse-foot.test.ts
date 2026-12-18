@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {createSkinningSpike} from "../apps/web/src/characters/geometry/SkinningSpike";
 import {AnatomicalFK,KNEE_TWIST,kneeTwistLimit} from "../apps/web/src/characters/geometry/AnatomicalFK";
-import {FLAT_FOOT,REVERSE_FOOT_CONFIG,plantFoot,poseFoot,rollFoot,movePlantedFoot} from "../apps/web/src/characters/geometry/ReverseFoot";
+import {FLAT_FOOT,REVERSE_FOOT_CONFIG,carryingPivot,contactsAt,footContacts,plantFoot,poseFoot,rollFoot,movePlantedFoot} from "../apps/web/src/characters/geometry/ReverseFoot";
 import {RigCheckPose,RIG_CHECK_CONFIG} from "../apps/web/src/studio/StudioRigCheck";
 
 /** C6.6 7b.0: the reverse foot (owner, 18 Dec): roll and toe planting. */
@@ -85,6 +85,40 @@ describe("7b.0 reverse foot: the geometry",()=>{
   rig.dispose;
 });
 
+describe("7b.0 reverse foot moved by a clip (the Lab's foot lock)",()=>{
+  it("the contacts ride with the bones, and the lowest on the ground carries the foot",()=>{
+    const {rig,bone}=fixture();
+    const ankle=bone("ankle_left"),toe=bone("toe_left");
+    const foot=plantFoot(ankle,toe,0),c=footContacts(foot);
+    const all={heel:true,ball:true,tip:true};
+    // At rest the contacts are where the planted foot has them.
+    const rest=contactsAt(c,ankle,toe);
+    expect(rest.heel.distanceTo(foot.heel)).toBeLessThan(1e-9);
+    expect(rest.tip.distanceTo(foot.tip)).toBeLessThan(1e-9);
+    // Flat: whichever holds keeps holding (no flicker).
+    expect(carryingPivot(rest,c,all,"ball")).toBe("ball");
+    expect(carryingPivot(rest,c,all,"heel")).toBe("heel");
+    // Rolled the way the reverse foot rolls: its pivot is the one chosen.
+    const moved=(m:THREE.Matrix4)=>{
+      const at=(p:THREE.Vector3)=>p.clone().applyMatrix4(m.clone().multiply(foot.ankle.clone().invert()));
+      return {heel:at(foot.heel),ball:foot.ball.clone(),tip:foot.tip.clone().applyMatrix4(m.clone().multiply(foot.ankle.clone().invert()))};
+    };
+    const onHeel=rollFoot(foot,-.3,.6);
+    expect(carryingPivot({heel:moved(onHeel.ankle).heel,ball:pos(onHeel.toe),tip:moved(onHeel.ankle).tip},c,all,"ball")).toBe("heel");
+    const onBall=rollFoot(foot,.3,.6);
+    expect(carryingPivot({heel:moved(onBall.ankle).heel,ball:pos(onBall.toe),tip:foot.tip.clone()},c,all,"heel")).toBe("ball");
+    // A clip's standing foot tipped 1 degree toes-down is still flat: it
+    // stays on the contact holding it, never on its tips.
+    const tipped=rollFoot(foot,.017,.6);
+    expect(carryingPivot({heel:moved(tipped.ankle).heel,ball:pos(tipped.toe),tip:moved(tipped.ankle).tip},c,all,"heel")).toBe("heel");
+    // Toe-off: the ball has left the ground, the tips have not.
+    expect(carryingPivot({heel:moved(onBall.ankle).heel,ball:pos(onBall.toe),tip:foot.tip.clone()},c,{heel:false,ball:false,tip:true},"ball")).toBe("tip");
+    // Only contacts on the ground count.
+    expect(carryingPivot(rest,c,{heel:false,ball:false,tip:true},"heel")).toBe("tip");
+    expect(carryingPivot(rest,c,{heel:false,ball:false,tip:false},"heel")).toBe(null);
+    rig.dispose();
+  });
+});
 describe("7b.0 reverse foot in Pose by hand",()=>{
   it("hips lowered: the soles stay as planted (the shin tilts, not the foot)",()=>{
     const {rig,pose,bone}=fixture();

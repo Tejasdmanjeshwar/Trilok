@@ -1734,3 +1734,83 @@ every release check), and each joint's ancestors.
   this work and were left alone.
 
 Not checked: a phone, touch, or a screen reader.
+
+## 7b.0: the Lab's foot lock on the shared reverse foot (owner, 18 Dec)
+
+The Lab's foot lock (`LabFootLock`) had its own foot.
+- It held either the skeleton's "foot" joint, which it called the heel, or
+  the toe joint.
+- On the real body the "foot" joint is mid-sole: 8 cm below and 9 cm ahead
+  of the ankle, 3 cm behind the toe joint. So the "heel strike" pivoted on
+  the middle of the foot.
+- It had no toe-tip stage.
+
+Its pivot order was a heel-then-ball rule of its own, separate from the
+Studio's reverse foot.
+
+**Now one foot** (`ReverseFoot.ts`). The new clip-driven part:
+- `footContacts`: a planted foot's heel, ball and toe-tip contacts, carried
+  in the ankle's and toe's own bones. The Lab measures them once, from the
+  body at rest.
+- `contactsAt`: where the contacts are under the clip's pose.
+- `carryingPivot`: the reverse foot's order by the foot's roll (the heel's
+  rise against the ball, from rest):
+  - rolled back: the heel;
+  - rolled forward: the ball, then the tips once the ball has left the
+    ground;
+  - within 3° the foot is flat, and the contact already holding keeps it;
+  - only contacts on the ground count.
+
+The lock keeps what is the Lab's own:
+- touchdown and lift-off (each contact near its recent lowest height and
+  barely moving vertically, each with its own history now);
+- the anchors, the easing, the release past reach, the standing steps;
+- the two-bone leg solve: it works on clip-posed bones, where the Studio's
+  works through the FK limits.
+
+It reports which contact carries each foot (`legs.pivots`) in the Lab's
+review state.
+
+**Tried and changed: "the lowest contact carries the foot".** On the real
+body it picked the toe tips for standing feet: hero 36 standing samples on
+the tips against 9 on the heel. The tips are 23 cm ahead of the heel, so a
+clip's 1° toes-down stance put them 4 mm lowest. The roll rule replaced it.
+
+**Measured** (dev server, `lab-step=60`, no input, 25 s of game time per
+run, the new code only; compared with the stage C numbers recorded above).
+
+| Seed | Fighter | Idle slide now | Recorded |
+|---|---|---|---|
+| 13 | Hero | 0.012 m, 0.0% visible | 0% (0.012 m) |
+| 13 | Opponent | 0.011 m, 0.0% visible | 0% (0.010 m) |
+| 11 | Hero | 0.078 m over 14.4 s planted, 0.3% visible | 0.8% |
+| 11 | Opponent | 0.037 m over 13.7 s planted, 0.0% visible | 0.1% |
+
+- Seed 11: one standing step each (recorded: one to three per run).
+- Which contact carries a walking foot, as sampled:
+
+  | Seed | Fighter | Heel | Ball | Tips |
+  |---|---|---|---|---|
+  | 13 | Hero | 100 | 106 | 21 |
+  | 13 | Opponent | 74 | 191 | 16 |
+
+  The tips carry only briefly, at toe-off.
+- Standing feet rest on the ball or the heel (seed 13 hero: 33 and 5;
+  never the tips).
+- No page errors.
+
+Unit tests:
+- the shared rule: rests where planted; flat holds; rolled back the heel,
+  rolled forward the ball; a 1° toes-down standing foot stays on its heel;
+  toe-off on the tips; only grounded contacts;
+- the Lab: heel → ball as a clip lifts the heel while the body travels, the
+  ball held within 0.6 mm;
+- the three earlier Lab tests pass unchanged.
+
+Not checked:
+- walking foot slide: the Lab's slide probe does not measure moving feet
+  (noted above);
+- the long R0 feel runs (outside the check budget);
+- a boss, or a tall or short body;
+- the Studio's planted feet, which are unchanged (they roll by their own
+  controls).

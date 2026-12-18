@@ -2391,7 +2391,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       procedural:{...proceduralParts},heading:headingReport(),
       // 6d stage C (review): the legs' settle, the aim walk, standing steps.
       legs:{settling:locoSettling,aimWalking,standingSteps:footLock?.standingSteps??0,
-        lock:footLock?[+footLock.last.left.toFixed(3),+footLock.last.right.toFixed(3)]:null,lockOn:footLockOn},
+        lock:footLock?[+footLock.last.left.toFixed(3),+footLock.last.right.toFixed(3)]:null,lockOn:footLockOn,
+        pivots:footLock?[footLock.pivots.left,footLock.pivots.right]:null},
       death:death?{opened:death.opened,dropped:death.dropped.size,ragdoll:!!death.ragdoll,asleep:death.ragdoll?.asleep??false,pelvisAt:death.ragdoll?.at("pelvis")?.toArray().map(n=>+n.toFixed(3))??null,limitFix:+(death.ragdoll?.limitFix??0).toFixed(2),faulted:death.ragdoll?.faulted??false,limitBy:Object.fromEntries(Object.entries(death.ragdoll?.limitBy??{}).map(([k,v])=>[k,Math.round(v)])),
         props:[...death.dropped.values()].map(b=>{const r=b.rest();return {at:b.position.toArray().map(n=>+n.toFixed(3)),asleep:b.asleep,low:+r.low.toFixed(3),tilt:Math.round(r.tilt),floor:+b.floorY.toFixed(3)};})}:null,
       lastDeath:lastDeathDrop};},
