@@ -14,7 +14,7 @@ type View={ready:boolean;motion:string;clip:string|null;clipSeconds:number;famil
   clipsReady:boolean;fault:string|null;look:string;heightMeters:number;idle:string|null;
   held:string|null;shield:boolean;weaponFault:string|null;proxyDrawn:number;
   idleBreak:string|null;idleBreaks:number;aiming:boolean;load?:Record<string,number>;
-  bow:{clip:string|null;mode:"carry"|"quiver"|"release";nocked:boolean;released:boolean;arrowInHand:boolean}|null};
+  bow:{clip:string|null;mode:"carry"|"quiver"|"release"|"drawn";nocked:boolean;released:boolean;arrowInHand:boolean}|null};
 type Volume={regionId:string;center:[number,number,number];radius:number};
 type Lab={openedAfterMs?:number|null;hero:View;enemy:View;phase:string;separation:number;
   opponent:{seed:number;label:string;build:string;equipment:string[];
@@ -159,31 +159,56 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   // seen next is the hold's own.
   const before=(await lab(page))?.hero;
   expect([before?.aiming,before?.bow?.nocked],"The bow is not drawn before the hold").toEqual([false,false]);
-  await holdStrike(page);
-  // The quiver draw lasts about 1.2 s and then the held aim (the overdraw
-  // hold, mode "drawn") takes over; a slow page's first look can come after
-  // it (CI on 8a23b5e), so either counts as drawing while held.
-  await expect.poll(async()=>{const h=(await lab(page))?.hero;
-    return [h?.aiming,h?.bow?.nocked,h?.bow?.mode==="quiver"||h?.bow?.mode==="drawn"&&h?.bow?.clip==="longbow-aim-overdraw"];},
-    {timeout:30_000,message:"The archer must draw while the strike is held"}).toEqual([true,true,true]);
-  // Held to the shot's beat (the settled full draw), on the page's clock.
-  await expect.poll(async()=>{const s=(await lab(page))?.strike;return !!s?.beat&&s.now>=s.beat-150;},
-    {timeout:30_000,message:"The held draw reaches its beat"}).toBe(true);
-  await shot(page,"hero-bow-full-draw",log);
-  // The shot: let go, and the release plays.
-  // (Phase 3b, ArrowFlight: the release comes by the arrow's flight time
-  // before the impact.)
-  // (Recorded from a few held frames before the let-go: the release follows
-  // it at once.)
-  const shooting=record(page,4435);
-  await recorded(page,3);
-  await page.mouse.up();
-  const shotFrames=await shooting as {ms:number;lab:Lab|null}[];
+  // 6c (owner-approved): a drawing archer gives the stalking blade its
+  // chance. If the blade takes its opening during the draw, the draw is cut
+  // short (the bow lowers, the arrow stays nocked) and the turn is the
+  // blade's: the game's intended behaviour, not a failed release. Slow
+  // runners hit it (CI on 7f22d51, 1dad02b, 5afde09; reproduced locally:
+  // the full-draw screenshot alone took seconds while the swordsman closed
+  // in). Then wait for the hero's next chance and draw again (up to 3 draws);
+  // the release checks below are unchanged.
+  const pageText=()=>page.evaluate(()=>(globalThis as {trilokCombatLog?:()=>string}).trilokCombatLog?.()??"");
+  const cutsSoFar=async()=>((await pageText()).match(/its draw is cut short/g)??[]).length;
+  let shotFrames:{ms:number;lab:Lab|null}[]=[];
+  for(let draw=1;;draw++){
+    const cuts=await cutsSoFar();
+    const cut=async()=>(await cutsSoFar())>cuts;
+    await holdStrike(page);
+    // The quiver draw lasts about 1.2 s and then the held aim (the overdraw
+    // hold, mode "drawn") takes over; a slow page's first look can come after
+    // it (CI on 8a23b5e), so either counts as drawing while held.
+    await expect.poll(async()=>{if(await cut())return "cut";const h=(await lab(page))?.hero;
+      return [h?.aiming,h?.bow?.nocked,h?.bow?.mode==="quiver"||h?.bow?.mode==="drawn"&&h?.bow?.clip==="longbow-aim-overdraw"].join();},
+      {timeout:30_000,message:"The archer must draw while the strike is held"}).toMatch(/^(true,true,true|cut)$/);
+    // Held to the shot's beat (the settled full draw), on the page's clock.
+    await expect.poll(async()=>{if(await cut())return true;const s=(await lab(page))?.strike;return !!s?.beat&&s.now>=s.beat-150;},
+      {timeout:30_000,message:"The held draw reaches its beat"}).toBe(true);
+    if(!await cut())await shot(page,"hero-bow-full-draw",log);
+    // The shot: let go, and the release plays.
+    // (Phase 3b, ArrowFlight: the release comes by the arrow's flight time
+    // before the impact.)
+    // (Recorded from a few held frames before the let-go: the release follows
+    // it at once.)
+    const shooting=record(page,4435);
+    await recorded(page,3);
+    await page.mouse.up();
+    shotFrames=await shooting as {ms:number;lab:Lab|null}[];
+    if(!await cut()||draw>=3)break;
+    test.info().annotations.push({type:"draw-cut-short",description:`draw ${draw}: the blade took its opening first; drawing again on the hero's next chance`});
+    await expect(page.locator("#attack")).toBeEnabled({timeout:60_000});
+    await expect.poll(async()=>{const l=await lab(page);return l?.phase==="choice"&&!l?.hero.aiming;},
+      {timeout:60_000,message:"The hero can draw again"}).toBe(true);
+  }
   const bowFrames=shotFrames.map(f=>({ms:f.ms,clip:f.lab?.hero.clip,bow:f.lab?.hero.bow}));
   log.push({name:"hero-bow-shot-frames",frames:bowFrames});
   // What the page did meanwhile (its own log: slow frames, the hero's clips
   // and cues), shown only if the release was not seen.
-  const sawRelease=bowFrames.some(f=>f.bow?.mode==="release"&&f.bow.released);
+  // Two release paths: from the quiver draw (mode "release"), or, when the
+  // hold outlasted the draw and the overdraw aim took over, out of the held
+  // aim (6d stage C, LAB_AIM_RECOIL: clip longbow-aim-recoil, bow mode
+  // "drawn" with the arrow released). A slow page holds past the draw.
+  const isRelease=(f:typeof bowFrames[number])=>f.bow?.mode==="release"||f.clip==="longbow-aim-recoil"&&f.bow?.clip==="longbow-aim-recoil";
+  const sawRelease=bowFrames.some(f=>isRelease(f)&&f.bow?.released);
   // The longest step of the page's clock between two recorded frames: a
   // pose shown for less than that may never be drawn (CI's software
   // renderer ran at 1-2.5 fps: one 1000 ms frame took the release and the
@@ -203,7 +228,7 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   }else{
     expect(sawRelease,shotLog+"\nthe release plays and the arrow leaves; frames: "+
       JSON.stringify(shotFrames.map(f=>[f.ms,f.lab?.clock,f.lab?.phase,f.lab?.hero.clip,f.lab?.hero.bow?.mode,f.lab?.hero.bow?.released]))).toBe(true);
-    const firstRelease=bowFrames.findIndex(f=>f.bow?.mode==="release");
+    const firstRelease=bowFrames.findIndex(isRelease);
     // Already at full draw when fired: nocked and held until the release
     // (never a second draw from the quiver). 6c: a long wait holds the aim
     // in the overdraw loop ("drawn"), still nocked.

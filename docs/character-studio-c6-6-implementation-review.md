@@ -1286,3 +1286,30 @@ The archer's bow leaves the hand at 6.3–6.7 m/s and 8.3–9.3 rad/s when it fa
 - A device whose frames stay over 45 ms for 3 s in the fight, on either setting, drops to a 512 map with plain filtering, still with real shadows. Loading stalls don't count, and neither does a single stall over 250 ms.
 - Why on either setting: CI's software renderer took 1.9 min over the Lab check with HIGH's soft 2048 map (1.5 min before shadows), and on the next run timed out at the first shot (59 s). Locally, on the same kind of renderer, the fallback fires 15 s in, once the fight is on screen. (It first fired at 4 s, during loading, before loading was excluded.)
 - Checked by screenshots in both settings (software renderer). Not measured: frame rate on a phone.
+
+### 7b.0 follow-up: the Lab quick check's bow shot (18 Dec)
+
+CI's "Chromium targeted quick check" failed on 7f22d51, 1dad02b and 5afde09
+in `e2e/lab-skinned-actors.spec.ts` ("C6.6 L1 and phase A"): the archer's
+release was never seen. The Studio batch was not the cause. A local run
+reproduced it, and the test held two outdated assumptions:
+
+1. **The draw can be cut short.** The page log read "its draw is cut short:
+   the blade took its opening first (the bow lowers, the arrow stays nocked)"
+   about 1.8 s after the hold. That is the owner-approved 6c behaviour. The
+   test's slow steps (the full-draw screenshot, the recorder) gave the
+   stalking swordsman time to close in. Now, when the log shows a cut, the
+   test waits for the hero's next chance and draws again (up to 3 draws).
+2. **A long hold releases out of the held aim.** At about 4.5 fps the hold
+   outlasted the quiver draw. The shot then played `longbow-aim-recoil`
+   (6d stage C, `LAB_AIM_RECOIL`) in bow mode "drawn", never mode "release".
+   The test now accepts either release path. Every other check is unchanged:
+   the arrow is released, and the bow is held nocked at full draw until the
+   release.
+
+Why: per the dos and don'ts, a test that encodes an outdated design is
+updated to the intended behaviour, not weakened. I made my first guess, the
+idle charge, without measuring it, and it was wrong. I reverted it.
+
+Measured: one local run of the test passed (2.1 min), after one failure that
+showed the second point. CI is the next check.
