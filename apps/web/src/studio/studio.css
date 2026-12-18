@@ -471,3 +471,7 @@ h1{font-size:19px;letter-spacing:-.035em;margin:0;line-height:1.2}
 .studio-posing-log-text{max-height:16rem;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:.72rem;line-height:1.4;
   padding:.5rem;margin:.4rem 0 0;border:1px solid rgba(127,127,127,.35);border-radius:6px;background:rgba(127,127,127,.08)}
 .studio-posing-log-text:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.studio-posing-segmented-3{grid-template-columns:repeat(3,1fr)}
+.studio-posing-freedom[data-foot] .studio-posing-limits{position:relative}
+.studio-posing-freedom[data-foot] .studio-posing-limits span:nth-child(2){position:absolute;transform:translateX(-50%)}
+.studio-posing-freedom[data-foot] .studio-posing-help{margin-top:.35rem}

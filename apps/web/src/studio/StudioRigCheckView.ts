@@ -6,7 +6,7 @@ import type {AnatomicalMotion} from "../characters/geometry/AnatomicalFK";
 import type {StudioPosePreview} from "./StudioPosePreview";
 import {RigCheckPose,RIG_AIMS,RIG_CHECK_CONFIG,RIG_LIMBS,deformationColors,posedPositions,skeletonIndex,skinHealth,weightColors,
   type RigAim,type RigAimSolve,type RigFreedomView,type RigLimb,type RigSolve} from "./StudioRigCheck";
-import {REVERSE_FOOT_CONFIG} from "../characters/geometry/ReverseFoot";
+import {REVERSE_FOOT_CONFIG,type FootControls} from "../characters/geometry/ReverseFoot";
 import {PoseActionLog,poseDegrees,type PoseJointChange,type PoseLogInput,type PoseLogVia} from "./StudioPoseLog";
 
 /**
@@ -31,10 +31,11 @@ export type RigView="skin"|"weights"|"deform";
 export type RigPole=`pole_${RigLimb}`;
 export type RigHandle=RigLimb|RigAim|RigPole|"hips";
 export type RigGizmoMode="translate"|"rotate";
-export interface RigFootState{
-  readonly limb:RigLimb;readonly planted:boolean;readonly roll:number;
+export interface RigFootState extends FootControls{
+  readonly limb:RigLimb;readonly planted:boolean;
   readonly pivot:"heel"|"flat"|"ball"|"tip"|null;
-  readonly rollLimits:{readonly min:number;readonly max:number};
+  /** Each control's range (rad). */
+  readonly limits:{readonly [K in "roll"|"bank"|"swivel"|"toes"]:{readonly min:number;readonly max:number}};
   /** Roll taken on the ball before the foot goes up onto its tips (rad). */
   readonly ballRadians:number;
 }
@@ -250,12 +251,15 @@ export class StudioRigCheckView{
   }
   /** Rolls a planted foot (rad): back onto the heel, forward onto the ball
    * with the toes planted, then onto the toe tips. */
-  setFootRoll(limb:RigLimb,roll:number,action="roll"):void{
+  setFootRoll(limb:RigLimb,roll:number,action="roll"):void{this.setFoot(limb,{roll},action);}
+  /** Sets a planted foot's controls: roll, bank, swivel (and its pivot),
+   * the toes. `action` names it in the log ("roll", "bank", "reset foot"). */
+  setFoot(limb:RigLimb,next:Partial<FootControls>,action=Object.keys(next).join(" and ")):void{
     this.act({action,target:rigGoalLabel(limb),key:action+":"+limb},()=>{
-      this.pose.setFootRoll(limb,roll);
+      this.pose.setFoot(limb,next);
       this.last={kind:"limb",solve:this.pose.solveAll().limbs.get(limb)!};
       const f=this.pose.footOf(limb);
-      return `to ${poseDegrees(f.roll)}° (${f.pivot==="flat"?"flat":"on the "+f.pivot})`;
+      return `to roll ${poseDegrees(f.roll)}° (${f.pivot==="flat"?"flat":"on the "+f.pivot}), bank ${poseDegrees(f.bank)}°, swivel ${poseDegrees(f.swivel)}° on the ${f.swivelPivot}, toes ${poseDegrees(f.toes)}°`;
     });
   }
   /** Keeps a foot's sole and toes planted, or lets them go (the foot's
@@ -346,7 +350,8 @@ export class StudioRigCheckView{
       held:{limbs:[...p.held.keys()],poles:[...p.heldPoles.keys()],aims:[...p.heldAims.keys()]},
       body:{offsetMeters:b.offset.toArray() as [number,number,number],forward:b.forward,side:b.side,forwardLimits:cfg.forwardTilt,sideLimits:cfg.sideTilt},
       autoClavicle:p.autoClavicle,
-      feet:(["foot_left","foot_right"] as RigLimb[]).map(limb=>{const f=p.footOf(limb);return {limb,...f,rollLimits:REVERSE_FOOT_CONFIG.roll};}),
+      feet:(["foot_left","foot_right"] as RigLimb[]).map(limb=>{const f=p.footOf(limb),r=REVERSE_FOOT_CONFIG;
+        return {limb,...f,limits:{roll:r.roll,bank:r.bank,swivel:r.swivel,toes:r.toes}};}),
       health:this.health,weights:this.view==="weights"?this.weightsInfo:null,deform:this.view==="deform"?this.deformInfo:null,
       last:this.last,released:this.released,dragging:this.drag?.handle??(this.gizmo.dragging&&sel?(this.gizmoMode==="translate"&&this.handleOf(sel.jointId))||"joint":null)};
   }
@@ -370,7 +375,7 @@ export class StudioRigCheckView{
   poseSummary():string[]{
     const p=this.pose,v=(x:THREE.Vector3)=>`(${x.toArray().map(n=>n.toFixed(3)).join(", ")}) m`;
     const held=[...p.held].map(([l,at])=>{const f=p.footOf(l);
-      return `${l} at ${v(at)}${f.planted?`, sole planted, roll ${poseDegrees(f.roll)}° (${f.pivot})`:l.startsWith("foot")?", sole free":""}`;});
+      return `${l} at ${v(at)}${f.planted?`, sole planted: roll ${poseDegrees(f.roll)}° (${f.pivot}), bank ${poseDegrees(f.bank)}°, swivel ${poseDegrees(f.swivel)}° on the ${f.swivelPivot}, toes ${poseDegrees(f.toes)}°`:l.startsWith("foot")?", sole free":""}`;});
     const poles=[...p.heldPoles].map(([l,at])=>`${l} direction at ${v(at)}`);
     const aims=[...p.heldAims].map(([a,at])=>`${a} aim at ${v(at)}`);
     const angles=p.targets().filter(t=>Math.abs(t.radians)*DEG>=.05).map(t=>`${this.jointLabel(t.jointId)} ${t.motion} ${poseDegrees(t.radians)}°${this.limitOf(t.jointId,t.motion)?` (at ${this.limitOf(t.jointId,t.motion)})`:""}`);

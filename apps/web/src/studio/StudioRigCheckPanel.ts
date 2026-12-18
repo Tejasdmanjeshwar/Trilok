@@ -75,6 +75,15 @@ export function rigResultText(r:RigResult):{text:string;short:boolean}{
   }
 }
 
+/** A foot control's value, in words. */
+function footWords(k:"roll"|"bank"|"swivel"|"toes",f:RigCheckState["feet"][number]):string{
+  const d=deg(f[k]),a=Math.abs(d);
+  if(k==="roll")return `${d}°, ${footWhere(f.pivot)}`;
+  if(!d)return k==="swivel"?"straight":"flat";
+  if(k==="bank")return `${a}° onto the ${d>0?"outer":"inner"} edge`;
+  if(k==="swivel")return `${a}° ${d>0?"out":"in"} on the ${f.swivelPivot==="tip"?"toes":f.swivelPivot}`;
+  return `toes ${d>0?"lifted":"curled"} ${a}°`;
+}
 /** Where a rolled foot stands, in words. */
 const footWhere=(pivot:RigCheckState["feet"][number]["pivot"])=>
   pivot==="heel"?"on the heel, toes up":pivot==="ball"?"heel up, toes planted":pivot==="tip"?"on the toe tips":"flat";
@@ -133,12 +142,35 @@ export const RIG_PANEL_HTML=`
       <div id="studio-posing-foot" class="studio-posing-hips" hidden>
         <h4 class="studio-posing-subhead" id="studio-posing-foot-title">Foot</h4>
         <label class="studio-switch"><input type="checkbox" id="studio-posing-foot-planted"/> Keep the sole and toes planted</label>
-        <div class="studio-posing-freedom">
+        <div class="studio-posing-freedom" data-foot="roll">
           <div class="studio-posing-freedom-head"><label for="studio-posing-foot-roll">Roll, heel to toes</label><output for="studio-posing-foot-roll"></output></div>
-          <input type="range" id="studio-posing-foot-roll" step="1" aria-describedby="studio-posing-foot-help"/>
+          <input type="range" id="studio-posing-foot-roll" step="1" aria-describedby="studio-posing-foot-roll-help"/>
           <div class="studio-posing-limits" aria-hidden="true"><span>Heel</span><span>Flat</span><span>Toes</span></div>
+          <p id="studio-posing-foot-roll-help" class="studio-posing-help">Back rocks onto the heel and lifts the toes. Forward lifts the heel onto the ball while the toes stay planted, then rises onto the toe tips.</p>
         </div>
-        <p id="studio-posing-foot-help" class="studio-posing-help">Back rocks onto the heel and lifts the toes. Forward lifts the heel onto the ball while the toes stay planted, then rises onto the toe tips.</p>
+        <div class="studio-posing-freedom" data-foot="bank">
+          <div class="studio-posing-freedom-head"><label for="studio-posing-foot-bank">Bank, inner to outer edge</label><output for="studio-posing-foot-bank"></output></div>
+          <input type="range" id="studio-posing-foot-bank" step="1" aria-describedby="studio-posing-foot-bank-help"/>
+          <div class="studio-posing-limits" aria-hidden="true"><span>Inner</span><span>Flat</span><span>Outer</span></div>
+          <p id="studio-posing-foot-bank-help" class="studio-posing-help">Rocks the foot onto the inner edge of the sole or onto the outer edge.</p>
+        </div>
+        <div class="studio-posing-freedom" data-foot="swivel">
+          <div class="studio-posing-freedom-head"><label for="studio-posing-foot-swivel">Swivel</label><output for="studio-posing-foot-swivel"></output></div>
+          <input type="range" id="studio-posing-foot-swivel" step="1" aria-describedby="studio-posing-foot-swivel-help"/>
+          <div class="studio-posing-limits" aria-hidden="true"><span>In</span><span>Straight</span><span>Out</span></div>
+          <p id="studio-posing-foot-swivel-help" class="studio-posing-help">Turns the foot flat on the ground about the pivot below.</p>
+        </div>
+        <div class="studio-posing-segmented studio-posing-segmented-3" role="radiogroup" aria-label="Swivel pivot">
+          <label><input type="radio" name="studio-posing-foot-pivot" value="heel"/><span>Heel</span></label>
+          <label><input type="radio" name="studio-posing-foot-pivot" value="ball" checked/><span>Ball</span></label>
+          <label><input type="radio" name="studio-posing-foot-pivot" value="tip"/><span>Toes</span></label>
+        </div>
+        <div class="studio-posing-freedom" data-foot="toes">
+          <div class="studio-posing-freedom-head"><label for="studio-posing-foot-toes">Toes, curl to lift</label><output for="studio-posing-foot-toes"></output></div>
+          <input type="range" id="studio-posing-foot-toes" step="1" aria-describedby="studio-posing-foot-toes-help"/>
+          <div class="studio-posing-limits" aria-hidden="true"><span>Curl</span><span>Flat</span><span>Lift</span></div>
+          <p id="studio-posing-foot-toes-help" class="studio-posing-help">Curls or lifts the toes on their own; the foot stays where it is.</p>
+        </div>
         <button type="button" id="studio-posing-foot-flat" class="studio-posing-small">Flat on the ground</button>
       </div>
       <button type="button" id="studio-posing-clear-pole" class="studio-posing-small" hidden>Let the solver choose the bend</button>
@@ -183,7 +215,10 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   const tiltForward=q<HTMLInputElement>("#studio-posing-tilt-forward"),tiltSide=q<HTMLInputElement>("#studio-posing-tilt-side");
   const clearPole=q<HTMLButtonElement>("#studio-posing-clear-pole");
   const footBox=q("#studio-posing-foot"),footTitle=q("#studio-posing-foot-title"),footPlanted=q<HTMLInputElement>("#studio-posing-foot-planted");
-  const footRoll=q<HTMLInputElement>("#studio-posing-foot-roll"),footFlat=q<HTMLButtonElement>("#studio-posing-foot-flat");
+  const footFlat=q<HTMLButtonElement>("#studio-posing-foot-flat");
+  const FOOT_CONTROLS=["roll","bank","swivel","toes"] as const;
+  const footInputs=Object.fromEntries(FOOT_CONTROLS.map(k=>[k,q<HTMLInputElement>("#studio-posing-foot-"+k)])) as Record<typeof FOOT_CONTROLS[number],HTMLInputElement>;
+  const footPivots=[...root.querySelectorAll<HTMLInputElement>('input[name="studio-posing-foot-pivot"]')];
   let footLimb:RigLimb|null=null;
   const solveText=q("#studio-posing-solve"),health=q("#studio-posing-health"),live=q("#studio-posing-live");
   const held=q("#studio-posing-held"),plant=q<HTMLButtonElement>("#studio-posing-plant"),clavicle=q<HTMLInputElement>("#studio-posing-clavicle");
@@ -299,12 +334,19 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     const f=s.feet.find(x=>x.limb===footLimb)!;
     footTitle.textContent=rigGoalLabel(f.limb);
     if(document.activeElement!==footPlanted)footPlanted.checked=f.planted;
-    footRoll.min=String(deg(f.rollLimits.min));footRoll.max=String(deg(f.rollLimits.max));
-    footRoll.disabled=!f.planted;footFlat.disabled=!f.planted||f.roll===0;
-    const d=deg(f.roll),where=footWhere(f.pivot);
-    if(document.activeElement!==footRoll)footRoll.value=String(d);
-    footRoll.closest(".studio-posing-freedom")!.querySelector("output")!.textContent=f.planted?`${d}°, ${where}`:"sole free";
-    footRoll.setAttribute("aria-valuetext",f.planted?`${d} degrees, ${where}. Range ${deg(f.rollLimits.min)} to ${deg(f.rollLimits.max)}; the toes stay planted up to ${deg(f.ballRadians)}.`:"The sole is free; plant it to roll the foot.");
+    footFlat.disabled=!f.planted||FOOT_CONTROLS.every(k=>f[k]===0);
+    for(const k of FOOT_CONTROLS){
+      const input=footInputs[k],lim=f.limits[k],d=deg(f[k]);
+      input.min=String(deg(lim.min));input.max=String(deg(lim.max));input.disabled=!f.planted;
+      if(document.activeElement!==input)input.value=String(d);
+      // The middle label marks zero, which is off-centre on an uneven range.
+      const zero=input.closest(".studio-posing-freedom")!.querySelector<HTMLElement>(".studio-posing-limits span:nth-child(2)");
+      if(zero)zero.style.left=`${(-lim.min/(lim.max-lim.min))*100}%`;
+      const words=footWords(k,f);
+      input.closest(".studio-posing-freedom")!.querySelector("output")!.textContent=f.planted?words:"sole free";
+      input.setAttribute("aria-valuetext",f.planted?`${words}. Range ${deg(lim.min)} to ${deg(lim.max)} degrees${k==="roll"?`; the toes stay planted up to ${deg(f.ballRadians)}`:""}.`:"The sole is free; plant it to use this.");
+    }
+    for(const r of footPivots){r.disabled=!f.planted;if(document.activeElement!==r)r.checked=r.value===f.swivelPivot;}
   }
   function syncHeld(s:RigCheckState):void{
     const items:[string,string,string][]=[
@@ -451,9 +493,17 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     rig?.setFootPlanted(footLimb,footPlanted.checked);
     say(footPlanted.checked?"Sole and toes planted where they are.":"Sole free: the foot keeps its place but not its angle.");
   });
-  footRoll.addEventListener("input",()=>{if(footLimb)rig?.setFootRoll(footLimb,Number(footRoll.value)/DEG);});
-  footRoll.addEventListener("change",()=>{if(state?.last)say(rigResultText(state.last).text);});
-  footFlat.addEventListener("click",()=>{if(!footLimb)return;rig?.setFootRoll(footLimb,0,"flatten");say("Foot flat on the ground.");});
+  for(const k of FOOT_CONTROLS){
+    const input=footInputs[k];
+    input.addEventListener("input",()=>{if(footLimb)rig?.setFoot(footLimb,{[k]:Number(input.value)/DEG},k);});
+    input.addEventListener("change",()=>{if(state?.last)say(rigResultText(state.last).text);});
+  }
+  for(const r of footPivots)r.addEventListener("change",()=>{
+    if(!r.checked||!footLimb)return;
+    rig?.setFoot(footLimb,{swivelPivot:r.value as "heel"|"ball"|"tip"},"swivel pivot");
+    say(`Swivel about the ${r.value==="tip"?"toes":r.value}.`);
+  });
+  footFlat.addEventListener("click",()=>{if(!footLimb)return;rig?.setFoot(footLimb,{roll:0,bank:0,swivel:0,toes:0},"flatten");say("Foot flat on the ground.");});
   plant.addEventListener("click",()=>{rig?.plantFeet();say("Both feet planted.");});
   clavicle.addEventListener("change",()=>{rig?.setAutoClavicle(clavicle.checked);say(clavicle.checked?"Shoulders follow the arms.":"Shoulders move only when you move them.");});
   logDetails.addEventListener("toggle",()=>{if(logDetails.open){logText.textContent=logReport();logText.scrollTop=logText.scrollHeight;}});

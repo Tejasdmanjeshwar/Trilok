@@ -11,6 +11,15 @@ import * as THREE from "three";
  *    planted (the toe joint bends back by as much: toe planting);
  *  - roll > ball: up onto the toe tips; the toes, now bent as far as the
  *    ball roll took them, lift with the foot about their tips.
+ * The rest of the standard reverse-foot set, composed in its usual order
+ * (swivel, then bank, then roll; the toes last):
+ *  - swivel: the foot turns flat on the ground about the heel, the ball or
+ *    the toe tips (Maya's heel / ball / toe pivots: a pivot on the ball);
+ *    positive turns the toes out, on either foot;
+ *  - bank: the foot rocks onto its outer edge (+, inversion) or its inner
+ *    edge (-, eversion) about that edge;
+ *  - toes: the toes lift (+) or curl (-) on their own, the foot still;
+ *  - the floor: a planted foot is never moved below the ground.
  * Pure geometry: it says where the ankle and the toes must be (world
  * transforms); the caller's leg IK and joint fits put them there. Shared by
  * the Studio's posing and, next, the Lab's foot lock (same rules for every
@@ -27,7 +36,25 @@ export const REVERSE_FOOT_CONFIG={
    * at most the toes' own backward bend (the caller clamps it to the toe
    * joint's limit). About 35 degrees: a heel rise on planted toes. */
   ballRadians:.6,
+  /** Half the sole's width (m): the edges it banks on, either side of its
+   * line, midway between heel and ball. */
+  soleHalfWidthMeters:.045,
+  /** Bank range (rad): onto the inner edge (eversion, about 15 degrees) or
+   * the outer edge (inversion, about 26): the subtalar joint's range. */
+  bank:{min:-.26,max:.45},
+  /** Swivel range (rad), about the chosen pivot; the hip's rotation is the
+   * real bound. */
+  swivel:{min:-.8,max:.8},
+  /** The toes on their own (rad): lifted (+) or curled (-). */
+  toes:{min:-.6,max:.45},
 };
+export type FootPivot="heel"|"ball"|"tip";
+/** A planted foot's controls (rad). */
+export interface FootControls{
+  readonly roll:number;readonly bank:number;readonly swivel:number;
+  readonly swivelPivot:FootPivot;readonly toes:number;
+}
+export const FLAT_FOOT:FootControls={roll:0,bank:0,swivel:0,swivelPivot:"ball",toes:0};
 
 /** A foot planted on the ground: its bones' world transforms at roll 0
  * and the pivots it rolls about (world). */
@@ -39,6 +66,16 @@ export interface PlantedFoot{
   readonly tip:THREE.Vector3;
   /** The roll axis (unit): positive roll about it lifts the heel. */
   readonly axis:THREE.Vector3;
+  /** The sole's edges on the ground (world), and the bank axis (unit, along
+   * the foot): positive bank about it lifts the inner edge. */
+  readonly inner:THREE.Vector3;
+  readonly outer:THREE.Vector3;
+  readonly long:THREE.Vector3;
+  /** The ground's height when planted (world). */
+  readonly groundY:number;
+  /** +1 or -1: the sign of a swivel about +Y that turns the toes outward
+   * (away from the midline), so a positive swivel is "out" on either foot. */
+  readonly outward:number;
 }
 export interface RolledFoot{readonly ankle:THREE.Matrix4;readonly toe:THREE.Matrix4;
   /** Which pivot carries the foot now. */readonly pivot:"heel"|"flat"|"ball"|"tip"}
@@ -49,7 +86,10 @@ export interface RolledFoot{readonly ankle:THREE.Matrix4;readonly toe:THREE.Matr
  * ankle can make (a foot that toes out has an oblique ankle axis; a roll
  * across the foot would ask the ankle for an inversion it does not have).
  * Without it the foot rolls across its length. */
-export function plantFoot(ankle:THREE.Object3D,toe:THREE.Object3D,groundY:number,ankleAxis?:THREE.Vector3,cfg=REVERSE_FOOT_CONFIG):PlantedFoot{
+export function plantFoot(ankle:THREE.Object3D,toe:THREE.Object3D,groundY:number,ankleAxis?:THREE.Vector3,
+  /** A point on the body's midline, such as the pelvis (world): the inner
+   * edge is the one nearer it. */
+  midline?:THREE.Vector3,cfg=REVERSE_FOOT_CONFIG):PlantedFoot{
   ankle.updateWorldMatrix(true,false);toe.updateWorldMatrix(true,false);
   const a=new THREE.Vector3().setFromMatrixPosition(ankle.matrixWorld);
   const ball=new THREE.Vector3().setFromMatrixPosition(toe.matrixWorld);
@@ -64,20 +104,54 @@ export function plantFoot(ankle:THREE.Object3D,toe:THREE.Object3D,groundY:number
   const across=new THREE.Vector3().crossVectors(up,forward).normalize();
   const level=ankleAxis?.clone().projectOnPlane(up);
   const axis=level&&level.lengthSq()>1e-6?level.normalize().multiplyScalar(Math.sign(level.dot(across))||1):across;
-  return {ankle:ankle.matrixWorld.clone(),toe:toe.matrixWorld.clone(),heel,ball,tip,axis};
+  // The edges: either side of the sole's line, midway between heel and ball.
+  const mid=heel.clone().add(ball.clone().setY(groundY)).multiplyScalar(.5);
+  const side=new THREE.Vector3().crossVectors(up,forward).normalize();
+  const edgeA=mid.clone().addScaledVector(side,cfg.soleHalfWidthMeters),edgeB=mid.clone().addScaledVector(side,-cfg.soleHalfWidthMeters);
+  // The inner edge is the one nearer the body's midline, measured level
+  // (the world origin's vertical by default).
+  const centre=(midline??new THREE.Vector3()).clone().setY(0);
+  const toMid=(p:THREE.Vector3)=>p.clone().setY(0).distanceTo(centre);
+  const [inner,outer]=toMid(edgeA)<toMid(edgeB)?[edgeA,edgeB]:[edgeB,edgeA];
+  // Positive bank lifts the inner edge (onto the outer edge: inversion).
+  const long=forward.clone();
+  const lifted=inner.clone().sub(outer).applyAxisAngle(long,.1).add(outer);
+  if(lifted.y<inner.y)long.negate();
+  const turnedTip=tip.clone().sub(heel).applyAxisAngle(up,.1).add(heel);
+  const outward=toMid(turnedTip)>toMid(tip)?1:-1;
+  return {ankle:ankle.matrixWorld.clone(),toe:toe.matrixWorld.clone(),heel,ball,tip,axis,inner,outer,long,groundY,outward};
 }
 /** The planted foot moved by `delta` (world): a foot placed elsewhere keeps
  * its orientation and pivots. */
 export function movePlantedFoot(f:PlantedFoot,delta:THREE.Vector3):PlantedFoot{
-  const t=new THREE.Matrix4().makeTranslation(delta.x,delta.y,delta.z);
-  return {ankle:t.clone().multiply(f.ankle),toe:t.clone().multiply(f.toe),heel:f.heel.clone().add(delta),
-    ball:f.ball.clone().add(delta),tip:f.tip.clone().add(delta),axis:f.axis.clone()};
+  // The floor: the sole's ground points never go below the ground.
+  const d=delta.clone();
+  const lowest=Math.min(f.heel.y,f.tip.y,f.inner.y,f.outer.y);
+  if(lowest+d.y<f.groundY)d.y=f.groundY-lowest;
+  const t=new THREE.Matrix4().makeTranslation(d.x,d.y,d.z);
+  return {...f,ankle:t.clone().multiply(f.ankle),toe:t.clone().multiply(f.toe),heel:f.heel.clone().add(d),
+    ball:f.ball.clone().add(d),tip:f.tip.clone().add(d),inner:f.inner.clone().add(d),outer:f.outer.clone().add(d),
+    axis:f.axis.clone(),long:f.long.clone()};
 }
 /** A turn of `radians` about `axis` through `pivot` (world). */
 function turnAbout(pivot:THREE.Vector3,axis:THREE.Vector3,radians:number):THREE.Matrix4{
   return new THREE.Matrix4().makeTranslation(pivot.x,pivot.y,pivot.z)
     .multiply(new THREE.Matrix4().makeRotationAxis(axis,radians))
     .multiply(new THREE.Matrix4().makeTranslation(-pivot.x,-pivot.y,-pivot.z));
+}
+/** Where the ankle and the toes go for a foot's controls: swivel, then
+ * bank, then roll; the toes on their own. `ballRadians` is the roll taken
+ * on the ball (the toes' backward bend). */
+export function poseFoot(f:PlantedFoot,c:FootControls,ballRadians:number):RolledFoot{
+  const up=new THREE.Vector3(0,1,0);
+  const pivot=c.swivelPivot==="heel"?f.heel:c.swivelPivot==="tip"?f.tip:f.ball.clone().setY(f.groundY);
+  const swivel=turnAbout(pivot,up,c.swivel*f.outward);
+  const bank=c.bank>=0?turnAbout(f.outer,f.long,c.bank):turnAbout(f.inner,f.long,c.bank);
+  const outer=swivel.multiply(bank);
+  // The toes on their own: lifted (+) about the toe joint.
+  const toeBent=turnAbout(f.ball,f.axis,-c.toes).multiply(f.toe);
+  const r=rollFoot({...f,toe:toeBent},c.roll,ballRadians);
+  return {ankle:outer.clone().multiply(r.ankle),toe:outer.clone().multiply(r.toe),pivot:r.pivot};
 }
 /** Where the ankle and the toes go for a roll. `ballRadians` is the roll
  * taken on the ball (the toes' backward bend). */

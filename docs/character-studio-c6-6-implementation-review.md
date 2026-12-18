@@ -1501,3 +1501,71 @@ poses share, so it waits for the owner.
 
 Not built: Bank (the ankle has no inversion or eversion), ground slopes,
 and moving the Lab's foot lock onto this module (next).
+
+### 7b.0: the full standard foot set (owner, 18 Dec: "all the standard applicable IK for foot, toe or feet")
+
+The standard reverse-foot and foot-IK set, and where each stands:
+
+| Standard control | Status | Where |
+|---|---|---|
+| Foot goal with position and orientation (sole held) | built (last batch) | leg solve |
+| Roll: heel, ball, toe tips | built (last batch) | `poseFoot` |
+| Toe planting (toes stay down as the heel lifts) | built (last batch) | toe fit |
+| Bank onto the inner or outer edge | **built** | `poseFoot`, ankle inversion |
+| Swivel on the heel, ball or toe tips | **built** | `poseFoot` |
+| Toes on their own (lift, curl, tap) | **built** | `poseFoot`, toe fit |
+| Floor: a planted foot never goes below the ground | **built** | `movePlantedFoot` |
+| Knee direction (pole) | built earlier; soft with a planted sole | leg solve |
+| Hips held by planted legs; rising with a roll (calf raise) | built | `withinLegs` |
+| Foot locking while walking | built (R1, Lab); moves onto this module next | `LabFootLock` |
+| Ground slope alignment, pelvis drop to the lower foot | not applicable yet: the Studio and the Lab are flat | — |
+| Soft IK (easing near full reach) | not applicable to posing; a playback tool for the Lab | — |
+
+**FK change (shared).** The ankle and toe hinges now follow the foot, not
+the body. The real body's feet toe out 9.8°, and the hinge was exactly
+that far off the foot. The ankle gains subtalar inversion (+26°) and
+eversion (-15°) about the foot's long axis (AAOS, whole foot: 35° and 15°).
+Signs keep the old body pitch, so every existing pose keeps its sense. The
+spike's foot points along +Z, so its values are unchanged. Clip playback
+(`applyRestDeltas`) does not use these freedoms. The leg solve now uses
+ankle inversion too.
+
+Checks:
+- all 55 FK-dependent unit test files pass (271 tests);
+- Bank's edges and Swivel's "out" are found from the body's midline, so
+  positive Swivel is "toes out" on either foot.
+
+**Measured** on the real body in the browser (dev server, software GL):
+- Roll 25°: ball 0.0 mm, toes 0.0°, reach 0.0 mm. Roll 69°: on the tips,
+  1.5 mm, ankle at its limit.
+- Hips down 10 cm: sole and toes held to 0.0° (0.7° before inversion
+  existed).
+- Bank 12° onto the outer edge: reach 0.0 mm, ankle inversion 8.1°.
+- Swivel 15° out on the ball: ball 0.0 mm, toe-out exactly 15.0°.
+- Toes lifted 20°: ankle 0.0 mm.
+- Foot pushed 10 cm into the floor: ankle 0.0 mm lower.
+- A knee direction target 24 cm out with a planted sole: the knee moves
+  27.8 mm and the sole gives 7.4° (86 mm with position-only feet).
+- No page errors.
+
+Unit tests: 15 in `tests/reverse-foot.test.ts`.
+
+**Tried and reverted: "knee follows the foot".** The knee sits 6.6-8.5°
+inside the foot's line (22° on the tips, where the knee's offset is small).
+The new ankle hinge moved it only from 10.3° to 8.5°. A default knee
+direction along the foot moved the knee nothing (8.8°) and cost the sole
+2.3° and 10 mm at the ball. Reason: with the sole planted, the leg's six
+freedoms (hip 3, knee 1, ankle 2) meet exactly six constraints, so the
+knee's direction is set by where the hips are. The remaining offset equals
+the 9.8° toe-out: knees forward over slightly toed-out feet, the ordinary
+stance. A real knee tracks out over the toes in a deep squat through tibial
+rotation, which exists only once the knee is bent and which our knee does
+not model. That would be an FK addition (rotation range growing with
+flexion); it is left for the owner to decide.
+
+UI: the Foot section has Roll, Bank, Swivel (with a Heel / Ball / Toes
+pivot) and Toes, all labelled. Each reads in words and has a matching
+aria-valuetext. Each slider's zero label sits at its zero. "Flat on the
+ground" resets all four. The log names each action.
+
+Not checked: a phone, touch, or a screen reader on the new controls.

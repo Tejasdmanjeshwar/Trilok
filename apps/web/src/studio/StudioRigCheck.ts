@@ -3,7 +3,7 @@ import type {AnatomicalGraphV1} from "@trilok/character-core";
 import {MAX_PRESENTATION_PELVIS_OFFSET_METERS,type AnatomicalFK,type AnatomicalMotion,type JointTarget} from "../characters/geometry/AnatomicalFK";
 import {fitConstrainedIK,type IKFreedom} from "./ConstrainedIK";
 import {ARM_CONTACT_CHANNELS,mirrorContactDifferenceSign} from "./StudioContactIK";
-import {REVERSE_FOOT_CONFIG,movePlantedFoot,plantFoot,rollFoot,type PlantedFoot,type RolledFoot} from "../characters/geometry/ReverseFoot";
+import {FLAT_FOOT,REVERSE_FOOT_CONFIG,movePlantedFoot,plantFoot,poseFoot,type FootControls,type PlantedFoot,type RolledFoot} from "../characters/geometry/ReverseFoot";
 
 /**
  * C6.6 7b.0 (owner, 18 Dec): a Blender-style rig check, so every system
@@ -95,7 +95,9 @@ const AIM_CHAINS:Record<RigAim,readonly (readonly [string,readonly AnatomicalMot
 const LEG_CHANNELS:readonly (readonly [string,readonly AnatomicalMotion[]])[]=[
   ["hip",["flexion","abduction","rotation"]],
   ["knee",["flexion"]],
-  ["ankle",["flexion"]],
+  // Subtalar inversion and eversion too: a planted sole stays level on
+  // the ground when the knee travels out or in.
+  ["ankle",["flexion","abduction"]],
 ];
 export interface RigFreedomView{readonly motion:AnatomicalMotion;readonly radians:number;readonly min:number;readonly max:number;readonly pinned:boolean}
 export interface RigSolve{
@@ -155,8 +157,8 @@ export class RigCheckPose{
    * unreachable target a few millimetres (a straight leg's twist) creep
    * further on every step until it hits its limit. */
   private readonly lastReached=new Map<RigLimb,number[]>();
-  /** Planted feet: the sole on the ground and its roll (rad). */
-  private readonly planted=new Map<RigLimb,{foot:PlantedFoot;roll:number}>();
+  /** Planted feet: the sole on the ground and its controls (rad). */
+  private readonly planted=new Map<RigLimb,{foot:PlantedFoot;controls:FootControls}>();
   /** Per foot: the sign of toe flexion that bends the toes back (up), and
    * how far they bend back (rad): the most roll the ball can take. */
   private readonly toeBack=new Map<RigLimb,{sign:number;limit:number}>();
@@ -313,7 +315,7 @@ export class RigCheckPose{
   hold(limb:RigLimb,target=this.effector(limb).getWorldPosition(new THREE.Vector3())):void{
     // A planted foot moved: its sole moves with it, same orientation and roll.
     const p=this.planted.get(limb);
-    if(p)p.foot=movePlantedFoot(p.foot,target.clone().sub(this.footAnkle(limb)));
+    if(p){p.foot=movePlantedFoot(p.foot,target.clone().sub(this.footAnkle(limb)));this.limbGoals.set(limb,this.footAnkle(limb));return;}
     this.limbGoals.set(limb,target.clone());
   }
   release(goal:RigLimb|RigAim):void{
@@ -336,7 +338,8 @@ export class RigCheckPose{
     const turn=q1.multiply(q0.invert());
     const axis=new THREE.Vector3(turn.x,turn.y,turn.z);
     const ground=this.root.parent?.getWorldPosition(new THREE.Vector3()).y??0;
-    this.planted.set(limb,{foot:plantFoot(ankle,this.bones.get(toe)!,ground,axis.lengthSq()>1e-12?axis:undefined),roll:0});
+    this.planted.set(limb,{foot:plantFoot(ankle,this.bones.get(toe)!,ground,axis.lengthSq()>1e-12?axis:undefined,
+      this.root.getWorldPosition(new THREE.Vector3())),controls:FLAT_FOOT});
     this.limbGoals.set(limb,this.effector(limb).getWorldPosition(new THREE.Vector3()));
   }
   /** Stops holding a foot's sole (its position stays held), or plants it
@@ -347,9 +350,15 @@ export class RigCheckPose{
   }
   /** Rolls a planted foot (rad, clamped): back onto the heel, forward onto
    * the ball (the toes stay planted), then onto the toe tips. */
-  setFootRoll(limb:RigLimb,roll:number):void{
-    const p=this.planted.get(limb);if(!p||!Number.isFinite(roll))return;
-    p.roll=clamp(roll,REVERSE_FOOT_CONFIG.roll.min,REVERSE_FOOT_CONFIG.roll.max);
+  setFootRoll(limb:RigLimb,roll:number):void{this.setFoot(limb,{roll});}
+  /** Sets a planted foot's controls (rad, each clamped to its range): roll,
+   * bank, swivel and its pivot, the toes. */
+  setFoot(limb:RigLimb,next:Partial<FootControls>):void{
+    const p=this.planted.get(limb);if(!p)return;
+    const r=REVERSE_FOOT_CONFIG,c=p.controls;
+    const num=(v:number|undefined,was:number,lim:{min:number;max:number})=>v===undefined||!Number.isFinite(v)?was:clamp(v,lim.min,lim.max);
+    p.controls={roll:num(next.roll,c.roll,r.roll),bank:num(next.bank,c.bank,r.bank),swivel:num(next.swivel,c.swivel,r.swivel),
+      swivelPivot:next.swivelPivot??c.swivelPivot,toes:num(next.toes,c.toes,r.toes)};
     // The rolled ankles, then the hips: up onto the toes, held hips rise
     // toward where they were asked to be (a calf raise); back down, they
     // come down with the feet.
@@ -361,9 +370,9 @@ export class RigCheckPose{
   }
   /** A foot's sole: planted or not, its roll, where the roll has it, and the
    * most roll the ball takes (the toes' backward bend). */
-  footOf(limb:RigLimb):{planted:boolean;roll:number;pivot:RolledFoot["pivot"]|null;ballRadians:number}{
+  footOf(limb:RigLimb):FootControls&{planted:boolean;pivot:RolledFoot["pivot"]|null;ballRadians:number}{
     const p=this.planted.get(limb);
-    return {planted:!!p,roll:p?.roll??0,pivot:p?this.rolled.get(limb)?.pivot??"flat":null,ballRadians:this.ballRadians(limb)};
+    return {...(p?.controls??FLAT_FOOT),planted:!!p,pivot:p?this.rolled.get(limb)?.pivot??"flat":null,ballRadians:this.ballRadians(limb)};
   }
   private ballRadians(limb:RigLimb):number{
     return Math.min(REVERSE_FOOT_CONFIG.ballRadians,this.toeBack.get(limb)?.limit??REVERSE_FOOT_CONFIG.ballRadians);
@@ -372,7 +381,7 @@ export class RigCheckPose{
   private footAnkle(limb:RigLimb):THREE.Vector3{
     const p=this.planted.get(limb);
     if(!p)return this.limbGoals.get(limb)?.clone()??this.effector(limb).getWorldPosition(new THREE.Vector3());
-    return new THREE.Vector3().setFromMatrixPosition(rollFoot(p.foot,p.roll,this.ballRadians(limb)).ankle);
+    return new THREE.Vector3().setFromMatrixPosition(poseFoot(p.foot,p.controls,this.ballRadians(limb)).ankle);
   }
   /** Sets (or clears) the elbow or knee direction target of a limb. */
   setPole(limb:RigLimb,point:THREE.Vector3|null):void{
@@ -402,7 +411,7 @@ export class RigCheckPose{
       const p=this.planted.get(limb);
       if(p){
         // The reverse foot: the roll says where the ankle and toes go.
-        const r=rollFoot(p.foot,p.roll,this.ballRadians(limb));
+        const r=poseFoot(p.foot,p.controls,this.ballRadians(limb));
         this.rolled.set(limb,r);
         const at=new THREE.Vector3().setFromMatrixPosition(r.ankle);
         this.limbGoals.set(limb,at);
