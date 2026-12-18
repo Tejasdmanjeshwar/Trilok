@@ -377,7 +377,7 @@ The owner's plan ("Trilok combat: from robotic to cinematic") set eight phases; 
 | 6. Impact and reactions (6a, 6b) | 6a: reactions by the blow's direction. 6b: hit flash, camera punch, slow motion, openings, quick draw, AI utility scoring; then fighter nature, reflex, nerve, AI release timing, pursuit | **Signed off (14 Dec 2026)** at f19d591 |
 | 6c. Effort and commitment | B: stamina (built, being measured). The committed charge: a melee fighter decides once and runs into its strike (no run, stop, run); caution by nature while a bow is drawn and aimed at it, closing while the archer nocks and draws; no hard stops. C: secondary effects of moves as data (stagger, slow, off balance) with the openings. Close-out: roll trimmed to its travel, jump dodges, low stance, aim hold | **Built (15 Dec 2026)**, awaiting the owner's battle test |
 | 6d. The physical body (stages 1–4) | 1: mass, momentum, acceleration, braking and turning from the build and stamina; moves as goals within them; dodges and reactions carried on their clips' own feet. 2: blows as impulses against balance (planted, stepping, down); the attacker's recoil in the torso; follow-up windups no longer squeezed; the archer's aim solve. 3: transitions (leg settle, the opponent's idle foot slide, longbow aim-walk and recoil). 4: death: the grip opens, the weapon falls as a physics prop, the death clip plays out, then a ragdoll settles its last pose | **Stages 1 and 2 built (15 Dec 2026); 3 and 4 built (17 Dec 2026)**, awaiting the owner's battle test |
-| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | 7a built; 7b and 7c after 6d |
+| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | 7a built; 7b planned (see "Phase 7b: production-grade weapon contact"), 7c after it |
 | 8. Lodged arrows and flesh wounds | Shafts lodged and moving with the bone, wrapped decals, deep cuts painted into the skin; then the wounds' effects on existing traits (head: precision and composure; legs: mobility; arms: power), shown on the body (a limp, a held arm). Dismemberment later (roadmap C8) | Not started |
 
 Order: 6c, then 6d (owner, 15 Dec: the physics before 7b and 7c), then 7, then 8. D (body-part durability) is not a separate rules phase: its effects arrive with the visible wounds in Phase 8, so no injury is a hidden meter.
@@ -515,6 +515,79 @@ The items left over from 6c, built in the same batch as 7a.
 - **The aim holds.** After a full draw, the archer plays the longbow overdraw loop while it waits. The bow stays nocked to the fingers through any clip that has a studio "nock" event.
 - **Lab switch:** `&lab-target=<region>` makes the AI aim at that region, for example `left_leg`.
 - **Not done:** the opponent's idle foot slide (a long investigation, left for later), and longbow aim-walk and recoil clips (only the overdraw hold is used).
+
+## Phase 7b: production-grade weapon contact (plan, owner, 18 Dec)
+
+**Read this before any work on parries, blocks, weapon contact or body contact.**
+
+### The owner's bar
+- The combat must be **high-quality, production-grade**, on a par with shipped third-person melee games. "Works mechanically" is not the bar: a parry that only cancels the attack, weapons passing through each other, or a canned clip snapping in all fail it.
+- The owner's standing rules still apply: realistic and cinematic; the same rules for player and AI; body cues over UI; never scale characters; every transition blended; never visibly turn-based.
+
+### The architecture: animation-driven, collision-informed, reaction-authored
+- **Weapon movement comes from the animation.** Collision shapes follow the animated hand sockets (as strike lines do today).
+- **Contact is decided by geometry:** swept capsule segments for blades, boxes for shields, sampled between frames (no tunnelling). Contact reports the attacking and defending weapons, the contact point, its position along each blade, the time and the relative velocity.
+- **Combat rules are separate from collision.** The collision layer reports contact; the rules decide the outcome.
+- **Reactions are authored animations plus procedural adjustment** (IK, additive recoil), blended inertially.
+- **Perceived realism over physical exactness.** We assist the contact honestly (below) rather than simulate everything, and never let an outcome turn on something the player can't see.
+
+### Decisions (with reasons)
+- **The guard is steered to meet the blade.** The incoming attack is known ahead (its clip, timing and strike line), so the defender's guard is steered by arm IK (upper-body additive) to intercept the predicted blade path at the contact time. Geometry then confirms the contact. Fixed parry clips rarely cross an arbitrary swing, and a parry must never fail because two canned clips missed each other. If the body cannot reach the interception point, it is a block or a miss, with the reason logged.
+- **Timing stays on the input.** The press graded against the impact (phase 2, 7a) decides the quality; the geometry decides whether contact is physically possible.
+- **No physics library (Rapier or similar).** Our own capsule and sweep geometry already answers the overlap questions, and a library would not fix poses.
+- **No paired animations for ordinary parries:** the Mixamo library has none. Paired or synchronized animation is for set pieces later (disarms, executions, shield bashes).
+- **Content gaps are reported, not hidden.** Where a directional reaction clip is missing for a weapon family, IK steering and procedural recoil cover what they can; what they can't is listed.
+
+### Plan (one batch each, targeted checks only)
+
+| Step | Work | Done when |
+|---|---|---|
+| 7b.1 | Collision shapes for every prop (blade capsule segments from the mesh, shield boxes); a debug overlay; an inventory of parry and block clips per family; a measurement of how often today's clips cross | Baseline and content gaps known |
+| 7b.2 | Predicted interception: arm IK steers the guard to the incoming blade's predicted path and contact time; a swept blade-to-blade test returns the contact | Parries make visible contact, nothing clips through |
+| 7b.3 | Contact resolution and the force contest: the incoming blade is stopped and deflected at the contact point. Blow force from weapon mass and swing kind, against parry strength × stamina × weapon condition × timing. Outcomes: deflected, knocked aside, broken through, staggered. Same rules for both fighters | A gada can break through a light sword; a perfect parry turns the swing aside |
+| 7b.4 | Reactions: authored reactions by direction and force, plus procedural recoil up the arm chain (wrist, elbow, shoulder), blended; the attacker's upper body takes the deflection | Both fighters react as one exchange |
+| 7b.5 | Effects: sparks at the contact point, a clang by material, a 60–90 ms hit-stop on the two weapons only, a camera kick | A clash reads as weight |
+| 7b.6 | Tuning per weapon: gada, two-handed sword, sword and shield, light sword | Each weapon fights like itself |
+
+Then 7c (arrows stuck in shields, wear, breaking, a sword deflecting an arrow) reuses 7b's contact layer. A blade stopping at the body on a hit, instead of passing through, belongs with Phase 8 (lodged arrows and wounds).
+
+### What Trilok already has (don't rebuild it)
+- Weapon placement from hand sockets; strike lines measured per clip and per body.
+- Swept blade-to-body contact sampled between frames, with logged gaps (phase 3a).
+- Hit zones by body region; reactions by the blow's direction (6a).
+- Attack data separate from animation; strike timing from the clip (3b).
+- Spacing, stalking, root-motion warping (phase 4).
+- Inertial blends, layered poses, additive reactions (phase 1).
+- Hit-stop, slow motion and camera punch, global for now (6b).
+- Balance and stamina; blows as impulses against balance (6c, 6d).
+
+### Missing for production grade
+- Blade-to-blade and blade-to-shield contact.
+- Guards that meet the blade.
+- Resolving the contact at the contact point.
+- Effects at the contact point.
+- Hit-stop local to the two weapons.
+
+### References to check
+Gameplay to study:
+- *Sekiro: Shadows Die Twice*: parry feel, timing, metal-on-metal audio, attacker and defender reactions, posture. Study the Genichiro and Isshin fights.
+- *For Honor*: directional guards, weapon archetypes against each other, attack snap distances for spacing.
+- *Ghost of Tsushima*: cinematic parries and the counter that follows; sound and effects in sync.
+- *Sifu*: transitions, interruption, responsiveness.
+- *Kingdom Come: Deliverance II*: grounded guards, weight and follow-through.
+
+Technique to read:
+- Swept capsule collision, continuous collision detection.
+- Animation-driven hit detection.
+- Motion warping.
+- Pose matching, inertialization.
+- Hit-stop and impact feedback.
+- Relative IK: *EA Sports MMA*, "Contact Sport", Computer Graphics World, 2011.
+- Jonathan Cooper, *Game Anim: Video Game Animation Explained*: synchronized damage animations, IK locators, interpenetration.
+- "Interaction Patches for Multi-Character Animation" (research paper).
+- *The Last of Us Part II*: motion matching (GDC 2021) and synchronized melee.
+- Ubisoft Toronto: "Developing combat systems that pack a punch".
+- The Capsule Parry project on GitHub: a sweep-between-frames example, not a production architecture.
 
 ## Phase 7a — block and guard (owner, 15 Dec)
 
