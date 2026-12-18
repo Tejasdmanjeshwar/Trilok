@@ -24,6 +24,39 @@ describe("6d stage D: a dropped weapon",()=>{
     // It slid a little, not across the arena.
     expect(Math.abs(p.position.x)).toBeLessThan(1.5);
   });
+  it("a loosening grip drops it by the hand, not flung by the arm's swing (owner, 18 Dec)",()=>{
+    // A dying arm: the hand (grip at the prop's origin, blade up) swings at
+    // 4 m/s and comes down to the ground in 0.3 s, then lies still.
+    const handAt=(t:number)=>{const k=Math.min(1,t/.3);return new THREE.Vector3(1.2*(1-(1-k)**2),1.0-.95*k*k,0);};
+    const q=new THREE.Quaternion();
+    const frame=(t:number)=>new THREE.Matrix4().compose(handAt(t),q,new THREE.Vector3(1,1,1));
+    const swing=new THREE.Vector3(4,0,0);
+    const run=(grip:boolean)=>{
+      const p=new RigidProp(sword(),frame(0),swing,new THREE.Vector3());
+      let t=0,released:THREE.Vector3|null=grip?null:handAt(0),releaseSpeed=grip?0:swing.length();
+      const loose=.6,dt=1/60;
+      while(!p.asleep&&t<6){
+        t+=dt;
+        if(!released){
+          const k=Math.min(1,t/loose);
+          if(handAt(t).y<.08||p.landedAt!==null||k>=1){p.release();released=handAt(t);releaseSpeed=Math.hypot(p.velocity.x,p.velocity.z);}
+          else p.hold(frame(t),new THREE.Vector3(),1-k*k*(3-2*k),dt);
+        }
+        p.step(dt,0);
+      }
+      return {asleep:p.asleep,fromHand:Math.hypot(p.position.x-handAt(9).x,p.position.z),releaseSpeed};
+    };
+    const loose=run(true),flung=run(false);
+    expect(loose.asleep).toBe(true);
+    // Let go as the hand comes down, slower sideways than the swing (what is
+    // left is the blade pivoting about the slack grip as the hand stops;
+    // measured 2.4 m/s against the swing's 4), and it lies by the hand
+    // (measured 0.77 m; the instant release at the swing's speed, 1.82 m).
+    expect(loose.releaseSpeed).toBeLessThan(3);
+    expect(loose.fromHand).toBeLessThan(1);
+    // The old instant release at the swing's speed carried it far further.
+    expect(flung.fromHand).toBeGreaterThan(loose.fromHand+.5);
+  });
   it("a curved bow left on its edge falls flat rather than balancing",()=>{
     // A 1.46 m bow in its own YZ plane, its belly curving 0.25 m out (z).
     const points:THREE.Vector3[]=[];

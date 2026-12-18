@@ -249,22 +249,66 @@ const sun = new THREE.DirectionalLight(0xffd8a0, 3.5);
 sun.position.set(-23, 31, 19);
 sun.target.position.set(0, 0, 0);
 scene.add(sun, sun.target);
+/**
+ * Owner (18 Dec: "our character model needs shadow"; real-time light and
+ * shadow on phones too, no blob). The sun's shadow covers the fight, not
+ * the whole arena: a box `halfMeters` either side of the fighters' midpoint
+ * (plus `spreadShare` of their separation, at most `maxHalfMeters`),
+ * following them, so the map's texels go where the bodies are (the old
+ * 46 m box spread 2048 texels over the whole arena). HIGH: 2048 soft;
+ * MOBILE: 1024 plain filtering. A device whose frames stay over
+ * `fallback.frameMs` for `fallback.seconds` drops to the `fallback` map
+ * (still real shadows).
+ */
+const SHADOW_CONFIG = { halfMeters: 6, spreadShare: .6, maxHalfMeters: 14, stepMeters: 1,
+  mapSize: { high: 2048, low: 1024, fallback: 512 }, fallback: { frameMs: 45, seconds: 3 },
+  bias: -0.0004, normalBias: 0.03 };
+const SUN_OFFSET = sun.position.clone();
+let shadowHalf = 0, shadowFallback = false, slowFrames = 0;
 function applyQuality(): void {
   const high = quality === "high";
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, high ? 1.5 : 1));
-  renderer.shadowMap.enabled = high;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  sun.castShadow = high;
-  sun.shadow.mapSize.set(high ? 2048 : 512, high ? 2048 : 512);
-  sun.shadow.camera.left = -23;
-  sun.shadow.camera.right = 23;
-  sun.shadow.camera.top = 23;
-  sun.shadow.camera.bottom = -23;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = high ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  sun.castShadow = true;
+  const size = shadowFallback && !high ? SHADOW_CONFIG.mapSize.fallback : high ? SHADOW_CONFIG.mapSize.high : SHADOW_CONFIG.mapSize.low;
+  sun.shadow.mapSize.set(size, size);
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 90;
-  sun.shadow.bias = -0.00015;
+  sun.shadow.bias = SHADOW_CONFIG.bias;
+  sun.shadow.normalBias = SHADOW_CONFIG.normalBias;
   sun.shadow.map?.dispose();
   sun.shadow.map = null;
+  shadowHalf = 0;
+  renderer.shadowMap.needsUpdate = true;
+}
+/** The sun's shadow box over the fight this frame (SHADOW_CONFIG). */
+function followShadow(elapsedMs: number): void {
+  const c = SHADOW_CONFIG;
+  const mid = hero.root.position.clone().add(enemy.root.position).multiplyScalar(.5);
+  const apart = hero.root.position.distanceTo(enemy.root.position);
+  const half = Math.min(c.maxHalfMeters, Math.ceil((c.halfMeters + apart * c.spreadShare) / c.stepMeters) * c.stepMeters);
+  if (half !== shadowHalf) {
+    shadowHalf = half;
+    const cam = sun.shadow.camera;
+    cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
+    cam.updateProjectionMatrix();
+  }
+  // Moved in whole texels (no shimmer as the fighters walk).
+  const texel = 2 * half / sun.shadow.mapSize.x;
+  mid.set(Math.round(mid.x / texel) * texel, 0, Math.round(mid.z / texel) * texel);
+  sun.target.position.copy(mid);
+  sun.position.copy(mid).add(SUN_OFFSET);
+  sun.target.updateMatrixWorld();
+  // A device that cannot keep up: the smaller map, once (still real shadows).
+  if (quality === "low" && !shadowFallback) {
+    slowFrames = elapsedMs > c.fallback.frameMs ? slowFrames + elapsedMs / 1000 : Math.max(0, slowFrames - elapsedMs / 1000);
+    if (slowFrames >= c.fallback.seconds) {
+      shadowFallback = true;
+      console.info(`Lab shadows: frames over ${c.fallback.frameMs} ms for ${c.fallback.seconds} s, shadow map ${c.mapSize.fallback}`);
+      applyQuality();
+    }
+  }
 }
 applyQuality();
 
@@ -5852,6 +5896,7 @@ function frame(now: number): void {
     camera.position.copy(at).addScaledVector(fwd, reviewCamera.ahead).addScaledVector(side, reviewCamera.side).setY(at.y + (reviewCamera.up ?? .3));
     camera.lookAt(at);
   }
+  followShadow(elapsedSeconds * 1000);
   renderer.render(scene, camera);
   frames++;
   frameSeconds += delta;

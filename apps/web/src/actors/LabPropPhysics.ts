@@ -26,6 +26,14 @@ export const PROP_PHYSICS={
   /** Never faster than this when let go (m/s, rad/s): a hand's speed at a
    * frame hitch is not a throw (only what is shown counts: traverseVisible). */
   maxSpeed:6,maxAngular:10,
+  /** Owner (18 Dec: "the weapon is teleported or thrown away a large
+   * distance; see how we lose grip naturally"): a dying hand's fingers go
+   * slack, they do not fling. While `hold` is given, the grip point is
+   * pulled to the hand (catching up over `gripTau` s, times the grip's
+   * strength) and the prop's turn to the hand's (at `twistRate` per second,
+   * times the strength squared: the fingers let the weapon pivot before
+   * they let it go), so it hangs and swings in a loosening hand. */
+  gripTau:.03,twistRate:40,
 };
 
 export interface RigidPropSpec{
@@ -71,6 +79,35 @@ export class RigidProp{
   private carry=0;
   private restAt:{p:THREE.Vector3;q:THREE.Quaternion}|null=null;
   asleep=false;
+  /** 6d (owner, 18 Dec): the loosening grip (PROP_PHYSICS.gripTau): the
+   * point of the prop in the hand (its own frame), the hand's frame for the
+   * prop and its velocities, and the grip's strength (0..1). */
+  private grip:{local:THREE.Vector3;at:THREE.Vector3;given:THREE.Vector3;velocity:THREE.Vector3;q:THREE.Quaternion;angular:THREE.Vector3;strength:number}|null=null;
+  /** Still held by a loosening grip. */
+  get held():boolean{return !!this.grip;}
+  /**
+   * Holds the prop in a loosening hand this frame: `frame` is where the hand
+   * would hold it (the prop frame's world matrix), `local` the point of the
+   * prop in the palm (its own frame), `strength` 1 (held) to 0 (let go).
+   * Call before step, every frame it is held.
+   */
+  hold(frame:THREE.Matrix4,local:THREE.Vector3,strength:number,dt:number):void{
+    const at=new THREE.Vector3(),q=new THREE.Quaternion(),sc=new THREE.Vector3();
+    frame.decompose(at,q,sc);
+    at.copy(local).applyQuaternion(q).add(new THREE.Vector3().setFromMatrixPosition(frame));
+    const g=this.grip,velocity=new THREE.Vector3(),angular=new THREE.Vector3();
+    if(g&&dt>0){
+      velocity.copy(at).sub(g.given).divideScalar(dt);
+      const dq=q.clone().multiply(g.q.clone().invert());
+      if(dq.w<0)dq.set(-dq.x,-dq.y,-dq.z,-dq.w);
+      const sn=Math.sqrt(Math.max(0,1-dq.w*dq.w));
+      if(sn>1e-6)angular.set(dq.x/sn,dq.y/sn,dq.z/sn).multiplyScalar(2*Math.acos(Math.min(1,dq.w))/dt);
+    }else{velocity.copy(this.velocity);angular.copy(this.angular);}
+    this.grip={local:local.clone(),at:at.clone(),given:at,velocity,q,angular,strength:Math.max(0,Math.min(1,strength))};
+    this.asleep=false;
+  }
+  /** The fingers open: from here it falls on its own. */
+  release():void{this.grip=null;}
   /** First floor contact's closing speed (m/s), for review. */
   landedAt:number|null=null;
   /** The floor it last stepped on (world y), for review. */
@@ -138,6 +175,7 @@ export class RigidProp{
       const dq=new THREE.Quaternion().setFromAxisAngle(this.angular.clone().divideScalar(w),w*h);
       this.quaternion.premultiply(dq).normalize();
     }
+    if(this.grip&&this.grip.strength>0)this.held_(h);
     const up=new THREE.Vector3(0,1,0);
     let touching=false,near=false,deepest=0;
     const angles:number[]=[];
@@ -185,7 +223,29 @@ export class RigidProp{
       if(this.quiet>=c.sleepSeconds){this.asleep=true;this.velocity.set(0,0,0);this.angular.set(0,0,0);}
     }else{this.quiet=0;this.restAt={p:this.position.clone(),q:this.quaternion.clone()};}
   }
+  /** One sub-step of the loosening grip: the grip point's velocity toward
+   * the hand's (soft, by strength), and its turn toward the hand's. */
+  private held_(h:number):void{
+    const g=this.grip!,c=PROP_PHYSICS,s=g.strength;
+    // The hand moves on through the frame (its velocity), not in a jump.
+    g.at.addScaledVector(g.velocity,h);
+    const r=g.local.clone().sub(this.centre).applyQuaternion(this.quaternion);
+    const point=this.position.clone().add(r);
+    const want=g.velocity.clone().addScaledVector(g.at.clone().sub(point),1/c.gripTau);
+    for(let i=0;i<2;i++)for(const axis of AXES){
+      const now=this.velocity.clone().add(this.angular.clone().cross(r)).dot(axis);
+      const j=(want.dot(axis)-now)/this.effective(r,axis)*s;
+      this.impulse(axis.clone().multiplyScalar(j),r);
+    }
+    const dq=g.q.clone().multiply(this.quaternion.clone().invert());
+    if(dq.w<0)dq.set(-dq.x,-dq.y,-dq.z,-dq.w);
+    const sn=Math.sqrt(Math.max(0,1-dq.w*dq.w)),err=new THREE.Vector3();
+    if(sn>1e-6)err.set(dq.x/sn,dq.y/sn,dq.z/sn).multiplyScalar(2*Math.acos(Math.min(1,dq.w)));
+    const target=g.angular.clone().addScaledVector(err,c.twistRate*.25);
+    this.angular.lerp(target,1-Math.exp(-c.twistRate*s*s*h));
+  }
 }
+const AXES=[new THREE.Vector3(1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,0,1)];
 
 /** Whether a centre of mass stands over its floor contacts: the contacts'
  * directions around it (seen from above) leave no gap of half a turn or

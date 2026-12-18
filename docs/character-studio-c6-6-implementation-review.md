@@ -1099,3 +1099,27 @@ CI on 2d78e37: R0 passed. The hero-sword check missed contact (closest 2.06 m; e
 Seed 17's archer did not die within 22 s (batches 1–4) or 30 s (batch 5); the harness only lowers its health and waits. So 13 of the 14 duels ended in a death.
 
 The archer's bow leaves the hand at 6.3–6.7 m/s and 8.3–9.3 rad/s when it falls back. That is the bow's tip end swinging with the fall, under the 6 m/s cap measured at the centre of mass, averaged over the last 0.1 s.
+
+### 6d follow-up (18 Dec): the weapon drop and shadows
+
+**Owner (18 Dec):** "during death animation the weapon prop doesn't fall off naturally, rather it kinda gets teleported or thrown away large distance … see how we lose grip naturally. Also our character model needs shadow." Then, on mobile: real-time light and shadow, no blob.
+
+**The teleport, found and fixed.** A held prop's matrix is not in the root's frame when read mid-frame (`placeProps` brings it there at the frame's end). The drop read it as root-local, so the physics weapon began about 7 m from the hand (seed 11: the body at x 11.41, the hand at x 5.77) and showed there on its first frame. That frame, and the speed history, are now read from the prop's own world placement (`heldWorld`). Measured jump at the hand-over: 0 m (was 7.0 m).
+
+**The loosening grip** (`LAB_DEATH_PHYSICS.drop`, `RigidProp.hold`/`release`). A dying hand's fingers go slack; they don't fling.
+- From `gripOpensShare`, the weapon stays tied to the palm by a soft point joint (it catches up over `gripTau`, 0.03 s, times the grip's strength). Its turn follows the hand's at `twistRate` times the strength squared, so it pivots and hangs in the hand before it slips.
+- The strength eases from 1 to 0 over `looseSeconds` (0.6 s).
+- The fingers open when the hand comes within `handFloorMeters` (0.08 m) of the ground, when the weapon touches the ground, or when the grip has gone.
+- Same rule for both fighters.
+
+**Measured.**
+- Unit test, a hand swinging at 4 m/s down to the ground: the weapon rests 0.77 m from the hand, against 1.82 m for the instant release at the swing's speed.
+- Seed 11, the swordsman dying (one duel): the gada hung in the hand for 300 ms, was let go as it touched the ground at 0.32 m/s, and came to rest 0.45 m from the hand (0.42 m from where it was let go), flat (tilt 1°) and asleep.
+- Not measured: the archer's bow drop. Only the opponent-death duel was run.
+
+**Shadows** (`SHADOW_CONFIG` in `main.ts`).
+- The fighters' bodies now cast shadows and take their own (they never did), and so do their weapons.
+- Shadows are on in both settings: HIGH uses a 2048 map with soft filtering; MOBILE uses 1024 with plain filtering.
+- The sun's shadow box follows the fight, 6 m either side of the fighters' midpoint plus 0.6 of their separation (at most 14 m), moved in whole texels so it doesn't shimmer. It used to cover the whole arena at 46 m.
+- A device whose frames stay over 45 ms for 3 s drops to a 512 map, still with real shadows.
+- Checked by screenshots in both settings (software renderer). Not measured: frame rate on a phone.

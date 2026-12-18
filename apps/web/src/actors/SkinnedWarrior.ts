@@ -180,6 +180,14 @@ export const LAB_DEATH_PHYSICS={enabled:true,gripOpensShare:.3,contact:{pelvis:.
    * settles its last pose onto the ground (a slight adjustment, never a
    * different pose), holding that pose (poseMatch). */
   ragdollAfterClip:true,poseMatch:true,
+  /** Owner (18 Dec: the weapon "gets teleported or thrown away a large
+   * distance"; "see how we lose grip naturally"). From `gripOpensShare` the
+   * fingers loosen over `looseSeconds` (PROP_PHYSICS.gripTau: the weapon
+   * hangs, pivots and slides in the hand) and let go when the hand comes
+   * down within `handFloorMeters` of the ground, when the weapon itself
+   * touches it, or when the grip has gone: it drops by the hand, not
+   * flung by the arm's swing. */
+  drop:{looseSeconds:.6,handFloorMeters:.08},
   /** A bow's mass (kg; a longbow 0.7-1 kg). Melee weapons: BODY_IMPACT. */
   bowMassKg:.9,
   /** Speeds at the hand-over are averaged over this long (s). */
@@ -188,6 +196,8 @@ export const LAB_DEATH_PHYSICS={enabled:true,gripOpensShare:.3,contact:{pelvis:.
   roles:["pelvis","spine_lower","chest","neck","head",...["shoulder","elbow","wrist","palm","hip","knee","ankle","toe"]
     .flatMap(r=>[r+"_left",r+"_right"])] as readonly string[]};
 export const KNEEL_EXIT={afterReleaseSeconds:.2,riseRate:1.3,moveGait:.3,moveHeldMs:150,maxHoldMs:2500};
+/** Review: one weapon's drop at a death (LAB_DEATH_PHYSICS.drop). */
+interface DropReport{v:number;w:number;size:number[];jumpMeters?:number;released?:string;releaseAfterMs?:number;releaseMps?:number;restFromHandMeters?:number;travelMeters?:number}
 function loadClip(id:string):Promise<AnimationClipV1>{
   const known=clipCache.get(id);
   if(known)return known;
@@ -998,6 +1008,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * the ragdoll once down, and last frame's joints and prop frames (for
    * their speeds). */
   let death:{dropped:Map<THREE.Object3D,RigidProp>;opened:boolean;ragdoll:LabRagdoll|null;
+    /** The loosening grips (LAB_DEATH_PHYSICS.drop): the palm, the prop's
+     * point in it (its own frame), the time since the fingers began to go. */
+    grips:Map<THREE.Object3D,{palm:string;local:THREE.Vector3;age:number;report:DropReport;releasedAt?:THREE.Vector3}>;
     pelvisRest:THREE.Vector3|null;
     /** Recent frames (oldest first) and their age (s): speeds are taken
      * over LAB_DEATH_PHYSICS.speedWindowSeconds, not one frame (a clip
@@ -1215,7 +1228,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     character.position.copy(fitOffset);
     character.updateWorldMatrix(true,true);
     for(const p of [kit.bow,kit.melee,kit.offhand,kit.shield,kit.labBow?.gear])if(p){
-      p.object.traverse(x=>{x.userData.skinnedLab=true;});
+      p.object.traverse(x=>{x.userData.skinnedLab=true;if((x as THREE.Mesh).isMesh)x.castShadow=true;});
       root.add(p.object);
     }
     selectProps();
@@ -1322,7 +1335,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const startMotion=(name:Motion,timing:LabMotionTiming|undefined):void=>{
     motion=name;ownMs=0;clockSync=true;clockDebt=0;lastActionMs=undefined;
     if(name==="defeat"&&LAB_DEATH_PHYSICS.enabled&&!options.legacyMotion&&part("death"))
-      death={dropped:new Map(),opened:false,ragdoll:null,pelvisRest:null,past:[]};
+      death={dropped:new Map(),grips:new Map(),opened:false,ragdoll:null,pelvisRest:null,past:[]};
     if(name==="idle"){source={clips:[]};if(!idleSource)pickIdle();}
     else if(name==="dodge"&&pendingDodge){source=pendingDodge;pendingDodge=undefined;}
     else if(name==="parry"&&pendingParry){source=pendingParry;pendingParry=undefined;}
@@ -1532,7 +1545,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         return b?[[j.id,[b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w] as const]]:[];
       }));
       const character=built.human.spike.character.root;
-      character.traverse(o=>{o.userData.skinnedLab=true;});
+      // Owner (18 Dec): the body casts its shadow (and takes its own).
+      character.traverse(o=>{o.userData.skinnedLab=true;if((o as THREE.Mesh).isMesh){o.castShadow=true;o.receiveShadow=true;}});
       // Phase 6: the body's own copies of its surfaces, for the hit flash.
       flashSurfaces=[];flashPulse=null;flashNow=0;
       character.traverse(o=>{
@@ -1597,6 +1611,33 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** The props place themselves in world space from the hand sockets (they
    * ride the actor root, so its transform is taken back out); a dropped one
    * from its own physics (6d stage D). */
+  /** A held prop's world frame this frame. (Its matrix is not always in
+   * the root's frame when read mid-frame: placeProps brings it there at the
+   * frame's end; read as root-local, the dropped weapon began 7 m off and
+   * showed there, the "teleport" of the owner's 18 Dec report.) */
+  const heldWorld=(p:Prop):THREE.Matrix4=>{p.update();return p.object.matrix.clone();};
+  const boneByRole=(role:string):THREE.Bone|undefined=>{
+    const j=model?.human.spike.graph.joints.find(x=>x.role===role);
+    return j?model!.human.spike.bones.get(j.id):undefined;
+  };
+  /** 6d (owner, 18 Dec): a dying hand's grip loosening (LAB_DEATH_PHYSICS.drop). */
+  const loosenGrip=(p:Prop,body:RigidProp,grip:NonNullable<typeof death>["grips"] extends Map<unknown,infer G>?G:never,dt:number,floorY:number):void=>{
+    if(!body.held&&grip.age>0)return;
+    const c=LAB_DEATH_PHYSICS.drop;
+    grip.age+=dt;
+    p.update();
+    const frame=p.object.matrix.clone();
+    if(grip.report.jumpMeters===undefined)
+      grip.report.jumpMeters=+new THREE.Vector3().setFromMatrixPosition(frame).distanceTo(new THREE.Vector3().setFromMatrixPosition(body.matrix())).toFixed(3);
+    const hand=boneByRole(grip.palm)?.getWorldPosition(new THREE.Vector3());
+    const k=Math.min(1,grip.age/c.looseSeconds);
+    const why=hand&&hand.y-floorY<c.handFloorMeters?"hand down":body.landedAt!==null?"weapon touched the ground":k>=1?"grip gone":null;
+    if(why){
+      body.release();
+      grip.releasedAt=body.position.clone();
+      Object.assign(grip.report,{released:why,releaseAfterMs:Math.round(grip.age*1000),releaseMps:+body.velocity.length().toFixed(2)});
+    }else body.hold(frame,grip.local,1-k*k*(3-2*k),dt);
+  };
   const placeProps=(deltaSeconds:number,floorY:number):void=>{
     root.updateWorldMatrix(true,false);
     const inverse=root.matrixWorld.clone().invert();
@@ -1604,7 +1645,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(!p)continue;
       const body=death?.dropped.get(p.object);
       if(body){
+        const grip=death!.grips.get(p.object);
+        if(grip)loosenGrip(p,body,grip,deltaSeconds,floorY);
         body.step(deltaSeconds,floorY);
+        if(grip&&body.asleep&&grip.report.restFromHandMeters===undefined){
+          const hand=boneByRole(grip.palm)?.getWorldPosition(new THREE.Vector3());
+          if(hand)grip.report.restFromHandMeters=+Math.hypot(body.position.x-hand.x,body.position.z-hand.z).toFixed(2);
+          if(grip.releasedAt)grip.report.travelMeters=+Math.hypot(body.position.x-grip.releasedAt.x,body.position.z-grip.releasedAt.z).toFixed(2);
+        }
         p.object.matrix.copy(body.matrix());
       }else p.update();
       p.object.matrix.premultiply(inverse);
@@ -1626,10 +1674,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const held=[prop,offhandProp].filter((p):p is Prop=>!!p&&p.object.visible);
     if(!death.opened&&(down||end>0&&ownMs>=end*c.gripOpensShare)){
       death.opened=true;
-      const dropReport:{v:number;w:number;size:number[]}[]=[];
+      const dropReport:DropReport[]=[];
       for(const p of held){
         p.object.updateWorldMatrix(true,true);
-        const now=p.object.matrixWorld.clone(),from=death.past.find(f=>f.props.has(p.object));
+        const now=heldWorld(p),from=death.past.find(f=>f.props.has(p.object));
         const before=from?.props.get(p.object),span=from?.age??0;
         const v=new THREE.Vector3(),w=new THREE.Vector3();
         const box=localBox(p.object),centre=box.getCenter(new THREE.Vector3());
@@ -1645,8 +1693,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           if(sn>1e-6)w.set(dq.x/sn,dq.y/sn,dq.z/sn).multiplyScalar(angle/span);
         }
         const mass=p===kit.bow?c.bowMassKg:BODY_IMPACT.weapons[(p===offhandProp?look.loadout.melee?.prop:look.loadout.melee?.prop) as keyof typeof BODY_IMPACT.weapons]?.massKg??1.2;
-        death.dropped.set(p.object,new RigidProp({box,massKg:mass,points:localPoints(p.object,box)},now,v,w));
-        dropReport.push({v:+v.length().toFixed(2),w:+w.length().toFixed(2),size:box.getSize(new THREE.Vector3()).toArray().map(n=>+n.toFixed(3))});
+        const body=new RigidProp({box,massKg:mass,points:localPoints(p.object,box)},now,v,w);
+        death.dropped.set(p.object,body);
+        const report:DropReport={v:+v.length().toFixed(2),w:+w.length().toFixed(2),size:box.getSize(new THREE.Vector3()).toArray().map(n=>+n.toFixed(3))};
+        dropReport.push(report);
+        // The hand holding it (the nearer palm) and the prop's point in it.
+        const at=new THREE.Vector3().setFromMatrixPosition(now);
+        const palm=["palm_right","palm_left"].map(r=>({r,b:boneFor(r)})).filter(x=>x.b)
+          .map(x=>({r:x.r,p:x.b!.getWorldPosition(new THREE.Vector3())})).sort((a,b)=>a.p.distanceTo(at)-b.p.distanceTo(at))[0];
+        if(palm)death.grips.set(p.object,{palm:palm.r,local:palm.p.clone().applyMatrix4(now.clone().invert()),age:0,report});
       }
       lastDeathDrop={props:death.dropped.size,atMs:Math.round(ownMs),drops:dropReport};
     }
@@ -1681,13 +1736,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // This frame's joints and held props, for the speeds at the hand-over.
     const joints=new Map<string,THREE.Vector3>(),props=new Map<THREE.Object3D,THREE.Matrix4>();
     for(const role of c.roles){const b=boneFor(role);if(b)joints.set(role,b.getWorldPosition(new THREE.Vector3()));}
-    for(const p of held)if(!death.dropped.has(p.object)){p.object.updateWorldMatrix(true,true);props.set(p.object,p.object.matrixWorld.clone());}
+    for(const p of held)if(!death.dropped.has(p.object))props.set(p.object,heldWorld(p));
     death.past.push({age:0,joints,props});
     // Kept: the newest frame at least the window old, and those after it.
     while(death.past.length>1&&death.past[1]!.age>=c.speedWindowSeconds)death.past.shift();
   };
   /** Review: the last death's grip and ragdoll moments (ms into the clip). */
-  let lastDeathDrop:{props:number;atMs:number;ragdollAtMs?:number;drops?:{v:number;w:number;size:number[]}[]}|null=null;
+  let lastDeathDrop:{props:number;atMs:number;ragdollAtMs?:number;drops?:DropReport[]}|null=null;
   /** Ends a death (a new fight): the pelvis back, the props in hand again. */
   const endDeath=():void=>{
     if(!death)return;
