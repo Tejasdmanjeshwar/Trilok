@@ -175,7 +175,11 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     if(!jointsBuilt)buildJoints(state.joints);
     const selId=state.selected?.jointId??null;
     if(document.activeElement!==jointSelect)jointSelect.value=selId??"";
-    if(builtFor!==selId)buildFreedoms(state);
+    if(builtFor!==selId){
+      buildFreedoms(state);
+      // A wrist or ankle is also its limb's target.
+      if(state.selected?.limb)limbSelect.value=state.selected.limb;
+    }
     syncFreedoms(state);
     syncLegend(state);
     if(state.dragging){announceSolve=true;limbSelect.value=state.dragging;}
@@ -209,6 +213,11 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   nudge.querySelectorAll<HTMLButtonElement>("[data-nudge]").forEach(b=>b.addEventListener("click",()=>{
     const [r,u,t]=b.dataset.nudge!.split(",").map(Number);move(r!,u!,t!);
   }));
+  limbSelect.addEventListener("change",()=>{
+    rig?.selectLimb(limbSelect.value as RigLimb);
+    const label=limbSelect.selectedOptions[0]?.textContent;
+    if(label)say(`${label} selected.`);
+  });
   const KEYS:Record<string,readonly [number,number,number]>={
     ArrowLeft:[-1,0,0],ArrowRight:[1,0,0],ArrowUp:[0,1,0],ArrowDown:[0,-1,0],PageUp:[0,0,-1],PageDown:[0,0,1]};
   nudge.addEventListener("keydown",e=>{

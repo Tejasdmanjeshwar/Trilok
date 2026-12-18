@@ -113,10 +113,18 @@ export class RigCheckPose{
     }
     return out;
   }
-  /** The point the limb is placed by: the wrist or the ankle. */
-  effector(limb:RigLimb):THREE.Bone{
+  /** The joint the limb is placed by: the wrist or the ankle. */
+  effectorJoint(limb:RigLimb):string|undefined{
     const side=limb.endsWith("_left")?"left":"right";
-    const id=this.joint((limb.startsWith("hand")?"wrist_":"ankle_")+side);
+    return this.joint((limb.startsWith("hand")?"wrist_":"ankle_")+side);
+  }
+  /** The limb a wrist or ankle joint places, if it is one. */
+  limbOf(jointId:string):RigLimb|undefined{
+    return RIG_LIMBS.find(l=>this.effectorJoint(l)===jointId);
+  }
+  /** The point the limb is placed by: the wrist or the ankle bone. */
+  effector(limb:RigLimb):THREE.Bone{
+    const id=this.effectorJoint(limb);
     const bone=id?this.bones.get(id):undefined;
     if(!bone)throw new Error("Missing rig effector "+limb);
     return bone;

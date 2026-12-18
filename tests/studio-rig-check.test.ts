@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {createSkinningSpike} from "../apps/web/src/characters/geometry/SkinningSpike";
 import {AnatomicalFK} from "../apps/web/src/characters/geometry/AnatomicalFK";
-import {RigCheckPose,RIG_CHECK_CONFIG,deformationColors,posedPositions,skinHealth,
+import {RigCheckPose,RIG_LIMBS,RIG_CHECK_CONFIG,deformationColors,posedPositions,skinHealth,
   skeletonIndex,weightColors,type RigLimb} from "../apps/web/src/studio/StudioRigCheck";
 
 /** C6.6 7b.0: the rig check poses through the shared FK and solver. */
@@ -59,6 +59,16 @@ describe("7b.0 rig check",()=>{
     expect(elbow.radians-elbow.min).toBeLessThan(.1);
     expect(THREE.MathUtils.radToDeg(at("wrist_right").sub(at("shoulder_right")).angleTo(target.clone().sub(at("shoulder_right"))))).toBeLessThan(3);
     rig.dispose();
+  });
+  it("a wrist or ankle and its limb's target are one selection",()=>{
+    const {pose}=fixture();
+    for(const limb of RIG_LIMBS){
+      const id=pose.effectorJoint(limb)!;
+      expect(pose.roleOf(id)).toBe((limb.startsWith("hand")?"wrist_":"ankle_")+limb.split("_")[1]);
+      expect(pose.limbOf(id)).toBe(limb);
+      expect(pose.freedoms(id).length).toBeGreaterThan(0);
+    }
+    expect(pose.limbOf(pose.joint("elbow_left")!)).toBeUndefined();
   });
   it("weights: a bone's heat map and the skin's health",()=>{
     const {rig,pose}=fixture();

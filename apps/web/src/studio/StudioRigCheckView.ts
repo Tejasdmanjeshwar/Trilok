@@ -17,7 +17,9 @@ export type RigView="skin"|"weights"|"deform";
 export interface RigJointInfo{readonly jointId:string;readonly role:string;readonly label:string}
 export interface RigCheckState{
   readonly joints:readonly RigJointInfo[];
-  readonly selected:(RigJointInfo&{readonly freedoms:readonly RigFreedomView[]})|null;
+  /** The selected joint; `limb` when it is a wrist or ankle, whose target
+   * (IK) and rotations (FK) are the same selection. */
+  readonly selected:(RigJointInfo&{readonly freedoms:readonly RigFreedomView[];readonly limb:RigLimb|null})|null;
   readonly view:RigView;
   readonly health:{readonly vertices:number;readonly unweighted:number;readonly badSum:number};
   readonly weights:{readonly bone:string;readonly influenced:number;readonly maxWeight:number}|null;
@@ -99,6 +101,9 @@ export class StudioRigCheckView{
     if(this.view==="weights")this.showWeights();
     this.emit();
   }
+  /** Selects a hand or foot: its target and its wrist or ankle joint are
+   * one selection (a target covers its joint on screen). */
+  selectLimb(limb:RigLimb):void{const id=this.pose.effectorJoint(limb);if(id)this.select(id);}
   /** Sets one freedom of the selected (or given) joint, clamped to its limit. */
   set(motion:AnatomicalMotion,radians:number,jointId=this.selected):void{
     if(!jointId)return;
@@ -150,7 +155,7 @@ export class StudioRigCheckView{
   }
   state():RigCheckState{
     const sel=this.selected?this.joints.find(j=>j.jointId===this.selected)!:null;
-    return {joints:this.joints,selected:sel?{...sel,freedoms:this.pose.freedoms(sel.jointId)}:null,view:this.view,
+    return {joints:this.joints,selected:sel?{...sel,freedoms:this.pose.freedoms(sel.jointId),limb:this.pose.limbOf(sel.jointId)??null}:null,view:this.view,
       health:this.health,weights:this.view==="weights"?this.weightsInfo:null,deform:this.view==="deform"?this.deformInfo:null,
       lastSolve:this.lastSolve,dragging:this.drag?.limb??null};
   }
@@ -259,6 +264,10 @@ export class StudioRigCheckView{
     if(hit.object.userData.limb){
       const limb=hit.object.userData.limb as RigLimb;
       const normal=new THREE.Vector3();this.o.camera().getWorldDirection(normal);
+      // Pressing a target selects its wrist or ankle too, so the joint the
+      // diamond covers can be rotated (owner, 18 Dec).
+      const joint=this.pose.effectorJoint(limb);
+      if(joint&&this.joints.some(j=>j.jointId===joint))this.selected=joint;
       this.drag={limb,plane:new THREE.Plane().setFromNormalAndCoplanarPoint(normal,hit.object.position),pointerId:e.pointerId};
       this.o.controls.enabled=false;
       this.o.canvas.setPointerCapture?.(e.pointerId);
