@@ -551,7 +551,7 @@ The items left over from 6c, built in the same batch as 7a.
 | 7b.6 | Tuning per weapon: gada, two-handed sword, sword and shield, light sword | Each weapon fights like itself |
 
 ### 7b.0 Rig check (built 18 Dec)
-The owner asked whether the FK and IK work as they do in Blender after auto-rigging, so that later systems (guards that meet a blade, grips) stand on an accurate rig. The Studio's Inspect section now has a rig check.
+The owner asked whether the FK and IK work as they do in Blender after auto-rigging, so that later systems (guards that meet a blade, grips) stand on an accurate rig. The Studio's Inspect section now has "Pose by hand" (code: the rig check). The player-facing copy avoids "rig" and "skinning", per the Studio copy rule; the foundation test now also scans this panel.
 
 **What it does:**
 - Click a joint on the body, or choose it from a grouped list. Each freedom has a slider in degrees, bounded by the calibrated anatomical limit. The slider says when it is held at a limit.
