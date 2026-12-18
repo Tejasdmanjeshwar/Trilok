@@ -21,6 +21,19 @@ export const RIG_CHECK_CONFIG={
     stayWeight:.02,
     /** Reached within this (m). */
     reachedMeters:.005,
+    /** The exact pass's own, much lighter pull back toward the pose it
+     * starts from (per radian). Without it, a limb that cannot reach its
+     * target (a straight leg under hips raised too high) has freedoms that
+     * barely move the hand or foot, such as the leg's twist about its own
+     * axis; the exact pass let them wander a little on every drag step
+     * (owner's log, 18 Dec: hip rotation -37 and +35 degrees after one
+     * 237-step drag, the feet turned in). */
+    exactStayWeight:.002,
+    /** The exact pass is kept if it reaches, or else brings the hand or foot
+     * at least this much closer (m); otherwise the near pass stands (an
+     * unreachable target gains nothing from the exact pass's last
+     * millimetres but a twist). */
+    exactGainMeters:.005,
   },
   /** Elbow and knee direction targets ("pole" or "hint" targets): a soft
    * pull of the middle joint toward the target's side of the limb, per unit
@@ -37,6 +50,12 @@ export const RIG_CHECK_CONFIG={
    * back, about 10-12 degrees to the side; Levine and Whittle 1996). */
   body:{
     offsetMeters:MAX_PRESENTATION_PELVIS_OFFSET_METERS,
+    /** Planted feet hold the hips: the hips stop where a held foot's leg is
+     * straight (this share of hip-to-knee plus knee-to-ankle), as a standing
+     * body and HumanIK's or Rigify's hips do, instead of lifting off and
+     * leaving the feet behind (owner's log, 18 Dec: hips up 35 cm, both feet
+     * 346 mm short of the floor). */
+    legReach:.998,
     forwardTilt:{min:-.3,max:.3},
     sideTilt:{min:-.2,max:.2},
   },
@@ -109,12 +128,23 @@ export class RigCheckPose{
   private readonly offset=new THREE.Vector3();
   private forward=0;
   private side=0;
+  /** How far the held legs stopped the last hips move short of where it was
+   * asked to go (m); 0 when they did not. */
+  heldBackMeters=0;
   /** Automatic shoulder follow (on by default). */
   autoClavicle=true;
   private readonly root:THREE.Bone;
   private readonly rootRest:THREE.Vector3;
   /** Each aim bone's facing, in its own frame, from the rest pose. */
   private readonly facing=new Map<RigAim,THREE.Vector3>();
+  /** Hip to knee plus knee to ankle, per leg (m): a straight leg's reach. */
+  private readonly legLength=new Map<RigLimb,number>();
+  /** Each held limb's freedoms the last time it reached its target. A limb
+   * that cannot reach is pulled toward this shape, not toward the last
+   * step's: a pull toward the last step lets a freedom that gains the
+   * unreachable target a few millimetres (a straight leg's twist) creep
+   * further on every step until it hits its limit. */
+  private readonly lastReached=new Map<RigLimb,number[]>();
   constructor(readonly graph:AnatomicalGraphV1,readonly fk:AnatomicalFK,
     readonly bones:ReadonlyMap<string,THREE.Bone>,
     /** Applies FK targets to the shown body (the Studio adds its correctives). */
@@ -127,6 +157,11 @@ export class RigCheckPose{
     for(const aim of RIG_AIMS){
       const bone=this.aimBone(aim);
       this.facing.set(aim,forward.clone().applyQuaternion(bone.getWorldQuaternion(new THREE.Quaternion()).invert()));
+    }
+    for(const foot of ["foot_left","foot_right"] as const){
+      const at=(role:string)=>this.bones.get(this.joint(role+"_"+sideOf(foot))!)!.getWorldPosition(new THREE.Vector3());
+      const hip=at("hip"),knee=at("knee"),ankle=at("ankle");
+      this.legLength.set(foot,hip.distanceTo(knee)+knee.distanceTo(ankle));
     }
   }
   joint(role:string):string|undefined{
@@ -170,11 +205,12 @@ export class RigCheckPose{
   /** Back to rest: every freedom, the hips, and every goal (none held). */
   reset(jointId?:string):void{
     if(!jointId){
-      this.values.clear();this.limbGoals.clear();this.poles.clear();this.aims.clear();
+      this.values.clear();this.limbGoals.clear();this.poles.clear();this.aims.clear();this.lastReached.clear();
       this.offset.set(0,0,0);this.forward=0;this.side=0;
       this.apply();return;
     }
     for(const k of [...this.values.keys()])if(k.startsWith(jointId+"/"))this.values.delete(k);
+    this.lastReached.clear();
     if(jointId===this.rootJoint){this.offset.set(0,0,0);this.forward=0;this.side=0;}
     this.solveAll();
   }
@@ -184,13 +220,42 @@ export class RigCheckPose{
   /** Moves or tilts the hips (bounded); held hands, feet and aims follow. */
   setBody(next:{offset?:THREE.Vector3;forward?:number;side?:number}):void{
     const b=RIG_CHECK_CONFIG.body;
-    if(next.offset)this.offset.set(
-      clamp(next.offset.x,-b.offsetMeters,b.offsetMeters),
-      clamp(next.offset.y,-b.offsetMeters,b.offsetMeters),
-      clamp(next.offset.z,-b.offsetMeters,b.offsetMeters));
     if(next.forward!==undefined)this.forward=clamp(next.forward,b.forwardTilt.min,b.forwardTilt.max);
     if(next.side!==undefined)this.side=clamp(next.side,b.sideTilt.min,b.sideTilt.max);
+    const want=boxed(next.offset??this.offset,b.offsetMeters),got=this.withinLegs(want);
+    this.heldBackMeters=got.distanceTo(want);
+    this.offset.copy(got);
     this.solveAll();
+  }
+  /** The hips' offset nearest `want` that every held foot's straight leg
+   * still reaches: each held ankle allows the hips a ball (its leg's reach
+   * around it); the hips go to where those balls meet (alternating
+   * projections), then back inside the offset bounds. */
+  private withinLegs(want:THREE.Vector3):THREE.Vector3{
+    const feet=[...this.limbGoals].filter(([l])=>this.legLength.has(l));
+    if(!feet.length)return want;
+    // Where the hip joints are with the current offset and the new tilt.
+    this.apply();
+    const parent=this.root.parent!;
+    parent.updateWorldMatrix(true,false);
+    const rootAt=(o:THREE.Vector3)=>parent.localToWorld(this.rootRest.clone().add(o));
+    const now=rootAt(this.offset);
+    // The root may be anywhere in each ball: centre = foot - hip + root.
+    const balls=feet.map(([l,foot])=>{
+      const hip=this.bones.get(this.joint("hip_"+sideOf(l))!)!.getWorldPosition(new THREE.Vector3());
+      return {centre:foot.clone().sub(hip).add(now),radius:this.legLength.get(l)!*RIG_CHECK_CONFIG.body.legReach};
+    });
+    const p=rootAt(want),d=new THREE.Vector3();
+    for(let i=0;i<32;i++){
+      let moved=0;
+      for(const ball of balls){
+        d.subVectors(p,ball.centre);
+        const over=d.length()-ball.radius;
+        if(over>0){p.addScaledVector(d,-over/d.length());moved=Math.max(moved,over);}
+      }
+      if(moved<1e-6)break;
+    }
+    return boxed(parent.worldToLocal(p).sub(this.rootRest),RIG_CHECK_CONFIG.body.offsetMeters);
   }
   /** World point to the hips' offset in the character's frame. */
   bodyOffsetFor(worldPelvis:THREE.Vector3):THREE.Vector3{
@@ -215,7 +280,7 @@ export class RigCheckPose{
   hold(limb:RigLimb,target=this.effector(limb).getWorldPosition(new THREE.Vector3())):void{this.limbGoals.set(limb,target.clone());}
   release(goal:RigLimb|RigAim):void{
     if(RIG_AIMS.includes(goal as RigAim))this.aims.delete(goal as RigAim);
-    else{this.limbGoals.delete(goal as RigLimb);this.poles.delete(goal as RigLimb);}
+    else{this.limbGoals.delete(goal as RigLimb);this.poles.delete(goal as RigLimb);this.lastReached.delete(goal as RigLimb);}
   }
   /** Sets (or clears) the elbow or knee direction target of a limb. */
   setPole(limb:RigLimb,point:THREE.Vector3|null):void{
@@ -365,18 +430,31 @@ export class RigCheckPose{
     // Two passes: the first keeps the limb near where it was (the least
     // movement that gets there), the second places it exactly (the pull alone
     // left the hand 1.1-1.3 cm short of a reachable target).
-    const near=fitConstrainedIK(start,free,v=>{
+    const nearPass=(stayTo:readonly number[])=>fitConstrainedIK(start,free,v=>{
       const q=show(v);
       return [q.x-target.x,q.y-target.y,q.z-target.z,...poleTerms(c.pole.weight),...clavicleTerms(v,c.clavicle.ikWeight),
-        ...v.map((x,i)=>(x-start[i]!)*c.ik.stayWeight)];
+        ...v.map((x,i)=>(x-stayTo[i]!)*c.ik.stayWeight)];
     },c.ik.iterations);
-    const fit=fitConstrainedIK(near.values,free,v=>{
+    let near=nearPass(start);
+    let nearReach=show(near.values).distanceTo(target);
+    // Out of reach: pull toward the shape it last reached with instead.
+    const anchor=this.lastReached.get(limb);
+    if(nearReach>c.ik.reachedMeters&&anchor?.length===start.length){
+      near=nearPass(anchor);nearReach=show(near.values).distanceTo(target);
+    }
+    const exact=fitConstrainedIK(near.values,free,v=>{
       const q=show(v);
-      return [q.x-target.x,q.y-target.y,q.z-target.z,...poleTerms(c.pole.holdWeight),...clavicleTerms(v,c.clavicle.ikHoldWeight)];
+      return [q.x-target.x,q.y-target.y,q.z-target.z,...poleTerms(c.pole.holdWeight),...clavicleTerms(v,c.clavicle.ikHoldWeight),
+        ...v.map((x,i)=>(x-near.values[i]!)*c.ik.exactStayWeight)];
     },c.ik.iterations);
+    // Kept only if it reaches (its job is the last centimetre of a reachable
+    // target), or failing that brings the hand or foot clearly closer.
+    const exactReach=show(exact.values).distanceTo(target);
+    const fit=exactReach<=c.ik.reachedMeters||exactReach<nearReach-c.ik.exactGainMeters?exact:{...exact,values:near.values};
     free.forEach((f,i)=>this.values.set(key(f.jointId,f.motion),fit.values[i]!));
     show(fit.values);
     const reach=effector.getWorldPosition(new THREE.Vector3()).distanceTo(target);
+    if(reach<=c.ik.reachedMeters)this.lastReached.set(limb,[...fit.values]);
     return {limb,reachMeters:reach,reached:reach<=c.ik.reachedMeters,iterations:near.iterations+fit.iterations,pinned:this.pinnedOf(free,fit.values)};
   }
   private solveAim(aim:RigAim,target:THREE.Vector3):RigAimSolve{
@@ -524,4 +602,8 @@ export function deformationColors(geometry:THREE.BufferGeometry,rest:Float32Arra
     colors[i*3]=c[0];colors[i*3+1]=c[1];colors[i*3+2]=c[2];
   }
   return {colors,maxStretch,maxCompress,over10};
+}
+/** An offset inside the box of `bound` on every axis. */
+function boxed(o:THREE.Vector3,bound:number):THREE.Vector3{
+  return new THREE.Vector3(clamp(o.x,-bound,bound),clamp(o.y,-bound,bound),clamp(o.z,-bound,bound));
 }

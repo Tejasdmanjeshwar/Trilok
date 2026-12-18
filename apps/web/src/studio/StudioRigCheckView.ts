@@ -36,7 +36,9 @@ export type RigResult=
   |{readonly kind:"limb";readonly solve:RigSolve}
   |{readonly kind:"pole";readonly solve:RigSolve}
   |{readonly kind:"aim";readonly solve:RigAimSolve}
-  |{readonly kind:"body";readonly feet:readonly RigSolve[]}
+  |{readonly kind:"body";readonly feet:readonly RigSolve[];
+    /** How far the planted legs held the hips short of the move (m). */
+    readonly heldBackMeters:number}
   |{readonly kind:"rotate";readonly label:string;readonly offDegrees:number};
 export interface RigCheckState{
   readonly joints:readonly RigJointInfo[];
@@ -428,7 +430,7 @@ export class StudioRigCheckView{
   private plant():void{this.pose.hold("foot_left");this.pose.hold("foot_right");this.pose.solveAll();}
   private bodyResult():RigResult{
     const r=this.pose.solveAll();
-    return {kind:"body",feet:[...r.limbs.values()].filter(s=>s.limb.startsWith("foot"))};
+    return {kind:"body",feet:[...r.limbs.values()].filter(s=>s.limb.startsWith("foot")),heldBackMeters:this.pose.heldBackMeters};
   }
   private joint(role:string):string{return this.pose.joint(role)!;}
   /** A joint's control, if it has one. */

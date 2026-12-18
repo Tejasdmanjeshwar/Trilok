@@ -23,6 +23,8 @@ describe("7b.0 pose action log",()=>{
     expect(e).toMatchObject({n:1,steps:2,atMs:0,endMs:400,detail:"to (0.300, 1.200, 0.100) m"});
     expect(e.changes.find(c=>c.motion==="flexion")).toMatchObject({from:0,to:1.2,limit:"max"});
     expect(poseResultNumbers(e.result!)).toBe("hand_left reached, 1.0 mm off, 9 iterations; at a limit: elbow_left flexion max");
+    const feet=[{limb:"foot_left",reachMeters:0,reached:true,iterations:4,pinned:[]}] as const;
+    expect(poseResultNumbers({kind:"body",feet,heldBackMeters:.3})).toBe("foot_left planted 0.0 mm; hips held back 300.0 mm by the planted legs");
   });
   it("a new press, another control or a pause makes a new entry",()=>{
     const {log,at}=fixture();

@@ -79,7 +79,8 @@ export function poseResultNumbers(r:RigResult):string{
   case "aim":
     return `${r.solve.aim} ${r.solve.offDegrees.toFixed(1)}° off, ${r.solve.iterations} iterations${pins(r.solve.pinned)}`;
   case "body":
-    return r.feet.length?r.feet.map(f=>`${f.limb} ${f.reached?"planted":"slipped"} ${mm(f.reachMeters)}`).join(", "):"no planted feet";
+    return (r.feet.length?r.feet.map(f=>`${f.limb} ${f.reached?"planted":"slipped"} ${mm(f.reachMeters)}`).join(", "):"no planted feet")+
+      (r.heldBackMeters>=.0005?`; hips held back ${mm(r.heldBackMeters)} by the planted legs`:"");
   case "rotate":
     return `${r.label} ${r.offDegrees.toFixed(1)}° from the gizmo`;
   }

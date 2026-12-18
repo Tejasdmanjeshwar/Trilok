@@ -1366,3 +1366,59 @@ there-and-back changes, clear, the cap, and the text format.
 
 Not checked: a screen reader on the log, the clipboard fallback in a real
 insecure context, or phone layout.
+
+### 7b.0 fix: the hips leave the planted feet, and the legs twist in (owner's log, 18 Dec)
+
+The owner's log showed two moves: hips raised 35 cm by the gizmo (41
+steps), then a 237-step drag. Afterwards both feet were 346 mm off the
+floor, the knees were locked at their -4° limit, and hip rotation was -37°
+(at its limit) and +35°, so the feet turned in. Two causes, both the
+solver's:
+
+1. **Nothing stopped the hips leaving held feet.** Hips Move clamped only
+   to the ±35 cm box. Fix: each held ankle allows the hips a ball of its
+   straight leg's reach (hip→knee + knee→ankle, × .998). The hips go to the
+   point nearest the move where those balls meet (alternating projections),
+   then back inside the box. This applies to drags, nudges and tilts. A
+   standing body and HumanIK or Rigify hips behave the same way. The panel
+   says "The hips stop where the planted legs are straight, N cm short...
+   Release a foot to lift them further", and the log adds "hips held back
+   N mm by the planted legs".
+2. **A limb that can't reach crept its twist.** With the target out of
+   reach, twisting the straight, slightly hyperextended leg really does bring
+   the ankle a few mm closer. Each solve's "stay" pull anchored only to the
+   last step, so the twist ratcheted toward its limit over repeated solves.
+   Fixes:
+   - an out-of-reach limb is pulled toward the shape it had when it last
+     reached its target (kept per limb; cleared on reset and release);
+   - the exact second pass is kept only if it reaches, or brings the target
+     5 mm closer;
+   - the exact pass has a light pull of its own (.002 per radian).
+
+Measured. Real body in the browser (dev server, software GL), the owner's
+path replayed through `moveHandle('hips')`:
+
+| | hips | feet off | hip rotation L, R |
+|---|---|---|---|
+| old code | +35.0 cm | 347.2, 345.0 mm | -13.8°, 0.3° |
+| new code | -0.3 cm (stopped) | 0.0, 0.0 mm | -0.4°, 0.0° |
+
+Feet out of reach through the same path (the hips' limit set aside):
+- the old code crept to -7.5°;
+- the new code holds at -3.5°. That is a fixed compromise between reach
+  and the anchor, and it does not grow with steps.
+
+A gizmo drag up and back in the browser: the hips stopped, the feet stayed
+at 0.0 mm, and the panel and log said so.
+
+Unit tests:
+- replay of the log: the hips stop (-0.1 cm), the feet stay planted, the
+  twist stays under 5°, and the held-back amount is reported;
+- the same path with the feet out of reach: twist 0.8°;
+- the log's numbers for a held-back hips move.
+
+I did not reproduce the full -37° the owner saw: my scripted path is not
+their exact gizmo motion. Its cause (the ratchet) is fixed and measured.
+
+Not built: rising onto the toes, so the hips cannot go up with both feet
+planted. Not checked: a phone.

@@ -62,6 +62,8 @@ export function rigResultText(r:RigResult):{text:string;short:boolean}{
   }
   case "body":{
     const off=r.feet.filter(f=>!f.reached);
+    if(r.heldBackMeters>=.005&&!off.length)
+      return {text:`The hips stop where the planted legs are straight, ${cm(r.heldBackMeters)} cm short of where you moved them. Release a foot to lift them further.`,short:true};
     return off.length?{text:`The hips moved; ${off.map(f=>`${rigGoalLabel(f.limb).toLowerCase()} can't stay planted (${mm(f.reachMeters)} off)`).join(" and ")}.`,short:true}
       :{text:`The hips moved${r.feet.length?"; the planted feet stay put":""}.`,short:false};
   }

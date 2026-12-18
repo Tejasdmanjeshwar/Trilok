@@ -120,6 +120,46 @@ describe("7b.0 full-body controls (owner, 18 Dec)",()=>{
     console.log("RIG_TIMING hips move, two feet held: "+ms.toFixed(1)+" ms");
     rig.dispose();
   });
+  // Owner's log, 18 Dec: hips raised 35 cm by the move gizmo (41 steps),
+  // then dragged 237 steps more; both feet ended 346 mm off the floor and the
+  // hips twisted the legs in (hip rotation -37 and +35 degrees).
+  it("owner's log: hips raised with both feet held stop where the legs are straight; feet planted, no twist",()=>{
+    const {rig,pose}=fixture();
+    const legs=["foot_left","foot_right"] as RigLimb[];
+    const feet=legs.map(l=>{pose.hold(l);return pose.effector(l).getWorldPosition(new THREE.Vector3());});
+    for(let i=1;i<=41;i++)pose.setBody({offset:new THREE.Vector3(0,.35*i/41,0)});
+    for(let i=1;i<=237;i++)pose.setBody({offset:new THREE.Vector3(-.011*i/237,.35-.165*Math.sin(Math.PI*i/237),0)});
+    const r=pose.solveAll();
+    for(const [i,l] of legs.entries()){
+      expect(r.limbs.get(l)!.reachMeters,l).toBeLessThan(RIG_CHECK_CONFIG.ik.reachedMeters);
+      expect(pose.effector(l).getWorldPosition(new THREE.Vector3()).distanceTo(feet[i]!)).toBeLessThan(.005);
+    }
+    const rise=pose.body.offset.y,twist=["hip_left","hip_right"].map(h=>value(pose,h,"rotation")*180/Math.PI);
+    console.log(`RIG_LOG_REPLAY hips stop ${(rise*100).toFixed(1)} cm up; hip rotation ${twist.map(t=>t.toFixed(1)).join(", ")} deg; feet ${r.limbs.get("foot_left")!.reachMeters*1000} mm`);
+    expect(rise).toBeLessThan(.05);
+    // And it says so: the hips were held back by the planted legs.
+    expect(pose.heldBackMeters).toBeGreaterThan(.1);
+    for(const t of twist)expect(Math.abs(t)).toBeLessThan(5);
+    rig.dispose();
+  });
+  // The same drag with the feet out of reach (the hips' limit set aside): the
+  // exact pass must not let the straight legs' twist wander step by step.
+  it("feet out of reach through a long drag: the straight legs reach toward them without twisting",()=>{
+    const {rig,pose}=fixture();
+    const legs=["foot_left","foot_right"] as RigLimb[];
+    const floor=legs.map(l=>pose.effector(l).getWorldPosition(new THREE.Vector3()));
+    // The log's path, as the feet's targets seen from the hips.
+    const step=(dx:number,dy:number)=>legs.forEach((l,k)=>pose.hold(l,floor[k]!.clone().add(new THREE.Vector3(-dx,-dy,0))));
+    for(let i=1;i<=41;i++){step(0,.35*i/41);pose.solveAll();}
+    // #3 held the hips at the 35 cm bound for all 237 steps: the targets
+    // barely moved, so any creep came from re-solving alone.
+    for(let i=1;i<=237;i++){step(-.011*i/237,.35);pose.solveAll();}
+    const r=pose.solveAll(),twist=["hip_left","hip_right"].map(h=>value(pose,h,"rotation")*180/Math.PI);
+    console.log(`RIG_UNREACHABLE feet ${legs.map(l=>(r.limbs.get(l)!.reachMeters*1000).toFixed(0)).join(", ")} mm short; hip rotation ${twist.map(t=>t.toFixed(1)).join(", ")} deg`);
+    for(const l of legs)expect(r.limbs.get(l)!.reached).toBe(false);
+    for(const t of twist)expect(Math.abs(t)).toBeLessThan(5);
+    rig.dispose();
+  });
   it("hips: tilts stay within the pelvic range",()=>{
     const {rig,pose}=fixture();
     pose.setBody({forward:1,side:-1});
