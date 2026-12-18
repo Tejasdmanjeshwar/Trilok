@@ -1,6 +1,6 @@
 import type {AnatomicalMotion} from "../characters/geometry/AnatomicalFK";
-import type {RigLimb,RigAim} from "./StudioRigCheck";
-import {rigGoalLabel,type RigCheckState,type RigGizmoMode,type RigHandle,type RigJointInfo,type RigResult,type RigView,type StudioRigCheckView} from "./StudioRigCheckView";
+import {limitSide,type RigLimb,type RigAim} from "./StudioRigCheck";
+import {rigGoalLabel,type RigCheckState,type RigFootState,type RigGizmoMode,type RigHandle,type RigResult,type RigView,type StudioRigCheckView} from "./StudioRigCheckView";
 
 /**
  * C6.6 7b.0: the posing panel (owner, 18 Dec: production-grade control,
@@ -42,6 +42,7 @@ const cm=(m:number)=>Math.round(Math.abs(m)*100);
 const pct=(ratio:number)=>((ratio-1)*100).toFixed(1).replace(/^(?!-)/,"+")+"%";
 const pinnedText=(p:readonly string[])=>p.length?` Held at a limit: ${p.map(x=>x.replace(/_/g," ")).join(", ")}.`:"";
 const CONTROL_PREFIX="control:";
+const LIMIT_WORDS={min:"at lower limit",max:"at upper limit"} as const;
 
 /** One sentence for the last action's result. */
 export function rigResultText(r:RigResult):{text:string;short:boolean}{
@@ -76,7 +77,7 @@ export function rigResultText(r:RigResult):{text:string;short:boolean}{
 }
 
 /** A foot control's value, in words. */
-function footWords(k:"roll"|"bank"|"swivel"|"toes",f:RigCheckState["feet"][number]):string{
+function footWords(k:"roll"|"bank"|"swivel"|"toes",f:RigFootState):string{
   const d=deg(f[k]),a=Math.abs(d);
   if(k==="roll")return deg(f.heelLift)?`${d}°, heel lifted ${deg(f.heelLift)}° on its own (the ankle is at full bend), toes planted`:`${d}°, ${footWhere(f.pivot)}`;
   if(!d)return k==="swivel"?"straight":"flat";
@@ -91,7 +92,7 @@ function heelLiftText(lifts:Extract<RigResult,{kind:"body"}>["heelLifts"]):strin
   return ` The ${which}${both?"ankles are":"ankle is"} at full bend, so the ${which}${both?"heels lift":"heel lifts"} to keep the toes planted.`;
 }
 /** Where a rolled foot stands, in words. */
-const footWhere=(pivot:RigCheckState["feet"][number]["pivot"])=>
+const footWhere=(pivot:RigFootState["pivot"])=>
   pivot==="heel"?"on the heel, toes up":pivot==="ball"?"heel up, toes planted":pivot==="tip"?"on the toe tips":"flat";
 
 export const RIG_PANEL_HTML=`
@@ -237,7 +238,6 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   let builtFor:string|null|undefined;
   let built=false;
   let announce=false;
-  let wasDragging=false;
   let lastView:RigView="skin";
   let heldKey="";
   const say=(text:string)=>{live.textContent="";requestAnimationFrame(()=>{live.textContent=text;});};
@@ -285,20 +285,25 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
       freedoms.append(row);
     }
   }
-  function syncRange(input:HTMLInputElement,out:HTMLOutputElement|null,radians:number,min:number,max:number,pinned:boolean):void{
-    const d=deg(radians),atMin=pinned&&Math.abs(radians-min)<Math.abs(radians-max);
+  /** A degree slider's value, its readout and what a screen reader hears. */
+  function syncRange(input:HTMLInputElement,out:HTMLOutputElement|null,radians:number,min:number,max:number,limit:"min"|"max"|null):void{
+    const d=deg(radians);
     if(document.activeElement!==input)input.value=String(d);
     if(out)out.textContent=d+"°";
-    input.setAttribute("aria-valuetext",`${d} degrees${pinned?", at "+(atMin?"lower":"upper")+" limit":""}. Range ${deg(min)} to ${deg(max)}.`);
+    input.setAttribute("aria-valuetext",`${d} degrees${limit?`, ${LIMIT_WORDS[limit]}`:""}. Range ${deg(min)} to ${deg(max)}.`);
   }
   function syncFreedoms(s:RigCheckState):void{
     for(const f of s.selected?.freedoms??[]){
       const row=freedoms.querySelector<HTMLElement>(`[data-motion="${f.motion}"]`);
       if(!row)continue;
       const input=row.querySelector("input")!,pin=row.querySelector<HTMLElement>(".studio-posing-pin")!;
-      syncRange(input,row.querySelector("output"),f.radians,f.min,f.max,f.pinned);
-      const atMin=f.pinned&&Math.abs(f.radians-f.min)<Math.abs(f.radians-f.max);
-      pin.textContent=f.pinned?(atMin?"at lower limit":"at upper limit"):"";
+      // The slider's own range follows the limit now (the knee's twist opens
+      // with its bend).
+      input.min=String(deg(f.min));input.max=String(deg(f.max));
+      const [lo,,hi]=row.querySelectorAll<HTMLElement>(".studio-posing-limits span");
+      lo!.textContent=deg(f.min)+"°";hi!.textContent=deg(f.max)+"°";
+      syncRange(input,row.querySelector("output"),f.radians,f.min,f.max,f.limit);
+      pin.textContent=f.limit?LIMIT_WORDS[f.limit]:"";
       row.classList.toggle("is-pinned",f.pinned);
     }
   }
@@ -322,7 +327,7 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
       hipsOffset.textContent=parts.length?`Hips ${parts.join(", ")} from rest.`:"Hips at rest.";
       for(const [input,v,lim] of [[tiltForward,b.forward,b.forwardLimits],[tiltSide,b.side,b.sideLimits]] as const){
         input.min=String(deg(lim.min));input.max=String(deg(lim.max));
-        syncRange(input,input.closest(".studio-posing-freedom")!.querySelector("output"),v,lim.min,lim.max,v<=lim.min+.01||v>=lim.max-.01);
+        syncRange(input,input.closest(".studio-posing-freedom")!.querySelector("output"),v,lim.min,lim.max,limitSide(v,lim));
       }
     }
     syncFoot(s);
@@ -360,7 +365,7 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
         const f=s.feet.find(x=>x.limb===l),sole=!f?"":f.planted?(deg(f.heelLift)?", heel lifted on its own, toes planted":f.roll?`, ${footWhere(f.pivot)}`:", sole planted"):", sole free";
         return [l,rigGoalLabel(l)+sole+(s.held.poles.includes(l)?(l.startsWith("hand")?", elbow directed":", knee directed"):""),"limb"] as [string,string,string];
       }),
-      ...s.held.aims.map(a=>[a,a==="head"?"Head look-at":"Chest aim","aim"] as [string,string,string]),
+      ...s.held.aims.map(a=>[a,rigGoalLabel(a),"aim"] as [string,string,string]),
     ];
     const key=items.map(i=>i[1]).join("|");
     if(key!==heldKey){
@@ -399,7 +404,6 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     const dragging=!!s.dragging;
     if(dragging)announce=true;
     if(announce&&!dragging){announce=false;say(r.text);}
-    wasDragging=dragging;
   }
   /** The log to share: the actions, then the page and the pose as it is now. */
   function logReport():string{
@@ -440,12 +444,12 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     syncLegend(next);
     syncResult(next);
     syncLog();
-    health.innerHTML=`<div><dt>Vertices</dt><dd>${next.health.vertices.toLocaleString()}</dd></div>
+    // The skin's health is measured once, when posing starts.
+    if(!health.childElementCount)health.innerHTML=`<div><dt>Vertices</dt><dd>${next.health.vertices.toLocaleString()}</dd></div>
       <div class="${next.health.unweighted?"is-bad":""}"><dt>Unweighted</dt><dd>${next.health.unweighted}</dd></div>
       <div class="${next.health.badSum?"is-bad":""}"><dt>Weights not summing to 1</dt><dd>${next.health.badSum}</dd></div>`;
     if(next.view!==lastView){lastView=next.view;say(`${VIEW_LABEL[next.view]} view.`);}
   }
-  void wasDragging;
 
   on.addEventListener("change",()=>{
     if(on.checked){
@@ -488,7 +492,9 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   });
   tiltForward.addEventListener("input",()=>rig?.setBodyTilt({forward:Number(tiltForward.value)/DEG}));
   tiltSide.addEventListener("input",()=>rig?.setBodyTilt({side:Number(tiltSide.value)/DEG}));
-  for(const t of [tiltForward,tiltSide])t.addEventListener("change",()=>{if(state?.last)say(rigResultText(state.last).text);});
+  /** A slider let go: say what came of it, once. */
+  const sayResult=()=>{if(state?.last)say(rigResultText(state.last).text);};
+  for(const t of [tiltForward,tiltSide])t.addEventListener("change",sayResult);
   q("#studio-posing-centre").addEventListener("click",()=>{rig?.centreBody();say("Hips centred.");});
   clearPole.addEventListener("click",()=>{
     const h=state?.selected?.handle;if(!h?.startsWith("pole_"))return;
@@ -502,7 +508,7 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   for(const k of FOOT_CONTROLS){
     const input=footInputs[k];
     input.addEventListener("input",()=>{if(footLimb)rig?.setFoot(footLimb,{[k]:Number(input.value)/DEG},k);});
-    input.addEventListener("change",()=>{if(state?.last)say(rigResultText(state.last).text);});
+    input.addEventListener("change",sayResult);
   }
   for(const r of footPivots)r.addEventListener("change",()=>{
     if(!r.checked||!footLimb)return;

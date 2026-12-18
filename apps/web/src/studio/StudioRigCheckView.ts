@@ -4,10 +4,11 @@ import {TransformControls} from "three/addons/controls/TransformControls.js";
 import type {AnatomicalHuman} from "../characters/geometry/AnatomicalTemplate";
 import type {AnatomicalMotion} from "../characters/geometry/AnatomicalFK";
 import type {StudioPosePreview} from "./StudioPosePreview";
-import {RigCheckPose,RIG_AIMS,RIG_CHECK_CONFIG,RIG_LIMBS,deformationColors,posedPositions,skeletonIndex,skinHealth,weightColors,
-  type RigAim,type RigAimSolve,type RigFreedomView,type RigLimb,type RigSolve} from "./StudioRigCheck";
+import {RigCheckPose,RIG_AIMS,RIG_CHECK_CONFIG,RIG_FEET,RIG_LIMBS,
+  type RigAim,type RigFoot,type RigFreedomView,type RigLimb,type RigResult,type RigSolve} from "./StudioRigCheck";
+import {deformationColors,posedPositions,skeletonIndex,skinHealth,weightColors} from "./StudioSkinCheck";
 import {REVERSE_FOOT_CONFIG,type FootControls} from "../characters/geometry/ReverseFoot";
-import {PoseActionLog,poseDegrees,type PoseJointChange,type PoseLogInput,type PoseLogVia} from "./StudioPoseLog";
+import {PoseActionLog,poseDegrees,poseFootText,HEEL_LIFT_SHOWN_DEGREES,type PoseJointChange,type PoseLogInput,type PoseLogVia} from "./StudioPoseLog";
 
 /**
  * C6.6 7b.0: posing by hand in the Studio's viewport (owner, 18 Dec: check
@@ -27,34 +28,18 @@ import {PoseActionLog,poseDegrees,type PoseJointChange,type PoseLogInput,type Po
  * Every action by hand goes into `log` (StudioPoseLog), with what it changed;
  * resetting the whole pose starts a new log.
  */
-/** A heel lift smaller than this is not reported (degrees). */
-export const HEEL_LIFT_SHOWN_DEGREES=.5;
+export type {RigResult};
 export type RigView="skin"|"weights"|"deform";
 export type RigPole=`pole_${RigLimb}`;
 export type RigHandle=RigLimb|RigAim|RigPole|"hips";
 export type RigGizmoMode="translate"|"rotate";
-export interface RigFootState extends FootControls{
-  readonly limb:RigLimb;readonly planted:boolean;
-  readonly pivot:"heel"|"flat"|"ball"|"tip"|null;
+export type RigFootState=RigFoot&{
+  readonly limb:RigLimb;
   /** Each control's range (rad). */
   readonly limits:{readonly [K in "roll"|"bank"|"swivel"|"toes"]:{readonly min:number;readonly max:number}};
-  /** Roll taken on the ball before the foot goes up onto its tips (rad). */
-  readonly ballRadians:number;
-  /** Roll the heel took on its own: the ankle out of bend (rad). */
-  readonly heelLift:number;
-}
+};
 export interface RigJointInfo{readonly jointId:string;readonly role:string;readonly label:string}
 export interface RigHandleInfo{readonly id:RigHandle;readonly label:string;readonly group:string}
-export type RigResult=
-  |{readonly kind:"limb";readonly solve:RigSolve}
-  |{readonly kind:"pole";readonly solve:RigSolve}
-  |{readonly kind:"aim";readonly solve:RigAimSolve}
-  |{readonly kind:"body";readonly feet:readonly RigSolve[];
-    /** How far the planted legs held the hips short of the move (m). */
-    readonly heldBackMeters:number;
-    /** Feet whose heels lifted on their own, the ankle out of bend (rad). */
-    readonly heelLifts?:readonly {readonly limb:RigLimb;readonly radians:number}[]}
-  |{readonly kind:"rotate";readonly label:string;readonly offDegrees:number};
 export interface RigCheckState{
   readonly joints:readonly RigJointInfo[];
   readonly handles:readonly RigHandleInfo[];
@@ -121,8 +106,12 @@ type GizmoPointer={x:number;y:number;button:number};
 type GizmoDriver={pointerHover(p:GizmoPointer):void;pointerDown(p:GizmoPointer):void;pointerMove(p:GizmoPointer):void;pointerUp(p:GizmoPointer):void};
 const drive=(g:TransformControls)=>g as unknown as GizmoDriver;
 const DEG=180/Math.PI;
+const FOOT_LIMITS={roll:REVERSE_FOOT_CONFIG.roll,bank:REVERSE_FOOT_CONFIG.bank,swivel:REVERSE_FOOT_CONFIG.swivel,toes:REVERSE_FOOT_CONFIG.toes};
 const isPole=(h:RigHandle):h is RigPole=>h.startsWith("pole_");
 const poleLimb=(h:RigPole)=>h.slice(5) as RigLimb;
+/** What a control is: the hips, an aim, a direction target, or a hand or foot. */
+type HandleKind="hips"|"aim"|"pole"|"limb";
+const handleKind=(h:RigHandle):HandleKind=>h==="hips"?"hips":isPole(h)?"pole":RIG_AIMS.includes(h as RigAim)?"aim":"limb";
 /** Joints offered for selection: the body, not every finger segment (the
  * first knuckle of each finger is kept). */
 const pickable=(role:string)=>!role.startsWith("finger_")||role.endsWith("_0");
@@ -262,10 +251,9 @@ export class StudioRigCheckView{
    * the toes. `action` names it in the log ("roll", "bank", "reset foot"). */
   setFoot(limb:RigLimb,next:Partial<FootControls>,action=Object.keys(next).join(" and ")):void{
     this.act({action,target:rigGoalLabel(limb),key:action+":"+limb},()=>{
-      this.pose.setFoot(limb,next);
-      this.last={kind:"limb",solve:this.pose.solveAll().limbs.get(limb)!};
-      const f=this.pose.footOf(limb);
-      return `to roll ${poseDegrees(f.roll)}° (${f.pivot==="flat"?"flat":"on the "+f.pivot}), bank ${poseDegrees(f.bank)}°, swivel ${poseDegrees(f.swivel)}° on the ${f.swivelPivot}, toes ${poseDegrees(f.toes)}°`;
+      const solve=this.pose.setFoot(limb,next).limbs.get(limb);
+      if(solve)this.last={kind:"limb",solve};
+      return "to "+poseFootText(this.pose.footOf(limb));
     });
   }
   /** Keeps a foot's sole and toes planted, or lets them go (the foot's
@@ -304,12 +292,15 @@ export class StudioRigCheckView{
   }
   private placeHandle(handle:RigHandle,at:THREE.Vector3):void{
     const p=this.pose;
-    if(handle==="hips"){p.setBody({offset:p.bodyOffsetFor(at)});this.last=this.bodyResult();}
-    else if(isPole(handle)){
-      const limb=poleLimb(handle);p.setPole(limb,at);
-      this.last={kind:"pole",solve:p.solveAll().limbs.get(limb)!};
-    }else if(RIG_AIMS.includes(handle as RigAim))this.last={kind:"aim",solve:p.aimAt(handle as RigAim,at)};
-    else this.last={kind:"limb",solve:p.solve(handle as RigLimb,at)};
+    switch(handleKind(handle)){
+    case "hips":p.setBody({offset:p.bodyOffsetFor(at)});this.last=this.bodyResult();break;
+    case "pole":{
+      const limb=poleLimb(handle as RigPole);p.setPole(limb,at);
+      this.last={kind:"pole",solve:p.solveAll().limbs.get(limb)!};break;
+    }
+    case "aim":this.last={kind:"aim",solve:p.aimAt(handle as RigAim,at)};break;
+    case "limb":this.last={kind:"limb",solve:p.solve(handle as RigLimb,at)};
+    }
     this.released=[];
   }
   /** Places a hand or foot at a world point. */
@@ -356,8 +347,7 @@ export class StudioRigCheckView{
       held:{limbs:[...p.held.keys()],poles:[...p.heldPoles.keys()],aims:[...p.heldAims.keys()]},
       body:{offsetMeters:b.offset.toArray() as [number,number,number],forward:b.forward,side:b.side,forwardLimits:cfg.forwardTilt,sideLimits:cfg.sideTilt},
       autoClavicle:p.autoClavicle,
-      feet:(["foot_left","foot_right"] as RigLimb[]).map(limb=>{const f=p.footOf(limb),r=REVERSE_FOOT_CONFIG;
-        return {limb,...f,limits:{roll:r.roll,bank:r.bank,swivel:r.swivel,toes:r.toes}};}),
+      feet:RIG_FEET.map(limb=>({limb,...p.footOf(limb),limits:FOOT_LIMITS})),
       health:this.health,weights:this.view==="weights"?this.weightsInfo:null,deform:this.view==="deform"?this.deformInfo:null,
       last:this.last,released:this.released,dragging:this.drag?.handle??(this.gizmo.dragging&&sel?(this.gizmoMode==="translate"&&this.handleOf(sel.jointId))||"joint":null)};
   }
@@ -365,15 +355,16 @@ export class StudioRigCheckView{
    * review of the pointer path. */
   screenOf(handle:string):{x:number;y:number}|null{
     const mesh=this.handleMeshes.get(handle as RigHandle)??this.jointMeshes.get(handle);
-    if(!mesh)return null;
-    const p=mesh.position.clone().project(this.o.camera()),r=this.o.canvas.getBoundingClientRect();
-    return {x:r.left+(p.x+1)/2*r.width,y:r.top+(1-p.y)/2*r.height};
+    return mesh?this.toScreen(mesh.position):null;
   }
   /** Where the gizmo's centre plus `meters` along a world axis is on screen;
    * for scripted review. */
   gizmoScreen(axis:"x"|"y"|"z",meters:number):{x:number;y:number}{
     const at=this.proxy.position.clone();at[axis]+=meters;
-    const p=at.project(this.o.camera()),r=this.o.canvas.getBoundingClientRect();
+    return this.toScreen(at);
+  }
+  private toScreen(world:THREE.Vector3):{x:number;y:number}{
+    const p=world.clone().project(this.o.camera()),r=this.o.canvas.getBoundingClientRect();
     return {x:r.left+(p.x+1)/2*r.width,y:r.top+(1-p.y)/2*r.height};
   }
   /** The pose as it is now, for the end of a shared log: held goals, the
@@ -381,7 +372,7 @@ export class StudioRigCheckView{
   poseSummary():string[]{
     const p=this.pose,v=(x:THREE.Vector3)=>`(${x.toArray().map(n=>n.toFixed(3)).join(", ")}) m`;
     const held=[...p.held].map(([l,at])=>{const f=p.footOf(l);
-      return `${l} at ${v(at)}${f.planted?`, sole planted: roll ${poseDegrees(f.roll)}° (${f.pivot}), bank ${poseDegrees(f.bank)}°, swivel ${poseDegrees(f.swivel)}° on the ${f.swivelPivot}, toes ${poseDegrees(f.toes)}°${f.heelLift*DEG>=HEEL_LIFT_SHOWN_DEGREES?`, heel lifted ${poseDegrees(f.heelLift)}° on its own (ankle out of bend)`:""}`:l.startsWith("foot")?", sole free":""}`;});
+      return `${l} at ${v(at)}${f.planted?", sole planted: "+poseFootText(f):l.startsWith("foot")?", sole free":""}`;});
     const poles=[...p.heldPoles].map(([l,at])=>`${l} direction at ${v(at)}`);
     const aims=[...p.heldAims].map(([a,at])=>`${a} aim at ${v(at)}`);
     const angles=p.targets().filter(t=>Math.abs(t.radians)*DEG>=.05).map(t=>`${this.jointLabel(t.jointId)} ${t.motion} ${poseDegrees(t.radians)}°${this.limitOf(t.jointId,t.motion)?` (at ${this.limitOf(t.jointId,t.motion)})`:""}`);
@@ -455,9 +446,7 @@ export class StudioRigCheckView{
     return out;
   }
   private limitOf(jointId:string,motion:string):"min"|"max"|null{
-    const f=this.pose.freedoms(jointId).find(x=>x.motion===motion);
-    if(!f?.pinned)return null;
-    return Math.abs(f.radians-f.min)<Math.abs(f.radians-f.max)?"min":"max";
+    return this.pose.freedoms(jointId).find(x=>x.motion===motion)?.limit??null;
   }
   private jointLabel(jointId:string):string{
     return this.joints.find(j=>j.jointId===jointId)?.label??(jointId===this.pose.rootJoint?"Pelvis (hips)":ROLE_LABEL(this.pose.roleOf(jointId)));
@@ -466,10 +455,10 @@ export class StudioRigCheckView{
     const b=this.pose.body,[x,y,z]=b.offset.toArray().map(v=>(v*100).toFixed(1).replace(/^-0\.0$/,"0.0"));
     return `offset (${x}, ${y}, ${z}) cm (left, up, forward), tilt forward ${poseDegrees(b.forward)}°, side ${poseDegrees(b.side)}°`;
   }
-  private plant():void{this.pose.plantFoot("foot_left");this.pose.plantFoot("foot_right");this.pose.solveAll();}
+  private plant():void{for(const l of RIG_FEET)this.pose.plantFoot(l);this.pose.solveAll();}
+  /** The hips' result, from the pass the move already ran. */
   private bodyResult():RigResult{
-    const r=this.pose.solveAll();
-    const feet=[...r.limbs.values()].filter(s=>s.limb.startsWith("foot"));
+    const feet=[...this.pose.lastSolve.limbs.values()].filter(s=>s.limb.startsWith("foot"));
     const heelLifts=feet.map(s=>({limb:s.limb,radians:this.pose.footOf(s.limb).heelLift})).filter(l=>l.radians*DEG>=HEEL_LIFT_SHOWN_DEGREES);
     return {kind:"body",feet,heldBackMeters:this.pose.heldBackMeters,...(heelLifts.length?{heelLifts}:{})};
   }
@@ -478,16 +467,18 @@ export class StudioRigCheckView{
   private handleOf(jointId:string):RigHandle|null{
     if(jointId===this.pose.rootJoint)return "hips";
     const role=this.pose.roleOf(jointId);
-    if(role==="chest"||role==="head")return role;
+    if(RIG_AIMS.includes(role as RigAim))return role as RigAim;
     const limb=this.pose.limbOf(jointId);if(limb)return limb;
     const pole=this.pose.poleLimbOf(jointId);if(pole)return `pole_${pole}`;
     return null;
   }
   private jointOfHandle(handle:RigHandle):string{
-    if(handle==="hips")return this.pose.rootJoint;
-    if(handle==="chest"||handle==="head")return this.joint(handle);
-    if(isPole(handle))return this.pose.poleJoint(poleLimb(handle));
-    return this.pose.effectorJoint(handle)!;
+    switch(handleKind(handle)){
+    case "hips":return this.pose.rootJoint;
+    case "aim":return this.joint(handle);
+    case "pole":return this.pose.poleJoint(poleLimb(handle as RigPole));
+    case "limb":return this.pose.effectorJoint(handle as RigLimb)!;
+    }
   }
   private canRotate(jointId:string):boolean{
     return jointId===this.pose.rootJoint||!!this.o.preview.rigFK.frames.get(jointId)?.freedoms.size;
@@ -500,13 +491,12 @@ export class StudioRigCheckView{
   /** A control's position: its goal when held, else where it rests on the body. */
   private handlePosition(h:RigHandle):THREE.Vector3{
     const p=this.pose,c=RIG_VIEW_CONFIG;
+    const held=this.heldAt(h);if(held)return held.clone();
     if(h==="hips")return this.boneAt(p.rootJoint);
-    if(h==="chest"||h==="head"){
-      const held=p.heldAims.get(h);if(held)return held.clone();
+    if(h==="chest"||h==="head")
       return this.boneAt(this.joint(h)).addScaledVector(p.facingOf(h),h==="head"?c.headAimMeters:c.chestAimMeters);
-    }
     if(isPole(h)){
-      const limb=poleLimb(h),held=p.heldPoles.get(limb);if(held)return held.clone();
+      const limb=poleLimb(h);
       const mid=this.boneAt(p.poleJoint(limb));
       if(limb.startsWith("foot"))return mid.addScaledVector(this.forwardWorld(),c.kneePoleMeters);
       const side=limb.endsWith("_left")?"left":"right";
@@ -515,15 +505,19 @@ export class StudioRigCheckView{
       if(out.lengthSq()<1e-6)out.copy(this.forwardWorld()).negate();
       return mid.addScaledVector(out.normalize(),c.elbowPoleMeters);
     }
-    return p.held.get(h)?.clone()??p.effector(h).getWorldPosition(new THREE.Vector3());
+    return p.effector(h).getWorldPosition(new THREE.Vector3());
   }
-  private isHeld(h:RigHandle):boolean{
+  /** Where a held control is held (the hips are always "held", in place). */
+  private heldAt(h:RigHandle):THREE.Vector3|undefined{
     const p=this.pose;
-    if(h==="hips")return true;
-    if(h==="chest"||h==="head")return p.heldAims.has(h);
-    if(isPole(h))return p.heldPoles.has(poleLimb(h));
-    return p.held.has(h);
+    switch(handleKind(h)){
+    case "hips":return undefined;
+    case "aim":return p.heldAims.get(h as RigAim);
+    case "pole":return p.heldPoles.get(poleLimb(h as RigPole));
+    case "limb":return p.held.get(h as RigLimb);
+    }
   }
+  private isHeld(h:RigHandle):boolean{return h==="hips"||!!this.heldAt(h);}
   private measurePositions():Float32Array{
     this.o.human.spike.character.root.updateWorldMatrix(true,true);
     this.o.human.mesh.skeleton.update();
@@ -549,7 +543,7 @@ export class StudioRigCheckView{
     }
     for(const info of RIG_HANDLES){
       const h=info.id;
-      const kind=h==="hips"?"hips":isPole(h)?"pole":h==="chest"||h==="head"?"aim":"limb";
+      const kind=handleKind(h);
       const m=new THREE.MeshBasicMaterial({color:c.colors.target,depthTest:false,transparent:true,opacity:.8,wireframe:kind!=="hips"});
       this.materials.push(m);
       const mesh=new THREE.Mesh(shapes[kind],m);
@@ -653,9 +647,14 @@ export class StudioRigCheckView{
     const rect=this.o.canvas.getBoundingClientRect();
     return {x:(e.clientX-rect.left)/rect.width*2-1,y:-(e.clientY-rect.top)/rect.height*2+1,button:e.button};
   }
-  private pick(e:PointerEvent):THREE.Intersection|undefined{
+  /** Points the raycaster through the pointer. */
+  private aimRay(e:PointerEvent):THREE.Ray{
     const p=this.ndc(e);
     this.raycaster.setFromCamera(new THREE.Vector2(p.x,p.y),this.o.camera());
+    return this.raycaster.ray;
+  }
+  private pick(e:PointerEvent):THREE.Intersection|undefined{
+    this.aimRay(e);
     const handles=this.raycaster.intersectObjects([...this.handleMeshes.values()].filter(m=>m.userData.kind!=="hips"),false);
     if(handles[0])return handles[0];
     const joints=this.raycaster.intersectObjects([...this.jointMeshes.values()],false);
@@ -705,9 +704,7 @@ export class StudioRigCheckView{
     }
     if(this.drag&&e.pointerId===this.drag.pointerId){
       e.stopImmediatePropagation();
-      const p=this.ndc(e);
-      this.raycaster.setFromCamera(new THREE.Vector2(p.x,p.y),this.o.camera());
-      const at=this.raycaster.ray.intersectPlane(this.drag.plane,new THREE.Vector3());
+      const at=this.aimRay(e).intersectPlane(this.drag.plane,new THREE.Vector3());
       if(at){
         at.add(this.drag.offset);
         const h=this.drag.handle;

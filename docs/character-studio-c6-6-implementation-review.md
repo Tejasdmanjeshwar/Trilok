@@ -1628,3 +1628,109 @@ Unit tests (`tests/reverse-foot.test.ts`, now 18):
 - the twist's coupled limit and its outward sign on both sides.
 
 Not checked: a phone, touch, or a screen reader on the new wording.
+
+## 7b.0 audit: Pose by hand, optimised and cleaned (owner, 18 Dec)
+
+The owner asked for a full audit of the new IK and FK posing: bloat,
+workflow, SOLID and DRY.
+
+**Speed.** Measured in the browser on the real body (software GL; the
+Studio's corrective shapes included), per step, before → after:
+
+| Step | Before | After |
+|---|---|---|
+| Hips | 35-43 ms | 7.5-7.7 ms |
+| Deep squat | 48-65 ms | 5.2-7.2 ms |
+| Hand | 30-41 ms | 15-20 ms |
+| Foot roll | 23 ms | 2.6-3.4 ms |
+
+Three causes:
+
+1. **The fits ran to their iteration cap.** The "stay near" pull keeps a
+   fit's cost above zero, so the solver's stop (cost < 1e-9 or 7 stalls)
+   never came: every fit ran all 28 iterations for micrometre gains.
+   - `fitConstrainedIK` takes an opt-in `minGain`: it stops once a step
+     lowers the cost by less than that.
+   - The default is 0 (off), so the grips and combat are unchanged: with
+     `minGain` 0 the fit is identical (unit-tested).
+   - Pose by hand uses 1e-9 (about 30 micrometres of reach). Full-body FK
+     evaluations per hips step on the test body: 566 → 202, reach still
+     0.0 mm.
+2. **A solve that nothing had changed ran again.** Every action re-solved
+   every held goal: a hand step re-solved both planted feet. Each solve now
+   records its inputs (the values of the joints above it and of its own
+   chain, the hips, its goal) and the values it left. If none of these
+   changed, its result stands.
+   - This is exact: a re-solve with nothing moved leaves the pose
+     identical (unit-tested).
+   - It costs 6-7 FK evaluations instead of 100-250.
+3. **The hips and the foot controls solved twice.** `setBody` and `setFoot`
+   ran the full-body pass, then the view ran it again for the result
+   sentence. The pose now keeps its last pass (`lastSolve`, and the setters
+   return it).
+
+**Correctness.**
+- The knee's twist range was shown and set as a fixed −26° to +34°, while
+  the FK allows none with a straight knee: the slider moved and the leg did
+  not. One `rangeOf` now gives every freedom's range as it is now. It is
+  used by the panel's slider (0 to 0 straight, −26° to 34° at 90°: checked
+  in the browser), by `set()`, by every fit's stored values, and by the
+  "at a limit" reports.
+- The leg solve recorded its unclamped values as the last shape that
+  reached, and its limits from them; it now records the stored (clamped)
+  ones.
+
+**SOLID.**
+- The skin views (weights, health, deformation; pure functions) moved out
+  of the pose module into `StudioSkinCheck.ts`, with their config.
+- The result types (`RigResult`, `RigFoot`, `RigSolveAll`) live in the
+  model. The pose log (pure data) no longer imports from the view, which
+  removes a view ↔ log dependency loop.
+
+**DRY.** Copied code now has one home:
+- pose module: the trial pose (×4 → `poseWith`), reading and storing a
+  fit's values (×4 → `valuesOf` / `store`), a joint's freedoms as solver
+  channels (×3 → `channels`), the rotation error (the gizmo had its own
+  copy), the hips placement (`setBody` and `setFoot` → `placeHips`),
+  forgetting a sole (×3 → `unplant`), the clavicle follow check (×2);
+- "which limit is it at" (pose, view and panel → `limitSide` and
+  `RigFreedomView.limit`);
+- view: the handle kind (×5 → `handleKind` and `heldAt`), the screen
+  projection (×2) and the pointer ray (×2);
+- the foot's one-line description (view ×2 → the log's `poseFootText`);
+- the feet list (×3 → `RIG_FEET`) and the pivot type (×2 → `RollPivot`);
+- a duplicated vector in `plantFoot`.
+
+**Cached.** `joint()` (it searched the graph on every call), the roles,
+`limbFreedoms()` (it rebuilt channels and mirror signs on every solve and
+every release check), and each joint's ancestors.
+
+**Bloat removed.**
+- The panel's `wasDragging` (written, never read, kept alive by
+  `void wasDragging`).
+- The skin health list, rebuilt on every render: now built once.
+- An unused import.
+- The heel lift's `max(roll,0)+lift+min(roll,0)`, which is `roll+lift`.
+
+**Checked.**
+- Type check clean.
+- New unit tests: the twist range in the view and in `set()`; a settled
+  re-solve exact at 7 FK evaluations; moving a hand leaves the feet's
+  values untouched; the solver's early stop.
+- Browser replays on the real body give the same results as before the
+  audit:
+  - the owner's −35 cm squat: ball 0.7 and 0.9 mm, knee 0.1° and 0.4° off
+    the foot, heel 18.8° and 19.5°;
+  - roll, tips, flat, bank, swivel, toes and the floor as before (bank
+    inversion 12.8° against 13.3°: the soft sole term settles within 0.5°);
+  - no page errors.
+
+**Not changed, on purpose.**
+- `RigCheckPose` is still one class (about 600 lines): it owns one pose
+  and its goals. Splitting the foot or the solves into separate classes
+  would make them share its private state through a wider interface
+  without removing any code.
+- Two unused imports in `StudioArchery` and `StudioBowContact` are outside
+  this work and were left alone.
+
+Not checked: a phone, touch, or a screen reader.

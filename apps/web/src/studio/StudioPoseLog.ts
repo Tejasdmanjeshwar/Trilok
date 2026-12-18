@@ -1,4 +1,4 @@
-import type {RigResult} from "./StudioRigCheckView";
+import type {RigFoot,RigResult} from "./StudioRigCheck";
 
 /**
  * C6.6 7b.0: the log of what was done by hand in Pose by hand (owner, 18 Dec:
@@ -66,6 +66,13 @@ const DEG=180/Math.PI;
 /** Degrees to one decimal, never "-0.0". */
 export const poseDegrees=(r:number)=>{const t=(r*DEG).toFixed(1);return t==="-0.0"?"0.0":t;};
 const deg=poseDegrees;
+/** A heel lift smaller than this is not reported (degrees). */
+export const HEEL_LIFT_SHOWN_DEGREES=.5;
+/** A planted foot's controls in one line, for the log. */
+export function poseFootText(f:RigFoot):string{
+  return `roll ${deg(f.roll)}° (${f.pivot==="flat"||!f.pivot?"flat":"on the "+f.pivot}), bank ${deg(f.bank)}°, swivel ${deg(f.swivel)}° on the ${f.swivelPivot}, toes ${deg(f.toes)}°`+
+    (f.heelLift*DEG>=HEEL_LIFT_SHOWN_DEGREES?`, heel lifted ${deg(f.heelLift)}° on its own (ankle out of bend)`:"");
+}
 const mm=(m:number)=>(m*1000).toFixed(1)+" mm";
 const secs=(ms:number)=>(ms/1000).toFixed(1)+" s";
 

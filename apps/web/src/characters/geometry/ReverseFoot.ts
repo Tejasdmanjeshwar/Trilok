@@ -77,8 +77,9 @@ export interface PlantedFoot{
    * (away from the midline), so a positive swivel is "out" on either foot. */
   readonly outward:number;
 }
-export interface RolledFoot{readonly ankle:THREE.Matrix4;readonly toe:THREE.Matrix4;
-  /** Which pivot carries the foot now. */readonly pivot:"heel"|"flat"|"ball"|"tip"}
+/** Which pivot carries a rolled foot. */
+export type RollPivot="heel"|"flat"|"ball"|"tip";
+export interface RolledFoot{readonly ankle:THREE.Matrix4;readonly toe:THREE.Matrix4;readonly pivot:RollPivot}
 
 /** Plants a foot where its bones are now, on a ground of height `groundY`
  * (world, up +Y). `ankleAxis` (world), when given, is the ankle's own
@@ -99,15 +100,14 @@ export function plantFoot(ankle:THREE.Object3D,toe:THREE.Object3D,groundY:number
   forward.normalize();
   const heel=a.clone().setY(groundY).addScaledVector(forward,-cfg.heelBackMeters);
   const tip=ball.clone().setY(groundY).addScaledVector(forward,cfg.toeTipMeters);
-  // Positive roll lifts the heel: a turn about up x forward tips the heel's
+  // Across the foot (up x forward). Positive roll about it tips the heel's
   // side (behind the ball) upward.
   const across=new THREE.Vector3().crossVectors(up,forward).normalize();
   const level=ankleAxis?.clone().projectOnPlane(up);
   const axis=level&&level.lengthSq()>1e-6?level.normalize().multiplyScalar(Math.sign(level.dot(across))||1):across;
   // The edges: either side of the sole's line, midway between heel and ball.
   const mid=heel.clone().add(ball.clone().setY(groundY)).multiplyScalar(.5);
-  const side=new THREE.Vector3().crossVectors(up,forward).normalize();
-  const edgeA=mid.clone().addScaledVector(side,cfg.soleHalfWidthMeters),edgeB=mid.clone().addScaledVector(side,-cfg.soleHalfWidthMeters);
+  const edgeA=mid.clone().addScaledVector(across,cfg.soleHalfWidthMeters),edgeB=mid.clone().addScaledVector(across,-cfg.soleHalfWidthMeters);
   // The inner edge is the one nearer the body's midline, measured level
   // (the world origin's vertical by default).
   const centre=(midline??new THREE.Vector3()).clone().setY(0);

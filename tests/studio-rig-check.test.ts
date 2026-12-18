@@ -1,9 +1,9 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {createSkinningSpike} from "../apps/web/src/characters/geometry/SkinningSpike";
-import {AnatomicalFK} from "../apps/web/src/characters/geometry/AnatomicalFK";
-import {RigCheckPose,RIG_LIMBS,RIG_AIMS,RIG_CHECK_CONFIG,deformationColors,posedPositions,skinHealth,
-  skeletonIndex,weightColors,type RigLimb} from "../apps/web/src/studio/StudioRigCheck";
+import {AnatomicalFK,KNEE_TWIST} from "../apps/web/src/characters/geometry/AnatomicalFK";
+import {RigCheckPose,RIG_LIMBS,RIG_AIMS,RIG_CHECK_CONFIG,type RigLimb} from "../apps/web/src/studio/StudioRigCheck";
+import {deformationColors,posedPositions,skinHealth,skeletonIndex,weightColors} from "../apps/web/src/studio/StudioSkinCheck";
 
 /** C6.6 7b.0: the rig check poses through the shared FK and solver. */
 function fixture(){
@@ -280,6 +280,43 @@ describe("7b.0 full-body controls (owner, 18 Dec)",()=>{
     const ms=performance.now()-t0;
     console.log("RIG_TIMING full pass, 4 limbs and 2 aims: "+ms.toFixed(1)+" ms");
     expect(ms).toBeLessThan(2000);
+    rig.dispose();
+  });
+});
+
+describe("7b.0 audit (owner, 18 Dec: optimised, SOLID and DRY)",()=>{
+  const at=(rig:ReturnType<typeof createSkinningSpike>,pose:RigCheckPose,role:string)=>
+    rig.bones.get(pose.joint(role)!)!.getWorldPosition(new THREE.Vector3());
+  it("the knee's twist: its range opens with its bend, in the view and when set by hand",()=>{
+    const {rig,pose}=fixture();
+    const knee=pose.joint("knee_left")!;
+    const twist=()=>pose.freedoms(knee).find(f=>f.motion==="rotation")!;
+    expect(twist().max-twist().min).toBeCloseTo(0);
+    expect(pose.set(knee,"rotation",.3).value).toBeCloseTo(0);
+    pose.set(knee,"flexion",Math.PI/2);
+    expect(twist().max).toBeCloseTo(KNEE_TWIST.external);
+    expect(pose.set(knee,"rotation",.3).value).toBeCloseTo(.3);
+    expect(pose.set(knee,"rotation",5).value).toBeCloseTo(KNEE_TWIST.external);
+    expect(twist().limit).toBe("max");
+    rig.dispose();
+  });
+  it("a re-solve with nothing moved leaves the pose exactly as it was, at almost no cost",()=>{
+    const {rig,fk,pose}=fixture();
+    for(const l of ["foot_left","foot_right"] as const)pose.plantFoot(l);
+    pose.solve("hand_left",at(rig,pose,"wrist_left").add(new THREE.Vector3(.05,.1,.08)));
+    pose.setAim("head",at(rig,pose,"head").add(new THREE.Vector3(.3,0,1)));
+    pose.setBody({offset:new THREE.Vector3(0,-.1,0)});
+    const before=JSON.stringify(pose.targets());
+    let applies=0;const apply=fk.apply.bind(fk);
+    (fk as {apply:typeof fk.apply}).apply=t=>{applies++;apply(t);};
+    pose.solveAll();
+    console.log(`RIG_SETTLED re-solve with nothing moved: ${applies} FK applications`);
+    expect(JSON.stringify(pose.targets())).toBe(before);
+    expect(applies).toBeLessThan(12);
+    // Moving the hand re-solves the hand only; the feet's inputs are unchanged.
+    const feet=JSON.stringify(pose.targets().filter(t=>/hip|knee|ankle|toe/.test(pose.roleOf(t.jointId))));
+    pose.solve("hand_left",at(rig,pose,"wrist_left").add(new THREE.Vector3(.02,0,0)));
+    expect(JSON.stringify(pose.targets().filter(t=>/hip|knee|ankle|toe/.test(pose.roleOf(t.jointId))))).toBe(feet);
     rig.dispose();
   });
 });

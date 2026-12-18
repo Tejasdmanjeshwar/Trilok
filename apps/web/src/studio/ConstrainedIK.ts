@@ -87,11 +87,14 @@ const squared=(v:readonly number[])=>v.reduce((sum,x)=>sum+x*x,0);
 /** Use one numerical objective for all limb chains and a shared weapon.
  * Differentiation samples only legal angles and poses. Every accepted
  * iteration strictly lowers cost; evaluation order and output are stable.
+ * `minGain` (opt-in, default 0: off) stops once an accepted step lowers the
+ * cost by less than it: a fit whose soft terms never let the cost reach
+ * zero otherwise spends its last iterations on sub-micrometre gains.
  */
 export function fitConstrainedIK(start:readonly number[],
   limits:readonly IKFreedom[],
   evaluate:(values:readonly number[])=>readonly number[],
-  maxIterations=52,maxParameterStep=.35):IKFit{
+  maxIterations=52,maxParameterStep=.35,minGain=0):IKFit{
   if(!Number.isFinite(maxParameterStep)||maxParameterStep<=0||
       maxParameterStep>1||start.length!==limits.length||!start.every(Number.isFinite)||
       limits.some((b,i)=>!Number.isFinite(b.min)||!Number.isFinite(b.max)||
@@ -109,7 +112,7 @@ export function fitConstrainedIK(start:readonly number[],
   const count=errors.length;
   if(!count||errors.some(x=>!Number.isFinite(x)))
     throw new Error("Nonfinite constrained IK residual");
-  let cost=squared(errors),lambda=.002,iterations=0,stalls=0;
+  let cost=squared(errors),lambda=.002,iterations=0,stalls=0,converged=false;
   for(let it=0;it<maxIterations;it++){
     iterations++;
     countStudioSolverWork("ikIterations");
@@ -144,6 +147,7 @@ export function fitConstrainedIK(start:readonly number[],
       const sampled=[...sampledObjective(trial)];
       const nextCost=squared(sampled);
       if(Number.isFinite(nextCost)&&nextCost<cost-1e-12){
+        converged=cost-nextCost<minGain;
         parameters=trial;errors=sampled;cost=nextCost;
         lambda=Math.max(.000001,lambda*.65);improved=true;stalls=0;break;
       }
@@ -152,7 +156,7 @@ export function fitConstrainedIK(start:readonly number[],
       lambda=Math.min(5,lambda*5);stalls++;
       if(stalls>=7)break;
     }
-    if(cost<1e-9)break;
+    if(cost<1e-9||converged)break;
   }
   // evaluate() may mutate a skeleton: ensure the successful parameter vector
   // is the last applied pose, even after finite difference / line searches.
