@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {createSkinningSpike} from "../apps/web/src/characters/geometry/SkinningSpike";
 import {AnatomicalFK} from "../apps/web/src/characters/geometry/AnatomicalFK";
-import {RigCheckPose,RIG_LIMBS,RIG_CHECK_CONFIG,deformationColors,posedPositions,skinHealth,
+import {RigCheckPose,RIG_LIMBS,RIG_AIMS,RIG_CHECK_CONFIG,deformationColors,posedPositions,skinHealth,
   skeletonIndex,weightColors,type RigLimb} from "../apps/web/src/studio/StudioRigCheck";
 
 /** C6.6 7b.0: the rig check poses through the shared FK and solver. */
@@ -17,7 +17,7 @@ describe("7b.0 rig check",()=>{
     const {rig,fk,pose}=fixture();
     const elbow=pose.joint("elbow_right")!;
     const max=fk.frames.get(elbow)!.freedoms.get("flexion")!.max;
-    expect(pose.set(elbow,"flexion",5)).toBe(max);
+    expect(pose.set(elbow,"flexion",5).value).toBe(max);
     expect(pose.freedoms(elbow).find(f=>f.motion==="flexion")).toMatchObject({radians:max,pinned:true});
     // Only this joint moved; a reset returns it to rest.
     const wrist=rig.bones.get(pose.joint("wrist_right")!)!;
@@ -92,5 +92,154 @@ describe("7b.0 rig check",()=>{
     expect(d.maxStretch).toBeGreaterThan(1.01);
     expect(d.maxCompress).toBeLessThan(.99);
     void RIG_CHECK_CONFIG;rig.dispose();
+  });
+});
+
+describe("7b.0 full-body controls (owner, 18 Dec)",()=>{
+  const at=(rig:ReturnType<typeof createSkinningSpike>,pose:RigCheckPose,role:string)=>
+    rig.bones.get(pose.joint(role)!)!.getWorldPosition(new THREE.Vector3());
+  const value=(pose:RigCheckPose,role:string,motion:string)=>
+    pose.freedoms(pose.joint(role)!).find(f=>f.motion===motion)?.radians??0;
+  it("hips: lowered with the feet held, the knees bend and the feet stay put",()=>{
+    const {rig,pose}=fixture();
+    const feet=(["foot_left","foot_right"] as RigLimb[]).map(l=>{pose.hold(l);return pose.effector(l).getWorldPosition(new THREE.Vector3());});
+    const t0=performance.now();
+    pose.setBody({offset:new THREE.Vector3(0,-.15,0)});
+    const ms=performance.now()-t0;
+    const r=pose.solveAll();
+    for(const [i,l] of (["foot_left","foot_right"] as RigLimb[]).entries()){
+      expect(r.limbs.get(l)!.reached,l).toBe(true);
+      expect(pose.effector(l).getWorldPosition(new THREE.Vector3()).distanceTo(feet[i]!)).toBeLessThan(.005);
+    }
+    expect(value(pose,"knee_left","flexion")).toBeGreaterThan(.4);
+    expect(value(pose,"knee_right","flexion")).toBeGreaterThan(.4);
+    // The pelvis moved down by the offset; the offset is bounded.
+    expect(pose.body.offset.y).toBeCloseTo(-.15,6);
+    pose.setBody({offset:new THREE.Vector3(0,-2,0)});
+    expect(pose.body.offset.y).toBeCloseTo(-RIG_CHECK_CONFIG.body.offsetMeters,6);
+    console.log("RIG_TIMING hips move, two feet held: "+ms.toFixed(1)+" ms");
+    rig.dispose();
+  });
+  it("hips: tilts stay within the pelvic range",()=>{
+    const {rig,pose}=fixture();
+    pose.setBody({forward:1,side:-1});
+    expect(pose.body.forward).toBe(RIG_CHECK_CONFIG.body.forwardTilt.max);
+    expect(pose.body.side).toBe(RIG_CHECK_CONFIG.body.sideTilt.min);
+    // Forward tilt tips the head forward (+Z); the feet held stay put.
+    rig.dispose();
+    const f=fixture();
+    const head0=at(f.rig,f.pose,"head");
+    f.pose.hold("foot_left");f.pose.hold("foot_right");
+    const feet=at(f.rig,f.pose,"ankle_left");
+    f.pose.setBody({forward:.2});
+    expect(at(f.rig,f.pose,"head").z).toBeGreaterThan(head0.z+.1);
+    expect(at(f.rig,f.pose,"ankle_left").distanceTo(feet)).toBeLessThan(.005);
+    f.rig.dispose();
+  });
+  it("direction targets: a knee target to the side turns the knee out; the foot still reaches",()=>{
+    const {rig,pose}=fixture();
+    pose.hold("foot_left");pose.hold("foot_right");
+    pose.setBody({offset:new THREE.Vector3(0,-.12,0)});
+    const plain=at(rig,pose,"knee_left");
+    const foot=at(rig,pose,"ankle_left");
+    pose.setPole("foot_left",plain.clone().add(new THREE.Vector3(.6,0,.2)));
+    const r=pose.solveAll().limbs.get("foot_left")!;
+    expect(r.reached,r.reachMeters.toFixed(4)).toBe(true);
+    expect(at(rig,pose,"ankle_left").distanceTo(foot)).toBeLessThan(.005);
+    const out=at(rig,pose,"knee_left");
+    console.log("RIG_POLE knee moved out "+((out.x-plain.x)*1000).toFixed(1)+" mm");
+    expect(out.x-plain.x).toBeGreaterThan(.02);
+    rig.dispose();
+  });
+  it("direction targets: an elbow target turns the elbow without losing the hand",()=>{
+    const {rig,pose}=fixture();
+    const sh=at(rig,pose,"shoulder_right");
+    const target=sh.clone().add(new THREE.Vector3(-.25,-.15,.35));
+    pose.solve("hand_right",target);
+    const plain=at(rig,pose,"elbow_right");
+    pose.setPole("hand_right",plain.clone().add(new THREE.Vector3(0,-.6,-.2)));
+    const r=pose.solveAll().limbs.get("hand_right")!;
+    expect(r.reached,r.reachMeters.toFixed(4)).toBe(true);
+    const moved=at(rig,pose,"elbow_right").distanceTo(plain);
+    console.log("RIG_POLE elbow moved "+(moved*1000).toFixed(1)+" mm");
+    expect(moved).toBeGreaterThan(.02);
+    rig.dispose();
+  });
+  it("look-at and chest aim: face the target, the turn shared by both joints, within limits",()=>{
+    const {rig,pose}=fixture();
+    const head=at(rig,pose,"head");
+    const side=pose.aimAt("head",head.clone().add(new THREE.Vector3(.5,.1,1)));
+    console.log("RIG_AIM head off "+side.offDegrees.toFixed(2)+" deg");
+    expect(side.offDegrees).toBeLessThan(2);
+    const neck=value(pose,"neck","rotation"),hd=value(pose,"head","rotation");
+    expect(Math.sign(neck)).toBe(Math.sign(hd));
+    expect(Math.abs(neck)).toBeGreaterThan(.05);
+    // Behind the head: the neck turns as far as it goes and says how far off.
+    const behind=pose.aimAt("head",head.clone().add(new THREE.Vector3(0,0,-1)));
+    expect(behind.offDegrees).toBeGreaterThan(60);
+    expect(behind.pinned.length).toBeGreaterThan(0);
+    pose.release("head");
+    const chest=at(rig,pose,"chest");
+    const c=pose.aimAt("chest",chest.clone().add(new THREE.Vector3(-.4,0,1)));
+    console.log("RIG_AIM chest off "+c.offDegrees.toFixed(2)+" deg");
+    expect(c.offDegrees).toBeLessThan(2);
+    const a=value(pose,"spine_lower","rotation"),b=value(pose,"chest","rotation");
+    expect(Math.sign(a)).toBe(Math.sign(b));
+    expect(Math.min(Math.abs(a),Math.abs(b))/Math.max(Math.abs(a),Math.abs(b))).toBeGreaterThan(.5);
+    void RIG_AIMS;rig.dispose();
+  });
+  it("automatic shoulder follow: the clavicle rises with the arm past 30 degrees",()=>{
+    const {rig,pose}=fixture();
+    const sh=pose.joint("shoulder_left")!;
+    pose.set(sh,"abduction",THREE.MathUtils.degToRad(20));
+    expect(value(pose,"clavicle_left","abduction")).toBe(0);
+    pose.set(sh,"abduction",THREE.MathUtils.degToRad(70));
+    expect(value(pose,"clavicle_left","abduction")).toBeCloseTo(THREE.MathUtils.degToRad(20),5);
+    pose.autoClavicle=false;pose.reset();
+    pose.set(sh,"abduction",THREE.MathUtils.degToRad(70));
+    expect(value(pose,"clavicle_left","abduction")).toBe(0);
+    rig.dispose();
+  });
+  it("a slider on a held chain releases that goal; on the held wrist it does not",()=>{
+    const {rig,pose}=fixture();
+    pose.hold("foot_left");pose.hold("hand_left");
+    expect(pose.set(pose.joint("knee_left")!,"flexion",.5).released).toEqual(["foot_left"]);
+    expect(pose.set(pose.joint("wrist_left")!,"flexion",.3).released).toEqual([]);
+    expect(pose.held.has("hand_left")).toBe(true);
+    rig.dispose();
+  });
+  it("rotate gizmo: a joint turns to an orientation through its own limits",()=>{
+    const {rig,pose}=fixture();
+    const elbow=pose.joint("elbow_right")!,bone=rig.bones.get(elbow)!;
+    pose.set(elbow,"flexion",1.1);pose.set(elbow,"rotation",.4);
+    const goal=bone.getWorldQuaternion(new THREE.Quaternion());
+    pose.reset(elbow);
+    const r=pose.rotateTo(elbow,goal);
+    expect(r.offDegrees).toBeLessThan(1);
+    expect(value(pose,"elbow_right","flexion")).toBeCloseTo(1.1,2);
+    // Beyond the limit, it stops at the limit.
+    const far=goal.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),2.5));
+    pose.rotateTo(elbow,far);
+    for(const f of pose.freedoms(elbow)){expect(f.radians).toBeGreaterThanOrEqual(f.min-1e-9);expect(f.radians).toBeLessThanOrEqual(f.max+1e-9);}
+    // The hips' gizmo turns into pelvis yaw and tilt.
+    const root=rig.bones.get(pose.rootJoint)!;
+    const tilted=root.getWorldQuaternion(new THREE.Quaternion()).premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.15,.2,0)));
+    const h=pose.rotateTo(pose.rootJoint,tilted);
+    expect(h.offDegrees).toBeLessThan(1.5);
+    expect(pose.body.forward).toBeGreaterThan(.1);
+    rig.dispose();
+  });
+  it("timing: one full-body pass with every goal held",()=>{
+    const {rig,pose}=fixture();
+    for(const l of RIG_LIMBS)pose.hold(l);
+    pose.setAim("head",at(rig,pose,"head").add(new THREE.Vector3(.3,0,1)));
+    pose.setAim("chest",at(rig,pose,"chest").add(new THREE.Vector3(-.2,0,1)));
+    pose.solveAll();
+    const t0=performance.now();
+    pose.setBody({offset:new THREE.Vector3(.05,-.1,.03)});
+    const ms=performance.now()-t0;
+    console.log("RIG_TIMING full pass, 4 limbs and 2 aims: "+ms.toFixed(1)+" ms");
+    expect(ms).toBeLessThan(2000);
+    rig.dispose();
   });
 });

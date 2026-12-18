@@ -452,3 +452,17 @@ h1{font-size:19px;letter-spacing:-.035em;margin:0;line-height:1.2}
   .studio-posing-nudge button{border:1px solid CanvasText}
 }
 @media(prefers-reduced-motion:reduce){.studio-posing *{transition:none!important}}
+/* 7b.0 controls and gizmo (owner, 18 Dec). */
+.studio-posing-segmented-2{grid-template-columns:repeat(2,1fr)}
+.studio-posing-mode{margin-top:12px}
+.studio-posing-segmented kbd{font:inherit;font-size:10.5px;padding:1px 5px;margin-left:4px;border:1px solid currentColor;border-radius:4px;opacity:.75}
+.studio-posing-segmented input:disabled+span{opacity:.4;cursor:not-allowed}
+.studio-posing-segmented input:disabled{cursor:not-allowed}
+.studio-posing-subhead{font-family:Manrope,system-ui,sans-serif;font-size:12px;font-weight:700;color:#e6e9e4;margin:16px 0 0}
+.studio-posing-readout{margin:10px 0 4px!important;font-size:12px!important;color:#e6e9e4!important;font-variant-numeric:tabular-nums}
+.studio-posing-hips{display:grid;gap:8px;margin-top:6px}
+.studio-posing-small{min-height:44px;padding:6px 12px;border:1px solid #6f7f85;border-radius:9px;background:#293843;color:#f3e5ce;font-weight:700;font-size:12px;margin-top:8px}
+.studio-posing-held{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:6px}
+.studio-posing-held li{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px;color:#e6e9e4;border:1px solid #3c4a56;border-radius:9px;padding:4px 4px 4px 10px}
+.studio-posing-held li .studio-posing-small{margin:0}
+.studio-posing-held li.studio-posing-empty{border:none;padding:0;color:#9fb0b6;font-style:italic}

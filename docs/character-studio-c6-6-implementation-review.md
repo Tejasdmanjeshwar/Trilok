@@ -542,7 +542,7 @@ The items left over from 6c, built in the same batch as 7a.
 
 | Step | Work | Done when |
 |---|---|---|
-| 7b.0 | Rig check in the Studio (Inspect): pose by hand (FK sliders within the calibrated limits, IK hand and foot targets by drag or keyboard), bone-weight and deformation views, skin health. Every later 7b step stands on this rig | Done (18 Dec); see "7b.0 Rig check" below |
+| 7b.0 | Rig check in the Studio (Inspect): pose by hand (FK sliders within the calibrated limits; IK hands and feet, elbow and knee directions, hips, chest aim, head look-at, automatic shoulder follow; a move/rotate gizmo), bone-weight and deformation views, skin health. Every later 7b step stands on this rig | Done (18 Dec); see "7b.0 Rig check" below |
 | 7b.1 | Collision shapes for every prop (blade capsule segments from the mesh, shield boxes); a debug overlay; an inventory of parry and block clips per family; a measurement of how often today's clips cross | Baseline and content gaps known |
 | 7b.2 | Predicted interception: arm IK steers the guard to the incoming blade's predicted path and contact time; a swept blade-to-blade test returns the contact | Parries make visible contact, nothing clips through |
 | 7b.3 | Contact resolution and the force contest: the incoming blade is stopped and deflected at the contact point. Blow force from weapon mass and swing kind, against parry strength × stamina × weapon condition × timing. Outcomes: deflected, knocked aside, broken through, staggered. Same rules for both fighters | A gada can break through a light sword; a perfect parry turns the swing aside |
@@ -587,6 +587,56 @@ The owner asked whether the FK and IK work as they do in Blender after auto-rigg
 - The IK effector is the wrist, not the palm. Grips (7b.2) need a palm or grip socket target.
 
 **Not built yet:** posing while holding a weapon. Not checked: screen-reader output on a real reader (only the ARIA attributes and the live text were read back), and the shoulder deformation with `SourceSkinningFidelity` at extreme poses.
+
+#### 7b.0, second batch: the standard control set and a gizmo (owner, 18 Dec)
+
+The owner fed back two things:
+- Selecting an ankle selected only its IK target.
+- What is the industry's standard control set?
+
+The research the owner shared agrees with ours: Unity's four IK goals plus look-at and elbow/knee hints, and Rigify/HumanIK's hips, chest and clavicle controls. The owner then asked for a gizmo to grab, move and rotate.
+
+**Decisions (with reasons):**
+- **One selection.** A control and its joint are the same selection: hand target and wrist, foot target and ankle, elbow direction and elbow, knee direction and knee, hips and pelvis, chest aim and chest, head look-at and head. A target covers its joint on screen, so clicking either selects both.
+- **Controls stay put once moved, like world-space IK controls in a 3D package.** Both feet start planted. Whenever anything moves, one full-body pass re-solves in parent-first order: hips (placed directly), chest aim, head look-at, hands, then feet.
+- **A slider on a held chain releases that goal and says so.** Otherwise the IK would undo the slider. The wrist and ankle are exempt, because they don't move their own target point.
+- **Elbow and knee direction targets are soft.** Our solver isn't two-bone IK: it bounds every joint of the chain, so the textbook way of steering the bend doesn't apply. The middle joint is pulled toward the target's side of the limb (weight 0.08, then 0.03 in the exact second pass). The joint limits always win.
+- **Head look-at and chest aim share the turn between their two joints** (neck and head; lower spine and chest) rather than putting it all in one.
+- **The hips control the centre of gravity.** The offset is bounded by the Studio's pelvis bound of 0.35 m per axis. Pelvis tilt is ±17° forward/back and ±11° to the side, within a standing person's pelvic range (Levine and Whittle 1996).
+- **Automatic shoulder follow uses the scapulohumeral rhythm.** Past 30° of arm elevation, the clavicle rises about 1° for every 2° of the arm, and protracts at a quarter of the forward raise, within its limits (Inman 1944; McClure 2001). Sliders follow it directly. In the IK it is a soft pull, so reach isn't lost. A switch turns it off.
+- **The gizmo is three.js `TransformControls`, driven from our own pointer handlers.** Its own DOM listeners are disconnected, so a gizmo press never orbits the camera or counts as a focus tap.
+  - Move mode (G) carries the selected control.
+  - Rotate mode (R) turns the selected joint. The rotation is fitted to the joint's own freedoms within their limits; for the hips it becomes pelvis yaw and tilt.
+  - Escape clears the selection. A control can also be dragged freely.
+- **Accessibility follows the first batch:**
+  - a single grouped select for joints and controls;
+  - a radio group for the gizmo mode;
+  - a nudge pad with arrow keys and Page Up/Down;
+  - pelvis tilt sliders that read degrees and limits;
+  - a "Held in place" list with a Release button per goal, and "Plant both feet";
+  - one announcement per action.
+  The shapes differ as well as the colours: diamonds for hands and feet, pyramids for direction targets, balls for aims, a ring for the hips.
+
+**Measured:**
+
+| Check | Result |
+|---|---|
+| Unit tests (test rig, 18 in this file) | Lowering the hips 15 cm with the feet held: feet within 5 mm, both knees bend over 0.4 rad, 6.5 ms. A knee direction target moved the knee out 137 mm; an elbow target moved the elbow 48 mm; the hand and foot still reached within 5 mm. Look-at and chest aim end 0.00° off, sharing the turn (each joint carries at least half of the other's share); a target behind the head stops at the neck's limits and reports it. Shoulder follow: 0 at 20° of arm abduction, 20° of clavicle at 70°. A knee slider releases the held foot; a wrist slider doesn't release the hand. The rotate gizmo recovers an elbow pose within 1° and stops at limits; the hips gizmo becomes tilt. A full pass with 4 limbs and 2 aims takes 35 ms |
+| Browser, real body: hips nudged down about 12 cm | Planted feet drift 0.00 mm; left knee at 52.8°; 8.6 ms per step with two feet held |
+| Pelvis forward tilt via the End key | 17°, "at upper limit" read out |
+| Knee direction target moved 24 cm to the side | Knee moved 86 mm; the foot stays on its target |
+| Head look-at, chest aim | 0.0° off |
+| A full pass: 4 limbs, 2 aims, 1 direction target | 31 ms |
+| Gizmo Move: Y arrow dragged on the right hand | Hand raised 22 cm, reached 0.0 mm off |
+| Gizmo Rotate: ring dragged on the left elbow | Stopped at its lower flexion limit (−39°), reported "40° short of the gizmo" |
+| Keys | R → rotate, G → move (for a joint with a control), Escape clears |
+| Release / turn off | The Release button frees the goal; no page errors; no overflow on a Pixel 7 |
+
+**Not checked:**
+- The solve time on a phone. 31 ms for a full pass was measured on the desktop CPU; it is fine when dragging one control but would be about 30 frames a second with everything held.
+- A real screen reader.
+- The gizmo by touch on a real device; only the emulated phone layout was checked.
+- Whether automatic shoulder follow closes the earlier 51 mm high-reach shortfall. That wasn't re-measured.
 
 Then 7c (arrows stuck in shields, wear, breaking, a sword deflecting an arrow) reuses 7b's contact layer. A blade stopping at the body on a hit, instead of passing through, belongs with Phase 8 (lodged arrows and wounds).
 

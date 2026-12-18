@@ -1,42 +1,79 @@
 import * as THREE from "three";
 import type {OrbitControls} from "three/addons/controls/OrbitControls.js";
+import {TransformControls} from "three/addons/controls/TransformControls.js";
 import type {AnatomicalHuman} from "../characters/geometry/AnatomicalTemplate";
 import type {AnatomicalMotion} from "../characters/geometry/AnatomicalFK";
 import type {StudioPosePreview} from "./StudioPosePreview";
-import {RigCheckPose,RIG_LIMBS,deformationColors,posedPositions,skeletonIndex,skinHealth,weightColors,
-  type RigFreedomView,type RigLimb,type RigSolve} from "./StudioRigCheck";
+import {RigCheckPose,RIG_AIMS,RIG_CHECK_CONFIG,RIG_LIMBS,deformationColors,posedPositions,skeletonIndex,skinHealth,weightColors,
+  type RigAim,type RigAimSolve,type RigFreedomView,type RigLimb,type RigSolve} from "./StudioRigCheck";
 
 /**
- * C6.6 7b.0: the Studio's rig check in the viewport (owner, 18 Dec: check
- * the rig by hand as in Blender; production-grade controls, accessibility
- * and UX). Joint handles to select, hand and foot targets to drag (or move
- * by keyboard), and the skin shown plain, as one bone's weights, or as
- * stretch and compression against the rest pose. Presentation only.
+ * C6.6 7b.0: posing by hand in the Studio's viewport (owner, 18 Dec: check
+ * the rig by hand as in Blender; production-grade control, accessibility
+ * and UX; then the standard control set and an easy gizmo).
+ *
+ * Controls (the industry's humanoid set: Unity's four IK goals with
+ * look-at and hints, Rigify/HumanIK's body and chest controls):
+ *  - hands and feet (held in place once moved; both feet start planted);
+ *  - elbow and knee direction targets (pole / hint targets);
+ *  - hips (centre of gravity) with pelvis tilt;
+ *  - chest aim and head look-at;
+ *  - automatic shoulder follow (scapulohumeral rhythm).
+ * A gizmo moves the selected control (G) or rotates the selected joint (R)
+ * along an axis; a control can also be dragged freely on the view plane.
+ * Every value stays inside the calibrated limits. Presentation only.
  */
 export type RigView="skin"|"weights"|"deform";
+export type RigPole=`pole_${RigLimb}`;
+export type RigHandle=RigLimb|RigAim|RigPole|"hips";
+export type RigGizmoMode="translate"|"rotate";
 export interface RigJointInfo{readonly jointId:string;readonly role:string;readonly label:string}
+export interface RigHandleInfo{readonly id:RigHandle;readonly label:string;readonly group:string}
+export type RigResult=
+  |{readonly kind:"limb";readonly solve:RigSolve}
+  |{readonly kind:"pole";readonly solve:RigSolve}
+  |{readonly kind:"aim";readonly solve:RigAimSolve}
+  |{readonly kind:"body";readonly feet:readonly RigSolve[]}
+  |{readonly kind:"rotate";readonly label:string;readonly offDegrees:number};
 export interface RigCheckState{
   readonly joints:readonly RigJointInfo[];
-  /** The selected joint; `limb` when it is a wrist or ankle, whose target
-   * (IK) and rotations (FK) are the same selection. */
-  readonly selected:(RigJointInfo&{readonly freedoms:readonly RigFreedomView[];readonly limb:RigLimb|null})|null;
+  readonly handles:readonly RigHandleInfo[];
+  /** The selected joint; `handle` is its control when it has one (a wrist
+   * and its hand target, an elbow and its direction target, the pelvis and
+   * the hips...): one selection. */
+  readonly selected:(RigJointInfo&{readonly freedoms:readonly RigFreedomView[];readonly handle:RigHandle|null})|null;
   readonly view:RigView;
+  readonly gizmo:{readonly mode:RigGizmoMode;readonly canMove:boolean;readonly canRotate:boolean};
+  readonly held:{readonly limbs:readonly RigLimb[];readonly poles:readonly RigLimb[];readonly aims:readonly RigAim[]};
+  readonly body:{readonly offsetMeters:readonly [number,number,number];readonly forward:number;readonly side:number;
+    readonly forwardLimits:{readonly min:number;readonly max:number};readonly sideLimits:{readonly min:number;readonly max:number}};
+  readonly autoClavicle:boolean;
   readonly health:{readonly vertices:number;readonly unweighted:number;readonly badSum:number};
   readonly weights:{readonly bone:string;readonly influenced:number;readonly maxWeight:number}|null;
   readonly deform:{readonly maxStretch:number;readonly maxCompress:number;readonly over10:number}|null;
-  readonly lastSolve:RigSolve|null;
-  readonly dragging:RigLimb|null;
+  /** The result of the last action, and goals it released. */
+  readonly last:RigResult|null;
+  readonly released:readonly string[];
+  /** What a pointer is moving now: a control, a joint (rotate gizmo), or nothing. */
+  readonly dragging:RigHandle|"joint"|null;
 }
 export const RIG_VIEW_CONFIG={
-  /** Joint handle and target sizes (m). */
-  jointRadius:.016,targetRadius:.034,
-  /** Keyboard nudge of a target (m). */
+  /** Handle sizes (m). */
+  jointRadius:.016,targetRadius:.034,poleRadius:.026,aimRadius:.03,hipsRadius:.15,
+  /** Where direction targets and aims sit when not yet placed (m): ahead of
+   * the knee, out from the elbow, ahead of the head and chest. */
+  kneePoleMeters:.5,elbowPoleMeters:.35,headAimMeters:.8,chestAimMeters:.7,
+  /** Keyboard nudge (m). */
   nudgeMeters:.02,
+  /** Gizmo size (three.js units of its own scale). */
+  gizmoSize:.75,
   /** The deformation view is measured at most this often while posing (ms). */
   deformEveryMs:120,
   /** Handles: deep blue joints and an orange selection (a colour-blind-safe
-   * pair that stands out on skin), cyan hand and foot targets. */
-  colors:{joint:0x2952cc,selected:0xff7a1a,target:0x00c2d1,targetActive:0xffffff},
+   * pair that stands out on skin); cyan hands, feet and hips; violet
+   * direction targets; yellow aims. Shapes differ too: diamonds, pyramids,
+   * balls and a ring. */
+  colors:{joint:0x2952cc,selected:0xff7a1a,target:0x00c2d1,pole:0xb07cff,aim:0xf5c518,active:0xffffff},
 };
 
 const SIDE_LABEL=(role:string)=>role.endsWith("_left")?" (left)":role.endsWith("_right")?" (right)":"";
@@ -44,6 +81,24 @@ const ROLE_LABEL=(role:string)=>{
   const base=role.replace(/_(left|right)$/,"").replace(/_/g," ");
   return base.charAt(0).toUpperCase()+base.slice(1)+SIDE_LABEL(role);
 };
+const LIMB_LABEL:Record<RigLimb,string>={hand_left:"Left hand",hand_right:"Right hand",foot_left:"Left foot",foot_right:"Right foot"};
+const POLE_LABEL:Record<RigLimb,string>={hand_left:"Left elbow direction",hand_right:"Right elbow direction",foot_left:"Left knee direction",foot_right:"Right knee direction"};
+const AIM_LABEL:Record<RigAim,string>={chest:"Chest aim",head:"Head look-at"};
+export const RIG_HANDLES:readonly RigHandleInfo[]=[
+  {id:"hips",label:"Hips (centre of gravity)",group:"Body"},
+  {id:"chest",label:AIM_LABEL.chest,group:"Body"},
+  {id:"head",label:AIM_LABEL.head,group:"Body"},
+  ...RIG_LIMBS.map(l=>({id:l,label:LIMB_LABEL[l],group:"Hands and feet"})),
+  ...RIG_LIMBS.map(l=>({id:`pole_${l}` as RigPole,label:POLE_LABEL[l],group:"Elbow and knee direction"})),
+];
+export const rigGoalLabel=(goal:string)=>LIMB_LABEL[goal as RigLimb]??AIM_LABEL[goal as RigAim]??goal;
+/** TransformControls' pointer methods take a normalised pointer (its own
+ * DOM handlers build one); the published types say PointerEvent. */
+type GizmoPointer={x:number;y:number;button:number};
+type GizmoDriver={pointerHover(p:GizmoPointer):void;pointerDown(p:GizmoPointer):void;pointerMove(p:GizmoPointer):void;pointerUp(p:GizmoPointer):void};
+const drive=(g:TransformControls)=>g as unknown as GizmoDriver;
+const isPole=(h:RigHandle):h is RigPole=>h.startsWith("pole_");
+const poleLimb=(h:RigPole)=>h.slice(5) as RigLimb;
 /** Joints offered for selection: the body, not every finger segment (the
  * first knuckle of each finger is kept). */
 const pickable=(role:string)=>!role.startsWith("finger_")||role.endsWith("_0");
@@ -52,20 +107,26 @@ export class StudioRigCheckView{
   readonly pose:RigCheckPose;
   private readonly group=new THREE.Group();
   private readonly jointMeshes=new Map<string,THREE.Mesh>();
-  private readonly targetMeshes=new Map<RigLimb,THREE.Mesh>();
+  private readonly handleMeshes=new Map<RigHandle,THREE.Mesh>();
   private readonly materials:THREE.Material[]=[];
   private readonly geometries:THREE.BufferGeometry[]=[];
+  private readonly lines:THREE.LineSegments;
   private readonly joints:RigJointInfo[];
   private readonly rest:Float32Array;
   private readonly originalMaterial:THREE.Material|THREE.Material[];
+  private readonly gizmo:TransformControls;
+  private readonly proxy=new THREE.Object3D();
+  private gizmoMode:RigGizmoMode="rotate";
+  private gizmoPointer:number|null=null;
   private viewMaterial:THREE.MeshLambertMaterial|null=null;
   private selected:string|null=null;
   private view:RigView="skin";
   private weightsInfo:RigCheckState["weights"]=null;
   private deformInfo:RigCheckState["deform"]=null;
-  private lastSolve:RigSolve|null=null;
-  private drag:{limb:RigLimb;plane:THREE.Plane;pointerId:number}|null=null;
-  private pending:{limb:RigLimb;at:THREE.Vector3}|null=null;
+  private last:RigResult|null=null;
+  private released:string[]=[];
+  private drag:{handle:RigHandle;plane:THREE.Plane;pointerId:number;offset:THREE.Vector3}|null=null;
+  private pending:(()=>void)|null=null;
   private deformDirty=false;
   private deformAt=0;
   private readonly health:RigCheckState["health"];
@@ -79,55 +140,109 @@ export class StudioRigCheckView{
     const spike=o.human.spike;
     this.pose=new RigCheckPose(spike.graph,o.preview.rigFK,spike.bones,t=>o.preview.applyRigTargets(t));
     this.pose.reset();
-    this.joints=spike.graph.joints.filter(j=>pickable(j.role)&&o.preview.rigFK.frames.get(j.id)?.freedoms.size)
-      .map(j=>({jointId:j.id,role:j.role,label:ROLE_LABEL(j.role)}));
+    this.joints=spike.graph.joints.filter(j=>pickable(j.role)&&(o.preview.rigFK.frames.get(j.id)?.freedoms.size||j.parentId===null))
+      .map(j=>({jointId:j.id,role:j.role,label:j.parentId===null?"Pelvis (hips)":ROLE_LABEL(j.role)}));
     this.originalMaterial=o.human.mesh.material;
     this.rest=this.measurePositions();
     const h=skinHealth(o.human.mesh.geometry);
     this.health={vertices:h.vertices,unweighted:h.unweighted,badSum:h.badSum};
+    this.plantFeet();
+    // The gizmo is driven from this view's own pointer handlers (no DOM
+    // listeners of its own), so a gizmo press never orbits or taps.
+    // Built on the canvas, then disconnected at once (its own listeners would
+    // orbit-fight this view's); its dispose() expects the element.
+    this.gizmo=new TransformControls(o.camera(),o.canvas);
+    this.gizmo.disconnect();
+    this.gizmo.setSize(RIG_VIEW_CONFIG.gizmoSize);
+    this.gizmo.addEventListener("objectChange",this.onGizmoChange);
+    o.scene.add(this.proxy,this.gizmo.getHelper());
+    const lineGeo=new THREE.BufferGeometry();
+    lineGeo.setAttribute("position",new THREE.BufferAttribute(new Float32Array(6*6),3));
+    const lineMat=new THREE.LineDashedMaterial({color:0xd7dde2,dashSize:.03,gapSize:.02,depthTest:false,transparent:true,opacity:.7});
+    this.geometries.push(lineGeo);this.materials.push(lineMat);
+    this.lines=new THREE.LineSegments(lineGeo,lineMat);this.lines.renderOrder=9;this.lines.frustumCulled=false;
+    this.group.add(this.lines);
     this.buildHandles();
     o.scene.add(this.group);
-    o.canvas.addEventListener("pointerdown",this.onDown,{capture:true});
-    o.canvas.addEventListener("pointermove",this.onMove,{capture:true});
-    o.canvas.addEventListener("pointerup",this.onUp,{capture:true});
-    o.canvas.addEventListener("pointercancel",this.onUp,{capture:true});
+    const c=o.canvas;
+    c.addEventListener("pointerdown",this.onDown,{capture:true});
+    c.addEventListener("pointermove",this.onMove,{capture:true});
+    c.addEventListener("pointerup",this.onUp,{capture:true});
+    c.addEventListener("pointercancel",this.onUp,{capture:true});
+    c.addEventListener("keydown",this.onKey);
     this.emit();
   }
   // ---- Commands (the panel and keyboard use these) ----
   select(jointId:string|null):void{
     if(jointId!==null&&!this.joints.some(j=>j.jointId===jointId))return;
     this.selected=jointId;
-    this.refreshHandles();
+    if(jointId&&!this.handleOf(jointId)&&this.gizmoMode==="translate")this.gizmoMode="rotate";
+    if(jointId&&!this.canRotate(jointId)&&this.handleOf(jointId))this.gizmoMode="translate";
+    this.refreshHandles();this.attachGizmo();
     if(this.view==="weights")this.showWeights();
     this.emit();
   }
-  /** Selects a hand or foot: its target and its wrist or ankle joint are
-   * one selection (a target covers its joint on screen). */
-  selectLimb(limb:RigLimb):void{const id=this.pose.effectorJoint(limb);if(id)this.select(id);}
+  /** Selects a control: it and its joint are one selection; the gizmo moves it. */
+  selectHandle(handle:RigHandle):void{
+    const joint=this.jointOfHandle(handle);
+    this.gizmoMode="translate";
+    this.select(joint);
+  }
+  setGizmoMode(mode:RigGizmoMode):void{
+    if(!this.selected)return;
+    if(mode==="translate"&&!this.handleOf(this.selected))return;
+    if(mode==="rotate"&&!this.canRotate(this.selected))return;
+    this.gizmoMode=mode;this.attachGizmo();this.emit();
+  }
   /** Sets one freedom of the selected (or given) joint, clamped to its limit. */
   set(motion:AnatomicalMotion,radians:number,jointId=this.selected):void{
     if(!jointId)return;
-    this.pose.set(jointId,motion,radians);
+    this.released=this.pose.set(jointId,motion,radians).released;
     this.changed();
   }
-  resetJoint():void{if(this.selected){this.pose.reset(this.selected);this.changed();}}
-  resetAll():void{this.pose.reset();this.lastSolve=null;this.changed();}
-  /** Moves a hand or foot target by keyboard, in the camera's frame. */
-  nudge(limb:RigLimb,right:number,up:number,toward:number):void{
-    const cam=this.o.camera(),at=this.pose.effector(limb).getWorldPosition(new THREE.Vector3());
+  resetJoint():void{if(this.selected){this.pose.reset(this.selected);this.released=[];this.changed();}}
+  resetAll():void{this.pose.reset();this.plantFeet();this.last=null;this.released=[];this.changed();}
+  /** Holds both feet where they are now. */
+  plantFeet():void{this.pose.hold("foot_left");this.pose.hold("foot_right");this.pose.solveAll();if(this.jointMeshes.size)this.changed();}
+  release(goal:RigLimb|RigAim):void{this.pose.release(goal);this.pose.solveAll();this.released=[];this.changed();}
+  clearPole(limb:RigLimb):void{this.pose.setPole(limb,null);this.pose.solveAll();this.changed();}
+  setAutoClavicle(on:boolean):void{this.pose.autoClavicle=on;this.pose.solveAll();this.changed();}
+  setBodyTilt(tilt:{forward?:number;side?:number}):void{this.pose.setBody(tilt);this.last=this.bodyResult();this.changed();}
+  centreBody():void{this.pose.setBody({offset:new THREE.Vector3(),forward:0,side:0});this.last=this.bodyResult();this.changed();}
+  /** Moves a control by keyboard, in the camera's frame. */
+  nudge(handle:RigHandle,right:number,up:number,toward:number):void{
+    const cam=this.o.camera(),at=this.handlePosition(handle);
     const r=new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld,0);
     const u=new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld,1);
     const f=new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld,2);
     const s=RIG_VIEW_CONFIG.nudgeMeters;
     at.addScaledVector(r,right*s).addScaledVector(u,up*s).addScaledVector(f,toward*s);
-    this.placeLimb(limb,at);
+    this.moveHandle(handle,at);
   }
-  /** Places a hand or foot at a world point (the drag and review use this). */
-  placeLimb(limb:RigLimb,at:THREE.Vector3):RigSolve{
-    const r=this.pose.solve(limb,at);
-    this.lastSolve=r;
+  /** Places a control at a world point (drags, the gizmo and review use this). */
+  moveHandle(handle:RigHandle,at:THREE.Vector3):RigResult{
+    const p=this.pose;
+    if(handle==="hips"){p.setBody({offset:p.bodyOffsetFor(at)});this.last=this.bodyResult();}
+    else if(isPole(handle)){
+      const limb=poleLimb(handle);p.setPole(limb,at);
+      this.last={kind:"pole",solve:p.solveAll().limbs.get(limb)!};
+    }else if(RIG_AIMS.includes(handle as RigAim))this.last={kind:"aim",solve:p.aimAt(handle as RigAim,at)};
+    else this.last={kind:"limb",solve:p.solve(handle as RigLimb,at)};
+    this.released=[];
     this.changed();
-    return r;
+    return this.last;
+  }
+  /** Places a hand or foot at a world point. */
+  placeLimb(limb:RigLimb,at:THREE.Vector3):RigSolve{
+    const r=this.moveHandle(limb,at);
+    return (r as {solve:RigSolve}).solve;
+  }
+  /** Turns the selected joint to a world orientation (the rotate gizmo). */
+  rotateJoint(jointId:string,world:THREE.Quaternion):void{
+    const r=this.pose.rotateTo(jointId,world);
+    this.released=r.released;
+    this.last={kind:"rotate",label:this.joints.find(j=>j.jointId===jointId)?.label??jointId,offDegrees:r.offDegrees};
+    this.changed();
   }
   setView(view:RigView):void{
     this.view=view;
@@ -136,28 +251,46 @@ export class StudioRigCheckView{
     else{this.deformDirty=true;this.showDeformation();}
     this.emit();
   }
-  /** Each frame: handles follow the bones; the deformation view keeps up. */
+  /** Each frame: run the latest drag step, place the handles, keep the gizmo
+   * on its joint, keep the deformation view current. */
   update(now=performance.now()):void{
     if(this.disposed)return;
-    if(this.pending){const p=this.pending;this.pending=null;this.placeLimb(p.limb,p.at);}
+    if(this.pending){const p=this.pending;this.pending=null;p();}
     const v=new THREE.Vector3();
     for(const [id,mesh] of this.jointMeshes)mesh.position.copy(this.o.human.spike.bones.get(id)!.getWorldPosition(v));
-    for(const [limb,mesh] of this.targetMeshes)if(this.drag?.limb!==limb)mesh.position.copy(this.pose.effector(limb).getWorldPosition(v));
+    for(const [h,mesh] of this.handleMeshes)if(this.drag?.handle!==h)mesh.position.copy(this.handlePosition(h));
+    this.updateLines();
+    this.gizmo.camera=this.o.camera();
+    if(!this.gizmo.dragging)this.syncProxy();
     if(this.view==="deform"&&this.deformDirty&&now-this.deformAt>=RIG_VIEW_CONFIG.deformEveryMs)this.showDeformation(now);
   }
-  /** Where a joint handle or limb target is on screen (client pixels); for
-   * scripted review of the pointer path. */
+  state():RigCheckState{
+    const sel=this.selected?this.joints.find(j=>j.jointId===this.selected)!:null;
+    const p=this.pose,b=p.body,cfg=RIG_CHECK_CONFIG.body;
+    return {joints:this.joints,handles:RIG_HANDLES,
+      selected:sel?{...sel,freedoms:p.freedoms(sel.jointId),handle:this.handleOf(sel.jointId)}:null,
+      view:this.view,
+      gizmo:{mode:this.gizmoMode,canMove:!!sel&&!!this.handleOf(sel.jointId),canRotate:!!sel&&this.canRotate(sel.jointId)},
+      held:{limbs:[...p.held.keys()],poles:[...p.heldPoles.keys()],aims:[...p.heldAims.keys()]},
+      body:{offsetMeters:b.offset.toArray() as [number,number,number],forward:b.forward,side:b.side,forwardLimits:cfg.forwardTilt,sideLimits:cfg.sideTilt},
+      autoClavicle:p.autoClavicle,
+      health:this.health,weights:this.view==="weights"?this.weightsInfo:null,deform:this.view==="deform"?this.deformInfo:null,
+      last:this.last,released:this.released,dragging:this.drag?.handle??(this.gizmo.dragging&&sel?(this.gizmoMode==="translate"&&this.handleOf(sel.jointId))||"joint":null)};
+  }
+  /** Where a joint or control is on screen (client pixels); for scripted
+   * review of the pointer path. */
   screenOf(handle:string):{x:number;y:number}|null{
-    const mesh=this.targetMeshes.get(handle as RigLimb)??this.jointMeshes.get(handle);
+    const mesh=this.handleMeshes.get(handle as RigHandle)??this.jointMeshes.get(handle);
     if(!mesh)return null;
     const p=mesh.position.clone().project(this.o.camera()),r=this.o.canvas.getBoundingClientRect();
     return {x:r.left+(p.x+1)/2*r.width,y:r.top+(1-p.y)/2*r.height};
   }
-  state():RigCheckState{
-    const sel=this.selected?this.joints.find(j=>j.jointId===this.selected)!:null;
-    return {joints:this.joints,selected:sel?{...sel,freedoms:this.pose.freedoms(sel.jointId),limb:this.pose.limbOf(sel.jointId)??null}:null,view:this.view,
-      health:this.health,weights:this.view==="weights"?this.weightsInfo:null,deform:this.view==="deform"?this.deformInfo:null,
-      lastSolve:this.lastSolve,dragging:this.drag?.limb??null};
+  /** Where the gizmo's centre plus `meters` along a world axis is on screen;
+   * for scripted review. */
+  gizmoScreen(axis:"x"|"y"|"z",meters:number):{x:number;y:number}{
+    const at=this.proxy.position.clone();at[axis]+=meters;
+    const p=at.project(this.o.camera()),r=this.o.canvas.getBoundingClientRect();
+    return {x:r.left+(p.x+1)/2*r.width,y:r.top+(1-p.y)/2*r.height};
   }
   dispose():void{
     if(this.disposed)return;
@@ -167,15 +300,75 @@ export class StudioRigCheckView{
     c.removeEventListener("pointermove",this.onMove,{capture:true});
     c.removeEventListener("pointerup",this.onUp,{capture:true});
     c.removeEventListener("pointercancel",this.onUp,{capture:true});
+    c.removeEventListener("keydown",this.onKey);
+    c.style.cursor="";
     this.o.controls.enabled=true;
+    this.gizmo.removeEventListener("objectChange",this.onGizmoChange);
+    this.gizmo.detach();this.gizmo.getHelper().removeFromParent();this.gizmo.dispose();
+    this.proxy.removeFromParent();
     this.restoreMaterial();
     this.group.removeFromParent();
     for(const m of this.materials)m.dispose();
     for(const g of this.geometries)g.dispose();
   }
   // ---- Internals ----
-  private changed():void{this.deformDirty=true;if(this.view==="weights")this.refreshHandles();this.emit();}
+  private changed():void{this.deformDirty=true;this.refreshHandles();this.emit();}
   private emit():void{if(!this.disposed)this.o.onChange(this.state());}
+  private bodyResult():RigResult{
+    const r=this.pose.solveAll();
+    return {kind:"body",feet:[...r.limbs.values()].filter(s=>s.limb.startsWith("foot"))};
+  }
+  private joint(role:string):string{return this.pose.joint(role)!;}
+  /** A joint's control, if it has one. */
+  private handleOf(jointId:string):RigHandle|null{
+    if(jointId===this.pose.rootJoint)return "hips";
+    const role=this.pose.roleOf(jointId);
+    if(role==="chest"||role==="head")return role;
+    const limb=this.pose.limbOf(jointId);if(limb)return limb;
+    const pole=this.pose.poleLimbOf(jointId);if(pole)return `pole_${pole}`;
+    return null;
+  }
+  private jointOfHandle(handle:RigHandle):string{
+    if(handle==="hips")return this.pose.rootJoint;
+    if(handle==="chest"||handle==="head")return this.joint(handle);
+    if(isPole(handle))return this.pose.poleJoint(poleLimb(handle));
+    return this.pose.effectorJoint(handle)!;
+  }
+  private canRotate(jointId:string):boolean{
+    return jointId===this.pose.rootJoint||!!this.o.preview.rigFK.frames.get(jointId)?.freedoms.size;
+  }
+  private forwardWorld():THREE.Vector3{
+    const parent=this.o.human.spike.bones.get(this.pose.rootJoint)!.parent;
+    return new THREE.Vector3(0,0,1).applyQuaternion(parent?.getWorldQuaternion(new THREE.Quaternion())??new THREE.Quaternion());
+  }
+  private boneAt(jointId:string):THREE.Vector3{return this.o.human.spike.bones.get(jointId)!.getWorldPosition(new THREE.Vector3());}
+  /** A control's position: its goal when held, else where it rests on the body. */
+  private handlePosition(h:RigHandle):THREE.Vector3{
+    const p=this.pose,c=RIG_VIEW_CONFIG;
+    if(h==="hips")return this.boneAt(p.rootJoint);
+    if(h==="chest"||h==="head"){
+      const held=p.heldAims.get(h);if(held)return held.clone();
+      return this.boneAt(this.joint(h)).addScaledVector(p.facingOf(h),h==="head"?c.headAimMeters:c.chestAimMeters);
+    }
+    if(isPole(h)){
+      const limb=poleLimb(h),held=p.heldPoles.get(limb);if(held)return held.clone();
+      const mid=this.boneAt(p.poleJoint(limb));
+      if(limb.startsWith("foot"))return mid.addScaledVector(this.forwardWorld(),c.kneePoleMeters);
+      const side=limb.endsWith("_left")?"left":"right";
+      const base=this.boneAt(this.joint("shoulder_"+side)),end=p.effector(limb).getWorldPosition(new THREE.Vector3());
+      const out=mid.clone().sub(base.add(end).multiplyScalar(.5));
+      if(out.lengthSq()<1e-6)out.copy(this.forwardWorld()).negate();
+      return mid.addScaledVector(out.normalize(),c.elbowPoleMeters);
+    }
+    return p.held.get(h)?.clone()??p.effector(h).getWorldPosition(new THREE.Vector3());
+  }
+  private isHeld(h:RigHandle):boolean{
+    const p=this.pose;
+    if(h==="hips")return true;
+    if(h==="chest"||h==="head")return p.heldAims.has(h);
+    if(isPole(h))return p.heldPoles.has(poleLimb(h));
+    return p.held.has(h);
+  }
   private measurePositions():Float32Array{
     this.o.human.spike.character.root.updateWorldMatrix(true,true);
     this.o.human.mesh.skeleton.update();
@@ -184,8 +377,14 @@ export class StudioRigCheckView{
   }
   private buildHandles():void{
     const c=RIG_VIEW_CONFIG;
-    const jointGeo=new THREE.SphereGeometry(c.jointRadius,12,8),targetGeo=new THREE.OctahedronGeometry(c.targetRadius);
-    this.geometries.push(jointGeo,targetGeo);
+    const jointGeo=new THREE.SphereGeometry(c.jointRadius,12,8);
+    const shapes={
+      limb:new THREE.OctahedronGeometry(c.targetRadius),
+      pole:new THREE.TetrahedronGeometry(c.poleRadius),
+      aim:new THREE.IcosahedronGeometry(c.aimRadius,0),
+      hips:new THREE.TorusGeometry(c.hipsRadius,.012,8,40).rotateX(Math.PI/2),
+    };
+    this.geometries.push(jointGeo,...Object.values(shapes));
     for(const j of this.joints){
       const m=new THREE.MeshBasicMaterial({color:c.colors.joint,depthTest:false,transparent:true,opacity:.9});
       this.materials.push(m);
@@ -193,25 +392,72 @@ export class StudioRigCheckView{
       mesh.renderOrder=10;mesh.userData.jointId=j.jointId;
       this.jointMeshes.set(j.jointId,mesh);this.group.add(mesh);
     }
-    for(const limb of RIG_LIMBS){
-      const m=new THREE.MeshBasicMaterial({color:c.colors.target,depthTest:false,transparent:true,opacity:.75,wireframe:true});
+    for(const info of RIG_HANDLES){
+      const h=info.id;
+      const kind=h==="hips"?"hips":isPole(h)?"pole":h==="chest"||h==="head"?"aim":"limb";
+      const m=new THREE.MeshBasicMaterial({color:c.colors.target,depthTest:false,transparent:true,opacity:.8,wireframe:kind!=="hips"});
       this.materials.push(m);
-      const mesh=new THREE.Mesh(targetGeo,m);
-      mesh.renderOrder=11;mesh.userData.limb=limb;
-      this.targetMeshes.set(limb,mesh);this.group.add(mesh);
+      const mesh=new THREE.Mesh(shapes[kind],m);
+      mesh.renderOrder=11;mesh.userData.handle=h;mesh.userData.kind=kind;
+      this.handleMeshes.set(h,mesh);this.group.add(mesh);
     }
+    this.refreshHandles();
     this.update();
   }
   private refreshHandles():void{
-    const c=RIG_VIEW_CONFIG.colors;
+    const c=RIG_VIEW_CONFIG.colors,selHandle=this.selected?this.handleOf(this.selected):null;
     for(const [id,mesh] of this.jointMeshes){
       const on=id===this.selected;
       (mesh.material as THREE.MeshBasicMaterial).color.setHex(on?c.selected:c.joint);
       mesh.scale.setScalar(on?1.6:1);
     }
-    for(const [limb,mesh] of this.targetMeshes)
-      (mesh.material as THREE.MeshBasicMaterial).color.setHex(this.drag?.limb===limb?c.targetActive:c.target);
+    for(const [h,mesh] of this.handleMeshes){
+      const m=mesh.material as THREE.MeshBasicMaterial,kind=mesh.userData.kind as string;
+      const base=kind==="pole"?c.pole:kind==="aim"?c.aim:c.target;
+      m.color.setHex(this.drag?.handle===h?c.active:h===selHandle?c.selected:base);
+      // Held controls are solid; free ones are faint.
+      m.opacity=this.isHeld(h)||h===selHandle?.95:.45;
+      mesh.scale.setScalar(h===selHandle?1.25:1);
+    }
   }
+  private updateLines():void{
+    const attr=this.lines.geometry.getAttribute("position") as THREE.BufferAttribute;
+    let i=0;
+    const seg=(a:THREE.Vector3,b:THREE.Vector3)=>{attr.setXYZ(i++,a.x,a.y,a.z);attr.setXYZ(i++,b.x,b.y,b.z);};
+    for(const limb of RIG_LIMBS)seg(this.handleMeshes.get(`pole_${limb}`)!.position,this.boneAt(this.pose.poleJoint(limb)));
+    for(const aim of RIG_AIMS)seg(this.handleMeshes.get(aim)!.position,this.boneAt(this.joint(aim)));
+    attr.needsUpdate=true;
+    this.lines.computeLineDistances();
+  }
+  private attachGizmo():void{
+    if(!this.selected){this.gizmo.detach();return;}
+    this.gizmo.setMode(this.gizmoMode);
+    this.gizmo.setSpace(this.gizmoMode==="rotate"?"local":"world");
+    this.syncProxy();
+    if(this.gizmo.object!==this.proxy)this.gizmo.attach(this.proxy);
+  }
+  /** The gizmo sits on the selected control (move) or joint (rotate). */
+  private syncProxy():void{
+    if(!this.selected)return;
+    const h=this.handleOf(this.selected);
+    if(this.gizmoMode==="translate"&&h){this.proxy.position.copy(this.handlePosition(h));this.proxy.quaternion.identity();}
+    else{
+      const bone=this.o.human.spike.bones.get(this.selected)!;
+      bone.getWorldPosition(this.proxy.position);bone.getWorldQuaternion(this.proxy.quaternion);
+    }
+    this.proxy.updateMatrixWorld();
+  }
+  private readonly onGizmoChange=():void=>{
+    const joint=this.selected;if(!joint)return;
+    if(this.gizmoMode==="translate"){
+      const h=this.handleOf(joint);if(!h)return;
+      const at=this.proxy.position.clone();
+      this.pending=()=>this.moveHandle(h,at);
+    }else{
+      const q=this.proxy.quaternion.clone();
+      this.pending=()=>this.rotateJoint(joint,q);
+    }
+  };
   private useColors(colors:Float32Array):void{
     const g=this.o.human.mesh.geometry;
     // The ramps are sRGB: convert to the renderer's linear working space and
@@ -248,44 +494,100 @@ export class StudioRigCheckView{
     this.deformDirty=false;this.deformAt=now;
     this.emit();
   }
-  private ray(e:PointerEvent):void{
+  private ndc(e:PointerEvent):{x:number;y:number;button:number}{
     const rect=this.o.canvas.getBoundingClientRect();
-    this.raycaster.setFromCamera(new THREE.Vector2((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1),this.o.camera());
+    return {x:(e.clientX-rect.left)/rect.width*2-1,y:-(e.clientY-rect.top)/rect.height*2+1,button:e.button};
+  }
+  private pick(e:PointerEvent):THREE.Intersection|undefined{
+    const p=this.ndc(e);
+    this.raycaster.setFromCamera(new THREE.Vector2(p.x,p.y),this.o.camera());
+    const handles=this.raycaster.intersectObjects([...this.handleMeshes.values()].filter(m=>m.userData.kind!=="hips"),false);
+    if(handles[0])return handles[0];
+    const joints=this.raycaster.intersectObjects([...this.jointMeshes.values()],false);
+    if(joints[0])return joints[0];
+    return this.raycaster.intersectObject(this.handleMeshes.get("hips")!,false)[0];
   }
   private readonly onDown=(e:PointerEvent):void=>{
     if(this.disposed||e.button>0)return;
-    this.ray(e);
-    const targets=this.raycaster.intersectObjects([...this.targetMeshes.values()],false);
-    const joints=targets.length?[]:this.raycaster.intersectObjects([...this.jointMeshes.values()],false);
-    const hit=targets[0]??joints[0];
+    const p=this.ndc(e);
+    // The gizmo first: an axis or ring under the pointer takes the press.
+    if(this.gizmo.object){
+      this.gizmo.camera=this.o.camera();
+      drive(this.gizmo).pointerHover(p);
+      if(this.gizmo.axis!==null){
+        drive(this.gizmo).pointerDown(p);
+        if(this.gizmo.dragging){
+          e.stopImmediatePropagation();e.preventDefault();
+          this.gizmoPointer=e.pointerId;this.o.controls.enabled=false;
+          this.o.canvas.setPointerCapture?.(e.pointerId);
+          this.emit();return;
+        }
+      }
+    }
+    const hit=this.pick(e);
     if(!hit)return;
-    // The rig check takes this press: no orbit, no focus tap.
+    // Posing takes this press: no orbit, no focus tap.
     e.stopImmediatePropagation();e.preventDefault();
-    if(hit.object.userData.limb){
-      const limb=hit.object.userData.limb as RigLimb;
+    const handle=hit.object.userData.handle as RigHandle|undefined;
+    if(handle){
+      this.selectHandle(handle);
       const normal=new THREE.Vector3();this.o.camera().getWorldDirection(normal);
-      // Pressing a target selects its wrist or ankle too, so the joint the
-      // diamond covers can be rotated (owner, 18 Dec).
-      const joint=this.pose.effectorJoint(limb);
-      if(joint&&this.joints.some(j=>j.jointId===joint))this.selected=joint;
-      this.drag={limb,plane:new THREE.Plane().setFromNormalAndCoplanarPoint(normal,hit.object.position),pointerId:e.pointerId};
+      const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,hit.object.position);
+      const grab=this.raycaster.ray.intersectPlane(plane,new THREE.Vector3())??hit.object.position.clone();
+      this.drag={handle,plane,pointerId:e.pointerId,offset:hit.object.position.clone().sub(grab)};
       this.o.controls.enabled=false;
       this.o.canvas.setPointerCapture?.(e.pointerId);
       this.refreshHandles();this.emit();
     }else this.select(hit.object.userData.jointId as string);
   };
   private readonly onMove=(e:PointerEvent):void=>{
-    if(!this.drag||e.pointerId!==this.drag.pointerId)return;
-    e.stopImmediatePropagation();
-    this.ray(e);
-    const at=this.raycaster.ray.intersectPlane(this.drag.plane,new THREE.Vector3());
-    if(at){this.targetMeshes.get(this.drag.limb)!.position.copy(at);this.pending={limb:this.drag.limb,at};}
+    if(this.gizmoPointer===e.pointerId){
+      e.stopImmediatePropagation();
+      drive(this.gizmo).pointerMove(this.ndc(e));
+      return;
+    }
+    if(this.drag&&e.pointerId===this.drag.pointerId){
+      e.stopImmediatePropagation();
+      const p=this.ndc(e);
+      this.raycaster.setFromCamera(new THREE.Vector2(p.x,p.y),this.o.camera());
+      const at=this.raycaster.ray.intersectPlane(this.drag.plane,new THREE.Vector3());
+      if(at){
+        at.add(this.drag.offset);
+        const h=this.drag.handle;
+        this.handleMeshes.get(h)!.position.copy(at);
+        this.pending=()=>this.moveHandle(h,at);
+      }
+      return;
+    }
+    // Hover: the gizmo lights the axis under the pointer; the cursor says
+    // what a press would do.
+    if(e.pointerType==="mouse"&&!this.disposed){
+      const p=this.ndc(e);
+      if(this.gizmo.object){this.gizmo.camera=this.o.camera();drive(this.gizmo).pointerHover(p);}
+      const hit=this.gizmo.axis!==null?undefined:this.pick(e);
+      this.o.canvas.style.cursor=this.gizmo.axis!==null?"move":hit?.object.userData.handle?"grab":hit?"pointer":"";
+    }
   };
   private readonly onUp=(e:PointerEvent):void=>{
+    if(this.gizmoPointer===e.pointerId){
+      e.stopImmediatePropagation();
+      drive(this.gizmo).pointerUp(this.ndc(e));
+      this.gizmoPointer=null;this.o.controls.enabled=true;
+      this.emit();
+      return;
+    }
     if(!this.drag||e.pointerId!==this.drag.pointerId)return;
     e.stopImmediatePropagation();
     this.drag=null;
     this.o.controls.enabled=true;
     this.refreshHandles();this.emit();
+  };
+  /** Blender's keys on the viewport: G moves, R rotates, Escape clears. */
+  private readonly onKey=(e:KeyboardEvent):void=>{
+    if(e.altKey||e.ctrlKey||e.metaKey)return;
+    const k=e.key.toLowerCase();
+    if(k==="g"){this.setGizmoMode("translate");e.preventDefault();}
+    else if(k==="r"){this.setGizmoMode("rotate");e.preventDefault();}
+    else if(e.key==="Escape"&&this.selected){this.select(null);e.preventDefault();}
   };
 }
