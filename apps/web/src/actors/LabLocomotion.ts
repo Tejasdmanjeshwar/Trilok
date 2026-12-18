@@ -28,7 +28,12 @@ export interface LocomotionClip{
   readonly durationSeconds:number;
   /** Where its left foot lands, as a fraction of its cycle (sync marker). */
   readonly leftContact:number;
+  /** F batch: which foot is down through the cycle, sampled evenly from the
+   * clip's start (clipStance): the foot lock holds a foot exactly while
+   * its clip has it planted. */
+  readonly stance?:ClipStance;
 }
+export interface ClipStance{readonly left:readonly boolean[];readonly right:readonly boolean[]}
 export interface LocomotionSample{
   /** Clips to blend, with their time and weight (weights sum to 1). */
   readonly clips:readonly {readonly id:string;readonly seconds:number;readonly weight:number}[];
@@ -40,6 +45,9 @@ export interface LocomotionSample{
   /** 6d stage C: the body has stopped and the legs are finishing their
    * step onto a foot contact (LOCOMOTION_SETTLE). */
   readonly settling?:boolean;
+  /** F batch: how much of the blend has each foot down now (0..1), from the
+   * clips' stance; absent when no clip of the blend has one. */
+  readonly stance?:{readonly left:number;readonly right:number};
 }
 const ANGLE:Readonly<Record<LocomotionDirection,number>>={forward:0,left:Math.PI/2,back:Math.PI,right:-Math.PI/2};
 /** Playback rate limits. `runMax` (6d stage C): a run may quicken further
@@ -111,10 +119,20 @@ export class LabLocomotion{
     return this.sample(chosen,amount,rate,authored,false);
   }
   private sample(chosen:readonly {clip:LocomotionClip;weight:number}[],amount:number,rate:number,authored:number,settling:boolean):LocomotionSample{
+    let left=0,right=0,known=0;
+    for(const c of chosen){
+      const st=c.clip.stance;
+      if(!st)continue;
+      const u=(this.phase+c.clip.leftContact)%1;
+      known+=c.weight;
+      if(st.left[Math.floor(u*st.left.length)%st.left.length])left+=c.weight;
+      if(st.right[Math.floor(u*st.right.length)%st.right.length])right+=c.weight;
+    }
     return {
       clips:chosen.map(c=>({id:c.clip.id,weight:c.weight,
         seconds:((this.phase+c.clip.leftContact)%1)*c.clip.durationSeconds})),
       amount,rate,authored,settling,
+      ...(known>0?{stance:{left:left/known,right:right/known}}:{}),
     };
   }
   /** Standing: finish the step in progress (LOCOMOTION_SETTLE), then nothing. */
@@ -188,27 +206,71 @@ export function footSweepSpeed(feet:readonly FootTracks[],stepSeconds:number):nu
 }
 
 /**
- * The slide the Lab's probe would report for this clip played perfectly:
- * the body carried at `speed` along the clip's own travel (opposite its
- * planted feet's sweep), three cycles at the sample step. Not zero for
- * clips whose stance feet skate in the source itself: those are the clip's
- * own, not the blend's or the rate's.
+ * The slide the Lab's probe would report for this clip played perfectly: its
+ * sole contacts (`points`, in the body's own frame: x left, z forward, one
+ * sample per step) carried by the clip's own hip path (`travel`, the same
+ * frame, from the clip's start, over as many cycles as asked), against the
+ * floor (the lowest contact). Not zero where the source's own planted feet
+ * skate: that slide is the clip's, not the blend's or the playback's.
+ * (F batch: before, the feet were carried at a steady speed and the probe
+ * used its relative rule, so every clip read 100%.)
  */
-export function idealClipSlide(feet:readonly FootTracks[],stepSeconds:number,speed:number):number{
+export function idealClipSlide(points:Readonly<Record<string,Track>>,stepSeconds:number,
+  travel:(seconds:number)=>{x:number;y:number;z:number}):number{
   if(!(stepSeconds>0))return 0;
-  let sx=0,sz=0;
-  for(const p of pivotSpeeds(feet,stepSeconds)){sx+=p.dx;sz+=p.dz;}
-  const len=Math.hypot(sx,sz);
-  if(len<1e-6)return 0;
-  const dx=-sx/len,dz=-sz/len;
+  const tracks=Object.entries(points).filter(([,t])=>t.length>0);
+  if(!tracks.length)return 0;
+  const n=Math.min(...tracks.map(([,t])=>t.length));
+  let floor=Infinity;
+  for(let k=0;k<n;k++){const o=travel(k*stepSeconds);for(const [,t] of tracks)floor=Math.min(floor,t[k]!.y+o.y);}
   const probe=new FootSlideProbe();
-  const n=Math.max(...feet.flatMap(f=>f.map(t=>t.length)));
   for(let k=0;k<n*3;k++){
-    const time=k*stepSeconds;
-    const points:Record<string,{x:number;y:number;z:number}>={};
-    feet.forEach((f,i)=>f.forEach((t,j)=>{const p=t[k%t.length];
-      if(p)points["f"+i+":"+j]={x:p.x+dx*speed*time,y:p.y,z:p.z+dz*speed*time};}));
-    probe.sample(points,"clip",k===0?0:stepSeconds);
+    const o=travel(k*stepSeconds),at:Record<string,{x:number;y:number;z:number}>={};
+    for(const [id,t] of tracks){const p=t[k%n]!;at[id]={x:p.x+o.x,y:p.y+o.y,z:p.z+o.z};}
+    probe.sample(at,"clip",k===0?0:stepSeconds,floor);
   }
   return probe.report().clip?.visibleShare??0;
+}
+
+/** F batch: a foot is down while its lowest sole contact is within this of
+ * its lowest point over the cycle (m) ... */
+export const CLIP_STANCE={heightMeters:.04,
+  /** ... and its slowest contact near that low moves less than this over
+   * the ground on the clip's own hip path (m/s, plus `speedShare` of the
+   * clip's travel speed: a run's planted foot in the source skates more). */
+  slowMps:.25,speedShare:.25,
+  /** Contacts within this of the foot's lowest count as near it (m). */
+  nearMeters:.025};
+/**
+ * F batch: which foot is down through a looping clip, from its sole
+ * contacts (`points`, keyed "left:heel" etc., in the body's frame, one
+ * sample per step from the clip's start) carried by its own hip path. The
+ * stance the foot lock then follows, instead of guessing touchdown from
+ * heights while the body moves (measured in a duel: the guess missed most
+ * plants, and the lowest foot moved at 1-4 m/s with no lock).
+ */
+export function clipStance(points:Readonly<Record<string,Track>>,stepSeconds:number,
+  travel:(seconds:number)=>{x:number;y:number;z:number},travelMps:number,c=CLIP_STANCE):ClipStance{
+  const foot=(side:"left"|"right"):boolean[]=>{
+    const tracks=Object.entries(points).filter(([k,t])=>k.startsWith(side+":")&&t.length>0).map(([,t])=>t);
+    if(!tracks.length||!(stepSeconds>0))return [];
+    const n=Math.min(...tracks.map(t=>t.length));
+    const world=(i:number)=>{const o=travel(i*stepSeconds),k=i%n;return tracks.map(t=>({x:t[k]!.x+o.x,y:t[k]!.y+o.y,z:t[k]!.z+o.z}));};
+    const at=Array.from({length:n+1},(_,i)=>world(i));
+    const low=at.map(ps=>Math.min(...ps.map(p=>p.y)));
+    const floor=Math.min(...low.slice(0,n));
+    const slow=c.slowMps+c.speedShare*travelMps;
+    const raw=Array.from({length:n},(_,i)=>{
+      if(low[i]!-floor>c.heightMeters)return false;
+      let best=Infinity;
+      at[i]!.forEach((p,j)=>{
+        if(p.y-low[i]!>c.nearMeters)return;
+        const q=at[i+1]![j]!;best=Math.min(best,Math.hypot(q.x-p.x,q.z-p.z)/stepSeconds);
+      });
+      return best<slow;
+    });
+    // A lone flicker either way is noise (a sample of 1/48 of a cycle).
+    return raw.map((v,i)=>{const a=raw[(i+n-1)%n]!,b=raw[(i+1)%n]!;return a===b?a:v;});
+  };
+  return {left:foot("left"),right:foot("right")};
 }

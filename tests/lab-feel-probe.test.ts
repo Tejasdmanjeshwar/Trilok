@@ -21,6 +21,27 @@ describe("C6.6 R0 foot slide probe",()=>{
     expect(r.slideMeters).toBeGreaterThan(.4*3*.95);
     expect(r.slideMeters).toBeLessThan(.4*3*1.15);
   });
+  it("F batch: with the floor given, a low swing is not a plant; a sole on the floor that slides is",()=>{
+    const probe=new FootSlideProbe();
+    const dt=1/60;
+    let swingX=0;
+    for(let i=0;i<180;i++){
+      const t=i*dt,phase=(t*1.5)%1;
+      // A guarded walk's foot: down and still for 60% of the cycle, then a
+      // low 3 cm swing forward at 2 m/s (the relative rule saw a plant).
+      const down=phase<.6,lift=down?0:Math.sin((phase-.6)/.4*Math.PI)*.03;
+      swingX+=lift/.03*3*dt;   // a bell-shaped swing speed, 3 m/s at its top
+      // The other foot: on the floor, sliding 0.3 m/s.
+      probe.sample({"left:heel":{x:swingX,y:lift,z:0},"right:heel":{x:.3*t,y:.004,z:.2}},"locomotion",dt,0);
+    }
+    const r=probe.report().locomotion!;
+    // Only the sliding foot's 3 s and the walking foot's 60% are planted.
+    expect(r.plantedSeconds).toBeGreaterThan(3+3*.55);
+    expect(r.plantedSeconds).toBeLessThan(3+3*.65);
+    // Its slide is the sliding foot's alone: 0.9 m.
+    expect(r.slideMeters).toBeGreaterThan(.9*.95);
+    expect(r.slideMeters).toBeLessThan(.9*1.05);
+  });
   it("reports a planted, still foot as no slide, per state",()=>{
     const probe=new FootSlideProbe();
     for(let i=0;i<120;i++)probe.sample({left:{x:0,y:.04,z:0}},"idle",1/60);

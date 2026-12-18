@@ -20,6 +20,11 @@ const PLANT_VERTICAL_SPEED=.12;
 /** ...and is within this of its lowest height in the last window (m). */
 const PLANT_HEIGHT=.035;
 const GROUND_WINDOW_SECONDS=1.2;
+/** F batch: with the floor known, a sole contact is down within this of it
+ * (m). The relative rule above (near the point's own recent lowest) took a
+ * guarded walk's low swing for a plant, so a perfectly played walk read as
+ * sliding on 100% of its "planted" time; the floor rule does not. */
+export const FLOOR_CONTACT_METERS=.015;
 /** Slide speeds above this count as visible sliding (m/s). */
 export const VISIBLE_SLIDE_SPEED=.15;
 
@@ -56,7 +61,11 @@ export class FootSlideProbe {
    * pivots on stays put, so a foot's slide is its slowest planted point
    * (the ankle alone, the previous measure, reported a perfectly played
    * walk as sliding on 70-100% of its planted frames). */
-  sample(feet:Readonly<Record<string,Vec3>>,state:string,dt:number):void{
+  sample(feet:Readonly<Record<string,Vec3>>,state:string,dt:number,
+    /** F batch: the floor's height. Given, a point is planted when it is on
+     * the floor (and barely moving vertically); the points should then be
+     * sole contacts (heel, ball, toe tips), not joints. */
+    floorY?:number):void{
     if(!(dt>0)||dt>.1){for(const id in feet)this.foot(id).last=feet[id];return;}
     this.time+=dt;
     let left=Infinity,right=Infinity,other:Map<string,number>|null=null;
@@ -70,7 +79,8 @@ export class FootSlideProbe {
         const vy=Math.abs(p.y-f.last.y)/dt;
         let ground=Infinity;
         for(const h of f.history)if(h.y<ground)ground=h.y;
-        if(vy<PLANT_VERTICAL_SPEED&&p.y-ground<PLANT_HEIGHT){
+        const down=floorY===undefined?p.y-ground<PLANT_HEIGHT:p.y-floorY<FLOOR_CONTACT_METERS&&f.last.y-floorY<FLOOR_CONTACT_METERS;
+        if(vy<PLANT_VERTICAL_SPEED&&down){
           const speed=Math.hypot(p.x-f.last.x,p.z-f.last.z)/dt;
           const colon=id.indexOf(":"),foot=colon<0?id:id.slice(0,colon);
           if(foot==="left")left=Math.min(left,speed);

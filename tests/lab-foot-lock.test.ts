@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {LabFootLock,solveLeg,STANDING_FOOT_LOCK} from "../apps/web/src/actors/LabFootLock";
+import {LabFootLock,solveLeg,STANDING_FOOT_LOCK,TRAVEL_FOOT_STEP} from "../apps/web/src/actors/LabFootLock";
 
 /** C6.6 rework R1: planted feet held by a two-bone leg solve. */
 function leg(){
@@ -49,6 +49,83 @@ describe("C6.6 R1 foot lock",()=>{
       l.root.position.y=1+.01*(i+1);l.root.updateMatrixWorld(true);lock.apply(dt,true);
     }
     expect(lock.last.left).toBe(0);
+  });
+  it("F batch: a foot that lands while the body travels is held from its first frame (no ease-in slide)",()=>{
+    const l=leg(),r=leg();
+    const bones:Record<string,THREE.Bone>={hip_left:l.hip,knee_left:l.knee,ankle_left:l.ankle,foot_left:l.foot,toe_left:l.toe,
+      hip_right:r.hip,knee_right:r.knee,ankle_right:r.ankle,foot_right:r.foot,toe_right:r.toe};
+    const lock=new LabFootLock(role=>bones[role]);
+    const dt=1/60;
+    // The left foot comes down from 6 cm while the body moves at 1 m/s; the
+    // right foot stays planted. Then the left stays down as the body goes on.
+    let z=0,landedAt:THREE.Vector3|null=null,worst=0;
+    for(let i=0;i<40;i++){
+      z+=dt;
+      for(const b of [l.hip,l.knee,r.hip,r.knee])b.quaternion.identity();
+      l.root.position.set(0,1+Math.max(0,.06-i*.006),z);r.root.position.set(.3,1,z);
+      l.root.updateMatrixWorld(true);r.root.updateMatrixWorld(true);
+      lock.apply(dt,true);
+      if(lock.pivots.left){
+        const ball=l.toe.getWorldPosition(new THREE.Vector3());
+        if(!landedAt)landedAt=ball;
+        else worst=Math.max(worst,Math.hypot(ball.x-landedAt.x,ball.z-landedAt.z));
+      }
+    }
+    expect(landedAt).not.toBeNull();
+    // Held where it landed: before, the 80 ms ease-in let it travel about
+    // 0.8 + 0.6 + 0.4 + 0.2 of a frame's 1.7 cm over its first frames.
+    expect(worst).toBeLessThan(.004);
+  });
+  it("F batch: with the clip's stance given, a foot is held while its clip has it down, however the hips bob, and let go when it lifts",()=>{
+    const l=leg(),r=leg();
+    const bones:Record<string,THREE.Bone>={hip_left:l.hip,knee_left:l.knee,ankle_left:l.ankle,foot_left:l.foot,toe_left:l.toe,
+      hip_right:r.hip,knee_right:r.knee,ankle_right:r.ankle,foot_right:r.foot,toe_right:r.toe};
+    const lock=new LabFootLock(role=>bones[role]);
+    const dt=1/60;
+    let start:THREE.Vector3|null=null,worst=0;
+    for(let i=0;i<12;i++){
+      for(const b of [l.hip,l.knee,r.hip,r.knee])b.quaternion.identity();
+      // The body moves on at 0.5 m/s and bobs 4 cm (the height guess would
+      // have dropped the plant on the way down).
+      const y=1+.04*Math.sin(i*.5);
+      l.root.position.set(0,y,.5*i*dt);r.root.position.set(.3,y,.5*i*dt);
+      l.root.updateMatrixWorld(true);r.root.updateMatrixWorld(true);
+      lock.apply(dt,true,false,{left:1,right:0});
+      const ball=l.toe.getWorldPosition(new THREE.Vector3());
+      if(!start)start=ball;else worst=Math.max(worst,Math.hypot(ball.x-start.x,ball.z-start.z));
+    }
+    expect(lock.pivots.left).not.toBeNull();
+    expect(worst).toBeLessThan(.004);
+    // The clip lifts it: no longer held.
+    for(const b of [l.hip,l.knee])b.quaternion.identity();
+    lock.apply(dt,true,false,{left:0,right:1});
+    expect(lock.pivots.left).toBeNull();
+  });
+  it("F batch: travelling, a held foot the body carries past its reach while the clip has it down steps there (lifted), never glides on the ground",()=>{
+    const l=leg(),r=leg();
+    const bones:Record<string,THREE.Bone>={hip_left:l.hip,knee_left:l.knee,ankle_left:l.ankle,foot_left:l.foot,toe_left:l.toe,
+      hip_right:r.hip,knee_right:r.knee,ankle_right:r.ankle,foot_right:r.foot,toe_right:r.toe};
+    const lock=new LabFootLock(role=>bones[role]);
+    const dt=1/60;
+    let ground:number|null=null,last:THREE.Vector3|null=null,glide=0,lifted=0;
+    // 1.5 m/s with the clip's foot frozen in stance (a start the walk
+    // cannot match): the body carries the foot well past its reach.
+    for(let i=0;i<24;i++){
+      for(const b of [l.hip,l.knee,r.hip,r.knee])b.quaternion.identity();
+      l.root.position.set(0,1,1.5*i*dt);r.root.position.set(.3,1,1.5*i*dt);
+      l.root.updateMatrixWorld(true);r.root.updateMatrixWorld(true);
+      lock.apply(dt,true,false,{left:1,right:0});
+      const ball=lock.soleContacts()["left:heel"]!;
+      ground??=ball.y;
+      lifted=Math.max(lifted,ball.y-ground);
+      // Horizontal speed while on the ground (within 1 cm of it).
+      if(last&&ball.y-ground<.01&&last.y-ground<.01)glide=Math.max(glide,Math.hypot(ball.x-last.x,ball.z-last.z)/dt);
+      last=ball;
+    }
+    expect(lock.travelSteps).toBeGreaterThanOrEqual(1);
+    expect(lifted).toBeGreaterThan(TRAVEL_FOOT_STEP.lift*.6);
+    // Letting go instead eased it ~14 cm over the ground in 80 ms (~1.75 m/s).
+    expect(glide).toBeLessThan(.5);
   });
   it("6d stage C: standing, a planted foot is held, and steps when pulled too far",()=>{
     const l=leg(),r=leg();

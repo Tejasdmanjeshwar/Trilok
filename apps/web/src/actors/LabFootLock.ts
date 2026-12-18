@@ -9,8 +9,9 @@ import {carryingPivot,contactsAt,footContacts,plantFoot,type FootContacts,type F
  * height, barely moving vertically) is anchored where it landed. Until the
  * clip lifts it again, a two-bone leg solve (hip and knee) holds the ankle
  * so the foot stays on its anchor; the hold lets go when the foot lifts or
- * would have to stretch more than `MAX_REACH` from the clip's pose, and the
- * correction eases in and out so the leg never snaps.
+ * would have to stretch more than `MAX_REACH` from the clip's pose. It takes
+ * hold at once (the anchor is where the foot lands, so nothing moves) and
+ * eases out, so the leg never snaps.
  *
  * The foot is the shared reverse foot (ReverseFoot.ts; owner, 18 Dec): the
  * same heel, ball and toe-tip contacts as the Studio's planted feet, and
@@ -20,6 +21,9 @@ import {carryingPivot,contactsAt,footContacts,plantFoot,type FootContacts,type F
  */
 const PLANT_HEIGHT=.03,PLANT_VERTICAL_SPEED=.25,MAX_REACH=.14,EASE_SECONDS=.08;
 const GROUND_WINDOW_SECONDS=1.2;
+/** F batch: with the clip's stance given, a contact within this of the
+ * foot's lowest is on the ground (m). */
+const STANCE_NEAR=.02;
 /**
  * 6d stage C (the idle foot slide, owner: feet glide while standing). While
  * the body stands (no clip of its own on the legs), planted feet are held
@@ -30,6 +34,15 @@ const GROUND_WINDOW_SECONDS=1.2;
  * gliding there.
  */
 export const STANDING_FOOT_LOCK={enabled:true,reach:.08,seconds:.2,lift:.05};
+/**
+ * F batch (owner: feet slide while walking and strafing). Travelling with
+ * the clip's stance given, a held foot the body has carried past
+ * `MAX_REACH` while the clip still has it down takes a quick lifted step
+ * to where the pose has it, instead of letting go (letting go eased the
+ * foot 14 cm over the ground in 80 ms: the walk's visible slide, measured
+ * mostly on short starts and stops, where the walk cannot match the body).
+ */
+export const TRAVEL_FOOT_STEP={enabled:true,seconds:.14,lift:.04};
 
 interface Point {history:{t:number;y:number}[];last:THREE.Vector3|null}
 const PIVOTS=["heel","ball","tip"] as const;
@@ -47,7 +60,9 @@ interface Leg {
   /** Released for over-reach: no new anchor until the foot lifts. */
   blocked:boolean;
   /** Standing: a corrective step under way (from where the foot was held). */
-  step:{from:THREE.Vector3;t:number}|null;
+  step:{from:THREE.Vector3;t:number;seconds:number;lift:number;
+    /** The pose's foot last frame and its ground velocity (the landing is led by it). */
+    prev?:THREE.Vector3;velocity?:THREE.Vector3}|null;
   /** Each contact's recent heights, for touchdown. */
   points:Record<FootPivot,Point>;
 }
@@ -74,6 +89,17 @@ export class LabFootLock {
     l.toe.updateWorldMatrix(true,false);
     return contactsAt(l.contacts,l.ankle,l.toe);
   }
+  /** F batch (review): each foot's sole contacts on the body as drawn
+   * (world): heel, ball (the sole under the toe joint) and toe tips, keyed
+   * "left:heel" and so on, for the slide probe's floor rule. */
+  soleContacts():Record<string,THREE.Vector3>{
+    const out:Record<string,THREE.Vector3>={};
+    this.legs.forEach((l,i)=>{
+      const side=i===0?"left":"right",at=this.contactsOf(l);
+      out[side+":heel"]=at.heel;out[side+":ball"]=at.ball.clone().setY(at.ball.y-l.contacts.ballHeight);out[side+":tip"]=at.tip;
+    });
+    return out;
+  }
   /** Is this point planted this frame (near its recent lowest, barely
    * moving vertically)? Updates its history. */
   private planted(p:Point,at:THREE.Vector3,dt:number):boolean{
@@ -86,34 +112,35 @@ export class LabFootLock {
   }
   /** Corrective steps taken while standing (review). */
   standingSteps=0;
+  /** F batch: catch-up steps taken while travelling (TRAVEL_FOOT_STEP). */
+  travelSteps=0;
   /** After the pose is applied. `travelling`: the body is moving over the
    * ground; `standing` (6d stage C): it stands with no clip of its own on
    * the legs (STANDING_FOOT_LOCK). Otherwise clips keep their own feet. */
-  apply(dt:number,travelling:boolean,standing=false):void{
+  apply(dt:number,travelling:boolean,standing=false,
+    /** F batch: while travelling, how much of the walk shown has each foot
+     * down (its clips' stance, LabLocomotion). Given, a foot is planted
+     * while its share is at least half, instead of by the height guess. */
+    stance?:{readonly left:number;readonly right:number}):void{
     if(!(dt>0)||dt>.2){for(const l of this.legs)this.free(l);return;}
     this.time+=dt;
     const stand=standing&&!travelling&&STANDING_FOOT_LOCK.enabled;
     const active=travelling||stand;
-    if(!stand)for(const l of this.legs)l.step=null;
+    if(!active)for(const l of this.legs)l.step=null;
     this.legs.forEach((leg,i)=>{
       const at=this.contactsOf(leg);
       const down={heel:false,ball:false,tip:false};
-      if(active)for(const p of PIVOTS)down[p]=this.planted(leg.points[p],at[p],dt);
-      if(leg.step){
-        // A standing step: from where the foot was held to where the pose
-        // has it, lifted at its middle; then it plants again there.
-        const c=STANDING_FOOT_LOCK;
-        leg.step.t+=dt/c.seconds;
-        const k=Math.min(1,leg.step.t),e=k*k*(3-2*k);
-        const point=at[leg.mode??"heel"];
-        const to=leg.step.from.clone().lerp(point,e);to.y=point.y+Math.sin(Math.PI*k)*c.lift;
-        const error=to.sub(point);
-        let moved=0;
-        if(error.lengthSq()>4e-6)moved=solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(error));
-        if(k>=1){leg.step=null;leg.mode=null;leg.anchor=null;leg.weight=0;leg.error.set(0,0,0);leg.blocked=false;}
-        if(i===0)this.last.left=moved;else this.last.right=moved;
-        return;
-      }
+      const share=stance&&travelling?(i===0?stance.left:stance.right):undefined;
+      if(share!==undefined){
+        // The clip says whether the foot is down; its contacts near the
+        // foot's lowest are the ones on the ground.
+        if(share>=.5){
+          const low=Math.min(at.heel.y,at.ball.y-leg.contacts.ballHeight,at.tip.y);
+          down.heel=at.heel.y-low<STANCE_NEAR;down.ball=at.ball.y-leg.contacts.ballHeight-low<STANCE_NEAR;down.tip=at.tip.y-low<STANCE_NEAR;
+        }
+        for(const p of PIVOTS){leg.points[p].history.length=0;leg.points[p].last=null;}
+      }else if(active)for(const p of PIVOTS)down[p]=this.planted(leg.points[p],at[p],dt);
+      if(leg.step){this.stepLeg(leg,at,dt,i);return;}
       if(!down.heel&&!down.ball&&!down.tip)leg.blocked=false;
       // Pivot (the reverse foot's order): the lowest contact on the ground.
       // A new pivot's anchor carries last frame's correction, so nothing
@@ -122,7 +149,15 @@ export class LabFootLock {
         const next=carryingPivot(at,leg.contacts,down,leg.mode);
         if(next!==leg.mode){
           if(!next)leg.mode=null;
-          else if(!leg.mode){leg.mode=next;leg.anchor=at[next].clone();leg.error.set(0,0,0);}
+          else if(!leg.mode){
+            // F batch: a foot that lands is held at once, at full weight.
+            // Its anchor is where it is now (plus any correction still
+            // easing out), so nothing moves; the 80 ms ease-in this
+            // replaces let the clip's foot travel a share of the way on
+            // every step (a slide at each touchdown).
+            leg.mode=next;leg.anchor=at[next].clone().addScaledVector(leg.error,leg.weight);
+            leg.error.multiplyScalar(leg.weight);leg.weight=1;
+          }
           else{leg.mode=next;leg.anchor=at[next].clone().add(leg.error);}
         }
       }
@@ -131,9 +166,19 @@ export class LabFootLock {
         !this.legs.some(l=>l.step)){
         // Pulled too far while standing: step there (one foot at a time;
         // the other holds until this one is down).
-        leg.step={from:leg.anchor.clone(),t:0};
+        const c=STANDING_FOOT_LOCK;
+        leg.step={from:leg.anchor.clone(),t:0,seconds:c.seconds,lift:c.lift};
         this.standingSteps++;
-        if(i===0)this.last.left=0;else this.last.right=0;
+        this.stepLeg(leg,at,dt,i);
+        return;
+      }
+      if(leg.mode&&leg.anchor&&leg.anchor.distanceTo(point)>MAX_REACH&&share!==undefined&&share>=.5&&
+        TRAVEL_FOOT_STEP.enabled&&!this.legs.some(l=>l.step)){
+        // Carried too far while the clip has the foot down: step there.
+        const c=TRAVEL_FOOT_STEP;
+        leg.step={from:leg.anchor.clone(),t:0,seconds:c.seconds,lift:c.lift};
+        this.travelSteps++;
+        this.stepLeg(leg,at,dt,i);
         return;
       }
       if(leg.mode&&leg.anchor&&leg.anchor.distanceTo(point)>MAX_REACH){
@@ -163,6 +208,43 @@ export class LabFootLock {
       if(leg.weight<=0){leg.anchor=null;leg.error.set(0,0,0);}
       if(i===0)this.last.left=moved;else this.last.right=moved;
     });
+  }
+  /** A step (standing or catching up): from where the foot was held to
+   * where the pose has it, lifted at its middle; then it plants again
+   * there. Runs from the frame the step starts (no frame of the bare pose). */
+  private stepLeg(leg:Leg,at:Record<FootPivot,THREE.Vector3>,dt:number,i:number):void{
+    const c=leg.step!;
+    c.t+=dt/c.seconds;
+    const k=Math.min(1,c.t),e=k*k*(3-2*k);
+    const point=at[leg.mode??"heel"];
+    // Lifted clear until it lands (sqrt: off the ground at once, down only
+    // at the end), so it never drags over the ground on the way.
+    // It lands where the pose's foot will be when it lands (led by the
+    // body's motion), so it touches down still, not at the body's speed.
+    if(c.prev&&dt>0){const v=point.clone().sub(c.prev).divideScalar(dt);v.y=0;c.velocity=v;}
+    c.prev=point.clone();
+    const land=point.clone().addScaledVector(c.velocity??new THREE.Vector3(),(1-k)*c.seconds);
+    const to=c.from.clone().lerp(land,e);to.y=point.y+Math.sqrt(Math.sin(Math.PI*k))*c.lift;
+    const error=to.clone().sub(point);
+    let moved=0;
+    if(error.lengthSq()>4e-6)moved=solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(error));
+    if(k<1){
+      // The whole sole clears the ground, not only the pivot: lifting the
+      // ankle pitches the foot, and a toe-down foot dragged its tip over
+      // the ground (measured in game: 2.5 m/s at the tip, within 1.5 cm).
+      const now=this.contactsOf(leg),pivot=now[leg.mode??"heel"];
+      const low=Math.min(now.heel.y,now.ball.y-leg.contacts.ballHeight,now.tip.y);
+      const rest=new THREE.Vector3(to.x-pivot.x,Math.max(0,to.y-low),to.z-pivot.z);
+      if(rest.lengthSq()>1e-6&&rest.lengthSq()<MAX_REACH*MAX_REACH)
+        moved+=solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(rest));
+    }
+    if(k>=1){
+      // Landed: held where it landed from this frame (the body moves on
+      // under it); it lets go as usual when its contacts lift.
+      leg.step=null;leg.error.set(0,0,0);leg.blocked=false;
+      if(leg.mode){leg.anchor=point.clone();leg.weight=1;}else{leg.anchor=null;leg.weight=0;}
+    }
+    if(i===0)this.last.left=moved;else this.last.right=moved;
   }
   private free(l:Leg):void{
     l.mode=null;l.anchor=null;l.weight=0;l.error.set(0,0,0);l.blocked=false;l.step=null;

@@ -1876,3 +1876,46 @@ The risk is two pools that do the same job; the combat document keeps every reso
 **Content gaps already known:** no spear, khanda, talwar or dhal props or clips yet (the dhal can start from the round shield; the spear needs clips); no armour. These are reported by the 7b.1 inventory, not hidden.
 
 **Parked:** the quiver strap off the chest (with the art work); #26; the arrow volley; the opponent's nature shown by body cues rather than a label (owner rule: body cues over UI).
+
+## F batch: walking and strafing foot slide (owner, 18 Dec)
+
+The owner saw a subtle slide in normal walking, strafing and idling; planting was fine. Slide is acceptable only on heavy impacts and pushes. We chose a hybrid over clip root motion: in-place clips with code-driven travel stay; the feet are made to keep up with the body.
+
+### What was wrong (measured in game, seed 13, `lab-step=60`, per-frame traces)
+
+1. **The probe.** It took the actor's height as the floor, but on Lab bodies the skeleton's feet sit 10–15 cm off the drawn sole, so every contact read as planted. It now reads the sole contacts (heel, ball, toe tip from the reverse foot). The floor is the lower of the frame's lowest contact and a floor learnt below the root while standing. The second term matters: during a catch-up step the other foot is often still in its swing, and the lifted foot read as planted.
+2. **The gait trailed the body by about 4 frames.** The walk's cadence, direction and stance read the root velocity through an 80 ms filter, which lagged the root by 67 ms (about 0.5 m/s while speeding up or stopping). The gait now reads its own 20 ms filter (`LAB_GAIT_SMOOTH_SECONDS`); the procedural lean keeps the 80 ms one.
+3. **The lock guessed touchdown from heights and eased in over 80 ms.** Stance now comes from the clips themselves (`clipStance`: per clip phase, which foot is down, blended like the poses), and a landing foot is held at full weight from its first frame.
+4. **The lock let go mid-stance.** When the body carried a held foot past `MAX_REACH` (14 cm), the lock eased it back across the ground in 80 ms, about 1.75 m/s on the ground. That was the visible slide. Now a foot the clip still has down takes a quick lifted catch-up step (`TRAVEL_FOOT_STEP`, 0.14 s, 4 cm). The step lands where the pose's foot will be, so it touches down still. The whole sole clears the ground, not just the pivot. The foot is held where it lands.
+5. **Steady travel dropped the clip's hip sway.** About 5 cm lateral, plus the surge. The cyclic root offset (`LocomotionSway`) is shown on the drawn body again.
+
+### Measured
+
+**Walking ("locomotion" in the probe), mean planted-contact speed, hero / enemy, ~20 s:**
+
+| Build | Mean speed | Visible share |
+|---|---|---|
+| Lowest-contact floor, before the gait, step and floor fixes | 1.05 / 0.88 m/s | 58 / 62% |
+| Gait filter and catch-up steps, old floor rule | 0.92 / 1.19 m/s | 56 / 54% |
+| Final | 0.66 / 0.70 m/s | 49 / 40% |
+
+The last row includes the probe's floor change, so part of that drop is the probe, not the feet.
+
+**Other readings:**
+- A held foot's pivot moves 0.06–0.08 m/s (p50) in game.
+- Idle stays at 0.04 / 0.01 m/s.
+- Catch-up steps: 34–41 per fighter in 16–18 s of this duel.
+- Unit tests:
+  - a landing foot is held from its first frame (under 4 mm; it was 1.13 cm before);
+  - the stance hold under a 4 cm bob;
+  - a carried foot steps lifted and never glides over 0.5 m/s on the ground.
+
+### Still open (not fixed here)
+
+- **Most of the remaining walking slide comes from the duel's movement.** The fighters pulse from 0 to 2 m/s and back in about 0.25 s, over and over, during the stand-off. No walk cycle can match those starts and stops, so the feet take catch-up steps. Touchdown frames of the swing foot also slide (1.6–2.0 m/s on the first held frame). The proper fix is in the movement controller and the AI: realistic acceleration, and start and stop steps. Proposed as a follow-up for the owner to decide.
+- Stride and orientation warping were not built. The measurements pointed at the causes above first.
+- Ground-adaptive feet (terrain foot IK) are logged with the environment work. The Lab floor is flat.
+- Not checked:
+  - the risen counter shot after a roll;
+  - the run state's slide (1.56 / 1.34 m/s), which wasn't worked on;
+  - mobile frame pacing with the shorter gait filter (only the fixed 60 Hz step was measured).
