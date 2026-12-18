@@ -1121,5 +1121,6 @@ The archer's bow leaves the hand at 6.3–6.7 m/s and 8.3–9.3 rad/s when it fa
 - The fighters' bodies now cast shadows and take their own (they never did), and so do their weapons.
 - Shadows are on in both settings: HIGH uses a 2048 map with soft filtering; MOBILE uses 1024 with plain filtering.
 - The sun's shadow box follows the fight, 6 m either side of the fighters' midpoint plus 0.6 of their separation (at most 14 m), moved in whole texels so it doesn't shimmer. It used to cover the whole arena at 46 m.
-- A device whose frames stay over 45 ms for 3 s drops to a 512 map, still with real shadows.
+- A device whose frames stay over 45 ms for 3 s in the fight, on either setting, drops to a 512 map with plain filtering, still with real shadows. Loading stalls don't count, and neither does a single stall over 250 ms.
+- Why on either setting: CI's software renderer took 1.9 min over the Lab check with HIGH's soft 2048 map (1.5 min before shadows), and on the next run timed out at the first shot (59 s). Locally, on the same kind of renderer, the fallback fires 15 s in, once the fight is on screen. (It first fired at 4 s, during loading, before loading was excluded.)
 - Checked by screenshots in both settings (software renderer). Not measured: frame rate on a phone.

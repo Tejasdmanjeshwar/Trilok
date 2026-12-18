@@ -257,11 +257,13 @@ scene.add(sun, sun.target);
  * following them, so the map's texels go where the bodies are (the old
  * 46 m box spread 2048 texels over the whole arena). HIGH: 2048 soft;
  * MOBILE: 1024 plain filtering. A device whose frames stay over
- * `fallback.frameMs` for `fallback.seconds` drops to the `fallback` map
- * (still real shadows).
+ * `fallback.frameMs` for `fallback.seconds`, on either setting (a weak
+ * laptop on HIGH as much as a phone), drops to the `fallback` map with
+ * plain filtering (still real shadows; CI's software renderer took a
+ * quarter longer over the Lab check with HIGH's soft 2048 map).
  */
 const SHADOW_CONFIG = { halfMeters: 6, spreadShare: .6, maxHalfMeters: 14, stepMeters: 1,
-  mapSize: { high: 2048, low: 1024, fallback: 512 }, fallback: { frameMs: 45, seconds: 3 },
+  mapSize: { high: 2048, low: 1024, fallback: 512 }, fallback: { frameMs: 45, seconds: 3, hitchMs: 250 },
   bias: -0.0004, normalBias: 0.03 };
 const SUN_OFFSET = sun.position.clone();
 let shadowHalf = 0, shadowFallback = false, slowFrames = 0;
@@ -269,9 +271,9 @@ function applyQuality(): void {
   const high = quality === "high";
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, high ? 1.5 : 1));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = high ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  renderer.shadowMap.type = high && !shadowFallback ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   sun.castShadow = true;
-  const size = shadowFallback && !high ? SHADOW_CONFIG.mapSize.fallback : high ? SHADOW_CONFIG.mapSize.high : SHADOW_CONFIG.mapSize.low;
+  const size = shadowFallback ? SHADOW_CONFIG.mapSize.fallback : high ? SHADOW_CONFIG.mapSize.high : SHADOW_CONFIG.mapSize.low;
   sun.shadow.mapSize.set(size, size);
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 90;
@@ -301,7 +303,9 @@ function followShadow(elapsedMs: number): void {
   sun.position.copy(mid).add(SUN_OFFSET);
   sun.target.updateMatrixWorld();
   // A device that cannot keep up: the smaller map, once (still real shadows).
-  if (quality === "low" && !shadowFallback) {
+  // Measured in the fight only (loading stalls are not the device's pace),
+  // and a single stall over `hitchMs` is a hitch, not a slow device.
+  if (!shadowFallback && presentation !== "intro" && elapsedMs < c.fallback.hitchMs) {
     slowFrames = elapsedMs > c.fallback.frameMs ? slowFrames + elapsedMs / 1000 : Math.max(0, slowFrames - elapsedMs / 1000);
     if (slowFrames >= c.fallback.seconds) {
       shadowFallback = true;
