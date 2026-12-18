@@ -1569,3 +1569,62 @@ aria-valuetext. Each slider's zero label sits at its zero. "Flat on the
 ground" resets all four. The log names each action.
 
 Not checked: a phone, touch, or a screen reader on the new controls.
+
+## 7b.0 batch: the deep squat's heel lift and the shin's twist (owner, 18 Dec)
+
+**The owner's report.** In a deep squat (hips dragged to (6.4, −35.0, −5.4)
+cm, both ankles at their 29.8° dorsiflexion limit) the toes went into the
+floor.
+
+**Cause.** An implementation gap, not a user error. The planted sole was a
+soft goal. Once the ankle ran out of bend, the leg solver traded the sole
+for the ankle's position, and the foot pitched about the ankle, forefoot
+down. Replayed on the test body: the ball went 59.9 mm into the floor.
+
+**Fix 1: automatic heel lift.** If the ankle's flexion is at its
+dorsiflexion limit and the sole is still more than 0.005 rad off, the foot
+rolls onto its ball by the missing angle, and the leg is solved again (up
+to 5 passes). The lift is kept per foot as a warm start. It comes back down
+by the ankle's spare bend as the hips rise, and plant, release and reset
+clear it. It adds to the owner's own roll. This is what a body does: the
+heels rise in a deep squat once the ankles are at full bend. The panel says
+so in words ("heel lifted 19° on its own (the ankle is at full bend), toes
+planted"), as do the hips' result sentence, the held list and the pose log
+("heel lifted on its own: foot_left 18.7°").
+
+**Fix 2: the shin's twist.** The knee gains a "rotation" freedom about the
+shin. + turns the shin out on both sides. Its range is 0 straight, growing
+linearly to 34° out and 26° in at 90° of bend (`KNEE_TWIST`,
+`kneeTwistLimit`). The FK clamps it by the current bend, and the leg solver
+stores it clamped.
+
+**Retried with the twist: knee follows the foot.** A planted foot with no
+knee target of its own now gets a soft knee direction along the foot, at a
+quarter of a direction target's weight (`foot.kneeFollowScale` .25). At
+full weight it cost the ball 2.6 mm in the squat; at a quarter, 0.6-0.9 mm.
+
+**Measured** on the real body in the browser (the owner's squat replayed,
+hips (6.4, −35.0, −5.4) cm):
+
+| | knee off the foot, L / R | ball moved, L / R | heel lift, L / R |
+|---|---|---|---|
+| before (no heel lift) | n/a | toes into the floor (test body: −59.9 mm) | n/a |
+| heel lift, no knee follow | −9.3° / 16.9° | 0.0 / 0.0 mm | 17.7° / 15.3° |
+| heel lift + knee follow (kept) | 0.0° / 1.1° | 0.6 / 0.9 mm (0.4 / 0.8 mm down) | 18.7° / 19.4° |
+
+The other foot controls on the real body (the foot script), with the
+knee's offset from the foot before → after:
+- roll 25° on the ball: −8.5° → −1.1° (ball 0.8 mm, toes 0.2°);
+- 69° on the tips: −22.3° → −1.7°;
+- hips 10 cm down: −6.6° → −1.4° (sole 0.2°).
+
+Bank, swivel, toes and the floor clamp are unchanged (inversion 13.3°,
+swivel 15.0° with ball 0.0 mm, toes 20.0°, floor 0.0 mm). No page errors.
+
+Unit tests (`tests/reverse-foot.test.ts`, now 18):
+- the squat replay: ball 0.0 mm, toes 0.0°, heel 17.4° on the test body;
+  without the lift −59.9 mm;
+- the lift coming down and being cleared;
+- the twist's coupled limit and its outward sign on both sides.
+
+Not checked: a phone, touch, or a screen reader on the new wording.

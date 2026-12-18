@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type {AnatomicalGraphV1} from "@trilok/character-core";
-import {MAX_PRESENTATION_PELVIS_OFFSET_METERS,type AnatomicalFK,type AnatomicalMotion,type JointTarget} from "../characters/geometry/AnatomicalFK";
+import {MAX_PRESENTATION_PELVIS_OFFSET_METERS,kneeTwistLimit,type AnatomicalFK,type AnatomicalMotion,type JointTarget} from "../characters/geometry/AnatomicalFK";
 import {fitConstrainedIK,type IKFreedom} from "./ConstrainedIK";
 import {ARM_CONTACT_CHANNELS,mirrorContactDifferenceSign} from "./StudioContactIK";
 import {FLAT_FOOT,REVERSE_FOOT_CONFIG,movePlantedFoot,plantFoot,poseFoot,type FootControls,type PlantedFoot,type RolledFoot} from "../characters/geometry/ReverseFoot";
@@ -71,7 +71,23 @@ export const RIG_CHECK_CONFIG={
    * metres of reach): the hip's rotation keeps the foot's heading and the
    * ankle keeps the sole's pitch. Then the toes are fitted to where the
    * roll puts them (toe planting). */
-  foot:{orientWeight:.05,toeIterations:12},
+  foot:{orientWeight:.05,toeIterations:12,
+    /** A planted foot with no knee direction of its own: the knee points
+     * along the foot (HumanIK's and Rigify's knee follows the foot), a soft
+     * pull at the direction target's weights. It needs the shin's twist:
+     * without it the planted leg had no freedom left and the pull only
+     * cost the sole (measured: knee unmoved, ball 10 mm off). */
+    kneeFollowsFoot:true,
+    /** That pull's share of a direction target's weight: light, so it
+     * gives way to the sole and the ankle's goal. */
+    kneeFollowScale:.25,
+    /** Automatic heel lift: when the ankle runs out of bend (a deep
+     * squat), the foot rolls onto its ball by what the ankle lacks, so the
+     * toes stay on the ground, as a body's heels rise (owner's log, 18 Dec:
+     * hips 35 cm down, ankles at their 30-degree limit, the forefoot and
+     * toes went through the floor). Passes per solve, and the sole error
+     * (rad) that counts as the ankle running out. */
+    autoHeelLift:true,heelLiftPasses:5,heelLiftOverRadians:.005},
   /** The rotate gizmo: orientation error weight and iterations. */
   rotate:{iterations:20},
   /** A freedom within this of a limit (rad) counts as pinned against it. */
@@ -94,7 +110,9 @@ const AIM_CHAINS:Record<RigAim,readonly (readonly [string,readonly AnatomicalMot
 };
 const LEG_CHANNELS:readonly (readonly [string,readonly AnatomicalMotion[]])[]=[
   ["hip",["flexion","abduction","rotation"]],
-  ["knee",["flexion"]],
+  // The shin's twist too (it opens as the knee bends): the thigh can turn
+  // out while the planted foot stays, so the knee tracks over the toes.
+  ["knee",["flexion","rotation"]],
   // Subtalar inversion and eversion too: a planted sole stays level on
   // the ground when the knee travels out or in.
   ["ankle",["flexion","abduction"]],
@@ -162,6 +180,8 @@ export class RigCheckPose{
   /** Per foot: the sign of toe flexion that bends the toes back (up), and
    * how far they bend back (rad): the most roll the ball can take. */
   private readonly toeBack=new Map<RigLimb,{sign:number;limit:number}>();
+  /** The heel lift each planted foot took on its own (rad of roll). */
+  private readonly heelLift=new Map<RigLimb,number>();
   /** Where each planted foot's roll put it on the last solve. */
   private readonly rolled=new Map<RigLimb,RolledFoot>();
   constructor(readonly graph:AnatomicalGraphV1,readonly fk:AnatomicalFK,
@@ -239,7 +259,7 @@ export class RigCheckPose{
   /** Back to rest: every freedom, the hips, and every goal (none held). */
   reset(jointId?:string):void{
     if(!jointId){
-      this.values.clear();this.limbGoals.clear();this.poles.clear();this.aims.clear();this.lastReached.clear();this.planted.clear();this.rolled.clear();
+      this.values.clear();this.limbGoals.clear();this.poles.clear();this.aims.clear();this.lastReached.clear();this.planted.clear();this.rolled.clear();this.heelLift.clear();
       this.offset.set(0,0,0);this.forward=0;this.side=0;this.asked.set(0,0,0);this.heldBackMeters=0;
       this.apply();return;
     }
@@ -320,7 +340,7 @@ export class RigCheckPose{
   }
   release(goal:RigLimb|RigAim):void{
     if(RIG_AIMS.includes(goal as RigAim))this.aims.delete(goal as RigAim);
-    else{const l=goal as RigLimb;this.limbGoals.delete(l);this.poles.delete(l);this.lastReached.delete(l);this.planted.delete(l);this.rolled.delete(l);}
+    else{const l=goal as RigLimb;this.limbGoals.delete(l);this.poles.delete(l);this.lastReached.delete(l);this.planted.delete(l);this.rolled.delete(l);this.heelLift.delete(l);}
   }
 
   // ---- The reverse foot ----
@@ -346,6 +366,7 @@ export class RigCheckPose{
    * again where it is. */
   setFootPlanted(limb:RigLimb,on:boolean):void{
     if(on)this.plantFoot(limb);else{this.planted.delete(limb);this.rolled.delete(limb);}
+    this.heelLift.delete(limb);
     this.solveAll();
   }
   /** Rolls a planted foot (rad, clamped): back onto the heel, forward onto
@@ -370,9 +391,11 @@ export class RigCheckPose{
   }
   /** A foot's sole: planted or not, its roll, where the roll has it, and the
    * most roll the ball takes (the toes' backward bend). */
-  footOf(limb:RigLimb):FootControls&{planted:boolean;pivot:RolledFoot["pivot"]|null;ballRadians:number}{
+  footOf(limb:RigLimb):FootControls&{planted:boolean;pivot:RolledFoot["pivot"]|null;ballRadians:number;
+    /** The roll the heel took on its own (the ankle out of bend), rad. */heelLift:number}{
     const p=this.planted.get(limb);
-    return {...(p?.controls??FLAT_FOOT),planted:!!p,pivot:p?this.rolled.get(limb)?.pivot??"flat":null,ballRadians:this.ballRadians(limb)};
+    return {...(p?.controls??FLAT_FOOT),planted:!!p,pivot:p?this.rolled.get(limb)?.pivot??"flat":null,ballRadians:this.ballRadians(limb),
+      heelLift:p?this.heelLift.get(limb)??0:0};
   }
   private ballRadians(limb:RigLimb):number{
     return Math.min(REVERSE_FOOT_CONFIG.ballRadians,this.toeBack.get(limb)?.limit??REVERSE_FOOT_CONFIG.ballRadians);
@@ -410,13 +433,7 @@ export class RigCheckPose{
     for(const limb of RIG_LIMBS){
       const p=this.planted.get(limb);
       if(p){
-        // The reverse foot: the roll says where the ankle and toes go.
-        const r=poseFoot(p.foot,p.controls,this.ballRadians(limb));
-        this.rolled.set(limb,r);
-        const at=new THREE.Vector3().setFromMatrixPosition(r.ankle);
-        this.limbGoals.set(limb,at);
-        const s=this.solveLimb(limb,at,new THREE.Quaternion().setFromRotationMatrix(r.ankle));
-        limbs.set(limb,{...s,pinned:[...s.pinned,...this.fitToes(limb,new THREE.Quaternion().setFromRotationMatrix(r.toe))]});
+        limbs.set(limb,this.solvePlanted(limb,p));
         continue;
       }
       const t=this.limbGoals.get(limb);if(t)limbs.set(limb,this.solveLimb(limb,t));
@@ -508,6 +525,38 @@ export class RigCheckPose{
   private others(free:readonly Channel[]):JointTarget[]{
     return this.targets().filter(t=>!free.some(f=>f.jointId===t.jointId&&f.motion===t.motion));
   }
+  /** A planted foot: where its controls put the ankle and the toes, the
+   * leg solved to it, then the toes. If the ankle runs out of bend (the
+   * sole stays tipped with the ankle at its dorsiflexion limit), the heel
+   * lifts on its own: the roll grows by what the ankle lacks, on the ball,
+   * so the toes stay planted; it comes back down as the ankle frees. */
+  private solvePlanted(limb:RigLimb,p:{foot:PlantedFoot;controls:FootControls}):RigSolve{
+    const c=RIG_CHECK_CONFIG.foot,ankleId=this.effectorJoint(limb)!;
+    const dorsi=this.fk.frames.get(ankleId)!.freedoms.get("flexion")!.max;
+    const q=new THREE.Quaternion(),want=new THREE.Quaternion();
+    let lift=c.autoHeelLift?this.heelLift.get(limb)??0:0;
+    let s:RigSolve|undefined,r:RolledFoot|undefined;
+    for(let pass=0;pass<c.heelLiftPasses;pass++){
+      r=poseFoot(p.foot,{...p.controls,roll:Math.max(p.controls.roll,0)+lift+Math.min(p.controls.roll,0)},this.ballRadians(limb));
+      const at=new THREE.Vector3().setFromMatrixPosition(r.ankle);
+      this.limbGoals.set(limb,at);
+      const ahead=new THREE.Vector3().setFromMatrixPosition(r.toe).sub(at).projectOnPlane(new THREE.Vector3(0,1,0));
+      s=this.solveLimb(limb,at,want.setFromRotationMatrix(r.ankle),ahead.lengthSq()>1e-8?ahead.normalize():undefined);
+      if(!c.autoHeelLift)break;
+      const flex=this.values.get(key(ankleId,"flexion"))??0;
+      const off=this.effector(limb).getWorldQuaternion(q).angleTo(want);
+      const atLimit=flex>=dorsi-RIG_CHECK_CONFIG.pinnedRadians;
+      let next=lift;
+      if(atLimit&&off>c.heelLiftOverRadians)next=lift+off;
+      else if(lift>0&&!atLimit)next=Math.max(0,lift-(dorsi-flex));
+      next=Math.min(next,REVERSE_FOOT_CONFIG.roll.max);
+      if(Math.abs(next-lift)<1e-4)break;
+      lift=next;
+    }
+    this.heelLift.set(limb,lift);
+    this.rolled.set(limb,r!);
+    return {...s!,pinned:[...s!.pinned,...this.fitToes(limb,new THREE.Quaternion().setFromRotationMatrix(r!.toe))]};
+  }
   /** The toes turned to where the roll puts them (toe planting), within
    * their limit; returns the freedoms held at a limit. */
   private fitToes(limb:RigLimb,world:THREE.Quaternion):string[]{
@@ -523,12 +572,16 @@ export class RigCheckPose{
     free.forEach((f,i)=>this.values.set(key(f.jointId,f.motion),fit.values[i]!));
     return this.pinnedOf(free,fit.values);
   }
-  private solveLimb(limb:RigLimb,target:THREE.Vector3,sole?:THREE.Quaternion):RigSolve{
+  private solveLimb(limb:RigLimb,target:THREE.Vector3,sole?:THREE.Quaternion,footForward?:THREE.Vector3):RigSolve{
     const c=RIG_CHECK_CONFIG,free=this.limbFreedoms(limb),arm=limb.startsWith("hand"),side=sideOf(limb);
     const start=free.map(f=>this.values.get(key(f.jointId,f.motion))??0);
     const effector=this.effector(limb),at=new THREE.Vector3();
     const others=this.others(free);
-    const pole=this.poles.get(limb);
+    // The knee's direction: its own target, else (a planted foot) along the
+    // foot, ahead of the knee.
+    const kneeAhead=sole&&footForward&&RIG_CHECK_CONFIG.foot.kneeFollowsFoot?
+      this.bones.get(this.poleJoint(limb))!.getWorldPosition(new THREE.Vector3()).addScaledVector(footForward,.5):undefined;
+    const pole=this.poles.get(limb)??kneeAhead;
     const mid=this.bones.get(this.poleJoint(limb))!;
     const base=this.bones.get(this.joint((arm?"shoulder_":"hip_")+side)!)!;
     const b=new THREE.Vector3(),m=new THREE.Vector3(),axis=new THREE.Vector3(),e=new THREE.Vector3(),p=new THREE.Vector3();
@@ -541,8 +594,10 @@ export class RigCheckPose{
     };
     // The middle joint's side of the limb (perpendicular to base -> target),
     // against the direction target's side.
-    const poleTerms=(w:number):number[]=>{
+    const poleScale=this.poles.has(limb)?1:c.foot.kneeFollowScale;
+    const poleTerms=(weight:number):number[]=>{
       if(!pole)return [];
+      const w=weight*poleScale;
       base.getWorldPosition(b);mid.getWorldPosition(m);
       axis.subVectors(target,b).normalize();
       e.subVectors(m,b);e.addScaledVector(axis,-e.dot(axis));
@@ -583,8 +638,17 @@ export class RigCheckPose{
     // target), or failing that brings the hand or foot clearly closer.
     const exactReach=show(exact.values).distanceTo(target);
     const fit=exactReach<=c.ik.reachedMeters||exactReach<nearReach-c.ik.exactGainMeters?exact:{...exact,values:near.values};
-    free.forEach((f,i)=>this.values.set(key(f.jointId,f.motion),fit.values[i]!));
-    show(fit.values);
+    // The shin's twist is bounded by the knee's bend (the FK clamps it the
+    // same way); keep the stored value inside it.
+    const kneeId=this.poleJoint(limb),kneeTwist=free.findIndex(f=>f.jointId===kneeId&&f.motion==="rotation");
+    const fitted=[...fit.values];
+    if(kneeTwist>=0){
+      const flex=free.findIndex(f=>f.jointId===kneeId&&f.motion==="flexion");
+      const lim=kneeTwistLimit(flex>=0?fitted[flex]!:0);
+      fitted[kneeTwist]=clamp(fitted[kneeTwist]!,lim.min,lim.max);
+    }
+    free.forEach((f,i)=>this.values.set(key(f.jointId,f.motion),fitted[i]!));
+    show(fitted);
     const reach=effector.getWorldPosition(new THREE.Vector3()).distanceTo(target);
     if(reach<=c.ik.reachedMeters)this.lastReached.set(limb,[...fit.values]);
     return {limb,reachMeters:reach,reached:reach<=c.ik.reachedMeters,iterations:near.iterations+fit.iterations,pinned:this.pinnedOf(free,fit.values)};

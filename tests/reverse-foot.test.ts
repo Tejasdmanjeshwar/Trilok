@@ -1,7 +1,7 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {createSkinningSpike} from "../apps/web/src/characters/geometry/SkinningSpike";
-import {AnatomicalFK} from "../apps/web/src/characters/geometry/AnatomicalFK";
+import {AnatomicalFK,KNEE_TWIST,kneeTwistLimit} from "../apps/web/src/characters/geometry/AnatomicalFK";
 import {FLAT_FOOT,REVERSE_FOOT_CONFIG,plantFoot,poseFoot,rollFoot,movePlantedFoot} from "../apps/web/src/characters/geometry/ReverseFoot";
 import {RigCheckPose,RIG_CHECK_CONFIG} from "../apps/web/src/studio/StudioRigCheck";
 
@@ -180,6 +180,60 @@ describe("7b.0 reverse foot in Pose by hand",()=>{
     // Clamped to their ranges.
     pose.setFoot("foot_left",{bank:9,swivel:-9,toes:9});
     expect(pose.footOf("foot_left")).toMatchObject({bank:REVERSE_FOOT_CONFIG.bank.max,swivel:REVERSE_FOOT_CONFIG.swivel.min,toes:REVERSE_FOOT_CONFIG.toes.max});
+    rig.dispose();
+  });
+  it("deep squat (owner's log, 18 Dec: hips 35 cm down): the heels lift on their own, the toes stay on the ground",()=>{
+    const squat=(auto:boolean)=>{
+      const was=RIG_CHECK_CONFIG.foot.autoHeelLift;
+      (RIG_CHECK_CONFIG.foot as {autoHeelLift:boolean}).autoHeelLift=auto;
+      try{
+        const {rig,pose,bone}=fixture();
+        const ball0=worldP(bone("toe_left")),toe0=worldQ(bone("toe_left"));
+        for(let i=1;i<=7;i++)pose.setBody({offset:new THREE.Vector3(.064*i/7,-.35*i/7,-.054*i/7)});
+        const r=pose.solveAll().limbs.get("foot_left")!;
+        const out={dy:worldP(bone("toe_left")).y-ball0.y,moved:worldP(bone("toe_left")).distanceTo(ball0),
+          toes:deg(worldQ(bone("toe_left")),toe0),lift:pose.footOf("foot_left").heelLift,reached:r.reached,hips:pose.body.offset.y};
+        rig.dispose();return out;
+      }finally{(RIG_CHECK_CONFIG.foot as {autoHeelLift:boolean}).autoHeelLift=was;}
+    };
+    const off=squat(false),on=squat(true);
+    console.log(`REVERSE_FOOT deep squat, hips ${(on.hips*100).toFixed(1)} cm: without the heel lift the ball goes ${(off.dy*1000).toFixed(1)} mm into the floor; with it the heel lifts ${(on.lift*180/Math.PI).toFixed(1)} deg, ball moved ${(on.moved*1000).toFixed(1)} mm, toes turned ${on.toes.toFixed(1)} deg`);
+    expect(off.dy).toBeLessThan(-.02);
+    expect(on.lift).toBeGreaterThan(.1);
+    expect(on.dy).toBeGreaterThan(-.002);
+    expect(on.moved).toBeLessThan(.003);
+    expect(on.toes).toBeLessThan(2);
+    expect(on.reached).toBe(true);
+  });
+  it("the heel lift comes back down as the hips rise, and Flat or Release clears it",()=>{
+    const {rig,pose}=fixture();
+    pose.setBody({offset:new THREE.Vector3(0,-.3,0)});
+    expect(pose.footOf("foot_left").heelLift).toBeGreaterThan(.1);
+    pose.setBody({offset:new THREE.Vector3(0,-.05,0)});
+    expect(pose.footOf("foot_left").heelLift).toBeLessThan(.01);
+    pose.setBody({offset:new THREE.Vector3(0,-.3,0)});
+    pose.setFootPlanted("foot_left",false);
+    expect(pose.footOf("foot_left").heelLift).toBe(0);
+    rig.dispose();
+  });
+  it("the shin's twist: bounded by the knee's bend, + turns the foot out on both sides",()=>{
+    expect(Math.abs(kneeTwistLimit(0).min)+kneeTwistLimit(0).max).toBe(0);
+    const full=kneeTwistLimit(Math.PI/2);
+    expect(full.max).toBeCloseTo(KNEE_TWIST.external);
+    expect(full.min).toBeCloseTo(-KNEE_TWIST.internal);
+    const rig=createSkinningSpike(),fk=new AnatomicalFK(rig.graph,rig.bones);
+    const pose=new RigCheckPose(rig.graph,fk,rig.bones);
+    for(const [side,out] of [["left",1],["right",-1]] as const){
+      const knee=pose.joint("knee_"+side)!,toe=rig.bones.get(pose.joint("toe_"+side)!)!;
+      fk.apply([{jointId:knee,motion:"flexion",radians:1.6}]);
+      const x0=worldP(toe).x;
+      fk.apply([{jointId:knee,motion:"flexion",radians:1.6},{jointId:knee,motion:"rotation",radians:.3}]);
+      expect((worldP(toe).x-x0)*out).toBeGreaterThan(.03);
+      // Straight, the knee does not twist.
+      fk.apply([{jointId:knee,motion:"rotation",radians:.3}]);
+      const y=worldP(toe).clone();fk.apply([]);
+      expect(worldP(toe).distanceTo(y)).toBeLessThan(1e-6);
+    }
     rig.dispose();
   });
   it("timing: hips move with both feet planted",()=>{

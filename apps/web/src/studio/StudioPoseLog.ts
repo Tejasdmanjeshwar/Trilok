@@ -80,7 +80,8 @@ export function poseResultNumbers(r:RigResult):string{
     return `${r.solve.aim} ${r.solve.offDegrees.toFixed(1)}° off, ${r.solve.iterations} iterations${pins(r.solve.pinned)}`;
   case "body":
     return (r.feet.length?r.feet.map(f=>`${f.limb} ${f.reached?"planted":"slipped"} ${mm(f.reachMeters)}`).join(", "):"no planted feet")+
-      (r.heldBackMeters>=.0005?`; hips held back ${mm(r.heldBackMeters)} by the planted legs`:"");
+      (r.heldBackMeters>=.0005?`; hips held back ${mm(r.heldBackMeters)} by the planted legs`:"")+
+      (r.heelLifts?.length?`; heel lifted on its own: ${r.heelLifts.map(l=>`${l.limb} ${poseDegrees(l.radians)}°`).join(", ")}`:"");
   case "rotate":
     return `${r.label} ${r.offDegrees.toFixed(1)}° from the gizmo`;
   }

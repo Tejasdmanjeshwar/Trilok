@@ -27,6 +27,8 @@ import {PoseActionLog,poseDegrees,type PoseJointChange,type PoseLogInput,type Po
  * Every action by hand goes into `log` (StudioPoseLog), with what it changed;
  * resetting the whole pose starts a new log.
  */
+/** A heel lift smaller than this is not reported (degrees). */
+export const HEEL_LIFT_SHOWN_DEGREES=.5;
 export type RigView="skin"|"weights"|"deform";
 export type RigPole=`pole_${RigLimb}`;
 export type RigHandle=RigLimb|RigAim|RigPole|"hips";
@@ -38,6 +40,8 @@ export interface RigFootState extends FootControls{
   readonly limits:{readonly [K in "roll"|"bank"|"swivel"|"toes"]:{readonly min:number;readonly max:number}};
   /** Roll taken on the ball before the foot goes up onto its tips (rad). */
   readonly ballRadians:number;
+  /** Roll the heel took on its own: the ankle out of bend (rad). */
+  readonly heelLift:number;
 }
 export interface RigJointInfo{readonly jointId:string;readonly role:string;readonly label:string}
 export interface RigHandleInfo{readonly id:RigHandle;readonly label:string;readonly group:string}
@@ -47,7 +51,9 @@ export type RigResult=
   |{readonly kind:"aim";readonly solve:RigAimSolve}
   |{readonly kind:"body";readonly feet:readonly RigSolve[];
     /** How far the planted legs held the hips short of the move (m). */
-    readonly heldBackMeters:number}
+    readonly heldBackMeters:number;
+    /** Feet whose heels lifted on their own, the ankle out of bend (rad). */
+    readonly heelLifts?:readonly {readonly limb:RigLimb;readonly radians:number}[]}
   |{readonly kind:"rotate";readonly label:string;readonly offDegrees:number};
 export interface RigCheckState{
   readonly joints:readonly RigJointInfo[];
@@ -375,7 +381,7 @@ export class StudioRigCheckView{
   poseSummary():string[]{
     const p=this.pose,v=(x:THREE.Vector3)=>`(${x.toArray().map(n=>n.toFixed(3)).join(", ")}) m`;
     const held=[...p.held].map(([l,at])=>{const f=p.footOf(l);
-      return `${l} at ${v(at)}${f.planted?`, sole planted: roll ${poseDegrees(f.roll)}° (${f.pivot}), bank ${poseDegrees(f.bank)}°, swivel ${poseDegrees(f.swivel)}° on the ${f.swivelPivot}, toes ${poseDegrees(f.toes)}°`:l.startsWith("foot")?", sole free":""}`;});
+      return `${l} at ${v(at)}${f.planted?`, sole planted: roll ${poseDegrees(f.roll)}° (${f.pivot}), bank ${poseDegrees(f.bank)}°, swivel ${poseDegrees(f.swivel)}° on the ${f.swivelPivot}, toes ${poseDegrees(f.toes)}°${f.heelLift*DEG>=HEEL_LIFT_SHOWN_DEGREES?`, heel lifted ${poseDegrees(f.heelLift)}° on its own (ankle out of bend)`:""}`:l.startsWith("foot")?", sole free":""}`;});
     const poles=[...p.heldPoles].map(([l,at])=>`${l} direction at ${v(at)}`);
     const aims=[...p.heldAims].map(([a,at])=>`${a} aim at ${v(at)}`);
     const angles=p.targets().filter(t=>Math.abs(t.radians)*DEG>=.05).map(t=>`${this.jointLabel(t.jointId)} ${t.motion} ${poseDegrees(t.radians)}°${this.limitOf(t.jointId,t.motion)?` (at ${this.limitOf(t.jointId,t.motion)})`:""}`);
@@ -463,7 +469,9 @@ export class StudioRigCheckView{
   private plant():void{this.pose.plantFoot("foot_left");this.pose.plantFoot("foot_right");this.pose.solveAll();}
   private bodyResult():RigResult{
     const r=this.pose.solveAll();
-    return {kind:"body",feet:[...r.limbs.values()].filter(s=>s.limb.startsWith("foot")),heldBackMeters:this.pose.heldBackMeters};
+    const feet=[...r.limbs.values()].filter(s=>s.limb.startsWith("foot"));
+    const heelLifts=feet.map(s=>({limb:s.limb,radians:this.pose.footOf(s.limb).heelLift})).filter(l=>l.radians*DEG>=HEEL_LIFT_SHOWN_DEGREES);
+    return {kind:"body",feet,heldBackMeters:this.pose.heldBackMeters,...(heelLifts.length?{heelLifts}:{})};
   }
   private joint(role:string):string{return this.pose.joint(role)!;}
   /** A joint's control, if it has one. */

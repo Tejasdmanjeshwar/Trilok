@@ -65,7 +65,7 @@ export function rigResultText(r:RigResult):{text:string;short:boolean}{
     if(r.heldBackMeters>=.005&&!off.length)
       return {text:`The hips stop where the planted legs are straight, ${cm(r.heldBackMeters)} cm short of where you moved them. Release a foot to lift them further.`,short:true};
     return off.length?{text:`The hips moved; ${off.map(f=>`${rigGoalLabel(f.limb).toLowerCase()} can't stay planted (${mm(f.reachMeters)} off)`).join(" and ")}.`,short:true}
-      :{text:`The hips moved${r.feet.length?"; the planted feet stay put":""}.`,short:false};
+      :{text:`The hips moved${r.feet.length?"; the planted feet stay put":""}.${heelLiftText(r.heelLifts)}`,short:false};
   }
   case "rotate":{
     const off=Math.round(r.offDegrees);
@@ -78,11 +78,17 @@ export function rigResultText(r:RigResult):{text:string;short:boolean}{
 /** A foot control's value, in words. */
 function footWords(k:"roll"|"bank"|"swivel"|"toes",f:RigCheckState["feet"][number]):string{
   const d=deg(f[k]),a=Math.abs(d);
-  if(k==="roll")return `${d}°, ${footWhere(f.pivot)}`;
+  if(k==="roll")return deg(f.heelLift)?`${d}°, heel lifted ${deg(f.heelLift)}° on its own (the ankle is at full bend), toes planted`:`${d}°, ${footWhere(f.pivot)}`;
   if(!d)return k==="swivel"?"straight":"flat";
   if(k==="bank")return `${a}° onto the ${d>0?"outer":"inner"} edge`;
   if(k==="swivel")return `${a}° ${d>0?"out":"in"} on the ${f.swivelPivot==="tip"?"toes":f.swivelPivot}`;
   return `toes ${d>0?"lifted":"curled"} ${a}°`;
+}
+/** A deep squat: the ankles at full bend, the heels lift on their own. */
+function heelLiftText(lifts:Extract<RigResult,{kind:"body"}>["heelLifts"]):string{
+  if(!lifts?.length)return "";
+  const both=lifts.length>1,which=both?"":(lifts[0]!.limb==="foot_left"?"left ":"right ");
+  return ` The ${which}${both?"ankles are":"ankle is"} at full bend, so the ${which}${both?"heels lift":"heel lifts"} to keep the toes planted.`;
 }
 /** Where a rolled foot stands, in words. */
 const footWhere=(pivot:RigCheckState["feet"][number]["pivot"])=>
@@ -351,7 +357,7 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   function syncHeld(s:RigCheckState):void{
     const items:[string,string,string][]=[
       ...s.held.limbs.map(l=>{
-        const f=s.feet.find(x=>x.limb===l),sole=!f?"":f.planted?(f.roll?`, ${footWhere(f.pivot)}`:", sole planted"):", sole free";
+        const f=s.feet.find(x=>x.limb===l),sole=!f?"":f.planted?(deg(f.heelLift)?", heel lifted on its own, toes planted":f.roll?`, ${footWhere(f.pivot)}`:", sole planted"):", sole free";
         return [l,rigGoalLabel(l)+sole+(s.held.poles.includes(l)?(l.startsWith("hand")?", elbow directed":", knee directed"):""),"limb"] as [string,string,string];
       }),
       ...s.held.aims.map(a=>[a,a==="head"?"Head look-at":"Chest aim","aim"] as [string,string,string]),
