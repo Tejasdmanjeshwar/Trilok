@@ -62,6 +62,7 @@ import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose,STUDIO_VISUAL_ROOT_BOUND_METERS} from "./StudioVisualRootPose";
 import {footGroundingShiftMeters,restHipHeightMeters} from "./StudioFootGrounding";
 import {compensateUpperBodyForBasePelvis} from "./StudioUpperBodyPelvisCompensation";
+import {StudioRigCheckView,type RigCheckState} from "./StudioRigCheckView";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
 
@@ -110,6 +111,10 @@ export interface StudioViewport {
   setShieldType(type:ShieldType):void;
   setExpression(expression:StudioExpression):Promise<boolean>;
   setInspection(options:StudioInspectionOptions):void;
+  /** C6.6 7b.0: the rig check (pose by hand, weights, deformation). On:
+   * the controller; `listener` hears its state, and null when it ends (off,
+   * or the body was rebuilt). Off: undefined. */
+  setRigCheck(on:boolean,listener?:(state:RigCheckState|null)=>void):StudioRigCheckView|undefined;
   resetView():void;
   selectAnimation(id:string|null):void;
   playAnimation(playing:boolean):void;
@@ -2324,6 +2329,39 @@ const WEAPON_MARGIN=.015;
       scene.add(markers);
     }
   }
+  let rigCheck:StudioRigCheckView|undefined;
+  let rigListener:((state:RigCheckState|null)=>void)|undefined;
+  /** Props are hidden while the body is posed by hand (their grips would
+   * pull the hands back); shown again when the rig check ends. */
+  function heldObjects():THREE.Object3D[]{
+    const all:(THREE.Object3D|undefined)[]=
+      [sword?.object,bowGear?.object,shield?.object,throwingProp?.object,meleeProp?.object];
+    return all
+      .filter((o):o is THREE.Object3D=>!!o);
+  }
+  function endRigCheck():void{
+    if(!rigCheck)return;
+    rigCheck.dispose();rigCheck=undefined;
+    const listener=rigListener;rigListener=undefined;
+    listener?.(null);
+  }
+  function setRigCheck(on:boolean,listener?:(state:RigCheckState|null)=>void):StudioRigCheckView|undefined{
+    if(!on){
+      if(!rigCheck)return undefined;
+      endRigCheck();
+      for(const o of heldObjects())o.visible=true;
+      posePreview?.setPose(pose);refreshSword();updateMarkers();
+      return undefined;
+    }
+    if(rigCheck){rigListener=listener??rigListener;return rigCheck;}
+    if(!active||!posePreview||!renderer||!controls)return undefined;
+    stopAnimation();
+    for(const o of heldObjects())o.visible=false;
+    rigListener=listener;
+    rigCheck=new StudioRigCheckView({scene,camera:()=>camera,canvas:renderer.domElement,controls,
+      human:active.human,preview:posePreview,onChange:state=>rigListener?.(state)});
+    return rigCheck;
+  }
   function setInspection(next:StudioInspectionOptions):void {
     inspection={...next};refreshInspection();
   }
@@ -2394,6 +2432,7 @@ const WEAPON_MARGIN=.015;
       sword?.update();bowGear?.update();shield?.update();throwingProp?.update();meleeProp?.update();
       emitAnimation();
     }
+    rigCheck?.update();
     updateMarkers();
     if(element.clientWidth>0 && element.clientHeight>0) {
       renderer.render(scene,camera);
@@ -2589,6 +2628,7 @@ const WEAPON_MARGIN=.015;
       const previousPose=posePreview;
       const selectedAnimation=animationId;
       animation?.dispose();animation=undefined;
+      endRigCheck();
       disposeInspection();
       clearSword();
       scene.add(incoming.human.spike.character.root);
@@ -2696,5 +2736,5 @@ const WEAPON_MARGIN=.015;
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
     setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setThrowingItem,setMeleeLoadout,setThrowTarget,setUpperBodyMode,setPrivateUpperClip,
-    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setBowTiltStyle,setExpression,setInspection,resetView,dispose};
+    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setBowTiltStyle,setExpression,setInspection,setRigCheck,resetView,dispose};
 }

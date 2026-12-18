@@ -20,6 +20,7 @@ import {STUDIO_VIEWS,STUDIO_LIGHTS,type StudioView,type StudioLight} from "./Stu
 import {STUDIO_FOCUS,STUDIO_POSES,STUDIO_EXPRESSIONS,
   type StudioFocus,type StudioPose,type StudioExpression}
   from "./StudioInspection";
+import {RIG_PANEL_HTML,mountRigCheckPanel} from "./StudioRigCheckPanel";
 
 async function bootstrapStudio():Promise<void>{
 if(SHOW_ALL_DIRECTIONAL_CLIPS){
@@ -406,6 +407,7 @@ host.innerHTML=String.raw`
         <label class="studio-switch"><input type="checkbox" id="studio-inspect-skeleton"/> Skeleton</label>
         <label class="studio-switch"><input type="checkbox" id="studio-inspect-wireframe"/> Surface wireframe</label>
         <label class="studio-switch"><input type="checkbox" id="studio-inspect-joints"/> Joint markers</label>
+        <div id="studio-rig-check"></div>
         <p class="studio-inspection-note">Pose and inspection are previews only. They do not change your character's shape.</p>
       </div>
       <div id="studio-editor" hidden></div>
@@ -878,6 +880,13 @@ function syncInspection():void {
 for(const key of inspectionKeys)
   element<HTMLInputElement>("#studio-inspect-"+key)
     .addEventListener("change",syncInspection);
+element("#studio-rig-check").innerHTML=RIG_PANEL_HTML;
+const rigPanel=mountRigCheckPanel(element("#studio-rig-check"),viewport);
+// Scripted review of the rig check (C6.6 7b.0): ?rig-review exposes the live controller.
+if(new URLSearchParams(location.search).has("rig-review"))
+  (globalThis as {trilokRigCheck?:unknown}).trilokRigCheck={
+    rig:()=>viewport.setRigCheck(true),
+  };
 let generatorPanel:StudioGeneratorPanel|undefined;
 const morphEditor=createStudioMorphEditor(element("#studio-editor"),
   recipe=>viewport.applyRecipe(recipe),status=>{
@@ -968,6 +977,8 @@ host.querySelectorAll<HTMLButtonElement>("[data-section]").forEach(button=>
     element("#studio-pose-panel").hidden=id!=="pose";
     poseWorkspace.setSectionVisible(id==="pose");
     element("#studio-inspection-panel").hidden=id!=="inspection";
+    // The rig check owns the pose; it ends when the person leaves Inspect.
+    if(id!=="inspection")rigPanel.close();
     element("#studio-generate-editor").hidden=id!=="generate";
     if(editing)morphEditor.show(id);
     element("#studio-context").textContent=sections[id].context;

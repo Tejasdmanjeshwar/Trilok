@@ -542,12 +542,51 @@ The items left over from 6c, built in the same batch as 7a.
 
 | Step | Work | Done when |
 |---|---|---|
+| 7b.0 | Rig check in the Studio (Inspect): pose by hand (FK sliders within the calibrated limits, IK hand and foot targets by drag or keyboard), bone-weight and deformation views, skin health. Every later 7b step stands on this rig | Done (18 Dec); see "7b.0 Rig check" below |
 | 7b.1 | Collision shapes for every prop (blade capsule segments from the mesh, shield boxes); a debug overlay; an inventory of parry and block clips per family; a measurement of how often today's clips cross | Baseline and content gaps known |
 | 7b.2 | Predicted interception: arm IK steers the guard to the incoming blade's predicted path and contact time; a swept blade-to-blade test returns the contact | Parries make visible contact, nothing clips through |
 | 7b.3 | Contact resolution and the force contest: the incoming blade is stopped and deflected at the contact point. Blow force from weapon mass and swing kind, against parry strength × stamina × weapon condition × timing. Outcomes: deflected, knocked aside, broken through, staggered. Same rules for both fighters | A gada can break through a light sword; a perfect parry turns the swing aside |
 | 7b.4 | Reactions: authored reactions by direction and force, plus procedural recoil up the arm chain (wrist, elbow, shoulder), blended; the attacker's upper body takes the deflection | Both fighters react as one exchange |
 | 7b.5 | Effects: sparks at the contact point, a clang by material, a 60–90 ms hit-stop on the two weapons only, a camera kick | A clash reads as weight |
 | 7b.6 | Tuning per weapon: gada, two-handed sword, sword and shield, light sword | Each weapon fights like itself |
+
+### 7b.0 Rig check (built 18 Dec)
+The owner asked whether the FK and IK work as they do in Blender after auto-rigging, so that later systems (guards that meet a blade, grips) stand on an accurate rig. The Studio's Inspect section now has a rig check.
+
+**What it does:**
+- Click a joint on the body, or choose it from a grouped list. Each freedom has a slider in degrees, bounded by the calibrated anatomical limit. The slider says when it is held at a limit.
+- Drag a cyan diamond to place a hand or foot. The constrained IK solves within the same limits. The panel reports the distance left, the iterations and which freedoms are held at a limit.
+- The skin can show as a skin, as one bone's weights (viridis) or as deformation (edge stretch and compression against the rest pose; blue, grey, orange).
+- Skin health shows vertices, unweighted vertices and weights that don't sum to 1.
+- Weapons are hidden while posing. Leaving Inspect or turning the switch off restores the pose and the props. `?rig-review` exposes the controller for scripted checks.
+
+**Accessibility (owner: production-grade control, accessibility, UI and UX):**
+- Native controls throughout, with labels.
+- Sliders announce degrees, the range and when a limit is reached.
+- Targets also move with buttons, or with arrow keys and Page Up/Down.
+- One polite live region announces each result once per action, never per frame.
+- Colour-blind-safe ramps with text legends.
+- 44 px touch targets; visible focus; forced-colours support.
+- No horizontal overflow on a Pixel 7.
+
+**Measured on the default Studio body:**
+
+| Check | Result |
+|---|---|
+| Skin health | 14,517 vertices; 0 unweighted; 0 with sums off 1 |
+| FK clamp | Left elbow flexion via the End key: 140° against a 140.4° limit; marked "at upper limit" |
+| Weights (left elbow bone) | 259 vertices influenced, strongest weight 0.66. The forearm is shared with its neighbour; the crease is low weight |
+| Weights (right shoulder bone) | 622 vertices, strongest 1.00 |
+| Deformation (left elbow at 140°) | Largest stretch +80%, largest compression −32%; 75 edges change by more than 10% (back of the elbow and the crease) |
+| IK, real pointer drag of the right hand up and out | Ends 51 mm short. The clavicle (abduction, flexion) and the shoulder flexion stop at their limits rather than bend unnaturally |
+| IK, keyboard nudge of the left hand 0.8 m right | Ends 19 mm short; the shoulder and elbow are at their limits; the result is announced |
+| Unit tests (`tests/studio-rig-check.test.ts`, the spike rig) | FK clamp; IK reaches each hand and foot within 5 mm and within limits; an out-of-reach target leaves the arm at its limit; the hand points at the target within 3°; weights and health; deformation is none at rest and stretches and compresses at a bent elbow |
+
+**Findings for later steps (not fixed here):**
+- At full elbow flexion, a few edges stretch by 80%. That is a correctives or weights question for the arm work in 7b.2; the deformation view makes it visible.
+- The IK effector is the wrist, not the palm. Grips (7b.2) need a palm or grip socket target.
+
+**Not built yet:** posing while holding a weapon. Not checked: screen-reader output on a real reader (only the ARIA attributes and the live text were read back), and the shoulder deformation with `SourceSkinningFidelity` at extreme poses.
 
 Then 7c (arrows stuck in shields, wear, breaking, a sword deflecting an arrow) reuses 7b's contact layer. A blade stopping at the body on a hit, instead of passing through, belongs with Phase 8 (lodged arrows and wounds).
 

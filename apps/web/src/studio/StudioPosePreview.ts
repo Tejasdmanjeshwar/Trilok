@@ -92,6 +92,18 @@ export class StudioPosePreview {
   }
   /** Contact constraints use this exact calibrated FK, never a duplicate rig. */
   get animationFrames(){return this.fk.frames;}
+  /** C6.6 7b.0: the shared FK, for the Studio's rig check (it poses
+   * through these calibrated freedoms and limits, never a second rig). */
+  get rigFK():AnatomicalFK{return this.fk;}
+  /** C6.6 7b.0: shows a rig-check pose through the same path as the
+   * Studio's own poses: the FK, then the pose correctives (the raised-arm
+   * shoulder fill), then the world matrices. */
+  applyRigTargets(targets:readonly JointTarget[]):void{
+    if(!this.correctives)this.correctives=new HumanPoseCorrectives(this.model.human,STUDIO_CORRECTIVES);
+    this.fk.apply(targets);
+    this.correctives.apply(targets);
+    this.model.human.spike.character.root.updateWorldMatrix(true,true);
+  }
   /** Shared C2/C5 anatomical pose owner during C6 base-clip playback. */
   applyAnimationSamples(samples: readonly {
     readonly jointId: string;
