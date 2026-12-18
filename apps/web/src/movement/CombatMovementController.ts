@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {locomotionIntentFromMovement,type LocomotionIntent} from "@trilok/character-core";
 import {DEFAULT_BODY_LIMITS,type BodyLimits} from "./FighterBody";
+import {isLocomotionKind,limitLocomotionAccel,locomotionLimits,LOCOMOTION_PHYSICS} from "./LocomotionPhysics";
 
 export type MovementKind = "approach" | "retreat" | "dodge" | "step" | "evade" | "knockback" | "carried";
 
@@ -77,6 +78,10 @@ export function travel(t: number, ramp = .25): number {
   if (x > 1 - ramp) return 1 - peak * (1 - x) * (1 - x) / (2 * ramp);
   return peak * (ramp / 2 + (x - ramp));
 }
+
+/** Movement rework: what counts as moving and standing (m/s; hysteresis),
+ * and a start this soon after a stop (ms) is a stutter (review). */
+export const MOVEMENT_FEEL = {movingMps: .3, stillMps: .12, stutterMs: 300} as const;
 
 /** C6.6 crowd control: a body's ground radius is its widest torso
  * sphere times radiusScale (shoulders and arms); bodies keep their radii
@@ -155,6 +160,20 @@ export class CombatMovementController {
   /** The largest acceleration each body was asked to make and made (m/s^2),
    * since the last reset (a check that no body moves beyond its limits). */
   readonly peakAccel = new Map<THREE.Object3D, {asked: number; made: number}>();
+  /** Movement rework: a desired ground velocity per actor (drive), and
+   * until when it holds (ms). */
+  private readonly drives = new Map<THREE.Object3D, {velocity: THREE.Vector3; until: number}>();
+  /**
+   * Movement rework: how each body's travel reads (review): starts and
+   * stops (crossing MOVEMENT_FEEL.movingMps), stutters (a start within
+   * stutterMs of a stop), and its peak acceleration while walking or
+   * running (m/s^2, frame to frame).
+   */
+  readonly feel = new Map<THREE.Object3D, {starts: number; stops: number; stutters: number; moving: boolean;
+    stoppedAt: number; peakGaitAccel: number; lastV: THREE.Vector3 | null}>();
+  /** The kind of each actor's last plan (its braking after it ends follows
+   * the gait when it walked or ran). */
+  private readonly lastKind = new Map<THREE.Object3D, MovementKind>();
 
   /** C6.6 physics stage 1: bodies follow plans within their limits (the
    * skinned Lab). Off: plans are placed exactly (the proxy Lab). */
@@ -260,6 +279,25 @@ export class CombatMovementController {
     this.begin(actor, actor.position.clone().addScaledVector(dir, meters), now, durationMs, "carried", undefined, profile);
   }
 
+  /**
+   * Movement rework: walk at a desired ground velocity (m/s, world): the
+   * body speeds up, turns and slows toward it within its gait
+   * (LOCOMOTION_PHYSICS), as a stick does in the big third-person games.
+   * It holds for driveHoldMs unless given again, then the body brakes to
+   * rest. A plan (approach, stepTo, a dodge...) takes over while it runs.
+   * Without the physical body, the actor is placed at that velocity.
+   */
+  drive(actor: THREE.Object3D, velocity: THREE.Vector3, now: number): void {
+    if (!this.home.has(actor)) throw new Error("Unregistered combatant.");
+    const v = velocity.clone().setY(0);
+    this.drives.set(actor, {velocity: v, until: now + LOCOMOTION_PHYSICS.driveHoldMs});
+  }
+  /** The desired velocity it is driven at now (null: none). */
+  driveOf(actor: THREE.Object3D, now: number): THREE.Vector3 | null {
+    const d = this.drives.get(actor);
+    return d && now <= d.until ? d.velocity.clone() : null;
+  }
+
   /** Stops a move where it is now (a hit cut it short). With the physical
    * body it brakes to rest from the speed it has. */
   halt(actor: THREE.Object3D, now: number): void {
@@ -301,6 +339,8 @@ export class CombatMovementController {
       if (offset.length() > this.bounds.radius) to.copy(this.bounds.center).add(offset.setLength(this.bounds.radius)).setY(destination.y);
     }
     this.placed.delete(actor);
+    this.lastKind.set(actor, kind);
+    this.drives.delete(actor);
     const move: Move = {
       actor,
       from: actor.position.clone(),
@@ -316,15 +356,27 @@ export class CombatMovementController {
       // Physics stage 1: a plan the body cannot follow in its time is given
       // the time it needs (speeds scale as 1/k, accelerations as 1/k^2).
       const limits = this.limitsOf(actor);
-      const stretch = (f: {speed: number; accel: number}) => Math.max(1, Math.sqrt(f.accel / Math.max(1e-6, limits.accel)) * BODY_TRACKING.fitMargin,
-        f.speed / Math.max(1e-6, limits.topMps) * BODY_TRACKING.fitMargin);
+      // Movement rework: walking, running and stepping are fitted to the
+      // gait's limits at the plan's speed (LOCOMOTION_PHYSICS).
+      const gait = LOCOMOTION_PHYSICS.enabled && isLocomotionKind(kind);
+      const accelAt = (speed: number) => gait ? (l => Math.min(l.accel, l.brake))(locomotionLimits(speed, limits)) : limits.accel;
+      // Stretched k times, a plan's speeds fall by k and its accelerations
+      // by k^2; the gait allows less at a lower speed, so the stretch is
+      // found by iterating (a few steps converge).
+      const stretch = (f: {speed: number; accel: number}) => {
+        let k = 1;
+        for (let i = 0; i < (gait ? 6 : 1); i++)
+          k = Math.max(1, Math.sqrt(f.accel / Math.max(1e-6, accelAt(f.speed / k))) * BODY_TRACKING.fitMargin,
+            f.speed / Math.max(1e-6, limits.topMps) * BODY_TRACKING.fitMargin);
+        return k;
+      };
       let fit = this.planPeaks(move);
       // Owner (16 Dec): a run the body cannot make in its time speeds up
       // for longer (a longer ramp, at the same acceleration) instead of
       // only touching its limit: a 4.4 m run took 1.65 s on 25% ramps.
       const travels = !speeds && (move.kind === "step" || this.physicalTravel && (kind === "approach" || kind === "retreat"));
       if (travels && stretch(fit) > 1.001) {
-        move.ramp = runRamp(move.from.distanceTo(to), Math.min(limits.accel, limits.brake), limits.topMps);
+        move.ramp = runRamp(move.from.distanceTo(to), gait ? accelAt(fit.speed / stretch(fit)) : Math.min(limits.accel, limits.brake), limits.topMps);
         fit = this.planPeaks(move);
       }
       const k = stretch(fit);
@@ -382,18 +434,27 @@ export class CombatMovementController {
       }
       const v = this.velocity.get(actor) ?? new THREE.Vector3();
       this.velocity.set(actor, v);
-      if (!movement && v.lengthSq() < 1e-6) { v.set(0, 0, 0); this.placed.delete(actor); continue; }
+      const driven = !movement && !!this.driveOf(actor, now);
+      if (!movement && !driven && v.lengthSq() < 1e-6) { v.set(0, 0, 0); this.placed.delete(actor); continue; }
       const was = actor.position.clone();
       const exact = !this.physicsBody || !!movement?.profile;
       if (exact && movement) {
         const t = Math.max(0, Math.min(1, (now - movement.beganAt) / (movement.endsAt - movement.beganAt)));
         actor.position.copy(movement.from).lerp(movement.to, this.blend(movement, t)).setY(was.y);
         if (dt > 0) v.set((actor.position.x - was.x) / (dt / 1000), 0, (actor.position.z - was.z) / (dt / 1000));
+      } else if (dt > 0 && !this.physicsBody) {
+        // Driven without the physical body: placed at its velocity.
+        const d = this.driveOf(actor, now);
+        v.copy(d ?? new THREE.Vector3());
+        actor.position.addScaledVector(v, dt / 1000).setY(was.y);
       } else if (dt > 0) this.integrate(actor, movement, v, from, now);
+      // A driven body's retreat point follows it (as rehome did).
+      if (driven) this.home.get(actor)?.copy(actor.position);
       if (this.onTravel && dt > 0) {
         const meters = Math.hypot(actor.position.x - was.x, actor.position.z - was.z);
         if (meters > 0) this.onTravel(actor, movement?.kind ?? "step", meters, meters / (dt / 1000));
       }
+      if (dt > 0) this.recordFeel(actor, movement, v, dt, now);
       if (movement) {
         const done = now >= movement.endsAt;
         if (done && exact) { this.moves.delete(actor); if (this.physicsBody && movement.profile) v.set(0, 0, 0); }
@@ -412,6 +473,25 @@ export class CombatMovementController {
     }
     this.separateBodies(now);
   }
+  private recordFeel(actor: THREE.Object3D, movement: Move | undefined, v: THREE.Vector3, dt: number, now: number): void {
+    let f = this.feel.get(actor);
+    if (!f) { f = {starts: 0, stops: 0, stutters: 0, moving: false, stoppedAt: -Infinity, peakGaitAccel: 0, lastV: null}; this.feel.set(actor, f); }
+    const speed = v.length(), c = MOVEMENT_FEEL;
+    if (!f.moving && speed > c.movingMps) {
+      f.moving = true; f.starts++;
+      if (now - f.stoppedAt < c.stutterMs) f.stutters++;
+    } else if (f.moving && speed < c.stillMps) { f.moving = false; f.stops++; f.stoppedAt = now; }
+    const gait = movement ? isLocomotionKind(movement.kind) : !!this.driveOf(actor, now) || isLocomotionKind(this.lastKind.get(actor));
+    if (f.lastV && gait) f.peakGaitAccel = Math.max(f.peakGaitAccel, v.distanceTo(f.lastV) / (dt / 1000));
+    f.lastV = v.clone();
+  }
+  /** The movement feel report (review), per registered actor in order. */
+  feelReport(): {starts: number; stops: number; stutters: number; peakGaitAccel: number}[] {
+    return [...this.home.keys()].map(a => {
+      const f = this.feel.get(a);
+      return {starts: f?.starts ?? 0, stops: f?.stops ?? 0, stutters: f?.stutters ?? 0, peakGaitAccel: +(f?.peakGaitAccel ?? 0).toFixed(2)};
+    });
+  }
   /** The plan's place at `at` (on the ground). */
   private planAt(movement: Move, at: number, out: THREE.Vector3): THREE.Vector3 {
     const t = Math.max(0, Math.min(1, (at - movement.beganAt) / (movement.endsAt - movement.beganAt)));
@@ -428,6 +508,10 @@ export class CombatMovementController {
     const ref = new THREE.Vector3(), before = new THREE.Vector3(), after = new THREE.Vector3();
     const a = new THREE.Vector3(), refV = new THREE.Vector3(), refA = new THREE.Vector3();
     const peak = this.peakAccel.get(actor) ?? {asked: 0, made: 0};
+    const on = LOCOMOTION_PHYSICS.enabled;
+    const drive = !movement && on ? this.driveOf(actor, to) : null;
+    const gaitBrake = on && !movement && (isLocomotionKind(this.lastKind.get(actor)) || this.drives.has(actor));
+    const gaitLimited = on && (movement ? isLocomotionKind(movement.kind) && !movement.speeds?.end : !!drive || gaitBrake);
     for (let i = 1; i <= steps; i++) {
       const at = from + h * i;
       if (movement && at >= movement.beganAt) {
@@ -440,19 +524,37 @@ export class CombatMovementController {
         refA.copy(after).add(before).addScaledVector(ref, -2).multiplyScalar(1e6 / (e * e));
         a.copy(refA).addScaledVector(ref.sub(p).setY(0), kp).addScaledVector(refV.sub(v), kd).setY(0);
       } else if (movement) a.copy(v).multiplyScalar(-1 / Math.max(s, 1e-3));
-      else {
-        // No plan: brake to rest.
+      else if (drive) {
+        // Driven: toward the desired velocity (within the gait, below).
+        a.copy(drive).sub(v).multiplyScalar(1 / Math.max(s, 1e-3)).setY(0);
+      } else {
+        // No plan: brake to rest (within the gait after a walk or run).
         const speed = v.length();
-        a.copy(v).multiplyScalar(speed > 0 ? -Math.min(limits.brake, speed / s) / speed : 0);
+        const brake = gaitBrake ? locomotionLimits(speed, limits).brake : limits.brake;
+        a.copy(v).multiplyScalar(speed > 0 ? -Math.min(brake, speed / s) / speed : 0);
       }
       const asked = a.length();
-      const limit = a.dot(v) < 0 ? limits.brake : limits.accel;
-      if (asked > limit) a.multiplyScalar(limit / asked);
+      if (gaitLimited) {
+        // Movement rework: walking and running speed up, slow and turn
+        // only as a gait can (LOCOMOTION_PHYSICS).
+        const l = limitLocomotionAccel(a.x, a.z, v.x, v.z, locomotionLimits(v.length(), limits));
+        // Never more than the speed change asked this step (no overshoot).
+        a.set(l.x, 0, l.z);
+        peak.made = Math.max(peak.made, a.length());
+      } else {
+        const limit = a.dot(v) < 0 ? limits.brake : limits.accel;
+        if (asked > limit) a.multiplyScalar(limit / asked);
+        peak.made = Math.max(peak.made, Math.min(asked, limit));
+      }
       peak.asked = Math.max(peak.asked, asked);
-      peak.made = Math.max(peak.made, Math.min(asked, limit));
       v.addScaledVector(a, s).setY(0);
       const cap = movement && at >= movement.beganAt ? movement.capMps : undefined;
-      if (cap !== undefined && v.length() > cap) v.setLength(cap);
+      if (cap !== undefined && v.length() > cap) {
+        // Movement rework: a walk or run over the plan's pace slows to it at
+        // the gait's braking (it was cut in one step: a jolt of the body).
+        const speed = v.length();
+        v.setLength(gaitLimited ? Math.max(cap, speed - locomotionLimits(speed, limits).brake * s) : cap);
+      }
       p.addScaledVector(v, s);
       p.y = y;
     }
@@ -648,6 +750,9 @@ export class CombatMovementController {
     this.placed.clear();
     this.velocity.clear();
     this.peakAccel.clear();
+    this.drives.clear();
+    this.lastKind.clear();
+    this.feel.clear();
     for (const [actor, home] of this.home) {
       actor.position.copy(home);
       this.previousPresentation.get(actor)?.copy(home);

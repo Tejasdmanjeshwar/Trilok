@@ -1,7 +1,8 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {bodyLimits,bodyMassKg,BODY_PHYSICS} from "../apps/web/src/movement/FighterBody";
-import {CombatMovementController} from "../apps/web/src/movement/CombatMovementController";
+import {CombatMovementController,RUN_RAMP} from "../apps/web/src/movement/CombatMovementController";
+import {locomotionLimits} from "../apps/web/src/movement/LocomotionPhysics";
 
 const balanced={weight:.5,muscle:.5};
 
@@ -34,8 +35,11 @@ describe("physics stage 1: movement within the body's limits",()=>{
   it("follows a plan it can make and arrives on time",()=>{
     const {m,a}=rig();
     m.update(0);
-    m.stepTo(a,new THREE.Vector3(1.2,0,0),0,900);
-    run(m,16,900);
+    // Movement rework (owner, 18 Dec): a step is walked within the gait
+    // (LOCOMOTION_PHYSICS, ~3 m/s^2), so a plan it can make is a walk's:
+    // 1.2 m in 1.6 s (was 0.9 s, a sprinter's 8 m/s^2 start).
+    m.stepTo(a,new THREE.Vector3(1.2,0,0),0,1600);
+    run(m,16,1600);
     expect(a.position.x).toBeGreaterThan(1.15);
     const limits=m.limitsOf(a);
     expect(m.peakAccel.get(a)!.made).toBeLessThanOrEqual(Math.max(limits.accel,limits.brake)+1e-6);
@@ -73,9 +77,11 @@ describe("physics stage 1: movement within the body's limits",()=>{
     const given=m.stepTo(a,a.position.clone().add(new THREE.Vector3(3,0,0)),700,1500);
     let top=0;
     for(let t=716;t<=700+given+200;t+=16){m.update(t);top=Math.max(top,Math.abs(m.velocityOf(a).x));}
-    // The plan's trapezoid peaks at 4/3 of its mean; capped 10% over that.
-    // (The cap is on the plan's sampled peak: within 0.1% of the analytic one.)
-    expect(top).toBeLessThanOrEqual(3/(given/1000)*4/3*1.1*1.001);
+    // The plan's trapezoid peaks at 1/(1-ramp) of its mean; capped 10% over
+    // that. (The cap is on the plan's sampled peak: within 0.1% of the
+    // analytic one.) Movement rework: a stretched step takes the longer
+    // ramp (up to RUN_RAMP.max), as the gait's acceleration is lower.
+    expect(top).toBeLessThanOrEqual(3/(given/1000)/(1-RUN_RAMP.max)*1.1*1.001);
     expect(top).toBeGreaterThan(3/(given/1000));
   });
   it("carries its momentum into a new direction instead of turning on the spot",()=>{
@@ -100,7 +106,9 @@ describe("physics stage 1: movement within the body's limits",()=>{
     const speed=m.velocityOf(a).length(),x=a.position.x;
     m.halt(a,750);
     run(m,766,1600);
-    const brake=m.limitsOf(a).brake;
+    // Movement rework: a walk or run stops within the gait's braking at the
+    // speed it had (LOCOMOTION_PHYSICS), not the athletic hard stop.
+    const brake=locomotionLimits(speed,m.limitsOf(a)).brake;
     expect(m.velocityOf(a).length()).toBeLessThan(.01);
     expect(a.position.x-x).toBeGreaterThan(speed*speed/(2*brake)*.6);
     expect(a.position.x-x).toBeLessThan(speed*speed/(2*brake)*1.3+.05);

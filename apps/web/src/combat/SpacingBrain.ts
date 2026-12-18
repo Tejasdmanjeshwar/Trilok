@@ -15,8 +15,10 @@ export const SPACING = {
    * times a factor drawn in [min, max] (no two looks are in step). */
   lookFactor: {min: .7, max: 1.6},
   /** After a move, it holds still for a moment drawn in [min, max] (ms):
-   * longer for a calm fighter, shorter for an aggressive one. */
-  pauseMs: {min: 120, max: 700},
+   * longer for a calm fighter, shorter for an aggressive one. Movement
+   * rework (owner, 18 Dec): at least a settled moment (was 120 ms: it
+   * stopped and set off again within a step, a stutter no gait can show). */
+  pauseMs: {min: 400, max: 900},
   archer: {
     /** It wants the blade at least this far (m) and is at ease beyond it. */
     preferMeters: 6.5,
@@ -48,6 +50,12 @@ export const SPACING = {
     /** Its pace (m/s) at aggression 0 and 1 (a walk to a jog), before its
      * weapon's pace and tiredness. */
     paceMps: {calm: 2.2, eager: 3.6},
+    /** Movement rework (owner, 18 Dec): with more gap to close than this
+     * move covers, it looks again this far through the move (share of its
+     * travel) and walks straight on into the next at its pace, on the same
+     * side of the line (it stopped dead after every 0.8-2 m step and
+     * zig-zagged side to side). */
+    chainAtShare: .7,
   },
 };
 export type SpacingConfig = typeof SPACING;
@@ -99,6 +107,9 @@ export interface BladeSpacing {
   readonly reachMeters: number;
   readonly share: number;
   readonly aggression: number;
+  /** Movement rework: chained onto a move under way, the side of the line
+   * it keeps (+1 left, -1 right). */
+  readonly side?: number;
 }
 /** The blade's next move in, or null (close enough, or too tired). */
 export function bladeMove(s: BladeSpacing, draw: () => number, rules = SPACING): SpacingMove | null {
@@ -107,7 +118,8 @@ export function bladeMove(s: BladeSpacing, draw: () => number, rules = SPACING):
   const gap = s.separation - (s.reachMeters + b.outsideReachMeters);
   if (gap <= .25) return null;
   const want = lerp(b.stepMeters.min, b.stepMeters.max, clamp(s.aggression) * .7 + draw() * .3);
-  return {meters: Math.min(gap, want), offDeg: (draw() < .5 ? -1 : 1) * b.offLineDeg * lerp(.4, 1, draw()),
+  const side = s.side ? Math.sign(s.side) : draw() < .5 ? -1 : 1;
+  return {meters: Math.min(gap, want), offDeg: side * b.offLineDeg * lerp(.4, 1, draw()),
     pace: lerp(b.paceMps.calm, b.paceMps.eager, s.aggression), why: "closes the gap"};
 }
 

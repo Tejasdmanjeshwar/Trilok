@@ -13,21 +13,26 @@ import * as THREE from "three";
  */
 const EASE_SECONDS=.06,MAX_DROP=.4,MAX_LIFT=.15;
 export class LabGrounding{
-  private readonly feet:readonly THREE.Object3D[];
+  /** The lowest point it rests on, now (world y). */
+  private readonly lowest:()=>number;
   /** Sole below the lowest foot joint at rest (m). */
   private readonly sole:number;
   /** Offset applied (m): what the review reports. */
   offset=0;
   /** The lower sole's height above the floor before the correction (m). */
   gap=0;
-  constructor(feet:readonly THREE.Object3D[],restFloorY:number){
-    if(!feet.length)throw new Error("Grounding needs foot joints");
-    this.feet=feet;
+  /** `feet`: the foot joints (the lowest of them rests on the floor), or a
+   * measure of the lowest point (movement rework: the planted foot's sole
+   * contacts while walking; the lowest joint was often the swinging toe,
+   * pointed down, which put it on the floor and lifted the planted foot). */
+  constructor(feet:readonly THREE.Object3D[]|(()=>number),restFloorY:number){
+    if(typeof feet==="function")this.lowest=feet;
+    else{
+      if(!feet.length)throw new Error("Grounding needs foot joints");
+      const p=new THREE.Vector3();
+      this.lowest=()=>Math.min(...feet.map(f=>f.getWorldPosition(p).y));
+    }
     this.sole=this.lowest()-restFloorY;
-  }
-  private lowest():number{
-    const p=new THREE.Vector3();
-    return Math.min(...this.feet.map(f=>f.getWorldPosition(p).y));
   }
   /** After the pose is applied (world matrices current): how far to move the
    * drawn body vertically, eased from the last frame. `current`: the

@@ -858,6 +858,9 @@ function backAwayTo(actor:AnimatedWarrior,to:THREE.Vector3,now:number,ms:number,
 }
 /** Until when each fighter's step is a back-away (ms). */
 const backingUntil:Record<"hero"|"enemy",number>={hero:0,enemy:0};
+/** Movement rework: a blade's closing step that chains into the next, and
+ * the side of the line it keeps (null: none under way). */
+const bladeChain:Record<"hero"|"enemy",number|null>={hero:null,enemy:null};
 /** How far an escape carries the archer (m), and a strafe's length (ms). */
 // Owner (16 Dec): a bow is light: the archer's backpedal tops 3.8 m/s (3 before).
 const ESCAPE_METERS=2.4,ESCAPE_STEP_MS=620,ESCAPE_MAX_SPEED=3.8;
@@ -1959,8 +1962,19 @@ function stalkFrame(now: number, dt: number): void {
   const next = stalker.root.position.clone().addScaledVector(toward, step);
   const offset = next.clone().sub(LAB_ARENA.center).setY(0);
   if (offset.length() > LAB_ARENA.radius - .5) return;
-  movement.rehome(stalker.root, next);
+  // Movement rework: walked at its gait (drive), not placed.
+  driveToward(stalker.root, next, dt, now);
   stalker.face(archer.root.position);
+}
+/** Movement rework (owner, 18 Dec): walk toward where a per-frame rule
+ * wants the body this frame, as a desired velocity within its gait
+ * (CombatMovementController.drive). With the proxy (no physical body) it is
+ * placed there, as before. */
+function driveToward(actor: THREE.Object3D, next: THREE.Vector3, dtSeconds: number, now: number): void {
+  if (!movement.physicsBody || legacyMotion) { movement.rehome(actor, next); return; }
+  if (!(dtSeconds > 0)) return;
+  const v = next.clone().sub(actor.position).setY(0).divideScalar(dtSeconds);
+  movement.drive(actor, v, now);
 }
 /** Crowd control: each body's ground radius from its widest torso sphere
  * (bodies change with each opponent; refreshed twice a second). */
@@ -2359,8 +2373,11 @@ function spacingFree(id: "hero" | "enemy", now: number): boolean {
   const state = fighters[id].state;
   // Owner (16 Dec): an archer's own back-away step far enough along is
   // free to chain into the next (it never stops dead between them).
-  const chaining = spacingClass(id) === "ranged" && now < backingUntil[id] &&
-    (movement.travelShare(actor.root, now) ?? 0) >= SPACING.archer.chainAtShare;
+  const chaining = (spacingClass(id) === "ranged" && now < backingUntil[id] &&
+    (movement.travelShare(actor.root, now) ?? 0) >= SPACING.archer.chainAtShare) ||
+    // Movement rework: a blade's closing step chains into the next too.
+    (bladeChain[id] !== null && movement.activity(actor.root) === "step" &&
+      (movement.travelShare(actor.root, now) ?? 0) >= SPACING.blade.chainAtShare);
   if ((state !== "ready" && state !== "moving") || recovering(actor, now) || (movement.activity(actor.root) && !chaining)) return false;
   if (skinned(actor)?.kneeling || afterDodgeSpacing?.id === id || rollPending(id)) return false;
   const p = session.state.pending;
@@ -2443,18 +2460,30 @@ function spacingFrame(now: number): void {
       if (!stanceOf(id).presses || press || pressQueued) continue;
       const reach = exposedReach(session.state, session.catalog, id);
       if (!reach) continue;
-      const move = bladeMove({separation, reachMeters: reach.max, share, aggression: aggressionOf(id)}, strayRandom);
+      const chained = bladeChain[id] !== null && movement.activity(actor.root) === "step";
+      const move = bladeMove({separation, reachMeters: reach.max, share, aggression: aggressionOf(id),
+        ...(chained ? {side: bladeChain[id]!} : {})}, strayRandom);
+      bladeChain[id] = null;
       if (!move) continue;
       const toward = threat.root.position.clone().sub(actor.root.position).setY(0).normalize();
       const dir = [move.offDeg, -move.offDeg, 0].map(deg => toward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), deg * Math.PI / 180))
         .find(d => rayToCircle(actor.root.position, d, OUTSKIRTS.radius - DODGE_EDGE_METERS) >= move.meters) ?? null;
       if (!dir) continue;
       const mps = move.pace * bladePace(id) * mobility(id).speed;
-      fighterEvent(actor, "move", now);
+      if (fighters[id].state !== "moving") fighterEvent(actor, "move", now);
       actor.play("idle");
-      const ms = movement.stepTo(actor.root, actor.root.position.clone().addScaledVector(dir, move.meters), now, move.meters / mps * 1000);
-      combatLog.add(now, "move", id, `${move.why}: ${move.meters.toFixed(2)} m in ${Math.round(ms)} ms, ${Math.round(Math.abs(move.offDeg))} deg off the line (archer at ${separation.toFixed(2)} m; stamina ${Math.round(share * 100)}%)`);
-      spacingLookAt[id] = now + ms + pauseAfterMoveMs(aggressionOf(id), strayRandom);
+      // Chained onto a step under way: from the pace it has (no stop between).
+      const carried = Math.min(mps, movement.paceOf(actor.root));
+      const ms = movement.stepTo(actor.root, actor.root.position.clone().addScaledVector(dir, move.meters), now, move.meters / mps * 1000,
+        carried > .3 ? {start: carried, end: 0} : undefined);
+      combatLog.add(now, "move", id, `${move.why}: ${move.meters.toFixed(2)} m in ${Math.round(ms)} ms, ${Math.round(Math.abs(move.offDeg))} deg off the line (archer at ${separation.toFixed(2)} m; stamina ${Math.round(share * 100)}%)${chained ? " (walks on)" : ""}`);
+      // More gap than this move covers: it looks again before the move
+      // ends and walks on; else it settles as anyone does.
+      const gapAfter = separation - move.meters - (reach.max + SPACING.blade.outsideReachMeters);
+      if (gapAfter > .25) {
+        bladeChain[id] = Math.sign(move.offDeg) || 1;
+        spacingLookAt[id] = now + ms * SPACING.blade.chainAtShare;
+      } else spacingLookAt[id] = now + ms + pauseAfterMoveMs(aggressionOf(id), strayRandom);
     }
   }
 }
@@ -3972,6 +4001,7 @@ function reset(): void {
   afterMissClose = null;
   missPin = null;
   backingUntil.hero = backingUntil.enemy = 0;
+  bladeChain.hero = bladeChain.enemy = null;
   strideDodgeUntil.hero = strideDodgeUntil.enemy = -Infinity; strideSteps.hero = strideSteps.enemy = null;
   spacingLookAt.hero = spacingLookAt.enemy = -Infinity; opponentWasMoving.hero = opponentWasMoving.enemy = false;
   tooTiredToPress.hero = tooTiredToPress.enemy = false;
@@ -5689,8 +5719,11 @@ function frame(now: number): void {
       // keeps moving around it.
       !aimMarker.hidden, {a: spacingClass("hero"), b: spacingClass("enemy")},
       opening ? STALK_CONFIG.openingMps : 0);
-    movement.rehome(hero.root, next.a);
-    movement.rehome(enemy.root, next.b);
+    // Movement rework (owner, 18 Dec): the circling and gap keeping are a
+    // desired velocity the bodies walk at within their gait (drive), not a
+    // placement (it snapped from standing to 0.75 m/s in a frame).
+    driveToward(hero.root, next.a, delta, now);
+    driveToward(enemy.root, next.b, delta, now);
     hero.face(enemy.root.position);
     enemy.face(hero.root.position);
   } else if (skinnedActors && !legacyMotion) {
@@ -5812,6 +5845,7 @@ function frame(now: number): void {
       center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));
     const metricsStart=performance.now();
     renderer.domElement.dataset.labActors=JSON.stringify({perf:labPerf(),hero:view(hero),enemy:view(enemy),phase:presentation,
+      movementFeel:(([h,e])=>({hero:h,enemy:e}))(movement.feelReport()),
       openedAfterMs:battleOpenedAfterMs,
       opponent:{seed:opponentSeed,label:opponent.label,build:opponent.build,body:opponent.body,
         loadout:opponent.loadout,equipment:session.state.actors.enemy?.loadoutIds},

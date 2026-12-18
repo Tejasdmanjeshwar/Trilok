@@ -79,10 +79,11 @@ import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
 import {LabGrounding} from "./LabGrounding";
 import {blendedSway,clipTravel,fromTurnedHips,LOCOMOTION_SWAY} from "./LocomotionSway";
+import {footDerivedPath,footPathOffset,FOOT_ROOT_MOTION,startPhase,type FootPath} from "./FootRootMotion";
 import {RigidProp,localBox,localPoints} from "./LabPropPhysics";
 import {LabRagdoll} from "./LabRagdoll";
 import {BODY_IMPACT} from "../combat/BodyImpact";
-import {clipStance,footSweepSpeed,idealClipSlide,LOCOMOTION_SWEEP_SAMPLES,LabLocomotion,LOCOMOTION_RATE,type LocomotionClip} from "./LabLocomotion";
+import {clipStance,footSweepSpeed,idealClipSlide,LOCOMOTION_SWEEP_SAMPLES,LabLocomotion,LOCOMOTION_RATE,LOCOMOTION_STOP,type LocomotionClip} from "./LabLocomotion";
 import {LabActionStates,labActionState,type LabActionState} from "./LabActionStates";
 import type {HitWeight} from "../combat/HitReactions";
 import {clipForward,clipLateral,clipTravelCurve,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
@@ -249,6 +250,13 @@ const LAB_PROBE_RUN_SPEED=2;
 // the lock let go, and the walk played on after the body had stopped.
 const LAB_GAIT_SMOOTH_SECONDS=.02;
 const LAB_LEAN_SMOOTH_SECONDS=.08;
+/** Movement rework: the cardinal directions' angles (rad; + left), for start phase matching. */
+const START_ANGLE={forward:0,left:Math.PI/2,back:Math.PI,right:-Math.PI/2} as const;
+/** Movement rework (owner, 18 Dec): walking, the grounding rests the foot
+ * the clips have planted on the floor (not the lowest joint, often the
+ * swinging toe: measured in game, the swing toe passed 0-5 cm below the
+ * planted foot's sole, scraping through the floor). */
+export const LOCOMOTION_GROUNDING={plantedFoot:true};
 /** Rotation samples of a clip at t (s), clamped; the root trajectory is
  * not used (the combat moves the actor). */
 function clipPose(clip:AnimationClipV1,t:number):SampledJointV1[]{
@@ -607,7 +615,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let grounding:LabGrounding|null=null;
   // C6.6 walking: the weapon's directional blend space (built once its
   // clips are in and their foot contacts measured on this body).
-  let locomotion:{family:LabFamily;blend:LabLocomotion;fastest:number}|null=null;
+  let locomotion:{family:LabFamily;blend:LabLocomotion;fastest:number;clips:readonly LocomotionClip[]}|null=null;
+  /** Movement rework: each locomotion clip's sole contacts per sample (body frame). */
+  const clipSoles=new Map<string,Record<string,{x:number;y:number;z:number}[]>>();
   /** 6d stage C: the legs are finishing their step after a stop (the foot
    * lock holds the planted foot meanwhile). */
   let locoSettling=false;
@@ -618,6 +628,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const sway={left:0,forward:0,weight:0,live:false};
   /** F batch: which foot the walk shown has down this frame (its clips'
    * stance), for the foot lock; null when no walk shows. */
+  /** Movement rework: the foot grounding rests on this frame (null: the lower). */
+  let groundFoot:"left"|"right"|null=null;
+  /** Movement rework: the stride the walk shown asks (stride warping), its weight. */
+  let walkStride:{stride:number;weight:number}|null=null;
+  /** The last ground direction travelled (world): a settling step keeps it. */
+  const travelDir=new THREE.Vector3(0,0,1);
   let walkStance:{left:number;right:number}|null=null;
   /** Review: the foot lock's mode this frame (0 off, 1 travelling, 2 standing). */
   let footLockOn=0;
@@ -628,9 +644,33 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(!LOCOMOTION_SWAY.enabled||!part("sway")||!(amount>0))return;
     const parts=clips.flatMap(c=>{const clip=loadedClips.get(c.id);return clip?[{clip,seconds:c.seconds,weight:c.weight}]:[];});
     if(!parts.length)return;
-    const o=blendedSway(parts,clip=>travelScale(clip,hipHeight));
+    // Movement rework: each clip's surge and sway from its own planted feet
+    // (FootRootMotion) where measured, else from its root path.
+    let o={left:0,forward:0};
+    for(const p of parts){
+      const fp=footPaths.get(p.clip.id);
+      const q=fp?footPathOffset(fp,p.seconds/p.clip.durationSeconds):blendedSway([{...p,weight:1}],clip=>travelScale(clip,hipHeight));
+      o={left:o.left+q.left*p.weight,forward:o.forward+q.forward*p.weight};
+    }
     const body=fromTurnedHips(o.forward*amount,o.left*amount,stanceYaw);
     sway.left=body.left;sway.forward=body.forward;sway.live=true;
+  };
+  /** Movement rework: start the walk in the direction asked at the phase
+   * whose feet are nearest the standing feet (startPhase). */
+  const matchStart=(blend:LabLocomotion,clips:readonly LocomotionClip[],forward:number,left:number):void=>{
+    if(!footLock||!model)return;
+    const angle=Math.atan2(left,forward);
+    const dir=(["forward","left","back","right"] as const).reduce((a,d)=>{
+      const diff=(x:number)=>{let v=Math.abs(angle-x);if(v>Math.PI)v=2*Math.PI-v;return v;};
+      return diff(START_ANGLE[d])<diff(START_ANGLE[a])?d:a;},"forward" as LocomotionClip["direction"]);
+    const clip=clips.find(c=>c.direction===dir&&c.gait==="walk");
+    const soles=clip&&clipSoles.get(clip.id);
+    if(!clip||!soles)return;
+    const body=model.human.spike.character.root,c=footLock.soleContacts();
+    const at=(k:string)=>{const v=body.worldToLocal(c[k]!.clone());return {x:v.x,z:v.z};};
+    if(!c["left:heel"]||!c["right:heel"])return;
+    const phase=startPhase(soles,clip.leftContact,{left:at("left:heel"),right:at("right:heel")});
+    if(phase!==null)blend.setPhase(phase);
   };
   /** This fighter's own locomotion set for a weapon (kept for the fight). */
   const locomotionSet=(f:LabFamily)=>style.choose("locomotion/"+f,LAB_LOCOMOTION_SETS[f]);
@@ -640,7 +680,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const LAB_SWEEP_GAIT_SPEED=typeof location!=="undefined"&&new URLSearchParams(location.search).get("gaitSpeed")==="sweep";
   /** Each locomotion clip's speed by its root path and by its feet (the
    * review reads both). */
-  const locomotionMeasures:{id:string;rootSpeed:number;sweepSpeed:number;ideal:number}[]=[];
+  const locomotionMeasures:{id:string;rootSpeed:number;sweepSpeed:number;ideal:number;footSpeed?:number}[]=[];
+  /** Movement rework: each locomotion clip's travel from its planted feet. */
+  const footPaths=new Map<string,FootPath>();
   /** The measured clips of a directional set (null until all are loaded). */
   const measureSet=(set:LabLocomotionSet):LocomotionClip[]|null=>{
     if(!pose||!model)return null;
@@ -694,7 +736,16 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         locomotionMeasures.push({id,rootSpeed:Math.round(rootSpeed*1000)/1000,sweepSpeed:Math.round(sweep*1000)/1000,
           ideal:idealClipSlide(soles,d/samples,clipTravel(clip,hipHeight))});
         const stance=Object.keys(soles).length?clipStance(soles,d/samples,clipTravel(clip,hipHeight),rootSpeed):undefined;
-        clips.push({id,direction,gait,speed,durationSeconds:d,leftContact:contact,...(stance?{stance}:{})});
+        // Movement rework: the ground speed its planted feet show, and its
+        // surge and sway from them (FootRootMotion), over its root path's.
+        const fp=FOOT_ROOT_MOTION.enabled&&stance?footDerivedPath(soles,stance,d/samples):null;
+        const footSpeed=fp?Math.hypot(fp.meanLeft,fp.meanForward):0;
+        if(fp&&footSpeed>.2)footPaths.set(id,fp);else footPaths.delete(id);
+        clipSoles.set(id,soles);
+        const m=locomotionMeasures[locomotionMeasures.length-1];
+        if(m&&m.id===id&&footSpeed>.2)m.footSpeed=Math.round(footSpeed*1000)/1000;
+        const shownSpeed=footSpeed>.2&&!LAB_SWEEP_GAIT_SPEED?footSpeed:speed;
+        clips.push({id,direction,gait,speed:shownSpeed,durationSeconds:d,leftContact:contact,...(stance?{stance}:{})});
       }
     }
     return clips;
@@ -705,7 +756,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const clips=measureSet(locomotionSet(f));
     if(!clips)return;
     try{
-      locomotion={family:f,blend:new LabLocomotion(clips),fastest:Math.max(...clips.map(c=>c.speed))};
+      locomotion={family:f,blend:new LabLocomotion(clips),fastest:Math.max(...clips.map(c=>c.speed)),clips};
     }catch(error){console.warn("Lab locomotion unavailable",error);}
   };
   /** 6d stage C: the aim walks' blend space (LAB_AIM_WALK), for a bow. */
@@ -1624,7 +1675,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           const j=built.human.spike.graph.joints.find(x=>x.role===role);
           return j&&built.human.spike.bones.get(j.id);
         }).filter((b):b is THREE.Bone=>!!b);
-        grounding=feet.length?new LabGrounding(feet,box.min.y):null;
+        // Movement rework: on the reverse foot's sole contacts when the foot
+        // lock has them, and while walking on the planted foot alone
+        // (groundFoot, from the clips' stance).
+        const lock=footLock;
+        grounding=lock?new LabGrounding(()=>{
+          let low=Infinity;
+          for(const [k,v] of Object.entries(lock.soleContacts()))if(!groundFoot||k.startsWith(groundFoot))low=Math.min(low,v.y);
+          return low;
+        },box.min.y):feet.length?new LabGrounding(feet,box.min.y):null;
       }
       bodyInfo={heightMeters,hitVolumes:hitLayout(built,next.body["macro/weight"]??.5)};
       idleSource=undefined;pickIdle();
@@ -1889,10 +1948,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(next){const r=reactionLean(next);leanCache.set(next,r?{x:r.head[0]!,y:r.head[1]!,z:r.head[2]!}:null);}
     }
     locoSettling=false;
-    walkStance=null;
+    walkStance=null;walkStride=null;
     if(!options.legacyMotion&&locomotion?.family===family()){
       const ground=Math.hypot(groundVelocity.dot(ahead),groundVelocity.dot(right));
       const legs=travelInTurnedHips(groundVelocity.dot(ahead),-groundVelocity.dot(right),stanceYaw);
+      // Movement rework: a walk from standing starts where its feet match
+      // the stance the body has (start phase matching, FootRootMotion).
+      if(locomotion.blend.standing&&Math.hypot(legs.forward,legs.left)>=LOCOMOTION_STOP&&footLock&&part("startmatch"))
+        matchStart(locomotion.blend,locomotion.clips,legs.forward,legs.left);
       const sample=locomotion.blend.step(deltaSeconds,legs.forward,legs.left);
       locoSettling=!!sample.settling;
       if(sample.amount>0){
@@ -1914,6 +1977,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         speed=sprint>0?Math.max(speed,sample.amount):sample.amount;
         showSway(sample.clips,sample.amount*(1-sprint));
         if(sprint<.5)walkStance=sample.stance??null;
+        walkStride={stride:sample.stride??1,weight:sample.amount*(1-sprint)};
         gaitShown={speed:ground,rate:sample.rate,authored:sample.authored};
       }else if(Math.abs(turning)<.05)speed=0;
     }
@@ -2018,6 +2082,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           if(w>0){
             showSway(walk.clips,w);
             if(w>=.5)walkStance=walk.stance??null;
+            walkStride={stride:walk.stride??1,weight:w};
             actionPose=blendPoses(actionPose,packed,w);
             maskable=w<.5;
             aimWalking=w>=.5;
@@ -2226,6 +2291,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       root.updateWorldMatrix(true,true);
       const character=model.human.spike.character.root;
       const free=!!shownClip&&hasStudioTrajectory(shownClip);
+      // Walking: the planted foot (the clips' stance) rests on the floor.
+      const st=walkStance&&LOCOMOTION_GROUNDING.plantedFoot?walkStance:null;
+      groundFoot=st&&(st.left>=.5)!==(st.right>=.5)?(st.left>=.5?"left":"right"):null;
       const y=grounding.solve(deltaSeconds,root.getWorldPosition(new THREE.Vector3()).y,bodyOffset.y,free);
       if(!free){bodyOffset.y=y;character.position.y=y;character.updateWorldMatrix(false,true);}
     }
@@ -2292,6 +2360,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const stance=legsFree&&part("stance")?walkStance:null;
       const travelling=legsFree&&(gait.speed>.15||locoSettling||aimWalkSettling||!!stance);
       footLockOn=travelling?1:standingFeet?2:0;
+      // Movement rework: the walk's stride, warped to the body's speed
+      // (LOCOMOTION_STRIDE), before the lock holds what it shows.
+      if(groundVelocity.lengthSq()>.0025)travelDir.copy(groundVelocity).setY(0).normalize();
+      if(legsFree&&walkStride&&part("stride"))footLock.warpStride(travelDir,walkStride.stride,walkStride.weight);
       footLock.apply(deltaSeconds,travelling,standingFeet&&!aimWalking,stance??undefined);
     }
     // 6d stage D: the grip opens, then the body goes limp on the ground.

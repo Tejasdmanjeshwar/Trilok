@@ -48,6 +48,9 @@ export interface LocomotionSample{
   /** F batch: how much of the blend has each foot down now (0..1), from the
    * clips' stance; absent when no clip of the blend has one. */
   readonly stance?:{readonly left:number;readonly right:number};
+  /** Movement rework: the stride length shown, as a share of the clips'
+   * own (stride warping, LOCOMOTION_STRIDE); 1 when absent. */
+  readonly stride?:number;
 }
 const ANGLE:Readonly<Record<LocomotionDirection,number>>={forward:0,left:Math.PI/2,back:Math.PI,right:-Math.PI/2};
 /** Playback rate limits. `runMax` (6d stage C): a run may quicken further
@@ -56,6 +59,62 @@ const ANGLE:Readonly<Record<LocomotionDirection,number>>={forward:0,left:Math.PI
  * its planted feet skating. The cap goes from `max` to `runMax` with the
  * blend's run share. */
 export const LOCOMOTION_RATE={min:.35,max:1.45,runMax:1.75};
+/**
+ * Movement rework (owner, 18 Dec: real, natural movement without slide).
+ * How a walk or run meets a speed it was not authored at, as people do:
+ * part by cadence and part by stride length (stride warping, the legs
+ * reaching further or shorter about the hips), each within believable
+ * limits; what is left goes to cadence (LOCOMOTION_RATE), and only below
+ * all of it does the step fade to the idle. `cadenceShare` of the speed
+ * ratio (in log terms) goes to cadence, the rest to stride.
+ */
+export const LOCOMOTION_STRIDE={enabled:true,cadenceShare:.5,
+  cadence:{min:.6,max:1.4},stride:{min:.6,max:1.3}};
+/**
+ * Movement rework: walk or run, never half of each. A person walks, then
+ * switches to a run; blended across the whole range (as before), the run's
+ * swinging foot dragged the walk's planted one forward (measured in game:
+ * a planted foot pulled 2-3 cm a frame mid-blend). Each direction switches
+ * at the geometric mean of its walk's and run's speeds (within
+ * [walk*minOverWalk, run*maxOfRun]) over `bandMps`.
+ */
+export const GAIT_SWITCH={enabled:true,bandMps:.3,minOverWalk:1.15,maxOfRun:.85,
+  /** Hysteresis (m/s): walking, it switches this much above the switch
+   * speed; running, this much below (a pace near the switch flipped the
+   * gait back and forth: most catch-up steps were at a switch). */
+  holdMps:.25,
+  /** The crossfade moves only within this of a foot contact (phase share)
+   * and takes `blendSeconds` (a switch on a sync marker: the foot landing
+   * is free, so the pose change moves no planted foot). */
+  contactWindow:.1,blendSeconds:.15};
+/** The run's share of a direction at `speed` (m/s) between a walk and a run;
+ * `running`: the gait it is in (for the hysteresis). */
+export function runShare(speed:number,walk:number,run:number,c=GAIT_SWITCH,running?:boolean):number{
+  if(!(run>walk))return 0;
+  if(!c.enabled)return Math.min(1,Math.max(0,(speed-walk)/(run-walk)));
+  const mid=Math.min(run*c.maxOfRun,Math.max(walk*c.minOverWalk,Math.sqrt(walk*run)));
+  const at=running===undefined?mid:mid+(running?-c.holdMps:c.holdMps);
+  const x=Math.min(1,Math.max(0,(speed-(at-c.bandMps/2))/c.bandMps));
+  return x*x*(3-2*x);
+}
+/** Cadence (playback rate) and stride share for a speed `ratio` (wanted over
+ * authored speed), and how much of the step shows (amount). */
+export function cadenceAndStride(ratio:number,runShare=0,c=LOCOMOTION_STRIDE):{rate:number;stride:number;amount:number}{
+  const cap=LOCOMOTION_RATE.max+(LOCOMOTION_RATE.runMax-LOCOMOTION_RATE.max)*runShare;
+  if(!c.enabled){
+    const rate=Math.min(cap,Math.max(LOCOMOTION_RATE.min,ratio));
+    return {rate,stride:1,amount:Math.min(1,ratio/LOCOMOTION_RATE.min)};
+  }
+  const r=Math.max(1e-3,ratio);
+  // Split in log terms: cadence takes its share of the ratio, the stride
+  // the rest, each clamped; the stride's excess returns to cadence.
+  let rate=Math.min(c.cadence.max,Math.max(c.cadence.min,Math.pow(r,c.cadenceShare)));
+  const stride=Math.min(c.stride.max,Math.max(c.stride.min,r/rate));
+  rate=Math.min(cap,Math.max(LOCOMOTION_RATE.min,r/stride));
+  // Slower than the shortest, slowest step: show less of it.
+  const amount=Math.min(1,r/(LOCOMOTION_RATE.min*c.stride.min));
+  return {rate,stride,amount};
+}
 /** Below this speed the locomotion fades out (standing). */
 export const LOCOMOTION_STOP=.06;
 /**
@@ -73,8 +132,10 @@ export const LOCOMOTION_SETTLE={enabled:true,maxSeconds:.35,
 
 export class LabLocomotion{
   private phase=0;
+  /** Movement rework: each direction's gait (running or walking), for the switch's hysteresis. */
+  private readonly running=new Map<LocomotionDirection,boolean>();
   /** The last moving frame's blend, for a settle. */
-  private last:{chosen:{clip:LocomotionClip;weight:number}[];rate:number;cycle:number;amount:number;authored:number}|null=null;
+  private last:{chosen:{clip:LocomotionClip;weight:number}[];rate:number;cycle:number;amount:number;authored:number;stride:number}|null=null;
   private settle:{from:number;to:number;rate:number;elapsed:number;seconds:number;amount:number}|null=null;
   constructor(private readonly clips:readonly LocomotionClip[]){
     for(const d of ["forward","back","left","right"] as const)
@@ -101,24 +162,32 @@ export class LabLocomotion{
     for(const p of parts){
       const walk=this.clips.find(c=>c.direction===p.direction&&c.gait==="walk")!;
       const run=this.clips.find(c=>c.direction===p.direction&&c.gait==="run");
-      const g=run&&run.speed>walk.speed?Math.min(1,Math.max(0,(speed-walk.speed)/(run.speed-walk.speed))):0;
+      const want=run?runShare(speed,walk.speed,run.speed,GAIT_SWITCH,this.running.get(p.direction)??false):0;
+      if(run){if(want>=1)this.running.set(p.direction,true);else if(want<=0)this.running.set(p.direction,false);}
+      const g=this.switchToward(p.direction,want,dt);
       if(1-g>1e-4)chosen.push({clip:walk,weight:p.weight/total*(1-g)});
       if(run&&g>1e-4)chosen.push({clip:run,weight:p.weight/total*g});
     }
-    const authored=chosen.reduce((n,c)=>n+c.weight*c.clip.speed,0);
+    // Movement rework: the blended feet sweep the ground as the vector sum
+    // of the clips' travel, not the sum of their speeds: between two
+    // cardinals at 45 deg they cover only ~71% of it. Played by the summed
+    // speeds, the feet fell behind the body on every diagonal and planted
+    // feet were dragged past their reach (catch-up steps about twice a
+    // second, measured in game).
+    let ax=0,az=0;
+    for(const c of chosen){const a=ANGLE[c.clip.direction];ax+=c.weight*c.clip.speed*Math.cos(a);az+=c.weight*c.clip.speed*Math.sin(a);}
+    const authored=Math.max(1e-3,Math.hypot(ax,az));
     const cycle=chosen.reduce((n,c)=>n+c.weight*c.clip.durationSeconds,0);
     // Slower than the walk's pace: play at the slowest believable rate and
     // show less of the step (fading to the guard idle) rather than shuffle.
     const raw=speed/authored;
-    const runShare=chosen.reduce((n,c)=>n+(c.clip.gait==="run"?c.weight:0),0);
-    const cap=LOCOMOTION_RATE.max+(LOCOMOTION_RATE.runMax-LOCOMOTION_RATE.max)*runShare;
-    const rate=Math.min(cap,Math.max(LOCOMOTION_RATE.min,raw));
-    const amount=Math.min(1,raw/LOCOMOTION_RATE.min);
+    const runs=chosen.reduce((n,c)=>n+(c.clip.gait==="run"?c.weight:0),0);
+    const {rate,stride,amount}=cadenceAndStride(raw,runs);
     this.phase=(this.phase+dt*rate/cycle)%1;
-    this.last={chosen,rate,cycle,amount,authored};
-    return this.sample(chosen,amount,rate,authored,false);
+    this.last={chosen,rate,cycle,amount,authored,stride};
+    return this.sample(chosen,amount,rate,authored,false,stride);
   }
-  private sample(chosen:readonly {clip:LocomotionClip;weight:number}[],amount:number,rate:number,authored:number,settling:boolean):LocomotionSample{
+  private sample(chosen:readonly {clip:LocomotionClip;weight:number}[],amount:number,rate:number,authored:number,settling:boolean,stride=1):LocomotionSample{
     let left=0,right=0,known=0;
     for(const c of chosen){
       const st=c.clip.stance;
@@ -128,10 +197,16 @@ export class LabLocomotion{
       if(st.left[Math.floor(u*st.left.length)%st.left.length])left+=c.weight;
       if(st.right[Math.floor(u*st.right.length)%st.right.length])right+=c.weight;
     }
+    // Movement rework: a blend of walks is never off the ground either (two
+    // clips' handovers need not line up): the foot more of them have down
+    // carries the body.
+    if(known>0&&chosen.every(c=>c.clip.gait!=="run")&&left<.5*known&&right<.5*known){
+      if(left>=right)left=.5*known;else right=.5*known;
+    }
     return {
       clips:chosen.map(c=>({id:c.clip.id,weight:c.weight,
         seconds:((this.phase+c.clip.leftContact)%1)*c.clip.durationSeconds})),
-      amount,rate,authored,settling,
+      amount,rate,authored,settling,stride,
       ...(known>0?{stance:{left:left/known,right:right/known}}:{}),
     };
   }
@@ -155,10 +230,29 @@ export class LabLocomotion{
     if(k>=1){this.last=null;this.settle=null;return {clips:[],amount:0,rate:1,authored:0};}
     // The walk eases out as the foot comes down (smoothstep).
     const amount=s.amount*(1-k*k*(3-2*k));
-    return this.sample(last.chosen,amount,s.rate,last.authored,true);
+    return this.sample(last.chosen,amount,s.rate,last.authored,true,last.stride);
   }
+  /** Movement rework: each direction's run share shown (it moves only near a contact). */
+  private readonly shown=new Map<LocomotionDirection,number>();
+  private switchToward(direction:LocomotionDirection,want:number,dt:number):number{
+    const c=GAIT_SWITCH;
+    if(!c.enabled)return want;
+    const had=this.shown.get(direction);
+    // Starting from standing: the gait the speed asks, at once.
+    if(had===undefined||!this.last){this.shown.set(direction,want);return want;}
+    const nearContact=LOCOMOTION_SETTLE.contacts.some(k=>{const d=Math.abs(((this.phase-k)%1+1.5)%1-.5);return d<=c.contactWindow;});
+    if(!nearContact)return had;
+    const step=dt/Math.max(1e-3,c.blendSeconds);
+    const next=had+Math.max(-step,Math.min(step,want-had));
+    this.shown.set(direction,next);
+    return next;
+  }
+  /** Movement rework: standing (no step under way or settling). */
+  get standing():boolean{return !this.last&&!this.settle;}
+  /** Movement rework: where the next walk starts (start phase matching). */
+  setPhase(phase:number):void{if(Number.isFinite(phase))this.phase=((phase%1)+1)%1;}
   /** Forget any step in progress (a new body, a new fight). */
-  reset():void{this.last=null;this.settle=null;}
+  reset():void{this.last=null;this.settle=null;this.running.clear();this.shown.clear();}
 }
 
 /** Poses sampled per cycle to measure a clip's foot sweep. */
@@ -240,7 +334,9 @@ export const CLIP_STANCE={heightMeters:.04,
    * clip's travel speed: a run's planted foot in the source skates more). */
   slowMps:.25,speedShare:.25,
   /** Contacts within this of the foot's lowest count as near it (m). */
-  nearMeters:.025};
+  nearMeters:.025,
+  /** Movement rework: clips slower than this (m/s) are walks, never airborne. */
+  flightAboveMps:2.6};
 /**
  * F batch: which foot is down through a looping clip, from its sole
  * contacts (`points`, keyed "left:heel" etc., in the body's frame, one
@@ -251,6 +347,7 @@ export const CLIP_STANCE={heightMeters:.04,
  */
 export function clipStance(points:Readonly<Record<string,Track>>,stepSeconds:number,
   travel:(seconds:number)=>{x:number;y:number;z:number},travelMps:number,c=CLIP_STANCE):ClipStance{
+  const lows:Record<string,number[]>={};
   const foot=(side:"left"|"right"):boolean[]=>{
     const tracks=Object.entries(points).filter(([k,t])=>k.startsWith(side+":")&&t.length>0).map(([,t])=>t);
     if(!tracks.length||!(stepSeconds>0))return [];
@@ -259,6 +356,7 @@ export function clipStance(points:Readonly<Record<string,Track>>,stepSeconds:num
     const at=Array.from({length:n+1},(_,i)=>world(i));
     const low=at.map(ps=>Math.min(...ps.map(p=>p.y)));
     const floor=Math.min(...low.slice(0,n));
+    lows[side]=low.slice(0,n).map(y=>y-floor);
     const slow=c.slowMps+c.speedShare*travelMps;
     const raw=Array.from({length:n},(_,i)=>{
       if(low[i]!-floor>c.heightMeters)return false;
@@ -272,5 +370,15 @@ export function clipStance(points:Readonly<Record<string,Track>>,stepSeconds:num
     // A lone flicker either way is noise (a sample of 1/48 of a cycle).
     return raw.map((v,i)=>{const a=raw[(i+n-1)%n]!,b=raw[(i+1)%n]!;return a===b?a:v;});
   };
-  return {left:foot("left"),right:foot("right")};
+  const left=foot("left"),right=foot("right");
+  // Movement rework: a walk is never off the ground (only a run has a
+  // flight). Where neither foot reads down (the handover from one foot to
+  // the other: measured in game, the supporting foot went unheld and slid),
+  // the lower foot carries the body.
+  if(travelMps<c.flightAboveMps&&left.length&&left.length===right.length){
+    for(let i=0;i<left.length;i++)if(!left[i]&&!right[i]){
+      if((lows.left![i]??0)<=(lows.right![i]??0))left[i]=true;else right[i]=true;
+    }
+  }
+  return {left,right};
 }

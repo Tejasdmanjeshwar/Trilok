@@ -138,11 +138,14 @@ describe("owner (16 Dec): a body-limited run speeds up for longer",()=>{
     const r=runRamp(20,9,7);
     expect(r).toBeLessThan(RUN_RAMP.max);expect(r).toBeGreaterThanOrEqual(RUN_RAMP.min);
   });
-  it("the controller gives a stretched step the longer ramp: 4.4 m in under 1.5 s",()=>{
+  // Movement rework (owner, 18 Dec): a run speeds up within the gait
+  // (LOCOMOTION_PHYSICS, 4.5 m/s^2 at a run, not the athletic 9.4), so the
+  // 4.4 m run takes about 1.95 s (was 1.3-1.5 s); still on the longer ramp.
+  it("the controller gives a stretched step the longer ramp: 4.4 m in about 2 s at the gait's acceleration",()=>{
     const c=new CombatMovementController();c.physicsBody=true;
     const a=new THREE.Object3D();c.register(a);
     c.setLimits(a,{...c.limitsOf(a),accel:9.4,brake:11,topMps:6.2});
     const ms=c.stepTo(a,new THREE.Vector3(4.38,0,0),0,875);
-    expect(ms).toBeGreaterThan(1300);expect(ms).toBeLessThan(1500);
+    expect(ms).toBeGreaterThan(1800);expect(ms).toBeLessThan(2100);
   });
 });

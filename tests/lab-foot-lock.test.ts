@@ -127,6 +127,27 @@ describe("C6.6 R1 foot lock",()=>{
     // Letting go instead eased it ~14 cm over the ground in 80 ms (~1.75 m/s).
     expect(glide).toBeLessThan(.5);
   });
+  it("movement rework: stride warping scales each foot's place along the travel about the hips",()=>{
+    const l=leg(),r=leg();
+    // The left foot 20 cm ahead, the right 20 cm behind (mid-stride).
+    l.root.position.set(.1,1,0);r.root.position.set(-.1,1,0);
+    l.hip.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),-.22);
+    r.hip.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),.22);
+    l.root.updateMatrixWorld(true);r.root.updateMatrixWorld(true);
+    const bones:Record<string,THREE.Bone>={hip_left:l.hip,knee_left:l.knee,ankle_left:l.ankle,foot_left:l.foot,toe_left:l.toe,
+      hip_right:r.hip,knee_right:r.knee,ankle_right:r.ankle,foot_right:r.foot,toe_right:r.toe};
+    const lock=new LabFootLock(role=>bones[role]);
+    const z=(b:THREE.Bone)=>b.getWorldPosition(new THREE.Vector3()).z;
+    const before=[z(l.ankle),z(r.ankle)];
+    // (Within 5 mm: the knee's solve near a straight leg.)
+    lock.warpStride(new THREE.Vector3(0,0,1),1.2);
+    expect(z(l.ankle)).toBeCloseTo(before[0]!*1.2,2);
+    expect(z(r.ankle)).toBeCloseTo(before[1]!*1.2,2);
+    // At half weight, half the change (1.2 back toward 1: 1.1/1.2).
+    const now=[z(l.ankle),z(r.ankle)];
+    lock.warpStride(new THREE.Vector3(0,0,1),1/1.2*2-1,.5);
+    expect(z(l.ankle)).toBeCloseTo(now[0]!*(1+(1/1.2*2-2)*.5),2);
+  });
   it("6d stage C: standing, a planted foot is held, and steps when pulled too far",()=>{
     const l=leg(),r=leg();
     const bones:Record<string,THREE.Bone>={hip_left:l.hip,knee_left:l.knee,ankle_left:l.ankle,foot_left:l.foot,toe_left:l.toe,

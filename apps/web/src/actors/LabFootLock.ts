@@ -42,7 +42,18 @@ export const STANDING_FOOT_LOCK={enabled:true,reach:.08,seconds:.2,lift:.05};
  * foot 14 cm over the ground in 80 ms: the walk's visible slide, measured
  * mostly on short starts and stops, where the walk cannot match the body).
  */
-export const TRAVEL_FOOT_STEP={enabled:true,seconds:.14,lift:.04};
+/** Movement rework: a swinging foot's least height over the planted sole
+ * (m; human gait's minimum toe clearance is about 1.5-2 cm), coming in over
+ * `rampSeconds` of the swing, lifted at most `maxLift` a frame (m). */
+export const SWING_CLEARANCE={enabled:true,meters:.02,maxLift:.08,rampSeconds:.08};
+/** Movement rework: travelling, a foot the clip lifts is let go over this
+ * long (s), easing in (smoothstep): it rises with the swing before its
+ * correction moves it. */
+export const SWING_RELEASE={enabled:true,seconds:.22};
+export const TRAVEL_FOOT_STEP={enabled:true,seconds:.14,lift:.04,
+  /** Movement rework: how far (m) a foot the clip has down may trail the
+   * pose before it steps (was MAX_REACH, 14 cm). */
+  reach:.22};
 
 interface Point {history:{t:number;y:number}[];last:THREE.Vector3|null}
 const PIVOTS=["heel","ball","tip"] as const;
@@ -59,6 +70,9 @@ interface Leg {
   error:THREE.Vector3;
   /** Released for over-reach: no new anchor until the foot lifts. */
   blocked:boolean;
+  /** Movement rework: seconds since it was let go while travelling (the
+   * swing's release, SWING_RELEASE). */
+  released:number;
   /** Standing: a corrective step under way (from where the foot was held). */
   step:{from:THREE.Vector3;t:number;seconds:number;lift:number;
     /** The pose's foot last frame and its ground velocity (the landing is led by it). */
@@ -80,7 +94,7 @@ export class LabFootLock {
       const get=(r:string)=>{const b=bones(r+"_"+side);if(!b)throw new Error("Missing leg joint "+r+"_"+side);return b;};
       const ankle=get("ankle"),toe=get("toe"),sole=[ankle,bones("foot_"+side),toe].flatMap(b=>b?[b.getWorldPosition(new THREE.Vector3()).y]:[]);
       return {hip:get("hip"),knee:get("knee"),ankle,toe,contacts:footContacts(plantFoot(ankle,toe,Math.min(...sole))),
-        mode:null,anchor:null,weight:0,error:new THREE.Vector3(),blocked:false,step:null,
+        mode:null,anchor:null,weight:0,error:new THREE.Vector3(),blocked:false,step:null,released:0,
         points:{heel:{history:[],last:null},ball:{history:[],last:null},tip:{history:[],last:null}}};
     });
   }
@@ -172,7 +186,10 @@ export class LabFootLock {
         this.stepLeg(leg,at,dt,i);
         return;
       }
-      if(leg.mode&&leg.anchor&&leg.anchor.distanceTo(point)>MAX_REACH&&share!==undefined&&share>=.5&&
+      // While the clip has the foot down, it may trail further before it
+      // steps (a body speeding up pushes off a foot further behind).
+      const reach=share!==undefined&&share>=.5?TRAVEL_FOOT_STEP.reach:MAX_REACH;
+      if(leg.mode&&leg.anchor&&leg.anchor.distanceTo(point)>reach&&share!==undefined&&share>=.5&&
         TRAVEL_FOOT_STEP.enabled&&!this.legs.some(l=>l.step)){
         // Carried too far while the clip has the foot down: step there.
         const c=TRAVEL_FOOT_STEP;
@@ -181,13 +198,23 @@ export class LabFootLock {
         this.stepLeg(leg,at,dt,i);
         return;
       }
-      if(leg.mode&&leg.anchor&&leg.anchor.distanceTo(point)>MAX_REACH){
+      if(leg.mode&&leg.anchor&&leg.anchor.distanceTo(point)>reach){
         // Too far from the clip's own pose: let go (ease out), no re-anchor
         // until this foot lifts (re-anchoring mid-stance was a visible hop).
         leg.mode=null;leg.blocked=true;
       }
       const step=dt/EASE_SECONDS;
-      leg.weight=Math.max(0,Math.min(1,leg.weight+(leg.mode?step:-step)));
+      if(!leg.mode&&share!==undefined&&SWING_RELEASE.enabled&&leg.weight>0){
+        // Movement rework: let go over the swing, slowly at first, so the
+        // foot rises before it moves (the 80 ms release glided a foot held
+        // 10-20 cm off its pose along the floor as it lifted).
+        leg.released+=dt;
+        const k=Math.min(1,leg.released/SWING_RELEASE.seconds);
+        leg.weight=Math.min(leg.weight,1-k*k*(3-2*k));
+      }else{
+        if(leg.mode)leg.released=0;
+        leg.weight=Math.max(0,Math.min(1,leg.weight+(leg.mode?step:-step)));
+      }
       let moved=0;
       if(leg.anchor&&leg.weight>0){
         const error=leg.mode?leg.anchor.clone().sub(point):leg.error.clone();
@@ -208,6 +235,56 @@ export class LabFootLock {
       if(leg.weight<=0){leg.anchor=null;leg.error.set(0,0,0);}
       if(i===0)this.last.left=moved;else this.last.right=moved;
     });
+    if(stance&&travelling&&SWING_CLEARANCE.enabled)this.clearSwing(stance,dt);else this.swingSeconds=[0,0];
+  }
+  /**
+   * Movement rework: a swinging foot never drops below the planted foot's
+   * sole plus a clearance (the usual foot IK). The walks, retargeted to
+   * these bodies, passed the swinging toe 0-5 cm under the planted sole
+   * (measured in game): it scraped through the floor.
+   */
+  private swingSeconds=[0,0];
+  private clearSwing(stance:{readonly left:number;readonly right:number},dt:number):void{
+    const share=[stance.left,stance.right];
+    const lowOf=(l:Leg)=>{const at=this.contactsOf(l);return Math.min(at.heel.y,at.ball.y-l.contacts.ballHeight,at.tip.y);};
+    this.legs.forEach((leg,i)=>{
+      const other=this.legs[1-i]!;
+      if(share[i]!>=.5||!(share[1-i]!>=.5)||leg.step||leg.mode){this.swingSeconds[i]=0;return;}
+      this.swingSeconds[i]!+=dt;
+      // The planted foot's sole is the floor (the grounding rests it there);
+      // the clearance comes in over the swing's first moment (a foot
+      // leaving the ground is not popped up).
+      const ramp=Math.min(1,this.swingSeconds[i]!/SWING_CLEARANCE.rampSeconds);
+      const floor=lowOf(other)+SWING_CLEARANCE.meters*ramp;
+      // Two passes: lifting the ankle also pitches the foot.
+      for(let pass=0;pass<2;pass++){
+        const deficit=floor-lowOf(leg);
+        if(deficit<=1e-4)break;
+        solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,Math.min(deficit,SWING_CLEARANCE.maxLift),0)));
+      }
+    });
+  }
+  /**
+   * Movement rework: stride warping. Each foot's place along the travel
+   * direction (`dir`, world, unit, on the ground) about the hips is scaled
+   * by `stride` (blended in by `weight`): a longer or shorter step at the
+   * same cadence, so the planted foot sweeps back under the hips at the
+   * body's speed. Run before apply (the lock then holds what it shows).
+   */
+  warpStride(dir:THREE.Vector3,stride:number,weight=1):void{
+    const k=(stride-1)*Math.max(0,Math.min(1,weight));
+    if(Math.abs(k)<1e-4)return;
+    const c=new THREE.Vector3();
+    for(const l of this.legs)c.add(l.hip.getWorldPosition(new THREE.Vector3()));
+    c.multiplyScalar(1/this.legs.length);
+    const d=dir.clone().setY(0);
+    if(d.lengthSq()<1e-8)return;
+    d.normalize();
+    for(const l of this.legs){
+      const a=l.ankle.getWorldPosition(new THREE.Vector3());
+      const along=a.clone().sub(c).dot(d);
+      solveLeg(l,a.addScaledVector(d,along*k));
+    }
   }
   /** A step (standing or catching up): from where the foot was held to
    * where the pose has it, lifted at its middle; then it plants again

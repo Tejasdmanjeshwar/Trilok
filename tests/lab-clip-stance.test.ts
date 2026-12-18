@@ -5,7 +5,7 @@ import {bindTemplateToSemanticRig,parseAnatomicalOBJ} from "../apps/web/src/char
 import {StudioPosePreview} from "../apps/web/src/studio/StudioPosePreview";
 import {createAnimationSampler,type AnimationClipV1} from "../packages/character-core/src/animation";
 import {LabFootLock} from "../apps/web/src/actors/LabFootLock";
-import {clipStance,LabLocomotion,LOCOMOTION_SWEEP_SAMPLES,type LocomotionClip} from "../apps/web/src/actors/LabLocomotion";
+import {CLIP_STANCE,clipStance,LabLocomotion,LOCOMOTION_SWEEP_SAMPLES,type LocomotionClip} from "../apps/web/src/actors/LabLocomotion";
 import {clipTravel} from "../apps/web/src/actors/LocomotionSway";
 import {LAB_CLIPS,LAB_LOCOMOTION_SETS} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {clipForward,clipLateral,travelScale} from "../apps/web/src/actors/LabRootMotion";
@@ -36,7 +36,7 @@ describe("F batch clip stance",()=>{
   it("every Lab walk plants each foot for part of its cycle, and lifts it for the rest",()=>{
     const shares:string[]=[];
     for(const id of walks){
-      const {stance}=stanceOf(id);
+      const {stance,speed}=stanceOf(id);
       for(const side of ["left","right"] as const){
         const st=stance[side],down=st.filter(Boolean).length/st.length;
         shares.push(id+" "+side[0]+" "+Math.round(down*100)+"%");
@@ -46,7 +46,11 @@ describe("F batch clip stance",()=>{
       // Never both feet in the air at a walk.
       const n=stance.left.length;
       let air=0;for(let i=0;i<n;i++)if(!stance.left[i]&&!stance.right[i])air++;
-      expect(air/n,id+" airborne").toBeLessThan(.2);
+      // Movement rework (owner, 18 Dec): never, at a walk's speed (the lower
+      // foot carries the body through the handover; it was up to 20%, and
+      // the unheld supporting foot slid in game).
+      if(speed<CLIP_STANCE.flightAboveMps)expect(air,id+" airborne").toBe(0);
+      else expect(air/n,id+" airborne").toBeLessThan(.2);
     }
     console.log("CLIP_STANCE",shares.join(", "));
   });

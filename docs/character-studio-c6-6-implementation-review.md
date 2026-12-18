@@ -1919,3 +1919,63 @@ The last row includes the probe's floor change, so part of that drop is the prob
   - the risen counter shot after a roll;
   - the run state's slide (1.56 / 1.34 m/s), which wasn't worked on;
   - mobile frame pacing with the shorter gait filter (only the fixed 60 Hz step was measured).
+
+## Movement rework: AAA-style locomotion layer (owner, 18 Dec)
+
+The owner asked for production-grade movement with no slide during normal locomotion and strafing, built the way shipped third-person action games do it. Slide under heavy hits and pushes is still allowed.
+
+### Diagnosis
+
+- The controller let walking fighters accelerate like sprinters (8 m/s², braking at 11). No walk cycle can follow that.
+- The duel AI pulsed: it moved in steps of about 0.25 s, with pauses as short as 120 ms between them.
+- The circling and stalking paths teleported the home point (`rehome`) instead of driving a velocity.
+- The clips were in-place cycles. Their recorded root speed runs 10–14% below what their own planted feet cover, and the planted feet drift 2–14 cm per stance.
+- Gait switches crossfaded at any phase, so the feet took catch-up steps at every walk/run change.
+
+### What was built
+
+1. **Gait-limited acceleration**, configured in `LOCOMOTION_PHYSICS` (`movement/LocomotionPhysics.ts`):
+   - accel: walk 3 m/s², run 4.5;
+   - brake: walk 3.5 m/s², run 5.5;
+   - lateral: 5 m/s², and free turning below 0.6 m/s.
+
+   These limits apply only to locomotion (approach, retreat, step). Dodges, lunges and knockbacks keep the athletic `BODY_PHYSICS`. The rules are the same for player and AI.
+2. **Desired-velocity driving** (`movement.drive`) replaces `rehome` for circling and stalking. Plan stretching iterates against the speed-dependent limits, and the speed cap now slows at the gait brake rate instead of snapping.
+3. **The AI's steps chain.** Blade steps chain at 70% of the step, on the same side of the line, and carry their speed. The minimum pause is now 400–900 ms (it was 120–700).
+4. **Foot-derived root motion** (`actors/FootRootMotion.ts`). Each clip's true ground speed and its cyclic surge and sway are measured from its planted feet, not from its root.
+5. **Stride warping.** A speed mismatch is split in log terms between cadence and stride length. Stride warping is IK about the hips.
+6. **Gait switch.** The switch sits at the geometric mean of walk and run speed, in a narrow band, with hysteresis. The crossfade happens only near foot contacts.
+7. **Start phase matching.** A start enters the cycle at the phase whose feet match the standing feet.
+8. **Feet:**
+   - the pelvis is grounded on the stance foot's soles;
+   - swing-foot clearance IK holds the swing foot 2 cm over the planted sole;
+   - walks never go airborne;
+   - catch-up steps are lifted and led by velocity, with a reach of 0.22 m;
+   - the swing release eases out over 0.22 s.
+9. **Movement feel report** (`movementFeel` in the lab state): starts, stops, stutters and peak gait acceleration.
+
+### Measured (seed 13, `lab-step=60`, about 16 s of duel)
+
+| | before (F batch) | after |
+|---|---|---|
+| hero locomotion planted-foot speed, mean | 0.75 m/s | 0.14 m/s |
+| hero locomotion visible-slide share | 43% | 8% |
+| enemy locomotion mean | 0.52 m/s | 0.19 m/s |
+| enemy locomotion visible share | 42% | 21% |
+| idle mean (hero / enemy) | 0.01 / 0.05 | 0.006 / 0.07 |
+| run mean (hero / enemy) | 1.56 / 1.34 | 0.06 / 0.24 (under 1 s of run each) |
+| AI starts in the duel | about 2 per second | 4–5 in 16 s, 1 stutter each |
+| catch-up steps | 34–41 per fighter in 16–18 s | 10–17 per fighter in about 11 s (sole trace) |
+
+- **Sole trace (held feet only):** the held pivot moves at 0.06 m/s p50. That is the trace's 1 mm rounding floor, so it is effectively zero. p90 is 0.19–0.32 m/s.
+- **Swing clearance:** the swing foot clears the planted sole by about 1.0–1.3 cm (p10).
+- **Unit tests:** the full suite passed, 233 files and 1425 tests. Five movement tests that encoded the athletic limits were changed to the intended gait behaviour, each with a comment.
+
+### Still open
+
+- **The enemy (sword and shield) still reads 21% visible in the probe.** Its held pivots are at the rounding floor, so the remainder is mostly its low, shuffling swing foot passing near the floor, which the probe counts as planted.
+- A one-frame pivot jump (about 10 cm) remains on the first step out of standing in one trace, at most once per start.
+- Not checked:
+  - sustained running (the duel runs for under 1 s);
+  - the player under keyboard control (only AI duels were measured);
+  - mobile frame pacing.
