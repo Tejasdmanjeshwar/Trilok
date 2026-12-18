@@ -139,6 +139,19 @@ export const RIG_PANEL_HTML=`
       <button type="button" id="studio-posing-plant" class="studio-posing-small">Plant both feet where they are</button>
       <label class="studio-switch"><input type="checkbox" id="studio-posing-clavicle" checked/> Shoulders follow the arms</label>
     </fieldset>
+    <fieldset class="studio-posing-group">
+      <legend>Action log</legend>
+      <p id="studio-posing-log-count" class="studio-posing-help">Nothing done by hand yet.</p>
+      <p class="studio-posing-help">Everything you do by hand is logged with what it changed: copy or download it to share when a pose turns out wrong. Resetting the whole pose starts a new log.</p>
+      <div class="studio-action-pair">
+        <button type="button" id="studio-posing-log-copy">Copy log</button>
+        <button type="button" id="studio-posing-log-download">Download log</button>
+      </div>
+      <details id="studio-posing-log-details" class="studio-posing-log">
+        <summary>Show the log</summary>
+        <pre id="studio-posing-log-text" class="studio-posing-log-text" tabindex="0" aria-label="Action log"></pre>
+      </details>
+    </fieldset>
     <dl id="studio-posing-health" class="studio-posing-health" aria-label="Skin check"></dl>
   </div>
   <p id="studio-posing-live" class="studio-visually-hidden" aria-live="polite" aria-atomic="true"></p>
@@ -155,6 +168,8 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   const solveText=q("#studio-posing-solve"),health=q("#studio-posing-health"),live=q("#studio-posing-live");
   const held=q("#studio-posing-held"),plant=q<HTMLButtonElement>("#studio-posing-plant"),clavicle=q<HTMLInputElement>("#studio-posing-clavicle");
   const legend=q("#studio-posing-legend"),legendText=legend.querySelector<HTMLElement>(".studio-posing-legend-text")!;
+  const logCount=q("#studio-posing-log-count"),logDetails=q<HTMLDetailsElement>("#studio-posing-log-details"),logText=q("#studio-posing-log-text");
+  let logVersion=-1;
   const modes=[...root.querySelectorAll<HTMLInputElement>('input[name="studio-posing-mode"]')];
   let rig:StudioRigCheckView|undefined;
   let state:RigCheckState|null=null;
@@ -296,10 +311,35 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     if(announce&&!dragging){announce=false;say(r.text);}
     wasDragging=dragging;
   }
+  /** The log to share: the actions, then the page and the pose as it is now. */
+  function logReport():string{
+    if(!rig)return "";
+    const c=document.querySelector("canvas");
+    return rig.log.text({describe:r=>rigResultText(r).text,
+      header:[`Page: ${location.pathname}${location.search}`,`Browser: ${navigator.userAgent}`,
+        `Window ${innerWidth}×${innerHeight} at ${devicePixelRatio}x${c?`; canvas ${c.clientWidth}×${c.clientHeight}`:""}`],
+      footer:rig.poseSummary()});
+  }
+  function syncLog():void{
+    if(!rig||rig.log.version===logVersion)return;
+    logVersion=rig.log.version;
+    const n=rig.log.entries.length?rig.log.entries[rig.log.entries.length-1]!.n:0;
+    logCount.textContent=n?`${n} action${n===1?"":"s"} logged.`:"Nothing done by hand yet.";
+    if(logDetails.open)showLog();
+  }
+  /** Shows the log, kept at its end when it was there; never while text in
+   * it is selected (someone copying by hand). */
+  function showLog():void{
+    const sel=getSelection();
+    if(sel&&!sel.isCollapsed&&logText.contains(sel.anchorNode))return;
+    const atEnd=logText.scrollTop+logText.clientHeight>=logText.scrollHeight-4;
+    logText.textContent=logReport();
+    if(atEnd)logText.scrollTop=logText.scrollHeight;
+  }
   function render(next:RigCheckState|null):void{
     state=next;
     if(!next){
-      rig=undefined;on.checked=false;body.hidden=true;builtFor=undefined;built=false;heldKey="";return;
+      rig=undefined;on.checked=false;body.hidden=true;builtFor=undefined;built=false;heldKey="";logVersion=-1;return;
     }
     if(!built)buildSelect(next);
     const selId=next.selected?.jointId??null;
@@ -309,6 +349,7 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     syncHeld(next);
     syncLegend(next);
     syncResult(next);
+    syncLog();
     health.innerHTML=`<div><dt>Vertices</dt><dd>${next.health.vertices.toLocaleString()}</dd></div>
       <div class="${next.health.unweighted?"is-bad":""}"><dt>Unweighted</dt><dd>${next.health.unweighted}</dd></div>
       <div class="${next.health.badSum?"is-bad":""}"><dt>Weights not summing to 1</dt><dd>${next.health.badSum}</dd></div>`;
@@ -340,7 +381,7 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   q("#studio-posing-reset-joint").addEventListener("click",()=>{rig?.resetJoint();say("Joint reset.");});
   q("#studio-posing-reset-all").addEventListener("click",()=>{
     rig?.resetAll();solveText.textContent="Select a joint or a control to begin.";solveText.classList.remove("is-short");
-    say("Whole pose reset to rest, both feet planted.");
+    say("Whole pose reset to rest, both feet planted. The action log starts again.");
   });
   const nudgeBy=(r:number,u:number,t:number)=>{
     const h=state?.selected?.handle;if(!rig||!h)return;
@@ -365,5 +406,25 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   });
   plant.addEventListener("click",()=>{rig?.plantFeet();say("Both feet planted.");});
   clavicle.addEventListener("change",()=>{rig?.setAutoClavicle(clavicle.checked);say(clavicle.checked?"Shoulders follow the arms.":"Shoulders move only when you move them.");});
+  logDetails.addEventListener("toggle",()=>{if(logDetails.open){logText.textContent=logReport();logText.scrollTop=logText.scrollHeight;}});
+  q("#studio-posing-log-copy").addEventListener("click",async()=>{
+    const text=logReport();
+    try{await navigator.clipboard.writeText(text);say("Log copied.");}
+    catch{
+      // No clipboard (an insecure page or a refused permission): show the
+      // log selected, ready to copy by hand.
+      logDetails.open=true;logText.textContent=text;
+      const range=document.createRange();range.selectNodeContents(logText);
+      const sel=getSelection();sel?.removeAllRanges();sel?.addRange(range);logText.focus();
+      say("Copying is blocked here; the log is shown and selected. Press Control or Command and C to copy it.");
+    }
+  });
+  q("#studio-posing-log-download").addEventListener("click",()=>{
+    const url=URL.createObjectURL(new Blob([logReport()],{type:"text/plain"}));
+    const a=Object.assign(document.createElement("a"),{href:url,download:`trilok-pose-log-${new Date().toISOString().replace(/[:.]/g,"-")}.txt`});
+    document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),0);
+    say("Log downloaded.");
+  });
   return {close(){if(on.checked){host.setRigCheck(false);render(null);}}};
 }

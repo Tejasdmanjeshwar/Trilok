@@ -6,6 +6,7 @@ import type {AnatomicalMotion} from "../characters/geometry/AnatomicalFK";
 import type {StudioPosePreview} from "./StudioPosePreview";
 import {RigCheckPose,RIG_AIMS,RIG_CHECK_CONFIG,RIG_LIMBS,deformationColors,posedPositions,skeletonIndex,skinHealth,weightColors,
   type RigAim,type RigAimSolve,type RigFreedomView,type RigLimb,type RigSolve} from "./StudioRigCheck";
+import {PoseActionLog,poseDegrees,type PoseJointChange,type PoseLogInput,type PoseLogVia} from "./StudioPoseLog";
 
 /**
  * C6.6 7b.0: posing by hand in the Studio's viewport (owner, 18 Dec: check
@@ -22,6 +23,8 @@ import {RigCheckPose,RIG_AIMS,RIG_CHECK_CONFIG,RIG_LIMBS,deformationColors,posed
  * A gizmo moves the selected control (G) or rotates the selected joint (R)
  * along an axis; a control can also be dragged freely on the view plane.
  * Every value stays inside the calibrated limits. Presentation only.
+ * Every action by hand goes into `log` (StudioPoseLog), with what it changed;
+ * resetting the whole pose starts a new log.
  */
 export type RigView="skin"|"weights"|"deform";
 export type RigPole=`pole_${RigLimb}`;
@@ -97,6 +100,7 @@ export const rigGoalLabel=(goal:string)=>LIMB_LABEL[goal as RigLimb]??AIM_LABEL[
 type GizmoPointer={x:number;y:number;button:number};
 type GizmoDriver={pointerHover(p:GizmoPointer):void;pointerDown(p:GizmoPointer):void;pointerMove(p:GizmoPointer):void;pointerUp(p:GizmoPointer):void};
 const drive=(g:TransformControls)=>g as unknown as GizmoDriver;
+const DEG=180/Math.PI;
 const isPole=(h:RigHandle):h is RigPole=>h.startsWith("pole_");
 const poleLimb=(h:RigPole)=>h.slice(5) as RigLimb;
 /** Joints offered for selection: the body, not every finger segment (the
@@ -105,6 +109,8 @@ const pickable=(role:string)=>!role.startsWith("finger_")||role.endsWith("_0");
 
 export class StudioRigCheckView{
   readonly pose:RigCheckPose;
+  /** What was done by hand since posing began or the pose was last reset. */
+  readonly log=new PoseActionLog();
   private readonly group=new THREE.Group();
   private readonly jointMeshes=new Map<string,THREE.Mesh>();
   private readonly handleMeshes=new Map<RigHandle,THREE.Mesh>();
@@ -132,6 +138,11 @@ export class StudioRigCheckView{
   private readonly health:RigCheckState["health"];
   private readonly raycaster=new THREE.Raycaster();
   private disposed=false;
+  /** How the current action came in, and which press it belongs to. */
+  private via:PoseLogVia="panel";
+  private gesture=0;
+  private acting=false;
+  private emitHeld=false;
 
   constructor(private readonly o:{
     scene:THREE.Scene;camera:()=>THREE.Camera;canvas:HTMLCanvasElement;controls:OrbitControls;
@@ -146,7 +157,7 @@ export class StudioRigCheckView{
     this.rest=this.measurePositions();
     const h=skinHealth(o.human.mesh.geometry);
     this.health={vertices:h.vertices,unweighted:h.unweighted,badSum:h.badSum};
-    this.plantFeet();
+    this.plant();
     // The gizmo is driven from this view's own pointer handlers (no DOM
     // listeners of its own), so a gizmo press never orbits or taps.
     // Built on the canvas, then disconnected at once (its own listeners would
@@ -175,6 +186,7 @@ export class StudioRigCheckView{
   // ---- Commands (the panel and keyboard use these) ----
   select(jointId:string|null):void{
     if(jointId!==null&&!this.joints.some(j=>j.jointId===jointId))return;
+    if(jointId!==this.selected)this.act({action:"select",target:jointId?this.jointLabel(jointId):"nothing",key:"select:"+jointId},()=>{});
     this.selected=jointId;
     if(jointId&&!this.handleOf(jointId)&&this.gizmoMode==="translate")this.gizmoMode="rotate";
     if(jointId&&!this.canRotate(jointId)&&this.handleOf(jointId))this.gizmoMode="translate";
@@ -192,23 +204,49 @@ export class StudioRigCheckView{
     if(!this.selected)return;
     if(mode==="translate"&&!this.handleOf(this.selected))return;
     if(mode==="rotate"&&!this.canRotate(this.selected))return;
+    if(mode!==this.gizmoMode)this.act({action:"gizmo",target:mode==="translate"?"Move":"Rotate",key:"gizmo"},()=>{});
     this.gizmoMode=mode;this.attachGizmo();this.emit();
   }
   /** Sets one freedom of the selected (or given) joint, clamped to its limit. */
   set(motion:AnatomicalMotion,radians:number,jointId=this.selected):void{
     if(!jointId)return;
-    this.released=this.pose.set(jointId,motion,radians).released;
+    const label=`${this.jointLabel(jointId)} ${motion}`;
+    this.act({action:"set",target:label,key:"set:"+jointId+"/"+motion},()=>{
+      const r=this.pose.set(jointId,motion,radians);
+      this.released=r.released;this.last=null;
+      return `to ${poseDegrees(r.value)}°${Math.abs(r.value-radians)>1e-6?` (asked ${poseDegrees(radians)}°: held at its limit)`:""}`;
+    });
+  }
+  resetJoint():void{
+    const id=this.selected;if(!id)return;
+    this.act({action:"reset joint",target:this.jointLabel(id),key:"reset:"+id},()=>{this.pose.reset(id);this.released=[];this.last=null;});
+  }
+  /** Back to rest with both feet planted; the log starts again. */
+  resetAll():void{
+    this.pose.reset();this.plant();this.last=null;this.released=[];
+    this.log.clear("whole pose reset to rest, both feet planted");
     this.changed();
   }
-  resetJoint():void{if(this.selected){this.pose.reset(this.selected);this.released=[];this.changed();}}
-  resetAll():void{this.pose.reset();this.plantFeet();this.last=null;this.released=[];this.changed();}
   /** Holds both feet where they are now. */
-  plantFeet():void{this.pose.hold("foot_left");this.pose.hold("foot_right");this.pose.solveAll();if(this.jointMeshes.size)this.changed();}
-  release(goal:RigLimb|RigAim):void{this.pose.release(goal);this.pose.solveAll();this.released=[];this.changed();}
-  clearPole(limb:RigLimb):void{this.pose.setPole(limb,null);this.pose.solveAll();this.changed();}
-  setAutoClavicle(on:boolean):void{this.pose.autoClavicle=on;this.pose.solveAll();this.changed();}
-  setBodyTilt(tilt:{forward?:number;side?:number}):void{this.pose.setBody(tilt);this.last=this.bodyResult();this.changed();}
-  centreBody():void{this.pose.setBody({offset:new THREE.Vector3(),forward:0,side:0});this.last=this.bodyResult();this.changed();}
+  plantFeet():void{this.act({action:"plant",target:"both feet",key:"plant"},()=>{this.plant();this.last=null;});}
+  release(goal:RigLimb|RigAim):void{
+    this.act({action:"release",target:rigGoalLabel(goal),key:"release:"+goal},()=>{this.pose.release(goal);this.pose.solveAll();this.released=[];this.last=null;});
+  }
+  clearPole(limb:RigLimb):void{
+    this.act({action:"clear direction",target:POLE_LABEL[limb],key:"clearPole:"+limb},()=>{this.pose.setPole(limb,null);this.pose.solveAll();this.last=null;});
+  }
+  setAutoClavicle(on:boolean):void{
+    this.act({action:on?"turn on":"turn off",target:"shoulders follow the arms",key:"clavicle"},()=>{this.pose.autoClavicle=on;this.pose.solveAll();this.last=null;});
+  }
+  setBodyTilt(tilt:{forward?:number;side?:number}):void{
+    const which=tilt.forward!==undefined?"forward":"side",v=tilt.forward??tilt.side??0;
+    this.act({action:"tilt",target:`pelvis ${which==="forward"?"back to forward":"left to right"}`,key:"tilt:"+which},()=>{
+      this.pose.setBody(tilt);this.last=this.bodyResult();return `to ${poseDegrees(v)}°`;
+    });
+  }
+  centreBody():void{
+    this.act({action:"centre",target:"Hips",key:"centre"},()=>{this.pose.setBody({offset:new THREE.Vector3(),forward:0,side:0});this.last=this.bodyResult();});
+  }
   /** Moves a control by keyboard, in the camera's frame. */
   nudge(handle:RigHandle,right:number,up:number,toward:number):void{
     const cam=this.o.camera(),at=this.handlePosition(handle);
@@ -217,10 +255,16 @@ export class StudioRigCheckView{
     const f=new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld,2);
     const s=RIG_VIEW_CONFIG.nudgeMeters;
     at.addScaledVector(r,right*s).addScaledVector(u,up*s).addScaledVector(f,toward*s);
-    this.moveHandle(handle,at);
+    this.moveHandleAs(handle,at,"nudge");
   }
   /** Places a control at a world point (drags, the gizmo and review use this). */
-  moveHandle(handle:RigHandle,at:THREE.Vector3):RigResult{
+  moveHandle(handle:RigHandle,at:THREE.Vector3):RigResult{return this.moveHandleAs(handle,at,"move");}
+  private moveHandleAs(handle:RigHandle,at:THREE.Vector3,action:string):RigResult{
+    return this.act({action,target:RIG_HANDLES.find(h=>h.id===handle)!.label,key:"move:"+handle},()=>{
+      this.placeHandle(handle,at);return `to (${at.toArray().map(v=>v.toFixed(3)).join(", ")}) m`;
+    })&&this.last!;
+  }
+  private placeHandle(handle:RigHandle,at:THREE.Vector3):void{
     const p=this.pose;
     if(handle==="hips"){p.setBody({offset:p.bodyOffsetFor(at)});this.last=this.bodyResult();}
     else if(isPole(handle)){
@@ -229,8 +273,6 @@ export class StudioRigCheckView{
     }else if(RIG_AIMS.includes(handle as RigAim))this.last={kind:"aim",solve:p.aimAt(handle as RigAim,at)};
     else this.last={kind:"limb",solve:p.solve(handle as RigLimb,at)};
     this.released=[];
-    this.changed();
-    return this.last;
   }
   /** Places a hand or foot at a world point. */
   placeLimb(limb:RigLimb,at:THREE.Vector3):RigSolve{
@@ -239,12 +281,14 @@ export class StudioRigCheckView{
   }
   /** Turns the selected joint to a world orientation (the rotate gizmo). */
   rotateJoint(jointId:string,world:THREE.Quaternion):void{
-    const r=this.pose.rotateTo(jointId,world);
-    this.released=r.released;
-    this.last={kind:"rotate",label:this.joints.find(j=>j.jointId===jointId)?.label??jointId,offDegrees:r.offDegrees};
-    this.changed();
+    this.act({action:"rotate",target:this.jointLabel(jointId),key:"rotate:"+jointId},()=>{
+      const r=this.pose.rotateTo(jointId,world);
+      this.released=r.released;
+      this.last={kind:"rotate",label:this.jointLabel(jointId),offDegrees:r.offDegrees};
+    });
   }
   setView(view:RigView):void{
+    if(view!==this.view)this.act({action:"view",target:view,key:"view"},()=>{});
     this.view=view;
     if(view==="skin")this.restoreMaterial();
     else if(view==="weights")this.showWeights();
@@ -292,6 +336,21 @@ export class StudioRigCheckView{
     const p=at.project(this.o.camera()),r=this.o.canvas.getBoundingClientRect();
     return {x:r.left+(p.x+1)/2*r.width,y:r.top+(1-p.y)/2*r.height};
   }
+  /** The pose as it is now, for the end of a shared log: held goals, the
+   * hips, the settings, and every joint away from rest. */
+  poseSummary():string[]{
+    const p=this.pose,v=(x:THREE.Vector3)=>`(${x.toArray().map(n=>n.toFixed(3)).join(", ")}) m`;
+    const held=[...p.held].map(([l,at])=>`${l} at ${v(at)}`);
+    const poles=[...p.heldPoles].map(([l,at])=>`${l} direction at ${v(at)}`);
+    const aims=[...p.heldAims].map(([a,at])=>`${a} aim at ${v(at)}`);
+    const angles=p.targets().filter(t=>Math.abs(t.radians)*DEG>=.05).map(t=>`${this.jointLabel(t.jointId)} ${t.motion} ${poseDegrees(t.radians)}°${this.limitOf(t.jointId,t.motion)?` (at ${this.limitOf(t.jointId,t.motion)})`:""}`);
+    return ["Pose now:",
+      `   held: ${[...held,...poles,...aims].join("; ")||"nothing"}`,
+      `   hips: ${this.bodyText()}`,
+      `   shoulders follow the arms: ${p.autoClavicle?"on":"off"}; view: ${this.view}; selected: ${this.selected?this.jointLabel(this.selected):"nothing"}`,
+      `   skin: ${this.health.vertices} vertices, ${this.health.unweighted} unweighted, ${this.health.badSum} with weights not summing to 1`,
+      `   joints away from rest (${angles.length}): ${angles.join("; ")||"none"}`];
+  }
   dispose():void{
     if(this.disposed)return;
     this.disposed=true;
@@ -313,7 +372,60 @@ export class StudioRigCheckView{
   }
   // ---- Internals ----
   private changed():void{this.deformDirty=true;this.refreshHandles();this.emit();}
-  private emit():void{if(!this.disposed)this.o.onChange(this.state());}
+  private emit():void{
+    if(this.disposed)return;
+    if(this.acting){this.emitHeld=true;return;}
+    this.o.onChange(this.state());
+  }
+  /** Runs one action by hand and logs it with every joint angle it changed;
+   * the panel hears of it once, after the log has it. `run` may return the
+   * detail (what was asked, in words). */
+  private act(a:Pick<PoseLogInput,"action"|"target"|"key">,run:()=>string|void):true{
+    if(this.acting){run();return true;}
+    const before=this.angles(),body=this.bodyText(),last=this.last;
+    this.acting=true;
+    let detail:string|void;
+    try{detail=run();}
+    finally{this.acting=false;}
+    const gestured=this.via==="pointer"||this.via==="gizmo";
+    const bodyNow=this.bodyText();
+    this.log.record({...a,via:this.via,gesture:gestured?this.gesture:undefined,detail:detail||undefined,
+      result:this.last!==last?this.last:null,released:this.released,changes:this.diff(before,this.angles()),
+      body:bodyNow!==body?bodyNow:undefined});
+    const pose=a.action!=="select"&&a.action!=="gizmo"&&a.action!=="view";
+    if(pose)this.changed();
+    if(this.emitHeld||pose){this.emitHeld=false;this.emit();}
+    return true;
+  }
+  /** Runs a step that came from a pointer: a drag or a gizmo turn. */
+  private by(via:PoseLogVia,run:()=>void):void{
+    const was=this.via;this.via=via;
+    try{run();}finally{this.via=was;}
+  }
+  private angles():Map<string,number>{return new Map(this.pose.targets().map(t=>[t.jointId+"\n"+t.motion,t.radians]));}
+  private diff(a:Map<string,number>,b:Map<string,number>):PoseJointChange[]{
+    const out:PoseJointChange[]=[];
+    for(const k of new Set([...a.keys(),...b.keys()])){
+      const from=a.get(k)??0,to=b.get(k)??0;
+      if(Math.abs(to-from)<1e-7)continue;
+      const [jointId,motion]=k.split("\n") as [string,string];
+      out.push({joint:this.jointLabel(jointId),motion,from,to,limit:this.limitOf(jointId,motion)});
+    }
+    return out;
+  }
+  private limitOf(jointId:string,motion:string):"min"|"max"|null{
+    const f=this.pose.freedoms(jointId).find(x=>x.motion===motion);
+    if(!f?.pinned)return null;
+    return Math.abs(f.radians-f.min)<Math.abs(f.radians-f.max)?"min":"max";
+  }
+  private jointLabel(jointId:string):string{
+    return this.joints.find(j=>j.jointId===jointId)?.label??(jointId===this.pose.rootJoint?"Pelvis (hips)":ROLE_LABEL(this.pose.roleOf(jointId)));
+  }
+  private bodyText():string{
+    const b=this.pose.body,[x,y,z]=b.offset.toArray().map(v=>(v*100).toFixed(1).replace(/^-0\.0$/,"0.0"));
+    return `offset (${x}, ${y}, ${z}) cm (left, up, forward), tilt forward ${poseDegrees(b.forward)}°, side ${poseDegrees(b.side)}°`;
+  }
+  private plant():void{this.pose.hold("foot_left");this.pose.hold("foot_right");this.pose.solveAll();}
   private bodyResult():RigResult{
     const r=this.pose.solveAll();
     return {kind:"body",feet:[...r.limbs.values()].filter(s=>s.limb.startsWith("foot"))};
@@ -452,10 +564,10 @@ export class StudioRigCheckView{
     if(this.gizmoMode==="translate"){
       const h=this.handleOf(joint);if(!h)return;
       const at=this.proxy.position.clone();
-      this.pending=()=>this.moveHandle(h,at);
+      this.pending=()=>this.by("gizmo",()=>this.moveHandle(h,at));
     }else{
       const q=this.proxy.quaternion.clone();
-      this.pending=()=>this.rotateJoint(joint,q);
+      this.pending=()=>this.by("gizmo",()=>this.rotateJoint(joint,q));
     }
   };
   private useColors(colors:Float32Array):void{
@@ -517,6 +629,7 @@ export class StudioRigCheckView{
       if(this.gizmo.axis!==null){
         drive(this.gizmo).pointerDown(p);
         if(this.gizmo.dragging){
+          this.gesture++;
           e.stopImmediatePropagation();e.preventDefault();
           this.gizmoPointer=e.pointerId;this.o.controls.enabled=false;
           this.o.canvas.setPointerCapture?.(e.pointerId);
@@ -530,7 +643,8 @@ export class StudioRigCheckView{
     e.stopImmediatePropagation();e.preventDefault();
     const handle=hit.object.userData.handle as RigHandle|undefined;
     if(handle){
-      this.selectHandle(handle);
+      this.gesture++;
+      this.by("pointer",()=>this.selectHandle(handle));
       const normal=new THREE.Vector3();this.o.camera().getWorldDirection(normal);
       const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,hit.object.position);
       const grab=this.raycaster.ray.intersectPlane(plane,new THREE.Vector3())??hit.object.position.clone();
@@ -538,7 +652,7 @@ export class StudioRigCheckView{
       this.o.controls.enabled=false;
       this.o.canvas.setPointerCapture?.(e.pointerId);
       this.refreshHandles();this.emit();
-    }else this.select(hit.object.userData.jointId as string);
+    }else this.by("pointer",()=>this.select(hit.object.userData.jointId as string));
   };
   private readonly onMove=(e:PointerEvent):void=>{
     if(this.gizmoPointer===e.pointerId){
@@ -555,7 +669,7 @@ export class StudioRigCheckView{
         at.add(this.drag.offset);
         const h=this.drag.handle;
         this.handleMeshes.get(h)!.position.copy(at);
-        this.pending=()=>this.moveHandle(h,at);
+        this.pending=()=>this.by("pointer",()=>this.moveHandle(h,at));
       }
       return;
     }
@@ -586,8 +700,8 @@ export class StudioRigCheckView{
   private readonly onKey=(e:KeyboardEvent):void=>{
     if(e.altKey||e.ctrlKey||e.metaKey)return;
     const k=e.key.toLowerCase();
-    if(k==="g"){this.setGizmoMode("translate");e.preventDefault();}
-    else if(k==="r"){this.setGizmoMode("rotate");e.preventDefault();}
-    else if(e.key==="Escape"&&this.selected){this.select(null);e.preventDefault();}
+    if(k==="g"){this.by("keys",()=>this.setGizmoMode("translate"));e.preventDefault();}
+    else if(k==="r"){this.by("keys",()=>this.setGizmoMode("rotate"));e.preventDefault();}
+    else if(e.key==="Escape"&&this.selected){this.by("keys",()=>this.select(null));e.preventDefault();}
   };
 }

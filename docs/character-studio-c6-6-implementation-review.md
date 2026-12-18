@@ -1313,3 +1313,56 @@ idle charge, without measuring it, and it was wrong. I reverted it.
 
 Measured: one local run of the test passed (2.1 min), after one failure that
 showed the second point. CI is the next check.
+
+### 7b.0: the Pose by hand action log (18 Dec)
+
+Owner: "add logs which I can share with you if there are unintended results
+... reset the log when we reset the whole pose."
+
+What it records. There is one entry per action by hand:
+- what was moved, and how: pointer, gizmo, viewport keys or panel;
+- what was asked: the target point in metres, or the slider angle and the
+  angle asked for when a limit held it;
+- the solver's numbers: reach in mm, iterations, limits hit (the panel's
+  sentence follows them);
+- goals the action released;
+- the hips, when they moved;
+- every joint angle it changed, from → to, marked "(at min)" or
+  "(at max)" at a limit.
+
+Selections, gizmo mode and skin view changes are logged as one-line
+entries. A copied or downloaded log starts with the page, browser and canvas
+size. It ends with "Pose now": held goals and where, the hips, settings, skin
+health, and every joint away from rest.
+
+Decisions, with reasons:
+- **One entry per continuous action.** Each drag or gizmo press is one entry.
+  Repeated panel or key steps on the same thing within 1.5 s are one entry,
+  showing the step count and the joints' change from start to end. Hundreds
+  of per-frame lines would hide the one action that went wrong.
+- **Joint changes per entry, largest first** (capped at 14, the rest
+  counted). An unintended bend is traced by the action that caused it, not by
+  diffing whole poses.
+- **Plain text** to paste into a chat. Copy falls back to showing the log
+  selected where the clipboard is blocked. Download saves a `.txt`.
+- **Reset whole pose clears it** and starts a new log, as asked. "Reset joint"
+  is logged as an action.
+- **A bounded log.** It keeps the last 400 entries and says how many were
+  dropped.
+- **SRP.** `StudioPoseLog.ts` is pure data and text, with no DOM or three.js,
+  and is unit-tested. The view records each command through one `act()`
+  helper, so the panel hears once per action, after the log has it.
+
+Measured (desktop Chromium, software GL, dev server):
+- 6 hips nudges became one entry: feet 0.0 mm off; knees 52.8° and 51.8°.
+- A hand drag became one entry (10 steps): 0.0 mm off, 22 iterations.
+- 21 elbow slider steps became one entry, ending "140.0° (at max)".
+- Copy, download and reset work; after the reset the log reads "Nothing
+  done by hand yet", and the new log's header says why it started.
+- No page errors. One nudge, logging included, took 12.0 ms (20-step average).
+
+Tests: `tests/studio-pose-log.test.ts` has 6 tests: coalescing, new entries,
+there-and-back changes, clear, the cap, and the text format.
+
+Not checked: a screen reader on the log, the clipboard fallback in a real
+insecure context, or phone layout.
