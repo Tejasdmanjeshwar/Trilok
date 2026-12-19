@@ -85,7 +85,11 @@ export function limitLocomotionAccel(ax: number, az: number, vx: number, vz: num
   return {x: (along * ux - across * uz) * k, z: (along * uz + across * ux) * k};
 }
 
-/** Movement kinds that are walking, running or stepping (gait-limited). */
+/** Movement kinds that are walking, running or stepping (gait-limited).
+ * Not "approach": that is a closing run into an attack (a charge), an
+ * athletic action like a lunge, with the body's own limits. Gait-limited,
+ * the blade's 1.3 m charge took 1.9 s instead of 0.55 and an archer easing
+ * back kept out of its reach for the whole turn (owner's log, 19 Dec). */
 export function isLocomotionKind(kind: string | undefined): boolean {
-  return kind === "approach" || kind === "retreat" || kind === "step";
+  return kind === "retreat" || kind === "step";
 }

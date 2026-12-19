@@ -323,6 +323,53 @@ export class LabFootLock {
     }
     if(i===0)this.last.left=moved;else this.last.right=moved;
   }
+  /**
+   * Ground IK batch (GroundIK): each foot's lowest sole onto its target
+   * (world y; null leaves that foot), blended by `weight`, with the leg's
+   * two-bone solve (it never straightens a leg past the pose's own reach).
+   * `slope`: a planted foot's turn onto the ground's slope (applied first:
+   * turning the foot moves its heel and toe). Last of the leg steps.
+   * Returns how far each foot was moved (m).
+   */
+  placeFeet(target:{readonly left:number|null;readonly right:number|null},weight:number,
+    slope?:{readonly left:THREE.Quaternion|null;readonly right:THREE.Quaternion|null},
+    limits:{maxUp:number;maxDown:number}={maxUp:.3,maxDown:.3}):{left:number;right:number}{
+    const moved={left:0,right:0},w=Math.max(0,Math.min(1,weight));
+    if(w<=0)return moved;
+    this.legs.forEach((leg,i)=>{
+      const side=i===0?"left":"right",want=target[side];
+      if(want===null||!Number.isFinite(want))return;
+      const lowOf=()=>{const at=this.contactsOf(leg);return Math.min(at.heel.y,at.ball.y-leg.contacts.ballHeight,at.tip.y);};
+      // The foot keeps the animation's turn in the world (only its place
+      // changes): bending the knee turned the foot with the shin, so the
+      // heel and toe tipped and slid (1-1.6 cm sideways for a 1 cm lift,
+      // measured), and the lowest point went the wrong way.
+      const foot=leg.ankle.getWorldQuaternion(new THREE.Quaternion());
+      const start=lowOf();
+      const q=slope?.[side];
+      if(q){turn(leg.ankle,new THREE.Quaternion().slerp(q,w));foot.copy(leg.ankle.getWorldQuaternion(new THREE.Quaternion()));}
+      const total=THREE.MathUtils.clamp((want-start)*w,-limits.maxDown,limits.maxUp);
+      for(let pass=0;pass<2;pass++){
+        let d=start+total-lowOf();
+        // Only as far down as the leg reaches: an ankle asked past it was
+        // swung toward the target by the hip, and the foot slid sideways
+        // (2-3 m/s while standing, measured). The pelvis brings it the rest.
+        d=Math.max(d,reachDown(leg));
+        if(Math.abs(d)<=1e-4)break;
+        solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,d,0)));
+        setWorldQuaternion(leg.ankle,foot);
+      }
+      moved[side]=Math.abs(lowOf()-start);
+    });
+    return moved;
+  }
+  /** Whether each leg is in a corrective step now (its lift is the step's). */
+  get stepping():{left:boolean;right:boolean}{return {left:!!this.legs[0]!.step,right:!!this.legs[1]!.step};}
+  /** Each foot's forward on the ground (heel to toe tip, world, level). */
+  footForward(side:"left"|"right"):THREE.Vector3{
+    const at=this.contactsOf(this.legs[side==="left"?0:1]!);
+    return at.tip.clone().sub(at.heel).setY(0).normalize();
+  }
   private free(l:Leg):void{
     l.mode=null;l.anchor=null;l.weight=0;l.error.set(0,0,0);l.blocked=false;l.step=null;
     for(const p of PIVOTS)l.points[p].last=null;
@@ -330,6 +377,20 @@ export class LabFootLock {
   reset():void{for(const l of this.legs){this.free(l);for(const p of PIVOTS)l.points[p].history=[];}}
 }
 
+/** How far straight down (m, negative) the ankle can go before the leg is
+ * at the two-bone solve's reach (solveLeg's own limit). */
+export function reachDown(leg:{hip:THREE.Bone;knee:THREE.Bone;ankle:THREE.Bone}):number{
+  const A=leg.hip.getWorldPosition(new THREE.Vector3()),B=leg.knee.getWorldPosition(new THREE.Vector3()),C=leg.ankle.getWorldPosition(new THREE.Vector3());
+  const max=Math.max(A.distanceTo(C),A.distanceTo(B)+B.distanceTo(C)-1e-3);
+  const r=C.sub(A),flat=r.x*r.x+r.z*r.z;
+  return Math.min(0,-Math.sqrt(Math.max(0,max*max-flat))-r.y);
+}
+/** Give a bone this turn in the world (its children follow). */
+function setWorldQuaternion(bone:THREE.Bone,q:THREE.Quaternion):void{
+  const parent=bone.parent?bone.parent.getWorldQuaternion(new THREE.Quaternion()):new THREE.Quaternion();
+  bone.quaternion.copy(parent.invert().multiply(q)).normalize();
+  bone.updateMatrixWorld(true);
+}
 /** Rotate a bone in world space by `r` (its children follow). */
 function turn(bone:THREE.Bone,r:THREE.Quaternion):void{
   const parent=bone.parent?bone.parent.getWorldQuaternion(new THREE.Quaternion()):new THREE.Quaternion();

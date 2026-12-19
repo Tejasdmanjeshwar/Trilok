@@ -123,6 +123,68 @@ export class FootSlideProbe {
   reset():void{this.feet.clear();this.totals.clear();this.time=0;}
 }
 
+/** Ground-gap thresholds (review): a body floats when its lower sole is
+ * more than `floatMeters` above the floor, sinks below `-sinkMeters`; a foot
+ * hovers when it stands still in the air, `hoverMin`..`hoverMax` above the
+ * floor and slower than `hoverSpeed` (the "standing on nothing" look). */
+export const GROUND_GAP={floatMeters:.02,sinkMeters:.02,hoverMin:.02,hoverMax:.12,hoverSpeed:.25};
+export interface GroundGapStats {
+  seconds:number;
+  /** The lower sole above the floor (m): mean and the 95th percentile of
+   * its size. */
+  meanGap:number;
+  p95AbsGap:number;
+  floatShare:number;
+  sinkShare:number;
+  /** Share of foot-time a foot hovers (GROUND_GAP). */
+  hoverShare:number;
+}
+interface GapTotals {t:number;sum:number;float:number;sink:number;hover:number;footT:number;bins:Uint32Array}
+const GAP_BIN=.005,GAP_BINS=200;
+/** Ground IK batch: how far the drawn soles are from the real floor, per
+ * state. Constant memory (binned), like the slide probe. */
+export class GroundGapProbe {
+  private readonly totals=new Map<string,GapTotals>();
+  private readonly lastFeet=new Map<string,Vec3>();
+  /** `feet`: each foot's lowest sole point, measured from the floor (y is
+   * the gap, m). */
+  sample(feet:Readonly<Record<string,Vec3>>,state:string,dt:number):void{
+    if(!(dt>0)||dt>.1){for(const k in feet)this.lastFeet.set(k,feet[k]!);return;}
+    let low=Infinity;
+    for(const k in feet)low=Math.min(low,feet[k]!.y);
+    if(!Number.isFinite(low))return;
+    let t=this.totals.get(state);
+    if(!t)this.totals.set(state,t={t:0,sum:0,float:0,sink:0,hover:0,footT:0,bins:new Uint32Array(GAP_BINS+1)});
+    const c=GROUND_GAP;
+    t.t+=dt;t.sum+=low*dt;
+    if(low>c.floatMeters)t.float+=dt;
+    if(low<-c.sinkMeters)t.sink+=dt;
+    t.bins[Math.min(GAP_BINS,Math.floor(Math.abs(low)/GAP_BIN))]!++;
+    for(const k in feet){
+      const p=feet[k]!,q=this.lastFeet.get(k);
+      if(q){
+        t.footT+=dt;
+        const v=Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z)/dt;
+        if(p.y>c.hoverMin&&p.y<c.hoverMax&&v<c.hoverSpeed)t.hover+=dt;
+      }
+      this.lastFeet.set(k,p);
+    }
+  }
+  report():Record<string,GroundGapStats>{
+    const out:Record<string,GroundGapStats>={};
+    for(const [state,t] of this.totals){
+      const count=t.bins.reduce((a,b)=>a+b,0),rank=Math.min(count-1,Math.floor(count*.95));
+      let seen=0,bin=0;
+      for(;bin<GAP_BINS;bin++){seen+=t.bins[bin]!;if(seen>rank)break;}
+      out[state]={seconds:round(t.t),meanGap:round(t.t>0?t.sum/t.t:0),p95AbsGap:round(bin*GAP_BIN),
+        floatShare:round(t.t>0?t.float/t.t:0),sinkShare:round(t.t>0?t.sink/t.t:0),
+        hoverShare:round(t.footT>0?t.hover/t.footT:0)};
+    }
+    return out;
+  }
+  reset():void{this.totals.clear();this.lastFeet.clear();}
+}
+
 /** Defence response timeline (ms, page clock). */
 export interface DefenceTimeline {
   kind:"dodge"|"parry";

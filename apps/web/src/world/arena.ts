@@ -5,7 +5,26 @@ export type ArenaQuality = "high" | "low";
 
 export interface ArenaInstance {
   readonly root: THREE.Group;
+  /** Ground IK batch: the height of the surface drawn under a point (the
+   * stone plinth's top in the arena, the terrain outside it): what feet
+   * stand on. */
+  groundHeight(x: number, z: number): number;
   dispose(): void;
+}
+/** The stone plinth: its radius and the height of its top (m). */
+export const ARENA_PLINTH = { radius: 11.3, top: 0.04, height: 0.16 };
+/** The terrain mesh is drawn this far below the terrain height (m). */
+const GROUND_SINK = 0.09;
+export interface ArenaOptions {
+  /** Ground IK batch (`?lab-ground=uneven`): uneven ground over the arena
+   * (height above the plinth's top, m), drawn as a fine patch in place of
+   * the flat plinth, to try the feet on bumps and slopes. */
+  relief?: (x: number, z: number) => number;
+}
+/** Ground IK batch: a test relief for the arena, gentle bumps on a slight
+ * slope (up to about 12 deg), flat at the centre's height. */
+export function testRelief(x: number, z: number): number {
+  return 0.12 * Math.sin(0.8 * x) * Math.cos(0.6 * z) + 0.05 * Math.sin(1.9 * x + 1.3 * z) + 0.03 * x;
 }
 
 function addColumn(
@@ -40,7 +59,7 @@ function addColumn(
   root.add(ring);
 }
 
-export function createArena(seed: number, quality: ArenaQuality): ArenaInstance {
+export function createArena(seed: number, quality: ArenaQuality, options: ArenaOptions = {}): ArenaInstance {
   const random = new SeededRandom(seed);
   const root = new THREE.Group();
   root.name = "ProceduralForestShrine";
@@ -54,7 +73,7 @@ export function createArena(seed: number, quality: ArenaQuality): ArenaInstance 
     const x = positions.getX(i);
     const z = positions.getZ(i);
     const h = terrainHeight(x, z, seed);
-    positions.setY(i, h - 0.09);
+    positions.setY(i, h - GROUND_SINK);
     const variation = valueNoise(x * 0.17, z * 0.17, seed + 417);
     const patch = Math.sin(x * 0.34 + z * 0.49) * 0.04;
     base.setRGB(0.19 + variation * 0.10 + patch, 0.29 + variation * 0.14 + patch, 0.21 + variation * 0.085);
@@ -72,18 +91,33 @@ export function createArena(seed: number, quality: ArenaQuality): ArenaInstance 
   const sandstone = new THREE.MeshStandardMaterial({ color: 0x988970, roughness: 0.95 });
   const stoneLight = new THREE.MeshStandardMaterial({ color: 0xc0ae8c, roughness: 0.9 });
   const moss = new THREE.MeshStandardMaterial({ color: 0x576f4d, roughness: 1 });
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(11.3, 11.7, 0.16, 64), sandstone);
-  plinth.position.y = -0.04;
-  plinth.receiveShadow = true;
-  root.add(plinth);
+  const relief = options.relief;
+  if (relief) {
+    // A fine patch over the arena (10 cm cells: the feet stand on what is
+    // drawn), at the plinth's top plus the relief.
+    const size = 2 * ARENA_PLINTH.radius, cells = Math.round(size / 0.1);
+    const patchGeometry = new THREE.PlaneGeometry(size, size, cells, cells);
+    patchGeometry.rotateX(-Math.PI / 2);
+    const p = patchGeometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) p.setY(i, ARENA_PLINTH.top + relief(p.getX(i), p.getZ(i)));
+    patchGeometry.computeVertexNormals();
+    const patch = new THREE.Mesh(patchGeometry, sandstone);
+    patch.receiveShadow = true;
+    root.add(patch);
+  } else {
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(ARENA_PLINTH.radius, ARENA_PLINTH.radius + 0.4, ARENA_PLINTH.height, 64), sandstone);
+    plinth.position.y = ARENA_PLINTH.top - ARENA_PLINTH.height / 2;
+    plinth.receiveShadow = true;
+    root.add(plinth);
+  }
   const ring = new THREE.Mesh(new THREE.TorusGeometry(10.8, 0.11, 6, 80), stoneLight);
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.07;
-  root.add(ring);
+  if (!relief) root.add(ring);
   const innerRing = new THREE.Mesh(new THREE.TorusGeometry(9.5, 0.055, 5, 70), moss);
   innerRing.rotation.x = -Math.PI / 2;
   innerRing.position.y = 0.055;
-  root.add(innerRing);
+  if (!relief) root.add(innerRing);
 
   const ruins = [
     [-13.8, -9.8, false], [13.5, -10, false],
@@ -196,6 +230,10 @@ export function createArena(seed: number, quality: ArenaQuality): ArenaInstance 
 
   return {
     root,
+    groundHeight(x: number, z: number): number {
+      if (Math.hypot(x, z) <= ARENA_PLINTH.radius) return ARENA_PLINTH.top + (relief ? relief(x, z) : 0);
+      return terrainHeight(x, z, seed) - GROUND_SINK;
+    },
     dispose() {
       const geometry = new Set<THREE.BufferGeometry>();
       const materials = new Set<THREE.Material>();

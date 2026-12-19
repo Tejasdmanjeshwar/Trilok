@@ -24,6 +24,9 @@ interface Event {
  * that leaves players facing an unresponsive combat screen.
  * Reports are kept in memory, and are only copied when the user requests it.
  */
+/** The longest the enemy's turn (its pause: deciding, closing in) may run
+ * before the guard calls it a stall (ms). */
+export const ENEMY_PAUSE_DEADLINE_MS=5000;
 export class CombatRuntimeGuard {
   private readonly history:Event[]=[];
   private lastFrame:number|null=null;
@@ -84,7 +87,7 @@ export class CombatRuntimeGuard {
     // fight itself after 90 s whatever happens.
     else if(snapshot.presentation==="intro")deadline=entered+120_000;
     else if(snapshot.presentation==="enemy_pause"||snapshot.presentation==="boss_transition")
-      deadline=entered+5000;
+      deadline=entered+ENEMY_PAUSE_DEADLINE_MS;
     if(snapshot.nowMs>deadline)
       return "Combat stalled in "+snapshot.presentation+" beyond its recovery deadline.";
     return null;

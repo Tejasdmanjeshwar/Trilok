@@ -1979,3 +1979,104 @@ The owner asked for production-grade movement with no slide during normal locomo
   - sustained running (the duel runs for under 1 s);
   - the player under keyboard control (only AI duels were measured);
   - mobile frame pacing.
+
+## Ground IK batch: feet on the ground, uneven ground; melee pressure (owner, 19 Dec)
+
+The owner reported feet levitating in some states and asked for production-grade pelvis and foot IK that also takes uneven ground. Midway, the owner's battle test of the movement-rework preview found the melee fighter lethargic, plus a fatal "Combat stalled in enemy_pause".
+
+### Measured first (new review probe: soles against the real floor, per state and clip)
+
+Combat states floated, measured in a 35 s duel with combat:
+- strikes, windups, hits and dodges: mean 5–12 cm above the floor, 90–100% of their frames;
+- the archer's aim: 4.5 cm, with one foot "standing on nothing" 82% of the time.
+
+Causes found:
+1. **The fighters' roots sat at y = 0.15 and 0.12 m**, homes left from the proxy era, while the stone plinth's top is at 0.04 m. Grounding placed the soles at the root, so every fighter stood 8–11 cm above the stone in every state.
+2. **Every clip with a recorded hip path (almost all Mixamo actions) skipped grounding.** Their hip height, retargeted to these bodies, sat 5–12 cm high.
+3. **No foot was placed individually.** Only the lowest sole was put on the floor; the other foot hovered.
+4. **The walking idea of a floor was the actor's height.** `terrainHeight` existed, but no fighter used it.
+
+### What was built (GroundIK; the usual production foot placement)
+
+- **The ground is a query** (`GroundQuery`). `ArenaInstance.groundHeight` returns the surface drawn: the plinth's top, or the terrain outside it. Each fighter's root follows it every frame, so the root is where the fighter stands. The homes now sit at the plinth's top.
+- **Each clip's own lift**, measured once per clip on this body (30 Hz):
+  - each foot's lowest sole, and the body's lowest surface (soles plus the bottoms of the hit spheres: a roll rests on its back), above the clip's floor;
+  - the clip's floor is its body's lowest point on the first frame;
+  - lift that never reaches 6 cm across the whole body is retarget drift and is shown on the ground (`GROUND_LIFT.minFlight`). Real hops and dives measured 15–50 cm.
+- **Pelvis:**
+  - clips: lowered for the planted foot that hangs most;
+  - rolls and jumps (no foot planted): placed by the body's lowest surface, with a drop of up to the hip height;
+  - walking: the planted foot;
+  - standing: the lower foot.
+- **Leg IK (`LabFootLock.placeFeet`):**
+  - each foot goes to the ground under it plus its own lift;
+  - the foot keeps the animation's world turn (only its position moves);
+  - a foot goes only as far down as the leg reaches (`reachDown`), never stretched or swung;
+  - a planted foot is turned to the slope (`slopeTurn`; pitch limit 30°, roll 20°);
+  - walking or standing, swinging and stepping feet are only kept out of the floor and carried over the ground's rise, never pulled down.
+- **Clip foot locking.** A clip's planted feet (own lift under 2 cm) are held by the foot lock, and the clip's steps release them.
+- **Uneven test ground:** `?lab-ground=uneven` lays bumps and a slope (up to about 12°) over the arena as a fine mesh.
+
+### Fixes found while measuring
+
+- **Leg solve, first fault:** bending the knee turned the foot with the shin. A 1 cm lift moved the heel and toe 1–1.6 cm sideways and the lowest point the wrong way. Fixed by keeping the foot's world turn.
+- **Leg solve, second fault:** an ankle asked past the leg's reach was swung toward the target, so the foot slid 2–3 m/s while standing. Fixed by `reachDown`.
+- **Clip foot lift:** taking 2 cm off a clip foot's lift pinned low steps to the floor (hit reactions dragged at 3.7 m/s at p90). Feet now keep their whole lift.
+
+### Measured after
+
+Gap means the lower sole against the floor; p95 is of its size.
+
+**Flat arena, 30–40 s duels with combat:**
+- every grounded state is within 0–1.6 cm at p95, with float and sink under 2% in strikes, windups, hits, aims and dodges;
+- with the leg IK off (same build), the same states float or sink in 10–40% of frames.
+
+**Uneven ground (`?lab-ground=uneven`), 35 s duel with combat:**
+- roots follow the ground (y ≈ 0.13 m where the fighters were);
+- every grounded state is within 0–1.5 cm at p95, apart from the walk-and-draw layer (4 cm) and the blade's walk (2 cm).
+
+**Airborne clips** keep their own height:
+- the dodge hop `sword-shield-strafe-4`: drawn feet match the clip's 15–50 cm lift;
+- the dive roll: the body follows the clip's own 20 cm flight and rests on the ground at both ends.
+
+**Slide, clip foot lock on vs off (same build, same duel):**
+
+| | off | on |
+|---|---|---|
+| blade, rapid slashes (visible share) | 73% | 34% |
+| blade, windups | 61% | 14% |
+| blade, heavy strikes | 71% | 29% |
+| archer, dodges | 66% | 22% |
+| archer, attacks | 78% | 51% |
+| archer, slide per planted second | 0.75 m/s | 0.66 |
+| blade, slide per planted second | 0.71 m/s | 0.49 |
+
+**Walking (passive duel, seed 13, 18 s):** slide 0.10 / 0.19 m/s (archer / blade), the movement rework's level.
+
+**Unit tests (`tests/ground-ik.test.ts`):**
+- a foot reaches its target exactly with no sideways motion;
+- no stretching past reach;
+- the slope turn and its clamp;
+- the pelvis picks the deciding foot;
+- a roll's drop;
+- shallow drift grounded, real hops kept.
+
+### Melee pressure and the stall (owner's log, 19 Dec)
+
+- **Cause of the lethargy:** the movement rework put the attack's closing run (`approach`) under the walking acceleration limits. The blade's 1.3 m charge took 1.9 s instead of 0.55, and an archer easing back kept out of reach for whole turns.
+  - A closing run into an attack is athletic, like a lunge, so it is back on the body's own limits.
+  - Ambient walking and the archer's backing-off keep the gait limits, so a backpedalling archer is slower than a charging blade (combat document §14).
+- **Cause of the fatal stall:** the chase re-planned 3 ms before its 3 s give-up time and ran past the turn's 5 s watchdog.
+  - The chase now always looks again at its give-up time, bounded by the guard's deadline (`ENEMY_PAUSE_DEADLINE_MS`) less 0.8 s.
+  - A fighter still busy when its turn runs out gives the attack up; before, it swung from out of range.
+- **Measured** (the owner's opponent, seed 1834015454, 40 s, scripted player): the blade attacked 13 times, with no give-ups, no errors and no invariant breaches. A second run on the final code (same seed, 40 s) gave 15 blade attacks, 0 give-ups, 0 errors and 0 invariant breaches. Every grounded combat state held p95 |gap| ≤ 2 cm (rapid_melee 0.5 cm, windup 0 cm), and locomotion held 4.5 cm (float 17%, sink 11%).
+
+### Still open
+
+- **Walking contact.** Walking still floats 2–5 cm in about a quarter of frames (p95 4–5 cm), as before this batch. The walk's pelvis rests on the stance's foot while the lock holds feet at their touchdown height. Anchoring feet on the ground and resting the pelvis on the held foot fixed sinking but raised walking slide from 0.10 to 0.35 m/s, so both were reverted. It needs its own batch.
+- **Clip-to-idle switches** relocate the feet 15–20 cm over 2–3 frames (the legs blend between the two stances). The fix is foot locking through blends.
+- **Lethargy is also structural.** The combat document (§2.2, §22.2) rejects turns. The blade still attacks only in its own turn, or as a counter, while the archer may act three times per turn. Phase C (continuous action economy) removes this; this batch restored the closing speed and removed the stall, not the turn model.
+- **Not checked:**
+  - the player on a keyboard (only scripted inputs);
+  - mobile frame cost of the per-clip lift measurement (one-off per clip) and of the per-frame foot IK;
+  - the uneven ground with every clip family.

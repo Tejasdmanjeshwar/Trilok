@@ -14,7 +14,7 @@ import {
 import { MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
 import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, releaseErrorTicks, seesThreat, PURSUIT, chargeChance, judgesInTime, STALK_COMMIT, catchMs, loweredCommitChance, readStamina, type BowRead, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
-import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
+import { ARENA_PLINTH, createArena, testRelief, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
 import { FighterStamina } from "./combat/FighterStamina";
 import type { StrikeWarpPlan } from "./actors/LabRootMotion";
@@ -57,7 +57,7 @@ import { CombatInvariants } from "./combat/CombatInvariants";
 import { hitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
 import { ARMOUR_RECOIL, CAMERA_PUNCH, defenceSlowMotionAllowed, GUARD_FEEL, HIT_FLASH, HIT_STOP_STRUCK_RATE, IMPACT_FEEL, impactLayers, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget, SLOW_MOTION_POLICY } from "./combat/ImpactFeel";
 import { HIT_DIRECTION_CONFIG, angleDeg, blowDirection, type Flat } from "./combat/HitDirection";
-import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
+import { CombatRuntimeGuard, ENEMY_PAUSE_DEADLINE_MS, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
 import { BossPhaseDirector, RAKSHASA_PHASES, type BossPhase } from "./combat/BossPhaseDirector";
 import { CombatCommandDeck } from "./ui/CombatCommandDeck";
@@ -316,7 +316,19 @@ function followShadow(elapsedMs: number): void {
 }
 applyQuality();
 
-let arena: ArenaInstance = createArena(119, quality);
+/** Ground IK batch: `?lab-ground=uneven` lays bumps and a slope over the
+ * arena (the feet's ground IK on uneven ground); the fighters' height
+ * follows it. */
+const LAB_GROUND_RELIEF = new URLSearchParams(location.search).get("lab-ground") === "uneven" ? testRelief : undefined;
+let arena: ArenaInstance = createArena(119, quality, {relief: LAB_GROUND_RELIEF});
+/** What the fighters' feet stand on: the surface drawn (GroundIK). */
+const arenaGround = {height: (x: number, z: number) => arena.groundHeight(x, z)};
+/** Each fighter's height is the ground drawn under it (the plinth's top;
+ * on uneven ground the bumps), so its root is where it stands; the feet's
+ * ground IK then finds the ground under each foot. */
+function followGround(): void {
+  for (const a of [hero, enemy]) a.root.position.y = arena.groundHeight(a.root.position.x, a.root.position.z);
+}
 scene.add(arena.root);
 // C6.6 (batch L1, default since phase A) presents both combatants with the
 // Studio's skinned character; combat runs on the same proxies either way.
@@ -341,8 +353,8 @@ let opponentSeed=opponentSeeds();
 let opponent:LabFighterLook=rollOpponent(opponentSeed);
 const createActor=(role:"archer"|"rakshasa"):AnimatedWarrior=>
   skinnedActors?createSkinnedWarrior(role,role==="archer"?
-    {look:LAB_PLAYER_LOOK,seed:7,legacyMotion:labQuery.has("lab-legacy-motion")}:
-    {look:opponent,seed:opponentSeed,legacyMotion:labQuery.has("lab-legacy-motion")}):createAnimatedWarrior(role);
+    {look:LAB_PLAYER_LOOK,seed:7,legacyMotion:labQuery.has("lab-legacy-motion"),ground:arenaGround}:
+    {look:opponent,seed:opponentSeed,legacyMotion:labQuery.has("lab-legacy-motion"),ground:arenaGround}):createAnimatedWarrior(role);
 const hero: AnimatedWarrior = createActor("archer");
 const enemy: AnimatedWarrior = createActor("rakshasa");
 const skinned=(actor:AnimatedWarrior):SkinnedWarrior|undefined=>
@@ -360,8 +372,11 @@ const chestHeight=(actor:AnimatedWarrior,proxy:number):number=>{
   const body=skinned(actor);
   return body?.skinnedReady?body.heightMeters*.62:proxy;
 };
-const HERO_HOME=new THREE.Vector3(-3.8, 0.15, 2.7);
-const ENEMY_HOME=new THREE.Vector3(3.3, 0.12, -3.8);
+// Ground IK batch: the fighters stand on the plinth's top (their roots
+// were 0.15 and 0.12 m up, from the proxy era: the skinned bodies, grounded
+// to the root, stood 8-11 cm above the stone in every state).
+const HERO_HOME=new THREE.Vector3(-3.8, ARENA_PLINTH.top, 2.7);
+const ENEMY_HOME=new THREE.Vector3(3.3, ARENA_PLINTH.top, -3.8);
 hero.root.position.copy(HERO_HOME);
 enemy.root.position.copy(ENEMY_HOME);
 scene.add(hero.root, enemy.root);
@@ -1490,6 +1505,7 @@ function feelReport(){
       evadedAt:own?.evadedAt??undefined});
   });
   return {slide:{hero:skinned(hero)?.feel.slide,enemy:skinned(enemy)?.feel.slide},
+    ground:{hero:skinned(hero)?.feel.ground,enemy:skinned(enemy)?.feel.ground},
     defences:timelines,contacts:feelContacts,strike:lastStrikePlan};
 }
 // The slide report sorts its samples: refreshed twice a second, not per frame.
@@ -3702,10 +3718,18 @@ const CLOSE_WAIT_MAX_MS = 3000;
 let heroChaseSince: number | null = null;
 /** The opponent runs in when the attack needs it (waiting out a dodge or a
  * reaction first), then attacks. */
-function closeThenAttack(moveId: string, now: number, until = now + CLOSE_WAIT_MAX_MS): void {
+/** The enemy's turn must end inside the runtime guard's deadline for its
+ * pause (CombatRuntimeGuard: 5 s from the phase): a chase gives up by then
+ * less this margin (ms). */
+const ENEMY_TURN_MARGIN_MS = 800;
+function closeThenAttack(moveId: string, now: number,
+  until = Math.min(now + CLOSE_WAIT_MAX_MS, phaseAt + ENEMY_PAUSE_DEADLINE_MS - ENEMY_TURN_MARGIN_MS)): void {
   const run = closingRun(enemy, hero, moveId, now);
-  if (run < 0 && now < until) {
-    scheduledAction = {at: now + 100, run: t => closeThenAttack(moveId, t, until)};
+  if (run < 0) {
+    // Still busy at the give-up time: the attack is let go (it swung from
+    // out of range before).
+    if (now >= until) { enemyGivesUpAttack(moveId, now, "it was still busy when its turn ran out"); return; }
+    scheduledAction = {at: Math.min(now + 100, until), run: t => closeThenAttack(moveId, t, until)};
     return;
   }
   if (run > 0) {
@@ -3718,7 +3742,10 @@ function closeThenAttack(moveId: string, now: number, until = now + CLOSE_WAIT_M
     const lost = outrunBy(enemy, hero, moveId, until - now);
     if (lost) { enemyGivesUpAttack(moveId, now, lost); return; }
     showEnemyIntent("CLOSING IN");
-    scheduledAction = {at: now + run, run: t => closeThenAttack(moveId, t, until)};
+    // Looked at again on arrival, or at the give-up time at the latest (a
+    // run re-planned 3 ms before it was due ran past the turn's deadline:
+    // the owner's "Combat stalled in enemy_pause", 19 Dec).
+    scheduledAction = {at: Math.min(now + run, until), run: t => closeThenAttack(moveId, t, until)};
     enemyActsAfterMove(now);
     return;
   }
@@ -5478,7 +5505,7 @@ qualityButton.addEventListener("click", () => {
   quality = quality === "high" ? "low" : "high";
   qualityButton.textContent = "⚙ " + (quality === "high" ? "HIGH" : "MOBILE");
   arena.dispose();
-  arena = createArena(119, quality);
+  arena = createArena(119, quality, {relief: LAB_GROUND_RELIEF});
   scene.add(arena.root);
   applyQuality();
   resize();
@@ -5809,6 +5836,7 @@ function frame(now: number): void {
   // Movement controller sampled the committed presentation transforms above.
   // Pose presentation never changes actor position, legal combat reach or
   // dodge/parry windows. The legacy proxy is not a C5 skinned character.
+  followGround();
   hero.setLocomotionIntent(movement.locomotionIntent(hero.root,elapsedSeconds));
   enemy.setLocomotionIntent(movement.locomotionIntent(enemy.root,elapsedSeconds));
   const frozen = now < visualFeedback.frozenUntil;
@@ -5875,6 +5903,7 @@ function frame(now: number): void {
   });
   trackStrike(now);
   movement.update(now);
+  followGround();
   if (skinnedActors) {
     sampleInvariants(elapsedSeconds);
     updateBodyRadii();

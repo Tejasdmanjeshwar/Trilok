@@ -69,7 +69,7 @@ import type {StudioMeleePropPreview} from "../studio/StudioMeleeProps";
 import type {StudioRoundShieldPreview} from "../studio/StudioShieldGrip";
 import type {StudioBowPreview} from "../studio/StudioArchery";
 import type {LabBow} from "./LabBow";
-import {FootSlideProbe,type SlideStats} from "./LabFeelProbe";
+import {FootSlideProbe,GroundGapProbe,type SlideStats,type GroundGapStats} from "./LabFeelProbe";
 import type {EvasionSphere} from "./Evasion";
 import {PosePopProbe,type LayerWeights,type PopReport,type Quat} from "./PoseProbe";
 import {turnChain,additive,carryHipTurn,carryHipTurnChain,hipYaw,travelInTurnedHips,turnHips,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
@@ -89,6 +89,7 @@ import type {HitWeight} from "../combat/HitReactions";
 import {clipForward,clipLateral,clipTravelCurve,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
   type StrikeWarpPlan,AVERAGE_CLOSE_SPEED,clipTravelFrom} from "./LabRootMotion";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
+import {footErrors,GROUND_IK,groundNormal,pelvisError,slopeTurn,type GroundQuery,type Side} from "./GroundIK";
 
 /** The Studio character code, loaded only when a skinned actor is made (it
  * is large; the default Lab never downloads it). */
@@ -257,6 +258,28 @@ const START_ANGLE={forward:0,left:Math.PI/2,back:Math.PI,right:-Math.PI/2} as co
  * swinging toe: measured in game, the swing toe passed 0-5 cm below the
  * planted foot's sole, scraping through the floor). */
 export const LOCOMOTION_GROUNDING={plantedFoot:true};
+/** Ground IK batch: every clip is grounded to its own lift (clipLift).
+ * `rate`: samples per second. */
+export const GROUND_LIFT={enabled:true,rate:30,
+  /** A whole-body lift that never reaches this is the retarget's drift, not
+   * a hop (a strike held both feet 3 cm up for 0.4 s): shown on the floor
+   * (m). Real hops and dives measured 15-50 cm. */
+  minFlight:.06}
+/** Ground IK batch: each stretch where the whole body is off the ground
+ * but never higher than `minFlight` is put back down (the feet keep their
+ * lift above the body's). In place. */
+export function groundShallowFlight(lift:{left:Float32Array;right:Float32Array;body:Float32Array},minFlight:number):void{
+  const b=lift.body;
+  for(let i=0;i<b.length;){
+    if(!(b[i]!>0)){i++;continue;}
+    let j=i,peak=0;
+    while(j<b.length&&b[j]!>0){peak=Math.max(peak,b[j]!);j++;}
+    if(peak<minFlight)for(let k=i;k<j;k++){
+      lift.left[k]=Math.max(0,lift.left[k]!-b[k]!);lift.right[k]=Math.max(0,lift.right[k]!-b[k]!);b[k]=0;
+    }
+    i=j;
+  }
+};
 /** Rotation samples of a clip at t (s), clamped; the root trajectory is
  * not used (the combat moves the actor). */
 function clipPose(clip:AnimationClipV1,t:number):SampledJointV1[]{
@@ -449,7 +472,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   setAiming(on:boolean):void;
   /** R0 feel measurements: planted-foot slide per state, and the last
    * defence's response times (page clock, ms). */
-  readonly feel:{slide:Record<string,SlideStats>;
+  readonly feel:{slide:Record<string,SlideStats>;ground:Record<string,GroundGapStats>;
     defence:{motion:Motion;motionAt:number;firstFrameAt:number|null;evadedAt:number|null;
       /** Phase 2: the first frame the body visibly answered (a tracked
        * point 2 cm from where the pose shown before the press had it), and
@@ -550,7 +573,10 @@ export interface SkinnedWarrior extends AnimatedWarrior {
 export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number;
   /** Review only: the pre-R1 locomotion (intent-driven gait at the clips'
    * own rate, no foot lock), to measure before against after. */
-  legacyMotion?:boolean}={}):SkinnedWarrior{
+  legacyMotion?:boolean;
+  /** Ground IK batch: the ground under the feet (flat at the actor's
+   * height when not given). */
+  ground?:GroundQuery}={}):SkinnedWarrior{
   const proxy=createAnimatedWarrior(role);
   const root=proxy.root;
   const player=role==="archer";
@@ -630,6 +656,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * stance), for the foot lock; null when no walk shows. */
   /** Movement rework: the foot grounding rests on this frame (null: the lower). */
   let groundFoot:"left"|"right"|null=null;
+  /** Ground IK batch: this frame's lift source (set at the grounding). */
+  let liftSource:{kind:"clip";clip:string;seconds:number;share:number}|{kind:"walk"}|{kind:"stand"}={kind:"stand"};
   /** Movement rework: the stride the walk shown asks (stride warping), its weight. */
   let walkStride:{stride:number;weight:number}|null=null;
   /** The last ground direction travelled (world): a settling step keeps it. */
@@ -831,6 +859,127 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     evasionCache.set(clipId,frames);
     return frames;
+  };
+  /** Ground IK batch: each clip's own lift on this body (GROUND_LIFT): the
+   * lowest sole above the clip's floor at 30 Hz, posed once per clip with
+   * its hip path's height. The floor is its lowest sole over the clip, so
+   * a standing frame is 0 whatever height its recorded hip path puts the
+   * body at, and a roll or a jump keeps its true height. */
+  const liftCache=new Map<string,{left:Float32Array;right:Float32Array;body:Float32Array}>();
+  /** Each foot's lowest sole (world) as drawn now, from the reverse foot's
+   * contacts (null without the foot lock). */
+  const footLows=():Record<Side,THREE.Vector3>|null=>{
+    if(!footLock)return null;
+    const out:Partial<Record<Side,THREE.Vector3>>={};
+    for(const [k,v] of Object.entries(footLock.soleContacts())){
+      const side=k.slice(0,k.indexOf(":")) as Side,cur=out[side];
+      if(!cur||v.y<cur.y)out[side]=v;
+    }
+    return out.left&&out.right?out as Record<Side,THREE.Vector3>:null;
+  };
+  /** The body's lowest surface (world y) as drawn now: the soles and the
+   * bottoms of the body's volumes (a roll rests on its back, not its feet). */
+  const bodyLowNow=(feet:Record<Side,THREE.Vector3>):number=>{
+    let low=Math.min(feet.left.y,feet.right.y);
+    if(bodyInfo){
+      const c=new THREE.Vector3(),sc=new THREE.Vector3();
+      for(const v of bodyInfo.hitVolumes){
+        v.parent.getWorldScale(sc);
+        low=Math.min(low,c.copy(v.center).applyMatrix4(v.parent.matrixWorld).y-v.radius*sc.x);
+      }
+    }
+    return low;
+  };
+  const clipLift=(clipId:string,seconds:number):Record<Side|"body",number>=>{
+    const none={left:0,right:0,body:0};
+    if(!GROUND_LIFT.enabled)return none;
+    let lift=liftCache.get(clipId);
+    if(!lift){
+      const clip=loadedClips.get(clipId);
+      if(!pose||!model||!clip||!grounding||!footLock)return none;
+      const character=model.human.spike.character.root;
+      const kept=character.position.clone();
+      const raw:{left:number[];right:number[];body:number[]}={left:[],right:[],body:[]};
+      try{
+        for(let t=0;t<=clip.durationSeconds+1e-6;t+=1/GROUND_LIFT.rate){
+          const off=hasStudioTrajectory(clip)?studioTrajectoryOffset(clip,t,hipHeight).offset:[0,0,0];
+          character.position.set(0,off[1],0);
+          pose.applyAnimationSamples(clipPose(clip,t));
+          root.updateWorldMatrix(true,true);
+          const y=root.getWorldPosition(new THREE.Vector3()).y,low=footLows();
+          if(!low)return none;
+          raw.left.push(low.left.y-y);raw.right.push(low.right.y-y);raw.body.push(bodyLowNow(low)-y);
+        }
+      }finally{
+        character.position.copy(kept);
+        if(lastPose.length)pose.applyAnimationSamples(lastPose);
+        root.updateWorldMatrix(true,true);
+      }
+      // The clip's floor: its body's lowest surface on its first frame (a
+      // clip starts on the ground; its recorded hip path drifts, so the
+      // lowest over the whole clip was a push-off sunk 8 cm into it).
+      const floor=raw.body[0]!;
+      // Each foot keeps its whole lift above that floor: taking a margin off
+      // pinned a clip's low step to the floor, and it dragged (hit
+      // reactions, 3.7 m/s at p90 measured).
+      const of=(a:number[])=>Float32Array.from(a,v=>Math.max(0,v-floor));
+      lift={left:of(raw.left),right:of(raw.right),body:of(raw.body)};
+      groundShallowFlight(lift,GROUND_LIFT.minFlight);
+      liftCache.set(clipId,lift);
+    }
+    const at=(a:Float32Array)=>{
+      const f=Math.max(0,seconds)*GROUND_LIFT.rate,i=Math.min(a.length-1,Math.floor(f)),j=Math.min(a.length-1,i+1);
+      return a[i]!+(a[j]!-a[i]!)*Math.min(1,f-i);
+    };
+    return {left:at(lift.left),right:at(lift.right),body:at(lift.body)};
+  };
+  /** Ground IK batch: the ground under a point, above the actor's own
+   * height (m; 0 on flat ground). */
+  const groundQuery=options.ground??null;
+  const groundRel=(p:{readonly x:number;readonly z:number},rootY:number)=>groundQuery?groundQuery.height(p.x,p.z)-rootY:0;
+  /** Where each foot's lift comes from this frame: a clip's legs (its
+   * own lift, GROUND_LIFT), walking legs (the lift above the planted or
+   * lower foot, as the walk shows it) or standing (feet down; a corrective
+   * step keeps its lift). Crossfaded when the source changes. */
+  type LiftSource={kind:"clip";clip:string;seconds:number;share:number}|{kind:"walk"}|{kind:"stand"};
+  let groundIk={left:0,right:0};
+  let liftKey="",liftFrom:Record<Side,number>={left:0,right:0},liftFade=1,liftShown:Record<Side,number>={left:0,right:0};
+  const footState=(source:LiftSource,rootY:number,dt:number,advance:boolean)=>{
+    const low=footLows();
+    if(!low||!grounding)return null;
+    const raw={left:low.left.y-grounding.sole-rootY,right:low.right.y-grounding.sole-rootY};
+    const gap={left:raw.left-groundRel(low.left,rootY),right:raw.right-groundRel(low.right,rootY)};
+    const bodyGap=bodyLowNow(low)-grounding.sole-rootY-Math.min(groundRel(low.left,rootY),groundRel(low.right,rootY));
+    const ref:Side=groundFoot??(raw.left<=raw.right?"left":"right");
+    // (Never below the ground: a walk's swinging toe that dips under the
+    // planted foot is lifted clear, not aimed into the floor.)
+    const relative={left:Math.max(0,raw.left-raw[ref]),right:Math.max(0,raw.right-raw[ref])};
+    let lift:Record<Side,number>,bodyLift=0,planted:Side[]=[];
+    if(source.kind==="clip"){
+      const c=clipLift(source.clip,source.seconds);
+      lift={left:c.left*source.share+relative.left*(1-source.share),right:c.right*source.share+relative.right*(1-source.share)};
+      bodyLift=c.body*source.share;
+      planted=(["left","right"] as const).filter(s=>c[s]<GROUND_IK.plantedBelow);
+    }else if(source.kind==="walk")lift=relative;
+    else{const st=footLock?.stepping;lift={left:st?.left?relative.left:0,right:st?.right?relative.right:0};}
+    const key=source.kind==="clip"?"clip:"+source.clip:source.kind;
+    if(advance){
+      if(key!==liftKey){liftKey=key;liftFrom={...liftShown};liftFade=0;}
+      liftFade=Math.min(1,liftFade+dt/GROUND_IK.blendSeconds);
+    }
+    // The walk's lift is the pose's own (no fade: it is what is drawn).
+    if(source.kind!=="walk"&&liftFade<1){
+      const k=liftFade*liftFade*(3-2*liftFade);
+      lift={left:liftFrom.left+(lift.left-liftFrom.left)*k,right:liftFrom.right+(lift.right-liftFrom.right)*k};
+    }
+    if(advance)liftShown={...lift};
+    // The pelvis's error: a clip's planted feet (the one that hangs most
+    // must reach) or, none planted (a roll, a jump), its body's lowest
+    // surface; walking, the planted foot; standing, the lower foot.
+    const err=footErrors(gap,lift);
+    const pelvis=source.kind==="clip"?(planted.length?Math.max(...planted.map(s=>err[s])):bodyGap-bodyLift):
+      pelvisError(err,groundFoot);
+    return {low,raw,gap,lift,pelvis,bodyLift};
   };
   /**
    * How far in front of the fighter (m, along its facing, the clip's own
@@ -1134,6 +1283,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let kit:Kit={shieldGrip:[],meleeLength:0,faults:[]};
   // R0 measurements.
   const footProbe=new FootSlideProbe();
+  /** Ground IK batch: the soles against the real floor, per state (review). */
+  const gapProbe=new GroundGapProbe();
   const popProbe=new PosePopProbe();
   let layers:LayerWeights={locomotion:0,action:0,reaction:0,procedural:0};
   /** The joints the pop probe watches (the body's main chain, no fingers). */
@@ -2290,11 +2441,27 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(grounding&&!options.legacyMotion){
       root.updateWorldMatrix(true,true);
       const character=model.human.spike.character.root;
-      const free=!!shownClip&&hasStudioTrajectory(shownClip);
+      // Ground IK batch: clips with their own hip path are grounded too, to
+      // the lift they show themselves (clipLift): their recorded hip height
+      // floated the body 5-12 cm in strikes, hits, dodges and the aim.
+      // Without GROUND_LIFT they keep their hip path, as before.
+      const free=!GROUND_LIFT.enabled&&!!shownClip&&hasStudioTrajectory(shownClip);
+      // The clip's legs show in proportion to the mask (walking legs under
+      // it rest on the floor); a kneel shows its roll's.
+      const liftClip=kneel?.clipId??(shownClip&&!aimWalking?shown.clip:null);
+      liftSource=liftClip?{kind:"clip",clip:liftClip,seconds:kneel?kneel.seconds:shown.clipSeconds,share:kneel?1:1-maskWeight}:
+        walkStance||speed>.05?{kind:"walk"}:{kind:"stand"};
       // Walking: the planted foot (the clips' stance) rests on the floor.
       const st=walkStance&&LOCOMOTION_GROUNDING.plantedFoot?walkStance:null;
       groundFoot=st&&(st.left>=.5)!==(st.right>=.5)?(st.left>=.5?"left":"right"):null;
-      const y=grounding.solve(deltaSeconds,root.getWorldPosition(new THREE.Vector3()).y,bodyOffset.y,free);
+      const rootY=root.getWorldPosition(new THREE.Vector3()).y;
+      // The pelvis: down so the foot that hangs most reaches its target
+      // (walking: the planted foot), GroundIK.
+      const feetNow=GROUND_IK.enabled?footState(liftSource,rootY,deltaSeconds,true):null;
+      // (A clip may take the body down to the ground: a roll.)
+      const y=feetNow&&!free?grounding.solveError(deltaSeconds,bodyOffset.y,feetNow.pelvis,
+        Math.max(feetNow.lift.left,feetNow.lift.right,feetNow.bodyLift),liftSource.kind==="clip"?hipHeight:undefined):
+        grounding.solve(deltaSeconds,rootY,bodyOffset.y,free);
       if(!free){bodyOffset.y=y;character.position.y=y;character.updateWorldMatrix(false,true);}
     }
     // A bow in hand: the Studio's bow presentation (live string and arrow,
@@ -2357,14 +2524,55 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // F batch: while a walk shows, the lock follows its clips' stance,
       // at any speed (below 0.15 m/s the walk still played, unheld).
       const legsFree=shown.clip===null||aimWalking||(layersOn?maskWeight>0:aimingClip(shown.clip)&&motion==="idle");
-      const stance=legsFree&&part("stance")?walkStance:null;
-      const travelling=legsFree&&(gait.speed>.15||locoSettling||aimWalkSettling||!!stance);
+      // Ground IK batch: a clip's own legs are held by its contacts too (a
+      // foot it has planted stays where it landed; its own steps let go):
+      // the usual foot locking. The mocap clips' planted feet drift 2-14 cm
+      // per stance, which showed once the feet were on the floor.
+      const clipFeet=!legsFree&&GROUND_IK.clipFootLock&&liftSource.kind==="clip"&&liftSource.share>=.5&&part("cliplock")?
+        clipLift(liftSource.clip,liftSource.seconds):null;
+      const clipStance=clipFeet?{left:clipFeet.left<GROUND_IK.plantedBelow?1:0,right:clipFeet.right<GROUND_IK.plantedBelow?1:0}:null;
+      const stance=legsFree&&part("stance")?walkStance:clipStance;
+      const travelling=legsFree&&(gait.speed>.15||locoSettling||aimWalkSettling||!!stance)||!!clipStance;
       footLockOn=travelling?1:standingFeet?2:0;
       // Movement rework: the walk's stride, warped to the body's speed
       // (LOCOMOTION_STRIDE), before the lock holds what it shows.
       if(groundVelocity.lengthSq()>.0025)travelDir.copy(groundVelocity).setY(0).normalize();
       if(legsFree&&walkStride&&part("stride"))footLock.warpStride(travelDir,walkStride.stride,walkStride.weight);
       footLock.apply(deltaSeconds,travelling,standingFeet&&!aimWalking,stance??undefined);
+    }
+    // Ground IK batch: each foot onto the ground under it plus its lift
+    // (GroundIK), a planted foot turned to the slope. The last leg step: it
+    // also takes up the pelvis's easing, so no foot floats in a change.
+    groundIk={left:0,right:0};
+    if(footLock&&grounding&&GROUND_IK.enabled&&!options.legacyMotion&&!(death&&motion==="defeat")&&part("groundik")){
+      root.updateWorldMatrix(true,true);
+      const rootY=root.getWorldPosition(new THREE.Vector3()).y;
+      const f=footState(liftSource,rootY,deltaSeconds,false);
+      if(f){
+        // Where each foot goes: a clip's foot to the ground plus its own
+        // lift. Walking or standing, a planted foot onto the ground; a
+        // swinging (or stepping) foot is only kept out of the floor and
+        // carried over the ground's rise under it, never pulled down
+        // (pulled down, the swing skimmed the floor: walking slide 0.1 ->
+        // 0.7 m/s measured).
+        const ground=(s:Side)=>f.low[s].y-f.gap[s];
+        const st=footLock.stepping,pv=footLock.pivots;
+        // Planted is what the foot lock holds (a foot the walk calls down
+        // but the lock has let go of is being carried: pinned, it glided at
+        // 1-3 m/s on walk starts, measured).
+        const planted=(s:Side)=>liftSource.kind==="walk"?pv[s]!==null:!st[s];
+        const ref=(["left","right"] as const).find(s=>planted(s));
+        const rise=(s:Side)=>ref?groundRel(f.low[s],rootY)-groundRel(f.low[ref],rootY):0;
+        // Walking, a held foot is the foot lock's and the pelvis's (pushed
+        // down as well, it slid 3-6 m/s on one walk frame in ten, measured):
+        // it follows only the ground's rise under it.
+        const target=(s:Side)=>liftSource.kind==="clip"?ground(s)+f.lift[s]:
+          planted(s)?(liftSource.kind==="walk"?f.low[s].y+rise(s):ground(s)):Math.max(f.low[s].y+rise(s),ground(s));
+        const slope=groundQuery?{
+          left:f.lift.left<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.left.x,f.low.left.z),footLock.footForward("left")):null,
+          right:f.lift.right<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.right.x,f.low.right.z),footLock.footForward("right")):null}:undefined;
+        groundIk=footLock.placeFeet({left:target("left"),right:target("right")},1,slope,GROUND_IK);
+      }
     }
     // 6d stage D: the grip opens, then the body goes limp on the ground.
     if(death&&motion==="defeat")deathFrame(deltaSeconds);
@@ -2407,6 +2615,17 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // Phase 1: an action on the upper body over walking legs is "layered".
       footProbe.sample(feet,probeState,probeDt,
         Number.isFinite(soleFloor)?soleFloor:undefined);
+      // Ground IK batch: each foot's lowest sole against the actor's floor
+      // (the grounding's rest calibration: the drawn sole, not the joints).
+      if(grounding){
+        const floor=rootY+grounding.sole,low:Record<string,{x:number;y:number;z:number}>={};
+        for(const [k,v] of Object.entries(feet)){
+          const side=k.slice(0,k.indexOf(":")),cur=low[side];
+          const g=v.y-floor-groundRel(v,rootY);
+          if(!cur||g<cur.y)low[side]={x:v.x,y:g,z:v.z};
+        }
+        gapProbe.sample(low,(motion!=="idle"?motion:probeState)+"|"+(shown.clip??"-"),probeDt);
+      }
     }
     const points=VISIBLE_ROLES.map(r=>boneWorld(r)).filter((v):v is THREE.Vector3=>!!v);
     if(defence&&motion===defence.motion){
@@ -2578,7 +2797,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         firstFrameAt:defence.firstFrameAt,evadedAt:defence.evadedAt,
         visibleAt:defence.visibleAt,visibleFrames:defence.visibleFrames}:null;
     },
-    get feel(){return {slide:footProbe.report(),defence:this.defenceTiming};},
+    get feel(){return {slide:footProbe.report(),ground:gapProbe.report(),defence:this.defenceTiming};},
     aimStrikeHeight(rad){strikePitch=Number.isFinite(rad)?rad:0;},
     brace(on,from){
       braceOn=on;
