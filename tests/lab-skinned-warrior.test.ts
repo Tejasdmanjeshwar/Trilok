@@ -2,7 +2,7 @@ import {describe,expect,it,vi} from "vitest";
 import {readFileSync} from "node:fs";
 import * as THREE from "three";
 import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_FAMILIES,LAB_SIGNATURE_MOTIONS,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
-  labWarp,LAB_SIDESTEPS,LAB_WINDUP_FIT,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
+  labWarp,LAB_SIDESTEPS,LAB_WINDUP_FIT,sampleWarp,labClipPace,labWindupMs} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {ADULT_AGE_MACRO,LAB_BUILD_MELEE,LAB_PLAYER_LOOK,labEnemyEquipment,labMeleeFamily,
   makeHumanAgeYears,rollLabOpponent,labOpponentStats,LAB_ARCHETYPES,type LabFighterLook} from "../apps/web/src/actors/LabOpponents";
 import {createHumanHeadRecipe,DEFAULT_HUMAN_HEAD_MORPHOLOGY} from "../packages/character-core/src/morphology-head";
@@ -172,6 +172,21 @@ describe("C6.6 Lab: clip time on the combat's ticks",()=>{
     expect(sampleWarp(anchors,300)).toBeCloseTo(strike,6);
     const rate=(sampleWarp(anchors,200)-sampleWarp(anchors,100))/.1;
     expect(rate).toBeLessThanOrEqual(LAB_WINDUP_FIT.maxSpeedUp+1e-6);
+  });
+  it("plays a paced clip (LAB_CLIP_PACE) slower outside its strikes, the strike still on the impact",()=>{
+    const id="rpg2h-attack11",pace=labClipPace(id),strike=LAB_CLIPS[id]!.strikes[0]!;
+    expect(pace).toBeLessThan(1);
+    expect(labClipPace("sword-shield-slash-1")).toBe(1);
+    const source={clips:[{id,strikes:[strike]}]};
+    expect(labWindupMs(source)).toBeCloseTo(strike*1000/pace,6);
+    const anchors=labWarp(source,{durationMs:2400,impactsMs:[1500]});
+    expect(anchors[0]!.ms).toBeCloseTo(1500-strike*1000/pace,6);
+    expect(sampleWarp(anchors,1500)).toBeCloseTo(strike,6);
+    expect((sampleWarp(anchors,1400)-sampleWarp(anchors,1300))*1000).toBeCloseTo(100*pace,6);
+    expect((sampleWarp(anchors,1700)-sampleWarp(anchors,1600))*1000).toBeCloseTo(100*pace,6);
+    // Short of time: sped up by at most LAB_WINDUP_FIT against its paced speed.
+    const short=labWarp(source,{durationMs:1200,impactsMs:[300]});
+    expect(short[0]!.s).toBeCloseTo(strike-.3*LAB_WINDUP_FIT.maxSpeedUp*pace,6);
   });
   it("plays reactions at their own speed (or the dodge's rate) and holds the last frame",()=>{
     const hit=labMotionSource("one-hand","hit");

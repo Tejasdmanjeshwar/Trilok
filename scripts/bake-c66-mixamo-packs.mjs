@@ -162,6 +162,37 @@ function summariseGrip(samples){
     rightHandUpperShare:Math.round(kept.filter(s=>s.up>0).length/kept.length*1000)/1000};
 }
 const MARKERS={attack:["windup","strike","recover"],spell:["windup","release","recover"]};
+/**
+ * Owner (20 Dec): axial twist spread for a source whose stance turns the
+ * head far from the chest. The RPG Character's two-handed guard holds the
+ * chest side-on and the head to the front: 95 deg between them in its idle,
+ * 91 in attack8, all of it carried by the neck and head, which folds the
+ * neck's skin. The chest-to-head turn (about the rest up axis) is shared out
+ * instead: cumulative shares of it at the lower spine, chest and neck; the
+ * head keeps its own world orientation (the gaze), the pelvis is untouched
+ * and the arms keep their world rotations. Shares per source rig.
+ */
+const TWIST_SPREAD={explosive:{Spine:.12,Spine2:.3,Neck:.65}};
+function spreadAxialTwist(frame,restOf,shares){
+  const Q=v=>new THREE.Quaternion(...v);
+  const delta=name=>Q(frame.get(name).rotation).multiply(Q(restOf(name).rotation).invert());
+  const chest=delta("Spine2"),head=delta("Head");
+  const relative=chest.clone().invert().multiply(head);
+  // Twist of the head relative to the chest about the rest up axis (+Y).
+  const twist=new THREE.Quaternion(0,relative.y,0,relative.w).normalize();
+  const angle=2*Math.atan2(twist.y,twist.w);
+  const about=share=>new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),angle*share);
+  const set=(name,d)=>frame.set(name,{...frame.get(name),
+    rotation:d.multiply(Q(restOf(name).rotation)).normalize().toArray()});
+  // The neck keeps its swing relative to the chest; its twist becomes its share.
+  const neckRelative=chest.clone().invert().multiply(delta("Neck"));
+  const neckTwist=new THREE.Quaternion(0,neckRelative.y,0,neckRelative.w).normalize();
+  const neckSwing=neckRelative.multiply(neckTwist.invert());
+  set("Spine",delta("Spine").multiply(about(shares.Spine)));
+  set("Neck",chest.clone().multiply(neckSwing).multiply(about(shares.Neck)));
+  set("Spine2",chest.clone().multiply(about(shares.Spine2)));
+  return angle;
+}
 
 const catalog=JSON.parse(await readFile(resolve(root,
   "assets/animations/sources/mixamo-packs-v1.json"),"utf8"));
@@ -399,6 +430,7 @@ try{
         mixer.setTime(t);
         scene.updateMatrixWorld(true);
         const frame=new Map([...byName.keys()].map(name=>[name,effective(name)]));
+        if(TWIST_SPREAD[pack.rig])spreadAxialTwist(frame,restOf,TWIST_SPREAD[pack.rig]);
         sourceFrames.push(frame);
         hipsPositions.push(frame.get("Hips").position);
         hipsRotations.push(frame.get("Hips").rotation);

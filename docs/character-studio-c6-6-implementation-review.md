@@ -2263,6 +2263,10 @@ The owner asked for the Mixamo greatsword animations to be replaced for every tw
   - In the Studio (greatsword in hand, walk, attack8 at 0.76 s, attack1 at 1.19 s) the hips no longer roll back.
   - The bowed head in the owner's attack8 screenshot was not reproduced at that frame, with or without the fix.
 - **Speed.** The clips are as authored: 36 frames at 30 fps for an attack, and the pack's own Unity controller plays every state at speed 1. In the Lab, attacks are timed to the combat's impacts and walks to the travel speed; reactions play at their own speed.
+- **Neck fold (attack8 at 0.35 s).** In the two-hand guard the chest is turned far from the head (source yaw, chest vs head: idle -105 vs -11 degrees; attack8 at 0.60 s -161 vs -70). The neck alone carried that turn and folded.
+  - Fix: the baker spreads the head's twist about the chest's long axis down the spine (`TWIST_SPREAD`, this rig only): spine 12%, chest 30%, neck 65% of the head-to-chest twist. The head's own world rotation is unchanged, so gaze and hands are unchanged.
+  - Both RPG packs were rebaked. In the Studio (longsword in hand) attack8 at 0.35 s and 0.60 s and the idle show no fold. Not measured as a number.
+- **Speed, now configurable.** `LAB_CLIP_PACE` (clip-id prefix to pace) slows a clip outside its strikes, so the windup leads in and the follow-through recovers more slowly. The strike still lands on the combat's impact. The two-hand attacks are set to 0.8 (1.2 s clips play over 1.5 s). One constant to tune.
 - **Weapon awareness.** The unarmed pack is fist work, and a held weapon clips through it. Its chip is now "RPG Unarmed". Only the two-hand set holds a weapon.
 
 ### Lab wiring (`SkinnedWarriorMotions`, two-hand family)
@@ -2289,11 +2293,16 @@ The owner asked for the Mixamo greatsword animations to be replaced for every tw
 
 The two-handed family has no idle breaks now.
 
+The set cannot fill these gaps:
+- It has no block, guard, parry, leap, victory or idle-break clips.
+- Its running attack (`rpg2h-run-forward-attack1`) is authored in place, with no root travel, so it cannot stand in for the leap.
+
 ### Checked
 
 - tsc.
 - 411 tests across the lab, locomotion, combat and pack suites.
 - One 25 s duel against a greatsword opponent (seed 12): no page errors or weapon faults, and the opponent swung `rpg2h-attack1` and `rpg2h-attack9`.
+- After the neck and pace changes: tsc; all 1473 unit tests; one 20 s duel (seed 12): no page errors or weapon faults. The opponent's rpg2h-attack1 ran 1.17 clip seconds in 1.55 s and attack9 0.58 in 0.78 s, so about 0.75 of authored speed.
 
 ### Not checked
 

@@ -22,6 +22,31 @@ export function labClipLength(ref:LabClipRef):number{
   const clip=LAB_CLIPS[ref.id];
   return ref.untilSeconds??clip?.endSeconds??clip?.durationSeconds??0;
 }
+/**
+ * Owner (20 Dec): the RPG two-hand swings read "extremely fast". They are
+ * authored at 30 fps and the source plays them at speed 1 (1.2 s, strike at
+ * 0.28-0.62 s), so this is a presentation choice, not a fix to the data.
+ * Tunable: clip-id prefix -> pace (clip seconds per action second, below 1
+ * plays slower). The combat warp honours it before the first strike and
+ * after the last; between strikes the clip is still fitted to the impacts.
+ */
+export const LAB_CLIP_PACE:Readonly<Record<string,number>>=Object.freeze({"rpg2h-attack":.8});
+/** A clip's pace (1 when none is configured). */
+export function labClipPace(id:string):number{
+  for(const [prefix,pace] of Object.entries(LAB_CLIP_PACE))if(id.startsWith(prefix)&&pace>0)return pace;
+  return 1;
+}
+/** Action time (ms) the chain takes from chain time `from` to `to` (s), at
+ * each clip's own pace. */
+export function labChainMs(source:LabMotionSource,from:number,to:number):number{
+  let offset=0,ms=0;
+  for(const c of source.clips){
+    const d=labClipLength(c),a=Math.max(from,offset),b=Math.min(to,offset+d);
+    if(b>a)ms+=(b-a)*1000/labClipPace(c.id);
+    offset+=d;
+  }
+  return ms;
+}
 /** Tunable: a feint breaks its swing off this long before the strike it
  * shows would land (s), the blade already committed and coming. */
 export const FEINT_CONFIG={breakLeadSeconds:.12};
@@ -721,7 +746,7 @@ export function labWindupMs(source:LabMotionSource):number{
   let offset=0;
   for(const c of source.clips){
     const t=c.strikes?.[0];
-    if(t!==undefined&&c.untilSeconds===undefined)return (offset+t)*1000;
+    if(t!==undefined&&c.untilSeconds===undefined)return labChainMs(source,0,offset+t);
     offset+=labClipLength(c);
   }
   return 0;
@@ -732,7 +757,7 @@ export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly 
   if(total<=0)return [{ms:0,s:0}];
   if(source.natural){
     const from=Math.min(total,Math.max(0,source.startSeconds??0));
-    return [{ms:0,s:from},{ms:Math.max(1,(total-from)*1000/(source.rate??1)),s:total}];
+    return [{ms:0,s:from},{ms:Math.max(1,labChainMs(source,from,total)/(source.rate??1)),s:total}];
   }
   // Marks in the chain matched to action times: each strike to its impact,
   // each feint's break-off to its feint cue (Phase 5).
@@ -743,24 +768,24 @@ export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly 
     else for(const s of c.strikes??[])strikes.push(offset+s);
     offset+=lengths[i]!;});
   const n=Math.min(strikes.length,timing.impactsMs.length);
-  if(!n)return [{ms:0,s:0},{ms:total*1000,s:total}];
+  if(!n)return [{ms:0,s:0},{ms:labChainMs(source,0,total),s:total}];
   const marks=[...strikes.slice(0,n).map((s,i)=>({s,ms:timing.impactsMs[i]!})),
     ...feints.slice(0,timing.feintsMs?.length??0).map((s,i)=>({s,ms:timing.feintsMs![i]!}))].sort((a,b)=>a.s-b.s);
   const anchors:WarpAnchor[]=[];
-  const first=marks[0]!.ms,lead=marks[0]!.s*1000;
+  const first=marks[0]!.ms,lead=labChainMs(source,0,marks[0]!.s);
   if(first>=lead)anchors.push({ms:first-lead,s:0});
   // Physics stage 2: a windup is sped up by at most LAB_WINDUP_FIT; with
   // less time than that, the clip comes in further on (blended from the
   // pose before), its swing at a body's own speed. A 720 ms windup was
   // squeezed into 383 ms before (owner's log, 15 Dec).
-  else anchors.push({ms:0,s:Math.max(0,(lead-first*LAB_WINDUP_FIT.maxSpeedUp)/1000)});
+  else anchors.push({ms:0,s:Math.max(0,marks[0]!.s*(1-first*LAB_WINDUP_FIT.maxSpeedUp/lead))});
   for(const {ms,s} of marks){
     const last=anchors[anchors.length-1]!;
     // Keep the map increasing in both (a later impact never maps earlier).
     if(ms>last.ms&&s>last.s)anchors.push({ms,s});
   }
   const end=anchors[anchors.length-1]!;
-  anchors.push({ms:end.ms+(total-end.s)*1000,s:total});
+  anchors.push({ms:end.ms+labChainMs(source,end.s,total),s:total});
   return anchors;
 }
 /** Chain time (s) at action time `ms` (held at both ends). */
