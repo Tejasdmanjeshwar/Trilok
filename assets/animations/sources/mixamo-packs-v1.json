@@ -3156,6 +3156,235 @@
           "durationSeconds": 2.9667
         }
       ]
+    },
+    {
+      "id": "getup",
+      "label": "Knockdown & get-up",
+      "archive": "Mixamo_Getup_Knockdown.zip",
+      "archiveSha256": "bfd300da164fc2c511c51e174abb96cf11fe46be753267f59b103099618a4537",
+      "archiveBytes": 3073616,
+      "clips": [
+        {
+          "id": "getup-crouch-to-stand",
+          "productId": "recover.getup.crouch-to-stand",
+          "label": "Knockdown & get-up · crouch to stand",
+          "category": "recover",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Crouch To Stand.fbx",
+          "sourceSha256": "c13d47555080dd79bfea514858a40ad99c8689be52a18c6a859cf02002b4b4a9",
+          "sourceBytes": 528816,
+          "durationSeconds": 3.3333
+        },
+        {
+          "id": "getup-fall-flat",
+          "productId": "react.getup.fall-flat",
+          "label": "Knockdown & get-up · fall flat",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Fall Flat.fbx",
+          "sourceSha256": "25b32e7446a356a44e04268d8fb74db2422d938b08fbd695e543fc27899249aa",
+          "sourceBytes": 552080,
+          "durationSeconds": 2.5333
+        },
+        {
+          "id": "getup-fall-over",
+          "productId": "react.getup.fall-over",
+          "label": "Knockdown & get-up · fall over",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Fall Over.fbx",
+          "sourceSha256": "3d28da7e839071f05cb325d7db86d95e575440e0069aedf8754a8684b635caa5",
+          "sourceBytes": 471536,
+          "durationSeconds": 2.0
+        },
+        {
+          "id": "getup-fallen-idle",
+          "productId": "react.getup.fallen-idle",
+          "label": "Knockdown & get-up · fallen idle",
+          "category": "react",
+          "behavior": "loop",
+          "sourceFile": "Mixamo Getup Knockdown/Fallen Idle.fbx",
+          "sourceSha256": "73eb2dbd87b2fded56d95bf9ffa9834549ef513a43b29b849bcd8607050e35d6",
+          "sourceBytes": 383920,
+          "durationSeconds": 1.5
+        },
+        {
+          "id": "getup-falling-to-roll",
+          "productId": "move.getup.falling-to-roll",
+          "label": "Knockdown & get-up · falling to roll",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Falling To Roll.fbx",
+          "sourceSha256": "c97887780010d43eb3a55a058de0340b7d9ca569a72ad40eecf2c8ddf035b4e3",
+          "sourceBytes": 447104,
+          "durationSeconds": 1.8
+        },
+        {
+          "id": "getup-getting-up-2",
+          "productId": "recover.getup.getting-up-2",
+          "label": "Knockdown & get-up · getting up 2",
+          "category": "recover",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Getting Up (1).fbx",
+          "sourceSha256": "5ac59ca5e65caf14ab7841b613dfede948afbfbfb9448e20a5a6f16818101e7c",
+          "sourceBytes": 958160,
+          "durationSeconds": 8.6
+        },
+        {
+          "id": "getup-getting-up-3",
+          "productId": "recover.getup.getting-up-3",
+          "label": "Knockdown & get-up · getting up 3",
+          "category": "recover",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Getting Up (2).fbx",
+          "sourceSha256": "19d43023a057b79388becaa2f7390130e256abf9b3e00a134b20485aeab2937c",
+          "sourceBytes": 935888,
+          "durationSeconds": 7.6
+        },
+        {
+          "id": "getup-getting-up-1",
+          "productId": "recover.getup.getting-up-1",
+          "label": "Knockdown & get-up · getting up 1",
+          "category": "recover",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Getting Up.fbx",
+          "sourceSha256": "2ebfd5555edd292146f8104a45797b971ba3fd83d741c2438f69f204c97cf579",
+          "sourceBytes": 539440,
+          "durationSeconds": 2.7
+        },
+        {
+          "id": "getup-knocked-out",
+          "productId": "react.getup.knocked-out",
+          "label": "Knockdown & get-up · knocked out",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Knocked Out.fbx",
+          "sourceSha256": "f3b4273a6322640ba22853128f0d4299a9af52989f347f511064925c7484664b",
+          "sourceBytes": 709712,
+          "durationSeconds": 4.9333
+        },
+        {
+          "id": "getup-left-turn",
+          "productId": "turn.getup.left-turn",
+          "label": "Knockdown & get-up · left turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Left Turn.fbx",
+          "sourceSha256": "c27580dd194e6c680e74efa33e9276e45acaec2c1e72997abfbdcddce415009d",
+          "sourceBytes": 363968,
+          "durationSeconds": 1.0333
+        },
+        {
+          "id": "getup-lifting",
+          "productId": "recover.getup.lifting",
+          "label": "Knockdown & get-up · lifting",
+          "category": "recover",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Lifting.fbx",
+          "sourceSha256": "6134df3755f1ccc1e9ed6a345110d90db45e8b0b8bc75df7390aedb4c8509622",
+          "sourceBytes": 901872,
+          "durationSeconds": 7.2
+        },
+        {
+          "id": "getup-look-over-shoulder",
+          "productId": "idle.getup.look-over-shoulder",
+          "label": "Knockdown & get-up · look over shoulder",
+          "category": "idle",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Look Over Shoulder.fbx",
+          "sourceSha256": "37584ac6b8fd6bdd2d22ea36d6ae7f7f56d2408472a53dcfdc382209660c8be6",
+          "sourceBytes": 640736,
+          "durationSeconds": 3.7667
+        },
+        {
+          "id": "getup-receiving-a-big-uppercut",
+          "productId": "react.getup.receiving-a-big-uppercut",
+          "label": "Knockdown & get-up · receiving a big uppercut",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Receiving A Big Uppercut.fbx",
+          "sourceSha256": "4ae2769a4c7d8c504c415b9c26f777cbb59c00e168a75bb6c47b803d426b2d33",
+          "sourceBytes": 459520,
+          "durationSeconds": 2.4333
+        },
+        {
+          "id": "getup-right-turn",
+          "productId": "turn.getup.right-turn",
+          "label": "Knockdown & get-up · right turn",
+          "category": "turn",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Right Turn.fbx",
+          "sourceSha256": "3830049b32ade49009c769d8d3558dc1bbd19c751c3a2b2cfa6e237457075cff",
+          "sourceBytes": 368432,
+          "durationSeconds": 1.0333
+        },
+        {
+          "id": "getup-shoulder-hit-and-fall",
+          "productId": "react.getup.shoulder-hit-and-fall",
+          "label": "Knockdown & get-up · shoulder hit and fall",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Shoulder Hit And Fall.fbx",
+          "sourceSha256": "44b3ed7bbcebc8b77eddab8e4db7009b59bd1c4bf7fcaf88a3bc6e1b14814a4e",
+          "sourceBytes": 580480,
+          "durationSeconds": 3.1
+        },
+        {
+          "id": "getup-stand",
+          "productId": "recover.getup.stand",
+          "label": "Knockdown & get-up · stand",
+          "category": "recover",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Stand.fbx",
+          "sourceSha256": "d4844139f764ce63ad1b22ebc9d595b19824a2f15a26080f6c68c9a62eabab74",
+          "sourceBytes": 613952,
+          "durationSeconds": 3.1
+        },
+        {
+          "id": "getup-standing-to-crouched",
+          "productId": "move.getup.standing-to-crouched",
+          "label": "Knockdown & get-up · standing to crouched",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Standing To Crouched.fbx",
+          "sourceSha256": "f1213f913680b87fff032e696982ae6bbcf7cd253e595f0c1664554a15492522",
+          "sourceBytes": 327392,
+          "durationSeconds": 0.6333
+        },
+        {
+          "id": "getup-standing-up",
+          "productId": "recover.getup.standing-up",
+          "label": "Knockdown & get-up · standing up",
+          "category": "recover",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Standing Up.fbx",
+          "sourceSha256": "f95ac0cfaedbb29bf9d5d91d291efdb62b59f05acd7335da254ab09529693d15",
+          "sourceBytes": 1232512,
+          "durationSeconds": 11.4
+        },
+        {
+          "id": "getup-standing",
+          "productId": "idle.getup.standing",
+          "label": "Knockdown & get-up · standing",
+          "category": "idle",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Standing.fbx",
+          "sourceSha256": "9a9de39347dfe9553b7187d0cffcd77f54b0c5bd7f5495260dc3aabdd7d069bc",
+          "sourceBytes": 546272,
+          "durationSeconds": 2.7667
+        },
+        {
+          "id": "getup-stumble-backwards",
+          "productId": "react.getup.stumble-backwards",
+          "label": "Knockdown & get-up · stumble backwards",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Getup Knockdown/Stumble Backwards.fbx",
+          "sourceSha256": "326954d147f7853f7ce14a1754c4662d8d6f891cd922c7472288316d47ac4c26",
+          "sourceBytes": 604416,
+          "durationSeconds": 3.3333
+        }
+      ]
     }
   ]
 }

@@ -52,12 +52,22 @@ PACKS = {
   # wield, light weapons only). Deaths chosen by where and how hard the
   # killing blow lands (the crouching headshot only from a kneel).
   "Combo_Pack.zip": ("combo", "Combo", []),
+  # Owner (19 Dec): knockdowns, the ground and getting back up (falls from a
+  # hit, lying hurt, the get-ups), with a few standing turns and crouches.
+  "Mixamo_Getup_Knockdown.zip": ("getup", "Knockdown & get-up", []),
   "Death_Pack.zip": ("death", "Death", []),
 }
 # Categories decided per clip where the name misleads (Hit pack: "kick to the
 # groin" is the one kicked, a reaction; the stabs and headbutt attack).
 CATEGORY_OF = {("hit", "stabbing"): "attack", ("hit", "illegal headbutt"): "attack",
-               ("hit", "dying"): "react"}
+               ("hit", "dying"): "react",
+               # Knockdown & get-up: falls from a blow and lying hurt react;
+               # getting back on the feet is a recovery.
+               **{("getup", n): "react" for n in ("knocked out", "fallen idle", "stumble backwards",
+                   "shoulder hit and fall", "fall over", "fall flat", "receiving a big uppercut")},
+               **{("getup", n): "recover" for n in ("getting up", "standing up", "stand",
+                   "crouch to stand", "lifting")},
+               **{("getup", n): "idle" for n in ("look over shoulder", "standing")}}
 # Whole packs of one category (their names carry none).
 PACK_CATEGORY = {"combo": "attack", "death": "react"}
 
