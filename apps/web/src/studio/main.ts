@@ -173,6 +173,7 @@ host.innerHTML=String.raw`
             <button type="button" data-chip="combo" aria-pressed="false">Combo</button>
             <button type="button" data-chip="death" aria-pressed="false">Death</button>
             <button type="button" data-chip="hit" aria-pressed="false">Hit</button>
+            <button type="button" data-chip="getup" aria-pressed="false">Knockdown &amp; get-up</button>
           </div>
           <label class="studio-field-label" for="studio-animation-select">Animation</label>
           <select id="studio-animation-select" aria-label="Studio animation">

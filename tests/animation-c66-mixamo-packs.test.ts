@@ -35,7 +35,8 @@ describe("C6.6 Mixamo packs",()=>{
         expect(entry.playback).toBe(source.behavior==="loop"?"loop":"once");
       }
     }
-    expect(all.size).toBe(272);
+    // 272 + the knockdown & get-up pack (owner, 19 Dec: 20 clips).
+    expect(all.size).toBe(292);
   });
   it("lists each clip under its pack chip with a product name",()=>{
     const listed=new Set(STUDIO_ANIMATIONS.map(a=>a.id));

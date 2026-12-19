@@ -61,11 +61,11 @@ PACKS = {
 # groin" is the one kicked, a reaction; the stabs and headbutt attack).
 CATEGORY_OF = {("hit", "stabbing"): "attack", ("hit", "illegal headbutt"): "attack",
                ("hit", "dying"): "react",
-               # Knockdown & get-up: falls from a blow and lying hurt react;
-               # getting back on the feet is a recovery.
+               # Knockdown & get-up: falls from a blow, lying hurt and getting
+               # back on the feet are reactions (as the UAL get-up is).
                **{("getup", n): "react" for n in ("knocked out", "fallen idle", "stumble backwards",
                    "shoulder hit and fall", "fall over", "fall flat", "receiving a big uppercut")},
-               **{("getup", n): "recover" for n in ("getting up", "standing up", "stand",
+               **{("getup", n): "react" for n in ("getting up", "standing up", "stand",
                    "crouch to stand", "lifting")},
                **{("getup", n): "idle" for n in ("look over shoulder", "standing")}}
 # Whole packs of one category (their names carry none).

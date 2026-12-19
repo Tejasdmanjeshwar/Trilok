@@ -15,7 +15,7 @@ export type AnimationCategory="idle"|"move"|"turn"|"melee"|"bow"|"spell"|"throw"
   "attack"|"defend"|"dodge"|"react";
 /** "alt" is the older UAL set; the pack names are the Mixamo packs. */
 export type AnimationLibraryName="primary"|"alt"|"greatsword"|"sword-shield"|"axe"|"dodge"|"locomotion"|
-  "longbow"|"adventure"|"injured"|"hit"|"combo"|"death";
+  "longbow"|"adventure"|"injured"|"hit"|"combo"|"death"|"getup";
 export interface AnimationCatalogEntry {
   readonly productId:string;
   readonly assetId:string;
@@ -490,6 +490,26 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("react.death.flying-back","death-flying-back","Death · flying back","react","death"),
   entry("react.death.from-back-headshot","death-from-back-headshot","Death · from back headshot","react","death"),
   entry("react.death.from-the-back","death-from-the-back","Death · from the back","react","death"),
+  entry("react.getup.crouch-to-stand","getup-crouch-to-stand","Knockdown & get-up · crouch to stand","react","getup"),
+  entry("react.getup.fall-flat","getup-fall-flat","Knockdown & get-up · fall flat","react","getup"),
+  entry("react.getup.fall-over","getup-fall-over","Knockdown & get-up · fall over","react","getup"),
+  entry("react.getup.fallen-idle","getup-fallen-idle","Knockdown & get-up · fallen idle","react","getup"),
+  entry("move.getup.falling-to-roll","getup-falling-to-roll","Knockdown & get-up · falling to roll","move","getup"),
+  entry("react.getup.getting-up-2","getup-getting-up-2","Knockdown & get-up · getting up 2","react","getup"),
+  entry("react.getup.getting-up-3","getup-getting-up-3","Knockdown & get-up · getting up 3","react","getup"),
+  entry("react.getup.getting-up-1","getup-getting-up-1","Knockdown & get-up · getting up 1","react","getup"),
+  entry("react.getup.knocked-out","getup-knocked-out","Knockdown & get-up · knocked out","react","getup"),
+  entry("turn.getup.left-turn","getup-left-turn","Knockdown & get-up · left turn","turn","getup"),
+  entry("react.getup.lifting","getup-lifting","Knockdown & get-up · lifting","react","getup"),
+  entry("idle.getup.look-over-shoulder","getup-look-over-shoulder","Knockdown & get-up · look over shoulder","idle","getup"),
+  entry("react.getup.receiving-a-big-uppercut","getup-receiving-a-big-uppercut","Knockdown & get-up · receiving a big uppercut","react","getup"),
+  entry("turn.getup.right-turn","getup-right-turn","Knockdown & get-up · right turn","turn","getup"),
+  entry("react.getup.shoulder-hit-and-fall","getup-shoulder-hit-and-fall","Knockdown & get-up · shoulder hit and fall","react","getup"),
+  entry("react.getup.stand","getup-stand","Knockdown & get-up · stand","react","getup"),
+  entry("move.getup.standing-to-crouched","getup-standing-to-crouched","Knockdown & get-up · standing to crouched","move","getup"),
+  entry("react.getup.standing-up","getup-standing-up","Knockdown & get-up · standing up","react","getup"),
+  entry("idle.getup.standing","getup-standing","Knockdown & get-up · standing","idle","getup"),
+  entry("react.getup.stumble-backwards","getup-stumble-backwards","Knockdown & get-up · stumble backwards","react","getup"),
 ]);
 
 const byAsset=new Map(ANIMATION_CATALOG.map(e=>[e.assetId,e]));
