@@ -1,0 +1,67 @@
+/**
+ * The Gameplay Lab's clock (C6.6 rework R0). Normally the page clock. With
+ * `?lab-step=<fps>` every rendered frame advances the game by exactly one
+ * step of 1/fps s, whatever the real frame time: a slow (software-rendered)
+ * test machine then plays the same frames a fast one would, so the feel
+ * measurements (foot slide, defence timing, contact) are comparable.
+ * Every game-time read in the Lab goes through labNow().
+ */
+let stepMs:number|null=null;
+let virtual=0,lastReal=0;
+/**
+ * C6.6 Phase 2: slow motion. The whole game clock runs slower (rules,
+ * bodies and effects together, so nothing drifts apart), easing back to
+ * full speed at its end. `until` is game time (ms).
+ */
+let slow:{scale:number;from:number;until:number;easeMs:number}|null=null;
+// `from`: game time the slowing starts (a short full-speed lead-in first).
+/**
+ * Review measurements (the per-frame `data-lab-actors` report, the pose
+ * and foot probes) cost every frame and only tests read them: on under
+ * browser automation or with `?lab-review`, off for players.
+ */
+let review=false;
+export const labReview=():boolean=>review;
+export function configureLabClock(search:string,automated=false):void{
+  const query=new URLSearchParams(search);
+  review=automated||query.has("lab-review");
+  const fps=Number(query.get("lab-step"));
+  stepMs=Number.isFinite(fps)&&fps>=10&&fps<=240?1000/fps:null;
+  virtual=lastReal=performance.now();
+  slow=null;
+}
+/** How fast game time runs now (1 = real time). */
+export function labTimeScale(at=virtual):number{
+  if(!slow||at>=slow.until||at<slow.from)return 1;
+  const left=slow.until-at;
+  if(left>=slow.easeMs)return slow.scale;
+  // The last part eases back to full speed.
+  const k=1-left/slow.easeMs;
+  return slow.scale+(1-slow.scale)*k*k*(3-2*k);
+}
+/**
+ * Runs the game clock at `scale` until `gameMs` of game time from now,
+ * starting `delayMs` from now (full speed until then, so what triggered
+ * it reads at once before time slows).
+ */
+export function labSlowMotion(scale:number,gameMs:number,easeMs=Math.min(120,gameMs),delayMs=0):void{
+  const now=labNow();
+  const until=now+Math.max(0,gameMs);
+  slow={scale:Math.min(1,Math.max(.05,scale)),from:Math.min(until,now+Math.max(0,delayMs)),until,easeMs:Math.max(1,easeMs)};
+}
+/** Game time now (ms). */
+export function labNow():number{
+  return stepMs===null?virtual+(performance.now()-lastReal)*labTimeScale():virtual;
+}
+/** The game time the frame being drawn shows (not advancing within the
+ * frame: per-frame rates divide by whole frames). */
+export function labFrameTime():number{return virtual;}
+/** A rendered frame: the game time it shows. */
+export function labFrame(realNow:number):number{
+  const real=stepMs===null?Math.max(0,realNow-lastReal):stepMs;
+  lastReal=realNow;
+  virtual+=real*labTimeScale();
+  if(slow&&virtual>=slow.until)slow=null;
+  return virtual;
+}
+export const labFixedStepMs=():number|null=>stepMs;

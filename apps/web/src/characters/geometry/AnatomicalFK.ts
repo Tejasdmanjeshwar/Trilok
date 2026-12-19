@@ -14,6 +14,20 @@ export interface JointTarget {
   readonly motion: AnatomicalMotion;
   readonly radians: number;
 }
+/**
+ * C6.6 7b.0 (owner, 18 Dec: "add the knee shin twist"): the tibia's axial
+ * rotation at the knee. None with the knee straight (the joint locks); it
+ * opens as the knee bends, to about 34 degrees external and 26 internal by
+ * 90 degrees of flexion (Kapandji: 40 / 30). It lets the thigh turn out
+ * while the shin and the planted foot stay: the knee can track over the
+ * toes. Positive turns the shin (and the foot) out, on either leg.
+ */
+export const KNEE_TWIST = { external: .6, internal: .45, fullAtFlexion: Math.PI / 2 };
+/** The shin twist allowed at a knee flexion (rad). */
+export function kneeTwistLimit(flexion: number): { min: number; max: number } {
+  const open = THREE.MathUtils.clamp(flexion / KNEE_TWIST.fullAtFlexion, 0, 1);
+  return { min: -KNEE_TWIST.internal * open, max: KNEE_TWIST.external * open };
+}
 export interface JointFreedom {
   /** Unit rotation axis in the bone's rest-local basis. */
   readonly axis: THREE.Vector3;
@@ -264,10 +278,36 @@ export class AnatomicalFK {
         add("rotation", yaw, -.65, .65);
       } else if (role.startsWith("knee_")) {
         add("flexion", kneePitch, -.07, 2.55);
-      } else if (role.startsWith("ankle_")) {
-        add("flexion", pitch, -.62, .52);
-      } else if (role.startsWith("toe_")) {
-        add("flexion", pitch, -.45, .65);
+        // The shin's own axis (knee -> ankle), signed so + turns it out:
+        // up the shin on the left leg, down it on the right.
+        const ankle = side ? byRole("ankle_" + side) : undefined;
+        if (side && ankle) {
+          const shin = ankle.clone().sub(at(joint.id)!);
+          add("rotation", safeUnit(side === "left" ? shin.negate() : shin, yaw),
+            -KNEE_TWIST.internal, KNEE_TWIST.external);
+        }
+      } else if (role.startsWith("ankle_") || role.startsWith("toe_")) {
+        // C6.6 7b.0 (owner, 18 Dec: the standard foot IK): the ankle and toe
+        // hinges follow the FOOT, not the body. A foot that toes out (9.8
+        // degrees on the MakeHuman body) has its talocrural axis turned out
+        // with it, so a bending ankle carries the knee over the toes; a hinge
+        // square to the body sent the knee 10-23 degrees inside the foot's
+        // line with the sole planted. Level, across the foot (ankle -> toe),
+        // signed as the former body pitch so every existing pose keeps its
+        // sense; a foot along +Z (the spike) is unchanged.
+        const ankle = byRole("ankle_" + side) ?? at(joint.id)!;
+        const toe = byRole("toe_" + side) ?? at(joint.id)!;
+        const along = toe.clone().sub(ankle).projectOnPlane(up);
+        const footLine = along.lengthSq() > 1e-8 ? along.normalize() : forward.clone();
+        const hinge = safeUnit(up.clone().cross(footLine), pitch);
+        if (hinge.dot(pitch) < 0) hinge.negate();
+        if (role.startsWith("ankle_")) {
+          add("flexion", hinge, -.62, .52);
+          // Subtalar inversion (+) and eversion (-), about the foot's long
+          // axis: about 26 degrees in and 15 out (AAOS: 35 / 15 for the
+          // whole foot). Positive turns the sole toward the midline.
+          if (side) add("abduction", footLine.clone().multiplyScalar(side === "left" ? -1 : 1), -.26, .45);
+        } else add("flexion", hinge, -.45, .65);
       } else if (role === "spine_lower" || role === "chest") {
         add("rotation", yaw, -.55, .55);
         add("flexion", pitch, -.32, .42);
@@ -400,6 +440,13 @@ export class AnatomicalFK {
         throw new Error("Duplicate anatomical FK target " + target.jointId + "/" + target.motion);
       motions.set(target.motion,
         THREE.MathUtils.clamp(target.radians, freedom.min, freedom.max));
+    }
+    // The knee's twist opens with its bend (a coupled limit).
+    for (const [jointId, motions] of commands) {
+      const twist = motions.get("rotation");
+      if (twist === undefined || !this.frames.get(jointId)!.role.startsWith("knee_")) continue;
+      const lim = kneeTwistLimit(motions.get("flexion") ?? 0);
+      motions.set("rotation", THREE.MathUtils.clamp(twist, lim.min, lim.max));
     }
     for (const joint of this.graph.joints) {
       const frame = this.frames.get(joint.id)!;

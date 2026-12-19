@@ -1,0 +1,235 @@
+import {describe,expect,it} from "vitest";
+import * as THREE from "three";
+import {RigidProp,contactPoints,PROP_PHYSICS} from "../apps/web/src/actors/LabPropPhysics";
+import {LabRagdoll,RAGDOLL_CONFIG} from "../apps/web/src/actors/LabRagdoll";
+
+/** C6.6 6d stage D: a dropped weapon and the ragdoll. */
+describe("6d stage D: a dropped weapon",()=>{
+  const sword=()=>({box:new THREE.Box3(new THREE.Vector3(-.03,-.15,-.01),new THREE.Vector3(.03,.85,.01)),massKg:1.2});
+  it("falls, lands, and comes to rest on the floor",()=>{
+    const frame=new THREE.Matrix4().compose(new THREE.Vector3(0,1.1,0),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),.4),new THREE.Vector3(1,1,1));
+    const p=new RigidProp(sword(),frame,new THREE.Vector3(.5,0,0),new THREE.Vector3(0,0,2));
+    let t=0;
+    while(!p.asleep&&t<6){p.step(1/60,0);t+=1/60;}
+    expect(p.asleep).toBe(true);
+    expect(p.landedAt).toBeGreaterThan(1);
+    // Lying on the floor: its lowest corner on it, its long side flat.
+    const world=p.matrix();
+    const lows=contactPoints(sword().box).map(q=>q.clone().add(p.centre).applyMatrix4(world).y);
+    expect(Math.min(...lows)).toBeGreaterThan(-.01);
+    expect(Math.min(...lows)).toBeLessThan(.01);
+    const along=new THREE.Vector3(0,1,0).applyQuaternion(p.quaternion);
+    expect(Math.abs(along.y)).toBeLessThan(.2);
+    // It slid a little, not across the arena.
+    expect(Math.abs(p.position.x)).toBeLessThan(1.5);
+  });
+  it("a loosening grip drops it by the hand, not flung by the arm's swing (owner, 18 Dec)",()=>{
+    // A dying arm: the hand (grip at the prop's origin, blade up) swings at
+    // 4 m/s and comes down to the ground in 0.3 s, then lies still.
+    const handAt=(t:number)=>{const k=Math.min(1,t/.3);return new THREE.Vector3(1.2*(1-(1-k)**2),1.0-.95*k*k,0);};
+    const q=new THREE.Quaternion();
+    const frame=(t:number)=>new THREE.Matrix4().compose(handAt(t),q,new THREE.Vector3(1,1,1));
+    const swing=new THREE.Vector3(4,0,0);
+    const run=(grip:boolean)=>{
+      const p=new RigidProp(sword(),frame(0),swing,new THREE.Vector3());
+      let t=0,released:THREE.Vector3|null=grip?null:handAt(0),releaseSpeed=grip?0:swing.length();
+      const loose=.6,dt=1/60;
+      while(!p.asleep&&t<6){
+        t+=dt;
+        if(!released){
+          const k=Math.min(1,t/loose);
+          if(handAt(t).y<.08||p.landedAt!==null||k>=1){p.release();released=handAt(t);releaseSpeed=Math.hypot(p.velocity.x,p.velocity.z);}
+          else p.hold(frame(t),new THREE.Vector3(),1-k*k*(3-2*k),dt);
+        }
+        p.step(dt,0);
+      }
+      return {asleep:p.asleep,fromHand:Math.hypot(p.position.x-handAt(9).x,p.position.z),releaseSpeed};
+    };
+    const loose=run(true),flung=run(false);
+    expect(loose.asleep).toBe(true);
+    // Let go as the hand comes down, slower sideways than the swing (what is
+    // left is the blade pivoting about the slack grip as the hand stops;
+    // measured 2.4 m/s against the swing's 4), and it lies by the hand
+    // (measured 0.77 m; the instant release at the swing's speed, 1.82 m).
+    expect(loose.releaseSpeed).toBeLessThan(3);
+    expect(loose.fromHand).toBeLessThan(1);
+    // The old instant release at the swing's speed carried it far further.
+    expect(flung.fromHand).toBeGreaterThan(loose.fromHand+.5);
+  });
+  it("a curved bow left on its edge falls flat rather than balancing",()=>{
+    // A 1.46 m bow in its own YZ plane, its belly curving 0.25 m out (z).
+    const points:THREE.Vector3[]=[];
+    for(let i=0;i<=20;i++){const y=-.73+1.46*i/20,z=.25*(1-(y/.73)**2);for(const x of [-.02,.02])points.push(new THREE.Vector3(x,y,z));}
+    const box=new THREE.Box3().setFromPoints(points);
+    // Lying with its plane upright (local X across the floor), on its belly's curve, tipped 3 deg.
+    const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),Math.PI/2)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),Math.PI/2+.05));
+    const frame=new THREE.Matrix4().compose(new THREE.Vector3(0,.4,0),q,new THREE.Vector3(1,1,1));
+    const p=new RigidProp({box,massKg:.9,points},frame,new THREE.Vector3(),new THREE.Vector3());
+    let t=0;
+    while(!p.asleep&&t<8){p.step(1/60,0);t+=1/60;}
+    expect(p.asleep).toBe(true);
+    // Flat: its thin side (local X) points up or down, its centre low.
+    expect(Math.abs(new THREE.Vector3(1,0,0).applyQuaternion(p.quaternion).y)).toBeGreaterThan(.9);
+    expect(p.position.y).toBeLessThan(.06);
+  });
+  it("a sword dropped onto its guard's edge tips over flat, never propped on it",()=>{
+    // A blade along Y (0.05 wide, 0.01 thick) and a 0.18 m cross-guard along X.
+    const points:THREE.Vector3[]=[];
+    for(let i=0;i<=12;i++){const y=-.2+1*i/12;for(const x of [-.025,.025])for(const z of [-.005,.005])points.push(new THREE.Vector3(x,y,z));}
+    for(const x of [-.09,.09])for(const z of [-.02,.02])for(const y of [-.01,.01])points.push(new THREE.Vector3(x,y,z));
+    const box=new THREE.Box3().setFromPoints(points);
+    for(const tilt of [.02,.3]){
+      // Its guard upright (local X straight up), the blade along the floor, tipped a little.
+      const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),tilt)
+        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),Math.PI/2))
+        .premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),-Math.PI/2));
+      const frame=new THREE.Matrix4().compose(new THREE.Vector3(0,.15,0),q,new THREE.Vector3(1,1,1));
+      const p=new RigidProp({box,massKg:1.2,points},frame,new THREE.Vector3(),new THREE.Vector3());
+      let t=0;
+      while(!p.asleep&&t<8){p.step(1/60,0);t+=1/60;}
+      expect(p.asleep).toBe(true);
+      expect(p.position.y).toBeLessThan(.04);
+    }
+  });
+  it("a hand's hitch is not a throw",()=>{
+    const p=new RigidProp(sword(),new THREE.Matrix4(),new THREE.Vector3(40,0,0),new THREE.Vector3(0,90,0));
+    expect(p.velocity.length()).toBeLessThanOrEqual(PROP_PHYSICS.maxSpeed+1e-9);
+    expect(p.angular.length()).toBeLessThanOrEqual(PROP_PHYSICS.maxAngular+1e-9);
+  });
+});
+
+/** A small humanoid skeleton with the roles the ragdoll uses. */
+function body(){
+  const roots=new THREE.Object3D();
+  const bones=new Map<string,THREE.Bone>();
+  const add=(role:string,parent:THREE.Object3D,at:[number,number,number])=>{
+    const b=new THREE.Bone();b.position.set(...at);parent.add(b);bones.set(role,b);return b;
+  };
+  const pelvis=add("pelvis",roots,[0,.95,0]);
+  const spine=add("spine_lower",pelvis,[0,.14,0]);
+  const chest=add("chest",spine,[0,.3,0]);
+  const neck=add("neck",chest,[0,.26,0]);
+  add("head",neck,[0,.17,0]);
+  for(const [s,x] of [["left",1],["right",-1]] as const){
+    const sh=add("shoulder_"+s,chest,[x*.2,.16,0]);
+    const el=add("elbow_"+s,sh,[x*.04,-.28,0]);
+    const wr=add("wrist_"+s,el,[0,-.26,0]);
+    add("palm_"+s,wr,[0,-.06,0]);
+    const hip=add("hip_"+s,pelvis,[x*.1,-.06,0]);
+    const kn=add("knee_"+s,hip,[0,-.42,.02]);
+    const an=add("ankle_"+s,kn,[0,-.4,-.02]);
+    add("toe_"+s,an,[0,-.06,.14]);
+  }
+  roots.updateMatrixWorld(true);
+  return {roots,bones};
+}
+/** The test body's rest pose (standing, unturned), for the joint limits. */
+function restOf(){
+  const {bones}=body();
+  return (r:string)=>bones.get(r)?.getWorldPosition(new THREE.Vector3());
+}
+describe("6d stage D: the ragdoll",()=>{
+  it("keeps its bones' lengths, settles on the floor and rests",()=>{
+    const {roots,bones}=body();
+    // Start mid-fall: the body tipped back 70 deg, its pelvis low.
+    roots.rotation.x=-1.2;roots.position.y=-.55;roots.updateMatrixWorld(true);
+    const rd=new LabRagdoll(r=>bones.get(r),null,1/60,restOf());
+    const length=(a:string,b:string)=>rd.at(a)!.distanceTo(rd.at(b)!);
+    const before=length("hip_left","knee_left"),arm=length("shoulder_right","elbow_right");
+    let t=0;
+    while(!rd.asleep&&t<5){rd.step(1/60,0);t+=1/60;}
+    expect(rd.asleep).toBe(true);
+    expect(length("hip_left","knee_left")).toBeCloseTo(before,2);
+    expect(length("shoulder_right","elbow_right")).toBeCloseTo(arm,2);
+    // Every particle on or above the floor; the torso down on it.
+    for(const r of ["pelvis","chest","head","knee_left","palm_right"])expect(rd.at(r)!.y).toBeGreaterThan(-.005);
+    expect(rd.at("chest")!.y).toBeLessThan(.2);
+  });
+  it("holds the chest's twist inside a body's range however it is flung",()=>{
+    const {roots,bones}=body();
+    // Falling back from a natural pose, flung: the chest spinning about the
+    // spine at 9 rad/s (with no guard it lands with its chest turned right
+    // round).
+    roots.rotation.x=-1.1;roots.position.y=-.2;roots.updateMatrixWorld(true);
+    const at=(r:string)=>bones.get(r)!.getWorldPosition(new THREE.Vector3());
+    const spine=at("spine_lower"),axis=at("chest").sub(spine).normalize();
+    const previous=new Map<string,THREE.Vector3>();
+    for(const r of bones.keys()){
+      const p=at(r);
+      if(["chest","neck","head"].includes(r)||/^(shoulder|elbow|wrist|palm)_/.test(r))p.sub(spine).applyAxisAngle(axis,-.15).add(spine);
+      previous.set(r,p);
+    }
+    const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf());
+    let t=0;
+    while(!rd.asleep&&t<8){rd.step(1/60,0);t+=1/60;}
+    expect(rd.asleep).toBe(true);
+    const P=(r:string)=>rd.at(r)!;
+    const frame=(up:THREE.Vector3,side:THREE.Vector3)=>{
+      const y=up.normalize(),x=side.addScaledVector(y,-side.dot(y)).normalize();
+      return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,x.clone().cross(y)));
+    };
+    const pelvisQ=frame(P("spine_lower").sub(P("hip_left").add(P("hip_right")).multiplyScalar(.5)),P("hip_left").sub(P("hip_right")));
+    const chestQ=frame(P("neck").sub(P("chest")),P("shoulder_left").sub(P("shoulder_right")));
+    // At the start both blocks stood square (no bend, no twist between them).
+    const rel=pelvisQ.clone().invert().multiply(chestQ);
+    const y=new THREE.Vector3(0,1,0),fwd=new THREE.Vector3(0,0,1);
+    const L=RAGDOLL_CONFIG.limits,tol=3;
+    const twist=Math.abs(2*Math.atan2(new THREE.Vector3(rel.x,rel.y,rel.z).dot(y),rel.w))*180/Math.PI;
+    expect(Math.min(twist,360-twist)).toBeLessThan(L.spineTwist+tol);
+  });
+  it("keeps the death clip's last pose, only settling it onto the ground",()=>{
+    const {roots,bones}=body();
+    // The clip's last frame: lying on its back, a knee drawn up, an arm out,
+    // 4 cm above the floor (the ragdoll takes over where the clip ends).
+    bones.get("hip_left")!.rotation.x=-.9;bones.get("knee_left")!.rotation.x=1.4;
+    bones.get("shoulder_right")!.rotation.z=-1.2;
+    roots.rotation.x=-Math.PI/2;roots.position.set(0,.16,0);roots.updateMatrixWorld(true);
+    const last=new Map<string,THREE.Vector3>();
+    for(const [r,b] of bones)last.set(r,b.getWorldPosition(new THREE.Vector3()));
+    const rd=new LabRagdoll(r=>bones.get(r),null,1/60,restOf(),r=>last.get(r));
+    let t=0;
+    while(!rd.asleep&&t<5){rd.step(1/60,0);t+=1/60;}
+    expect(rd.asleep).toBe(true);
+    // Each bone still points as the clip left it (within a few degrees),
+    // the body barely moved across the floor, and nothing is under it.
+    for(const [a,b] of [["hip_left","knee_left"],["knee_left","ankle_left"],["shoulder_right","elbow_right"],["spine_lower","chest"],["hip_right","knee_right"]] as const){
+      const was=last.get(b)!.clone().sub(last.get(a)!).normalize(),now=rd.at(b)!.sub(rd.at(a)!).normalize();
+      expect(Math.acos(Math.min(1,was.dot(now)))*180/Math.PI).toBeLessThan(8);
+    }
+    const slid=rd.at("pelvis")!.sub(last.get("pelvis")!).setY(0).length();
+    expect(slid).toBeLessThan(.05);
+    for(const r of ["pelvis","chest","head","knee_left","palm_right"])expect(rd.at(r)!.y).toBeGreaterThan(-.005);
+  });
+  it("a settling that runs away goes back to the clip's last frame, never a deformity",()=>{
+    const {roots,bones}=body();
+    roots.rotation.x=-Math.PI/2;roots.position.set(0,.16,0);roots.updateMatrixWorld(true);
+    const last=new Map<string,THREE.Vector3>(),previous=new Map<string,THREE.Vector3>();
+    for(const [r,b] of bones){const p=b.getWorldPosition(new THREE.Vector3());last.set(r,p);previous.set(r,p.clone().add(new THREE.Vector3(0,-.2,0)));}
+    // Handed over thrown upward at the start's speed cap, well past a settle.
+    const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf(),r=>last.get(r));
+    for(let i=0;i<120&&!rd.asleep;i++)rd.step(1/60,0);
+    expect(rd.faulted).toBe(true);
+    expect(rd.asleep).toBe(true);
+    for(const r of ["pelvis","chest","head","knee_left","palm_right"])expect(rd.at(r)!.distanceTo(last.get(r)!)).toBeLessThan(1e-9);
+  });
+  it("carries the clip's motion at the start, and drives the bones after it",()=>{
+    const {roots,bones}=body();
+    roots.updateMatrixWorld(true);
+    // The previous frame 2 cm higher: falling at 1.2 m/s.
+    const previous=new Map<string,THREE.Vector3>();
+    for(const [r,b] of bones)previous.set(r,b.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,.02,0)));
+    const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf());
+    const chestAt=rd.at("chest")!.y;
+    rd.step(RAGDOLL_CONFIG.step*4,-5);
+    expect(chestAt-rd.at("chest")!.y).toBeGreaterThan(1.2*RAGDOLL_CONFIG.step*4*.8);
+    rd.apply();
+    roots.updateMatrixWorld(true);
+    // The skeleton follows the particles: the pelvis bone where its particle is.
+    expect(bones.get("pelvis")!.getWorldPosition(new THREE.Vector3()).distanceTo(rd.at("pelvis")!)).toBeLessThan(1e-4);
+    // A limb bone points at its child particle.
+    const knee=bones.get("knee_left")!.getWorldPosition(new THREE.Vector3());
+    expect(knee.distanceTo(rd.at("knee_left")!)).toBeLessThan(.02);
+  });
+});

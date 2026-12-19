@@ -57,8 +57,9 @@ describe("D8.1: enemy opening melee cannot freeze the arena", () => {
     if (intent.kind !== "attack") throw new Error("Expected opening melee attack.");
     session.attack("enemy","hero",intent.moveId,9,1000,"head");
     expect(session.state.pending?.impactTick).toBe(1720);
-    expect(session.resolveIfReady(1720,9)).toBeNull(); // defender's late dodge grace
-    const result = session.resolveIfReady(1840,9);
+    expect(session.resolveIfReady(1719,9)).toBeNull();
+    // Melee defences must beat the blow: no late grace after the impact.
+    const result = session.resolveIfReady(1720,9);
     expect(result?.outcome).toMatchObject({result:"out_of_reach",damage:0});
     expect(session.state.pending).toBeNull();
     expect(session.state.phase).toBe("decision");

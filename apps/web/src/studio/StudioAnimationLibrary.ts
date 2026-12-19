@@ -107,7 +107,7 @@ const archeryActionManifest=Object.values(import.meta.glob<{default:ArcheryActio
 // looping or one-shot, hip path in a reference-only trajectory, baked by
 // scripts/bake-c66-mixamo-packs.mjs. Manifests are bundled; the clips are
 // fetched on demand (ensureStudioAnimation) so they don't weigh on startup.
-type MixamoPackManifest={pack:string;label:string;
+type MixamoPackManifest={pack:string;label:string;rig?:string;
   grip?:{handleLeftToRightInWrist:{right:[number,number,number];left:[number,number,number]};
     rightHandUpperShare:number};
   entries:{id:string;playback:"loop"|"once";events:{kind:string;at:number}[];
@@ -116,16 +116,19 @@ const mixamoPackManifests=Object.values(import.meta.glob<{default:MixamoPackMani
   "../../../../assets/animations/library/mixamo-packs/*/manifest.json",{eager:true})).map(m=>m.default);
 const mixamoPackLoaders=import.meta.glob<{default:AnimationClipV1}>(
   "../../../../assets/animations/library/mixamo-packs/*/*.clip.json");
-/** How the Mixamo packs' source held its weapons: measured by the baker
- * from the two-handed (greatsword) pack, shared by every Mixamo pack (one
- * source rig). Undefined for other clips: the grip solver then uses the
- * anatomical fist line. */
-const mixamoSourceGrip=mixamoPackManifests.find(m=>m.grip)?.grip;
+/** How each source rig held its weapons: measured by the baker from that
+ * rig's two-handed pack (Mixamo: greatsword; Explosive: the RPG two-hand
+ * set), shared by every pack on the rig (a direction fixed to a source hand
+ * stays fixed to the target wrist). Undefined for other clips: the grip
+ * solver then uses the anatomical fist line. */
+const rigOf=(m:MixamoPackManifest)=>m.rig??"mixamo";
+const sourceGripByRig=new Map(mixamoPackManifests.filter(m=>m.grip).map(m=>[rigOf(m),m.grip!] as const));
+const mixamoPackRig=new Map(mixamoPackManifests.map(m=>[m.pack,rigOf(m)] as const));
 export function studioClipSourceGrip(id:string|null|undefined):
   {readonly handleLeftToRightInWrist:{readonly right:readonly [number,number,number];
     readonly left:readonly [number,number,number]};readonly rightHandUpperShare:number}|undefined{
-  if(!id||!mixamoSourceGrip)return undefined;
-  return mixamoPackClipPack.has(assetIdFor(id))?mixamoSourceGrip:undefined;
+  const pack=id?mixamoPackClipPack.get(assetIdFor(id)):undefined;
+  return pack?sourceGripByRig.get(mixamoPackRig.get(pack)!):undefined;
 }
 /** Draw and sheathe clips (C6.6 batch 4): the bone that carries the weapon's
  * holder, whether the clip takes the weapon from it or puts it there, and
@@ -155,6 +158,8 @@ const FULL_BODY_SOURCES:readonly {creator:string;license:string;revisions:readon
   {creator:"kevin-iglesias",license:"Unity Asset Store EULA",
     revisions:["human-free-combat-actions-v1","human-free-variants-v1"]},
   {creator:"mixamo",license:"Mixamo terms of use",revisions:["archery-source-actions-v1","mixamo-packs-v1"]},
+  // Owner (20 Dec): Explosive's RPG Character pack, through the Mixamo pack baker.
+  {creator:"explosive",license:"Unity Asset Store EULA",revisions:["mixamo-packs-v1"]},
 ];
 function fullBodyClip(clip:AnimationClipV1):AnimationClipV1 {
   const known=FULL_BODY_SOURCES.some(s=>s.creator===clip.source.creator&&

@@ -6,6 +6,7 @@ import {STUDIO_ANIMATIONS,ensureStudioAnimation,isFullBodyStudioAnimation,isStud
   loadBakedStudioAnimation,studioClipEvents,studioClipSourceGrip} from "../apps/web/src/studio/StudioAnimationLibrary";
 import {catalogEntry} from "../apps/web/src/studio/StudioAnimationCatalog";
 import {optionCategory} from "../apps/web/src/studio/StudioPoseWorkspace";
+import {ANCHOR_MAX_METERS,DEFAULT_LIMB_LENGTH_METERS,MAX_DRAW_LIMB_LENGTHS,ON_STRING_MAX_DEGREES} from "../apps/web/src/studio/BowDrawLimits";
 import catalog from "../assets/animations/sources/mixamo-packs-v1.json";
 
 const graph=createAnatomyPreset({archetype:"human"});
@@ -34,7 +35,10 @@ describe("C6.6 Mixamo packs",()=>{
         expect(entry.playback).toBe(source.behavior==="loop"?"loop":"once");
       }
     }
-    expect(all.size).toBe(149);
+    // 272 + the knockdown & get-up pack (owner, 19 Dec: 20 clips) + the RPG
+    // Character pack (owner, 19-20 Dec: 55 unarmed clips, the later release
+    // first, and its 47-clip two-handed sword set).
+    expect(all.size).toBe(394);
   });
   it("lists each clip under its pack chip with a product name",()=>{
     const listed=new Set(STUDIO_ANIMATIONS.map(a=>a.id));
@@ -56,8 +60,30 @@ describe("C6.6 Mixamo packs",()=>{
         expect(events.map(e=>e.kind),entry.id).toEqual(
           ["windup",entry.category==="attack"?"strike":"release","recover"]);
         for(let i=1;i<events.length;i++)expect(events[i]!.at).toBeGreaterThanOrEqual(events[i-1]!.at);
-      }else if((entry as {holder?:unknown}).holder)expect(events.map(e=>e.kind),entry.id).toEqual(["swap"]);
+      }else if((entry as {archery?:unknown}).archery)
+        expect(events.map(e=>e.kind),entry.id).toEqual(entry.id==="longbow-aim-recoil"?["nock","release"]:["nock"]);
+      else if((entry as {holder?:unknown}).holder)expect(events.map(e=>e.kind),entry.id).toEqual(["swap"]);
       else expect(events,entry.id).toEqual([]);
+    }
+  });
+  it("measures the longbow aim clips' draw on the target body within the bow's limits",()=>{
+    type Archery={kind:string;drawnFrames:number;releaseSeconds:number|null;maxDrawHandOffForearmDegrees:number;
+      drawMeters:[number,number];maxAnchorMeters:number};
+    const drawn=new Set(catalog.packs.flatMap(p=>p.clips).filter(c=>(c as {archery?:string}).archery==="drawn").map(c=>c.id));
+    expect([...drawn].sort()).toEqual(["longbow-aim-overdraw","longbow-aim-recoil","longbow-aim-walk-back",
+      "longbow-aim-walk-forward","longbow-aim-walk-left","longbow-aim-walk-right"]);
+    // A clip that repeats the archery source clip is not baked twice.
+    expect(catalog.packs.some(p=>p.clips.some(c=>c.id==="longbow-draw-arrow"))).toBe(false);
+    for(const {manifest} of manifests)for(const entry of manifest.entries){
+      const a=(entry as {archery?:Archery}).archery;
+      expect(!!a,entry.id).toBe(drawn.has(entry.id));
+      if(!a)continue;
+      expect(a.kind).toBe("drawn");
+      expect(a.drawnFrames).toBeGreaterThan(0);
+      expect(a.maxDrawHandOffForearmDegrees,entry.id).toBeLessThanOrEqual(ON_STRING_MAX_DEGREES);
+      expect(a.drawMeters[1],entry.id).toBeLessThanOrEqual(MAX_DRAW_LIMB_LENGTHS*DEFAULT_LIMB_LENGTH_METERS);
+      expect(a.maxAnchorMeters,entry.id).toBeLessThanOrEqual(ANCHOR_MAX_METERS);
+      expect(a.releaseSeconds!==null,entry.id).toBe(entry.id==="longbow-aim-recoil");
     }
   });
   it("loads a pack clip on demand as a locked full-body clip with its hip path",async()=>{

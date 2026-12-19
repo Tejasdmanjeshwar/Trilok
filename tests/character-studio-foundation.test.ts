@@ -23,7 +23,12 @@ describe("Character Studio foundation",()=>{
   it("keeps player-visible copy free from internal milestones and debug labels",()=>{
     const html=readFileSync("apps/web/studio/index.html","utf8");
     const ui=readFileSync("apps/web/src/studio/main.ts","utf8");
-    const copy=html+ui.slice(ui.indexOf("host.innerHTML="),ui.indexOf("const element="));
+    // The pose-by-hand panel's markup lives in its own module (C6.6 7b.0);
+    // its copy follows the same rule.
+    const posing=readFileSync("apps/web/src/studio/StudioRigCheckPanel.ts","utf8");
+    const posingCopy=posing.slice(posing.indexOf("RIG_PANEL_HTML=`"),posing.indexOf("</section>`"));
+    expect(posingCopy).toContain("Pose by hand");
+    const copy=html+ui.slice(ui.indexOf("host.innerHTML="),ui.indexOf("const element="))+posingCopy;
     expect(copy).not.toMatch(/\bC[0-9](?:\.[0-9]+)?\b|\b(?:debug|laboratory|commit|phase|issue|rig|skinning)\b/i);
     expect(copy).toContain("Character Studio");
     expect(copy).not.toMatch(/Save|Load character|Bake character/i);

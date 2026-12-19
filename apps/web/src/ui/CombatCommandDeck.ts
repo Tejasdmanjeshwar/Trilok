@@ -9,9 +9,11 @@ export interface CombatMoveView {
 }
 const moveViews: Readonly<Record<string, CombatMoveView>> = {
   arrow: {label:"Precision Arrow",glyph:"➶",description:"Free aim",category:"projectile"},
-  recover_shot: {label:"Steady Shot",glyph:"✧",description:"Recover Energy",category:"recovery"},
+  recover_shot: {label:"Steady Shot",glyph:"✧",description:"Recover Energy · no stamina · needs range and a steady stance",category:"recovery"},
+  quick_draw: {label:"Quick Draw",glyph:"➹",description:"Free first action · once/turn · strays",category:"projectile"},
   rapid_slash: {label:"Rapid Slash",glyph:"✦",description:"Free first action · once/turn",category:"blade"},
   slash: {label:"Quick Slash",glyph:"⚔",description:"Flowing strike",category:"blade"},
+  feint_slash: {label:"Feint",glyph:"↯",description:"Break off a swing, strike as they answer · ends turn",category:"blade"},
   heavy_crush: {label:"Heavy Crush",glyph:"◆",description:"Committed blow",category:"heavy"},
 };
 
@@ -56,6 +58,8 @@ function span(text: string, cls: string): HTMLSpanElement {
 export class CombatCommandDeck {
   private current = "";
   private snapshot: CombatDeckSnapshot | null = null;
+  /** The move the player chose (click or cycle), as opposed to a fallback. */
+  private picked = "";
   constructor(
     private readonly moveRoot: HTMLElement,
     private readonly equipmentRoot: HTMLElement,
@@ -72,7 +76,7 @@ export class CombatCommandDeck {
     if (!element || element.disabled || !this.moveRoot.contains(element)) return;
     const id=element.dataset.combatMove;
     if(!id || !this.snapshot?.legalMoveIds.includes(id)) return;
-    this.current=id;
+    this.current=this.picked=id;
     this.render();
     this.callbacks.onMoveSelected();
   };
@@ -87,7 +91,7 @@ export class CombatCommandDeck {
     const options=this.snapshot.legalMoveIds;
     if(options.length < 2) return false;
     const index=options.indexOf(this.current);
-    this.current=options[(index+direction+options.length)%options.length]!;
+    this.current=this.picked=options[(index+direction+options.length)%options.length]!;
     this.render();
     this.callbacks.onMoveSelected();
     return true;
@@ -96,7 +100,15 @@ export class CombatCommandDeck {
     this.snapshot=snapshot;
     const ids=snapshot.catalog.equipment[snapshot.equippedId]?.attackMoveIds ?? [];
     const legal=snapshot.legalMoveIds;
-    if(!legal.includes(this.current)) this.current=legal[0] ?? ids[0] ?? "";
+    // The player's own pick returns once it is legal again (a fallback
+    // taken while it was spent, e.g. the recovering shot, is not kept).
+    // A weapon's first move is its pick until the player chooses another.
+    if(!ids.includes(this.picked)) this.picked=legal[0] ?? ids[0] ?? "";
+    if(legal.includes(this.picked)) this.current=this.picked;
+    // Out of the decision (nothing legal) the choice is kept; it is
+    // re-picked from what is legal once the decision is back.
+    else if(legal.length&&!legal.includes(this.current)) this.current=legal[0]!;
+    else if(!this.current||!ids.includes(this.current)) this.current=legal[0] ?? ids[0] ?? "";
     this.render();
   }
   private render(): void {

@@ -1,15 +1,39 @@
 import * as THREE from "three";
 import {
-  aimBallisticAt, sampleTrajectory, effectsForAttack,
+  aimBallisticAt, sampleTrajectory, effectsForAttack, gradeReactionV2,
   type DamageBreakdown,
-  type ProjectileTrajectory, type ProjectileAttackGeometry,
+  type ProjectileAttackGeometry,
   type InterceptionPlan,
   type ReactionResolution, type PendingCounter, type ProjectileClash,
+  meleeExecution, MELEE_COUNTER_REACH_METERS, exposedReach, COUNTER_WINDOW_DAMAGE_SHARE, OPENING_CHAIN_LIMIT, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent,
+  type WeaponStyle, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
+  type MeleeMissReason, type SweepSample, type TrackingState, type V3, type PendingAttack,
+  fairHitOffsets,
+  gradeOffense, moveEffects, COUNTER_WINDOW_TICKS, type MoveEffectSpec,
 } from "@trilok/combat";
-import { EnemyCombatBrain, ENEMY_PROFILES, type DefenseIntent } from "@trilok/combat-ai";
+import { MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
+import { EnemyCombatBrain, ENEMY_PROFILES, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, releaseErrorTicks, seesThreat, PURSUIT, chargeChance, judgesInTime, STALK_COMMIT, catchMs, loweredCommitChance, readStamina, type BowRead, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
-import { createArena, type ArenaInstance, type ArenaQuality } from "./world/arena";
-import { createAnimatedWarrior, type AnimatedWarrior } from "./actors/AnimatedWarrior";
+import { ARENA_PLINTH, createArena, testRelief, type ArenaInstance, type ArenaQuality } from "./world/arena";
+import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
+import { FighterStamina } from "./combat/FighterStamina";
+import type { StrikeWarpPlan } from "./actors/LabRootMotion";
+import { LAB_MAX_CLOSE_SPEED } from "./actors/LabRootMotion";
+import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type DodgeTravel, type SkinnedWarrior } from "./actors/SkinnedWarrior";
+import { POSE_LAYER_CONFIG } from "./actors/PoseLayers";
+import { bodyLimits, turnStep, turnTimeMs, type BodyLimits } from "./movement/FighterBody";
+import { LAB_PLAYER_LOOK, labCarriedDefenses, labDiscipline, meleePace, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
+import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
+import { arrowVisualScale } from "./effects/ArrowVisual";
+import { configureLabClock, labFrame, labNow, labReview, labSlowMotion } from "./core/LabClock";
+import { CombatEventLog } from "./combat/CombatEventLog";
+import { nextLookMs, pauseAfterMoveMs, archerMove, bladeMove, forwardDodgeDeg, SPACING } from "./combat/SpacingBrain";
+import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, ESCAPE_ROOM_CONFIG, LAB_ARENA, escapeRoom, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
+configureLabClock(location.search, navigator.webdriver === true);
+import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
+import { planDodge } from "./actors/StrikeLine";
+import { BODY_IMPACT, blowImpulse, bodyImpact, type BodyImpactResult, STEP_ROOM_SHARE } from "./combat/BodyImpact";
+import { chooseEvasion, EVASION_CONFIG, evasionRead, JUMP_ABILITY, jumpTier, type EvasionOption, type EvasionWay } from "./actors/Evasion";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
 import { CombatEffects } from "./effects/CombatEffects";
 import { ProjectileClashEffects } from "./effects/ProjectileClashEffects";
@@ -18,21 +42,32 @@ import { arrowWoundLifetime } from "./effects/ArrowWoundLifetime";
 import { CombatFeedback } from "./feedback/CombatFeedback";
 import { ImpactEffectDirector, type ImpactVisualContext } from "./feedback/ImpactEffectDirector";
 import { CombatAudio } from "./feedback/CombatAudio";
-import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, type CombatCue } from "./combat/sequences";
-import { presentationForAttack } from "./combat/attack-presentation";
-import { meleeHitStopMs, type MeleeStyle } from "./combat/MeleeFeel";
-import { BufferedDefense } from "./combat/BufferedDefense";
-import { CombatRuntimeGuard, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
+import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackAt, archeryAttackFor, type CombatCue } from "./combat/sequences";
+import { FEINT_CONFIG, LAB_CLIPS, LAB_SHORT_DODGES } from "./actors/SkinnedWarriorMotions";
+import { ARROW_FLIGHT_CONFIG, arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
+import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
+import { meleeHitStopMs } from "./combat/MeleeFeel";
+import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
+import { BowReadiness, isReadying, type BowReadinessState } from "./combat/BowReadiness";
+import { chooseStance, STANCES, stanceOptions, type StanceEffect, type StanceId } from "./combat/TurnStance";
+import { type FighterEvent, FIGHTER_STATE_RULES } from "./combat/FighterStates";
+import { Fighter } from "./combat/Fighter";
+import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
+import { CombatInvariants } from "./combat/CombatInvariants";
+import { hitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
+import { ARMOUR_RECOIL, CAMERA_PUNCH, defenceSlowMotionAllowed, GUARD_FEEL, HIT_FLASH, HIT_STOP_STRUCK_RATE, IMPACT_FEEL, impactLayers, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget, SLOW_MOTION_POLICY } from "./combat/ImpactFeel";
+import { HIT_DIRECTION_CONFIG, angleDeg, blowDirection, type Flat } from "./combat/HitDirection";
+import { CombatRuntimeGuard, ENEMY_PAUSE_DEADLINE_MS, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
-import { BossPhaseDirector, type BossPhase } from "./combat/BossPhaseDirector";
+import { BossPhaseDirector, RAKSHASA_PHASES, type BossPhase } from "./combat/BossPhaseDirector";
 import { CombatCommandDeck } from "./ui/CombatCommandDeck";
 import {
   CombatHitVolumes, type AimSnapshot, type SpatialImpact,
 } from "./combat/CombatHitVolumes";
-import { AimCursor } from "@trilok/input";
+import { AimCursor, StrikeGesture, assistAim, type AimDevice } from "@trilok/input";
 import { BrowserAimInput } from "./input/BrowserAimInput";
 
-import { CombatMovementController } from "./movement/CombatMovementController";
+import { BODY_COLLISION, BODY_TRACKING, CombatMovementController, carriedRunMs } from "./movement/CombatMovementController";
 import { getBuildIdentity, compactBuildLabel, formatBuildReport } from "./build-info";
 import "./style.css";
 
@@ -52,13 +87,13 @@ host.innerHTML = [
   '<div class="build-actions"><button type="button" id="copy-build">COPY DETAILS</button><a href="/build-info.json" target="_blank" rel="noopener noreferrer">MANIFEST</a></div>',
   '</div></details><a id="character-studio-link" class="lab-link" href="/studio/" aria-label="Open Character Studio">✦ CHARACTER STUDIO</a></div></div>',
   '<div class="tools"><span id="fps">— FPS</span><button id="quality" type="button" aria-label="Toggle graphics quality">⚙ HIGH</button>',
+  '<button id="combat-log" type="button" aria-label="Download the combat event log (Shift+L)" title="Download the combat event log (Shift+L)">LOG</button>',
   '<button id="audio" aria-label="Toggle sound">♫</button></div></header>',
   '<div class="location">ARANYA · THE FORGOTTEN SHRINE</div>',
-  '<section class="enemy"><div>RAKSHASA <small>THE GUARDIAN · HFSM + UTILITY AI</small></div><div id="boss-phase-name" class="boss-phase-name" role="status">PHASE I · SENTINEL</div><div class="bar"><span id="enemy-bar"></span></div><p id="enemy-hp"></p><p id="enemy-energy"></p><p id="enemy-weapon"></p><p id="enemy-intent"></p><p id="enemy-wounds"></p></section>',
+  '<section class="enemy"><div>RAKSHASA <small>THE GUARDIAN · HFSM + UTILITY AI</small></div><div id="boss-phase-name" class="boss-phase-name" role="status">PHASE I · SENTINEL</div><div class="bar"><span id="enemy-bar"></span></div><div class="stamina-track" title="Stamina (temporary)"><span id="enemy-stamina"></span></div><p id="enemy-hp"></p><p id="enemy-energy"></p><p id="enemy-weapon"></p><p id="enemy-intent"></p><p id="enemy-wounds"></p></section>',
   '<section id="boss-transition" class="boss-transition" role="status" aria-live="assertive" aria-atomic="true" hidden><small id="boss-transition-index">PHASE II</small><b id="boss-transition-name">VEIL OF DECEIT</b><p id="boss-transition-subtitle"></p></section>',
-  '<section id="telegraph" class="telegraph"><b id="timing-title">⚔ INCOMING STRIKE</b><div class="timing"><span id="timing-fill"></span><i id="timing-feasible"></i><i id="timing-perfect"></i></div><small>PARRY AT THE FLASH</small></section>',
+  '<section id="telegraph" class="telegraph"><b id="timing-title">⚔ INCOMING STRIKE</b><div class="timing"><span id="timing-fill"></span><i id="timing-feasible"></i><i id="timing-perfect"></i><span id="timing-windows"></span></div><small>PARRY AT THE FLASH</small></section>',
   '<div id="feedback" class="feedback" role="status" aria-live="polite"></div>',
-  '<section id="offense-rhythm" class="offense-rhythm" aria-label="Offensive rhythm timing" hidden><b id="rhythm-title">STRIKE RHYTHM</b><div class="rhythm-track" aria-hidden="true"><i id="rhythm-good"></i><i id="rhythm-perfect"></i><span id="rhythm-progress"></span></div><button id="rhythm-input" type="button">✦ STRIKE BEAT <small>F</small></button><p id="rhythm-hint">TIME YOUR STRIKE AT THE GOLD FLASH</p></section>',
   '<section class="command-panel" aria-label="Combat command deck">',
   '<div class="command-heading"><span class="command-ornament">✦</span><div><b>CHOOSE YOUR ACTION</b><small>THE WARRIOR’S DECREE</small></div><span class="command-key">Q · CYCLE</span></div>',
   '<div id="move-deck" class="move-deck" role="group" aria-label="Available combat actions"></div>',
@@ -67,16 +102,18 @@ host.innerHTML = [
   '<div id="aim-marker" class="aim-marker" aria-hidden="true"><span>⊕</span><small id="aim-marker-label"></small></div>',
   '<footer class="hud"><section class="hero"><div class="sigil">✶</div><div class="hero-info"><strong>TRIAL WARRIOR</strong><small>THE WAYFARER · ARMS <span class="weapon-keys">[1 / 2]</span></small>',
   '<div id="weapon-deck" class="weapon-deck" role="group" aria-label="Equipped arms"></div>',
-  '<div class="bar hero-bar"><span id="hero-bar"></span></div><p id="hero-hp"></p>',
+  '<div class="bar hero-bar"><span id="hero-bar"></span></div><div class="stamina-track" title="Stamina (temporary)"><span id="hero-stamina"></span></div><p id="hero-hp"></p>',
   '<p id="hero-wounds"></p><p id="hero-chain"></p><div class="energy-info"><b id="hero-energy-label">ENERGY</b><span id="actions-left"></span></div>',
   '<div class="energy-track"><span id="hero-energy-bar"></span></div></div></section>',
   '<div class="actions"><button id="attack" class="primary">➶ <span>STRIKE<small>SPACE</small></span></button>',
   '<button id="react">✦ <span>PARRY<small>P</small></span></button>',
   '<button id="dodge">↝ <span>DODGE<small>D</small></span></button>',
-  '<button id="end-turn">✓ <span>END TURN<small>E</small></span></button>',
+  '<button id="end-turn">✓ <span><b id="stance-main">END TURN</b><small>E</small></span></button>',
+  '<button id="alt-stance">⇄ <span><b id="stance-alt">END TURN</b><small>F</small></span></button>',
   '<button id="restart">↻ <span>RESTART<small>R</small></span></button></div></footer>',
   '<aside class="status"><b id="phase">THE DUEL BEGINS</b><span id="message">Select STRIKE to begin.</span></aside>',
   '<div id="loading" class="loading">✦ <span>ENTERING THE SHRINE</span></div>',
+  '<div id="actor-status" class="actor-status" role="status" hidden></div>',
   '<section id="runtime-fault" class="runtime-fault" role="alert" hidden><div class="fault-panel"><b>COMBAT INTERRUPTED</b><p id="fault-description">A recoverable game error occurred.</p><small>The fight is paused to protect combat state. Restart the encounter or copy a local diagnostic report.</small><div class="fault-actions"><button id="fault-restart" type="button">RESTART ENCOUNTER</button><button id="fault-copy" type="button">COPY DIAGNOSTICS</button></div></div></section></main>',
 ].join("");
 
@@ -116,6 +153,8 @@ const aimArmorHint = query<HTMLElement>("#aim-armor-hint");
 const aimMarker = query<HTMLElement>("#aim-marker");
 const aimMarkerLabel = query<HTMLElement>("#aim-marker-label");
 const endTurnButton = query<HTMLButtonElement>("#end-turn");
+const altStanceButton = query<HTMLButtonElement>("#alt-stance");
+const stanceMainLabel = query<HTMLElement>("#stance-main"), stanceAltLabel = query<HTMLElement>("#stance-alt");
 const heroEnergyBar = query<HTMLElement>("#hero-energy-bar");
 const heroEnergyLabel = query<HTMLElement>("#hero-energy-label");
 const enemyEnergyLabel = query<HTMLElement>("#enemy-energy");
@@ -138,6 +177,9 @@ const heroHp = query<HTMLElement>("#hero-hp");
 const enemyHp = query<HTMLElement>("#enemy-hp");
 const heroBar = query<HTMLElement>("#hero-bar");
 const enemyBar = query<HTMLElement>("#enemy-bar");
+/** B: stamina's readout. Temporary (owner): the body should carry it
+ * (breathing, a stoop, slower moves); remove these two once it reads. */
+const staminaBars = {hero: query<HTMLElement>("#hero-stamina"), enemy: query<HTMLElement>("#enemy-stamina")};
 const telegraph = query<HTMLElement>("#telegraph");
 const defenseHint = query<HTMLElement>("#telegraph small");
 const timingFill = query<HTMLElement>("#timing-fill");
@@ -145,16 +187,45 @@ const timingFeasible = query<HTMLElement>("#timing-feasible");
 const timingPerfect = query<HTMLElement>("#timing-perfect");
 const timingTitle = query<HTMLElement>("#timing-title");
 const feedback = query<HTMLElement>("#feedback");
-const rhythmPanel=query<HTMLElement>("#offense-rhythm");
-const rhythmTitle=query<HTMLElement>("#rhythm-title");
-const rhythmHint=query<HTMLElement>("#rhythm-hint");
-const rhythmProgress=query<HTMLElement>("#rhythm-progress");
-const rhythmGood=query<HTMLElement>("#rhythm-good");
-const rhythmPerfect=query<HTMLElement>("#rhythm-perfect");
-const rhythmInput=query<HTMLButtonElement>("#rhythm-input");
 const heroChain=query<HTMLElement>("#hero-chain");
 const loading = query<HTMLElement>("#loading");
+const loadingText = query<HTMLElement>("#loading span");
 const runtimeFaultPanel = query<HTMLElement>("#runtime-fault");
+const actorStatus = query<HTMLElement>("#actor-status");
+/** Says while the characters load, and why if one can't (the fight goes on
+ * with the placeholder body, never silently). */
+/** C6.6: the battle opens only once the fighters' own bodies are built and
+ * their clips loaded (the placeholder bodies are never shown while they
+ * load). A failed build, or a wait past this long, opens the fight with the
+ * placeholder and says why in the status line. */
+const CHARACTER_WAIT_MS = 90_000;
+let charactersWaitSince = labNow();
+let battleOpenedAfterMs: number | null = null;
+/** The opponent is named when the first turn opens. */
+let announceOpponent = true;
+function charactersReady(now: number): boolean {
+  if (!skinnedActors) return true;
+  const bodies = [skinned(hero)!, skinned(enemy)!];
+  if (bodies.some(b => b.buildFault || b.clipFault)) return true;
+  if (bodies.every(b => b.presentReady)) return true;
+  return now - charactersWaitSince > CHARACTER_WAIT_MS;
+}
+function updateActorStatus(): void {
+  if (!skinnedActors) return;
+  const bodies = [skinned(hero)!, skinned(enemy)!];
+  const fault = bodies.map(b => b.buildFault).find(Boolean);
+  const clipFault = bodies.map(b => b.clipFault).find(Boolean);
+  // Say what is actually on screen: the placeholder only while a body is
+  // not built; a built body still fetching animations is not a placeholder.
+  const text = fault ? "Character model failed to load (placeholder shown): " + fault :
+    clipFault ? "Some character animations failed to load: " + clipFault :
+    bodies.every(b => b.presentReady) || presentation === "intro" ? "" :
+    bodies.some(b => !b.skinnedReady) ? "Character model still loading (placeholder shown)." :
+    "Loading character animations…";
+  if (actorStatus.textContent !== text) actorStatus.textContent = text;
+  actorStatus.hidden = !text;
+  actorStatus.classList.toggle("is-fault", !!fault);
+}
 const faultDescription = query<HTMLElement>("#fault-description");
 const faultRestartButton = query<HTMLButtonElement>("#fault-restart");
 const faultCopyButton = query<HTMLButtonElement>("#fault-copy");
@@ -178,41 +249,160 @@ const sun = new THREE.DirectionalLight(0xffd8a0, 3.5);
 sun.position.set(-23, 31, 19);
 sun.target.position.set(0, 0, 0);
 scene.add(sun, sun.target);
+/**
+ * Owner (18 Dec: "our character model needs shadow"; real-time light and
+ * shadow on phones too, no blob). The sun's shadow covers the fight, not
+ * the whole arena: a box `halfMeters` either side of the fighters' midpoint
+ * (plus `spreadShare` of their separation, at most `maxHalfMeters`),
+ * following them, so the map's texels go where the bodies are (the old
+ * 46 m box spread 2048 texels over the whole arena). HIGH: 2048 soft;
+ * MOBILE: 1024 plain filtering. A device whose frames stay over
+ * `fallback.frameMs` for `fallback.seconds`, on either setting (a weak
+ * laptop on HIGH as much as a phone), drops to the `fallback` map with
+ * plain filtering (still real shadows; CI's software renderer took a
+ * quarter longer over the Lab check with HIGH's soft 2048 map).
+ */
+const SHADOW_CONFIG = { halfMeters: 6, spreadShare: .6, maxHalfMeters: 14, stepMeters: 1,
+  mapSize: { high: 2048, low: 1024, fallback: 512 }, fallback: { frameMs: 45, seconds: 3, hitchMs: 250 },
+  bias: -0.0004, normalBias: 0.03 };
+const SUN_OFFSET = sun.position.clone();
+let shadowHalf = 0, shadowFallback = false, slowFrames = 0;
 function applyQuality(): void {
   const high = quality === "high";
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, high ? 1.5 : 1));
-  renderer.shadowMap.enabled = high;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  sun.castShadow = high;
-  sun.shadow.mapSize.set(high ? 2048 : 512, high ? 2048 : 512);
-  sun.shadow.camera.left = -23;
-  sun.shadow.camera.right = 23;
-  sun.shadow.camera.top = 23;
-  sun.shadow.camera.bottom = -23;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = high && !shadowFallback ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  sun.castShadow = true;
+  const size = shadowFallback ? SHADOW_CONFIG.mapSize.fallback : high ? SHADOW_CONFIG.mapSize.high : SHADOW_CONFIG.mapSize.low;
+  sun.shadow.mapSize.set(size, size);
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 90;
-  sun.shadow.bias = -0.00015;
+  sun.shadow.bias = SHADOW_CONFIG.bias;
+  sun.shadow.normalBias = SHADOW_CONFIG.normalBias;
   sun.shadow.map?.dispose();
   sun.shadow.map = null;
+  shadowHalf = 0;
+  renderer.shadowMap.needsUpdate = true;
+}
+/** The sun's shadow box over the fight this frame (SHADOW_CONFIG). */
+function followShadow(elapsedMs: number): void {
+  const c = SHADOW_CONFIG;
+  const mid = hero.root.position.clone().add(enemy.root.position).multiplyScalar(.5);
+  const apart = hero.root.position.distanceTo(enemy.root.position);
+  const half = Math.min(c.maxHalfMeters, Math.ceil((c.halfMeters + apart * c.spreadShare) / c.stepMeters) * c.stepMeters);
+  if (half !== shadowHalf) {
+    shadowHalf = half;
+    const cam = sun.shadow.camera;
+    cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
+    cam.updateProjectionMatrix();
+  }
+  // Moved in whole texels (no shimmer as the fighters walk).
+  const texel = 2 * half / sun.shadow.mapSize.x;
+  mid.set(Math.round(mid.x / texel) * texel, 0, Math.round(mid.z / texel) * texel);
+  sun.target.position.copy(mid);
+  sun.position.copy(mid).add(SUN_OFFSET);
+  sun.target.updateMatrixWorld();
+  // A device that cannot keep up: the smaller map, once (still real shadows).
+  // Measured in the fight only (loading stalls are not the device's pace),
+  // and a single stall over `hitchMs` is a hitch, not a slow device.
+  if (!shadowFallback && presentation !== "intro" && elapsedMs < c.fallback.hitchMs) {
+    slowFrames = elapsedMs > c.fallback.frameMs ? slowFrames + elapsedMs / 1000 : Math.max(0, slowFrames - elapsedMs / 1000);
+    if (slowFrames >= c.fallback.seconds) {
+      shadowFallback = true;
+      console.info(`Lab shadows: frames over ${c.fallback.frameMs} ms for ${c.fallback.seconds} s, shadow map ${c.mapSize.fallback}`);
+      applyQuality();
+    }
+  }
 }
 applyQuality();
 
-let arena: ArenaInstance = createArena(119, quality);
+/** Ground IK batch: `?lab-ground=uneven` lays bumps and a slope over the
+ * arena (the feet's ground IK on uneven ground); the fighters' height
+ * follows it. */
+const LAB_GROUND_RELIEF = new URLSearchParams(location.search).get("lab-ground") === "uneven" ? testRelief : undefined;
+let arena: ArenaInstance = createArena(119, quality, {relief: LAB_GROUND_RELIEF});
+/** What the fighters' feet stand on: the surface drawn (GroundIK). */
+const arenaGround = {height: (x: number, z: number) => arena.groundHeight(x, z)};
+/** Each fighter's height is the ground drawn under it (the plinth's top;
+ * on uneven ground the bumps), so its root is where it stands; the feet's
+ * ground IK then finds the ground under each foot. */
+function followGround(): void {
+  for (const a of [hero, enemy]) a.root.position.y = arena.groundHeight(a.root.position.x, a.root.position.z);
+}
 scene.add(arena.root);
-const hero: AnimatedWarrior = createAnimatedWarrior("archer");
-const enemy: AnimatedWarrior = createAnimatedWarrior("rakshasa");
-hero.root.position.set(-3.8, 0.15, 2.7);
-enemy.root.position.set(3.3, 0.12, -3.8);
+// C6.6 (batch L1, default since phase A) presents both combatants with the
+// Studio's skinned character; combat runs on the same proxies either way.
+const labQuery=new URLSearchParams(location.search);
+// The Studio's skinned characters are the Lab's fighters (C6.6 phase A);
+// `?actors=proxy` keeps the old placeholder bodies (combat rules reviews).
+const skinnedActors=labQuery.get("actors")!=="proxy";
+if (skinnedActors) loadingText.textContent = "SUMMONING THE FIGHTERS";
+// C6.6 phase A: a random adult opponent every encounter (`?opponent=<n>`
+// fixes the first one, for reviews), its weapons look only.
+const opponentSeeds=(():()=>number=>{
+  const fixed=Number(labQuery.get("opponent"));
+  let next=Number.isSafeInteger(fixed)&&fixed>0?fixed:
+    (crypto.getRandomValues(new Uint32Array(1))[0]!>>>1)+1;
+  return ()=>next++;
+})();
+// Bosses are rare (LAB_BOSS_CHANCE); `?boss=1` makes every opponent one,
+// `?boss=0` none (reviews).
+const forcedBoss=labQuery.get("boss")==="1"?{boss:true}:labQuery.get("boss")==="0"?{boss:false}:undefined;
+const rollOpponent=(seed:number)=>rollLabOpponent(seed,forcedBoss);
+let opponentSeed=opponentSeeds();
+let opponent:LabFighterLook=rollOpponent(opponentSeed);
+const createActor=(role:"archer"|"rakshasa"):AnimatedWarrior=>
+  skinnedActors?createSkinnedWarrior(role,role==="archer"?
+    {look:LAB_PLAYER_LOOK,seed:7,legacyMotion:labQuery.has("lab-legacy-motion"),ground:arenaGround}:
+    {look:opponent,seed:opponentSeed,legacyMotion:labQuery.has("lab-legacy-motion"),ground:arenaGround}):createAnimatedWarrior(role);
+const hero: AnimatedWarrior = createActor("archer");
+const enemy: AnimatedWarrior = createActor("rakshasa");
+const skinned=(actor:AnimatedWarrior):SkinnedWarrior|undefined=>
+  skinnedActors?actor as SkinnedWarrior:undefined;
+/** The opponent's starting weapon class (its first carried weapon). */
+const enemyStartWeapon=():"sword"|"bow"=>
+  skinnedActors&&!opponent.loadout.melee?"bow":"sword";
+/** Where a melee attacker stops: the combat reach, or closer for a human
+ * body that couldn't reach that far (presentation only). */
+const meleeStop=(actor:AnimatedWarrior,reach:number):number=>
+  skinned(actor)?.meleeStopMeters(reach)??reach;
+/** Chest height above the actor root (m): the proxy's, or 62 % of the
+ * human body's measured height. */
+const chestHeight=(actor:AnimatedWarrior,proxy:number):number=>{
+  const body=skinned(actor);
+  return body?.skinnedReady?body.heightMeters*.62:proxy;
+};
+// Ground IK batch: the fighters stand on the plinth's top (their roots
+// were 0.15 and 0.12 m up, from the proxy era: the skinned bodies, grounded
+// to the root, stood 8-11 cm above the stone in every state).
+const HERO_HOME=new THREE.Vector3(-3.8, ARENA_PLINTH.top, 2.7);
+const ENEMY_HOME=new THREE.Vector3(3.3, ARENA_PLINTH.top, -3.8);
+hero.root.position.copy(HERO_HOME);
+enemy.root.position.copy(ENEMY_HOME);
 scene.add(hero.root, enemy.root);
 hero.face(enemy.root.position);
 enemy.face(hero.root.position);
 const director = new CombatCameraDirector(camera, hero.root, enemy.root);
 const movement = new CombatMovementController();
+// `?lab-legacy-motion`: the pre-R1 motion, to measure before against after.
+const legacyMotion = labQuery.has("lab-legacy-motion");
+/** Action cancel windows (combat/ActionTimeline): observed and logged by
+ * default; `?actionRules=enforce` refuses what they don't allow. */
+const actionRulesMode = labQuery.get("actionRules") === "enforce" ? "enforce" as const : "observe" as const;
+movement.physicalTravel = skinnedActors && !legacyMotion;
+// C6.6 physics stage 1: bodies follow their plans within their limits.
+movement.physicsBody = skinnedActors && !legacyMotion;
+/** The arena and its outskirts: where a fighter may go to get clear. */
+const OUTSKIRTS = {center: LAB_ARENA.center, radius: LAB_ARENA.radius + ARENA_OUTSKIRTS_METERS};
+if (skinnedActors) movement.bounds = OUTSKIRTS;
+// R2: the camera follows the combat line as the fighters circle.
+if (skinnedActors) director.setCombatAxisReference(ENEMY_HOME.clone().sub(HERO_HOME));
 movement.register(hero.root);
 movement.register(enemy.root);
 hero.equip("bow");
-enemy.equip("sword");
+enemy.equip(enemyStartWeapon());
 const effects = new CombatEffects(scene);
+effects.camera = camera;
 const projectiles = new ProjectileClashEffects(scene);
 const surfaceMarks = new SurfaceMarks();
 const visualFeedback = new CombatFeedback(scene, host!, reduceMotion);
@@ -244,9 +434,84 @@ type Presentation =
   | "intro" | "choice" | "attack" | "windup" | "reaction"
   | "enemy_pause" | "boss_transition" | "counter" | "projectile" | "victory" | "defeat";
 
-const session = new EncounterSession();
-const bossPhases=new BossPhaseDirector();
+const session = new EncounterSession(PREVIEW_CATALOG,()=>
+  skinnedActors?createPreviewEncounter(labEnemyEquipment(opponent.loadout),labOpponentStats(opponent),
+    {hero:labCarriedDefenses(LAB_PLAYER_LOOK),enemy:labCarriedDefenses(opponent)})
+    :createPreviewEncounter());
+/** Only a boss fights in phases; a regular opponent keeps the first
+ * stage's moves and never transforms. */
+const bossFight=():boolean=>!!opponent.boss;
+const opponentPhases=():BossPhaseDirector=>!skinnedActors||opponent.boss
+  ?new BossPhaseDirector():new BossPhaseDirector("enemy",[RAKSHASA_PHASES[0]!]);
+let bossPhases=opponentPhases();
 const runtimeGuard = new CombatRuntimeGuard();
+/** Owner request: the sequence of combat events with their timings, to
+ * share for diagnosis (Shift+L or LOG downloads it). */
+const combatLog = new CombatEventLog();
+{
+  const record = runtimeGuard.record.bind(runtimeGuard);
+  runtimeGuard.record = (atMs: number, kind: string, detail = "") => {
+    record(atMs, kind, detail);
+    if (kind === "state-refused") return; // the fighter line already says it
+    const k = /error|fault/.test(kind) ? "error" : kind === "phase" ? "phase" : /input|defense|buffer/.test(kind) ? "input" :
+      /attack|feint/.test(kind) ? "attack" : "note";
+    combatLog.add(atMs, k, /^enemy/.test(kind) ? "enemy" : /player|input|defense/.test(kind) ? "hero" : "",
+      kind + (detail ? " " + detail : ""));
+  };
+  const who = (o: THREE.Object3D) => o === hero.root ? "hero" : o === enemy.root ? "enemy" : "?";
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const at = (o: THREE.Object3D) => `(${r2(o.position.x)}, ${r2(o.position.z)})`;
+  const m = movement as unknown as Record<string, (...a: unknown[]) => unknown>;
+  const v = (a: THREE.Vector3) => `(${r2(a.x)}, ${r2(a.z)})`;
+  const describe: Record<string, (a: unknown[]) => string> = {
+    approach: a => `to ${r2(a[2] as number)} m of ${who(a[1] as THREE.Object3D)} in ${Math.round(a[4] as number)} ms`,
+    retreat: a => `home in ${Math.round(a[2] as number)} ms`,
+    dodge: a => `${a[5]} ${r2(a[4] as number)} m from ${who(a[1] as THREE.Object3D)} in ${Math.round(a[3] as number)} ms` +
+      (a[6] ? ` (${a[6] === true ? "step" : a[6]})` : ""),
+    halt: () => "",
+    stepTo: a => `to ${v(a[1] as THREE.Vector3)} in ${Math.round(a[3] as number)} ms`,
+    push: a => `to ${v(a[1] as THREE.Vector3)} after ${Math.round(a[3] as number)} ms, over ${Math.round(a[4] as number)} ms`,
+  };
+  for (const [name, text] of Object.entries(describe)) {
+    const original = m[name]!.bind(movement);
+    m[name] = (...args: unknown[]) => {
+      const actor = args[0] as THREE.Object3D;
+      combatLog.add(labNow(), "move", who(actor), `${name} from ${at(actor)} ${text(args)}`.trim());
+      return original(...args);
+    };
+  }
+  const setShot = director.setShot.bind(director);
+  let lastShot = "";
+  director.setShot = ((shot: Parameters<typeof director.setShot>[0]) => {
+    if (shot !== lastShot) combatLog.add(labNow(), "camera", "", "shot " + shot);
+    lastShot = shot;
+    return setShot(shot);
+  }) as typeof director.setShot;
+}
+/** The attack just committed: its hits' impacts and defence windows. */
+function logPending(now: number): void {
+  const p = session.state.pending;
+  if (!p) return;
+  // The attacker's action: its timeline from the combat's own impacts.
+  const move = session.catalog.attacks[p.moveId];
+  if (move && skinnedActors) {
+    const tags: ActionTag[] = [move.delivery === "melee_contact" ? "melee" : "ranged"];
+    if (move.resourceCost >= HEAVY_MOVE_COST) tags.push("heavy");
+    // Bookkeeping: a bad timeline is reported, never stops the attack.
+    try {
+      fsm(p.attackerId === "hero" ? hero : enemy).begin(attackTimeline(p.moveId,
+        p.hits.map(h => h.impactTick - now), Math.max(presentationForAttack(move).sequence.durationMs,
+          ...p.hits.map(h => h.impactTick - now)), tags), now);
+    } catch (error) {
+      runtimeGuard.record(now, "timeline-error", error instanceof Error ? error.message : String(error));
+    }
+  }
+  const windows = session.legalReactions().map(o =>
+    `${o.technique} ${Math.round(o.targetTick - o.timing.earlyTicks - now)}..${Math.round(o.targetTick + o.timing.lateTicks - now)}ms`);
+  combatLog.add(now, "attack", p.attackerId, `${p.moveId} -> ${p.defenderId} sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m; ` +
+    `hits at ${p.hits.map(h => "+" + Math.round(h.impactTick - now) + "ms").join(", ")}` +
+    (windows.length ? `; windows (hit 1) ${windows.join(", ")}` : ""));
+}
 const defenseBuffer = new BufferedDefense(110);
 let runtimeFault = false;
 function runtimeSnapshot(nowMs:number):RuntimeSnapshot {
@@ -265,6 +530,1072 @@ const commandDeck = new CombatCommandDeck(moveDeckRoot, weaponDeckRoot, {
 });
 const heroHitVolumes = new CombatHitVolumes(hero.root, session.state.actors.hero!, session.catalog);
 const enemyHitVolumes = new CombatHitVolumes(enemy.root, session.state.actors.enemy!, session.catalog);
+// Skinned actors: the hit volumes ride the human body's bones, and the
+// camera frames each fighter by its measured height.
+/** Hit marker, damage numbers and banner, impact rings, sparks and wounds
+ * at the fighters' human size (C6.6): the old sizes over the proxies' height
+ * ratio. The opponent's ratio is the smaller (its proxy was the taller), so
+ * the marks sized for it fit both. */
+let heroFraming=1,enemyFraming=1;
+/** C6.6 R2: spacing and the dance between actions (skinned Lab), and an
+ * action deferred until an escape has made room. */
+const spacing=new CombatSpacing(opponentSeed^0x9e3779b9);
+let scheduledAction:{at:number;run:(now:number)=>void}|null=null;
+const spacingClass=(id:"hero"|"enemy"):SpacingClass=>{
+  const equipped=session.state.actors[id]?.equippedId??"";
+  return equipped==="bow"||equipped==="rakshasa_bow"?"ranged":"melee";
+};
+const bladePace=(id:"hero"|"enemy"):number=>meleePace(id==="hero"?LAB_PLAYER_LOOK:opponent);
+/** Its temper now: the hero's nature, the opponent's with how the fight goes. */
+const aggressionOf=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.aggression:
+  Math.min(1,Math.max(0,enemyBrain.profile.aggression+enemyBrain.temperNow("hero",(session.state.actors.enemy?.hp??1)/Math.max(1,session.state.actors.enemy?.maxHp??1))));
+/**
+ * A blade runs at the archer (or where it is going), at its weapon's pace,
+ * up to maxMeters and stopping inside its strike's reach. Returns how long
+ * the run takes (ms), 0 when there is none.
+ */
+function pressIn(id:"hero"|"enemy",why:string,now:number,maxMeters:number,committed=true):number{
+  const actor=id==="hero"?hero:enemy,archer=id==="hero"?enemy:hero;
+  // Into its strike's reach (the exposed opening's), else the stalk's edge.
+  const reach=exposedReach(session.state,session.catalog,id);
+  const target=movement.destination(archer.root)??archer.root.position;
+  const flat=target.clone().sub(actor.root.position).setY(0);
+  // Owner (16 Dec): a run that ends where its own blow cannot land from
+  // stood idle at 2.45 m (the blow closes 2.42 from a stop): it runs on to
+  // where the opening's blow lands from, the same measure the opening uses.
+  const rulesStop=reach?Math.max(reach.min,reach.max-MISS_PUNISH_CONFIG.reachMarginMeters):STALK_CONFIG.goalMeters;
+  const lands=reach?blowLandsFrom(actor,reach.attackId):null;
+  const stopAt=lands===null?rulesStop:Math.max(reach!.min,Math.min(rulesStop,lands));
+  const run=Math.min(maxMeters,flat.length()-stopAt);
+  if(run<=STALK_CONFIG.stopMeters)return 0;
+  const tired=mobility(id).speed;
+  const mps=PURSUIT.runMps*bladePace(id)*tired;
+  const to=actor.root.position.clone().addScaledVector(flat.normalize(),run);
+  actor.play("idle");
+  if(fighters[id].state==="ready")fighterEvent(actor,"move",now);
+  // Physics stage 1: the run takes the time its body needs (stretched when
+  // asked faster than it can accelerate).
+  const ms=movement.stepTo(actor.root,to,now,run/mps*1000);
+  press={id,why,endsAt:now+ms,committed};
+  combatLog.add(now,"move",id,`${why}: ${run.toFixed(2)} m in ${Math.round(ms)} ms at ${mps.toFixed(1)} m/s (weapon pace ${bladePace(id).toFixed(2)}${tired<1?`, tired x${tired.toFixed(2)}`:""}), `+
+    `${to.distanceTo(target).toFixed(2)} m from the archer`);
+  return ms;
+}
+/** What a fighter reads from the archer's bow (PURSUIT): drawn is aimed
+ * at it; nocking or drawing, readying; else lowered. */
+function bowRead(archer:"hero"|"enemy",now:number):BowRead{
+  const state=bowReady[archer].state(now);
+  return state==="drawn"?"aimed":state==="drawing"||heldDraw&&archer==="hero"?"readying":"lowered";
+}
+/**
+ * C6.6 6c, the committed charge: a melee fighter near an archer that backs
+ * away, starts a draw or idles in its turn decides once, from what it reads
+ * of the bow and its nature (@trilok/combat-ai PURSUIT), after its reaction.
+ * Committed, it runs into its strike and takes the opening it makes (no
+ * second roll); else it edges in, slowed and off the arrow's line (never a
+ * hard stop). The same for both fighters (the hero by its nature).
+ */
+/** Below this stamina share a blade presses no archer out of its turn. */
+const PRESS_MIN_SHARE=.2;
+const tooTiredToPress:Record<"hero"|"enemy",boolean>={hero:false,enemy:false};
+/** Its reaction time (ms), as its nature has it. */
+const reactionOf=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.reactionMs:enemyBrain.profile.perceptionDelayTicks;
+function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:number):void{
+  const other=id==="hero"?"enemy":"hero";
+  if(!skinnedActors||legacyMotion||spacingClass(id)!=="melee"||spacingClass(other)!=="ranged"||press||pressQueued)return;
+  if(!["ready","moving"].includes(fighters[id].state)||session.state.phase==="complete")return;
+  // Its stance: catching its breath, it lets the archer be.
+  if(!stanceOf(id).presses)return;
+  // Owner (16 Dec): it chases and strikes out of turn only with the legs
+  // for it; spent, it waits for its own turn.
+  if(stamina.share(id)<PRESS_MIN_SHARE){
+    if(!tooTiredToPress[id])combatLog.add(now,"move",id,`too tired to press the archer (stamina ${Math.round(stamina.share(id)*100)}%)`);
+    tooTiredToPress[id]=true;return;
+  }
+  tooTiredToPress[id]=false;
+  // A shot already on its way leaves nothing to decide (it lands first).
+  if(session.state.pending||session.state.pendingProjectile)return;
+  const reach=exposedReach(session.state,session.catalog,id);
+  const distance=movement.separation(hero.root,enemy.root);
+  if(!reach||distance>reach.max+withinMeters)return;
+  const read=bowRead(other,now);
+  const aggression=aggressionOf(id);
+  const reaction=id==="hero"?HERO_NATURE.reactionMs:enemyBrain.profile.perceptionDelayTicks;
+  // 7a: behind a shield it advances confidently: a bow aimed at it is
+  // only a shot it can block (read as readying), at its slower pace.
+  const shielded=labCarriedDefenses(id==="hero"?LAB_PLAYER_LOOK:opponent).includes("shield_guard");
+  let chance=chargeChance(aggression,shielded&&read==="aimed"?"readying":read),race="";
+  const insight=id==="hero"?HERO_NATURE.insight:enemyBrain.profile.insight??.5;
+  if(read==="lowered"){
+    // Owner (16 Dec): a free archer keeps its range, so the blade commits
+    // only when it can catch it, by the stamina it reads on both bodies and
+    // its nature (STALK_COMMIT); else it stalks.
+    const run=PURSUIT.runMps*bladePace(id)*mobility(id).speed;
+    const back=ESCAPE_MAX_SPEED*mobility(other).speed;
+    const ms=catchMs(distance-reach.max,run,back);
+    const archerShare=readStamina(stamina.share(other),insight,strayRandom);
+    const composure=id==="hero"?HERO_NATURE.composure:enemyBrain.profile.composure??.5;
+    const r={aggression,composure,staminaEdge:stamina.share(id)-archerShare,catchable:ms<=STALK_COMMIT.catchWithinMs};
+    chance=loweredCommitChance(r);
+    race=`; catches it in ${Number.isFinite(ms)?`~${Math.round(ms)} ms`:"never"} (its run ${run.toFixed(1)} m/s, the backpedal ${back.toFixed(1)})`+
+      `${r.catchable?"":": a hopeless chase"}; stamina ${Math.round(stamina.share(id)*100)}% against ~${Math.round(archerShare*100)}%, composure ${composure.toFixed(2)}`;
+  }
+  if(read==="readying"){
+    // The race: its run against the shot (full draw, the aim settled).
+    const run=Math.max(0,distance-reach.max);
+    const arrival=reaction+run/(PURSUIT.runMps*bladePace(id)*mobility(id).speed)*1000;
+    const shotIn=bowReady[other].readyInMs(now)+SHOT_TIMING.settleMs;
+    const inTime=judgesInTime(arrival,shotIn,insight,strayRandom);
+    if(!inTime)chance*=PURSUIT.lateFactor;
+    race=`; arrives in ~${Math.round(arrival)} ms, the shot in ${Math.round(shotIn)}: judges it ${inTime?"in time":"late"}`;
+  }
+  const shift=stanceOf(id).commitShift;
+  if(shift)chance=Math.min(1,Math.max(0,chance+shift));
+  const detail=`(${stanceOf(id).label.toLowerCase()}, bow ${read}${shielded?", behind its shield":""}, aggression ${aggression.toFixed(2)}, chance ${chance.toFixed(2)}${race})`;
+  const committed=strayRandom()<chance;
+  combatLog.add(now,"move",id,`${committed?"commits":"is cautious"} as the archer ${why==="pursues the retreat"?"backs away":why==="charges the draw"?"draws":"hesitates"} ${detail}`);
+  pressQueued={id,why,startAt:now+reaction,maxMeters:withinMeters+reach.max,committed};
+}
+/** Not committed: an advance slowed and angled off the arrow's line,
+ * ending outside its reach (PURSUIT.edge). */
+function edgeIn(id:"hero"|"enemy",now:number):void{
+  const actor=id==="hero"?hero:enemy,archer=id==="hero"?enemy:hero;
+  const reach=exposedReach(session.state,session.catalog,id);
+  if(!reach)return;
+  const e=PURSUIT.edge;
+  const flat=archer.root.position.clone().sub(actor.root.position).setY(0);
+  const meters=Math.min(e.meters,flat.length()-(reach.max+e.outsideReachMeters));
+  if(meters<=STALK_CONFIG.stopMeters){combatLog.add(now,"move",id,"keeps its distance, cautious");return;}
+  const ahead=flat.normalize();
+  // Off the line, toward whichever side keeps it inside the arena.
+  const way=(sign:number)=>ahead.clone().applyAxisAngle(new THREE.Vector3(0,1,0),sign*e.offLineDeg*Math.PI/180);
+  const inArena=(d:THREE.Vector3)=>actor.root.position.clone().addScaledVector(d,meters).setY(0).length()<OUTSKIRTS.radius-DODGE_EDGE_METERS;
+  const dir=[1,-1].map(way).find(inArena)??ahead;
+  const mps=PURSUIT.runMps*(e.speedShare+e.eagerShare*aggressionOf(id))*bladePace(id)*mobility(id).speed;
+  const ms=meters/mps*1000;
+  if(fighters[id].state==="ready")fighterEvent(actor,"move",now);
+  movement.stepTo(actor.root,actor.root.position.clone().addScaledVector(dir,meters),now,ms);
+  combatLog.add(now,"move",id,`edges in, cautious: ${meters.toFixed(2)} m in ${Math.round(ms)} ms at ${mps.toFixed(1)} m/s, ${e.offLineDeg} deg off the arrow's line`);
+}
+/** C6.6 6c: an archer idling in its turn (its bow lowered) gives the blade
+ * time; it decides once per idle stretch whether to close (considerPress). */
+let archerIdle:{key:string;since:number}|null=null;
+/** How long an archer idles before the blade decides (?idle-charge-ms=; "off" never). */
+const IDLE_CHARGE_MS=labQuery.get("idle-charge-ms")==="off"?Infinity:
+  Number.isFinite(Number(labQuery.get("idle-charge-ms")))&&labQuery.has("idle-charge-ms")?Math.max(0,Number(labQuery.get("idle-charge-ms"))):PURSUIT.idleMs;
+function idlePressFrame(now:number):void{
+  const archer=session.state.activeActorId as "hero"|"enemy"|undefined;
+  if(!archer||!skinnedActors||legacyMotion)return;
+  const blade=archer==="hero"?"enemy":"hero";
+  const idle=spacingClass(archer)==="ranged"&&spacingClass(blade)==="melee"&&session.state.phase!=="complete"&&
+    !session.state.pending&&bowRead(archer,now)==="lowered"&&fighters[archer].state==="ready"&&canAct(archer);
+  const key=session.state.turn+":"+archer;
+  if(!idle){archerIdle=null;return;}
+  if(archerIdle?.key!==key)archerIdle={key,since:now};
+  // Owner (16 Dec): the stalk goes on while the archer idles; the blade
+  // reads it again each stretch (stamina and the gap change).
+  if(now-archerIdle.since<IDLE_CHARGE_MS||press||pressQueued||!stanceOf(blade).stalks)return;
+  archerIdle.since=now;
+  considerPress(blade,"closes as the archer hesitates",now,PURSUIT.chargeWithinMeters);
+}
+/** B: stamina each frame (FighterStamina): a melee blow spends it as it
+ * starts (a heavy strike most), a drawn bow held spends it, standing still rests it; the
+ * body shows how tired it is (breathing, a stoop). The same for both. */
+let staminaSwing="";
+/** C6.6 physics stage 1: a fighter's body limits (build, tiredness, a slow). */
+function limitsOf(id:"hero"|"enemy"):BodyLimits{
+  const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
+  const st=stanceOf(id);
+  const own=bodyLimits({weight:look.body["macro/weight"]??.5,muscle:look.body["macro/muscle"]??.5},mobility(id).speed);
+  // Its stance: braced, slower and steadier; on its toes, quicker to step.
+  const limits={...own,topMps:own.topMps*st.speedShare,absorbMps:own.absorbMps*st.balanceShare,stepMps:own.stepMps*st.balanceShare};
+  // Owner (16 Dec): nocking and drawing take concentration and a steady
+  // stance: the archer walks, it does not run (the blade's chance).
+  return spacingClass(id)==="ranged"&&isReadying(bowReady[id].state(labNow()))?{...limits,topMps:limits.topMps*ARCHER_STANCE.readyingSpeedShare}:limits;
+}
+/** An archer's top speed share while it nocks, draws or holds a draw. */
+const ARCHER_STANCE={readyingSpeedShare:.45};
+/** Physics stage 2 (aim solve): the drawn arrow's yaw off the opponent at
+ * the release, and the spine's turn that held it there. */
+function aimNote(archer:AnimatedWarrior):string{
+  const b=skinned(archer);
+  if(!b)return "";
+  const e=b.aimErrorDeg;
+  return e===null?"; no arrow on the string at release (aim not measured)":
+    `; the drawn arrow points ${Math.abs(e).toFixed(1)} deg ${e>=0?"right":"left"} of the opponent, spine turned ${b.aimTwistDeg.toFixed(1)} deg to aim`;
+}
+/** Physics stage 2: the blow's impulse and what it does to the struck body. */
+const STEP_REACTION_ID="hit-receiving-an-uppercut";
+function blowShove(breakdown:{readonly moveId:string},attacker:AnimatedWarrior,target:AnimatedWarrior,
+  weight:HitWeight,momentum:number):{impact:BodyImpactResult;what:string;massKg:number;absorbMps:number;stepMps:number}{
+  const move=session.catalog.attacks[breakdown.moveId];
+  const attackerId=attacker===hero?"hero":"enemy",targetId=target===hero?"hero":"enemy";
+  const melee=move?.delivery==="melee_contact";
+  const kicked=move?.intent?.includes("kick")??false;
+  const prop=(attackerId==="hero"?LAB_PLAYER_LOOK:opponent).loadout.melee?.prop;
+  const weapon=!melee?BODY_IMPACT.arrow:kicked?BODY_IMPACT.kick:BODY_IMPACT.weapons[prop??"sword"];
+  const what=!melee?"arrow":kicked?"kick":`${weight} ${prop??"sword"}`;
+  const runUp=momentum>0?{attackerKg:limitsOf(attackerId).massKg,mps:momentum}:undefined;
+  const limits=limitsOf(targetId);
+  return {impact:bodyImpact(blowImpulse(weapon,weight,runUp),limits),what:what+(runUp?` with a ${momentum.toFixed(1)} m/s run-up`:""),
+    massKg:limits.massKg,absorbMps:limits.absorbMps,stepMps:limits.stepMps};
+}
+function staminaFrame(now:number):void{
+  const p=session.state.pending;
+  const move=p?session.catalog.attacks[p.moveId]:undefined;
+  const key=p?`${p.attackerId}|${p.moveId}|${p.startedTick}`:"";
+  if(p&&move&&key!==staminaSwing){
+    staminaSwing=key;
+    if(move.delivery==="melee_contact")stamina.swing(p.attackerId as "hero"|"enemy",move.intent,now);
+    // Owner (16 Dec): an arrow loosed is work too (a slash's price).
+    else if(move.delivery==="ranged_projectile"&&!move.staminaFree)stamina.shot(p.attackerId as "hero"|"enemy",now);
+  }
+  const frame=(id:"hero"|"enemy")=>({
+    drawHeld:bowReady[id].state(now)==="drawn",
+    standing:!movement.activity((id==="hero"?hero:enemy).root)&&fighters[id].state==="ready",
+    restRate:stanceOf(id).restRate,
+  });
+  stamina.frame(now,{hero:frame("hero"),enemy:frame("enemy")});
+  for (const id of ["hero", "enemy"] as const) staminaBars[id].style.width = (100 * stamina.share(id)).toFixed(1) + "%";
+  skinned(hero)?.fatigue(stamina.fatigue("hero"));
+  skinned(enemy)?.fatigue(stamina.fatigue("enemy"));
+  // Physics stage 1: each body's limits from its build and how tired it is.
+  for (const id of ["hero", "enemy"] as const) movement.setLimits((id === "hero" ? hero : enemy).root, limitsOf(id));
+  for (const id of ["hero", "enemy"] as const) {
+    const s = lowSwings[id], on = s.count >= LOW_SWING.after && now - s.at < LOW_SWING.holdSeconds * 1000;
+    skinned(id === "hero" ? hero : enemy)?.lowStance(on ? 1 : 0);
+  }
+  // 6c: the kneel out of a roll, logged as it starts and ends.
+  for (const id of ["hero", "enemy"] as const) {
+    const k = skinned(id === "hero" ? hero : enemy)?.kneeling ?? false;
+    if (k !== kneelSeen[id]) { kneelSeen[id] = k; combatLog.add(now, "move", id, k ? "kneels out of its roll" :
+      `rises from its kneel (${skinned(id === "hero" ? hero : enemy)?.kneelExit || "reset"})`); }
+  }
+}
+/** Starts a decided press after its reaction; a press that ends in reach
+ * while the archer holds the turn catches it (the exposed opening). */
+function pressFrame(now:number):void{
+  idlePressFrame(now);
+  if(pressQueued&&now>=pressQueued.startAt){
+    const q=pressQueued;pressQueued=null;
+    if(["ready","moving"].includes(fighters[q.id].state)&&session.state.phase!=="complete"){
+      // Already in reach: no run, it takes the opening where it stands.
+      if(q.committed){if(!pressIn(q.id,q.why,now,q.maxMeters))press={id:q.id,why:q.why,endsAt:now,committed:true,followed:true};}
+      else edgeIn(q.id,now);
+    }else if(session.state.phase!=="complete")combatLog.add(now,"move",q.id,`gives up the ${q.committed?"charge":"advance"} (${fighters[q.id].state})`);
+  }
+  // A hit, a defence or its own blow breaks a run (the hit's push or the
+  // dodge has taken over its movement): nothing to catch, nothing to follow.
+  // Owner (16 Dec): a dodge in its stride does not break it.
+  if(press&&!["ready","moving"].includes(fighters[press.id].state)&&
+     !(fighters[press.id].state==="defending"&&dodgingInStride(press.id,now))){
+    combatLog.add(now,"move",press.id,`its ${press.committed?"charge":"advance"} is broken (${fighters[press.id].state})`);
+    press=null;
+  }
+  if(press&&now>=press.endsAt){
+    const {id,why,committed,followed}=press;
+    press=null;
+    const distance=movement.separation(hero.root,enemy.root);
+    if(session.offerExposed(id,now,distance)){
+      // Committed: it strikes as it arrives (no second thought).
+      if(committed)committedOpening=id;
+      combatLog.add(now,"counter",id,`catches the archer (${why}; sep ${distance.toFixed(2)} m)`);
+    }else{
+      const refused=session.exposedRefusal(id,now,distance);
+      if(refused)combatLog.add(now,"counter",id,`arrives without an opening (${why}; ${refused})`);
+    }
+    // Only while the archer still holds its turn (in its own, it simply acts).
+    if(!session.state.counterWindow&&committed&&!followed&&session.state.phase!=="complete"&&session.state.activeActorId!==id){
+      // The archer moved off: a committed charge follows it, once, without
+      // a second thought (no stop between the runs).
+      const reach=exposedReach(session.state,session.catalog,id);
+      if(reach&&distance>reach.max&&pressIn(id,"follows the archer",now,PURSUIT.chargeWithinMeters)>0)
+        (press as {followed?:boolean}|null)!.followed=true;
+    }
+  }
+}
+/** An archer acting while a melee fighter is close escapes first. */
+function needsEscape(actorId:"hero"|"enemy",ranged:boolean):boolean{
+  if(!skinnedActors||!ranged)return false;
+  const other=actorId==="hero"?"enemy":"hero";
+  if(spacingClass(other)!=="melee")return false;
+  // Pinned after its own miss: it acts from where it stands.
+  if(afterMissClose?.id===other||missPin?.archer===actorId&&labNow()<missPin.until)return false;
+  const [a,b]=actorId==="hero"?[hero,enemy]:[enemy,hero];
+  return movement.separation(a.root,b.root)<ESCAPE_INSIDE_METERS;
+}
+/** The escape: a backstep, or a sidestep toward the centre at the arena's
+ * edge. Returns how long it takes (ms). */
+function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
+  fighterEvent(actor,"move",now);
+  // Arena aware (owner): straight back when open, else a diagonal or a
+  // sidestep toward open ground (CombatSpacing.escapePlan).
+  const plan=escapePlan(actor.root.position,threat.root.position,ESCAPE_METERS);
+  // A blade near it may run it down (PURSUIT): a backpedal is slower than a run.
+  // (In its own turn it is coming already: its attack follows the retreat.)
+  if(session.state.activeActorId!==(threat===hero?"hero":"enemy"))
+    considerPress(threat===hero?"hero":"enemy","pursues the retreat",now,PURSUIT.withinMeters);
+  const body=skinned(actor);
+  // Skinned (current motion): a back-pedal or strafe the gait shows, at a
+  // run's pace (the back hop with a 2.6 m dash peaked at 40 m/s and left
+  // its dodge clip playing after the move ended: owner's log, 11 Dec).
+  if(plan.way==="back"&&(!body||legacyMotion)){
+    body?.pickDodge("back");
+    // R3.1: the back hop's own clip carries the body (2.3 m); the proxy
+    // and the pre-R3 review are moved.
+    const own=body?.dodgeTravelMeters()??0;
+    actor.play("dodge");
+    if(own<=0)movement.dodge(actor.root,threat.root,now,700,2.6,"back");
+    sound.play("ui");
+    return own>0?900:760;
+  }
+  // A strafe the gait shows (not an in-place dodge clip skated across the
+  // floor), at a run's pace: ~3.9 m/s average, under the moving limit.
+  if(body&&!legacyMotion)actor.play("idle");
+  else{body?.pickDodge("side");actor.play("dodge");}
+  // At most a jog's pace: there is no sideways or backward sprint clip
+  // (a 3.9 m/s sideways escape failed the frame, "no verified authored
+  // clip for sprint right": owner's log, 11 Dec).
+  // Tired, slower (stamina).
+  const ms=Math.max(ESCAPE_STEP_MS,plan.to.distanceTo(actor.root.position)/ESCAPE_MAX_SPEED*1000)/mobility(actor===hero?"hero":"enemy").speed;
+  const given=backAwayTo(actor,plan.to,now,ms);
+  sound.play("ui");
+  return given+60;
+}
+/** Owner (16 Dec): a step away from a blade (keeping range, making room)
+ * is work at any pace: its ground is paid as backing away (stamina
+ * backCost), not as a free walk. Returns the step's time (ms). */
+function backAwayTo(actor:AnimatedWarrior,to:THREE.Vector3,now:number,ms:number,
+  speeds?:{readonly start:number;readonly end:number}):number{
+  const given=movement.stepTo(actor.root,to,now,ms,speeds);
+  backingUntil[actor===hero?"hero":"enemy"]=now+given+BODY_TRACKING.overtimeMs;
+  return given;
+}
+/** Until when each fighter's step is a back-away (ms). */
+const backingUntil:Record<"hero"|"enemy",number>={hero:0,enemy:0};
+/** Movement rework: a blade's closing step that chains into the next, and
+ * the side of the line it keeps (null: none under way). */
+const bladeChain:Record<"hero"|"enemy",number|null>={hero:null,enemy:null};
+/** How far an escape carries the archer (m), and a strafe's length (ms). */
+// Owner (16 Dec): a bow is light: the archer's backpedal tops 3.8 m/s (3 before).
+const ESCAPE_METERS=2.4,ESCAPE_STEP_MS=620,ESCAPE_MAX_SPEED=3.8;
+/** R3.1: a dodge on a strike. A clip with its own travel (a back hop, a duck
+ * back) moves the body by it; an in-place one (a sway, a roll on the spot)
+ * gets a short step rather than a 2 m skate. */
+/** How far a reaction dodge carries the body: back out of a blade's reach,
+ * or sideways off an arrow's line (m). */
+const DODGE_CLEAR_METERS=EVASION_CONFIG.hop.meters,DODGE_SIDE_METERS=EVASION_CONFIG.sidestep.meters;
+/** Their durations (ms): a steady burst of ~4.3 m/s that clears 15 cm in
+ * ~45 ms (it must read as clearing the strike it is timed against: at 380
+ * ms it cleared 97 ms after the strike in CI), under the 5 m/s limit. */
+const DODGE_BACK_MS=EVASION_CONFIG.hop.ms,DODGE_SIDE_MS=EVASION_CONFIG.sidestep.ms;
+/** Physics stage 1: a dodge on its clip's curve covers the clip's own
+ * ground, a tired body a little less (the stamina's dodge distance, never
+ * under this share, so the feet still read as the clip's steps). */
+const DODGE_CLIP_MIN_SHARE=.8;
+const dodgeShare=(dodgeDistance:number)=>Math.max(DODGE_CLIP_MIN_SHARE,Math.min(1,dodgeDistance));
+/** A partial (grazed) dodge only sways: the blow still clips the body
+ * (the rules deal it chip damage). Measured before: a partial dodge carried
+ * the body 0.9 m clear and the weapon struck 0.8-2.4 m short of it. */
+const DODGE_GRAZE_METERS=.2;
+/** A dodge stays this far inside the arena's edge (m). */
+const DODGE_EDGE_METERS=.3;
+/** How far from `from` along the flat unit `dir` until the circle (centre
+ * at the origin, `radius`) is crossed (0 when already outside). */
+function rayToCircle(from:THREE.Vector3,dir:THREE.Vector3,radius:number):number{
+  const px=from.x,pz=from.z,dx=dir.x,dz=dir.z;
+  const b=px*dx+pz*dz,c=px*px+pz*pz-radius*radius;
+  if(c>0)return 0;
+  return -b+Math.sqrt(Math.max(0,b*b-c));
+}
+/** Phase 3b (Tejas, 11-12 Dec): after a dodge against a melee blow the
+ * dodger carries straight on away from the attacker, as the dodge's own
+ * follow-through (it starts the moment the dodge clip ends, not at the
+ * turn's end): an archer reopens its shooting distance, a melee fighter
+ * steps just out of reach (m). A dodge the blade still grazed (geometry
+ * decided) carries on less far. Its pace (m/s): an archer at the escape's
+ * run (ESCAPE_MAX_SPEED), a melee fighter at a back-pedal; both under the
+ * 5 m/s limit of a defending fighter. */
+const DODGE_SPACING_METERS={ranged:{clean:2.4,grazed:1.6},melee:{clean:.6,grazed:.3}} as const;
+const DODGE_SPACING_SPEED={ranged:3,melee:2.3} as const;
+/** Owner (C6.6 6c, earned escapes): a ranged fighter that dodges a melee
+ * blow perfectly (untouched) rolls clear instead of the carry above: it
+ * turns toward the way out (escapePlan), dives forward and comes up facing
+ * the threat. It starts once the dodge's own burst is over (out of the
+ * blade's reach: the blow has resolved). Tired, it rolls shorter (the
+ * dodge's distance share) and slower (its speed share); it costs a dodge's
+ * stamina per metre. Its counter opening (quick draw) opens as it comes up.
+ * `rate` plays the dive clip faster than authored; `turnDegPerSecond` caps
+ * how fast it turns to the way out and back. No clip for its weapon
+ * (LAB_ESCAPE_ROLLS) or no room: the ordinary carry. The same for both
+ * fighters, by discipline.
+ * With `riseIntoDraw`, an archer whose opening waits for it readies its bow
+ * as it gets back on its feet (the roll's rise lead, measured on the clip):
+ * the draw comes in on its upper body over the end of the roll, so it comes
+ * up drawing rather than standing first. */
+const ESCAPE_ROLL={meters:2.8,rate:1.3,turnDegPerSecond:540,minMeters:1.2,riseIntoDraw:true,
+  /** 6c: the dodge and the roll together cover at most this (m): the roll
+   * is what the dodge left of it. */
+  totalMeters:4.5,
+  /** 6c: an archer whose opening waits for it comes out of the roll
+   * kneeling ("kneel": the legs held low where it is back on its feet, the
+   * draw and the shot on the upper body, rising after the release) or
+   * standing ("rise"). */
+  // Owner (16 Dec): the first version, coming up drawing and loosing as
+  // it rises, read better than the kneel ("broken animation, robotic").
+  exit:"rise" as "kneel"|"rise",
+  /** Owner (16 Dec): the grades of a blade's dodge an archer rolls out of
+   * (a perfect one only, before: it never rolled in a 71 s fight). */
+  rollGrades:["perfect","good"] as readonly string[],
+  /** Owner (15 Dec): the roll chains out of the dodge as it lands (its
+   * travel this far along), carrying its momentum, not after it has
+   * settled (it stood ~0.5 s before rolling). */
+  chainAtTravel:.85,
+  /** Owner (15 Dec): a dodge made with the intent to roll (a perfect dodge
+   * by an archer, the grade known at the press) is one action with it: its
+   * travel leans this share toward the roll's way, and the body turns into
+   * the roll from this share of the dodge's time (in the air), so the dive
+   * carries straight on. */
+  intentLeanShare:.4,intentTurnFromShare:.35} as const;
+/** An escape roll peaks at most at this share of the defending speed limit. */
+const ROLL_SPEED_SHARE=.95;
+/** The fastest a move on a travel curve goes (m/s). */
+function peakMps(profile:((t:number)=>number)|undefined,meters:number,ms:number):number{
+  if(!profile||ms<=0)return meters/Math.max(ms,1)*1000;
+  let peak=0;const n=96;
+  for(let i=1;i<=n;i++)peak=Math.max(peak,(profile(i/n)-profile((i-1)/n))*n);
+  return peak*meters/(ms/1000);
+}
+/** Where each fighter's last dodge started (the roll's share of ESCAPE_ROLL.totalMeters). */
+const dodgeFrom:{hero:THREE.Vector3|null;enemy:THREE.Vector3|null}={hero:null,enemy:null};
+const kneelSeen={hero:false,enemy:false};
+/**
+ * 6c close-out: knees bent ahead of repeated low swings (owner plan). A
+ * melee blow whose blade comes in below belowHipShare of the defender's
+ * hip height counts as low; after `after` low blows in a row the defender
+ * lowers its stance (a body cue, the same for both) until a blow comes in
+ * high or none comes for holdSeconds.
+ */
+/**
+ * 7a: what a blow taken on the guard costs the body (stamina points, by
+ * grade: a perfect parry turns it for almost nothing, a block absorbs it).
+ * A heavy strike costs heavyFactor times as much; a shield shieldFactor.
+ * A block taken below giveWayBelow of the stamina gives way: the guard is
+ * driven aside, off balance (no defence) for giveWayMs. The same for both.
+ */
+const GUARD_STAMINA={perfect:.5,good:2,partial:4,heavyFactor:2,shieldFactor:.6,giveWayBelow:.15,giveWayMs:700};
+function guardTaken(id:"hero"|"enemy",moveId:string,grade:string,now:number):void{
+  if(grade!=="perfect"&&grade!=="good"&&grade!=="partial")return;
+  const move=session.catalog.attacks[moveId];
+  const heavy=move?.intent==="heavy_strike";
+  const shield=(session.state.actors[id]?.carriedDefenseMoveIds??[]).includes("shield_guard")&&bowEquipped(id)===false;
+  const tiredBefore=stamina.share(id)<GUARD_STAMINA.giveWayBelow;
+  const points=GUARD_STAMINA[grade]*(heavy?GUARD_STAMINA.heavyFactor:1)*(shield?GUARD_STAMINA.shieldFactor:1);
+  stamina.effort(id,"guard",points,now);
+  combatLog.add(now,"defence",id,`${grade==="partial"?"blocks":grade==="perfect"?"parries perfectly":"parries"} `+
+    `${moveId}${shield?" on its shield":""}: ${points.toFixed(1)} stamina`);
+  if(grade==="partial"&&tiredBefore)combatLog.add(now,"defence",id,"its guard gives way: too tired to hold the blow");
+  if(grade==="partial"&&tiredBefore)applyMoveEffects(id,moveId,[{kind:"off_balance",ms:GUARD_STAMINA.giveWayMs}],now);
+}
+const LOW_SWING={belowHipShare:.75,after:2,holdSeconds:5};
+const lowSwings={hero:{count:0,at:-Infinity},enemy:{count:0,at:-Infinity}};
+function noteSwingHeight(attackerId:"hero"|"enemy",defenderId:"hero"|"enemy",now:number):void{
+  const blade=skinned(attackerId==="hero"?hero:enemy)?.visibleStrike(),body=skinned(defenderId==="hero"?hero:enemy);
+  if(!blade||!body)return;
+  const defender=defenderId==="hero"?hero:enemy;
+  const height=blade.tipWorld.y-defender.root.position.y,low=height<LOW_SWING.belowHipShare*body.hipHeightMeters;
+  const s=lowSwings[defenderId],was=s.count>=LOW_SWING.after;
+  s.count=low?s.count+1:0;s.at=now;
+  if(s.count>=LOW_SWING.after&&!was)combatLog.add(now,"move",defenderId,
+    `lowers its stance: ${s.count} low swings in a row (the last at ${height.toFixed(2)} m)`);
+}
+/** A rolling archer readies its bow at `at` (ESCAPE_ROLL.riseIntoDraw). */
+let rollRise:{id:"hero"|"enemy";at:number}|null=null;
+let rollFacing:{id:"hero"|"enemy";yaw:number;ends:number;from?:number}|null=null;
+/** Owner (15 Dec): the way a dodge made with the intent to roll heads (the
+ * roll carries on along it), by fighter. */
+const rollWay:{hero:THREE.Vector3|null;enemy:THREE.Vector3|null}={hero:null,enemy:null};
+/** The opening a roll deferred: the turn is not handed over (the reaction
+ * phase's end) until it has been taken or has closed. */
+let rolledOpening:{actorId:string;opensTick:number}|null=null;
+/** The phase held for a rolled fighter's opening (rolledOpeningHolds): the
+ * reaction after a blow the hero rolled from, or the hero's own attack phase
+ * when the opponent rolled from its blow mid-turn (its next action waits, as
+ * the opponent's turn waits for the hero's). The same rule for both. */
+let turnHeld:Presentation|null=null;
+/** Ends a phase into the next turn or action, unless a rolled opening holds it. */
+function nextTurnUnlessRolled(now:number):void{
+  if(!rolledOpeningHolds(now)){enterNextTurn(now);return;}
+  if(turnHeld!==presentation){turnHeld=presentation;
+    combatLog.add(now,"phase","-",`${presentation} held: ${rolledOpening!.actorId}'s rolled opening opens in ${Math.max(0,Math.round(rolledOpening!.opensTick-now))} ms`);}
+}
+/** A tap this long before a rolled fighter's opening opens (as it rises)
+ * is kept and taken as it opens (ms). */
+const ROLL_COUNTER_BUFFER_MS=300;
+let rollCounterQueued=false;
+let heroCounterWas="";
+/** A perfect dodge that is about to roll: its opening is not shown or taken
+ * until the roll has deferred it (it opens as the fighter comes up). */
+const rollPending=(id:string):boolean=>afterDodgeSpacing?.cause==="roll"&&afterDodgeSpacing.id===id;
+function rolledOpeningHolds(now:number):boolean{
+  const w=session.state.counterWindow;
+  if(!rolledOpening||!w||w.actorId!==rolledOpening.actorId||w.opensTick!==rolledOpening.opensTick||now>w.closesTick)
+    rolledOpening=null;
+  return !!rolledOpening;
+}
+let afterDodgeSpacing:{id:"hero"|"enemy";meters:number;speed:number;grazed:boolean;notBefore:number;
+  cause:"dodge"|"miss"|"roll"}|null=null;
+/** Owner (13 Dec): a miss is punished by footwork, the same rule for the
+ * hero and the opponent. A melee blow that misses an archer (no defence:
+ * out of reach, short, wide) lets the archer back off as after a dodge
+ * (DODGE_SPACING_METERS.ranged.clean). An arrow that misses a melee
+ * fighter (or that it dodged) sends it charging in while the archer
+ * recovers: up to closeMeters at its weapon's pace (pressIn), stopping inside its strike's
+ * reach (exposedReach, less reachMarginMeters). The archer that missed is
+ * pinned meanwhile: it makes no room until the charge has ended (pinSlackMs
+ * more). A charge that ends in reach while the archer still holds the turn
+ * catches it recovering: the exposed opening at once (no grace: the miss is
+ * what let it in). Tunable; the same for both fighters. */
+const MISS_PUNISH_CONFIG={closeMeters:6,reachMarginMeters:.25,pinSlackMs:200};
+let afterMissClose:{id:"hero"|"enemy";notBefore:number}|null=null;
+/** Owner (C6.6): a sudden threat to a vulnerable region is slipped by
+ * instinct. Whether is the general rule (@trilok/combat-ai
+ * protectiveReflexChance: the defender's reflex, the region's vulnerability
+ * from its anatomy, how hard the release was to read); this is how it shows:
+ * the upper body jerks sideways off the flight's line (ProceduralPose.slip:
+ * the hit volumes move with the bones, so the flight still decides). The
+ * same for both fighters (the hero's reflex is HERO_NATURE's). */
+const REFLEX_SLIP={slipDeg:28,
+  /** The slip starts this long before the arrow is due (it is out by
+   * ~50 ms and held, ProceduralPose slip), and never before the flinch
+   * can start (the release seen, flinchLatencyMs after). */
+  leadMs:70};
+const reflexStats={aimed:0,slipped:0};
+/** The shot whose reflex was decided (once per flight). */
+let reflexKey="";
+/** The archer that missed may not make room before `until` (MISS_PUNISH_CONFIG). */
+let missPin:{archer:"hero"|"enemy";until:number}|null=null;
+/** A charge after a miss: when it ends, the opening it may have earned. */
+/** A blade pressing an archer (pressIn): it ends at endsAt, then offers the
+ * exposed opening if it is in reach while the archer holds the turn. */
+let press:{id:"hero"|"enemy";why:string;endsAt:number;committed:boolean;followed?:boolean}|null=null;
+/** C6.6 6c: the fighter whose committed charge made the opening now open. */
+let committedOpening:"hero"|"enemy"|null=null;
+/** A press decided, starting after the presser's reaction (considerPress). */
+let pressQueued:{id:"hero"|"enemy";why:string;startAt:number;maxMeters:number;committed:boolean}|null=null;
+/** Phase 6b: the turn and reach last seen for exposed openings (offerExposed). */
+/** Phase 6b: an archer is exposed only once it could have kept its distance:
+ * in reach for graceMs while able to act (its turn handed to it, not
+ * staggered or defending) and with the blade recovered from its own blow.
+ * Tunable; the same for both fighters. */
+const EXPOSED_OPENING={graceMs:600};
+let exposedWatch:{key:string;since:number|null;offered:boolean}={key:"",since:null,offered:false};
+/** 6c: the earned escape roll (ESCAPE_ROLL); false when it cannot roll
+ * (no clip for its weapon, or no room), the caller then carries it on. */
+function escapeRollMove(id:"hero"|"enemy",now:number):boolean{
+  const actor=id==="hero"?hero:enemy,threat=id==="hero"?enemy:hero;
+  const body=skinned(actor);
+  if(!body)return false;
+  const mob=mobility(id);
+  // What the dodge itself covered counts against the whole move.
+  const dodged=dodgeFrom[id]?dodgeFrom[id]!.distanceTo(actor.root.position):0;
+  const want=Math.min(ESCAPE_ROLL.meters*mob.dodgeDistance,ESCAPE_ROLL.totalMeters-dodged);
+  const plan=escapePlan(actor.root.position,threat.root.position,want);
+  // Owner (15 Dec): the roll carries on the way its dodge was heading.
+  const planned=plan.to.clone().sub(actor.root.position).setY(0);
+  const wayOut=capRollTurn(actor,threat,rollWay[id]??(planned.lengthSq()>1e-6?planned:actor.root.position.clone().sub(threat.root.position)));
+  rollWay[id]=null;
+  const roomOut=rayToCircle(actor.root.position,wayOut,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+  let meters=Math.min(want,roomOut);
+  if(meters<ESCAPE_ROLL.minMeters)return false;
+  const rate=ESCAPE_ROLL.rate*mob.speed;
+  const kneel=ESCAPE_ROLL.riseIntoDraw&&ESCAPE_ROLL.exit==="kneel"&&bowEquipped(id)&&session.state.counterWindow?.actorId===id;
+  let roll=body.escapeRoll(rate,kneel,meters);
+  if(!roll)return false;
+  // Owner (16 Dec): the dive always shows (the clip starts by
+  // LAB_ROLL_TRIM.maxStartSeconds): the roll covers the clip's own travel
+  // from there, past the dodge's share if need be, or, with no room for
+  // it, there is no roll (the hop and the spacing carry it on).
+  if(roll.clipMeters!==undefined&&roll.clipMeters>meters+.05){
+    if(roll.clipMeters>roomOut){
+      combatLog.add(now,"move",id,`no room to roll (the dive needs ${roll.clipMeters.toFixed(2)} m, ${roomOut.toFixed(2)} m to the edge)`);
+      body.cancelEscapeRoll();
+      return false;
+    }
+    meters=roll.clipMeters;
+    roll=body.escapeRoll(rate,kneel,meters)??roll;
+  }
+  const away=wayOut.clone().multiplyScalar(meters);
+  const to=actor.root.position.clone().add(away);
+  const way=wayOut;
+  // Never faster than a defending body moves (FIGHTER_STATE_RULES): the
+  // whole roll trimmed to 2.8 m peaked at 5.5 m/s. Played slower instead,
+  // so its feet still match its travel.
+  const peak=peakMps(roll.profile,meters,roll.ms),limit=FIGHTER_STATE_RULES.defending.maxSpeed*ROLL_SPEED_SHARE;
+  if(peak>limit){roll=body.escapeRoll(rate*limit/peak,kneel,meters)??roll;}
+  const ms=roll.ms;
+  body.suppressDodgeTravel();
+  fighterEvent(actor,"defend",now,defenceTimeline("escape-roll",ms,DEFENCE_RECOVERY_MS,["evade"]));
+  actor.play("dodge");
+  // The body follows the trimmed clip's own travel (6c close-out).
+  movement.dodgeAway(actor.root,away,now,ms,meters,roll.profile);
+  rollFacing={id,yaw:Math.atan2(away.x,away.z),ends:now+ms};
+  const opens=session.deferCounterWindow(id,now+ms);
+  if(opens)rolledOpening={actorId:id,opensTick:session.state.counterWindow!.opensTick};
+  // 6d stage C: the draw starts at the roll's lowest point (drawLeadMs),
+  // so the shot looses as the roll ends (owner, 16 Dec).
+  if(opens&&ESCAPE_ROLL.riseIntoDraw&&bowEquipped(id))rollRise={id,at:now+Math.max(0,ms-roll.drawLeadMs)};
+  updateHud();
+  combatLog.add(now,"move",id,`rolls clear after the perfect dodge: ${Math.round(THREE.MathUtils.radToDeg(threat.root.position.clone().sub(actor.root.position).setY(0).angleTo(way)))} deg from facing the blade, ${meters.toFixed(2)} m in ${Math.round(ms)} ms, `+
+    `${to.distanceTo(threat.root.position).toFixed(2)} m from the opponent (the dodge covered ${dodged.toFixed(2)} m; `+
+    `clip from ${roll.startSeconds.toFixed(2)} s, ${roll.clipMeters?Math.round(meters/roll.clipMeters*100):"?"}% of its travel)`+
+    (opens?"; its opening waits until it comes up"+(kneel?", kneeling":""):""));
+  return true;
+}
+/** 6c: the blade around its coming strike (seconds of clip) that an
+ * evasion is tested against. */
+const EVASION_BLADE_OFFSETS=[-.12,-.08,-.04,0,.04,.08,.12] as const;
+const EVASION_TRAVEL:Readonly<Record<EvasionWay,DodgeTravel>>={back:"back",left:"left",right:"right",duck:"short",jump:"jump"};
+/** 6c (Evasion): the way out of a blade, chosen against its coming path on
+ * the real bodies as this fighter reads it (insight), each way posed by its
+ * own dodge clip. `back` is the arena-aware way back (planDodge). Null when
+ * the path or the clips are not there (the line-based choice stands). */
+function evasionFor(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,back:THREE.Vector3,toward:THREE.Vector3,
+  /** Owner (15 Dec): the roll's way, for a dodge made with the intent to
+   * roll: among the ways that clear, the one most along it (Evasion). */
+  rollToward?:THREE.Vector3|null):
+  {travel:DodgeTravel;away:THREE.Vector3;meters:number;ms:number;profile:((t:number)=>number)|undefined;note:string}|null{
+  const body=skinned(actor),blade=skinned(attacker)?.strikeAhead(EVASION_BLADE_OFFSETS);
+  const pending=session.state.pending;
+  if(!body||!blade||!pending)return null;
+  const id=actor===hero?"hero":"enemy";
+  const untilMs=Math.max(0,(pending.hits[pending.hitIndex]?.impactTick??pending.impactTick)-now);
+  actor.root.updateWorldMatrix(true,false);
+  const inv=actor.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+  const local=(v:THREE.Vector3)=>v.clone().applyQuaternion(inv);
+  const path=blade.map(b=>({ms:untilMs+b.dt*1000,base:actor.root.worldToLocal(b.base.clone()),tip:actor.root.worldToLocal(b.tip.clone())}));
+  const mob=mobility(id);
+  // The jump this body can make now: its build and its stamina (owner: an
+  // athletic defender can use an athletic jump).
+  const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
+  const tier=jumpTier(look.body["macro/weight"]??.5,look.body["macro/muscle"]??.5,stamina.share(id));
+  body.jumpTier=tier;
+  const left=new THREE.Vector3(toward.z,0,-toward.x);
+  const straightBack=toward.clone().negate();
+  const ways:{way:EvasionWay;away:THREE.Vector3;meters:number;ms:number}[]=[
+    {way:"back",away:back.clone().setY(0).normalize(),meters:EVASION_CONFIG.hop.meters,ms:EVASION_CONFIG.hop.ms},
+    {way:"left",away:left.clone(),meters:EVASION_CONFIG.sidestep.meters,ms:EVASION_CONFIG.sidestep.ms},
+    {way:"right",away:left.clone().negate(),meters:EVASION_CONFIG.sidestep.meters,ms:EVASION_CONFIG.sidestep.ms},
+    {way:"duck",away:straightBack,meters:EVASION_CONFIG.duck.meters,ms:EVASION_CONFIG.duck.ms},
+    {way:"jump",away:straightBack,meters:EVASION_CONFIG.jump.meters,ms:EVASION_CONFIG.jump.ms},
+  ];
+  // Physics stage 1: a way with travel of its own goes on its clip's curve.
+  const curves=new Map(ways.map(w=>[w.way,body.dodgeCurve(EVASION_TRAVEL[w.way])] as const));
+  const fit=(w:{way:EvasionWay;meters:number;ms:number})=>{
+    const c=curves.get(w.way);
+    return c?{meters:c.meters*dodgeShare(mob.dodgeDistance),ms:c.ms,profile:c.profile}:{meters:w.meters*mob.dodgeDistance,ms:w.ms};
+  };
+  const options:EvasionOption[]=ways.map(w=>{
+    const shown=body.evasionBody(EVASION_TRAVEL[w.way]);
+    const f=fit(w),meters=f.meters,d=local(w.away);
+    const land=actor.root.position.clone().addScaledVector(w.away,meters);
+    return {way:w.way,clipId:shown?.clipId??null,bodyAt:ms=>shown?.at(ms)??null,
+      move:{dir:[d.x,d.z],meters,ms:f.ms,...(f.profile?{profile:f.profile}:{})},stamina:meters,
+      inArena:actor.root.position.clone().addScaledVector(w.away,meters*1.2).setY(0).length()<OUTSKIRTS.radius,
+      room:escapeRoom(land,attacker.root.position)};
+  });
+  const insight=id==="hero"?HERO_NATURE.insight:enemyBrain.profile.insight??.5;
+  const read=evasionRead(insight,[strayRandom(),strayRandom(),strayRandom()]);
+  const pref=rollToward?local(rollToward):null;
+  const choice=chooseEvasion(path,options,read,undefined,pref?[pref.x,pref.z]:undefined);
+  if(!choice)return null;
+  const w=ways.find(x=>x.way===choice.way)!;
+  const s=choice.scores.find(x=>x.way===choice.way)!;
+  const all=choice.scores.map(x=>`${x.way} ${x.clearance.toFixed(2)}`).join(", ");
+  const offered=options.filter(o=>!o.clipId&&(o.way!=="jump"||tier)).map(o=>o.way);
+  if(choice.way==="jump"&&tier)stamina.effort(id,"jump",JUMP_ABILITY.effortPoints[tier],now);
+  const f=fit(w);
+  return {travel:EVASION_TRAVEL[choice.way],away:w.away,meters:f.meters,ms:f.ms,profile:f.profile,
+    note:`evades ${choice.way} against the blade's path as read (${s.clears?"clears":"best"} ${s.clearance.toFixed(2)} m; ${all}; `+
+      `read off by ${read.heightMeters.toFixed(2)} m high, ${read.sideMeters.toFixed(2)} m side, ${Math.round(read.timingMs)} ms`+
+      (offered.length?`; no clip for ${offered.join(", ")}`:"")+
+      (tier?`; can ${tier==="athletic"?"jump high":"hop"}`:"; too heavy or tired to jump")+")"};
+}
+/** Owner (16 Dec): the short dodge (LAB_SHORT_DODGES). slipRegions: the
+ * regions a shot is slipped from (the body bends, the feet stay); below
+ * them it steps aside for stepMs of its side dodge's own stride (0.5-0.6 m
+ * on a balanced body), the clip handed back to the guard as the step ends. */
+const SHORT_DODGE={slipRegions:["head","neck"] as readonly string[],stepMs:320};
+/**
+ * Owner (16 Dec): a fighter running (a charge, a closing step) dodges an
+ * arrow in its stride: the run goes on, the dodge layered on it. A shot at
+ * the head: the upper body slips. Below: a quick side step, its ground laid
+ * over the run (the run's path shifts with it), the body leaning into it.
+ * The same rule for both fighters.
+ */
+const STRIDE_DODGE={minMps:1.5,meters:.55,ms:240,leanDeg:12};
+const strideDodgeUntil:Record<"hero"|"enemy",number>={hero:-Infinity,enemy:-Infinity};
+const strideSteps:Record<"hero"|"enemy",{dir:THREE.Vector3;meters:number;from:number;ms:number;done:number}|null>={hero:null,enemy:null};
+/** Running fast enough to dodge in its stride. */
+function inStride(actor:AnimatedWarrior):boolean{
+  const kind=movement.activity(actor.root);
+  return (kind==="step"||kind==="approach")&&movement.paceOf(actor.root)>=STRIDE_DODGE.minMps;
+}
+/** Dodging in its stride now (its clip stays the run's). */
+const dodgingInStride=(id:"hero"|"enemy",now:number):boolean=>now<strideDodgeUntil[id];
+function strideDodge(actor:AnimatedWarrior,id:"hero"|"enemy",region:string|null,aside:THREE.Vector3,now:number,why:string):void{
+  const body=skinned(actor)!;
+  // Until its defence settles (strideStepFrame clears it).
+  strideDodgeUntil[id]=Infinity;
+  const pace=movement.paceOf(actor.root);
+  if(region!==null&&SHORT_DODGE.slipRegions.includes(region)){
+    body.slip({x:aside.x,z:aside.z},REFLEX_SLIP.slipDeg);
+    combatLog.add(now,"move",id,`slips ${why} in its stride: the head and upper body bend ${REFLEX_SLIP.slipDeg} deg off its line, the run goes on at ${pace.toFixed(1)} m/s`);
+    return;
+  }
+  const room=rayToCircle(actor.root.position,aside,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+  const meters=Math.min(STRIDE_DODGE.meters*mobility(id).dodgeDistance,room);
+  strideSteps[id]={dir:aside.clone().setY(0).normalize(),meters,from:now,ms:STRIDE_DODGE.ms,done:0};
+  body.slip({x:aside.x,z:aside.z},STRIDE_DODGE.leanDeg);
+  combatLog.add(now,"move",id,`steps out of ${why} in its stride: ${meters.toFixed(2)} m aside in ${STRIDE_DODGE.ms} ms, leaning ${STRIDE_DODGE.leanDeg} deg, the run goes on at ${pace.toFixed(1)} m/s`);
+}
+/** Lays each stride step's ground over the run, fast out, then settled. */
+function strideStepFrame(now:number):void{
+  for(const id of ["hero","enemy"] as const){
+    if(strideDodgeUntil[id]===Infinity&&fighters[id].state!=="defending")strideDodgeUntil[id]=now;
+    const s=strideSteps[id];
+    if(!s)continue;
+    const t=Math.min(1,(now-s.from)/s.ms),share=1-(1-t)*(1-t);
+    (id==="hero"?hero:enemy).root.position.addScaledVector(s.dir,(share-s.done)*s.meters);
+    s.done=share;
+    if(t>=1)strideSteps[id]=null;
+  }
+}
+/** Where the coming shot would meet this body as it stands (null: none). */
+function shotRegion(defender:AnimatedWarrior):string|null{
+  const pending=session.state.pending,path=pending?.projectileGeometry?.incoming;
+  if(!pending||!path)return null;
+  const release=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
+  const volumes=defender===hero?heroHitVolumes:enemyHitVolumes;
+  return volumes.firstTrajectoryContact(path,release,pending.impactTick+ARROW_LATE_MS)?.actualRegionId??null;
+}
+/** A short step's end: the clip hands back to the guard as the body stops. */
+const shortStepEnds:{hero:number|null;enemy:number|null}={hero:null,enemy:null};
+function shortDodgeMove(actor:AnimatedWarrior,id:"hero"|"enemy",side:"left"|"right",kind:"slip"|"step",
+  dir:THREE.Vector3,now:number,why:string):void{
+  const body=skinned(actor)!;
+  const curve=body.shortDodge(side,kind);
+  body.suppressDodgeTravel();
+  if(kind==="slip"||!curve){
+    // The lean's own sway (0.15 m at the hips) and the upper body slipped
+    // off the flight's line (the hit volumes move with the bones).
+    body.slip({x:dir.x,z:dir.z},REFLEX_SLIP.slipDeg);
+    combatLog.add(now,"move",id,`slips ${why}: bends ${side} off its line, feet planted (${LAB_SHORT_DODGES.slip[side]}, upper body ${REFLEX_SLIP.slipDeg} deg)`);
+    return;
+  }
+  // The stride's first stepMs (less, tired), on the clip's own curve.
+  const ms=Math.min(curve.ms,SHORT_DODGE.stepMs*mobility(id).dodgeDistance);
+  const share=Math.max(1e-3,curve.profile(ms/curve.ms));
+  const room=rayToCircle(actor.root.position,dir,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+  const meters=Math.min(curve.meters*share,room);
+  movement.dodgeAway(actor.root,dir,now,ms,meters,t=>curve.profile(t*ms/curve.ms)/share);
+  shortStepEnds[id]=now+ms;
+  combatLog.add(now,"move",id,`steps ${side} out of ${why}: ${meters.toFixed(2)} m in ${Math.round(ms)} ms on ${curve.clipId}'s own stride`+
+    (meters<curve.meters*share-.01?" (arena edge)":""));
+}
+/** Owner (15 Dec): a perfect dodge of a blade by a fighter that rolls out of
+ * it (an archer, ESCAPE_ROLL) is made with the intent to roll: known at the
+ * press, as its grade is. The same rule for both fighters. */
+function rollIntended(id:"hero"|"enemy",grade:string):boolean{
+  return skinnedActors&&!legacyMotion&&ESCAPE_ROLL.rollGrades.includes(grade)&&pendingMelee()&&spacingClass(id)==="ranged"&&
+    bowEquipped(id);
+}
+/** Owner (16 Dec): a dive straight back turned the archer's back on the
+ * blade ("looks wrong direction"): the roll's way turns at most
+ * ROLL_MAX_TURN_DEG from facing its threat (deg), back and across, the
+ * side with more room. 6d (seed 13): nor does it close on its threat: the
+ * way the dodge chose is kept from the dodge's start, and a dodge that
+ * carried the archer past the blade left it pointing at the swordsman (7
+ * deg from facing, the roll ending 1.14 m from it and its counter refused
+ * as too close). So it turns at least ROLL_MIN_TURN_DEG (across). */
+const ROLL_MAX_TURN_DEG=110,ROLL_MIN_TURN_DEG=90;
+function capRollTurn(actor:AnimatedWarrior,threat:AnimatedWarrior,way:THREE.Vector3):THREE.Vector3{
+  const facing=threat.root.position.clone().sub(actor.root.position).setY(0).normalize();
+  const w=way.clone().setY(0).normalize();
+  const deg=THREE.MathUtils.radToDeg(facing.angleTo(w));
+  if(deg>=ROLL_MIN_TURN_DEG&&deg<=ROLL_MAX_TURN_DEG)return w;
+  const up=new THREE.Vector3(0,1,0),rad=(deg<ROLL_MIN_TURN_DEG?ROLL_MIN_TURN_DEG:ROLL_MAX_TURN_DEG)*Math.PI/180;
+  const side=(sign:number)=>facing.clone().applyAxisAngle(up,sign*rad);
+  // Its own side first (the way's lean), else the side with more room.
+  const lean=Math.sign(facing.x*w.z-facing.z*w.x)||1;
+  const room=(d:THREE.Vector3)=>rayToCircle(actor.root.position,d,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+  const a=side(-lean),b=side(lean);
+  return room(a)>=room(b)*.8?a:b;
+}
+/** The way out a roll will take from here (escapePlan), as a unit vector. */
+function rollHeading(actor:AnimatedWarrior,threat:AnimatedWarrior):THREE.Vector3{
+  const plan=escapePlan(actor.root.position,threat.root.position,ESCAPE_ROLL.meters);
+  const d=plan.to.clone().sub(actor.root.position).setY(0);
+  return capRollTurn(actor,threat,d.lengthSq()>1e-6?d.normalize():actor.root.position.clone().sub(threat.root.position).setY(0).normalize());
+}
+function dodgeMove(actor:AnimatedWarrior,attacker:AnimatedWarrior,now:number,grazed=false,rollIntent=false):void{
+  const body=skinned(actor);
+  const id=actor===hero?"hero":"enemy";
+  dodgeFrom[id]=actor.root.position.clone();
+  const way=rollIntent&&!grazed?rollHeading(actor,attacker):null;
+  rollWay[id]=way;
+  // With the intent to roll: the dodge leans toward the roll's way and the
+  // body turns into it in the air (one action, two clips).
+  const lean=(d:THREE.Vector3):THREE.Vector3=>way?d.clone().setY(0).normalize().multiplyScalar(1-ESCAPE_ROLL.intentLeanShare)
+    .addScaledVector(way,ESCAPE_ROLL.intentLeanShare).normalize():d;
+  const turnInto=(ms:number):void=>{
+    if(way)rollFacing={id,yaw:Math.atan2(way.x,way.z),from:now+ms*ESCAPE_ROLL.intentTurnFromShare,ends:now+ms+ROLL_INTENT_HOLD_MS};
+  };
+  if(body&&!legacyMotion){
+    // C6.6: the dodge suits what comes. A blade: back, out of its reach (a
+    // back hop). An arrow or a thrown blade: stepping back keeps you on its
+    // line, so sideways, left or right, whichever stays in the arena (a
+    // sidestep that way). Either way a quick burst, fast at the start, done
+    // before the strike lands (it is pressed at most ~0.3 s before); the
+    // clip plays in place over it.
+    const move=session.state.pending?session.catalog.attacks[session.state.pending.moveId]:undefined;
+    const ranged=move?.delivery==="ranged_projectile";
+    // Phase 2: the way is chosen from what comes, read from the attacker's
+    // blade (StrikeLine): a sweep, straight back out of its reach; an
+    // overhead or a thrust, back and off its line, away from its side; an
+    // arrow, sideways. Within the arena either way.
+    // Phase 5: read from the weapon as it shows now (readVisibleStrike), not
+    // from the swing still to come; the swing's own line is logged beside it.
+    const line=ranged?null:skinned(attacker)?.visibleStrike()??null;
+    const coming=ranged||!line?null:skinned(attacker)?.nextStrikeLine()?.kind??null;
+    const toward=attacker.root.position.clone().sub(actor.root.position).setY(0).normalize();
+    const left=new THREE.Vector3(toward.z,0,-toward.x);
+    const bladeSide=line?line.tipWorld.clone().sub(actor.root.position).setY(0).dot(left):null;
+    // Tired, it carries less far (stamina).
+    const reach=(grazed?DODGE_GRAZE_METERS:ranged?DODGE_SIDE_METERS:DODGE_CLEAR_METERS)*mobility(actor===hero?"hero":"enemy").dodgeDistance;
+    const plan=planDodge(ranged?"ranged":line?.kind??null,toward,bladeSide,
+      away=>actor.root.position.clone().addScaledVector(away,reach*1.2).setY(0).length()<OUTSKIRTS.radius,
+      undefined,
+      // Lands where the next dodge still has room (owner: never cornered).
+      away=>escapeRoom(actor.root.position.clone().addScaledVector(away,reach),attacker.root.position),
+      ESCAPE_ROOM_CONFIG.needMeters);
+    // Owner (16 Dec): a shot, or a blade dodged late, is answered by a
+    // short dodge, never the blade's running sidestep: a slip for the head,
+    // a side step below it, the body moving exactly as the clip's feet do.
+    if(ranged||grazed){
+      const side:"left"|"right"=plan.way==="left"||plan.way==="right"?plan.way:
+        bladeSide!==null?(bladeSide>=0?"right":"left"):
+        rayToCircle(actor.root.position,left,OUTSKIRTS.radius)>=rayToCircle(actor.root.position,left.clone().negate(),OUTSKIRTS.radius)?"left":"right";
+      const region=ranged?shotRegion(actor):null;
+      let aside=side==="left"?left:left.clone().negate(),why=ranged?`a shot at its ${region??"body"}`:"a blade it dodged late";
+      // Owner (16 Dec): an athletic blade steps out of an arrow toward the archer.
+      if(ranged&&spacingClass(id)==="melee"){
+        const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
+        const tier=jumpTier(look.body["macro/weight"]??.5,look.body["macro/muscle"]??.5,stamina.share(id));
+        const deg=forwardDodgeDeg(tier==="athletic",stamina.share(id),aggressionOf(id));
+        if(deg>0){
+          const sign=side==="left"?-1:1;
+          aside=aside.clone().applyAxisAngle(new THREE.Vector3(0,1,0),sign*deg*Math.PI/180);
+          if(aside.dot(toward)<0)aside=(side==="left"?left:left.clone().negate()).clone().applyAxisAngle(new THREE.Vector3(0,1,0),-sign*deg*Math.PI/180);
+          why+=`, angled ${Math.round(deg)} deg toward the archer (athletic)`;
+        }
+      }
+      if(ranged&&inStride(actor)){strideDodge(actor,id,region,aside,now,why);return;}
+      shortDodgeMove(actor,id,side,region!==null&&SHORT_DODGE.slipRegions.includes(region)?"slip":"step",aside,now,why);
+      return;
+    }
+    // 6c: against a blade, the way is chosen against its coming path as
+    // this fighter reads it (Evasion): a hop back, a sidestep, a duck.
+    const evasion=!ranged&&!grazed?evasionFor(actor,attacker,now,plan.away,toward,way):null;
+    if(evasion){
+      body.pickDodge(evasion.travel);
+      body.suppressDodgeTravel();
+      const dir=lean(evasion.away);
+      const room=rayToCircle(actor.root.position,dir,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+      movement.dodgeAway(actor.root,dir,now,evasion.ms,Math.min(evasion.meters,room),evasion.profile);
+      turnInto(evasion.ms);
+      combatLog.add(now,"move",actor===hero?"hero":"enemy",evasion.note+
+        (line?` (the blade shows a ${line.kind}; the swing is ${coming??"unknown"})`:"")+
+        (way?`; with the intent to roll: leans ${Math.round(angleDeg({x:evasion.away.x,z:evasion.away.z},{x:dir.x,z:dir.z}))} deg toward the roll's way and turns into it in the air`:""));
+      return;
+    }
+    body.pickDodge(plan.way==="left"?"left":plan.way==="right"?"right":"back");
+    body.suppressDodgeTravel();
+    // It ends where it lands (no spring back) at a body's speed: ~4.7 m/s
+    // at its peak where the old 0.3 s dash peaked near 24 m/s.
+    // A diagonal covers more ground to keep its back share; it takes
+    // longer by the same factor, so its speed stays a body's (the 5 m/s
+    // defending limit in CombatInvariants).
+    const scale=grazed?1:plan.distanceScale;
+    // Never out of the arena: at its edge the dodge is shorter (the way it
+    // takes stays; it found none that fits in full).
+    const room=rayToCircle(actor.root.position,plan.away,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+    // Physics stage 1: on the picked clip's own curve when it travels (a
+    // sidestep, a hop back), as far as it goes (tired, a little less).
+    const curve=grazed?null:body.dodgeCurve();
+    const dir=lean(plan.away);
+    if(curve)movement.dodgeAway(actor.root,dir,now,curve.ms,
+      Math.min(curve.meters*dodgeShare(mobility(actor===hero?"hero":"enemy").dodgeDistance),room),curve.profile);
+    else movement.dodgeAway(actor.root,dir,now,(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale,Math.min(reach*scale,room));
+    turnInto(curve?curve.ms:(ranged?DODGE_SIDE_MS:DODGE_BACK_MS)*scale);
+    combatLog.add(now,"move",actor===hero?"hero":"enemy",`dodge way ${plan.way}`+
+      (line?` from a ${line.kind} as it shows (blade ${bladeSide!>=0?"left":"right"} ${Math.abs(bladeSide!).toFixed(2)} m; the swing is ${coming??"unknown"}${coming&&coming!==line.kind?", misread":""})`:
+        ranged?" from an arrow":" (no strike line)"));
+    return;
+  }
+  const travel=body?.pickDodge();
+  movement.dodge(actor.root,attacker.root,now,travel==="back"?950:750,
+    travel==="back"?2.2:travel==="short"?.9:2,travel==="back"?"back":"side");
+}
+/** R0 feel measurements (skinned Lab): defence response timelines and the
+ * weapon-to-body gap at each melee impact. */
+const feelDefences:DefenceTimeline[]=[];
+/** R4: when each fighter's defence motion started (it isn't restarted at
+ * the strike), and the lockout after a whiffed (too early) press. */
+const defenceShownAt=new Map<string,number>();
+const DEFENCE_SHOWN_MS=1500,DODGE_WHIFF_MS=450,PARRY_WHIFF_MS=320;
+let defenceLockUntil=-Infinity;
+/** The hero's reaction window for the strike coming (page clock, ms), for
+ * the review: when a press is accepted, the target, when it closes. */
+function heroReactionWindow(now:number){
+  const pending=session.state.pending;
+  if(!pending||pending.defenderId!=="hero"||presentation!=="windup")return null;
+  const options=session.legalReactions().map(o=>({technique:o.technique,
+    opens:defenseOpeningTick(pending,o),target:o.targetTick,closes:o.targetTick+o.timing.lateTicks,
+    perfect:o.timing.perfectTicks,good:o.timing.goodTicks}));
+  return {now,locked:now<defenceLockUntil,options};
+}
+/** R4: a defence lands with weight: a perfect one stops time briefly and
+ * punches the camera (a parry also sparks, see playOutcome); a good one less. */
+function defenceFeedback(kind:"dodge"|"parry"|"intercept",grade:string,target:AnimatedWarrior,now:number):void{
+  if(reduceMotion)return;
+  const perfect=grade==="perfect";
+  if(kind==="dodge"){
+    // The opponent's dodge plays at full speed (SLOW_MOTION_POLICY: no
+    // freeze or slowing for its defences).
+    if(SLOW_MOTION_POLICY.forHeroOnly&&target!==hero)return;
+    visualFeedback.holdImpact(now,perfect?80:grade==="good"?40:0);
+    director.impact(perfect?.18:.08,perfect?.35:.15);
+    if(perfect)effects.swing(target.root.position,target.root.rotation.y,now,"rapid");
+  }else if(kind==="parry"&&perfect){
+    visualFeedback.holdImpact(now,110);
+    director.impact(.5,.6);
+    // Phase 6: and slows the fight for a moment (game time), after the freeze.
+    const parrier=target===hero?"hero":"enemy";
+    if(!slowmoOff&&skinnedActors&&!legacyMotion&&defenceSlowMotionAllowed(parrier,pendingRanged(),now,defenceSlowmoAt)){
+      defenceSlowmoAt=now;
+      const c=IMPACT_SLOWMO.perfectParry;
+      labSlowMotion(c.scale,c.ms+110,c.easeMs,110);
+      combatLog.add(now,"camera",target===hero?"hero":"enemy",`perfect parry slow motion x${c.scale} for ${c.ms} ms of game time`);
+    }
+  }
+}
+/** R3: the last melee close (run and lunge split). */
+let lastStrikePlan:(StrikeWarpPlan&{gap:number;stop:number})|null=null;
+const feelContacts:{attacker:string;moveId:string;gapMeters:number|null;atMs:number;
+  separation?:number;clip?:string|null;clipSeconds?:number|null;motion?:string|null;
+  plan?:Record<string,number>|null;root?:number|null;local?:Record<string,unknown>|null;track?:Record<string,unknown>;outcome?:Record<string,unknown>}[]=[];
+/** R0 report: slide per actor and state, defence latencies, contact gaps. */
+function feelReport(){
+  const d=skinned(hero)?.defenceTiming;
+  const timelines=feelDefences.map(t=>{
+    // The actor's own timeline belongs to the latest defence only.
+    const own=t===feelDefences[feelDefences.length-1]&&d&&d.motionAt>=t.inputAt-1?d:null;
+    return defenceLatencies({...t,motionAt:own?.motionAt,firstFrameAt:own?.firstFrameAt??undefined,
+      evadedAt:own?.evadedAt??undefined});
+  });
+  return {slide:{hero:skinned(hero)?.feel.slide,enemy:skinned(enemy)?.feel.slide},
+    ground:{hero:skinned(hero)?.feel.ground,enemy:skinned(enemy)?.feel.ground},
+    defences:timelines,contacts:feelContacts,strike:lastStrikePlan};
+}
+// The slide report sorts its samples: refreshed twice a second, not per frame.
+let feelAt=-Infinity,feelLast:ReturnType<typeof feelReport>|undefined;
+function feelCached(now:number){
+  if(!feelLast||now-feelAt>=500){feelLast=feelReport();feelAt=now;}
+  return feelLast;
+}
+// Phase 2: one contact per blow. The impact cue (due a moment after the
+// blow's tick) and the loop's resolution at that tick both record it, so
+// a blow resolved before its cue still has its weapon-to-body gap.
+let contactKey="";
+function recordContact(attacker:AnimatedWarrior,defender:"hero"|"enemy",now:number):void{
+  if(!skinnedActors)return;
+  const pending=session.state.pending;
+  const key=pending?`${pending.attackerId}|${pending.moveId}|${pending.impactTick}|${pending.hitIndex}`:"";
+  if(key&&key===contactKey)return;
+  contactKey=key;
+  const segment=skinned(attacker)?.weaponSegment()??null;
+  const volumes=(defender==="hero"?heroHitVolumes:enemyHitVolumes).describe();
+  const gap=segment?segmentSphereGap(segment.base,segment.tip,volumes):null;
+  const shown=skinned(attacker)?.presentation;
+  feelContacts.push({attacker:attacker===hero?"hero":"enemy",moveId:pending?.moveId??"?",
+    gapMeters:gap===null?null:Math.round(gap*1000)/1000,atMs:Math.round(now),
+    // What the attacker showed at the contact (the strike's clip and how
+    // far into it), and how far apart the fighters stood.
+    separation:Math.round(movement.separation(hero.root,enemy.root)*1000)/1000,
+    clip:shown?.clip??null,clipSeconds:shown?Math.round(shown.clipSeconds*1000)/1000:null,
+    motion:shown?.motion??null,plan:lastStrikePlan&&{gap:Math.round(lastStrikePlan.gap*100)/100,
+      stop:Math.round(lastStrikePlan.stop*100)/100,approach:Math.round(lastStrikePlan.approachMeters*100)/100,
+      approachMs:Math.round(lastStrikePlan.approachMs),scale:Math.round(lastStrikePlan.scale*100)/100,
+      lunge:Math.round(lastStrikePlan.strikeTravelMeters*100)/100},
+    root:shown?.rootMotion?Math.round(shown.rootMotion.travel*100)/100:null,
+    local:segment?(()=>{const r=attacker.root;const f=(v:THREE.Vector3)=>r.worldToLocal(v.clone()).toArray().map(x=>Math.round(x*100)/100);
+      return {base:f(segment.base),tip:f(segment.tip),reach:(lastStrikePlan as {measuredReach?:number|null}|null)?.measuredReach??null};})():null,
+    track:{...trackNote,sepAtCommit:trackNote.sepAtCommit===null?null:Math.round(trackNote.sepAtCommit*100)/100}});
+  if(feelContacts.length>40)feelContacts.shift();
+  const c=feelContacts[feelContacts.length-1]!;
+  combatLog.add(now,"contact",c.attacker,`${c.moveId} weapon-to-body ${c.gapMeters??"?"} m, sep ${c.separation} m, `+
+    `clip ${c.clip??"-"}@${c.clipSeconds??"-"}s, planned stop ${lastStrikePlan?.stop.toFixed(2)??"-"} m`);
+}
+const markScale=():number=>Math.min(heroFraming,enemyFraming);
+function applyMarkScale():void{
+  const k=markScale();
+  (host as HTMLElement).style.setProperty("--lab-mark-scale",k.toFixed(3));
+  visualFeedback.setScale(k);
+  surfaceMarks.setScale(k);
+  effects.setEffectScale(k);
+  projectiles.setEffectScale(k);
+}
+/** Where each fighter starts an encounter (the circling moves the movement
+ * controller's "home" with them; a new encounter starts from here). */
+const heroStart=HERO_HOME.clone(),enemyStart=ENEMY_HOME.clone();
+function placeAtStart():void{
+  movement.rehome(hero.root,heroStart);
+  movement.rehome(enemy.root,enemyStart);
+  movement.reset();
+  hero.face(enemy.root.position);enemy.face(hero.root.position);
+}
+skinned(hero)?.onBody(info=>{
+  heroHitVolumes.rebind(info.hitVolumes);
+  // The old composition at human scale: the fighters' places close in about
+  // their midpoint by the player's height over the proxy's, and the camera's
+  // offsets scale the same way, so the player keeps its screen share and
+  // the opponent shows its true size beside it (C6.6 phase A). The combat
+  // ranges are unaffected: the start stays beyond 5 m and inside every
+  // engage range.
+  const k=info.heightMeters/PROXY_HEIGHT_METERS.archer;
+  const middle=HERO_HOME.clone().add(ENEMY_HOME).multiplyScalar(.5);
+  const place=(home:THREE.Vector3)=>{
+    const p=middle.clone().addScaledVector(home.clone().sub(middle),k);
+    p.y=home.y;return p;
+  };
+  heroStart.copy(place(HERO_HOME));
+  enemyStart.copy(place(ENEMY_HOME));
+  placeAtStart();
+  director.setFraming(k,undefined);
+  heroFraming=k;
+  applyMarkScale();
+  // Arrows sized to the archer.
+  const arrow=arrowVisualScale(info.heightMeters);
+  effects.setScale(markScale(),arrow);
+  projectiles.setScale(markScale(),arrow);
+});
+skinned(enemy)?.onBody(info=>{
+  enemyHitVolumes.rebind(info.hitVolumes);
+  enemyFraming=info.heightMeters/PROXY_HEIGHT_METERS.rakshasa;
+  applyMarkScale();
+  director.setFraming(undefined,info.heightMeters/PROXY_HEIGHT_METERS.rakshasa);
+});
 const aimCursor = new AimCursor();
 let hoveredRegion: string | null = null;
 let shotSnapshot: AimSnapshot | null = null;
@@ -277,22 +1608,291 @@ let lastClashTick=0;
 const clashPoint = new THREE.Vector3();
 const projectileTarget = new THREE.Vector3();
 let impactWorldPoint: THREE.Vector3 | null = null;
-let enemyBrain = new EnemyCombatBrain(ENEMY_PROFILES.capable, 119);
+/** C6.6 Phase 5: the opponent's skill (reaction delay, awareness, timing
+ * error, from ENEMY_PROFILES); `?skill=novice|capable|elite`. */
+const LAB_SKILL:keyof typeof ENEMY_PROFILES=(()=>{const v=labQuery.get("skill");
+  return v&&v in ENEMY_PROFILES?v as keyof typeof ENEMY_PROFILES:"capable";})();
+/** The opponent's temperament (@trilok/combat-ai TEMPERAMENTS), drawn from
+ * its seed, and its own variation around tier and temperament
+ * (sampleNature); `?temper=<id>` picks one, `?temper=fixed` keeps the tier
+ * exactly. The same opponent seed gives the same nature. */
+const LAB_TEMPER=labQuery.get("temper");
+const opponentNature=():{profile:AIProfile;temper:string}=>{
+  const tier=ENEMY_PROFILES[LAB_SKILL];
+  if(LAB_TEMPER==="fixed")return {profile:tier,temper:"tier"};
+  const temper=LAB_TEMPER&&isTemperament(LAB_TEMPER)?LAB_TEMPER:temperamentFor(opponentSeed|0);
+  return {profile:sampleNature(tier,temper,opponentSeed|0),temper};
+};
+/** The opponent as the player reads it: its look, skill and temperament. */
+const opponentTitle=():string=>{const t=opponentNature().temper;return `${opponent.label} · ${LAB_SKILL}${t==="tier"?"":", "+t}`;};
+/** The player's own nature: general capability traits read by the same
+ * rules as the opponent's (tunable; `?composure=0..1`, `?reflex=0..1`,
+ * `?aggression=0..1`: how eagerly it presses an archer; `?endurance=0..1`:
+ * its stamina). */
+const HERO_NATURE=(()=>{const q=(k:string,d:number)=>{const v=Number(labQuery.get(k));return labQuery.has(k)&&Number.isFinite(v)?Math.max(0,Math.min(1,v)):d;};
+  return {composure:q("composure",.7),reflex:q("reflex",ENEMY_PROFILES.capable.reflex),
+    aggression:q("aggression",ENEMY_PROFILES.capable.aggression),reactionMs:ENEMY_PROFILES.capable.perceptionDelayTicks,
+    insight:q("insight",ENEMY_PROFILES.capable.insight),
+    endurance:q("endurance",ENEMY_PROFILES.capable.endurance)};})();
+/** Encounters so far: with the opponent's seed it seeds the brain, so each
+ * encounter varies but replays the same from its log. */
+let encounterIndex=0;
+// C6.6 Phase 5: every call to the brain is journaled (decision-journal),
+// so the fight's decisions replay from the saved log and the seed.
+let decisionJournal:DecisionJournal|null=null;
+const newEnemyBrain=():EnemyCombatBrain=>{
+  const made=journaledBrain(opponentNature().profile,
+    (Math.imul(opponentSeed|0,0x9e3779b1)^Math.imul(encounterIndex+1,0x85ebca6b))|0||119,session.catalog);
+  decisionJournal=made.journal;
+  const p=made.brain.profile;
+  combatLog.add(labNow(),"session","enemy",`nature: ${opponentTitle()} (aggression ${p.aggression.toFixed(2)}, defence ${p.defensePreference.toFixed(2)}, `+
+    `reaction ${p.perceptionDelayTicks} ms, insight ${(p.insight??0).toFixed(2)}, composure ${(p.composure??0).toFixed(2)}, `+
+    `reflex ${(p.reflex??0).toFixed(2)}, adaptability ${(p.adaptability??0).toFixed(2)})`);
+  return made.brain;
+};
+let enemyBrain = newEnemyBrain();
+/** B: both fighters' stamina (@trilok/combat-ai stamina.ts), made with the
+ * opponent's nature; the same rules for both. */
+const newStamina=():FighterStamina=>{
+  const made=new FighterStamina({
+    hero:{endurance:HERO_NATURE.endurance,build:LAB_PLAYER_LOOK.build,discipline:labDiscipline(LAB_PLAYER_LOOK)},
+    enemy:{endurance:enemyBrain.profile.endurance??ENEMY_PROFILES.capable.endurance,build:opponent.build,discipline:labDiscipline(opponent)},
+  },(now,who,text)=>combatLog.add(now,"fighter",who,text));
+  combatLog.add(labNow(),"session","hero",made.describe("hero"));
+  combatLog.add(labNow(),"session","enemy",made.describe("enemy"));
+  return made;
+};
+let stamina = newStamina();
+movement.onTravel=(actor,kind,meters,speed)=>{
+  const id=actor===hero.root?"hero":"enemy",now=labNow();
+  if(kind==="step"&&now<backingUntil[id])stamina.backAway(id,meters,speed,now);
+  else stamina.travel(id,kind,meters,speed,now);
+};
+// Physics stage 1: a plan asked faster than the body can follow is given
+// the time it needs.
+movement.onStretch=(actor,kind,asked,given)=>{
+  const id=actor===hero.root?"hero":"enemy",l=movement.limitsOf(actor);
+  combatLog.add(labNow(),"move",id,`${kind} takes ${Math.round(given)} ms, not the ${Math.round(asked)} ms asked: its body `+
+    `(accel ${l.accel.toFixed(1)} m/s^2, top ${l.topMps.toFixed(1)} m/s) cannot make it sooner`);
+};
+// Physics stage 1: a plan the body could not make (too far, too soon).
+movement.onShortfall=(actor,kind,meters)=>{
+  const id=actor===hero.root?"hero":"enemy",l=movement.limitsOf(actor);
+  combatLog.add(labNow(),"move",id,`${kind} falls ${meters.toFixed(2)} m short of its plan when its time is up `+
+    `(body limits: accel ${l.accel.toFixed(1)}, brake ${l.brake.toFixed(1)} m/s^2)`);
+};
+/** The hit the opponent has perceived (logged once). */
+let perceivedHitKey:string|null=null;
 let plannedEnemyDefense: DefenseIntent | null = null;
+/** C6.6 Phase 5: each fighter's bow, nocked and drawn or not (BowReadiness). */
+const bowReady = {hero: new BowReadiness(), enemy: new BowReadiness()};
+function bowEquipped(id: "hero" | "enemy"): boolean {
+  return session.state.actors[id]?.equippedId?.includes("bow") ?? false;
+}
+/** Since when the hero has aimed its shot (visible to the opponent). */
+let heroAimSince: number | null = null;
+/**
+ * Each frame: the opponent sees the hero aiming (after its perception delay)
+ * and readies its bow to answer; a draw let down shows as let down.
+ */
+function bowFrame(now: number): void {
+  // A short side step hands its clip back to the guard as the body stops
+  // (its stride would otherwise run on in place).
+  for (const n of ["hero", "enemy"] as const) {
+    const at = shortStepEnds[n];
+    if (at === null || now < at) continue;
+    shortStepEnds[n] = null;
+    const a = n === "hero" ? hero : enemy;
+    const shownMotion = skinned(a)?.shownNow.motion;
+    if (fighters[n].state === "defending" && shownMotion === "dodge") {
+      a.play("idle");
+      combatLog.add(now, "anim", n, "its step is done: the stride hands back to the guard");
+    }
+  }
+  if (rollRise && now >= rollRise.at) { readyBow(rollRise.id, now, "rises into the draw out of its roll"); rollRise = null; }
+  if (heroAimSince !== null && now >= heroAimSince + enemyBrain.profile.perceptionDelayTicks)
+    readyBow("enemy", now, "sees the hero aim");
+  // Aiming its own shot, the hero holds its draw (the opponent's own shot
+  // has no aim phase: it shoots from its decision).
+  if (heroAimSince !== null) bowReady.hero.holdAim(now);
+  for (const id of ["hero", "enemy"] as const) {
+    const state = bowReady[id].state(now);
+    // A draw held too long is eased, in view: the bow lowers (its arrow
+    // stays nocked), so a shot from it draws again first. Both fighters.
+    if (bowShown[id] === "drawn" && state === "nocked")
+      combatLog.add(now, "move", id, `bow: eases its draw after holding it ${(bowReady[id].config.holdMs / 1000).toFixed(1)} s (arrow stays nocked; drawn again in ${Math.round(bowReady[id].readyInMs(now))} ms)`);
+    bowShown[id] = state;
+    if (!isReadying(state) && skinned(id === "hero" ? hero : enemy)?.aimingBow) skinned(id === "hero" ? hero : enemy)?.setAiming(false);
+  }
+}
+const bowShown: Record<"hero" | "enemy", BowReadinessState> = {hero: "empty", enemy: "empty"};
+/** A fighter starts readying its bow (it shows the nock and draw). */
+function readyBow(id: "hero" | "enemy", now: number, why: string): void {
+  const was = bowReady[id].state(now);
+  if (!bowEquipped(id) || isReadying(was)) return;
+  bowReady[id].ready(now);
+  skinned(id === "hero" ? hero : enemy)?.setAiming(true);
+  combatLog.add(now, "move", id, `bow: ${was === "nocked" ? "draws its nocked arrow" : "nocks and draws"} (${why}), drawn in ${Math.round(bowReady[id].readyInMs(now))} ms`);
+}
+/** The fighter's arrow is loosed (a shot or a countershot). */
+function looseBow(id: "hero" | "enemy", now: number): void {
+  if (bowReady[id].state(now) === "empty") return;
+  bowReady[id].loose();
+  if (id === "enemy") skinned(enemy)?.setAiming(false);
+}
 let enemyIntent = "OBSERVING";
 let presentation: Presentation = "intro";
-let phaseAt = performance.now();
+let phaseAt = labNow();
 let noticeUntil = 0;
 let enemyPauseUntil = 0;
-let lastMessage = "Choose a move. Energy and actions determine whether you may continue.";
+let lastMessage = (skinnedActors ? "Your opponent: " + opponentTitle() + ". " : "") +
+  "Choose a move. Energy and actions determine whether you may continue.";
 const INTRO_MS = reduceMotion ? 250 : 1500;
 const browserAim = new BrowserAimInput(renderer.domElement, aimCursor, {
-  active: () => isAimActive(),
-  fire: () => startPlayerAttack(),
+  active: () => strikeAccepted(),
+  aiming: () => aimedMoveChosen,
+  press: device => strikePress(device),
+  release: device => strikeRelease(device),
+  cancel: () => strikeCancel(),
 });
-function isAimActive(): boolean {
-  return isPlayerDecision() && !aimControls.hidden;
+/**
+ * C6.6 strike gesture (owner, 13 Dec): one input for every attack, every
+ * device: hold to commit, aim while held, let go on the tell; the release
+ * is the precision beat (no beat button, no bar). An aimed shot draws while
+ * held and looses when let go (its beat: full draw, the aim settled); any
+ * other move commits on the press and its swing is timed by the release
+ * (each hit of a combo its own hold). Let go without acting: cancel.
+ */
+const strike = new StrikeGesture();
+/** A shot being drawn while held: since when, and when it is fully drawn. */
+let heldDraw: {moveId: string; since: number; fullAt: number} | null = null;
+/** The hero's attack and hit a hold times (a release grades only that hit). */
+let armedBeat: {startedTick: number; hitIndex: number} | null = null;
+/** The hold started or armed a swing: its release reports a beat or its absence. */
+let swingHeld = false;
+/** An aimed move (free aim) is chosen in the hero's decision. */
+let aimedMoveChosen = false;
+const drawsWhileHeld = (move: AttackSpec | undefined): boolean =>
+  move?.delivery === "ranged_projectile" && move.targeting?.mode === "free_aim";
+function heroBeatOpen(): PendingAttack | null {
+  const p = session.state.pending;
+  return p?.attackerId === "hero" && p.offense && p.offense.inputTick === null ? p : null;
 }
+function strikeAccepted(): boolean {
+  return !runtimeFault && (isPlayerDecision() || heroCounterOpen(labNow()) || heroCounterRising(labNow()) || heroBeatOpen() !== null ||
+    !!queueableIntent() || strike.held);
+}
+function strikePress(device: AimDevice): void {
+  const now = labNow();
+  if (!strikeAccepted()) return;
+  if (heroCounterRising(now)) {
+    // Kept for the opening a moment away (taken as the hero comes up).
+    if (!rollCounterQueued) combatLog.add(now, "input", "hero", `counter tapped as it rises (${device}): taken as its opening opens`);
+    rollCounterQueued = true;
+    return;
+  }
+  if (!strike.press(now, device)) return;
+  combatLog.add(now, "input", "hero", `holds to strike (${device})`);
+  // Within an attack: the hold times its next hit.
+  const open = heroBeatOpen();
+  if (open && presentation === "attack") { armedBeat = {startedTick: open.startedTick, hitIndex: open.hitIndex}; swingHeld = isSwing(open.moveId); return; }
+  const move = session.catalog.attacks[commandDeck.selectedMoveId];
+  if (isPlayerDecision() && !heroCounterOpen(now) && drawsWhileHeld(move)) {
+    readyBow("hero", now, "draws to shoot");
+    heldDraw = {moveId: move!.id, since: now, fullAt: now + bowReady.hero.readyInMs(now)};
+    heroAimSince = now;
+    considerPress("enemy", "charges the draw", now, PURSUIT.chargeWithinMeters);
+    updateHud();
+    return;
+  }
+  startPlayerAttack(now);
+  const p = heroBeatOpen();
+  armedBeat = p ? {startedTick: p.startedTick, hitIndex: p.hitIndex} : null;
+  // A swing reports its beat at the let-go; a shot that does not draw while
+  // held (a recovering shot, a quick draw) has no let-go to report.
+  swingHeld = isSwing(session.state.pending?.attackerId === "hero" ? session.state.pending.moveId : commandDeck.selectedMoveId);
+}
+const isSwing = (moveId: string | undefined): boolean =>
+  !!moveId && session.catalog.attacks[moveId]?.delivery === "melee_contact";
+function strikeRelease(device: AimDevice): void {
+  const now = labNow();
+  const held = strike.release(now, device);
+  if (held === null) return;
+  combatLog.add(now, "input", "hero", `lets go (${device}) after ${Math.round(held)} ms`);
+  if (heldDraw) {
+    const draw = heldDraw;
+    heldDraw = null;
+    heroAimSince = null;
+    const share = Math.min(1, (now - draw.since) / Math.max(1, draw.fullAt - draw.since));
+    combatLog.add(now, "input", "hero", `lets the draw go ${Math.round(now - draw.since)} ms after drawing `+
+      `(${share >= 1 ? `full draw +${Math.round(now - draw.fullAt)} ms` : `${Math.round(share * 100)}% drawn`})`);
+    startPlayerAttack(now, false, undefined, {beatTick: draw.fullAt + SHOT_TIMING.settleMs, inputTick: now, drawnShare: share});
+    const shot = session.state.pending;
+    heldDrawShownAt = shot?.attackerId === "hero" ? {since: draw.since, startedTick: shot.startedTick} : null;
+    const grade = session.state.pending?.attackerId === "hero" ? session.state.pending.offense?.grade : null;
+    if (grade) {
+      runtimeGuard.record(now, "offense-beat", grade);
+      combatLog.add(now, "input", "hero", `the shot's beat: ${grade} (${Math.round(now - draw.fullAt - SHOT_TIMING.settleMs)} ms from the settled draw)`);
+      if (grade === "perfect") sound.play("parry");
+    }
+    return;
+  }
+  // The hit the hold was for: the one armed at the press, or the first hit
+  // of an attack that started while it was held (after a closing run or an
+  // escape: the press began it).
+  const p = heroBeatOpen();
+  const armed = armedBeat ?? (p && p.hitIndex === 0 && p.startedTick >= now - held ? {startedTick: p.startedTick, hitIndex: 0} : null);
+  const swung = swingHeld;
+  armedBeat = null;
+  swingHeld = false;
+  const graded = p && armed && p.startedTick === armed.startedTick && p.hitIndex === armed.hitIndex && now < p.impactTick;
+  // Held past the blow (or the swing ended first): it went without a beat.
+  if (!graded) { if (swung) combatLog.add(now, "input", "hero", "lets the swing go after it landed (no beat)"); return; }
+  const grade = session.captureOffense(now, "hero", true);
+  runtimeGuard.record(now, "offense-beat", grade);
+  combatLog.add(now, "input", "hero", `lets the swing go: ${grade} (beat ${Math.round(now - (p.startedTick + p.offense!.policy.targetOffsetTicks))} ms)`);
+  if (grade === "perfect") sound.play("parry");
+}
+function strikeCancel(): void {
+  if (!strike.cancel()) return;
+  armedBeat = null;
+  swingHeld = false;
+  if (heldDraw) {
+    const now = labNow();
+    heldDraw = null;
+    heroAimSince = null;
+    // Owner (16 Dec): a hold cut short (the blade took its opening first,
+    // or the move can no longer be aimed) lets the draw down in view: the
+    // bow stayed drawn before, costing its held draw and the aiming walk,
+    // and the let-go that followed did nothing.
+    const cut = !isPlayerDecision();
+    bowReady.hero.ease();
+    bowShown.hero = bowReady.hero.state(now);
+    combatLog.add(now, "input", "hero", cut ? "its draw is cut short: the blade took its opening first (the bow lowers, the arrow stays nocked)"
+      : "lowers the draw (let go without shooting)");
+    if (cut) notice("DRAW BROKEN", true);
+    updateHud();
+  }
+}
+/**
+ * The opponent times its own beats by the same rule: it lets each blow go
+ * at the beat, off by its precision against the move's window
+ * (releaseErrorTicks, seeded).
+ */
+let enemyBeat: {key: string; at: number} | null = null;
+function enemyBeatFrame(now: number): void {
+  const p = session.state.pending;
+  if (p?.attackerId !== "enemy" || !p.offense || p.offense.inputTick !== null) { enemyBeat = null; return; }
+  const key = p.startedTick + ":" + p.hitIndex;
+  if (enemyBeat?.key !== key) enemyBeat = {key, at: p.startedTick + p.offense.policy.targetOffsetTicks +
+    releaseErrorTicks(enemyBrain.profile.timingErrorTicks, p.offense.policy.perfectWindowTicks, strayRandom)};
+  if (now < enemyBeat.at || now >= p.impactTick) return;
+  try {
+    const grade = session.captureOffense(now, "enemy", true);
+    combatLog.add(now, "input", "enemy", `lets the blow go: ${grade} (beat ${Math.round(now - (p.startedTick + p.offense.policy.targetOffsetTicks))} ms)`);
+  } catch { /* the attack moved on */ }
+}
+
 
 function dust(actor: AnimatedWarrior, now: number): void {
   effectPoint.set(actor.root.position.x, .18, actor.root.position.z);
@@ -302,10 +1902,10 @@ function dust(actor: AnimatedWarrior, now: number): void {
 function notice(message: string, warning = false): void {
   feedback.textContent = message;
   feedback.className = warning ? "feedback visible warning" : "feedback visible";
-  noticeUntil = performance.now() + 1250;
+  noticeUntil = labNow() + 1250;
 }
 
-function setPhase(next: Presentation, shot: CameraShot, now = performance.now()): void {
+function setPhase(next: Presentation, shot: CameraShot, now = labNow()): void {
   if (presentation !== next) defenseBuffer.clear();
   runtimeGuard.record(now,"phase",presentation+" -> "+next+" (turn "+session.state.turn+")");
   presentation = next;
@@ -317,62 +1917,825 @@ function setPhase(next: Presentation, shot: CameraShot, now = performance.now())
   updateHud();
 }
 
-/** The active attack owns the timing target. UI cannot grade or modify damage. */
-function updateOffenseRhythm(now:number):void {
-  const pending=session.state.pending;
-  const offense=pending?.attackerId==="hero" && presentation==="attack"
-    ?pending.offense:undefined;
-  rhythmPanel.hidden=!offense;
-  if(!offense||!pending)return;
-  const target=pending.startedTick+offense.policy.targetOffsetTicks;
-  const duration=Math.max(1,target-pending.startedTick+offense.policy.goodWindowTicks+130);
-  const percent=(tick:number)=>Math.max(0,Math.min(100,(tick-pending.startedTick)/duration*100));
-  rhythmProgress.style.width=percent(now)+"%";
-  rhythmGood.style.left=percent(target-offense.policy.goodWindowTicks)+"%";
-  rhythmGood.style.width=(percent(target+offense.policy.goodWindowTicks)-
-    percent(target-offense.policy.goodWindowTicks))+"%";
-  rhythmPerfect.style.left=percent(target-offense.policy.perfectWindowTicks)+"%";
-  rhythmPerfect.style.width=(percent(target+offense.policy.perfectWindowTicks)-
-    percent(target-offense.policy.perfectWindowTicks))+"%";
-  const captured=offense.inputTick!==null;
-  rhythmInput.disabled=captured||now>target+offense.policy.goodWindowTicks||
-    now>=pending.impactTick;
-  rhythmTitle.textContent=captured ? "RHYTHM · "+offense.grade!.toUpperCase() :
-    now>target+offense.policy.goodWindowTicks?"RHYTHM MISSED":"✦ STRIKE RHYTHM";
-  rhythmHint.textContent=captured ?
-    (offense.grade==="perfect"?"PERFECT BEAT · BONUS DAMAGE":
-      offense.grade==="good"?"GOOD BEAT · BONUS DAMAGE":"EARLY BEAT · BASE DAMAGE") :
-    "PRESS F OR TAP AT THE GOLD FLASH · OPTIONAL";
+/** C6.6: a fighter still staggered by a hit may not act yet (its reaction
+ * plays out; LabActionStates). */
+let heroWasRecovering = false;
+let lastTellKey = "";
+/** The strike the hero is answering (its bar marks the result). */
+let currentStrikeKey = "";
+/** The latest hit's weight (the review reads it). */
+let lastHitWeight: {who: string; weight: HitWeight; moveId: string} | null = null;
+function hitWeightFor(breakdown: {readonly finalDamage: number; readonly critical: boolean; readonly moveId: string},
+  target: AnimatedWarrior): HitWeight {
+  const id = target === hero ? "hero" : "enemy";
+  const actor = session.state.actors[id];
+  const move = session.catalog.attacks[breakdown.moveId];
+  const boss = id === "enemy" && skinnedActors && bossFight();
+  return hitWeight({damage: breakdown.finalDamage, defenderMaxHp: actor?.maxHp ?? 100,
+    critical: breakdown.critical, moveCost: move?.resourceCost ?? 0,
+    armour: superArmour({boss, phase: boss ? bossPhases.current.id : 1}),
+    moving: (skinned(target)?.shownNow.speed ?? 0) > .15 && fsm(target).state === "ready"});
 }
-function attemptOffense():void {
-  if(runtimeFault||presentation!=="attack" ||
-      session.state.pending?.attackerId!=="hero")return;
-  const now=performance.now();
-  const timing=session.state.pending.offense;
-  if(!timing||timing.inputTick!==null)return;
-  try{
-    const grade=session.captureOffense(now);
-    runtimeGuard.record(now,"offense-beat",grade);
-    notice(grade==="perfect"?"✦ PERFECT STRIKE":grade==="good"?"GOOD RHYTHM":
-      "EARLY · BASE DAMAGE");
-    if(grade==="perfect")sound.play("parry");
-  }catch(error){
-    notice(error instanceof Error&&error.message.includes("too early")
-      ?"WAIT FOR THE BEAT":"RHYTHM WINDOW PASSED",true);
+/**
+ * Strike tracking (state-machine rework; owner: hits through the air). A
+ * melee attacker follows its target until the defence window of the strike
+ * coming opens (its commit point), so a fighter that stepped away earlier (a
+ * dodge of a combination's first hit, a stagger) is closed on again and the
+ * blow that lands reaches the body; a dodge timed inside the window escapes
+ * it. Measured before: 12 of 16 landed enemy strikes hit with the weapon
+ * 0.7-2.4 m off the body, the defender having dodged an earlier hit.
+ */
+const TRACK_TOLERANCE_METERS = .15;
+/** Phase 3b: the fastest a melee attacker closes on a target that moves
+ * away before its commit (m/s, average; its run peaks ~1.45x higher, under
+ * the 7 m/s attacking limit). A target that backs off faster opens a gap
+ * the blow may not cover: geometry decides. */
+/**
+ * Phase 4: a melee fighter stalks an archer through the archer's own turn
+ * too (owner: it waited at 7 m through three shots, then sprinted in). It
+ * moves alone, whenever it is free (ready, not reeling, not already moving)
+ * and no shot it hasn't yet taken is aimed at it (the arrow flies to where
+ * it stood when the shot began). The same rule for the hero and the
+ * opponent.
+ */
+function stalkFrame(now: number, dt: number): void {
+  const heroClass = spacingClass("hero"), enemyClass = spacingClass("enemy");
+  if (heroClass === enemyClass || session.state.phase === "complete") return;
+  const id = heroClass === "melee" ? "hero" : "enemy";
+  const stalker = id === "hero" ? hero : enemy, archer = id === "hero" ? enemy : hero;
+  if (fighters[id].state !== "ready" || recovering(stalker, now) || movement.activity(stalker.root)) return;
+  const pending = session.state.pending;
+  if (pending) {
+    if (pending.attackerId === id) return;
+    if (session.catalog.attacks[pending.moveId]?.delivery !== "ranged_projectile") return;
+    if (!(lastArrowLandedAt >= pending.startedTick)) return;
   }
-  updateOffenseRhythm(now);
+  if (!(now - lastArrowLandedAt < STALK_OPENING_MS)) return;
+  const distance = movement.separation(stalker.root, archer.root);
+  const step = stalkStep(distance, STALK_CONFIG.openingMps, dt);
+  if (step <= 0) return;
+  const toward = archer.root.position.clone().sub(stalker.root.position).setY(0).normalize();
+  const next = stalker.root.position.clone().addScaledVector(toward, step);
+  const offset = next.clone().sub(LAB_ARENA.center).setY(0);
+  if (offset.length() > LAB_ARENA.radius - .5) return;
+  // Movement rework: walked at its gait (drive), not placed.
+  driveToward(stalker.root, next, dt, now);
+  // (Its facing is steerFacing's, at a body's turn: owner, 19 Dec, no snaps.)
+}
+/** Movement rework (owner, 18 Dec): walk toward where a per-frame rule
+ * wants the body this frame, as a desired velocity within its gait
+ * (CombatMovementController.drive). With the proxy (no physical body) it is
+ * placed there, as before. */
+function driveToward(actor: THREE.Object3D, next: THREE.Vector3, dtSeconds: number, now: number): void {
+  if (!movement.physicsBody || legacyMotion) { movement.rehome(actor, next); return; }
+  if (!(dtSeconds > 0)) return;
+  const v = next.clone().sub(actor.position).setY(0).divideScalar(dtSeconds);
+  movement.drive(actor, v, now);
+}
+/** Crowd control: each body's ground radius from its widest torso sphere
+ * (bodies change with each opponent; refreshed twice a second). */
+let bodyRadiiAt = -Infinity;
+function updateBodyRadii(): void {
+  const now = labNow();
+  if (now - bodyRadiiAt < 500) return;
+  bodyRadiiAt = now;
+  for (const [actor, volumes] of [[hero, heroHitVolumes], [enemy, enemyHitVolumes]] as const) {
+    let torso = 0;
+    for (const v of volumes.describe()) if (v.regionId === "torso") torso = Math.max(torso, v.radius);
+    if (torso > 0) movement.setBodyRadius(actor.root, torso * BODY_COLLISION.radiusScale);
+  }
+}
+/** Audit: what the review metrics cost last frame, and the renderer's load. */
+let metricsCost={ms:0,chars:0};
+let sceneObjects=0,sceneCountedAt=-1;
+function labPerf(){
+  if(++sceneCountedAt%60===0){let n=0;scene.traverse(()=>{n++;});sceneObjects=n;}
+  const heap=(performance as {memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize;
+  return {metricsMs:+metricsCost.ms.toFixed(2),metricsChars:metricsCost.chars,geometries:renderer.info.memory.geometries,
+    textures:renderer.info.memory.textures,programs:renderer.info.programs?.length??0,calls:renderer.info.render.calls,
+    objects:sceneObjects,heapMb:heap?+(heap/1048576).toFixed(1):null,logEvents:combatLog.size};
+}
+/** Phase 4: how long after an arrow lands its archer is open to a stalker (ms). */
+const STALK_OPENING_MS=2500;
+/** When the last arrow landed or missed (the stalker's opening). */
+let lastArrowLandedAt=-Infinity;
+/** Peak speed (m/s) of a kick's shove on the target (Phase 4); the stagger limit is 5. */
+const KICK_PUSH_PEAK_SPEED=4;
+const TRACK_MAX_SPEED = 4.5;
+function trackStrike(now: number): void {
+  if (!skinnedActors || legacyMotion) return;
+  const pending = session.state.pending;
+  if (!pending || (presentation !== "windup" && presentation !== "attack")) return;
+  const move = session.catalog.attacks[pending.moveId];
+  if (!move || move.delivery !== "melee_contact") return;
+  const attacker = pending.attackerId === "hero" ? hero : enemy;
+  const target = attacker === hero ? enemy : hero;
+  const hit = pending.hits[pending.hitIndex];
+  const impact = hit?.impactTick ?? pending.impactTick;
+  const commit = strikeCommitTick();
+  const key = pending.startedTick + ":" + pending.hitIndex;
+  if (now >= commit) {
+    if (trackNote.key !== key) trackNote = {key, sepAtCommit: movement.separation(attacker.root, target.root),
+      leadMs: impact - commit, moves: 0, late: true};
+    else if (trackNote.sepAtCommit === null) {
+      trackNote.sepAtCommit = movement.separation(attacker.root, target.root);
+      trackNote.leadMs = impact - commit;
+    }
+    // Phase 3a: committed, the attacker follows a target that moved away
+    // along the attack's line only within its distance allowance.
+    // Phase 5 (owner, 13 Dec): an accepted dodge escapes this blow; its
+    // attacker no longer follows it (each hit of a combo is dodged on its
+    // own: the next hit follows again). A deflect meets the blade.
+    if (sweep.key === blowKey() && sweep.targetAtCommit && now <= impact && !chosenDefense()) {
+      if (!sweep.line) sweep.line = sweep.targetAtCommit.clone().sub(attacker.root.position).setY(0).normalize();
+      const away = target.root.position.clone().sub(sweep.targetAtCommit).setY(0).dot(sweep.line);
+      const exec = execOf(attacker, move);
+      const step = followStep(away - sweep.followed, now - sweep.followAt, sweep.followed, exec);
+      sweep.followAt = now;
+      if (step > 1e-4) {
+        const dir = target.root.position.clone().sub(attacker.root.position).setY(0).normalize();
+        attacker.root.position.addScaledVector(dir, step);
+        sweep.followed += step;
+      }
+    }
+    return;
+  }
+  if (trackNote.key !== key) trackNote = {key, sepAtCommit: null, leadMs: impact - commit, moves: 0, late: false};
+  const want = (lastStrikePlan?.stop ?? meleeStop(attacker, move.reachMeters)) +
+    (lastStrikePlan?.strikeTravelMeters ?? 0);
+  if (movement.separation(attacker.root, target.root) - want <= TRACK_TOLERANCE_METERS) return;
+  const toward = attacker.root.position.clone().sub(target.root.position).setY(0).normalize();
+  const leftMs = Math.max(150, commit - now);
+  // No faster than a body closes: what it cannot cover by its commit stays.
+  const reachable = movement.separation(attacker.root, target.root) - TRACK_MAX_SPEED * leftMs / 1000;
+  const goal = Math.max(want, reachable);
+  const desired = target.root.position.clone().addScaledVector(toward, goal);
+  const planned = movement.destination(attacker.root);
+  // Already headed to its striking distance of where the target stands (a
+  // run-up that lands after the commit point included): no re-plan, which
+  // would cut the run short.
+  if (planned && Math.abs(Math.hypot(planned.x - target.root.position.x, planned.z - target.root.position.z) - want) <=
+      TRACK_TOLERANCE_METERS) return;
+  if (planned && planned.setY(0).distanceTo(desired.setY(0)) <= TRACK_TOLERANCE_METERS) return;
+  movement.approach(attacker.root, target.root, goal, now, leftMs);
+  // Never faster than its state allows: a carried pace into a short re-plan
+  // peaks above the average, so it takes a little longer instead.
+  const limit = FIGHTER_STATE_RULES[fsm(attacker).state].maxSpeed, peak = movement.peakSpeedOf(attacker.root);
+  if (peak > limit) movement.approach(attacker.root, target.root, goal, now, leftMs * peak / limit * 1.05);
+  trackedStrikes++;
+  combatLog.add(now, "move", attacker === hero ? "hero" : "enemy", `tracks its target (off by ${(movement.separation(attacker.root, target.root) - want).toFixed(2)} m, ${Math.round(commit - now)} ms to commit${goal > want + 1e-3 ? `, ${(goal - want).toFixed(2)} m out of its reach` : ""})`);
+  trackNote.moves++;
+}
+let trackedStrikes = 0;
+/** The weapon-to-body gap where the last sweep touched (m), and when. */
+let sweepContactGap: {at: number; gap: number} | null = null;
+
+// ---------------------------------------------------------------- Phase 3a
+// One melee blow in space, for either attacker: its commitment point, its
+// bounded turn after it, the blade's sweep and the verdict at impact.
+/** Phase 3b: a fighter's weapon style for its intents (the first duel's
+ * two weapons; other one-handed weapons use the sword-and-shield set,
+ * other two-handed ones the greatsword's). */
+const styleOf = (actor: AnimatedWarrior): WeaponStyle =>
+  skinned(actor)?.shownNow.family === "two-hand" ? "greatsword" : "sword_shield";
+/** The execution data a melee blow runs with: its intent's for the
+ * attacker's weapon, the move's own on top. */
+const execOf = (actor: AnimatedWarrior, move: AttackSpec) => meleeExecution(intentExecution(styleOf(actor), move));
+/** The pending melee blow's commitment point (ms): the earlier of the
+ * defence window opening and the attack's own commit lead. Before it the
+ * attacker closes and turns freely; after it, only within its tracking. */
+function strikeCommitTick(): number {
+  const pending = session.state.pending!;
+  const move = session.catalog.attacks[pending.moveId]!;
+  const impact = pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick;
+  const own = impact - execOf(pending.attackerId === "hero" ? hero : enemy, move).commitLeadTicks;
+  const dodge = session.legalReactions().find(o => o.technique === "dodge");
+  return dodge ? Math.min(own, defenseOpeningTick(pending, dodge)) : own;
+}
+/** The chosen defence against the pending blow and its timing grade
+ * (known at the press), or null. */
+function chosenDefense(): {technique: string; grade: ReturnType<typeof gradeReactionV2>} | null {
+  const captured = session.activeDefense;
+  if (!captured) return null;
+  const option = session.legalReactions().find(o => o.moveId === captured.moveId);
+  if (!option) return null;
+  return {technique: option.technique, grade: gradeReactionV2(Math.floor(captured.tick) - option.targetTick, option.timing)};
+}
+const pendingMelee = (): boolean => {
+  const pending = session.state.pending;
+  return !!pending && !pending.projectileGeometry &&
+    session.catalog.attacks[pending.moveId]?.delivery === "melee_contact";
+};
+/** Phase 3 scenarios (`?p3scenario=`): at each melee blow's commitment
+ * the defender (either fighter) stands, backs off, circles or rushes in,
+ * so geometry, bounded tracking and the miss reasons can be checked. */
+const P3_SCENARIO = labQuery.get("p3scenario");
+const P3_ENEMY_MOVES = labQuery.get("p3enemymoves")?.split(",").filter(Boolean) ?? null;
+/** 6c close-out, Lab: `?lab-target=left_leg` makes the opponent aim at this
+ * region (geometry still decides what it hits); with
+ * `?p3enemymoves=rakshasa_heavy`, it shows the slow and the stagger on demand. */
+const LAB_TARGET_REGION = labQuery.get("lab-target");
+const P3_SCENARIO_MOVES: Record<string, {back: number; side: number; ms: number}> = {
+  ahead: {back: 0, side: 0, ms: 0},
+  retreat: {back: 1.1, side: 0, ms: 640},
+  circle: {back: 0, side: 1.2, ms: 700},
+  rush: {back: -.35, side: 0, ms: 300},
+  // Retarget during commitment: the target goes far round the attacker's
+  // side, beyond any tracking allowance.
+  flank: {back: -.2, side: 1.7, ms: 1000},
+};
+function applyScenario(attacker: AnimatedWarrior, defender: AnimatedWarrior, now: number): void {
+  const move = P3_SCENARIO ? P3_SCENARIO_MOVES[P3_SCENARIO] : undefined;
+  if (!move || move.ms <= 0) return;
+  const back = defender.root.position.clone().sub(attacker.root.position).setY(0).normalize();
+  const left = new THREE.Vector3(back.z, 0, -back.x);
+  const to = defender.root.position.clone().addScaledVector(back, move.back).addScaledVector(left, move.side);
+  movement.stepTo(defender.root, to, now, move.ms);
+  combatLog.add(now, "note", defender === hero ? "hero" : "enemy", `scenario ${P3_SCENARIO}: moves ${to.distanceTo(defender.root.position).toFixed(2)} m at commitment`);
+}
+/** The current blow's sweep record (reset per blow). */
+type Sweep = {key: string; samples: SweepSample[]; targetAtCommit: THREE.Vector3 | null; trackedDeg: number;
+  line: THREE.Vector3 | null; followed: number; followAt: number};
+const freshSweep = (): Sweep => ({key: "", samples: [], targetAtCommit: null, trackedDeg: 0, line: null, followed: 0, followAt: 0});
+let sweep: Sweep = freshSweep();
+const blowKey = (): string => {
+  const p = session.state.pending;
+  return p ? `${p.attackerId}|${p.moveId}|${p.startedTick}|${p.hitIndex}` : "";
+};
+const v3 = (v: THREE.Vector3): V3 => [v.x, v.y, v.z];
+/** After the pose of the frame: the attacker's blade and the defender's
+ * body, inside the blow's contact window. */
+function recordSweep(now: number): void {
+  if (!skinnedActors || legacyMotion || !pendingMelee()) return;
+  const pending = session.state.pending!;
+  const key = blowKey();
+  if (sweep.key !== key) sweep = {key, samples: [], targetAtCommit: null, trackedDeg: 0, line: null, followed: 0, followAt: now};
+  const attacker = pending.attackerId === "hero" ? hero : enemy;
+  const defender = attacker === hero ? enemy : hero;
+  if (!sweep.targetAtCommit && now >= strikeCommitTick()) {
+    sweep.targetAtCommit = defender.root.position.clone();
+    sweep.followAt = now;
+    applyScenario(attacker, defender, now);
+  }
+  const exec = execOf(attacker, session.catalog.attacks[pending.moveId]!);
+  const impact = pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick;
+  if (now < impact - exec.contactWindowTicks) return;
+  const blade = skinned(attacker)?.weaponSegment();
+  if (!blade) return;
+  const volumes = defender === hero ? heroHitVolumes : enemyHitVolumes;
+  const exposed = new Set(volumes.visibleRegionIds);
+  const body = volumes.describe().filter(d => exposed.has(d.regionId))
+    .map(d => ({regionId: d.regionId, center: d.center, radius: d.radius}));
+  sweep.samples.push({tick: Math.round(now), base: v3(blade.base), tip: v3(blade.tip), body});
+  if (sweep.samples.length > 120) sweep.samples.shift();
+}
+/** Phase 6: the body struck by the blow whose hit-stop is running. */
+let struckDuringStop: AnimatedWarrior | null = null;
+/** Phase 6: the blade's travel at the last melee contact (world, m per
+ * sample) and when; the blow's direction comes from it. */
+let blowTravel: {x: number; z: number; at: number} | null = null;
+/** Phase 6: each landed hit's target, checked once its push is over: did
+ * it move the way the blow pushed (the log's "reaction check"). */
+const reactionChecks: {who: "hero" | "enemy"; at: number; from: THREE.Vector3; dir: Flat}[] = [];
+/** The verdict for the pending melee blow at its resolution: contact from
+ * the blade's sweep, or a miss with its reason. Null: not decided by
+ * geometry (a parry until Phase 7, a missing blade, the legacy view). */
+function meleeVerdict(now: number): {actualRegionId: string | null; contact: boolean; missReason?: MeleeMissReason} | "wait" | null {
+  if (!skinnedActors || legacyMotion || !pendingMelee()) return null;
+  const pending = session.state.pending!;
+  const chosen = chosenDefense();
+  // A parry until Phase 7: decided by the rules. A dodge, timed or not, is
+  // decided by the blade (Phase 3b: timing always available, geometry has
+  // the final say).
+  if (chosen && chosen.technique !== "dodge") return null;
+  if (sweep.key !== blowKey()) return null;
+  recordSweep(now);
+  if (!sweep.samples.length) return null;
+  const attacker = pending.attackerId === "hero" ? hero : enemy;
+  const defender = attacker === hero ? enemy : hero;
+  const move = session.catalog.attacks[pending.moveId]!;
+  const exec = execOf(attacker, move);
+  const hit = sweepContact(sweep.samples);
+  const who = pending.attackerId === "hero" ? "hero" : "enemy";
+  const impactTick = pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick;
+  if (!hit.contact && now < impactTick + exec.contactLateTicks) return "wait";
+  if (hit.contact) {
+    combatLog.add(now, "contact", who, `${pending.moveId} sweep touches ${hit.regionId} (gap ${hit.gapMeters.toFixed(3)} m over ${sweep.samples.length} samples, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit, contact ${hit.tick === null ? "?" : Math.round(hit.tick - (pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick))} ms from impact)`);
+    sweepStats.contacts++;
+    sweepContactGap = {at: now, gap: hit.gapMeters};
+    // Phase 6: the blade's travel at the contact (its tip, the two samples
+    // around the contact tick): the blow's direction.
+    {
+      const i = Math.max(1, sweep.samples.findIndex(sample => hit.tick !== null && sample.tick >= hit.tick));
+      const a = sweep.samples[Math.min(i, sweep.samples.length - 1) - 1], b = sweep.samples[Math.min(i, sweep.samples.length - 1)];
+      blowTravel = a && b && b !== a ? {x: b.tip[0] - a.tip[0], z: b.tip[2] - a.tip[2], at: now} : null;
+    }
+    return {actualRegionId: hit.regionId, contact: true};
+  }
+  const to = defender.root.position.clone().sub(attacker.root.position).setY(0);
+  const bearing = THREE.MathUtils.radToDeg(angleBetween(attacker.root.rotation.y, Math.atan2(to.x, to.z)));
+  const reason = meleeMissReason({
+    evading: chosen?.technique === "dodge",
+    separationMeters: movement.separation(attacker.root, defender.root),
+    reachMeters: move.reachMeters,
+    bearingDegrees: bearing, arcDegrees: exec.arcDegrees,
+    targetMovedMeters: sweep.targetAtCommit ? sweep.targetAtCommit.distanceTo(defender.root.position) : 0,
+    ...(lastStrikePlan ? {plannedMeters: lastStrikePlan.stop} : {}),
+  });
+  const shownNow = skinned(attacker)?.shownNow;
+  const blade = skinned(attacker)?.weaponSegment();
+  const local = (v: THREE.Vector3) => attacker.root.worldToLocal(v.clone()).toArray().map(x => x.toFixed(2)).join(",");
+  combatLog.add(now, "miss", who, `${pending.moveId} misses: ${reason} (clip ${shownNow?.clip ?? "-"}@${shownNow?.clipSeconds.toFixed(3) ?? "-"}s, blade ${blade ? local(blade.base) + " to " + local(blade.tip) : "-"} local, ${hit.gapMeters.toFixed(3)} m from the body, bearing ${bearing.toFixed(0)} deg, sep ${movement.separation(attacker.root, defender.root).toFixed(2)} m, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit)`);
+  sweepStats.misses[reason] = (sweepStats.misses[reason] ?? 0) + 1;
+  return {actualRegionId: null, contact: false, missReason: reason};
+}
+const sweepStats: {contacts: number; misses: Record<string, number>; maxTrackedDeg: number; overAllowance: number} =
+  {contacts: 0, misses: {}, maxTrackedDeg: 0, overAllowance: 0};
+/** Each fighter's turning speed (rad/s), for turnStep. */
+const turnVelocity: Record<"hero" | "enemy", number> = {hero: 0, enemy: 0};
+const tracking: Record<"hero" | "enemy", TrackingState> = {hero: {trackedRadians: 0}, enemy: {trackedRadians: 0}};
+/** Each frame: a fighter faces its opponent, except a melee attacker in its
+ * blow, which turns at a body's rate and, once committed, only within its
+ * attack's tracking allowance: attacks never home. */
+function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
+  const actor = name === "hero" ? hero : enemy;
+  const other = name === "hero" ? enemy : hero;
+  // 6c: an escape roll faces its way out, then turns back to the threat,
+  // both at a body's capped rate (never a snap).
+  if (rollFacing?.id === name && now >= (rollFacing.from ?? 0)) {
+    const to = other.root.position.clone().sub(actor.root.position);
+    const goal = now < rollFacing.ends ? rollFacing.yaw : Math.atan2(to.x, to.z);
+    const yaw = actor.root.rotation.y;
+    const diff = Math.atan2(Math.sin(goal - yaw), Math.cos(goal - yaw));
+    // Out of the roll it turns back at its body's rate (stage 1), built up
+    // and braked like any turn (turnStep).
+    const limits = movement.limitsOf(actor.root);
+    const rate = now < rollFacing.ends ? THREE.MathUtils.degToRad(ESCAPE_ROLL.turnDegPerSecond) :
+      Math.min(THREE.MathUtils.degToRad(ESCAPE_ROLL.turnDegPerSecond), limits.turnRadPerSecond);
+    const turned = turnStep(yaw, goal, turnVelocity[name], dtMs / 1000, rate, limits.turnAccelRadPerSecond2);
+    turnVelocity[name] = turned.velocity;
+    const step = Math.abs(turned.yaw - yaw);
+    actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(turned.yaw), 0, Math.cos(turned.yaw))));
+    // The head keeps the threat (eased in by the roll's allowance, then
+    // turning ahead of the body as it comes up).
+    skinned(actor)?.lookAt(other.root.position);
+    if (now >= rollFacing.ends && Math.abs(diff) <= step) rollFacing = null;
+    return;
+  }
+  const pending = session.state.pending;
+  const striking = skinnedActors && !legacyMotion && pendingMelee() && pending!.attackerId === name &&
+    (presentation === "windup" || presentation === "attack");
+  if (!striking) {
+    tracking[name] = {trackedRadians: 0};
+    // Physics stage 1: it turns to face at its body's rate (never a snap).
+    const to = other.root.position.clone().sub(actor.root.position);
+    if (to.x * to.x + to.z * to.z > 1e-6) {
+      const yaw = actor.root.rotation.y, goal = Math.atan2(to.x, to.z);
+      const limits = movement.limitsOf(actor.root);
+      const turned = turnStep(yaw, goal, turnVelocity[name], Math.max(0, dtMs) / 1000,
+        limits.turnRadPerSecond, limits.turnAccelRadPerSecond2);
+      turnVelocity[name] = turned.velocity;
+      actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(turned.yaw), 0, Math.cos(turned.yaw))));
+      skinned(actor)?.lookAt(other.root.position);
+    }
+    skinned(actor)?.aimStrikeHeight(0);
+    return;
+  }
+  turnVelocity[name] = 0;
+  skinned(actor)?.aimStrikeHeight(strikeHeightPitch(actor, other));
+  const exec = execOf(actor, session.catalog.attacks[pending!.moveId]!);
+  const to = other.root.position.clone().sub(actor.root.position).setY(0);
+  const committed = now >= strikeCommitTick();
+  // Phase 5: committed and dodged, the blow no longer turns after it.
+  if (committed && chosenDefense()?.technique === "dodge") return;
+  // Phase 3b: aimed so the chosen clip's blade goes through the target.
+  const aim = strikeAim?.attacker === name ? strikeAim.rad : 0;
+  const r = trackYaw(actor.root.rotation.y, Math.atan2(to.x, to.z) + aim, dtMs, committed, tracking[name], exec);
+  tracking[name] = r.state;
+  const deg = THREE.MathUtils.radToDeg(r.state.trackedRadians);
+  if (sweep.key === blowKey()) sweep.trackedDeg = deg;
+  sweepStats.maxTrackedDeg = Math.max(sweepStats.maxTrackedDeg, deg);
+  if (deg > exec.tracking.maxDegrees + 1e-6) sweepStats.overAllowance++;
+  const dist = Math.max(1, to.length());
+  actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(r.yaw) * dist, 0, Math.cos(r.yaw) * dist)));
+}
+/** C6.6 height fit (owner, 12 Dec: blows between a short and a tall
+ * fighter missed): a strike tilts toward the target's torso by the height
+ * between the two torsos over the distance; under minGapMeters, none. */
+const STRIKE_HEIGHT_CONFIG = {minGapMeters: .12, maxDeg: 18};
+function torsoHeight(volumes: CombatHitVolumes): number | null {
+  let sum = 0, n = 0;
+  for (const v of volumes.describe()) if (v.regionId === "torso") { sum += v.center[1]; n++; }
+  return n ? sum / n : null;
+}
+function strikeHeightPitch(attacker: AnimatedWarrior, target: AnimatedWarrior): number {
+  const own = torsoHeight(attacker === hero ? heroHitVolumes : enemyHitVolumes);
+  const aim = torsoHeight(target === hero ? heroHitVolumes : enemyHitVolumes);
+  if (own === null || aim === null || Math.abs(aim - own) < STRIKE_HEIGHT_CONFIG.minGapMeters) return 0;
+  const along = Math.max(.6, movement.separation(attacker.root, target.root));
+  const max = THREE.MathUtils.degToRad(STRIKE_HEIGHT_CONFIG.maxDeg);
+  return THREE.MathUtils.clamp(Math.atan2(aim - own, along), -max, max);
+}
+/** Longest a stagger may hold the opponent's turn (ms): past the heaviest
+ * hit's reaction, a stuck state is reported and the turn goes on. */
+const STAGGER_LIMIT_MS = 2500;
+/** The turn the hero last made room to shoot in (once per turn). */
+/**
+ * Owner (16 Dec): an archer whose bow is lowered keeps its range by
+ * instinct while a melee opponent comes inside ESCAPE_INSIDE_METERS: it
+ * backs off or circles away (escape), again and again, as long as it has
+ * the stamina (each move spends it as ground covered). In its own turn the
+ * player's archer does it too; the opponent's archer acts in its own turn by
+ * its brain (needsEscape before it shoots). The blade may run the retreat
+ * down (considerPress), only when it can catch it.
+ */
+/**
+ * Owner (16 Dec): each fighter's stance for the opponent's turn (TurnStance).
+ * Null: the stance that fits the situation now (its first offer), which is
+ * also what a fighter that acted rather than passed keeps. The player picks
+ * one of the two offers as it passes; the opponent's brain picks as the
+ * player's turn begins. A fighter's own turn clears it.
+ */
+const stances: Record<"hero" | "enemy", StanceId | null> = {hero: null, enemy: null};
+let stanceTurnKey = "";
+function stanceOffer(id: "hero" | "enemy"): readonly [StanceId, StanceId] {
+  const other = id === "hero" ? "enemy" : "hero";
+  return stanceOptions({self: spacingClass(id), other: spacingClass(other),
+    separation: movement.separation(hero.root, enemy.root), selfShare: stamina.share(id)});
+}
+const stanceOf = (id: "hero" | "enemy"): StanceEffect => STANCES[stances[id] ?? stanceOffer(id)[0]];
+/** As a turn begins: its fighter's stance clears; the opponent's brain takes
+ * one for the player's turn. */
+function stanceFrame(now: number): void {
+  const active = session.state.activeActorId as "hero" | "enemy" | undefined;
+  if (!active || session.state.phase === "complete") return;
+  const key = session.state.turn + ":" + active;
+  if (key === stanceTurnKey) return;
+  stanceTurnKey = key;
+  stances[active] = null;
+  if (active === "hero") {
+    const offer = stanceOffer("enemy");
+    const chosen = chooseStance(offer, aggressionOf("enemy"), strayRandom);
+    stances.enemy = chosen;
+    combatLog.add(now, "stance", "enemy", `takes its stance: ${STANCES[chosen].label} (offered ${offer.map(o => STANCES[o].label).join(" / ")}, aggression ${aggressionOf("enemy").toFixed(2)}): ${STANCES[chosen].does}`);
+  }
+}
+const tooTiredToKeep: Record<"hero" | "enemy", boolean> = {hero: false, enemy: false};
+/** Owner (16 Dec): when each fighter looks at the spacing again (ms), and
+ * whether its opponent was moving at its last frame (a move it starts is
+ * seen after this fighter's own reaction time, never at once). */
+const spacingLookAt: Record<"hero" | "enemy", number> = {hero: -Infinity, enemy: -Infinity};
+const opponentWasMoving: Record<"hero" | "enemy", boolean> = {hero: false, enemy: false};
+/** Free to reposition now: not acting, not reeling, not answering a blow,
+ * not holding an opening, and (the opponent) not in its own turn's plan. */
+function spacingFree(id: "hero" | "enemy", now: number): boolean {
+  const actor = id === "hero" ? hero : enemy;
+  // Owner log (16 Dec): a fighter whose last step ended in the opponent's
+  // turn stays "moving" (it settles only between turns); standing, it is
+  // free (it never backed off once the blade's turn began).
+  const state = fighters[id].state;
+  // Owner (16 Dec): an archer's own back-away step far enough along is
+  // free to chain into the next (it never stops dead between them).
+  const chaining = (spacingClass(id) === "ranged" && now < backingUntil[id] &&
+    (movement.travelShare(actor.root, now) ?? 0) >= SPACING.archer.chainAtShare) ||
+    // Movement rework: a blade's closing step chains into the next too.
+    (bladeChain[id] !== null && movement.activity(actor.root) === "step" &&
+      (movement.travelShare(actor.root, now) ?? 0) >= SPACING.blade.chainAtShare);
+  if ((state !== "ready" && state !== "moving") || recovering(actor, now) || (movement.activity(actor.root) && !chaining)) return false;
+  if (skinned(actor)?.kneeling || afterDodgeSpacing?.id === id || rollPending(id)) return false;
+  const p = session.state.pending;
+  // Its own blow, or one coming at it (a dodge's moment): it stays.
+  if (p && (p.attackerId === id || p.defenderId === id)) return false;
+  if (session.state.counterWindow?.actorId === id || session.state.pendingCounter?.attackerId === id) return false;
+  if (session.state.activeActorId === id) {
+    // The opponent's own turn is its brain's; the player's, while it chooses.
+    if (id === "enemy" || presentation !== "choice" || scheduledAction || strike.held || heldDraw) return false;
+  }
+  return true;
+}
+/**
+ * Owner (16 Dec): continuous, reactive spacing between a bow and a blade
+ * (SpacingBrain): the archer keeps its range while its stamina lasts, in
+ * both turns; the blade closes the gap outside its reach (its commit is the
+ * stalk-and-commit rule, considerPress). Each looks again after its own
+ * reaction time with variance and pauses a varying moment after a move, so
+ * the two never start and stop in step. The same for the player's fighter.
+ */
+function spacingFrame(now: number): void {
+  if (!skinnedActors || legacyMotion || session.state.phase === "complete") return;
+  for (const id of ["hero", "enemy"] as const) {
+    const other = id === "hero" ? "enemy" : "hero";
+    const role = spacingClass(id);
+    if (role === spacingClass(other)) continue;
+    const actor = id === "hero" ? hero : enemy, threat = id === "hero" ? enemy : hero;
+    // The opponent starting to move is seen after its reaction time.
+    const otherMoving = !!movement.activity(threat.root);
+    if (otherMoving && !opponentWasMoving[id]) spacingLookAt[id] = Math.min(spacingLookAt[id], now + nextLookMs(reactionOf(id), strayRandom));
+    opponentWasMoving[id] = otherMoving;
+    if (now < spacingLookAt[id] || !spacingFree(id, now)) continue;
+    spacingLookAt[id] = now + nextLookMs(reactionOf(id), strayRandom);
+    const separation = movement.separation(actor.root, threat.root), share = stamina.share(id);
+    if (role === "ranged") {
+      // Drawing it plants its feet; its stance may be to catch its breath.
+      if (bowRead(id, now) !== "lowered" || !stanceOf(id).keepsRange) continue;
+      if (missPin?.archer === id && now < missPin.until) continue;
+      const move = archerMove({separation, share, mobility: mobility(id).speed}, strayRandom);
+      if (!move) {
+        if (share < SPACING.archer.minShare && separation < SPACING.archer.preferMeters && !tooTiredToKeep[id])
+          combatLog.add(now, "move", id, `too tired to keep its range (stamina ${Math.round(share * 100)}%)`);
+        tooTiredToKeep[id] = share < SPACING.archer.minShare;
+        continue;
+      }
+      tooTiredToKeep[id] = false;
+      const away = actor.root.position.clone().sub(threat.root.position).setY(0).normalize();
+      const turn = (deg: number) => away.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), deg * Math.PI / 180);
+      const room = (dir: THREE.Vector3) => rayToCircle(actor.root.position, dir, OUTSKIRTS.radius - DODGE_EDGE_METERS);
+      // Its way if there is room, else the other arc, else across.
+      let dir = [move.offDeg, -move.offDeg, move.offDeg >= 0 ? 75 : -75, move.offDeg >= 0 ? -75 : 75].map(turn)
+        .find(d => room(d) >= move.meters * .8) ?? null;
+      let meters = dir ? Math.min(move.meters, room(dir)) : 0;
+      let cornered = false;
+      if (!dir) {
+        // Owner logs (16 Dec): at the arena's edge every way back had no
+        // room and it stood 6 s and 19 s while the blade closed. It slips
+        // out along the edge or past the blade instead (escapePlan: the
+        // way that keeps the most distance and room for the next).
+        const plan = escapePlan(actor.root.position, threat.root.position, move.meters);
+        const out = plan.to.clone().sub(actor.root.position).setY(0);
+        if (out.length() < .3) continue;
+        meters = out.length(); dir = out.normalize(); cornered = true;
+      }
+      const mps = ESCAPE_MAX_SPEED * move.pace * mobility(id).speed;
+      // Chained onto a step still under way: from the pace it has.
+      const carried = Math.min(mps, movement.paceOf(actor.root));
+      if (fighters[id].state !== "moving") fighterEvent(actor, "move", now);
+      actor.play("idle");
+      const ms = backAwayTo(actor, actor.root.position.clone().addScaledVector(dir, meters), now, meters / mps * 1000,
+        carried > .3 ? {start: carried, end: 0} : undefined);
+      combatLog.add(now, "move", id, `${cornered ? "cornered at the edge, slips out along it" : move.why}: ${meters.toFixed(2)} m ${cornered ? `(${Math.round(THREE.MathUtils.radToDeg(away.angleTo(dir)))} deg off straight back)` : Math.abs(move.offDeg) < 1 ? "straight back" : `on an arc (${Math.round(move.offDeg)} deg)`} in ${Math.round(ms)} ms (blade at ${separation.toFixed(2)} m; stamina ${Math.round(share * 100)}%)`);
+      // Under threat it looks again before the step ends (it chains on);
+      // at ease, it pauses as anyone does.
+      spacingLookAt[id] = now + (move.why === "backs off from the blade" || cornered ? ms * SPACING.archer.chainAtShare
+        : ms + pauseAfterMoveMs(aggressionOf(id), strayRandom));
+      // The blade may run the retreat down (out of its own turn).
+      if (session.state.activeActorId !== other) considerPress(other, "pursues the retreat", now, PURSUIT.withinMeters);
+    } else {
+      if (!stanceOf(id).presses || press || pressQueued) continue;
+      const reach = exposedReach(session.state, session.catalog, id);
+      if (!reach) continue;
+      const chained = bladeChain[id] !== null && movement.activity(actor.root) === "step";
+      const move = bladeMove({separation, reachMeters: reach.max, share, aggression: aggressionOf(id),
+        ...(chained ? {side: bladeChain[id]!} : {})}, strayRandom);
+      bladeChain[id] = null;
+      if (!move) continue;
+      const toward = threat.root.position.clone().sub(actor.root.position).setY(0).normalize();
+      const dir = [move.offDeg, -move.offDeg, 0].map(deg => toward.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), deg * Math.PI / 180))
+        .find(d => rayToCircle(actor.root.position, d, OUTSKIRTS.radius - DODGE_EDGE_METERS) >= move.meters) ?? null;
+      if (!dir) continue;
+      const mps = move.pace * bladePace(id) * mobility(id).speed;
+      if (fighters[id].state !== "moving") fighterEvent(actor, "move", now);
+      actor.play("idle");
+      // Chained onto a step under way: from the pace it has (no stop between).
+      const carried = Math.min(mps, movement.paceOf(actor.root));
+      const ms = movement.stepTo(actor.root, actor.root.position.clone().addScaledVector(dir, move.meters), now, move.meters / mps * 1000,
+        carried > .3 ? {start: carried, end: 0} : undefined);
+      combatLog.add(now, "move", id, `${move.why}: ${move.meters.toFixed(2)} m in ${Math.round(ms)} ms, ${Math.round(Math.abs(move.offDeg))} deg off the line (archer at ${separation.toFixed(2)} m; stamina ${Math.round(share * 100)}%)${chained ? " (walks on)" : ""}`);
+      // More gap than this move covers: it looks again before the move
+      // ends and walks on; else it settles as anyone does.
+      const gapAfter = separation - move.meters - (reach.max + SPACING.blade.outsideReachMeters);
+      if (gapAfter > .25) {
+        bladeChain[id] = Math.sign(move.offDeg) || 1;
+        spacingLookAt[id] = now + ms * SPACING.blade.chainAtShare;
+      } else spacingLookAt[id] = now + ms + pauseAfterMoveMs(aggressionOf(id), strayRandom);
+    }
+  }
+}
+/** A dodge pressed later than this before its blow is not shown (ms). */
+const LATE_DODGE_SHOWN_MS = 200;
+let heroQueueWasOpen = "";
+/** A parry's (or intercept's) active time and any defence's recovery (ms),
+ * for its action timeline. */
+const DEFENCE_ACTIVE_MS = 250, DEFENCE_RECOVERY_MS = 200;
+/** Phase 2 (Tejas, 11 Dec): a perfect dodge slows the whole fight for a
+ * moment, until just after the blade passes (game ms after the impact),
+ * then eases back. `?slowmo=off` turns it off. */
+/** startAfterMs: full speed this long after the press (two frames), so
+ * the dodge visibly starts at once before time slows. */
+/** A turn into a roll that does not come (the dodge was not clean) ends
+ * this long after its dodge (ms). */
+const ROLL_INTENT_HOLD_MS = 600;
+const PERFECT_DODGE_SLOWMO = {scale: .3, startAfterMs: 33, afterImpactMs: 160, easeMs: 120, maxMs: 600};
+const slowmoOff = new URLSearchParams(location.search).get("slowmo") === "off";
+/** When a perfect defence last slowed the fight (SLOW_MOTION_POLICY). */
+let defenceSlowmoAt: number | null = null;
+const pendingRanged = (): boolean => {
+  const p = session.state.pending;
+  return !!p && session.catalog.attacks[p.moveId]?.delivery === "ranged_projectile";
+};
+function perfectDodgeMoment(who: "hero" | "enemy", now: number): void {
+  const impact = session.state.pending?.hits[session.state.pending.hitIndex]?.impactTick;
+  if (slowmoOff || impact === undefined) return;
+  if (!defenceSlowMotionAllowed(who, pendingRanged(), now, defenceSlowmoAt)) return;
+  defenceSlowmoAt = now;
+  const c = PERFECT_DODGE_SLOWMO;
+  const length = Math.min(c.maxMs, Math.max(0, impact - now) + c.afterImpactMs);
+  labSlowMotion(c.scale, length, c.easeMs, c.startAfterMs);
+  combatLog.add(now, "camera", who, `perfect dodge slow motion x${c.scale} from +${c.startAfterMs} ms to +${Math.round(length)} ms of game time`);
+}
+/** Phase 2: without a defence window (none legal), the defender still
+ * braces this long before the blow (ms). */
+const BRACE_FALLBACK_LEAD_MS = 300;
+/** Phase 4: the defender guards for the whole threat: a melee blow from
+ * its start (its run in and wind-up), not only once the defence window
+ * opens; a projectile from the window (the archer's draw is far off). */
+const GUARD_WHOLE_MELEE_THREAT = true;
+/** What each body showed last frame, and the invariant count (event log). */
+const shownLast = new Map<string, string>();
+const defenceVisibleLogged = new Map<string, number>();
+let violationsLast = 0;
+function logAnimation(now: number): void {
+  for (const [name, actor] of [["hero", hero], ["enemy", enemy]] as const) {
+    const body = skinned(actor);
+    if (!body) continue;
+    const p = body.shownNow;
+    const key = `${p.motion}|${p.clip ?? "-"}|${body.actionState}`;
+    if (shownLast.get(name) !== key) {
+      shownLast.set(name, key);
+      combatLog.add(now, "anim", name, `${p.motion} clip ${p.clip ?? "-"} (${body.actionState})`);
+    }
+    // Phase 2: when a defence first visibly moved the body (the input to
+    // the body answering), once per defence.
+    const d = body.defenceTiming;
+    if (d && d.visibleAt !== null && defenceVisibleLogged.get(name) !== d.motionAt) {
+      defenceVisibleLogged.set(name, d.motionAt);
+      combatLog.add(now, "anim", name, `${d.motion} visible +${Math.round(d.visibleAt - d.motionAt)} ms (${d.visibleFrames} frames)` +
+        (d.firstFrameAt !== null ? `, clip +${Math.round(d.firstFrameAt - d.motionAt)} ms` : ""));
+    }
+  }
+  const violations = invariants.violations;
+  if (violations > violationsLast)
+    combatLog.add(now, "invariant", "", `violations ${violationsLast} -> ${violations}: ${invariants.latest ?? "-"}` +
+      // What each body was doing on its feet (the move and how far along).
+      ` (moves: ${(["hero", "enemy"] as const).map(n => {const r = (n === "hero" ? hero : enemy).root, k = movement.activity(r), sh = movement.travelShare(r, now);
+        return `${n} ${k ?? "none"}${sh !== null ? ` at ${Math.round(sh * 100)}%` : ""}, shown ${skinned(n === "hero" ? hero : enemy)?.shownNow.clip ?? "-"}`;}).join("; ")})`);
+  violationsLast = violations;
+}
+type TrackNote = {key: string; sepAtCommit: number | null; leadMs: number; moves: number; late: boolean};
+const freshTrackNote = (): TrackNote => ({key: "", sepAtCommit: null, leadMs: 0, moves: 0, late: false});
+let trackNote: TrackNote = freshTrackNote();
+/** The opponent's weapon as its body shows it (LabOpponents). */
+function heldWeaponName(equippedId: string): string {
+  const label = session.catalog.equipment[equippedId]?.label ?? equippedId;
+  return skinnedActors ? labHeldWeaponName(opponent, equippedId, label) : label;
+}
+function recovering(actor: AnimatedWarrior, now = labNow()): boolean {
+  return skinnedActors && !legacyMotion && ((skinned(actor)?.recovering(now) ?? false) ||
+    now < bodyEffects[actor === hero ? "hero" : "enemy"].staggerUntil);
+}
+/** C6.6 6c (C): what landed blows have left on each body (MoveEffectSpec):
+ * staggered (no action, no defence), off balance (no defence), slowed. */
+interface BodyEffects {staggerUntil: number; slow: {until: number; factor: number} | null}
+const freshBodyEffects = (): BodyEffects => ({staggerUntil: -Infinity, slow: null});
+const bodyEffects: Record<"hero" | "enemy", BodyEffects> = {hero: freshBodyEffects(), enemy: freshBodyEffects()};
+/** A fighter's mobility now: tiredness (stamina), then a slowing wound. */
+function mobility(id: "hero" | "enemy") {
+  const s = stamina.mobility(id), slow = bodyEffects[id].slow;
+  // Its stance: how far its dodges carry.
+  const m = {...s, dodgeDistance: s.dodgeDistance * stanceOf(id).dodgeShare};
+  return slow && labNow() < slow.until ? {...m, speed: m.speed * slow.factor} : m;
+}
+/** Applies a landed blow's secondary effects to `id` (a tired body recovers slower). */
+function applyMoveEffects(id: "hero" | "enemy", moveId: string, effects: readonly MoveEffectSpec[], now: number): void {
+  if (!skinnedActors || legacyMotion || !effects.length) return;
+  const e = bodyEffects[id], recovery = stamina.mobility(id).recoveryTime;
+  for (const effect of effects) {
+    const until = now + effect.ms * (effect.kind === "slow" ? 1 : recovery);
+    if (effect.kind === "stagger") e.staggerUntil = Math.max(e.staggerUntil, until);
+    if (effect.kind === "stagger" || effect.kind === "off_balance") {
+      if (id === "hero") defenceLockUntil = Math.max(defenceLockUntil, until);
+      else enemyDefenceLockUntil = Math.max(enemyDefenceLockUntil, until);
+    }
+    if (effect.kind === "slow") e.slow = {until: Math.max(e.slow?.until ?? 0, until),
+      factor: Math.min(e.slow && now < e.slow.until ? e.slow.factor : 1, effect.speedFactor ?? 1)};
+    combatLog.add(now, "effect", id, `${moveId} leaves it ${effect.kind === "off_balance" ? "off balance" : effect.kind === "stagger" ? "staggered" : "slowed"}` +
+      (effect.kind === "slow" ? ` to x${effect.speedFactor} for ${effect.ms} ms` : ` for ${Math.round(until - now)} ms`) +
+      (effect.kind === "slow" ? "" : effect.kind === "stagger" ? " (no action, no defence)" : " (no defence)"));
+  }
+  updateHud();
+}
+/** C6.6: each fighter's gameplay state (combat/FighterStates). */
+const fighters = {
+  hero: new Fighter("hero", now => recovering(hero, now), actionRulesMode),
+  enemy: new Fighter("enemy", now => recovering(enemy, now), actionRulesMode),
+};
+for (const [name, f] of Object.entries(fighters) as [string, Fighter][]) {
+  f.onPhase = (action, phase, at, first) => combatLog.add(at, "action", name, `${action.id} ${phase}` +
+    (first ? ` (startup ${Math.round(action.startupMs)} ms, active ${Math.round(action.activeMs)} ms, ` +
+      `recovery ${Math.round(action.recoveryMs)} ms${action.impactsMs.length ? ", impacts +" + action.impactsMs.map(Math.round).join("/+") + " ms" : ""}` +
+      `${action.tags.length ? ", " + action.tags.join(" ") : ""})` : ""));
+  f.onConflict = c => combatLog.add(c.at, "action", name, `${c.event} during ${c.action} ${c.phase}: ` +
+    (actionRulesMode === "enforce" ? "refused" : "would be refused (observing)"));
+  f.onTransition = t => {
+    if (t.event === "settle" && t.to === t.from) return;
+    combatLog.add(t.at, "fighter", name, t.to === null ? `${t.from} x ${t.event} REFUSED` :
+      `${t.from} -> ${t.to} (${t.event})`);
+  };
+}
+/** Step 1 of the state-machine rework: what must always hold, every frame
+ * (combat/CombatInvariants), reported with the Lab's state. */
+const invariants = new CombatInvariants();
+function sampleInvariants(dt: number): void {
+  invariants.tick(dt);
+  const now = labNow();
+  for (const actor of [hero, enemy]) {
+    const body = skinned(actor);
+    if (!body?.skinnedReady) continue;
+    const id = actor === hero ? "hero" : "enemy", state = fsm(actor).state;
+    invariants.sample(id, {
+      x: actor.root.position.x, z: actor.root.position.z,
+      // Owner (16 Dec): a dodge in its stride is still a run (its limits).
+      state: state === "defending" && dodgingInStride(id, now) ? "moving" : state, animation: body.actionState,
+    }, dt);
+  }
+}
+const fsm = (actor: AnimatedWarrior): Fighter => actor === hero ? fighters.hero : fighters.enemy;
+/** Sends a gameplay event; a refusal is recorded (the caller waits). */
+function fighterEvent(actor: AnimatedWarrior, event: FighterEvent, now: number, action?: ActionSpec): boolean {
+  if (!skinnedActors) return true;
+  // Owner (16 Dec): a fighter that attacks out of a dodge made to roll
+  // gives the roll up: its body turns back to its target, not on into the
+  // roll's way (a counter shot was loosed 168 deg off, facing away).
+  if (event === "attack") {
+    const id = actor === hero ? "hero" : "enemy";
+    if (rollFacing?.id === id) {
+      combatLog.add(now, "move", id, "gives up its roll to attack: turns back to its target");
+      rollFacing = null;
+    }
+    rollWay[id] = null;
+  }
+  const ok = fsm(actor).request(event, now, action);
+  if (!ok) runtimeGuard.record(now, "state-refused", (actor === hero ? "hero " : "enemy ") +
+    fsm(actor).state + " x " + event);
+  return ok;
+}
+/** Phase 3b: the hero's own attack clip still playing out after its blow
+ * resolved (the attack's recovery), or a hit/defence recovery. */
+function heroRecoveryLeftMs(now = labNow()): number {
+  const attackTail = presentation === "attack" && session.state.pending === null && choreography.running
+    ? choreography.remaining(now) : 0;
+  const reaction = recovering(hero, now) ? (skinned(hero)?.recoveryUntil ?? now) - now : 0;
+  return Math.max(0, attackTail, Number.isFinite(reaction) ? reaction : 0);
+}
+/** Phase 3b: the hero's turn, its last blow resolved, only its recovery
+ * left: the next intent may be chosen now. */
+function recoveryChoiceOpen(now = labNow()): boolean {
+  return !runtimeFault && (presentation === "choice" || presentation === "attack") && !scheduledAction &&
+    heroRecoveryLeftMs(now) > 0 && !session.state.pending && !session.state.pendingCounter &&
+    session.state.phase === "decision" && session.state.activeActorId === "hero";
+}
+/** Phase 3b: the hero is only recovering (its turn, nothing else in the
+ * way) and the selected melee intent may queue behind that recovery. */
+function queueableIntent(now = labNow()): {intent: NonNullable<ReturnType<typeof meleeIntent>>; leftMs: number; moveId: string} | null {
+  if (!recoveryChoiceOpen(now)) return null;
+  const move = session.catalog.attacks[commandDeck.selectedMoveId];
+  const intent = move?.intent ? meleeIntent(styleOf(hero), move.intent) : undefined;
+  const leftMs = heroRecoveryLeftMs(now);
+  return intent && intent.available === "now" && leftMs <= intent.queueMs ? {intent, leftMs, moveId: move!.id} : null;
+}
+/**
+ * Owner log (16 Dec, softlock): the turn came back to the player while its
+ * last swing still recovered; the HUD drawn then disabled the stances, and
+ * nothing redrew it when the recovery ended, so every button stayed grey.
+ * The HUD is redrawn whenever the player's choice opens or closes. With no
+ * attack it can afford, it says a stance ends the turn.
+ */
+let decisionOpen = false;
+function decisionFrame(): void {
+  const open = isPlayerDecision();
+  if (open === decisionOpen) return;
+  decisionOpen = open;
+  if (open && !session.legalAttacks("enemy", movement.separation(hero.root, enemy.root)).length)
+    lastMessage = "No move you can afford. Take a stance to end your turn.";
+  updateHud();
 }
 function isPlayerDecision(): boolean {
-  return !runtimeFault && presentation === "choice" &&
+  return !runtimeFault && presentation === "choice" && !scheduledAction && !recovering(hero) &&
     session.state.phase === "decision" && session.state.activeActorId === "hero";
 }
 
 const MOVE_NAMES: Readonly<Record<string, string>> = {
   arrow: "Arrow",
   recover_shot: "Recovery shot",
+  quick_draw: "Quick draw",
+  rakshasa_quick_draw: "Quick draw",
   slash: "Quick slash",
   rapid_slash: "Rapid slash",
+  feint_slash: "Feint",
   rakshasa_rapid_slash: "Rapid slash",
+  thrust: "Thrust",
+  rakshasa_thrust: "Thrust",
+  kick: "Kick",
+  rakshasa_kick: "Kick",
   heavy_crush: "Heavy crush",
 };
 function moveDescription(moveId: string): string {
@@ -389,7 +2752,9 @@ function moveDescription(moveId: string): string {
 /** Use the same domain legality query as the scripted opponent and future AI. */
 function updateMovePicker(): void {
   const player = session.state.actors.hero!;
-  const available = isPlayerDecision()
+  // Phase 3b: the next intent may be chosen during the last action's
+  // recovery (it queues), so the deck is open then too.
+  const available = isPlayerDecision() || recoveryChoiceOpen()
     ? session.legalAttacks("enemy", movement.separation(hero.root, enemy.root))
     : [];
   commandDeck.update({
@@ -404,18 +2769,22 @@ function updateMovePicker(): void {
   const move = session.catalog.attacks[selected];
   const canAim = isPlayerDecision() &&
     move?.targeting?.mode === "free_aim" && available.includes(selected);
-  aimControls.hidden = !canAim;
-  aimMarker.hidden = !canAim;
+  aimedMoveChosen = canAim;
+  // C6.6 strike gesture: the reticle shows only while a shot is drawn (held).
+  aimControls.hidden = true;
+  aimMarker.hidden = !(canAim && heldDraw);
+  if (!canAim && heldDraw) strikeCancel();
+  skinned(hero)?.setAiming(heldDraw !== null || (bowEquipped("hero") && isReadying(bowReady.hero.state(labNow()))));
   if (canAim) director.setShot("aim");
   else if (isPlayerDecision()) director.setShot("decision");
   moveHint.textContent = move ? moveDescription(selected) :
     "No move available · End turn to recover Energy";
-  attackButton.disabled = !isPlayerDecision() || !available.includes(selected);
+  const counterOpen = heroCounterOpen(labNow()) || heroCounterRising(labNow());
+  attackButton.disabled = !counterOpen && heroBeatOpen() === null &&
+    (!(isPlayerDecision() || queueableIntent()) || !available.includes(selected));
   const action = query<HTMLElement>("#attack span");
-  if (action.firstChild) action.firstChild.textContent = canAim ? "FIRE" : "STRIKE";
+  if (action.firstChild) action.firstChild.textContent = counterOpen ? "COUNTER" : canAim ? "HOLD · DRAW" : "STRIKE";
 }
-
-function heroRig(): AnimatedWarrior { return hero; }
 
 function updateHud(): void {
   const state = session.state;
@@ -428,9 +2797,10 @@ function updateHud(): void {
   heroEnergyBar.style.width = 100 * player.resource / player.maxResource + "%";
   heroEnergyLabel.textContent = "ENERGY " + player.resource + " / " + player.maxResource;
   enemyEnergyLabel.textContent = "ENERGY " + opponent.resource + " / " + opponent.maxResource;
-  enemyWeaponLabel.textContent = session.catalog.equipment[opponent.equippedId]?.label ?? opponent.equippedId;
+  enemyWeaponLabel.textContent = heldWeaponName(opponent.equippedId);
   const bossPhase=bossPhases.current;
   bossPhaseName.textContent="PHASE "+bossPhase.roman+" · "+bossPhase.name;
+  bossPhaseName.style.display=skinnedActors&&!bossFight()?"none":"";
   host!.querySelector(".game")?.setAttribute("data-boss-phase",String(bossPhase.id));
   bossTransition.hidden=presentation!=="boss_transition";
   const enemyArrows = projectiles.embeddedCountFor("enemy");
@@ -445,7 +2815,14 @@ function updateHud(): void {
     ? state.victorId === "hero" ? "VICTORY" : "DEFEAT"
     : "TURN " + state.turn + (state.activeActorId === "hero" ? " · YOUR ACTION" : " · ENEMY");
   messageDisplay.textContent = lastMessage;
-  endTurnButton.disabled = !isPlayerDecision();
+  endTurnButton.disabled = altStanceButton.disabled = !isPlayerDecision();
+  {
+    const [main, alt] = stanceOffer("hero");
+    stanceMainLabel.textContent = STANCES[main].label.toUpperCase();
+    stanceAltLabel.textContent = STANCES[alt].label.toUpperCase();
+    endTurnButton.title = STANCES[main].does;
+    altStanceButton.title = STANCES[alt].does;
+  }
   const reactions = presentation === "windup" ? session.legalReactions() : [];
   const parry = reactions.find(option => option.technique !== "dodge");
   const dodge = reactions.find(option => option.technique === "dodge");
@@ -474,11 +2851,13 @@ function updateHud(): void {
     timingTitle.textContent="➶ INTERCEPT THE INCOMING ARROW";
     defenseHint.textContent="FIRE INSIDE GOLD · "+(window.preferredDualTarget
       ? "COUNTER TRAJECTORY POSSIBLE" : "INTERCEPT TRAJECTORY POSSIBLE")+
-      " · "+parry!.resourceCost+" ENERGY";
+      " · "+parry!.resourceCost+" ENERGY · BOW "+
+      ({empty:"EMPTY",nocked:"NOCKED",drawing:"DRAWING",drawn:"DRAWN"} as const)[bowReady.hero.state(labNow())];
   }else{
     timingTitle.textContent="⚔ INCOMING STRIKE";
     defenseHint.textContent=hints.length?hints.join(" · ")+" AT IMPACT":"NO LEGAL DEFENSE";
   }
+  renderStrikeWindows(window ? null : parry ?? dodge ?? null);
   const pending = state.pending;
   if(pending?.defenderId==="hero" && pending.hits.length>1 && presentation==="windup") {
     timingTitle.textContent="⚔ COMBINATION · HIT "+(pending.hitIndex+1)+"/"+pending.hits.length;
@@ -494,26 +2873,110 @@ function updateHud(): void {
     defenseHint.textContent = "HIGH RISK · " + defenseHint.textContent;
   }
   telegraph.classList.toggle("show", presentation === "windup");
-  updateOffenseRhythm(performance.now());
   hero.root.visible = true;
   enemy.root.visible = true;
   updateMovePicker();
 }
 
- /** One immutable snapshot shared by the reaction planner, renderer and hit test. */
+ /**
+ * C6.6: every strike of what is coming, on one bar: each has its accepted
+ * window (green) and its perfect moment (gold) where it falls in the whole
+ * attack; the one to answer now is bright, past ones are marked as dodged,
+ * parried or taken. A single strike is the same bar with one window.
+ */
+const timingWindows = query<HTMLElement>("#timing-windows");
+const strikeResults = new Map<string, "defended" | "hit">();
+function strikeSpan(pending: NonNullable<typeof session.state.pending>): {start:number;end:number} {
+  const start = pending.startedTick;
+  const last = pending.hits[pending.hits.length - 1]!;
+  const end = (last.impactTick ?? pending.impactTick) + 120;
+  return {start, end: Math.max(start + 1, end)};
+}
+/** C6.6 Phase 5: a feint's real strike isn't shown (on the timing bar)
+ * before its swing breaks off: the defender knows it no sooner than the
+ * opponent would (the bar showed the real window from the start). */
+function feintHidesStrike(pending: NonNullable<typeof session.state.pending>, now: number): boolean {
+  const feints = session.catalog.attacks[pending.moveId]?.pattern?.feintAtTicks ?? [];
+  return feints.length > 0 && now < pending.startedTick + feints[feints.length - 1]!;
+}
+function renderStrikeWindows(option: ReturnType<typeof session.legalReactions>[number] | null): void {
+  const pending = session.state.pending;
+  if (!skinnedActors || presentation !== "windup" || !pending || pending.defenderId !== "hero" || !option ||
+      feintHidesStrike(pending, labNow())) {
+    timingWindows.replaceChildren();
+    return;
+  }
+  const {start, end} = strikeSpan(pending);
+  const percent = (tick: number) => Math.max(0, Math.min(100, (tick - start) / (end - start) * 100));
+  const parts: HTMLElement[] = [];
+  pending.hits.forEach((hit, i) => {
+    const impact = hit.impactTick ?? pending.impactTick;
+    const box = document.createElement("i");
+    box.className = "strike-window" + (i === pending.hitIndex ? " current" : i < pending.hitIndex ? " past" : "");
+    const key = pending.startedTick + ":" + hit.id;
+    const result = strikeResults.get(key);
+    if (result) box.classList.add(result);
+    box.style.left = percent(impact - option.timing.earlyTicks) + "%";
+    box.style.width = Math.max(.8, percent(impact + option.timing.lateTicks) -
+      percent(impact - option.timing.earlyTicks)) + "%";
+    const gold = document.createElement("b");
+    const span = Math.max(.6, percent(impact + option.timing.perfectTicks) - percent(impact - option.timing.perfectTicks));
+    gold.style.left = (percent(impact - option.timing.perfectTicks) - percent(impact - option.timing.earlyTicks)) /
+      Math.max(.8, percent(impact + option.timing.lateTicks) - percent(impact - option.timing.earlyTicks)) * 100 + "%";
+    gold.style.width = span / Math.max(.8, percent(impact + option.timing.lateTicks) -
+      percent(impact - option.timing.earlyTicks)) * 100 + "%";
+    box.append(gold);
+    parts.push(box);
+  });
+  timingWindows.replaceChildren(...parts);
+}
+/** Phase 3b: each archer's bow hand at full draw in its own frame, as
+ * measured at its last release (ArrowFlight; a share of its height before
+ * its first). */
+const drawOffsets=new Map<AnimatedWarrior,DrawOffset>();
+/** The archer's frame toward a target: ahead (flat), up, its left. */
+function archerFrame(attacker:AnimatedWarrior,toward:THREE.Vector3):{ahead:THREE.Vector3;left:THREE.Vector3}{
+  const ahead=toward.clone().sub(attacker.root.position).setY(0);
+  if(ahead.lengthSq()<1e-6)ahead.set(0,0,1);
+  ahead.normalize();
+  return {ahead,left:new THREE.Vector3(ahead.z,0,-ahead.x)};
+}
+/** Where the arrow will leave: the bow hand at full draw (predicted at the
+ * shot's start, when the hand may still be low at the quiver). */
+function drawOrigin(attacker:AnimatedWarrior,toward:THREE.Vector3,
+  /** Phase 6b: where the archer will stand at the release (on the move). */
+  root:THREE.Vector3=attacker.root.position):THREE.Vector3{
+  const o=drawOffsets.get(attacker)??defaultDrawOffset(chestHeight(attacker,1.7)/.62);
+  const {ahead,left}=archerFrame(attacker,toward);
+  return root.clone().setY(root.y+o.up)
+    .addScaledVector(ahead,o.ahead).addScaledVector(left,o.side);
+}
+/** The release of the shot being planned (ms after its start). */
+let shotReleaseMs:number|null=null;
+/** One immutable snapshot shared by the reaction planner, renderer and hit test. */
 function projectileGeometry(
   attacker:AnimatedWarrior, defender:AnimatedWarrior,
-  startTick:number,aimAt?:THREE.Vector3,
+  startTick:number,aimAt?:THREE.Vector3,impactMs=1150,
+  /** Phase 6b: the earliest the arrow can leave (ms; a drawn bow, a quick draw). */
+  earliestReleaseMs:number=ARROW_FLIGHT_CONFIG.earliestReleaseMs,
 ):ProjectileAttackGeometry {
-  const origin=attacker.socketWorld(new THREE.Vector3());
   const defenderHit=defender===hero?heroHitVolumes:enemyHitVolumes;
   const attackerHit=attacker===hero?heroHitVolumes:enemyHitVolumes;
   const destination=aimAt ?? defenderHit.worldCenter("torso",new THREE.Vector3());
+  // Phase 3b (ArrowFlight): from the bow hand at full draw, at one speed:
+  // the archer looses by the flight's time before the impact. Phase 6b:
+  // from where it will stand then (an archer loosing on the move).
+  const flight={...ARROW_FLIGHT_CONFIG,earliestReleaseMs};
+  const skinnedShot=skinnedActors&&!legacyMotion;
+  const roughRelease=arrowReleaseMs(drawOrigin(attacker,destination).distanceTo(destination),impactMs,flight);
+  const origin=skinnedShot?drawOrigin(attacker,destination,movement.positionAt(attacker.root,startTick+roughRelease)):attacker.socketWorld(new THREE.Vector3());
+  const releaseMs=skinnedShot?arrowReleaseMs(origin.distanceTo(destination),impactMs,flight):715;
+  shotReleaseMs=releaseMs;
   const stationaryTarget=attackerHit.worldCenter("torso",new THREE.Vector3());
   const plain=(v:THREE.Vector3)=>({x:v.x,y:v.y,z:v.z});
   return {
-    incoming:aimBallisticAt(startTick+715,plain(origin),plain(destination),
-      startTick+1150,{x:0,y:-9.81,z:0}),
+    incoming:aimBallisticAt(startTick+Math.round(releaseMs),plain(origin),plain(destination),
+      startTick+impactMs,{x:0,y:-9.81,z:0}),
     defenderLaunchOrigin:plain(defender.socketWorld(new THREE.Vector3())),
     attackerPosition:{
       kind:"ballistic",startTick,
@@ -522,6 +2985,116 @@ function projectileGeometry(
       acceleration:{x:0,y:0,z:0},
     },
   };
+}
+/** The shot's presentation with its release where the flight needs it. */
+function withShotRelease<T extends Parameters<typeof retimePresentation>[0]>(plan:T,move:AttackSpec):T{
+  if(move.delivery!=="ranged_projectile"||shotReleaseMs===null)return plan;
+  // Phase 6b: at the shot's own hit time (a drawn bow, a quick draw).
+  const pending=session.state.pending;
+  const timed=pending?retimePresentation(plan,pending.hits.map(h=>h.impactTick-pending.startedTick)) as T:plan;
+  // The follow-through after the release plays out within the shot.
+  const release=LAB_CLIPS["archer-bow-shot-release"]!;
+  return {...timed,sequence:archeryAttackFor(shotReleaseMs,(release.durationSeconds-(release.strikes[0]??0))*1000,timed.sequence)};
+}
+/** Phase 6b: an archer skilled enough to loose on the move makes its room
+ * and shoots at once (its step carries the shot); true when it did. */
+function shootsWhileEscaping(id:"hero"|"enemy",now:number):boolean{
+  if(!skinnedActors||legacyMotion||archerySkill(id)<MOVING_SHOT.minSkill)return false;
+  const [actor,threat]=id==="hero"?[hero,enemy]:[enemy,hero];
+  escape(actor,threat,now);
+  combatLog.add(now,"move",id,"makes room as it shoots (archery on the move)");
+  return true;
+}
+/** Phase 6b: from full draw to the arrow leaving (the release clip's lead, ms). */
+const RELEASE_LEAD_MS=Math.round((LAB_CLIPS["archer-bow-shot-release"]!.strikes[0]??.25)*1000);
+/** A bow shot on the move reads the archer's composure (MOVING_SHOT). */
+const archerySkill=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.composure:enemyBrain.profile.composure??0;
+/** Seeded stray for hurried shots (repeatable runs). */
+/** The stray draws, seeded by the opponent (reseeded each encounter). */
+const straySeed=():number=>(opponentSeed*2654435761)>>>0||1;
+let strayState=straySeed();
+const strayRandom=():number=>{strayState^=strayState<<13;strayState^=strayState>>>17;strayState^=strayState<<5;return (strayState>>>0)/4294967296;};
+/**
+ * Phase 6b: a shot as this archer can loose it now. On the move by its skill
+ * (MOVING_SHOT: it keeps its step at its pace, or plants its feet first),
+ * from a drawn bow at once (shotPlan), within the rules' fair bounds, its
+ * arrow straying by its haste (the move's own spread and its pace). Call
+ * before the bow is loosed. The same for the player and the opponent.
+ */
+/** How far (deg) a body faces off the point `at`, on the ground. */
+function facingOffDeg(actor:AnimatedWarrior,at:THREE.Vector3):number{
+  const to=at.clone().sub(actor.root.position);
+  if(to.x*to.x+to.z*to.z<1e-6)return 0;
+  const d=Math.atan2(to.x,to.z)-actor.root.rotation.y;
+  return Math.abs(THREE.MathUtils.radToDeg(Math.atan2(Math.sin(d),Math.cos(d))));
+}
+/** Within this the aim solve's spine turn takes up the rest (deg). */
+const SHOT_FACE_ALLOWANCE_DEG=15;
+/** A shot loosed before the body has finished turning to it strays by this
+ * much per degree still to turn (m/deg): 40 deg short, 0.4 m. */
+const SHOT_FACE_STRAY={metersPerDeg:.01};
+function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:AttackSpec,now:number,aimAt?:THREE.Vector3,
+  /** C6.6 strike gesture: a draw held and let go, and how much was drawn. */
+  letGoShare?:number):
+  {geometry:ProjectileAttackGeometry;hitOffsets:number[];beatMs:number}{
+  const id=attacker===hero?"hero":"enemy";
+  // A blade near the archer may charge its draw (PURSUIT).
+  considerPress(id==="hero"?"enemy":"hero","charges the draw",now,PURSUIT.chargeWithinMeters);
+  const kind=movement.activity(attacker.root);
+  const speed=movement.paceOf(attacker.root);
+  const walking=kind==="step"||kind==="retreat"||kind==="approach";
+  const moving=movingShot(archerySkill(id),walking?speed:0);
+  const destination=movement.destination(attacker.root);
+  if(moving.onTheMove&&destination){
+    const left=destination.distanceTo(attacker.root.position);
+    if(left>.05&&speed>moving.paceMps)movement.stepTo(attacker.root,destination,now,Math.max(120,left/moving.paceMps*1000));
+  }else if(walking)movement.halt(attacker.root,now);
+  const target=aimAt?.clone()??(defender===hero?heroHitVolumes:enemyHitVolumes).worldCenter("torso",new THREE.Vector3());
+  const authoredRelease=archeryAttackAt(move.impactOffsetTicks).cues.find(c=>c.type==="bow_release")!.atMs;
+  const readyIn=bowReady[id].readyInMs(now);
+  // Owner (16 Dec): the body turns to what it shoots first (at its rate);
+  // the aim solve only fine-tunes the spine.
+  const faceDeg=facingOffDeg(attacker,target);
+  const faceLimits=movement.limitsOf(attacker.root);
+  const faceInMs=turnTimeMs(THREE.MathUtils.degToRad(Math.max(0,faceDeg-SHOT_FACE_ALLOWANCE_DEG)),faceLimits.turnRadPerSecond,faceLimits.turnAccelRadPerSecond2);
+  const plan=shotPlan({authoredImpactMs:move.impactOffsetTicks,authoredReleaseMs:authoredRelease,readyInMs:readyIn,
+    releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target),letGo:letGoShare!==undefined,faceInMs});
+  if(faceDeg>SHOT_FACE_ALLOWANCE_DEG)combatLog.add(now,"attack",id,`turns ${faceDeg.toFixed(0)} deg to face its target before it looses (${Math.round(faceInMs)} ms at its body's rate)`);
+  const impact=fairHitOffsets(session.state,{defenderId:defender===hero?"hero":"enemy",moveId:move.id},session.catalog,[plan.impactMs])[0]!;
+  // The fair window is the rule: when it closes before the body has turned
+  // (a 143 deg turn out of a roll), the arrow leaves at the window's latest
+  // and the turn still left strays it (SHOT_FACE_STRAY), same for both sides.
+  const latestRelease=impact-ARROW_FLIGHT_CONFIG.minFlightMs;
+  const unturnedDeg=plan.releaseMs>latestRelease&&faceInMs>0?
+    Math.max(0,faceDeg-SHOT_FACE_ALLOWANCE_DEG)*Math.min(1,(plan.releaseMs-latestRelease)/faceInMs):0;
+  if(unturnedDeg>0)combatLog.add(now,"attack",id,`looses before it has turned: ${unturnedDeg.toFixed(0)} deg still to turn when its window closes (strays ${(unturnedDeg*SHOT_FACE_STRAY.metersPerDeg).toFixed(2)} m)`);
+  // A hurried shot strays: a point within the spread, across the line.
+  // Composure under threat: a blade closing on the archer presses its shot
+  // (where the blade will be at the release); a shortfall strays it.
+  const defenderId=defender===hero?"hero":"enemy";
+  const threatReach=exposedReach(session.state,session.catalog,defenderId)?.max;
+  const closing=movement.activity(defender.root)==="approach"?movement.paceOf(defender.root):0;
+  const atRelease=movement.separation(attacker.root,defender.root)-closing*plan.releaseMs/1000;
+  const pressure=bladePressure(attacker,defender,atRelease);
+  // Owner (16 Dec): a shot that needs range and a steady stance (the
+  // recovery shot) strays more under pressure and on the move.
+  const steadiness=move.steadiness??1;
+  const pressed=composureShortfall(archerySkill(id),pressure)*COMPOSURE_UNDER_THREAT.strayMeters*steadiness;
+  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters*steadiness+(letGoShare===undefined?0:underDrawSpread(letGoShare))+pressed+unturnedDeg*SHOT_FACE_STRAY.metersPerDeg;
+  if(spread>0){
+    const line=target.clone().sub(attacker.root.position).setY(0).normalize();
+    const across=new THREE.Vector3(-line.z,0,line.x);
+    const r=spread*Math.sqrt(strayRandom()),a=strayRandom()*Math.PI*2;
+    target.addScaledVector(across,r*Math.cos(a)).setY(target.y+r*Math.sin(a));
+  }
+  const geometry=projectileGeometry(attacker,defender,Math.floor(now),target,impact,Math.min(plan.releaseMs,latestRelease));
+  combatLog.add(now,"attack",id,`shot: bow ${bowReady[id].state(now)} (drawn in ${Math.round(readyIn)} ms), release +${Math.round(shotReleaseMs??0)} ms, `+
+    `hits +${impact} ms (authored +${move.impactOffsetTicks}); ${moving.onTheMove?`on the move at ${moving.paceMps.toFixed(1)} m/s`:walking&&speed>.05?"plants its feet":kind?`from its ${kind}`:"standing"}`+
+    (pressure>0?`; a blade within ${atRelease.toFixed(1)} m (reach ${threatReach!.toFixed(1)}): pressure ${pressure.toFixed(2)}, composure ${archerySkill(id).toFixed(2)}`+
+      (pressed>0?`, hurried +${pressed.toFixed(2)} m`:", holds its nerve"):"")+
+    (spread>0?`; strays up to ${spread.toFixed(2)} m`:"")+(steadiness!==1&&(pressed>0||moving.spreadMeters>0)?` (needs a steady stance: x${steadiness} under pressure or on the move)`:""));
+  // The shot's beat is its release: the one tell a player learns to time.
+  return {geometry,hitOffsets:[impact],beatMs:Math.round(shotReleaseMs??plan.releaseMs)};
 }
 
 function releaseScheduledInterception(now:number):void {
@@ -532,12 +3105,96 @@ function releaseScheduledInterception(now:number):void {
   sound.play("release");
 }
 
-function startPlayerAttack(now = performance.now()): void {
-  if (!isPlayerDecision()) return;
-  const moveId = commandDeck.selectedMoveId;
+function startPlayerAttack(now = labNow(), escaped = false,
+  /** Phase 6b: an opening taken with this attack (out of turn). */
+  openingMove?: string,
+  /** C6.6 strike gesture: a shot drawn while held and let go now. */
+  letGo?: {readonly beatTick: number; readonly inputTick: number; readonly drawnShare: number}): void {
+  // C6.6 Phase 5: in an opening, the strike is the counter.
+  if (!openingMove && heroCounterOpen(now)) { takeCounterWindow("hero", now); return; }
+  // Phase 3b: an intent chosen while the hero still recovers from its last
+  // action waits for it (queued) when that is soon enough for the intent,
+  // rather than being refused.
+  const queueable = escaped ? null : queueableIntent(now);
+  if (queueable) {
+    const r = resolveMeleeIntent(queueable.intent, {separationMeters: movement.separation(hero.root, enemy.root),
+      bearingDegrees: 0, recoveringMs: queueable.leftMs, committed: false, candidates: []});
+    combatLog.add(now, "input", "hero", `intent ${queueable.intent.kind} during recovery: ${r.stages.join("; ")}`);
+    if (r.status === "queued") {
+      intentStats.queued++;
+      // Runs once the hero is ready and the choice is open (retries until
+      // then, for at most a second).
+      const until = now + r.afterMs + 1000;
+      const run = (t: number): void => {
+        if (presentation !== "choice" && t < until) { scheduledAction = {at: t + 30, run}; return; }
+        startPlayerAttack(t);
+      };
+      scheduledAction = {at: now + r.afterMs + 1, run};
+      lastMessage = (MOVE_NAMES[queueable.moveId] ?? queueable.moveId) + " queued.";
+      updateHud();
+      return;
+    }
+  }
+  if (!escaped && !isPlayerDecision()) {
+    // Every refused input says why (the review reads it).
+    runtimeGuard.record(now, "input-refused", "attack: " + [
+      runtimeFault ? "fault" : "", presentation !== "choice" ? "phase " + presentation : "",
+      scheduledAction ? "scheduled" : "", recovering(hero) ? "recovering" : "",
+      session.state.phase !== "decision" ? "core " + session.state.phase : "",
+      session.state.activeActorId !== "hero" ? "not hero's turn" : ""].filter(Boolean).join(", "));
+    return;
+  }
+  // The deck's choice as of now: on a slow frame the click can come before
+  // the HUD refreshed after the last action (CI: Rapid Slash, first action
+  // only, still selected after a bow shot; the attack then threw).
+  if (!escaped) updateMovePicker();
+  const moveId = openingMove ?? commandDeck.selectedMoveId;
+  if (!escaped && !session.legalAttacks("enemy", movement.separation(hero.root, enemy.root)).includes(moveId)) {
+    runtimeGuard.record(now, "input-refused", "attack: " + moveId + " not legal now");
+    notice("MOVE UNAVAILABLE · CHOOSE ANOTHER", true);
+    return;
+  }
+  if (!escaped && needsEscape("hero", session.catalog.attacks[moveId]?.delivery === "ranged_projectile") &&
+      !shootsWhileEscaping("hero", now)) {
+    // Too close to shoot: make room first, then loose (the aim is taken
+    // after the escape). Phase 6b: a skilled archer looses as it goes.
+    const at = now + escape(hero, enemy, now);
+    scheduledAction = {at, run: t => startPlayerAttack(t, true, undefined, letGo)};
+    lastMessage = "Making room to shoot.";
+    updateHud();
+    return;
+  }
+  if (!escaped) {
+    const run = closingRun(hero, enemy, moveId, now);
+    if (run < 0) {
+      // Still busy (a dodge): the run, and the attack, wait for it.
+      scheduledAction = {at: now + 100, run: t => startPlayerAttack(t)};
+      return;
+    }
+    if (run > 0) {
+      // Owner (16 Dec): looks again on arrival (the target may have moved);
+      // a target that keeps away for CLOSE_WAIT_MAX_MS is let go.
+      if (heroChaseSince === null) heroChaseSince = now;
+      const lost = outrunBy(hero, enemy, moveId, CLOSE_WAIT_MAX_MS - (now - heroChaseSince));
+      if (now - heroChaseSince >= CLOSE_WAIT_MAX_MS || lost) {
+        heroChaseSince = null;
+        combatLog.add(now, "move", "hero", `gives up ${moveId}: ${lost ?? "the target kept out of its reach"} (sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m)`);
+        notice("OUT OF REACH", true);
+        updateHud();
+        return;
+      }
+      scheduledAction = {at: now + run, run: t => startPlayerAttack(t)};
+      lastMessage = "Closing in.";
+      updateHud();
+      return;
+    }
+  }
+  if (!fighterEvent(hero, "attack", now)) return;
+  heroChaseSince = null;
   runtimeGuard.record(now,"player-input","attack "+moveId);
   const move = session.catalog.attacks[moveId];
   if (!move) return;
+  let heroPerf: MeleePerformance | null = null;
   try {
     // A manual aim ray is selected in screen space, never snapped to a
     // preselected region. The core still resolves actual contact at impact.
@@ -550,32 +3207,41 @@ function startPlayerAttack(now = performance.now()): void {
         ? enemyHitVolumes.snapshot(hero.socketWorld(heroSocket),
             "torso", move.reachMeters)
         : null;
-    session.attack("hero", "enemy", moveId,
+    shotReleaseMs = null;
+    heroPerf = move.delivery==="melee_contact" && skinnedActors ?
+      performMelee(hero, enemy, move, presentationForAttack(move).motion, now) : null;
+    const shot = move.delivery === "ranged_projectile" ? prepareShot(hero, enemy, move, now, candidate?.toward, letGo?.drawnShare) : null;
+    if (shot) looseBow("hero", now);
+    if (openingMove) session.openingAttack("hero", movement.separation(hero.root, enemy.root), now,
+      manualAim ? candidate?.regionId ?? null : null, shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs);
+    else session.attack("hero", "enemy", moveId,
       movement.separation(hero.root, enemy.root), now,
       manualAim ? candidate?.regionId ?? null : null,
-      move.delivery==="ranged_projectile" ?
-        projectileGeometry(hero,enemy,Math.floor(now),candidate?.toward) : undefined);
+      shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets,
+      letGo ? letGo.beatTick - Math.floor(now) : shot?.beatMs, letGo?.inputTick);
+    logPending(now);
+    arrowTargetAtShot = move.delivery === "ranged_projectile" ? enemy.root.position.clone() : null;
     shotSnapshot = candidate;
     impactWorldPoint = null;
     pendingSpatialImpact = null;
   } catch (error) {
+    runtimeGuard.record(now, "attack-error", error instanceof Error ? error.message : String(error));
     notice(error instanceof Error ? error.message : "Attack unavailable", true);
     updateHud();
     return;
   }
-  plannedEnemyDefense = enemyBrain.planReaction(
-    session.state, session.catalog, "enemy", Math.floor(now));
-  enemyIntent = plannedEnemyDefense ? "DEFENSE READY" : "WATCHING ATTACK";
-  const presentationPlan = presentationForAttack(move);
+  // Phase 5: the opponent decides once it has seen the strike (applyEnemyDefense).
+  plannedEnemyDefense = null;
+  enemyIntent = "WATCHING ATTACK";
+  const presentationPlan = performedPlan(withShotRelease(presentationForAttack(move), move), move, heroPerf, now, "hero");
   if (presentationPlan.feel) director.anticipate(presentationPlan.feel.cameraFocus);
   setPhase("attack", "attack", now);
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
-    movement.approach(hero.root, enemy.root, move.reachMeters, now,
-      presentationPlan.approachDurationMs);
+    closeIn(hero, enemy, move.reachMeters, presentationPlan, now, move, heroPerf);
     dust(hero, now);
   }
-  hero.play(presentationPlan.motion);
+  hero.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
   enemy.play("idle");
   effects.clear();
   projectiles.clearActive();
@@ -584,26 +3250,377 @@ function startPlayerAttack(now = performance.now()): void {
   followthroughAim = null;
   pendingInterceptRelease=null;
   sound.play(presentationPlan.feel?.windupSound ?? "draw");
-  lastMessage = (MOVE_NAMES[moveId] ?? moveId) + " committed. " +
-    move.resourceCost + " Energy spent.";
+  lastMessage = (MOVE_NAMES[moveId] ?? moveId) + (openingMove ? " into the opening." : " committed. " +
+    move.resourceCost + " Energy spent.");
   updateHud();
 }
+
+/** Phase 3b: the aim the resolver chose for the coming blow (rad, + to
+ * the attacker's left of its target), applied while it turns freely. */
+let strikeAim:{attacker:"hero"|"enemy";rad:number}|null=null;
+const intentStats={resolved:0,lineFits:0,aimed:0,queued:0,rejected:{} as Record<string,number>,
+  lines:{} as Record<string,number>};
+/**
+ * C6.6: a move is performed by a swing of its own weight: its clip's first
+ * swing lands between these shares of the move's authored first hit. A
+ * rapid slash is a quick swing (not a slow one hurried), a heavy blow a
+ * long wind-up (not a quick swing). Tunable.
+ */
+const TIMELY_SWING={minShare:.4,maxShare:1.1};
+function swingRange(move:AttackSpec):[number,number,number]{
+  const first=move.hits?.[0]?.offsetTicks??move.impactOffsetTicks;
+  return [first*TIMELY_SWING.minShare,first*TIMELY_SWING.maxShare,moveHits(move)];
+}
+/** The move's hit count: a clip with more swings than that is cut off
+ * mid-swing when the move ends (a rapid slash played a flurry's two-swing
+ * clip, 12 Dec). */
+const moveHits=(move:AttackSpec)=>move.hits?.length??1;
+const swingsOf=(clipId:string)=>LAB_CLIPS[clipId]?.strikes.length??1;
+/** The candidates whose swing fits the move (no more swings than its
+ * hits, the first landing in its time); none that fit, the closest. */
+function timelyCandidates<T extends {id:string;strikeMs?:number}>(all:readonly T[],move:AttackSpec):readonly T[]{
+  // Owner (16 Dec): a clip with a swing for every hit first (a three-blow
+  // combo by a three-blow clip, not a two-swing one with a blow missing).
+  const exact=all.filter(c=>swingsOf(c.id)===moveHits(move));
+  const whole=exact.length?exact:all.filter(c=>swingsOf(c.id)<=moveHits(move));
+  const candidates=whole.length?whole:all;
+  if(!MELEE_TIMING_FROM_CLIP)return candidates;
+  const [lo,hi]=swingRange(move);
+  const off=(c:T)=>c.strikeMs===undefined?0:Math.max(0,lo-c.strikeMs,c.strikeMs-hi);
+  const timely=candidates.filter(c=>off(c)===0);
+  if(timely.length)return timely;
+  const best=Math.min(...candidates.map(off));
+  return candidates.filter(c=>off(c)===best);
+}
+/** The clip each fighter swung last (resolveIntent: not twice running). */
+const lastSwing:{hero:string|null;enemy:string|null}={hero:null,enemy:null};
+function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec|undefined,motion:Motion,
+  body:readonly {center:[number,number,number];radius:number}[],now:number):string|undefined{
+  strikeAim=null;
+  const body3=skinned(attacker);
+  if(!move?.intent||!body3)return undefined;
+  const intent=meleeIntent(styleOf(attacker),move.intent);
+  if(!intent)return undefined;
+  const to=target.root.position.clone().sub(attacker.root.position).setY(0);
+  const who=attacker===hero?"hero":"enemy";
+  // Owner (15 Dec): never the same swing twice running while another fits;
+  // a follow-up out of a swing links on from where that swing left the
+  // weapon (the start nearest the blade now, any line the intent accepts).
+  const timely=timelyCandidates(body3.intentCandidates(motion,body,intent.kind),move);
+  const links=new Map(timely.map(c=>[c.id,body3.linkMeters(c.id)] as const));
+  const following=[...links.values()].some(v=>v!==null);
+  const candidates=following?[...timely].sort((a,b)=>(links.get(a.id)??Infinity)-(links.get(b.id)??Infinity)):timely;
+  const r=resolveMeleeIntent(intent,{
+    separationMeters:movement.separation(attacker.root,target.root),
+    bearingDegrees:THREE.MathUtils.radToDeg(angleBetween(attacker.root.rotation.y,Math.atan2(to.x,to.z))),
+    recoveringMs:0,committed:false,candidates,avoidId:lastSwing[who]??undefined,anyFittingLine:following});
+  let linkNote="";
+  // A follow-up lists what it could link on with (why it picked its swing).
+  if(following)linkNote+=`; follow-up candidates ${candidates.map(c=>`${c.id}(${c.line??"?"}, reach ${c.reachMeters?.toFixed(2)??"-"}, link ${links.get(c.id)?.toFixed(2)??"-"})`).join(", ")}`;
+  if(r.status==="execute"){
+    const link=links.get(r.candidateId);
+    if(link!==null&&link!==undefined)linkNote+=`; links on from ${lastSwing[who]??"its swing"}: the weapon starts ${link.toFixed(2)} m from where it is`;
+    lastSwing[who]=r.candidateId;
+  }
+  combatLog.add(now,"attack",who,`intent ${intent.kind} (${styleOf(attacker)}): ${r.stages.join("; ")}${linkNote}`);
+  if(r.status!=="execute"){intentStats.rejected[r.status==="rejected"?r.reason:"queued"]=(intentStats.rejected[r.status==="rejected"?r.reason:"queued"]??0)+1;
+    // A kick never plays another intent's clip: its own kick runs in (the
+    // geometry then decides whether the foot lands).
+    // It runs in aimed like any execution (a kick without its aim landed
+    // its foot 0.44 m beside the body), the farthest-reaching kick first.
+    if(intent.kind==="kick"){
+      const kick=body3.intentCandidates(motion,body,"kick").sort((a,b)=>(b.reachMeters??-1)-(a.reachMeters??-1))[0];
+      if(kick&&(kick.aimDegrees??0)!==0){intentStats.aimed++;strikeAim={attacker:who,rad:THREE.MathUtils.degToRad(kick.aimDegrees??0)};}
+      return kick?.id;
+    }
+    return undefined;}
+  intentStats.resolved++;
+  if(r.lineFits)intentStats.lineFits++;
+  const key=intent.kind+":"+(r.line??"none");
+  intentStats.lines[key]=(intentStats.lines[key]??0)+1;
+  if(Math.abs(r.aimDegrees)>0){intentStats.aimed++;strikeAim={attacker:who,rad:THREE.MathUtils.degToRad(r.aimDegrees)};}
+  return r.candidateId;
+}
+/**
+ * R3: a melee attacker closes to its contact distance. A skinned body splits
+ * it between a run (done before the swing starts) and the clip's own lunge
+ * or leap, warped so the strike lands at contact; otherwise (the proxy, the
+ * pre-R3 review) the old timed approach.
+ */
+/** Phase 3: the target's body to plan a blow against, in its frame: the
+ * core only (torso, head, legs). Arms move between planning and the blow (a
+ * raised shield arm planned a greatsword 0.4 m too far out). */
+function targetBody(target:AnimatedWarrior):{center:[number,number,number];radius:number}[]{
+  const targetVolumes=target===hero?heroHitVolumes:enemyHitVolumes;
+  const exposed=new Set(targetVolumes.visibleRegionIds.filter(id=>!/arm|hand/.test(id)));
+  target.root.updateWorldMatrix(true,false);
+  return targetVolumes.describe().filter(d=>exposed.has(d.regionId)).map(d=>({
+    center:target.root.worldToLocal(new THREE.Vector3(...d.center)).toArray() as [number,number,number],radius:d.radius}));
+}
+/** C6.6: a melee attack's performance, chosen before it is committed: the
+ * clip that performs it and when its swings land at the clip's own speed
+ * (after the run still needed). The rules take those times (within their
+ * fair bounds, fairHitOffsets), so the swing is never frozen or slowed to
+ * fit an authored time. The same for both fighters. */
+interface MeleePerformance{readonly clipId?:string;readonly body:{center:[number,number,number];radius:number}[];
+  readonly wantedMs?:number[];readonly runMs?:number}
+function performMelee(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec,motion:Motion,now:number):MeleePerformance{
+  const body=targetBody(target);
+  // Phase 3b: the intent resolved from the live situation picks the
+  // execution (the clip whose line fits) and its aim.
+  const clipId=resolveIntent(attacker,target,move,motion,body,now);
+  // A feint keeps its authored timing: its break-off and real strike are
+  // spaced to catch a defender who answered the first (Phase 5).
+  const schedule=MELEE_TIMING_FROM_CLIP&&move.pattern?.kind!=="feint"?skinned(attacker)?.strikeSchedule(motion,
+    movement.separation(attacker.root,target.root),move.reachMeters,body,clipId,swingRange(move))??null:null;
+  if(!schedule)return {clipId,body};
+  const authored=move.hits?.map(h=>h.offsetTicks)??[move.impactOffsetTicks];
+  // A combination with more hits than the clip has swings keeps its
+  // authored spacing after the clip's last one.
+  const wantedMs=authored.map((_,i)=>schedule.hitsMs[i]??0);
+  for(let i=schedule.hitsMs.length;i<authored.length;i++)wantedMs[i]=wantedMs[i-1]!+authored[i]!-authored[i-1]!;
+  return {clipId:schedule.clipId,body,wantedMs,runMs:schedule.runMs};
+}
+/** Tunable: melee hits land when the performing clip's swings land (false:
+ * every attack keeps its authored timing, the clip waiting for it). */
+const MELEE_TIMING_FROM_CLIP=labQuery.get("melee-timing")!=="authored";
+/** The pending attack's hit times (ms after its start), and the log line
+ * comparing them with the authored ones. */
+function performedPlan<T extends Parameters<typeof retimePresentation>[0]>(plan:T,move:AttackSpec,perf:MeleePerformance|null,now:number,who:"hero"|"enemy"):T{
+  const pending=session.state.pending;
+  if(!perf?.wantedMs||!pending)return plan;
+  const hits=pending.hits.map(h=>h.impactTick-pending.startedTick);
+  const authored=move.hits?.map(h=>h.offsetTicks)??[move.impactOffsetTicks];
+  combatLog.add(now,"attack",who,`timing: hits at +${hits.join("/")} ms as ${perf.clipId} swings `+
+    `(clip wants +${perf.wantedMs.join("/")}, run ${perf.runMs} ms; authored +${authored.join("/")})`);
+  return retimePresentation(plan,hits) as T;
+}
+function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
+  plan:{readonly motion:Motion;readonly approachDurationMs:number;
+    readonly sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}},now:number,
+  move?:AttackSpec,perf?:MeleePerformance|null):void{
+  const body=perf?.body??targetBody(target);
+  const clipId=perf?perf.clipId:resolveIntent(attacker,target,move,plan.motion,body,now);
+  const warp=skinned(attacker)?.planStrike(plan.motion,motionTiming(plan.sequence),
+    movement.separation(attacker.root,target.root),reach,plan.approachDurationMs,body,clipId)??null;
+  lastStrikePlan=warp?{...warp,gap:warp.gapMeters,stop:warp.stopMeters}:null;
+  combatLog.add(now,"attack",attacker===hero?"hero":"enemy",warp?`close-in: stop ${warp.stopMeters.toFixed(2)} m `+
+    `(weapon reach ${warp.measuredReach?.toFixed(2)??"est."}), run ${warp.approachMeters.toFixed(2)} m in ${Math.round(warp.approachMs)} ms, `+
+    `lunge ${warp.strikeTravelMeters.toFixed(2)} m, swing starts +${Math.round(warp.clipStartMs)} ms`+
+    // Standing still before the swing (the run done, the blow not begun).
+    `, waits ${Math.max(0,Math.round(warp.clipStartMs-(warp.approachMeters>.05?warp.approachMs:0)))} ms`:"close-in: timed approach");
+  const tilt=strikeHeightPitch(attacker,target);
+  if(tilt!==0)combatLog.add(now,"attack",attacker===hero?"hero":"enemy",
+    `height fit: tilts ${THREE.MathUtils.radToDeg(tilt).toFixed(0)} deg ${tilt>0?"up":"down"} toward the target's torso`);
+  // Phase 4: a run that just ended at speed is carried into this attack.
+  const runUp=runUps.get(attacker);runUps.delete(attacker);
+  // Owner (16 Dec): else the pace its body has now (a run cut short, a
+  // closing step): the blow starts on the move, not from a standstill.
+  const moving=movement.paceOf(attacker.root);
+  const carried=runUp&&Math.abs(now-runUp.at)<=200?runUp.speed:moving>.8?moving:0;
+  carriedSpeed.set(attacker,carried);
+  if(!warp){
+    movement.approach(attacker.root,target.root,meleeStop(attacker,reach),now,plan.approachDurationMs);
+    return;
+  }
+  if(carried>0&&warp.approachMeters>.05){
+    // Slows from the run's speed over the windup (a linear slowing covers
+    // speed * time / 2), the upper body already in the attack.
+    // Never so short that the slowing run must cruise past the attacking
+    // limit (6c: a target that hopped back leaves a long gap).
+    const ms=carriedRunMs(warp.approachMeters,carried,
+      Math.max(warp.approachMs,Math.min(RUN_UP_CONFIG.slowMs*1.5,2*warp.approachMeters/carried*1000)),
+      LAB_MAX_CLOSE_SPEED*RUN_UP_CONFIG.peakShare);
+    movement.approach(attacker.root,target.root,warp.stopMeters+warp.strikeTravelMeters,now,ms,{start:carried,end:0});
+    skinned(attacker)?.carryInto(ms);
+    combatLog.add(now,"attack",attacker===hero?"hero":"enemy",
+      `run-up: ${carried.toFixed(1)} m/s carried into the attack, slowing over ${warp.approachMeters.toFixed(2)} m in ${Math.round(ms)} ms`);
+    return;
+  }
+  if(warp.approachMeters>.05){
+    movement.approach(attacker.root,target.root,warp.stopMeters+warp.strikeTravelMeters,now,warp.approachMs);
+    return;
+  }
+  // Too close for this blow (it would pass beyond the target): a step back
+  // to its distance during the windup, at a back-pedal.
+  const sep=movement.separation(attacker.root,target.root),want=warp.stopMeters+warp.strikeTravelMeters;
+  if(sep<want-MELEE_CONTACT_CONFIG.tooCloseMeters*.5){
+    const away=attacker.root.position.clone().sub(target.root.position).setY(0).normalize();
+    const to=target.root.position.clone().addScaledVector(away,want).setY(attacker.root.position.y);
+    const ms=Math.max(200,(want-sep)/DODGE_SPACING_SPEED.melee*1000);
+    movement.stepTo(attacker.root,to,now,ms);
+    combatLog.add(now,"move",attacker===hero?"hero":"enemy",`steps back ${(want-sep).toFixed(2)} m to strike (${sep.toFixed(2)} m is too close) in ${Math.round(ms)} ms`);
+  }
+}
+/**
+ * R3.1: a melee attack from farther than its own windup can close at a
+ * believable run (a rapid slash has 0.7 s to its strike) starts with a
+ * closing run, as in Expedition 33; the attack, its tells and its reaction
+ * windows begin on arrival, so they are the same at any distance. Returns
+ * the run's length (ms), 0 when none is needed.
+ */
+/** Owner (16 Dec): where the target will be, for a blow planned now: a
+ * target moving away (backing off, keeping its range) is as far as where
+ * its move ends. */
+function predictedSeparation(attacker:AnimatedWarrior,target:AnimatedWarrior):number{
+  const now=movement.separation(attacker.root,target.root);
+  const to=movement.destination(target.root);
+  return to?Math.max(now,to.clone().setY(0).distanceTo(attacker.root.position.clone().setY(0))):now;
+}
+/** How much farther than its windup can close a melee attack starts (m;
+ * <= 0: the blow lands from here), and what it closes. */
+function closingGap(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec):{over:number;gap:number;within:number;stop:number}{
+  const stop=meleeStop(attacker,move.reachMeters);
+  const impact=strikeLandsInMs(attacker,target,move,stop);
+  const gap=predictedSeparation(attacker,target)-stop;
+  const within=closableInWindup(impact,attacker);
+  return {over:gap-(within+CLOSING_SLACK_METERS),gap,within,stop};
+}
+/** Owner (16 Dec): when its blow lands after it starts (ms): the clip that
+ * performs it swings at its own speed (performMelee), never later than
+ * authored. Measured from the authored time alone, a quick slash (+751 ms
+ * by its clip, +1450 authored) was judged to close 3 m in its windup and
+ * swung from 2.1 m at an archer backing away. */
+function strikeLandsInMs(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec,fromMeters:number):number{
+  const presentation=presentationForAttack(move);
+  const authored=presentation.sequence.cues.find(c=>
+    c.type==="melee_impact"||c.type==="enemy_impact")?.atMs??move.impactOffsetTicks;
+  if(!MELEE_TIMING_FROM_CLIP||move.pattern?.kind==="feint")return authored;
+  const schedule=skinned(attacker)?.strikeSchedule(presentation.motion,fromMeters,move.reachMeters,targetBody(target),undefined,swingRange(move));
+  const first=schedule?.hitsMs[0];
+  return first===undefined?authored:Math.min(authored,Math.max(0,first-schedule!.runMs));
+}
+/** A gap this much past what the windup closes is still swung at (m). */
+const CLOSING_SLACK_METERS=.3;
+/** The farthest a melee blow lands from when its body starts it at rest
+ * (the end of a run, m), less a margin; null for a move that is not melee
+ * or a body not ready. closingGap allows CLOSING_SLACK_METERS past this. */
+function blowLandsFrom(attacker:AnimatedWarrior,moveId:string):number|null{
+  const move=session.catalog.attacks[moveId];
+  if(!skinnedActors||legacyMotion||!skinned(attacker)?.skinnedReady||move?.delivery!=="melee_contact")return null;
+  const target=attacker===hero?enemy:hero,stop=meleeStop(attacker,move.reachMeters);
+  return stop+closableInWindup(strikeLandsInMs(attacker,target,move,stop),attacker,0)-BLOW_STOP_MARGIN_METERS;
+}
+/** How far inside the blow's reach a run stops (m): the target may step. */
+const BLOW_STOP_MARGIN_METERS=.15;
+function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:string,now:number):number{
+  if(!skinnedActors||legacyMotion||!skinned(attacker)?.skinnedReady)return 0;
+  const move=session.catalog.attacks[moveId];
+  if(!move||move.delivery!=="melee_contact")return 0;
+  const {over,gap,within,stop}=closingGap(attacker,target,move);
+  if(over<=0)return 0;
+  // Still busy (a dodge, a reaction): the run waits for it (-1), never an
+  // attack from out of range, its swing gliding the distance (owner's log,
+  // 12 Dec: a rapid slash from 5.75 m while its arrow dodge ended).
+  if(!fighterEvent(attacker,"move",now))return -1;
+  // Running: the locomotion shows (out of whatever it was showing).
+  attacker.play("idle");
+  const pace=movement.paceOf(attacker.root);
+  if(RUN_UP_CONFIG.enabled){
+    // Phase 4 run-up: the run doesn't brake before the attack. It ends at
+    // its running speed, farther out by what that speed carries while the
+    // windup slows it (linear, RUN_UP_CONFIG.slowMs), and the attack
+    // begins on the move (closeIn picks the speed up).
+    const speed=RUN_UP_CONFIG.runSpeed,carry=speed*RUN_UP_CONFIG.slowMs/2000;
+    const end=Math.min(gap+stop-.05,stop+within*.8+carry);
+    const distance=gap+stop-end;
+    if(distance>.3){
+      // Speeding up over the first quarter, then at speed to the end.
+      // (Stretched to the body: a slower run hands less speed over.)
+      const asked=Math.max(250,distance/(speed/1.14)*1000);
+      // Owner (16 Dec): a run already under way goes on from its pace (a
+      // plan from rest braked the body at each link of its chase).
+      const ms=movement.approach(attacker.root,target.root,end,now,asked,{start:Math.min(speed,pace),end:speed})||asked;
+      runUps.set(attacker,{speed:speed*asked/ms,at:now+ms});
+      dust(attacker,now);
+      return ms;
+    }
+  }
+  const distance=gap-within*.8;
+  const asked=Math.max(300,distance/CLOSING_RUN_SPEED*1000);
+  const ms=movement.approach(attacker.root,target.root,stop+within*.8,now,asked,pace>.5?{start:pace,end:0}:undefined)||asked;
+  dust(attacker,now);
+  return ms;
+}
+/**
+ * C6.6 Phase 4: a run handed into the strike (owner, 12 Dec: "use the
+ * momentum... the locomotion is part of the attack"). runSpeed: the run's
+ * speed at the hand-over (m/s); slowMs: how long the windup takes to slow it
+ * to the strike; peakShare: a carried run cruises under this share of the
+ * closing limit (LAB_MAX_CLOSE_SPEED), taking longer if it must. A blow landed with at least momentumMps carried pushes the
+ * target farther (pushPerMps per m/s over it, at most maxExtraPush m) and
+ * lands as a heavy hit from heavyAboveMps. damageBonus is a share of the
+ * blow's damage, 0: the owner's call (the core's damage is unchanged).
+ */
+const RUN_UP_CONFIG={enabled:true,runSpeed:4.2,slowMs:450,peakShare:.9,momentumMps:2.5,pushPerMps:.3,maxExtraPush:.7,heavyAboveMps:3.5,damageBonus:0};
+/** A run that ended at speed, waiting to be picked up by its attack. */
+const runUps=new Map<AnimatedWarrior,{speed:number;at:number}>();
+/** The speed an attack started with (m/s), for its blow's momentum. */
+const carriedSpeed=new Map<AnimatedWarrior,number>();
+/** Ground the attack's own windup closes (m): a lunge of about half a
+ * metre, and a jog until the swing starts (it takes ~0.7 s to the strike). */
+const closableInWindup=(impactMs:number,attacker?:AnimatedWarrior,
+  /** The speed it starts at (m/s): default the speed it carries now. */
+  startMps?:number):number=>{
+  const t=Math.max(0,impactMs-WINDUP_STRIKE_LEAD_MS)/1000;
+  if(!attacker||!skinnedActors)return WINDUP_LUNGE_METERS+4.5*t;
+  // Owner (16 Dec): what this body covers before its strike, from the speed
+  // it already carries, at its own acceleration and top speed (a tired or
+  // braced body less), not a fixed jog.
+  const l=movement.limitsOf(attacker.root),v0=Math.min(l.topMps,startMps??movement.paceOf(attacker.root));
+  const toTop=Math.max(0,(l.topMps-v0)/l.accel);
+  const run=t<=toTop?v0*t+.5*l.accel*t*t:v0*toTop+.5*l.accel*toTop*toTop+l.topMps*(t-toTop);
+  return WINDUP_LUNGE_METERS+run;
+};
+/** The windup's own lunge (m), and its time before the strike not spent
+ * closing (ms). */
+const WINDUP_LUNGE_METERS=.5,WINDUP_STRIKE_LEAD_MS=700;
+/** The closing run's average speed (m/s; its peak is a third faster). */
+const CLOSING_RUN_SPEED=5;
+/** A sequence's length and the ticks a presenter times its strike or
+ * release markers to (C6.6 skinned actors; the proxy ignores them). */
+function motionTiming(sequence:{readonly durationMs:number;readonly cues:readonly CombatCueLike[]}):
+  {durationMs:number;impactsMs:number[];feintsMs?:number[]}{
+  const marked=new Set(["melee_impact","enemy_impact","bow_release","counter_impact"]);
+  const feintsMs=sequence.cues.filter(cue=>cue.type==="feint_flash").map(cue=>cue.atMs).sort((a,b)=>a-b);
+  return {durationMs:sequence.durationMs,
+    impactsMs:sequence.cues.filter(cue=>marked.has(cue.type)).map(cue=>cue.atMs).sort((a,b)=>a-b),
+    ...(feintsMs.length?{feintsMs}:{})};
+}
+type CombatCueLike={readonly type:string;readonly atMs:number};
 
 function showEnemyIntent(text: string): void {
   enemyIntent = text;
   enemyIntentLabel.textContent = "AI · " + enemyIntent;
 }
 
-function beginEnemyAttack(moveId: string, now: number): void {
+function beginEnemyAttack(moveId: string, now: number,
+  /** Phase 6b: an opening taken with this attack (out of turn). */
+  opening = false): void {
+  // Still reeling (or otherwise busy): the attack waits its turn (an
+  // opening does not wait: it is gone).
+  if (!fighterEvent(enemy, "attack", now)) {
+    if (!opening) scheduledAction = {at: now + 100, run: t => beginEnemyAttack(moveId, t)};
+    return;
+  }
   const move = session.catalog.attacks[moveId]!;
-  const targetRegion=enemyBrain.selectTargetRegion(session.state,session.catalog,"hero",moveId);
+  const targetRegion=LAB_TARGET_REGION??enemyBrain.selectTargetRegion(session.state,session.catalog,"hero",moveId);
   const enemyShot=move.delivery==="ranged_projectile"
     ? heroHitVolumes.snapshot(enemy.socketWorld(heroSocket),targetRegion??"torso",move.reachMeters)
     : null;
   runtimeGuard.record(now,"enemy-attack",moveId);
-  session.attack("enemy", "hero", moveId,
+  shotReleaseMs = null;
+  const enemyPerf = move.delivery==="melee_contact" && skinnedActors ?
+    performMelee(enemy, hero, move, presentationForAttack(move).motion, now) : null;
+  const shot = enemyShot ? prepareShot(enemy, hero, move, now, enemyShot.toward) : null;
+  if (shot) looseBow("enemy", now);
+  if (opening) session.openingAttack("enemy", movement.separation(enemy.root, hero.root), now, targetRegion,
+    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs);
+  else session.attack("enemy", "hero", moveId,
     movement.separation(enemy.root, hero.root), now, targetRegion,
-    enemyShot?projectileGeometry(enemy,hero,Math.floor(now),enemyShot.toward):undefined);
+    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs);
+  logPending(now);
+  arrowTargetAtShot=enemyShot?hero.root.position.clone():null;
   shotSnapshot=enemyShot;
   impactWorldPoint = null;
   pendingSpatialImpact = null;
@@ -614,28 +3631,25 @@ function beginEnemyAttack(moveId: string, now: number): void {
   interceptorProjectileId = null;
   followthroughAim = null;
   pendingInterceptRelease=null;
-  const presentationPlan = presentationForAttack(move);
+  const presentationPlan = performedPlan(withShotRelease(presentationForAttack(move), move), move, enemyPerf, now, "enemy");
   if (presentationPlan.feel) director.anticipate(presentationPlan.feel.cameraFocus);
   setPhase("windup", "defense", now);
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
-    movement.approach(enemy.root, hero.root, move.reachMeters, now,
-      presentationPlan.approachDurationMs);
+    closeIn(enemy, hero, move.reachMeters, presentationPlan, now, move, enemyPerf);
     dust(enemy, now);
     sound.play(presentationPlan.feel?.windupSound ?? "melee_ready");
-    enemy.play(presentationPlan.motion);
-    showEnemyIntent(move.pattern ? move.pattern.kind.toUpperCase()+" · "+
-      moveId.replaceAll("_"," ").toUpperCase() :
-      "MELEE · " + moveId.replaceAll("_", " ").toUpperCase());
+    enemy.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
+    // (A feint is announced as the strike it pretends to be.)
+    showEnemyIntent(move.pattern && move.pattern.kind!=="feint" ? move.pattern.kind.toUpperCase()+" · "+
+      moveId.replaceAll("_"," ").toUpperCase() : "MELEE · SLASH");
     lastMessage = move.pattern?.kind==="flurry"
       ? "TWO STRIKES INCOMING · React separately to each!"
-      : move.pattern?.kind==="feint"
-      ? "WATCH FOR THE FALSE SWING · Defend the REAL contact!"
       : move.pattern?.kind==="delayed"
       ? "DELAYED HEAVY · Wait for the actual impact!"
       : "Rakshasa melee attack incoming. React at the impact!";
   } else {
-    enemy.play(presentationPlan.motion);
+    enemy.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
     sound.play("draw");
     showEnemyIntent("RANGED · " + moveId.replaceAll("_", " ").toUpperCase());
     lastMessage = "Rakshasa arrow incoming. Ranged timing is tighter!";
@@ -677,17 +3691,21 @@ function beginEnemyDecision(now: number): void {
     actorId: "enemy", targetId: "hero",
     distanceMeters: movement.separation(enemy.root, hero.root),
     tick: Math.floor(now),
-    attackAllowlist:stage.attackAllowlist,
+    // Lab: `?p3enemymoves=a,b` limits the opponent to these moves (the
+    // Phase 3b intent runs exercise one intent at a time).
+    attackAllowlist:P3_ENEMY_MOVES ?? stage.attackAllowlist,
   });
   if (intent.kind === "equip") {
     session.equip("enemy", intent.equipmentId);
+    looseBow("enemy", now);
     const newClass = intent.equipmentId === "rakshasa_bow" ? "bow" : "sword";
     enemy.equip(newClass);
     enemy.play("idle");
+    if (needsEscape("enemy", newClass === "bow")) enemyPauseUntil = now + escape(enemy, hero, now);
     showEnemyIntent("SWITCHING TO " + newClass.toUpperCase());
     lastMessage = "The guardian changes to " + newClass.toUpperCase() +
       ". One free switch per turn.";
-    enemyPauseUntil = now + 640;
+    enemyPauseUntil = Math.max(enemyPauseUntil, now + 640);
     setPhase("enemy_pause", "defense", now);
     return;
   }
@@ -700,20 +3718,110 @@ function beginEnemyDecision(now: number): void {
     setPhase("enemy_pause", "decision", now);
     return;
   }
-  beginEnemyAttack(intent.moveId, now);
+  const moveId = intent.moveId;
+  if (needsEscape("enemy", session.catalog.attacks[moveId]?.delivery === "ranged_projectile") &&
+      !shootsWhileEscaping("enemy", now)) {
+    // The archer makes room before it shoots (Phase 6b: a skilled one
+    // looses as it goes).
+    showEnemyIntent("MAKING ROOM");
+    scheduledAction = {at: now + escape(enemy, hero, now), run: t => beginEnemyAttack(moveId, t)};
+    enemyActsAfterMove(now);
+    return;
+  }
+  closeThenAttack(moveId, now);
+}
+/** Tunable: the longest an attack waits for its run to be allowed (ms). */
+const CLOSE_WAIT_MAX_MS = 3000;
+/** When the hero's chase for its attack began (null: not chasing). */
+let heroChaseSince: number | null = null;
+/** The opponent runs in when the attack needs it (waiting out a dodge or a
+ * reaction first), then attacks. */
+/** The enemy's turn must end inside the runtime guard's deadline for its
+ * pause (CombatRuntimeGuard: 5 s from the phase): a chase gives up by then
+ * less this margin (ms). */
+const ENEMY_TURN_MARGIN_MS = 800;
+function closeThenAttack(moveId: string, now: number,
+  until = Math.min(now + CLOSE_WAIT_MAX_MS, phaseAt + ENEMY_PAUSE_DEADLINE_MS - ENEMY_TURN_MARGIN_MS)): void {
+  const run = closingRun(enemy, hero, moveId, now);
+  if (run < 0) {
+    // Still busy at the give-up time: the attack is let go (it swung from
+    // out of range before).
+    if (now >= until) { enemyGivesUpAttack(moveId, now, "it was still busy when its turn ran out"); return; }
+    scheduledAction = {at: Math.min(now + 100, until), run: t => closeThenAttack(moveId, t, until)};
+    return;
+  }
+  if (run > 0) {
+    // Owner (16 Dec): it swings only once it arrives where the blow lands:
+    // the target may have moved during the run (an archer keeping its
+    // range), so it looks again on arrival and runs again if it must.
+    if (now >= until) { enemyGivesUpAttack(moveId, now); return; }
+    // The catch rule (stalk and commit): a target pulling away faster than
+    // it can run is not chased; it lets the attack go and stalks.
+    const lost = outrunBy(enemy, hero, moveId, until - now);
+    if (lost) { enemyGivesUpAttack(moveId, now, lost); return; }
+    showEnemyIntent("CLOSING IN");
+    // Looked at again on arrival, or at the give-up time at the latest (a
+    // run re-planned 3 ms before it was due ran past the turn's deadline:
+    // the owner's "Combat stalled in enemy_pause", 19 Dec).
+    scheduledAction = {at: Math.min(now + run, until), run: t => closeThenAttack(moveId, t, until)};
+    enemyActsAfterMove(now);
+    return;
+  }
+  beginEnemyAttack(moveId, now);
+}
+/** The catch rule (stalk and commit), judged on each arrival of a chase:
+ * a target pulling away faster than the attacker gains on it within the
+ * time left is let go (it stalks instead). Returns why, or null to go on.
+ * The same for both fighters. */
+function outrunBy(attacker: AnimatedWarrior, target: AnimatedWarrior, moveId: string, leftMs: number): string | null {
+  const move = session.catalog.attacks[moveId];
+  const id = attacker === hero ? "hero" : "enemy";
+  const away = movement.activity(target.root) ? movement.paceOf(target.root) : 0;
+  const chase = PURSUIT.runMps * bladePace(id) * mobility(id).speed;
+  const gap = move ? Math.max(0, closingGap(attacker, target, move).over) : 0;
+  return away > 0 && catchMs(gap, chase, away) > leftMs ?
+    `it runs ${chase.toFixed(1)} m/s, the target moves off at ${away.toFixed(1)}` : null;
+}
+/** The target kept out of reach through the whole chase: the opponent
+ * gives the attack up and ends its turn (it does not swing at the air). */
+function enemyGivesUpAttack(moveId: string, now: number, why?: string): void {
+  combatLog.add(now, "move", "enemy", `gives up ${moveId}: ${why ?? `the target kept out of its reach for ${CLOSE_WAIT_MAX_MS} ms`} (sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m)`);
+  // Not its own turn to end (never expected): the attack goes ahead, as before.
+  if (session.state.activeActorId !== "enemy" || session.state.phase !== "decision") { beginEnemyAttack(moveId, now); return; }
+  session.end("enemy");
+  enterNextTurn(now);
+}
+
+/** The opponent moves (an escape, a closing run) before its attack: shown as
+ * its pause, so a boss transition's card closes and the stall guard times
+ * the move rather than the transition. */
+function enemyActsAfterMove(now: number): void {
+  if (presentation !== "enemy_pause") setPhase("enemy_pause", "defense", now);
 }
 
 function showEnding(now: number): void {
   if (session.state.phase !== "complete") return;
   const won = session.state.victorId === "hero";
+  // A step still under way (footwork, a move away) ends where it is.
+  movement.halt(hero.root, now);
+  movement.halt(enemy.root, now);
+  combatLog.add(now, "fighter", "hero", stamina.summary("hero"));
+  combatLog.add(now, "fighter", "enemy", stamina.summary("enemy"));
   lastMessage = won ? "Victory! The guardian has fallen." : "Defeat. Restart to try again.";
   setPhase(won ? "victory" : "defeat", won ? "victory" : "reaction", now);
+  // A fighter already down on its killing blow (presentConfirmedHit) keeps
+  // falling: its clip is not started again.
+  const loser = won ? enemy : hero;
+  const fallen = skinnedActors && fsm(loser).state === "down";
   if (won) hero.play("victory");
-  else hero.play("hit");
+  else if (!fallen) hero.play(skinnedActors ? "defeat" : "hit");
+  if (skinnedActors && !(won && fallen)) enemy.play(won ? "defeat" : "victory");
+  if (!fallen) fighterEvent(loser, "defeat", now);
   updateHud();
 }
 
 function enterNextTurn(now: number): void {
+  combatLog.add(now, "turn", session.state.activeActorId ?? "", `turn ${session.state.turn} (${session.state.phase})`);
   if (session.state.phase === "complete") {
     showEnding(now);
   } else if (session.state.activeActorId === "enemy") {
@@ -724,9 +3832,14 @@ function enterNextTurn(now: number): void {
       setPhase("enemy_pause", "defense", now);
     }
   } else {
-    hero.play("idle");
-    enemy.play("idle");
-    lastMessage = "Your turn. Choose another move or end your turn.";
+    // (The hero's own attack has run its recovery by now: its turn goes on.)
+    // Its swing plays out its follow-through, as the opponent's does, unless
+    // the next action cuts it (a rapid slash snapped to idle mid-swing, 12 Dec).
+    idleAfterFollowThrough(hero);
+    idleAfterFollowThrough(enemy);
+    lastMessage = announceOpponent && skinnedActors ? "Your opponent: " + opponentTitle() + ". Your turn." :
+      "Your turn. Choose another move or end your turn.";
+    announceOpponent = false;
     setPhase("choice", "decision", now);
   }
 }
@@ -758,9 +3871,21 @@ function launchInterception(defenderId:"hero"|"enemy",inputTick:number):void {
 
 function attemptDefense(kind: "dodge" | "parry",
   atTick?:number, fromBuffer=false): void {
+  // Phase 5: in the opponent's turn, before any shot of its shows, the
+  // parry key readies the bow (anticipation).
+  if (kind === "parry" && !fromBuffer && presentation !== "windup" && bowEquipped("hero") &&
+      session.state.activeActorId === "enemy" && !isReadying(bowReady.hero.state(labNow()))) {
+    readyBow("hero", labNow(), "anticipating");
+    notice("NOCKING · READY FOR THEIR SHOT");
+    updateHud();
+    return;
+  }
   if (runtimeFault || presentation !== "windup" ||
       session.state.pending?.defenderId !== "hero") return;
-  const now = performance.now();
+  const now = labNow();
+  // R4: a whiffed defence is committed to its recovery; presses in it are
+  // ignored (mashing never finds the window).
+  if (skinnedActors && !fromBuffer && now < defenceLockUntil) return;
   const inputTime=atTick ?? now;
   const available = session.legalReactions();
   const option = kind === "dodge"
@@ -770,7 +3895,32 @@ function attemptDefense(kind: "dodge" | "parry",
     notice("DEFENSE UNAVAILABLE · CHECK EQUIPMENT/ENERGY", true);
     return;
   }
-  const capture = session.captureDefense(option.technique, inputTime);
+  // Phase 5: a countershot needs an arrow nocked and drawn. A press while
+  // the opponent's arrow is still to come readies the bow (anticipation),
+  // with no whiff; in the window it looses as soon as the bow is drawn.
+  if (option.technique === "projectile_intercept" && bowEquipped("hero") && !fromBuffer &&
+      Math.floor(inputTime) < defenseOpeningTick(session.state.pending!, option) &&
+      !isReadying(bowReady.hero.state(now))) {
+    readyBow("hero", now, "anticipating the shot");
+    notice("NOCKING · LOOSE IN THE WINDOW");
+    updateHud();
+    return;
+  }
+  const readyIn = option.technique === "projectile_intercept" ? bowReady.hero.readyInMs(Math.floor(inputTime)) : 0;
+  const capture = session.captureDefense(option.technique, inputTime, "hero", readyIn);
+  if (capture.accepted && option.technique === "projectile_intercept") {
+    if (readyIn > 0) combatLog.add(now, "defence", "hero", `countershot waits ${Math.round(readyIn)} ms for the draw`);
+    looseBow("hero", now);
+  }
+  if (!capture.accepted && capture.reason === "not_ready") {
+    // Caught without an arrow ready: it starts nocking now (too late for
+    // this one, maybe in time for the next).
+    readyBow("hero", now, "caught empty");
+    combatLog.add(now, "defence", "hero", `${kind} refused: not_ready (bow drawn in ${Math.round(readyIn)} ms)`);
+    notice("BOW NOT READY", true);
+    updateHud();
+    return;
+  }
   if (!capture.accepted) {
     if (capture.reason === "too_early" && !fromBuffer &&
         defenseBuffer.offer(kind,session.state.pending!,option,inputTime)) {
@@ -778,6 +3928,29 @@ function attemptDefense(kind: "dodge" | "parry",
       notice("DEFENSE QUEUED · READY AT THE WINDOW");
       return;
     }
+    // Owner (16 Dec): a dodge pressed with the blow this close played a
+    // duck the hit cut 43-123 ms in (6 times in one fight: "animations end
+    // mid frame"). The hit answers alone.
+    const blowIn = (session.state.pending?.hits[session.state.pending.hitIndex]?.impactTick ?? Infinity) - now;
+    const cutShort = kind === "dodge" && capture.reason === "too_late" && blowIn < LATE_DODGE_SHOWN_MS;
+    if (cutShort) combatLog.add(now, "defence", "hero", `dodge pressed ${Math.max(0, Math.round(blowIn))} ms before the blow: too late to show (the hit answers)`);
+    if (skinnedActors && !cutShort && (capture.reason === "too_early" || capture.reason === "too_late") && !fromBuffer) {
+      // R4: the early press plays (a parry raised, a short duck) and must
+      // recover before another; the strike still lands on its own time.
+      // Phase 2: a late press answers too (the body always answers; the
+      // rules still decide the blow lands).
+      defenceLockUntil = now + (kind === "dodge" ? DODGE_WHIFF_MS : PARRY_WHIFF_MS) * mobility("hero").recoveryTime;
+      // The fighter is defending while its body shows it (a refused dodge
+      // that kept the state "ready" broke the state/animation agreement
+      // for ~0.8 s in the owner's log, 11 Dec); the rules still refused it.
+      fighterEvent(hero, "defend", now, defenceTimeline(kind, kind === "dodge" ? DODGE_WHIFF_MS : PARRY_WHIFF_MS,
+        DEFENCE_RECOVERY_MS, []));
+      if (kind === "dodge") skinned(hero)?.pickDodge("short");
+      hero.play(kind);
+      defenceShownAt.set("hero", now);
+      sound.play(kind);
+    }
+    combatLog.add(now, "defence", "hero", `${kind} refused: ${capture.reason}`);
     if (capture.reason !== "already_selected") {
       notice(capture.reason === "too_early" ? "TOO EARLY" :
         capture.reason === "too_late" ? "TOO LATE" : "DEFENSE UNAVAILABLE", true);
@@ -785,19 +3958,36 @@ function attemptDefense(kind: "dodge" | "parry",
     return;
   }
   defenseBuffer.clear();
+  combatLog.add(now, "defence", "hero", `${kind} accepted, ${Math.round(Math.floor(inputTime) - capture.option.targetTick)} ms from strike, ` +
+    `grade ${gradeReactionV2(Math.floor(inputTime) - capture.option.targetTick, capture.option.timing)}` + (fromBuffer ? " (buffered)" : ""));
+  if (skinnedActors) {
+    const pending = session.state.pending;
+    feelDefences.push({kind, inputAt: now, strikeAt: pending?.impactTick});
+    if (feelDefences.length > 20) feelDefences.shift();
+  }
   runtimeGuard.record(inputTime,fromBuffer?"buffered-defense":"defense",
     kind+" / "+capture.option.moveId);
   if (kind === "dodge") {
-    movement.dodge(hero.root, enemy.root, now, 750);
+    // Its grade is known at the press (its offset from the strike).
+    const grade = gradeReactionV2(Math.floor(inputTime) - capture.option.targetTick, capture.option.timing);
+    dodgeMove(hero, enemy, now, grade === "partial", rollIntended("hero", grade));
     dust(hero, now);
+    if (grade === "perfect") perfectDodgeMoment("hero", now);
   }
-  hero.play(option.technique === "projectile_intercept" ? "intercept" : kind);
+  // 7a: a parry pressed early is a block: the guard takes the blow.
+  const blocking = option.technique === "weapon_deflect" &&
+    gradeReactionV2(Math.floor(inputTime) - capture.option.targetTick, capture.option.timing) === "partial";
+  if (blocking) skinned(hero)?.pickParry(true);
+  fighterEvent(hero, "defend", now, defenceTimeline(kind, kind === "dodge" ? DODGE_BACK_MS : DEFENCE_ACTIVE_MS,
+    DEFENCE_RECOVERY_MS, kind === "dodge" ? ["evade"] : ["guard"]));
+  if (!dodgingInStride("hero", now)) hero.play(option.technique === "projectile_intercept" ? "intercept" : kind);
+  defenceShownAt.set("hero", now);
   if (option.technique === "projectile_intercept") {
-    launchInterception("hero", inputTime);
+    launchInterception("hero", inputTime + readyIn);
   } else {
     sound.play(kind);
   }
-  notice((kind === "dodge" ? "DODGE" : "PARRY") +
+  notice((kind === "dodge" ? "DODGE" : blocking ? "BLOCK" : "PARRY") +
     " TIMED · " + option.resourceCost + " ENERGY");
   updateHud();
   finishEnemyImpact(now);
@@ -813,25 +4003,58 @@ function changeWeapon(id: string): void {
     return;
   }
   hero.equip(id);
+  looseBow("hero", labNow());
+  // Drawing a bow with a melee fighter close: step out of reach first.
+  if (needsEscape("hero", id === "bow")) escape(hero, enemy, labNow());
   lastMessage = "Equipped " + session.catalog.equipment[id]!.label +
     ". Free switch used for this turn.";
   sound.play("ui");
   updateHud();
 }
 
-function playerEndTurn(): void {
+function playerEndTurn(which: 0 | 1 = 0): void {
   if (!isPlayerDecision()) return;
-  runtimeGuard.record(performance.now(),"player-input","end-turn");
+  runtimeGuard.record(labNow(),"player-input","end-turn");
+  const offer = stanceOffer("hero"), chosen = offer[which];
+  stances.hero = chosen;
+  combatLog.add(labNow(), "stance", "hero", `takes its stance: ${STANCES[chosen].label} (${which ? "the other offer" : "the offer that fits"}; offered ${offer.map(o => STANCES[o].label).join(" / ")}): ${STANCES[chosen].does}`);
   session.end("hero");
-  lastMessage = "Turn ended. The guardian considers its next move.";
-  enterNextTurn(performance.now());
+  lastMessage = STANCES[chosen].label + ". The guardian considers its next move.";
+  enterNextTurn(labNow());
 }
 
 function reset(): void {
+  scheduledAction = null; decisionOpen = false; rollFacing = null; turnVelocity.hero = turnVelocity.enemy = 0; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; shortStepEnds.hero = shortStepEnds.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
+  dodgeFrom.hero = dodgeFrom.enemy = null; kneelSeen.hero = kneelSeen.enemy = false; lowSwings.hero = {count:0,at:-Infinity}; lowSwings.enemy = {count:0,at:-Infinity};
+  bodyEffects.hero = freshBodyEffects(); bodyEffects.enemy = freshBodyEffects();
+  strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
   runtimeFault=false;
   runtimeFaultPanel.hidden=true;
   runtimeGuard.reset();
+  combatLog.reset();
   defenseBuffer.clear();
+  // A new encounter: its own invariant count (and placing the fighters is
+  // not a speed), and its own review lists.
+  invariants.reset();
+  violationsLast = 0;
+  feelContacts.length = 0;
+  feelDefences.length = 0;
+  lastStrikePlan = null;
+  runUps.clear();
+  carriedSpeed.clear();
+  lastArrowLandedAt = -Infinity;
+  afterMissClose = null;
+  missPin = null;
+  backingUntil.hero = backingUntil.enemy = 0;
+  bladeChain.hero = bladeChain.enemy = null;
+  strideDodgeUntil.hero = strideDodgeUntil.enemy = -Infinity; strideSteps.hero = strideSteps.enemy = null;
+  spacingLookAt.hero = spacingLookAt.enemy = -Infinity; opponentWasMoving.hero = opponentWasMoving.enemy = false;
+  tooTiredToPress.hero = tooTiredToPress.enemy = false;
+  press = null; pressQueued = null; committedOpening = null; archerIdle = null;
+  reflexKey = "";
+  exposedWatch = {key: "", since: null, offered: false};
+  reactionChecks.length = 0;
+  blowTravel = null;
   choreography.cancel();
   director.resetAccents();
   effects.clear();
@@ -843,26 +4066,88 @@ function reset(): void {
   pendingInterceptRelease=null;
   impactDirector.clear();
   visualFeedback.reset();
-  movement.reset();
+  // C6.6: a new encounter starts from the starting places, not where the
+  // last one ended.
+  placeAtStart();
+  spacing.reset();
+  fighters.hero.reset(labNow());
+  fighters.enemy.reset(labNow());
+  if (skinnedActors) {
+    // A new opponent every encounter (C6.6 phase A).
+    opponentSeed = opponentSeeds();
+    opponent = rollOpponent(opponentSeed);
+    skinned(enemy)?.restyle(opponent, opponentSeed);
+    skinned(hero)?.resetFight();
+  }
   session.reset();
-  bossPhases.reset();
+  bossPhases = opponentPhases();
   shotSnapshot = null;
   aimCursor.recenter();
   hoveredRegion = null;
   pendingSpatialImpact = null;
   impactWorldPoint = null;
-  enemyBrain = new EnemyCombatBrain(ENEMY_PROFILES.capable, 119);
+  encounterIndex++;
+  bowReady.hero.loose();bowReady.enemy.loose();
+  // Every encounter starts clean (owner, 15 Dec): the fight's own state
+  // below; only reusable assets (loaded clips, fitted props, the scene)
+  // carry over. tests/fight-reset.test.ts keeps this list complete.
+  afterDodgeSpacing = null; aimedMoveChosen = false; arrowTargetAtShot = null; shotReleaseMs = null;
+  contactKey = ""; currentStrikeKey = ""; lastTellKey = ""; staminaSwing = "";
+  counterRefusalSaid = ""; counterWindowSeen = null; enemyCounterAt = null; heroCounterWas = ""; heroQueueWasOpen = "";
+  defenceLockUntil = -Infinity; enemyDefenceLockUntil = -Infinity; enemyPauseUntil = 0;
+  feelAt = -Infinity; feelLast = undefined; feintRecheck = null; heroChaseSince = null; stances.hero = stances.enemy = null; stanceTurnKey = ""; tooTiredToKeep.hero = tooTiredToKeep.enemy = false; heroWasRecovering = false;
+  lastClashTick = 0; lastHitWeight = null; strikeAim = null; struckDuringStop = null;
+  sweep = freshSweep(); sweepContactGap = null; trackNote = freshTrackNote(); trackedStrikes = 0;
+  bodyRadiiAt = -Infinity; strayState = straySeed();
+  enemyBrain = newEnemyBrain();
+  stamina = newStamina();
+  perceivedHitKey = null;
   plannedEnemyDefense = null;
   enemyIntent = "OBSERVING";
   hero.equip("bow");
-  enemy.equip("sword");
+  enemy.equip(enemyStartWeapon());
   hero.play("idle");
   enemy.play("idle");
   feedback.classList.remove("visible");
   noticeUntil = 0;
-  lastMessage = "Choose a move. Energy and actions determine whether you may continue.";
+  lastMessage = (skinnedActors ? "Your opponent: " + opponentTitle() + ". " : "") +
+    "Choose a move. Energy and actions determine whether you may continue.";
+  if (skinnedActors) {
+    // The new opponent's body is being built: cover the arena until it is.
+    charactersWaitSince = labNow();
+    announceOpponent = true;
+    loadingText.textContent = "A NEW OPPONENT APPROACHES";
+    loading.classList.remove("hidden");
+    setPhase("intro", "intro");
+    return;
+  }
   loading.classList.add("hidden");
   setPhase("choice", "decision");
+}
+
+/** Phase 4: a blow's tail: it resolved (nothing pending, no counter), only
+ * the presentation's recovery is left (the camera settling). The fighters
+ * move between actions here as in a decision. */
+function blowTail(): boolean {
+  // (Not once the fight is decided: the fallen fighter must not walk.)
+  return presentation === "reaction" && !session.state.pending && !session.state.pendingCounter &&
+    session.state.phase !== "complete" && (session.state.actors.hero?.hp ?? 0) > 0 &&
+    (session.state.actors.enemy?.hp ?? 0) > 0;
+}
+/** Phase 3b: every shader the fight will need, compiled before it opens
+ * (under the loading cover). The arrows, their trails, clash rings and
+ * other effects wait hidden until first used, and a hidden object's shader
+ * is only compiled when it is first drawn: the first shot stalled the page
+ * (1.6 s in CI, ~0.7 s at 6x CPU throttle locally). Hidden objects are
+ * shown for the compile only, in the same frame. */
+function warmShaders(now: number): void {
+  const hidden: THREE.Object3D[] = [];
+  scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  const started = performance.now();
+  try { renderer.compile(scene, camera); }
+  catch (error) { console.warn("Shader warm-up failed", error); }
+  finally { for (const o of hidden) o.visible = false; }
+  combatLog.add(now, "frame", "", `shaders warmed: ${hidden.length} hidden objects, ${Math.round(performance.now() - started)} ms`);
 }
 
 /** One contact event controls presentation; authors select effects by ID. */
@@ -879,7 +4164,7 @@ function presentConfirmedHit(
   if(spatial)targetPoint.copy(spatial.impactPoint);
   else{
     target.root.getWorldPosition(targetPoint);
-    targetPoint.y+=1.65;
+    targetPoint.y+=chestHeight(target,1.65);
   }
   if(breakdown.attackerId==="hero" && breakdown.offenseGrade && breakdown.offenseGrade!=="miss")
     runtimeGuard.record(now,"rhythm-hit",breakdown.offenseGrade+" x"+breakdown.offenseMultiplier);
@@ -889,18 +4174,146 @@ function presentConfirmedHit(
   effects.impact(targetPoint,now);
   visualFeedback.emit(kind,targetPoint,now,breakdown.finalDamage,isHero);
   const region=breakdown.actualRegionId;
-  target.play(breakdown.critical?"hit_heavy":
+  // Hit-stun and super-armour (combat/HitReactions): the blow's weight
+  // decides flinch, hit or stagger; an armoured boss keeps its footing.
+  // Phase 4: a blow carried out of a run lands harder (the same for both
+  // fighters): a heavy hit from RUN_UP_CONFIG.heavyAboveMps, unless the
+  // target's super-armour holds it to a flinch.
+  const attackerBody=breakdown.attackerId==="hero"?hero:enemy;
+  const momentum=breakdown.finalDamage>0&&session.catalog.attacks[breakdown.moveId]?.delivery==="melee_contact"?
+    carriedSpeed.get(attackerBody)??0:0;
+  const baseWeight = hitWeightFor(breakdown, target);
+  const weight:HitWeight = momentum>=RUN_UP_CONFIG.heavyAboveMps&&baseWeight==="light"?"heavy":baseWeight;
+  skinned(target)?.hitWeight(weight);
+  // Phase 6: the blow's direction (the blade's travel or the arrow's
+  // flight, swung off the line between the fighters): the reaction clip,
+  // the torso's kick and the knockback follow it.
+  const melee=session.catalog.attacks[breakdown.moveId]?.delivery==="melee_contact";
+  const travel=melee?(blowTravel&&now-blowTravel.at<300?blowTravel:null):
+    spatial?.velocity&&spatial.velocity.lengthSq()>1e-6?{x:spatial.velocity.x,z:spatial.velocity.z}:null;
+  const blow=skinnedActors&&!legacyMotion?blowDirection({x:attackerBody.root.position.x,z:attackerBody.root.position.z},
+    {x:target.root.position.x,z:target.root.position.z},travel?{x:travel.x,z:travel.z}:null):null;
+  if(blow)skinned(target)?.hitFrom(blow,region);
+  if(skinnedActors&&!legacyMotion){
+    struckDuringStop=target;
+    // Phase 6: the struck body glows; the camera is jolted along the blow.
+    const flash=HIT_FLASH.strength[weight]*(breakdown.critical?1.25:1);
+    skinned(target)?.flash(flash);
+    const share=melee?1:RANGED_FEEL_SHARE;
+    const punch=CAMERA_PUNCH.meters[weight]*share*(breakdown.critical?1.3:1);
+    if(blow)director.punch(blow,punch,CAMERA_PUNCH.decay);
+    // A blade landing on armour bounces: the attacker is shoved back, its
+    // torso jolted (the same for both fighters).
+    const armoured=melee&&breakdown.reasons.some(r=>r.startsWith("armor:"));
+    if(armoured){
+      const back={x:attackerBody.root.position.x-target.root.position.x,z:attackerBody.root.position.z-target.root.position.z};
+      // Physics stage 2: the bounce is in the arms and torso; the feet
+      // stay where they are (it slid the attacker 0.18 m in 0.2 s before).
+      skinned(attackerBody)?.jolt(back,ARMOUR_RECOIL.deg);
+    }
+    // Layered impact sound: what struck (blade, kick, arrow) and what it
+    // struck (flesh, armour), over the weight's own cue.
+    const hitMove=session.catalog.attacks[breakdown.moveId];
+    const kicked=hitMove?.intent?.includes("kick")??false;
+    const layers=impactLayers({melee,kick:kicked,armoured,heavy:weight==="heavy"});
+    sound.layers(layers,weight==="heavy");
+    combatLog.add(now,"reaction",isHero?"hero":"enemy",`impact: flash ${flash.toFixed(2)}, sound ${weight} + ${layers.join(" + ")}`+
+      (blow?`, camera punch ${punch.toFixed(3)} m along the blow`:"")+(armoured?`, the ${breakdown.attackerId}'s ${kicked?"kick":"blade"} bounces off armour (its torso jolted ${ARMOUR_RECOIL.deg} deg)`:""));
+    // A finishing blow slows the fight for a moment (game time).
+    const defenderHp=session.state.actors[breakdown.defenderId]?.hp;
+    if(!slowmoOff&&defenderHp!==undefined&&defenderHp<=0){
+      const c=IMPACT_SLOWMO.finishingBlow;
+      labSlowMotion(c.scale,c.ms,c.easeMs,0);
+      combatLog.add(now,"camera",breakdown.attackerId,`finishing blow slow motion x${c.scale} for ${c.ms} ms of game time`);
+    }
+  }
+  lastHitWeight = {who: target === hero ? "hero" : "enemy", weight, moveId: breakdown.moveId};
+  // Physics stage 2: the blow as an impulse on the struck body's mass and
+  // balance (combat/BodyImpact). Absorbed: the reaction plays in place, the
+  // feet planted. Over the absorb limit: the stepping reaction, its own feet
+  // carrying the body back. Super-armour (a flinch) keeps its footing.
+  const shove=skinnedActors&&!legacyMotion?blowShove(breakdown,attackerBody,target,weight,momentum):null;
+  // A blow stops what the struck body was doing on its feet (a run, a
+  // step): it brakes from the speed it has (before, the knockback replaced
+  // the move; taken on planted feet, a charge ran on through the hit).
+  if(shove){const act=movement.activity(target.root);if(act&&act!=="carried")movement.halt(target.root,now);}
+  // Owner (15 Dec): the killing blow is the fall itself: the body goes down
+  // on it (it reacted, stood, and only fell ~0.75 s later, as the turn ended).
+  const lethal=skinnedActors&&!legacyMotion&&(session.state.actors[breakdown.defenderId]?.hp??1)<=0;
+  let stepCurve=!lethal&&shove&&shove.impact.kind!=="absorb"&&weight!=="flinch"?skinned(target)?.stepReaction()??null:null;
+  let noRoom=false;
+  if(stepCurve&&shove){
+    const back=new THREE.Vector3(0,0,-1).applyQuaternion(target.root.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
+    const room=rayToCircle(target.root.position,back,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+    if(room<stepCurve.meters*shove.impact.stepShare*STEP_ROOM_SHARE){skinned(target)?.dropStepReaction();stepCurve=null;noRoom=true;}
+  }
+  if (lethal) {
+    movement.halt(target.root,now);
+    fighterEvent(target,"defeat",now);
+    target.play("defeat");
+    const death=skinned(target)?.lastDeath;
+    combatLog.add(now,"fighter",isHero?"hero":"enemy","falls on the killing blow"+(death?
+      ` (${death.clip}: struck ${death.push.z>0?"from behind":"from the front"} in the ${death.region??"body"}, ${death.weight??"light"})`:""));
+  } else if (stepCurve) {
+    fighterEvent(target, "hit", now, reactionTimeline("heavy"));
+    target.play("hit_heavy");
+  } else if (weight === "flinch") {
+    // The upper body flinches; the fighter's state does not change.
+    target.play("hit");
+  } else {
+  fighterEvent(target, "hit", now, reactionTimeline(weight));
+  target.play(weight==="heavy"?"hit_heavy":
     region==="head"?"hit_head":
     region==="right_arm"||region==="left_arm"?"hit_arm":"hit");
+  }
+  {
+    const r=skinned(target)?.lastReaction;
+    const who=isHero?"hero":"enemy";
+    if(blow&&r){
+      const deg=(f:Flat)=>Math.round(Math.atan2(f.x,f.z)*180/Math.PI);
+      combatLog.add(now,"reaction",who,`${weight} ${region??"body"} hit from ${travel?(melee?(session.catalog.attacks[breakdown.moveId]?.intent==="kick"?"the kick's travel":"the blade's travel"):"the arrow's flight"):"the line"}: `+
+        `${r.clip} leans ${deg(r.lean)} deg, the blow pushes ${deg(r.push)} deg (own frame; 0 ahead, 90 left), `+
+        `${angleDeg(r.lean,r.push).toFixed(0)} deg apart (score ${r.score})`);
+    }
+    if(blow)reactionChecks.push({who,at:now,from:target.root.position.clone(),dir:blow});
+  }
   const move=session.catalog.attacks[breakdown.moveId];
   const feel=move?.delivery==="melee_contact" ? presentationForAttack(move).feel : null;
+  // Impact feel by the blow's weight (combat/ImpactFeel): both freeze on
+  // contact, the target is driven back, a melee attacker drives through.
+  const attacker=breakdown.attackerId==="hero"?hero:enemy;
+  const impact=IMPACT_FEEL[weight];
+  const share=feel?1:RANGED_FEEL_SHARE;
   if(feel){
     sound.play(feel.contactSound);
-    visualFeedback.holdImpact(now,meleeHitStopMs(feel,breakdown.critical,false,reduceMotion));
-    director.impact(feel.cameraShake+(breakdown.critical?.03:0),feel.cameraFocus);
+    visualFeedback.holdImpact(now,reduceMotion?0:Math.max(impact.hitStopMs,
+      meleeHitStopMs(feel,breakdown.critical,false,reduceMotion)));
+    director.impact(feel.cameraShake+impact.shake+(breakdown.critical?.03:0),feel.cameraFocus);
   }else{
     sound.play("hit");
-    director.impact(breakdown.critical?.23:isHero?.15:.12);
+    if(!reduceMotion)visualFeedback.holdImpact(now,impact.hitStopMs*share);
+    director.impact((breakdown.critical?.23:isHero?.15:.12)+impact.shake*share);
+  }
+  if(skinnedActors&&!legacyMotion&&shove){
+    const who=isHero?"hero":"enemy";
+    const body=skinned(target);
+    const i=shove.impact;
+    let moved="";
+    if(stepCurve&&body?.stepTaken){
+      // Back the way its feet go (the clip steps straight back from its facing).
+      const back=new THREE.Vector3(0,0,-1).applyQuaternion(target.root.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
+      const room=rayToCircle(target.root.position,back,OUTSKIRTS.radius-DODGE_EDGE_METERS);
+      const meters=Math.min(stepCurve.meters*i.stepShare,room);
+      movement.carry(target.root,back,now,stepCurve.ms,meters,stepCurve.profile);
+      const off=blow?Math.round(angleDeg({x:back.x,z:back.z},blow)):null;
+      moved=`; steps back ${meters.toFixed(2)} m over ${Math.round(stepCurve.ms)} ms on ${STEP_REACTION_ID}'s own feet`+
+        (meters<stepCurve.meters*i.stepShare-.01?" (arena edge)":"")+(off!==null?`, ${off} deg off the blow`:"")+
+        (i.kind==="down"?"; would go down (no downed state yet: shown as the largest stagger)":"");
+    }else if(i.kind!=="absorb")moved=weight==="flinch"?"; super-armour keeps its footing":lethal?"; falls where it stands":
+      noRoom?"; no room behind it to step (arena edge): taken in place":"; no stepping clip loaded, taken in place";
+    combatLog.add(now,"move",who,`blow ${shove.what}: impulse ${i.impulse.toFixed(0)} N s, `+
+      `${i.deltaMps.toFixed(2)} m/s on ${shove.massKg.toFixed(0)} kg (absorbs ${shove.absorbMps.toFixed(2)}, steps under ${shove.stepMps.toFixed(2)}): `+
+      `${i.kind==="absorb"?"taken on planted feet":i.kind}`+moved);
   }
   const context:ImpactVisualContext={
     projectileId,point:targetPoint.clone(),
@@ -927,13 +4340,152 @@ function trajectoryImpact(
   if(!path)return null;
   const release=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
   if(now<release)return null;
-  const end=Math.min(Math.floor(now),pending.impactTick);
+  // Phase 4 (owner, 12 Dec: arrows missed a target that had not moved and
+  // vanished): the flight was planned to END at the aimed point, a shallow
+  // point inside the volume as it stood at the shot; a body that swayed a
+  // few cm since left the arrow stopping just short. An arrow flies on: its
+  // contact is swept along the same path for ARROW_LATE_MS more (at 45 m/s,
+  // ~0.9 m), so a body just behind the aimed point is hit, a real miss
+  // still misses (and the arrow flies on to the ground).
+  const late=pending.impactTick+ARROW_LATE_MS;
+  const end=Math.min(Math.floor(now),late);
   const hit=volumes.firstTrajectoryContact(path,release,end);
   if(hit)return hit;
-  if(now<pending.impactTick)return null;
+  if(now<late)return null;
   const p=sampleTrajectory(path,pending.impactTick).position;
   return {actualRegionId:null,contact:false,
     impactPoint:new THREE.Vector3(p.x,p.y,p.z)};
+}
+
+/** The grade a shot's release gets: captured, else (the opponent's beat is
+ * already decided) the one its planned let-go will get. */
+function releaseGrade(pending:NonNullable<typeof session.state.pending>):string{
+  const planned=pending.attackerId==="enemy"&&pending.offense&&enemyBeat?.key===pending.startedTick+":"+pending.hitIndex?
+    gradeOffense(enemyBeat.at-(pending.startedTick+pending.offense.policy.targetOffsetTicks),pending.offense.policy):null;
+  return pending.offense?.grade??planned??"none";
+}
+/** A blade's pressure on an archer (threatPressure; 0 with no blade). */
+function bladePressure(archer:AnimatedWarrior,threat:AnimatedWarrior,distanceMeters=movement.separation(archer.root,threat.root)):number{
+  const reach=exposedReach(session.state,session.catalog,threat===hero?"hero":"enemy")?.max;
+  return reach===undefined?0:threatPressure(distanceMeters,reach);
+}
+/**
+ * At the release: a shot aimed at a vulnerable region holds there only on
+ * the archer's nerve (holdsVulnerableAimChance), else it is pulled onto the
+ * body's default region. Returns the point to aim at.
+ */
+function nerveAim(pending:NonNullable<typeof session.state.pending>,attacker:AnimatedWarrior,defender:AnimatedWarrior,
+  planned:NonNullable<NonNullable<typeof session.state.pending>["projectileGeometry"]>["incoming"],aimed:THREE.Vector3,now:number):THREE.Vector3{
+  const who=defender===hero?"hero":"enemy",archer=attacker===hero?"hero":"enemy";
+  const anatomy=session.state.actors[who]?.anatomyId?session.catalog.anatomies?.[session.state.actors[who]!.anatomyId!]:undefined;
+  if(!anatomy)return aimed;
+  const volumes=defender===hero?heroHitVolumes:enemyHitVolumes;
+  const release=planned.kind==="ballistic"?planned.startTick:planned.segments[0]!.startTick;
+  const region=volumes.firstTrajectoryContact(planned,release,pending.impactTick+ARROW_LATE_MS)?.actualRegionId;
+  if(!region||(anatomy.regions[region]?.vulnerabilityMultiplier??1)<=1)return aimed;
+  const grade=releaseGrade(pending),pressure=bladePressure(attacker,defender),composure=archerySkill(archer);
+  const chance=holdsVulnerableAimChance(composure,pressure,grade);
+  if(chance>=1||strayRandom()<chance){
+    combatLog.add(now,"attack",archer,`holds its aim on the ${region} through a ${grade} release (chance ${chance.toFixed(2)})`);
+    return aimed;
+  }
+  combatLog.add(now,"attack",archer,`a ${grade} release pulls the shot off the ${region} onto the ${anatomy.defaultRegionId} `+
+    `(composure ${composure.toFixed(2)}, pressure ${pressure.toFixed(2)}, chance ${chance.toFixed(2)})`);
+  return volumes.worldCenter(anatomy.defaultRegionId,new THREE.Vector3());
+}
+const reflexOf=(who:"hero"|"enemy"):number=>who==="hero"?HERO_NATURE.reflex:enemyBrain.profile.reflex??0;
+/** REFLEX_SLIP: once per arrow, leadMs before it arrives (and no earlier
+ * than readMs before its release). */
+function reflexFrame(now:number):void{
+  const p=session.state.pending;
+  const path=p?.projectileGeometry?.incoming;
+  if(!p||!path)return;
+  const key=p.attackerId+":"+p.startedTick+":"+p.hitIndex;
+  if(key===reflexKey)return;
+  const release=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
+  // Decided when the flinch could start (the release seen), or at once
+  // leadMs before impact when there is no time for one (logged).
+  const reflex=reflexOf(p.attackerId==="hero"?"enemy":"hero");
+  const at=p.impactTick-REFLEX_SLIP.leadMs;
+  if(now<(reflexCanAct(reflex,p.impactTick-release)?Math.max(at,release+flinchLatencyMs(reflex)):at))return;
+  reflexKey=key;
+  protectiveReflex(p,p.attackerId==="hero"?enemy:hero,now);
+}
+/** Where the flight would meet the body as it stands; a region worth
+ * protecting may be slipped (protectiveReflexChance). */
+function protectiveReflex(pending:NonNullable<typeof session.state.pending>,defender:AnimatedWarrior,now:number):void{
+  const path=pending.projectileGeometry?.incoming;
+  const body=skinned(defender);
+  if(!path||!body||!skinnedActors||legacyMotion)return;
+  const who=defender===hero?"hero":"enemy";
+  if(["staggered","down"].includes(fighters[who].state))return;
+  const release=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
+  const volumes=defender===hero?heroHitVolumes:enemyHitVolumes;
+  const meets=volumes.firstTrajectoryContact(path,release,pending.impactTick+ARROW_LATE_MS);
+  const region=meets?.actualRegionId;
+  const anatomyId=session.state.actors[who]?.anatomyId;
+  const vulnerability=region&&anatomyId?session.catalog.anatomies?.[anatomyId]?.regions[region]?.vulnerabilityMultiplier??1:1;
+  const grade=releaseGrade(pending);
+  const reflex=reflexOf(who);
+  const chance=protectiveReflexChance(reflex,vulnerability,grade);
+  if(!meets||!region||chance<=0)return;
+  reflexStats.aimed++;
+  // Only a shot it can see: the archer within its field of view.
+  const archer=defender===hero?enemy:hero;
+  const toArcher=archer.root.position.clone().sub(defender.root.position);
+  const bearing=THREE.MathUtils.radToDeg(angleBetween(defender.root.rotation.y,Math.atan2(toArcher.x,toArcher.z)));
+  if(!seesThreat(bearing)){
+    combatLog.add(now,"defence",who,`does not see the shot at its ${region} (the archer ${Math.round(Math.abs(bearing))} deg off its facing)`);
+    return;
+  }
+  // A flinch is a reaction to the shot seen leaving: too quick, no flinch.
+  const flight=pending.impactTick-release;
+  if(!reflexCanAct(reflex,flight)){
+    combatLog.add(now,"defence",who,`no time to flinch from the shot at its ${region}: it flies ${Math.round(flight)} ms, `+
+      `the flinch needs ${Math.round(flinchLatencyMs(reflex)+PROTECTIVE_REFLEX.outMs)} ms (reflex ${reflex.toFixed(2)})`);
+    return;
+  }
+  const roll=strayRandom();
+  if(roll>=chance){
+    combatLog.add(now,"defence",who,`does not read the ${grade} shot at its ${region} (reflex ${reflex.toFixed(2)}, chance ${chance.toFixed(2)})`);
+    return;
+  }
+  // Sideways off the flight's line, away from where it would meet the body.
+  const from=sampleTrajectory(path,release).position,to=sampleTrajectory(path,pending.impactTick).position;
+  const across=new THREE.Vector3(-(to.z-from.z),0,to.x-from.x).normalize();
+  const off=meets.impactPoint.clone().sub(defender.root.position).dot(across);
+  const away=across.multiplyScalar(off>0?-1:1);
+  body.slip({x:away.x,z:away.z},REFLEX_SLIP.slipDeg);
+  reflexStats.slipped++;
+  // Off balance: no defence for a moment after.
+  const steady=now+PROTECTIVE_REFLEX.offBalanceMs*mobility(who).recoveryTime;
+  if(who==="hero")defenceLockUntil=Math.max(defenceLockUntil,steady);
+  else enemyDefenceLockUntil=Math.max(enemyDefenceLockUntil,steady);
+  combatLog.add(now,"defence",who,`slips the ${grade} shot at its ${region} by reflex (reflex ${reflex.toFixed(2)}, chance ${chance.toFixed(2)}): `+
+    `upper body jerks ${REFLEX_SLIP.slipDeg} deg off its line, off balance ${PROTECTIVE_REFLEX.offBalanceMs} ms`);
+}
+/** Owner (16 Dec): an arrow is aimed at the body as it is at the release
+ * (and where it is going over the flight: `leadShare` of its velocity),
+ * at most `maxShiftMeters` from the point chosen at the press. The same
+ * for both archers. */
+const ARROW_AIM={tracks:true,leadShare:1,maxShiftMeters:2.5};
+/** Phase 4: how long past its planned impact an arrow's flight is still swept for contact (ms). */
+const ARROW_LATE_MS=RANGED_CONTACT_LATE_TICKS;
+/** Phase 3b: arrows fly where they were aimed when loosed (no homing);
+ * the flight against the body's hit volumes decides. Why one missed. */
+let arrowTargetAtShot:THREE.Vector3|null=null;
+function arrowMiss(pending:NonNullable<typeof session.state.pending>,impact:SpatialImpact|null,
+  now:number):MeleeMissReason|undefined{
+  if(!pending.projectileGeometry||!impact||impact.contact)return undefined;
+  const defender=pending.attackerId==="hero"?enemy:hero;
+  const moved=arrowTargetAtShot?arrowTargetAtShot.distanceTo(defender.root.position):0;
+  const reason:MeleeMissReason=chosenDefense()?.technique==="dodge"?"evaded":
+    moved>MELEE_CONTACT_CONFIG.targetMovedMeters?"target_moved":"off_target";
+  combatLog.add(now,"miss",pending.attackerId==="hero"?"hero":"enemy",`${pending.moveId} misses: ${reason} `+
+    `(target moved ${moved.toFixed(2)} m since the shot, flight ends ${impact.impactPoint.distanceTo(
+      defender.root.position.clone().setY(impact.impactPoint.y)).toFixed(2)} m from its centre line)`);
+  sweepStats.misses["arrow:"+reason]=(sweepStats.misses["arrow:"+reason]??0)+1;
+  return reason;
 }
 
 /**
@@ -959,7 +4511,7 @@ function playProjectileClash(clash: ProjectileClash, now: number): void {
     const target=continued.defenderId==="hero" ? hero : enemy;
     const hitVolumes=continued.defenderId==="hero" ? heroHitVolumes : enemyHitVolumes;
     target.root.getWorldPosition(projectileTarget);
-    projectileTarget.y+=1.7;
+    projectileTarget.y+=chestHeight(target,1.7);
     // Solved projectile flight continues unchanged, with the SAME object,
     // velocity, gravity and ID. Never redirect to the opponent after clash.
     if(continued.trajectory){
@@ -1019,6 +4571,8 @@ function finishSurvivingProjectile(now:number):void {
   });
   if(!result)return;
   if(result.outcome.damage>0){
+    applyMoveEffects(pending.defenderId as "hero"|"enemy",pending.moveId,
+      moveEffects(session.catalog,pending.moveId,result.outcome.breakdown.actualRegionId,result.outcome.damage),now);
     presentConfirmedHit(result.outcome.breakdown,spatial,
       pending.projectileId,now);
     notice((pending.source==="interceptor"?"COUNTER HIT · ":"ARROW HIT · ")+
@@ -1026,7 +4580,7 @@ function finishSurvivingProjectile(now:number):void {
   }else{
     projectiles.stop(pending.projectileId);
     if(spatial)targetPoint.copy(spatial.impactPoint);
-    else{to.root.getWorldPosition(targetPoint);targetPoint.y+=1.7;}
+    else{to.root.getWorldPosition(targetPoint);targetPoint.y+=chestHeight(to,1.7);}
     sound.play("miss");
     visualFeedback.emit("miss",targetPoint,now,0,pending.defenderId==="hero");
     notice("SURVIVING PROJECTILE MISSED",true);
@@ -1040,16 +4594,70 @@ function finishSurvivingProjectile(now:number):void {
 
 function playOutcome(result: ReactionResolution, now: number): void {
   const out = result.outcome;
+  combatLog.add(now, "outcome", out.attackerId, `${out.breakdown.moveId} on ${out.defenderId}: ${out.result}` +
+    (out.technique ? ` ${out.technique} ${out.grade}` : "") + ` dmg ${out.damage}; hp hero ${session.state.actors.hero?.hp} ` +
+    `enemy ${session.state.actors.enemy?.hp}; sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m`);
   if(out.projectileClash){
     playProjectileClash(out.projectileClash,now);
     return;
+  }
+  if(out.effects?.length)applyMoveEffects(out.defenderId as "hero"|"enemy",out.breakdown.moveId,out.effects,now);
+  if(out.technique==="weapon_deflect")guardTaken(out.defenderId as "hero"|"enemy",out.breakdown.moveId,out.grade,now);
+  if(session.catalog.attacks[out.breakdown.moveId]?.delivery==="melee_contact")
+    noteSwingHeight(out.attackerId as "hero"|"enemy",out.defenderId as "hero"|"enemy",now);
+  if(session.state.counterWindow?.cause==="unbalanced")
+    combatLog.add(now,"counter",session.state.counterWindow.actorId,`may follow up on the unbalanced ${out.defenderId} `+
+      `(${session.state.counterWindow.attackId}, ${COUNTER_WINDOW_TICKS.unbalanced} ms)`);
+  // Phase 3b: a dodge against a melee blow carries on away from the
+  // attacker: an archer reopens its shooting distance, a melee fighter
+  // takes a short step out of reach (less far when the blade grazed it).
+  if (skinnedActors && !legacyMotion && out.technique === "dodge" && !out.counter &&
+      (out.result === "countered" || out.result === "missed" || out.result === "hit") &&
+      session.catalog.attacks[out.breakdown.moveId]?.delivery === "melee_contact") {
+    const id = out.defenderId as "hero" | "enemy";
+    const kind = spacingClass(id) === "ranged" ? "ranged" : "melee";
+    const grazed = out.damage > 0;
+    const roll = kind === "ranged" && !grazed && ESCAPE_ROLL.rollGrades.includes(out.grade);
+    // A dodge made to roll whose roll does not come turns back to the threat.
+    if (!roll) {
+      rollWay[id] = null;
+      if (rollFacing?.id === id && rollFacing.from !== undefined) rollFacing = null;
+    }
+    afterDodgeSpacing = {id, meters: roll ? ESCAPE_ROLL.meters : DODGE_SPACING_METERS[kind][grazed ? "grazed" : "clean"],
+      speed: DODGE_SPACING_SPEED[kind], grazed, notBefore: now, cause: roll ? "roll" : "dodge"};
+  }
+  {
+    const delivery = session.catalog.attacks[out.breakdown.moveId]?.delivery;
+    const id = out.defenderId as "hero" | "enemy";
+    const missed = out.damage === 0 && !out.counter &&
+      (out.result === "missed" || out.result === "out_of_reach" || out.technique === "dodge" && out.result !== "hit");
+    if (skinnedActors && !legacyMotion && missed && spacingClass(out.attackerId as "hero" | "enemy") !== spacingClass(id)) {
+      if (delivery === "melee_contact" && !out.technique && spacingClass(id) === "ranged")
+        afterDodgeSpacing = {id, meters: DODGE_SPACING_METERS.ranged.clean, speed: DODGE_SPACING_SPEED.ranged,
+          grazed: false, notBefore: now, cause: "miss"};
+      else if (delivery === "ranged_projectile" && spacingClass(id) === "melee" &&
+          (!out.technique || out.technique === "dodge"))
+        afterMissClose = {id, notBefore: now};
+    }
+  }
+  if (skinnedActors && out.damage > 0) {
+    // A melee strike that landed: its weapon must have been at the body.
+    const contact = feelContacts[feelContacts.length - 1];
+    if (contact && contact.attacker === out.attackerId && now - contact.atMs < 600) {
+      // Where the blade touched (the sweep's verdict), not where it was at
+      // the impact cue (it touches up to the contact window after it).
+      const gap = sweepContactGap && now - sweepContactGap.at < 100 ? sweepContactGap.gap : contact.gapMeters;
+      invariants.strikeLanded(out.attackerId, gap, out.damage);
+      contact.outcome = {result: out.result, technique: out.technique ?? null,
+        grade: out.grade ?? null, damage: out.damage, sepNow: Math.round(movement.separation(hero.root, enemy.root)*100)/100};
+    }
   }
   const projectileId=incomingProjectileId;
   incomingProjectileId=null;
   const target = out.defenderId === "hero" ? hero : enemy;
   const isHero = out.defenderId === "hero";
   target.root.getWorldPosition(targetPoint);
-  targetPoint.y += 1.7;
+  targetPoint.y += chestHeight(target, 1.7);
   if (impactWorldPoint) targetPoint.copy(impactWorldPoint);
   if (out.result === "out_of_reach" || out.result === "missed") {
     notice(out.result === "out_of_reach" ? "OUT OF REACH" : "MISSED", true);
@@ -1057,8 +4665,18 @@ function playOutcome(result: ReactionResolution, now: number): void {
   } else if (out.technique && out.grade !== "miss") {
     const kind = out.technique === "dodge" ? "dodge" :
       out.technique === "projectile_intercept" ? "intercept" : "parry";
-    target.play(kind === "dodge" ? "dodge" :
-      kind === "intercept" ? "intercept" : "parry");
+    // R4: the defence started at the input keeps playing (restarting it at
+    // the strike hid the evade behind a hitch).
+    const shownAt = defenceShownAt.get(out.defenderId);
+    if ((!skinnedActors || shownAt === undefined || now - shownAt > DEFENCE_SHOWN_MS) && !dodgingInStride(out.defenderId as "hero" | "enemy", now))
+      target.play(kind === "dodge" ? "dodge" :
+        kind === "intercept" ? "intercept" : "parry");
+    defenceShownAt.delete(out.defenderId);
+    if (isHero && skinnedActors) {
+      const timeline = feelDefences[feelDefences.length - 1];
+      if (timeline && timeline.resultAt === undefined) timeline.resultAt = now;
+    }
+    if (skinnedActors) defenceFeedback(kind, out.grade, target, now);
     director.setShot("counter");
     visualFeedback.emit(kind, targetPoint, now, out.damage, isHero);
     if (kind !== "dodge") effects.impact(targetPoint, now);
@@ -1068,18 +4686,41 @@ function playOutcome(result: ReactionResolution, now: number): void {
     const guardedFeel=incoming?.delivery==="melee_contact"
       ?presentationForAttack(incoming).feel:null;
     if(guardedFeel && kind==="parry"){
+      // Blade on guard: the attacker bounces off, the defender gives ground.
+      if(skinnedActors&&!legacyMotion){
+        // Physics stage 2: both take it in the arms and torso (a jolt each
+        // way), feet planted: it slid the striker 0.3 m and the guard 0.15 m.
+        // (7b: the force contest decides who gives ground, with steps.)
+        const striker=out.attackerId==="hero"?hero:enemy;
+        const s2t=target.root.position.clone().sub(striker.root.position);
+        skinned(striker)?.jolt({x:-s2t.x,z:-s2t.z},GUARD_FEEL.recoilDeg);
+        skinned(target)?.jolt({x:s2t.x,z:s2t.z},GUARD_FEEL.guardDeg);
+      }
       sound.play("guard_clash");
       visualFeedback.holdImpact(now,meleeHitStopMs(guardedFeel,false,true,reduceMotion));
       director.impact(guardedFeel.cameraShake*.6,guardedFeel.cameraFocus*.45);
     }else sound.play(kind);
   } else if (out.damage > 0) {
+    // A hit cuts a mistimed dodge short: the body stops where the strike
+    // caught it (it no longer carries on clear of a blow that landed).
+    if (skinnedActors && !legacyMotion && movement.activity(target.root) === "evade") movement.halt(target.root, now);
     presentConfirmedHit(out.breakdown,pendingSpatialImpact,projectileId,now);
     notice((out.breakdown.offenseGrade==="perfect"?"✦ PERFECT RHYTHM · ":
       out.breakdown.offenseGrade==="good"?"GOOD RHYTHM · ":"")+
       (out.breakdown.critical?"PRECISION CRITICAL · ":"")+
       out.damage+" DAMAGE");
   }
-  if(projectileId && out.damage===0)projectiles.stop(projectileId);
+  // A dodged or missed arrow flies on and lands in the ground (a real
+  // miss: owner, 12 Dec, it vanished mid-air); a parried or intercepted one
+  // is stopped by the guard or the clash.
+  if(projectileId && out.damage===0){
+    const flewOn=out.technique==="dodge"||!out.technique;
+    if(skinnedActors && flewOn)projectiles.flyOn(projectileId,now,{groundY:LAB_ARENA.center.y,center:LAB_ARENA.center,radius:LAB_ARENA.radius});
+    else projectiles.stop(projectileId);
+  }
+  defenceShownAt.delete(out.defenderId);
+  if (out.defenderId === "hero" && currentStrikeKey)
+    strikeResults.set(currentStrikeKey, out.damage > 0 ? "hit" : "defended");
   impactWorldPoint = null;
   const trace = out.breakdown.reasons;
   const mitigation = trace.some(reason => reason.startsWith("armor:"))
@@ -1090,51 +4731,397 @@ function playOutcome(result: ReactionResolution, now: number): void {
   updateHud();
 }
 
+/**
+ * C6.6 Phase 5: what a defender can see of the current hit. The strike shows
+ * when its motion starts (the attack's start, or the previous impact for a
+ * later hit of a combination); where it is aimed shows at its tell, when the
+ * defence window opens (the same moment the player's glint shows).
+ */
+/** When the hero's held draw began (it shows from then: the shot it lets go
+ * is seen drawn, not only from the let-go). */
+let heldDrawShownAt:{since:number;startedTick:number}|null=null;
+function defenderSight(pending:PendingAttack):DefenderSight{
+  const drawn=pending.attackerId==="hero"&&pending.hitIndex===0&&heldDrawShownAt?.startedTick===pending.startedTick?Math.floor(heldDrawShownAt.since):null;
+  const threatFromTick=pending.hitIndex>0?pending.hits[pending.hitIndex-1]!.impactTick:drawn??pending.startedTick;
+  const options=session.legalReactions();
+  const aimFromTick=options.length?Math.min(...options.map(o=>defenseOpeningTick(pending,o))):null;
+  const path=pending.projectileGeometry?.incoming;
+  const releaseTick=path?(path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick):undefined;
+  return releaseTick===undefined?{threatFromTick,aimFromTick}:{threatFromTick,aimFromTick,releaseTick};
+}
+/** The opponent perceives each hit after its reaction delay and only then
+ * picks its answer (or none) from what it has seen. */
+/** C6.6 Phase 5: when a pending feint's swing breaks off (tick), if any. */
+function feintBreakTick(pending:PendingAttack):number|null{
+  const feints=session.catalog.attacks[pending.moveId]?.pattern?.feintAtTicks;
+  return pending.hitIndex===0&&feints?.length?pending.startedTick+feints[feints.length-1]!:null;
+}
+/** C6.6 Phase 5: a defender that read a feint as false sees the real
+ * strike after this share of its reaction delay (it was watching for it). */
+const FEINT_READ_CONFIG={primedDelayShare:.5};
+/** After a feint, the opponent looks again at the real strike from here. */
+let feintRecheck:{key:string;at:number;breakTick:number}|null=null;
+/** The opponent's own whiffed defence recovery (a press refused too early). */
+let enemyDefenceLockUntil=-Infinity;
+/**
+ * C6.6 Phase 5: the opponent sees a feint's swing like any strike. Unless it
+ * reads it as false (enemyBrain.readsFeint, by skill), it answers it where
+ * that swing would land, too early for the rules (a whiff it must recover
+ * from); either way it looks again at the real strike once the swing breaks
+ * off, after its reaction delay.
+ */
+function perceiveFeint(pending:PendingAttack,key:string,tick:number,now:number):boolean{
+  const breakTick=feintBreakTick(pending);
+  if(breakTick===null)return false;
+  if(feintRecheck?.key===key){
+    if(tick<feintRecheck.at||tick<enemyDefenceLockUntil||plannedEnemyDefense)return true;
+    // Seen from the break-off; a primed reader's shorter delay is already in
+    // `at`, so the brain counts its reaction from where it then perceives.
+    const sight={threatFromTick:Math.min(feintRecheck.breakTick,feintRecheck.at-enemyBrain.profile.perceptionDelayTicks),
+      aimFromTick:defenderSight(pending).aimFromTick};
+    feintRecheck=null;
+    enemyBrain.forgetReaction();
+    let plan=readyOrDodge(enemyBrain.planReaction(session.state,session.catalog,"enemy",tick,sight),tick);
+    if(plan&&plan.atTick<enemyDefenceLockUntil)plan=null;
+    plannedEnemyDefense=plan;
+    combatLog.add(now,"perceive","enemy",`${pending.moveId}: the real strike seen +${Math.round(tick-breakTick)} ms after the break-off; `+
+      (plan?`answers ${plan.technique} at ${Math.round(plan.atTick-pending.impactTick)} ms from impact`:`no answer (${enemyBrain.lastRefusal??"its whiff recovery"})`));
+    if(plan){enemyIntent="DEFENSE READY";updateHud();}
+    return true;
+  }
+  if(perceivedHitKey===key)return true;
+  const sight=defenderSight(pending);
+  if(tick<enemyBrain.perceivesAt(sight))return true;
+  perceivedHitKey=key;
+  const reads=tick<breakTick&&enemyBrain.readsFeint();
+  // One that read the feint is watching for the real strike: it sees it
+  // sooner (FEINT_READ_CONFIG.primedDelayShare of its reaction delay).
+  const delay=enemyBrain.profile.perceptionDelayTicks*(reads?FEINT_READ_CONFIG.primedDelayShare:1);
+  feintRecheck={key,at:Math.max(tick,Math.round(breakTick+delay)),breakTick};
+  if(tick>=breakTick)return true;
+  let fooled:DefenseIntent|null=null;
+  if(!reads){
+    const plan=enemyBrain.planReaction(session.state,session.catalog,"enemy",tick,sight);
+    // Where the swing it shows would land (it breaks off just before).
+    const fake=breakTick+Math.round(FEINT_CONFIG.breakLeadSeconds*1000);
+    if(plan)fooled={...plan,atTick:Math.max(tick,plan.atTick+fake-pending.impactTick)};
+    enemyBrain.forgetReaction();
+  }
+  plannedEnemyDefense=fooled;
+  combatLog.add(now,"perceive","enemy",`${pending.moveId}: sees a swing +${Math.round(tick-sight.threatFromTick)} ms after it shows (${LAB_SKILL}); `+
+    (reads?"reads it as a feint, waits for the real strike":fooled?`takes it as real, answers ${fooled.technique} where it would land (${Math.round(fooled.atTick-pending.impactTick)} ms from the real impact)`:
+      "takes it as real, no answer"));
+  return true;
+}
+function perceiveEnemyDefense(now:number):void{
+  const pending=session.state.pending;
+  if(!pending||pending.defenderId!=="enemy")return;
+  const key=pending.startedTick+":"+pending.hitIndex;
+  const tick=Math.floor(now);
+  if(perceiveFeint(pending,key,tick,now))return;
+  if(perceivedHitKey===key)return;
+  const sight=defenderSight(pending);
+  if(tick<enemyBrain.perceivesAt(sight))return;
+  perceivedHitKey=key;
+  plannedEnemyDefense=enemyBrain.planReaction(session.state,session.catalog,"enemy",tick,sight);
+  plannedEnemyDefense=readyOrDodge(plannedEnemyDefense,tick);
+  const hit=pending.hits[pending.hitIndex]!;
+  const answer=plannedEnemyDefense?`answers ${plannedEnemyDefense.technique} at ${Math.round(plannedEnemyDefense.atTick-hit.impactTick)} ms from impact`+
+    (enemyBrain.lastAnticipated?" (read the release from the draw)":""):
+    `no answer (${enemyBrain.lastRefusal??"none planned"})`;
+  combatLog.add(now,"perceive","enemy",`${pending.moveId} hit ${pending.hitIndex+1}: seen +${Math.round(tick-sight.threatFromTick)} ms after it shows `+
+    `(${LAB_SKILL}, reaction ${enemyBrain.profile.perceptionDelayTicks} ms; aim ${sight.aimFromTick!==null&&sight.aimFromTick<=tick?"seen":"not yet seen"}), `+
+    `${Math.round(hit.impactTick-tick)} ms before impact; ${answer}`);
+  if(plannedEnemyDefense){enemyIntent="DEFENSE READY";updateHud();}
+}
+/**
+ * C6.6 Phase 5: an opponent planning a countershot readies its bow when it
+ * sees the shot coming; one whose arrow won't be drawn in time to leave
+ * inside the window dodges instead (its own timing error kept).
+ */
+function readyOrDodge(plan:DefenseIntent|null,tick:number):DefenseIntent|null{
+  if(!plan||plan.technique!=="projectile_intercept")return plan;
+  readyBow("enemy",tick,"seeing the shot drawn");
+  const options=session.legalReactions();
+  const intercept=options.find(o=>o.technique==="projectile_intercept");
+  const readyIn=bowReady.enemy.readyInMs(plan.atTick);
+  if(!intercept||gradeReactionV2(plan.atTick+readyIn-intercept.targetTick,intercept.timing)!=="miss")return plan;
+  const dodge=options.find(o=>o.technique==="dodge");
+  combatLog.add(tick,"perceive","enemy",`bow not drawn in time (${Math.round(readyIn)} ms): ${dodge?"dodges instead":"no answer"}`);
+  return dodge?{...plan,technique:"dodge",atTick:dodge.targetTick+(plan.atTick-intercept.targetTick)}:null;
+}
+/**
+ * C6.6 Phase 5 (review only): what a defender could read of each melee hit,
+ * at its defence window's opening, halfway through it and 60 ms before
+ * impact, beside the swing that is actually coming (the read's accuracy).
+ */
+const readSampled=new Set<string>();
+function sampleStrikeReads(now:number):void{
+  const pending=session.state.pending;
+  if(!pending||session.catalog.attacks[pending.moveId]?.delivery!=="melee_contact")return;
+  const hit=pending.hits[pending.hitIndex]!;
+  const options=session.legalReactions();
+  if(!options.length)return;
+  const opens=Math.min(...options.map(o=>defenseOpeningTick(pending,o)));
+  const attacker=pending.attackerId==="hero"?hero:enemy;
+  for(const [label,at] of [["opens",opens],["mid",(opens+hit.impactTick)/2],["late",hit.impactTick-60]] as const){
+    const key=pending.startedTick+":"+pending.hitIndex+":"+label;
+    if(now<at||readSampled.has(key))continue;
+    readSampled.add(key);
+    if(readSampled.size>400)readSampled.clear();
+    const read=skinned(attacker)?.visibleStrike()??null;
+    const coming=skinned(attacker)?.nextStrikeLine()?.kind??null;
+    if(!read)continue;
+    const f=(v:THREE.Vector3|null)=>v?v.toArray().map(x=>x.toFixed(2)).join(","):"-";
+    combatLog.add(now,"perceive",pending.defenderId,`read ${pending.moveId} hit ${pending.hitIndex+1} ${label} (${Math.round(hit.impactTick-now)} ms to impact): `+
+      `reads ${read.kind}, swing is ${coming??"unknown"}; tip ${f(read.tip)} motion ${f(read.motion)} height ${read.heightMeters.toFixed(2)} clip ${skinned(attacker)?.shownNow?.clip??"-"}`);
+  }
+}
 /** AI reactions are scheduled from the telegraph, not granted at impact. */
 function applyEnemyDefense(now: number): number | undefined {
+  perceiveEnemyDefense(now);
   const pending = session.state.pending;
   if (!pending || pending.defenderId !== "enemy" || !plannedEnemyDefense) return undefined;
   const scheduled = plannedEnemyDefense.atTick;
   if (Math.floor(now) < scheduled) return scheduled;
   const chosen = plannedEnemyDefense;
   plannedEnemyDefense = null;
-  const capture = session.captureDefense(chosen.technique, chosen.atTick, "enemy");
-  if (capture.accepted) {
-    if (chosen.technique === "dodge") {
-      movement.dodge(enemy.root, hero.root, now, 700);
-      dust(enemy, now);
+  const readyIn = chosen.technique === "projectile_intercept" ? bowReady.enemy.readyInMs(chosen.atTick) : 0;
+  const capture = session.captureDefense(chosen.technique, chosen.atTick, "enemy", readyIn);
+  if (!capture.accepted) {
+    combatLog.add(now, "defence", "enemy", `${chosen.technique} refused: ${capture.reason}`);
+    if (skinnedActors && capture.reason === "too_early") {
+      // The same whiff as the player's (R4): the body answers, it must
+      // recover before another.
+      const dodge = chosen.technique === "dodge";
+      enemyDefenceLockUntil = now + (dodge ? DODGE_WHIFF_MS : PARRY_WHIFF_MS) * mobility("enemy").recoveryTime;
+      fighterEvent(enemy, "defend", now, defenceTimeline(dodge ? "dodge" : "parry", dodge ? DODGE_WHIFF_MS : PARRY_WHIFF_MS,
+        DEFENCE_RECOVERY_MS, []));
+      if (dodge) skinned(enemy)?.pickDodge("short");
+      enemy.play(dodge ? "dodge" : "parry");
+      defenceShownAt.set("enemy", now);
+      sound.play(dodge ? "dodge" : "parry");
     }
-    enemy.play(chosen.technique === "dodge" ? "dodge" :
+  }
+  if (capture.accepted && chosen.technique === "projectile_intercept") {
+    if (readyIn > 0) combatLog.add(now, "defence", "enemy", `countershot waits ${Math.round(readyIn)} ms for the draw`);
+    looseBow("enemy", now);
+  }
+  if (capture.accepted) {
+    combatLog.add(now, "defence", "enemy", `${chosen.technique} accepted, ${Math.round(chosen.atTick - capture.option.targetTick)} ms from strike`);
+    if (chosen.technique === "dodge") {
+      const grade = gradeReactionV2(Math.floor(chosen.atTick) - capture.option.targetTick, capture.option.timing);
+      dodgeMove(enemy, hero, now, grade === "partial", rollIntended("enemy", grade));
+      dust(enemy, now);
+      if (grade === "perfect") perfectDodgeMoment("enemy", now);
+    }
+    // 7a: a parry pressed early is a block (the same rule as the player's).
+    const blocking = chosen.technique === "weapon_deflect" &&
+      gradeReactionV2(Math.floor(chosen.atTick) - capture.option.targetTick, capture.option.timing) === "partial";
+    if (blocking) skinned(enemy)?.pickParry(true);
+    if (!dodgingInStride("enemy", now)) enemy.play(chosen.technique === "dodge" ? "dodge" :
       chosen.technique === "projectile_intercept" ? "intercept" : "parry");
+    defenceShownAt.set("enemy", now);
+    fighterEvent(enemy, "defend", now, defenceTimeline(chosen.technique, chosen.technique === "dodge" ? DODGE_BACK_MS :
+      DEFENCE_ACTIVE_MS, DEFENCE_RECOVERY_MS, chosen.technique === "dodge" ? ["evade"] : ["guard"]));
     if (chosen.technique === "projectile_intercept") {
-      launchInterception("enemy", chosen.atTick);
+      launchInterception("enemy", chosen.atTick + readyIn);
     } else {
       sound.play(chosen.technique === "dodge" ? "dodge" : "parry");
     }
-    showEnemyIntent(chosen.technique === "dodge" ? "DODGING" : "PARRYING");
+    showEnemyIntent(chosen.technique === "dodge" ? "DODGING" : blocking ? "BLOCKING" : "PARRYING");
   }
   return undefined;
 }
+
+/**
+ * C6.6 Phase 5: counter windows. A good parry, a good or perfect dodge, or
+ * a blow that missed opens one for the defender while the attacker
+ * recovers (the rules core: COUNTER_WINDOW_TICKS). The player takes it with
+ * a strike, the opponent by skill (profile counterTake) after its reaction delay.
+ * Not guaranteed: it closes, the attacker may act first, and the counter
+ * must reach (a dodge that carried the defender away may leave it short).
+ */
+let counterWindowSeen:string|null=null;
+let counterRefusalSaid="";
+let enemyCounterAt:{key:string;at:number;take:boolean}|null=null;
+const counterPresentable=():boolean=>presentation==="reaction"||presentation==="choice"||
+  presentation==="enemy_pause"||presentation==="attack"||presentation==="windup";
+/** The hero is rising from a roll and its opening opens within
+ * ROLL_COUNTER_BUFFER_MS: a tap now is kept for it. */
+function heroCounterRising(now:number):boolean{
+  const w=session.state.counterWindow;
+  return !!w&&w.actorId==="hero"&&rolledOpening?.actorId==="hero"&&rolledOpening.opensTick===w.opensTick&&
+    counterPresentable()&&now<w.opensTick&&now>=w.opensTick-ROLL_COUNTER_BUFFER_MS;
+}
+function heroCounterOpen(now:number):boolean{
+  const w=session.state.counterWindow;
+  return !!w&&w.actorId==="hero"&&counterPresentable()&&!rollPending("hero")&&now>=w.opensTick&&now<=w.closesTick&&
+    fighters.hero.state!=="staggered"&&now>=defenceLockUntil;
+}
+function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
+  const actor=id==="hero"?hero:enemy,other=id==="hero"?enemy:hero;
+  const distance=movement.separation(actor.root,other.root);
+  const refusal=session.counterRefusal(id,now,distance);
+  const w=session.state.counterWindow;
+  if(refusal||!w){
+    const said=(w?w.opensTick:0)+":"+refusal;
+    if(counterRefusalSaid!==said){counterRefusalSaid=said;
+      combatLog.add(now,"counter",id,`counter refused: ${refusal} (sep ${distance.toFixed(2)} m)`);}
+    if(id==="hero"){notice(refusal==="out_of_reach"?"TOO FAR TO COUNTER":refusal==="too_close"?"TOO CLOSE TO DRAW":"OPENING CLOSED");updateHud();}
+    return false;
+  }
+  announceOpening(w,now);
+  combatLog.add(now,"counter",id,`takes the opening (${w.cause}) ${Math.round(now-w.opensTick)} ms in, `+
+    `${Math.round(w.closesTick-now)} ms left; sep ${distance.toFixed(2)} m`+(w.attackId?` with ${w.attackId}`:""));
+  counterStats.taken[id]++;
+  if(w.attackId){
+    // Owner (16 Dec): an opening is taken only when its blow lands from
+    // here (an exposed archer struck at from 2.5 m, backing off: the
+    // blade swung at the air). Too far: it lets it pass.
+    const move=session.catalog.attacks[w.attackId];
+    if(skinnedActors&&!legacyMotion&&move?.delivery==="melee_contact"){
+      const c=closingGap(actor,other,move);
+      if(c.over>0){
+        combatLog.add(now,"counter",id,`lets the opening pass: its blow would fall short (the target will be ${(c.gap+c.stop).toFixed(2)} m away, it closes ${(c.within+c.stop+CLOSING_SLACK_METERS).toFixed(2)} m)`);
+        if(id==="hero"){notice("TOO FAR TO COUNTER");updateHud();}
+        return false;
+      }
+    }
+    // Phase 6b: a real attack, out of turn, through the usual attack (an
+    // exposed archer's draw is cut: its arrow is lost).
+    const interrupted=session.state.pending;
+    if(id==="hero")startPlayerAttack(now,true,w.attackId);else beginEnemyAttack(w.attackId,now,true);
+    if(interrupted&&session.state.pending!==interrupted){
+      looseBow(interrupted.attackerId as "hero"|"enemy",now);
+      combatLog.add(now,"counter",interrupted.attackerId,`its ${interrupted.moveId} is cut short: the arrow is lost (Energy back)`);
+    }
+    // 6c: the blow an imbalance invited lands before the guard returns (the
+    // window bounds how late it may be taken). Duels showed a 700 ms lock
+    // over before a follow-up taken 200 ms in could land, so it was dodged.
+    const followUp=session.state.pending;
+    if(w.cause==="unbalanced"&&followUp?.attackerId===id&&followUp.hits.length){
+      const lands=followUp.hits[0]!.impactTick,other=id==="hero"?"enemy":"hero";
+      if(other==="hero")defenceLockUntil=Math.max(defenceLockUntil,lands);else enemyDefenceLockUntil=Math.max(enemyDefenceLockUntil,lands);
+      combatLog.add(now,"effect",other,`still off balance when the follow-up lands (+${Math.round(lands-now)} ms): no defence`);
+    }
+    return true;
+  }
+  session.takeCounter(id,now,distance);
+  // Beyond its reach, the counter lunges in (COUNTER_WINDOW_LUNGE_METERS).
+  const reach=session.catalog.counters?.[w.counterId]?.reachMeters??MELEE_COUNTER_REACH_METERS;
+  const lunge=distance-(reach-.15);
+  if(lunge>0&&skinnedActors){
+    const to=actor.root.position.clone().add(other.root.position.clone().sub(actor.root.position).setY(0).normalize().multiplyScalar(lunge));
+    movement.stepTo(actor.root,to,now,Math.max(180,lunge/4.5*1000));
+    combatLog.add(now,"move",id,`lunges ${lunge.toFixed(2)} m into the counter`);
+  }
+  beginPerfectCounter(session.state.pendingCounter!,now,w.cause);
+  return true;
+}
+/**
+ * Phase 6b: an archer taking its turn within a blade's reach is exposed: the
+ * blade is offered an opening when the turn starts within reach, and when the
+ * archer steps into reach (the rules cap them per turn). The same for both.
+ */
+/** Whether a fighter can act in its turn now (handed to it, not staggered or defending). */
+function canAct(id:"hero"|"enemy"):boolean{
+  return (id==="hero"?presentation==="choice"||presentation==="attack":
+    presentation==="enemy_pause"||presentation==="windup")&&
+    ["ready","moving","attacking"].includes(fsm(id==="hero"?hero:enemy).state);
+}
+function offerExposed(now:number):void{
+  if(!skinnedActors||legacyMotion||session.state.phase==="complete")return;
+  const archer=session.state.activeActorId as "hero"|"enemy",blade=archer==="hero"?"enemy":"hero";
+  const reach=exposedReach(session.state,session.catalog,blade);
+  const distance=movement.separation(hero.root,enemy.root);
+  const archerActs=canAct(archer);
+  const bladeFree=["ready","moving"].includes(fsm(blade==="hero"?hero:enemy).state);
+  const exposed=!!reach&&distance<=reach.max&&distance>=reach.min&&archerActs&&bladeFree;
+  const key=session.state.turn+":"+archer;
+  if(exposedWatch.key!==key||!exposed){exposedWatch={key,since:exposed?now:null,offered:false};return;}
+  exposedWatch.since??=now;
+  // Once per stretch in reach (the rules cap a turn's openings).
+  if(exposedWatch.offered||now-exposedWatch.since<EXPOSED_OPENING.graceMs)return;
+  exposedWatch.offered=true;
+  if(session.offerExposed(blade,now,distance))
+    combatLog.add(now,"counter",blade,`the ${archer} is exposed in its reach (sep ${distance.toFixed(2)} m, `+
+      `in reach ${Math.round(now-exposedWatch.since)} ms while it could act)`);
+}
+/** A window, announced once as it opens (also when it is taken in the
+ * frame it opens: a tap kept while rising). */
+function announceOpening(w:NonNullable<typeof session.state.counterWindow>,now:number):void{
+  const key=w.actorId+":"+w.opensTick;
+  if(counterWindowSeen===key)return;
+  counterWindowSeen=key;
+  counterStats.opened[w.actorId as "hero"|"enemy"]++;
+  combatLog.add(now,"counter",w.actorId,`opening (${w.cause}): may counter for ${w.closesTick-w.opensTick} ms`);
+  if(w.actorId==="hero"){notice("OPENING · COUNTER NOW");updateHud();}
+}
+/** Each frame: a newly opened window is announced; the opponent decides on its own. */
+function counterFrame(now:number):void{
+  offerExposed(now);
+  const w=session.state.counterWindow;
+  // A committed charge's mark lasts only while its opening is open.
+  if(!w){committedOpening=null;return;}
+  const key=w.actorId+":"+w.opensTick;
+  if(now>=w.opensTick&&!rollPending(w.actorId))announceOpening(w,now);
+  if(w.actorId==="enemy"&&skinnedActors&&counterPresentable()&&!rollPending("enemy")){
+    if(enemyCounterAt?.key!==key&&w.cause==="exposed"&&committedOpening==="enemy"){
+      // C6.6 6c: an opening its own committed charge made is taken as it
+      // arrives: the strike was the run's intent (no second thought).
+      committedOpening=null;
+      enemyCounterAt={key,at:now,take:true};
+      combatLog.add(now,"counter","enemy","strikes as it arrives (committed charge)");
+    }
+    if(enemyCounterAt?.key!==key){
+      // Phase 6b: a utility (combat-ai openingTerms), not a coin.
+      const base=w.attackId?session.catalog.attacks[w.attackId]?.damage:session.catalog.counters?.[w.counterId]?.damage;
+      const me=session.state.actors.enemy!,them=session.state.actors.hero!;
+      const take=enemyBrain.takesOpening({damage:Math.round((base??0)*COUNTER_WINDOW_DAMAGE_SHARE[w.cause]),
+        targetHp:them.hp,ownHpShare:me.hp/me.maxHp,answerable:(w.chain??1)+1<=OPENING_CHAIN_LIMIT});
+      const u=enemyBrain.lastOpening;
+      const why=u?` (chance ${u.chance.toFixed(2)}: ${Object.entries(u.terms).filter(([,v])=>v!==0).map(([k,v])=>`${k} ${v>0?"+":""}${v.toFixed(2)}`).join(", ")})`:"";
+      // Its own roll's opening is not seen but planned as it rises: taken as
+      // it opens, as the hero's tap kept while rising (ROLL_COUNTER_BUFFER_MS).
+      const rolled=rolledOpening?.actorId==="enemy"&&rolledOpening.opensTick===w.opensTick;
+      const delay=rolled?0:enemyBrain.profile.perceptionDelayTicks;
+      enemyCounterAt={key,at:w.opensTick+delay,take};
+      combatLog.add(now,"counter","enemy",(take?rolled?"takes its opening as it comes up out of the roll":
+        `sees the opening, counters in ${delay} ms`:"lets the opening pass")+why);
+    }
+    if(enemyCounterAt.take&&now>=enemyCounterAt.at&&now<=w.closesTick&&fighters.enemy.state!=="staggered"&&
+      now>=enemyDefenceLockUntil){
+      enemyCounterAt.take=false;
+      takeCounterWindow("enemy",now);
+    }
+  }
+  if(w.actorId==="hero"&&now>w.closesTick&&counterStats.expiredKey!==key){counterStats.expiredKey=key;updateHud();}
+}
+const counterStats={opened:{hero:0,enemy:0},taken:{hero:0,enemy:0},expiredKey:""};
 
 /**
  * A perfect counter is authored gameplay with its own delayed impact.
  * It is not a second player attack, costs no extra action and can never be
  * dodged, intercepted or recursively countered.
  */
-function beginPerfectCounter(counter: PendingCounter, now: number): void {
+function beginPerfectCounter(counter: PendingCounter, now: number, opening?: string): void {
   const fighter = counter.attackerId === "hero" ? hero : enemy;
   const target = counter.defenderId === "hero" ? hero : enemy;
   const ranged = counter.presentation === "bow_shot";
   if (ranged) throw new Error("Ranged interception continues its existing arrow, not a second attack.");
   setPhase("counter", "counter", now);
   fighter.face(target.root.position);
-  fighter.play("riposte");
+  fighterEvent(fighter, "attack", now, attackTimeline("riposte",
+    SWORD_RIPOSTE_COUNTER.cues.filter(c => c.type === "counter_impact").map(c => c.atMs),
+    SWORD_RIPOSTE_COUNTER.durationMs, ["melee"]));
+  fighter.play("riposte",motionTiming(SWORD_RIPOSTE_COUNTER));
   sound.play("slash");
   effects.swing(fighter.root.position, fighter.root.rotation.y, now);
   choreography.start(SWORD_RIPOSTE_COUNTER, now);
   showEnemyIntent(counter.attackerId === "enemy" ? "AUTOMATIC COUNTER" : "COUNTERED");
-  lastMessage = "PERFECT PARRY · Strong sword riposte!";
-  notice("PERFECT PARRY · RIPOSTE");
+  lastMessage = opening ? "COUNTER · Struck into the opening!" : "PERFECT PARRY · Strong sword riposte!";
+  notice(opening ? "COUNTER" : "PERFECT PARRY · RIPOSTE");
   updateHud();
 }
 
@@ -1145,10 +5132,13 @@ function finishPerfectCounter(now: number): void {
   if (!result) return;
   const victim = result.outcome.defenderId === "hero" ? hero : enemy;
   victim.root.getWorldPosition(targetPoint);
-  targetPoint.y += 1.65;
+  targetPoint.y += chestHeight(victim, 1.65);
   effects.impact(targetPoint, now);
   visualFeedback.emit("critical", targetPoint, now,
     result.outcome.damage, result.outcome.defenderId === "hero");
+  // The struck fighter's state follows its body (it was still "attacking"
+  // through the riposte's hit clip: Phase 2/3 duel runs).
+  fighterEvent(victim, "hit", now, reactionTimeline("light"));
   victim.play("hit");
   director.impact(.20);
   sound.play("impact_body");
@@ -1173,15 +5163,22 @@ function landPlayerHit(now: number): void {
       pendingSpatialImpact=trajectoryImpact(pending,enemyHitVolumes,now);
     if(!pendingSpatialImpact)return; // Projectile has not touched or expired.
   }else if(now<pending.impactTick)return;
-  const move=session.catalog.attacks[pending.moveId]!;
   const distance=movement.separationForHit(hero.root,enemy.root);
   if(!option && !pending.projectileGeometry && !pendingSpatialImpact && shotSnapshot)
     pendingSpatialImpact=enemyHitVolumes.impact(shotSnapshot);
   if(pendingSpatialImpact)impactWorldPoint=pendingSpatialImpact.impactPoint;
+  if(!pending.projectileGeometry&&clashTick===undefined&&!waitingForDefense)recordContact(hero,"enemy",now);
+  const verdict=clashTick===undefined&&!waitingForDefense?meleeVerdict(now):null;
+  if(verdict==="wait")return;
+  if(verdict)pendingSpatialImpact={actualRegionId:verdict.actualRegionId,contact:verdict.contact,
+    impactPoint:impactWorldPoint??enemy.root.position.clone()};
+  const arrowReason=arrowMiss(pending,pendingSpatialImpact,now);
+  const missReason=verdict?.missReason??arrowReason;
   const result=session.resolveIfReady(now,distance,waitingForDefense,
-    pendingSpatialImpact??undefined);
+    pendingSpatialImpact?{...pendingSpatialImpact,...(missReason?{missReason}:{})}:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
+  if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
   playOutcome(result,now);
   pendingSpatialImpact=null;
   plannedEnemyDefense=null;
@@ -1211,10 +5208,18 @@ function finishEnemyImpact(now: number): void {
   if(!option && !pending.projectileGeometry && !pendingSpatialImpact && shotSnapshot)
     pendingSpatialImpact=heroHitVolumes.impact(shotSnapshot);
   if(pendingSpatialImpact)impactWorldPoint=pendingSpatialImpact.impactPoint;
+  if(!pending.projectileGeometry&&clashTick===undefined)recordContact(enemy,"hero",now);
+  const verdict=clashTick===undefined?meleeVerdict(now):null;
+  if(verdict==="wait")return;
+  if(verdict)pendingSpatialImpact={actualRegionId:verdict.actualRegionId,contact:verdict.contact,
+    impactPoint:impactWorldPoint??hero.root.position.clone()};
+  const arrowReason=arrowMiss(pending,pendingSpatialImpact,now);
+  const missReason=verdict?.missReason??arrowReason;
   const result=session.resolveIfReady(now,distance,undefined,
-    pendingSpatialImpact??undefined);
+    pendingSpatialImpact?{...pendingSpatialImpact,...(missReason?{missReason}:{})}:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
+  if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
   playOutcome(result,now);
   pendingSpatialImpact=null;
   // A multi-hit attack is still in the defender's reaction phase after its
@@ -1237,15 +5242,31 @@ function finishEnemyImpact(now: number): void {
     beginPerfectCounter(result.outcome.counter,now);
     return;
   }
-  movement.retreat(enemy.root,now,ARCHERY_REACTION.durationMs);
-  dust(enemy,now);
+  // Owner: a melee attacker stays close after its strike (it pressed in);
+  // spacing for the weapon it then holds moves it, at a walk the gait
+  // shows. The pre-rework review still walks back to its mark.
+  if (!skinnedActors || legacyMotion) {
+    movement.retreat(enemy.root,now,ARCHERY_REACTION.durationMs);
+    dust(enemy,now);
+  }
   enemyBrain.markRecovering();
   setPhase("reaction","reaction",now);
   choreography.start(ARCHERY_REACTION,now);
-  enemy.play("idle");
+  // Phase 4 (owner, 12 Dec: "it stops midway"): hit, dodged or parried, the
+  // swing plays through its follow-through and recovery and then returns to
+  // idle on its own, as the hero's does (it was cut to idle at the impact).
+  if (!skinnedActors || legacyMotion) enemy.play("idle");
+}
+/** Back to idle, unless the fighter's attack is still following through (it
+ * ends on its own; a new action may still cut in). */
+function idleAfterFollowThrough(w: AnimatedWarrior): void {
+  if (skinnedActors && !legacyMotion && skinned(w)?.actionState === "attack") return;
+  w.play("idle");
 }
 
 function onCue(cue: CombatCue, at: number, now: number): void {
+  combatLog.add(now, "cue", session.state.pending?.attackerId ?? session.state.pendingCounter?.attackerId ?? "",
+    `${cue} (due ${Math.round(now - at)} ms ago)`);
   switch (cue) {
     case "counter_impact":
       finishPerfectCounter(now);
@@ -1260,14 +5281,60 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       const defender = enemyAttacks ? hero : enemy;
       attacker.socketWorld(heroSocket);
       defender.root.getWorldPosition(targetPoint);
-      targetPoint.y += 1.7;
+      targetPoint.y += chestHeight(defender, 1.7);
       const pending=session.state.pending;
       if(!pending)break;
       const id=activeIncomingId();
       if(!id)break;
       incomingProjectileId=id;
       if(pending.projectileGeometry){
-        projectiles.launchTrajectory(id,pending.projectileGeometry.incoming,at);
+        // Owner (quick draw log: the arrow left 1.06 m from the bow hand, a
+        // dodge still carrying the archer when the shot was planned): the
+        // arrow leaves from the bow hand where it is now, re-aimed at the
+        // same point at the same tick; the shared geometry is updated, so
+        // the flight drawn, the hit test and the instincts stay one.
+        const planned=pending.projectileGeometry.incoming;
+        if(skinnedActors&&!legacyMotion&&planned.kind==="ballistic"&&pending.impactTick-Math.floor(at)>=10){
+          // Owner (16 Dec): the archer aims at the body as it is when the
+          // arrow leaves, leading its motion over the flight (the point
+          // chosen at the press, up to a second earlier, missed a moving
+          // blade by 0.45-1.18 m: 3 of 10 shots). Not a dodge already made
+          // against it: that is the dodge's to decide.
+          const point=new THREE.Vector3().copy(sampleTrajectory(planned,pending.impactTick).position as THREE.Vector3Like);
+          let tracked=0;
+          if(ARROW_AIM.tracks&&arrowTargetAtShot&&chosenDefense()?.technique!=="dodge"){
+            const flight=Math.max(0,pending.impactTick-Math.floor(at))/1000;
+            const shift=defender.root.position.clone().sub(arrowTargetAtShot).setY(0)
+              .addScaledVector(movement.velocityOf(defender.root).setY(0),flight*ARROW_AIM.leadShare);
+            if(shift.length()>ARROW_AIM.maxShiftMeters)shift.setLength(ARROW_AIM.maxShiftMeters);
+            point.add(shift);tracked=shift.length();
+            arrowTargetAtShot=defender.root.position.clone();
+          }
+          const aimed=nerveAim(pending,attacker,defender,planned,point,now);
+          if(tracked>.05)combatLog.add(now,"attack",enemyAttacks?"enemy":"hero",`tracks its target to the release: aim moved ${tracked.toFixed(2)} m`);
+          const incoming=aimBallisticAt(Math.floor(at),{x:heroSocket.x,y:heroSocket.y,z:heroSocket.z},{x:aimed.x,y:aimed.y,z:aimed.z},pending.impactTick,planned.acceleration);
+          session.state={...session.state,pending:{...pending,projectileGeometry:{...pending.projectileGeometry,incoming}}};
+        }
+        const flightPath=session.state.pending!.projectileGeometry!.incoming;
+        projectiles.launchTrajectory(id,flightPath,at);
+        // Phase 3b (ArrowFlight): how far the bow hand is from where the
+        // flight was planned to leave, and the hand at full draw learned
+        // for the archer's next shot.
+        const path=planned;
+        if(path.kind==="ballistic"&&skinnedActors&&!legacyMotion){
+          const planned=new THREE.Vector3(path.origin.x,path.origin.y,path.origin.z);
+          const aim=new THREE.Vector3(path.origin.x+path.velocity.x,0,path.origin.z+path.velocity.z);
+          const {ahead,left}=archerFrame(attacker,aim);
+          const rel=heroSocket.clone().sub(attacker.root.position);
+          const drawn={ahead:rel.dot(ahead),up:rel.y,side:rel.dot(left)};
+          drawOffsets.set(attacker,drawn);
+          const flown=flightPath.kind==="ballistic"?flightPath.velocity:path.velocity;
+          const speed=Math.hypot(flown.x,flown.y,flown.z);
+          combatLog.add(now,"attack",enemyAttacks?"enemy":"hero",`arrow leaves at ${speed.toFixed(1)} m/s, `+
+            `${Math.round(pending.impactTick-path.startTick)} ms flight; bow hand ${heroSocket.distanceTo(planned).toFixed(2)} m from the planned start${flightPath!==path?" (leaves from the hand, re-aimed at the same point)":""} `+
+            `(hand ahead ${drawn.ahead.toFixed(2)}, up ${drawn.up.toFixed(2)}, left ${drawn.side.toFixed(2)} m; height ${(chestHeight(attacker,1.7)/.62).toFixed(2)} m)`+
+            aimNote(attacker));
+        }
       }else{
         projectiles.launch(id,heroSocket,shotSnapshot?.toward ?? targetPoint,
           at,Math.max(1,pending.impactTick-at));
@@ -1287,22 +5354,35 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       break;
     }
     case "melee_impact":
-      if (session.state.pending?.attackerId === "enemy") finishEnemyImpact(now);
-      else landPlayerHit(now);
+      if (session.state.pending?.attackerId === "enemy") {
+        recordContact(enemy, "hero", now);
+        finishEnemyImpact(now);
+      } else {
+        recordContact(hero, "enemy", now);
+        landPlayerHit(now);
+      }
       break;
     case "arrow_hit":
+      // (Phase 4: the shot's impact time opens the archer to a stalker,
+      // whether it hit or not.)
+      lastArrowLandedAt = at;
       // Deadline fallback only. Swept projectile-body contact normally wins
       // and resolves earlier, using the exact hit point and contact tick.
       if (session.state.pending?.attackerId === "enemy") finishEnemyImpact(now);
       else landPlayerHit(now);
       break;
     case "melee_recover":
-      if (session.state.pending?.attackerId === "enemy") {
-        movement.retreat(enemy.root, now, 675);
-        dust(enemy, now);
-      } else {
-        movement.retreat(hero.root, now, 675);
-        dust(hero, now);
+      // C6.6: a melee attacker stays where its strike took it (it presses);
+      // an archer facing it opens the distance itself (spacing, escapes).
+      // The pre-rework review still walks back to its place.
+      if (!skinnedActors || legacyMotion) {
+        if (session.state.pending?.attackerId === "enemy") {
+          movement.retreat(enemy.root, now, 675);
+          dust(enemy, now);
+        } else {
+          movement.retreat(hero.root, now, 675);
+          dust(hero, now);
+        }
       }
       director.setShot("decision");
       break;
@@ -1310,12 +5390,14 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       director.setShot("defense");
       break;
     case "feint_flash": {
-      // Presentation-only bait: no hit cursor, no combat resolver, no damage.
-      if(session.state.pending?.attackerId==="enemy"){
-        runtimeGuard.record(now,"enemy-feint",session.state.pending.moveId);
-        showEnemyIntent("FEINT · REAL STRIKE STILL COMING");
-        notice("⚠ FALSE SWING · WAIT FOR CONTACT",true);
-        sound.play("slash_fast");
+      // Presentation-only: the swing breaks off here (no hit cursor, no
+      // damage). C6.6 Phase 5: no text tells it apart; the defender reads
+      // the motion (the old "FALSE SWING" notice told it for them).
+      const pending=session.state.pending;
+      if(pending){
+        runtimeGuard.record(now,pending.attackerId+"-feint",pending.moveId);
+        combatLog.add(now,"attack",pending.attackerId,`${pending.moveId}: the swing breaks off (feint)`);
+        updateHud();
       }
       break;
     }
@@ -1324,14 +5406,22 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       const pending=session.state.pending;
       if(pending){
         const feel=presentationForAttack(session.catalog.attacks[pending.moveId]!).feel;
+        const swinger=pending.attackerId==="hero"?hero:enemy;
         if(feel){
-          effects.swing(enemy.root.position,enemy.root.rotation.y,at,feel.style);
+          effects.swing(swinger.root.position,swinger.root.rotation.y,at,feel.style);
           sound.play(feel.swingSound);
         }
       }
       break;
     }
     case "enemy_impact":
+      // A pattern move's contact (the same for the hero's: Phase 5 feint).
+      if (session.state.pending?.attackerId === "hero") {
+        recordContact(hero, "enemy", now);
+        landPlayerHit(now);
+        break;
+      }
+      if (session.state.pending?.attackerId === "enemy") recordContact(enemy, "hero", now);
       finishEnemyImpact(now);
       break;
     case "reaction_close":
@@ -1345,22 +5435,85 @@ function onCue(cue: CombatCue, at: number, now: number): void {
 
 function keyDown(event: KeyboardEvent): void {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (event.code === "Space") { event.preventDefault(); startPlayerAttack(); }
-  if (event.code === "KeyF") { event.preventDefault(); attemptOffense(); }
+  if (event.code === "KeyL" && event.shiftKey) { event.preventDefault(); downloadCombatLog(); return; }
   if (event.code === "KeyP") attemptDefense("parry");
   if (event.code === "KeyD") attemptDefense("dodge");
-  if (event.code === "KeyE") playerEndTurn();
+  if (event.code === "KeyE") playerEndTurn(0);
+  if (event.code === "KeyF") playerEndTurn(1);
   if (event.code === "Digit1") changeWeapon("bow");
   if (event.code === "Digit2") changeWeapon("sword");
   if (event.code === "KeyR") reset();
   if (event.code === "KeyQ") commandDeck.cycle(1);
 }
-attackButton.addEventListener("click", () => startPlayerAttack());
-rhythmInput.addEventListener("click",attemptOffense);
+// C6.6 strike gesture: the strike button is held and let go like the view
+// (a keyboard's Enter on it is a press and let-go at once).
+attackButton.addEventListener("pointerdown", event => {
+  if (event.button !== 0) return;
+  // The release counts wherever the finger or pointer ends up.
+  attackButton.setPointerCapture(event.pointerId);
+  strikePress(event.pointerType === "mouse" ? "mouse" : "touch");
+});
+attackButton.addEventListener("pointerup", event => strikeRelease(event.pointerType === "mouse" ? "mouse" : "touch"));
+attackButton.addEventListener("pointercancel", () => strikeCancel());
+attackButton.addEventListener("click", event => { if (event.detail === 0) { strikePress("keyboard"); strikeRelease("keyboard"); } });
 parryButton.addEventListener("click", () => attemptDefense("parry"));
 dodgeButton.addEventListener("click", () => attemptDefense("dodge"));
-endTurnButton.addEventListener("click", playerEndTurn);
+endTurnButton.addEventListener("click", () => playerEndTurn(0));
+altStanceButton.addEventListener("click", () => playerEndTurn(1));
 restartButton.addEventListener("click", reset);
+/** Downloads the combat event log as text (owner: to share for diagnosis). */
+function downloadCombatLog(): void {
+  combatLog.describe([
+    `saved ${new Date().toISOString()}`,
+    `page ${location.pathname}${location.search}`,
+    `opponent seed ${opponentSeed} ${opponentTitle()}; hero ${session.state.actors.hero?.loadoutIds?.join(", ") ?? ""}`,
+    `viewport ${innerWidth}x${innerHeight} @${devicePixelRatio}; quality ${quality}; ${navigator.userAgent}`,
+  ]);
+  const blob = new Blob([combatLog.text()+(decisionJournal?`# decision journal ${journalText(decisionJournal)}\n`:"")], {type: "text/plain"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `trilok-combat-log-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+query<HTMLButtonElement>("#combat-log").addEventListener("click", downloadCombatLog);
+// The same text for automated reviews (e2e evidence).
+(globalThis as {trilokCombatLog?: () => string}).trilokCombatLog = () => combatLog.text();
+(globalThis as {trilokDecisionJournal?: () => string}).trilokDecisionJournal = () =>
+  decisionJournal ? journalText(decisionJournal) : "";
+// C6.6 Phase 5 (review only): each clip's strike lines, posed on each body.
+let reviewCamera:{who:"hero"|"enemy";ahead:number;side:number;up?:number;lookY?:number}|null=null;
+if (labReview()) (globalThis as {trilokReviewCamera?: (v: typeof reviewCamera) => void}).trilokReviewCamera = v => { reviewCamera = v; };
+if (labReview()) (globalThis as {trilokStrikeTips?: (o: number[]) => unknown}).trilokStrikeTips = (o: number[]) =>
+  Object.fromEntries(Object.keys(LAB_CLIPS).filter(id => LAB_CLIPS[id]!.strikes.length).map(id => [id,
+    [hero, enemy].map(a => skinned(a)?.strikeTipsOf(id, o) ?? null)]));
+if (labReview()) (globalThis as {trilokStrikeLines?: () => unknown}).trilokStrikeLines = () =>
+  Object.fromEntries(Object.keys(LAB_CLIPS).filter(id => LAB_CLIPS[id]!.strikes.length).map(id => [id,
+    [hero, enemy].map(a => skinned(a)?.strikeLinesOf(id)?.map(l => l.kind+"("+l.tip.join(",")+" m "+l.motion.join(",")+")").join(" ") ?? null)]));
+if (labReview()) (globalThis as {trilokSpineTwist?: (chain?: boolean, stance?: boolean) => unknown}).trilokSpineTwist = (chain?: boolean, stance?: boolean) => {
+  if (chain !== undefined) POSE_LAYER_CONFIG.hipTurnChain = chain;
+  if (stance !== undefined) POSE_LAYER_CONFIG.aimStanceLegs = stance;
+  return [hero, enemy].map(a => skinned(a)?.spineTwist() ?? null);
+};
+if (labReview()) (globalThis as {trilokHitDirection?: (on: boolean) => void}).trilokHitDirection = on => { HIT_DIRECTION_CONFIG.enabled = on; };
+if (labReview()) (globalThis as {trilokReactionLean?: (ids: string[]) => unknown}).trilokReactionLean = (ids: string[]) =>
+  Object.fromEntries(ids.map(id => [id, [hero, enemy].map(a => skinned(a)?.reactionLeanOf(id) ?? null)]));
+if (labReview()) (globalThis as {trilokStrafe?: (who: "hero" | "enemy", side: number, meters: number, ms: number) => void}).trilokStrafe =
+  (who, side, meters, ms) => {
+    const a = who === "hero" ? hero : enemy, b = who === "hero" ? enemy : hero;
+    const fwd = b.root.position.clone().sub(a.root.position).setY(0).normalize();
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
+    movement.stepTo(a.root, a.root.position.clone().addScaledVector(right, side * meters), labNow(), ms);
+  };
+// Review (6d stage D checks): a fighter's health set directly, so a duel
+// reaches a death in a few blows.
+if (labReview()) (globalThis as {trilokSetHp?: (who: "hero" | "enemy", hp: number) => void}).trilokSetHp = (who, hp) => {
+  const actor = session.state.actors[who];
+  if (actor) session.state = {...session.state, actors: {...session.state.actors, [who]: {...actor, hp: Math.max(1, Math.min(actor.maxHp, hp))}}};
+};
+// Lab: why the next intent may or may not be chosen during recovery.
 audioButton.addEventListener("click", () => {
   const enabled = sound.toggle();
   audioButton.textContent = enabled ? "♪" : "♫";
@@ -1370,7 +5523,7 @@ qualityButton.addEventListener("click", () => {
   quality = quality === "high" ? "low" : "high";
   qualityButton.textContent = "⚙ " + (quality === "high" ? "HIGH" : "MOBILE");
   arena.dispose();
-  arena = createArena(119, quality);
+  arena = createArena(119, quality, {relief: LAB_GROUND_RELIEF});
   scene.add(arena.root);
   applyQuality();
   resize();
@@ -1388,30 +5541,238 @@ observer.observe(viewport);
 resize();
 updateHud();
 
-let previous = performance.now();
+/** The longest step bodies, effects and the camera integrate in one frame
+ * (s): past it a frame is a hitch (a tab switch, a stall) and is clamped. */
+const FRAME_DELTA_CAP_SECONDS = .25;
+let previous = labNow();
 let frames = 0;
 let frameSeconds = 0;
 function frame(now: number): void {
   const elapsedSeconds = Math.min(1, Math.max(0, (now - previous) / 1000));
   // Rendering/clip integration is capped to prevent large visual jumps;
   // travel speed is derived from the ACTUAL elapsed interval instead.
-  const delta = Math.min(.05, elapsedSeconds);
+  // (Capped at a real hitch only: at 0.05 s a slow device's bodies played
+  // slower than the world on every frame over 50 ms and then caught up in
+  // bursts, uneven motion; a 3 fps CI frame never showed the bow's release.)
+  const delta = Math.min(FRAME_DELTA_CAP_SECONDS, elapsedSeconds);
   previous = now;
-  updateOffenseRhythm(now);
+  combatLog.frame(now, elapsedSeconds * 1000);
   const expiredArrows = projectiles.expireTurn(session.state.turn);
   if (expiredArrows > 0) updateHud();
-  if (presentation === "intro" && now - phaseAt >= INTRO_MS) {
+  if (presentation === "intro" && now - phaseAt >= INTRO_MS && charactersReady(now)) {
+    warmShaders(now);
     loading.classList.add("hidden");
+    // C6.6 loading: how long the fighters took to be ready (ms).
+    battleOpenedAfterMs = now - charactersWaitSince;
     enterNextTurn(now);
   }
-  if (presentation === "enemy_pause" && now >= enemyPauseUntil) {
+  // C6.6: the opponent acts only once out of a hit's stagger.
+  // The fighter's state too: its hit clip can outlast the hold, and a
+  // decision taken then had its closing run refused and the attack then
+  // glided 5 m at 12 m/s (owner's log, 11 Dec).
+  if (presentation === "enemy_pause" && now >= enemyPauseUntil && !scheduledAction &&
+      !recovering(enemy, now) && (!skinnedActors || fsm(enemy).state !== "staggered" ||
+        now - fsm(enemy).states.since > STAGGER_LIMIT_MS)) {
+    if (skinnedActors && fsm(enemy).state === "staggered")
+      combatLog.add(now, "error", "enemy", `still staggered after ${STAGGER_LIMIT_MS} ms: its turn goes on`);
     enterNextTurn(now);
   }
-  if (presentation === "boss_transition" && now - phaseAt >=
+  // Not while the opponent's escape or closing run is under way: the
+  // decision is already made (re-deciding every frame restarted the run and
+  // the action never came: a stall after the phase II transition).
+  if (presentation === "boss_transition" && !scheduledAction && !recovering(enemy, now) && now - phaseAt >=
       (reduceMotion?600:1750)) {
     enterNextTurn(now);
   }
   movement.update(now);
+  // The player's controls follow the hero's stagger (enabled once over).
+  const heroRecovering = recovering(hero, now);
+  if (heroRecovering !== heroWasRecovering) { heroWasRecovering = heroRecovering; updateHud(); }
+  // Phase 3b: the deck opens for a queued intent once the last blow has
+  // resolved (its recovery can start before that).
+  const queueOpen = String(recoveryChoiceOpen(now)) + "/" + String(!!queueableIntent(now));
+  if (queueOpen !== heroQueueWasOpen) { heroQueueWasOpen = queueOpen; updateHud(); }
+  // 6c: the counter button follows a rolled hero's opening (rising, open,
+  // closed); a tap kept while rising is taken as it opens.
+  const counterNow = heroCounterOpen(now) ? "open" : heroCounterRising(now) ? "rising" : "";
+  if (counterNow !== heroCounterWas) { heroCounterWas = counterNow; updateHud(); }
+  if (rollCounterQueued && counterNow !== "rising") {
+    rollCounterQueued = false;
+    if (counterNow === "open") startPlayerAttack(now);
+  }
+  if (scheduledAction && now >= scheduledAction.at) {
+    const action = scheduledAction;
+    // (A move scheduled before a hit waits out the stagger.)
+    if (recovering(hero, now) || recovering(enemy, now)) scheduledAction.at = now + 50;
+    else {
+    scheduledAction = null;
+    action.run(now);
+    }
+  }
+  // C6.6: each strike's tell, a glint on the opponent's weapon as its
+  // reaction window opens (every strike of a combination has its own).
+  // C6.6 Phase 2: the defender anticipates the blow (one rule for both
+  // fighters): from the moment its defence window opens until the attack
+  // is over, its weight shifts back off the threat and its guard lifts.
+  if (skinnedActors) {
+    const pending = session.state.pending;
+    let bracing: "hero" | "enemy" | null = null;
+    if (pending && (presentation === "windup" || presentation === "attack" || presentation === "projectile")) {
+      const options = session.legalReactions();
+      const opens = options.length ? Math.min(...options.map(o => defenseOpeningTick(pending, o))) :
+        (pending.impactTick ?? now) - BRACE_FALLBACK_LEAD_MS;
+      const melee = session.catalog.attacks[pending.moveId]?.delivery === "melee_contact";
+      const from = GUARD_WHOLE_MELEE_THREAT && melee ? Math.min(opens, pending.startedTick) : opens;
+      if (now >= from) bracing = pending.defenderId === "hero" ? "hero" : "enemy";
+    }
+    // Its stance: braced, its guard stays up through the opponent's turn.
+    const guardUp = (id: "hero" | "enemy") => stanceOf(id).guardUp && session.state.activeActorId !== id && fighters[id].state === "ready";
+    skinned(hero)?.brace(bracing === "hero" || guardUp("hero"), enemy.root.position);
+    skinned(enemy)?.brace(bracing === "enemy" || guardUp("enemy"), hero.root.position);
+  }
+  if (skinnedActors && presentation === "windup") {
+    const pending = session.state.pending;
+    const option = pending?.defenderId === "hero" ? session.legalReactions()[0] : undefined;
+    if (pending && option) {
+      const key = pending.startedTick + ":" + pending.hits[pending.hitIndex]!.id;
+      currentStrikeKey = key;
+      if (key !== lastTellKey && now >= defenseOpeningTick(pending, option)) {
+        lastTellKey = key;
+        const attacker = pending.attackerId === "hero" ? hero : enemy;
+        const segment = skinned(attacker)?.weaponSegment();
+        const at = segment ? segment.tip.clone() :
+          attacker.root.getWorldPosition(new THREE.Vector3()).setY(attacker.root.position.y + 1.4);
+        if (!reduceMotion) effects.glint(at, now);
+        sound.play("draw");
+      }
+    }
+  }
+  if (skinnedActors && labReview()) sampleStrikeReads(now);
+  if (skinnedActors) bowFrame(now);
+  counterFrame(now);
+  enemyBeatFrame(now);
+  reflexFrame(now);
+  // R2: between actions the fighters keep their spacing and circle.
+  // Settle each fighter back to ready once its own action is over.
+  if (skinnedActors) { fighters.hero.tick(now); fighters.enemy.tick(now); }
+  if (skinnedActors) {
+    // Phase 4: the blow's tail (resolved, only the camera's recovery left)
+    // is between actions too: a fighter whose clip is done is ready and
+    // moves (it stood ~0.7 s after every exchange).
+    const between = presentation === "choice" || presentation === "enemy_pause" ||
+      presentation === "boss_transition" || blowTail();
+    for (const actor of [hero, enemy]) {
+      // One clock: a state lasts as long as what shows it. A defence or a
+      // hit reaction is over when its animation (and any movement) is, in
+      // any phase (a stagger no longer outlasts its hit clip through the
+      // opponent's whole sequence; a dodge no longer ends at its burst while
+      // the clip still plays). Attacks and runs end between actions.
+      const state = fsm(actor).state;
+      const own = state === "defending" || state === "staggered";
+      const animating = (skinned(actor)?.actionState ?? "idle") !== "idle";
+      // (An attack's clip may hold, e.g. a bow after its release: attacks
+      // settle between actions as before, or a follow-up could not move.)
+      // Phase 4: a melee swing's follow-through is still the attack (the
+      // attacker is committed, an opening): it settles when the clip ends
+      // on its own, about a second on; a bow's hold still settles between.
+      // Phase 6b: a bow's release follow-through too (its clip ends on its
+      // own; it held "ready" while it still showed the shot: ~1.5 breaches
+      // of the state/animation invariant per arrow).
+      const followingThrough = state === "attacking" && skinned(actor)?.actionState === "attack";
+      fsm(actor).settle(now, (!between && !own) || (own && animating) || followingThrough ||
+        !!movement.activity(actor.root) || (!!scheduledAction && state === "moving"));
+    }
+  }
+  if (afterDodgeSpacing && skinnedActors) {
+    const actor = afterDodgeSpacing.id === "hero" ? hero : enemy;
+    const threat = actor === hero ? enemy : hero;
+    const state = fighters[afterDodgeSpacing.id].state;
+    const opening = session.state.counterWindow;
+    if (now - afterDodgeSpacing.notBefore > 2500 || state === "staggered" || state === "down" ||
+        state === "attacking" || session.state.pendingCounter?.attackerId === afterDodgeSpacing.id) afterDodgeSpacing = null;
+    // Phase 5: its own opening holds the step away (it would carry it out
+    // of the counter's reach) until the opening is taken or closes.
+    else if (afterDodgeSpacing.cause !== "roll" && opening?.actorId === afterDodgeSpacing.id &&
+      now <= opening.closesTick) { /* waits */ }
+    // As soon as the dodge's own burst is over (its clip blends into the
+    // gait rather than playing out first).
+    else if (!movement.activity(actor.root) || (afterDodgeSpacing.cause === "roll" &&
+      (movement.travelShare(actor.root, now) ?? 1) >= ESCAPE_ROLL.chainAtTravel)) {
+      const {id, meters, speed, grazed, cause} = afterDodgeSpacing;
+      afterDodgeSpacing = null;
+      // (A roll never ends the frame early: the rest of it, the movement
+      // and the checks included, still runs. An early return here skipped
+      // them on the roll's first frame, and the next frame moved two
+      // frames' ground at once: the 7 m/s "breach" at its start.)
+      const rolled = cause === "roll" && escapeRollMove(id, now);
+      if (!rolled) {
+      // Where it lands leaves room for the next dodge (escapePlan).
+      const plan = escapePlan(actor.root.position, threat.root.position, meters);
+      const stepMeters = plan.to.distanceTo(actor.root.position);
+      const ms = Math.max(250, stepMeters / (speed * mobility(id).speed) * 1000);
+      // The gait shows the move (not the dodge clip skated across).
+      actor.play("idle");
+      if (state === "ready") fighterEvent(actor, "move", now);
+      backAwayTo(actor, plan.to, now, ms);
+      combatLog.add(now, "move", actor === hero ? "hero" : "enemy",
+        `keeps its distance after the ${cause}${grazed ? " (grazed)" : ""}: ${plan.way} ${stepMeters.toFixed(2)} m of ${meters.toFixed(2)} in ${Math.round(ms)} ms, `+
+        `${plan.to.distanceTo(threat.root.position).toFixed(2)} m from the opponent`);
+      }
+    }
+  }
+  // Phase 6: a landed hit's target, once its push is over (600 ms): how
+  // far it moved and how far off the blow's direction.
+  while (reactionChecks.length && now - reactionChecks[0]!.at > 600) {
+    const c = reactionChecks.shift()!;
+    const body = c.who === "hero" ? hero : enemy;
+    const moved = {x: body.root.position.x - c.from.x, z: body.root.position.z - c.from.z};
+    const meters = Math.hypot(moved.x, moved.z);
+    combatLog.add(now, "reaction", c.who, `check: moved ${meters.toFixed(2)} m` +
+      (meters > .05 ? `, ${angleDeg(moved, c.dir).toFixed(0)} deg off the blow` : " (held its ground)"));
+  }
+  if (afterMissClose && skinnedActors) {
+    const id = afterMissClose.id;
+    const actor = id === "hero" ? hero : enemy, archer = id === "hero" ? enemy : hero;
+    const state = fighters[id].state;
+    if (now - afterMissClose.notBefore > 2500 || session.state.phase === "complete" ||
+        state === "staggered" || state === "down" || state === "attacking") afterMissClose = null;
+    else if (!movement.activity(actor.root) && (state === "ready" || state === "moving")) {
+      afterMissClose = null;
+      const ms = pressIn(id, "closes in after the arrow missed", now, MISS_PUNISH_CONFIG.closeMeters);
+      if (ms > 0) missPin = {archer: id === "hero" ? "enemy" : "hero", until: now + ms + MISS_PUNISH_CONFIG.pinSlackMs};
+    }
+  }
+  strideStepFrame(now);
+  pressFrame(now);
+  staminaFrame(now);
+  stanceFrame(now);
+  spacingFrame(now);
+  decisionFrame();
+  if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
+      fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
+      ((presentation === "choice" || presentation === "enemy_pause") && session.state.phase === "decision" ||
+        blowTail())) {
+    const band = spacingBand(spacingClass("hero"), spacingClass("enemy"));
+    // Phase 4: a melee fighter stalks an archer in the opening after each
+    // shot lands (the archer nocks again): after the target's action, not
+    // a constant chase (that ran the aiming archer round the arena and left
+    // no still moment). Not while it is being aimed at: the arrow flies to
+    // where the target stood at the shot's start.
+    const opening = now - lastArrowLandedAt < STALK_OPENING_MS;
+    const next = spacing.step(delta, hero.root.position, enemy.root.position, band, 1,
+      // The archer stands while drawing (a standing clip); the opponent
+      // keeps moving around it.
+      !aimMarker.hidden, {a: spacingClass("hero"), b: spacingClass("enemy")},
+      opening ? STALK_CONFIG.openingMps : 0);
+    // Movement rework (owner, 18 Dec): the circling and gap keeping are a
+    // desired velocity the bodies walk at within their gait (drive), not a
+    // placement (it snapped from standing to 0.75 m/s in a frame).
+    driveToward(hero.root, next.a, delta, now);
+    driveToward(enemy.root, next.b, delta, now);
+    // (Facing: steerFacing's eased turn, not a snap each frame.)
+  } else if (skinnedActors && !legacyMotion) {
+    stalkFrame(now, delta);
+  }
   if (presentation === "windup") {
     const buffered=defenseBuffer.take(session.state.pending,now);
     if (buffered) attemptDefense(buffered.kind,now,true);
@@ -1431,11 +5792,11 @@ function frame(now: number): void {
         // Normal attacks resolve on their authored impact cue.
         // This fallback handles an interrupted/very slow render callback.
         landPlayerHit(now);
-        if (!session.state.pending) enterNextTurn(now);
+        if (!session.state.pending) nextTurnUnlessRolled(now);
       } else if (presentation === "windup") {
         finishEnemyImpact(now);
       } else if (presentation === "reaction") {
-        enterNextTurn(now);
+        nextTurnUnlessRolled(now);
       } else if (presentation === "counter") {
         finishPerfectCounter(now);
         if (!session.state.pendingCounter) enterNextTurn(now);
@@ -1451,7 +5812,14 @@ function frame(now: number): void {
     landPlayerHit(now);
   }
   if (presentation === "attack" && !choreography.running && session.state.pending === null) {
-    enterNextTurn(now);
+    nextTurnUnlessRolled(now);
+  }
+  // 6c: a phase held for a rolled fighter's opening ends once it is taken
+  // (the phase moved on) or closes.
+  if (turnHeld && (presentation !== turnHeld || !rolledOpeningHolds(now))) {
+    const held = turnHeld;
+    turnHeld = null;
+    if (presentation === held && !choreography.running) enterNextTurn(now);
   }
   if (presentation === "counter") finishPerfectCounter(now);
   if (presentation === "projectile") finishSurvivingProjectile(now);
@@ -1459,11 +5827,17 @@ function frame(now: number): void {
     const pending = session.state.pending;
     // Each hit's telegraph has its own progress and independently valid
     // reaction window. The previous impact must never freeze the bar at 100%.
+    if (skinnedActors && pending && pending.defenderId === "hero" && timingWindows.childElementCount) {
+      // One bar for the whole attack, every strike's window on it.
+      const span = strikeSpan(pending);
+      timingFill.style.width = Math.min(100, Math.max(0, (now - span.start) / (span.end - span.start) * 100)) + "%";
+    } else {
     const start=pending?.hitIndex ? pending.hits[pending.hitIndex-1]!.impactTick :
       pending?.startedTick??phaseAt;
     const length=pending ? Math.max(1,pending.impactTick-start) : 1;
     timingFill.style.width = Math.min(100, Math.max(0,
       (now - start) / length * 100)) + "%";
+    }
     releaseScheduledInterception(now);
     finishEnemyImpact(now);
   } else {
@@ -1474,11 +5848,12 @@ function frame(now: number): void {
     noticeUntil = 0;
   }
   const motionElapsed = Math.max(0, now - phaseAt);
-  hero.face(enemy.root.position);
-  enemy.face(hero.root.position);
+  steerFacing("hero", now, elapsedSeconds * 1000);
+  steerFacing("enemy", now, elapsedSeconds * 1000);
   // Movement controller sampled the committed presentation transforms above.
   // Pose presentation never changes actor position, legal combat reach or
   // dodge/parry windows. The legacy proxy is not a C5 skinned character.
+  followGround();
   hero.setLocomotionIntent(movement.locomotionIntent(hero.root,elapsedSeconds));
   enemy.setLocomotionIntent(movement.locomotionIntent(enemy.root,elapsedSeconds));
   const frozen = now < visualFeedback.frozenUntil;
@@ -1491,16 +5866,85 @@ function frame(now: number): void {
     enemy.update(delta,
       counter && counter.attackerId === "enemy" ? motionElapsed :
       presentation === "windup" ? motionElapsed : undefined);
+  } else {
+    // Phase 6: the struck body reacts through the hit-stop (slowed); the
+    // attacker holds.
+    for (const actor of [hero, enemy]) {
+      if (struckDuringStop === actor) actor.update(delta * HIT_STOP_STRUCK_RATE, undefined);
+      else actor.hold?.();
+    }
+  }
+  if (!frozen) struckDuringStop = null;
+  // Phase 3a: the blade's sweep, from the pose this frame shows.
+  recordSweep(now);
+  if(skinnedActors)updateActorStatus();
+  if(skinnedActors&&labReview()){
+    // Review metrics for the skinned Lab actors (C6.6 L1): what each shows.
+    const view=(w:AnimatedWarrior)=>{
+      const s=w as SkinnedWarrior;
+      return {ready:s.skinnedReady,yaw:+w.root.rotation.y.toFixed(4),...s.presentation,load:s.loadTimings,clipFault:s.clipFault,
+        action:s.actionState,recovering:s.recovering(labNow()),
+        aim:s.aimErrorDeg===null?null:{errorDeg:+s.aimErrorDeg.toFixed(2),twistDeg:+s.aimTwistDeg.toFixed(2)}};
+    };
+    const volumes=(v:CombatHitVolumes)=>v.describe().map(d=>({...d,
+      center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));
+    const metricsStart=performance.now();
+    renderer.domElement.dataset.labActors=JSON.stringify({perf:labPerf(),hero:view(hero),enemy:view(enemy),phase:presentation,
+      movementFeel:(([h,e])=>({hero:h,enemy:e}))(movement.feelReport()),
+      openedAfterMs:battleOpenedAfterMs,
+      opponent:{seed:opponentSeed,label:opponent.label,build:opponent.build,body:opponent.body,
+        loadout:opponent.loadout,equipment:session.state.actors.enemy?.loadoutIds},
+      separation:movement.separation(hero.root,enemy.root),
+      camera:{shot:director.framedShot,position:camera.position.toArray(),fov:camera.fov,
+        heroAt:hero.root.position.toArray(),enemyAt:enemy.root.position.toArray(),
+        sightline:director.clearance,sightlineBefore:director.clearanceBefore},
+      volumes:{hero:volumes(heroHitVolumes),enemy:volumes(enemyHitVolumes)},
+      feel:feelCached(now),
+      clock:now,reaction:heroReactionWindow(now),
+      // C6.6 strike gesture: the beat the hero's hold is timing (its swing's,
+      // or its drawn shot's: full draw, the aim settled), on this clock.
+      strike:{held:strike.held,now:labNow(),beat:heldDraw?heldDraw.fullAt+SHOT_TIMING.settleMs:
+        (()=>{const p=heroBeatOpen();return p?p.startedTick+p.offense!.policy.targetOffsetTicks:null;})()},
+      fighters:{hero:fighters.hero.state,enemy:fighters.enemy.state},
+      stamina:{hero:{share:stamina.share("hero"),fatigue:stamina.fatigue("hero")},enemy:{share:stamina.share("enemy"),fatigue:stamina.fatigue("enemy")}},
+      invariants:invariants.report(),
+      guard:runtimeGuard.recent(),
+      lastHit:lastHitWeight,arrowPool:projectiles.poolState,tracked:trackedStrikes,strikes:sweepStats,intents:intentStats,log:{events:combatLog.size,counts:combatLog.counts()},
+      spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
+        enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
+    metricsCost={ms:performance.now()-metricsStart,chars:renderer.domElement.dataset.labActors.length};
   }
   if(c63GameplayReview)renderer.domElement.dataset.c63Gameplay=JSON.stringify({
     hero:hero.locomotionSource,enemy:enemy.locomotionSource,
     // The animation path never sets either authoritative actor transform.
   });
+  trackStrike(now);
   movement.update(now);
+  followGround();
+  if (skinnedActors) {
+    sampleInvariants(elapsedSeconds);
+    updateBodyRadii();
+    logAnimation(now);
+  }
   effects.update(now);
   projectiles.update(now);
+  // Owner (13 Dec): a melee hero idling or strafing in its own turn is
+  // framed side-on (STANCE_SHOT); anything else keeps its shot.
+  director.setIdleStance(skinnedActors && !legacyMotion && presentation === "choice" &&
+    spacingClass("hero") === "melee" && !session.state.pending && !reviewCamera &&
+    (fighters.hero.state === "ready" || fighters.hero.state === "moving"));
   director.update(frozen ? delta * .18 : delta);
   browserAim.update(delta);
+  // C6.6 strike gesture: slight aim assist while a shot is drawn (by device:
+  // none for a mouse), toward the opponent's visible regions.
+  if (heldDraw && aimedMoveChosen) {
+    const targets = enemyHitVolumes.visibleRegionIds.map(id => {
+      const p = enemyHitVolumes.worldCenter(id, new THREE.Vector3()).project(camera);
+      return {x: p.x, y: p.y};
+    });
+    const assisted = assistAim(aimCursor.value, targets, delta);
+    if (assisted !== aimCursor.value) aimCursor.absolute(assisted.x, assisted.y, assisted.device);
+  }
   if (!aimMarker.hidden) {
     const point = aimCursor.value;
     aimMarker.style.opacity = "1";
@@ -1527,6 +5971,16 @@ function frame(now: number): void {
     hoveredRegion = null;
   }
   visualFeedback.update(now, camera);
+  // Review only: a fixed camera beside one fighter (body checks).
+  if (reviewCamera) {
+    const who = reviewCamera.who === "hero" ? hero : enemy;
+    const fwd = new THREE.Vector3(Math.sin(who.root.rotation.y), 0, Math.cos(who.root.rotation.y));
+    const side = new THREE.Vector3(fwd.z, 0, -fwd.x);
+    const at = who.root.position.clone().setY(who.root.position.y + (reviewCamera.lookY ?? 1.0));
+    camera.position.copy(at).addScaledVector(fwd, reviewCamera.ahead).addScaledVector(side, reviewCamera.side).setY(at.y + (reviewCamera.up ?? .3));
+    camera.lookAt(at);
+  }
+  followShadow(elapsedSeconds * 1000);
   renderer.render(scene, camera);
   frames++;
   frameSeconds += delta;
@@ -1540,7 +5994,24 @@ function frame(now: number): void {
  * The browser render loop must never fail silently. No arbitrary state repair:
  * pause the encounter, keep diagnostic context, and offer a clean restart.
  */
-function guardedFrame(now:number):void {
+window.addEventListener("error", e => combatLog.add(labNow(), "error", "",
+  `${e.message} at ${e.filename?.split("/").pop() ?? "?"}:${e.lineno}:${e.colno}`));
+window.addEventListener("unhandledrejection", e => combatLog.add(labNow(), "error", "",
+  "unhandled rejection: " + (e.reason instanceof Error ? e.reason.message : String(e.reason))));
+{
+  const original = console.error.bind(console);
+  console.error = (...args: unknown[]) => {
+    combatLog.add(labNow(), "error", "", "console.error: " + args.map(a => a instanceof Error ? a.message : String(a)).join(" "));
+    original(...args);
+  };
+  const warn = console.warn.bind(console);
+  console.warn = (...args: unknown[]) => {
+    combatLog.add(labNow(), "error", "", "console.warn: " + args.map(a => a instanceof Error ? a.message : String(a)).join(" "));
+    warn(...args);
+  };
+}
+function guardedFrame(realNow:number):void {
+  const now=labFrame(realNow);
   if(runtimeFault)return;
   try {
     frame(now);
@@ -1549,6 +6020,7 @@ function guardedFrame(now:number):void {
   }catch(error){
     runtimeFault=true;
     const message=runtimeGuard.fail(error,runtimeSnapshot(now));
+    combatLog.add(now,"error","","runtime fault: "+message);
     console.error("[Trilok combat runtime]",error);
     faultDescription.textContent=message;
     runtimeFaultPanel.hidden=false;
@@ -1559,8 +6031,10 @@ function guardedFrame(now:number):void {
 }
 faultRestartButton.addEventListener("click",reset);
 faultCopyButton.addEventListener("click",async()=>{
+  // The combat event log's latest lines go with it (what led to the fault).
+  const tail=combatLog.text().trimEnd().split("\n");
   const report=runtimeGuard.report(formatBuildReport(buildIdentity),
-    runtimeSnapshot(performance.now()));
+    runtimeSnapshot(labNow()))+"\n\n"+[...tail.filter(l=>l.startsWith("#")),...tail.filter(l=>!l.startsWith("#")).slice(-200)].join("\n");
   try {
     await navigator.clipboard.writeText(report);
     faultCopyButton.textContent="REPORT COPIED";

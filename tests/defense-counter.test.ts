@@ -55,6 +55,15 @@ describe("v0.4-D1 move-authored perfect defensive counters",()=>{
     const impact=resolveCounter(r.state,r.state.pendingCounter!.impactTick,PREVIEW_CATALOG);
     expect(impact.outcome.damage).toBe(30);
   });
+  it("a perfect sword deflection of an arrow from across the arena earns no riposte (the sword must reach)",()=>{
+    const far=defended("arrow","blade_deflect",PREVIEW_CATALOG,"bow","rakshasa_sword");
+    expect(far.outcome).toMatchObject({grade:"perfect",damage:0});
+    expect(far.outcome.counter).toBeNull();
+    expect(far.state.pendingCounter).toBeNull();
+    // Within the sword's reach the same deflection still answers.
+    const near=defended("slash","blade_deflect",PREVIEW_CATALOG,"sword","rakshasa_sword");
+    expect(near.outcome.counter?.presentation).toBe("sword_riposte");
+  });
   it("good collision shatters both, dodge does not produce a retaliation",()=>{
     let state=fresh("bow","rakshasa_bow");
     state=queueAttack(state,{

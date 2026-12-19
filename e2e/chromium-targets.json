@@ -1,32 +1,21 @@
 {
-  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 batch 4c: one weapon system (Sword and shield, One-handed sword and Greatsword play as the melee loadout in full-body clips, and the loadout as the C5 grip in base motions and poses), the fist on the handle through draw and sheathe, shields and weapons kept off the body. Each clip is shown once per weapon choice listed.",
+  "purpose": "Targeted quick Chromium check. Edit to point at the issue under investigation; every PR push renders only these. C6.6 Lab L1: the Lab capture (e2e/lab-skinned-actors.spec.ts) runs beside these; the Studio keeps one batch 4c regression clip (Sword and shield draw, both weapon choices).",
   "clips": [],
   "fullBodyClips": [
-    "sword-shield-draw-1",
-    "sword-shield-sheathe-1",
-    "greatsword-draw-1",
-    "sword-shield-idle-2",
-    "human-idle",
-    "axe-disarm-over-shoulder",
-    "ual2-sword-regular-a"
+    "sword-shield-draw-1"
   ],
   "fullBodyEquipment": {
-    "sword-shield-draw-1": ["sword-shield-right", "melee:sword:right:heater"],
-    "sword-shield-sheathe-1": ["sword-shield-right", "melee:sword:right:heater"],
-    "greatsword-draw-1": ["longsword-right", "melee:greatsword:right:none"],
-    "sword-shield-idle-2": ["sword-shield-right", "melee:sword:right:heater"],
-    "human-idle": ["sword-shield-right", "melee:sword:right:heater", "melee:hand-axe:right:heater"],
-    "axe-disarm-over-shoulder": "melee:hand-axe:right:none",
-    "ual2-sword-regular-a": ["right", "melee:sword:right:none"]
+    "sword-shield-draw-1": [
+      "sword-shield-right",
+      "melee:sword:right:heater"
+    ]
   },
   "morphologies": [
     "default"
   ],
   "screenshotFractions": [
     0,
-    0.3,
     0.55,
-    0.8,
     1
   ],
   "angles": [
@@ -36,7 +25,7 @@
   "transitions": [],
   "variants": [
     {
-      "name": "c66b4c",
+      "name": "c66l1",
       "query": ""
     }
   ]

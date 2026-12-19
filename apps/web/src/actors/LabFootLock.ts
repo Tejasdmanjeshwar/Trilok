@@ -1,0 +1,580 @@
+import * as THREE from "three";
+import {carryingPivot,contactsAt,footContacts,plantFoot,type FootContacts,type FootPivot} from "../characters/geometry/ReverseFoot";
+
+/**
+ * C6.6 rework R1: planted feet stay put (foot locking, the usual last step
+ * after matching the gait to the ground speed).
+ *
+ * While the body travels, a foot that comes down (near its recent lowest
+ * height, barely moving vertically) is anchored where it landed. Until the
+ * clip lifts it again, a two-bone leg solve (hip and knee) holds the ankle
+ * so the foot stays on its anchor; the hold lets go when the foot lifts or
+ * would have to stretch more than `MAX_REACH` from the clip's pose. It takes
+ * hold at once (the anchor is where the foot lands, so nothing moves) and
+ * eases out, so the leg never snaps.
+ *
+ * The foot is the shared reverse foot (ReverseFoot.ts; owner, 18 Dec): the
+ * same heel, ball and toe-tip contacts as the Studio's planted feet, and
+ * the same order for which one carries the foot (the heel from touchdown,
+ * the ball once the heel lifts, the tips once the ball does). Same rules
+ * for every fighter and for posing by hand.
+ */
+const PLANT_HEIGHT=.03,PLANT_VERTICAL_SPEED=.25,MAX_REACH=.14;
+/** Owner (19 Dec, legs flapping): a hold comes in and goes out over this
+ * (s), on a smoothstep (it was 0.08 s linear: the foot started and stopped
+ * at full speed, a knee jolt each time). */
+const EASE_SECONDS=.12;
+const smooth=(x:number)=>{const k=Math.max(0,Math.min(1,x));return k*k*(3-2*k);};
+/** A residual correction fades out between `fadeFrom` and 1 of MAX_REACH
+ * instead of cutting off there (a cut dropped up to 14 cm in a frame). */
+const RESIDUAL_FADE_FROM=.7;
+/** A step's lift (share of its height) at `k` of the step: up quickly
+ * (ease-out over the first `rise`), down softly (smoothstep over the last
+ * `fall`). Owner (19 Dec): the square root of a sine it was left the ground
+ * at infinite speed, a knee snap on each step's first frame; a plain sine
+ * left it so slowly the foot skimmed the floor (walking slide 0.18 -> 0.31). */
+export const STEP_LIFT={rise:.3,fall:.3,
+  /** The foot travels over the step's middle: it lifts for this share of
+   * the step before it moves, and is over its landing this share before it
+   * comes down (moving at both ends, a 0.24 s step scuffed the floor at
+   * about 1 m/s). */
+  hold:.15};
+export const stepLift=(k:number)=>{
+  if(k<=0||k>=1)return 0;
+  if(k<STEP_LIFT.rise){const u=k/STEP_LIFT.rise;return 1-(1-u)*(1-u);}
+  if(k>1-STEP_LIFT.fall)return smooth((1-k)/STEP_LIFT.fall);
+  return 1;
+};
+const residualShare=(len:number)=>1-smooth((len/MAX_REACH-RESIDUAL_FADE_FROM)/(1-RESIDUAL_FADE_FROM));
+const GROUND_WINDOW_SECONDS=1.2;
+/** F batch: with the clip's stance given, a contact within this of the
+ * foot's lowest is on the ground (m). */
+const STANCE_NEAR=.02;
+/**
+ * 6d stage C (the idle foot slide, owner: feet glide while standing). While
+ * the body stands (no clip of its own on the legs), planted feet are held
+ * too: turning on the spot, a guard, a breath or a blend settling no longer
+ * drags them over the ground. A held foot the pose pulls more than
+ * `reach` away takes a short step to where the pose has it, lifted
+ * `lift` m at its middle over `seconds` (one foot at a time), instead of
+ * gliding there.
+ */
+export const STANDING_FOOT_LOCK={enabled:true,reach:.08,seconds:.2,lift:.05};
+/**
+ * F batch (owner: feet slide while walking and strafing). Travelling with
+ * the clip's stance given, a held foot the body has carried past
+ * `MAX_REACH` while the clip still has it down takes a quick lifted step
+ * to where the pose has it, instead of letting go (letting go eased the
+ * foot 14 cm over the ground in 80 ms: the walk's visible slide, measured
+ * mostly on short starts and stops, where the walk cannot match the body).
+ */
+/** Movement rework: a swinging foot's least height over the planted sole
+ * (m; human gait's minimum toe clearance is about 1.5-2 cm), coming in over
+ * `rampSeconds` of the swing, lifted at most `maxLift` a frame (m). */
+export const SWING_CLEARANCE={enabled:true,meters:.02,maxLift:.08,rampSeconds:.08,
+  /** The lift goes out over this (s) once the swing ends. */
+  fadeSeconds:.1};
+/** Movement rework: travelling, a foot the clip lifts is let go over this
+ * long (s), easing in (smoothstep): it rises with the swing before its
+ * correction moves it. */
+export const SWING_RELEASE={enabled:true,seconds:.22};
+/**
+ * Owner (19 Dec, "legs flapping"): a foot is down only while the animation
+ * keeps it still on the ground. The clips' stance tables count a foot moving
+ * up to 0.25 m/s plus a quarter of the walk's speed as down (0.5 m/s on a
+ * 1 m/s walk), and a walk's handover forces one foot down: the lock held
+ * feet the walk had already started to swing, the hold grew to 13-22 cm
+ * (measured), and the knee bent and straightened to keep it until a
+ * catch-up step snapped it free. The usual foot-lock rule: travelling, a
+ * foot whose animated sole moves over the ground faster than `mps` plus
+ * `share` of the hips' speed (eased over `seconds`) is not down; a held one
+ * is let go as its swing starts.
+ */
+// Review: `?travel-step=<m>` tries another catch-up reach.
+if(typeof location!=="undefined"){const q=Number(new URLSearchParams(location.search).get("travel-step"));if(Number.isFinite(q)&&q>0)queueMicrotask(()=>{(TRAVEL_FOOT_STEP as {reach:number}).reach=q;});
+  const sec=Number(new URLSearchParams(location.search).get("travel-step-s"));if(Number.isFinite(sec)&&sec>0)queueMicrotask(()=>{(TRAVEL_FOOT_STEP as {seconds:number}).seconds=sec;});}
+export const STANCE_MOTION={enabled:false,mps:.3,share:.25,seconds:.03};
+/** `seconds` (owner, 19 Dec, legs flapping): 0.14 s flicked a foot 20 cm
+ * through the air with the knee at about 6 rad/s; at 0.24 s the legs' shake
+ * fell 1.00 -> 0.86% and snaps 0.37 -> 0.29% (hero, measured), 0.30 s let
+ * the feet slide more. */
+export const TRAVEL_FOOT_STEP={enabled:true,seconds:.24,lift:.04,
+  /** Movement rework: how far (m) a foot the clip has down may trail the
+   * pose before it steps (was MAX_REACH, 14 cm). */
+  reach:.22};
+
+interface Point {history:{t:number;y:number}[];last:THREE.Vector3|null}
+const PIVOTS=["heel","ball","tip"] as const;
+interface Leg {
+  readonly hip:THREE.Bone;readonly knee:THREE.Bone;readonly ankle:THREE.Bone;readonly toe:THREE.Bone;
+  /** The sole's contacts in the foot's bones (the reverse foot). */
+  readonly contacts:FootContacts;
+  /** Which contact carries the foot (state-machine rework, owner: feet
+   * slide when walking; the reverse foot's order); null: free. */
+  mode:FootPivot|null;
+  anchor:THREE.Vector3|null;weight:number;
+  /** The horizontal correction applied last frame (carried over when the
+   * pivot moves from heel to ball, so the foot does not jump). */
+  error:THREE.Vector3;
+  /** Released for over-reach: no new anchor until the foot lifts. */
+  blocked:boolean;
+  /** Movement rework: seconds since it was let go while travelling (the
+   * swing's release, SWING_RELEASE). */
+  released:number;
+  /** Standing: a corrective step under way (from where the foot was held). */
+  step:{from:THREE.Vector3;t:number;seconds:number;lift:number;
+    /** The pose's foot last frame and its ground velocity (the landing is led by it). */
+    prev?:THREE.Vector3;velocity?:THREE.Vector3;
+    /** Where it comes down, fixed once it is over it (STEP_LIFT.hold). */
+    landAt?:THREE.Vector3}|null;
+  /** Each contact's recent heights, for touchdown. */
+  points:Record<FootPivot,Point>;
+  /** The pose's lowest contact last frame (world), and its eased speed
+   * over the ground (m/s): STANCE_MOTION. */
+  poseLast:THREE.Vector3|null;poseSpeed:number;
+}
+export class LabFootLock {
+  private readonly legs:Leg[];
+  private time=0;
+  /** Corrections applied last frame (m), for review metrics. */
+  last:{left:number;right:number}={left:0,right:0};
+  /** Which contact carries each foot now (null: free), for review. */
+  get pivots():{left:FootPivot|null;right:FootPivot|null}{return {left:this.legs[0]!.mode,right:this.legs[1]!.mode};}
+  /** `bones` gives each leg joint by role; the body must be at rest (the
+   * sole's contacts are measured from it, on the lowest foot joint). */
+  constructor(bones:(role:string)=>THREE.Bone|undefined){
+    this.legs=(["left","right"] as const).map(side=>{
+      const get=(r:string)=>{const b=bones(r+"_"+side);if(!b)throw new Error("Missing leg joint "+r+"_"+side);return b;};
+      const ankle=get("ankle"),toe=get("toe"),sole=[ankle,bones("foot_"+side),toe].flatMap(b=>b?[b.getWorldPosition(new THREE.Vector3()).y]:[]);
+      return {hip:get("hip"),knee:get("knee"),ankle,toe,contacts:footContacts(plantFoot(ankle,toe,Math.min(...sole))),
+        mode:null,anchor:null,weight:0,error:new THREE.Vector3(),blocked:false,step:null,released:0,poseLast:null,poseSpeed:0,
+        points:{heel:{history:[],last:null},ball:{history:[],last:null},tip:{history:[],last:null}}};
+    });
+  }
+  /** Where a leg's contacts are now (world). */
+  private contactsOf(l:Leg):Record<FootPivot,THREE.Vector3>{
+    l.toe.updateWorldMatrix(true,false);
+    return contactsAt(l.contacts,l.ankle,l.toe);
+  }
+  /** F batch (review): each foot's sole contacts on the body as drawn
+   * (world): heel, ball (the sole under the toe joint) and toe tips, keyed
+   * "left:heel" and so on, for the slide probe's floor rule. */
+  soleContacts():Record<string,THREE.Vector3>{
+    const out:Record<string,THREE.Vector3>={};
+    this.legs.forEach((l,i)=>{
+      const side=i===0?"left":"right",at=this.contactsOf(l);
+      out[side+":heel"]=at.heel;out[side+":ball"]=at.ball.clone().setY(at.ball.y-l.contacts.ballHeight);out[side+":tip"]=at.tip;
+    });
+    return out;
+  }
+  /** Is this point planted this frame (near its recent lowest, barely
+   * moving vertically)? Updates its history. */
+  private planted(p:Point,at:THREE.Vector3,dt:number):boolean{
+    p.history.push({t:this.time,y:at.y});
+    while(p.history.length&&p.history[0]!.t<this.time-GROUND_WINDOW_SECONDS)p.history.shift();
+    const ground=Math.min(...p.history.map(h=>h.y));
+    const vy=p.last?Math.abs(at.y-p.last.y)/dt:Infinity;
+    p.last=at.clone();
+    return at.y-ground<PLANT_HEIGHT&&vy<PLANT_VERTICAL_SPEED;
+  }
+  /** Each foot held fully where it was planted this frame (its leg's pose
+   * is the lock's exact answer). */
+  get held():{left:boolean;right:boolean}{
+    const h=(l:Leg)=>!!l.mode&&!!l.anchor&&l.weight>=1&&!l.step;
+    return {left:h(this.legs[0]!),right:h(this.legs[1]!)};
+  }
+  /** Review: each leg's state this frame. */
+  get debugLegs():{mode:string|null;weight:number;error:number;ex:number;ez:number;pose:number;px:number|null;pz:number|null;py:number|null;hx:number|null;hz:number|null;share:number|null;step:boolean;blocked:boolean}[]{
+    return this.legs.map((l,i)=>({mode:l.mode,weight:+l.weight.toFixed(3),error:+l.error.length().toFixed(4),ex:+l.error.x.toFixed(4),ez:+l.error.z.toFixed(4),pose:+l.poseSpeed.toFixed(3),px:l.poseLast?+l.poseLast.x.toFixed(4):null,pz:l.poseLast?+l.poseLast.z.toFixed(4):null,py:l.poseLast?+l.poseLast.y.toFixed(4):null,hx:this.hipsLast?+this.hipsLast.x.toFixed(4):null,hz:this.hipsLast?+this.hipsLast.z.toFixed(4):null,
+      share:this.lastShare[i]??null,step:!!l.step,blocked:l.blocked}));
+  }
+  private lastShare:(number|null)[]=[null,null];
+  private hipsLast:THREE.Vector3|null=null;
+  /** Corrective steps taken while standing (review). */
+  standingSteps=0;
+  /** F batch: catch-up steps taken while travelling (TRAVEL_FOOT_STEP). */
+  travelSteps=0;
+  /** After the pose is applied. `travelling`: the body is moving over the
+   * ground; `standing` (6d stage C): it stands with no clip of its own on
+   * the legs (STANDING_FOOT_LOCK). Otherwise clips keep their own feet. */
+  apply(dt:number,travelling:boolean,standing=false,
+    /** F batch: while travelling, how much of the walk shown has each foot
+     * down (its clips' stance, LabLocomotion). Given, a foot is planted
+     * while its share is at least half, instead of by the height guess. */
+    stance?:{readonly left:number;readonly right:number}):void{
+    if(!(dt>0)||dt>.2){for(const l of this.legs)this.free(l);return;}
+    this.time+=dt;
+    const stand=standing&&!travelling&&STANDING_FOOT_LOCK.enabled;
+    const active=travelling||stand;
+    if(!active)for(const l of this.legs)l.step=null;
+    const hipsNow=this.legs.reduce((v,l)=>v.add(l.hip.getWorldPosition(new THREE.Vector3())),new THREE.Vector3()).multiplyScalar(1/this.legs.length);
+    const hipsSpeed=this.hipsLast?Math.hypot(hipsNow.x-this.hipsLast.x,hipsNow.z-this.hipsLast.z)/dt:0;
+    this.hipsLast=hipsNow;
+    this.legs.forEach((leg,i)=>{
+      const at=this.contactsOf(leg);
+      const down={heel:false,ball:false,tip:false};
+      const share=stance&&travelling?(i===0?stance.left:stance.right):undefined;
+      this.lastShare[i]=share===undefined?null:+share.toFixed(3);
+      // The animated sole's speed over the ground (STANCE_MOTION).
+      const low=PIVOTS.reduce((a,p)=>at[p].y<at[a].y?p:a,"heel" as FootPivot);
+      const lowAt=at[low];
+      if(leg.poseLast){
+        const v=Math.hypot(lowAt.x-leg.poseLast.x,lowAt.z-leg.poseLast.z)/dt;
+        leg.poseSpeed+=(v-leg.poseSpeed)*(1-Math.exp(-dt/STANCE_MOTION.seconds));
+      }
+      leg.poseLast=lowAt.clone();
+      const moving=STANCE_MOTION.enabled&&share!==undefined&&leg.poseSpeed>STANCE_MOTION.mps+STANCE_MOTION.share*hipsSpeed;
+      if(share!==undefined){
+        // The clip says whether the foot is down; its contacts near the
+        // foot's lowest are the ones on the ground.
+        if(share>=.5&&!moving){
+          const low=Math.min(at.heel.y,at.ball.y-leg.contacts.ballHeight,at.tip.y);
+          down.heel=at.heel.y-low<STANCE_NEAR;down.ball=at.ball.y-leg.contacts.ballHeight-low<STANCE_NEAR;down.tip=at.tip.y-low<STANCE_NEAR;
+        }
+        for(const p of PIVOTS){leg.points[p].history.length=0;leg.points[p].last=null;}
+      }else if(active)for(const p of PIVOTS)down[p]=this.planted(leg.points[p],at[p],dt);
+      if(leg.step){this.stepLeg(leg,at,dt,i);return;}
+      if(!down.heel&&!down.ball&&!down.tip)leg.blocked=false;
+      // Pivot (the reverse foot's order): the lowest contact on the ground.
+      // A new pivot's anchor carries last frame's correction, so nothing
+      // jumps; none on the ground: the foot is free.
+      if(!leg.blocked){
+        const next=carryingPivot(at,leg.contacts,down,leg.mode);
+        if(next!==leg.mode){
+          if(!next)leg.mode=null;
+          else if(!leg.mode){
+            // F batch: a foot that lands is held at once, at full weight.
+            // Its anchor is where it is now (plus any correction still
+            // easing out), so nothing moves; the 80 ms ease-in this
+            // replaces let the clip's foot travel a share of the way on
+            // every step (a slide at each touchdown).
+            leg.mode=next;leg.anchor=at[next].clone().addScaledVector(leg.error,smooth(leg.weight));
+            leg.error.multiplyScalar(smooth(leg.weight));leg.weight=1;
+          }
+          else{leg.mode=next;leg.anchor=at[next].clone().add(leg.error);}
+        }
+      }
+      const point=at[leg.mode??"heel"];
+      if(stand&&leg.mode&&leg.anchor&&leg.weight>=1&&leg.anchor.distanceTo(point)>STANDING_FOOT_LOCK.reach&&
+        !this.legs.some(l=>l.step)){
+        // Pulled too far while standing: step there (one foot at a time;
+        // the other holds until this one is down).
+        const c=STANDING_FOOT_LOCK;
+        leg.step={from:leg.anchor.clone(),t:0,seconds:c.seconds,lift:c.lift};
+        this.standingSteps++;
+        this.stepLeg(leg,at,dt,i);
+        return;
+      }
+      // While the clip has the foot down, it may trail further before it
+      // steps (a body speeding up pushes off a foot further behind).
+      const reach=share!==undefined&&share>=.5?TRAVEL_FOOT_STEP.reach:MAX_REACH;
+      if(leg.mode&&leg.anchor&&leg.anchor.distanceTo(point)>reach&&share!==undefined&&share>=.5&&
+        TRAVEL_FOOT_STEP.enabled&&!this.legs.some(l=>l.step)){
+        // Carried too far while the clip has the foot down: step there.
+        const c=TRAVEL_FOOT_STEP;
+        leg.step={from:leg.anchor.clone(),t:0,seconds:c.seconds,lift:c.lift};
+        this.travelSteps++;
+        this.stepLeg(leg,at,dt,i);
+        return;
+      }
+      if(leg.mode&&leg.anchor&&leg.anchor.distanceTo(point)>reach){
+        // Too far from the clip's own pose: let go (ease out), no re-anchor
+        // until this foot lifts (re-anchoring mid-stance was a visible hop).
+        leg.mode=null;leg.blocked=true;
+      }
+      const step=dt/EASE_SECONDS;
+      if(!leg.mode&&share!==undefined&&SWING_RELEASE.enabled&&leg.weight>0){
+        // Movement rework: let go over the swing, slowly at first, so the
+        // foot rises before it moves (the 80 ms release glided a foot held
+        // 10-20 cm off its pose along the floor as it lifted).
+        leg.released+=dt;
+        const k=Math.min(1,leg.released/SWING_RELEASE.seconds);
+        leg.weight=Math.min(leg.weight,1-k*k*(3-2*k));
+      }else{
+        if(leg.mode)leg.released=0;
+        leg.weight=Math.max(0,Math.min(1,leg.weight+(leg.mode?step:-step)));
+      }
+      let moved=0;
+      if(leg.anchor&&leg.weight>0){
+        const error=leg.mode?leg.anchor.clone().sub(point):leg.error.clone();
+        error.y=Math.min(0,error.y);   // never lift the foot to an anchor
+        if(error.lengthSq()<4e-6)error.set(0,0,0);
+        if(leg.mode)leg.error.copy(error).setY(0);
+        const target=leg.ankle.getWorldPosition(new THREE.Vector3()).addScaledVector(error,smooth(leg.weight));
+        if(error.lengthSq()>0)moved=solveLeg(leg,target);
+        // A second pass: the hip swing also turns the foot, so the pivot
+        // lands a little off (5-22 mm measured); correct what is left.
+        if(leg.mode&&leg.weight>=1){
+          const pivot=this.contactsOf(leg)[leg.mode];
+          const rest=leg.anchor.clone().sub(pivot);rest.y=Math.min(0,rest.y);
+          rest.multiplyScalar(residualShare(rest.length()));
+          if(rest.lengthSq()>1e-6)
+            moved+=solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(rest));
+        }
+      }
+      if(leg.weight<=0){leg.anchor=null;leg.error.set(0,0,0);}
+      if(i===0)this.last.left=moved;else this.last.right=moved;
+    });
+    if(stance&&travelling&&SWING_CLEARANCE.enabled)this.clearSwing(stance,dt);else{this.swingSeconds=[0,0];this.swingWeight=[0,0];}
+  }
+  /**
+   * Movement rework: a swinging foot never drops below the planted foot's
+   * sole plus a clearance (the usual foot IK). The walks, retargeted to
+   * these bodies, passed the swinging toe 0-5 cm under the planted sole
+   * (measured in game): it scraped through the floor.
+   */
+  private swingSeconds=[0,0];
+  /** The swing lift's weight per leg (1 swinging, fading out after). */
+  private swingWeight=[0,0];
+  /** The clearance's ramp-in when the swing last ran (kept while it fades). */
+  private swingRamp=[0,0];
+  private clearSwing(stance:{readonly left:number;readonly right:number},dt:number):void{
+    const share=[stance.left,stance.right];
+    const lowOf=(l:Leg)=>{const at=this.contactsOf(l);return Math.min(at.heel.y,at.ball.y-l.contacts.ballHeight,at.tip.y);};
+    this.legs.forEach((leg,i)=>{
+      const other=this.legs[1-i]!;
+      const swinging=!(share[i]!>=.5||!(share[1-i]!>=.5)||leg.step||leg.mode);
+      if(swinging){this.swingSeconds[i]!+=dt;this.swingWeight[i]=1;}
+      else{
+        // Owner (19 Dec, legs flapping): the lift goes out over
+        // `fadeSeconds` (the foot comes down onto its hold); dropped in the
+        // frame the foot was caught, the knee jumped up to 0.5 rad
+        // (measured in game, one in two walking touchdowns).
+        this.swingSeconds[i]=0;
+        this.swingWeight[i]=leg.step?0:Math.max(0,this.swingWeight[i]!-dt/SWING_CLEARANCE.fadeSeconds);
+      }
+      const w=this.swingWeight[i]!;
+      if(!(w>0))return;
+      const fade=w*w*(3-2*w);
+      // The planted foot's sole is the floor (the grounding rests it there);
+      // the clearance comes in over the swing's first moment (a foot
+      // leaving the ground is not popped up).
+      if(swinging)this.swingRamp[i]=Math.min(1,this.swingSeconds[i]!/SWING_CLEARANCE.rampSeconds);
+      const floor=lowOf(other)+SWING_CLEARANCE.meters*this.swingRamp[i]!;
+      // Two passes: lifting the ankle also pitches the foot.
+      for(let pass=0;pass<2;pass++){
+        const deficit=(floor-lowOf(leg))*(pass===0?fade:1);
+        if(deficit<=1e-4)break;
+        solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,Math.min(deficit,SWING_CLEARANCE.maxLift),0)));
+        if(!swinging)break;
+      }
+    });
+  }
+  /**
+   * Movement rework: stride warping. Each foot's place along the travel
+   * direction (`dir`, world, unit, on the ground) about the hips is scaled
+   * by `stride` (blended in by `weight`): a longer or shorter step at the
+   * same cadence, so the planted foot sweeps back under the hips at the
+   * body's speed. Run before apply (the lock then holds what it shows).
+   */
+  warpStride(dir:THREE.Vector3,stride:number,weight=1):void{
+    const k=(stride-1)*Math.max(0,Math.min(1,weight));
+    if(Math.abs(k)<1e-4)return;
+    const c=new THREE.Vector3();
+    for(const l of this.legs)c.add(l.hip.getWorldPosition(new THREE.Vector3()));
+    c.multiplyScalar(1/this.legs.length);
+    const d=dir.clone().setY(0);
+    if(d.lengthSq()<1e-8)return;
+    d.normalize();
+    for(const l of this.legs){
+      const a=l.ankle.getWorldPosition(new THREE.Vector3());
+      const along=a.clone().sub(c).dot(d);
+      solveLeg(l,a.addScaledVector(d,along*k));
+    }
+  }
+  /** A step (standing or catching up): from where the foot was held to
+   * where the pose has it, lifted at its middle; then it plants again
+   * there. Runs from the frame the step starts (no frame of the bare pose). */
+  private stepLeg(leg:Leg,at:Record<FootPivot,THREE.Vector3>,dt:number,i:number):void{
+    const c=leg.step!;
+    c.t+=dt/c.seconds;
+    const k=Math.min(1,c.t),kh=Math.min(1,Math.max(0,(k-STEP_LIFT.hold)/(1-2*STEP_LIFT.hold))),e=kh*kh*(3-2*kh);
+    const point=at[leg.mode??"heel"];
+    // Lifted clear until it lands, so it never drags over the ground on the way.
+    // It lands where the pose's foot will be when it lands (led by the
+    // body's motion), so it touches down still, not at the body's speed.
+    if(c.prev&&dt>0){
+      // Low-passed: the pose foot's frame-to-frame velocity is noisy, and
+      // led by up to the whole step it shook the landing (the knee zigzagged
+      // through catch-up steps: measured in game).
+      const v=point.clone().sub(c.prev).divideScalar(dt);v.y=0;
+      if(c.velocity)c.velocity.lerp(v,1-Math.exp(-dt/STEP_LEAD.seconds));else c.velocity=v;
+    }
+    c.prev=point.clone();
+    // Once over its landing it comes straight down there (led on to the
+    // end, the foot glided with the body as it touched down).
+    let land:THREE.Vector3;
+    if(c.landAt)land=c.landAt.clone();
+    else{
+      land=point.clone().addScaledVector(c.velocity??new THREE.Vector3(),(1-k)*c.seconds);
+      if(kh>=1)c.landAt=land.clone();
+    }
+    const to=c.from.clone().lerp(land,e);to.y=point.y+stepLift(k)*c.lift;
+    const error=to.clone().sub(point);
+    let moved=0;
+    if(error.lengthSq()>4e-6)moved=solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(error));
+    if(k<1){
+      // The whole sole clears the ground, not only the pivot: lifting the
+      // ankle pitches the foot, and a toe-down foot dragged its tip over
+      // the ground (measured in game: 2.5 m/s at the tip, within 1.5 cm).
+      const now=this.contactsOf(leg),pivot=now[leg.mode??"heel"];
+      const low=Math.min(now.heel.y,now.ball.y-leg.contacts.ballHeight,now.tip.y);
+      const rest=new THREE.Vector3(to.x-pivot.x,Math.max(0,to.y-low),to.z-pivot.z);
+      rest.multiplyScalar(residualShare(rest.length()));
+      if(rest.lengthSq()>1e-6)
+        moved+=solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(rest));
+    }
+    if(k>=1){
+      // Landed: held where it landed from this frame (the body moves on
+      // under it); it lets go as usual when its contacts lift.
+      leg.step=null;leg.error.set(0,0,0);leg.blocked=false;
+      // Held where it came down; what the pose has moved on since is the
+      // hold's correction, as for any held foot.
+      if(leg.mode){
+        leg.anchor=(c.landAt??point).clone().setY(point.y);leg.weight=1;
+        leg.error.copy(leg.anchor).sub(point).setY(0);
+      }else{leg.anchor=null;leg.weight=0;}
+    }
+    if(i===0)this.last.left=moved;else this.last.right=moved;
+  }
+  /**
+   * Ground IK batch (GroundIK): each foot's lowest sole onto its target
+   * (world y; null leaves that foot), blended by `weight`, with the leg's
+   * two-bone solve (it never straightens a leg past the pose's own reach).
+   * `slope`: a planted foot's turn onto the ground's slope (applied first:
+   * turning the foot moves its heel and toe). Last of the leg steps.
+   * Returns how far each foot was moved (m).
+   */
+  placeFeet(target:{readonly left:number|null;readonly right:number|null},weight:number,
+    slope?:{readonly left:THREE.Quaternion|null;readonly right:THREE.Quaternion|null},
+    limits:{maxUp:number;maxDown:number}={maxUp:.3,maxDown:.3}):{left:number;right:number}{
+    const moved={left:0,right:0},w=Math.max(0,Math.min(1,weight));
+    if(w<=0)return moved;
+    this.legs.forEach((leg,i)=>{
+      const side=i===0?"left":"right",want=target[side];
+      if(want===null||!Number.isFinite(want))return;
+      const lowOf=()=>{const at=this.contactsOf(leg);return Math.min(at.heel.y,at.ball.y-leg.contacts.ballHeight,at.tip.y);};
+      // The foot keeps the animation's turn in the world (only its place
+      // changes): bending the knee turned the foot with the shin, so the
+      // heel and toe tipped and slid (1-1.6 cm sideways for a 1 cm lift,
+      // measured), and the lowest point went the wrong way.
+      const foot=leg.ankle.getWorldQuaternion(new THREE.Quaternion());
+      const start=lowOf();
+      const q=slope?.[side];
+      if(q){turn(leg.ankle,new THREE.Quaternion().slerp(q,w));foot.copy(leg.ankle.getWorldQuaternion(new THREE.Quaternion()));}
+      const total=THREE.MathUtils.clamp((want-start)*w,-limits.maxDown,limits.maxUp);
+      for(let pass=0;pass<2;pass++){
+        let d=start+total-lowOf();
+        // Only as far down as the leg reaches: an ankle asked past it was
+        // swung toward the target by the hip, and the foot slid sideways
+        // (2-3 m/s while standing, measured). The pelvis brings it the rest.
+        d=Math.max(d,reachDown(leg));
+        if(Math.abs(d)<=1e-4)break;
+        solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,d,0)));
+        setWorldQuaternion(leg.ankle,foot);
+      }
+      moved[side]=Math.abs(lowOf()-start);
+    });
+    return moved;
+  }
+  /** Whether each leg is in a corrective step now (its lift is the step's). */
+  get stepping():{left:boolean;right:boolean}{return {left:!!this.legs[0]!.step,right:!!this.legs[1]!.step};}
+  /** Each foot's forward on the ground (heel to toe tip, world, level). */
+  footForward(side:"left"|"right"):THREE.Vector3{
+    const at=this.contactsOf(this.legs[side==="left"?0:1]!);
+    return at.tip.clone().sub(at.heel).setY(0).normalize();
+  }
+  private free(l:Leg):void{
+    l.mode=null;l.anchor=null;l.weight=0;l.error.set(0,0,0);l.blocked=false;l.step=null;l.poseLast=null;l.poseSpeed=0;
+    for(const p of PIVOTS)l.points[p].last=null;
+  }
+  reset():void{this.hipsLast=null;this.swingSeconds=[0,0];this.swingWeight=[0,0];for(const l of this.legs){this.free(l);for(const p of PIVOTS)l.points[p].history=[];}}
+}
+
+/** How far straight down (m, negative) the ankle can go before the leg is
+ * at the two-bone solve's reach (solveLeg's own limit). */
+export function reachDown(leg:{hip:THREE.Bone;knee:THREE.Bone;ankle:THREE.Bone}):number{
+  const A=leg.hip.getWorldPosition(new THREE.Vector3()),B=leg.knee.getWorldPosition(new THREE.Vector3()),C=leg.ankle.getWorldPosition(new THREE.Vector3());
+  const max=Math.max(A.distanceTo(C),A.distanceTo(B)+B.distanceTo(C)-1e-3);
+  const r=C.sub(A),flat=r.x*r.x+r.z*r.z;
+  return Math.min(0,-Math.sqrt(Math.max(0,max*max-flat))-r.y);
+}
+/** Give a bone this turn in the world (its children follow). */
+function setWorldQuaternion(bone:THREE.Bone,q:THREE.Quaternion):void{
+  const parent=bone.parent?bone.parent.getWorldQuaternion(new THREE.Quaternion()):new THREE.Quaternion();
+  bone.quaternion.copy(parent.invert().multiply(q)).normalize();
+  bone.updateMatrixWorld(true);
+}
+/** Rotate a bone in world space by `r` (its children follow). */
+function turn(bone:THREE.Bone,r:THREE.Quaternion):void{
+  const parent=bone.parent?bone.parent.getWorldQuaternion(new THREE.Quaternion()):new THREE.Quaternion();
+  bone.quaternion.premultiply(parent.clone().invert().multiply(r).multiply(parent)).normalize();
+  bone.updateMatrixWorld(true);
+}
+/**
+ * Owner (19 Dec: "legs flapping"): the two-bone solve's two classic faults.
+ * Near a straight leg the knee angle moves without bound for a small change
+ * of reach (acos at 1), and the bend axis taken from the leg's own bend
+ * (hip-knee x knee-ankle) swings or flips once the leg is nearly straight.
+ * Soft IK: past `softShare` of the leg's length the reach eases in
+ * exponentially and never quite straightens; and under `straightSin` of
+ * bend the knee keeps its last hinge (held in the thigh's frame).
+ */
+export const LEG_SOLVE={softShare:.95,straightSin:.15};
+// Review: `?leg-soft=<share>` tries another soft share (1: no soft IK).
+{const q=typeof location!=="undefined"?Number(new URLSearchParams(location.search).get("leg-soft")):NaN;
+  if(Number.isFinite(q)&&q>0&&q<=1)LEG_SOLVE.softShare=q;}
+const kneeHinges=new WeakMap<THREE.Bone,THREE.Vector3>();
+/** Soft IK: the reach a target `d` away is solved to (m). */
+export function softReach(d:number,length:number,share=LEG_SOLVE.softShare):number{
+  const ds=length*share,soft=length-ds;
+  return d<=ds||soft<=0?d:ds+soft*(1-Math.exp(-(d-ds)/soft));
+}
+/** Two-bone solve: bend the knee to the hip-ankle distance wanted, then
+ * swing the hip so the ankle reaches `target`, keeping the knee's plane.
+ * Returns how far the ankle moved (m). */
+/** A step's landing is led by the pose foot's velocity, low-passed over this (s). */
+export const STEP_LEAD={seconds:.08};
+export function solveLeg(leg:{hip:THREE.Bone;knee:THREE.Bone;ankle:THREE.Bone},target:THREE.Vector3):number{
+  const A=leg.hip.getWorldPosition(new THREE.Vector3());
+  const B=leg.knee.getWorldPosition(new THREE.Vector3());
+  const C=leg.ankle.getWorldPosition(new THREE.Vector3());
+  const start=C.clone();
+  const upper=A.distanceTo(B),lower=B.distanceTo(C);
+  const reach=A.distanceTo(C);
+  // Soft IK toward a straight leg; a reach the pose already has is kept
+  // (a straight-legged clip frame is not bent by its own foot's hold).
+  const d=A.distanceTo(target);
+  const want=THREE.MathUtils.clamp(Math.max(softReach(d,upper+lower),Math.min(d,reach)),Math.abs(upper-lower)+1e-3,
+    Math.max(reach,upper+lower-1e-3));
+  // Knee: interior angle for the wanted hip-ankle distance.
+  const ba=A.clone().sub(B).normalize(),bc=C.clone().sub(B).normalize();
+  const now=Math.acos(THREE.MathUtils.clamp(ba.dot(bc),-1,1));
+  const wanted=Math.acos(THREE.MathUtils.clamp((upper*upper+lower*lower-want*want)/(2*upper*lower),-1,1));
+  const thigh=leg.hip.getWorldQuaternion(new THREE.Quaternion());
+  const cross=ba.clone().cross(bc);
+  let axis:THREE.Vector3|null=null;
+  const sin=cross.length();
+  const held=kneeHinges.get(leg.knee);
+  {
+    // The bend axis passes from the pose's own (bent) to the held hinge
+    // (near straight) by degrees: switched at a threshold, a leg near it
+    // flipped between the two each frame (a knee wobble).
+    const w=Math.min(1,sin/LEG_SOLVE.straightSin);
+    const own=sin>1e-5?cross.clone().divideScalar(sin):null;
+    if(held){
+      const h=held.clone().applyQuaternion(thigh);
+      axis=own&&(w>=1||own.dot(h)>0)?h.multiplyScalar(1-w).addScaledVector(own,w).normalize():h;
+    }else axis=own;
+    if(w>=1&&own)kneeHinges.set(leg.knee,own.clone().applyQuaternion(thigh.clone().invert()));
+  }
+  if(axis&&Math.abs(want-reach)>1e-4){
+    // Rotating bc about axis (ba x bc) by +d moves it away from ba (opens).
+    turn(leg.knee,new THREE.Quaternion().setFromAxisAngle(axis,wanted-now));
+  }
+  // Hip: swing the hip-ankle line onto the target.
+  const C2=leg.ankle.getWorldPosition(new THREE.Vector3());
+  const from=C2.sub(A).normalize(),to=target.clone().sub(A).normalize();
+  turn(leg.hip,new THREE.Quaternion().setFromUnitVectors(from,to));
+  return leg.ankle.getWorldPosition(new THREE.Vector3()).distanceTo(start);
+}

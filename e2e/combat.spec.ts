@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test("combat survives the enemy's first melee turn and can restart", async ({page}) => {
   const pageErrors:string[]=[];
   page.on("pageerror",error=>pageErrors.push(error.message));
-  await page.goto("/");
+  await page.goto("/?actors=proxy");
   await expect(page.locator("#loading")).toBeHidden({timeout:15_000});
   await expect(page.locator("#end-turn")).toBeEnabled();
 
@@ -24,7 +24,7 @@ test("combat survives the enemy's first melee turn and can restart", async ({pag
 test("the build and touch/keyboard combat controls remain interactive",async ({page})=>{
   const pageErrors:string[]=[];
   page.on("pageerror",error=>pageErrors.push(error.message));
-  await page.goto("/");
+  await page.goto("/?actors=proxy");
   await expect(page.locator("#loading")).toBeHidden({timeout:15_000});
   await expect(page.locator("#build-summary")).toContainText(/BUILD/);
   await expect(page.locator("#attack")).toBeEnabled();
@@ -43,18 +43,17 @@ test("the build and touch/keyboard combat controls remain interactive",async ({p
   expect(pageErrors).toEqual([]);
 });
 
-test("D12 sword attacks expose an optional rhythmic execution prompt",async ({page})=>{
+test("D12 a sword strike needs no beat: a quick press still swings, with no timing bar",async ({page})=>{
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.message));
-  await page.goto("/");
+  await page.goto("/?actors=proxy");
   await expect(page.locator("#loading")).toBeHidden({timeout:15000});
   await page.keyboard.press("Digit2");
   await expect(page.locator("#weapon-deck .is-equipped")).toContainText("Sword");
   await page.locator("#attack").click();
-  await expect(page.locator("#offense-rhythm")).toBeVisible();
-  await expect(page.locator("#rhythm-input")).toBeVisible();
-  // No beat is required to complete combat; input is an optional reward.
-  await expect(page.locator("#offense-rhythm")).toBeHidden({timeout:15000});
+  // The beat is the release of the hold, never a prompt on screen.
+  await expect(page.locator("#offense-rhythm")).toHaveCount(0);
+  await expect(page.locator("#end-turn")).toBeEnabled({timeout:15000});
   await expect(page.locator("#runtime-fault")).toBeHidden();
   expect(errors).toEqual([]);
 });
@@ -65,7 +64,7 @@ test("D13 sustains multiple enemy decisions without a soft-lock",async ({page})=
   test.setTimeout(95_000);
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.message));
-  await page.goto("/");
+  await page.goto("/?actors=proxy");
   await expect(page.locator("#loading")).toBeHidden({timeout:15000});
   for(let turn=0;turn<2;turn++){
     await expect(page.locator("#end-turn")).toBeEnabled({timeout:20000});
@@ -87,7 +86,7 @@ test("D13 sustains multiple enemy decisions without a soft-lock",async ({page})=
 test("D14 boss phase HUD starts in Sentinel and resets safely",async ({page})=>{
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.message));
-  await page.goto("/");
+  await page.goto("/?actors=proxy");
   await expect(page.locator("#loading")).toBeHidden({timeout:15000});
   await expect(page.locator("#boss-phase-name")).toContainText("PHASE I · SENTINEL");
   await expect(page.locator("#boss-transition")).toBeHidden();
@@ -105,7 +104,7 @@ test("D14 boss phase HUD starts in Sentinel and resets safely",async ({page})=>{
 test("combat header links to Character Studio and back without advertising retired Lab",async({page})=>{
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.message));
-  await page.goto("/");
+  await page.goto("/?actors=proxy");
   await expect(page.locator("#loading")).toBeHidden({timeout:20_000});
   const link=page.getByRole("link",{name:"Open Character Studio"});
   await expect(link).toBeVisible();

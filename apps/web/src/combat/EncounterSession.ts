@@ -2,12 +2,13 @@ import {
   endTurn, equipCombatant, getLegalAttackMoves, getLegalEquipmentSwitches,
   getLegalReactions, getInterceptionPlan, gradeReactionV2,
   queueAttack, captureOffensiveTiming, resolveReaction, resolveCounter,
+  counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openExposedWindow, exposedOffer, deferCounterWindow,
   resolveProjectileContinuation,
   type CombatCatalog, type EncounterState, type ReactionOption,
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
   type ProjectileContinuationResolution,
   type ProjectileAttackGeometry, type InterceptionPlan,
-  type OffenseGrade,
+  type OffenseGrade, type MeleeMissReason,
 } from "@trilok/combat";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./preview-encounter";
 
@@ -18,7 +19,7 @@ export interface CapturedDefense {
 }
 export type DefenseCaptureResult =
   | { readonly accepted: true; readonly option: ReactionOption }
-  | { readonly accepted: false; readonly reason: "unavailable" | "too_early" | "too_late" | "already_selected" };
+  | { readonly accepted: false; readonly reason: "unavailable" | "too_early" | "too_late" | "already_selected" | "not_ready" };
 
 /**
  * Shared browser-agnostic encounter controller.
@@ -43,10 +44,18 @@ export class EncounterSession {
     this.state = this.factory();
   }
   /** One domain-authoritative offensive timing input per committed move. */
-  captureOffense(nowMs:number,attackerId="hero"):OffenseGrade {
-    const result=captureOffensiveTiming(this.state,attackerId,Math.floor(nowMs));
+  captureOffense(nowMs:number,attackerId="hero",final=false):OffenseGrade {
+    const result=captureOffensiveTiming(this.state,attackerId,Math.floor(nowMs),{final});
     this.state=result.state;
     return result.grade;
+  }
+  /** C6.6 Phase 5: why `actorId` cannot take its counter window now (null: it can). */
+  counterRefusal(actorId: string, nowMs: number, distanceMeters: number) {
+    return counterWindowRefusal(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
+  }
+  /** Takes the open counter window; the counter then resolves like a riposte (counterIfReady). */
+  takeCounter(actorId: string, nowMs: number, distanceMeters: number): void {
+    this.state = takeCounterWindow(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
   }
   get activeDefense(): CapturedDefense | null { return this.selectedDefense; }
   get activeInterceptionPlan(): InterceptionPlan | null {
@@ -65,21 +74,59 @@ export class EncounterSession {
   end(actorId: string): void { this.state = endTurn(this.state, actorId); }
   attack(attackerId: string, defenderId: string, moveId: string,
     distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
-    projectileGeometry?: ProjectileAttackGeometry): void {
+    projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
+    offenseBeatOffsetTicks?: number, offenseInputTick?: number): void {
     this.selectedDefense = null;
     this.state = queueAttack(this.state, {
       attackerId, defenderId, moveId,
       distanceAtStartMeters: distanceMeters, startedTick: Math.floor(nowMs),
       intendedRegionId,
       ...(projectileGeometry ? { projectileGeometry } : {}),
+      ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
+      ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
+      ...(offenseInputTick !== undefined ? { offenseInputTick: Math.floor(offenseInputTick) } : {}),
     }, this.catalog);
+  }
+  /** C6.6 Phase 6b: the opening taken with its weapon's opening attack, out of turn. */
+  openingAttack(attackerId: string, distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
+    projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
+    offenseBeatOffsetTicks?: number, offenseInputTick?: number): void {
+    this.selectedDefense = null;
+    this.state = queueOpeningAttack(this.state, this.catalog, {
+      attackerId, distanceAtStartMeters: distanceMeters, startedTick: Math.floor(nowMs), intendedRegionId,
+      ...(projectileGeometry ? { projectileGeometry } : {}),
+      ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
+      ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
+      ...(offenseInputTick !== undefined ? { offenseInputTick: Math.floor(offenseInputTick) } : {}),
+    });
+  }
+  /** C6.6 Phase 6b: an archer within a blade's reach in its turn is exposed (openExposedWindow). */
+  offerExposed(actorId: string, nowMs: number, distanceMeters: number): boolean {
+    const before = this.state.counterWindow;
+    this.state = openExposedWindow(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
+    return this.state.counterWindow !== before;
+  }
+  /** C6.6 6c: this fighter's own opening opens at `nowMs` instead (keeping its length). */
+  deferCounterWindow(actorId: string, nowMs: number): boolean {
+    const before = this.state.counterWindow;
+    this.state = deferCounterWindow(this.state, actorId, Math.floor(nowMs));
+    return this.state.counterWindow !== before;
+  }
+  /** Why an exposed opening would be refused now (null: it would open). */
+  exposedRefusal(actorId: string, nowMs: number, distanceMeters: number): string | null {
+    const offer = exposedOffer(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
+    return typeof offer === "string" ? offer : null;
   }
   /**
    * The caller submits its observed/scheduled tick. The same domain grade
    * applies regardless of whether a player tapped or an AI policy scheduled it.
    */
   captureDefense(technique: ReactionTechnique, nowMs: number,
-    defenderId = "hero"): DefenseCaptureResult {
+    defenderId = "hero",
+    /** C6.6 Phase 5: how long until the defender's weapon can act (a bow
+     * still to be nocked and drawn, BowReadiness); an interception leaves
+     * then, not at the press, and must still be feasible from there. */
+    readyInMs = 0): DefenseCaptureResult {
     const pending = this.state.pending;
     if (!pending || this.state.phase !== "reaction" || pending.defenderId !== defenderId) {
       return { accepted: false, reason: "unavailable" };
@@ -95,12 +142,15 @@ export class EncounterSession {
     if (offset > option.timing.lateTicks || gradeReactionV2(offset, option.timing) === "miss") {
       return { accepted: false, reason: "too_late" };
     }
+    const late=option.technique==="projectile_intercept"?Math.max(0,Math.ceil(readyInMs)):0;
+    // Drawn too late to leave inside the window.
+    if(late>0&&gradeReactionV2(offset+late,option.timing)==="miss")return {accepted:false,reason:"not_ready"};
     const plan=option.feasibleWindow
-      ? getInterceptionPlan(this.state,this.catalog,option.moveId,tick)
+      ? getInterceptionPlan(this.state,this.catalog,option.moveId,tick+late)
       : null;
     if(option.feasibleWindow && !plan)
-      return {accepted:false,reason:"unavailable"};
-    this.selectedDefense = { moveId: option.moveId, tick,
+      return {accepted:false,reason:late>0&&getInterceptionPlan(this.state,this.catalog,option.moveId,tick)?"not_ready":"unavailable"};
+    this.selectedDefense = { moveId: option.moveId, tick: tick+late,
       ...(plan ? {plan}:{}),
     };
     return { accepted: true, option };
@@ -146,6 +196,8 @@ export class EncounterSession {
       readonly actualRegionId: string | null;
       readonly contact: boolean;
       readonly contactTick?: number;
+      /** Phase 3: why a melee blow made no contact. */
+      readonly missReason?: MeleeMissReason;
     },
   ): ReactionResolution | null {
     const pending = this.state.pending;
@@ -182,6 +234,7 @@ export class EncounterSession {
         actualRegionId:spatial.actualRegionId,
         contact:spatial.contact,
         ...(spatial.contactTick!==undefined ? {contactTick:spatial.contactTick}:{}),
+        ...(spatial.missReason ? {missReason:spatial.missReason}:{}),
       } : {}),
     }, this.catalog);
     this.state = result.state;

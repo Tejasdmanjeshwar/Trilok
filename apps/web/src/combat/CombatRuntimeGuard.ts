@@ -24,6 +24,9 @@ interface Event {
  * that leaves players facing an unresponsive combat screen.
  * Reports are kept in memory, and are only copied when the user requests it.
  */
+/** The longest the enemy's turn (its pause: deciding, closing in) may run
+ * before the guard calls it a stall (ms). */
+export const ENEMY_PAUSE_DEADLINE_MS=5000;
 export class CombatRuntimeGuard {
   private readonly history:Event[]=[];
   private lastFrame:number|null=null;
@@ -37,6 +40,10 @@ export class CombatRuntimeGuard {
       throw new Error("Invalid combat diagnostic capacity.");
   }
   get fault():string|null { return this.faultMessage; }
+  /** The latest events (newest last), for the Lab's review state. */
+  recent(count=8):readonly {atMs:number;kind:string;detail:string}[] {
+    return this.history.slice(-count).map(e=>({atMs:Math.round(e.atMs),kind:e.kind,detail:e.detail}));
+  }
   record(atMs:number,kind:string,detail=""):void {
     this.history.push({atMs,kind,detail:detail.slice(0,200)});
     if(this.history.length>this.capacity)this.history.shift();
@@ -76,8 +83,11 @@ export class CombatRuntimeGuard {
     else if(snapshot.presentation==="counter")
       deadline=Math.max(entered+4200,(snapshot.counterImpactTick??entered)+3000);
     else if(snapshot.presentation==="reaction")deadline=entered+5000;
+    // The intro waits for the fighters' bodies (C6.6); the Lab opens the
+    // fight itself after 90 s whatever happens.
+    else if(snapshot.presentation==="intro")deadline=entered+120_000;
     else if(snapshot.presentation==="enemy_pause"||snapshot.presentation==="boss_transition")
-      deadline=entered+5000;
+      deadline=entered+ENEMY_PAUSE_DEADLINE_MS;
     if(snapshot.nowMs>deadline)
       return "Combat stalled in "+snapshot.presentation+" beyond its recovery deadline.";
     return null;

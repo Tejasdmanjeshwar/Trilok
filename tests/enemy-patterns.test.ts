@@ -1,3 +1,4 @@
+import { DEFAULT_COMBAT_CATALOG } from "../packages/combat/src/index";
 import {describe,expect,it} from "vitest";
 import {validateCombatCatalog,type CombatCatalog} from "../packages/combat/src/index";
 import {EncounterSession} from "../apps/web/src/combat/EncounterSession";
@@ -30,7 +31,7 @@ describe("D13 independently defendable enemy attack patterns",()=>{
     const originalHp=session.state.actors.hero!.hp;
     expect(session.resolveIfReady(1920,1.7,undefined,contact)).toBeNull();
     expect(session.state.actors.hero!.hp).toBe(originalHp);
-    expect(session.state.pending).toMatchObject({impactTick:3240,hitIndex:0});
+    expect(session.state.pending).toMatchObject({impactTick:2460,hitIndex:0});
   });
   it("crosscut preserves second reaction, independent defense and single move cost",()=>{
     const session=new EncounterSession();
@@ -40,8 +41,9 @@ describe("D13 independently defendable enemy attack patterns",()=>{
     expect(session.state.turnBudget.actionsUsed).toBe(1);
     expect(session.state.actors.enemy!.resource).toBe(energy-2);
     expect(session.state.pending?.hits.map(h=>h.id)).toEqual(["crosscut_left","crosscut_right"]);
-    expect(session.captureDefense("dodge",2080).accepted).toBe(true);
-    const first=session.resolveIfReady(2080,1.7,undefined,contact)!;
+    expect(session.captureDefense("dodge",2080-DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks!).accepted).toBe(true);
+    // Phase 3b: geometry has the final say; the timed dodge cleared the blade.
+    const first=session.resolveIfReady(2080,1.7,undefined,{...contact,actualRegionId:null,contact:false})!;
     expect(first.outcome).toMatchObject({hitIndex:0,finalHit:false,damage:0});
     expect(session.state.phase).toBe("reaction");
     expect(session.state.pending).toMatchObject({hitIndex:1,impactTick:2740});
