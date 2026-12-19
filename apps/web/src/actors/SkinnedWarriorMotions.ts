@@ -289,11 +289,6 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "rpg2h-gethit-r1":{file:"mixamo-packs/rpg2h/rpg2h-gethit-r1",durationSeconds:0.5,strikes:[]},
   "rpg2h-knockback-back2":{file:"mixamo-packs/rpg2h/rpg2h-knockback-back2",durationSeconds:0.8667,strikes:[]},
   "rpg-death1":{file:"mixamo-packs/rpg/rpg-death1",durationSeconds:1.3,strikes:[]},
-  // Front kicks from the same pack (unarmed). Strike: the kicking toe's
-  // farthest reach ahead of the hips on the source (60 Hz): left 0.617 s
-  // (toe 0.83 m up on this body), right 0.517 s (1.1 m up).
-  "rpg-attack-kick-l1":{file:"mixamo-packs/rpg/rpg-attack-kick-l1",durationSeconds:1,strikes:[0.617]},
-  "rpg-attack-kick-r1":{file:"mixamo-packs/rpg/rpg-attack-kick-r1",durationSeconds:1,strikes:[0.517]},
   // Owner (16 Dec): the Death pack, chosen by the killing blow (labDeathFor).
   // Root travel on the source: flying back 1.42 m back, falling back 0.63 m
   // back, falling forward 0.87 m, from the back 1.15 m and back headshot
@@ -310,8 +305,10 @@ export const LAB_KICKS:Readonly<Record<LabFamily,readonly string[]>>=Object.free
   "one-hand":["axe-kick-1","axe-kick-2"],
   dual:["axe-kick-1","axe-kick-2"],
   shield:["sword-shield-kick"],
-  // Owner (19 Dec): the RPG Character's kicks, not the greatsword pack's.
-  "two-hand":["rpg-attack-kick-l1","rpg-attack-kick-r1"],
+  // Owner (20 Dec): kicks with the weapon in hand (the axe pack's, as the
+  // one-handed families'), not the greatsword pack's; the RPG Character's
+  // own are unarmed (fists up), which a held weapon clipped through.
+  "two-hand":["axe-kick-1","axe-kick-2"],
   bow:[],
 });
 export const LAB_KICK_CLIPS:ReadonlySet<string>=new Set(Object.values(LAB_KICKS).flat());

@@ -359,7 +359,9 @@ try{
       const sourceRig=createHumanRestDescriptor(graph,restSha256,mappings.map(m=>({
         targetJointId:m.targetId,nodeId:m.sourceId,
         worldPosition:pos(byName.get(m.sourceId)),worldRotation:quat(byName.get(m.sourceId)),
-      })),{sourceMapping:mappings});
+      })),{sourceMapping:mappings,
+        // Biped's first spine bone sits ahead of the pelvis: aim at the chest.
+        ...(explosive?{pelvisAim:"chest"}:{})});
       const profile=createRetargetProfile(sourceRig,targetRig,mappings);
       if(profile.calibrations.length!==49)throw Error("Incomplete C1 mapping");
       // C1 has two thumb segments; the distal one carries Thumb2 and Thumb3

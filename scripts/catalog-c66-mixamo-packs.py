@@ -59,7 +59,7 @@ PACKS = {
   # claimed on the owner's account): unarmed locomotion with 8-way strafes,
   # turns in place, rolls, dodges, directional hits, attacks. Another rig
   # (PACK_SOURCE), retargeted by the same baker.
-  "RPG_Character_Animation_Pack_FREE.zip": ("rpg", "RPG Character", [("rpg-character@unarmed-", "")]),
+  "RPG_Character_Animation_Pack_FREE.zip": ("rpg", "RPG Unarmed", [("rpg-character@unarmed-", "")]),
   # Owner (19 Dec): the same pack's two-handed sword set (the later release),
   # for every two-handed weapon (greatsword, gada, battle axe, war hammer).
   "RPG_Character_2Hand_Sword.zip": ("rpg2h", "RPG Two-Hand", [("rpg-character@2hand-sword-", "")]),

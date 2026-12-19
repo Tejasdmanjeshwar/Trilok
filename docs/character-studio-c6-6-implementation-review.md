@@ -2254,6 +2254,17 @@ The owner asked for the Mixamo greatsword animations to be replaced for every tw
 - The figure is 2.5 m tall, with hips at 1.33 m. Root travel scales to each body by hip height (`travelScale`), as for every pack.
 - The two-handed pack measures its own grip. On this rig the hands are 0.29 m apart; on the Mixamo rig they are 0.15 m apart. The manifests now carry their rig, and the Studio grip solver takes the grip of the clip's own rig.
 
+### Owner review (20 Dec): deformed pelvis, "too fast", "not weapon aware"
+
+- **Pelvis.** The retarget aimed the source pelvis at the first spine bone. On this 3ds Max Biped rig that bone sits 3.4 cm ahead of the pelvis, so the pelvis read as tipped 20 degrees forward. Every frame carried a constant 20 degree pelvis error: belly out, hips back. On the Mixamo rig the same correction is 0.5 degrees.
+  - Fix: for this rig only, the pelvis aims at the chest (`createHumanRestDescriptor` `pelvisAim:"chest"`). The correction is now 1.0 degree.
+  - The other packs are unchanged, because the option is off for them.
+  - Both RPG packs were rebaked.
+  - In the Studio (greatsword in hand, walk, attack8 at 0.76 s, attack1 at 1.19 s) the hips no longer roll back.
+  - The bowed head in the owner's attack8 screenshot was not reproduced at that frame, with or without the fix.
+- **Speed.** The clips are as authored: 36 frames at 30 fps for an attack, and the pack's own Unity controller plays every state at speed 1. In the Lab, attacks are timed to the combat's impacts and walks to the travel speed; reactions play at their own speed.
+- **Weapon awareness.** The unarmed pack is fist work, and a held weapon clips through it. Its chip is now "RPG Unarmed". Only the two-hand set holds a weapon.
+
 ### Lab wiring (`SkinnedWarriorMotions`, two-hand family)
 
 - Swings are classed from the source hands (pelvis-relative) and yaw:
@@ -2265,7 +2276,7 @@ The owner asked for the Mixamo greatsword animations to be replaced for every tw
   - spin: 8.
 - Locomotion is the set's guarded strafes as walks, plus its runs. The plain walk's hips travel dead straight (0.09 cm of sway), so it was not used.
 - Hits are the set's own; heavy hits use its knockback.
-- Kicks are the pack's unarmed kicks, timed on the kicking toe's farthest reach.
+- Kicks are the axe pack's, as for the one-handed families: the weapon stays in hand. The pack's own kicks are unarmed, with the fists up, and a held weapon clipped through them.
 - Defeat is the pack's death and the Death pack's.
 
 ### Still from other packs, because the set has none

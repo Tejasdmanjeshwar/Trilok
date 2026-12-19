@@ -3388,7 +3388,7 @@
     },
     {
       "id": "rpg",
-      "label": "RPG Character",
+      "label": "RPG Unarmed",
       "archive": "RPG_Character_Animation_Pack_FREE.zip",
       "archiveSha256": "5c72417d0726281f8953a41f4295b52bd1ce03f8189247ba59fd190bd8931a85",
       "archiveBytes": 4020387,
@@ -3404,7 +3404,7 @@
         {
           "id": "rpg-attack-kick-l1",
           "productId": "attack.rpg.attack-kick-l1",
-          "label": "RPG Character · attack-kick-l1",
+          "label": "RPG Unarmed · attack-kick-l1",
           "category": "attack",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Attack-Kick-L1.FBX",
@@ -3415,7 +3415,7 @@
         {
           "id": "rpg-attack-kick-r1",
           "productId": "attack.rpg.attack-kick-r1",
-          "label": "RPG Character · attack-kick-r1",
+          "label": "RPG Unarmed · attack-kick-r1",
           "category": "attack",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Attack-Kick-R1.FBX",
@@ -3426,7 +3426,7 @@
         {
           "id": "rpg-attack-l2",
           "productId": "attack.rpg.attack-l2",
-          "label": "RPG Character · attack-l2",
+          "label": "RPG Unarmed · attack-l2",
           "category": "attack",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Attack-L2.FBX",
@@ -3437,7 +3437,7 @@
         {
           "id": "rpg-attack-r3",
           "productId": "attack.rpg.attack-r3",
-          "label": "RPG Character · attack-r3",
+          "label": "RPG Unarmed · attack-r3",
           "category": "attack",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Attack-R3.FBX",
@@ -3448,7 +3448,7 @@
         {
           "id": "rpg-death1",
           "productId": "react.rpg.death1",
-          "label": "RPG Character · death1",
+          "label": "RPG Unarmed · death1",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Death1.FBX",
@@ -3459,7 +3459,7 @@
         {
           "id": "rpg-dodge-left",
           "productId": "dodge.rpg.dodge-left",
-          "label": "RPG Character · dodge-left",
+          "label": "RPG Unarmed · dodge-left",
           "category": "dodge",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Dodge-Left.FBX",
@@ -3470,7 +3470,7 @@
         {
           "id": "rpg-dodge-right",
           "productId": "dodge.rpg.dodge-right",
-          "label": "RPG Character · dodge-right",
+          "label": "RPG Unarmed · dodge-right",
           "category": "dodge",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Dodge-Right.FBX",
@@ -3481,7 +3481,7 @@
         {
           "id": "rpg-revive1",
           "productId": "react.rpg.revive1",
-          "label": "RPG Character · revive1",
+          "label": "RPG Unarmed · revive1",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Revive1.FBX",
@@ -3492,7 +3492,7 @@
         {
           "id": "rpg-roll-backward",
           "productId": "dodge.rpg.roll-backward",
-          "label": "RPG Character · roll-backward",
+          "label": "RPG Unarmed · roll-backward",
           "category": "dodge",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Roll-Backward.FBX",
@@ -3503,7 +3503,7 @@
         {
           "id": "rpg-roll-forward-loop",
           "productId": "dodge.rpg.roll-forward-loop",
-          "label": "RPG Character · roll-forward-loop",
+          "label": "RPG Unarmed · roll-forward-loop",
           "category": "dodge",
           "behavior": "loop",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Roll-Forward-Loop.FBX",
@@ -3514,7 +3514,7 @@
         {
           "id": "rpg-roll-forward",
           "productId": "dodge.rpg.roll-forward",
-          "label": "RPG Character · roll-forward",
+          "label": "RPG Unarmed · roll-forward",
           "category": "dodge",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Roll-Forward.FBX",
@@ -3525,7 +3525,7 @@
         {
           "id": "rpg-roll-left",
           "productId": "dodge.rpg.roll-left",
-          "label": "RPG Character · roll-left",
+          "label": "RPG Unarmed · roll-left",
           "category": "dodge",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Roll-Left.FBX",
@@ -3536,7 +3536,7 @@
         {
           "id": "rpg-roll-right",
           "productId": "dodge.rpg.roll-right",
-          "label": "RPG Character · roll-right",
+          "label": "RPG Unarmed · roll-right",
           "category": "dodge",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Roll-Right.FBX",
@@ -3547,7 +3547,7 @@
         {
           "id": "rpg-turn-left-90",
           "productId": "turn.rpg.turn-left-90",
-          "label": "RPG Character · turn-left-90",
+          "label": "RPG Unarmed · turn-left-90",
           "category": "turn",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Turn-Left-90.FBX",
@@ -3558,7 +3558,7 @@
         {
           "id": "rpg-turn-left-loop",
           "productId": "turn.rpg.turn-left-loop",
-          "label": "RPG Character · turn-left-loop",
+          "label": "RPG Unarmed · turn-left-loop",
           "category": "turn",
           "behavior": "loop",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Turn-Left-Loop.FBX",
@@ -3569,7 +3569,7 @@
         {
           "id": "rpg-turn-right-90",
           "productId": "turn.rpg.turn-right-90",
-          "label": "RPG Character · turn-right-90",
+          "label": "RPG Unarmed · turn-right-90",
           "category": "turn",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Turn-Right-90.FBX",
@@ -3580,7 +3580,7 @@
         {
           "id": "rpg-turn-right-loop",
           "productId": "turn.rpg.turn-right-loop",
-          "label": "RPG Character · turn-right-loop",
+          "label": "RPG Unarmed · turn-right-loop",
           "category": "turn",
           "behavior": "loop",
           "sourceFile": "RPG Character Animation Pack FREE 2017/Animations/Unarmed/RPG-Character@Unarmed-Turn-Right-Loop.FBX",
@@ -3591,7 +3591,7 @@
         {
           "id": "rpg-attack-l1",
           "productId": "attack.rpg.attack-l1",
-          "label": "RPG Character · attack-l1",
+          "label": "RPG Unarmed · attack-l1",
           "category": "attack",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Attack-L1.FBX",
@@ -3602,7 +3602,7 @@
         {
           "id": "rpg-attack-l3",
           "productId": "attack.rpg.attack-l3",
-          "label": "RPG Character · attack-l3",
+          "label": "RPG Unarmed · attack-l3",
           "category": "attack",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Attack-L3.FBX",
@@ -3613,7 +3613,7 @@
         {
           "id": "rpg-attack-r1",
           "productId": "attack.rpg.attack-r1",
-          "label": "RPG Character · attack-r1",
+          "label": "RPG Unarmed · attack-r1",
           "category": "attack",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Attack-R1.FBX",
@@ -3624,7 +3624,7 @@
         {
           "id": "rpg-attack-r2",
           "productId": "attack.rpg.attack-r2",
-          "label": "RPG Character · attack-r2",
+          "label": "RPG Unarmed · attack-r2",
           "category": "attack",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Attack-R2.FBX",
@@ -3635,7 +3635,7 @@
         {
           "id": "rpg-diveroll-forward1",
           "productId": "dodge.rpg.diveroll-forward1",
-          "label": "RPG Character · diveroll-forward1",
+          "label": "RPG Unarmed · diveroll-forward1",
           "category": "dodge",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-DiveRoll-Forward1.FBX",
@@ -3646,7 +3646,7 @@
         {
           "id": "rpg-fall",
           "productId": "move.rpg.fall",
-          "label": "RPG Character · fall",
+          "label": "RPG Unarmed · fall",
           "category": "move",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Fall.FBX",
@@ -3657,7 +3657,7 @@
         {
           "id": "rpg-gethit-b1",
           "productId": "react.rpg.gethit-b1",
-          "label": "RPG Character · gethit-b1",
+          "label": "RPG Unarmed · gethit-b1",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-GetHit-B1.FBX",
@@ -3668,7 +3668,7 @@
         {
           "id": "rpg-gethit-f1",
           "productId": "react.rpg.gethit-f1",
-          "label": "RPG Character · gethit-f1",
+          "label": "RPG Unarmed · gethit-f1",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-GetHit-F1.FBX",
@@ -3679,7 +3679,7 @@
         {
           "id": "rpg-gethit-f2",
           "productId": "react.rpg.gethit-f2",
-          "label": "RPG Character · gethit-f2",
+          "label": "RPG Unarmed · gethit-f2",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-GetHit-F2.FBX",
@@ -3690,7 +3690,7 @@
         {
           "id": "rpg-gethit-l1",
           "productId": "react.rpg.gethit-l1",
-          "label": "RPG Character · gethit-l1",
+          "label": "RPG Unarmed · gethit-l1",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-GetHit-L1.FBX",
@@ -3701,7 +3701,7 @@
         {
           "id": "rpg-gethit-r1",
           "productId": "react.rpg.gethit-r1",
-          "label": "RPG Character · gethit-r1",
+          "label": "RPG Unarmed · gethit-r1",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-GetHit-R1.FBX",
@@ -3712,7 +3712,7 @@
         {
           "id": "rpg-getup1",
           "productId": "react.rpg.getup1",
-          "label": "RPG Character · getup1",
+          "label": "RPG Unarmed · getup1",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Getup1.FBX",
@@ -3723,7 +3723,7 @@
         {
           "id": "rpg-idle-static",
           "productId": "idle.rpg.idle-static",
-          "label": "RPG Character · idle-static",
+          "label": "RPG Unarmed · idle-static",
           "category": "idle",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Idle-Static.FBX",
@@ -3734,7 +3734,7 @@
         {
           "id": "rpg-idle",
           "productId": "idle.rpg.idle",
-          "label": "RPG Character · idle",
+          "label": "RPG Unarmed · idle",
           "category": "idle",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Idle.FBX",
@@ -3745,7 +3745,7 @@
         {
           "id": "rpg-jump-flip",
           "productId": "move.rpg.jump-flip",
-          "label": "RPG Character · jump-flip",
+          "label": "RPG Unarmed · jump-flip",
           "category": "move",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Jump-Flip.FBX",
@@ -3756,7 +3756,7 @@
         {
           "id": "rpg-jump",
           "productId": "move.rpg.jump",
-          "label": "RPG Character · jump",
+          "label": "RPG Unarmed · jump",
           "category": "move",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Jump.FBX",
@@ -3767,7 +3767,7 @@
         {
           "id": "rpg-knockback-back1",
           "productId": "react.rpg.knockback-back1",
-          "label": "RPG Character · knockback-back1",
+          "label": "RPG Unarmed · knockback-back1",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Knockback-Back1.FBX",
@@ -3778,7 +3778,7 @@
         {
           "id": "rpg-knockback-back2",
           "productId": "react.rpg.knockback-back2",
-          "label": "RPG Character · knockback-back2",
+          "label": "RPG Unarmed · knockback-back2",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Knockback-Back2.FBX",
@@ -3789,7 +3789,7 @@
         {
           "id": "rpg-knockdown1",
           "productId": "react.rpg.knockdown1",
-          "label": "RPG Character · knockdown1",
+          "label": "RPG Unarmed · knockdown1",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Knockdown1.FBX",
@@ -3800,7 +3800,7 @@
         {
           "id": "rpg-run-backward-left",
           "productId": "move.rpg.run-backward-left",
-          "label": "RPG Character · run-backward-left",
+          "label": "RPG Unarmed · run-backward-left",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Run-Backward-Left.FBX",
@@ -3811,7 +3811,7 @@
         {
           "id": "rpg-run-backward-right",
           "productId": "move.rpg.run-backward-right",
-          "label": "RPG Character · run-backward-right",
+          "label": "RPG Unarmed · run-backward-right",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Run-Backward-Right.FBX",
@@ -3822,7 +3822,7 @@
         {
           "id": "rpg-run-backward",
           "productId": "move.rpg.run-backward",
-          "label": "RPG Character · run-backward",
+          "label": "RPG Unarmed · run-backward",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Run-Backward.FBX",
@@ -3833,7 +3833,7 @@
         {
           "id": "rpg-run-forward-attack1-left",
           "productId": "attack.rpg.run-forward-attack1-left",
-          "label": "RPG Character · run-forward-attack1-left",
+          "label": "RPG Unarmed · run-forward-attack1-left",
           "category": "attack",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Run-Forward-Attack1-Left.FBX",
@@ -3844,7 +3844,7 @@
         {
           "id": "rpg-run-forward-attack1-right",
           "productId": "attack.rpg.run-forward-attack1-right",
-          "label": "RPG Character · run-forward-attack1-right",
+          "label": "RPG Unarmed · run-forward-attack1-right",
           "category": "attack",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Run-Forward-Attack1-Right.FBX",
@@ -3855,7 +3855,7 @@
         {
           "id": "rpg-run-forward-left",
           "productId": "move.rpg.run-forward-left",
-          "label": "RPG Character · run-forward-left",
+          "label": "RPG Unarmed · run-forward-left",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Run-Forward-Left.FBX",
@@ -3866,7 +3866,7 @@
         {
           "id": "rpg-run-forward-right",
           "productId": "move.rpg.run-forward-right",
-          "label": "RPG Character · run-forward-right",
+          "label": "RPG Unarmed · run-forward-right",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Run-Forward-Right.FBX",
@@ -3877,7 +3877,7 @@
         {
           "id": "rpg-run-forward",
           "productId": "move.rpg.run-forward",
-          "label": "RPG Character · run-forward",
+          "label": "RPG Unarmed · run-forward",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Run-Forward.FBX",
@@ -3888,7 +3888,7 @@
         {
           "id": "rpg-run-left",
           "productId": "move.rpg.run-left",
-          "label": "RPG Character · run-left",
+          "label": "RPG Unarmed · run-left",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Run-Left.FBX",
@@ -3899,7 +3899,7 @@
         {
           "id": "rpg-run-right",
           "productId": "move.rpg.run-right",
-          "label": "RPG Character · run-right",
+          "label": "RPG Unarmed · run-right",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Run-Right.FBX",
@@ -3910,7 +3910,7 @@
         {
           "id": "rpg-strafe-backward-left",
           "productId": "move.rpg.strafe-backward-left",
-          "label": "RPG Character · strafe-backward-left",
+          "label": "RPG Unarmed · strafe-backward-left",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Strafe-Backward-Left.FBX",
@@ -3921,7 +3921,7 @@
         {
           "id": "rpg-strafe-backward-right",
           "productId": "move.rpg.strafe-backward-right",
-          "label": "RPG Character · strafe-backward-right",
+          "label": "RPG Unarmed · strafe-backward-right",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Strafe-Backward-Right.FBX",
@@ -3932,7 +3932,7 @@
         {
           "id": "rpg-strafe-backward",
           "productId": "move.rpg.strafe-backward",
-          "label": "RPG Character · strafe-backward",
+          "label": "RPG Unarmed · strafe-backward",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Strafe-Backward.FBX",
@@ -3943,7 +3943,7 @@
         {
           "id": "rpg-strafe-forward-left",
           "productId": "move.rpg.strafe-forward-left",
-          "label": "RPG Character · strafe-forward-left",
+          "label": "RPG Unarmed · strafe-forward-left",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Strafe-Forward-Left.FBX",
@@ -3954,7 +3954,7 @@
         {
           "id": "rpg-strafe-forward-right",
           "productId": "move.rpg.strafe-forward-right",
-          "label": "RPG Character · strafe-forward-right",
+          "label": "RPG Unarmed · strafe-forward-right",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Strafe-Forward-Right.FBX",
@@ -3965,7 +3965,7 @@
         {
           "id": "rpg-strafe-forward",
           "productId": "move.rpg.strafe-forward",
-          "label": "RPG Character · strafe-forward",
+          "label": "RPG Unarmed · strafe-forward",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Strafe-Forward.FBX",
@@ -3976,7 +3976,7 @@
         {
           "id": "rpg-strafe-left",
           "productId": "move.rpg.strafe-left",
-          "label": "RPG Character · strafe-left",
+          "label": "RPG Unarmed · strafe-left",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Strafe-Left.FBX",
@@ -3987,7 +3987,7 @@
         {
           "id": "rpg-strafe-right",
           "productId": "move.rpg.strafe-right",
-          "label": "RPG Character · strafe-right",
+          "label": "RPG Unarmed · strafe-right",
           "category": "move",
           "behavior": "loop",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Strafe-Right.FBX",
@@ -3998,7 +3998,7 @@
         {
           "id": "rpg-stunned",
           "productId": "react.rpg.stunned",
-          "label": "RPG Character · stunned",
+          "label": "RPG Unarmed · stunned",
           "category": "react",
           "behavior": "one_shot",
           "sourceFile": "RPG Character Mecanim Animation Pack FREE/Animations/Unarmed/RPG-Character@Unarmed-Stunned.FBX",

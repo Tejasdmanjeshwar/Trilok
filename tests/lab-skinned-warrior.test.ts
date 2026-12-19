@@ -38,10 +38,6 @@ const COMBOS=new Set(["axe-combo-attack-2","axe-combo-attack-3","greatsword-slas
 /** Strikes moved to where the posed blade is out in front (C6.6 Phase 4,
  * measured on the body); the manifest marker had it still raised. */
 const MEASURED:Record<string,number>={"ual2-sword-regular-c":.67,"sword-shield-attack-1":1.17};
-/** Kicks timed on the kicking toe's farthest reach (measured on the source),
- * not the manifest's hand-speed marker (owner, 19 Dec: the RPG Character's
- * kicks; the left one's hands peak 0.2 s before the foot lands). */
-const KICK_TOE:Record<string,number>={"rpg-attack-kick-l1":.617,"rpg-attack-kick-r1":.517};
 
 describe("C6.6 Lab: clip table",()=>{
   it.each(Object.entries(LAB_CLIPS))("%s: length and strike match the baked clip and its markers",(id,entry)=>{
@@ -60,10 +56,6 @@ describe("C6.6 Lab: clip table",()=>{
       return;
     }
     expect(e.strikes.length).toBe(marked.length);
-    if(id in KICK_TOE){
-      expect(e.strikes).toEqual([KICK_TOE[id]]);
-      return;
-    }
     if(id in MEASURED){
       expect(e.strikes[0]).toBe(MEASURED[id]);
       expect(Math.abs(e.strikes[0]!-marked[0]!)).toBeLessThan(.1);

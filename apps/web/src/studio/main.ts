@@ -174,7 +174,7 @@ host.innerHTML=String.raw`
             <button type="button" data-chip="death" aria-pressed="false">Death</button>
             <button type="button" data-chip="hit" aria-pressed="false">Hit</button>
             <button type="button" data-chip="getup" aria-pressed="false">Knockdown &amp; get-up</button>
-            <button type="button" data-chip="rpg" aria-pressed="false">RPG Character</button>
+            <button type="button" data-chip="rpg" aria-pressed="false">RPG Unarmed</button>
             <button type="button" data-chip="rpg2h" aria-pressed="false">RPG Two-Hand</button>
           </div>
           <label class="studio-field-label" for="studio-animation-select">Animation</label>
