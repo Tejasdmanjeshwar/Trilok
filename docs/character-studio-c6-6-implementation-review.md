@@ -2080,3 +2080,61 @@ Gap means the lower sole against the floor; p95 is of its size.
   - the player on a keyboard (only scripted inputs);
   - mobile frame cost of the per-clip lift measurement (one-off per clip) and of the per-frame foot IK;
   - the uneven ground with every clip family.
+
+## Animation continuity batch: snaps, flips and shaky legs (owner, 19 Dec)
+
+The owner reported, from play on the preview of `e75fa43`:
+- legs shaky;
+- animations flip and change within a frame;
+- cross-fades that don't happen (the pose snaps to the next clip).
+
+### Measured first
+The existing pose-pop probe counts one-frame spikes in local rotations. It gains:
+- **Shake:** a joint's angular velocity reverses between frames, both faster than 2.5 rad/s. Runs of 3+ frames count as flapping.
+- **Snap:** the velocity changes by more than 14 rad/s in one frame.
+- **A world-space copy:** what is seen.
+- **The blender's own one-frame jumps:** with their cause.
+
+All runs: the owner's opponent (seed 326880561), 20 s duels, the scripted player, review on.
+
+Findings:
+- **The visible flip (world space):** as the archer took a greatsword hit, its whole upper body turned 3.6 rad (206°) in one frame. The clip itself is smooth (pelvis and spine ≤ 1.8 rad/s). The pose target jumped on two consecutive frames: the hit's clip switch (a transition was asked for), then the aim stance turn releasing a frame later (none was asked for). The inertializer only blends announced jumps.
+- **Restarted blends:** a blend started inside another took on that blend's own speed, with no bound toward the target. Measured: the pelvis carried on at 30–60 rad/s.
+- **Snap on every transition:** the legs and pelvis were held to a 0.06 s settle (about 4 frames).
+- **Flips while walking:** the walk's blend-space direction was read raw from the velocity (a 20 ms filter). Reversals and near-stops swapped the leg clips between frames.
+- **Not the ground IK:** IK off left the leg numbers within run-to-run spread.
+
+### Fixed
+- **Auto-inertialization (`POSE_LAYER_CONFIG.inertia.auto`):** a joint whose target leaves the path of its own motion by more than 0.35 rad in one frame starts a 0.16 s blend on that frame. A fast but steady swing stays on its path and is left alone.
+- **Approach speed bounded:** a blend carries on toward its target at no more than 8 rad/s (`maxApproachSpeed`).
+- **Legs blend over 0.18 s (`inertia.legs`):** they no longer settle in 0.06 s; hits keep their own shorter 0.1 s.
+- **Blend-space direction eased (`LOCOMOTION_DIRECTION`):**
+  - eased over 0.12 s;
+  - held below 0.25 m/s;
+  - a reversal of more than 120° below 0.7 m/s goes straight over;
+  - speed, cadence and stride stay unsmoothed.
+
+### Measured after (same seed, the committed code beside it on a second server, 20 s each)
+
+| | Committed `e75fa43` | This batch |
+|---|---|---|
+| Hero pose pops (local) | 67 | 23 (17–20 in two more runs) |
+| Hero fastest joint (local) | 197 rad/s | 68 rad/s |
+| Hero fastest joint (world) | 212–220 rad/s (the 206° flip) | 115 rad/s; no one-frame turn above 1 rad |
+| Enemy pose pops | 43 | 30 |
+| Leg snaps, share of joint-frames | hero 2.2–2.7%, enemy 1.6–2.4% (three runs) | hero 1.4–1.5%, enemy 0.9% |
+| Leg shake, share of joint-frames | hero 1.6–1.7%, enemy 1.0–1.5% | hero 1.4–1.5%, enemy 1.1% |
+
+Foot slide, as mean speed (m/s) / visible share, committed → batch:
+
+| Clip state | Committed | Batch | Change |
+|---|---|---|---|
+| Hero idle | 0.44 / 0.09 | 0.40 / 0.12 | visible share up |
+| Hero aim | 0.50 / 0.24 | 0.40 / 0.24 | slower |
+| Enemy idle | 0.58 / 0.16 | 0.60 / 0.24 | visible share up |
+| Enemy walking | 0.44 / 0.27 | 0.44 / 0.32 | visible share up |
+
+### Still open (not fixed here)
+- **Foot slide at clip-to-idle and inside transitions:** the cost of the longer leg blend. The standard fix is to lock planted feet through every transition, not only within clips and in the idle.
+- **Leg flapping:** runs of 3+ frames are still about 20 per 20 s for the hero, mostly in walking blends and sword clips. Not yet traced to its cause.
+- **Not checked:** play on a real device at its own frame rate (the runs use the fixed 60 Hz test step); mobile cost of the review-only probes (off outside review).

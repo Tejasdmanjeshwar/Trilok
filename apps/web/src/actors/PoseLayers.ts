@@ -26,12 +26,25 @@ export const POSE_LAYER_CONFIG={
    * settle from the pose shown. */
   inertia:{default:.22,player:.14,hit:.1,idle:.3,aim:.16,locomotion:.2,
     /** The legs and pelvis settle within this (s), whatever the transition:
-     * planted feet glide for as long as the legs blend. */
-    legs:.06,
+     * planted feet glide for as long as the legs blend. Owner (19 Dec:
+     * "transitions snap, legs shaky"): 0.06 s closed a leg's whole offset
+     * in about 4 frames, a snap; planted feet are now held through the
+     * blend by the foot locks (standing and clip), so the legs blend over a
+     * believable time like the rest of the body. */
+    legs:.18,
     /** 6d stage C (owner: legs stopped dead): into the idle, where the
      * standing foot lock holds planted feet, the legs settle over this
      * instead of `legs`. */
-    legsIntoIdle:.18},
+    legsIntoIdle:.18,
+    /** Owner (19 Dec, "animation flips in a frame"): a jump in the target
+     * pose itself that no transition asked for (measured: the pelvis turned
+     * 1.59 rad between two frames, the frame after a hit or aim transition
+     * was captured, when the stance turn arrived) is inertialized on its own
+     * frame: a joint whose target leaves its own motion's path by more than
+     * `minRad` in one frame starts a blend of `seconds`. */
+    auto:{minRad:.35,seconds:.16},
+    /** The fastest a blend may carry on toward its target (rad/s). */
+    maxApproachSpeed:8},
   /** The action's upper-body mask comes in over the walking legs with the
    * ground speed (weight per m/s); its jumps are blended inertially. */
   mask:{speedGain:1.5},
@@ -245,8 +258,13 @@ export function featheredMask(ids:Iterable<string>,roleOf:(id:string)=>string|un
 export function inertialDecay(x0:number,v0:number,blendSeconds:number,t:number):number{
   if(x0<=1e-6)return 0;
   // Never moving away faster than this (rad/s); toward the target, the
-  // blend is shortened so the curve does not overshoot.
-  const v=Math.min(v0,4);
+  // blend is shortened so the curve does not overshoot. Owner (19 Dec,
+  // "animation flips in a frame"): toward the target it is bounded too. A
+  // blend restarted inside another took that blend's own speed (measured
+  // 30-60 rad/s on the pelvis as a hit cut an aim), and the curve, held to
+  // its minimum length, ran past the target and back: a 56 deg pelvis jump
+  // in one frame and the legs flapping.
+  const v=Math.max(-POSE_LAYER_CONFIG.inertia.maxApproachSpeed,Math.min(v0,4));
   let t1=blendSeconds;
   // (Never under POSE_LAYER_CONFIG.minInertiaSeconds: a big offset closed
   // in two or three frames is itself a pop.)
@@ -261,6 +279,7 @@ export function inertialDecay(x0:number,v0:number,blendSeconds:number,t:number):
 }
 
 interface Offset {axis:THREE.Vector3;x0:number;v0:number;length:number}
+const quatAngle4=(a:Q,b:Q):number=>2*Math.acos(Math.min(1,Math.abs(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3])));
 export class Inertializer {
   /** `frozen`: the pre-Phase 1 blend (from a still copy of the last pose,
    * linearly), kept for `?poseLayers=off` comparisons. */
@@ -286,8 +305,15 @@ export class Inertializer {
   }
   /** This transition's settle for the fast joints, if not the usual. */
   private pendingFast:number|null=null;
+  /** Review: one-frame jumps over 1 rad in the output, with why. */
+  debug:Record<string,unknown>[]|null=null;
+  private lastTarget=new Map<string,Q>();
+  private prevTarget=new Map<string,Q>();
+  /** Review: blends started by a target jump no transition announced. */
+  autoCaptures=0;
   /** Forget the pose shown (a new body): the next frame is taken as is. */
-  reset():void{this.last.clear();this.before.clear();this.offsets.clear();this.pending=null;this.pendingFast=null;}
+  reset():void{this.last.clear();this.before.clear();this.offsets.clear();this.pending=null;this.pendingFast=null;
+    this.lastTarget.clear();this.prevTarget.clear();}
   /** Is an offset still decaying? */
   get blending():boolean{return this.mode==="frozen"?this.frozen!==null:this.offsets.size>0&&this.elapsed<this.length;}
   /** Are the fast joints (the legs) still settling? */
@@ -301,6 +327,31 @@ export class Inertializer {
     // The transition's first frame is already one step along its curve:
     // the pose never holds still for a frame (that reads as a hitch).
     if(this.mode==="frozen")return this.stepFrozen(target,dt);
+    // Auto: a jump in the target that no transition announced: the joint
+    // leaves the path its own motion was on (the last frame's rotation
+    // carried on) by more than `minRad` in one frame. A fast but steady
+    // swing stays on its path and is left alone.
+    if(this.pending===null&&this.mode==="inertial"&&this.last.size){
+      const a=POSE_LAYER_CONFIG.inertia.auto;
+      for(const {jointId,rotation} of target){
+        const was=this.lastTarget.get(jointId);
+        if(!was)continue;
+        const before=this.prevTarget.get(jointId);
+        let expected:Q=was;
+        if(before){
+          // step = was * before^-1; expected = step * was.
+          qa.set(...was);qb.set(...before).invert();
+          const step=qa.clone().multiply(qb);
+          expected=tuple(step.multiply(qa).normalize());
+        }
+        if(quatAngle4(expected,rotation??REST)>a.minRad){
+          this.pending=Math.max(a.seconds,this.length-this.elapsed);
+          this.autoCaptures++;
+          break;
+        }
+      }
+    }
+    const captured=this.pending!==null;
     if(this.pending!==null){
       this.capture(target,this.pending,this.pendingFast??this.fastSeconds);
       this.pending=null;this.pendingFast=null;
@@ -322,6 +373,22 @@ export class Inertializer {
         return {jointId:id,rotation:tuple(q.multiply(qa).normalize())};
       });
     }else this.offsets.clear();
+    const tNow=byId(target);
+    if(this.debug){
+      const o=byId(out);
+      for(const [id,q] of o){
+        const prev=this.last.get(id);if(!prev)continue;
+        const jump=quatAngle4(prev,q);
+        if(jump>.6){
+          const off=this.offsets.get(id),pt=this.lastTarget.get(id);
+          this.debug.push({id,jump:+jump.toFixed(2),captured,inTarget:tNow.has(id),targetJump:pt&&tNow.get(id)?+quatAngle4(pt,tNow.get(id)!).toFixed(2):-1,
+            x0:off?+off.x0.toFixed(2):0,v0:off?+off.v0.toFixed(2):0,len:off?off.length:0,elapsed:+this.elapsed.toFixed(3)});
+          if(this.debug.length>60)this.debug.shift();
+        }
+      }
+    }
+    this.prevTarget=this.lastTarget;
+    this.lastTarget=tNow;
     this.before=this.last;this.lastDt=dt;
     this.last=byId(out);
     return out;

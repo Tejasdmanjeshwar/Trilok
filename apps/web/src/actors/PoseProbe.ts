@@ -22,6 +22,31 @@ export interface PosePopConfig {
 /** Tunable (Phase 1 review): 12 rad/s (690 deg/s) in one frame, three times
  * the frames either side. */
 export const POSE_POP_CONFIG:PosePopConfig={minSpeed:12,ratio:3};
+/**
+ * Owner (19 Dec, "legs shaky, transitions snap"): two more measures on the
+ * drawn rotations, per joint, from its angular velocity vector w (local).
+ * - Shake: w reverses from one frame to the next (dot < 0) while both are
+ *   faster than `shakeMinSpeed`: an oscillation, not a motion.
+ * - Snap: w changes by more than `snapDeltaSpeed` in one frame: a cut (a
+ *   blend 0.2 s long changes w gradually; a 1-4 frame settle does not).
+ */
+export const POSE_MOTION_CONFIG={shakeMinSpeed:2.5,snapDeltaSpeed:14};
+/** Joint groups the motion measures report by. */
+export const poseGroup=(joint:string):"legs"|"spine"|"arms"=>/^(hip|knee|ankle)_/.test(joint)?"legs":
+  /^(clavicle|shoulder|elbow|wrist)_/.test(joint)?"arms":"spine";
+export interface MotionGroupStats {jointFrames:number;shake:number;snaps:number}
+export interface MotionReport {
+  groups:Record<string,MotionGroupStats>;
+  /** Snaps and shake frames by what was playing (legs only), largest first. */
+  legSnapsByLabel:Record<string,number>;
+  legShakeByLabel:Record<string,number>;
+  legShakeByJoint:Record<string,number>;
+  /** Leg shake runs: consecutive frames one joint kept reversing (2 = one
+   * reversal; 3+ = flapping, an oscillation), by length. */
+  legShakeRuns:Record<string,number>;
+  /** Flapping (runs of 3+ frames), by what was playing, with the full label. */
+  legFlapByLabel:Record<string,number>;
+}
 
 /** Angle between two unit quaternions (rad, 0..pi). */
 export function quatAngle(a:Quat,b:Quat):number{
@@ -54,6 +79,9 @@ export class PosePopProbe {
    * last. */
   private speeds=new Map<string,{a:number;b:number;label:string}>();
   private report_:PopReport={frames:0,pops:0,byLabel:{},worst:[],maxSpeed:0,recent:[]};
+  private w=new Map<string,[number,number,number]>();
+  private motion_:MotionReport={groups:{},legSnapsByLabel:{},legShakeByLabel:{},legShakeByJoint:{},legShakeRuns:{},legFlapByLabel:{}};
+  private run=new Map<string,number>();
   constructor(private readonly config:PosePopConfig=POSE_POP_CONFIG){}
   /** One drawn frame: the joints' local rotations, the animation time it
    * advanced (s), and what was playing (for the breakdown). */
@@ -65,6 +93,7 @@ export class PosePopProbe {
       this.last.set(id,q);
       if(!prev)continue;
       const speed=quatAngle(prev,q)/dt;
+      this.motionSample(id,prev,q,dt,label);
       if(speed>this.report_.maxSpeed)this.report_.maxSpeed=speed;
       const s=this.speeds.get(id);
       if(s){
@@ -87,8 +116,48 @@ export class PosePopProbe {
     r.worst.sort((x,y)=>y.speed-x.speed);
     if(r.worst.length>8)r.worst.length=8;
   }
+  private motionSample(id:string,a:Quat,b:Quat,dt:number,label:string):void{
+    // d = conj(a) * b (the local step), as an axis-angle rate vector.
+    const [ax,ay,az,aw]=a,[bx,by,bz,bw]=b;
+    let x=aw*bx-ax*bw-ay*bz+az*by,y=aw*by+ax*bz-ay*bw-az*bx,z=aw*bz-ax*by+ay*bx-az*bw,w=aw*bw+ax*bx+ay*by+az*bz;
+    if(w<0){x=-x;y=-y;z=-z;w=-w;}
+    const sin=Math.hypot(x,y,z),angle=2*Math.atan2(sin,w),k=sin>1e-9?angle/sin/dt:0;
+    const v:[number,number,number]=[x*k,y*k,z*k];
+    const prev=this.w.get(id);
+    this.w.set(id,v);
+    const group=poseGroup(id),m=this.motion_;
+    const g=m.groups[group]??=(m.groups[group]={jointFrames:0,shake:0,snaps:0});
+    g.jointFrames++;
+    if(!prev)return;
+    const c=POSE_MOTION_CONFIG;
+    const sa=Math.hypot(...prev),sb=Math.hypot(...v);
+    const key=label.split("|").slice(0,2).join("|");
+    const reversed=prev[0]*v[0]+prev[1]*v[1]+prev[2]*v[2]<0&&sa>c.shakeMinSpeed&&sb>c.shakeMinSpeed;
+    if(group==="legs"){
+      const r=this.run.get(id)??0;
+      if(reversed)this.run.set(id,r+1);
+      else if(r>0){
+        const k=String(Math.min(r+1,6));m.legShakeRuns[k]=(m.legShakeRuns[k]??0)+1;this.run.set(id,0);
+        if(r>=2)m.legFlapByLabel[label]=(m.legFlapByLabel[label]??0)+1;
+      }
+    }
+    if(reversed){
+      g.shake++;
+      if(group==="legs"){m.legShakeByLabel[key]=(m.legShakeByLabel[key]??0)+1;m.legShakeByJoint[id]=(m.legShakeByJoint[id]??0)+1;}
+    }
+    if(Math.hypot(v[0]-prev[0],v[1]-prev[1],v[2]-prev[2])>c.snapDeltaSpeed){
+      g.snaps++;
+      if(group==="legs")m.legSnapsByLabel[key]=(m.legSnapsByLabel[key]??0)+1;
+    }
+  }
+  motion():MotionReport{
+    const top=(r:Record<string,number>)=>Object.fromEntries(Object.entries(r).sort((a,b)=>b[1]-a[1]).slice(0,10));
+    const m=this.motion_;
+    return {groups:JSON.parse(JSON.stringify(m.groups)),legSnapsByLabel:top(m.legSnapsByLabel),
+      legShakeByLabel:top(m.legShakeByLabel),legShakeByJoint:top(m.legShakeByJoint),legShakeRuns:{...m.legShakeRuns},legFlapByLabel:top(m.legFlapByLabel)};
+  }
   /** A teleport of the whole pose (a new body) is not a pop. */
-  forget():void{this.last.clear();this.speeds.clear();}
+  forget():void{this.last.clear();this.speeds.clear();this.w.clear();}
   report():PopReport{
     const r=this.report_;
     return {...r,byLabel:{...r.byLabel},worst:[...r.worst],recent:[...r.recent],maxSpeed:Math.round(r.maxSpeed*10)/10};

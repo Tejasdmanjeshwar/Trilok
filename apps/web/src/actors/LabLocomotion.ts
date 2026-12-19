@@ -118,6 +118,28 @@ export function cadenceAndStride(ratio:number,runShare=0,c=LOCOMOTION_STRIDE):{r
 /** Below this speed the locomotion fades out (standing). */
 export const LOCOMOTION_STOP=.06;
 /**
+ * Owner (19 Dec: "animation flips and changes in a frame"): the blend
+ * space's direction axis was read raw from the body's velocity each frame,
+ * so velocity noise or a reversal swapped the leg clips (forward to back,
+ * left to right) between two frames. As production blend spaces do (an
+ * axis smoothing time), the direction now eases toward the travel over
+ * `smoothSeconds`; below `holdBelowMps` it holds (a near-stop's velocity
+ * has no meaningful direction); a reversal of more than `jumpAboveDeg`
+ * while slower than `jumpBelowMps` goes straight over (the stride is near
+ * zero then, so the swap does not show; easing it round would crab through
+ * a strafe). Speed, cadence and stride stay unsmoothed (foot slide).
+ */
+export const LOCOMOTION_DIRECTION={enabled:true,smoothSeconds:.12,holdBelowMps:.25,jumpAboveDeg:120,jumpBelowMps:.7};
+const wrapAngle=(a:number):number=>Math.atan2(Math.sin(a),Math.cos(a));
+/** The blend direction eased toward the travel's (LOCOMOTION_DIRECTION). */
+export function easeDirection(shown:number|null,travel:number,speed:number,dt:number,c=LOCOMOTION_DIRECTION):number{
+  if(!c.enabled||shown===null)return travel;
+  const delta=wrapAngle(travel-shown);
+  if(speed<c.holdBelowMps)return shown;
+  if(Math.abs(delta)>c.jumpAboveDeg*Math.PI/180&&speed<c.jumpBelowMps)return travel;
+  return wrapAngle(shown+delta*(1-Math.exp(-Math.max(0,dt)/Math.max(1e-3,c.smoothSeconds))));
+}
+/**
  * 6d stage C (owner: legs stopped dead). When the body stops, the step in
  * progress is finished onto the next foot contact (the left foot's, or the
  * right's half a cycle on) while the walk eases out, instead of the walk
@@ -132,6 +154,8 @@ export const LOCOMOTION_SETTLE={enabled:true,maxSeconds:.35,
 
 export class LabLocomotion{
   private phase=0;
+  /** The blend direction shown (rad; null: none yet). */
+  private direction:number|null=null;
   /** Movement rework: each direction's gait (running or walking), for the switch's hysteresis. */
   private readonly running=new Map<LocomotionDirection,boolean>();
   /** The last moving frame's blend, for a settle. */
@@ -147,7 +171,7 @@ export class LabLocomotion{
     const speed=Math.hypot(forward,left);
     if(speed<LOCOMOTION_STOP)return this.settleStep(dt);
     this.settle=null;
-    const angle=Math.atan2(left,forward);
+    const angle=this.direction=easeDirection(this.direction,Math.atan2(left,forward),speed,dt);
     // The two cardinal directions either side, by angle.
     const parts:{direction:LocomotionDirection;weight:number}[]=[];
     for(const d of ["forward","left","back","right"] as const){
@@ -252,7 +276,7 @@ export class LabLocomotion{
   /** Movement rework: where the next walk starts (start phase matching). */
   setPhase(phase:number):void{if(Number.isFinite(phase))this.phase=((phase%1)+1)%1;}
   /** Forget any step in progress (a new body, a new fight). */
-  reset():void{this.last=null;this.settle=null;this.running.clear();this.shown.clear();}
+  reset():void{this.last=null;this.settle=null;this.running.clear();this.shown.clear();this.direction=null;}
 }
 
 /** Poses sampled per cycle to measure a clip's foot sweep. */

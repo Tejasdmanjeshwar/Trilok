@@ -1286,6 +1286,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** Ground IK batch: the soles against the real floor, per state (review). */
   const gapProbe=new GroundGapProbe();
   const popProbe=new PosePopProbe();
+  /** Owner (19 Dec): the same measures on world rotations (what is seen:
+   * a local jump the root's turn cancels is not a pop on screen). */
+  const worldPopProbe=new PosePopProbe();
   let layers:LayerWeights={locomotion:0,action:0,reaction:0,procedural:0};
   /** The joints the pop probe watches (the body's main chain, no fingers). */
   const POP_ROLES=["pelvis","spine_lower","chest","neck","head",...["clavicle","shoulder","elbow","wrist","hip","knee","ankle"]
@@ -1755,7 +1758,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         const b=j&&built.human.spike.bones.get(j.id);
         return b?[{id:r,bone:b}]:[];
       });
-      popProbe.forget();
+      popProbe.forget();worldPopProbe.forget();
       inertia.reset();procedural.reset();gripLimiter.reset();lastHeadCorrection.identity();
       {
         const roleOf=new Map(built.human.spike.graph.joints.map(j=>[j.id,j.role]));
@@ -2583,8 +2586,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(review){
       const joints=new Map<string,Quat>();
       for(const {id,bone} of popBones){const q=bone.quaternion;joints.set(id,[q.x,q.y,q.z,q.w]);}
-      popProbe.sample(joints,deltaSeconds,(motion!=="idle"?motion:aimingClip(shown.clip)?"aim":speed>.05?"locomotion":"idle")+
-        "|"+(shown.clip??"-")+(maskWeight>.05?"|layered":"")+(inertia.blending?"|blending":""),labNow());
+      const popLabel=(motion!=="idle"?motion:aimingClip(shown.clip)?"aim":speed>.05?"locomotion":"idle")+
+        "|"+(shown.clip??"-")+(maskWeight>.05?"|layered":"")+(inertia.blending?"|blending":"");
+      popProbe.sample(joints,deltaSeconds,popLabel,labNow());
+      root.updateWorldMatrix(true,true);
+      const world=new Map<string,Quat>(),wq=new THREE.Quaternion();
+      for(const {id,bone} of popBones){bone.getWorldQuaternion(wq);world.set(id,[wq.x,wq.y,wq.z,wq.w]);}
+      worldPopProbe.sample(world,deltaSeconds,popLabel,labNow());
     }
     // R0: planted-foot slide (review only), and the defence's response.
     root.updateWorldMatrix(true,true);
@@ -2752,7 +2760,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       grounding:grounding?{offset:grounding.offset,gap:grounding.gap}:null,
       rootMotion:{travel:rootTrack.travel,scale:rootWarp?.scale??0,cap:rootWarp?.cap??0,
         offset:[bodyOffset.x,bodyOffset.y,bodyOffset.z] as [number,number,number]},
-      layers:{...layers},pose:{...popProbe.report(),grip:{frames:gripLimiter.frames,limited:gripLimiter.limitedFrames}},
+      layers:{...layers},pose:{...popProbe.report(),motion:popProbe.motion(),world:{...worldPopProbe.report(),motion:worldPopProbe.motion()},inertiaJumps:(inertia.debug??=labReview()?[]:null)?.slice(-60),inertiaAuto:inertia.autoCaptures,grip:{frames:gripLimiter.frames,limited:gripLimiter.limitedFrames}},
       procedural:{...proceduralParts},heading:headingReport(),
       // 6d stage C (review): the legs' settle, the aim walk, standing steps.
       legs:{settling:locoSettling,aimWalking,standingSteps:footLock?.standingSteps??0,

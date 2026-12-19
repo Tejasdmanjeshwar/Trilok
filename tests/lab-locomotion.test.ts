@@ -93,9 +93,12 @@ describe("C6.6 locomotion",()=>{
     const w=Object.fromEntries(d.clips.map(c=>[c.id,c.weight]));
     expect(w["forward-walk"]).toBeCloseTo(.5,6);
     expect(w["left-walk"]).toBeCloseTo(.5,6);
-    const back=loco.step(1/60,-.9,0);
+    // Owner (19 Dec): the direction is eased between frames now
+    // (LOCOMOTION_DIRECTION, no clip swap in one frame), so each direction
+    // is checked on a blend space that starts moving that way.
+    const back=new LabLocomotion(set()).step(1/60,-.9,0);
     expect(back.clips.map(c=>c.id)).toEqual(["back-walk"]);
-    const right=loco.step(1/60,0,-1);
+    const right=new LabLocomotion(set()).step(1/60,0,-1);
     expect(right.clips.map(c=>c.id)).toEqual(["right-walk"]);
   });
   it("keeps every clip on one phase, aligned on the left foot",()=>{
