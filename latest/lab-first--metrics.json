@@ -1,0 +1,2371 @@
+{
+  "testedSha": "4d6765f2ce8c2da4da680740ffae335b980374ca",
+  "morphology": "seed-9",
+  "clip": "lab-first-load",
+  "issues": [],
+  "samples": [
+    {
+      "snapshot": {
+        "perf": {
+          "metricsMs": 2.8,
+          "metricsChars": 28549,
+          "geometries": 155,
+          "textures": 5,
+          "programs": 17,
+          "calls": 86,
+          "objects": 196,
+          "heapMb": 14.5,
+          "logEvents": 55
+        },
+        "hero": {
+          "ready": true,
+          "yaw": 2.2857,
+          "motion": "idle",
+          "clip": null,
+          "clipSeconds": 0,
+          "family": "bow",
+          "clipsReady": true,
+          "fault": null,
+          "look": "player, athletic",
+          "heightMeters": 2.1160085488530243,
+          "idle": "archer-bow-idle-02",
+          "gait": {
+            "speed": 0.10990117467779842,
+            "rate": 0.35,
+            "authored": 1.6173299825332934
+          },
+          "held": "bow",
+          "shield": false,
+          "weaponFault": null,
+          "proxyDrawn": 0,
+          "idleBreak": null,
+          "idleBreaks": 0,
+          "aiming": false,
+          "locomotionSpeeds": [
+            {
+              "id": "locomotion-walking",
+              "rootSpeed": 1.772,
+              "sweepSpeed": 1.946,
+              "ideal": 0,
+              "footSpeed": 2.114
+            },
+            {
+              "id": "locomotion-running",
+              "rootSpeed": 4.649,
+              "sweepSpeed": 4.68,
+              "ideal": 1
+            },
+            {
+              "id": "axe-unarmed-walk-back",
+              "rootSpeed": 0.947,
+              "sweepSpeed": 0.743,
+              "ideal": 0.233,
+              "footSpeed": 1.099
+            },
+            {
+              "id": "axe-unarmed-run-back",
+              "rootSpeed": 2.253,
+              "sweepSpeed": 3.09,
+              "ideal": 1,
+              "footSpeed": 2.194
+            },
+            {
+              "id": "locomotion-left-strafe-walking",
+              "rootSpeed": 1.839,
+              "sweepSpeed": 1.987,
+              "ideal": 1,
+              "footSpeed": 2.18
+            },
+            {
+              "id": "locomotion-left-strafe",
+              "rootSpeed": 4.802,
+              "sweepSpeed": 5.823,
+              "ideal": 1
+            },
+            {
+              "id": "locomotion-right-strafe-walking",
+              "rootSpeed": 1.839,
+              "sweepSpeed": 2.035,
+              "ideal": 0,
+              "footSpeed": 2.175
+            },
+            {
+              "id": "locomotion-right-strafe",
+              "rootSpeed": 4.826,
+              "sweepSpeed": 8.168,
+              "ideal": 0
+            }
+          ],
+          "bow": {
+            "clip": null,
+            "mode": "carry",
+            "nocked": false,
+            "released": false,
+            "arrowInHand": false
+          },
+          "grounding": {
+            "offset": -0.007518916202532547,
+            "gap": 0
+          },
+          "rootMotion": {
+            "travel": 0,
+            "scale": 0,
+            "cap": 0,
+            "offset": [
+              0,
+              -0.007518916202532547,
+              0
+            ]
+          },
+          "layers": {
+            "locomotion": 0.3235820350139105,
+            "action": 0,
+            "reaction": 0,
+            "procedural": 1
+          },
+          "pose": {
+            "frames": 18,
+            "pops": 1,
+            "byLabel": {
+              "idle|-|blending": 1
+            },
+            "worst": [
+              {
+                "joint": "wrist_right",
+                "speed": 15.2,
+                "neighbours": 3.7,
+                "label": "idle|-|blending",
+                "at": 6541
+              }
+            ],
+            "maxSpeed": 15.2,
+            "recent": [
+              {
+                "joint": "wrist_right",
+                "speed": 15.2,
+                "neighbours": 3.7,
+                "label": "idle|-|blending",
+                "at": 6541
+              }
+            ],
+            "motion": {
+              "groups": {
+                "spine": {
+                  "jointFrames": 85,
+                  "shake": 0,
+                  "snaps": 0
+                },
+                "arms": {
+                  "jointFrames": 136,
+                  "shake": 0,
+                  "snaps": 1
+                },
+                "legs": {
+                  "jointFrames": 102,
+                  "shake": 0,
+                  "snaps": 0
+                }
+              },
+              "legSnapsByLabel": {},
+              "legShakeByLabel": {},
+              "legShakeByJoint": {},
+              "legShakeRuns": {},
+              "legFlapByLabel": {}
+            },
+            "world": {
+              "frames": 18,
+              "pops": 3,
+              "byLabel": {
+                "idle|-|blending": 2,
+                "locomotion|-|blending": 1
+              },
+              "worst": [
+                {
+                  "joint": "wrist_right",
+                  "speed": 15,
+                  "neighbours": 3.7,
+                  "label": "idle|-|blending",
+                  "at": 6541
+                },
+                {
+                  "joint": "wrist_left",
+                  "speed": 14.1,
+                  "neighbours": 3.7,
+                  "label": "idle|-|blending",
+                  "at": 6541
+                },
+                {
+                  "joint": "ankle_left",
+                  "speed": 13,
+                  "neighbours": 2.8,
+                  "label": "locomotion|-|blending",
+                  "at": 8078
+                }
+              ],
+              "maxSpeed": 15,
+              "recent": [
+                {
+                  "joint": "wrist_left",
+                  "speed": 14.1,
+                  "neighbours": 3.7,
+                  "label": "idle|-|blending",
+                  "at": 6541
+                },
+                {
+                  "joint": "wrist_right",
+                  "speed": 15,
+                  "neighbours": 3.7,
+                  "label": "idle|-|blending",
+                  "at": 6541
+                },
+                {
+                  "joint": "ankle_left",
+                  "speed": 13,
+                  "neighbours": 2.8,
+                  "label": "locomotion|-|blending",
+                  "at": 8078
+                }
+              ],
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 85,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 136,
+                    "shake": 1,
+                    "snaps": 1
+                  },
+                  "legs": {
+                    "jointFrames": 102,
+                    "shake": 1,
+                    "snaps": 1
+                  }
+                },
+                "legSnapsByLabel": {
+                  "locomotion|-": 1
+                },
+                "legShakeByLabel": {
+                  "locomotion|-": 1
+                },
+                "legShakeByJoint": {
+                  "ankle_left": 1
+                },
+                "legShakeRuns": {
+                  "2": 1
+                },
+                "legFlapByLabel": {}
+              }
+            },
+            "blend": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 85,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 136,
+                    "shake": 0,
+                    "snaps": 1
+                  },
+                  "legs": {
+                    "jointFrames": 102,
+                    "shake": 0,
+                    "snaps": 0
+                  }
+                },
+                "legSnapsByLabel": {},
+                "legShakeByLabel": {},
+                "legShakeByJoint": {},
+                "legShakeRuns": {},
+                "legFlapByLabel": {}
+              }
+            },
+            "prelock": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 85,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 136,
+                    "shake": 0,
+                    "snaps": 1
+                  },
+                  "legs": {
+                    "jointFrames": 102,
+                    "shake": 0,
+                    "snaps": 0
+                  }
+                },
+                "legSnapsByLabel": {},
+                "legShakeByLabel": {},
+                "legShakeByJoint": {},
+                "legShakeRuns": {},
+                "legFlapByLabel": {}
+              }
+            },
+            "lock": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 85,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 136,
+                    "shake": 0,
+                    "snaps": 1
+                  },
+                  "legs": {
+                    "jointFrames": 102,
+                    "shake": 0,
+                    "snaps": 3
+                  }
+                },
+                "legSnapsByLabel": {
+                  "1|walk": 3
+                },
+                "legShakeByLabel": {},
+                "legShakeByJoint": {},
+                "legShakeRuns": {},
+                "legFlapByLabel": {}
+              }
+            },
+            "inertiaJumps": [
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[middle]/phalanx[1]/joint",
+                "jump": 0.61,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.73,
+                "x0": 0.73,
+                "v0": -0.13,
+                "len": 0.16,
+                "elapsed": 0.083
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[middle]/phalanx[2]/joint",
+                "jump": 0.61,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.73,
+                "x0": 0.73,
+                "v0": -0.13,
+                "len": 0.16,
+                "elapsed": 0.083
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[0]/joint",
+                "jump": 0.82,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.97,
+                "x0": 0.97,
+                "v0": -0.34,
+                "len": 0.16,
+                "elapsed": 0.083
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[1]/joint",
+                "jump": 0.66,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.78,
+                "x0": 0.78,
+                "v0": -0.11,
+                "len": 0.16,
+                "elapsed": 0.083
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[2]/joint",
+                "jump": 0.66,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.78,
+                "x0": 0.78,
+                "v0": -0.11,
+                "len": 0.16,
+                "elapsed": 0.083
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[0]/joint",
+                "jump": 0.85,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.01,
+                "x0": 1.01,
+                "v0": -0.24,
+                "len": 0.16,
+                "elapsed": 0.083
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[1]/joint",
+                "jump": 0.63,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.75,
+                "x0": 0.75,
+                "v0": -0.08,
+                "len": 0.16,
+                "elapsed": 0.083
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[2]/joint",
+                "jump": 0.63,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.75,
+                "x0": 0.75,
+                "v0": -0.08,
+                "len": 0.16,
+                "elapsed": 0.083
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/shoulder/joint",
+                "jump": 0.69,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.69,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/elbow/joint",
+                "jump": 1.58,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.58,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/wrist/joint",
+                "jump": 1.48,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.48,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[index]/phalanx[0]/joint",
+                "jump": 0.95,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.95,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[index]/phalanx[1]/joint",
+                "jump": 0.88,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.88,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[index]/phalanx[2]/joint",
+                "jump": 0.86,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.86,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[middle]/phalanx[0]/joint",
+                "jump": 0.75,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.75,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[middle]/phalanx[1]/joint",
+                "jump": 0.87,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.87,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[middle]/phalanx[2]/joint",
+                "jump": 0.76,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.76,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[ring]/phalanx[0]/joint",
+                "jump": 0.66,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.66,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[ring]/phalanx[1]/joint",
+                "jump": 0.82,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.82,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[ring]/phalanx[2]/joint",
+                "jump": 0.74,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.74,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[little]/phalanx[1]/joint",
+                "jump": 0.8,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.8,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[little]/phalanx[2]/joint",
+                "jump": 0.73,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.73,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/wrist/joint",
+                "jump": 0.63,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.63,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[thumb]/phalanx[0]/joint",
+                "jump": 0.77,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.77,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[index]/phalanx[0]/joint",
+                "jump": 1.16,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.16,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[index]/phalanx[1]/joint",
+                "jump": 0.94,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.94,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[index]/phalanx[2]/joint",
+                "jump": 1,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[middle]/phalanx[0]/joint",
+                "jump": 0.9,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.9,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[middle]/phalanx[1]/joint",
+                "jump": 1,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[middle]/phalanx[2]/joint",
+                "jump": 0.86,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.86,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[0]/joint",
+                "jump": 0.84,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.84,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[1]/joint",
+                "jump": 0.93,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.93,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[2]/joint",
+                "jump": 0.81,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.81,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[0]/joint",
+                "jump": 0.78,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.78,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[1]/joint",
+                "jump": 0.98,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.98,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[2]/joint",
+                "jump": 0.84,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.84,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.217
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/elbow/joint",
+                "jump": 0.64,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.64,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[thumb]/phalanx[1]/joint",
+                "jump": 0.62,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.62,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[index]/phalanx[0]/joint",
+                "jump": 0.73,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.73,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[index]/phalanx[1]/joint",
+                "jump": 1.06,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.06,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[index]/phalanx[2]/joint",
+                "jump": 0.64,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.64,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[middle]/phalanx[0]/joint",
+                "jump": 0.69,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.69,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[middle]/phalanx[1]/joint",
+                "jump": 0.81,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.81,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[ring]/phalanx[0]/joint",
+                "jump": 0.76,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.76,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[ring]/phalanx[1]/joint",
+                "jump": 0.61,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.61,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[ring]/phalanx[2]/joint",
+                "jump": 0.7,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.7,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[little]/phalanx[0]/joint",
+                "jump": 0.69,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.69,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[little]/phalanx[1]/joint",
+                "jump": 0.77,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.77,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[index]/phalanx[0]/joint",
+                "jump": 0.67,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.67,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[index]/phalanx[1]/joint",
+                "jump": 0.99,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.99,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[middle]/phalanx[0]/joint",
+                "jump": 0.63,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.63,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[middle]/phalanx[1]/joint",
+                "jump": 0.74,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.74,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[0]/joint",
+                "jump": 0.7,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.7,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[2]/joint",
+                "jump": 0.64,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.64,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[0]/joint",
+                "jump": 0.65,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.65,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[1]/joint",
+                "jump": 0.72,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.72,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/elbow/joint",
+                "jump": 0.67,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.67,
+                "x0": 0.67,
+                "v0": -0.35,
+                "len": 0.2,
+                "elapsed": 0.183
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/wrist/joint",
+                "jump": 0.99,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.99,
+                "x0": 0.99,
+                "v0": -0.16,
+                "len": 0.2,
+                "elapsed": 0.183
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/shoulder/joint",
+                "jump": 0.64,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.64,
+                "x0": 0.64,
+                "v0": 0.82,
+                "len": 0.2,
+                "elapsed": 0.183
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/wrist/joint",
+                "jump": 0.72,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.72,
+                "x0": 0.72,
+                "v0": 0,
+                "len": 0.2,
+                "elapsed": 0.183
+              }
+            ],
+            "inertiaAuto": 6,
+            "solverCaptures": 29,
+            "grip": {
+              "frames": 0,
+              "limited": 0
+            }
+          },
+          "procedural": {
+            "leanDeg": 5.758865667777695,
+            "lookDeg": 16.423991813739153,
+            "kickDeg": 0,
+            "breathDeg": 0.8848692438420904
+          },
+          "heading": {
+            "root": 0,
+            "chest": -19,
+            "arrow": 70
+          },
+          "legs": {
+            "settling": false,
+            "aimWalking": false,
+            "standingSteps": 0,
+            "lock": [
+              0,
+              0.21
+            ],
+            "lockOn": 1,
+            "pivots": [
+              null,
+              "tip"
+            ],
+            "dbg": [
+              {
+                "mode": null,
+                "weight": 0,
+                "error": 0,
+                "ex": 0,
+                "ez": 0,
+                "pose": 0.723,
+                "px": -3.5861,
+                "pz": 3.9409,
+                "py": 0.0603,
+                "hx": -3.7991,
+                "hz": 4.3061,
+                "share": 0,
+                "step": false,
+                "blocked": false
+              },
+              {
+                "mode": "tip",
+                "weight": 1,
+                "error": 0.1894,
+                "ex": -0.0032,
+                "ez": -0.1894,
+                "pose": 1.031,
+                "px": -3.7189,
+                "pz": 4.5116,
+                "py": 0.0309,
+                "hx": -3.7991,
+                "hz": 4.3061,
+                "share": 1,
+                "step": false,
+                "blocked": false
+              }
+            ],
+            "kneeStages": {
+              "pre": [
+                0.7794,
+                0.4764
+              ],
+              "lock": [
+                0.7794,
+                0.5119
+              ],
+              "ik": [
+                0.7794,
+                0.5119
+              ]
+            },
+            "knee": [
+              0.7794,
+              0.5119
+            ]
+          },
+          "death": null,
+          "lastDeath": null,
+          "load": {
+            "code": 3795.5999999999913,
+            "source": 559.3999999999942,
+            "body-atlas": 245.10000000000582,
+            "body-morph": 112.5,
+            "complete": 920.1999999999971,
+            "body": 922.5,
+            "clips": 374.59999999999127
+          },
+          "clipFault": null,
+          "action": "idle",
+          "recovering": false,
+          "aim": null
+        },
+        "enemy": {
+          "ready": true,
+          "yaw": -0.8559,
+          "motion": "idle",
+          "clip": null,
+          "clipSeconds": 0,
+          "family": "two-hand",
+          "clipsReady": true,
+          "fault": null,
+          "look": "tank (sumo), 24 years, gada",
+          "heightMeters": 1.8526016882283525,
+          "idle": "rpg2h-idle",
+          "gait": {
+            "speed": 0.9800443999822037,
+            "rate": 1.0283412262662524,
+            "authored": 0.9267684855746776
+          },
+          "held": "gada",
+          "shield": false,
+          "weaponFault": null,
+          "proxyDrawn": 0,
+          "idleBreak": null,
+          "idleBreaks": 0,
+          "aiming": false,
+          "locomotionSpeeds": [
+            {
+              "id": "rpg2h-strafe-forward",
+              "rootSpeed": 2.213,
+              "sweepSpeed": 2.7,
+              "ideal": 1,
+              "footSpeed": 1.002
+            },
+            {
+              "id": "rpg2h-run-forward",
+              "rootSpeed": 4.403,
+              "sweepSpeed": 4.362,
+              "ideal": 1,
+              "footSpeed": 4.363
+            },
+            {
+              "id": "rpg2h-strafe-backward",
+              "rootSpeed": 2.213,
+              "sweepSpeed": 2.536,
+              "ideal": 1,
+              "footSpeed": 2.033
+            },
+            {
+              "id": "rpg2h-run-backward",
+              "rootSpeed": 3.763,
+              "sweepSpeed": 3.648,
+              "ideal": 0.75
+            },
+            {
+              "id": "rpg2h-strafe-left",
+              "rootSpeed": 2.013,
+              "sweepSpeed": 2.154,
+              "ideal": 0.932,
+              "footSpeed": 2.182
+            },
+            {
+              "id": "rpg2h-run-left",
+              "rootSpeed": 3.81,
+              "sweepSpeed": 3.707,
+              "ideal": 1
+            },
+            {
+              "id": "rpg2h-strafe-right",
+              "rootSpeed": 2.013,
+              "sweepSpeed": 2.154,
+              "ideal": 0.955,
+              "footSpeed": 2.182
+            },
+            {
+              "id": "rpg2h-run-right",
+              "rootSpeed": 3.819,
+              "sweepSpeed": 4.097,
+              "ideal": 0
+            }
+          ],
+          "bow": null,
+          "grounding": {
+            "offset": -0.0019202632880492426,
+            "gap": 0
+          },
+          "rootMotion": {
+            "travel": 0,
+            "scale": 0,
+            "cap": 0,
+            "offset": [
+              0,
+              -0.0019202632880492426,
+              0
+            ]
+          },
+          "layers": {
+            "locomotion": 1,
+            "action": 0,
+            "reaction": 0,
+            "procedural": 1
+          },
+          "pose": {
+            "frames": 12,
+            "pops": 0,
+            "byLabel": {},
+            "worst": [],
+            "maxSpeed": 7.3,
+            "recent": [],
+            "motion": {
+              "groups": {
+                "spine": {
+                  "jointFrames": 55,
+                  "shake": 0,
+                  "snaps": 0
+                },
+                "arms": {
+                  "jointFrames": 88,
+                  "shake": 0,
+                  "snaps": 0
+                },
+                "legs": {
+                  "jointFrames": 66,
+                  "shake": 3,
+                  "snaps": 0
+                }
+              },
+              "legSnapsByLabel": {},
+              "legShakeByLabel": {
+                "locomotion|-": 3
+              },
+              "legShakeByJoint": {
+                "hip_left": 1,
+                "hip_right": 1,
+                "ankle_left": 1
+              },
+              "legShakeRuns": {},
+              "legFlapByLabel": {}
+            },
+            "world": {
+              "frames": 12,
+              "pops": 0,
+              "byLabel": {},
+              "worst": [],
+              "maxSpeed": 12.2,
+              "recent": [],
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 55,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 88,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "legs": {
+                    "jointFrames": 66,
+                    "shake": 6,
+                    "snaps": 0
+                  }
+                },
+                "legSnapsByLabel": {},
+                "legShakeByLabel": {
+                  "locomotion|-": 6
+                },
+                "legShakeByJoint": {
+                  "ankle_right": 3,
+                  "hip_right": 2,
+                  "knee_right": 1
+                },
+                "legShakeRuns": {
+                  "2": 3
+                },
+                "legFlapByLabel": {}
+              }
+            },
+            "blend": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 55,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 88,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "legs": {
+                    "jointFrames": 66,
+                    "shake": 1,
+                    "snaps": 0
+                  }
+                },
+                "legSnapsByLabel": {},
+                "legShakeByLabel": {
+                  "blend": 1
+                },
+                "legShakeByJoint": {
+                  "ankle_left": 1
+                },
+                "legShakeRuns": {},
+                "legFlapByLabel": {}
+              }
+            },
+            "prelock": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 55,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 88,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "legs": {
+                    "jointFrames": 66,
+                    "shake": 2,
+                    "snaps": 0
+                  }
+                },
+                "legSnapsByLabel": {},
+                "legShakeByLabel": {
+                  "stage": 2
+                },
+                "legShakeByJoint": {
+                  "hip_left": 1,
+                  "ankle_left": 1
+                },
+                "legShakeRuns": {},
+                "legFlapByLabel": {}
+              }
+            },
+            "lock": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 55,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 88,
+                    "shake": 0,
+                    "snaps": 0
+                  },
+                  "legs": {
+                    "jointFrames": 66,
+                    "shake": 3,
+                    "snaps": 0
+                  }
+                },
+                "legSnapsByLabel": {},
+                "legShakeByLabel": {
+                  "1|walk": 3
+                },
+                "legShakeByJoint": {
+                  "hip_left": 1,
+                  "hip_right": 1,
+                  "ankle_left": 1
+                },
+                "legShakeRuns": {},
+                "legFlapByLabel": {}
+              }
+            },
+            "inertiaJumps": [
+              {
+                "id": "root/humanoid[0]/pelvis/joint",
+                "jump": 1.27,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.13,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/neck/joint",
+                "jump": 0.77,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.67,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/head[0]/joint",
+                "jump": 0.62,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.52,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/shoulder/joint",
+                "jump": 1.35,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.27,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/elbow/joint",
+                "jump": 0.95,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.83,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/wrist/joint",
+                "jump": 1.3,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.17,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[thumb]/phalanx[1]/joint",
+                "jump": 0.91,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.8,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[index]/phalanx[1]/joint",
+                "jump": 1.25,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.09,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[middle]/phalanx[1]/joint",
+                "jump": 1.2,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.05,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[ring]/phalanx[1]/joint",
+                "jump": 1.24,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.09,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[little]/phalanx[0]/joint",
+                "jump": 0.63,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.56,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[right,0]/finger[little]/phalanx[1]/joint",
+                "jump": 1,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.88,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/leg[right,0]/hip/joint",
+                "jump": 0.96,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.84,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/shoulder/joint",
+                "jump": 1.86,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.71,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/wrist/joint",
+                "jump": 0.89,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.77,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[thumb]/phalanx[1]/joint",
+                "jump": 0.88,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.78,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[index]/phalanx[1]/joint",
+                "jump": 1.21,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.06,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[middle]/phalanx[1]/joint",
+                "jump": 1.17,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.03,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[ring]/phalanx[1]/joint",
+                "jump": 1.22,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 1.07,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[0]/joint",
+                "jump": 0.62,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.54,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/arm[left,0]/finger[little]/phalanx[1]/joint",
+                "jump": 0.98,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.85,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/leg[left,0]/ankle/joint",
+                "jump": 0.69,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.69,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.25
+              },
+              {
+                "id": "root/humanoid[0]/leg[left,0]/ankle/joint",
+                "jump": 0.6,
+                "captured": true,
+                "inTarget": true,
+                "targetJump": 0.6,
+                "x0": 0,
+                "v0": 0,
+                "len": 0,
+                "elapsed": 0.2
+              }
+            ],
+            "inertiaAuto": 6,
+            "solverCaptures": 45,
+            "grip": {
+              "frames": 9,
+              "limited": 0
+            }
+          },
+          "procedural": {
+            "leanDeg": 1.640123079555753,
+            "lookDeg": 21.515032158129145,
+            "kickDeg": 0,
+            "breathDeg": 0.2782497439532026
+          },
+          "heading": {
+            "root": 0,
+            "chest": -79,
+            "arrow": null
+          },
+          "legs": {
+            "settling": false,
+            "aimWalking": false,
+            "standingSteps": 0,
+            "lock": [
+              0,
+              0
+            ],
+            "lockOn": 1,
+            "pivots": [
+              null,
+              "tip"
+            ],
+            "dbg": [
+              {
+                "mode": null,
+                "weight": 0.074,
+                "error": 0,
+                "ex": 0,
+                "ez": 0,
+                "pose": 1.111,
+                "px": 0.2078,
+                "pz": 0.8008,
+                "py": 0.0664,
+                "hx": 0.2191,
+                "hz": 0.6959,
+                "share": 0,
+                "step": false,
+                "blocked": false
+              },
+              {
+                "mode": "tip",
+                "weight": 1,
+                "error": 0,
+                "ex": 0,
+                "ez": 0,
+                "pose": 1.436,
+                "px": -0.0247,
+                "pz": 0.5949,
+                "py": 0.0235,
+                "hx": 0.2191,
+                "hz": 0.6959,
+                "share": 1,
+                "step": false,
+                "blocked": false
+              }
+            ],
+            "kneeStages": {
+              "pre": [
+                1.129,
+                0.4148
+              ],
+              "lock": [
+                1.129,
+                0.4148
+              ],
+              "ik": [
+                1.129,
+                0.4148
+              ]
+            },
+            "knee": [
+              1.129,
+              0.4148
+            ]
+          },
+          "death": null,
+          "lastDeath": null,
+          "load": {
+            "code": 3784.600000000006,
+            "source": 565.3999999999942,
+            "head-morph": 53.19999999999709,
+            "body-atlas": 2344.8000000000175,
+            "body-morph": 221.09999999997672,
+            "complete": 3184.4999999999854,
+            "body": 3184.7999999999884,
+            "clips": 237.89999999999418
+          },
+          "clipFault": null,
+          "action": "idle",
+          "recovering": false,
+          "aim": null
+        },
+        "phase": "choice",
+        "movementFeel": {
+          "hero": {
+            "starts": 1,
+            "stops": 0,
+            "stutters": 0,
+            "peakGaitAccel": 4.38
+          },
+          "enemy": {
+            "starts": 1,
+            "stops": 0,
+            "stutters": 0,
+            "peakGaitAccel": 2.46
+          }
+        },
+        "openedAfterMs": 7744.900000000006,
+        "opponent": {
+          "seed": 9,
+          "label": "tank (sumo), 24 years, gada",
+          "build": "tank",
+          "body": {
+            "macro/sex": 0.871,
+            "macro/age": 0.471,
+            "macro/weight": 0.995,
+            "macro/muscle": 0.333,
+            "macro/height": 0.453,
+            "macro/proportions": 0.749,
+            "macro/african": 0.368,
+            "macro/asian": 0.324,
+            "macro/caucasian": 0.308,
+            "native/stomach/stomach-pregnant-decr-incr": 0.833,
+            "native/neck/neck-double-decr-incr": 0.835,
+            "native/measure/measure-waist-circ-decr-incr": 0.418
+          },
+          "loadout": {
+            "melee": {
+              "prop": "gada",
+              "shield": false
+            },
+            "bow": false
+          },
+          "equipment": [
+            "rakshasa_sword"
+          ]
+        },
+        "separation": 5.353656583516281,
+        "camera": {
+          "shot": "aim",
+          "position": [
+            -4.291128631002738,
+            2.181858293524882,
+            7.211733030580944
+          ],
+          "fov": 39.523210569311246,
+          "heroAt": [
+            -3.707872188030649,
+            0.04,
+            4.240502090639844
+          ],
+          "enemyAt": [
+            0.3351174154167632,
+            0.04,
+            0.7311041535795088
+          ],
+          "sightline": null,
+          "sightlineBefore": null
+        },
+        "volumes": {
+          "hero": [
+            {
+              "regionId": "head",
+              "center": [
+                -3.594,
+                2.024,
+                4.171
+              ],
+              "radius": 0.109
+            },
+            {
+              "regionId": "neck",
+              "center": [
+                -3.624,
+                1.868,
+                4.192
+              ],
+              "radius": 0.061
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                -3.748,
+                1.661,
+                4.27
+              ],
+              "radius": 0.21
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                -3.809,
+                1.398,
+                4.307
+              ],
+              "radius": 0.199
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                -3.785,
+                1.204,
+                4.301
+              ],
+              "radius": 0.193
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -3.729,
+                1.548,
+                3.978
+              ],
+              "radius": 0.069
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -3.759,
+                1.418,
+                3.932
+              ],
+              "radius": 0.069
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -3.728,
+                1.26,
+                3.902
+              ],
+              "radius": 0.065
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -3.658,
+                1.133,
+                3.895
+              ],
+              "radius": 0.065
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                -3.78,
+                1.05,
+                4.118
+              ],
+              "radius": 0.109
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                -3.693,
+                0.87,
+                4.025
+              ],
+              "radius": 0.109
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                -3.672,
+                0.594,
+                3.989
+              ],
+              "radius": 0.08
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                -3.723,
+                0.374,
+                4.025
+              ],
+              "radius": 0.08
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                -3.554,
+                1.607,
+                4.49
+              ],
+              "radius": 0.069
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                -3.574,
+                1.513,
+                4.594
+              ],
+              "radius": 0.069
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                -3.527,
+                1.398,
+                4.606
+              ],
+              "radius": 0.065
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                -3.439,
+                1.305,
+                4.537
+              ],
+              "radius": 0.065
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                -3.733,
+                1.023,
+                4.423
+              ],
+              "radius": 0.109
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                -3.7,
+                0.805,
+                4.415
+              ],
+              "radius": 0.109
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                -3.75,
+                0.514,
+                4.414
+              ],
+              "radius": 0.08
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                -3.851,
+                0.31,
+                4.42
+              ],
+              "radius": 0.08
+            }
+          ],
+          "enemy": [
+            {
+              "regionId": "head",
+              "center": [
+                0.046,
+                1.769,
+                0.643
+              ],
+              "radius": 0.101
+            },
+            {
+              "regionId": "neck",
+              "center": [
+                0.101,
+                1.63,
+                0.643
+              ],
+              "radius": 0.056
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                0.212,
+                1.441,
+                0.674
+              ],
+              "radius": 0.22
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                0.25,
+                1.197,
+                0.681
+              ],
+              "radius": 0.209
+            },
+            {
+              "regionId": "torso",
+              "center": [
+                0.198,
+                1.04,
+                0.695
+              ],
+              "radius": 0.203
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -0.043,
+                1.391,
+                0.728
+              ],
+              "radius": 0.059
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -0.126,
+                1.349,
+                0.65
+              ],
+              "radius": 0.059
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -0.151,
+                1.349,
+                0.528
+              ],
+              "radius": 0.056
+            },
+            {
+              "regionId": "left_arm",
+              "center": [
+                -0.121,
+                1.383,
+                0.41
+              ],
+              "radius": 0.056
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                0.149,
+                0.91,
+                0.814
+              ],
+              "radius": 0.104
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                0.054,
+                0.754,
+                0.818
+              ],
+              "radius": 0.104
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                0.08,
+                0.54,
+                0.818
+              ],
+              "radius": 0.071
+            },
+            {
+              "regionId": "left_leg",
+              "center": [
+                0.206,
+                0.388,
+                0.814
+              ],
+              "radius": 0.071
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                0.274,
+                1.491,
+                0.383
+              ],
+              "radius": 0.059
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                0.29,
+                1.503,
+                0.264
+              ],
+              "radius": 0.059
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                0.214,
+                1.51,
+                0.194
+              ],
+              "radius": 0.056
+            },
+            {
+              "regionId": "right_arm",
+              "center": [
+                0.087,
+                1.511,
+                0.19
+              ],
+              "radius": 0.056
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                0.18,
+                0.891,
+                0.579
+              ],
+              "radius": 0.104
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                0.124,
+                0.717,
+                0.575
+              ],
+              "radius": 0.104
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                0.113,
+                0.464,
+                0.589
+              ],
+              "radius": 0.071
+            },
+            {
+              "regionId": "right_leg",
+              "center": [
+                0.151,
+                0.271,
+                0.612
+              ],
+              "radius": 0.071
+            }
+          ]
+        },
+        "feel": {
+          "slide": {
+            "hero": {
+              "idle": {
+                "plantedSeconds": 0.567,
+                "slideMeters": 0.377,
+                "meanSpeed": 0.666,
+                "p95Speed": 2.17,
+                "visibleShare": 0.529
+              },
+              "locomotion": {
+                "plantedSeconds": 0.033,
+                "slideMeters": 0.029,
+                "meanSpeed": 0.878,
+                "p95Speed": 1.67,
+                "visibleShare": 0.5
+              }
+            },
+            "enemy": {
+              "locomotion": {
+                "plantedSeconds": 0.117,
+                "slideMeters": 0.077,
+                "meanSpeed": 0.658,
+                "p95Speed": 1.38,
+                "visibleShare": 0.857
+              }
+            }
+          },
+          "ground": {
+            "hero": {
+              "idle|-": {
+                "seconds": 0.283,
+                "meanGap": 0,
+                "p95AbsGap": 0,
+                "floatShare": 0,
+                "sinkShare": 0,
+                "hoverShare": 0
+              },
+              "locomotion|-": {
+                "seconds": 0.033,
+                "meanGap": -0.001,
+                "p95AbsGap": 0,
+                "floatShare": 0,
+                "sinkShare": 0,
+                "hoverShare": 0
+              }
+            },
+            "enemy": {
+              "locomotion|-": {
+                "seconds": 0.1,
+                "meanGap": 0.004,
+                "p95AbsGap": 0.005,
+                "floatShare": 0,
+                "sinkShare": 0,
+                "hoverShare": 0
+              }
+            }
+          },
+          "defences": [],
+          "contacts": [],
+          "strike": null
+        },
+        "clock": 9498.1,
+        "reaction": null,
+        "strike": {
+          "held": false,
+          "now": 9516.299999999988,
+          "beat": null
+        },
+        "fighters": {
+          "hero": "ready",
+          "enemy": "moving"
+        },
+        "stamina": {
+          "hero": {
+            "share": 0.9688533836472873,
+            "fatigue": 0
+          },
+          "enemy": {
+            "share": 1,
+            "fatigue": 0
+          }
+        },
+        "invariants": {
+          "speed": {
+            "hero:ready": {
+              "seconds": 0.517,
+              "maxSpeed": 0,
+              "overSeconds": 0,
+              "limit": 2.6
+            },
+            "enemy:moving": {
+              "seconds": 0.517,
+              "maxSpeed": 1.285,
+              "overSeconds": 0,
+              "limit": 7
+            },
+            "hero:moving": {
+              "seconds": 0.45,
+              "maxSpeed": 0.85,
+              "overSeconds": 0,
+              "limit": 7
+            }
+          },
+          "disagreeSeconds": 0,
+          "disagreements": {},
+          "phantomHits": 0,
+          "snaps": 0,
+          "violations": 0,
+          "worst": []
+        },
+        "guard": [
+          {
+            "atMs": 7815,
+            "kind": "phase",
+            "detail": "intro -> choice (turn 1)"
+          }
+        ],
+        "lastHit": null,
+        "arrowPool": {
+          "inUse": 0,
+          "lodged": 0,
+          "size": 2
+        },
+        "tracked": 0,
+        "strikes": {
+          "contacts": 0,
+          "misses": {},
+          "maxTrackedDeg": 0,
+          "overAllowance": 0
+        },
+        "intents": {
+          "resolved": 0,
+          "lineFits": 0,
+          "aimed": 0,
+          "queued": 0,
+          "rejected": {},
+          "lines": {}
+        },
+        "log": {
+          "events": 55,
+          "counts": {
+            "session": 3,
+            "stance": 1,
+            "fighter": 3,
+            "move": 22,
+            "anim": 2,
+            "frame": 20,
+            "turn": 1,
+            "phase": 1,
+            "camera": 2
+          }
+        },
+        "spacing": {
+          "circling": 0,
+          "distance": 0,
+          "ideal": 0,
+          "line": 2.2856596470246453,
+          "scheduled": false
+        },
+        "loadReport": {
+          "openedAfterMs": 7744.900000000006,
+          "hero": {
+            "code": 3795.5999999999913,
+            "source": 559.3999999999942,
+            "body-atlas": 245.10000000000582,
+            "body-morph": 112.5,
+            "complete": 920.1999999999971,
+            "body": 922.5,
+            "clips": 374.59999999999127
+          },
+          "enemy": {
+            "code": 3784.600000000006,
+            "source": 565.3999999999942,
+            "head-morph": 53.19999999999709,
+            "body-atlas": 2344.8000000000175,
+            "body-morph": 221.09999999997672,
+            "complete": 3184.4999999999854,
+            "body": 3184.7999999999884,
+            "clips": 237.89999999999418
+          },
+          "bodyFiles": 73,
+          "bodyBytes": 8100075,
+          "anatomyBytes": 10864689,
+          "allJsonBytes": 143971,
+          "atlasChunks": 0
+        }
+      }
+    }
+  ]
+}
