@@ -2192,3 +2192,53 @@ Tried and dropped, because measurement showed no gain:
 - **Enemy attack clips.** They slide at 1.7 m/s mean, 65% visible (`rapid_melee`), from their root-motion warp. This predates the batch.
 - **Turn-in-place clips.** The catalogue's turn clips (`longbow-turn-90-*`, `sword-shield-turn-*`, `greatsword-180-turn-*`) are not loaded in the lab. Today a standing turn is the eased root turn plus the foot lock's steps, not a turn clip.
 - **Combos.** A chained blow starts from its clip's start frame. Pose-matched entry (the industry's pose search) is not done.
+
+## Leg flapping, third pass, and the shot fatal (owner, 19 Dec, third report)
+
+The owner still saw leg flapping. The build `4a718437` fault log had a fatal `Invalid ballistic aim.` at the enemy's `rakshasa_quick_draw` after its escape roll.
+
+### The fatal
+
+- The eased turn (previous batch) made the turn before the shot longer: 143° took 733 ms.
+- The fair impact time was 715 ms, so the earliest release came after the impact, and the ballistic solve had no valid flight time.
+- Fixes:
+  - `arrowReleaseMs` never releases later than `impact - minFlightMs`.
+  - The planner clamps the release there too. A shot loosed before the body has finished turning gets wider (`SHOT_FACE_STRAY`, 0.01 m per degree still to turn), and the log says so.
+- Test: `arrow-flight` reproduces the case (earliest release 733 ms against impact 715 ms).
+
+### Where the flapping came from
+
+Per-stage knee traces (blend, before the lock, after the lock, after ground IK, drawn) on the 20 s probe duel showed that the clips themselves are smooth. The hero's leg shake before the lock was 0.21%, and every flap was added by the foot lock. Three causes:
+
+1. **The swing-clearance lift switched off in one frame.** It keeps a swinging foot 2 cm over the planted sole. When the foot was caught, the lift vanished and the knee straightened by up to 0.5 rad in one frame. This happened at one in two walking touchdowns.
+   - Fix: the lift fades out over `SWING_CLEARANCE.fadeSeconds` (0.1 s), so the foot settles onto its hold.
+2. **Catch-up steps were flicks.** A trailing foot was moved 20 cm in 0.14 s, with the knee at about 6 rad/s.
+   - Fix: `TRAVEL_FOOT_STEP.seconds` is now 0.24.
+   - The foot lifts before it travels and is over its landing before it comes down (`STEP_LIFT.hold` 0.15).
+   - The landing spot is fixed once the foot is over it. Before, it followed the body to the end and the foot glided on touchdown at about 1 m/s.
+   - The step's lead velocity is low-passed (`STEP_LEAD`).
+3. **The blend-space direction easing dragged planted feet.** With the easing on, the blended feet swept a direction the body was not travelling. It is now off by default (`LOCOMOTION_DIRECTION.enabled`). Same duel:
+   - walking slide 0.39 m/s (31% visible) eased, against 0.23 m/s (15%) raw;
+   - leg snaps 0.33% eased, against 0.07% raw.
+
+Also:
+- A held leg's solver smoother no longer drops a correction still easing out. It finishes within 0.05 s.
+- The knee hinge passes from the pose's axis to the held hinge by degrees. Measured with no effect on this duel, but it removes a threshold.
+
+### Result (20 s, seed 1095758135, deterministic lab step; `a50fc21` defaults against this batch)
+
+| Measure | Before | After |
+|---|---|---|
+| Hero leg shake as drawn (velocity reversals) | 1.07% | 0.75% |
+| Hero leg snaps as drawn | 0.52% | 0.10% |
+| Enemy leg shake / snaps as drawn | 0.49% / 0.10% | 0.36% / 0.06% |
+| Hero walking slide (mean, visible share) | 0.41 m/s, 24% | 0.11 m/s, 13% |
+| Hero idle slide | 0.10 m/s, 6.6% | 0.06 m/s, 3.4% |
+| Hero knee direction flips over 0.03 rad a frame | 52 | 40 |
+
+The hero's running slide reads 0.8 m/s, 71% visible, after. That is on 0.12 s of planted running in the whole duel, too little to judge.
+
+### Not fixed here
+
+- The hero's held feet still sit a median of about 7 cm from their pose while walking. The hero's walk set mixes three packs (generic strafes and forward walks, an axe back-walk). Swapping in a single-pack set (axe or shield) did not measure better.
+- The Mixamo knockdown/get-up zip that was sent was empty: 144 bytes, one empty folder.

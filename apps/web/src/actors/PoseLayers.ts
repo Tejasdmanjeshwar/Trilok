@@ -553,7 +553,9 @@ export function despikeRotations(times:readonly number[],values:readonly Q[],
  * so nothing slides that was held; a leg whose foot the lock holds is
  * never smoothed (smoothed, held feet slid: walking 0.20 -> 0.57 m/s).
  */
-export const SOLVER_SMOOTHING={enabled:true,minRad:.15,seconds:.12};
+export const SOLVER_SMOOTHING={enabled:true,minRad:.15,seconds:.12,
+  /** A held foot's leg finishes a correction still easing out within this (s). */
+  heldSeconds:.05};
 interface SmoothedJoint {inPrev:THREE.Quaternion;inLast:THREE.Quaternion;outPrev:THREE.Quaternion;outLast:THREE.Quaternion;
   axis:THREE.Vector3;x0:number;t:number;len:number}
 export class SolverSmoother {
@@ -569,7 +571,26 @@ export class SolverSmoother {
     if(!s){this.joints.set(id,{inPrev:q.clone(),inLast:q.clone(),outPrev:q.clone(),outLast:q.clone(),
       axis:new THREE.Vector3(1,0,0),x0:0,t:0,len:c.seconds});return;}
     const input=q.clone();
-    if(exact){s.x0=0;s.inPrev.copy(s.inLast);s.inLast.copy(input);s.outPrev.copy(s.outLast);s.outLast.copy(input);return;}
+    if(exact){
+      // Held: no new jump is taken over (the foot must stay on its anchor),
+      // but one still easing out finishes within `heldSeconds` instead of
+      // being dropped (dropped, the knee jumped up to 16 deg in the frame a
+      // walking foot was caught: measured in game).
+      let out=input;
+      if(s.x0>0){
+        const left=s.len-s.t;
+        if(left>c.heldSeconds){
+          const a=inertialDecay(s.x0,0,s.len,s.t);
+          s.x0=a;s.t=0;s.len=c.heldSeconds;
+        }
+        s.t+=dt;
+        const a=s.t<s.len?inertialDecay(s.x0,0,s.len,s.t):0;
+        if(a>0)out=new THREE.Quaternion().setFromAxisAngle(s.axis,a).multiply(input).normalize();
+        else s.x0=0;
+      }
+      s.inPrev.copy(s.inLast);s.inLast.copy(input);s.outPrev.copy(s.outLast);s.outLast.copy(out);
+      q.copy(out);return;
+    }
     const expected=s.inLast.clone().multiply(s.inPrev.clone().invert()).multiply(s.inLast).normalize();
     if(expected.angleTo(input)>c.minRad){
       // Where the joint was going: its shown motion carried on.

@@ -15,16 +15,20 @@ const get=(pose:readonly JointSample[],id:string)=>pose.find(j=>j.jointId===id)!
 describe("Animation continuity (owner, 19 Dec)",()=>{
   it("eases the blend space's direction, holds it near a stop and lets a slow reversal go straight over",()=>{
     const dt=1/60;
+    // The easing is off by default now (it dragged planted feet, measured);
+    // it stays configurable, and this checks it as configured on.
+    const on={...LOCOMOTION_DIRECTION,enabled:true};
+    expect(easeDirection(0,Math.PI/2,1.2,dt,{...on,enabled:false})).toBe(Math.PI/2);
     // A 90 degree change at walking pace is eased, not taken in one frame.
-    const eased=easeDirection(0,Math.PI/2,1.2,dt);
+    const eased=easeDirection(0,Math.PI/2,1.2,dt,on);
     expect(eased).toBeGreaterThan(0);
     expect(eased).toBeLessThan(.25);
     // Near a stop the velocity's direction is noise: held.
-    expect(easeDirection(.3,-2,LOCOMOTION_DIRECTION.holdBelowMps*.5,dt)).toBe(.3);
+    expect(easeDirection(.3,-2,LOCOMOTION_DIRECTION.holdBelowMps*.5,dt,on)).toBe(.3);
     // Reversing slowly: straight to the new direction (no crab through a strafe).
-    expect(easeDirection(0,Math.PI,LOCOMOTION_DIRECTION.jumpBelowMps*.5,dt)).toBeCloseTo(Math.PI,6);
+    expect(easeDirection(0,Math.PI,LOCOMOTION_DIRECTION.jumpBelowMps*.5,dt,on)).toBeCloseTo(Math.PI,6);
     // The shortest way round across +-180 degrees.
-    expect(Math.abs(easeDirection(3,-3,1.2,dt))).toBeGreaterThan(3);
+    expect(Math.abs(easeDirection(3,-3,1.2,dt,on))).toBeGreaterThan(3);
   });
   it("bounds how fast a blend carries on toward its target (a restarted blend kept 30-60 rad/s and overshot)",()=>{
     const cap=POSE_LAYER_CONFIG.inertia.maxApproachSpeed,h=1e-5;

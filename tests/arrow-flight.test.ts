@@ -28,4 +28,12 @@ describe("arrow flight (Phase 3b)", () => {
     expect(o.up).toBeGreaterThan(1.3);
     expect(o.ahead).toBeGreaterThan(.5);
   });
+  it("always leaves before it lands, even when the window closes before the earliest release asked (owner's fault, 19 Dec)", () => {
+    // A 143 deg turn out of a roll asked for a release at +733 ms; the fair
+    // window put the impact at +715: the solve threw "Invalid ballistic aim".
+    const flight = {...ARROW_FLIGHT_CONFIG, earliestReleaseMs: 733};
+    const release = arrowReleaseMs(2.4, 715, flight);
+    expect(release).toBeLessThanOrEqual(715 - ARROW_FLIGHT_CONFIG.minFlightMs);
+    expect(release).toBeGreaterThan(0);
+  });
 });

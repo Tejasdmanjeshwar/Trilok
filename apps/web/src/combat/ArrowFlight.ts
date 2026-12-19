@@ -24,7 +24,10 @@ export function arrowReleaseMs(distanceMeters: number, impactMs: number,
   config: {readonly speedMetersPerSecond: number; readonly earliestReleaseMs: number; readonly minFlightMs: number} = ARROW_FLIGHT_CONFIG): number {
   const latest = Math.max(0, impactMs - config.earliestReleaseMs);
   const flight = Math.max(config.minFlightMs, distanceMeters / config.speedMetersPerSecond * 1000);
-  return impactMs - Math.min(flight, latest);
+  // The arrow is always seen leaving (minFlightMs), even when the fair
+  // window ends before the earliest release asked for (a long turn to face
+  // the target: owner's fault report, 19 Dec, "Invalid ballistic aim").
+  return Math.min(impactMs - Math.min(flight, latest), impactMs - config.minFlightMs);
 }
 
 /** The bow hand at full draw, in the archer's own frame (m): `ahead` along

@@ -3030,6 +3030,9 @@ function facingOffDeg(actor:AnimatedWarrior,at:THREE.Vector3):number{
 }
 /** Within this the aim solve's spine turn takes up the rest (deg). */
 const SHOT_FACE_ALLOWANCE_DEG=15;
+/** A shot loosed before the body has finished turning to it strays by this
+ * much per degree still to turn (m/deg): 40 deg short, 0.4 m. */
+const SHOT_FACE_STRAY={metersPerDeg:.01};
 function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:AttackSpec,now:number,aimAt?:THREE.Vector3,
   /** C6.6 strike gesture: a draw held and let go, and how much was drawn. */
   letGoShare?:number):
@@ -3058,6 +3061,13 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
     releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target),letGo:letGoShare!==undefined,faceInMs});
   if(faceDeg>SHOT_FACE_ALLOWANCE_DEG)combatLog.add(now,"attack",id,`turns ${faceDeg.toFixed(0)} deg to face its target before it looses (${Math.round(faceInMs)} ms at its body's rate)`);
   const impact=fairHitOffsets(session.state,{defenderId:defender===hero?"hero":"enemy",moveId:move.id},session.catalog,[plan.impactMs])[0]!;
+  // The fair window is the rule: when it closes before the body has turned
+  // (a 143 deg turn out of a roll), the arrow leaves at the window's latest
+  // and the turn still left strays it (SHOT_FACE_STRAY), same for both sides.
+  const latestRelease=impact-ARROW_FLIGHT_CONFIG.minFlightMs;
+  const unturnedDeg=plan.releaseMs>latestRelease&&faceInMs>0?
+    Math.max(0,faceDeg-SHOT_FACE_ALLOWANCE_DEG)*Math.min(1,(plan.releaseMs-latestRelease)/faceInMs):0;
+  if(unturnedDeg>0)combatLog.add(now,"attack",id,`looses before it has turned: ${unturnedDeg.toFixed(0)} deg still to turn when its window closes (strays ${(unturnedDeg*SHOT_FACE_STRAY.metersPerDeg).toFixed(2)} m)`);
   // A hurried shot strays: a point within the spread, across the line.
   // Composure under threat: a blade closing on the archer presses its shot
   // (where the blade will be at the release); a shortfall strays it.
@@ -3070,14 +3080,14 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   // recovery shot) strays more under pressure and on the move.
   const steadiness=move.steadiness??1;
   const pressed=composureShortfall(archerySkill(id),pressure)*COMPOSURE_UNDER_THREAT.strayMeters*steadiness;
-  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters*steadiness+(letGoShare===undefined?0:underDrawSpread(letGoShare))+pressed;
+  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters*steadiness+(letGoShare===undefined?0:underDrawSpread(letGoShare))+pressed+unturnedDeg*SHOT_FACE_STRAY.metersPerDeg;
   if(spread>0){
     const line=target.clone().sub(attacker.root.position).setY(0).normalize();
     const across=new THREE.Vector3(-line.z,0,line.x);
     const r=spread*Math.sqrt(strayRandom()),a=strayRandom()*Math.PI*2;
     target.addScaledVector(across,r*Math.cos(a)).setY(target.y+r*Math.sin(a));
   }
-  const geometry=projectileGeometry(attacker,defender,Math.floor(now),target,impact,plan.releaseMs);
+  const geometry=projectileGeometry(attacker,defender,Math.floor(now),target,impact,Math.min(plan.releaseMs,latestRelease));
   combatLog.add(now,"attack",id,`shot: bow ${bowReady[id].state(now)} (drawn in ${Math.round(readyIn)} ms), release +${Math.round(shotReleaseMs??0)} ms, `+
     `hits +${impact} ms (authored +${move.impactOffsetTicks}); ${moving.onTheMove?`on the move at ${moving.paceMps.toFixed(1)} m/s`:walking&&speed>.05?"plants its feet":kind?`from its ${kind}`:"standing"}`+
     (pressure>0?`; a blade within ${atRelease.toFixed(1)} m (reach ${threatReach!.toFixed(1)}): pressure ${pressure.toFixed(2)}, composure ${archerySkill(id).toFixed(2)}`+

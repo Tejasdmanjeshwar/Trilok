@@ -129,7 +129,15 @@ export const LOCOMOTION_STOP=.06;
  * zero then, so the swap does not show; easing it round would crab through
  * a strafe). Speed, cadence and stride stay unsmoothed (foot slide).
  */
-export const LOCOMOTION_DIRECTION={enabled:true,smoothSeconds:.12,holdBelowMps:.25,jumpAboveDeg:120,jumpBelowMps:.7};
+export const LOCOMOTION_DIRECTION={
+  /** Off (owner, 19 Dec, second flapping report): eased, the blend's feet
+   * swept a direction the body was not travelling, so the planted feet were
+   * dragged (hero, same 20 s duel: walking slide 0.39 m/s 31% visible eased
+   * against 0.23 m/s 15% raw; leg snaps 0.33% against 0.07%). The clip
+   * swaps a raw direction can make are taken over by the inertializer. */
+  enabled:false,smoothSeconds:.12,holdBelowMps:.25,jumpAboveDeg:120,jumpBelowMps:.7};
+// Review: `?loco-direction=on|off` tries the direction eased or raw.
+if(typeof location!=="undefined"){const v=new URLSearchParams(location.search).get("loco-direction");if(v==="on"||v==="off")(LOCOMOTION_DIRECTION as {enabled:boolean}).enabled=v==="on";}
 const wrapAngle=(a:number):number=>Math.atan2(Math.sin(a),Math.cos(a));
 /** The blend direction eased toward the travel's (LOCOMOTION_DIRECTION). */
 export function easeDirection(shown:number|null,travel:number,speed:number,dt:number,c=LOCOMOTION_DIRECTION):number{

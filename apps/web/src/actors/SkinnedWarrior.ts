@@ -701,7 +701,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(phase!==null)blend.setPhase(phase);
   };
   /** This fighter's own locomotion set for a weapon (kept for the fight). */
-  const locomotionSet=(f:LabFamily)=>style.choose("locomotion/"+f,LAB_LOCOMOTION_SETS[f]);
+  const LOCO_SET_OVERRIDE=typeof location!=="undefined"?new URLSearchParams(location.search).get("bow-loco") as LabFamily|null:null;
+  const locomotionSet=(f:LabFamily)=>style.choose("locomotion/"+f,LAB_LOCOMOTION_SETS[f==="bow"&&LOCO_SET_OVERRIDE&&LAB_LOCOMOTION_SETS[LOCO_SET_OVERRIDE]?LOCO_SET_OVERRIDE:f]);
   const locomotionIds=(f:LabFamily):string[]=>Object.values(locomotionSet(f)).flatMap(d=>d.run?[d.walk,d.run]:[d.walk]);
   /** Builds the blend space: each clip's ground speed from its root path and
    * its left foot's contact from posing this body (a one-off per clip). */
@@ -1290,6 +1291,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * a local jump the root's turn cancels is not a pop on screen). */
   const worldPopProbe=new PosePopProbe();
   // Review: the same joints straight after the blend (before the solvers).
+  const kneeStages:{pre?:number[];lock?:number[];ik?:number[]}={};
   const blendPopProbe=new PosePopProbe(),prelockPopProbe=new PosePopProbe(),lockPopProbe=new PosePopProbe();
   const sampleBones=(probe:PosePopProbe,dt:number,label="stage")=>{const m=new Map<string,Quat>();for(const {id,bone} of popBones){const q=bone.quaternion;m.set(id,[q.x,q.y,q.z,q.w]);}probe.sample(m,dt,label,labNow());};
   let popJointIds:{id:string;joint:string}[]=[];
@@ -2562,9 +2564,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // (LOCOMOTION_STRIDE), before the lock holds what it shows.
       if(groundVelocity.lengthSq()>.0025)travelDir.copy(groundVelocity).setY(0).normalize();
       if(legsFree&&walkStride&&part("stride"))footLock.warpStride(travelDir,walkStride.stride,walkStride.weight);
-      if(labReview())sampleBones(prelockPopProbe,deltaSeconds);
+      if(labReview()){kneeStages.pre=popBones.filter(b=>b.id.startsWith("knee")).map(b=>+(2*Math.acos(Math.min(1,Math.abs(b.bone.quaternion.w)))).toFixed(4));sampleBones(prelockPopProbe,deltaSeconds);}
       footLock.apply(deltaSeconds,travelling,standingFeet&&!aimWalking,stance??undefined);
-      if(labReview()){const st=footLock.stepping;sampleBones(lockPopProbe,deltaSeconds,`${footLockOn}|${clipStance?"clip":stance?"walk":"-"}|${st.left||st.right?"step":""}|${motion}`);}
+      if(labReview()){kneeStages.lock=popBones.filter(b=>b.id.startsWith("knee")).map(b=>+(2*Math.acos(Math.min(1,Math.abs(b.bone.quaternion.w)))).toFixed(4));const st=footLock.stepping;sampleBones(lockPopProbe,deltaSeconds,`${footLockOn}|${clipStance?"clip":stance?"walk":"-"}|${st.left||st.right?"step":""}|${motion}`);}
     }
     // Ground IK batch: each foot onto the ground under it plus its lift
     // (GroundIK), a planted foot turned to the slope. The last leg step: it
@@ -2602,6 +2604,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     // Owner (19 Dec, legs flapping): the leg solvers' jumps settle like a
     // transition (SOLVER_SMOOTHING), hips to toes, parents first.
+    if(labReview())kneeStages.ik=popBones.filter(b=>b.id.startsWith("knee")).map(b=>+(2*Math.acos(Math.min(1,Math.abs(b.bone.quaternion.w)))).toFixed(4));
     if(SOLVER_SMOOTHING.enabled&&footLock&&!options.legacyMotion&&!(death&&motion==="defeat")&&part("solversmooth")){
       const held=footLock.held;
       for(const {id,bone} of legBones)solverSmoother.step(id,bone.quaternion,deltaSeconds,smoothing,held[id.endsWith("_left")?"left":"right"]);
@@ -2795,7 +2798,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // 6d stage C (review): the legs' settle, the aim walk, standing steps.
       legs:{settling:locoSettling,aimWalking,standingSteps:footLock?.standingSteps??0,
         lock:footLock?[+footLock.last.left.toFixed(3),+footLock.last.right.toFixed(3)]:null,lockOn:footLockOn,
-        pivots:footLock?[footLock.pivots.left,footLock.pivots.right]:null,dbg:labReview()&&footLock?footLock.debugLegs:null,knee:labReview()?popBones.filter(b=>b.id.startsWith("knee")).map(b=>+(2*Math.acos(Math.min(1,Math.abs(b.bone.quaternion.w)))).toFixed(4)):null},
+        pivots:footLock?[footLock.pivots.left,footLock.pivots.right]:null,dbg:labReview()&&footLock?footLock.debugLegs:null,kneeStages:labReview()?{...kneeStages}:null,knee:labReview()?popBones.filter(b=>b.id.startsWith("knee")).map(b=>+(2*Math.acos(Math.min(1,Math.abs(b.bone.quaternion.w)))).toFixed(4)):null},
       death:death?{opened:death.opened,dropped:death.dropped.size,ragdoll:!!death.ragdoll,asleep:death.ragdoll?.asleep??false,pelvisAt:death.ragdoll?.at("pelvis")?.toArray().map(n=>+n.toFixed(3))??null,limitFix:+(death.ragdoll?.limitFix??0).toFixed(2),faulted:death.ragdoll?.faulted??false,limitBy:Object.fromEntries(Object.entries(death.ragdoll?.limitBy??{}).map(([k,v])=>[k,Math.round(v)])),
         props:[...death.dropped.values()].map(b=>{const r=b.rest();return {at:b.position.toArray().map(n=>+n.toFixed(3)),asleep:b.asleep,low:+r.low.toFixed(3),tilt:Math.round(r.tilt),floor:+b.floorY.toFixed(3)};})}:null,
       lastDeath:lastDeathDrop};},
