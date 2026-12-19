@@ -41,7 +41,13 @@ describe("Ground IK",()=>{
     expect(room).toBeLessThan(0);
     lock.placeFeet({left:lowOf(c0,"left")-.2,right:null},1);
     const c1=lock.soleContacts();
-    expect(lowOf(c1,"left")-lowOf(c0,"left")).toBeCloseTo(room,3);
+    // Owner (19 Dec, legs flapping): soft IK (LEG_SOLVE) eases the reach in
+    // short of a straight leg (the knee whipped there): the foot goes at
+    // most as far as the leg reaches, never past it. (Was: exactly to the
+    // reach.)
+    const went=lowOf(c1,"left")-lowOf(c0,"left");
+    expect(went).toBeGreaterThanOrEqual(room-5e-4);
+    expect(went).toBeLessThanOrEqual(1e-4);
     expect(Math.hypot(c1["left:tip"]!.x-c0["left:tip"]!.x,c1["left:tip"]!.z-c0["left:tip"]!.z)).toBeLessThan(1e-4);
   });
   it("turns a planted foot to the slope, within its limits, and not at all on flat ground",()=>{

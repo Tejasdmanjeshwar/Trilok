@@ -2138,3 +2138,57 @@ Foot slide, as mean speed (m/s) / visible share, committed → batch:
 - **Foot slide at clip-to-idle and inside transitions:** the cost of the longer leg blend. The standard fix is to lock planted feet through every transition, not only within clips and in the idle.
 - **Leg flapping:** runs of 3+ frames are still about 20 per 20 s for the hero, mostly in walking blends and sword clips. Not yet traced to its cause.
 - **Not checked:** play on a real device at its own frame rate (the runs use the fixed 60 Hz test step); mobile cost of the review-only probes (off outside review).
+
+## Leg flapping and snapping turns (owner, 19 Dec, second report)
+
+The owner reported that legs still flap, transitions read as an immediate swap, and after a dodge the body snaps to face the opponent. This was general, not only for the dodge.
+
+### What was measured
+
+A review-only stage probe samples the leg joints at three points in the frame: straight after the blend (the inertializer), before the foot lock, and after the foot lock. The numbers below are the share of leg joint-frames whose angular speed changes by more than 14 rad/s in one frame (a snap). Each run is 20 s at `lab-step=60`, opponent 1095758135.
+
+| Stage (hero, legs) | Snaps |
+|---|---|
+| Out of the blend | 0.00% |
+| After the foot lock | 1.97% |
+| As drawn, after ground IK | 2.57% |
+
+The clips and the blend were smooth. The flapping came from the leg solvers that run after the blend. Their answers jumped when a decision changed.
+
+### Causes found, and fixes
+
+1. **Two-bone solve near a straight leg.** The knee angle moves without bound as the reach nears full length (acos at 1), and the bend axis taken from the leg's own bend swings or flips once the leg is nearly straight.
+   - Fix: soft IK (`LEG_SOLVE.softShare` 0.95) and a held knee hinge under `straightSin` 0.15 (`LabFootLock.solveLeg`).
+   - Measured: foot-lock snaps 2.11% → 1.22% on the same run; foot slide unchanged.
+2. **Hold weight eased linearly over 80 ms.** The foot started and stopped at full speed. It is now a smoothstep over 0.12 s.
+3. **Residual correction cut off at 14 cm.** It now fades out between 70% and 100% of its reach.
+4. **A step's lift left the ground at infinite speed** (the square root of a sine). It now uses `stepLift`: a quick ease-out rise and a soft landing.
+5. **Post-solver inertialization** (`SolverSmoother`, `SOLVER_SMOOTHING` minRad 0.15 rad, 0.12 s).
+   - A leg joint that leaves its own constant-velocity path by more than 0.15 rad in a frame keeps that path, and the difference decays with the transition quintic.
+   - A leg whose foot the lock holds is never smoothed. Smoothing held legs made planted feet slide (walking 0.20 → 0.57 m/s mean at 0.05 rad).
+6. **Facing turned at a constant 540–560°/s from a standstill.** After the escape roll, 110° took 0.2 s with the feet left behind.
+   - Turns now build up and brake: `BODY_PHYSICS.turnAccelDegPerSecond2` 1500, with `turnStep` and a settle rate of 30/s. Same rule for player and AI.
+   - 110° now takes 667 ms, 30° takes 400 ms and 180° takes 817 ms.
+   - The shot planner waits for exactly this turn (`turnTimeMs` runs `turnStep`).
+7. **Three places set facing directly every frame:** the stalker's walk-in and the circling, for both fighters. They are removed, and `steerFacing` is the only thing that turns the body in play.
+
+Tried and dropped, because measurement showed no gain:
+- Easing the swing foot's clearance lift. Slide 0.18 → 0.28 m/s.
+- A second accuracy pass at any weight, plus carrying the vertical correction across a pivot change. Snaps 1.22% → 1.43%.
+
+### Result (20 s, same seed; the duels differ run to run, so the numbers are noisy)
+
+| Measure | Before | After |
+|---|---|---|
+| Hero leg snaps as drawn | 2.55% | 0.44% |
+| Enemy leg snaps as drawn | 1.27% | 0.10% |
+| Hero walking slide, visible share | 12.4% | 15.7% |
+| Hero walking slide, mean | 0.18 m/s | 0.31 m/s |
+| Facing during a dodge | up to full speed in a frame | eased, at most ~1,800°/s² |
+
+### Still open
+
+- **Walking slide.** The mean rose with the smoother (the visible share is about the same). It needs a look per touchdown.
+- **Enemy attack clips.** They slide at 1.7 m/s mean, 65% visible (`rapid_melee`), from their root-motion warp. This predates the batch.
+- **Turn-in-place clips.** The catalogue's turn clips (`longbow-turn-90-*`, `sword-shield-turn-*`, `greatsword-180-turn-*`) are not loaded in the lab. Today a standing turn is the eased root turn plus the foot lock's steps, not a turn clip.
+- **Combos.** A chained blow starts from its clip's start frame. Pose-matched entry (the industry's pose search) is not done.

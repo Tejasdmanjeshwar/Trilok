@@ -535,3 +535,60 @@ export function despikeRotations(times:readonly number[],values:readonly Q[],
   }
   return {values:out,repaired};
 }
+
+/**
+ * Owner (19 Dec: "legs flapping, transitions snap"): the leg solvers that
+ * run after the blend (the foot lock, the ground IK) wrote their answer
+ * straight onto the bones. Their answer jumps whenever a decision changes
+ * (a foot is anchored or let go, it pivots from heel to ball, a step
+ * starts, a plant is detected), and the knee jumped with it. Measured over
+ * 20 s: legs out of the blend 0.00% snapping joint-frames, as drawn 2.69%
+ * (the foot lock 2.01 of it, the ground IK the rest).
+ *
+ * The usual answer (post-IK inertialization): a joint whose solved
+ * rotation leaves its own constant-velocity path by more than `minRad` in
+ * one frame keeps the path it was on, and the difference decays to the new
+ * answer over `seconds` (the same quintic as the transitions). A smoothly
+ * moving answer, a planted foot held while the body travels, passes as is,
+ * so nothing slides that was held; a leg whose foot the lock holds is
+ * never smoothed (smoothed, held feet slid: walking 0.20 -> 0.57 m/s).
+ */
+export const SOLVER_SMOOTHING={enabled:true,minRad:.15,seconds:.12};
+interface SmoothedJoint {inPrev:THREE.Quaternion;inLast:THREE.Quaternion;outPrev:THREE.Quaternion;outLast:THREE.Quaternion;
+  axis:THREE.Vector3;x0:number;t:number;len:number}
+export class SolverSmoother {
+  private joints=new Map<string,SmoothedJoint>();
+  /** Review: jumps taken over. */
+  captures=0;
+  reset():void{this.joints.clear();}
+  /** The joint's solved rotation in, the rotation to show out (in place). */
+  step(id:string,q:THREE.Quaternion,dt:number,c=SOLVER_SMOOTHING,
+    /** The solver's answer is exact this frame (a held foot): shown as is. */
+    exact=false):void{
+    const s=this.joints.get(id);
+    if(!s){this.joints.set(id,{inPrev:q.clone(),inLast:q.clone(),outPrev:q.clone(),outLast:q.clone(),
+      axis:new THREE.Vector3(1,0,0),x0:0,t:0,len:c.seconds});return;}
+    const input=q.clone();
+    if(exact){s.x0=0;s.inPrev.copy(s.inLast);s.inLast.copy(input);s.outPrev.copy(s.outLast);s.outLast.copy(input);return;}
+    const expected=s.inLast.clone().multiply(s.inPrev.clone().invert()).multiply(s.inLast).normalize();
+    if(expected.angleTo(input)>c.minRad){
+      // Where the joint was going: its shown motion carried on.
+      const path=s.outLast.clone().multiply(s.outPrev.clone().invert()).multiply(s.outLast).normalize();
+      const off=path.multiply(input.clone().invert()).normalize();
+      if(off.w<0)off.set(-off.x,-off.y,-off.z,-off.w);
+      const angle=2*Math.acos(Math.min(1,off.w)),sin=Math.sqrt(Math.max(0,1-off.w*off.w));
+      if(angle>1e-5&&sin>1e-6){s.axis.set(off.x/sin,off.y/sin,off.z/sin);s.x0=angle;s.t=0;s.len=c.seconds;this.captures++;}
+      // The jump is not a speed: the answer starts from rest where it landed.
+      s.inLast.copy(input);
+    }
+    let out=input;
+    if(s.x0>0){
+      s.t+=dt;
+      const a=s.t<s.len?inertialDecay(s.x0,0,s.len,s.t):0;
+      if(a>0)out=new THREE.Quaternion().setFromAxisAngle(s.axis,a).multiply(input).normalize();
+      else s.x0=0;
+    }
+    s.inPrev.copy(s.inLast);s.inLast.copy(input);s.outPrev.copy(s.outLast);s.outLast.copy(out);
+    q.copy(out);
+  }
+}

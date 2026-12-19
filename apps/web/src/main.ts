@@ -21,7 +21,7 @@ import type { StrikeWarpPlan } from "./actors/LabRootMotion";
 import { LAB_MAX_CLOSE_SPEED } from "./actors/LabRootMotion";
 import { createSkinnedWarrior, PROXY_HEIGHT_METERS, type DodgeTravel, type SkinnedWarrior } from "./actors/SkinnedWarrior";
 import { POSE_LAYER_CONFIG } from "./actors/PoseLayers";
-import { bodyLimits, type BodyLimits } from "./movement/FighterBody";
+import { bodyLimits, turnStep, turnTimeMs, type BodyLimits } from "./movement/FighterBody";
 import { LAB_PLAYER_LOOK, labCarriedDefenses, labDiscipline, meleePace, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
@@ -1980,7 +1980,7 @@ function stalkFrame(now: number, dt: number): void {
   if (offset.length() > LAB_ARENA.radius - .5) return;
   // Movement rework: walked at its gait (drive), not placed.
   driveToward(stalker.root, next, dt, now);
-  stalker.face(archer.root.position);
+  // (Its facing is steerFacing's, at a body's turn: owner, 19 Dec, no snaps.)
 }
 /** Movement rework (owner, 18 Dec): walk toward where a per-frame rule
  * wants the body this frame, as a desired velocity within its gait
@@ -2251,6 +2251,8 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
 }
 const sweepStats: {contacts: number; misses: Record<string, number>; maxTrackedDeg: number; overAllowance: number} =
   {contacts: 0, misses: {}, maxTrackedDeg: 0, overAllowance: 0};
+/** Each fighter's turning speed (rad/s), for turnStep. */
+const turnVelocity: Record<"hero" | "enemy", number> = {hero: 0, enemy: 0};
 const tracking: Record<"hero" | "enemy", TrackingState> = {hero: {trackedRadians: 0}, enemy: {trackedRadians: 0}};
 /** Each frame: a fighter faces its opponent, except a melee attacker in its
  * blow, which turns at a body's rate and, once committed, only within its
@@ -2265,12 +2267,15 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
     const goal = now < rollFacing.ends ? rollFacing.yaw : Math.atan2(to.x, to.z);
     const yaw = actor.root.rotation.y;
     const diff = Math.atan2(Math.sin(goal - yaw), Math.cos(goal - yaw));
-    // Out of the roll it turns back at its body's rate (stage 1).
+    // Out of the roll it turns back at its body's rate (stage 1), built up
+    // and braked like any turn (turnStep).
+    const limits = movement.limitsOf(actor.root);
     const rate = now < rollFacing.ends ? THREE.MathUtils.degToRad(ESCAPE_ROLL.turnDegPerSecond) :
-      Math.min(THREE.MathUtils.degToRad(ESCAPE_ROLL.turnDegPerSecond), movement.limitsOf(actor.root).turnRadPerSecond);
-    const step = rate * dtMs / 1000;
-    const next = yaw + Math.sign(diff) * Math.min(Math.abs(diff), step);
-    actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(next), 0, Math.cos(next))));
+      Math.min(THREE.MathUtils.degToRad(ESCAPE_ROLL.turnDegPerSecond), limits.turnRadPerSecond);
+    const turned = turnStep(yaw, goal, turnVelocity[name], dtMs / 1000, rate, limits.turnAccelRadPerSecond2);
+    turnVelocity[name] = turned.velocity;
+    const step = Math.abs(turned.yaw - yaw);
+    actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(turned.yaw), 0, Math.cos(turned.yaw))));
     // The head keeps the threat (eased in by the roll's allowance, then
     // turning ahead of the body as it comes up).
     skinned(actor)?.lookAt(other.root.position);
@@ -2286,15 +2291,17 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
     const to = other.root.position.clone().sub(actor.root.position);
     if (to.x * to.x + to.z * to.z > 1e-6) {
       const yaw = actor.root.rotation.y, goal = Math.atan2(to.x, to.z);
-      const diff = Math.atan2(Math.sin(goal - yaw), Math.cos(goal - yaw));
-      const step = movement.limitsOf(actor.root).turnRadPerSecond * Math.max(0, dtMs) / 1000;
-      const next = Math.abs(diff) <= step ? goal : yaw + Math.sign(diff) * step;
-      actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(next), 0, Math.cos(next))));
+      const limits = movement.limitsOf(actor.root);
+      const turned = turnStep(yaw, goal, turnVelocity[name], Math.max(0, dtMs) / 1000,
+        limits.turnRadPerSecond, limits.turnAccelRadPerSecond2);
+      turnVelocity[name] = turned.velocity;
+      actor.face(actor.root.position.clone().add(new THREE.Vector3(Math.sin(turned.yaw), 0, Math.cos(turned.yaw))));
       skinned(actor)?.lookAt(other.root.position);
     }
     skinned(actor)?.aimStrikeHeight(0);
     return;
   }
+  turnVelocity[name] = 0;
   skinned(actor)?.aimStrikeHeight(strikeHeightPitch(actor, other));
   const exec = execOf(actor, session.catalog.attacks[pending!.moveId]!);
   const to = other.root.position.clone().sub(actor.root.position).setY(0);
@@ -3045,7 +3052,8 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   // Owner (16 Dec): the body turns to what it shoots first (at its rate);
   // the aim solve only fine-tunes the spine.
   const faceDeg=facingOffDeg(attacker,target);
-  const faceInMs=Math.max(0,faceDeg-SHOT_FACE_ALLOWANCE_DEG)/THREE.MathUtils.radToDeg(movement.limitsOf(attacker.root).turnRadPerSecond)*1000;
+  const faceLimits=movement.limitsOf(attacker.root);
+  const faceInMs=turnTimeMs(THREE.MathUtils.degToRad(Math.max(0,faceDeg-SHOT_FACE_ALLOWANCE_DEG)),faceLimits.turnRadPerSecond,faceLimits.turnAccelRadPerSecond2);
   const plan=shotPlan({authoredImpactMs:move.impactOffsetTicks,authoredReleaseMs:authoredRelease,readyInMs:readyIn,
     releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target),letGo:letGoShare!==undefined,faceInMs});
   if(faceDeg>SHOT_FACE_ALLOWANCE_DEG)combatLog.add(now,"attack",id,`turns ${faceDeg.toFixed(0)} deg to face its target before it looses (${Math.round(faceInMs)} ms at its body's rate)`);
@@ -4006,7 +4014,7 @@ function playerEndTurn(which: 0 | 1 = 0): void {
 }
 
 function reset(): void {
-  scheduledAction = null; decisionOpen = false; rollFacing = null; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; shortStepEnds.hero = shortStepEnds.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
+  scheduledAction = null; decisionOpen = false; rollFacing = null; turnVelocity.hero = turnVelocity.enemy = 0; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; shortStepEnds.hero = shortStepEnds.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
   dodgeFrom.hero = dodgeFrom.enemy = null; kneelSeen.hero = kneelSeen.enemy = false; lowSwings.hero = {count:0,at:-Infinity}; lowSwings.enemy = {count:0,at:-Infinity};
   bodyEffects.hero = freshBodyEffects(); bodyEffects.enemy = freshBodyEffects();
   strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
@@ -5751,8 +5759,7 @@ function frame(now: number): void {
     // placement (it snapped from standing to 0.75 m/s in a frame).
     driveToward(hero.root, next.a, delta, now);
     driveToward(enemy.root, next.b, delta, now);
-    hero.face(enemy.root.position);
-    enemy.face(hero.root.position);
+    // (Facing: steerFacing's eased turn, not a snap each frame.)
   } else if (skinnedActors && !legacyMotion) {
     stalkFrame(now, delta);
   }
@@ -5865,7 +5872,7 @@ function frame(now: number): void {
     // Review metrics for the skinned Lab actors (C6.6 L1): what each shows.
     const view=(w:AnimatedWarrior)=>{
       const s=w as SkinnedWarrior;
-      return {ready:s.skinnedReady,...s.presentation,load:s.loadTimings,clipFault:s.clipFault,
+      return {ready:s.skinnedReady,yaw:+w.root.rotation.y.toFixed(4),...s.presentation,load:s.loadTimings,clipFault:s.clipFault,
         action:s.actionState,recovering:s.recovering(labNow()),
         aim:s.aimErrorDeg===null?null:{errorDeg:+s.aimErrorDeg.toFixed(2),twistDeg:+s.aimTwistDeg.toFixed(2)}};
     };

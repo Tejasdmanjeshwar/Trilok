@@ -72,7 +72,7 @@ import type {LabBow} from "./LabBow";
 import {FootSlideProbe,GroundGapProbe,type SlideStats,type GroundGapStats} from "./LabFeelProbe";
 import type {EvasionSphere} from "./Evasion";
 import {PosePopProbe,type LayerWeights,type PopReport,type Quat} from "./PoseProbe";
-import {turnChain,additive,carryHipTurn,carryHipTurnChain,hipYaw,travelInTurnedHips,turnHips,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
+import {turnChain,additive,carryHipTurn,carryHipTurnChain,hipYaw,travelInTurnedHips,turnHips,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,SolverSmoother,SOLVER_SMOOTHING,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
 import {PROCEDURAL_POSE_CONFIG,ProceduralPose} from "./ProceduralPose";
 import {labFrameTime,labNow,labReview} from "../core/LabClock";
 import {labGait} from "./LabGait";
@@ -1289,11 +1289,20 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** Owner (19 Dec): the same measures on world rotations (what is seen:
    * a local jump the root's turn cancels is not a pop on screen). */
   const worldPopProbe=new PosePopProbe();
+  // Review: the same joints straight after the blend (before the solvers).
+  const blendPopProbe=new PosePopProbe(),prelockPopProbe=new PosePopProbe(),lockPopProbe=new PosePopProbe();
+  const sampleBones=(probe:PosePopProbe,dt:number,label="stage")=>{const m=new Map<string,Quat>();for(const {id,bone} of popBones){const q=bone.quaternion;m.set(id,[q.x,q.y,q.z,q.w]);}probe.sample(m,dt,label,labNow());};
+  let popJointIds:{id:string;joint:string}[]=[];
   let layers:LayerWeights={locomotion:0,action:0,reaction:0,procedural:0};
   /** The joints the pop probe watches (the body's main chain, no fingers). */
   const POP_ROLES=["pelvis","spine_lower","chest","neck","head",...["clavicle","shoulder","elbow","wrist","hip","knee","ankle"]
     .flatMap(r=>[r+"_left",r+"_right"])];
   let popBones:{id:string;bone:THREE.Object3D}[]=[];
+  let legBones:{id:string;bone:THREE.Object3D}[]=[];
+  const solverSmoother=new SolverSmoother();
+  // Review: `?solver-smooth-rad=<rad>` tries another jump threshold.
+  const smoothing=(()=>{const q=typeof location!=="undefined"?Number(new URLSearchParams(location.search).get("solver-smooth-rad")):NaN;
+    return Number.isFinite(q)&&q>0?{...SOLVER_SMOOTHING,minRad:q}:SOLVER_SMOOTHING;})();
   // Phase 1 layers: inertial transitions, the upper-body mask (feathered)
   // and its weight, the procedural layer and what it looks at.
   // `?poseLayers=off`: the pre-Phase 1 pipeline (one full-body clip at a
@@ -1758,7 +1767,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         const b=j&&built.human.spike.bones.get(j.id);
         return b?[{id:r,bone:b}]:[];
       });
-      popProbe.forget();worldPopProbe.forget();
+      popJointIds=POP_ROLES.flatMap(r=>{const j=built.human.spike.graph.joints.find(x=>x.role===r);return j?[{id:r,joint:j.id}]:[];});
+      legBones=["hip","knee","ankle","foot","toe"].flatMap(r=>["_left","_right"].flatMap(side=>{
+        const j=built.human.spike.graph.joints.find(x=>x.role===r+side);
+        const b=j&&built.human.spike.bones.get(j.id);
+        return b?[{id:r+side,bone:b}]:[];
+      }));
+      solverSmoother.reset();
+      popProbe.forget();worldPopProbe.forget();blendPopProbe.forget();prelockPopProbe.forget();lockPopProbe.forget();
       inertia.reset();procedural.reset();gripLimiter.reset();lastHeadCorrection.identity();
       {
         const roleOf=new Map(built.human.spike.graph.joints.map(j=>[j.id,j.role]));
@@ -2003,7 +2019,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const j=model.human.spike.graph.joints.find(x=>x.role==="pelvis");
       const b=j&&model.human.spike.bones.get(j.id);
       if(b)b.position.copy(death.pelvisRest);
-      inertia.reset();
+      inertia.reset();solverSmoother.reset();
     }
     death=null;
   };
@@ -2426,6 +2442,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     target=inertia.step(target,deltaSeconds);
     lastPose=target;
+    if(labReview()){
+      const by=new Map(target.map(j=>[j.jointId,j.rotation]));const m=new Map<string,Quat>();
+      for(const {id,joint} of popJointIds){const q=by.get(joint)??restRotations.get(joint);if(q)m.set(id,[q[0],q[1],q[2],q[3]]);}
+      blendPopProbe.sample(m,deltaSeconds,"blend",labNow());
+    }
     // The aim solve's turn, on the spine above the hips (the legs keep the
     // stance the clip or the roll left).
     if(aimTwist&&procJoints.hips&&spineChain.length)target=turnChain(target,procJoints.hips.id,spineChain,aimTwist);
@@ -2541,7 +2562,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // (LOCOMOTION_STRIDE), before the lock holds what it shows.
       if(groundVelocity.lengthSq()>.0025)travelDir.copy(groundVelocity).setY(0).normalize();
       if(legsFree&&walkStride&&part("stride"))footLock.warpStride(travelDir,walkStride.stride,walkStride.weight);
+      if(labReview())sampleBones(prelockPopProbe,deltaSeconds);
       footLock.apply(deltaSeconds,travelling,standingFeet&&!aimWalking,stance??undefined);
+      if(labReview()){const st=footLock.stepping;sampleBones(lockPopProbe,deltaSeconds,`${footLockOn}|${clipStance?"clip":stance?"walk":"-"}|${st.left||st.right?"step":""}|${motion}`);}
     }
     // Ground IK batch: each foot onto the ground under it plus its lift
     // (GroundIK), a planted foot turned to the slope. The last leg step: it
@@ -2576,6 +2599,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           right:f.lift.right<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.right.x,f.low.right.z),footLock.footForward("right")):null}:undefined;
         groundIk=footLock.placeFeet({left:target("left"),right:target("right")},1,slope,GROUND_IK);
       }
+    }
+    // Owner (19 Dec, legs flapping): the leg solvers' jumps settle like a
+    // transition (SOLVER_SMOOTHING), hips to toes, parents first.
+    if(SOLVER_SMOOTHING.enabled&&footLock&&!options.legacyMotion&&!(death&&motion==="defeat")&&part("solversmooth")){
+      const held=footLock.held;
+      for(const {id,bone} of legBones)solverSmoother.step(id,bone.quaternion,deltaSeconds,smoothing,held[id.endsWith("_left")?"left":"right"]);
+      root.updateWorldMatrix(true,true);
     }
     // 6d stage D: the grip opens, then the body goes limp on the ground.
     if(death&&motion==="defeat")deathFrame(deltaSeconds);
@@ -2760,12 +2790,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       grounding:grounding?{offset:grounding.offset,gap:grounding.gap}:null,
       rootMotion:{travel:rootTrack.travel,scale:rootWarp?.scale??0,cap:rootWarp?.cap??0,
         offset:[bodyOffset.x,bodyOffset.y,bodyOffset.z] as [number,number,number]},
-      layers:{...layers},pose:{...popProbe.report(),motion:popProbe.motion(),world:{...worldPopProbe.report(),motion:worldPopProbe.motion()},inertiaJumps:(inertia.debug??=labReview()?[]:null)?.slice(-60),inertiaAuto:inertia.autoCaptures,grip:{frames:gripLimiter.frames,limited:gripLimiter.limitedFrames}},
+      layers:{...layers},pose:{...popProbe.report(),motion:popProbe.motion(),world:{...worldPopProbe.report(),motion:worldPopProbe.motion()},blend:{motion:blendPopProbe.motion()},prelock:{motion:prelockPopProbe.motion()},lock:{motion:lockPopProbe.motion()},inertiaJumps:(inertia.debug??=labReview()?[]:null)?.slice(-60),inertiaAuto:inertia.autoCaptures,solverCaptures:solverSmoother.captures,grip:{frames:gripLimiter.frames,limited:gripLimiter.limitedFrames}},
       procedural:{...proceduralParts},heading:headingReport(),
       // 6d stage C (review): the legs' settle, the aim walk, standing steps.
       legs:{settling:locoSettling,aimWalking,standingSteps:footLock?.standingSteps??0,
         lock:footLock?[+footLock.last.left.toFixed(3),+footLock.last.right.toFixed(3)]:null,lockOn:footLockOn,
-        pivots:footLock?[footLock.pivots.left,footLock.pivots.right]:null},
+        pivots:footLock?[footLock.pivots.left,footLock.pivots.right]:null,dbg:labReview()&&footLock?footLock.debugLegs:null,knee:labReview()?popBones.filter(b=>b.id.startsWith("knee")).map(b=>+(2*Math.acos(Math.min(1,Math.abs(b.bone.quaternion.w)))).toFixed(4)):null},
       death:death?{opened:death.opened,dropped:death.dropped.size,ragdoll:!!death.ragdoll,asleep:death.ragdoll?.asleep??false,pelvisAt:death.ragdoll?.at("pelvis")?.toArray().map(n=>+n.toFixed(3))??null,limitFix:+(death.ragdoll?.limitFix??0).toFixed(2),faulted:death.ragdoll?.faulted??false,limitBy:Object.fromEntries(Object.entries(death.ragdoll?.limitBy??{}).map(([k,v])=>[k,Math.round(v)])),
         props:[...death.dropped.values()].map(b=>{const r=b.rest();return {at:b.position.toArray().map(n=>+n.toFixed(3)),asleep:b.asleep,low:+r.low.toFixed(3),tilt:Math.round(r.tilt),floor:+b.floorY.toFixed(3)};})}:null,
       lastDeath:lastDeathDrop};},
