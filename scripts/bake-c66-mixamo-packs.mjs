@@ -22,6 +22,7 @@ import {createServer} from "vite";
 import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {readFile,writeFile,mkdir} from "node:fs/promises";
+import {existsSync} from "node:fs";
 import {resolve,dirname} from "node:path";
 import {fileURLToPath} from "node:url";
 import {deriveVisualPelvisOffsets} from "./lib/kevin-visual-pelvis-offsets.mjs";
@@ -267,6 +268,12 @@ try{
    for(const pack of packs){
     if(!/^[a-z0-9-]+$/.test(pack.id))throw Error("Invalid pack id");
     const archive=resolve(sources,pack.archive);
+    // The sources branch holds only the zips a bake was run for: a pack whose
+    // zip is not there keeps its committed clips (asked for by --pack, it fails).
+    if(!only&&!existsSync(archive)){
+      console.log("::notice title=Mixamo pack bake::"+pack.archive+" not in the sources; "+pack.id+" kept as committed");
+      continue;
+    }
     const archiveBytes=await readFile(archive);
     if(sha(archiveBytes)!==pack.archiveSha256)throw Error("Pack archive hash mismatch: "+pack.id);
     const destination=resolve(root,"assets/animations/library/mixamo-packs",pack.id);
