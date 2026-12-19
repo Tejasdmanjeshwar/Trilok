@@ -38,6 +38,10 @@ const COMBOS=new Set(["axe-combo-attack-2","axe-combo-attack-3","greatsword-slas
 /** Strikes moved to where the posed blade is out in front (C6.6 Phase 4,
  * measured on the body); the manifest marker had it still raised. */
 const MEASURED:Record<string,number>={"ual2-sword-regular-c":.67,"sword-shield-attack-1":1.17};
+/** Kicks timed on the kicking toe's farthest reach (measured on the source),
+ * not the manifest's hand-speed marker (owner, 19 Dec: the RPG Character's
+ * kicks; the left one's hands peak 0.2 s before the foot lands). */
+const KICK_TOE:Record<string,number>={"rpg-attack-kick-l1":.617,"rpg-attack-kick-r1":.517};
 
 describe("C6.6 Lab: clip table",()=>{
   it.each(Object.entries(LAB_CLIPS))("%s: length and strike match the baked clip and its markers",(id,entry)=>{
@@ -56,6 +60,10 @@ describe("C6.6 Lab: clip table",()=>{
       return;
     }
     expect(e.strikes.length).toBe(marked.length);
+    if(id in KICK_TOE){
+      expect(e.strikes).toEqual([KICK_TOE[id]]);
+      return;
+    }
     if(id in MEASURED){
       expect(e.strikes[0]).toBe(MEASURED[id]);
       expect(Math.abs(e.strikes[0]!-marked[0]!)).toBeLessThan(.1);
@@ -90,9 +98,10 @@ describe("C6.6 Lab: clip table",()=>{
       for(const motion of ["attack","melee","rapid_melee","heavy_melee","windup","feint_melee","delayed_melee","riposte"] as Motion[])
         for(const s of labMotionPool(family,motion))
           expect(s.clips.reduce((n,c)=>n+(c.strikes?.length??0),0),family+" "+motion+" "+s.clips[0]!.id).toBeLessThanOrEqual(1);
-    // Two-handed weapons swing two-handed clips (the greatsword pack) or the
-    // axe swings the grip solver holds in both hands; shields guard.
-    expect(labMotionPool("two-hand","melee").every(s=>/^(greatsword|axe)-/.test(s.clips[0]!.id))).toBe(true);
+    // Two-handed weapons swing two-handed clips (owner, 19 Dec: the RPG
+    // Character's two-handed sword set, in place of the greatsword pack);
+    // shields guard.
+    expect(labMotionPool("two-hand","melee").every(s=>/^rpg2h-attack/.test(s.clips[0]!.id))).toBe(true);
     expect(labMotionPool("shield","parry").every(s=>s.clips[0]!.id.startsWith("sword-shield-block"))).toBe(true);
   });
 });
@@ -440,7 +449,9 @@ describe("C6.6 Lab: idles with breaks",()=>{
       // Each base loop closes cleanly (no visible hitch at the seam).
       for(const id of base)expect(seam(read(id)),family+" "+id).toBeLessThan(2);
       const breaks=LAB_IDLE_BREAKS[family];
-      expect(breaks.length,family).toBeGreaterThan(0);
+      // Owner (19 Dec): the two-handed family's breaks were the greatsword
+      // pack's idles, now out; its RPG set has no idle break of its own.
+      if(family!=="two-hand")expect(breaks.length,family).toBeGreaterThan(0);
       for(const b of breaks){
         expect(LAB_CLIPS[b],b).toBeDefined();
         expect(base).not.toContain(b);

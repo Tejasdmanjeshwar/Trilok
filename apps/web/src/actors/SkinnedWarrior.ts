@@ -143,6 +143,8 @@ const clipFiles=import.meta.glob<AnimationClipV1>([
   "../../../../assets/animations/library/mixamo-packs/hit/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/combo/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/death/*.clip.json",
+  "../../../../assets/animations/library/mixamo-packs/rpg/*.clip.json",
+  "../../../../assets/animations/library/mixamo-packs/rpg2h/*.clip.json",
 ],{import:"default"});
 const clipCache=new Map<string,Promise<AnimationClipV1>>();
 /** The longest step a body integrates in one frame (s): the caller's cap

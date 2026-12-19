@@ -25,6 +25,7 @@ import {readFile,writeFile,mkdir} from "node:fs/promises";
 import {existsSync} from "node:fs";
 import {resolve,dirname} from "node:path";
 import {fileURLToPath} from "node:url";
+import {readFbxBindPose} from "./lib/fbx-bind-pose.mjs";
 import {deriveVisualPelvisOffsets} from "./lib/kevin-visual-pelvis-offsets.mjs";
 import {measureKevinSourceTargetResiduals} from "./lib/kevin-source-target-residuals.mjs";
 
@@ -180,7 +181,7 @@ try{
     await server.ssrLoadModule("/packages/character-core/src/retargeting.ts");
   const {createHumanRestDescriptor}=
     await server.ssrLoadModule("/packages/character-core/src/retarget-human-frames.ts");
-  const {mapMixamoHumanoidJoints,validateMixamoRestLaterality,mixamoBoneName}=
+  const {mapMixamoHumanoidJoints,validateMixamoRestLaterality,mixamoBoneName,explosiveBoneName,EXPLOSIVE_NON_BONES}=
     await server.ssrLoadModule("/apps/web/src/characters/animation/MixamoHumanoidSkeletonAdapter.ts");
   const {parseAnatomicalOBJ,bindTemplateToSemanticRig}=
     await server.ssrLoadModule("/apps/web/src/characters/geometry/AnatomicalTemplate.ts");
@@ -278,6 +279,20 @@ try{
     if(sha(archiveBytes)!==pack.archiveSha256)throw Error("Pack archive hash mismatch: "+pack.id);
     const destination=resolve(root,"assets/animations/library/mixamo-packs",pack.id);
     const files={},entries=[],grip=[];
+    // Owner (20 Dec): the RPG Character pack (Explosive) is the same
+    // humanoid under other names, its clips without a bind pose: the rest
+    // comes from its model's bind pose (MixamoHumanoidSkeletonAdapter).
+    const explosive=pack.rig==="explosive";
+    if(pack.rig!==undefined&&!explosive)throw Error("Unknown source rig "+pack.rig);
+    let bindPose=null;
+    if(explosive){
+      const model=execFileSync("unzip",["-p",archive,pack.bindPose.sourceFile],{maxBuffer:64<<20});
+      if(sha(model)!==pack.bindPose.sourceSha256)throw Error("Bind pose model hash mismatch: "+pack.id);
+      bindPose=readFbxBindPose(model).pose;
+    }
+    const creator=pack.creator??catalog.creator,license=pack.license??catalog.license,origin=pack.origin??catalog.origin;
+    const isSourceBone=o=>explosive?/^B_/.test(o.name):o.isBone;
+    const sourceName=o=>explosive?explosiveBoneName(o.name):mixamoBoneName(o.userData?.originalName||o.name);
     for(const info of pack.clips){
       if(!/^[a-z0-9-]+$/.test(info.id)||!["loop","one_shot"].includes(info.behavior))
         throw Error("Invalid Mixamo pack entry "+info.id);
@@ -285,12 +300,30 @@ try{
       if(sha(bytes)!==info.sourceSha256||bytes.byteLength!==info.sourceBytes)
         throw Error("Mixamo source hash mismatch: "+info.id);
       const version=bytes.readUInt32LE(23);
-      if(![7400,7500,7700].includes(version))throw Error("Unexpected source FBX version "+version);
+      if(![7400,7500,7700,...(explosive?[7300]:[])].includes(version))throw Error("Unexpected source FBX version "+version);
       const loadable=trimFbxFooter(bytes);
       const scene=new FBXLoader().parse(loadable.buffer.slice(loadable.byteOffset,loadable.byteOffset+loadable.byteLength),"");
       if(scene.scale.distanceTo(new THREE.Vector3(1,1,1))>1e-8||scene.quaternion.angleTo(new THREE.Quaternion())>1e-8)
         throw Error("Unexpected FBXLoader scene transform");
       scene.scale.setScalar(.01); // centimetres → C1 metres; already Y-up, +Z forward
+      if(explosive){
+        // Each node's rest from the model's bind pose (global, centimetres),
+        // parents first; every node of the rig must have one.
+        const globalOf=new Map();
+        scene.traverse(o=>{
+          if(o===scene)return;
+          const m=bindPose.get(o.name);
+          if(!m){
+            if(isSourceBone(o)||o.name==="Motion")throw Error("No bind pose for "+o.name+" in "+info.id);
+            return;
+          }
+          const global=new THREE.Matrix4().fromArray(m);
+          const parent=globalOf.get(o.parent)??new THREE.Matrix4();
+          const local=parent.clone().invert().multiply(global);
+          local.decompose(o.position,o.quaternion,o.scale);
+          globalOf.set(o,global);
+        });
+      }
       scene.updateMatrixWorld(true);
       // The loader can build the rig twice (one copy per skinned mesh). The
       // animation binds to the first node of each name in traversal order,
@@ -298,8 +331,8 @@ try{
       const byName=new Map();
       let duplicates=0;
       scene.traverse(o=>{
-        if(!o.isBone)return;
-        const name=mixamoBoneName(o.userData?.originalName||o.name);
+        if(!isSourceBone(o))return;
+        const name=sourceName(o);
         const first=byName.get(name);
         if(first){
           duplicates++;
@@ -319,9 +352,10 @@ try{
       validateMixamoRestLaterality(rest.map(r=>({id:r.name,worldPosition:r.position})));
       const restOf=name=>rest.find(r=>r.name===name);
       const hipsRest=restOf("Hips");
-      if(!(hipsRest.position[1]>.7&&hipsRest.position[1]<1.3))throw Error("Source rest is not in metres/Y-up");
+      // (The RPG Character is a tall figure: hips at 1.33 m.)
+      if(!(hipsRest.position[1]>.7&&hipsRest.position[1]<(explosive?1.5:1.3)))throw Error("Source rest is not in metres/Y-up");
       const restSha256=sha(JSON.stringify(rest));
-      const mappings=mapMixamoHumanoidJoints(graph,[...byName.keys()]);
+      const mappings=mapMixamoHumanoidJoints(graph,[...byName.keys()],!explosive);
       const sourceRig=createHumanRestDescriptor(graph,restSha256,mappings.map(m=>({
         targetJointId:m.targetId,nodeId:m.sourceId,
         worldPosition:pos(byName.get(m.sourceId)),worldRotation:quat(byName.get(m.sourceId)),
@@ -375,7 +409,7 @@ try{
       mixer.stopAllAction();
       const pelvisMotion=deriveVisualPelvisOffsets(hipsPositions,{maxComponentMeters:30});
       const sourceParents=new Map([...byName].map(([name,bone])=>[name,
-        bone.parent?.isBone?mixamoBoneName(bone.parent.userData?.originalName||bone.parent.name):null]));
+        bone.parent&&isSourceBone(bone.parent)?sourceName(bone.parent):null]));
       const residuals=sourceFrames.map((sourceJoints,i)=>measureKevinSourceTargetResiduals({
         sourceJoints,sourceParents,targetRig,mappings,calibrations:profile.calibrations,
         samples:retargeted[i],rootTranslation:pelvisMotion.offsets[i]}));
@@ -420,8 +454,8 @@ try{
         if(a.reduce((s,n,j)=>s+n*b[j],0)<0)rootTrajectory.rotations[i]=b.map(n=>-n);
       }
       const clip={schemaVersion:1,id:info.id,rig,durationSeconds:animation.duration,
-        source:{kind:"external",creator:catalog.creator,revision:REVISION,license:catalog.license,
-          sha256:info.sourceSha256,origin:catalog.origin},
+        source:{kind:"external",creator,revision:REVISION,license,
+          sha256:info.sourceSha256,origin},
         rootMotion:"locked",layer:{mode:"base",jointMask:mappings.map(m=>m.targetId)},
         retarget:{mode:"rest_delta",authoredBindPoseId:rig.bindPoseId},
         tracks,contacts:[],rootTrajectory};
@@ -443,11 +477,13 @@ try{
         ...(archery?{archery:archery.summary}:{})});
     }
     files["manifest.json"]=JSON.stringify({schemaVersion:1,kind:"c6.6-mixamo-pack",
-      pack:pack.id,label:pack.label,revision:REVISION,license:catalog.license,
+      pack:pack.id,label:pack.label,revision:REVISION,license,
       archiveSha256:pack.archiveSha256,
       distribution:"game-integrated-canonical-motion-resources",
       browserDistributionApproved:true,standaloneClipExportAllowed:false,mappedJointCount:49,
       calibrationSha256,
+      // The source rig, when it is not Mixamo's (its grip is its own).
+      ...(pack.rig?{rig:pack.rig}:{}),
       ...(pack.twoHandedGrip&&grip.length>=50?{grip:summariseGrip(grip)}:{}),entries},null,2)+"\n";
     if(write){
       await mkdir(destination,{recursive:true});

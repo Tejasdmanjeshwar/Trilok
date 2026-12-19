@@ -2242,3 +2242,49 @@ The hero's running slide reads 0.8 m/s, 71% visible, after. That is on 0.12 s of
 
 - The hero's held feet still sit a median of about 7 cm from their pose while walking. The hero's walk set mixes three packs (generic strafes and forward walks, an axe back-walk). Swapping in a single-pack set (axe or shield) did not measure better.
 - The Mixamo knockdown/get-up zip that was sent was empty: 144 bytes, one empty folder.
+
+## RPG Character pack: the two-handed set replaces the greatsword pack (owner, 19-20 Dec)
+
+The owner asked for the Mixamo greatsword animations to be replaced for every two-handed weapon (greatsword, gada, battle axe, war hammer): they read as a female performance and do not look good. The source is Explosive's "RPG Character Mecanim Animation Pack FREE", claimed on the owner's Asset Store account (details in `THIRD_PARTY_NOTICES.md`).
+
+### Retarget
+
+- The pack's animation FBXs (7300) have no bind pose. It is read from the character model (FBX 6100, `scripts/lib/fbx-bind-pose.mjs`), and every rig node is posed from it before the retarget.
+- Bones map by name (`explosiveBoneName`, 52 bones). The residual is about 2.4e-6 degrees on every clip.
+- The figure is 2.5 m tall, with hips at 1.33 m. Root travel scales to each body by hip height (`travelScale`), as for every pack.
+- The two-handed pack measures its own grip. On this rig the hands are 0.29 m apart; on the Mixamo rig they are 0.15 m apart. The manifests now carry their rig, and the Studio grip solver takes the grip of the clip's own rig.
+
+### Lab wiring (`SkinnedWarriorMotions`, two-hand family)
+
+- Swings are classed from the source hands (pelvis-relative) and yaw:
+  - overhead chops: 2, 5, 11;
+  - diagonal cuts: 1, 6;
+  - rising cuts: 3, 9, 10;
+  - fast horizontal sweep: 7;
+  - wheeling sweep: 4;
+  - spin: 8.
+- Locomotion is the set's guarded strafes as walks, plus its runs. The plain walk's hips travel dead straight (0.09 cm of sway), so it was not used.
+- Hits are the set's own; heavy hits use its knockback.
+- Kicks are the pack's unarmed kicks, timed on the kicking toe's farthest reach.
+- Defeat is the pack's death and the Death pack's.
+
+### Still from other packs, because the set has none
+
+- Block, guard and parry: the greatsword pack's blocks.
+- The long-close leap: the greatsword jump attack. It is the only clip that covers 1.5 m in two hands.
+- Victory: the axe pack's taunts.
+- Combos: the Combo pack's combos.
+- The shared jump dodge.
+
+The two-handed family has no idle breaks now.
+
+### Checked
+
+- tsc.
+- 411 tests across the lab, locomotion, combat and pack suites.
+- One 25 s duel against a greatsword opponent (seed 12): no page errors or weapon faults, and the opponent swung `rpg2h-attack1` and `rpg2h-attack9`.
+
+### Not checked
+
+- How the swings look with each weapon in hand: in the duel, the camera hid the opponent behind the HUD.
+- Studio stills: the Studio holds one-shot attacks on their first frame.

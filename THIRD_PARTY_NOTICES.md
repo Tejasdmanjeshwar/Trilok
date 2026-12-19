@@ -130,6 +130,33 @@ Quaternius's CC0 dedications do not confer exclusive Trilok ownership over the u
 - **Distribution:** only the canonical baked motion is embedded in the game
   and Character Studio.
 
+## Explosive "RPG Character Mecanim Animation Pack FREE" — game-integrated C6.6
+
+- **Creator:** Explosive (Unity Asset Store, https://assetstore.unity.com),
+  "RPG Character Mecanim Animation Pack FREE", free; added to the Trilok
+  owner's Asset Store account on 2026-12-20 (version 2.5.2 listed).
+- **Source rights:** Standard Unity Asset Store EULA. No licence regrant,
+  resale or exclusive ownership is asserted.
+- **Source files:** from the owner's licence, two releases of the pack:
+  a later release (copy last changed 2023-11-29; its exact version is not
+  recorded in the files) for its 38 unarmed and 48 two-handed sword
+  animation FBXs, and the 2017 release (readme dated 2017-10-25) for the 17
+  unarmed clips the later copy lacks (turns, rolls, dodges, kicks, death,
+  revive, two attacks) and the character model, used for its bind pose only.
+  Both releases share the 52-bone rig: their bone lengths agree within
+  0.008 cm. The two-handed "Land" file is byte-identical to "Jump" and is
+  not baked twice. The baked hashes pin these files; a rebake from the
+  account's current 2.5.2 download may differ and must be re-checked.
+- **Trilok derivative:** 102 canonical 49-joint clips baked by
+  `scripts/bake-c66-mixamo-packs.mjs`: 55 unarmed (pack `rpg`) and 47
+  two-handed sword (pack `rpg2h`), in
+  `assets/animations/library/mixamo-packs/rpg/` and `.../rpg2h/`.
+- **Reproducibility:** the source archives are not kept in the repository;
+  their SHA-256 and every file's are recorded in
+  `assets/animations/sources/mixamo-packs-v1.json`.
+- **Distribution:** only the canonical baked motion is embedded in the game
+  and Character Studio; no character model, texture or raw FBX is shipped.
+
 ## Mixamo animation packs — game-integrated C6.6
 
 - **Source:** Mixamo (Adobe), https://www.mixamo.com, animation packs
