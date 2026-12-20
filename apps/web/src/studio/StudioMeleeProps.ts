@@ -1,3 +1,4 @@
+import {registerProp,bladeChain,capsule,type Capsule} from "./PropCollisionShapes";
 import * as THREE from "three";
 import type {SampledJointV1} from "@trilok/character-core";
 import type {JointFrame} from "../characters/geometry/AnatomicalFK";
@@ -64,9 +65,10 @@ function part(geometry:THREE.BufferGeometry,material:THREE.Material,
 const shaft=(y0:number,y1:number,r:number,m:THREE.Material)=>
   part(new THREE.CylinderGeometry(r,r,y1-y0,14),m,(y0+y1)/2);
 /** A double-edged blade from y0 (guard) to y1 (tip): width along X. */
-function blade(y0:number,y1:number,width:number,thickness:number):THREE.Group{
+function blade(parts:Capsule[],y0:number,y1:number,width:number,thickness:number):THREE.Group{
   const g=new THREE.Group();
   const tip=Math.min(.12,(y1-y0)*.14);
+  parts.push(...bladeChain(y0,y1,width,tip));
   g.add(part(new THREE.BoxGeometry(width,y1-y0-tip,thickness),steel(),(y0+y1-tip)/2));
   const point=new THREE.ConeGeometry(width/Math.SQRT2,tip,4);
   point.rotateY(Math.PI/4);point.scale(1,1,thickness/width);
@@ -116,34 +118,49 @@ export function createMeleePropMesh(id:MeleePropId):THREE.Group{
   g.name="melee-prop-"+id;
   const spec=MELEE_PROPS[id];
   const [lo,hi]=spec.handle;
+  const parts:Capsule[]=[];
+  const haft=(end:number)=>{
+    g.add(shaft(lo,end,spec.handleRadius,wood()));
+    parts.push(capsule("haft",spec.handleRadius,0,lo,0,end));
+  };
+  const bit=(y:number,reach:number,height:number,thickness:number,beard:number,back=false)=>{
+    const mesh=axeBit(y,reach,height,thickness,beard),x=back?reach:-reach;
+    if(back)mesh.rotation.y=Math.PI;
+    g.add(mesh);
+    parts.push(capsule("head",thickness*.85,x,y-height*.5-beard,x,y+height*.5),
+      capsule("head",height*.25,0,y,x*.8,y));
+  };
   switch(id){
     case "sword":
       g.add(shaft(lo,hi,spec.handleRadius,leather()));
       g.add(part(new THREE.SphereGeometry(.024,14,10),brass(),lo-.016));
       g.add(part(new THREE.BoxGeometry(.18,.022,.03),brass(),hi+.011));
-      g.add(blade(hi+.022,hi+.80,.048,.008));
+      g.add(blade(parts,hi+.022,hi+.80,.048,.008));
       break;
     case "greatsword":
       g.add(shaft(lo,hi,spec.handleRadius,leather()));
       g.add(part(new THREE.SphereGeometry(.03,14,10),brass(),lo-.02));
       g.add(part(new THREE.BoxGeometry(.28,.026,.036),brass(),hi+.013));
-      g.add(blade(hi+.026,hi+1.12,.058,.01));
+      g.add(blade(parts,hi+.026,hi+1.12,.058,.01));
       break;
     case "hand-axe":
-      g.add(shaft(lo,.30,spec.handleRadius,wood()));
-      g.add(axeBit(.25,.11,.10,.012,.03));
+      haft(.30);
+      bit(.25,.11,.10,.012,.03);
       break;
     case "battle-axe":
-      g.add(shaft(lo,.46,spec.handleRadius,wood()));
+      haft(.46);
       g.add(part(new THREE.CylinderGeometry(.024,.024,.12,14),leather(),-.03));
-      g.add(axeBit(.37,.17,.18,.014,.06));
+      bit(.37,.17,.18,.014,.06);
       // A smaller back bit.
-      {const back=axeBit(.37,.07,.09,.012,0);back.rotation.y=Math.PI;g.add(back);}
+      bit(.37,.07,.09,.012,0,true);
       g.add(part(new THREE.ConeGeometry(.018,.07,10),steel(),.49));
+      parts.push(capsule("head",.012,0,.46,0,.513));
       break;
     case "mace":
-      g.add(shaft(lo,.30,spec.handleRadius,wood()));
-      g.add(part(new THREE.SphereGeometry(.05,16,12),dark(),.33));
+      haft(.30);
+      {const radius=.05,y=.33;
+        g.add(part(new THREE.SphereGeometry(radius,16,12),dark(),y));
+        parts.push(capsule("head",radius,0,y,0,y),capsule("head",.012,0,y+radius,0,.418));}
       for(let i=0;i<6;i++){
         const a=i/6*Math.PI*2;
         g.add(part(new THREE.BoxGeometry(.012,.11,.05),steel(),.33,
@@ -154,7 +171,7 @@ export function createMeleePropMesh(id:MeleePropId):THREE.Group{
       break;
     case "gada":{
       // Shaft, wrapped grip and a round knob at the foot.
-      g.add(shaft(lo,.44,spec.handleRadius,wood()));
+      haft(.44);
       g.add(shaft(lo,hi,spec.handleRadius,leather()));
       g.add(part(new THREE.SphereGeometry(.032,16,12),brass(),lo-.024));
       g.add(part(new THREE.TorusGeometry(.021,.005,8,20),brass(),hi+.004,{rotX:Math.PI/2}));
@@ -164,6 +181,7 @@ export function createMeleePropMesh(id:MeleePropId):THREE.Group{
       g.add(part(new THREE.CylinderGeometry(.05,.022,.06,20),brass(),.48));
       // Fluted head with a band around its middle and a crown finial.
       const r=.11,c=.51+r*.95;
+      parts.push(capsule("head",r,0,c,0,c),capsule("head",.02,0,c+r,0,c+r+.105));
       g.add(part(flutedHead(r,8,.06),brass(),c));
       g.add(part(new THREE.TorusGeometry(r*1.02,.007,8,40),dark(),c,{rotX:Math.PI/2}));
       g.add(part(new THREE.CylinderGeometry(.022,.04,.04,16),brass(),c+r*.97));
@@ -171,17 +189,22 @@ export function createMeleePropMesh(id:MeleePropId):THREE.Group{
       g.add(part(new THREE.ConeGeometry(.014,.07,10),brass(),c+r+.09));
       break;
     }
-    case "war-hammer":
-      g.add(shaft(lo,.40,spec.handleRadius,wood()));
+    case "war-hammer":{
+      const y=.40,face=-.13;
+      haft(y);
+      parts.push(capsule("head",.045,face+.03,y,0,y),capsule("head",.02,0,y,.11,y),
+        capsule("head",.015,0,y,0,.505));
       g.add(part(new THREE.CylinderGeometry(.024,.024,.12,14),leather(),-.03));
       // Hammer face forward (-X), spike behind (+X).
       g.add(part(new THREE.BoxGeometry(.13,.08,.08),dark(),.40,{x:-.045}));
-      g.add(part(new THREE.BoxGeometry(.03,.09,.09),steel(),.40,{x:-.13}));
+      g.add(part(new THREE.BoxGeometry(.03,.09,.09),steel(),y,{x:face}));
       {const spike=new THREE.ConeGeometry(.028,.13,8);spike.rotateZ(-Math.PI/2);
         g.add(part(spike,steel(),.40,{x:.065}));}
       g.add(part(new THREE.ConeGeometry(.02,.08,10),steel(),.48));
       break;
+    }
   }
+  registerProp(g,id,parts);
   return g;
 }
 

@@ -2250,3 +2250,44 @@ The hero's running slide reads 0.8 m/s, 71% visible, after. That is on 0.12 s of
 - **Removal.** This commit reverts all six. Two-handed weapons are back on the Mixamo greatsword pack, until a better source is found (wanted: male, realistic, holding the weapon).
 - **Kept.** One diagnostic: the Lab's heading report gives the head's facing against the opponent (`head`, degrees, from the head's rest forward).
 
+
+## 7b.1 — Measuring weapon contact (20 Dec)
+
+The Lab still resolves blows against the body. These probes only observe. The old attack clips, combat rules and actor dimensions are unchanged.
+
+### How to inspect a contact
+
+- Add `?prop-contacts` to the Studio with a full-body melee loadout, or `?lab-review&prop-contacts` to the skinned Lab. Cyan and gold outline the two sets of shapes. Pink lines trace endpoints since the previous frame. A red cross marks a sampled overlap.
+- In the Lab, read `propContacts` in the canvas's `data-lab-actors` JSON. Each pair reports A and B, the closest parts, fractions along each sword blade (guard 0, point 1), world point, time in ms, signed gap in metres, translation of B to close a miss and A's frame-average velocity relative to B in m/s. Velocity is null without a consecutive sample. Sweeps interpolate rigid transforms and refine near the closest sample. They can miss very brief contacts. Time is the closest sample, not first impact.
+- Shape parameters come from prop construction. Swords use tapered capsule chains. Hafted weapons use separate head and shaft capsules. The round shield uses a finite disc and the heater uses a box. These approximate the main surfaces. They exclude ornaments, sword handles and crossguards. Shield against shield is outside this probe.
+
+### Offline baseline
+
+Run `TRILOK_CONTACT_REPORT=guards pnpm exec vitest run tests/prop-contact-baseline.test.ts` after acquiring the pinned anatomical rig. Set the report to `pairs` to include the per-pair gap and correction vector. The test poses each clip once per sample on the neutral rig, facing straight ahead, and turns the opposing rig through 180 degrees. It uses the Lab's strike reach window, standard slash range cap, stop and fallback spacing. Live target-specific body volumes, footwork, blending and aim adjustments can change this spacing.
+
+Each attack uses its strike marker. Parry input leads impact by 100 ms (the good window boundary) with the clip's normal trim. A block leads by 350 ms (midpoint of the early guard interval) without a trim. Shield guards use the round board. Dual wielding uses matching weapons, the forward grip for the attack and each defensive hand separately. The inventory covers armed melee, excluding kicks, projectiles and the archer hit reaction.
+
+| Measurement | Result |
+|---|---:|
+| Distinct attack clips | 30 |
+| Strike markers across loadouts | 246 |
+| Guard samples across loadouts, modes and hands | 52 |
+| Pairings | 12,792 |
+| Overlaps at the marker | 682 |
+| Median translation among misses | 30.8 cm |
+| 90th percentile among misses | 67.3 cm |
+
+Observed incoming lines per clip, pooled across weapons in each family. A line appears if at least one pairing touched.
+
+| Family | Parry clips and observed lines | Block clip and observed lines |
+|---|---|---|
+| One hand | ual2-sword-block (sweep, overhead), axe-block-react-large (all three) | axe-block-react-large (sweep) |
+| Dual | ual2-sword-block and axe-block-react-large (all three) | axe-block-react-large (sweep) |
+| Shield | sword-shield-block-1 (sweep, overhead), sword-shield-block-2 (sweep) | sword-shield-block-2 (sweep, overhead) |
+| Two hands | greatsword-blocking-1 and -3 (sweep), greatsword-blocking-2 (all three) | greatsword-blocking-2 (all three) |
+
+These counts weight every pairing equally. They cannot predict a player's parry success. The translation closes the geometric gap with the guard orientation fixed. It does not measure anatomical wrist reach. For grip IK, test attainable blade placement first. A large miss may require an earlier response, another clip or footwork.
+
+### Dependency audit
+
+The rig editor targets the wrist. The grip socket and blade target still need 7b.1a. The paused continuous economy work at `9b12db6` allows either fighter to initiate, but its shared `exchangeFree()` rejects another ordinary strike while one is pending. Phase C needs independent readiness and overlapping threats before predicted interception.

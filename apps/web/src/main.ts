@@ -1,3 +1,4 @@
+import {PropContactOverlay} from "./studio/PropContactOverlay";
 import * as THREE from "three";
 import {
   aimBallisticAt, sampleTrajectory, effectsForAttack, gradeReactionV2,
@@ -336,6 +337,7 @@ const labQuery=new URLSearchParams(location.search);
 // The Studio's skinned characters are the Lab's fighters (C6.6 phase A);
 // `?actors=proxy` keeps the old placeholder bodies (combat rules reviews).
 const skinnedActors=labQuery.get("actors")!=="proxy";
+const contactOverlay=skinnedActors&&labReview()&&labQuery.has("prop-contacts")?new PropContactOverlay(scene):undefined;
 if (skinnedActors) loadingText.textContent = "SUMMONING THE FIGHTERS";
 // C6.6 phase A: a random adult opponent every encounter (`?opponent=<n>`
 // fixes the first one, for reviews), its weapons look only.
@@ -5889,7 +5891,8 @@ function frame(now: number): void {
     const volumes=(v:CombatHitVolumes)=>v.describe().map(d=>({...d,
       center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));
     const metricsStart=performance.now();
-    renderer.domElement.dataset.labActors=JSON.stringify({perf:labPerf(),hero:view(hero),enemy:view(enemy),phase:presentation,
+    const propContacts=contactOverlay?.update(labNow(),skinned(hero)!.contactProps(),skinned(enemy)!.contactProps());
+    renderer.domElement.dataset.labActors=JSON.stringify({propContacts,perf:labPerf(),hero:view(hero),enemy:view(enemy),phase:presentation,
       movementFeel:(([h,e])=>({hero:h,enemy:e}))(movement.feelReport()),
       openedAfterMs:battleOpenedAfterMs,
       opponent:{seed:opponentSeed,label:opponent.label,build:opponent.build,body:opponent.body,

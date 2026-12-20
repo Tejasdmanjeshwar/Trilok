@@ -1,3 +1,4 @@
+import {LAB_REACH_WINDOW_OFFSETS,LAB_CONTACT_DEPTH_METERS,windowReach,longAxis,stopAtReach,estimatedStop} from "./LabBladeReach";
 import * as THREE from "three";
 import {classifyStrikePath,STRIKE_LINE_FOLLOW_SECONDS,readVisibleStrike,VISIBLE_READ_CONFIG,STRIKE_LINE_LEAD_SECONDS,type StrikeLine,type StrikeLineKind} from "./StrikeLine";
 import type {
@@ -9,23 +10,11 @@ import type {WarriorRole} from "./warrior";
 import {labMotionPool,LAB_AIM_WALK,LAB_AIM_RECOIL,type LabLocomotionSet} from "./SkinnedWarriorMotions";
 import {HIT_FLASH} from "../combat/ImpactFeel";
 import {FOLD_REGIONS,HIT_DIRECTION_CONFIG,pickReaction,reactionScore,type Flat,type ReactionLean} from "../combat/HitDirection";
-/** A melee fighter stops this far inside its weapon's measured reach (m),
- * so the blade meets the front of the body, and never closer than this. */
-const LAB_CONTACT_DEPTH_METERS=.1;
-/** Phase 3: a strike's reach is measured against a body this wide (m,
- * about a torso's radius): the farthest separation at which the blade
- * still meets it. A blade beside the body never does (a reach taken from a
- * blade 0.4 m to the side left the blow 0.21 m clear of the body). */
-const LAB_BODY_RADIUS_METERS=.22;
 /** Phase 3: planned against the defender's own hit volumes, the stop puts
  * the blade this far inside the contact distance (m): into the body, not
  * grazing its edge (at 0.04 m, blows by a short fighter on a tall one's
  * legs missed by 0.09 m). */
 const LAB_CONTACT_INSIDE_METERS=.15;
-/** The nearest a strike plans to stop (m): bodies keep apart by their own
- * size (BODY_COLLISION in the movement controller), so this is only a
- * floor (the 0.75 m clip floor kept a short fighter out of its reach). */
-const LAB_MIN_STOP_METERS=.55;
 /** Blade thickness plus the contact tolerance (MELEE_CONTACT_CONFIG). */
 const LAB_CONTACT_REACH_METERS=.06;
 /** A defender's hit sphere in its own frame (x its left, y up, z its
@@ -46,15 +35,11 @@ export const AIM_SOLVE={enabled:true,maxDeg:45,maxDegPerSecond:240,releaseGainPe
 /** Physics stage 1: a dodge clip's own ground travel (SkinnedWarrior.dodgeCurve). */
 export interface DodgeCurve {readonly clipId:string;readonly meters:number;readonly ms:number;readonly profile:(t:number)=>number}
 export interface StrikeBodySphere {readonly center:readonly [number,number,number];readonly radius:number}
-/** Moments around each strike its reach is measured at (s): the blow's
- * contact window before it (DEFAULT_MELEE_EXECUTION.contactWindowTicks,
- * 75 ms) and its grace after it (contactLateTicks, 50 ms). */
 /** Phase 3b: the aim search (deg) and the least reach gain (m) it must
  * bring to turn the attacker off the straight line. */
 const INTENT_AIM={maxDegrees:20,stepDegrees:4,minGainMeters:.05};
 /** Phase 3b: the attack pools an intent may draw its execution from. */
 const INTENT_POOLS:readonly Motion[]=["melee","rapid_melee","heavy_melee","windup","attack"];
-const LAB_REACH_WINDOW_OFFSETS=[-.05,-.025,0,.025,.05,.075];
 const LAB_MIN_CONTACT_METERS=.75;
 const LAB_DODGE_BY_TRAVEL=(f:LabFamily,travel:DodgeTravel,jump?:"hop"|"athletic"|null)=>
   labMotionPool(f,"dodge").filter(s=>s.travel===travel&&(travel!=="jump"||(!!jump&&s.jump===jump)));
@@ -343,6 +328,8 @@ export type DodgeTravel="side"|"left"|"right"|"back"|"short"|"jump";
 export interface SkinnedWarrior extends AnimatedWarrior {
   /** The skinned character is loaded and drawn (the proxy until then). */
   readonly skinnedReady:boolean;
+  /** Held geometry for the optional contact overlay, excluding dropped props. */
+  contactProps():THREE.Object3D[];
   /** Why the character could not be built (the proxy stays), or null. */
   readonly buildFault:string|null;
   /** The body asked for last is built and its clips are loaded: it can be
@@ -1053,25 +1040,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const W=LAB_REACH_WINDOW_OFFSETS;
     const blades=bladeAt(s,ref=>(ref.strikes??[]).flatMap(t=>W.map(o=>t-o)));
     if(!blades)return null;
-    const local=new THREE.Vector3();
-    let nearest=Infinity;
-    const R=LAB_BODY_RADIUS_METERS;
-    for(let g=0;g<blades.length;g+=W.length){
-      let reach=-Infinity,any=-Infinity;
-      for(const {base,tip} of blades.slice(g,g+W.length)){
-      for(let i=0;i<=12;i++){
-        local.lerpVectors(base,tip,i/12);
-        if(local.y<heightMeters*.15||local.y>heightMeters*1.05)continue;
-        // Old measure, a last resort: the farthest point within the band.
-        if(Math.abs(local.x)<=.45)any=Math.max(any,local.z);
-        // A body (radius R) centred on the line ahead: a point off the line
-        // reaches it that much less far (0 on the line, R at its edge).
-        if(Math.abs(local.x)<R)reach=Math.max(reach,local.z+Math.sqrt(R*R-local.x*local.x)-R);
-      }
-      }
-      nearest=Math.min(nearest,reach>-Infinity?reach:any>-Infinity?any:-Infinity);
-    }
-    const value=blades.length&&Number.isFinite(nearest)?nearest:null;
+    const value=windowReach(blades,heightMeters);
     reachCache.set(s,value);
     return value;
   };
@@ -1195,7 +1164,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const against=body?bodyReach(source,body):null;
       if(against!==null)measuredReach=against-LAB_CONTACT_INSIDE_METERS-LAB_CONTACT_DEPTH_METERS;
       const stopMeters=measuredReach===null?self.meleeStopMeters(reachMeters):
-        Math.max(LAB_MIN_STOP_METERS,Math.min(reachMeters,measuredReach+LAB_CONTACT_DEPTH_METERS));
+        stopAtReach(measuredReach,reachMeters);
       gapMeters=separationMeters-stopMeters;
       return {source,travel,stopMeters,gapMeters,measuredReach};
   };
@@ -2784,6 +2753,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     root,
     get locomotionSource(){return proxy.locomotionSource;},
     get skinnedReady(){return ready;},
+    contactProps(){
+      return [meleeProp,offhandProp,shield].flatMap(p=>p&&!dropped(p)&&p.object.visible?[p.object]:[]);
+    },
     get buildFault(){return buildFault;},
     get presentReady(){return ready&&clipsReady&&settled===building&&!buildFault;},
     get clipFault(){return clipFault;},
@@ -3084,8 +3056,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(!ready)return reach;
       // Shoulder reach, the weapon, and a short step in the swing.
       // (R3: the step is the clip's own root motion now.)
-      const stop=heightMeters*.38+weaponLength*.85+(options.legacyMotion?.15:0);
-      return Math.max(1,Math.min(reach,stop));
+      return estimatedStop(heightMeters,weaponLength,reach,options.legacyMotion);
     },
     equip(id:WeaponId){
       proxy.equip(id);
@@ -3190,22 +3161,4 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       proxy.dispose();
     },
   };
-}
-
-/** A prop's long axis in its own frame: its local bounding box (all mesh
- * vertices), the two ends of the longest side through the box centre. */
-function longAxis(object:THREE.Object3D):[THREE.Vector3,THREE.Vector3]{
-  object.updateWorldMatrix(true,true);
-  const toLocal=object.matrixWorld.clone().invert();
-  const box=new THREE.Box3(),v=new THREE.Vector3();
-  object.traverse(o=>{
-    if(!(o instanceof THREE.Mesh))return;
-    const position=o.geometry.getAttribute("position");
-    const m=toLocal.clone().multiply(o.matrixWorld);
-    for(let i=0;i<position.count;i++)box.expandByPoint(v.fromBufferAttribute(position,i).applyMatrix4(m));
-  });
-  const size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
-  const axis=size.x>=size.y&&size.x>=size.z?new THREE.Vector3(size.x/2,0,0):
-    size.y>=size.z?new THREE.Vector3(0,size.y/2,0):new THREE.Vector3(0,0,size.z/2);
-  return [center.clone().sub(axis),center.clone().add(axis)];
 }

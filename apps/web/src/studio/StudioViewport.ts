@@ -1,3 +1,4 @@
+import {PropContactOverlay} from "./PropContactOverlay";
 import * as THREE from "three";
 import {getBuildIdentity} from "../build-info";
 import {initialStudioRecipe} from "./StudioRecipe";
@@ -151,6 +152,7 @@ export function createStudioViewport(
   onAnimationState?:(state:StudioAnimationState|undefined)=>void,
 ):StudioViewport {
   const scene=new THREE.Scene();
+  const contactOverlay=new URLSearchParams(location.search).has("prop-contacts")?new PropContactOverlay(scene):undefined;
   const perspective=new THREE.PerspectiveCamera(40,1,.05,90);
   const orthographic=new THREE.OrthographicCamera(-1,1,1,-1,.05,90);
   let camera:THREE.PerspectiveCamera|THREE.OrthographicCamera=perspective;
@@ -2433,6 +2435,7 @@ const WEAPON_MARGIN=.015;
       emitAnimation();
     }
     rigCheck?.update();
+    contactOverlay?.update(performance.now(),meleeProp?[meleeProp.object]:[],shield?[shield.object]:[]);
     updateMarkers();
     if(element.clientWidth>0 && element.clientHeight>0) {
       renderer.render(scene,camera);
@@ -2698,6 +2701,7 @@ const WEAPON_MARGIN=.015;
     }finally{loading=false;}
   }
   function dispose():void {
+    contactOverlay?.dispose();
     if(disposed)return;
     disposed=true;ticket++;
     animation?.dispose();animation=undefined;
