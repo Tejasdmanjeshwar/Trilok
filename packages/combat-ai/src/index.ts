@@ -7,7 +7,7 @@
 import { SeededRandom } from "./random";
 import { ANTICIPATION, temperShift, type Capability, type Temperament } from "./nature";
 import {
-  getLegalAttackMoves, getLegalEquipmentSwitches, getLegalReactions,
+  attackCost, getLegalAttackMoves, getLegalEquipmentSwitches, getLegalReactions,
   type CombatCatalog, type EncounterActor, type EncounterState,
   type ReactionTechnique,
 } from "@trilok/combat";
@@ -34,7 +34,10 @@ function tacticalPath(leaf: Tactic): TacticalPath {
 export type CombatIntent =
   | { readonly kind: "attack"; readonly moveId: string }
   | { readonly kind: "equip"; readonly equipmentId: string }
-  | { readonly kind: "end_turn" };
+  | { readonly kind: "end_turn" }
+  /** Phase C (continuous flow): nothing worth starting now; look again
+   * after a moment (there is no turn to end). */
+  | { readonly kind: "hold" };
 export interface DefenseIntent {
   readonly moveId: string;
   readonly technique: ReactionTechnique;
@@ -361,7 +364,7 @@ export class EnemyCombatBrain {
       this.transition("react");
     } else if (state.pending?.attackerId === actorId) {
       this.transition("commit");
-    } else if (state.phase === "decision" && state.activeActorId === actorId) {
+    } else if (state.phase === "decision" && (state.rules.flow === "continuous" || state.activeActorId === actorId)) {
       this.transition("decide");
     } else {
       this.transition("observe");
@@ -376,8 +379,9 @@ export class EnemyCombatBrain {
     this.onEncounter(state, actorId);
     const actor = state.actors[actorId];
     const target = state.actors[targetId];
+    const continuous = state.rules.flow === "continuous";
     if (!actor || !target || this.tactic !== "decide" ||
-        state.activeActorId !== actorId) {
+        (!continuous && state.activeActorId !== actorId)) {
       throw new Error("AI cannot decide outside its own decision phase.");
     }
     this.lastTargetId = targetId;
@@ -385,13 +389,14 @@ export class EnemyCombatBrain {
     const candidates: ActionScore[] = [];
     const normalizedEnergy = actor.resource / Math.max(1, actor.maxResource);
     const targetFraction = target.hp / Math.max(1, target.maxHp);
-    const remaining = state.rules.maxActionsPerTurn - state.turnBudget.actionsUsed;
+    // Phase C: no per-turn budget (Energy and cooldowns brake the tempo).
+    const remaining = continuous ? Infinity : state.rules.maxActionsPerTurn - state.turnBudget.actionsUsed;
     if(ctx.attackAllowlist &&
         (new Set(ctx.attackAllowlist).size!==ctx.attackAllowlist.length ||
          ctx.attackAllowlist.some(id=>!catalog.attacks[id])))
       throw new Error("Invalid AI phase attack allowlist.");
     const allowed=ctx.attackAllowlist ? new Set(ctx.attackAllowlist) : null;
-    const available = getLegalAttackMoves(state, catalog, targetId, distanceMeters)
+    const available = getLegalAttackMoves(state, catalog, targetId, distanceMeters, { attackerId: actorId, tick })
       .filter(id=>!allowed||allowed.has(id));
     for (const moveId of available) {
       const move = catalog.attacks[moveId]!;
@@ -401,7 +406,7 @@ export class EnemyCombatBrain {
       const viable = isMelee ? clamp((move.engageRangeMeters - distanceMeters) /
         Math.max(1, move.engageRangeMeters - maxReach)) : 1;
       const expected = move.damage / Math.max(1, target.hp);
-      const costPenalty = move.resourceCost / Math.max(1, actor.maxResource);
+      const costPenalty = attackCost(state.rules, move) / Math.max(1, actor.maxResource);
       const ending = move.turnPolicy?.continuation !== "continue";
       let score = .34 + aggression * .23 +
         clamp(expected * 1.8, 0, .5) +
@@ -410,9 +415,10 @@ export class EnemyCombatBrain {
       // ranged equipment can be safer and more effective at this distance.
       if (isMelee) score -= clamp((distanceMeters - maxReach) / 12) * .48;
       score -= costPenalty * this.profile.conservation * .55;
-      score -= ending && remaining > 1 ? .10 : 0;
+      score -= !continuous && ending && remaining > 1 ? .10 : 0;
       score -= this.recentMove === moveId ? .15 : 0;
-      if(move.turnPolicy?.freeAction)score+=.7;
+      // (Phase C: the opener is no longer free, only quick and cheap.)
+      if(move.turnPolicy?.freeAction)score+=continuous?.15:.7;
       if(move.pattern){
         const style=this.battleStyle??this.profile.fightingStyle??"duelist";
         const affinity={
@@ -469,7 +475,8 @@ export class EnemyCombatBrain {
     }
     const endScore = available.length ? .05 + (normalizedEnergy < .16 ? .08 : 0) :
       .33 + (normalizedEnergy > .4 ? -.18 : .05);
-    candidates.push({ intent: { kind: "end_turn" }, score: endScore, detail: "conserve Energy" });
+    candidates.push({ intent: continuous ? { kind: "hold" } : { kind: "end_turn" }, score: endScore,
+      detail: continuous ? "hold and look again" : "conserve Energy" });
     // Bounded candidate enumeration and reproducible noise. No frame-loop planning.
     if (candidates.length > 32) throw new Error("AI action budget exceeded.");
     const ranked = candidates.map(c => ({
@@ -479,7 +486,7 @@ export class EnemyCombatBrain {
     if (selected.kind === "attack") this.recentMove = selected.moveId;
     if (selected.kind === "equip") this.switchTurn = state.turn;
     this._trace = { turn: state.turn, tactic: this.tactic, scores: ranked, selected };
-    this.transition(selected.kind === "end_turn" ? "recover" : "commit");
+    this.transition(selected.kind === "end_turn" || selected.kind === "hold" ? "recover" : "commit");
     return selected;
   }
 

@@ -3,7 +3,7 @@ import {
   getLegalReactions, getInterceptionPlan, gradeReactionV2,
   queueAttack, captureOffensiveTiming, resolveReaction, resolveCounter,
   counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openExposedWindow, exposedOffer, deferCounterWindow,
-  resolveProjectileContinuation,
+  resolveProjectileContinuation, adjustEnergy, continuousEnergyGain, isContinuous,
   type CombatCatalog, type EncounterState, type ReactionOption,
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
   type ProjectileContinuationResolution,
@@ -39,9 +39,31 @@ export class EncounterSession {
     this.factory = create;
     this.state = create();
   }
+  /** Phase C: the combat clock the rules last saw (ms; cooldowns read it). */
+  private clockMs = 0;
   reset(): void {
     this.selectedDefense = null;
     this.state = this.factory();
+    this.clockMs = 0;
+  }
+  /** Phase C: no turns, so there is no turn to own. */
+  get continuous(): boolean { return isContinuous(this.state); }
+  /**
+   * Phase C: advance the combat clock and regain each fighter's Energy over
+   * the time since the last call (continuous flow only). `body` reports each
+   * fighter's stamina share and whether it is balanced (off balance or
+   * staggered regains nothing).
+   */
+  advance(nowMs: number, body: (actorId: string) => {staminaShare: number; balanced: boolean}): void {
+    const dt = this.clockMs > 0 ? Math.min(250, nowMs - this.clockMs) : 0;
+    this.clockMs = nowMs;
+    const economy = this.state.rules.continuous;
+    if (!this.continuous || !economy || dt <= 0 || this.state.phase === "complete") return;
+    for (const id of this.state.turnOrder) {
+      const actor = this.state.actors[id];
+      if (!actor || actor.hp <= 0 || actor.resource >= actor.maxResource) continue;
+      this.state = adjustEnergy(this.state, id, continuousEnergyGain(economy, dt, body(id)));
+    }
   }
   /** One domain-authoritative offensive timing input per committed move. */
   captureOffense(nowMs:number,attackerId="hero",final=false):OffenseGrade {
@@ -62,7 +84,8 @@ export class EncounterSession {
     return this.selectedDefense?.plan ?? null;
   }
   legalAttacks(targetId: string, distanceMeters: number): readonly string[] {
-    return getLegalAttackMoves(this.state, this.catalog, targetId, distanceMeters);
+    return getLegalAttackMoves(this.state, this.catalog, targetId, distanceMeters,
+      this.clockMs > 0 ? {tick: Math.floor(this.clockMs)} : {});
   }
   legalSwitches(actorId: string): readonly string[] {
     return getLegalEquipmentSwitches(this.state, this.catalog, actorId);

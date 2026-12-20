@@ -540,7 +540,14 @@ let heroFraming=1,enemyFraming=1;
 /** C6.6 R2: spacing and the dance between actions (skinned Lab), and an
  * action deferred until an escape has made room. */
 const spacing=new CombatSpacing(opponentSeed^0x9e3779b9);
-let scheduledAction:{at:number;run:(now:number)=>void}|null=null;
+/** Phase C: each fighter's own deferred action (a closing run, an escape,
+ * a queued intent): two fighters plan at once, so each has its own slot. */
+type Plan={at:number;run:(now:number)=>void};
+const plans:Record<"hero"|"enemy",Plan|null>={hero:null,enemy:null};
+/** Phase C: whether this fighter holds the live exchange (its attack is in
+ * flight); in the legacy turn flow, whether it owns the turn. */
+const holdsExchange=(id:"hero"|"enemy"):boolean=>session.continuous?session.state.pending?.attackerId===id:
+  session.state.activeActorId===id;
 const spacingClass=(id:"hero"|"enemy"):SpacingClass=>{
   const equipped=session.state.actors[id]?.equippedId??"";
   return equipped==="bow"||equipped==="rakshasa_bow"?"ranged":"melee";
@@ -684,7 +691,9 @@ let archerIdle:{key:string;since:number}|null=null;
 const IDLE_CHARGE_MS=labQuery.get("idle-charge-ms")==="off"?Infinity:
   Number.isFinite(Number(labQuery.get("idle-charge-ms")))&&labQuery.has("idle-charge-ms")?Math.max(0,Number(labQuery.get("idle-charge-ms"))):PURSUIT.idleMs;
 function idlePressFrame(now:number):void{
-  const archer=session.state.activeActorId as "hero"|"enemy"|undefined;
+  // Phase C: the archer is the fighter with the bow (no turn owner).
+  const archer=session.continuous?(["hero","enemy"] as const).find(id=>spacingClass(id)==="ranged"):
+    session.state.activeActorId as "hero"|"enemy"|undefined;
   if(!archer||!skinnedActors||legacyMotion)return;
   const blade=archer==="hero"?"enemy":"hero";
   const idle=spacingClass(archer)==="ranged"&&spacingClass(blade)==="melee"&&session.state.phase!=="complete"&&
@@ -805,7 +814,7 @@ function pressFrame(now:number):void{
       if(refused)combatLog.add(now,"counter",id,`arrives without an opening (${why}; ${refused})`);
     }
     // Only while the archer still holds its turn (in its own, it simply acts).
-    if(!session.state.counterWindow&&committed&&!followed&&session.state.phase!=="complete"&&session.state.activeActorId!==id){
+    if(!session.state.counterWindow&&committed&&!followed&&session.state.phase!=="complete"&&!holdsExchange(id)){
       // The archer moved off: a committed charge follows it, once, without
       // a second thought (no stop between the runs).
       const reach=exposedReach(session.state,session.catalog,id);
@@ -833,7 +842,7 @@ function escape(actor:AnimatedWarrior,threat:AnimatedWarrior,now:number):number{
   const plan=escapePlan(actor.root.position,threat.root.position,ESCAPE_METERS);
   // A blade near it may run it down (PURSUIT): a backpedal is slower than a run.
   // (In its own turn it is coming already: its attack follows the retreat.)
-  if(session.state.activeActorId!==(threat===hero?"hero":"enemy"))
+  if(!holdsExchange(threat===hero?"hero":"enemy"))
     considerPress(threat===hero?"hero":"enemy","pursues the retreat",now,PURSUIT.withinMeters);
   const body=skinned(actor);
   // Skinned (current motion): a back-pedal or strafe the gait shows, at a
@@ -2360,6 +2369,7 @@ const stanceOf = (id: "hero" | "enemy"): StanceEffect => STANCES[stances[id] ?? 
 /** As a turn begins: its fighter's stance clears; the opponent's brain takes
  * one for the player's turn. */
 function stanceFrame(now: number): void {
+  if (session.continuous) { continuousStanceFrame(now); return; }
   const active = session.state.activeActorId as "hero" | "enemy" | undefined;
   if (!active || session.state.phase === "complete") return;
   const key = session.state.turn + ":" + active;
@@ -2372,6 +2382,24 @@ function stanceFrame(now: number): void {
     stances.enemy = chosen;
     combatLog.add(now, "stance", "enemy", `takes its stance: ${STANCES[chosen].label} (offered ${offer.map(o => STANCES[o].label).join(" / ")}, aggression ${aggressionOf("enemy").toFixed(2)}): ${STANCES[chosen].does}`);
   }
+}
+/**
+ * Phase C: stances are continuous behaviours, never a pick at a hand-off.
+ * The opponent's nature chooses again whenever its situation (the offer)
+ * changes; the player's stays as chosen (any time, E or F) while it is
+ * still offered, else the one that fits.
+ */
+let enemyStanceOfferKey = "";
+function continuousStanceFrame(now: number): void {
+  if (session.state.phase === "complete") return;
+  const offer = stanceOffer("enemy"), key = offer.join("/");
+  if (key !== enemyStanceOfferKey) {
+    enemyStanceOfferKey = key;
+    const chosen = chooseStance(offer, aggressionOf("enemy"), strayRandom);
+    if (chosen !== stances.enemy) combatLog.add(now, "stance", "enemy", `takes its stance: ${STANCES[chosen].label} (offered ${offer.map(o => STANCES[o].label).join(" / ")}, aggression ${aggressionOf("enemy").toFixed(2)}): ${STANCES[chosen].does}`);
+    stances.enemy = chosen;
+  }
+  if (stances.hero !== null && !stanceOffer("hero").includes(stances.hero)) stances.hero = null;
 }
 const tooTiredToKeep: Record<"hero" | "enemy", boolean> = {hero: false, enemy: false};
 /** Owner (16 Dec): when each fighter looks at the spacing again (ms), and
@@ -2400,9 +2428,13 @@ function spacingFree(id: "hero" | "enemy", now: number): boolean {
   // Its own blow, or one coming at it (a dodge's moment): it stays.
   if (p && (p.attackerId === id || p.defenderId === id)) return false;
   if (session.state.counterWindow?.actorId === id || session.state.pendingCounter?.attackerId === id) return false;
-  if (session.state.activeActorId === id) {
+  if (session.continuous) {
+    // Phase C: a fighter whose own plan is under way (a run, an escape) or
+    // whose strike is held stays with it.
+    if (plans[id] || (id === "hero" && (strike.held || heldDraw)) || (id === "enemy" && presentation === "enemy_pause")) return false;
+  } else if (session.state.activeActorId === id) {
     // The opponent's own turn is its brain's; the player's, while it chooses.
-    if (id === "enemy" || presentation !== "choice" || scheduledAction || strike.held || heldDraw) return false;
+    if (id === "enemy" || presentation !== "choice" || plans.hero || strike.held || heldDraw) return false;
   }
   return true;
 }
@@ -2471,7 +2503,7 @@ function spacingFrame(now: number): void {
       spacingLookAt[id] = now + (move.why === "backs off from the blade" || cornered ? ms * SPACING.archer.chainAtShare
         : ms + pauseAfterMoveMs(aggressionOf(id), strayRandom));
       // The blade may run the retreat down (out of its own turn).
-      if (session.state.activeActorId !== other) considerPress(other, "pursues the retreat", now, PURSUIT.withinMeters);
+      if (!holdsExchange(other)) considerPress(other, "pursues the retreat", now, PURSUIT.withinMeters);
     } else {
       if (!stanceOf(id).presses || press || pressQueued) continue;
       const reach = exposedReach(session.state, session.catalog, id);
@@ -2682,9 +2714,9 @@ function heroRecoveryLeftMs(now = labNow()): number {
 /** Phase 3b: the hero's turn, its last blow resolved, only its recovery
  * left: the next intent may be chosen now. */
 function recoveryChoiceOpen(now = labNow()): boolean {
-  return !runtimeFault && (presentation === "choice" || presentation === "attack") && !scheduledAction &&
+  return !runtimeFault && (presentation === "choice" || presentation === "attack") && !plans.hero &&
     heroRecoveryLeftMs(now) > 0 && !session.state.pending && !session.state.pendingCounter &&
-    session.state.phase === "decision" && session.state.activeActorId === "hero";
+    session.state.phase === "decision" && (session.continuous || session.state.activeActorId === "hero");
 }
 /** Phase 3b: the hero is only recovering (its turn, nothing else in the
  * way) and the selected melee intent may queue behind that recovery. */
@@ -2707,13 +2739,16 @@ function decisionFrame(): void {
   const open = isPlayerDecision();
   if (open === decisionOpen) return;
   decisionOpen = open;
-  if (open && !session.legalAttacks("enemy", movement.separation(hero.root, enemy.root)).length)
+  if (open && !session.continuous && !session.legalAttacks("enemy", movement.separation(hero.root, enemy.root)).length)
     lastMessage = "No move you can afford. Take a stance to end your turn.";
   updateHud();
 }
 function isPlayerDecision(): boolean {
-  return !runtimeFault && presentation === "choice" && !scheduledAction && !recovering(hero) &&
-    session.state.phase === "decision" && session.state.activeActorId === "hero";
+  // Phase C: no turn owner: the hero may start an action whenever no
+  // exchange is live, also while the opponent moves (its run, its escape).
+  return !runtimeFault && (presentation === "choice" || (session.continuous && presentation === "enemy_pause")) &&
+    !plans.hero && !recovering(hero) && session.state.phase === "decision" &&
+    (session.continuous ? !session.state.pendingCounter && !session.state.pendingProjectile : session.state.activeActorId === "hero");
 }
 
 const MOVE_NAMES: Readonly<Record<string, string>> = {
@@ -2788,8 +2823,8 @@ function updateHud(): void {
   heroBar.style.width = 100 * player.hp / player.maxHp + "%";
   enemyBar.style.width = 100 * opponent.hp / opponent.maxHp + "%";
   heroEnergyBar.style.width = 100 * player.resource / player.maxResource + "%";
-  heroEnergyLabel.textContent = "ENERGY " + player.resource + " / " + player.maxResource;
-  enemyEnergyLabel.textContent = "ENERGY " + opponent.resource + " / " + opponent.maxResource;
+  heroEnergyLabel.textContent = "ENERGY " + energyText(player.resource) + " / " + player.maxResource;
+  enemyEnergyLabel.textContent = "ENERGY " + energyText(opponent.resource) + " / " + opponent.maxResource;
   enemyWeaponLabel.textContent = heldWeaponName(opponent.equippedId);
   const bossPhase=bossPhases.current;
   bossPhaseName.textContent="PHASE "+bossPhase.roman+" · "+bossPhase.name;
@@ -2802,19 +2837,32 @@ function updateHud(): void {
   heroWoundsLabel.textContent = heroArrows ? "➶ " + heroArrows + " ARROWS LODGED" : "";
   heroChain.textContent=state.turnBudget.rhythmChain>0 ? "✦ RHYTHM CHAIN ×"+state.turnBudget.rhythmChain : "";
   enemyIntentLabel.textContent = "AI · " + enemyIntent;
-  const remaining = state.rules.maxActionsPerTurn - state.turnBudget.actionsUsed;
-  actionsLeftLabel.textContent = remaining + " / " + state.rules.maxActionsPerTurn + " ACTIONS";
-  phaseDisplay.textContent = state.phase === "complete"
-    ? state.victorId === "hero" ? "VICTORY" : "DEFEAT"
-    : "TURN " + state.turn + (state.activeActorId === "hero" ? " · YOUR ACTION" : " · ENEMY");
+  if (session.continuous) {
+    // Phase C: no turns and no action count: Energy (the bar) is the brake.
+    actionsLeftLabel.textContent = "";
+    phaseDisplay.textContent = state.phase === "complete" ? state.victorId === "hero" ? "VICTORY" : "DEFEAT"
+      : state.pending ? (state.pending.attackerId === "hero" ? "YOUR STRIKE" : "INCOMING") : "THE DUEL";
+  } else {
+    const remaining = state.rules.maxActionsPerTurn - state.turnBudget.actionsUsed;
+    actionsLeftLabel.textContent = remaining + " / " + state.rules.maxActionsPerTurn + " ACTIONS";
+    phaseDisplay.textContent = state.phase === "complete"
+      ? state.victorId === "hero" ? "VICTORY" : "DEFEAT"
+      : "TURN " + state.turn + (state.activeActorId === "hero" ? " · YOUR ACTION" : " · ENEMY");
+  }
   messageDisplay.textContent = lastMessage;
-  endTurnButton.disabled = altStanceButton.disabled = !isPlayerDecision();
+  // Phase C: the stances are behaviours chosen at any time (no turn ends).
+  endTurnButton.disabled = altStanceButton.disabled = session.continuous ? state.phase === "complete" : !isPlayerDecision();
   {
     const [main, alt] = stanceOffer("hero");
     stanceMainLabel.textContent = STANCES[main].label.toUpperCase();
     stanceAltLabel.textContent = STANCES[alt].label.toUpperCase();
     endTurnButton.title = STANCES[main].does;
     altStanceButton.title = STANCES[alt].does;
+    if (session.continuous) {
+      const current = stances.hero ?? main;
+      endTurnButton.setAttribute("aria-pressed", String(current === main));
+      altStanceButton.setAttribute("aria-pressed", String(current === alt));
+    }
   }
   const reactions = presentation === "windup" ? session.legalReactions() : [];
   const parry = reactions.find(option => option.technique !== "dodge");
@@ -3108,10 +3156,10 @@ function startPlayerAttack(now = labNow(), escaped = false,
       // then, for at most a second).
       const until = now + r.afterMs + 1000;
       const run = (t: number): void => {
-        if (presentation !== "choice" && t < until) { scheduledAction = {at: t + 30, run}; return; }
+        if (presentation !== "choice" && t < until) { plans.hero = {at: t + 30, run}; return; }
         startPlayerAttack(t);
       };
-      scheduledAction = {at: now + r.afterMs + 1, run};
+      plans.hero = {at: now + r.afterMs + 1, run};
       lastMessage = (MOVE_NAMES[queueable.moveId] ?? queueable.moveId) + " queued.";
       updateHud();
       return;
@@ -3121,9 +3169,9 @@ function startPlayerAttack(now = labNow(), escaped = false,
     // Every refused input says why (the review reads it).
     runtimeGuard.record(now, "input-refused", "attack: " + [
       runtimeFault ? "fault" : "", presentation !== "choice" ? "phase " + presentation : "",
-      scheduledAction ? "scheduled" : "", recovering(hero) ? "recovering" : "",
+      plans.hero ? "scheduled" : "", recovering(hero) ? "recovering" : "",
       session.state.phase !== "decision" ? "core " + session.state.phase : "",
-      session.state.activeActorId !== "hero" ? "not hero's turn" : ""].filter(Boolean).join(", "));
+      !session.continuous && session.state.activeActorId !== "hero" ? "not hero's turn" : ""].filter(Boolean).join(", "));
     return;
   }
   // The deck's choice as of now: on a slow frame the click can come before
@@ -3141,7 +3189,7 @@ function startPlayerAttack(now = labNow(), escaped = false,
     // Too close to shoot: make room first, then loose (the aim is taken
     // after the escape). Phase 6b: a skilled archer looses as it goes.
     const at = now + escape(hero, enemy, now);
-    scheduledAction = {at, run: t => startPlayerAttack(t, true, undefined, letGo)};
+    plans.hero = {at, run: t => startPlayerAttack(t, true, undefined, letGo)};
     lastMessage = "Making room to shoot.";
     updateHud();
     return;
@@ -3150,7 +3198,7 @@ function startPlayerAttack(now = labNow(), escaped = false,
     const run = closingRun(hero, enemy, moveId, now);
     if (run < 0) {
       // Still busy (a dodge): the run, and the attack, wait for it.
-      scheduledAction = {at: now + 100, run: t => startPlayerAttack(t)};
+      plans.hero = {at: now + 100, run: t => startPlayerAttack(t)};
       return;
     }
     if (run > 0) {
@@ -3165,11 +3213,18 @@ function startPlayerAttack(now = labNow(), escaped = false,
         updateHud();
         return;
       }
-      scheduledAction = {at: now + run, run: t => startPlayerAttack(t)};
+      plans.hero = {at: now + run, run: t => startPlayerAttack(t)};
       lastMessage = "Closing in.";
       updateHud();
       return;
     }
+  }
+  // Phase C: the opponent may have committed first (its strike is live):
+  // the hero's attack does not start (it answers that one instead).
+  if (!openingMove && !exchangeFree()) {
+    runtimeGuard.record(now, "input-refused", "attack: an exchange is already live");
+    heroChaseSince = null;
+    return;
   }
   if (!fighterEvent(hero, "attack", now)) return;
   heroChaseSince = null;
@@ -3581,8 +3636,15 @@ function beginEnemyAttack(moveId: string, now: number,
   opening = false): void {
   // Still reeling (or otherwise busy): the attack waits its turn (an
   // opening does not wait: it is gone).
+  // Phase C: the hero committed first, or the move is no longer legal
+  // (Energy, cooldown, reach): the plan is dropped and its brain looks again.
+  if (!opening && session.continuous && (!exchangeFree() ||
+      !session.legalAttacks("hero", movement.separation(enemy.root, hero.root)).includes(moveId))) {
+    enemyDropsPlan(moveId, now, exchangeFree() ? "no longer legal" : "an exchange is already live");
+    return;
+  }
   if (!fighterEvent(enemy, "attack", now)) {
-    if (!opening) scheduledAction = {at: now + 100, run: t => beginEnemyAttack(moveId, t)};
+    if (!opening) plans.enemy = {at: now + 100, run: t => beginEnemyAttack(moveId, t)};
     return;
   }
   const move = session.catalog.attacks[moveId]!;
@@ -3662,7 +3724,7 @@ function beginBossTransition(stage:BossPhase,now:number):void {
 
 /** B1: bounded tactical HFSM + utility choice with stage-aware attack choices. */
 function beginEnemyDecision(now: number): void {
-  if (session.state.phase !== "decision" || session.state.activeActorId !== "enemy") return;
+  if (session.state.phase !== "decision" || (!session.continuous && session.state.activeActorId !== "enemy")) return;
   const nextStage=bossPhases.advance(session.state);
   if(nextStage){beginBossTransition(nextStage,now);return;}
   const stage=bossPhases.current;
@@ -3691,6 +3753,15 @@ function beginEnemyDecision(now: number): void {
     setPhase("enemy_pause", "defense", now);
     return;
   }
+  if (intent.kind === "hold") {
+    // Phase C: nothing worth starting: it watches and looks again (its
+    // nature sets how long).
+    enemyThinkAt = now + enemyBrain.profile.minThinkTicks * (1.5 + strayRandom());
+    showEnemyIntent("WATCHING");
+    combatLog.add(now, "move", "enemy", `holds (look again in ${Math.round(enemyThinkAt - now)} ms)`);
+    if (presentation === "enemy_pause") enterNextTurn(now);
+    return;
+  }
   if (intent.kind === "end_turn") {
     session.end("enemy");
     enemyBrain.markRecovering();
@@ -3706,7 +3777,7 @@ function beginEnemyDecision(now: number): void {
     // The archer makes room before it shoots (Phase 6b: a skilled one
     // looses as it goes).
     showEnemyIntent("MAKING ROOM");
-    scheduledAction = {at: now + escape(enemy, hero, now), run: t => beginEnemyAttack(moveId, t)};
+    plans.enemy = {at: now + escape(enemy, hero, now), run: t => beginEnemyAttack(moveId, t)};
     enemyActsAfterMove(now);
     return;
   }
@@ -3724,12 +3795,14 @@ let heroChaseSince: number | null = null;
 const ENEMY_TURN_MARGIN_MS = 800;
 function closeThenAttack(moveId: string, now: number,
   until = Math.min(now + CLOSE_WAIT_MAX_MS, phaseAt + ENEMY_PAUSE_DEADLINE_MS - ENEMY_TURN_MARGIN_MS)): void {
+  // Phase C: the hero struck first while it closed: the run is let go.
+  if (session.continuous && !exchangeFree()) { enemyDropsPlan(moveId, now, "an exchange is already live"); return; }
   const run = closingRun(enemy, hero, moveId, now);
   if (run < 0) {
     // Still busy at the give-up time: the attack is let go (it swung from
     // out of range before).
     if (now >= until) { enemyGivesUpAttack(moveId, now, "it was still busy when its turn ran out"); return; }
-    scheduledAction = {at: Math.min(now + 100, until), run: t => closeThenAttack(moveId, t, until)};
+    plans.enemy = {at: Math.min(now + 100, until), run: t => closeThenAttack(moveId, t, until)};
     return;
   }
   if (run > 0) {
@@ -3745,7 +3818,7 @@ function closeThenAttack(moveId: string, now: number,
     // Looked at again on arrival, or at the give-up time at the latest (a
     // run re-planned 3 ms before it was due ran past the turn's deadline:
     // the owner's "Combat stalled in enemy_pause", 19 Dec).
-    scheduledAction = {at: Math.min(now + run, until), run: t => closeThenAttack(moveId, t, until)};
+    plans.enemy = {at: Math.min(now + run, until), run: t => closeThenAttack(moveId, t, until)};
     enemyActsAfterMove(now);
     return;
   }
@@ -3768,10 +3841,39 @@ function outrunBy(attacker: AnimatedWarrior, target: AnimatedWarrior, moveId: st
  * gives the attack up and ends its turn (it does not swing at the air). */
 function enemyGivesUpAttack(moveId: string, now: number, why?: string): void {
   combatLog.add(now, "move", "enemy", `gives up ${moveId}: ${why ?? `the target kept out of its reach for ${CLOSE_WAIT_MAX_MS} ms`} (sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m)`);
+  if (session.continuous) { enemyDropsPlan(moveId, now, null); return; }
   // Not its own turn to end (never expected): the attack goes ahead, as before.
   if (session.state.activeActorId !== "enemy" || session.state.phase !== "decision") { beginEnemyAttack(moveId, now); return; }
   session.end("enemy");
   enterNextTurn(now);
+}
+
+/** Phase C: no exchange is live, so a fighter may start an attack. */
+function exchangeFree(): boolean {
+  const st = session.state;
+  return st.phase === "decision" && !st.pending && !st.pendingCounter && !st.pendingProjectile;
+}
+/** Phase C: when the opponent's brain looks at the fight again (ms). */
+let enemyThinkAt = 0;
+/** Phase C: the opponent lets a planned attack go (the hero committed first,
+ * or it is no longer legal) and looks again after its think time. */
+function enemyDropsPlan(moveId: string, now: number, why: string | null): void {
+  if (why) combatLog.add(now, "move", "enemy", `drops ${moveId}: ${why}`);
+  plans.enemy = null;
+  enemyThinkAt = now + enemyBrain.profile.minThinkTicks;
+  if (presentation === "enemy_pause" && exchangeFree()) enterNextTurn(now);
+}
+/**
+ * Phase C (combat document §22.2): the opponent's decision loop. No turn:
+ * whenever no exchange is live, it is free (not reeling, not acting, no plan
+ * under way) and its think time has passed, it looks at the fight and picks
+ * an intent through the same rules as the player.
+ */
+function enemyThinkFrame(now: number): void {
+  if (!session.continuous || runtimeFault || presentation !== "choice" || plans.enemy || now < enemyThinkAt) return;
+  if (!exchangeFree() || session.state.counterWindow || recovering(enemy, now)) return;
+  if (!["ready", "moving"].includes(fighters.enemy.state) || skinned(enemy)?.kneeling) return;
+  beginEnemyDecision(now);
 }
 
 /** The opponent moves (an escape, a closing run) before its attack: shown as
@@ -3806,6 +3908,16 @@ function enterNextTurn(now: number): void {
   combatLog.add(now, "turn", session.state.activeActorId ?? "", `turn ${session.state.turn} (${session.state.phase})`);
   if (session.state.phase === "complete") {
     showEnding(now);
+  } else if (session.continuous) {
+    // Phase C: the exchange is over and nobody's turn begins: both fighters
+    // are free; the opponent looks again after its think time.
+    idleAfterFollowThrough(hero);
+    idleAfterFollowThrough(enemy);
+    if (announceOpponent && skinnedActors) lastMessage = "Your opponent: " + opponentTitle() + ".";
+    else if (presentation === "intro") lastMessage = "Strike when you are ready.";
+    announceOpponent = false;
+    enemyThinkAt = Math.max(enemyThinkAt, now + enemyBrain.profile.minThinkTicks);
+    setPhase("choice", "decision", now);
   } else if (session.state.activeActorId === "enemy") {
     if (presentation === "enemy_pause" || presentation === "boss_transition") {
       beginEnemyDecision(now);
@@ -3856,7 +3968,7 @@ function attemptDefense(kind: "dodge" | "parry",
   // Phase 5: in the opponent's turn, before any shot of its shows, the
   // parry key readies the bow (anticipation).
   if (kind === "parry" && !fromBuffer && presentation !== "windup" && bowEquipped("hero") &&
-      session.state.activeActorId === "enemy" && !isReadying(bowReady.hero.state(labNow()))) {
+      !holdsExchange("hero") && !isReadying(bowReady.hero.state(labNow()))) {
     readyBow("hero", labNow(), "anticipating");
     notice("NOCKING · READY FOR THEIR SHOT");
     updateHud();
@@ -3994,7 +4106,29 @@ function changeWeapon(id: string): void {
   updateHud();
 }
 
+/** Phase C: Energy recovers continuously; shown to one decimal. */
+const energyText = (value: number): string => Number.isInteger(value) ? String(value) : value.toFixed(1);
+let energyShownKey = "";
+/** Phase C: the HUD follows Energy as it recovers (redrawn only when the
+ * shown tenths change, not every frame). */
+function energyFrame(): void {
+  if (!session.continuous) return;
+  const key = (["hero", "enemy"] as const).map(id => Math.floor((session.state.actors[id]?.resource ?? 0) * 10)).join("/");
+  if (key !== energyShownKey) { energyShownKey = key; updateHud(); }
+}
 function playerEndTurn(which: 0 | 1 = 0): void {
+  if (session.continuous) {
+    // Phase C: a stance is a behaviour taken at any time; nothing ends.
+    if (session.state.phase === "complete") return;
+    const offer = stanceOffer("hero"), chosen = offer[which];
+    if (stances.hero === chosen) return;
+    stances.hero = chosen;
+    runtimeGuard.record(labNow(), "player-input", "stance " + chosen);
+    combatLog.add(labNow(), "stance", "hero", `takes its stance: ${STANCES[chosen].label} (offered ${offer.map(o => STANCES[o].label).join(" / ")}): ${STANCES[chosen].does}`);
+    lastMessage = STANCES[chosen].label + ".";
+    updateHud();
+    return;
+  }
   if (!isPlayerDecision()) return;
   runtimeGuard.record(labNow(),"player-input","end-turn");
   const offer = stanceOffer("hero"), chosen = offer[which];
@@ -4006,7 +4140,7 @@ function playerEndTurn(which: 0 | 1 = 0): void {
 }
 
 function reset(): void {
-  scheduledAction = null; decisionOpen = false; rollFacing = null; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; shortStepEnds.hero = shortStepEnds.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
+  plans.hero = plans.enemy = null; enemyThinkAt = 0; enemyStanceOfferKey = ""; decisionOpen = false; rollFacing = null; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; shortStepEnds.hero = shortStepEnds.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
   dodgeFrom.hero = dodgeFrom.enemy = null; kneelSeen.hero = kneelSeen.enemy = false; lowSwings.hero = {count:0,at:-Infinity}; lowSwings.enemy = {count:0,at:-Infinity};
   bodyEffects.hero = freshBodyEffects(); bodyEffects.enemy = freshBodyEffects();
   strike.cancel(); heldDraw = null; heldDrawShownAt = null; armedBeat = null; swingHeld = false; heroAimSince = null; enemyBeat = null;
@@ -5008,13 +5142,18 @@ function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
  */
 /** Whether a fighter can act in its turn now (handed to it, not staggered or defending). */
 function canAct(id:"hero"|"enemy"):boolean{
-  return (id==="hero"?presentation==="choice"||presentation==="attack":
+  // Phase C: either fighter acts from the shared neutral state too.
+  return (session.continuous?["choice","attack","enemy_pause","windup"].includes(presentation):
+    id==="hero"?presentation==="choice"||presentation==="attack":
     presentation==="enemy_pause"||presentation==="windup")&&
     ["ready","moving","attacking"].includes(fsm(id==="hero"?hero:enemy).state);
 }
 function offerExposed(now:number):void{
   if(!skinnedActors||legacyMotion||session.state.phase==="complete")return;
-  const archer=session.state.activeActorId as "hero"|"enemy",blade=archer==="hero"?"enemy":"hero";
+  // Phase C: the exposed archer is the one whose shot is live.
+  const archer=(session.continuous?session.state.pending?.attackerId:session.state.activeActorId) as "hero"|"enemy"|undefined;
+  if(!archer)return;
+  const blade=archer==="hero"?"enemy":"hero";
   const reach=exposedReach(session.state,session.catalog,blade);
   const distance=movement.separation(hero.root,enemy.root);
   const archerActs=canAct(archer);
@@ -5539,6 +5678,13 @@ function frame(now: number): void {
   const delta = Math.min(FRAME_DELTA_CAP_SECONDS, elapsedSeconds);
   previous = now;
   combatLog.frame(now, elapsedSeconds * 1000);
+  // Phase C: Energy recovers over time, slower when tired, not at all while
+  // reeling (the same rule for both fighters).
+  session.advance(now, id => {
+    const actor = id === "hero" ? hero : enemy;
+    return {staminaShare: stamina.share(id as "hero" | "enemy"),
+      balanced: !recovering(actor, now) && (!skinnedActors || fsm(actor).state !== "staggered")};
+  });
   const expiredArrows = projectiles.expireTurn(session.state.turn);
   if (expiredArrows > 0) updateHud();
   if (presentation === "intro" && now - phaseAt >= INTRO_MS && charactersReady(now)) {
@@ -5552,7 +5698,7 @@ function frame(now: number): void {
   // The fighter's state too: its hit clip can outlast the hold, and a
   // decision taken then had its closing run refused and the attack then
   // glided 5 m at 12 m/s (owner's log, 11 Dec).
-  if (presentation === "enemy_pause" && now >= enemyPauseUntil && !scheduledAction &&
+  if (presentation === "enemy_pause" && now >= enemyPauseUntil && !plans.enemy &&
       !recovering(enemy, now) && (!skinnedActors || fsm(enemy).state !== "staggered" ||
         now - fsm(enemy).states.since > STAGGER_LIMIT_MS)) {
     if (skinnedActors && fsm(enemy).state === "staggered")
@@ -5562,7 +5708,7 @@ function frame(now: number): void {
   // Not while the opponent's escape or closing run is under way: the
   // decision is already made (re-deciding every frame restarted the run and
   // the action never came: a stall after the phase II transition).
-  if (presentation === "boss_transition" && !scheduledAction && !recovering(enemy, now) && now - phaseAt >=
+  if (presentation === "boss_transition" && !plans.enemy && !recovering(enemy, now) && now - phaseAt >=
       (reduceMotion?600:1750)) {
     enterNextTurn(now);
   }
@@ -5582,15 +5728,17 @@ function frame(now: number): void {
     rollCounterQueued = false;
     if (counterNow === "open") startPlayerAttack(now);
   }
-  if (scheduledAction && now >= scheduledAction.at) {
-    const action = scheduledAction;
-    // (A move scheduled before a hit waits out the stagger.)
-    if (recovering(hero, now) || recovering(enemy, now)) scheduledAction.at = now + 50;
-    else {
-    scheduledAction = null;
-    action.run(now);
-    }
+  for (const id of ["hero", "enemy"] as const) {
+    const action = plans[id];
+    if (!action || now < action.at) continue;
+    // (A move scheduled before a hit waits out the stagger: in the turn
+    // flow either fighter's; Phase C: its own fighter's only, so a blow
+    // can be taken at a reeling opponent.)
+    if (session.continuous ? recovering(id === "hero" ? hero : enemy, now) : recovering(hero, now) || recovering(enemy, now)) action.at = now + 50;
+    else { plans[id] = null; action.run(now); }
   }
+  enemyThinkFrame(now);
+  energyFrame();
   // C6.6: each strike's tell, a glint on the opponent's weapon as its
   // reaction window opens (every strike of a combination has its own).
   // C6.6 Phase 2: the defender anticipates the blow (one rule for both
@@ -5608,7 +5756,7 @@ function frame(now: number): void {
       if (now >= from) bracing = pending.defenderId === "hero" ? "hero" : "enemy";
     }
     // Its stance: braced, its guard stays up through the opponent's turn.
-    const guardUp = (id: "hero" | "enemy") => stanceOf(id).guardUp && session.state.activeActorId !== id && fighters[id].state === "ready";
+    const guardUp = (id: "hero" | "enemy") => stanceOf(id).guardUp && !holdsExchange(id) && fighters[id].state === "ready";
     skinned(hero)?.brace(bracing === "hero" || guardUp("hero"), enemy.root.position);
     skinned(enemy)?.brace(bracing === "enemy" || guardUp("enemy"), hero.root.position);
   }
@@ -5662,7 +5810,7 @@ function frame(now: number): void {
       // of the state/animation invariant per arrow).
       const followingThrough = state === "attacking" && skinned(actor)?.actionState === "attack";
       fsm(actor).settle(now, (!between && !own) || (own && animating) || followingThrough ||
-        !!movement.activity(actor.root) || (!!scheduledAction && state === "moving"));
+        !!movement.activity(actor.root) || (!!plans[actor === hero ? "hero" : "enemy"] && state === "moving"));
     }
   }
   if (afterDodgeSpacing && skinnedActors) {
@@ -5730,7 +5878,7 @@ function frame(now: number): void {
   stanceFrame(now);
   spacingFrame(now);
   decisionFrame();
-  if (skinnedActors && !scheduledAction && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
+  if (skinnedActors && !plans.hero && !plans.enemy && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
       ((presentation === "choice" || presentation === "enemy_pause") && session.state.phase === "decision" ||
         blowTail())) {
@@ -5894,7 +6042,7 @@ function frame(now: number): void {
       guard:runtimeGuard.recent(),
       lastHit:lastHitWeight,arrowPool:projectiles.poolState,tracked:trackedStrikes,strikes:sweepStats,intents:intentStats,log:{events:combatLog.size,counts:combatLog.counts()},
       spacing:{...spacing.state,line:Math.atan2(enemy.root.position.x-hero.root.position.x,
-        enemy.root.position.z-hero.root.position.z),scheduled:!!scheduledAction}});
+        enemy.root.position.z-hero.root.position.z),scheduled:!!(plans.hero||plans.enemy)}});
     metricsCost={ms:performance.now()-metricsStart,chars:renderer.domElement.dataset.labActors.length};
   }
   if(c63GameplayReview)renderer.domElement.dataset.c63Gameplay=JSON.stringify({
