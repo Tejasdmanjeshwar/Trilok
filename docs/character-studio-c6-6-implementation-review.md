@@ -2272,6 +2272,9 @@ The owner asked for the Mixamo greatsword animations to be replaced for every tw
   - Lying figure: the source file Sheath-Back-Unarmed is the only one of 104 exported Z-up (FBX UpAxis 2); its pelvis sat at (0, 0.01, 0.96) m where the idle's is at (0, 0.96, -0.01). The baker reads UpAxis and turns such a file upright. Only that clip changed in the rebake (46 others byte-identical); its first frame now matches the idle's. Upright in the Studio.
   - Grip lost in attack11: authored. The source's off hand lets go after the chop: wrists 33 cm apart at 0.633 s, then 50, 96, 130 cm. Other attacks stay at 19-47 cm. The Lab plays attack11 to 0.65 s (`endSeconds`), just after its 0.617 s strike, and blends on from there. The Studio still shows the whole authored clip.
   - "Not looking at the opponent": the head does. Measured with the head's rest forward over a 25 s duel (seed 12): idle median 2 degrees off the opponent (max 8), swings median 6-8 (max 32). The chest is 77-91 degrees side-on at idle (62-114 in swings): the set's bladed guard. Not changed: turning the body squarer would move the blade's path, which the hit checks use. The Lab's heading report now includes `head`.
+- **Braced, it turned away (owner log, 20 Dec, seed 1763563632).** After the opponent took the Brace stance (114.7 s) its pose broke and it no longer faced the player. Brace layers the family's guard on the upper body (80%); the two-hand guard was the Mixamo greatsword-blocking-2, which faces front, over the RPG set's side-on legs (pelvis turned about 69 degrees): torso twisted, head off the opponent. The low stance (axe crouch, legs at up to 30%) had the same mismatch.
+  - Fix: no guard and no low stance for the two-hand family (`LAB_GUARD`, `LAB_LOW_STANCE`). The set's idle is its guard, blade up. Brace keeps its weight shift.
+  - Checked: the log's seed replayed for 30 s: at idle the head stayed within 6 degrees of the player (median 2-3) and the chest at 78-84 degrees in every 5 s window; no page errors. Not checked: whether the AI chose Brace in that replay (the probe does not read the stance).
 - **Weapon awareness.** The unarmed pack is fist work, and a held weapon clips through it. Its chip is now "RPG Unarmed". Only the two-hand set holds a weapon.
 
 ### Lab wiring (`SkinnedWarriorMotions`, two-hand family)
@@ -2290,7 +2293,7 @@ The owner asked for the Mixamo greatsword animations to be replaced for every tw
 
 ### Still from other packs, because the set has none
 
-- Block, guard and parry: the greatsword pack's blocks.
+- Block and parry: the greatsword pack's blocks (full-body clips). No guard layer when braced.
 - The long-close leap: the greatsword jump attack. It is the only clip that covers 1.5 m in two hands.
 - Victory: the axe pack's taunts.
 - Combos: the Combo pack's combos.

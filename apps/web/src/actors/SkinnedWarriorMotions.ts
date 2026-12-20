@@ -525,7 +525,12 @@ export const LAB_GUARD:Readonly<Record<LabFamily,{readonly id:string;readonly ho
   "one-hand":{id:"axe-block-idle"},
   dual:{id:"axe-block-idle"},
   shield:{id:"sword-shield-block-idle"},
-  "two-hand":{id:"greatsword-blocking-2",hold:true},
+  // Owner (20 Dec): braced, the two-hand fighter turned away and its pose
+  // broke. The Mixamo greatsword guard faces front; laid over the RPG set's
+  // side-on legs (pelvis turned about 69 deg) it twisted the torso and the
+  // head off the opponent. The set's idle is its guard (blade up), and it
+  // has no other: none layered on it.
+  "two-hand":null,
   bow:null,
 });
 /**
@@ -583,7 +588,9 @@ export const LAB_ESCAPE_ROLLS:Readonly<Record<LabFamily,readonly string[]>>=Obje
  * A body cue: the evasion still poses the real dodge clips.
  */
 export const LAB_LOW_STANCE={
-  clips:{"one-hand":"axe-crouch-idle",dual:"axe-crouch-idle",shield:"sword-shield-crouch-idle","two-hand":"axe-crouch-idle",bow:"axe-crouch-idle"} as Readonly<Record<LabFamily,string>>,
+  // Two-hand: none (owner, 20 Dec). The axe crouch faces front and would
+  // turn the RPG set's side-on hips, as the guard above did.
+  clips:{"one-hand":"axe-crouch-idle",dual:"axe-crouch-idle",shield:"sword-shield-crouch-idle","two-hand":null,bow:"axe-crouch-idle"} as Readonly<Record<LabFamily,string|null>>,
   maxWeight:.3,settleSeconds:.35};
 // Owner (16 Dec): starting at 0.68 s skipped the dive (the body already
 // low and rolling): it read as a jump to the kneel. It starts before the
