@@ -116,13 +116,13 @@ export const RIG_PANEL_HTML=`
     </fieldset>
     <fieldset class="studio-posing-group">
       <legend>Weapon target</legend>
-      <label>Weapon<select id="rig-weapon"><option value="none">None</option>
+      <label>Weapon<select id="studio-posing-weapon"><option value="none">None</option>
         ${MELEE_PROP_IDS.map(id=>`<option value="${id}">${MELEE_PROP_LABELS[id]}</option>`).join("")}
       </select></label>
-      <div id="rig-target" hidden>
-        <label>Lead hand<select id="rig-hand"><option value="right">Right</option><option value="left">Left</option></select></label>
-        <label>Move<select id="rig-point"><option value="point">Weapon point</option><option value="grip">Grip</option></select></label>
-        <label id="rig-fraction"><span></span><input type="range" min="0" max="100" value="50" step="1" aria-label="Position along weapon"/></label>
+      <div id="studio-posing-target" hidden>
+        <label>Lead hand<select id="studio-posing-hand"><option value="right">Right</option><option value="left">Left</option></select></label>
+        <label>Move<select id="studio-posing-point"><option value="point">Weapon point</option><option value="grip">Grip</option></select></label>
+        <label id="studio-posing-fraction"><span></span><input type="range" min="0" max="100" value="50" step="1" aria-label="Position along weapon"/></label>
         <p>Drag the selected diamond or use the arrows below. The second hand follows a two-handed weapon.</p>
       </div>
     </fieldset>
@@ -467,13 +467,13 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     if(next.view!==lastView){lastView=next.view;say(`${VIEW_LABEL[next.view]} view.`);}
   }
 
-  const weapon=q<HTMLSelectElement>("#rig-weapon"),hand=q<HTMLSelectElement>("#rig-hand");
-  const point=q<HTMLSelectElement>("#rig-point"),fraction=q<HTMLInputElement>("#rig-fraction input");
+  const weapon=q<HTMLSelectElement>("#studio-posing-weapon"),hand=q<HTMLSelectElement>("#studio-posing-hand");
+  const point=q<HTMLSelectElement>("#studio-posing-point"),fraction=q<HTMLInputElement>("#studio-posing-fraction input");
   function equip(){
     const blade=weapon.value.endsWith("sword");
-    q("#rig-target").hidden=weapon.value==="none";
-    q("#rig-fraction").hidden=point.value==="grip";
-    q("#rig-fraction span").textContent=(blade?"Guard to tip":"Grip to head")+" · "+fraction.value+"%";
+    q("#studio-posing-target").hidden=weapon.value==="none";
+    q("#studio-posing-fraction").hidden=point.value==="grip";
+    q("#studio-posing-fraction span").textContent=(blade?"Guard to tip":"Grip to head")+" · "+fraction.value+"%";
     built=false;
     rig?.equip(weapon.value as MeleePropId|"none",hand.value as "left"|"right",point.value==="grip"?null:Number(fraction.value)/100);
     solveText.textContent="Move the selected control to measure reach.";
@@ -483,7 +483,7 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     if(on.checked){
       rig=host.setRigCheck(true,render);
       if(!rig){on.checked=false;say("Posing by hand is available once the character has loaded.");return;}
-      weapon.value="none";q("#rig-target").hidden=true;body.hidden=false;render(rig.state());say("Posing by hand on. The character is at rest with both feet planted.");
+      weapon.value="none";q("#studio-posing-target").hidden=true;body.hidden=false;render(rig.state());say("Posing by hand on. The character is at rest with both feet planted.");
     }else{host.setRigCheck(false);render(null);say("Posing by hand off.");}
   });
   root.querySelectorAll<HTMLInputElement>('input[name="studio-posing-view"]').forEach(r=>
