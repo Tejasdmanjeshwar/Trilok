@@ -261,7 +261,9 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
       }
     }
   });
-  it("only manually deploys a verified SHA to the development-only Netlify preview",()=>{
+  // The owner enabled verified Lab drafts. Direct pushes and PR events must
+  // still never run the privileged deployment workflow.
+  it("deploys a verified draft on trusted Verify completion or manual dispatch",()=>{
     const ci=readFileSync(join(dir,"ci.yml"),"utf8");
     const preview=readFileSync(join(dir,"netlify-development-preview.yml"),"utf8");
     expect(ci).toContain("pnpm build");
@@ -270,6 +272,14 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
     expect(ci).toContain("trilok-static-");
     expect(ci).toContain("actions/upload-artifact@v4");
     expect(preview).toMatch(/^  workflow_dispatch:/m);
+    expect(preview).toMatch(/^  workflow_run:\s+workflows: \[Verify\]\s+types: \[completed\]/m);
+    expect(preview).toContain("branches: [feat/c6-6-lab-integration, main]");
+    expect(preview).toContain("github.event.workflow_run.conclusion == 'success'");
+    expect(preview).toContain("github.event.workflow_run.head_repository.full_name == github.repository");
+    expect(preview).toContain("github.event.workflow_run.path == '.github/workflows/ci.yml'");
+    expect(preview).toContain("github.event.workflow_run.head_sha == github.sha");
+    expect(preview).toContain("ref: ${{ github.sha }}");
+    expect(preview).not.toContain("ref: ${{ github.event.workflow_run.head_sha }}");
     expect(preview).not.toMatch(/^  push:/m);
     expect(preview).not.toMatch(/^  pull_request:/m);
     expect(preview).toContain("if: github.ref == 'refs/heads/main'");

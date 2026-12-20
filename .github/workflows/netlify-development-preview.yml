@@ -1,8 +1,12 @@
-name: Manual Netlify development preview
+name: Netlify development preview
 
 # No push or pull_request trigger. This consumes a previously checked GitHub
 # Verify artifact, never builds in Netlify and never publishes to Cloudflare.
 on:
+  workflow_run:
+    workflows: [Verify]
+    types: [completed]
+    branches: [feat/c6-6-lab-integration, main]
   workflow_dispatch:
     inputs:
       pull_request:
@@ -19,22 +23,37 @@ on:
 permissions:
   contents: read
   actions: read
-
-concurrency:
-  group: trilok-netlify-preview
-  cancel-in-progress: false
+  pull-requests: read
 
 jobs:
   publish-preview:
     name: SHA-locked Netlify draft preview
     # Deploy secrets are available only to the reviewed main workflow.
-    if: github.ref == 'refs/heads/main'
+    # A trusted main Verify can explicitly request the already-verified Lab
+    # build when enabling this workflow. Ordinary main pushes do nothing.
+    if: github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.path == '.github/workflows/ci.yml' &&
+         ((github.event.workflow_run.event == 'pull_request' &&
+           github.event.workflow_run.head_branch == 'feat/c6-6-lab-integration') ||
+          (github.event.workflow_run.event == 'push' &&
+           github.event.workflow_run.head_branch == 'main' &&
+           github.event.workflow_run.head_sha == github.sha &&
+           contains(github.event.workflow_run.head_commit.message, '[preview-lab]')))))
+    concurrency:
+      group: trilok-netlify-preview
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: trilok-netlify-preview
     steps:
       - uses: actions/checkout@v4
         with:
+          # The default branch supplies all executable code. Never check out
+          # a workflow_run head or execute anything from its static artifact.
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -62,7 +81,11 @@ jobs:
           gh api --paginate --slurp \
             "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
             > "$RUNNER_TEMP/open-preview-prs.json"
-          PREVIEW_PR_NUMBER="$(node scripts/select-netlify-preview-pr.mjs "$RUNNER_TEMP/open-preview-prs.json")"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then
+            PREVIEW_PR_NUMBER="$(node scripts/select-lab-preview.mjs "$RUNNER_TEMP/open-preview-prs.json")"
+          else
+            PREVIEW_PR_NUMBER="$(node scripts/select-netlify-preview-pr.mjs "$RUNNER_TEMP/open-preview-prs.json")"
+          fi
           export PREVIEW_PR_NUMBER
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PREVIEW_PR_NUMBER" > "$RUNNER_TEMP/preview-pr.json"
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml" --jq .id > "$RUNNER_TEMP/verify-workflow-id"
