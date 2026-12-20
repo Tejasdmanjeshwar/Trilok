@@ -143,8 +143,6 @@ const clipFiles=import.meta.glob<AnimationClipV1>([
   "../../../../assets/animations/library/mixamo-packs/hit/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/combo/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/death/*.clip.json",
-  "../../../../assets/animations/library/mixamo-packs/rpg/*.clip.json",
-  "../../../../assets/animations/library/mixamo-packs/rpg2h/*.clip.json",
 ],{import:"default"});
 const clipCache=new Map<string,Promise<AnimationClipV1>>();
 /** The longest step a body integrates in one frame (s): the caller's cap
@@ -1504,7 +1502,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       ...(idleSource?idleSource.clips.map(c=>c.id):[]),...locomotionIds(f),
       ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...(LAB_GUARD[f]?[LAB_GUARD[f]!.id]:[]),...LAB_KICKS[f]]);
     const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m)||HIT_MOTIONS.includes(m))
-      .flatMap(m=>pool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f],...LAB_ESCAPE_ROLLS[f],...(LAB_LOW_STANCE.clips[f]?[LAB_LOW_STANCE.clips[f]!]:[]),STEP_REACTION.clipId,LAB_SHORT_DODGES.slip.left,LAB_SHORT_DODGES.slip.right,LAB_SHORT_DODGES.step.left,LAB_SHORT_DODGES.step.right,...(f==="bow"?[AIM_HOLD_CLIP,LAB_AIM_RECOIL.clipId,...Object.values(LAB_AIM_WALK.set).map(d=>d.walk)]:[]),...LAB_DEATH_CLIPS,
+      .flatMap(m=>pool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f],...LAB_ESCAPE_ROLLS[f],LAB_LOW_STANCE.clips[f],STEP_REACTION.clipId,LAB_SHORT_DODGES.slip.left,LAB_SHORT_DODGES.slip.right,LAB_SHORT_DODGES.step.left,LAB_SHORT_DODGES.step.right,...(f==="bow"?[AIM_HOLD_CLIP,LAB_AIM_RECOIL.clipId,...Object.values(LAB_AIM_WALK.set).map(d=>d.walk)]:[]),...LAB_DEATH_CLIPS,
       // 6c: every way of evading (Evasion) is weighed, so every dodge clip.
       ...labMotionPool(f,"dodge").flatMap(s=>s.clips.map(c=>c.id))]
       .filter(id=>!required.has(id)));
@@ -2398,7 +2396,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // swings: the crouched guard in the legs and hips, while standing ready.
     lowStanceShown+=((motion==="idle"&&!kneel?lowStanceAsked:0)-lowStanceShown)*Math.min(1,deltaSeconds/LAB_LOW_STANCE.settleSeconds);
     let lowOffset:readonly [number,number,number]|null=null;
-    const crouch=lowStanceShown>.01&&lowerMask.size?loadedClips.get(LAB_LOW_STANCE.clips[family()]??""):undefined;
+    const crouch=lowStanceShown>.01&&lowerMask.size?loadedClips.get(LAB_LOW_STANCE.clips[family()]):undefined;
     if(crouch){
       const w=lowStanceShown*LAB_LOW_STANCE.maxWeight,t=(labNow()/1000)%crouch.durationSeconds;
       target=maskedBlend(target,clipPose(crouch,t),lowerMask,w);

@@ -35,10 +35,8 @@ describe("C6.6 Mixamo packs",()=>{
         expect(entry.playback).toBe(source.behavior==="loop"?"loop":"once");
       }
     }
-    // 272 + the knockdown & get-up pack (owner, 19 Dec: 20 clips) + the RPG
-    // Character pack (owner, 19-20 Dec: 55 unarmed clips, the later release
-    // first, and its 47-clip two-handed sword set).
-    expect(all.size).toBe(394);
+    // 272 + the knockdown & get-up pack (owner, 19 Dec: 20 clips).
+    expect(all.size).toBe(292);
   });
   it("lists each clip under its pack chip with a product name",()=>{
     const listed=new Set(STUDIO_ANIMATIONS.map(a=>a.id));

@@ -45,11 +45,7 @@ export function createHumanRestDescriptor(
   graph: AnatomicalGraphV1,
   identitySha256: string,
   samples: readonly HumanoidRestSampleV1[],
-  options: { readonly sourceMapping?:readonly RetargetJointMappingV1[];
-    /** Where the pelvis shaft aims (default the lower spine). "chest" for a
-     * rig whose first spine bone sits off the pelvis axis (3ds Max Biped:
-     * 3.4 cm ahead of it, a 20 deg false forward tilt). */
-    readonly pelvisAim?:"spine_lower"|"chest" } = {},
+  options: { readonly sourceMapping?:readonly RetargetJointMappingV1[] } = {},
 ): RetargetRigDescriptorV1 {
   if(!/^[a-f0-9]{64}$/.test(identitySha256))
     throw new Error("Invalid descriptor fingerprint");
@@ -117,7 +113,7 @@ export function createHumanRestDescriptor(
     const side:Side|undefined=joint.id.includes("[right,0]")?"right":
       joint.id.includes("[left,0]")?"left":undefined;
     let target:HumanoidRestSampleV1|undefined;
-    if(name==="pelvis")target=sampleForRole(options.pelvisAim??"spine_lower");
+    if(name==="pelvis")target=sampleForRole("spine_lower");
     else if(name==="spine_lower")target=sampleForRole("chest");
     else if(name==="chest")target=sampleForRole("neck");
     else if(name==="neck")target=sampleForRole("head");

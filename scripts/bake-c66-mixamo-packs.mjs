@@ -25,7 +25,6 @@ import {readFile,writeFile,mkdir} from "node:fs/promises";
 import {existsSync} from "node:fs";
 import {resolve,dirname} from "node:path";
 import {fileURLToPath} from "node:url";
-import {readFbxBindPose} from "./lib/fbx-bind-pose.mjs";
 import {deriveVisualPelvisOffsets} from "./lib/kevin-visual-pelvis-offsets.mjs";
 import {measureKevinSourceTargetResiduals} from "./lib/kevin-source-target-residuals.mjs";
 
@@ -86,15 +85,6 @@ function handMarkers(id,kinds,times,frames){
  * end of the file, so it read the footer as a node ("Unknown property type").
  * Cut the bytes 160 after the top-level null record, where the loader stops;
  * nothing after that record is read. */
-/** The FBX GlobalSettings UpAxis (0 x, 1 y, 2 z); 1 when not found. */
-function fbxUpAxis(bytes){
-  const at=bytes.indexOf(Buffer.from("UpAxis\x53"));
-  if(at<0)return 1;
-  // P: "UpAxis" "int" "Integer" "" value: skip the three strings after the name.
-  let k=at+6;
-  for(let i=0;i<3;i++){if(bytes[k]!==0x53)return 1;k+=5+bytes.readUInt32LE(k+1);}
-  return bytes[k]===0x49?bytes.readInt32LE(k+1):1;
-}
 function trimFbxFooter(bytes){
   const big=bytes.readUInt32LE(23)>=7500;
   let o=27;
@@ -171,37 +161,6 @@ function summariseGrip(samples){
     rightHandUpperShare:Math.round(kept.filter(s=>s.up>0).length/kept.length*1000)/1000};
 }
 const MARKERS={attack:["windup","strike","recover"],spell:["windup","release","recover"]};
-/**
- * Owner (20 Dec): axial twist spread for a source whose stance turns the
- * head far from the chest. The RPG Character's two-handed guard holds the
- * chest side-on and the head to the front: 95 deg between them in its idle,
- * 91 in attack8, all of it carried by the neck and head, which folds the
- * neck's skin. The chest-to-head turn (about the rest up axis) is shared out
- * instead: cumulative shares of it at the lower spine, chest and neck; the
- * head keeps its own world orientation (the gaze), the pelvis is untouched
- * and the arms keep their world rotations. Shares per source rig.
- */
-const TWIST_SPREAD={explosive:{Spine:.12,Spine2:.3,Neck:.65}};
-function spreadAxialTwist(frame,restOf,shares){
-  const Q=v=>new THREE.Quaternion(...v);
-  const delta=name=>Q(frame.get(name).rotation).multiply(Q(restOf(name).rotation).invert());
-  const chest=delta("Spine2"),head=delta("Head");
-  const relative=chest.clone().invert().multiply(head);
-  // Twist of the head relative to the chest about the rest up axis (+Y).
-  const twist=new THREE.Quaternion(0,relative.y,0,relative.w).normalize();
-  const angle=2*Math.atan2(twist.y,twist.w);
-  const about=share=>new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),angle*share);
-  const set=(name,d)=>frame.set(name,{...frame.get(name),
-    rotation:d.multiply(Q(restOf(name).rotation)).normalize().toArray()});
-  // The neck keeps its swing relative to the chest; its twist becomes its share.
-  const neckRelative=chest.clone().invert().multiply(delta("Neck"));
-  const neckTwist=new THREE.Quaternion(0,neckRelative.y,0,neckRelative.w).normalize();
-  const neckSwing=neckRelative.multiply(neckTwist.invert());
-  set("Spine",delta("Spine").multiply(about(shares.Spine)));
-  set("Neck",chest.clone().multiply(neckSwing).multiply(about(shares.Neck)));
-  set("Spine2",chest.clone().multiply(about(shares.Spine2)));
-  return angle;
-}
 
 const catalog=JSON.parse(await readFile(resolve(root,
   "assets/animations/sources/mixamo-packs-v1.json"),"utf8"));
@@ -221,7 +180,7 @@ try{
     await server.ssrLoadModule("/packages/character-core/src/retargeting.ts");
   const {createHumanRestDescriptor}=
     await server.ssrLoadModule("/packages/character-core/src/retarget-human-frames.ts");
-  const {mapMixamoHumanoidJoints,validateMixamoRestLaterality,mixamoBoneName,explosiveBoneName,EXPLOSIVE_NON_BONES}=
+  const {mapMixamoHumanoidJoints,validateMixamoRestLaterality,mixamoBoneName}=
     await server.ssrLoadModule("/apps/web/src/characters/animation/MixamoHumanoidSkeletonAdapter.ts");
   const {parseAnatomicalOBJ,bindTemplateToSemanticRig}=
     await server.ssrLoadModule("/apps/web/src/characters/geometry/AnatomicalTemplate.ts");
@@ -319,20 +278,6 @@ try{
     if(sha(archiveBytes)!==pack.archiveSha256)throw Error("Pack archive hash mismatch: "+pack.id);
     const destination=resolve(root,"assets/animations/library/mixamo-packs",pack.id);
     const files={},entries=[],grip=[];
-    // Owner (20 Dec): the RPG Character pack (Explosive) is the same
-    // humanoid under other names, its clips without a bind pose: the rest
-    // comes from its model's bind pose (MixamoHumanoidSkeletonAdapter).
-    const explosive=pack.rig==="explosive";
-    if(pack.rig!==undefined&&!explosive)throw Error("Unknown source rig "+pack.rig);
-    let bindPose=null;
-    if(explosive){
-      const model=execFileSync("unzip",["-p",archive,pack.bindPose.sourceFile],{maxBuffer:64<<20});
-      if(sha(model)!==pack.bindPose.sourceSha256)throw Error("Bind pose model hash mismatch: "+pack.id);
-      bindPose=readFbxBindPose(model).pose;
-    }
-    const creator=pack.creator??catalog.creator,license=pack.license??catalog.license,origin=pack.origin??catalog.origin;
-    const isSourceBone=o=>explosive?/^B_/.test(o.name):o.isBone;
-    const sourceName=o=>explosive?explosiveBoneName(o.name):mixamoBoneName(o.userData?.originalName||o.name);
     for(const info of pack.clips){
       if(!/^[a-z0-9-]+$/.test(info.id)||!["loop","one_shot"].includes(info.behavior))
         throw Error("Invalid Mixamo pack entry "+info.id);
@@ -340,37 +285,12 @@ try{
       if(sha(bytes)!==info.sourceSha256||bytes.byteLength!==info.sourceBytes)
         throw Error("Mixamo source hash mismatch: "+info.id);
       const version=bytes.readUInt32LE(23);
-      if(![7400,7500,7700,...(explosive?[7300]:[])].includes(version))throw Error("Unexpected source FBX version "+version);
+      if(![7400,7500,7700].includes(version))throw Error("Unexpected source FBX version "+version);
       const loadable=trimFbxFooter(bytes);
       const scene=new FBXLoader().parse(loadable.buffer.slice(loadable.byteOffset,loadable.byteOffset+loadable.byteLength),"");
       if(scene.scale.distanceTo(new THREE.Vector3(1,1,1))>1e-8||scene.quaternion.angleTo(new THREE.Quaternion())>1e-8)
         throw Error("Unexpected FBXLoader scene transform");
       scene.scale.setScalar(.01); // centimetres → C1 metres; already Y-up, +Z forward
-      // One RPG two-hand file (Sheath-Back-Unarmed) was exported Z-up: its
-      // keys lay the figure on its back. Turn the scene upright (-90 deg
-      // about X); the bind-pose rest below is Y-up and cancels the turn.
-      const upAxis=fbxUpAxis(bytes);
-      if(upAxis!==1&&!(explosive&&upAxis===2))throw Error("Unexpected source up axis "+upAxis+" in "+info.id);
-      if(upAxis===2)scene.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
-      const upright=new THREE.Matrix4().makeRotationFromQuaternion(scene.quaternion);
-      if(explosive){
-        // Each node's rest from the model's bind pose (global, centimetres),
-        // parents first; every node of the rig must have one.
-        const globalOf=new Map();
-        scene.traverse(o=>{
-          if(o===scene)return;
-          const m=bindPose.get(o.name);
-          if(!m){
-            if(isSourceBone(o)||o.name==="Motion")throw Error("No bind pose for "+o.name+" in "+info.id);
-            return;
-          }
-          const global=new THREE.Matrix4().fromArray(m);
-          const parent=globalOf.get(o.parent)??upright;
-          const local=parent.clone().invert().multiply(global);
-          local.decompose(o.position,o.quaternion,o.scale);
-          globalOf.set(o,global);
-        });
-      }
       scene.updateMatrixWorld(true);
       // The loader can build the rig twice (one copy per skinned mesh). The
       // animation binds to the first node of each name in traversal order,
@@ -378,8 +298,8 @@ try{
       const byName=new Map();
       let duplicates=0;
       scene.traverse(o=>{
-        if(!isSourceBone(o))return;
-        const name=sourceName(o);
+        if(!o.isBone)return;
+        const name=mixamoBoneName(o.userData?.originalName||o.name);
         const first=byName.get(name);
         if(first){
           duplicates++;
@@ -399,16 +319,13 @@ try{
       validateMixamoRestLaterality(rest.map(r=>({id:r.name,worldPosition:r.position})));
       const restOf=name=>rest.find(r=>r.name===name);
       const hipsRest=restOf("Hips");
-      // (The RPG Character is a tall figure: hips at 1.33 m.)
-      if(!(hipsRest.position[1]>.7&&hipsRest.position[1]<(explosive?1.5:1.3)))throw Error("Source rest is not in metres/Y-up");
+      if(!(hipsRest.position[1]>.7&&hipsRest.position[1]<1.3))throw Error("Source rest is not in metres/Y-up");
       const restSha256=sha(JSON.stringify(rest));
-      const mappings=mapMixamoHumanoidJoints(graph,[...byName.keys()],!explosive);
+      const mappings=mapMixamoHumanoidJoints(graph,[...byName.keys()]);
       const sourceRig=createHumanRestDescriptor(graph,restSha256,mappings.map(m=>({
         targetJointId:m.targetId,nodeId:m.sourceId,
         worldPosition:pos(byName.get(m.sourceId)),worldRotation:quat(byName.get(m.sourceId)),
-      })),{sourceMapping:mappings,
-        // Biped's first spine bone sits ahead of the pelvis: aim at the chest.
-        ...(explosive?{pelvisAim:"chest"}:{})});
+      })),{sourceMapping:mappings});
       const profile=createRetargetProfile(sourceRig,targetRig,mappings);
       if(profile.calibrations.length!==49)throw Error("Incomplete C1 mapping");
       // C1 has two thumb segments; the distal one carries Thumb2 and Thumb3
@@ -446,7 +363,6 @@ try{
         mixer.setTime(t);
         scene.updateMatrixWorld(true);
         const frame=new Map([...byName.keys()].map(name=>[name,effective(name)]));
-        if(TWIST_SPREAD[pack.rig])spreadAxialTwist(frame,restOf,TWIST_SPREAD[pack.rig]);
         sourceFrames.push(frame);
         hipsPositions.push(frame.get("Hips").position);
         hipsRotations.push(frame.get("Hips").rotation);
@@ -459,7 +375,7 @@ try{
       mixer.stopAllAction();
       const pelvisMotion=deriveVisualPelvisOffsets(hipsPositions,{maxComponentMeters:30});
       const sourceParents=new Map([...byName].map(([name,bone])=>[name,
-        bone.parent&&isSourceBone(bone.parent)?sourceName(bone.parent):null]));
+        bone.parent?.isBone?mixamoBoneName(bone.parent.userData?.originalName||bone.parent.name):null]));
       const residuals=sourceFrames.map((sourceJoints,i)=>measureKevinSourceTargetResiduals({
         sourceJoints,sourceParents,targetRig,mappings,calibrations:profile.calibrations,
         samples:retargeted[i],rootTranslation:pelvisMotion.offsets[i]}));
@@ -504,8 +420,8 @@ try{
         if(a.reduce((s,n,j)=>s+n*b[j],0)<0)rootTrajectory.rotations[i]=b.map(n=>-n);
       }
       const clip={schemaVersion:1,id:info.id,rig,durationSeconds:animation.duration,
-        source:{kind:"external",creator,revision:REVISION,license,
-          sha256:info.sourceSha256,origin},
+        source:{kind:"external",creator:catalog.creator,revision:REVISION,license:catalog.license,
+          sha256:info.sourceSha256,origin:catalog.origin},
         rootMotion:"locked",layer:{mode:"base",jointMask:mappings.map(m=>m.targetId)},
         retarget:{mode:"rest_delta",authoredBindPoseId:rig.bindPoseId},
         tracks,contacts:[],rootTrajectory};
@@ -527,13 +443,11 @@ try{
         ...(archery?{archery:archery.summary}:{})});
     }
     files["manifest.json"]=JSON.stringify({schemaVersion:1,kind:"c6.6-mixamo-pack",
-      pack:pack.id,label:pack.label,revision:REVISION,license,
+      pack:pack.id,label:pack.label,revision:REVISION,license:catalog.license,
       archiveSha256:pack.archiveSha256,
       distribution:"game-integrated-canonical-motion-resources",
       browserDistributionApproved:true,standaloneClipExportAllowed:false,mappedJointCount:49,
       calibrationSha256,
-      // The source rig, when it is not Mixamo's (its grip is its own).
-      ...(pack.rig?{rig:pack.rig}:{}),
       ...(pack.twoHandedGrip&&grip.length>=50?{grip:summariseGrip(grip)}:{}),entries},null,2)+"\n";
     if(write){
       await mkdir(destination,{recursive:true});

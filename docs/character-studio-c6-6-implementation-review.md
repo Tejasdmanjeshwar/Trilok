@@ -2243,76 +2243,10 @@ The hero's running slide reads 0.8 m/s, 71% visible, after. That is on 0.12 s of
 - The hero's held feet still sit a median of about 7 cm from their pose while walking. The hero's walk set mixes three packs (generic strafes and forward walks, an axe back-walk). Swapping in a single-pack set (axe or shield) did not measure better.
 - The Mixamo knockdown/get-up zip that was sent was empty: 144 bytes, one empty folder.
 
-## RPG Character pack: the two-handed set replaces the greatsword pack (owner, 19-20 Dec)
+## RPG Character two-hand set: trialled and removed (19-20 Dec)
 
-The owner asked for the Mixamo greatsword animations to be replaced for every two-handed weapon (greatsword, gada, battle axe, war hammer): they read as a female performance and do not look good. The source is Explosive's "RPG Character Mecanim Animation Pack FREE", claimed on the owner's Asset Store account (details in `THIRD_PARTY_NOTICES.md`).
+- **Trial.** Explosive's RPG Character Mecanim pack (unarmed and two-hand sword sets) was retargeted and replaced the Mixamo greatsword clips for every two-handed weapon (commits `bc69a59` to `5351fd1`).
+- **Owner's verdict (20 Dec).** Too stylized for Trilok's look and gameplay.
+- **Removal.** This commit reverts all six. Two-handed weapons are back on the Mixamo greatsword pack, until a better source is found (wanted: male, realistic, holding the weapon).
+- **Kept.** One diagnostic: the Lab's heading report gives the head's facing against the opponent (`head`, degrees, from the head's rest forward).
 
-### Retarget
-
-- The pack's animation FBXs (7300) have no bind pose. It is read from the character model (FBX 6100, `scripts/lib/fbx-bind-pose.mjs`), and every rig node is posed from it before the retarget.
-- Bones map by name (`explosiveBoneName`, 52 bones). The residual is about 2.4e-6 degrees on every clip.
-- The figure is 2.5 m tall, with hips at 1.33 m. Root travel scales to each body by hip height (`travelScale`), as for every pack.
-- The two-handed pack measures its own grip. On this rig the hands are 0.29 m apart; on the Mixamo rig they are 0.15 m apart. The manifests now carry their rig, and the Studio grip solver takes the grip of the clip's own rig.
-
-### Owner review (20 Dec): deformed pelvis, "too fast", "not weapon aware"
-
-- **Pelvis.** The retarget aimed the source pelvis at the first spine bone. On this 3ds Max Biped rig that bone sits 3.4 cm ahead of the pelvis, so the pelvis read as tipped 20 degrees forward. Every frame carried a constant 20 degree pelvis error: belly out, hips back. On the Mixamo rig the same correction is 0.5 degrees.
-  - Fix: for this rig only, the pelvis aims at the chest (`createHumanRestDescriptor` `pelvisAim:"chest"`). The correction is now 1.0 degree.
-  - The other packs are unchanged, because the option is off for them.
-  - Both RPG packs were rebaked.
-  - In the Studio (greatsword in hand, walk, attack8 at 0.76 s, attack1 at 1.19 s) the hips no longer roll back.
-  - The bowed head in the owner's attack8 screenshot was not reproduced at that frame, with or without the fix.
-- **Speed.** The clips are as authored: 36 frames at 30 fps for an attack, and the pack's own Unity controller plays every state at speed 1. In the Lab, attacks are timed to the combat's impacts and walks to the travel speed; reactions play at their own speed.
-- **Neck fold (attack8 at 0.35 s).** In the two-hand guard the chest is turned far from the head (source yaw, chest vs head: idle -105 vs -11 degrees; attack8 at 0.60 s -161 vs -70). The neck alone carried that turn and folded.
-  - Fix: the baker spreads the head's twist about the chest's long axis down the spine (`TWIST_SPREAD`, this rig only): spine 12%, chest 30%, neck 65% of the head-to-chest twist. The head's own world rotation is unchanged, so gaze and hands are unchanged.
-  - Both RPG packs were rebaked. In the Studio (longsword in hand) attack8 at 0.35 s and 0.60 s and the idle show no fold. Not measured as a number.
-- **Speed, now configurable.** `LAB_CLIP_PACE` (clip-id prefix to pace) slows a clip outside its strikes, so the windup leads in and the follow-through recovers more slowly. The strike still lands on the combat's impact. The two-hand attacks were set to 0.8 (1.2 s clips play over 1.5 s); now 0.7, below. One constant to tune.
-- **Preview review (20 Dec).**
-  - Pace: the owner asked for 0.7x; `LAB_CLIP_PACE` two-hand attacks are now 0.7. Measured in a 20 s duel (seed 12): 0.70-0.71 clip seconds per second.
-  - Lying figure: the source file Sheath-Back-Unarmed is the only one of 104 exported Z-up (FBX UpAxis 2); its pelvis sat at (0, 0.01, 0.96) m where the idle's is at (0, 0.96, -0.01). The baker reads UpAxis and turns such a file upright. Only that clip changed in the rebake (46 others byte-identical); its first frame now matches the idle's. Upright in the Studio.
-  - Grip lost in attack11: authored. The source's off hand lets go after the chop: wrists 33 cm apart at 0.633 s, then 50, 96, 130 cm. Other attacks stay at 19-47 cm. The Lab plays attack11 to 0.65 s (`endSeconds`), just after its 0.617 s strike, and blends on from there. The Studio still shows the whole authored clip.
-  - "Not looking at the opponent": the head does. Measured with the head's rest forward over a 25 s duel (seed 12): idle median 2 degrees off the opponent (max 8), swings median 6-8 (max 32). The chest is 77-91 degrees side-on at idle (62-114 in swings): the set's bladed guard. Not changed: turning the body squarer would move the blade's path, which the hit checks use. The Lab's heading report now includes `head`.
-- **Braced, it turned away (owner log, 20 Dec, seed 1763563632).** After the opponent took the Brace stance (114.7 s) its pose broke and it no longer faced the player. Brace layers the family's guard on the upper body (80%); the two-hand guard was the Mixamo greatsword-blocking-2, which faces front, over the RPG set's side-on legs (pelvis turned about 69 degrees): torso twisted, head off the opponent. The low stance (axe crouch, legs at up to 30%) had the same mismatch.
-  - Fix: no guard and no low stance for the two-hand family (`LAB_GUARD`, `LAB_LOW_STANCE`). The set's idle is its guard, blade up. Brace keeps its weight shift.
-  - Checked: the log's seed replayed for 30 s: at idle the head stayed within 6 degrees of the player (median 2-3) and the chest at 78-84 degrees in every 5 s window; no page errors. Not checked: whether the AI chose Brace in that replay (the probe does not read the stance).
-- **Weapon awareness.** The unarmed pack is fist work, and a held weapon clips through it. Its chip is now "RPG Unarmed". Only the two-hand set holds a weapon.
-
-### Lab wiring (`SkinnedWarriorMotions`, two-hand family)
-
-- Swings are classed from the source hands (pelvis-relative) and yaw:
-  - overhead chops: 2, 5, 11;
-  - diagonal cuts: 1, 6;
-  - rising cuts: 3, 9, 10;
-  - fast horizontal sweep: 7;
-  - wheeling sweep: 4;
-  - spin: 8.
-- Locomotion is the set's guarded strafes as walks, plus its runs. The plain walk's hips travel dead straight (0.09 cm of sway), so it was not used.
-- Hits are the set's own; heavy hits use its knockback.
-- Kicks are the axe pack's, as for the one-handed families: the weapon stays in hand. The pack's own kicks are unarmed, with the fists up, and a held weapon clipped through them.
-- Defeat is the pack's death and the Death pack's.
-
-### Still from other packs, because the set has none
-
-- Block and parry: the greatsword pack's blocks (full-body clips). No guard layer when braced.
-- The long-close leap: the greatsword jump attack. It is the only clip that covers 1.5 m in two hands.
-- Victory: the axe pack's taunts.
-- Combos: the Combo pack's combos.
-- The shared jump dodge.
-
-The two-handed family has no idle breaks now.
-
-The set cannot fill these gaps:
-- It has no block, guard, parry, leap, victory or idle-break clips.
-- Its running attack (`rpg2h-run-forward-attack1`) is authored in place, with no root travel, so it cannot stand in for the leap.
-
-### Checked
-
-- tsc.
-- 411 tests across the lab, locomotion, combat and pack suites.
-- One 25 s duel against a greatsword opponent (seed 12): no page errors or weapon faults, and the opponent swung `rpg2h-attack1` and `rpg2h-attack9`.
-- After the neck and pace changes: tsc; all 1473 unit tests; one 20 s duel (seed 12): no page errors or weapon faults. The opponent's rpg2h-attack1 ran 1.17 clip seconds in 1.55 s and attack9 0.58 in 0.78 s, so about 0.75 of authored speed.
-
-### Not checked
-
-- How the swings look with each weapon in hand: in the duel, the camera hid the opponent behind the HUD.
-- Studio stills: the Studio holds one-shot attacks on their first frame.

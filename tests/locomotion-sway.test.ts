@@ -22,11 +22,8 @@ describe("F batch locomotion sway",()=>{
         // against the cycle's travel (a sway, not a second walk).
         let peak=0;
         for(let i=1;i<40;i++){const o=cyclicRootOffset(c,d*i/40,1);peak=Math.max(peak,Math.hypot(o.left,o.forward));}
-        // In hip heights (owner, 19 Dec: the RPG Character's source is a
-        // 1.33 m-hip figure; the Mixamo ones are about 1 m).
-        const hips=c.rootTrajectory!.sourceHipHeightMeters!;
-        expect(peak/hips,id).toBeGreaterThan(.002);
-        expect(peak/hips,id).toBeLessThan(.25);
+        expect(peak,id).toBeGreaterThan(.002);
+        expect(peak,id).toBeLessThan(.25);
       }
     }
   });

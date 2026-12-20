@@ -2,7 +2,7 @@ import {describe,expect,it,vi} from "vitest";
 import {readFileSync} from "node:fs";
 import * as THREE from "three";
 import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_FAMILIES,LAB_SIGNATURE_MOTIONS,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
-  labWarp,LAB_SIDESTEPS,LAB_WINDUP_FIT,sampleWarp,labClipPace,labWindupMs} from "../apps/web/src/actors/SkinnedWarriorMotions";
+  labWarp,LAB_SIDESTEPS,LAB_WINDUP_FIT,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {ADULT_AGE_MACRO,LAB_BUILD_MELEE,LAB_PLAYER_LOOK,labEnemyEquipment,labMeleeFamily,
   makeHumanAgeYears,rollLabOpponent,labOpponentStats,LAB_ARCHETYPES,type LabFighterLook} from "../apps/web/src/actors/LabOpponents";
 import {createHumanHeadRecipe,DEFAULT_HUMAN_HEAD_MORPHOLOGY} from "../packages/character-core/src/morphology-head";
@@ -90,10 +90,9 @@ describe("C6.6 Lab: clip table",()=>{
       for(const motion of ["attack","melee","rapid_melee","heavy_melee","windup","feint_melee","delayed_melee","riposte"] as Motion[])
         for(const s of labMotionPool(family,motion))
           expect(s.clips.reduce((n,c)=>n+(c.strikes?.length??0),0),family+" "+motion+" "+s.clips[0]!.id).toBeLessThanOrEqual(1);
-    // Two-handed weapons swing two-handed clips (owner, 19 Dec: the RPG
-    // Character's two-handed sword set, in place of the greatsword pack);
-    // shields guard.
-    expect(labMotionPool("two-hand","melee").every(s=>/^rpg2h-attack/.test(s.clips[0]!.id))).toBe(true);
+    // Two-handed weapons swing two-handed clips (the greatsword pack) or the
+    // axe swings the grip solver holds in both hands; shields guard.
+    expect(labMotionPool("two-hand","melee").every(s=>/^(greatsword|axe)-/.test(s.clips[0]!.id))).toBe(true);
     expect(labMotionPool("shield","parry").every(s=>s.clips[0]!.id.startsWith("sword-shield-block"))).toBe(true);
   });
 });
@@ -172,21 +171,6 @@ describe("C6.6 Lab: clip time on the combat's ticks",()=>{
     expect(sampleWarp(anchors,300)).toBeCloseTo(strike,6);
     const rate=(sampleWarp(anchors,200)-sampleWarp(anchors,100))/.1;
     expect(rate).toBeLessThanOrEqual(LAB_WINDUP_FIT.maxSpeedUp+1e-6);
-  });
-  it("plays a paced clip (LAB_CLIP_PACE) slower outside its strikes, the strike still on the impact",()=>{
-    const id="rpg2h-attack2",pace=labClipPace(id),strike=LAB_CLIPS[id]!.strikes[0]!;
-    expect(pace).toBeLessThan(1);
-    expect(labClipPace("sword-shield-slash-1")).toBe(1);
-    const source={clips:[{id,strikes:[strike]}]};
-    expect(labWindupMs(source)).toBeCloseTo(strike*1000/pace,6);
-    const anchors=labWarp(source,{durationMs:2400,impactsMs:[1500]});
-    expect(anchors[0]!.ms).toBeCloseTo(1500-strike*1000/pace,6);
-    expect(sampleWarp(anchors,1500)).toBeCloseTo(strike,6);
-    expect((sampleWarp(anchors,1400)-sampleWarp(anchors,1300))*1000).toBeCloseTo(100*pace,6);
-    expect((sampleWarp(anchors,1700)-sampleWarp(anchors,1600))*1000).toBeCloseTo(100*pace,6);
-    // Short of time: sped up by at most LAB_WINDUP_FIT against its paced speed.
-    const short=labWarp(source,{durationMs:1200,impactsMs:[300]});
-    expect(short[0]!.s).toBeCloseTo(strike-.3*LAB_WINDUP_FIT.maxSpeedUp*pace,6);
   });
   it("plays reactions at their own speed (or the dodge's rate) and holds the last frame",()=>{
     const hit=labMotionSource("one-hand","hit");
@@ -456,9 +440,7 @@ describe("C6.6 Lab: idles with breaks",()=>{
       // Each base loop closes cleanly (no visible hitch at the seam).
       for(const id of base)expect(seam(read(id)),family+" "+id).toBeLessThan(2);
       const breaks=LAB_IDLE_BREAKS[family];
-      // Owner (19 Dec): the two-handed family's breaks were the greatsword
-      // pack's idles, now out; its RPG set has no idle break of its own.
-      if(family!=="two-hand")expect(breaks.length,family).toBeGreaterThan(0);
+      expect(breaks.length,family).toBeGreaterThan(0);
       for(const b of breaks){
         expect(LAB_CLIPS[b],b).toBeDefined();
         expect(base).not.toContain(b);

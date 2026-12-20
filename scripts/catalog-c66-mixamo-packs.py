@@ -55,14 +55,6 @@ PACKS = {
   # Owner (19 Dec): knockdowns, the ground and getting back up (falls from a
   # hit, lying hurt, the get-ups), with a few standing turns and crouches.
   "Mixamo_Getup_Knockdown.zip": ("getup", "Knockdown & get-up", []),
-  # Owner (20 Dec): Explosive's RPG Character pack (free, Unity Asset Store,
-  # claimed on the owner's account): unarmed locomotion with 8-way strafes,
-  # turns in place, rolls, dodges, directional hits, attacks. Another rig
-  # (PACK_SOURCE), retargeted by the same baker.
-  "RPG_Character_Animation_Pack_FREE.zip": ("rpg", "RPG Unarmed", [("rpg-character@unarmed-", "")]),
-  # Owner (19 Dec): the same pack's two-handed sword set (the later release),
-  # for every two-handed weapon (greatsword, gada, battle axe, war hammer).
-  "RPG_Character_2Hand_Sword.zip": ("rpg2h", "RPG Two-Hand", [("rpg-character@2hand-sword-", "")]),
   "Death_Pack.zip": ("death", "Death", []),
 }
 # Categories decided per clip where the name misleads (Hit pack: "kick to the
@@ -76,21 +68,6 @@ CATEGORY_OF = {("hit", "stabbing"): "attack", ("hit", "illegal headbutt"): "atta
                **{("getup", n): "react" for n in ("getting up", "standing up", "stand",
                    "crouch to stand", "lifting")},
                **{("getup", n): "idle" for n in ("look over shoulder", "standing")}}
-RPG_REACT = ("gethit-b1", "gethit-f1", "gethit-f2", "gethit-l1", "gethit-r1", "revive1", "stunned",
-             "death1", "knockback-back1", "knockback-back2", "knockdown1", "getup1")
-for _slug in ("rpg", "rpg2h"):
-    CATEGORY_OF.update({(_slug, n): "react" for n in RPG_REACT})
-    CATEGORY_OF.update({(_slug, n): "move" for n in ("land", "fall")})
-    CATEGORY_OF.update({(_slug, n): "melee" for n in ("sheath-back-unarmed", "unsheath-back-unarmed")})
-CATEGORY_OF.update({("rpg", n): "dodge" for n in (
-    "roll-forward", "roll-backward", "roll-left", "roll-right", "roll-forward-loop")})
-# Clips that loop though their names say otherwise.
-LOOPS = {("rpg", "turn-left-loop"), ("rpg", "turn-right-loop"), ("rpg", "roll-forward-loop")}
-# Packs from another source than the catalogue's (Mixamo): their creator,
-# licence and rig, and the model whose bind pose their clips are posed from.
-PACK_SOURCE = {slug: {"creator": "explosive", "license": "Unity Asset Store EULA",
-                      "origin": "https://assetstore.unity.com", "rig": "explosive",
-                      "bindPoseFile": "rpg-character.fbx"} for slug in ("rpg", "rpg2h")}
 # Whole packs of one category (their names carry none).
 PACK_CATEGORY = {"combo": "attack", "death": "react"}
 
@@ -190,7 +167,6 @@ def main(paths):
         for info in sorted(zf.infolist(), key=lambda i: i.filename.lower()):
             fname = info.filename.rsplit('/', 1)[-1]
             if not fname.lower().endswith('.fbx') or fname.lower() == 'x bot.fbx': continue
-            if slug in PACK_SOURCE and fname.lower() == PACK_SOURCE[slug]["bindPoseFile"]: continue
             data = zf.read(info); h = hashlib.sha256(data).hexdigest()
             if h in seen: print("duplicate", fname, "=", seen[h], file=sys.stderr); continue
             seen[h] = slug + "/" + fname
@@ -222,7 +198,7 @@ def main(paths):
             cat = CATEGORY_OF.get((slug, r['base'])) or PACK_CATEGORY.get(slug) or (category(r['base']) if slug != "hit" else "react")
             clips.append({"id": slug + "-" + s, "productId": cat + "." + slug + "." + s,
                           "label": label + " · " + words, "category": cat,
-                          "behavior": "loop" if ((loops(r['base']) or (slug, r['base']) in LOOPS) and slug not in PACK_CATEGORY) else "one_shot",
+                          "behavior": "loop" if loops(r['base']) and slug not in PACK_CATEGORY else "one_shot",
                           "sourceFile": r['file'], "sourceSha256": r['sha'], "sourceBytes": r['bytes'],
                           "durationSeconds": r['seconds']})
         clips = [c for c in clips if c['id'] not in DUPLICATE_OF]
@@ -237,14 +213,7 @@ def main(paths):
         pack = {"id": slug, "label": label, "archive": zipname,
                 "archiveSha256": hashlib.sha256(raw).hexdigest(), "archiveBytes": len(raw)}
         # Both fists on one handle: the baker measures the source grip here.
-        if slug in ("greatsword", "rpg2h"): pack["twoHandedGrip"] = True
-        if slug in PACK_SOURCE:
-            src = PACK_SOURCE[slug]
-            pack.update({k: src[k] for k in ("creator", "license", "origin", "rig")})
-            model = [i for i in zf.infolist() if i.filename.rsplit('/', 1)[-1].lower() == src["bindPoseFile"]]
-            if len(model) != 1: raise SystemExit("No bind pose model in " + zipname)
-            data = zf.read(model[0])
-            pack["bindPose"] = {"sourceFile": model[0].filename, "sourceSha256": hashlib.sha256(data).hexdigest()}
+        if slug == "greatsword": pack["twoHandedGrip"] = True
         pack["clips"] = clips
         packs.append(pack)
     out = {"schemaVersion": 1, "kind": "licensed-source-reference", "exposedToBrowser": False,

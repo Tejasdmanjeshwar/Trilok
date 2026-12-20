@@ -22,32 +22,6 @@ export function labClipLength(ref:LabClipRef):number{
   const clip=LAB_CLIPS[ref.id];
   return ref.untilSeconds??clip?.endSeconds??clip?.durationSeconds??0;
 }
-/**
- * Owner (20 Dec): the RPG two-hand swings read "extremely fast". They are
- * authored at 30 fps and the source plays them at speed 1 (1.2 s, strike at
- * 0.28-0.62 s), so this is a presentation choice, not a fix to the data.
- * Tunable: clip-id prefix -> pace (clip seconds per action second, below 1
- * plays slower). The combat warp honours it before the first strike and
- * after the last; between strikes the clip is still fitted to the impacts.
- * Owner (20 Dec, preview): 0.7x for the two-hand attacks.
- */
-export const LAB_CLIP_PACE:Readonly<Record<string,number>>=Object.freeze({"rpg2h-attack":.7});
-/** A clip's pace (1 when none is configured). */
-export function labClipPace(id:string):number{
-  for(const [prefix,pace] of Object.entries(LAB_CLIP_PACE))if(id.startsWith(prefix)&&pace>0)return pace;
-  return 1;
-}
-/** Action time (ms) the chain takes from chain time `from` to `to` (s), at
- * each clip's own pace. */
-export function labChainMs(source:LabMotionSource,from:number,to:number):number{
-  let offset=0,ms=0;
-  for(const c of source.clips){
-    const d=labClipLength(c),a=Math.max(from,offset),b=Math.min(to,offset+d);
-    if(b>a)ms+=(b-a)*1000/labClipPace(c.id);
-    offset+=d;
-  }
-  return ms;
-}
 /** Tunable: a feint breaks its swing off this long before the strike it
  * shows would land (s), the blade already committed and coming. */
 export const FEINT_CONFIG={breakLeadSeconds:.12};
@@ -280,44 +254,6 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "combo-dual-weapon":{file:"mixamo-packs/combo/combo-dual-weapon",durationSeconds:3.6333,strikes:[0.73,1.15,1.78]},
   "combo-two-hand-sword":{file:"mixamo-packs/combo/combo-two-hand-sword",durationSeconds:3.2667,strikes:[0.63,1.27,2.2]},
   "combo-two-hand-club":{file:"mixamo-packs/combo/combo-two-hand-club",durationSeconds:5.4333,strikes:[1.45,2.82,3.9]},
-  // Owner (19-20 Dec): the RPG Character pack's two-handed sword set
-  // (Explosive, retargeted from its own bind pose) for every two-handed
-  // weapon, in place of the Mixamo greatsword pack. Swings, measured on the
-  // source hands (pelvis-relative, before the speed peak), source yaw:
-  // overhead chops 2, 5, 11 (hands 1.1-1.36 m over the hips; 11 rises
-  // 0.45 m, a leaping chop); diagonal cuts 1, 6; rising cuts 3, 9, 10 (9 and
-  // 10 backhand); a fast horizontal sweep 7 (strike 0.28 s); a wheeling
-  // sweep 4 (turns -57..+88 deg); a spin 8 (turns 162 deg).
-  "rpg2h-attack1":{file:"mixamo-packs/rpg2h/rpg2h-attack1",durationSeconds:1.2,strikes:[0.45]},
-  "rpg2h-attack2":{file:"mixamo-packs/rpg2h/rpg2h-attack2",durationSeconds:1.2,strikes:[0.4836]},
-  "rpg2h-attack3":{file:"mixamo-packs/rpg2h/rpg2h-attack3",durationSeconds:1.2,strikes:[0.4164]},
-  "rpg2h-attack4":{file:"mixamo-packs/rpg2h/rpg2h-attack4",durationSeconds:1.2,strikes:[0.5172]},
-  "rpg2h-attack5":{file:"mixamo-packs/rpg2h/rpg2h-attack5",durationSeconds:1.2,strikes:[0.4164]},
-  "rpg2h-attack6":{file:"mixamo-packs/rpg2h/rpg2h-attack6",durationSeconds:1.2,strikes:[0.4164]},
-  "rpg2h-attack7":{file:"mixamo-packs/rpg2h/rpg2h-attack7",durationSeconds:1.2,strikes:[0.2832]},
-  "rpg2h-attack8":{file:"mixamo-packs/rpg2h/rpg2h-attack8",durationSeconds:1.2,strikes:[0.45]},
-  "rpg2h-attack9":{file:"mixamo-packs/rpg2h/rpg2h-attack9",durationSeconds:1.2,strikes:[0.4164]},
-  "rpg2h-attack10":{file:"mixamo-packs/rpg2h/rpg2h-attack10",durationSeconds:1.2,strikes:[0.5496]},
-  // Owner (20 Dec): its grip is lost mid-swing. The source's off hand lets go
-  // after the chop (wrists 33 cm apart at 0.633 s, 50 at 0.667 s, 130 at
-  // 1.0 s): played to the release, the body blends on from there.
-  "rpg2h-attack11":{file:"mixamo-packs/rpg2h/rpg2h-attack11",durationSeconds:1.2,strikes:[0.6168],endSeconds:.65},
-  "rpg2h-idle":{file:"mixamo-packs/rpg2h/rpg2h-idle",durationSeconds:2,strikes:[]},
-  "rpg2h-strafe-forward":{file:"mixamo-packs/rpg2h/rpg2h-strafe-forward",durationSeconds:0.8,strikes:[]},
-  "rpg2h-run-forward":{file:"mixamo-packs/rpg2h/rpg2h-run-forward",durationSeconds:0.8,strikes:[]},
-  "rpg2h-strafe-backward":{file:"mixamo-packs/rpg2h/rpg2h-strafe-backward",durationSeconds:0.8,strikes:[]},
-  "rpg2h-run-backward":{file:"mixamo-packs/rpg2h/rpg2h-run-backward",durationSeconds:0.8,strikes:[]},
-  "rpg2h-strafe-left":{file:"mixamo-packs/rpg2h/rpg2h-strafe-left",durationSeconds:0.8,strikes:[]},
-  "rpg2h-strafe-right":{file:"mixamo-packs/rpg2h/rpg2h-strafe-right",durationSeconds:0.8,strikes:[]},
-  "rpg2h-run-left":{file:"mixamo-packs/rpg2h/rpg2h-run-left",durationSeconds:0.8,strikes:[]},
-  "rpg2h-run-right":{file:"mixamo-packs/rpg2h/rpg2h-run-right",durationSeconds:0.8,strikes:[]},
-  "rpg2h-gethit-f1":{file:"mixamo-packs/rpg2h/rpg2h-gethit-f1",durationSeconds:0.6667,strikes:[]},
-  "rpg2h-gethit-f2":{file:"mixamo-packs/rpg2h/rpg2h-gethit-f2",durationSeconds:0.6667,strikes:[]},
-  "rpg2h-gethit-b1":{file:"mixamo-packs/rpg2h/rpg2h-gethit-b1",durationSeconds:0.6667,strikes:[]},
-  "rpg2h-gethit-l1":{file:"mixamo-packs/rpg2h/rpg2h-gethit-l1",durationSeconds:0.5,strikes:[]},
-  "rpg2h-gethit-r1":{file:"mixamo-packs/rpg2h/rpg2h-gethit-r1",durationSeconds:0.5,strikes:[]},
-  "rpg2h-knockback-back2":{file:"mixamo-packs/rpg2h/rpg2h-knockback-back2",durationSeconds:0.8667,strikes:[]},
-  "rpg-death1":{file:"mixamo-packs/rpg/rpg-death1",durationSeconds:1.3,strikes:[]},
   // Owner (16 Dec): the Death pack, chosen by the killing blow (labDeathFor).
   // Root travel on the source: flying back 1.42 m back, falling back 0.63 m
   // back, falling forward 0.87 m, from the back 1.15 m and back headshot
@@ -334,10 +270,7 @@ export const LAB_KICKS:Readonly<Record<LabFamily,readonly string[]>>=Object.free
   "one-hand":["axe-kick-1","axe-kick-2"],
   dual:["axe-kick-1","axe-kick-2"],
   shield:["sword-shield-kick"],
-  // Owner (20 Dec): kicks with the weapon in hand (the axe pack's, as the
-  // one-handed families'), not the greatsword pack's; the RPG Character's
-  // own are unarmed (fists up), which a held weapon clipped through.
-  "two-hand":["axe-kick-1","axe-kick-2"],
+  "two-hand":["greatsword-kick-1","greatsword-kick-2"],
   bow:[],
 });
 export const LAB_KICK_CLIPS:ReadonlySet<string>=new Set(Object.values(LAB_KICKS).flat());
@@ -387,7 +320,7 @@ export const LAB_SIDESTEPS:Readonly<Record<LabFamily,{readonly left:string;reado
   "one-hand":{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
   dual:{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
   shield:{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
-  "two-hand":{left:"rpg2h-strafe-left",right:"rpg2h-strafe-right"},
+  "two-hand":{left:"greatsword-strafe-3",right:"greatsword-strafe-4"},
   bow:{left:"sword-shield-strafe-3",right:"sword-shield-strafe-4"},
 };
 const sidesteps=(f:LabFamily):LabMotionSource[]=>[
@@ -449,38 +382,32 @@ const SHIELD:Pools={
   victory:natural("sword-shield-power-up","axe-taunt-battlecry"),
   defeat:natural("sword-shield-death-1","sword-shield-death-2"),
 };
-/** Two-handed weapons (greatsword, battle axe, war hammer, gada): the RPG
- * Character's two-handed sword set (owner, 19 Dec: in place of the Mixamo
- * greatsword pack), and the Combo pack's two-handed combos. The set has no
- * block, leap, victory or death: the guard and parries stay the greatsword
- * pack's blocks, its leaping attack the long close, victory the axe pack's
- * taunts, defeat the RPG Character's own death and the Death pack's. */
+/** Two-handed weapons (greatsword, battle axe, war hammer, gada): the
+ * greatsword pack, and axe swings held in both hands by the grip solver. */
 const TWO_HAND:Pools={
-  idle:loops("rpg2h-idle"),
-  attack:one("rpg2h-attack1","rpg2h-attack6","rpg2h-attack3"),
-  melee:one("rpg2h-attack1","rpg2h-attack3","rpg2h-attack6","rpg2h-attack7","rpg2h-attack9","rpg2h-attack4"),
-  rapid_melee:one("rpg2h-attack7","rpg2h-attack3","rpg2h-attack9","rpg2h-attack6"),
-  heavy_melee:one("rpg2h-attack2","rpg2h-attack5","rpg2h-attack11","rpg2h-attack8"),
-  // The set's swings are all in place: the greatsword pack's leap (2.2 m
-  // before its strike on this body) stays the one long close.
-  windup:one("rpg2h-attack2","rpg2h-attack11","greatsword-jump-attack"),
-  flurry_melee:[...one("axe-combo-attack-3","axe-combo-attack-2"),
+  idle:loops("greatsword-idle-1"),
+  attack:one("greatsword-slash-1","greatsword-slash-5","axe-horizontal"),
+  melee:one("greatsword-slash-1","greatsword-slash-3","greatsword-slash-5","axe-horizontal","axe-360-low"),
+  rapid_melee:one("greatsword-slash-4","greatsword-slash-5","greatsword-attack","greatsword-slash-1"),
+  heavy_melee:one("greatsword-high-spin-attack","axe-downward","axe-360-high","greatsword-slash-3"),
+  windup:one("axe-downward","greatsword-jump-attack"),
+  flurry_melee:[...one("axe-combo-attack-3","axe-combo-attack-2","greatsword-slash-2"),
     // Owner (16 Dec): the club combo for the gada, battle axe and war
     // hammer; the two-hand sword combo for the greatsword.
     {clips:[c("combo-two-hand-club")],props:["gada","battle-axe","war-hammer"]},
     {clips:[c("combo-two-hand-sword")],props:["greatsword"]}],
-  feint_melee:one("rpg2h-attack5","rpg2h-attack2"),
-  delayed_melee:one("rpg2h-attack11","rpg2h-attack5"),
-  riposte:one("rpg2h-attack9","rpg2h-attack10","rpg2h-attack7"),
+  feint_melee:one("greatsword-slash-3","greatsword-high-spin-attack"),
+  delayed_melee:one("greatsword-high-spin-attack","axe-downward"),
+  riposte:one("greatsword-slash-5","greatsword-slash-4"),
   parry:natural("greatsword-blocking-1","greatsword-blocking-2","greatsword-blocking-3"),
   intercept:natural("greatsword-blocking-1","greatsword-blocking-3"),
   dodge:[...sidesteps("two-hand"),...DODGES],
-  hit:natural("rpg2h-gethit-f1","rpg2h-gethit-f2","rpg2h-gethit-b1"),
-  hit_heavy:natural("rpg2h-knockback-back2","rpg2h-gethit-f2","axe-react-large-gut"),
-  hit_arm:natural("rpg2h-gethit-l1","rpg2h-gethit-r1"),
-  hit_head:natural("rpg2h-gethit-f2","ual1-hit-head"),
-  victory:natural("axe-taunt-battlecry","axe-taunt-chest-thump"),
-  defeat:natural("rpg-death1","death-falling-back"),
+  hit:natural("greatsword-impact-1","greatsword-impact-3","greatsword-impact-5"),
+  hit_heavy:natural("greatsword-impact-2","greatsword-impact-3","axe-react-large-gut"),
+  hit_arm:natural("greatsword-impact-4","greatsword-impact-1"),
+  hit_head:natural("greatsword-impact-2","ual1-hit-head"),
+  victory:natural("greatsword-power-up","axe-taunt-battlecry"),
+  defeat:natural("greatsword-death-1","greatsword-death-2"),
 };
 /**
  * Owner (16 Dec): two one-handed weapons (sword, hand axe or mace in each
@@ -525,12 +452,7 @@ export const LAB_GUARD:Readonly<Record<LabFamily,{readonly id:string;readonly ho
   "one-hand":{id:"axe-block-idle"},
   dual:{id:"axe-block-idle"},
   shield:{id:"sword-shield-block-idle"},
-  // Owner (20 Dec): braced, the two-hand fighter turned away and its pose
-  // broke. The Mixamo greatsword guard faces front; laid over the RPG set's
-  // side-on legs (pelvis turned about 69 deg) it twisted the torso and the
-  // head off the opponent. The set's idle is its guard (blade up), and it
-  // has no other: none layered on it.
-  "two-hand":null,
+  "two-hand":{id:"greatsword-blocking-2",hold:true},
   bow:null,
 });
 /**
@@ -555,8 +477,7 @@ export const LAB_IDLE_BREAKS:Readonly<Record<LabFamily,readonly string[]>>=Objec
   "one-hand":["axe-idle-looking-1","axe-idle-looking-2"],
   dual:["axe-idle-looking-1","axe-idle-looking-2"],
   shield:["sword-shield-idle-1","sword-shield-idle-2","sword-shield-idle-3"],
-  // Owner (19 Dec): no greatsword-pack idles; the RPG two-hand set has none.
-  "two-hand":[],
+  "two-hand":["greatsword-idle-2","greatsword-idle-3","greatsword-idle-4","greatsword-idle-5"],
   bow:["archer-bow-idle-01"],
 });
 /**
@@ -588,9 +509,7 @@ export const LAB_ESCAPE_ROLLS:Readonly<Record<LabFamily,readonly string[]>>=Obje
  * A body cue: the evasion still poses the real dodge clips.
  */
 export const LAB_LOW_STANCE={
-  // Two-hand: none (owner, 20 Dec). The axe crouch faces front and would
-  // turn the RPG set's side-on hips, as the guard above did.
-  clips:{"one-hand":"axe-crouch-idle",dual:"axe-crouch-idle",shield:"sword-shield-crouch-idle","two-hand":null,bow:"axe-crouch-idle"} as Readonly<Record<LabFamily,string|null>>,
+  clips:{"one-hand":"axe-crouch-idle",dual:"axe-crouch-idle",shield:"sword-shield-crouch-idle","two-hand":"axe-crouch-idle",bow:"axe-crouch-idle"} as Readonly<Record<LabFamily,string>>,
   maxWeight:.3,settleSeconds:.35};
 // Owner (16 Dec): starting at 0.68 s skipped the dive (the body already
 // low and rolling): it read as a jump to the kneel. It starts before the
@@ -757,7 +676,7 @@ export function labWindupMs(source:LabMotionSource):number{
   let offset=0;
   for(const c of source.clips){
     const t=c.strikes?.[0];
-    if(t!==undefined&&c.untilSeconds===undefined)return labChainMs(source,0,offset+t);
+    if(t!==undefined&&c.untilSeconds===undefined)return (offset+t)*1000;
     offset+=labClipLength(c);
   }
   return 0;
@@ -768,7 +687,7 @@ export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly 
   if(total<=0)return [{ms:0,s:0}];
   if(source.natural){
     const from=Math.min(total,Math.max(0,source.startSeconds??0));
-    return [{ms:0,s:from},{ms:Math.max(1,labChainMs(source,from,total)/(source.rate??1)),s:total}];
+    return [{ms:0,s:from},{ms:Math.max(1,(total-from)*1000/(source.rate??1)),s:total}];
   }
   // Marks in the chain matched to action times: each strike to its impact,
   // each feint's break-off to its feint cue (Phase 5).
@@ -779,24 +698,24 @@ export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly 
     else for(const s of c.strikes??[])strikes.push(offset+s);
     offset+=lengths[i]!;});
   const n=Math.min(strikes.length,timing.impactsMs.length);
-  if(!n)return [{ms:0,s:0},{ms:labChainMs(source,0,total),s:total}];
+  if(!n)return [{ms:0,s:0},{ms:total*1000,s:total}];
   const marks=[...strikes.slice(0,n).map((s,i)=>({s,ms:timing.impactsMs[i]!})),
     ...feints.slice(0,timing.feintsMs?.length??0).map((s,i)=>({s,ms:timing.feintsMs![i]!}))].sort((a,b)=>a.s-b.s);
   const anchors:WarpAnchor[]=[];
-  const first=marks[0]!.ms,lead=labChainMs(source,0,marks[0]!.s);
+  const first=marks[0]!.ms,lead=marks[0]!.s*1000;
   if(first>=lead)anchors.push({ms:first-lead,s:0});
   // Physics stage 2: a windup is sped up by at most LAB_WINDUP_FIT; with
   // less time than that, the clip comes in further on (blended from the
   // pose before), its swing at a body's own speed. A 720 ms windup was
   // squeezed into 383 ms before (owner's log, 15 Dec).
-  else anchors.push({ms:0,s:Math.max(0,marks[0]!.s*(1-first*LAB_WINDUP_FIT.maxSpeedUp/lead))});
+  else anchors.push({ms:0,s:Math.max(0,(lead-first*LAB_WINDUP_FIT.maxSpeedUp)/1000)});
   for(const {ms,s} of marks){
     const last=anchors[anchors.length-1]!;
     // Keep the map increasing in both (a later impact never maps earlier).
     if(ms>last.ms&&s>last.s)anchors.push({ms,s});
   }
   const end=anchors[anchors.length-1]!;
-  anchors.push({ms:end.ms+labChainMs(source,end.s,total),s:total});
+  anchors.push({ms:end.ms+(total-end.s)*1000,s:total});
   return anchors;
 }
 /** Chain time (s) at action time `ms` (held at both ends). */
@@ -835,11 +754,7 @@ export const LAB_LOCOMOTION_SETS:Readonly<Record<LabFamily,readonly LabLocomotio
   "one-hand":[{forward:{walk:"axe-walk-forward",run:"axe-run-forward"},back:{walk:"axe-walk-back",run:"axe-run-back"},left:{walk:"axe-walk-left"},right:{walk:"axe-walk-right"}}],
   dual:[{forward:{walk:"axe-walk-forward",run:"axe-run-forward"},back:{walk:"axe-walk-back",run:"axe-run-back"},left:{walk:"axe-walk-left"},right:{walk:"axe-walk-right"}}],
   "shield":[{forward:{walk:"sword-shield-walk-1",run:"sword-shield-run-1"},back:{walk:"sword-shield-walk-2",run:"sword-shield-run-2"},left:{walk:"sword-shield-strafe-2",run:"sword-shield-strafe-3"},right:{walk:"sword-shield-strafe-1",run:"sword-shield-strafe-4"}}],
-  // Owner (19 Dec): the RPG Character's two-handed sword set, its guarded
-  // strafes as the walks (its plain walk's hips travel dead straight: 0.09
-  // cm of sway, a glide). Authored speeds scaled by hip height, for 0.95 m
-  // hips: walks 2.0-2.2, runs 3.8-4.5 m/s (LabLocomotion slows them).
-  "two-hand":[{forward:{walk:"rpg2h-strafe-forward",run:"rpg2h-run-forward"},back:{walk:"rpg2h-strafe-backward",run:"rpg2h-run-backward"},left:{walk:"rpg2h-strafe-left",run:"rpg2h-run-left"},right:{walk:"rpg2h-strafe-right",run:"rpg2h-run-right"}}],
+  "two-hand":[{forward:{walk:"greatsword-walk-1",run:"greatsword-run-2"},back:{walk:"greatsword-walk-2",run:"greatsword-run-1"},left:{walk:"greatsword-strafe-1",run:"greatsword-strafe-3"},right:{walk:"greatsword-strafe-2",run:"greatsword-strafe-4"}}],
   "bow":[{forward:{walk:"locomotion-walking",run:"locomotion-running"},back:{walk:"axe-unarmed-walk-back",run:"axe-unarmed-run-back"},left:{walk:"locomotion-left-strafe-walking",run:"locomotion-left-strafe"},right:{walk:"locomotion-right-strafe-walking",run:"locomotion-right-strafe"}}],
 });
 
