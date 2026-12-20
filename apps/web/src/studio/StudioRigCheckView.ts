@@ -1,3 +1,5 @@
+import {SelfCollision} from "./SelfCollision";
+import {SelfCollisionView,bodyDefaults,type BodyOptions} from "./SelfCollisionView";
 import {RigWeapon} from "./RigWeapon";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {StudioMeleePropPreview,type MeleePropId} from "./StudioMeleeProps";
@@ -121,6 +123,12 @@ const pickable=(role:string)=>!role.startsWith("finger_")||role.endsWith("_0");
 
 export class StudioRigCheckView{
   readonly pose:RigCheckPose;
+  private readonly bodyView:SelfCollisionView;
+  bodyOptions(options:BodyOptions){
+    Object.assign(this.bodyView.options,options);
+    this.pose.preventClipping(options.enabled);
+    this.emit();
+  }
   /** What was done by hand since posing began or the pose was last reset. */
   readonly log=new PoseActionLog();
   private readonly group=new THREE.Group();
@@ -163,6 +171,8 @@ export class StudioRigCheckView{
     const spike=o.human.spike;
     this.pose=new RigCheckPose(spike.graph,o.preview.rigFK,spike.bones,t=>o.preview.applyRigTargets(t));
     this.pose.reset();
+    this.pose.collision=new SelfCollision(o.model);
+    this.bodyView=new SelfCollisionView(o.scene,bodyDefaults());
     this.joints=spike.graph.joints.filter(j=>pickable(j.role)&&(o.preview.rigFK.frames.get(j.id)?.freedoms.size||j.parentId===null))
       .map(j=>({jointId:j.id,role:j.role,label:j.parentId===null?"Pelvis (hips)":ROLE_LABEL(j.role)}));
     this.originalMaterial=o.human.mesh.material;
@@ -404,7 +414,7 @@ export class StudioRigCheckView{
   }
   dispose():void{
     if(this.disposed)return;
-    this.disposed=true;this.pose.weapon?.prop.dispose();
+    this.disposed=true;this.bodyView.dispose();this.pose.weapon?.prop.dispose();
     const c=this.o.canvas;
     c.removeEventListener("pointerdown",this.onDown,{capture:true});
     c.removeEventListener("pointermove",this.onMove,{capture:true});
@@ -426,6 +436,7 @@ export class StudioRigCheckView{
   private emit():void{
     if(this.disposed)return;
     if(this.acting){this.emitHeld=true;return;}
+    this.bodyView.draw(this.pose.collision);
     this.o.onChange(this.state());
   }
   /** Runs one action by hand and logs it with every joint angle it changed;

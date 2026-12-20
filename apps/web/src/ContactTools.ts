@@ -1,3 +1,5 @@
+import {SelfCollisionView,bodyDefaults,bodySwitches,depthText} from "./studio/SelfCollisionView";
+import type {SelfCollision} from "./studio/SelfCollision";
 import type {Scene,Object3D} from "three";
 import {PropContactOverlay} from "./studio/PropContactOverlay";
 
@@ -30,8 +32,23 @@ export function contactTools(scene:Scene,review:boolean){
     };
     label.append(input,options[k]);panel.querySelector("div")!.append(label);
   }
+  const f=bodyDefaults(),view=new SelfCollisionView(scene,f);
+  const status=document.createElement("output");
+  status.id="body-distance";document.body.append(status);
+  const box=panel.querySelector("div")!;
+  box.insertAdjacentHTML("beforeend","<strong>Body clearance</strong>");
+  bodySwitches(box,f,()=>{});
   sync();
-  return {get active(){return !!overlay;},update(ms:number,a:readonly Object3D[],b:readonly Object3D[]){
+  return {body(hero?:SelfCollision,enemy?:SelfCollision){
+    const inspect=f.volumes||f.contacts||f.depth||f.targets;
+    for(const actor of [hero,enemy])if(actor){
+      actor.enabled=f.enabled;
+      actor.inspect=inspect;
+    }
+    view.draw(hero,enemy);
+    status.hidden=!f.depth;
+    if(f.depth)status.textContent=[hero?"You · "+depthText(hero):"",enemy?"Opponent · "+depthText(enemy):""].join(" | ");
+  },get active(){return !!overlay;},update(ms:number,a:readonly Object3D[],b:readonly Object3D[]){
     const hits=overlay?.update(ms,a,b);
     if(flags.details){
       const h=hits?.sort((a,b)=>a.gapMeters-b.gapMeters)[0];

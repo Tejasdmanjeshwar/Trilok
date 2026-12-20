@@ -5880,6 +5880,7 @@ function frame(now: number): void {
   // Phase 3a: the blade's sweep, from the pose this frame shows.
   recordSweep(now);
   if(skinnedActors)updateActorStatus();
+  contactOverlay?.body(skinned(hero)?.selfCollision,skinned(enemy)?.selfCollision);
   const propContacts=contactOverlay?.active?contactOverlay.update(labNow(),skinned(hero)!.contactProps(),skinned(enemy)!.contactProps()):undefined;
   if(skinnedActors&&labReview()){
     // Review metrics for the skinned Lab actors (C6.6 L1): what each shows.

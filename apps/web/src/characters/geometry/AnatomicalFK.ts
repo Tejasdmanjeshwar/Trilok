@@ -426,6 +426,31 @@ export class AnatomicalFK {
 
   /** Prevalidate the whole command before changing any bones. Fixed DOF order
    * makes results independent of caller target order or Map insertion order. */
+  /** Numerical arm trials only. The caller first applies the fixed pose,
+   * then publishes the winning pose with apply() including skin helpers.
+   * Reuse the same anatomical order, rest frames and calibrated bounds. */
+  armTrial(channels:readonly Pick<JointTarget,"jointId"|"motion">[],palms:readonly THREE.Bone[]){
+    const delta=new THREE.Quaternion();
+    const joints=[...new Set(channels.map(c=>c.jointId))].map(id=>{
+      const bone=this.bones.get(id)!,frame=this.frames.get(id)!;
+      const axes=order.flatMap(m=>{
+        const i=channels.findIndex(c=>c.jointId===id&&c.motion===m);
+        return i<0?[]:[{i,f:frame.freedoms.get(m)!}];
+      });
+      return {bone,frame,axes};
+    });
+    return (values:readonly number[])=>{
+      for(const {bone,frame,axes} of joints){
+        bone.quaternion.copy(frame.rest);
+        for(const {i,f} of axes){
+          const angle=THREE.MathUtils.clamp(values[i]!,f.min,f.max);
+          if(angle)bone.quaternion.multiply(delta.setFromAxisAngle(f.axis,angle));
+        }
+      }
+      for(const p of palms)p.updateWorldMatrix(true,false);
+    };
+  }
+
   apply(targets: readonly JointTarget[]): void {
     const commands = new Map<string, Map<AnatomicalMotion, number>>();
     for (const target of targets) {

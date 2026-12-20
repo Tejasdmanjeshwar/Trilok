@@ -1,3 +1,4 @@
+import {bodyDefaults,bodySwitches,depthText} from "./SelfCollisionView";
 import {MELEE_PROP_IDS,MELEE_PROP_LABELS,type MeleePropId} from "./StudioMeleeProps";
 import type {AnatomicalMotion} from "../characters/geometry/AnatomicalFK";
 import {limitSide,type RigLimb,type RigAim} from "./StudioRigCheck";
@@ -127,6 +128,12 @@ export const RIG_PANEL_HTML=`
       </div>
     </fieldset>
     <fieldset class="studio-posing-group">
+      <legend>Body clearance</legend>
+      <div id="studio-posing-clearance"></div>
+      <output id="studio-posing-depth"></output>
+      <p>Orange marks the requested point. Cyan marks the result. Red marks a contact or blocked path.</p>
+    </fieldset>
+    <fieldset class="studio-posing-group">
       <legend>Selection</legend>
       <label for="studio-posing-select" class="studio-posing-label">Joint or control</label>
       <select id="studio-posing-select"></select>
@@ -247,6 +254,8 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   let logVersion=-1;
   const modes=[...root.querySelectorAll<HTMLInputElement>('input[name="studio-posing-mode"]')];
   let rig:StudioRigCheckView|undefined;
+  const options=bodyDefaults(),depth=q("#studio-posing-depth");
+  bodySwitches(q("#studio-posing-clearance"),options,()=>rig?.bodyOptions(options));
   let state:RigCheckState|null=null;
   let builtFor:string|null|undefined;
   let built=false;
@@ -414,12 +423,14 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     const r=rigResultText(s.last);
     const weapon=rig?.pose.weapon;
     const placing=weapon&&s.last.kind==="limb"&&s.last.solve.limb===weapon.lead;
-    solveText.textContent=placing&&!weapon.closed()?"Support hand cannot close on the handle in this pose.":
+    solveText.textContent=placing&&rig?.pose.collision?.blocked&&s.last.kind==="limb"&&!s.last.solve.reached?
+      "Body clearance limited the move. The target is "+mm(s.last.solve.reachMeters)+" away.":
+      placing&&!weapon.closed()?"Support hand cannot close on the handle in this pose.":
       placing?r.text.replace(rigGoalLabel(weapon.lead),weapon.fraction===null?"Grip":"Weapon point"):r.text;
     solveText.classList.toggle("is-short",r.short);
     const dragging=!!s.dragging;
     if(dragging)announce=true;
-    if(announce&&!dragging){announce=false;say(r.text);}
+    if(announce&&!dragging){announce=false;say(solveText.textContent);}
   }
   /** The log to share: the actions, then the page and the pose as it is now. */
   function logReport():string{
@@ -459,6 +470,8 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     syncHeld(next);
     syncLegend(next);
     syncResult(next);
+    depth.hidden=!options.depth;
+    if(options.depth&&rig?.pose.collision)depth.textContent=depthText(rig.pose.collision);
     syncLog();
     // The skin's health is measured once, when posing starts.
     if(!health.childElementCount)health.innerHTML=`<div><dt>Vertices</dt><dd>${next.health.vertices.toLocaleString()}</dd></div>
@@ -483,6 +496,7 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     if(on.checked){
       rig=host.setRigCheck(true,render);
       if(!rig){on.checked=false;say("Posing by hand is available once the character has loaded.");return;}
+      rig.bodyOptions(options);
       weapon.value="none";q("#studio-posing-target").hidden=true;body.hidden=false;render(rig.state());say("Posing by hand on. The character is at rest with both feet planted.");
     }else{host.setRigCheck(false);render(null);say("Posing by hand off.");}
   });

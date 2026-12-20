@@ -207,6 +207,18 @@ export class StudioBodyCollision {
     countStudioSolverWork("torsoTriangles",topology.triangles.length);
   }
 
+  /** Compact horizontal capsules for moving limbs. Fit once in the
+   * assembled rest pose and carry the endpoints in bone space. */
+  torsoCapsules(){
+    return this.sections.filter((_,i)=>i%3===0||i===this.sections.length-1).map(s=>{
+      const bone=this.carriers[s.carrier]!;
+      const local=this.bindMatrices[s.carrier]!.clone().invert().multiply(this.bindRootInverse.clone().invert());
+      const half=Math.max(0,s.rx-s.rz);
+      const end=(x:number)=>new THREE.Vector3(s.cx+x,s.y,s.cz).applyMatrix4(local);
+      return {bone,a:end(-half),b:end(half),radius:s.rz};
+    });
+  }
+
   /**
    * Signed clearance to the union of morphed torso slices; negative is inside.
    * One bone-relative inverse transform per section carrier, then only a few

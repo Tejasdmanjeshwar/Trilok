@@ -481,3 +481,5 @@ html,body{overflow:hidden;overscroll-behavior:none}
 #contact-tools input{width:18px;height:18px;accent-color:#dfbb72}
 #contact-distance{position:fixed;top:14%;left:50%;transform:translateX(-50%);pointer-events:none;z-index:4;text-align:center}
 .top:has(#contact-tools[open]){z-index:30}
+#body-distance{position:fixed;top:22%;left:50%;transform:translateX(-50%);background:#10231ef5;color:#ffe3af;padding:7px 10px;font:12px system-ui;pointer-events:none;z-index:4;text-align:center}
+#contact-tools strong{display:block;color:#f2ce88;margin:5px 0}

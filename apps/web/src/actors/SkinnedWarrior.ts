@@ -1,3 +1,4 @@
+import {SelfCollision} from "../studio/SelfCollision";
 import {LAB_REACH_WINDOW_OFFSETS,LAB_CONTACT_DEPTH_METERS,windowReach,longAxis,stopAtReach,estimatedStop} from "./LabBladeReach";
 import * as THREE from "three";
 import {classifyStrikePath,STRIKE_LINE_FOLLOW_SECONDS,readVisibleStrike,VISIBLE_READ_CONFIG,STRIKE_LINE_LEAD_SECONDS,type StrikeLine,type StrikeLineKind} from "./StrikeLine";
@@ -328,6 +329,7 @@ export type DodgeTravel="side"|"left"|"right"|"back"|"short"|"jump";
 export interface SkinnedWarrior extends AnimatedWarrior {
   /** The skinned character is loaded and drawn (the proxy until then). */
   readonly skinnedReady:boolean;
+  readonly selfCollision:SelfCollision|undefined;
   /** Held geometry for the optional contact overlay, excluding dropped props. */
   contactProps():THREE.Object3D[];
   /** Why the character could not be built (the proxy stays), or null. */
@@ -1208,6 +1210,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let rootTrack={clip:null as string|null,z:0,x:0,travel:0};
   const bodyOffset=new THREE.Vector3();
   let intent:LocomotionIntent={forward:0,lateral:0,turn:0,grounded:true};
+  let selfCollision:SelfCollision|undefined;
   let model:StudioHumanModel|undefined,pose:StudioPosePreview|undefined;
   let mixer:CanonicalLocomotionMixer|undefined;
   type Prop={object:THREE.Object3D;update():void;dispose():void};
@@ -1802,6 +1805,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       }
       // The new look first: its weapons are the ones fitted.
       look=next;
+      selfCollision=new SelfCollision(built);
       buildProps();
       const box=new THREE.Box3().setFromObject(built.human.mesh,true);
       heightMeters=box.max.y-box.min.y;
@@ -2581,6 +2585,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     // 6d stage D: the grip opens, then the body goes limp on the ground.
     if(death&&motion==="defeat")deathFrame(deltaSeconds);
+    if(selfCollision&&!options.legacyMotion){
+      if(!death&&meleeProp&&!dropped(meleeProp)){
+        selfCollision.playback(deltaSeconds,meleeProp,offhandProp);
+      }else{
+        // Archery and dropped weapons own their own constraints.
+        selfCollision.bind();selfCollision.forget();
+        if(selfCollision.inspect)selfCollision.sample();
+      }
+    }
     placeProps(deltaSeconds,root.getWorldPosition(new THREE.Vector3()).y);
     // Phase 1: pose pops, on the rotations drawn (after every solver).
     // Review only: per bone per frame, nothing in play reads it.
@@ -2753,6 +2766,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     root,
     get locomotionSource(){return proxy.locomotionSource;},
     get skinnedReady(){return ready;},
+    get selfCollision(){return selfCollision;},
     contactProps(){
       return [meleeProp,offhandProp,shield].flatMap(p=>p&&!dropped(p)&&p.object.visible?[p.object]:[]);
     },

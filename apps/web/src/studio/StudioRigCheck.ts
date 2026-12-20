@@ -1,3 +1,4 @@
+import {SelfCollision,CLEARANCE} from "./SelfCollision";
 import {stageReadyPose} from "./StudioTwoHandGrip";
 import type {RigWeapon} from "./RigWeapon";
 import * as THREE from "three";
@@ -298,7 +299,7 @@ export class RigCheckPose{
       if(this.planted.has(foot)){this.unplant(foot);released.push(foot+" sole");}
     }
     this.solveAll();
-    return {value,released};
+    return {value:this.values.get(key(jointId,motion))??0,released};
   }
   targets():JointTarget[]{
     return [...this.values].filter(([,v])=>v!==0).map(([k,radians])=>{
@@ -306,12 +307,52 @@ export class RigCheckPose{
       return {jointId:k.slice(0,i),motion:k.slice(i+1) as AnatomicalMotion,radians};
     });
   }
+  collision?:SelfCollision;
+  private safe?:{values:Map<string,number>;body:RigBody};
+  /** Only an unpinned upper body may help a blocked weapon target.
+   * Keep the feet and pelvis fixed, rotating above the belt. */
+  private followTarget(target:THREE.Vector3,w:RigWeapon,c:SelfCollision){
+    if(this.aims.size||this.limbGoals.has(w.support))return;
+    const free=this.aimFreedoms("chest"),start=this.valuesOf(free);
+    const trial=this.fk.armTrial(free,["palm_left","palm_right","head"].map(r=>this.boneOf(r)));
+    const original=w.world().distanceToSquared(target);
+    const point=new THREE.Vector3();
+    const fit=this.fit(start,free,v=>{
+      trial(v);w.world(point).sub(target);
+      return [point.x,point.y,point.z,...c.penalties(),...v.map((x,i)=>(x-start[i]!)*.3)];
+    },4);
+    const next=fit.values.map((v,i)=>start[i]!+clamp(v-start[i]!,-.08,.08));
+    trial(next);
+    if(w.world().distanceToSquared(target)<original&&c.sample(true)<=CLEARANCE.epsilon){
+      this.store(free,next);
+    }else trial(start);
+  }
+  private restoreClearPose(){
+    if(!this.safe)return;
+    const {body,values}=this.safe;
+    this.values.clear();
+    for(const [k,v] of values)this.values.set(k,v);
+    this.offset.copy(body.offset);this.forward=body.forward;this.side=body.side;
+    this.settled.clear();this.lastReached.clear();
+    this.apply();
+  }
+  preventClipping(enabled:boolean){
+    if(!this.collision||this.collision.enabled===enabled)return;
+    this.collision.enabled=enabled;
+    if(enabled&&this.collision.depth>CLEARANCE.epsilon)this.restoreClearPose();
+    this.collision.forget();
+    if(enabled){this.collision.sample();this.collision.remember();}
+    this.settled.clear();
+    this.solveAll();
+  }
+  private preparing=false;
   weapon:RigWeapon|undefined;
   setWeapon(next?:RigWeapon):void{
     this.release("hand_left");this.release("hand_right");
     const changed=this.weapon?.prop!==next?.prop;
     this.settled.clear();this.weapon=next;
-    if(changed)this.readyWeapon();
+    this.collision?.bind(next?.prop);
+    if(changed){this.safe=undefined;this.readyWeapon();}
     this.solveAll();
   }
   private readyWeapon(){
@@ -342,8 +383,10 @@ export class RigCheckPose{
       this.pose(this.targets());
       const point=next.point.clone();
       next.point.setScalar(0);
+      this.preparing=true;
       this.solveLimb(next.lead,next.world());
       this.solveLimb(next.lead,goal);
+      this.preparing=false;
       next.point.copy(point);
       this.settled.clear();
     }
@@ -373,7 +416,7 @@ export class RigCheckPose{
       for(const l of RIG_LIMBS)this.release(l);
       this.offset.set(0,0,0);this.forward=0;this.side=0;this.asked.set(0,0,0);this.heldBackMeters=0;
       this.solved={limbs:new Map(),aims:new Map()};this.settled.clear();
-      this.readyWeapon();this.apply();return;
+      this.safe=undefined;this.collision?.forget();this.readyWeapon();this.apply();return;
     }
     for(const k of [...this.values.keys()])if(k.startsWith(jointId+"/"))this.values.delete(k);
     this.lastReached.clear();
@@ -545,6 +588,7 @@ export class RigCheckPose{
    * aim, the hands and the feet, each with the earlier ones fixed (parents
    * before children). Returns every held goal's result. */
   solveAll():RigSolveAll{
+    if(this.collision)this.collision.blocked=false;
     const aims=new Map<RigAim,RigAimSolve>(),limbs=new Map<RigLimb,RigSolve>();
     for(const aim of RIG_AIMS){const t=this.aims.get(aim);if(t)aims.set(aim,this.solveAim(aim,t));}
     const pair=this.weapon?.prop.otherSocket?this.weapon:undefined;
@@ -559,7 +603,40 @@ export class RigCheckPose{
       if(p)limbs.set(limb,this.solvePlanted(limb,p));
       else{const t=this.limbGoals.get(limb);if(t)limbs.set(limb,this.solveLimb(limb,t));}
     }
+    const guard=this.collision;
+    if(guard?.blocked&&this.weapon){
+      const target=this.limbGoals.get(this.weapon.lead);
+      if(target){
+        this.pose(this.targets());
+        this.followTarget(target,this.weapon,guard);
+      }
+    }
     this.apply();
+    if(guard){
+      // The last check includes the legs, direct joint edits and body
+      // controls. Never accept a jump to the far side of a barrier.
+      if(guard.enabled&&(guard.sample(true)>CLEARANCE.epsilon||pair&&!pair.closed())){
+        guard.block();
+        this.restoreClearPose();
+      }
+      guard.sample();
+      if(guard.depth<=CLEARANCE.epsilon&&(!pair||pair.closed())){
+        this.safe={body:this.body,values:new Map(this.values)};
+      }
+      guard.remember();
+      if(guard.blocked){
+        for(const [id,s] of limbs){
+          const goal=this.limbGoals.get(id);
+          if(!goal)continue;
+          const reachMeters=this.controlPoint(id).distanceTo(goal);
+          limbs.set(id,{...s,reachMeters,reached:reachMeters<=RIG_CHECK_CONFIG.ik.reachedMeters});
+        }
+      }
+      const lead=this.weapon?.lead;
+      const target=lead&&this.limbGoals.get(lead);
+      guard.hasTarget=!!target;
+      if(target&&lead){guard.requested.copy(target);this.controlPoint(lead,guard.achieved);}
+    }
     return this.solved={limbs,aims};
   }
   /** Holds a hand (wrist) or foot (ankle) at `target` (world) and re-solves. */
@@ -775,7 +852,13 @@ export class RigCheckPose{
     const index=(role:string,motion:AnatomicalMotion)=>free.findIndex(f=>f.jointId===this.joint(role+"_"+side)&&f.motion===motion);
     const iSh={abduction:index("shoulder","abduction"),flexion:index("shoulder","flexion")};
     const iCl={abduction:index("clavicle","abduction"),flexion:index("clavicle","flexion")};
-    const show=(v:readonly number[])=>{this.poseWith(others,free,v);return this.controlPoint(limb,at);};
+    const trial=arm&&this.collision?this.fk.armTrial(free,
+      ["left","right"].map(s=>this.boneOf("palm_"+s))):undefined;
+    if(trial)this.poseWith(others,free,start);
+    const show=(v:readonly number[])=>{
+      if(trial)trial(v);else this.poseWith(others,free,v);
+      return this.controlPoint(limb,at);
+    };
     // The middle joint's side of the limb (perpendicular to base -> target),
     // against the direction target's side.
     const b=new THREE.Vector3(),m=new THREE.Vector3(),axis=new THREE.Vector3(),e=new THREE.Vector3(),p=new THREE.Vector3();
@@ -807,15 +890,16 @@ export class RigCheckPose{
     // Two passes: the first keeps the limb near where it was (the least
     // movement that gets there), the second places it exactly (the pull alone
     // left the hand 1.1-1.3 cm short of a reachable target).
-    const nearPass=(stayTo:readonly number[])=>this.fit(start,free,v=>terms(v,stayTo,c.ik.stayWeight,c.pole.weight,c.clavicle.ikWeight),c.ik.iterations);
+    const iterations=trial&&!this.preparing?12:c.ik.iterations;
+    const nearPass=(stayTo:readonly number[])=>this.fit(start,free,v=>terms(v,stayTo,c.ik.stayWeight,c.pole.weight,c.clavicle.ikWeight),iterations);
     let near=nearPass(start);
     let nearReach=show(near.values).distanceTo(target);
     // Out of reach: pull toward the shape it last reached with instead.
     const anchor=this.lastReached.get(limb);
-    if(nearReach>c.ik.reachedMeters&&anchor?.length===start.length){
+    if(nearReach>c.ik.reachedMeters&&anchor?.length===start.length&&anchor.some((x,i)=>x!==start[i])){
       near=nearPass(anchor);nearReach=show(near.values).distanceTo(target);
     }
-    const exact=this.fit(near.values,free,v=>terms(v,near.values,c.ik.exactStayWeight,c.pole.holdWeight,c.clavicle.ikHoldWeight),c.ik.iterations);
+    const exact=this.fit(near.values,free,v=>terms(v,near.values,c.ik.exactStayWeight,c.pole.holdWeight,c.clavicle.ikHoldWeight),iterations);
     // Kept only if it reaches (its job is the last centimetre of a reachable
     // target), or failing that brings the hand or foot clearly closer.
     const exactReach=show(exact.values).distanceTo(target);
@@ -833,6 +917,43 @@ export class RigCheckPose{
         if(!weapon.closed()){
           show(start);
           if(weapon.closed())accepted=start;
+        }
+      }
+    }
+    const guard=arm&&this.collision?.enabled?this.collision:undefined;
+    if(guard){
+      show(accepted);
+      const sweep=!this.preparing;
+      if(guard.sample(sweep)>CLEARANCE.epsilon){
+        guard.block();
+        // Refine in place for small overlaps. For large discontinuities
+        // advance from the safe side, capped so dragging cannot tunnel.
+        const from=show(start).clone();
+        const large=!this.preparing&&from.distanceToSquared(target)>.01;
+        const goal=large?target.clone().sub(from).setLength(.08).add(from):target;
+        const initial=large?start:accepted;
+        const fit=this.fit(initial,free,v=>{
+          const q=show(v);
+          const closure=weapon?.lead===limb?weapon.constraint().map(x=>x*2):[];
+          return [...guard.penalties(),...closure,...q.clone().sub(goal).multiplyScalar(.55).toArray(),
+            ...v.map((x,i)=>(x-initial[i]!)*.006)];
+        },this.preparing?c.ik.iterations:CLEARANCE.fitIterations);
+        accepted=fit.values;
+        show(accepted);
+        if(!this.preparing&&(guard.sample(true)>CLEARANCE.epsilon||weapon?.lead===limb&&!weapon.closed())){
+          show(start);
+          if(guard.sample(true)<=CLEARANCE.epsilon&&(!weapon||weapon.closed())){
+            // Find the furthest safe prefix. A two-fist candidate also has
+            // to retain the handle at the accepted intermediate pose.
+            let lo=0,hi=1;
+            accepted=start;
+            for(let i=0;i<7;i++){
+              const u=(lo+hi)/2,step=start.map((x,j)=>x+u*(fit.values[j]!-x));
+              show(step);
+              if(guard.sample(true)<=CLEARANCE.epsilon&&(!weapon||weapon.closed())){lo=u;accepted=step;}
+              else hi=u;
+            }
+          }
         }
       }
     }
