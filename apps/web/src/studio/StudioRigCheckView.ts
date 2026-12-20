@@ -1,3 +1,6 @@
+import {RigWeapon} from "./RigWeapon";
+import type {StudioHumanModel} from "./StudioHumanModel";
+import {StudioMeleePropPreview,type MeleePropId} from "./StudioMeleeProps";
 import * as THREE from "three";
 import type {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {TransformControls} from "three/addons/controls/TransformControls.js";
@@ -155,7 +158,7 @@ export class StudioRigCheckView{
 
   constructor(private readonly o:{
     scene:THREE.Scene;camera:()=>THREE.Camera;canvas:HTMLCanvasElement;controls:OrbitControls;
-    human:AnatomicalHuman;preview:StudioPosePreview;onChange:(state:RigCheckState)=>void;
+    model:StudioHumanModel;human:AnatomicalHuman;preview:StudioPosePreview;onChange:(state:RigCheckState)=>void;
   }){
     const spike=o.human.spike;
     this.pose=new RigCheckPose(spike.graph,o.preview.rigFK,spike.bones,t=>o.preview.applyRigTargets(t));
@@ -192,6 +195,18 @@ export class StudioRigCheckView{
     c.addEventListener("keydown",this.onKey);
     this.emit();
   }
+  equip(id:MeleePropId|"none",hand:"left"|"right",fraction:number|null):void{
+    const previous=this.pose.weapon?.prop;
+    const prop=id==="none"?undefined:previous?.spec.id===id&&previous.hand===hand?previous:
+      new StudioMeleePropPreview(this.o.model,id,hand,this.o.preview.animationFrames);
+    if(previous!==prop){previous?.dispose();if(prop)this.o.scene.add(prop.object);}
+    const weapon=prop?new RigWeapon(prop,fraction):undefined;
+    this.act({action:"equip",target:id,key:"weapon"},()=>{
+      this.pose.setWeapon(weapon);this.last=null;
+      return hand+" · "+(fraction===null?"grip":Math.round(fraction*100)+"%");
+    });
+    this.selectHandle(weapon?.lead??"hand_right");
+  }
   // ---- Commands (the panel and keyboard use these) ----
   select(jointId:string|null):void{
     if(jointId!==null&&!this.joints.some(j=>j.jointId===jointId))return;
@@ -205,6 +220,8 @@ export class StudioRigCheckView{
   }
   /** Selects a control: it and its joint are one selection; the gizmo moves it. */
   selectHandle(handle:RigHandle):void{
+    const w=this.pose.weapon;
+    if(w?.prop.otherSocket&&handle===w.support)handle=w.lead;
     const joint=this.jointOfHandle(handle);
     this.gizmoMode="translate";
     this.select(joint);
@@ -295,7 +312,9 @@ export class StudioRigCheckView{
     switch(handleKind(handle)){
     case "hips":p.setBody({offset:p.bodyOffsetFor(at)});this.last=this.bodyResult();break;
     case "pole":{
-      const limb=poleLimb(handle as RigPole);p.setPole(limb,at);
+      const limb=poleLimb(handle as RigPole);
+      if(p.weapon?.prop.otherSocket&&limb===p.weapon.support)return;
+      p.setPole(limb,at);
       this.last={kind:"pole",solve:p.solveAll().limbs.get(limb)!};break;
     }
     case "aim":this.last={kind:"aim",solve:p.aimAt(handle as RigAim,at)};break;
@@ -340,7 +359,7 @@ export class StudioRigCheckView{
   state():RigCheckState{
     const sel=this.selected?this.joints.find(j=>j.jointId===this.selected)!:null;
     const p=this.pose,b=p.body,cfg=RIG_CHECK_CONFIG.body;
-    return {joints:this.joints,handles:RIG_HANDLES,
+    return {joints:this.joints,handles:RIG_HANDLES.filter(h=>!p.weapon?.prop.otherSocket||(h.id!==p.weapon.support&&h.id!=="pole_"+p.weapon.support)),
       selected:sel?{...sel,freedoms:p.freedoms(sel.jointId),handle:this.handleOf(sel.jointId)}:null,
       view:this.view,
       gizmo:{mode:this.gizmoMode,canMove:!!sel&&!!this.handleOf(sel.jointId),canRotate:!!sel&&this.canRotate(sel.jointId)},
@@ -385,7 +404,7 @@ export class StudioRigCheckView{
   }
   dispose():void{
     if(this.disposed)return;
-    this.disposed=true;
+    this.disposed=true;this.pose.weapon?.prop.dispose();
     const c=this.o.canvas;
     c.removeEventListener("pointerdown",this.onDown,{capture:true});
     c.removeEventListener("pointermove",this.onMove,{capture:true});
@@ -468,6 +487,8 @@ export class StudioRigCheckView{
     if(jointId===this.pose.rootJoint)return "hips";
     const role=this.pose.roleOf(jointId);
     if(RIG_AIMS.includes(role as RigAim))return role as RigAim;
+    const w=this.pose.weapon;
+    if(w?.prop.otherSocket&&[this.pose.limbOf(jointId),this.pose.poleLimbOf(jointId)].includes(w.support))return null;
     const limb=this.pose.limbOf(jointId);if(limb)return limb;
     const pole=this.pose.poleLimbOf(jointId);if(pole)return `pole_${pole}`;
     return null;
@@ -505,7 +526,7 @@ export class StudioRigCheckView{
       if(out.lengthSq()<1e-6)out.copy(this.forwardWorld()).negate();
       return mid.addScaledVector(out.normalize(),c.elbowPoleMeters);
     }
-    return p.effector(h).getWorldPosition(new THREE.Vector3());
+    return p.controlPoint(h);
   }
   /** Where a held control is held (the hips are always "held", in place). */
   private heldAt(h:RigHandle):THREE.Vector3|undefined{
@@ -562,6 +583,8 @@ export class StudioRigCheckView{
     }
     for(const [h,mesh] of this.handleMeshes){
       const m=mesh.material as THREE.MeshBasicMaterial,kind=mesh.userData.kind as string;
+      const w=this.pose.weapon;
+      mesh.visible=!(w?.prop.otherSocket&&(h===w.support||h==="pole_"+w.support));
       const base=kind==="pole"?c.pole:kind==="aim"?c.aim:c.target;
       m.color.setHex(this.drag?.handle===h?c.active:h===selHandle?c.selected:base);
       // Held controls are solid; free ones are faint.
@@ -655,7 +678,7 @@ export class StudioRigCheckView{
   }
   private pick(e:PointerEvent):THREE.Intersection|undefined{
     this.aimRay(e);
-    const handles=this.raycaster.intersectObjects([...this.handleMeshes.values()].filter(m=>m.userData.kind!=="hips"),false);
+    const handles=this.raycaster.intersectObjects([...this.handleMeshes.values()].filter(m=>m.visible&&m.userData.kind!=="hips"),false);
     if(handles[0])return handles[0];
     const joints=this.raycaster.intersectObjects([...this.jointMeshes.values()],false);
     if(joints[0])return joints[0];

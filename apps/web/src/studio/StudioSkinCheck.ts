@@ -74,7 +74,7 @@ export function posedPositions(mesh:THREE.SkinnedMesh):Float32Array{
 
 /** How much the skin stretches (orange) or compresses (blue) at each vertex
  * against the rest pose: its edges' mean length ratio. */
-export function deformationColors(geometry:THREE.BufferGeometry,rest:Float32Array,posed:Float32Array):
+export function deformationColors(geometry:THREE.BufferGeometry,rest:Float32Array,posed:Float32Array,include?:(index:number)=>boolean):
   {colors:Float32Array;maxStretch:number;maxCompress:number;over10:number}{
   const n=rest.length/3,sum=new Float64Array(n),count=new Uint32Array(n);
   const idx=geometry.getIndex();
@@ -93,6 +93,7 @@ export function deformationColors(geometry:THREE.BufferGeometry,rest:Float32Arra
   let maxStretch=1,maxCompress=1,over10=0;
   for(let i=0;i<n;i++){
     const r=count[i]?sum[i]!/count[i]!:1;
+    if(include&&!include(i))continue;
     maxStretch=Math.max(maxStretch,r);maxCompress=Math.min(maxCompress,r);
     if(Math.abs(r-1)>.1)over10++;
     const k=Math.max(-1,Math.min(1,(r-1)/s));

@@ -94,7 +94,7 @@ const squared=(v:readonly number[])=>v.reduce((sum,x)=>sum+x*x,0);
 export function fitConstrainedIK(start:readonly number[],
   limits:readonly IKFreedom[],
   evaluate:(values:readonly number[])=>readonly number[],
-  maxIterations=52,maxParameterStep=.35,minGain=0):IKFit{
+  maxIterations=52,maxParameterStep=.35,minGain=0,activeBounds=false):IKFit{
   if(!Number.isFinite(maxParameterStep)||maxParameterStep<=0||
       maxParameterStep>1||start.length!==limits.length||!start.every(Number.isFinite)||
       limits.some((b,i)=>!Number.isFinite(b.min)||!Number.isFinite(b.max)||
@@ -136,7 +136,21 @@ export function fitConstrainedIK(start:readonly number[],
       for(let k=0;k<count;k++)
         jacobian[k]![j]=(sampled[k]!-errors[k]!)/delta;
     }
-    const step=normalStep(jacobian,errors,lambda);
+    let step=normalStep(jacobian,errors,lambda);
+    // A coupled grip cannot rely on an outward step that will be clipped
+    // away. Freeze blocked columns for this iteration and redistribute.
+    if(activeBounds)while(step){
+      let blocked=false;
+      for(let j=0;j<step.length;j++){
+        const x=parameters[j]!,d=step[j]!,lim=limits[j]!;
+        if((x<=lim.min&&d<0)||(x>=lim.max&&d>0)){
+          for(const row of jacobian)row[j]=0;
+          blocked=true;
+        }
+      }
+      if(!blocked)break;
+      step=normalStep(jacobian,errors,lambda);
+    }
     if(!step)break;
     let improved=false;
     for(const factor of [1,.5,.25,.125]){

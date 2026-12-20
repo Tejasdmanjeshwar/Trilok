@@ -10,7 +10,7 @@ export class PropContactOverlay {
     new THREE.LineBasicMaterial({vertexColors:true,depthTest:false,depthWrite:false,transparent:true,opacity:.9}));
   private readonly previous=new Map<THREE.Object3D,PropFrame>();
   private lastMs=0;
-  constructor(scene:THREE.Scene){
+  constructor(scene:THREE.Scene,private readonly layers={shapes:true,trails:true,markers:true}){
     this.lines.frustumCulled=false;this.lines.renderOrder=1000;scene.add(this.lines);
   }
   dispose():void{
@@ -33,7 +33,8 @@ export class PropContactOverlay {
       for(const s of f.shapes){
         const capsule=isCapsule(s);
         const a=capsule?s.a:new V(0,0,s.z-s.half.z),b=capsule?s.b:new V(0,0,s.z+s.half.z);
-        if(old)for(const p of [a,b])line(p.clone().applyMatrix4(old.matrix),world(p),0xff66aa);
+        if(old&&this.layers.trails)for(const p of [a,b])line(p.clone().applyMatrix4(old.matrix),world(p),0xff66aa);
+        if(!this.layers.shapes)continue;
         const axis=b.clone().sub(a).normalize();
         if(!axis.lengthSq())axis.set(0,1,0);
         const x=Math.abs(axis.z)>.99?new V(1,0,0):new V().crossVectors(axis,new V(0,0,1)).normalize();
@@ -62,7 +63,7 @@ export class PropContactOverlay {
       const hit=valid&&u&&v?sweepProps(u,v,a,b,this.lastMs,ms):measureProps(a,b,ms);
       if(!hit)continue;
       contacts.push(hit);
-      if(hit.touching)for(const axis of [new V(.045,0,0),new V(0,.045,0),new V(0,0,.045)])
+      if(this.layers.markers&&hit.touching)for(const axis of [new V(.045,0,0),new V(0,.045,0),new V(0,0,.045)])
         line(hit.point.clone().sub(axis),hit.point.clone().add(axis),0xff3030);
     }
     this.previous.clear();current.forEach((f,o)=>this.previous.set(o,f));this.lastMs=ms;

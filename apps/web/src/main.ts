@@ -1,4 +1,4 @@
-import {PropContactOverlay} from "./studio/PropContactOverlay";
+import {contactTools} from "./ContactTools";
 import * as THREE from "three";
 import {
   aimBallisticAt, sampleTrajectory, effectsForAttack, gradeReactionV2,
@@ -337,7 +337,7 @@ const labQuery=new URLSearchParams(location.search);
 // The Studio's skinned characters are the Lab's fighters (C6.6 phase A);
 // `?actors=proxy` keeps the old placeholder bodies (combat rules reviews).
 const skinnedActors=labQuery.get("actors")!=="proxy";
-const contactOverlay=skinnedActors&&labReview()&&labQuery.has("prop-contacts")?new PropContactOverlay(scene):undefined;
+const contactOverlay=skinnedActors?contactTools(scene,labQuery.has("prop-contacts")):undefined;
 if (skinnedActors) loadingText.textContent = "SUMMONING THE FIGHTERS";
 // C6.6 phase A: a random adult opponent every encounter (`?opponent=<n>`
 // fixes the first one, for reviews), its weapons look only.
@@ -5880,6 +5880,7 @@ function frame(now: number): void {
   // Phase 3a: the blade's sweep, from the pose this frame shows.
   recordSweep(now);
   if(skinnedActors)updateActorStatus();
+  const propContacts=contactOverlay?.active?contactOverlay.update(labNow(),skinned(hero)!.contactProps(),skinned(enemy)!.contactProps()):undefined;
   if(skinnedActors&&labReview()){
     // Review metrics for the skinned Lab actors (C6.6 L1): what each shows.
     const view=(w:AnimatedWarrior)=>{
@@ -5891,7 +5892,6 @@ function frame(now: number): void {
     const volumes=(v:CombatHitVolumes)=>v.describe().map(d=>({...d,
       center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));
     const metricsStart=performance.now();
-    const propContacts=contactOverlay?.update(labNow(),skinned(hero)!.contactProps(),skinned(enemy)!.contactProps());
     renderer.domElement.dataset.labActors=JSON.stringify({propContacts,perf:labPerf(),hero:view(hero),enemy:view(enemy),phase:presentation,
       movementFeel:(([h,e])=>({hero:h,enemy:e}))(movement.feelReport()),
       openedAfterMs:battleOpenedAfterMs,

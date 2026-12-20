@@ -318,7 +318,7 @@ export class StudioMeleePropPreview {
   get mainSocket():MeleeHandSocket{return this.main.socket;}
   get otherSocket():MeleeHandSocket|undefined{return this.other?.socket;}
   /** Distance along the handle between the two fists' centres. */
-  private fistSpacing():number{
+  fistSpacing():number{
     return (this.main.socket.widthMeters+(this.other?.socket.widthMeters??0))/2+FIST_GAP_METERS;
   }
   /** Whether the other fist goes above the main one (toward the head). */

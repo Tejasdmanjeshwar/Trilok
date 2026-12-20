@@ -221,7 +221,7 @@ const REACH_SEEDS=Object.freeze([
   {abduction:-.30,flexion:.55,rotation:-1.70,elbow:.65},
   {abduction:-.15,flexion:.18,rotation:-1.90,elbow:.85},
 ] as const);
-function stageReadyPose(graph:AnatomicalGraphV1,fk:AnatomicalFK,
+export function stageReadyPose(graph:AnatomicalGraphV1,fk:AnatomicalFK,
   state:Map<string,JointTarget>,kind:TwoHandWeapon,primary:HandSide,
   seed=0):void{
   // Morphology-only close-grip fallback borrows the already source-validated

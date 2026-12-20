@@ -1,3 +1,4 @@
+import {MELEE_PROP_IDS,MELEE_PROP_LABELS,type MeleePropId} from "./StudioMeleeProps";
 import type {AnatomicalMotion} from "../characters/geometry/AnatomicalFK";
 import {limitSide,type RigLimb,type RigAim} from "./StudioRigCheck";
 import {rigGoalLabel,type RigCheckState,type RigFootState,type RigGizmoMode,type RigHandle,type RigResult,type RigView,type StudioRigCheckView} from "./StudioRigCheckView";
@@ -98,7 +99,7 @@ const footWhere=(pivot:RigFootState["pivot"])=>
 export const RIG_PANEL_HTML=`
 <section class="studio-posing" aria-labelledby="studio-posing-title">
   <h3 id="studio-posing-title" class="studio-posing-title">Pose by hand</h3>
-  <p>Move any joint, hand or foot yourself to see how the body bends, where each joint stops and how the skin follows. Weapons are hidden while posing.</p>
+  <p>Move any joint, hand or foot yourself to see how the body bends, where each joint stops and how the skin follows. Choose a melee weapon below to move its grip or striking point.</p>
   <label class="studio-switch"><input type="checkbox" id="studio-posing-on" aria-describedby="studio-posing-help"/> Pose the body by hand</label>
   <p id="studio-posing-help" class="studio-posing-help">Click a joint or a control on the body, then drag it or use the gizmo's arrows (Move, G) and rings (Rotate, R). Escape clears the selection. Every control also works from this panel and the keyboard.</p>
   <div id="studio-posing-body" class="studio-posing-body" hidden>
@@ -111,6 +112,18 @@ export const RIG_PANEL_HTML=`
         <div class="studio-posing-ramp" aria-hidden="true"></div>
         <div class="studio-posing-ramp-labels"><span></span><span></span><span></span></div>
         <p class="studio-posing-legend-text"></p>
+      </div>
+    </fieldset>
+    <fieldset class="studio-posing-group">
+      <legend>Weapon target</legend>
+      <label>Weapon<select id="rig-weapon"><option value="none">None</option>
+        ${MELEE_PROP_IDS.map(id=>`<option value="${id}">${MELEE_PROP_LABELS[id]}</option>`).join("")}
+      </select></label>
+      <div id="rig-target" hidden>
+        <label>Lead hand<select id="rig-hand"><option value="right">Right</option><option value="left">Left</option></select></label>
+        <label>Move<select id="rig-point"><option value="point">Weapon point</option><option value="grip">Grip</option></select></label>
+        <label id="rig-fraction"><span></span><input type="range" min="0" max="100" value="50" step="1" aria-label="Position along weapon"/></label>
+        <p>Drag the selected diamond or use the arrows below. The second hand follows a two-handed weapon.</p>
       </div>
     </fieldset>
     <fieldset class="studio-posing-group">
@@ -399,7 +412,10 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
   function syncResult(s:RigCheckState):void{
     if(!s.last)return;
     const r=rigResultText(s.last);
-    solveText.textContent=r.text;
+    const weapon=rig?.pose.weapon;
+    const placing=weapon&&s.last.kind==="limb"&&s.last.solve.limb===weapon.lead;
+    solveText.textContent=placing&&!weapon.closed()?"Support hand cannot close on the handle in this pose.":
+      placing?r.text.replace(rigGoalLabel(weapon.lead),weapon.fraction===null?"Grip":"Weapon point"):r.text;
     solveText.classList.toggle("is-short",r.short);
     const dragging=!!s.dragging;
     if(dragging)announce=true;
@@ -451,11 +467,23 @@ export function mountRigCheckPanel(root:HTMLElement,host:RigPanelHost):{close():
     if(next.view!==lastView){lastView=next.view;say(`${VIEW_LABEL[next.view]} view.`);}
   }
 
+  const weapon=q<HTMLSelectElement>("#rig-weapon"),hand=q<HTMLSelectElement>("#rig-hand");
+  const point=q<HTMLSelectElement>("#rig-point"),fraction=q<HTMLInputElement>("#rig-fraction input");
+  function equip(){
+    const blade=weapon.value.endsWith("sword");
+    q("#rig-target").hidden=weapon.value==="none";
+    q("#rig-fraction").hidden=point.value==="grip";
+    q("#rig-fraction span").textContent=(blade?"Guard to tip":"Grip to head")+" · "+fraction.value+"%";
+    built=false;
+    rig?.equip(weapon.value as MeleePropId|"none",hand.value as "left"|"right",point.value==="grip"?null:Number(fraction.value)/100);
+    solveText.textContent="Move the selected control to measure reach.";
+  }
+  for(const input of [weapon,hand,point,fraction])input.addEventListener("input",equip);
   on.addEventListener("change",()=>{
     if(on.checked){
       rig=host.setRigCheck(true,render);
       if(!rig){on.checked=false;say("Posing by hand is available once the character has loaded.");return;}
-      body.hidden=false;render(rig.state());say("Posing by hand on. The character is at rest with both feet planted.");
+      weapon.value="none";q("#rig-target").hidden=true;body.hidden=false;render(rig.state());say("Posing by hand on. The character is at rest with both feet planted.");
     }else{host.setRigCheck(false);render(null);say("Posing by hand off.");}
   });
   root.querySelectorAll<HTMLInputElement>('input[name="studio-posing-view"]').forEach(r=>

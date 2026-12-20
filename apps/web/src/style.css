@@ -472,3 +472,12 @@ html,body{overflow:hidden;overscroll-behavior:none}
 /* B: stamina, a temporary readout (the body carries it: breathing, a stoop). */
 .stamina-track{height:3px;margin-top:3px;background:#1a201c;overflow:hidden;opacity:.8}
 .stamina-track span{display:block;height:100%;width:100%;background:#d9c98f}
+
+#contact-tools{position:relative}
+#contact-tools summary{cursor:pointer;list-style:none}
+#contact-tools div,#contact-distance{background:#10231ef5;border:1px solid #ba9a62;color:#ffe3af;padding:12px;font:13px system-ui;letter-spacing:normal}
+#contact-tools div{position:absolute;right:0;top:110%;width:245px;max-height:65vh;overflow:auto;z-index:20}
+#contact-tools label{display:flex;align-items:center;gap:8px;min-height:42px;cursor:pointer}
+#contact-tools input{width:18px;height:18px;accent-color:#dfbb72}
+#contact-distance{position:fixed;top:14%;left:50%;transform:translateX(-50%);pointer-events:none;z-index:4;text-align:center}
+.top:has(#contact-tools[open]){z-index:30}

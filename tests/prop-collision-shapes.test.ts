@@ -80,3 +80,24 @@ describe("7b.1 prop contact measurements",()=>{
     expect(scene.children).toHaveLength(0);
   });
 });
+
+it("toggles outlines, traces and markers independently of numeric diagnostics",()=>{
+  const scene=new Scene(),layers={shapes:false,trails:false,markers:false};
+  const overlay=new PropContactOverlay(scene,layers);
+  const a=createMeleePropMesh("sword"),b=createMeleePropMesh("sword");
+  const count=()=>(scene.children[0] as import("three").LineSegments).geometry.drawRange.count;
+  expect(overlay.update(10,[a],[b])[0]!.touching).toBe(true);
+  expect(count()).toBe(0);
+  layers.markers=true;
+  overlay.update(20,[a],[b]);
+  expect(count()).toBe(6);
+  layers.markers=false;layers.trails=true;
+  a.position.x=.1;
+  overlay.update(30,[a],[b]);
+  const traces=count();
+  expect(traces).toBeGreaterThan(6);
+  layers.trails=false;layers.shapes=true;
+  overlay.update(40,[a],[b]);
+  expect(count()).toBeGreaterThan(traces);
+  overlay.dispose();
+});

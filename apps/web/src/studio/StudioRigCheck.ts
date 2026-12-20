@@ -1,3 +1,5 @@
+import {stageReadyPose} from "./StudioTwoHandGrip";
+import type {RigWeapon} from "./RigWeapon";
 import * as THREE from "three";
 import type {AnatomicalGraphV1} from "@trilok/character-core";
 import {MAX_PRESENTATION_PELVIS_OFFSET_METERS,kneeTwistLimit,type AnatomicalFK,type AnatomicalMotion,type JointTarget} from "../characters/geometry/AnatomicalFK";
@@ -14,6 +16,7 @@ import {FLAT_FOOT,REVERSE_FOOT_CONFIG,movePlantedFoot,plantFoot,poseFoot,type Fo
  * only: nothing is written to recipes, history or combat.
  */
 export const RIG_CHECK_CONFIG={
+  twoHand:{readySeed:0,forward:.27,down:.12},
   ik:{
     /** Solver iterations per drag step (warm-started from the last pose). */
     iterations:28,
@@ -303,8 +306,66 @@ export class RigCheckPose{
       return {jointId:k.slice(0,i),motion:k.slice(i+1) as AnatomicalMotion,radians};
     });
   }
+  weapon:RigWeapon|undefined;
+  setWeapon(next?:RigWeapon):void{
+    this.release("hand_left");this.release("hand_right");
+    const changed=this.weapon?.prop!==next?.prop;
+    this.settled.clear();this.weapon=next;
+    if(changed)this.readyWeapon();
+    this.solveAll();
+  }
+  private readyWeapon(){
+    const next=this.weapon;
+    if(next?.prop.otherSocket){
+      const ready=new Map<string,JointTarget>();
+      stageReadyPose(this.graph,this.fk,ready,"longsword",next.prop.hand,RIG_CHECK_CONFIG.twoHand.readySeed);
+      for(const t of ready.values())this.values.set(key(t.jointId,t.motion),t.radians);
+      this.pose(this.targets());
+      // Establish the two fists together before asking for a blade position.
+      const cfg=RIG_CHECK_CONFIG.twoHand;
+      const goal=this.boneOf("chest").getWorldPosition(new THREE.Vector3())
+        .add(new THREE.Vector3(0,-cfg.down,cfg.forward).applyQuaternion(this.root.parent!.getWorldQuaternion(new THREE.Quaternion())));
+      const free=[...this.limbFreedoms(next.lead),...this.limbFreedoms(next.support)];
+      const others=this.others(free),start=this.valuesOf(free);
+      const axis=new THREE.Vector3(0,.96,.28).normalize().applyQuaternion(this.root.parent!.getWorldQuaternion(new THREE.Quaternion()));
+      const sockets=[next.prop.mainSocket,next.prop.otherSocket];
+      const fit=this.fit(start,free,v=>{
+        this.poseWith(others,free,v);
+        return [...sockets.flatMap((socket,i)=>{
+          const m=new THREE.Matrix4().multiplyMatrices(socket.palm.matrixWorld,socket.local);
+          const d=new THREE.Vector3().setFromMatrixPosition(m).sub(goal).addScaledVector(axis,i*next.prop.fistSpacing());
+          const a=new THREE.Vector3(0,1,0).transformDirection(m).sub(axis);
+          return [...d.toArray(),...a.multiplyScalar(.25).toArray()];
+        }),...v.map((x,i)=>(x-start[i]!)*.015)];
+      },RIG_CHECK_CONFIG.ik.iterations);
+      this.store(free,fit.values);
+      this.pose(this.targets());
+      const point=next.point.clone();
+      next.point.setScalar(0);
+      this.solveLimb(next.lead,next.world());
+      this.solveLimb(next.lead,goal);
+      next.point.copy(point);
+      this.settled.clear();
+    }
+  }
+  controlPoint(limb:RigLimb,out=new THREE.Vector3()){
+    return this.weapon?.lead===limb?this.weapon.world(out):this.effector(limb).getWorldPosition(out);
+  }
   /** Shows the pose: FK (with the Studio's correctives), then the hips. */
-  apply():void{this.show(this.targets());this.placeBody();}
+  apply():void{
+    this.show(this.targets());this.placeBody();
+    const prop=this.weapon?.prop;
+    if(prop){
+      for(const socket of [prop.mainSocket,prop.otherSocket]){
+        if(!socket)continue;
+        for(const f of socket.fingers){
+          const bone=this.bones.get(f.jointId),frame=this.fk.frames.get(f.jointId);
+          if(bone&&frame&&f.rotation)bone.quaternion.copy(frame.rest).multiply(new THREE.Quaternion(...f.rotation));
+        }
+      }
+      prop.update();
+    }
+  }
   /** Back to rest: every freedom, the hips, and every goal (none held). */
   reset(jointId?:string):void{
     if(!jointId){
@@ -312,7 +373,7 @@ export class RigCheckPose{
       for(const l of RIG_LIMBS)this.release(l);
       this.offset.set(0,0,0);this.forward=0;this.side=0;this.asked.set(0,0,0);this.heldBackMeters=0;
       this.solved={limbs:new Map(),aims:new Map()};this.settled.clear();
-      this.apply();return;
+      this.readyWeapon();this.apply();return;
     }
     for(const k of [...this.values.keys()])if(k.startsWith(jointId+"/"))this.values.delete(k);
     this.lastReached.clear();
@@ -389,7 +450,7 @@ export class RigCheckPose{
   /** The last full-body pass's results. */
   get lastSolve():RigSolveAll{return this.solved;}
   /** Holds a hand or foot at a target (default: where it is now). */
-  hold(limb:RigLimb,target=this.effector(limb).getWorldPosition(new THREE.Vector3())):void{
+  hold(limb:RigLimb,target=this.controlPoint(limb)):void{
     // A planted foot moved: its sole moves with it, same orientation and roll.
     const p=this.planted.get(limb);
     if(p){p.foot=movePlantedFoot(p.foot,target.clone().sub(this.footAnkle(limb)));this.limbGoals.set(limb,this.footAnkle(limb));return;}
@@ -472,7 +533,7 @@ export class RigCheckPose{
   private releaseFor(jointId:string):string[]{
     const out:string[]=[];
     for(const limb of [...this.limbGoals.keys()]){
-      if(this.effectorJoint(limb)===jointId)continue;
+      if(this.effectorJoint(limb)===jointId&&this.weapon?.lead!==limb)continue;
       if(this.limbFreedoms(limb).some(f=>f.jointId===jointId)){this.release(limb);out.push(limb);}
     }
     for(const aim of [...this.aims.keys()])
@@ -486,7 +547,14 @@ export class RigCheckPose{
   solveAll():RigSolveAll{
     const aims=new Map<RigAim,RigAimSolve>(),limbs=new Map<RigLimb,RigSolve>();
     for(const aim of RIG_AIMS){const t=this.aims.get(aim);if(t)aims.set(aim,this.solveAim(aim,t));}
+    const pair=this.weapon?.prop.otherSocket?this.weapon:undefined;
+    if(pair){
+      this.pose(this.targets());
+      const target=this.limbGoals.get(pair.lead)??pair.world();
+      limbs.set(pair.lead,this.solveLimb(pair.lead,target));
+    }
     for(const limb of RIG_LIMBS){
+      if(pair&&limb.startsWith("hand"))continue;
       const p=this.planted.get(limb);
       if(p)limbs.set(limb,this.solvePlanted(limb,p));
       else{const t=this.limbGoals.get(limb);if(t)limbs.set(limb,this.solveLimb(limb,t));}
@@ -496,6 +564,7 @@ export class RigCheckPose{
   }
   /** Holds a hand (wrist) or foot (ankle) at `target` (world) and re-solves. */
   solve(limb:RigLimb,target:THREE.Vector3):RigSolve{
+    if(this.weapon?.prop.otherSocket&&limb===this.weapon.support)limb=this.weapon.lead;
     this.hold(limb,target);
     return this.solveAll().limbs.get(limb)!;
   }
@@ -586,7 +655,7 @@ export class RigCheckPose{
   }
   /** The bounded solver with the rig check's early stop. */
   private fit(start:readonly number[],limits:readonly IKFreedom[],terms:(v:readonly number[])=>readonly number[],iterations:number){
-    return fitConstrainedIK(start,limits,terms,iterations,undefined,RIG_CHECK_CONFIG.ik.minGain);
+    return fitConstrainedIK(start,limits,terms,iterations,undefined,RIG_CHECK_CONFIG.ik.minGain,!!this.weapon?.prop.otherSocket);
   }
   /** The joints above `jointId` (cached). */
   private ancestorsOf(jointId:string):ReadonlySet<string>{
@@ -686,7 +755,8 @@ export class RigCheckPose{
   /** A hand or foot to `target` (world). A planted foot adds its sole's
    * orientation as a goal, and the foot's forward for the knee to follow. */
   private solveLimb(limb:RigLimb,target:THREE.Vector3,foot?:{sole:THREE.Quaternion;forward?:THREE.Vector3}):RigSolve{
-    const free=this.limbFreedoms(limb),others=this.others(free),own=this.poles.get(limb);
+    const w=this.weapon;
+    const free=w?.lead===limb&&w.prop.otherSocket?[...this.limbFreedoms(limb),...this.limbFreedoms(w.support)]:this.limbFreedoms(limb),others=this.others(free),own=this.poles.get(limb);
     const goal=[...target.toArray(),...(own?.toArray()??[]),...(foot?[foot.sole.x,foot.sole.y,foot.sole.z,foot.sole.w,...(foot.forward?.toArray()??[])]:[]),
       +this.autoClavicle];
     return this.unlessSettled("limb "+limb,free,others,goal,()=>this.fitLimb(limb,target,free,others,foot));
@@ -705,7 +775,7 @@ export class RigCheckPose{
     const index=(role:string,motion:AnatomicalMotion)=>free.findIndex(f=>f.jointId===this.joint(role+"_"+side)&&f.motion===motion);
     const iSh={abduction:index("shoulder","abduction"),flexion:index("shoulder","flexion")};
     const iCl={abduction:index("clavicle","abduction"),flexion:index("clavicle","flexion")};
-    const show=(v:readonly number[])=>{this.poseWith(others,free,v);return effector.getWorldPosition(at);};
+    const show=(v:readonly number[])=>{this.poseWith(others,free,v);return this.controlPoint(limb,at);};
     // The middle joint's side of the limb (perpendicular to base -> target),
     // against the direction target's side.
     const b=new THREE.Vector3(),m=new THREE.Vector3(),axis=new THREE.Vector3(),e=new THREE.Vector3(),p=new THREE.Vector3();
@@ -731,6 +801,7 @@ export class RigCheckPose{
     const terms=(v:readonly number[],stayTo:readonly number[],stay:number,poleW:number,clavW:number)=>{
       const q=show(v);
       return [q.x-target.x,q.y-target.y,q.z-target.z,...poleTerms(poleW),...clavicleTerms(v,clavW),...soleTerms(),
+        ...(this.weapon?.lead===limb?this.weapon.constraint():[]),
         ...v.map((x,i)=>(x-stayTo[i]!)*stay)];
     };
     // Two passes: the first keeps the limb near where it was (the least
@@ -749,8 +820,25 @@ export class RigCheckPose{
     // target), or failing that brings the hand or foot clearly closer.
     const exactReach=show(exact.values).distanceTo(target);
     const kept=exactReach<=c.ik.reachedMeters||exactReach<nearReach-c.ik.exactGainMeters?exact.values:near.values;
-    const stored=this.store(free,kept);
-    const reach=show(stored).distanceTo(target),reached=reach<=c.ik.reachedMeters;
+    // On an impossible target close the grip first, even at the cost of reach.
+    const weapon=this.weapon;
+    let accepted=kept;
+    if(weapon?.lead===limb&&weapon.prop.otherSocket){
+      show(kept);
+      if(!weapon.closed()){
+        const close=this.fit(kept,free,v=>{
+          show(v);return [...weapon.constraint(),...v.map((x,i)=>(x-kept[i]!)*c.ik.exactStayWeight)];
+        },c.ik.iterations);
+        accepted=close.values;
+        if(!weapon.closed()){
+          show(start);
+          if(weapon.closed())accepted=start;
+        }
+      }
+    }
+    const stored=this.store(free,accepted);
+    const reach=show(stored).distanceTo(target);
+    const reached=reach<=c.ik.reachedMeters&&(weapon?.lead!==limb||weapon.closed());
     if(reached)this.lastReached.set(limb,stored);
     return {limb,reachMeters:reach,reached,iterations:near.iterations+exact.iterations,pinned:this.pinnedOf(free)};
   }

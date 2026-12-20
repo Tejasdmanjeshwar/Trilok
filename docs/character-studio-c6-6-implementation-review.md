@@ -2291,3 +2291,13 @@ These counts weight every pairing equally. They cannot predict a player's parry 
 ### Dependency audit
 
 The rig editor targets the wrist. The grip socket and blade target still need 7b.1a. The paused continuous economy work at `9b12db6` allows either fighter to initiate, but its shared `exchangeFree()` rejects another ordinary strike while one is pending. Phase C needs independent readiness and overlapping threats before predicted interception.
+
+## 7b.1a — Grip and weapon targets (20 Dec)
+
+Studio → Inspect → Pose the body by hand → Weapon target. Choose a melee prop and lead hand. Move the grip or choose a point from guard to tip (hafted weapons use grip to primary head centre). Drag the lead control or use the panel arrows. A held target stays in world space. Change the fraction to release the previous goal and move the handle on the weapon. The manual prop belongs to Inspect and is disposed on exit.
+
+RigCheckPose.setWeapon takes a RigWeapon backed by a fresh StudioMeleePropPreview. Call solve with the lead limb and a world target. Trial FK evaluates the palm socket and local target together. The support arm shares the bounded fit at the second slot, with roll about the handle free. The solver can freeze outward steps at active limits and refit the remaining channels. Reaching beyond both arms gives grip closure priority. Playback retains the existing per-frame grip solve.
+
+On the neutral rig a (+2, +5, +4) cm world displacement left 0.75 mm at the greatsword midpoint and 1.03 mm at the gada head. Within 8 cm of the rest elbows, peak per-vertex mean edge stretch was 80.26% at forced right elbow flexion, 16.29% in the manual greatsword ready pose and 20.46% at worst across the quarter, half and three-quarter samples of greatsword-blocking-1, -2 and -3. No skin changes. These are sampled poses on one body.
+
+Gameplay → DEV has separate switches for outlines, trails, markers and closest-pair diagnostics. Preferences use browser storage for this origin. The prop-contacts query still starts with all drawing layers on. With everything off the Lab disposes the overlay and skips prop collection. This is instrumentation only. Interception follows Phase C.

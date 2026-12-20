@@ -2361,7 +2361,7 @@ const WEAPON_MARGIN=.015;
     for(const o of heldObjects())o.visible=false;
     rigListener=listener;
     rigCheck=new StudioRigCheckView({scene,camera:()=>camera,canvas:renderer.domElement,controls,
-      human:active.human,preview:posePreview,onChange:state=>rigListener?.(state)});
+      model:active,human:active.human,preview:posePreview,onChange:state=>rigListener?.(state)});
     return rigCheck;
   }
   function setInspection(next:StudioInspectionOptions):void {
@@ -2435,7 +2435,8 @@ const WEAPON_MARGIN=.015;
       emitAnimation();
     }
     rigCheck?.update();
-    contactOverlay?.update(performance.now(),meleeProp?[meleeProp.object]:[],shield?[shield.object]:[]);
+    if(rigCheck)contactOverlay?.update(performance.now(),rigCheck.pose.weapon?[rigCheck.pose.weapon.prop.object]:[]);
+    else contactOverlay?.update(performance.now(),meleeProp?[meleeProp.object]:[],shield?[shield.object]:[]);
     updateMarkers();
     if(element.clientWidth>0 && element.clientHeight>0) {
       renderer.render(scene,camera);
