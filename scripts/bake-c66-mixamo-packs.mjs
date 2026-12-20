@@ -86,6 +86,15 @@ function handMarkers(id,kinds,times,frames){
  * end of the file, so it read the footer as a node ("Unknown property type").
  * Cut the bytes 160 after the top-level null record, where the loader stops;
  * nothing after that record is read. */
+/** The FBX GlobalSettings UpAxis (0 x, 1 y, 2 z); 1 when not found. */
+function fbxUpAxis(bytes){
+  const at=bytes.indexOf(Buffer.from("UpAxis\x53"));
+  if(at<0)return 1;
+  // P: "UpAxis" "int" "Integer" "" value: skip the three strings after the name.
+  let k=at+6;
+  for(let i=0;i<3;i++){if(bytes[k]!==0x53)return 1;k+=5+bytes.readUInt32LE(k+1);}
+  return bytes[k]===0x49?bytes.readInt32LE(k+1):1;
+}
 function trimFbxFooter(bytes){
   const big=bytes.readUInt32LE(23)>=7500;
   let o=27;
@@ -337,6 +346,13 @@ try{
       if(scene.scale.distanceTo(new THREE.Vector3(1,1,1))>1e-8||scene.quaternion.angleTo(new THREE.Quaternion())>1e-8)
         throw Error("Unexpected FBXLoader scene transform");
       scene.scale.setScalar(.01); // centimetres → C1 metres; already Y-up, +Z forward
+      // One RPG two-hand file (Sheath-Back-Unarmed) was exported Z-up: its
+      // keys lay the figure on its back. Turn the scene upright (-90 deg
+      // about X); the bind-pose rest below is Y-up and cancels the turn.
+      const upAxis=fbxUpAxis(bytes);
+      if(upAxis!==1&&!(explosive&&upAxis===2))throw Error("Unexpected source up axis "+upAxis+" in "+info.id);
+      if(upAxis===2)scene.quaternion.setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
+      const upright=new THREE.Matrix4().makeRotationFromQuaternion(scene.quaternion);
       if(explosive){
         // Each node's rest from the model's bind pose (global, centimetres),
         // parents first; every node of the rig must have one.
@@ -349,7 +365,7 @@ try{
             return;
           }
           const global=new THREE.Matrix4().fromArray(m);
-          const parent=globalOf.get(o.parent)??new THREE.Matrix4();
+          const parent=globalOf.get(o.parent)??upright;
           const local=parent.clone().invert().multiply(global);
           local.decompose(o.position,o.quaternion,o.scale);
           globalOf.set(o,global);

@@ -29,8 +29,9 @@ export function labClipLength(ref:LabClipRef):number{
  * Tunable: clip-id prefix -> pace (clip seconds per action second, below 1
  * plays slower). The combat warp honours it before the first strike and
  * after the last; between strikes the clip is still fitted to the impacts.
+ * Owner (20 Dec, preview): 0.7x for the two-hand attacks.
  */
-export const LAB_CLIP_PACE:Readonly<Record<string,number>>=Object.freeze({"rpg2h-attack":.8});
+export const LAB_CLIP_PACE:Readonly<Record<string,number>>=Object.freeze({"rpg2h-attack":.7});
 /** A clip's pace (1 when none is configured). */
 export function labClipPace(id:string):number{
   for(const [prefix,pace] of Object.entries(LAB_CLIP_PACE))if(id.startsWith(prefix)&&pace>0)return pace;
@@ -297,7 +298,10 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "rpg2h-attack8":{file:"mixamo-packs/rpg2h/rpg2h-attack8",durationSeconds:1.2,strikes:[0.45]},
   "rpg2h-attack9":{file:"mixamo-packs/rpg2h/rpg2h-attack9",durationSeconds:1.2,strikes:[0.4164]},
   "rpg2h-attack10":{file:"mixamo-packs/rpg2h/rpg2h-attack10",durationSeconds:1.2,strikes:[0.5496]},
-  "rpg2h-attack11":{file:"mixamo-packs/rpg2h/rpg2h-attack11",durationSeconds:1.2,strikes:[0.6168]},
+  // Owner (20 Dec): its grip is lost mid-swing. The source's off hand lets go
+  // after the chop (wrists 33 cm apart at 0.633 s, 50 at 0.667 s, 130 at
+  // 1.0 s): played to the release, the body blends on from there.
+  "rpg2h-attack11":{file:"mixamo-packs/rpg2h/rpg2h-attack11",durationSeconds:1.2,strikes:[0.6168],endSeconds:.65},
   "rpg2h-idle":{file:"mixamo-packs/rpg2h/rpg2h-idle",durationSeconds:2,strikes:[]},
   "rpg2h-strafe-forward":{file:"mixamo-packs/rpg2h/rpg2h-strafe-forward",durationSeconds:0.8,strikes:[]},
   "rpg2h-run-forward":{file:"mixamo-packs/rpg2h/rpg2h-run-forward",durationSeconds:0.8,strikes:[]},

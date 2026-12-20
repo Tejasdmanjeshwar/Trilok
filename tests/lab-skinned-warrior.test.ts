@@ -174,7 +174,7 @@ describe("C6.6 Lab: clip time on the combat's ticks",()=>{
     expect(rate).toBeLessThanOrEqual(LAB_WINDUP_FIT.maxSpeedUp+1e-6);
   });
   it("plays a paced clip (LAB_CLIP_PACE) slower outside its strikes, the strike still on the impact",()=>{
-    const id="rpg2h-attack11",pace=labClipPace(id),strike=LAB_CLIPS[id]!.strikes[0]!;
+    const id="rpg2h-attack2",pace=labClipPace(id),strike=LAB_CLIPS[id]!.strikes[0]!;
     expect(pace).toBeLessThan(1);
     expect(labClipPace("sword-shield-slash-1")).toBe(1);
     const source={clips:[{id,strikes:[strike]}]};

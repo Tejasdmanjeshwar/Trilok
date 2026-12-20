@@ -2754,7 +2754,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // Where the body points, against the way to the opponent (degrees, +
   // to the fighter's left): the root, the chest (square to the shoulder
   // line) and the arrow (draw hand to bow hand, while a bow is held).
-  const headingReport=():{root:number;chest:number|null;arrow:number|null}|null=>{
+  const headingReport=():{root:number;chest:number|null;arrow:number|null;head:number|null}|null=>{
     if(!ready||!model||!lookTarget)return null;
     const at=proxy.root.position;
     const want=Math.atan2(lookTarget.x-at.x,lookTarget.z-at.z);
@@ -2765,7 +2765,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const bowHand=boneWorld("palm_left"),drawHand=boneWorld("palm_right");
     const arrow=domainWeapon==="bow"&&bowHand&&drawHand&&bowHand.distanceTo(drawHand)>.25?
       off(Math.atan2(bowHand.x-drawHand.x,bowHand.z-drawHand.z)):null;
-    return {root:off(proxy.root.rotation.y),chest,arrow};
+    // The head's facing (its rest forward, as drawn this frame).
+    let head:number|null=null;
+    if(procJoints.head&&headForwardLocal){
+      const f=headForwardLocal.clone().applyQuaternion(procJoints.head.bone.getWorldQuaternion(new THREE.Quaternion()));
+      if(f.x*f.x+f.z*f.z>1e-4)head=off(Math.atan2(f.x,f.z));
+    }
+    return {root:off(proxy.root.rotation.y),chest,arrow,head};
   };
   const handWorld=(side:"left"|"right",out:THREE.Vector3):THREE.Vector3|undefined=>{
     if(!ready||!model)return undefined;
