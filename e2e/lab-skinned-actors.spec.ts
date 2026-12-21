@@ -497,3 +497,28 @@ test("a player strike can overlap an incoming attack", async ({page}) => {
   await expect(page.locator("#runtime-fault")).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("contextual strike goals work with pointer and keyboard", async ({page}) => {
+  test.setTimeout(90000);
+  await page.goto("/?actors=proxy&lab-stage-opponent");
+  await expect(page.locator("#loading")).toBeHidden({timeout:30000});
+  // Phase C, Slice 3. Inspect the actual deck before staging ends.
+  const goal = (id: string) => page.locator('#move-deck [data-goal="' + id + '"]');
+  await expect(goal("attack")).toHaveAttribute("aria-pressed","true");
+  await goal("interrupt").click();
+  await expect(goal("interrupt")).toHaveAttribute("data-combat-move","quick_draw");
+  await expect(goal("interrupt")).toHaveAttribute("aria-pressed","true");
+  await page.keyboard.press("KeyQ");
+  await expect(goal("conserve")).toHaveAttribute("aria-pressed","true");
+  await goal("attack").click();
+  await expect(goal("attack")).toHaveAttribute("data-combat-move","arrow");
+  await page.keyboard.press("Digit2");
+  await expect(goal("exploit")).toBeEnabled();
+  await goal("conserve").click();
+  await expect(goal("conserve")).toHaveAttribute("data-combat-move","slash");
+  await page.locator("#attack").click();
+  await expect.poll(() => page.evaluate(() =>
+    (globalThis as {trilokCombatLog?:()=>string}).trilokCombatLog?.() ?? "")).toContain("conserve -> slash");
+  await expect(page.locator("#phase")).toHaveText("THE DUEL");
+  await expect(page.locator("#runtime-fault")).toBeHidden();
+});

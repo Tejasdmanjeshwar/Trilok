@@ -2375,3 +2375,37 @@ and a return to idle without a runtime fault. For skinned captures the review
 now watches each frame for windup, since an entire attack could fall between
 remote polls. Local TypeScript and 74 targeted tests across nine files passed.
 The original tablet session has not been replayed on hardware.
+
+## Phase C, Slice 3 and Slice 4 - contextual controls and tactical AI
+
+The strike deck shows goals with the current execution and Energy price. Attack
+reads range, relative movement, facing, stance, fatigue and openings. Interrupt
+favours early contact, Exploit looks for a vulnerable opponent or a guard to
+draw out, and Conserve favours free actions. The bow keeps aim on hold and fire
+on release. Switching weapons resets the goal. Existing stance, counter, dodge,
+approach and escape systems handle movement and reactions. The guard control
+offers evade when no weapon response is legal.
+
+The resolver ranks only domain-approved moves. Recovery previews can look ahead
+to readiness. Execution checks legality again, locks a drawn arrow to its move,
+and discards stale follow-ups. Buffered defence respects the later of recovery
+and the defence window, with the original hit identity and deadline.
+
+The opponent uses the same resolver as a preference in its seeded utility
+scores. Its read of an incoming hit requires perception. A planned defence can
+replace an approach, while a committed attack remains governed by combat rules.
+The AI weighs fatigue, late trades, openings, facing, style and temperament.
+Physical exertion is recorded per fighter and strike start, independent of which
+threat has focus. DEV > Continuous combat shows the goal and AI preference.
+
+Provisional estimates use authored impact markers, 4 m/s approach and 360 degrees
+per second turning, with 250 ms of relative motion. They do not change speed or
+collision. The deck refresh interval is 150 ms and a follow-up can wait up to
+180 ms after expected recovery. Weapon orientation, clip timing and swept contact
+can still lead to misses. No cover navigation, predictive interception, binds
+or new animation sources were added.
+
+Local TypeScript passed. Vitest passed 90 tests across 12 files. Desktop Chromium
+passed two short proxy checks (overlap 20.8 s, goal controls 36.6 s) before the
+final stamina tracking and windup camera adjustments. No tablet frame rate or
+battle balance measurements were made.

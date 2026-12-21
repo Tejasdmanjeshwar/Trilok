@@ -1,4 +1,4 @@
-import type { CombatCatalog } from "@trilok/combat";
+import type { CombatCatalog, StrikeGoal, StrikeChoice } from "@trilok/combat";
 
 /** UI-only metadata; data-driven combat legality and Energy remain in the core. */
 export interface CombatMoveView {
@@ -9,7 +9,7 @@ export interface CombatMoveView {
 }
 const moveViews: Readonly<Record<string, CombatMoveView>> = {
   arrow: {label:"Precision Arrow",glyph:"➶",description:"Free aim",category:"projectile"},
-  recover_shot: {label:"Steady Shot",glyph:"✧",description:"Recover Energy · no stamina · needs range and a steady stance",category:"recovery"},
+  recover_shot: {label:"Steady Shot",glyph:"✧",description:"Save Energy · no stamina · needs range and a steady stance",category:"recovery"},
   quick_draw: {label:"Quick Draw",glyph:"➹",description:"Quick opener · strays",category:"projectile"},
   rapid_slash: {label:"Rapid Slash",glyph:"✦",description:"Quick opener",category:"blade"},
   slash: {label:"Quick Slash",glyph:"⚔",description:"Flowing strike",category:"blade"},
@@ -32,6 +32,7 @@ export function describeCombatMove(
 }
 
 export interface CombatDeckSnapshot {
+  readonly choices: readonly StrikeChoice[];
   readonly cost?: (moveId: string) => number;
   readonly catalog: CombatCatalog;
   readonly equippedId: string;
@@ -58,9 +59,15 @@ function span(text: string, cls: string): HTMLSpanElement {
  */
 export class CombatCommandDeck {
   private current = "";
+  private lastRender = "";
   private snapshot: CombatDeckSnapshot | null = null;
-  /** The move the player chose (click or cycle), as opposed to a fallback. */
-  private picked = "";
+  private picked: StrikeGoal = "attack";
+  get goal(): StrikeGoal { return this.picked; }
+  reset(): void { this.picked = "attack"; this.current = ""; }
+  private pick(goal: StrikeGoal): void {
+    this.picked = goal;
+    this.callbacks.onMoveSelected();
+  }
   constructor(
     private readonly moveRoot: HTMLElement,
     private readonly equipmentRoot: HTMLElement,
@@ -75,11 +82,8 @@ export class CombatCommandDeck {
   private readonly onMoveClick=(event: MouseEvent): void=>{
     const element=(event.target as Element).closest<HTMLButtonElement>("[data-combat-move]");
     if (!element || element.disabled || !this.moveRoot.contains(element)) return;
-    const id=element.dataset.combatMove;
-    if(!id || !this.snapshot?.legalMoveIds.includes(id)) return;
-    this.current=this.picked=id;
-    this.render();
-    this.callbacks.onMoveSelected();
+    const choice=this.snapshot?.choices.find(c => c.goal === element.dataset.goal);
+    if (choice) this.pick(choice.goal);
   };
   private readonly onEquipClick=(event: MouseEvent): void=>{
     const element=(event.target as Element).closest<HTMLButtonElement>("[data-combat-equip]");
@@ -89,52 +93,54 @@ export class CombatCommandDeck {
   };
   cycle(direction: -1 | 1): boolean {
     if (!this.snapshot?.canDecide) return false;
-    const options=this.snapshot.legalMoveIds;
-    if(options.length < 2) return false;
-    const index=options.indexOf(this.current);
-    this.current=this.picked=options[(index+direction+options.length)%options.length]!;
-    this.render();
-    this.callbacks.onMoveSelected();
+    const options=this.snapshot.choices;
+    if (options.length < 2) return false;
+    const index=options.findIndex(c => c.goal === this.picked);
+    this.pick(options[(index+direction+options.length)%options.length]!.goal);
     return true;
   }
   update(snapshot: CombatDeckSnapshot): void {
+    if (snapshot.equippedId !== this.snapshot?.equippedId) this.reset();
     this.snapshot=snapshot;
-    const ids=snapshot.catalog.equipment[snapshot.equippedId]?.attackMoveIds ?? [];
-    const legal=snapshot.legalMoveIds;
-    // The player's own pick returns once it is legal again (a fallback
-    // taken while it was spent, e.g. the recovering shot, is not kept).
-    // A weapon's first move is its pick until the player chooses another.
-    if(!ids.includes(this.picked)) this.picked=legal[0] ?? ids[0] ?? "";
-    if(legal.includes(this.picked)) this.current=this.picked;
-    // Out of the decision (nothing legal) the choice is kept; it is
-    // re-picked from what is legal once the decision is back.
-    else if(legal.length&&!legal.includes(this.current)) this.current=legal[0]!;
-    else if(!this.current||!ids.includes(this.current)) this.current=legal[0] ?? ids[0] ?? "";
+    const choice=snapshot.choices.find(c => c.goal === this.picked) ?? snapshot.choices[0];
+    if (choice) {
+      this.current=choice.moveId;
+      this.picked=choice.goal;
+    }
     this.render();
   }
   private render(): void {
     const v=this.snapshot;
     if(!v)return;
-    const equipment=v.catalog.equipment[v.equippedId];
+    // Keep pointer targets and keyboard focus stable while the simulation
+    // refreshes estimates. Slight changes to predicted time need no DOM work.
+    const key = [v.equippedId, this.picked, v.canDecide, v.legalSwitchIds.join(","),
+      v.equipmentIds.join(","), ...v.choices.map(c => c.goal + "/" + c.moveId +
+        "/" + c.reason + "/" + v.cost?.(c.moveId))].join("|");
+    if (key === this.lastRender) return;
+    this.lastRender = key;
+    const labels = {attack:"Attack", interrupt:"Interrupt", exploit:"Exploit", conserve:"Conserve"};
     const fragment=document.createDocumentFragment();
-    for(const [i,id] of (equipment?.attackMoveIds ?? []).entries()){
+    for(const [i,{goal,moveId:id,reason}] of v.choices.entries()){
       const spec=v.catalog.attacks[id];
       if(!spec)continue;
       const meta=describeCombatMove(id,v.catalog)!;
       const legal=v.canDecide && v.legalMoveIds.includes(id);
-      const chosen=id===this.current;
+      const chosen=goal===this.picked;
       const button=document.createElement("button");
       button.type="button";
       button.className="move-card move-"+meta.category+(chosen?" is-selected":"");
       button.dataset.combatMove=id;
+      button.dataset.goal=goal;
+      button.title=reason;
       button.disabled=!legal;
       button.setAttribute("aria-pressed",String(chosen));
       const cost = v.cost?.(id) ?? spec.resourceCost;
-      button.setAttribute("aria-label",meta.label+", "+cost+" Energy");
+      button.setAttribute("aria-label",labels[goal]+", "+meta.label+", "+cost+" Energy");
       button.append(
         span(meta.glyph,"move-glyph"),
-        span(meta.label,"move-title"),
-        span(meta.description,"move-subtitle"),
+        span(labels[goal],"move-title"),
+        span(meta.label,"move-subtitle"),
         span(cost===0?"FREE":cost+" EN","move-cost"),
         span(String(i+1),"move-index"),
       );

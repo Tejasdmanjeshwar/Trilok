@@ -112,9 +112,9 @@ export class EncounterSession {
     const weapon = this.state.actors[actorId]!.equippedId;
     return attackCost(this.state.rules, this.catalog.attacks[moveId]!, plainAttackId(this.catalog, this.state.rules, weapon));
   }
-  legalAttacks(targetId: string, distanceMeters: number): readonly string[] {
+  legalAttacks(targetId: string, distanceMeters: number, atMs = this.clockMs): readonly string[] {
     return getLegalAttackMoves(this.state, this.catalog, targetId, distanceMeters,
-      this.clockMs > 0 ? {tick: Math.floor(this.clockMs)} : {});
+      atMs > 0 ? {tick: Math.floor(atMs)} : {});
   }
   legalSwitches(actorId: string): readonly string[] {
     return getLegalEquipmentSwitches(this.state, this.catalog, actorId);

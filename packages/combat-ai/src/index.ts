@@ -7,6 +7,7 @@
 import { SeededRandom } from "./random";
 import { ANTICIPATION, temperShift, type Capability, type Temperament } from "./nature";
 import {
+  INTENT_TUNING, resolveStrikeGoal, plainAttackId, type CombatRead, type StrikeGoal,
   attackCost, getLegalAttackMoves, getLegalEquipmentSwitches, getLegalReactions,
   type CombatCatalog, type EncounterActor, type EncounterState,
   type ReactionTechnique,
@@ -104,7 +105,18 @@ export interface AIDecisionContext {
   readonly distanceMeters: number;
   readonly tick: number;
   /** AI-only phase gate; domain attack legality is still queried first. */
+  readonly observation?: CombatRead;
   readonly attackAllowlist?: readonly string[];
+}
+
+/** Phase C, Slice 4. Profile weights shape preference, never eligibility.
+ * A read contains only threats that have crossed the perception delay. */
+export function tacticalGoal(read: CombatRead, aggression: number, style: FightingStyle): StrikeGoal {
+  if (read.incomingMs !== null) return "interrupt";
+  if (read.stamina < INTENT_TUNING.tired) return "conserve";
+  if (read.openingMs > 0 || read.targetFacingError >= INTENT_TUNING.flankDegrees ||
+      style === "trickster" && read.targetGuarded || style === "brute" && aggression > .65) return "exploit";
+  return "attack";
 }
 
 export interface ActionScore {
@@ -402,15 +414,22 @@ export class EnemyCombatBrain {
     const allowed=ctx.attackAllowlist ? new Set(ctx.attackAllowlist) : null;
     const available = getLegalAttackMoves(state, catalog, targetId, distanceMeters, { attackerId: actorId, tick })
       .filter(id=>!allowed||allowed.has(id));
+    const read = continuous ? ctx.observation : undefined;
+    const plain = plainAttackId(catalog, state.rules, actor.equippedId);
+    const preferred = read && resolveStrikeGoal(tacticalGoal(read, aggression,
+      this.battleStyle ?? this.profile.fightingStyle ?? "duelist"), read, catalog, available,
+      id => attackCost(state.rules, catalog.attacks[id]!, plain));
+    const incoming = read?.incomingMs ?? null;
+    const canBeat = preferred && incoming !== null && preferred.contactMs < incoming;
     for (const moveId of available) {
       const move = catalog.attacks[moveId]!;
-      const recovery = move.turnPolicy?.energyGainOnCompletion ?? 0;
+      const recovery = continuous ? 0 : move.turnPolicy?.energyGainOnCompletion ?? 0;
       const maxReach = move.reachMeters;
       const isMelee = move.delivery === "melee_contact";
       const viable = isMelee ? clamp((move.engageRangeMeters - distanceMeters) /
         Math.max(1, move.engageRangeMeters - maxReach)) : 1;
       const expected = move.damage / Math.max(1, target.hp);
-      const costPenalty = attackCost(state.rules, move, catalog.equipment[actor.equippedId]?.basicAttackId) / Math.max(1, actor.maxResource);
+      const costPenalty = attackCost(state.rules, move, plain) / Math.max(1, actor.maxResource);
       const ending = move.turnPolicy?.continuation !== "continue";
       let score = .34 + aggression * .23 +
         clamp(expected * 1.8, 0, .5) +
@@ -451,7 +470,18 @@ export class EnemyCombatBrain {
         score = .13 + missing * .82 + (normalizedEnergy < .2 ? .2 : 0) -
           (targetFraction < .25 ? .14 : 0);
       }
-      candidates.push({ intent: { kind: "attack", moveId }, score, detail: recovery ? "recovery" : "attack" });
+      let detail = recovery ? "recovery" : "attack";
+      if (read && preferred) {
+        if (moveId === preferred.moveId) {
+          detail = preferred.goal + " / " + preferred.reason;
+          score += canBeat ? .85 : incoming !== null ? 0 : preferred.goal === "attack" ? .24 : .48;
+        }
+        if (incoming !== null && !canBeat) score -= (1 - aggression) * .85;
+        if (read.stamina < INTENT_TUNING.tired && !move.staminaFree)
+          score -= this.profile.conservation * (1 + costPenalty);
+        if (read.facingError > INTENT_TUNING.guardAngle) score -= .55;
+      }
+      candidates.push({ intent: { kind: "attack", moveId }, score, detail });
     }
     if (continuous || this.switchTurn !== state.turn) {
       const alternatives = getLegalEquipmentSwitches(state, catalog, actorId);
@@ -467,7 +497,7 @@ export class EnemyCombatBrain {
         const canAttack = next.attackMoveIds.some(id => {
           const move = catalog.attacks[id]!;
           return (!allowed||allowed.has(id)) &&
-            move.resourceCost <= afterCost && move.engageRangeMeters >= distanceMeters;
+            attackCost(state.rules, move, plainAttackId(catalog, state.rules, equipmentId)) <= afterCost && move.engageRangeMeters >= distanceMeters;
         });
         const score = .26 + match * this.profile.switchingPreference +
           clamp(difference * .03, -.20, .20) +
@@ -477,10 +507,23 @@ export class EnemyCombatBrain {
         candidates.push({ intent: { kind: "equip", equipmentId }, score, detail: "weapon compatibility" });
       }
     }
-    const endScore = available.length ? .05 + (normalizedEnergy < .16 ? .08 : 0) :
+    let endScore = available.length ? .05 + (normalizedEnergy < .16 ? .08 : 0) :
       .33 + (normalizedEnergy > .4 ? -.18 : .05);
+    let holdReason = continuous ? "hold and look again" : "conserve Energy";
+    if (read) {
+      if (incoming !== null && !canBeat) {
+        endScore += .68 + this.profile.defensePreference * (1 - aggression);
+        holdReason = "avoid late trade";
+      } else if (read.stamina < INTENT_TUNING.tired && !read.openingMs) {
+        endScore += .35 + this.profile.conservation;
+        holdReason = "catch breath";
+      } else if (read.facingError > INTENT_TUNING.guardAngle) {
+        endScore += .8;
+        holdReason = "turn to face";
+      }
+    }
     candidates.push({ intent: continuous ? { kind: "hold" } : { kind: "end_turn" }, score: endScore,
-      detail: continuous ? "hold and look again" : "conserve Energy" });
+      detail: holdReason });
     // Bounded candidate enumeration and reproducible noise. No frame-loop planning.
     if (candidates.length > 32) throw new Error("AI action budget exceeded.");
     const ranked = candidates.map(c => ({

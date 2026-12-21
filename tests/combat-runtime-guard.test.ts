@@ -29,6 +29,15 @@ describe("D10 buffered defensive input",()=>{
     expect(ready).toMatchObject({kind:"dodge",executeTick:opening});
     expect(b.take(pending,opening+30)).toBeNull();
   });
+  it("buffers through recovery only when that hit still has a legal window",()=>{
+    const {pending,dodge}=pendingFixture(), b=new BufferedDefense();
+    const ready=dodge.targetTick;
+    expect(b.offer("dodge",pending,dodge,ready-40,ready)).toBe(true);
+    expect(b.take(pending,ready-1)).toBeNull();
+    expect(b.take(pending,ready)?.executeTick).toBe(ready);
+    const late=ready+dodge.timing.lateTicks+1;
+    expect(b.offer("dodge",pending,dodge,late-20,late)).toBe(false);
+  });
   it("cannot resurrect a stale hit or a reaction after its true late deadline",()=>{
     const {pending,dodge}=pendingFixture(),b=new BufferedDefense();
     const opening=defenseOpeningTick(pending,dodge);

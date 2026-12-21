@@ -1,3 +1,4 @@
+import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from "@trilok/combat";
 import {contactTools} from "./ContactTools";
 import * as THREE from "three";
 import {
@@ -96,8 +97,8 @@ host.innerHTML = [
   '<section id="telegraph" class="telegraph"><b id="timing-title">⚔ INCOMING STRIKE</b><div class="timing"><span id="timing-fill"></span><i id="timing-feasible"></i><i id="timing-perfect"></i><span id="timing-windows"></span></div><small>PARRY AT THE FLASH</small></section>',
   '<div id="feedback" class="feedback" role="status" aria-live="polite"></div>',
   '<section class="command-panel" aria-label="Combat command deck">',
-  '<div class="command-heading"><span class="command-ornament">✦</span><div><b>CHOOSE YOUR ACTION</b><small>THE WARRIOR’S DECREE</small></div><span class="command-key">Q · CYCLE</span></div>',
-  '<div id="move-deck" class="move-deck" role="group" aria-label="Available combat actions"></div>',
+  '<div class="command-heading"><span class="command-ornament">✦</span><div><b>CHOOSE YOUR INTENT</b><small>THE WARRIOR’S DECREE</small></div><span class="command-key">Q · CYCLE</span></div>',
+  '<div id="move-deck" class="move-deck" role="group" aria-label="Strike goals"></div>',
   '<div id="aim-controls" class="aim-controls"><span id="aim-instructions">MOVE CROSSHAIR · CLICK OR FIRE</span>',
   '<span id="aim-armor-hint" role="status"></span></div><span id="move-hint"></span></section>',
   '<div id="aim-marker" class="aim-marker" aria-hidden="true"><span>⊕</span><small id="aim-marker-label"></small></div>',
@@ -712,7 +713,7 @@ function idlePressFrame(now:number):void{
 /** B: stamina each frame (FighterStamina): a melee blow spends it as it
  * starts (a heavy strike most), a drawn bow held spends it, standing still rests it; the
  * body shows how tired it is (breathing, a stoop). The same for both. */
-let staminaSwing="";
+const staminaSwing = {hero: -1, enemy: -1};
 /** C6.6 physics stage 1: a fighter's body limits (build, tiredness, a slow). */
 function limitsOf(id:"hero"|"enemy"):BodyLimits{
   const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
@@ -752,14 +753,15 @@ function blowShove(breakdown:{readonly moveId:string},attacker:AnimatedWarrior,t
     massKg:limits.massKg,absorbMps:limits.absorbMps,stepMps:limits.stepMps};
 }
 function staminaFrame(now:number):void{
-  const p=session.state.pending;
-  const move=p?session.catalog.attacks[p.moveId]:undefined;
-  const key=p?`${p.attackerId}|${p.moveId}|${p.startedTick}`:"";
-  if(p&&move&&key!==staminaSwing){
-    staminaSwing=key;
-    if(move.delivery==="melee_contact")stamina.swing(p.attackerId as "hero"|"enemy",move.intent,now);
-    // Owner (16 Dec): an arrow loosed is work too (a slash's price).
-    else if(move.delivery==="ranged_projectile"&&!move.staminaFree)stamina.shot(p.attackerId as "hero"|"enemy",now);
+  // Changing the focused threat must never charge a swing twice or hide
+  // the other fighter's effort from the next tactical decision.
+  for (const id of ["hero","enemy"] as const) {
+    const p = session.strike(id);
+    if (!p || staminaSwing[id] === p.startedTick) continue;
+    staminaSwing[id] = p.startedTick;
+    const move = session.catalog.attacks[p.moveId]!;
+    if (move.delivery === "melee_contact") stamina.swing(id, move.intent, now);
+    else if (move.delivery === "ranged_projectile" && !move.staminaFree) stamina.shot(id, now);
   }
   const frame=(id:"hero"|"enemy")=>({
     drawHeld:bowReady[id].state(now)==="drawn",
@@ -1807,6 +1809,7 @@ function strikePress(device: AimDevice): void {
   // Within an attack: the hold times its next hit.
   const open = heroBeatOpen();
   if (open && session.strike("hero")) { armedBeat = {startedTick: open.startedTick, hitIndex: open.hitIndex}; swingHeld = isSwing(open.moveId); return; }
+  if (isPlayerDecision()) updateMovePicker();
   const move = session.catalog.attacks[commandDeck.selectedMoveId];
   if (isPlayerDecision() && !heroCounterOpen(now) && drawsWhileHeld(move)) {
     readyBow("hero", now, "draws to shoot");
@@ -1837,7 +1840,7 @@ function strikeRelease(device: AimDevice): void {
     const share = Math.min(1, (now - draw.since) / Math.max(1, draw.fullAt - draw.since));
     combatLog.add(now, "input", "hero", `lets the draw go ${Math.round(now - draw.since)} ms after drawing `+
       `(${share >= 1 ? `full draw +${Math.round(now - draw.fullAt)} ms` : `${Math.round(share * 100)}% drawn`})`);
-    startPlayerAttack(now, false, undefined, {beatTick: draw.fullAt + SHOT_TIMING.settleMs, inputTick: now, drawnShare: share});
+    startPlayerAttack(now, false, undefined, {moveId: draw.moveId, beatTick: draw.fullAt + SHOT_TIMING.settleMs, inputTick: now, drawnShare: share});
     const shot = session.strike("hero");
     heldDrawShownAt = shot?.attackerId === "hero" ? {since: draw.since, startedTick: shot.startedTick} : null;
     const grade = session.state.pending?.attackerId === "hero" ? session.state.pending.offense?.grade : null;
@@ -2686,7 +2689,7 @@ function heroRecoveryLeftMs(now = labNow()): number {
   const attackTail = presentation === "attack" && session.state.pending === null && choreography.running
     ? choreography.remaining(now) : 0;
   const reaction = recovering(hero, now) ? (skinned(hero)?.recoveryUntil ?? now) - now : 0;
-  return Math.max(0, attackTail, Number.isFinite(reaction) ? reaction : 0);
+  return Math.max(0, (session.state.actors.hero?.readyAtTick ?? 0) - now, attackTail, Number.isFinite(reaction) ? reaction : 0);
 }
 /** Phase 3b: the hero's turn, its last blow resolved, only its recovery
  * left: the next intent may be chosen now. */
@@ -2714,7 +2717,10 @@ function queueableIntent(now = labNow()): {intent: NonNullable<ReturnType<typeof
 let decisionOpen = false;
 function decisionFrame(): void {
   const open = isPlayerDecision();
-  if (open === decisionOpen) return;
+  if (open === decisionOpen) {
+    if ((open || recoveryChoiceOpen()) && !heldDraw && labNow() >= nextIntentRefresh) updateMovePicker();
+    return;
+  }
   decisionOpen = open;
   updateHud();
 }
@@ -2746,21 +2752,50 @@ function moveDescription(moveId: string): string {
 }
 
 /** Use the same domain legality query as the scripted opponent and future AI. */
+function combatRead(id: "hero" | "enemy", now: number): CombatRead {
+  const self = id === "hero" ? hero : enemy, target = self === hero ? enemy : hero;
+  const other = id === "hero" ? "enemy" : "hero";
+  const line = target.root.position.clone().sub(self.root.position).setY(0).normalize();
+  const incoming = session.strike(other);
+  // The opponent learns the hit only through its existing perception clock.
+  const seen = incoming && (id === "hero" ||
+    perceivedHitKey === incoming.startedTick + ":" + incoming.hitIndex);
+  return {
+    distance: movement.separation(self.root, target.root),
+    separatingMps: movement.velocityOf(target.root).sub(movement.velocityOf(self.root)).dot(line),
+    facingError: facingOffDeg(self, target.root.position),
+    targetFacingError: facingOffDeg(target, self.root.position),
+    targetRanged: bowEquipped(other), targetGuarded: stanceOf(other).guardUp,
+    stamina: stamina.share(id), guarded: stanceOf(id).guardUp,
+    openingMs: Math.max(0, (session.state.actors[other]?.readyAtTick ?? 0) - now,
+      (skinned(target)?.recoveryUntil ?? 0) - now),
+    incomingMs: seen ? Math.max(0, incoming.impactTick - now) : null,
+  };
+}
+let nextIntentRefresh = 0;
 function updateMovePicker(): void {
   const player = session.state.actors.hero!;
   // Phase 3b: the next intent may be chosen during the last action's
   // recovery (it queues), so the deck is open then too.
+  const now = labNow(), read = combatRead("hero", now);
+  nextIntentRefresh = now + INTENT_TUNING.rethinkMs;
   const available = isPlayerDecision() || recoveryChoiceOpen()
-    ? session.legalAttacks("enemy", movement.separation(hero.root, enemy.root))
+    ? session.legalAttacks("enemy", read.distance, now + heroRecoveryLeftMs(now))
     : [];
+  const cost = (id: string) => session.cost("hero", id);
+  const choices = STRIKE_GOALS.flatMap(goal => {
+    if (goal === "exploit" && bowEquipped("hero")) return [];
+    const choice = resolveStrikeGoal(goal, read, session.catalog, available, cost);
+    return choice ? [choice] : [];
+  });
   commandDeck.update({
-    cost: id => session.cost("hero", id),
+    choices, cost,
     catalog: session.catalog,
     equippedId: player.equippedId,
     equipmentIds: player.loadoutIds,
     legalMoveIds: available,
     legalSwitchIds: isPlayerDecision() ? session.legalSwitches("hero") : [],
-    canDecide: isPlayerDecision(),
+    canDecide: (isPlayerDecision() || recoveryChoiceOpen()) && !heldDraw,
   });
   const selected = commandDeck.selectedMoveId;
   const move = session.catalog.attacks[selected];
@@ -2772,10 +2807,13 @@ function updateMovePicker(): void {
   aimMarker.hidden = !(canAim && heldDraw);
   if (!canAim && heldDraw) strikeCancel();
   skinned(hero)?.setAiming(heldDraw !== null || (bowEquipped("hero") && isReadying(bowReady.hero.state(labNow()))));
-  if (canAim) director.setShot("aim");
-  else if (isPlayerDecision()) director.setShot("decision");
-  moveHint.textContent = move ? moveDescription(selected) :
-    "Recovering";
+  if (presentation !== "windup" || heldDraw) {
+    if (canAim) director.setShot("aim");
+    else if (isPlayerDecision()) director.setShot("decision");
+  }
+  const choice = choices.find(c => c.goal === commandDeck.goal);
+  moveHint.textContent = choice ? choice.reason + " / " + moveDescription(selected) :
+    isPlayerDecision() ? "No attack in range" : "Recovering";
   const counterOpen = heroCounterOpen(labNow()) || heroCounterRising(labNow());
   attackButton.disabled = !counterOpen && heroBeatOpen() === null &&
     (!(isPlayerDecision() || queueableIntent()) || !available.includes(selected));
@@ -2828,9 +2866,9 @@ function updateHud(): void {
   const parry = reactions.find(option => option.technique !== "dodge");
   const dodge = reactions.find(option => option.technique === "dodge");
   const already = session.activeDefense !== null;
-  parryButton.disabled = !parry || already || presentation !== "windup";
+  parryButton.disabled = (!parry && !dodge) || already || presentation !== "windup";
   dodgeButton.disabled = !dodge || already || presentation !== "windup";
-  const parryName = parry?.technique === "projectile_intercept" ? "INTERCEPT" : "PARRY";
+  const parryName = parry?.technique === "projectile_intercept" ? "INTERCEPT" : parry ? "PARRY" : "EVADE";
   query<HTMLElement>("#react span").firstChild!.textContent = parryName;
   const hints: string[] = [];
   if (dodge) hints.push("DODGE " + (dodge.timing.earlyTicks + dodge.timing.lateTicks) +
@@ -3112,7 +3150,7 @@ function startPlayerAttack(now = labNow(), escaped = false,
   /** Phase 6b: an opening taken with this attack (out of turn). */
   openingMove?: string,
   /** C6.6 strike gesture: a shot drawn while held and let go now. */
-  letGo?: {readonly beatTick: number; readonly inputTick: number; readonly drawnShare: number}): void {
+  letGo?: {readonly moveId: string; readonly beatTick: number; readonly inputTick: number; readonly drawnShare: number}): void {
   // C6.6 Phase 5: in an opening, the strike is the counter.
   if (!openingMove && heroCounterOpen(now)) { takeCounterWindow("hero", now); return; }
   // Phase 3b: an intent chosen while the hero still recovers from its last
@@ -3125,11 +3163,11 @@ function startPlayerAttack(now = labNow(), escaped = false,
     combatLog.add(now, "input", "hero", `intent ${queueable.intent.kind} during recovery: ${r.stages.join("; ")}`);
     if (r.status === "queued") {
       intentStats.queued++;
-      // Runs once the hero is ready and the choice is open (retries until
-      // then, for at most a second).
-      const until = now + r.afterMs + 1000;
+      // Re-evaluate at the transition. A new hit may have closed it.
+      const until = now + r.afterMs + INTENT_TUNING.bufferMs;
       const run = (t: number): void => {
-        if (presentation !== "choice" && presentation !== "windup" && t < until) { plans.hero = {at: t + 30, run}; return; }
+        if (t > until) { notice("FOLLOW-UP EXPIRED", true); return; }
+        if (!isPlayerDecision()) { plans.hero = {at: t + 16, run}; return; }
         startPlayerAttack(t);
       };
       plans.hero = {at: now + r.afterMs + 1, run};
@@ -3151,8 +3189,8 @@ function startPlayerAttack(now = labNow(), escaped = false,
   // the HUD refreshed after the last action (CI: Rapid Slash, first action
   // only, still selected after a bow shot; the attack then threw).
   if (!escaped) updateMovePicker();
-  const moveId = openingMove ?? commandDeck.selectedMoveId;
-  if (!escaped && !session.legalAttacks("enemy", movement.separation(hero.root, enemy.root)).includes(moveId)) {
+  const moveId = openingMove ?? letGo?.moveId ?? commandDeck.selectedMoveId;
+  if (!openingMove && !session.legalAttacks("enemy", movement.separation(hero.root, enemy.root)).includes(moveId)) {
     runtimeGuard.record(now, "input-refused", "attack: " + moveId + " not legal now");
     notice("MOVE UNAVAILABLE · CHOOSE ANOTHER", true);
     return;
@@ -3200,6 +3238,7 @@ function startPlayerAttack(now = labNow(), escaped = false,
   if (!fighterEvent(hero, "attack", now)) return;
   if (!openingMove) parkStrike();
   heroChaseSince = null;
+  combatLog.add(now, "input", "hero", (openingMove ? "counter" : commandDeck.goal) + " -> " + moveId);
   runtimeGuard.record(now,"player-input","attack "+moveId);
   const move = session.catalog.attacks[moveId];
   if (!move) return;
@@ -3611,7 +3650,7 @@ function beginEnemyAttack(moveId: string, now: number,
   // opening does not wait: it is gone).
   // Phase C: the hero committed first, or the move is no longer legal
   // (Energy, cooldown, reach): the plan is dropped and its brain looks again.
-  if (!opening && session.continuous && (!fighterAvailable("enemy") ||
+  if (!opening && session.continuous && (plannedEnemyDefense || !fighterAvailable("enemy") ||
       !session.legalAttacks("hero", movement.separation(enemy.root, hero.root)).includes(moveId))) {
     enemyDropsPlan(moveId, now, fighterAvailable("enemy") ? "no longer legal" : "an exchange is already live");
     return;
@@ -3708,11 +3747,14 @@ function beginEnemyDecision(now: number): void {
     state: session.state, catalog: session.catalog,
     actorId: "enemy", targetId: "hero",
     distanceMeters: movement.separation(enemy.root, hero.root),
-    tick: Math.floor(now),
+    tick: Math.floor(now), observation: combatRead("enemy", now),
     // Lab: `?p3enemymoves=a,b` limits the opponent to these moves (the
     // Phase 3b intent runs exercise one intent at a time).
     attackAllowlist:P3_ENEMY_MOVES ?? stage.attackAllowlist,
   });
+  const evaluation = enemyBrain.trace?.scores[0];
+  if (evaluation) combatLog.add(now, "perceive", "enemy",
+    evaluation.detail + " -> " + (intent.kind === "attack" ? intent.moveId : intent.kind));
   if (intent.kind === "equip") {
     session.equip("enemy", intent.equipmentId);
     looseBow("enemy", now);
@@ -3762,7 +3804,7 @@ const ENEMY_TURN_MARGIN_MS = 800;
 function closeThenAttack(moveId: string, now: number,
   until = Math.min(now + CLOSE_WAIT_MAX_MS, phaseAt + ENEMY_PAUSE_DEADLINE_MS - ENEMY_TURN_MARGIN_MS)): void {
   // Phase C: the hero struck first while it closed: the run is let go.
-  if (session.continuous && !fighterAvailable("enemy")) { enemyDropsPlan(moveId, now, "an exchange is already live"); return; }
+  if (session.continuous && (plannedEnemyDefense || !fighterAvailable("enemy"))) { enemyDropsPlan(moveId, now, "an exchange is already live"); return; }
   const run = closingRun(enemy, hero, moveId, now);
   if (run < 0) {
     // Still busy at the give-up time: the attack is let go (it swung from
@@ -3834,7 +3876,8 @@ function enemyDropsPlan(moveId: string, now: number, why: string | null): void {
 /** Re-evaluate on the AI clock, including during the player's strike. */
 function enemyThinkFrame(now: number): void {
   if (stagingCapture || !session.continuous || runtimeFault || !["choice","attack"].includes(presentation) || plans.enemy || now < enemyThinkAt) return;
-  if (!fighterAvailable("enemy") || session.state.counterWindow || recovering(enemy, now)) return;
+  if (!fighterAvailable("enemy") || session.state.counterWindow || recovering(enemy, now) ||
+      plannedEnemyDefense || now < enemyDefenceLockUntil) return;
   if (!["ready", "moving"].includes(fighters.enemy.state) || skinned(enemy)?.kneeling) return;
   beginEnemyDecision(now);
 }
@@ -3921,18 +3964,28 @@ function attemptDefense(kind: "dodge" | "parry",
     return;
   }
   if (runtimeFault || presentation !== "windup" ||
-      session.state.pending?.defenderId !== "hero") return;
+      session.state.pending?.defenderId !== "hero") {
+    if (!runtimeFault) notice("NO INCOMING STRIKE", true);
+    return;
+  }
   const now = labNow();
   // R4: a whiffed defence is committed to its recovery; presses in it are
   // ignored (mashing never finds the window).
-  if (skinnedActors && !fromBuffer && now < defenceLockUntil) return;
+  if (skinnedActors && now < defenceLockUntil) { notice("STILL RECOVERING", true); return; }
   const inputTime=atTick ?? now;
   const available = session.legalReactions();
+  if (kind === "parry" && !available.some(o => o.technique !== "dodge")) kind = "dodge";
   const option = kind === "dodge"
     ? available.find(o => o.technique === "dodge")
     : available.find(o => o.technique !== "dodge");
   if (!option) {
     notice("DEFENSE UNAVAILABLE · CHECK EQUIPMENT/ENERGY", true);
+    return;
+  }
+  const ready = session.state.actors.hero?.readyAtTick ?? 0;
+  if (inputTime < ready) {
+    const queued = !fromBuffer && defenseBuffer.offer(kind, session.state.pending!, option, inputTime, ready);
+    notice(queued ? "DEFENSE QUEUED" : "STILL RECOVERING", !queued);
     return;
   }
   // Phase 5: a countershot needs an arrow nocked and drawn. A press while
@@ -4070,6 +4123,8 @@ combatToggle.onchange = () => { combatDebug.hidden = !combatToggle.checked; };
 function energyFrame(): void {
   if (combatToggle.checked) {
     combatDebug.textContent = (background ? "Simultaneous strikes" : "Continuous combat") + "\n" +
+      "Goal " + commandDeck.goal + " / " + commandDeck.selectedMoveId + "   AI " +
+      (plannedEnemyDefense?.technique ?? enemyBrain.trace?.scores[0]?.detail ?? "observing") + "\n" +
       (["hero","enemy"] as const).map(id => {
         const a = session.state.actors[id]!, p = session.strike(id);
         const left = Math.max(0, Math.ceil((a.readyAtTick ?? 0) - labNow()));
@@ -4109,6 +4164,7 @@ function reset(): void {
   background?.choreography.cancel();
   background = null;
   choreography = new SequencePlayer<CombatCue>();
+  commandDeck.reset(); nextIntentRefresh = 0;
   plans.hero = plans.enemy = null; enemyThinkAt = 0; enemyStanceOfferKey = ""; decisionOpen = false; rollFacing = null; turnVelocity.hero = turnVelocity.enemy = 0; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; shortStepEnds.hero = shortStepEnds.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
   dodgeFrom.hero = dodgeFrom.enemy = null; kneelSeen.hero = kneelSeen.enemy = false; lowSwings.hero = {count:0,at:-Infinity}; lowSwings.enemy = {count:0,at:-Infinity};
   bodyEffects.hero = freshBodyEffects(); bodyEffects.enemy = freshBodyEffects();
@@ -4177,7 +4233,7 @@ function reset(): void {
   // below; only reusable assets (loaded clips, fitted props, the scene)
   // carry over. tests/fight-reset.test.ts keeps this list complete.
   afterDodgeSpacing = null; aimedMoveChosen = false; arrowTargetAtShot = null; shotReleaseMs = null;
-  contactKey = ""; currentStrikeKey = ""; lastTellKey = ""; staminaSwing = "";
+  contactKey = ""; currentStrikeKey = ""; lastTellKey = ""; staminaSwing.hero = staminaSwing.enemy = -1;
   counterRefusalSaid = ""; counterWindowSeen = null; enemyCounterAt = null; heroCounterWas = ""; heroQueueWasOpen = "";
   defenceLockUntil = -Infinity; enemyDefenceLockUntil = -Infinity; enemyPauseUntil = 0;
   feelAt = -Infinity; feelLast = undefined; feintRecheck = null; heroChaseSince = null; stances.hero = stances.enemy = null; tooTiredToKeep.hero = tooTiredToKeep.enemy = false; heroWasRecovering = false;
@@ -4910,6 +4966,16 @@ function perceiveEnemyDefense(now:number):void{
   perceivedHitKey=key;
   plannedEnemyDefense=enemyBrain.planReaction(session.state,session.catalog,"enemy",tick,sight);
   plannedEnemyDefense=readyOrDodge(plannedEnemyDefense,tick);
+  // A read can revise a chase, never an attack already committed. Keep
+  // staging, counter windows and equipment recovery on their own clocks.
+  if (session.continuous && !stagingCapture && !session.strike("enemy")) {
+    if (plans.enemy && (plannedEnemyDefense || pending.impactTick - now < INTENT_TUNING.deliberateMs)) {
+      plans.enemy = null;
+      movement.halt(enemy.root, now);
+      combatLog.add(now,"move","enemy","reconsiders approach under threat");
+    }
+    if (!plannedEnemyDefense && now >= enemyPauseUntil) enemyThinkAt = Math.min(enemyThinkAt, now);
+  }
   const hit=pending.hits[pending.hitIndex]!;
   const answer=plannedEnemyDefense?`answers ${plannedEnemyDefense.technique} at ${Math.round(plannedEnemyDefense.atTick-hit.impactTick)} ms from impact`+
     (enemyBrain.lastAnticipated?" (read the release from the draw)":""):
