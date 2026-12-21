@@ -11,6 +11,10 @@ const ROLES: readonly CorrectiveJointRole[] =
 export class HumanPoseCorrectives {
   readonly roles = ROLES;
   private readonly mesh: THREE.SkinnedMesh;
+  private readonly animationStrengths=new Map<string,number>();
+  private readonly shoulderPosition=new THREE.Vector3();
+  private readonly elbowPosition=new THREE.Vector3();
+  private readonly chestRotation=new THREE.Quaternion();
   private readonly roleJointIds = new Map<CorrectiveJointRole, string>();
   private readonly originalTargets: readonly (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[];
   private readonly originalRelative: boolean;
@@ -216,7 +220,8 @@ export class HumanPoseCorrectives {
     readonly rotation?: readonly [number, number, number, number];
   }[]): void {
     if (this.disposed) throw new Error("Disposed C3.3 pose correctives");
-    const strengths = new Map<string, number>();
+    const strengths=this.animationStrengths;
+    strengths.clear();
     for (const sample of samples) {
       if (!sample.rotation) continue;
       const q = sample.rotation;
@@ -239,9 +244,9 @@ export class HumanPoseCorrectives {
       const e = this.elevation[i]!;
       let value = 0;
       if (posed) {
-        const shoulder = this.spikeBones.get(e.shoulderId)!.getWorldPosition(new THREE.Vector3());
-        const elbow = this.spikeBones.get(e.elbowId)!.getWorldPosition(new THREE.Vector3());
-        const chest = this.spikeBones.get(e.chestId)!.getWorldQuaternion(new THREE.Quaternion());
+        const shoulder = this.spikeBones.get(e.shoulderId)!.getWorldPosition(this.shoulderPosition);
+        const elbow = this.spikeBones.get(e.elbowId)!.getWorldPosition(this.elbowPosition);
+        const chest = this.spikeBones.get(e.chestId)!.getWorldQuaternion(this.chestRotation);
         const arm = elbow.sub(shoulder);
         if (arm.lengthSq() > 1e-10) {
           const degrees = THREE.MathUtils.radToDeg(

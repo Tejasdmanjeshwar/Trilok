@@ -29,3 +29,7 @@ These are standing instructions from the owner. They apply to every session.
 ## Reporting
 
 - Report only measured numbers. Never claim a fix you did not measure; say what was not checked.
+
+## Project-wide performance principles
+
+Follow [Performance engineering across Trilok](docs/reference/performance-engineering.md) for gameplay, Studio and future features. Measure before optimizing. Preserve simulation and contact correctness, reuse hot-path data, and verify changes with focused tests. Keep the existing verification budget.

@@ -1,3 +1,4 @@
+import { DrawPose } from "./core/DrawPose";
 import { PerformanceHistory, type CostStage } from "./core/PerformanceHistory";
 import { AdaptiveDisplay, DISPLAY_BUDGET, RenderMeter } from "./core/RenderPerformance";
 import { PerformancePanel } from "./ui/PerformancePanel";
@@ -30,7 +31,7 @@ import { bodyLimits, turnStep, turnTimeMs, type BodyLimits } from "./movement/Fi
 import { LAB_PLAYER_LOOK, labCarriedDefenses, labDiscipline, meleePace, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
-import { configureLabClock, labFixedStepMs, labFrame, labNow, labReview, labSlowMotion, labTimeScale } from "./core/LabClock";
+import { configureLabClock, DrawClock, SIM_STEP_MS, setLabTick, reanchorLabClock, labFixedStepMs, labFrame, labNow, labReview, labSlowMotion, labTimeScale } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
 import { nextLookMs, pauseAfterMoveMs, archerMove, bladeMove, forwardDodgeDeg, SPACING } from "./combat/SpacingBrain";
 import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, ESCAPE_ROOM_CONFIG, LAB_ARENA, escapeRoom, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
@@ -270,8 +271,22 @@ const SUN_OFFSET = sun.position.clone();
 let shadowHalf = 0;
 const display = new AdaptiveDisplay();
 const meter = new RenderMeter();
+const drawClock = new DrawClock();
 const perfHistory = new PerformanceHistory();
 const markCost = (stage: CostStage):void => perfHistory.mark(stage);
+// Three updates scene matrices before scene.onBeforeRender, then builds the
+// visible list, submits shadows and resets its counters for the main pass.
+scene.onBeforeRender=()=>markCost("renderList");
+const renderShadows=renderer.shadowMap.render.bind(renderer.shadowMap);
+renderer.shadowMap.render=(lights,world,view)=>{
+  if(!perfHistory.recording) return renderShadows(lights,world,view);
+  const before=renderer.info.render, calls=before.calls, triangles=before.triangles;
+  markCost("shadowPass");
+  renderShadows(lights,world,view);
+  perfHistory.shadows(before.calls-calls,before.triangles-triangles);
+  markCost("submit");
+};
+const shadowClock={last:-Infinity};
 function applyResolution(): void {
   const ratio = Math.min(devicePixelRatio || 1, DISPLAY_BUDGET[quality].maxRatio);
   renderer.setPixelRatio(ratio * display.scale);
@@ -280,6 +295,8 @@ function applyQuality(): void {
   const high = quality === "high";
   applyResolution();
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
+  shadowClock.last=-Infinity;
   renderer.shadowMap.type = high && !display.fallback ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   sun.castShadow = true;
   const size = display.fallback ? DISPLAY_BUDGET.fallbackShadow : DISPLAY_BUDGET[quality].shadow;
@@ -357,6 +374,7 @@ const createActor=(role:"archer"|"rakshasa"):AnimatedWarrior=>
     {look:opponent,seed:opponentSeed,legacyMotion:labQuery.has("lab-legacy-motion"),ground:arenaGround,profile:markCost}):createAnimatedWarrior(role);
 const hero: AnimatedWarrior = createActor("archer");
 const enemy: AnimatedWarrior = createActor("rakshasa");
+const cinemaPose=new DrawPose([hero.root,enemy.root,camera]);
 const skinned=(actor:AnimatedWarrior):SkinnedWarrior|undefined=>
   skinnedActors?actor as SkinnedWarrior:undefined;
 /** The opponent's starting weapon class (its first carried weapon). */
@@ -4116,7 +4134,13 @@ function resetMeter(): void {
   fpsDisplay.textContent = "Measuring FPS";
 }
 const performancePanel = new PerformancePanel(renderer, resetMeter, (frame, ms) => perfHistory.gpu(frame,ms));
-document.addEventListener("visibilitychange", resetMeter);
+function visibilityChanged():void {
+  reanchorLabClock();
+  drawClock.reset();
+  resetMeter();
+  cinemaPose.clear();
+}
+document.addEventListener("visibilitychange", visibilityChanged);
 const adaptiveToggle = document.createElement("input");
 adaptiveToggle.type = "checkbox";
 adaptiveToggle.checked = labFixedStepMs() === null;
@@ -4193,6 +4217,7 @@ function reset(): void {
   runtimeGuard.reset();
   combatLog.reset();
   perfHistory.reset();
+  cinemaPose.clear();
   resetMeter();
   defenseBuffer.clear();
   // A new encounter: its own invariant count (and placing the fighters is
@@ -6265,20 +6290,45 @@ function present(now: number): void {
     camera.position.copy(at).addScaledVector(fwd, reviewCamera.ahead).addScaledVector(side, reviewCamera.side).setY(at.y + (reviewCamera.up ?? .3));
     camera.lookAt(at);
   }
-  followShadow();
 }
 
-function drawFrame(realNow:number, steps:number, started:number): void {
+function drawFrame(realNow:number, steps:number, started:number, now:number, cinematic:boolean): void {
   const detailed = perfHistory.recording;
-  const simulated = detailed ? performance.now() : 0;
+  const simulated = detailed||adaptiveToggle.checked ? performance.now() : 0;
   markCost("visuals");
-  present(previous);
-  if (detailed) performancePanel.begin(realNow,combatLog.frameId);
-  const prepared = detailed ? performance.now() : 0;
-  markCost("submit");
-  try { renderer.render(scene,camera); }
-  finally { if (detailed) performancePanel.end(); }
-  perfHistory.mark(null);
+  const blend=cinematic && cinemaPose.active;
+  const alpha=Math.max(0,Math.min(1,(now-previous)/SIM_STEP_MS));
+  // Only reduced profiles reuse the last depth map between 30 Hz refreshes.
+  // Keep its light transform frozen with it to avoid sliding shadow edges.
+  const reuse=adaptiveToggle.checked && (display.fallback || display.scale<1);
+  if(!reuse || realNow-shadowClock.last>=1000/30-1){
+    followShadow();
+    renderer.shadowMap.needsUpdate=true;
+    shadowClock.last=realNow;
+  }
+  let prepared=0;
+  try {
+    if(blend){
+      markCost("interpolate");
+      cinemaPose.apply(alpha);
+    }
+    markCost("visuals");
+    present(blend?previous-(1-alpha)*SIM_STEP_MS:previous);
+    if (detailed) performancePanel.begin(realNow,combatLog.frameId);
+    prepared = detailed ? performance.now() : 0;
+    markCost("sceneMatrices");
+    renderer.render(scene,camera);
+  } catch(error) {
+    perfHistory.fault(combatLog.frameId);
+    throw error;
+  } finally {
+    if (detailed) performancePanel.end();
+    if(blend){
+      markCost("restore");
+      cinemaPose.restore();
+    }
+    perfHistory.mark(null);
+  }
   if (document.hidden) return;
   const target = DISPLAY_BUDGET[quality].target;
   const sample = meter.draw(realNow, steps, target, detailed, simulated - started,
@@ -6287,7 +6337,7 @@ function drawFrame(realNow:number, steps:number, started:number): void {
   if (detailed) {
     const canvas = renderer.domElement, info = renderer.info.render;
     const graphics = quality+" target="+target+" "+canvas.width+"x"+canvas.height+
-      " shadow="+sun.shadow.mapSize.x+" adaptive="+adaptiveToggle.checked;
+      " shadow="+sun.shadow.mapSize.x+" shadowHz="+(reuse?30:60)+" adaptive="+adaptiveToggle.checked;
     perfHistory.finish(combatLog.frameId,meter.intervalMs,steps,presentation,graphics,
       info.calls,info.triangles,performancePanel.gpuSupported,sample);
   }
@@ -6296,8 +6346,8 @@ function drawFrame(realNow:number, steps:number, started:number): void {
     if (detailed) performancePanel.show(sample, quality === "high" ? "High" : "Mobile",
       target, sun.shadow.mapSize.x);
   }
-  if (adaptiveToggle.checked && presentation !== "intro" && labTimeScale() === 1) {
-    const change = display.observe(meter.intervalMs,target);
+  if (adaptiveToggle.checked && presentation !== "intro" && !cinematic) {
+    const change = display.observe(meter.intervalMs,target,simulated-started);
     if (change === "shadow") applyQuality();
     if (change === "pixels") applyResolution();
   }
@@ -6323,24 +6373,32 @@ window.addEventListener("unhandledrejection", e => combatLog.add(labNow(), "erro
   };
 }
 function guardedFrame(realNow:number):void {
+  if(runtimeFault||document.hidden)return;
+  if(labFixedStepMs()===null&&!drawClock.ready(realNow))return;
   const now=labFrame(realNow);
-  if(runtimeFault)return;
   try {
-    // Sample movement and contact at fixed 60 Hz, draw once per callback.
-    // Discard suspended-tab time instead of replaying a fight on resume.
-    const step = 1000 / 60;
-    if (now - previous > 250) previous = now - 250;
-    const started = performancePanel.enabled ? performance.now() : 0;
+    const step=SIM_STEP_MS;
+    const cinematic=labTimeScale()<1;
+    if(!cinematic && cinemaPose.active) cinemaPose.clear();
+    const started = performancePanel.enabled||adaptiveToggle.checked ? performance.now() : 0;
     let steps = 0;
-    if (previous + step <= now + 1e-6 && !document.hidden) {
-      combatLog.beginDraw(previous + step,realNow);
-      if (performancePanel.enabled && presentation !== "intro") perfHistory.begin(started);
-    }
-    while (previous + step <= now + 1e-6) {
-      simulate(previous + step, previous + step * 2 > now + 1e-6);
-      steps++;
-    }
-    if (steps) drawFrame(realNow, steps, started);
+    combatLog.beginDraw(Math.min(previous+step,now),realNow);
+    if (performancePanel.enabled && presentation !== "intro") perfHistory.begin(started);
+    // The game clock already bounds catch-up. Never move previous past
+    // unsampled motion. Every subsystem sees the exact tick being simulated.
+    try {
+      while (previous + step <= now + 1e-6) {
+        const last=previous+step*2>now+1e-6;
+        if(cinematic && last) {
+          markCost("interpolate");
+          cinemaPose.capture();
+        }
+        setLabTick(previous+step);
+        simulate(previous+step,last);
+        steps++;
+      }
+    } finally { setLabTick(null); }
+    drawFrame(realNow,steps,started,now,cinematic);
     const violation=runtimeGuard.inspect(runtimeSnapshot(now));
     if(violation)throw new Error(violation);
   }catch(error){
@@ -6370,7 +6428,7 @@ faultCopyButton.addEventListener("click",async()=>{
 renderer.setAnimationLoop(guardedFrame);
 window.addEventListener("pagehide", () => {
   renderer.setAnimationLoop(null);
-  document.removeEventListener("visibilitychange", resetMeter);
+  document.removeEventListener("visibilitychange", visibilityChanged);
   performancePanel.disposeQuery();
   observer.disconnect();
   window.removeEventListener("keydown", keyDown);

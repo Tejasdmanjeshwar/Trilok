@@ -111,9 +111,11 @@ export class StudioPosePreview {
     readonly translation?: readonly [number, number, number];
   }[]): void {
     if (!this.correctives) this.correctives = new HumanPoseCorrectives(this.model.human,STUDIO_CORRECTIVES);
-    this.fk.applyRestDeltas(samples);
-    this.correctives.applyAnimationSamples(samples);
+    // One world pass covers FK and the corrective shoulder probes. The
+    // correctives change morph weights only, so this is the completed pose.
+    this.fk.applyRestDeltas(samples,false);
     this.model.human.spike.character.root.updateWorldMatrix(true, true);
+    this.correctives.applyAnimationSamples(samples);
   }
   /** Capture the already C5-constrained pose as canonical local rest deltas.
    * Contact solvers run once per equipment/character change, not per frame.

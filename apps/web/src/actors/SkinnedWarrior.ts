@@ -268,18 +268,29 @@ export function groundShallowFlight(lift:{left:Float32Array;right:Float32Array;b
 };
 /** Rotation samples of a clip at t (s), clamped; the root trajectory is
  * not used (the combat moves the actor). */
+type RotationTrack=Extract<AnimationClipV1["tracks"][number],{channel:"rotation"}>;
+const rotationTracks=new WeakMap<AnimationClipV1,readonly RotationTrack[]>();
 function clipPose(clip:AnimationClipV1,t:number):SampledJointV1[]{
   const s=Math.max(0,Math.min(clip.durationSeconds,t));
-  return clip.tracks.filter(track=>track.channel==="rotation").map(track=>{
+  let tracks=rotationTracks.get(clip);
+  if(!tracks){
+    tracks=clip.tracks.filter(track=>track.channel==="rotation");
+    rotationTracks.set(clip,tracks);
+  }
+  const a=new THREE.Quaternion(),b=new THREE.Quaternion();
+  return tracks.map(track=>{
     const times=track.timesSeconds,values=track.values;
-    let i=0;
-    while(i<times.length-1&&times[i+1]!<s)i++;
+    let i=0, hi=times.length;
+    while(hi-i>1){
+      const mid=(i+hi)>>>1;
+      if(times[mid]!<s)i=mid;else hi=mid;
+    }
     const j=Math.min(times.length-1,i+1);
-    const a=new THREE.Quaternion(...values[i]!);
+    a.set(...values[i]!);
     if(j!==i){
       const span=times[j]!-times[i]!;
       const k=span>0?Math.max(0,Math.min(1,(s-times[i]!)/span)):0;
-      a.slerp(new THREE.Quaternion(...values[j]!),k);
+      a.slerp(b.set(...values[j]!),k);
     }
     return {jointId:track.jointId,rotation:[a.x,a.y,a.z,a.w] as [number,number,number,number]};
   });
@@ -561,7 +572,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
 
 export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number;
   /** Optional cost boundaries inside the pose update. */
-  profile?: (stage:"weaponIK"|"feetIK"|"selfCollision"|"props"|"pose")=>void;
+  profile?: (stage:"layers"|"skeleton"|"ground"|"weaponIK"|"feetIK"|"selfCollision"|"props"|"pose")=>void;
   /** Review only: the pre-R1 locomotion (intent-driven gait at the clips'
    * own rate, no foot lock), to measure before against after. */
   legacyMotion?:boolean;
@@ -2285,6 +2296,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         }
       }
     }
+    options.profile?.("layers");
     // Physics stage 2: an unarmed reaction keeps the fighter's own guard arms.
     if(actionPose&&shown.clip&&LAB_KEEP_ARMS.has(shown.clip)&&armsMask.size)actionPose=maskedBlend(actionPose,resting,armsMask,1);
     // The mask comes in with the ground speed.
@@ -2436,11 +2448,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(meleeProp&&!dropped(meleeProp))held=withGrip(held,meleeProp.mainFingers);
     if(offhandProp&&!dropped(offhandProp))held=withGrip(held,offhandProp.mainFingers);
     held=withGrip(held,shieldGrip);
+    options.profile?.("skeleton");
     pose.applyAnimationSamples(held);
+    options.profile?.("ground");
     // Grounding: the lower sole on the floor, unless the clip carries its own
     // hip path (a jump, a roll, a fall).
     if(grounding&&!options.legacyMotion){
-      root.updateWorldMatrix(true,true);
+      // applyAnimationSamples has already refreshed the character subtree.
       const character=model.human.spike.character.root;
       // Ground IK batch: clips with their own hip path are grounded too, to
       // the lift they show themselves (clipLift): their recorded hip height
@@ -2463,13 +2477,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const y=feetNow&&!free?grounding.solveError(deltaSeconds,bodyOffset.y,feetNow.pelvis,
         Math.max(feetNow.lift.left,feetNow.lift.right,feetNow.bodyLift),liftSource.kind==="clip"?hipHeight:undefined):
         grounding.solve(deltaSeconds,rootY,bodyOffset.y,free);
-      if(!free){bodyOffset.y=y;character.position.y=y;character.updateWorldMatrix(false,true);}
+      if(!free){
+        bodyOffset.y=y;
+        if(character.position.y!==y){character.position.y=y;character.updateWorldMatrix(false,true);}
+      }
     }
     options.profile?.("weaponIK");
     // A bow in hand: the Studio's bow presentation (live string and arrow,
     // the quiver), on the clip shown.
     if(kit.labBow&&domainWeapon==="bow"&&kit.bow&&prop===kit.bow&&!dropped(kit.bow)){
-      root.updateWorldMatrix(true,true);
       kit.labBow.update(risingDraw?QUIVER_CLIP:shown.clip,risingDraw?aimSeconds:shown.clipSeconds,root.getWorldPosition(new THREE.Vector3()).y);
     }
     // Physics stage 2 (aim solve, owner's report 15 Dec: the archer aimed
@@ -2517,7 +2533,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // and ran after the lock, undoing it (two-hand walks slid on ~90% of
     // their planted frames).
     if(footLock&&!options.legacyMotion){
-      root.updateWorldMatrix(true,true);
+      // The leg contacts refresh their own ancestor chains.
       // The legs walk under no clip, or under an upper-body action. (Held
       // through a blend as well, the lock's release slid the foot back:
       // measured worse, 8.3% vs 5.8% visible idle slide.)
@@ -2550,7 +2566,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // also takes up the pelvis's easing, so no foot floats in a change.
     groundIk={left:0,right:0};
     if(footLock&&grounding&&GROUND_IK.enabled&&!options.legacyMotion&&!(death&&motion==="defeat")&&part("groundik")){
-      root.updateWorldMatrix(true,true);
       const rootY=root.getWorldPosition(new THREE.Vector3()).y;
       const f=footState(liftSource,rootY,deltaSeconds,false);
       if(f){
@@ -2611,7 +2626,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const popLabel=(motion!=="idle"?motion:aimingClip(shown.clip)?"aim":speed>.05?"locomotion":"idle")+
         "|"+(shown.clip??"-")+(maskWeight>.05?"|layered":"")+(inertia.blending?"|blending":"");
       popProbe.sample(joints,deltaSeconds,popLabel,labNow());
-      root.updateWorldMatrix(true,true);
       const world=new Map<string,Quat>(),wq=new THREE.Quaternion();
       for(const {id,bone} of popBones){bone.getWorldQuaternion(wq);world.set(id,[wq.x,wq.y,wq.z,wq.w]);}
       worldPopProbe.sample(world,deltaSeconds,popLabel,labNow());
@@ -2764,9 +2778,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(!ready||!model)return undefined;
     const j=model.human.spike.graph.joints.find(x=>x.role==="palm_"+side);
     const b=j&&model.human.spike.bones.get(j.id);
-    if(!b)return undefined;
-    root.updateWorldMatrix(true,true);
-    return b.getWorldPosition(out);
+    // getWorldPosition refreshes the hand and its ancestors only.
+    return b?.getWorldPosition(out);
   };
 
   return {

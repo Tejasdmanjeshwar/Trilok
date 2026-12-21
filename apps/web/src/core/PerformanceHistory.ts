@@ -2,8 +2,8 @@ import { COMBAT_LOG_SLOW_FRAME_MS } from "../combat/CombatEventLog";
 import { DISPLAY_BUDGET, type RenderMeter } from "./RenderPerformance";
 
 type Sample = NonNullable<ReturnType<RenderMeter["draw"]>>;
-const stages = ["combat", "movement", "AI", "tactics", "impacts", "pose", "weaponIK",
-  "feetIK", "selfCollision", "props", "contacts", "diagnostics", "cameraAim", "visuals", "submit"] as const;
+const stages = ["combat", "movement", "AI", "tactics", "impacts", "pose", "layers", "skeleton", "ground", "weaponIK",
+  "feetIK", "selfCollision", "props", "contacts", "diagnostics", "cameraAim", "visuals", "interpolate", "sceneMatrices", "renderList", "shadowPass", "submit", "restore"] as const;
 export type CostStage = typeof stages[number];
 const costs = () => Object.fromEntries(stages.map(k=>[k,0])) as Record<CostStage,number>;
 const fmt = (n:number) => n.toFixed(2);
@@ -20,6 +20,8 @@ class Aggregate {
   long=0;
   hitches=0;
   steps=0;
+  shadowCalls=0;
+  shadowTriangles=0;
   calls=0;
   triangles=0;
   gpuTotal=0;
@@ -46,6 +48,7 @@ class Aggregate {
       " fps="+(this.totalMs ? fmt(1000*this.intervals/this.totalMs) : "pending")+
       " worstMs="+fmt(this.worstMs)+" long="+this.long+" hitches="+this.hitches+
       " steps="+this.steps+" GPUms="+gpu+" gpuSamples="+this.gpuCount+
+      " avgShadowCalls="+fmt(this.shadowCalls/this.frames)+" avgShadowTriangles="+fmt(this.shadowTriangles/this.frames)+
       " avgCalls="+fmt(this.calls/this.frames)+" avgTriangles="+fmt(this.triangles/this.frames)+
       " totalCPUms/draw="+fmt(totalCpu/this.frames)+" CPUms/draw "+ranking(this.cpu,this.frames);
   }
@@ -77,6 +80,7 @@ export class PerformanceHistory {
     this.lines.length=this.dropped=this.last=0;
     this.total=new Aggregate();
     this.supported=false;
+    this.window=new Aggregate();
     this.lastGpu="";
     this.boundary();
   }
@@ -99,6 +103,12 @@ export class PerformanceHistory {
     this.current[this.stage]+=now-this.at;
     this.at=now;
     this.stage=next;
+  }
+  shadows(calls:number,triangles:number) {
+    this.total.shadowCalls+=calls;
+    this.total.shadowTriangles+=triangles;
+    this.window.shadowCalls+=calls;
+    this.window.shadowTriangles+=triangles;
   }
   gpu(frame:number,ms:number) {
     if(!Number.isFinite(ms)||ms<0) return;

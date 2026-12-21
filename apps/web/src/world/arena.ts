@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import { SeededRandom, terrainHeight, valueNoise } from "./terrain";
 
 export type ArenaQuality = "high" | "low";
@@ -25,6 +26,31 @@ export interface ArenaOptions {
  * slope (up to about 12 deg), flat at the centre's height. */
 export function testRelief(x: number, z: number): number {
   return 0.12 * Math.sin(0.8 * x) * Math.cos(0.6 * z) + 0.05 * Math.sin(1.9 * x + 1.3 * z) + 0.03 * x;
+}
+
+/** Bake small spatial groups, keeping shadow casters separate. Source
+ * meshes here own their geometry, materials are shared with the arena. */
+function batchScenery(root:THREE.Group, section:THREE.Group):void {
+  section.updateMatrixWorld(true);
+  const batches=new Map<string,THREE.Mesh[]>();
+  section.traverse(node=>{
+    if(!(node instanceof THREE.Mesh))return;
+    const key=node.material.uuid+"/"+node.castShadow;
+    const batch=batches.get(key)??[];
+    batch.push(node);
+    batches.set(key,batch);
+  });
+  for(const meshes of batches.values()){
+    const first=meshes[0]!;
+    const parts=meshes.map(m=>m.geometry.applyMatrix4(m.matrixWorld));
+    const geometry=mergeGeometries(parts);
+    if(!geometry)throw new Error("Incompatible arena geometry");
+    for(const part of parts)part.dispose();
+    geometry.computeBoundingSphere();
+    const mesh=new THREE.Mesh(geometry,first.material);
+    mesh.castShadow=first.castShadow;
+    root.add(mesh);
+  }
 }
 
 function addColumn(
@@ -124,7 +150,12 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
     [-15.6, 4.8, true], [14.2, 7.0, true],
     [-8.3, -18, true], [8.7, -19, false],
   ] as const;
-  for (const [x, z, broken] of ruins) addColumn(root, x, z, seed, sandstone, stoneLight, broken);
+  for(const side of [-1,1]){
+    const section=new THREE.Group();
+    for(const [x,z,broken] of ruins)
+      if(Math.sign(x)===side) addColumn(section,x,z,seed,sandstone,stoneLight,broken);
+    batchScenery(root,section);
+  }
 
   const treeCount = quality === "high" ? 160 : 72;
   const trunkGeometry = new THREE.CylinderGeometry(0.17, 0.37, 1, 7);
@@ -219,14 +250,20 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
 
   // Distant mountains are inexpensive silhouettes, softened by scene fog.
   const mountainMaterial = new THREE.MeshStandardMaterial({ color: 0x566f67, roughness: 1, flatShading: true });
+  const ridges=Array.from({length:5},()=>new THREE.Group());
   for (let i = 0; i < 19; i++) {
     const angle = (i / 19) * Math.PI * 2;
     const radius = 89 + random.range(-5, 7);
     const mountain = new THREE.Mesh(new THREE.ConeGeometry(random.range(10, 22), random.range(24, 43), 5), mountainMaterial);
     mountain.position.set(Math.cos(angle) * radius, -2, Math.sin(angle) * radius);
     mountain.rotation.y = angle;
-    root.add(mountain);
+    ridges[Math.floor(i/4)]!.add(mountain);
   }
+  for(const ridge of ridges)batchScenery(root,ridge);
+  // The arena stays at the world origin for its lifetime. Explicitly
+  // update the matrices before freezing this subtree (including instances).
+  root.updateMatrixWorld(true);
+  root.traverse(o=>{o.matrixAutoUpdate=false;o.matrixWorldAutoUpdate=false;});
 
   return {
     root,
@@ -239,6 +276,7 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
       const materials = new Set<THREE.Material>();
       root.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) return;
+        if(object instanceof THREE.InstancedMesh)object.dispose();
         geometry.add(object.geometry);
         const entries = Array.isArray(object.material) ? object.material : [object.material];
         entries.forEach((material) => materials.add(material));

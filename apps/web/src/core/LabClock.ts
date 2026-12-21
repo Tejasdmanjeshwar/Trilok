@@ -8,6 +8,28 @@
  */
 let stepMs:number|null=null;
 let virtual=0,lastReal=0;
+let tick:number|null=null;
+export const SIM_STEP_MS=1000/60;
+const MAX_CATCHUP_MS=250;
+/** Discard suspended wall time here, before movement trajectories and
+ * deadlines read the clock. Never skip ahead by changing a fighter's tick. */
+function elapsed(realNow:number):number {
+  return Math.min(MAX_CATCHUP_MS,Math.max(0,realNow-lastReal));
+}
+export function reanchorLabClock():void { lastReal=performance.now(); }
+export function setLabTick(at:number|null):void { tick=at; }
+
+/** Presentation deadlines use real time. Never replay missed draws or
+ * oversubmit on a 120 Hz screen. Fixed review owns its own cadence. */
+export class DrawClock {
+  private due=-Infinity;
+  reset():void { this.due=-Infinity; }
+  ready(wall:number):boolean {
+    if(wall+0.5<this.due) return false;
+    this.due=(wall-this.due>=SIM_STEP_MS?wall:this.due)+SIM_STEP_MS;
+    return true;
+  }
+}
 /**
  * C6.6 Phase 2: slow motion. The whole game clock runs slower (rules,
  * bodies and effects together, so nothing drifts apart), easing back to
@@ -27,6 +49,7 @@ export function configureLabClock(search:string,automated=false):void{
   review=automated||query.has("lab-review");
   const fps=Number(query.get("lab-step"));
   stepMs=Number.isFinite(fps)&&fps>=10&&fps<=240?1000/fps:null;
+  tick=null;
   virtual=lastReal=performance.now();
   slow=null;
 }
@@ -51,15 +74,15 @@ export function labSlowMotion(scale:number,gameMs:number,easeMs=Math.min(120,gam
 }
 /** Game time now (ms). */
 export function labNow():number{
-  return stepMs===null?virtual+(performance.now()-lastReal)*labTimeScale():virtual;
+  return tick ?? (stepMs===null?virtual+elapsed(performance.now())*labTimeScale():virtual);
 }
 /** The game time the frame being drawn shows (not advancing within the
  * frame: per-frame rates divide by whole frames). */
-export function labFrameTime():number{return virtual;}
+export function labFrameTime():number{return tick??virtual;}
 /** A rendered frame: the game time it shows. */
 export function labFrame(realNow:number):number{
-  const real=stepMs===null?Math.max(0,realNow-lastReal):stepMs;
-  lastReal=realNow;
+  const real=stepMs===null?elapsed(realNow):stepMs;
+  lastReal=Math.max(lastReal,realNow);
   virtual+=real*labTimeScale();
   if(slow&&virtual>=slow.until)slow=null;
   return virtual;

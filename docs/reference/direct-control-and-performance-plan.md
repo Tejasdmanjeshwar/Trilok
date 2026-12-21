@@ -49,3 +49,5 @@ Use weapon-specific transition graphs and one buffered follow-up. Repeated click
 ## Future controllers
 
 Map left and right sticks to movement and camera, L3 to sprint and R3 to lock. Use RB/R1 for light, RT/R2 for heavy, LB/L1 for guard, LT/L2 for aim or modifier, B/Circle for dodge, A/Cross for jump, X/Square for technique, Y/Triangle for special, D-pad for weapons and Menu/Options for pause. Console implementation is deferred.
+
+See [Performance engineering across Trilok](performance-engineering.md) for the project-wide checklist and Phase C, Slice 5b optimization sequence.

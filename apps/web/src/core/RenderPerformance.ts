@@ -3,39 +3,74 @@ export const DISPLAY_BUDGET = {
   high: {target:60, maxRatio:1.5, shadow:2048},
   low: {target:30, maxRatio:1, shadow:1024},
   fallbackShadow:512, shadowMs:45, pressureMs:3000, hitchMs:250,
+  slowRatio:1.16, tailRatio:1.6, restoreMs:8000,
   minScale:.7, scaleStep:.1, longFrameMs:50, reportMs:1000,
 } as const;
 
+/** Evaluate a rolling three-second history of one-second windows. A single
+ * hitch or an alternating cadence cannot repeatedly flip the graphics mode. */
 export class AdaptiveDisplay {
-  private slowMs = 0;
-  private overloadedMs = 0;
-  private reductions = 0;
-  fallback = false;
-  get scale(): number {
-    return Math.max(DISPLAY_BUDGET.minScale, 1 - this.reductions * DISPLAY_BUDGET.scaleStep);
+  private elapsed=0;
+  private count=0;
+  private tail=0;
+  private cpuBound=0;
+  private pressure=0;
+  private severe=0;
+  private headroom=0;
+  private reductions=0;
+  private lastMean=0;
+  private blocked=false;
+  fallback=false;
+  get scale():number {
+    return Math.max(DISPLAY_BUDGET.minScale,1-this.reductions*DISPLAY_BUDGET.scaleStep);
   }
-  clearPressure(): void { this.slowMs = this.overloadedMs = 0; }
-  reset(): void {
+  clearPressure():void {
+    this.elapsed=this.count=this.tail=this.cpuBound=0;
+    this.pressure=this.severe=this.headroom=0;
+    this.lastMean=0;
+    this.blocked=false;
+  }
+  reset():void {
     this.clearPressure();
-    this.fallback = false;
-    this.reductions = 0;
+    this.fallback=false;
+    this.reductions=0;
   }
-  /** One step down at a time. Resist isolated stalls and alternating frames.
-   * Manual profile selection restores full quality. No in-fight oscillation. */
-  observe(ms: number, target: number): "shadow" | "pixels" | null {
-    const b = DISPLAY_BUDGET;
-    if (!(ms > 0)) return null;
-    const weight = Math.min(ms,b.hitchMs);
-    this.slowMs = Math.max(0,this.slowMs + (ms > b.shadowMs ? weight : -weight));
-    this.overloadedMs = Math.max(0,this.overloadedMs + (ms > 1250 / target ? weight : -weight));
-    if (!this.fallback && this.slowMs >= b.pressureMs) {
-      this.fallback = true;
+  observe(ms:number,target:number,simulationMs=0):"shadow"|"pixels"|null {
+    const b=DISPLAY_BUDGET, budget=1000/target;
+    if(!(ms>0)||ms>=b.hitchMs) return null;
+    this.elapsed+=ms;
+    this.count++;
+    if(ms>budget*b.tailRatio) this.tail++;
+    if(simulationMs>=budget) this.cpuBound++;
+    if(this.elapsed+1e-6<b.reportMs) return null;
+    const mean=this.elapsed/this.count;
+    const limited=this.cpuBound>this.count/2;
+    const strained=mean>budget*b.slowRatio || this.tail>this.count*.05;
+    const stable=mean<=budget*1.03 && this.tail<=this.count*.02;
+    this.elapsed=this.count=this.tail=this.cpuBound=0;
+    this.pressure=strained&&!limited ? this.pressure+b.reportMs : 0;
+    this.severe=mean>b.shadowMs ? this.severe+b.reportMs : 0;
+    this.headroom=stable ? this.headroom+b.reportMs : 0;
+    if(!this.fallback && this.severe>=b.pressureMs) {
+      this.fallback=true;
       this.clearPressure();
       return "shadow";
     }
-    if (this.scale > b.minScale && this.overloadedMs >= b.pressureMs) {
-      this.reductions++;
+    if(this.headroom>=b.restoreMs){
       this.clearPressure();
+      if(this.reductions){this.reductions--;return "pixels";}
+      if(this.fallback){this.fallback=false;return "shadow";}
+    }
+    if(this.pressure>=b.pressureMs && !this.blocked && this.scale>b.minScale){
+      // At moderate load stop reducing detail if the previous reduction
+      // failed to improve cadence. Severe load still gets the safety floor.
+      if(this.lastMean && mean>=this.lastMean*.97 && mean<=b.shadowMs) {
+        this.blocked=true;
+        return null;
+      }
+      this.lastMean=mean;
+      this.pressure=0;
+      this.reductions++;
       return "pixels";
     }
     return null;

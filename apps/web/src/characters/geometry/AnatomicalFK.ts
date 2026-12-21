@@ -351,13 +351,19 @@ export class AnatomicalFK {
    * semantic bones and their weighted skin-only siblings. Never animate vertices.
    * Source deltas must be checked and normalized before mutating any bone.
    */
+  private readonly updates=new Map<string,number>();
+  private readonly deltaRotation=new THREE.Quaternion();
+  private readonly twistRotation=new THREE.Quaternion();
+  private readonly rootOffset=new THREE.Vector3();
   applyRestDeltas(samples: readonly {
     readonly jointId: string;
     readonly rotation?: readonly [number, number, number, number];
     readonly translation?: readonly [number, number, number];
-  }[]): void {
-    const updates = new Map<string, typeof samples[number]>();
-    for (const sample of samples) {
+  }[], refreshWorld=true): void {
+    const updates=this.updates;
+    updates.clear();
+    for (let i=0;i<samples.length;i++) {
+      const sample=samples[i]!;
       if (updates.has(sample.jointId) || !this.frames.has(sample.jointId))
         throw new Error("Invalid animation joint " + sample.jointId);
       if (sample.rotation) {
@@ -370,19 +376,21 @@ export class AnatomicalFK {
            !sample.translation.every(Number.isFinite) ||
            sample.translation.some(v => Math.abs(v) > MAX_PRESENTATION_PELVIS_OFFSET_METERS)))
         throw new Error("Invalid presentation pelvis offset " + sample.jointId);
-      updates.set(sample.jointId, sample);
+      updates.set(sample.jointId, i);
     }
     for (const joint of this.graph.joints) {
       const frame = this.frames.get(joint.id)!;
       const bone = this.bones.get(joint.id)!;
-      const sample = updates.get(joint.id);
-      const delta = sample?.rotation ?
-        new THREE.Quaternion(...sample.rotation) : new THREE.Quaternion();
+      const index=updates.get(joint.id);
+      const sample=index===undefined?undefined:samples[index];
+      const delta=this.deltaRotation;
+      if(sample?.rotation) delta.set(...sample.rotation);
+      else delta.identity();
       bone.quaternion.copy(frame.rest).multiply(delta);
       if (joint.parentId === null) {
         bone.position.copy(this.restRootPosition);
         if (sample?.translation)
-          bone.position.add(new THREE.Vector3(...sample.translation));
+          bone.position.add(this.rootOffset.set(...sample.translation));
       }
       const forearm = this.proximalForearmSkin.get(joint.id);
       if (forearm) {
@@ -391,16 +399,16 @@ export class AnatomicalFK {
         const axis = frame.freedoms.get("rotation")?.axis;
         if (!axis) throw new Error("Missing calibrated forearm twist axis");
         const projection = delta.x*axis.x + delta.y*axis.y + delta.z*axis.z;
-        const twist = new THREE.Quaternion(
+        const twist = this.twistRotation.set(
           axis.x*projection, axis.y*projection, axis.z*projection, delta.w);
         if (twist.lengthSq() < 1e-10) throw new Error("Ambiguous forearm twist");
         twist.normalize().invert();
-        const swing = delta.clone().multiply(twist).normalize();
+        const swing = delta.multiply(twist).normalize();
         forearm.quaternion.copy(frame.rest).multiply(swing);
       }
       this.syncShoulderConnector(joint.id, bone);
     }
-    this.bones.get(this.graph.joints[0]!.id)!.updateWorldMatrix(true, true);
+    if(refreshWorld) this.bones.get(this.graph.joints[0]!.id)!.updateWorldMatrix(true, true);
   }
 
   private readonly restRootPosition: THREE.Vector3 = new THREE.Vector3();

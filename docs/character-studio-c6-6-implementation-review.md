@@ -2485,3 +2485,62 @@ Local verification covered 39 tests in eight files. A staged proxy Chromium
 check read the actual downloaded text and exercised the copy handler with
 a local clipboard stub. It verified a summary, samples, graphics settings
 and three fixed combat steps per draw. No hardware bottleneck was inferred.
+
+## Phase C, Slice 5b - Batch 1 performance optimization
+
+The [project performance checklist](reference/performance-engineering.md)
+is linked from the repository working rules for future work. Runtime workers
+remain a separate experiment after on-device measurement.
+
+### Baseline and measurement
+
+The owner's Windows Chrome capture (opponent 1364597035, High, 1920 x 911,
+2048 shadows) measured 43.45 FPS overall. Normal combat frames 420 through
+1621 averaged 43.95 FPS and 59.97 simulation ticks per second. That segment
+averaged 17.23 ms measured CPU per draw, including 8.21 ms submission and
+5.40 ms pose. The GPU sample mean was 10.34 ms. The capture included a stale
+partial line from another encounter. Reset now discards that window.
+
+Compare equivalent normal combat intervals, keeping slow motion and loading
+separate. The old submit cost now splits across sceneMatrices, renderList,
+shadowPass and submit. Shadow calls and triangles are recorded separately
+before Three clears the counters. Pose now separates layers, skeleton and
+ground from sampling and other actor work. Interpolation and restoration have
+their own buckets. These are elapsed main-thread timings, not per-pass GPU
+times. The GPU timer still measures the whole render.
+
+### Changes and safeguards
+
+- Index immutable rotation tracks per clip, binary-search sample times, reuse
+  quaternion and FK scratch data and combine FK and corrective world updates.
+  Leg contacts and hand queries update their own chains. Preserve final pose,
+  physical reach, contact sampling, source clips and movement speed limits.
+- Batch six columns by side, material and shadow behaviour. Batch 19 mountain
+  meshes into five arcs. Those 43 source meshes become 11 static meshes.
+  Freeze world matrices for the fixed arena. The grouped bounds can admit
+  more triangles in some views. Existing foliage and rocks remain instanced.
+- The wall-clock scheduler allows up to 60 draws per second, independently of
+  time scaling. During cinematic slow motion, blend local bone, prop, actor and
+  camera transforms across adjacent poses with at most one tick of visual lag.
+  Restore transforms after rendering, including exceptional exits. Contact
+  always reads the authoritative pose. Morph weights remain tick based.
+- Bound elapsed time to 250 ms before the game clock advances. Every simulated
+  tick sees its own timestamp. Ignore suspended time, keeping real intervals
+  in the draw log. A long browser pause deliberately costs game time.
+- Adapt after three consecutive one-second windows of sustained mean or tail
+  pressure. Ignore isolated stalls of 250 ms or more. Avoid lowering resolution
+  when simulation already consumes the budget on most frames. Reassess moderate
+  load after each reduction and stop ineffective reductions. Recover detail
+  after eight stable windows. While reduced, refresh dynamic shadows at up to
+  30 Hz with the light and map aligned. DEV can turn adaptation off.
+
+### Verification
+
+Local TypeScript and 102 tests in 16 focused files passed. A final 12-test
+subset included exact world matrix parity for semantic joints and skin-only
+connectors. The synthetic 570 ms stall yielded 15 consecutive ticks at the
+7 m/s test trajectory. A quarter-speed clock test produced 60 presentation
+opportunities and 15 simulation ticks in one second. Two local proxy Chromium
+checks passed (strike overlap and exported performance breakdown). These
+are correctness checks. Desktop and tablet FPS gains, thermal behaviour and
+the original loading stall on the owner's hardware remain unmeasured.

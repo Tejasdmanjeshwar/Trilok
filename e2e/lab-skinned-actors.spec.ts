@@ -539,6 +539,10 @@ test("performance capture reaches downloaded combat logs and fault reports",asyn
   expect(text).toContain("# PERF summary");
   expect(text).toMatch(/# PERF sample f\d+-f\d+ .*GPUms=.*CPUms\/draw .*submit=.*peakSteps=3/);
   expect(text).toContain("# PERF graphics");
+  expect(text).toMatch(/avgShadowCalls=[1-9]/);
+  expect(text).toContain("shadowPass=");
+  expect(text).toContain("renderList=");
+  expect(text).toContain("sceneMatrices=");
   // Capture clipboard writes locally without requiring OS clipboard access.
   const report=await page.evaluate(async()=>{
     let copied="";

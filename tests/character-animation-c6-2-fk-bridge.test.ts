@@ -24,11 +24,20 @@ describe("C6.2 calibrated animation deformation bridge", () => {
         return [q.x,q.y,q.z,q.w] as [number,number,number,number];
       };
       const elbowAxis=fk.frames.get(id("elbow_right"))!.freedoms.get("rotation")!.axis;
-      fk.applyRestDeltas([
-        {jointId:id("pelvis"),translation:[.012,.03,0]},
+      const samples=[
+        {jointId:id("pelvis"),translation:[.012,.03,0] as [number,number,number]},
         {jointId:id("shoulder_right"),rotation:angle(new THREE.Vector3(0,0,1),.45)},
         {jointId:id("elbow_right"),rotation:angle(elbowAxis,.7)},
-      ]);
+      ];
+      fk.applyRestDeltas(samples);
+      // Phase C, Slice 5b. The combined world refresh must match standalone
+      // FK for skin-only connectors as well as every semantic joint.
+      const nodes=[...human.bones.values(),forearm,connector];
+      const reference=nodes.map(b=>b.matrixWorld.clone());
+      fk.applyRestDeltas([]);
+      fk.applyRestDeltas(samples,false);
+      human.character.root.updateWorldMatrix(true,true);
+      nodes.forEach((bone,i)=>expect(bone.matrixWorld.equals(reference[i]!)).toBe(true));
       expect(root.position.y).toBeCloseTo(originalRoot.y+.03,7);
       expect(shoulder.quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(.2);
       expect(connector.quaternion.angleTo(originalConnector)).toBeGreaterThan(.1);
