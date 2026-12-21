@@ -560,6 +560,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
 }
 
 export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterLook;seed?:number;
+  /** Optional cost boundaries inside the pose update. */
+  profile?: (stage:"weaponIK"|"feetIK"|"selfCollision"|"props"|"pose")=>void;
   /** Review only: the pre-R1 locomotion (intent-driven gait at the clips'
    * own rate, no foot lock), to measure before against after. */
   legacyMotion?:boolean;
@@ -2463,6 +2465,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         grounding.solve(deltaSeconds,rootY,bodyOffset.y,free);
       if(!free){bodyOffset.y=y;character.position.y=y;character.updateWorldMatrix(false,true);}
     }
+    options.profile?.("weaponIK");
     // A bow in hand: the Studio's bow presentation (live string and arrow,
     // the quiver), on the clip shown.
     if(kit.labBow&&domainWeapon==="bow"&&kit.bow&&prop===kit.bow&&!dropped(kit.bow)){
@@ -2508,6 +2511,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       else if(!part("grip")){if(raw)pose.applyAnimationSamples(raw);}
       else if(raw||gripLimiter.active)pose.applyAnimationSamples(gripLimiter.step(held,raw,deltaSeconds));
     }
+    options.profile?.("feetIK");
     // R1: planted feet stay put while the locomotion carries the body. Last
     // of the pose steps: the two-hand grip above re-applies the whole pose,
     // and ran after the lock, undoing it (two-hand walks slid on ~90% of
@@ -2585,6 +2589,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     // 6d stage D: the grip opens, then the body goes limp on the ground.
     if(death&&motion==="defeat")deathFrame(deltaSeconds);
+    options.profile?.("selfCollision");
     if(selfCollision&&!options.legacyMotion){
       if(!death&&meleeProp&&!dropped(meleeProp)){
         selfCollision.playback(deltaSeconds,meleeProp,offhandProp);
@@ -2594,7 +2599,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         if(selfCollision.inspect)selfCollision.sample();
       }
     }
+    options.profile?.("props");
     placeProps(deltaSeconds,root.getWorldPosition(new THREE.Vector3()).y);
+    options.profile?.("pose");
     // Phase 1: pose pops, on the rotations drawn (after every solver).
     // Review only: per bone per frame, nothing in play reads it.
     const review=labReview();

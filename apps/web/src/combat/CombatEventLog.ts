@@ -6,8 +6,8 @@
  * diagnose timing and sync issues that a single frame can't show.
  *
  * A line: `+12.345s  f1234  dt16  kind  who  detail`. `+s` is the battle
- * clock since the log began, `f` the render frame, `dt` the frame's length
- * (ms) when the event was seen.
+ * clock since the log began. f is the draw number. dt is the real interval
+ * from the previous draw start. All catch-up ticks share that frame.
  */
 export type CombatLogKind =
   | "session" | "turn" | "phase" | "fighter" | "action" | "anim" | "cue" | "input" | "defence"
@@ -29,6 +29,13 @@ export class CombatEventLog {
   private readonly events: CombatLogEvent[] = [];
   private originMs: number | null = null;
   private frameNo = 0;
+  private lastDraw:number|null=null;
+  get frameId():number { return this.frameNo; }
+  reanchor():void { this.lastDraw=null; }
+  beginDraw(gameMs:number,wallMs:number):void {
+    this.frame(gameMs,this.lastDraw===null?0:Math.max(0,wallMs-this.lastDraw));
+    this.lastDraw=wallMs;
+  }
   private lastDt = 0;
   private dropped = 0;
   private readonly header: string[] = [];
@@ -61,6 +68,8 @@ export class CombatEventLog {
   reset(): void {
     this.events.length = 0;
     this.originMs = null;
+    this.reanchor();
+    this.lastDt=this.frameNo=0;
     this.dropped = 0;
   }
   get size(): number { return this.events.length; }
@@ -75,7 +84,7 @@ export class CombatEventLog {
   text(): string {
     const origin = this.originMs ?? 0;
     const errors = this.events.filter(e => e.kind === "error" || e.kind === "invariant").length;
-    const lines = ["# Trilok combat event log", ...this.header.map(h => "# " + h),
+    const lines = ["# Trilok combat event log", "# f = draw number, dt = wall ms since prior draw, +s = battle time", ...this.header.map(h => "# " + h),
       `# errors and invariant breaches: ${errors}${errors ? " (search for ' error ' and ' invariant ')" : ""}`,
       `# events ${this.events.length}${this.dropped ? ` (oldest ${this.dropped} dropped)` : ""}`,
       "# time      frame  dt   kind       who    detail"];

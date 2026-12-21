@@ -2451,3 +2451,37 @@ tablet GPU cost, sustained performance and thermal effects remain unmeasured.
 
 The [control and performance plan](reference/direct-control-and-performance-plan.md)
 records direct movement, HUD simplification and multi-touch for Phase D.
+
+## Phase C, Slice 5a - performance capture in combat logs
+
+Enable DEV > Performance after loading. Use LOG or Shift+L before restarting
+to download one text file. Turning off Performance retains captured evidence.
+Restarting clears it. Nothing is transmitted automatically. The same summary
+and latest 24 performance records accompany COPY DIAGNOSTICS.
+
+Search for # PERF. The summary ranks average exclusive main-thread stage
+times per draw, including catch-up ticks for both actors. Sample lines cover
+roughly one real second each. Graphics lines identify the profile, target,
+drawing buffer, shadow resolution and adaptive setting in use. Frame numbers
+match the combat log. Its dt now measures real draw intervals, including when
+multiple combat ticks share a draw. Battle time still follows the game clock.
+
+For a gap of 100 ms or more, compare the previous draw's largest stages
+with the current draw's catch-up work. At most 360 detailed records are kept,
+with a separate aggregate across the entire enabled capture. A partial window
+is available immediately. Hidden-tab gaps are excluded.
+
+The pose bucket includes clip sampling, blending and procedural work. Weapon
+and foot IK, self-collision, prop placement, contact sweeps and camera/aim
+have separate boundaries. AI measures enemy decision dispatch. Tactics and
+impacts include additional reaction logic. Submit measures the elapsed renderer
+call, which can include waiting for the driver. GPU queries are asynchronous,
+tagged by originating draw and unavailable on some devices. Avoid adding GPU
+time to CPU time. Browser scheduling, other tasks and compositor delays can
+leave gaps outside these timings. The largest measured stage identifies where
+to investigate, without establishing the cause of every stall.
+
+Local verification covered 39 tests in eight files. A staged proxy Chromium
+check read the actual downloaded text and exercised the copy handler with
+a local clipboard stub. It verified a summary, samples, graphics settings
+and three fixed combat steps per draw. No hardware bottleneck was inferred.

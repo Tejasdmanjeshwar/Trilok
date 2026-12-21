@@ -14,9 +14,12 @@ export class PerformancePanel {
   private active = false;
   private gpuMs: number | null = null;
   private nextQuery = 0;
+  private queryFrame = 0;
+  get gpuSupported():boolean { return this.timer !== null; }
   get enabled(): boolean { return this.toggle.checked; }
 
-  constructor(private readonly renderer: WebGLRenderer, reset: () => void) {
+  constructor(private readonly renderer: WebGLRenderer, reset: () => void,
+    private readonly onGpu: (frame:number,ms:number)=>void) {
     this.gl = renderer.getContext() as WebGL2RenderingContext;
     let tools = document.querySelector("#contact-tools div");
     if (!tools) {
@@ -44,18 +47,20 @@ export class PerformancePanel {
     };
   }
 
-  begin(now:number): void {
+  begin(now:number, frame:number): void {
     const gl = this.gl, timer = this.timer;
     if (!timer || gl.isContextLost()) return;
     if (this.query) {
       const disjoint = gl.getParameter(timer.GPU_DISJOINT_EXT);
       if (!disjoint && !gl.getQueryParameter(this.query, gl.QUERY_RESULT_AVAILABLE)) return;
       this.gpuMs = disjoint ? null : gl.getQueryParameter(this.query, gl.QUERY_RESULT) / 1e6;
+      if (this.gpuMs !== null && this.queryFrame > 0) this.onGpu(this.queryFrame,this.gpuMs);
       gl.deleteQuery(this.query);
       this.query = null;
     }
     if (now < this.nextQuery) return;
     this.nextQuery = now + 250;
+    this.queryFrame = frame;
     this.query = gl.createQuery();
     if (this.query) {
       gl.beginQuery(timer.TIME_ELAPSED_EXT,this.query);
@@ -66,6 +71,7 @@ export class PerformancePanel {
     if (this.active && this.timer) this.gl.endQuery(this.timer.TIME_ELAPSED_EXT);
     this.active = false;
   }
+  forgetFrame(): void { this.queryFrame = 0; }
   disposeQuery(): void {
     this.end();
     if (this.query) this.gl.deleteQuery(this.query);

@@ -1,5 +1,5 @@
 import {test,expect,type Page} from "@playwright/test";
-import {mkdirSync,writeFileSync} from "node:fs";
+import {mkdirSync,writeFileSync,readFileSync} from "node:fs";
 /** A release pose shown for less than one frame of this length may not be
  * drawn at all (the shot then is checked by its log). */
 const RELEASE_SHOWN_MIN_MS=400;
@@ -520,5 +520,33 @@ test("contextual strike goals work with pointer and keyboard", async ({page}) =>
   await expect.poll(() => page.evaluate(() =>
     (globalThis as {trilokCombatLog?:()=>string}).trilokCombatLog?.() ?? "")).toContain("conserve -> slash");
   await expect(page.locator("#phase")).toHaveText("THE DUEL");
+  await expect(page.locator("#runtime-fault")).toBeHidden();
+});
+
+test("performance capture reaches downloaded combat logs and fault reports",async({page})=>{
+  test.setTimeout(90000);
+  await page.goto("/?actors=proxy&lab-stage-opponent&lab-step=20");
+  await expect(page.locator("#loading")).toBeHidden({timeout:30000});
+  const log=()=>page.evaluate(()=>(globalThis as {trilokCombatLog?:()=>string}).trilokCombatLog?.() ?? "");
+  expect(await log()).not.toContain("# PERF");
+  await page.locator("#contact-tools summary").click();
+  await page.getByLabel("Performance",{exact:true}).check();
+  await page.locator("#contact-tools summary").click();
+  await expect.poll(log,{timeout:30000}).toContain("# PERF sample");
+  const download=page.waitForEvent("download");
+  await page.locator("#combat-log").click();
+  const text=readFileSync(await (await download).path(),"utf8");
+  expect(text).toContain("# PERF summary");
+  expect(text).toMatch(/# PERF sample f\d+-f\d+ .*GPUms=.*CPUms\/draw .*submit=.*peakSteps=3/);
+  expect(text).toContain("# PERF graphics");
+  // Capture clipboard writes locally without requiring OS clipboard access.
+  const report=await page.evaluate(async()=>{
+    let copied="";
+    Object.defineProperty(navigator,"clipboard",{value:{writeText:async(s:string)=>{copied=s;}}});
+    document.querySelector<HTMLButtonElement>("#fault-copy")!.click();
+    return copied;
+  });
+  expect(report).toContain("# PERF summary");
+  expect(report).toContain("# PERF sample");
   await expect(page.locator("#runtime-fault")).toBeHidden();
 });

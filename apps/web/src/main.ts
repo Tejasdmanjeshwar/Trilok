@@ -1,3 +1,4 @@
+import { PerformanceHistory, type CostStage } from "./core/PerformanceHistory";
 import { AdaptiveDisplay, DISPLAY_BUDGET, RenderMeter } from "./core/RenderPerformance";
 import { PerformancePanel } from "./ui/PerformancePanel";
 import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from "@trilok/combat";
@@ -269,6 +270,8 @@ const SUN_OFFSET = sun.position.clone();
 let shadowHalf = 0;
 const display = new AdaptiveDisplay();
 const meter = new RenderMeter();
+const perfHistory = new PerformanceHistory();
+const markCost = (stage: CostStage):void => perfHistory.mark(stage);
 function applyResolution(): void {
   const ratio = Math.min(devicePixelRatio || 1, DISPLAY_BUDGET[quality].maxRatio);
   renderer.setPixelRatio(ratio * display.scale);
@@ -350,8 +353,8 @@ let opponentSeed=opponentSeeds();
 let opponent:LabFighterLook=rollOpponent(opponentSeed);
 const createActor=(role:"archer"|"rakshasa"):AnimatedWarrior=>
   skinnedActors?createSkinnedWarrior(role,role==="archer"?
-    {look:LAB_PLAYER_LOOK,seed:7,legacyMotion:labQuery.has("lab-legacy-motion"),ground:arenaGround}:
-    {look:opponent,seed:opponentSeed,legacyMotion:labQuery.has("lab-legacy-motion"),ground:arenaGround}):createAnimatedWarrior(role);
+    {look:LAB_PLAYER_LOOK,seed:7,legacyMotion:labQuery.has("lab-legacy-motion"),ground:arenaGround,profile:markCost}:
+    {look:opponent,seed:opponentSeed,legacyMotion:labQuery.has("lab-legacy-motion"),ground:arenaGround,profile:markCost}):createAnimatedWarrior(role);
 const hero: AnimatedWarrior = createActor("archer");
 const enemy: AnimatedWarrior = createActor("rakshasa");
 const skinned=(actor:AnimatedWarrior):SkinnedWarrior|undefined=>
@@ -4105,11 +4108,14 @@ let energyShownKey = "";
 /** Phase C: the HUD follows Energy as it recovers (redrawn only when the
  * shown tenths change, not every frame). */
 function resetMeter(): void {
+  perfHistory.boundary();
+  performancePanel.forgetFrame();
+  combatLog.reanchor();
   meter.reset();
   display.clearPressure();
   fpsDisplay.textContent = "Measuring FPS";
 }
-const performancePanel = new PerformancePanel(renderer, resetMeter);
+const performancePanel = new PerformancePanel(renderer, resetMeter, (frame, ms) => perfHistory.gpu(frame,ms));
 document.addEventListener("visibilitychange", resetMeter);
 const adaptiveToggle = document.createElement("input");
 adaptiveToggle.type = "checkbox";
@@ -4186,6 +4192,8 @@ function reset(): void {
   runtimeFaultPanel.hidden=true;
   runtimeGuard.reset();
   combatLog.reset();
+  perfHistory.reset();
+  resetMeter();
   defenseBuffer.clear();
   // A new encounter: its own invariant count (and placing the fighters is
   // not a speed), and its own review lists.
@@ -5632,6 +5640,7 @@ stanceButton.addEventListener("click", () => chooseHeroStance(0));
 altStanceButton.addEventListener("click", () => chooseHeroStance(1));
 restartButton.addEventListener("click", reset);
 /** Downloads the combat event log as text (owner: to share for diagnosis). */
+function combatReport():string { return combatLog.text() + perfHistory.text(); }
 function downloadCombatLog(): void {
   combatLog.describe([
     `saved ${new Date().toISOString()}`,
@@ -5639,7 +5648,7 @@ function downloadCombatLog(): void {
     `opponent seed ${opponentSeed} ${opponentTitle()}; hero ${session.state.actors.hero?.loadoutIds?.join(", ") ?? ""}`,
     `viewport ${innerWidth}x${innerHeight} @${devicePixelRatio}; quality ${quality}; ${navigator.userAgent}`,
   ]);
-  const blob = new Blob([combatLog.text()+(decisionJournal?`# decision journal ${journalText(decisionJournal)}\n`:"")], {type: "text/plain"});
+  const blob = new Blob([combatReport()+(decisionJournal?`# decision journal ${journalText(decisionJournal)}\n`:"")], {type: "text/plain"});
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = `trilok-combat-log-${new Date().toISOString().replace(/[:.]/g, "-")}.txt`;
@@ -5650,7 +5659,7 @@ function downloadCombatLog(): void {
 }
 query<HTMLButtonElement>("#combat-log").addEventListener("click", downloadCombatLog);
 // The same text for automated reviews (e2e evidence).
-(globalThis as {trilokCombatLog?: () => string}).trilokCombatLog = () => combatLog.text();
+(globalThis as {trilokCombatLog?: () => string}).trilokCombatLog = combatReport;
 (globalThis as {trilokDecisionJournal?: () => string}).trilokDecisionJournal = () =>
   decisionJournal ? journalText(decisionJournal) : "";
 // C6.6 Phase 5 (review only): each clip's strike lines, posed on each body.
@@ -5793,7 +5802,7 @@ function simulate(now: number, render: boolean): void {
   // bursts, uneven motion; a 3 fps CI frame never showed the bow's release.)
   const delta = Math.min(FRAME_DELTA_CAP_SECONDS, elapsedSeconds);
   previous = now;
-  combatLog.frame(now, elapsedSeconds * 1000);
+  markCost("combat");
   // Phase C: Energy recovers over time, slower when tired, not at all while
   // reeling (the same rule for both fighters).
   session.advance(now, id => {
@@ -5829,6 +5838,7 @@ function simulate(now: number, render: boolean): void {
       (reduceMotion?600:1750)) {
     resumeCombat(now);
   }
+  markCost("movement");
   movement.update(now);
   // The player's controls follow the hero's stagger (enabled once over).
   const heroRecovering = recovering(hero, now);
@@ -5854,7 +5864,9 @@ function simulate(now: number, render: boolean): void {
     if (session.continuous ? recovering(id === "hero" ? hero : enemy, now) : recovering(hero, now) || recovering(enemy, now)) action.at = now + 50;
     else { plans[id] = null; action.run(now); }
   }
+  markCost("AI");
   enemyThinkFrame(now);
+  markCost("tactics");
   energyFrame(render);
   // C6.6: each strike's tell, a glint on the opponent's weapon as its
   // reaction window opens (every strike of a combination has its own).
@@ -5989,6 +6001,7 @@ function simulate(now: number, render: boolean): void {
       if (ms > 0) missPin = {archer: id === "hero" ? "enemy" : "hero", until: now + ms + MISS_PUNISH_CONFIG.pinSlackMs};
     }
   }
+  markCost("movement");
   strideStepFrame(now);
   pressFrame(now);
   staminaFrame(now,render);
@@ -6024,6 +6037,7 @@ function simulate(now: number, render: boolean): void {
     const buffered=defenseBuffer.take(session.state.pending,now);
     if (buffered) attemptDefense(buffered.kind,now,true);
   }
+  markCost("impacts");
   releaseScheduledInterception(now);
   advanceBackground(now);
   const sequenceId = choreography.sequenceId;
@@ -6095,6 +6109,7 @@ function simulate(now: number, render: boolean): void {
     feedback.classList.remove("visible");
     noticeUntil = 0;
   }
+  markCost("movement");
   const motionElapsed = Math.max(0, now - phaseAt);
   steerFacing("hero", now, elapsedSeconds * 1000);
   steerFacing("enemy", now, elapsedSeconds * 1000);
@@ -6104,6 +6119,7 @@ function simulate(now: number, render: boolean): void {
   followGround();
   hero.setLocomotionIntent(movement.locomotionIntent(hero.root,elapsedSeconds));
   enemy.setLocomotionIntent(movement.locomotionIntent(enemy.root,elapsedSeconds));
+  markCost("pose");
   const frozen = now < visualFeedback.frozenUntil;
   if (!frozen) {
     const heroStrike = session.strike("hero");
@@ -6126,9 +6142,15 @@ function simulate(now: number, render: boolean): void {
   }
   if (!frozen) struckDuringStop = null;
   // Phase 3a: the blade's sweep, from the pose this frame shows.
+  markCost("contacts");
   recordSweep(now);
-  if (render) updateRenderDiagnostics(now);
+  if (render) {
+    markCost("diagnostics");
+    updateRenderDiagnostics(now);
+    markCost("contacts");
+  }
   bothStrikes(trackStrike, now);
+  markCost("movement");
   movement.update(now);
   followGround();
   if (skinnedActors) {
@@ -6137,6 +6159,7 @@ function simulate(now: number, render: boolean): void {
     logAnimation(now);
   }
   // Aim and camera projection feed the next shot, including on catch-up ticks.
+  markCost("cameraAim");
   updateAimAndCamera(delta,frozen);
 }
 function updateRenderDiagnostics(now: number): void {
@@ -6246,18 +6269,28 @@ function present(now: number): void {
 }
 
 function drawFrame(realNow:number, steps:number, started:number): void {
-  const detailed = performancePanel.enabled;
+  const detailed = perfHistory.recording;
   const simulated = detailed ? performance.now() : 0;
+  markCost("visuals");
   present(previous);
-  if (detailed) performancePanel.begin(realNow);
+  if (detailed) performancePanel.begin(realNow,combatLog.frameId);
   const prepared = detailed ? performance.now() : 0;
+  markCost("submit");
   try { renderer.render(scene,camera); }
   finally { if (detailed) performancePanel.end(); }
+  perfHistory.mark(null);
   if (document.hidden) return;
   const target = DISPLAY_BUDGET[quality].target;
   const sample = meter.draw(realNow, steps, target, detailed, simulated - started,
     prepared - simulated, detailed ? performance.now() - prepared : 0);
   runtimeGuard.drawn(meter.intervalMs);
+  if (detailed) {
+    const canvas = renderer.domElement, info = renderer.info.render;
+    const graphics = quality+" target="+target+" "+canvas.width+"x"+canvas.height+
+      " shadow="+sun.shadow.mapSize.x+" adaptive="+adaptiveToggle.checked;
+    perfHistory.finish(combatLog.frameId,meter.intervalMs,steps,presentation,graphics,
+      info.calls,info.triangles,performancePanel.gpuSupported,sample);
+  }
   if (sample) {
     fpsDisplay.textContent = Math.round(sample.fps) + " FPS";
     if (detailed) performancePanel.show(sample, quality === "high" ? "High" : "Mobile",
@@ -6299,6 +6332,10 @@ function guardedFrame(realNow:number):void {
     if (now - previous > 250) previous = now - 250;
     const started = performancePanel.enabled ? performance.now() : 0;
     let steps = 0;
+    if (previous + step <= now + 1e-6 && !document.hidden) {
+      combatLog.beginDraw(previous + step,realNow);
+      if (performancePanel.enabled && presentation !== "intro") perfHistory.begin(started);
+    }
     while (previous + step <= now + 1e-6) {
       simulate(previous + step, previous + step * 2 > now + 1e-6);
       steps++;
@@ -6307,6 +6344,7 @@ function guardedFrame(realNow:number):void {
     const violation=runtimeGuard.inspect(runtimeSnapshot(now));
     if(violation)throw new Error(violation);
   }catch(error){
+    perfHistory.fault(combatLog.frameId);
     runtimeFault=true;
     const message=runtimeGuard.fail(error,runtimeSnapshot(now));
     combatLog.add(now,"error","","runtime fault: "+message);
@@ -6323,7 +6361,7 @@ faultCopyButton.addEventListener("click",async()=>{
   // The combat event log's latest lines go with it (what led to the fault).
   const tail=combatLog.text().trimEnd().split("\n");
   const report=runtimeGuard.report(formatBuildReport(buildIdentity),
-    runtimeSnapshot(labNow()))+"\n\n"+[...tail.filter(l=>l.startsWith("#")),...tail.filter(l=>!l.startsWith("#")).slice(-200)].join("\n");
+    runtimeSnapshot(labNow()))+"\n\n"+[...tail.filter(l=>l.startsWith("#")),...tail.filter(l=>!l.startsWith("#")).slice(-200)].join("\n")+"\n"+perfHistory.text(24);
   try {
     await navigator.clipboard.writeText(report);
     faultCopyButton.textContent="REPORT COPIED";
