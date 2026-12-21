@@ -119,29 +119,3 @@ test("combat header links to Character Studio and back without advertising retir
   await expect(page.locator("#boss-phase-name")).toContainText("SENTINEL");
   expect(errors).toEqual([]);
 });
-
-test("a player strike can overlap an incoming attack", async ({page}) => {
-  const errors: string[] = [];
-  page.on("pageerror", e => errors.push(e.message));
-  await page.goto("/?actors=proxy");
-  await expect(page.locator("#loading")).toBeHidden({timeout:15000});
-  // Software WebGL can take longer to complete a pointer click than the
-  // windup lasts. Activate the keyboard click path on the first incoming cue.
-  const overlapped = await page.evaluate(() => new Promise<boolean>(resolve => {
-    const phase = document.querySelector("#phase")!;
-    const button = document.querySelector<HTMLButtonElement>("#attack")!;
-    const attempt = () => {
-      if (phase.textContent !== "INCOMING" || button.disabled) return;
-      observer.disconnect();
-      button.click();
-      resolve(String(phase.textContent) === "BOTH STRIKING");
-    };
-    const observer = new MutationObserver(attempt);
-    observer.observe(phase, {childList:true,subtree:true});
-    attempt();
-  }));
-  expect(overlapped).toBe(true);
-  await expect(page.locator("#phase")).toHaveText("THE DUEL");
-  await expect(page.locator("#runtime-fault")).toBeHidden();
-  expect(errors).toEqual([]);
-});

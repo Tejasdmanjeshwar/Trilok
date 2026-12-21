@@ -3815,22 +3815,23 @@ function fighterAvailable(id: "hero" | "enemy"): boolean {
 }
 /** Phase C: when the opponent's brain looks at the fight again (ms). */
 let enemyThinkAt = 0;
-/** Phase C: the opponent lets a planned attack go (the hero committed first,
- * or it is no longer legal) and looks again after its think time. */
+// A capture fixture can measure idle spacing, initial equipment and a held
+// draw before autonomous initiation. Defence, movement and the combat clock
+// remain live. Normal play and ordinary browser tests never enter this mode.
+let stagingCapture = labReview() && labQuery.has("lab-stage-opponent");
+if (stagingCapture) window.addEventListener("trilok:finish-staging", () => {
+  stagingCapture = false;
+}, {once:true});
+/** Reconsider a plan after its own fighter becomes busy or loses range. */
 function enemyDropsPlan(moveId: string, now: number, why: string | null): void {
   if (why) combatLog.add(now, "move", "enemy", `drops ${moveId}: ${why}`);
   plans.enemy = null;
   enemyThinkAt = now + enemyBrain.profile.minThinkTicks;
   if (presentation === "enemy_pause" && fighterAvailable("enemy")) resumeCombat(now);
 }
-/**
- * Phase C (combat document §22.2): the opponent's decision loop. No turn:
- * whenever no exchange is live, it is free (not reeling, not acting, no plan
- * under way) and its think time has passed, it looks at the fight and picks
- * an intent through the same rules as the player.
- */
+/** Re-evaluate on the AI clock, including during the player's strike. */
 function enemyThinkFrame(now: number): void {
-  if (!session.continuous || runtimeFault || !["choice","attack"].includes(presentation) || plans.enemy || now < enemyThinkAt) return;
+  if (stagingCapture || !session.continuous || runtimeFault || !["choice","attack"].includes(presentation) || plans.enemy || now < enemyThinkAt) return;
   if (!fighterAvailable("enemy") || session.state.counterWindow || recovering(enemy, now)) return;
   if (!["ready", "moving"].includes(fighters.enemy.state) || skinned(enemy)?.kneeling) return;
   beginEnemyDecision(now);
@@ -4100,7 +4101,12 @@ function chooseHeroStance(which: 0 | 1 = 0): void {
 }
 
 function reset(): void {
+  stagingCapture = false;
+  energyShownKey = "";
+  choreography.cancel();
+  background?.choreography.cancel();
   background = null;
+  choreography = new SequencePlayer<CombatCue>();
   plans.hero = plans.enemy = null; enemyThinkAt = 0; enemyStanceOfferKey = ""; decisionOpen = false; rollFacing = null; turnVelocity.hero = turnVelocity.enemy = 0; defenceSlowmoAt = null; rollWay.hero = rollWay.enemy = null; shortStepEnds.hero = shortStepEnds.enemy = null; lastSwing.hero = lastSwing.enemy = null; rolledOpening = null; rollRise = null; turnHeld = null; rollCounterQueued = false;
   dodgeFrom.hero = dodgeFrom.enemy = null; kneelSeen.hero = kneelSeen.enemy = false; lowSwings.hero = {count:0,at:-Infinity}; lowSwings.enemy = {count:0,at:-Infinity};
   bodyEffects.hero = freshBodyEffects(); bodyEffects.enemy = freshBodyEffects();

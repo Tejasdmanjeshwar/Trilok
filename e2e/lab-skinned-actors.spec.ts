@@ -87,10 +87,16 @@ function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
   for(const region of ["neck","left_arm","right_arm","left_leg","right_leg"])
     expect(l.volumes[who].some(x=>x.regionId===region),who+" "+region).toBe(true);
 }
+// The capture starts with the authored loadout. Once staging ends the
+// opponent chooses its own actions, with no further test intervention.
+async function finishStaging(page:Page):Promise<void>{
+  await page.evaluate(()=>window.dispatchEvent(new Event("trilok:finish-staging")));
+  await expect.poll(async()=>(await lab(page))?.phase,{timeout:180_000}).toBe("windup");
+}
 async function open(page:Page,seed:number,extra=""):Promise<Lab>{
   // The skinned characters are the Lab's default (no flag).
   // Regular opponents unless a test asks for a boss (bosses are rare).
-  await page.goto("/?opponent="+seed+(extra.includes("boss=")?"":"&boss=0")+extra);
+  await page.goto("/?lab-stage-opponent&opponent="+seed+(extra.includes("boss=")?"":"&boss=0")+extra);
   // The battle screen opens only once both bodies are built and their clips
   // loaded: never the placeholder bodies (C6.6).
   await expect(page.locator("#loading")).toBeVisible();
@@ -274,15 +280,14 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   expect(closest).toBeLessThan(1.9);
   await shot(page,"hero-melee-after",log);
   await expect(page.locator("#runtime-fault")).toBeHidden();
-  // The default sword move is the free Rapid Slash (strike at 720 ms).
+  // The default sword move is the quick Rapid Slash (strike at 720 ms).
   const meleeShown=frames.some(f=>f.lab&&f.lab.hero.motion!=="idle"&&f.lab.hero.clip!==null);
-  // The enemy's turn: its attack and the hero's reaction.
-  await expect(page.locator("#stance-toggle")).toBeEnabled({timeout:20_000});
+  // Record the opponent initiating independently and the hero reacting.
+  await expect(page.locator("#attack")).toBeEnabled({timeout:20_000});
   const enemyRecording=record(page,6000);
-  await expect(page.locator("#phase")).toContainText("INCOMING", {timeout: 30000});
+  await finishStaging(page);
   // R0: dodge the incoming strike as soon as its windup shows (accepted or
   // buffered), to time the defence response.
-  await expect.poll(async()=>(await lab(page))?.phase,{timeout:20_000}).toBe("windup");
   await page.keyboard.press("KeyD");
   await page.waitForTimeout(500);
   await shot(page,"enemy-1",log);
@@ -331,10 +336,10 @@ test("C6.6 phase A: random opponents with their weapons",async({page})=>{
     log.push({name:"opponent-"+seed+"-body",enemy:l.enemy,volumes:l.volumes.enemy});
     expect(l.opponent.equipment[0]).toBe(seed===11?"rakshasa_bow":"rakshasa_sword");
     await shot(page,"opponent-"+seed+"-idle",log);
-    // The opponent's turn: its attack (frames recorded in the page).
-    await expect(page.locator("#stance-toggle")).toBeEnabled({timeout:20_000});
+    // Record the opponent initiating after the loadout check.
+    await expect(page.locator("#attack")).toBeEnabled({timeout:20_000});
     const recording=record(page,4500);
-    await expect(page.locator("#phase")).toContainText("INCOMING", {timeout: 30000});
+    await finishStaging(page);
     await page.waitForTimeout(1400);
     await shot(page,"opponent-"+seed+"-attack",log);
     const frames=await recording as {ms:number;lab:Lab|null}[];
@@ -393,9 +398,8 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
     {timeout:120_000}).toEqual(["sword",true]);
   await page.locator("#attack").click();
   await expect.poll(async()=>(await lab(page))?.feel.contacts.length??0,{timeout:180_000}).toBeGreaterThan(0);
-  await expect(page.locator("#stance-toggle")).toBeEnabled({timeout:180_000});
-  await expect(page.locator("#phase")).toContainText("INCOMING", {timeout: 30000});
-  await expect.poll(async()=>(await lab(page))?.phase,{timeout:180_000}).toBe("windup");
+  await expect(page.locator("#attack")).toBeEnabled({timeout:180_000});
+  await finishStaging(page);
   // Dodge once, just before the strike (R4: an early press whiffs and locks
   // the defence out, so the review waits for the window instead of mashing).
   for(let i=0;i<3000;i++){
@@ -411,7 +415,7 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
     await page.waitForTimeout(20);
   }
   await expect.poll(async()=>(await lab(page))?.feel.defences.length??0,{timeout:60_000}).toBeGreaterThan(0);
-  await expect(page.locator("#stance-toggle")).toBeEnabled({timeout:240_000});
+  await expect(page.locator("#attack")).toBeEnabled({timeout:240_000});
   await page.waitForTimeout(1500);
   const end=(await lab(page))!;
   const feel=end.feel;
@@ -450,5 +454,33 @@ test("C6.6: a boss opponent",async({page})=>{
     document.querySelector("#app")!.append(d);const r=[document.documentElement.scrollWidth,document.documentElement.scrollHeight];
     d.remove();return r;});
   expect(grown).toEqual(page0);
+  expect(errors).toEqual([]);
+});
+
+// Unlike the capture fixtures, exercise default autonomous initiation in CI.
+test("a player strike can overlap an incoming attack", async ({page}) => {
+  test.setTimeout(90000);
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.goto("/?actors=proxy");
+  await expect(page.locator("#loading")).toBeHidden({timeout:30000});
+  // Software WebGL can take longer to complete a pointer click than the
+  // windup lasts. Activate the keyboard click path on the first incoming cue.
+  const overlapped = await page.evaluate(() => new Promise<boolean>(resolve => {
+    const phase = document.querySelector("#phase")!;
+    const button = document.querySelector<HTMLButtonElement>("#attack")!;
+    const attempt = () => {
+      if (phase.textContent !== "INCOMING" || button.disabled) return;
+      observer.disconnect();
+      button.click();
+      resolve(String(phase.textContent) === "BOTH STRIKING");
+    };
+    const observer = new MutationObserver(attempt);
+    observer.observe(phase, {childList:true,subtree:true});
+    attempt();
+  }));
+  expect(overlapped).toBe(true);
+  await expect(page.locator("#phase")).toHaveText("THE DUEL");
+  await expect(page.locator("#runtime-fault")).toBeHidden();
   expect(errors).toEqual([]);
 });

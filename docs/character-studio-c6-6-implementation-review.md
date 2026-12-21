@@ -2342,3 +2342,19 @@ incoming strike had resolved under software WebGL. Its revised cue-synchronized
 assertion was not rerun locally. No tablet performance or visual result was measured.
 The presentation still targets two fighters. Predictive interception, weapon
 clashes, binds, party AI and contextual intent remain future work.
+
+### Phase C, Slice 1 and Slice 2 verification follow-up
+
+The first Verify run reported one failure in the fight reset audit. Restart now
+cancels both cue players, creates a fresh player and invalidates the Energy display
+cache. The audit itself is unchanged. TypeScript and the 25 follow-up checks passed
+locally. Those checks included the repository's seeded replay stress test.
+
+The first Chromium run passed three checks and failed four. Autonomous decisions
+changed the initial weapon, interrupted the held-draw and equip sequence and closed
+the stationary spacing sample to 4.24 m against a minimum of 5.7 m. The skinned
+capture fixtures now defer autonomous initiation while measuring the starting
+loadout, unpressured spacing and player gestures. Movement, reactions and the clock
+stay live. A one-shot review event releases the AI for its own attack measurements.
+The separate overlap test uses an unstaged opponent and observes the incoming cue
+directly to avoid software-renderer click latency.
