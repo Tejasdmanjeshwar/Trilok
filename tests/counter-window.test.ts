@@ -65,7 +65,7 @@ describe("C6.6 Phase 5 counter windows", () => {
     const s = r.state.activeActorId === "hero" ? r.state : endTurn(r.state, r.state.activeActorId);
     const next = queueAttack(s, {attackerId: s.activeActorId, defenderId: s.activeActorId === "hero" ? "enemy" : "hero",
       moveId: s.activeActorId === "hero" ? "slash" : "rakshasa_rapid_slash", distanceAtStartMeters: 1.7,
-      startedTick: r.state.counterWindow!.opensTick + 50}, PREVIEW_CATALOG);
+      startedTick: r.state.counterWindow!.opensTick + 350}, PREVIEW_CATALOG);
     expect(next.counterWindow).toBeNull();
   });
 });

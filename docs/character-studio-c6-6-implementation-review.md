@@ -2309,3 +2309,36 @@ Inspect → Pose the body by hand and gameplay → DEV share Prevent self-clippi
 Torso capsules are fitted once from the skin. Limb proxies follow the skeleton and weapon shapes follow the grip sockets. The solver filters intentional grip contact, rejects distant pairs and samples relative travel between poses. In manual posing a blocked request can adjust the arms and trunk or stop at a previously accepted pose. On the neutral right-handed gada, dragging the midpoint to (0, 1, 0.17) m gave 125.3 mm of overlap with prevention off and 0 mm with it on. Both grips remained closed with prevention on.
 
 The Lab applies the same bounded shoulder turn to both melee arms after animation for either fighter. It preserves the relative grips and leaves foot placement and action timing alone. In a local Node test the idle pass averaged 0.021 ms per fighter over 200 calls after warmup. This excludes rendering, overlay drawing and device-specific costs. Starting playback directly in the unrestricted test pose left 123.8 mm after six frames. The bounded turn cannot recover every embedded pose. This pass excludes archery, dropped weapons and lower-body correction. Proxy clearance cannot guarantee detailed mesh or cloth clearance.
+
+## Phase C, Slice 1 and Slice 2 - continuous combat and Energy
+
+The Lab uses continuous encounters by default. The older turn rules remain available to
+legacy domain callers. Each fighter can plan, approach and initiate independently.
+The encounter keeps a focused strike and additional threats. The Lab preserves each
+strike's sequence, aim, projectile and blade sweep while sampling both on a 60 Hz
+simulation clock. The earlier impact runs first, with stable actor ordering for ties.
+A damaging contact cancels a later windup. Contacts already due and released arrows
+survive. A miss does not interrupt. There is no new locomotion input or animation source.
+
+The combat design specifies commitment, timing and physical fatigue. The Phase C
+section above defines the short-term Energy rules. The following starting values
+are provisional. Capacity defaults to 8 per fighter. Recovery is 0.6/s multiplied
+by 0.35 + 0.65 times the stamina fraction, paused during commitment, recovery and
+loss of balance. Base recovery is 300 ms in addition to readiness checks on the
+performing body. Basic arrows and sword cuts, guard and evade are free. Quick
+openers cost 1 with a 2.5 s cooldown. Other charged moves use authored costs,
+including 2 for projectile interception. A connected sequence and a perfect evade
+earn 0.5 each. Damage costs the target 0.5. Committed attacks retain their cost
+when interrupted. Stance controls change behaviour without handing over initiative.
+
+Gameplay DEV > Continuous combat shows both fighters, commitments, recovery,
+incoming actions, totals spent and regenerated, and move restrictions. It starts off.
+The contact and body diagnostics remain independent.
+
+Local verification on 21 December 2026 passed TypeScript and 408 targeted tests
+across 32 files, including movement, collision, timing, interruption and trade order.
+The Chromium proxy restart check passed. A second proxy check clicked after the
+incoming strike had resolved under software WebGL. Its revised cue-synchronized
+assertion was not rerun locally. No tablet performance or visual result was measured.
+The presentation still targets two fighters. Predictive interception, weapon
+clashes, binds, party AI and contextual intent remain future work.

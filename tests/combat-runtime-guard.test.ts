@@ -5,7 +5,7 @@ import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 
 function pendingFixture() {
   const session=new EncounterSession();
-  session.end("hero");
+    // Either fighter can initiate without a handover.
   session.attack("enemy","hero","overhead_slash",6,1000);
   return {session, pending:session.state.pending!,
     dodge:session.legalReactions().find(o=>o.technique==="dodge")!};

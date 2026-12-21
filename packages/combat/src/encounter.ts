@@ -16,8 +16,8 @@ import {
   type InterceptionMove, type InterceptionPlan, type InterceptionWindow,
 } from "./projectile-motion";
 import {
-  emptyTurnBudget, LEGACY_ENCOUNTER_RULES, mayContinueTurn, recordAttackAction,
-  transitionTurn, validateEncounterRules,
+  attackCooldownTicks, attackCost, emptyTurnBudget, isContinuous, LEGACY_ENCOUNTER_RULES, mayContinueTurn,
+  plainAttackId, recordAttackAction, transitionTurn, validateEncounterRules,
 } from "./encounter-economy";
 export { gradeReactionWindow as gradeReactionV2 } from "./encounter-timing";
 
@@ -46,8 +46,23 @@ function getActor(state: EncounterState, actorId: string): EncounterActor {
   if (!actor) throw new Error("Unknown combatant: " + actorId);
   return actor;
 }
+/** Whether this actor may begin an action now: no exchange is live and (in
+ * the legacy turn flow) it owns the turn. Phase C: no turn owner. */
+function mayAct(state: EncounterState, actorId: string): boolean {
+  if (isContinuous(state)) return state.phase !== "complete" &&
+    state.pending?.attackerId !== actorId && !state.threats?.some(p => p.attackerId === actorId) &&
+    !state.pendingCounter && !state.pendingProjectile;
+  return state.phase === "decision" && !state.pending && !state.pendingCounter && !state.pendingProjectile &&
+    (isContinuous(state) || state.activeActorId === actorId);
+}
+/** Phase C: the attacker a target implies when none is named: the turn's
+ * owner, or with no turns the living opponent (a duel). */
+function attackerFor(state: EncounterState, defenderId: string): string | undefined {
+  if (!isContinuous(state)) return state.activeActorId;
+  return state.turnOrder.find(id => id !== defenderId && (state.actors[id]?.hp ?? 0) > 0);
+}
 function assertDecision(state: EncounterState, actorId: string): EncounterActor {
-  if (state.phase !== "decision" || state.pending || state.pendingCounter || state.pendingProjectile || state.activeActorId !== actorId) {
+  if (!mayAct(state, actorId)) {
     throw new Error("Combatant cannot act outside their decision phase.");
   }
   const actor = getActor(state, actorId);
@@ -123,14 +138,13 @@ export function getLegalEquipmentSwitches(
   catalog: CombatCatalog,
   actorId: CombatantId,
 ): readonly string[] {
-  if (state.phase !== "decision" || state.pending || state.pendingCounter || state.pendingProjectile || state.activeActorId !== actorId) return [];
+  if (!mayAct(state, actorId)) return [];
   const actor = state.actors[actorId];
   if (!actor || actor.hp <= 0 || actor.status !== "ready" ||
-      actor.switchedOnTurn === state.turn) return [];
+      (!isContinuous(state) && actor.switchedOnTurn === state.turn)) return [];
   return actor.loadoutIds.filter(id => {
     const equipment = catalog.equipment[id];
-    return id !== actor.equippedId && equipment !== undefined &&
-      true; // One switch per own turn, at no Energy cost.
+    return id !== actor.equippedId && equipment !== undefined;
   });
 }
 
@@ -152,22 +166,39 @@ export function equipCombatant(
 }
 
 /** Authoritative affordable-move query, shared by UI, scripted opponents and AI. */
+/**
+ * The attacks the actor may start at the target now. Phase C (continuous
+ * flow): any ready actor (attackerId, by default the target's opponent),
+ * no per-turn limits; a move on cooldown at `tick` is not offered, and the
+ * weapon's plain attack stays legal when Energy cannot pay for it.
+ */
 export function getLegalAttackMoves(
   state: EncounterState,
   catalog: CombatCatalog,
   defenderId: CombatantId,
   distanceMeters: number,
+  options: { readonly attackerId?: CombatantId; readonly tick?: number } = {},
 ): readonly string[] {
-  if (!Number.isFinite(distanceMeters) || distanceMeters < 0 ||
-      state.phase !== "decision" || state.pending !== null || state.pendingCounter !== null ||
-      state.pendingProjectile !== null) return [];
-  const actor = state.actors[state.activeActorId];
+  if (!Number.isFinite(distanceMeters) || distanceMeters < 0) return [];
+  const attackerId = options.attackerId ?? attackerFor(state, defenderId);
+  if (attackerId === undefined || !mayAct(state, attackerId)) return [];
+  const actor = state.actors[attackerId];
   const defender = state.actors[defenderId];
   if (!actor || actor.hp <= 0 || actor.status !== "ready" ||
-      !defender || defender.hp <= 0 || defender.id === actor.id ||
-      state.turnBudget.actionsUsed >= state.rules.maxActionsPerTurn) return [];
+      !defender || defender.hp <= 0 || defender.id === actor.id) return [];
   const equipment = catalog.equipment[actor.equippedId];
   if (!equipment) return [];
+  if (isContinuous(state)) {
+    if ((actor.readyAtTick ?? 0) > (options.tick ?? Infinity)) return [];
+    const plain = plainAttackId(catalog, state.rules, actor.equippedId);
+    return equipment.attackMoveIds.filter(id => {
+      const move = catalog.attacks[id];
+      if (!move || distanceMeters > move.engageRangeMeters) return false;
+      if (options.tick !== undefined && (actor.moveReadyAtTick?.[id] ?? 0) > options.tick) return false;
+      return attackCost(state.rules, move, plain) <= actor.resource + 1e-9;
+    });
+  }
+  if (state.turnBudget.actionsUsed >= state.rules.maxActionsPerTurn) return [];
   return equipment.attackMoveIds.filter(id => {
     const move = catalog.attacks[id];
     if (!move) return false;
@@ -251,6 +282,19 @@ export function fairHitOffsets(state: EncounterState, input: Pick<QueueAttackInp
  * An attack is pending until its authored contact tick.
  * Selecting a move does not deal damage, regardless of attacker identity.
  */
+function payForAttack(state: EncounterState, catalog: CombatCatalog, attacker: EncounterActor,
+  moveId: string, tick: number): EncounterState {
+  const move = catalog.attacks[moveId]!;
+  // Charge once at commitment, including attacks subsequently interrupted.
+  const cooldown = attackCooldownTicks(state.rules, move);
+  const paid: EncounterActor = {
+    ...attacker,
+    resource: Math.max(0, attacker.resource - attackCost(state.rules, move, plainAttackId(catalog, state.rules, attacker.equippedId))),
+    ...(cooldown > 0 ? { moveReadyAtTick: { ...attacker.moveReadyAtTick, [move.id]: tick + cooldown } } : {}),
+  };
+  return withActor(state, paid);
+}
+
 export function queueAttack(
   state: EncounterState,
   input: QueueAttackInput,
@@ -265,14 +309,26 @@ export function queueAttack(
   const move = catalog.attacks[input.moveId];
   if (!move || !getLegalAttackMoves(
     state, catalog, input.defenderId, input.distanceAtStartMeters,
+    { attackerId: input.attackerId, tick: input.startedTick },
   ).includes(input.moveId)) {
-    if (move?.turnPolicy?.maxUsesPerTurn !== undefined &&
+    if (!isContinuous(state) && move?.turnPolicy?.maxUsesPerTurn !== undefined &&
         (state.turnBudget.moveUses[input.moveId] ?? 0) >= move.turnPolicy.maxUsesPerTurn) {
       throw new Error("Attack move has reached its per-turn use limit.");
     }
     throw new Error("Attack unavailable: equipment, Energy, range or action budget.");
   }
   const pending = buildPendingAttack(state, input, catalog);
+  if (isContinuous(state)) {
+    const next = payForAttack(state, catalog, attacker, move.id, input.startedTick);
+    return {
+      ...next,
+      threats: state.pending ? [...(state.threats ?? []), state.pending] : state.threats ?? [],
+      counterWindow: null,
+      turnBudget: emptyTurnBudget(),
+      phase: "reaction",
+      pending,
+    };
+  }
   const next = withActor(state, { ...attacker, resource: attacker.resource - move.resourceCost });
   const window = state.counterWindow;
   return {
@@ -477,15 +533,19 @@ export function getLegalReactions(
   const attack = catalog.attacks[pending.moveId];
   if (!weapon || !attack) throw new Error("Pending attack references invalid content.");
   const permitted = permittedTechniques(attack.delivery, attack.reactionPolicy);
+  if (isContinuous(state) && (state.threats?.some(p => p.attackerId === defender.id) ||
+      (defender.readyAtTick ?? 0) > pending.impactTick)) return [];
   const uses = state.defenseUsesSinceTurn[defender.id] ?? 0;
   return defenseIdsOf(catalog, defender).flatMap(moveId => {
     const move = catalog.defenses[moveId];
     if (!move) throw new Error("Unknown equipped reaction move.");
+    const cost = isContinuous(state) ? (move.technique === "projectile_intercept" ? move.resourceCost : 0)
+      : uses === 0 ? 0 : move.resourceCost;
     const denied = attack.reactionPolicy?.deny?.includes(move.technique) ?? false;
     const hasException = move.grantsAgainst?.includes(attack.delivery) &&
       attack.reactionPolicy?.mode !== "replace";
     if (denied || (!permitted.has(move.technique) && !hasException) ||
-        defender.resource < (uses === 0 ? 0 : move.resourceCost) ||
+        defender.resource < cost ||
         (defender.cooldownUntilTurn[move.id] ?? 0) > state.turn) return [];
     const hit = pending.hits[pending.hitIndex];
     const timing = hit?.timingByDefenseId[move.id];
@@ -521,7 +581,7 @@ export function getLegalReactions(
     return [{
       moveId: move.id,
       technique: move.technique,
-      resourceCost: uses === 0 ? 0 : move.resourceCost,
+      resourceCost: cost,
       timingProfileId: timing.sourceProfileId,
       timing: effectiveTiming,
       targetTick,
@@ -611,6 +671,7 @@ export function endTurn(
   state: EncounterState,
   actorId: CombatantId,
 ): EncounterState {
+  if (isContinuous(state)) throw new Error("There are no turns to end in the continuous flow.");
   assertDecision(state, actorId);
   const nextId = nextLivingActor(state, actorId, state.actors);
   return transitionTurn(state, state.actors, nextId);
@@ -697,6 +758,12 @@ export function counterWindowRefusal(state: EncounterState, catalog: CombatCatal
   if (!window || window.actorId !== actorId) return "none";
   if (tick < window.opensTick || tick > window.closesTick) return "closed";
   if (state.phase === "complete" || state.pendingCounter || state.pendingProjectile) return "busy";
+  if (isContinuous(state) && window.attackId) {
+    const actor = getActor(state, actorId);
+    const move = catalog.attacks[window.attackId]!;
+    if (state.threats?.length || (actor.moveReadyAtTick?.[move.id] ?? 0) > tick ||
+        attackCost(state.rules, move, plainAttackId(catalog, state.rules, actor.equippedId)) > actor.resource + 1e-9) return "busy";
+  }
   // An exposed archer may be struck while it draws, until its arrow leaves.
   if (state.pending) {
     const release = window.cause === "exposed" && state.pending.attackerId === window.againstId
@@ -754,7 +821,11 @@ export function queueOpeningAttack(state: EncounterState, catalog: CombatCatalog
   if (attacker.hp <= 0 || getActor(state, window.againstId).hp <= 0) throw new Error("Opening combatants must be alive.");
   const pending = buildPendingAttack(state, {...input, moveId: window.attackId, defenderId: window.againstId}, catalog,
     {cause: window.cause, damageShare: COUNTER_WINDOW_DAMAGE_SHARE[window.cause], chain: window.chain ?? 0});
-  // The interrupted shot is lost; its Energy comes back.
+  if (isContinuous(state)) {
+    const paid = payForAttack(state, catalog, attacker, window.attackId, input.startedTick);
+    return {...paid, counterWindow: null, phase: "reaction", pending};
+  }
+  // Only legacy turn encounters refund interrupted shots.
   const interrupted = state.pending;
   const refunded = interrupted ? withActor(state, {...getActor(state, interrupted.attackerId),
     resource: Math.min(getActor(state, interrupted.attackerId).maxResource,
@@ -788,7 +859,10 @@ export function openExposedWindow(state: EncounterState, catalog: CombatCatalog,
 /** The exposed window openExposedWindow would open, or why it would not. */
 export function exposedOffer(state: EncounterState, catalog: CombatCatalog, actorId: string,
   tick: number, distanceMeters: number): CounterWindow | string {
-  const archerId = state.activeActorId;
+  // Phase C: with no turns, the exposure is the archer's live shot (with
+  // none, the blade may simply attack).
+  const archerId = isContinuous(state) ? state.pending?.attackerId ?? "" : state.activeActorId;
+  if (isContinuous(state) && !state.pending) return "no shot is live";
   if (actorId === archerId) return "its own turn";
   if (state.phase === "complete") return "the fight is over";
   if (state.counterWindow || state.pendingCounter) return "another opening is open";
@@ -993,11 +1067,23 @@ export function resolveProjectileContinuation(
  * The caller supplies observed distance and input timestamp; the domain
  * validates them against move reach, timing and equipped capabilities.
  */
+export function focusThreat(state: EncounterState, attack: PendingAttack): EncounterState {
+  if (state.pending === attack) return state;
+  if (!state.threats?.includes(attack)) throw new Error("Stale threat");
+  const threats = state.threats.filter(p => p !== attack);
+  if (state.pending) threats.push(state.pending);
+  return {...state, pending: attack, threats, phase: "reaction"};
+}
+
 export function resolveReaction(
   state: EncounterState,
   input: ResolveReactionInput,
   catalog: CombatCatalog,
 ): ReactionResolution {
+  if (state.pending?.defenderId !== input.defenderId && state.threats?.length) {
+    const match = state.threats.find(p => p.defenderId === input.defenderId);
+    if (match) state = focusThreat(state, match);
+  }
   const pending = state.pending;
   if (!pending || state.phase !== "reaction") throw new Error("No pending reaction.");
   if (pending.defenderId !== input.defenderId) throw new Error("Wrong defending combatant.");
@@ -1110,7 +1196,7 @@ export function resolveReaction(
     (chosen.technique === "weapon_deflect" || chosen.technique === "projectile_intercept");
   const requestedRefund = perfectDeflect ? (catalog.defenses[chosen!.moveId]?.perfectEnergyRefund ?? 0) : 0;
   // 7a: a perfect parry may also gain Energy beyond what it cost.
-  const requestedGain = perfectDeflect ? (catalog.defenses[chosen!.moveId]?.perfectEnergyGain ?? 0) : 0;
+  const requestedGain = isContinuous(state) && chosen?.technique === "dodge" && grade === "perfect" ? state.rules.continuous?.evadeGain ?? 0 : perfectDeflect ? (catalog.defenses[chosen!.moveId]?.perfectEnergyGain ?? 0) : 0;
   const refundedSoFar = state.turnBudget.perfectRefundUsedByActor[defender.id] ?? 0;
   const refundAllowance = Math.max(0, state.rules.maxPerfectDefenseRefundPerTurn - refundedSoFar);
   const energyRefunded = Math.max(0, Math.min(
@@ -1120,7 +1206,9 @@ export function resolveReaction(
   const updatedDefender: EncounterActor = {
     ...defender,
     hp: Math.max(0, defender.hp - damage),
-    resource: defender.resource - defenseCost + energyRefunded,
+    // Phase C: a blow that lands bleeds some momentum away.
+    resource: Math.max(0, defender.resource - defenseCost + energyRefunded -
+      (isContinuous(state) && damage > 0 ? state.rules.continuous?.energyLostOnHit ?? 0 : 0)),
     cooldownUntilTurn: chosen ? {
       ...defender.cooldownUntilTurn,
       // A zero-turn cooldown permits independent reactions to each combo hit.
@@ -1184,17 +1272,19 @@ export function resolveReaction(
     };
   } else if (!finalHit) {
     nextState = continuing;
-  } else if (pending.opening) {
+  } else if (pending.opening && !isContinuous(state)) {
     // C6.6 Phase 6b: an attack taken through an opening is out of turn:
     // the turn it interrupted resumes, its budget and rhythm untouched.
     nextState = { ...continuing, turnBudget: { ...continuing.turnBudget, rhythmChain: state.turnBudget.rhythmChain },
       phase: "decision", pending: null };
   } else {
-    const completedGain = pending.turnPolicy.energyGainOnCompletion ?? 0;
+    const completedGain = isContinuous(state) ? (connected ? state.rules.continuous?.hitGain ?? 0 : 0)
+      : pending.turnPolicy.energyGainOnCompletion ?? 0;
     // Recovery is awarded once, after the final impact, even on a miss.
     const currentAttacker = continuing.actors[attacker.id]!;
     const updatedAttacker: EncounterActor = {
       ...currentAttacker,
+      ...(isContinuous(state) ? {readyAtTick: input.resolvedTick + (state.rules.continuous?.recoveryTicks ?? 0)} : {}),
       resource: Math.min(currentAttacker.maxResource, currentAttacker.resource + completedGain),
     };
     const nextActors = {
@@ -1202,7 +1292,11 @@ export function resolveReaction(
       [attacker.id]: updatedAttacker,
     };
     const afterCompletion = { ...continuing, actors: nextActors };
-    if (mayContinueTurn(afterCompletion, pending.turnPolicy)) {
+    if (isContinuous(state)) {
+      // Phase C: the exchange is over; nobody's turn begins. Either fighter
+      // may act next (`turn` counts exchanges).
+      nextState = { ...afterCompletion, phase: "decision", pending: null, turn: state.turn + 1 };
+    } else if (mayContinueTurn(afterCompletion, pending.turnPolicy)) {
       nextState = {
         ...afterCompletion,
         phase: "decision",
@@ -1254,6 +1348,19 @@ export function resolveReaction(
       actorId: pending.attackerId, againstId: pending.defenderId, counterId: follow.counterId, attackId: follow.attackId,
       chain: pending.opening ? pending.opening.chain + 1 : 1, cause: "unbalanced",
       opensTick: input.resolvedTick, closesTick: input.resolvedTick + COUNTER_WINDOW_TICKS.unbalanced } };
+  }
+  if (state.threats?.length) {
+    // A released arrow and contacts due in this step survive a hit to their source.
+    const threats = state.threats.filter(p => p.attackerId !== defender.id || !damage ||
+      p.impactTick <= input.resolvedTick || (releaseTick(p) ?? Infinity) <= input.resolvedTick);
+    nextState = {...nextState, threats, counterWindow: null};
+    if (threats.length !== state.threats.length) {
+      const hurt = nextState.actors[defender.id]!;
+      nextState = withActor(nextState, {...hurt, readyAtTick: input.resolvedTick + (state.rules.continuous?.recoveryTicks ?? 0)});
+    }
+    if (!nextState.pending && threats.length) {
+      nextState = {...focusThreat(nextState, threats[0]!), victorId: null};
+    }
   }
   if (clash) nextState = { ...nextState, pendingProjectile: clash.continuation };
   return {

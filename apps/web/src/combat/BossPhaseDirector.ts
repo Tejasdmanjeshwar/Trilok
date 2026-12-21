@@ -83,7 +83,7 @@ export class BossPhaseDirector {
     return !!next && state.turn!==this.lastTransitionTurn &&
       !!boss && boss.hp>0 && boss.maxHp>0 &&
       boss.hp/boss.maxHp<=next.enterAtOrBelow &&
-      state.phase==="decision" && state.activeActorId===this.bossId &&
+      state.phase==="decision" && (state.rules.flow==="continuous" || state.activeActorId===this.bossId) &&
       state.pending===null && state.pendingCounter===null &&
       state.pendingProjectile===null;
   }

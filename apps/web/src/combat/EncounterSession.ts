@@ -1,9 +1,9 @@
 import {
   endTurn, equipCombatant, getLegalAttackMoves, getLegalEquipmentSwitches,
   getLegalReactions, getInterceptionPlan, gradeReactionV2,
-  queueAttack, captureOffensiveTiming, resolveReaction, resolveCounter,
+  queueAttack, attackCost, plainAttackId, focusThreat, captureOffensiveTiming, resolveReaction, resolveCounter,
   counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openExposedWindow, exposedOffer, deferCounterWindow,
-  resolveProjectileContinuation,
+  resolveProjectileContinuation, adjustEnergy, continuousEnergyGain, isContinuous,
   type CombatCatalog, type EncounterState, type ReactionOption,
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
   type ProjectileContinuationResolution,
@@ -39,14 +39,55 @@ export class EncounterSession {
     this.factory = create;
     this.state = create();
   }
+  /** Phase C: the combat clock the rules last saw (ms; cooldowns read it). */
+  private clockMs = -1;
+  strike(id: string) {
+    return this.state.pending?.attackerId === id ? this.state.pending :
+      this.state.threats?.find(p => p.attackerId === id);
+  }
+  focus(id: string): void {
+    const attack = this.strike(id);
+    if (attack) this.state = focusThreat(this.state, attack);
+  }
+  spent: Record<string, number> = {};
+  regained: Record<string, number> = {};
   reset(): void {
+    this.spent = {};
+    this.regained = {};
     this.selectedDefense = null;
     this.state = this.factory();
+    this.clockMs = -1;
+  }
+  /** Phase C: no turns, so there is no turn to own. */
+  get continuous(): boolean { return isContinuous(this.state); }
+  /**
+   * Phase C: advance the combat clock and regain each fighter's Energy over
+   * the time since the last call (continuous flow only). `body` reports each
+   * fighter's stamina share and whether it is balanced (off balance or
+   * staggered regains nothing).
+   */
+  advance(nowMs: number, body: (actorId: string) => {staminaShare: number; balanced: boolean}): void {
+    if (!Number.isFinite(nowMs) || nowMs <= this.clockMs) return;
+    const previous = this.clockMs;
+    this.clockMs = nowMs;
+    const economy = this.state.rules.continuous;
+    if (!this.continuous || !economy || previous < 0 || this.state.phase === "complete") return;
+    for (const id of this.state.turnOrder) {
+      const actor = this.state.actors[id];
+      if (!actor || actor.hp <= 0 || actor.resource >= actor.maxResource || this.strike(id) ||
+          this.state.pendingCounter?.attackerId === id) continue;
+      const dt = Math.max(0, nowMs - Math.max(previous, actor.readyAtTick ?? 0));
+      this.state = adjustEnergy(this.state, id, continuousEnergyGain(economy, dt, body(id)));
+      this.regained[id] = (this.regained[id] ?? 0) + (this.state.actors[id]!.resource - actor.resource);
+    }
   }
   /** One domain-authoritative offensive timing input per committed move. */
   captureOffense(nowMs:number,attackerId="hero",final=false):OffenseGrade {
-    const result=captureOffensiveTiming(this.state,attackerId,Math.floor(nowMs),{final});
-    this.state=result.state;
+    const prior = this.state.pending;
+    const p = this.strike(attackerId);
+    const state = p ? focusThreat(this.state, p) : this.state;
+    const result=captureOffensiveTiming(state,attackerId,Math.floor(nowMs),{final});
+    this.state = prior && prior !== p ? focusThreat(result.state, prior) : result.state;
     return result.grade;
   }
   /** C6.6 Phase 5: why `actorId` cannot take its counter window now (null: it can). */
@@ -61,8 +102,13 @@ export class EncounterSession {
   get activeInterceptionPlan(): InterceptionPlan | null {
     return this.selectedDefense?.plan ?? null;
   }
+  cost(actorId: string, moveId: string): number {
+    const weapon = this.state.actors[actorId]!.equippedId;
+    return attackCost(this.state.rules, this.catalog.attacks[moveId]!, plainAttackId(this.catalog, this.state.rules, weapon));
+  }
   legalAttacks(targetId: string, distanceMeters: number): readonly string[] {
-    return getLegalAttackMoves(this.state, this.catalog, targetId, distanceMeters);
+    return getLegalAttackMoves(this.state, this.catalog, targetId, distanceMeters,
+      this.clockMs > 0 ? {tick: Math.floor(this.clockMs)} : {});
   }
   legalSwitches(actorId: string): readonly string[] {
     return getLegalEquipmentSwitches(this.state, this.catalog, actorId);
@@ -76,7 +122,8 @@ export class EncounterSession {
     distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
     projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
     offenseBeatOffsetTicks?: number, offenseInputTick?: number): void {
-    this.selectedDefense = null;
+    if (this.selectedDefense && this.continuous) throw new Error("Committed to defence");
+    const before = this.state.actors[attackerId]?.resource ?? 0;
     this.state = queueAttack(this.state, {
       attackerId, defenderId, moveId,
       distanceAtStartMeters: distanceMeters, startedTick: Math.floor(nowMs),
@@ -86,12 +133,13 @@ export class EncounterSession {
       ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
       ...(offenseInputTick !== undefined ? { offenseInputTick: Math.floor(offenseInputTick) } : {}),
     }, this.catalog);
+    this.spent[attackerId] = (this.spent[attackerId] ?? 0) + (before - this.state.actors[attackerId]!.resource);
   }
   /** C6.6 Phase 6b: the opening taken with its weapon's opening attack, out of turn. */
   openingAttack(attackerId: string, distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
     projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
     offenseBeatOffsetTicks?: number, offenseInputTick?: number): void {
-    this.selectedDefense = null;
+    const before = this.state.actors[attackerId]!.resource;
     this.state = queueOpeningAttack(this.state, this.catalog, {
       attackerId, distanceAtStartMeters: distanceMeters, startedTick: Math.floor(nowMs), intendedRegionId,
       ...(projectileGeometry ? { projectileGeometry } : {}),
@@ -99,6 +147,8 @@ export class EncounterSession {
       ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
       ...(offenseInputTick !== undefined ? { offenseInputTick: Math.floor(offenseInputTick) } : {}),
     });
+    this.selectedDefense = null;
+    this.spent[attackerId] = (this.spent[attackerId] ?? 0) + (before - this.state.actors[attackerId]!.resource);
   }
   /** C6.6 Phase 6b: an archer within a blade's reach in its turn is exposed (openExposedWindow). */
   offerExposed(actorId: string, nowMs: number, distanceMeters: number): boolean {
@@ -131,6 +181,7 @@ export class EncounterSession {
     if (!pending || this.state.phase !== "reaction" || pending.defenderId !== defenderId) {
       return { accepted: false, reason: "unavailable" };
     }
+    if ((this.state.actors[defenderId]?.readyAtTick ?? 0) > nowMs) return {accepted:false, reason:"not_ready"};
     if (this.selectedDefense) return { accepted: false, reason: "already_selected" };
     const option = this.legalReactions().find(item => item.technique === technique);
     if (!option) return { accepted: false, reason: "unavailable" };
@@ -238,6 +289,7 @@ export class EncounterSession {
       } : {}),
     }, this.catalog);
     this.state = result.state;
+    this.spent[pending.defenderId] = (this.spent[pending.defenderId] ?? 0) + result.outcome.energySpent;
     this.selectedDefense = null;
     return result;
   }

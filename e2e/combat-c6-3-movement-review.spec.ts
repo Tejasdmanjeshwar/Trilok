@@ -8,7 +8,7 @@ test("C6.3 combat approach shows moving actor without changing attack legality",
   page.on("pageerror",error=>errors.push(error.message));
   await page.goto("/?c63-gameplay-metrics&actors=proxy");
   await expect(page.locator("#loading")).toBeHidden({timeout:20_000});
-  await expect(page.locator("#end-turn")).toBeEnabled();
+  await expect(page.locator("#stance-toggle")).toBeEnabled();
   const root="test-results/c63-gameplay/"+info.project.name;
   mkdirSync(root,{recursive:true});
   const canvas=page.locator("#viewport canvas");

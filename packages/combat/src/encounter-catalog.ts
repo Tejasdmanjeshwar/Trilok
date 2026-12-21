@@ -304,12 +304,12 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
     // Phase 6b: a bow takes an opening (an arrow that missed it, one it
     // dodged) with a quick draw; a blade strikes an archer exposed in its
     // reach with a rapid slash.
-    bow: { id: "bow", label: "Longbow", attackMoveIds: ["arrow", "quick_draw", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2,
+    bow: { id: "bow", label: "Longbow", basicAttackId: "arrow", attackMoveIds: ["arrow", "quick_draw", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2,
       openingAttackIds: { missed: "quick_draw", dodge: "quick_draw" },
       // Owner (16 Dec): a bow is light: the archer is off a blade's line in
       // half the time a heavy weapon's wielder needs (90 ms, not 180).
       evadeClearanceShare: .5 },
-    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "feint_slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2,
+    sword: { id: "sword", label: "Sword", basicAttackId: "slash", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "feint_slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2,
       openingAttackIds: { exposed: "rapid_slash" } },
   },
   attacks: {

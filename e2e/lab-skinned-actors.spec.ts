@@ -277,9 +277,9 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   // The default sword move is the free Rapid Slash (strike at 720 ms).
   const meleeShown=frames.some(f=>f.lab&&f.lab.hero.motion!=="idle"&&f.lab.hero.clip!==null);
   // The enemy's turn: its attack and the hero's reaction.
-  await expect(page.locator("#end-turn")).toBeEnabled({timeout:20_000});
+  await expect(page.locator("#stance-toggle")).toBeEnabled({timeout:20_000});
   const enemyRecording=record(page,6000);
-  await page.locator("#end-turn").click();
+  await expect(page.locator("#phase")).toContainText("INCOMING", {timeout: 30000});
   // R0: dodge the incoming strike as soon as its windup shows (accepted or
   // buffered), to time the defence response.
   await expect.poll(async()=>(await lab(page))?.phase,{timeout:20_000}).toBe("windup");
@@ -332,9 +332,9 @@ test("C6.6 phase A: random opponents with their weapons",async({page})=>{
     expect(l.opponent.equipment[0]).toBe(seed===11?"rakshasa_bow":"rakshasa_sword");
     await shot(page,"opponent-"+seed+"-idle",log);
     // The opponent's turn: its attack (frames recorded in the page).
-    await expect(page.locator("#end-turn")).toBeEnabled({timeout:20_000});
+    await expect(page.locator("#stance-toggle")).toBeEnabled({timeout:20_000});
     const recording=record(page,4500);
-    await page.locator("#end-turn").click();
+    await expect(page.locator("#phase")).toContainText("INCOMING", {timeout: 30000});
     await page.waitForTimeout(1400);
     await shot(page,"opponent-"+seed+"-attack",log);
     const frames=await recording as {ms:number;lab:Lab|null}[];
@@ -393,8 +393,8 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
     {timeout:120_000}).toEqual(["sword",true]);
   await page.locator("#attack").click();
   await expect.poll(async()=>(await lab(page))?.feel.contacts.length??0,{timeout:180_000}).toBeGreaterThan(0);
-  await expect(page.locator("#end-turn")).toBeEnabled({timeout:180_000});
-  await page.locator("#end-turn").click();
+  await expect(page.locator("#stance-toggle")).toBeEnabled({timeout:180_000});
+  await expect(page.locator("#phase")).toContainText("INCOMING", {timeout: 30000});
   await expect.poll(async()=>(await lab(page))?.phase,{timeout:180_000}).toBe("windup");
   // Dodge once, just before the strike (R4: an early press whiffs and locks
   // the defence out, so the review waits for the window instead of mashing).
@@ -411,7 +411,7 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
     await page.waitForTimeout(20);
   }
   await expect.poll(async()=>(await lab(page))?.feel.defences.length??0,{timeout:60_000}).toBeGreaterThan(0);
-  await expect(page.locator("#end-turn")).toBeEnabled({timeout:240_000});
+  await expect(page.locator("#stance-toggle")).toBeEnabled({timeout:240_000});
   await page.waitForTimeout(1500);
   const end=(await lab(page))!;
   const feel=end.feel;

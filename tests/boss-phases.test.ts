@@ -28,7 +28,8 @@ describe("D14 miniboss phase transitions",()=>{
   it("cannot interrupt a hit, counter, projectile, hero turn, death or completed encounter",()=>{
     const director=new BossPhaseDirector();
     const ready=atHp(20);
-    expect(director.advance({...ready,activeActorId:"hero"})).toBeNull();
+    // Continuous phase changes depend on safety, independent of initiative.
+    expect(new BossPhaseDirector().advance({...ready,activeActorId:"hero"})?.id).toBe(2);
     expect(director.advance({...ready,phase:"reaction"})).toBeNull();
     expect(director.advance({...ready,pendingCounter:{
       id:"test-riposte",attackerId:"hero",defenderId:"enemy",

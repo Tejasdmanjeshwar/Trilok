@@ -10,10 +10,10 @@ export interface CombatMoveView {
 const moveViews: Readonly<Record<string, CombatMoveView>> = {
   arrow: {label:"Precision Arrow",glyph:"➶",description:"Free aim",category:"projectile"},
   recover_shot: {label:"Steady Shot",glyph:"✧",description:"Recover Energy · no stamina · needs range and a steady stance",category:"recovery"},
-  quick_draw: {label:"Quick Draw",glyph:"➹",description:"Free first action · once/turn · strays",category:"projectile"},
-  rapid_slash: {label:"Rapid Slash",glyph:"✦",description:"Free first action · once/turn",category:"blade"},
+  quick_draw: {label:"Quick Draw",glyph:"➹",description:"Quick opener · strays",category:"projectile"},
+  rapid_slash: {label:"Rapid Slash",glyph:"✦",description:"Quick opener",category:"blade"},
   slash: {label:"Quick Slash",glyph:"⚔",description:"Flowing strike",category:"blade"},
-  feint_slash: {label:"Feint",glyph:"↯",description:"Break off a swing, strike as they answer · ends turn",category:"blade"},
+  feint_slash: {label:"Feint",glyph:"↯",description:"Break off a swing, strike as they answer",category:"blade"},
   heavy_crush: {label:"Heavy Crush",glyph:"◆",description:"Committed blow",category:"heavy"},
 };
 
@@ -32,6 +32,7 @@ export function describeCombatMove(
 }
 
 export interface CombatDeckSnapshot {
+  readonly cost?: (moveId: string) => number;
   readonly catalog: CombatCatalog;
   readonly equippedId: string;
   readonly equipmentIds: readonly string[];
@@ -128,13 +129,13 @@ export class CombatCommandDeck {
       button.dataset.combatMove=id;
       button.disabled=!legal;
       button.setAttribute("aria-pressed",String(chosen));
-      button.setAttribute("aria-label",meta.label+", "+spec.resourceCost+" Energy"+
-        (spec.turnPolicy?.continuation==="continue"?", continues":"; ends turn"));
+      const cost = v.cost?.(id) ?? spec.resourceCost;
+      button.setAttribute("aria-label",meta.label+", "+cost+" Energy");
       button.append(
         span(meta.glyph,"move-glyph"),
         span(meta.label,"move-title"),
         span(meta.description,"move-subtitle"),
-        span(spec.resourceCost===0?"FREE":spec.resourceCost+" EN","move-cost"),
+        span(cost===0?"FREE":cost+" EN","move-cost"),
         span(String(i+1),"move-index"),
       );
       fragment.append(button);
@@ -154,7 +155,7 @@ export class CombatCommandDeck {
       button.append(
         span(/bow/i.test(id)?"➶":"⚔","weapon-glyph"),
         span(weapon.label,"weapon-name"),
-        span(current?"EQUIPPED":"FREE · 1/TURN","weapon-cost"),
+        span(current?"EQUIPPED":"SWITCH","weapon-cost"),
       );
       weapons.append(button);
     }

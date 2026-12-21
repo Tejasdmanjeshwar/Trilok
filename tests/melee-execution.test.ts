@@ -79,7 +79,7 @@ describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reason
   it("an undefended blow that makes no contact misses, with its reason, for either fighter", () => {
     for (const [attacker, defender] of [["enemy", "hero"], ["hero", "enemy"]] as const) {
       const session = new EncounterSession();
-      if (attacker === "enemy") session.end("hero");
+    // Either fighter can initiate without a handover.
       if (attacker === "hero") session.equip("hero", "sword");
       session.attack(attacker, defender, attacker === "enemy" ? "overhead_slash" : "slash", 1.2, 2000);
       const impact = session.state.pending!.impactTick;
@@ -91,7 +91,7 @@ describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reason
 
   it("a timed evade stays an evade (no miss reason) when the sweep also missed", () => {
     const session = new EncounterSession();
-    session.end("hero");
+    // Either fighter can initiate without a handover.
     session.attack("enemy", "hero", "overhead_slash", 6, 2000);
     const impact = session.state.pending!.impactTick;
     expect(session.captureDefense("dodge", impact - CLEAR).accepted).toBe(true);
@@ -102,7 +102,7 @@ describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reason
 
   it("a timed dodge the blade still touched is a graze, not an evade (geometry has the final say)", () => {
     const session = new EncounterSession();
-    session.end("hero");
+    // Either fighter can initiate without a handover.
     session.attack("enemy", "hero", "overhead_slash", 6, 2000);
     const impact = session.state.pending!.impactTick;
     expect(session.captureDefense("dodge", impact - CLEAR).accepted).toBe(true);

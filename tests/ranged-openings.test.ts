@@ -11,7 +11,9 @@ import { MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING } from "../apps/web/src/
 /** C6.6 Phase 6b (owner, 13 Dec): openings for any weapon; a bow's quick draw. */
 const C = PREVIEW_CATALOG;
 function duel(hero: string, enemy: string): EncounterState {
-  const s = createPreviewEncounter();
+  // These fixtures explicitly exercise legacy out-of-turn openings and refunds.
+  const base = createPreviewEncounter();
+  const s = {...base, rules: {...base.rules, flow: "turns" as const}};
   return {...s, actors: {...s.actors, hero: {...s.actors.hero!, equippedId: hero},
     enemy: {...s.actors.enemy!, equippedId: enemy}}};
 }

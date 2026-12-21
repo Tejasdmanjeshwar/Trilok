@@ -11,25 +11,25 @@ describe("v0.4-B0 playable encounter adapter", () => {
   it("starts a versioned preview with visible Energy and a real action budget", () => {
     const session = new EncounterSession();
     expect(session.state.actors.hero).toMatchObject({ hp: 100, resource: 4, maxResource: 8, equippedId: "bow" });
-    expect(session.state.rules.maxActionsPerTurn).toBe(3);
+    expect(session.continuous).toBe(true);
     expect(session.legalAttacks("enemy", 9)).toEqual(["arrow", "quick_draw", "recover_shot"]);
   });
 
-  it("chains the shots its Energy affords (an arrow costs 2), without ending the turn on the first", () => {
+  it("supports repeated basic arrows and rewards successful hits", () => {
     const session = new EncounterSession();
     for (let i = 0; i < 2; i++) {
       const now = 100 + i * 3000;
       session.attack("hero", "enemy", "arrow", 9, now);
-      expect(session.state.actors.hero!.resource).toBe(2 - 2 * i);
+      expect(session.state.actors.hero!.resource).toBe(4 + .5 * i);
       expect(session.resolveIfReady(now + 1149, 9)).toBeNull();
       const result = session.resolveIfReady(now + 1150, 9)!;
       expect(result.outcome).toMatchObject({ damage: 18, finalHit: true, attackerId: "hero" });
       expect(session.state.actors.enemy!.hp).toBe(88 - 18 * (i + 1));
       expect(session.state.activeActorId).toBe("hero");
     }
-    // Out of Energy: no third arrow, the free recovering shot remains.
+    // Basic shots remain available.
     const legal = session.legalAttacks("enemy", 9);
-    expect(legal).not.toContain("arrow");
+    expect(legal).toContain("arrow");
     expect(legal).toContain("recover_shot");
   });
 
@@ -38,7 +38,7 @@ describe("v0.4-B0 playable encounter adapter", () => {
     const clear = Math.round(DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks! *
       DEFAULT_COMBAT_CATALOG.equipment.bow!.evadeClearanceShare!);
     const session = new EncounterSession();
-    session.end("hero");
+    // Either fighter can initiate without a handover.
     session.attack("enemy", "hero", "overhead_slash", 6, 2000);
     expect(session.state.pending?.impactTick).toBe(3850);
     const early = session.state.pending!.hits[0]!.timingByDefenseId.evade!.earlyTicks;
@@ -51,12 +51,12 @@ describe("v0.4-B0 playable encounter adapter", () => {
     const outcome = session.resolveIfReady(3850, 1.8)!;
     expect(outcome.outcome).toMatchObject({ grade: "perfect", damage: 0, technique: "dodge" });
     expect(session.state.activeActorId).toBe("hero");
-    expect(session.state.actors.hero!.resource).toBe(5); // First dodge free, +1 own-turn regen
+    expect(session.state.actors.hero!.resource).toBe(4.5); // Free evade and clean dodge reward.
   });
 
   it("applies an undefended melee hit at its impact (no late grace)", () => {
     const session = new EncounterSession();
-    session.end("hero");
+    // Either fighter can initiate without a handover.
     session.attack("enemy", "hero", "overhead_slash", 6, 1000);
     expect(session.resolveIfReady(2849, 1.8)).toBeNull();
     const outcome = session.resolveIfReady(2850, 1.8)!;
@@ -70,7 +70,7 @@ describe("v0.4-B0 playable encounter adapter", () => {
     session.equip("hero", "sword");
     expect(session.state.actors.hero!.resource).toBe(4);
     expect(session.legalAttacks("enemy", 9)).toEqual(["rapid_slash", "slash", "thrust", "kick", "feint_slash", "heavy_crush"]);
-    session.end("hero");
+    // Either fighter can initiate without a handover.
     session.attack("enemy", "hero", "overhead_slash", 6, 100);
     const techniques = session.legalReactions().map(x => x.technique);
     expect(techniques).toContain("weapon_deflect");
@@ -81,13 +81,13 @@ describe("v0.4-B0 playable encounter adapter", () => {
     expect(result.outcome.damage).toBe(0);
   });
 
-  it("recovery shot grants bounded Energy, ends turn, then restart clears everything", () => {
+  it("recovery shot rewards contact, then restart clears everything", () => {
     const session = new EncounterSession();
     session.attack("hero", "enemy", "recover_shot", 8, 0);
     expect(session.state.actors.hero!.resource).toBe(4);
     session.resolveIfReady(1150, 8);
-    expect(session.state.actors.hero!.resource).toBe(6);
-    expect(session.state.activeActorId).toBe("enemy");
+    expect(session.state.actors.hero!.resource).toBe(4.5);
+    expect(session.state.phase).toBe("decision");
     session.reset();
     expect(session.state.actors.hero!.resource).toBe(4);
     expect(session.state.actors.enemy!.hp).toBe(88);
@@ -98,7 +98,87 @@ describe("v0.4-B0 playable encounter adapter", () => {
     let state = createPreviewEncounter();
     expect(getLegalAttackMoves(state, PREVIEW_CATALOG, "enemy", 40)).toEqual([]);
     state = { ...state, actors: { ...state.actors, hero: { ...state.actors.hero!, resource: 0 } } };
-    expect(getLegalAttackMoves(state, PREVIEW_CATALOG, "enemy", 9)).toEqual(["quick_draw", "recover_shot"]);
+    expect(getLegalAttackMoves(state, PREVIEW_CATALOG, "enemy", 9)).toEqual(["arrow", "recover_shot"]);
     expect(getLegalReactions(state, PREVIEW_CATALOG)).toEqual([]);
+  });
+});
+
+describe("Phase C, Slice 1 and Slice 2", () => {
+  const fresh = () => ({staminaShare: 1, balanced: true});
+  const contact = {contact: true, actualRegionId: "torso"};
+  function overlap(reverse = false, stagger = 0) {
+    const duel = new EncounterSession();
+    duel.equip("hero", "sword");
+    const hero = () => duel.attack("hero", "enemy", "rapid_slash", 1.5, 100);
+    const enemy = () => duel.attack("enemy", "hero", "rakshasa_rapid_slash", 1.5, 100 + stagger, "torso");
+    if (reverse) { enemy(); hero(); } else { hero(); enemy(); }
+    return duel;
+  }
+  it("keeps independent strikes and trades on the same step in either order", () => {
+    const run = (reverse: boolean) => {
+      const d = overlap(reverse);
+      expect(d.state.threats).toHaveLength(1);
+      expect(d.legalReactions()).toEqual([]);
+      expect(() => d.attack("hero","enemy","slash",1.5,110)).toThrow();
+      expect(d.resolveIfReady(820,1.5,undefined,contact)!.outcome.damage).toBeGreaterThan(0);
+      expect(d.resolveIfReady(820,1.5,undefined,contact)!.outcome.damage).toBeGreaterThan(0);
+      expect(d.resolveIfReady(821,1.5)).toBeNull();
+      return d.state.actors;
+    };
+    expect(run(false)).toEqual(run(true));
+  });
+  it("interrupts a later windup once, without refunding it or duplicating contact", () => {
+    const d = overlap(false, 200);
+    d.focus("hero");
+    expect(d.resolveIfReady(820,1.5,undefined,contact)!.outcome.damage).toBeGreaterThan(0);
+    expect(d.strike("enemy")).toBeUndefined();
+    expect(d.spent).toMatchObject({hero:1, enemy:1});
+    expect(d.resolveIfReady(1020,1.5)).toBeNull();
+    expect(() => d.attack("hero","enemy","slash",1.5,900)).toThrow();
+    d.attack("hero","enemy","slash",1.5,1120);
+  });
+  it("a rejected contact cannot interrupt or leak into the other attack", () => {
+    const d = overlap(false, 200);
+    d.focus("hero");
+    expect(d.resolveIfReady(820,1.5,undefined,{contact:false,actualRegionId:null})!.outcome.damage).toBe(0);
+    expect(d.strike("enemy")).toBeDefined();
+    expect(d.resolveIfReady(1020,1.5,undefined,contact)!.outcome.damage).toBeGreaterThan(0);
+    expect(d.state.pending).toBeNull();
+  });
+  it("permits basic actions at zero and rejects charged actions for either fighter", () => {
+    const d = new EncounterSession();
+    d.equip("hero","sword");
+    const {hero,enemy} = d.state.actors;
+    d.state = {...d.state, actors:{hero:{...hero!,resource:0},enemy:{...enemy!,resource:0}}};
+    expect(d.legalAttacks("enemy",1.5)).toEqual(["slash"]);
+    expect(d.legalAttacks("hero",1.5)).toContain("overhead_slash");
+    expect(() => d.attack("hero","enemy","heavy_crush",1.5,100)).toThrow();
+    expect(() => d.attack("enemy","hero","rakshasa_rapid_slash",1.5,100)).toThrow();
+    d.attack("enemy","hero","overhead_slash",1.5,100);
+    expect(d.legalReactions().map(o => [o.technique,o.resourceCost])).toEqual(
+      expect.arrayContaining([["dodge",0],["weapon_deflect",0]]));
+    expect(d.spent.enemy).toBe(0);
+  });
+  it("regenerates by elapsed time, respects fatigue, balance, commitment and capacity", () => {
+    const simulate = (hz:number) => {
+      const d = new EncounterSession();
+      for(let i=0;i<=hz;i++) d.advance(i*1000/hz,fresh);
+      return d.state.actors.hero!.resource;
+    };
+    expect(simulate(30)).toBeCloseTo(simulate(120),9);
+    const d = new EncounterSession();
+    d.advance(0,fresh);
+    d.advance(1000,()=>({staminaShare:0,balanced:true}));
+    expect(d.state.actors.hero!.resource).toBeCloseTo(4.21);
+    d.advance(2000,()=>({staminaShare:1,balanced:false}));
+    d.advance(1500,fresh);
+    d.attack("hero","enemy","quick_draw",8,2000);
+    d.advance(2400,fresh);
+    expect(d.state.actors.hero!.resource).toBeCloseTo(3.21);
+    expect(d.state.actors.enemy!.resource).toBeLessThanOrEqual(d.state.actors.enemy!.maxResource);
+    d.reset();
+    d.advance(0,fresh);
+    d.advance(60000,fresh);
+    expect(d.state.actors.hero!.resource).toBe(8);
   });
 });

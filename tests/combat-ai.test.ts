@@ -66,12 +66,12 @@ describe("v0.4-B1 deterministic HFSM + utility enemy intelligence", () => {
     });
     expect(decision).toEqual({ kind: "equip", equipmentId: "rakshasa_bow" });
     const session = new EncounterSession();
-    session.end("hero");
+    // Either fighter can initiate without a handover.
     session.equip("enemy", "rakshasa_bow");
-    expect(session.state.actors.enemy!.resource).toBe(7); // +1 own-turn regen; free switch
-    expect(session.legalSwitches("enemy")).toEqual([]);
+    expect(session.state.actors.enemy!.resource).toBe(6); // Switching does not regenerate Energy.
+    expect(session.legalSwitches("enemy")).toEqual(["rakshasa_sword"]);
     expect(session.legalAttacks("hero", 16)).toContain("rakshasa_arrow");
-    expect(() => session.equip("enemy", "rakshasa_sword")).toThrow();
+    expect(() => session.equip("enemy", "unknown")).toThrow();
   });
 
   it("picks a legal reaction and uses the exact same defense resolver as the player", () => {
@@ -117,7 +117,9 @@ describe("v0.4-B1 deterministic HFSM + utility enemy intelligence", () => {
 
   it("does not invent legal actions with zero Energy or wrong turn ownership", () => {
     const brain = new EnemyCombatBrain(easyProfile, 5);
-    const heroTurn = createPreviewEncounter();
+    // Turn ownership is enforced only by legacy encounters.
+    const initial = createPreviewEncounter();
+    const heroTurn = {...initial, rules: {...initial.rules, flow: "turns" as const}};
     expect(() => brain.decide({
       state: heroTurn, catalog: PREVIEW_CATALOG, actorId: "enemy",
       targetId: "hero", distanceMeters: 9, tick: 0,

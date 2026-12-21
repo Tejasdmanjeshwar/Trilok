@@ -26,7 +26,7 @@ describe("D13 independently defendable enemy attack patterns",()=>{
     expect(sample.cues.some(c=>c.type==="feint_flash")).toBe(true);
     expect(sample.cues.some(c=>c.type==="enemy_impact")).toBe(false);
     const session=new EncounterSession();
-    session.end("hero");
+    // Either fighter can initiate without a handover.
     session.attack("enemy","hero",move.id,1.7,1000,"head");
     const originalHp=session.state.actors.hero!.hp;
     expect(session.resolveIfReady(1920,1.7,undefined,contact)).toBeNull();
@@ -35,10 +35,10 @@ describe("D13 independently defendable enemy attack patterns",()=>{
   });
   it("crosscut preserves second reaction, independent defense and single move cost",()=>{
     const session=new EncounterSession();
-    session.end("hero");
+    // Either fighter can initiate without a handover.
     const energy=session.state.actors.enemy!.resource;
     session.attack("enemy","hero","rakshasa_crosscut",1.7,1000,"head");
-    expect(session.state.turnBudget.actionsUsed).toBe(1);
+    expect(session.state.turnBudget.actionsUsed).toBe(0); // No action budget in continuous combat.;
     expect(session.state.actors.enemy!.resource).toBe(energy-2);
     expect(session.state.pending?.hits.map(h=>h.id)).toEqual(["crosscut_left","crosscut_right"]);
     expect(session.captureDefense("dodge",2080-DEFAULT_COMBAT_CATALOG.defenses.evade!.meleeClearanceTicks!).accepted).toBe(true);
@@ -53,7 +53,7 @@ describe("D13 independently defendable enemy attack patterns",()=>{
     expect(second.outcome).toMatchObject({hitIndex:1,finalHit:true});
     expect(second.outcome.damage).toBeGreaterThan(0);
     expect(session.state.pending).toBeNull();
-    expect(session.state.actors.enemy!.resource).toBe(energy-2);
+    expect(session.state.actors.enemy!.resource).toBe(energy-2+.5); // A connected chain earns one reward.
     expect(session.resolveIfReady(3500,1.7)).toBeNull();
   });
   it("rejects invalid feint offsets and impossible flurry authoring",()=>{

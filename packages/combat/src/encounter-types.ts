@@ -100,6 +100,9 @@ export interface AttackTurnPolicy {
   readonly maxUsesPerTurn?: number;
   readonly firstActionOnly?: boolean;
   readonly freeAction?: boolean;
+  /** Phase C (continuous flow): ticks before this move may start again;
+   * a free opener defaults to ContinuousEconomy.openerCooldownTicks. */
+  readonly cooldownTicks?: number;
   /** Awarded once when the full attack completes; recovery moves must end the turn. */
   readonly energyGainOnCompletion?: number;
 }
@@ -111,6 +114,33 @@ export interface EncounterRules {
   readonly energyRegenPerTurn: number;
   /** Combined cap on perfect-defense Energy refunds per combat turn. */
   readonly maxPerfectDefenseRefundPerTurn: number;
+  /**
+   * Phase C (owner, 18 Dec): "continuous" retires turn ownership: any ready
+   * fighter may start an attack whenever no exchange is live, Energy
+   * recovers over time (ContinuousEconomy), and per-turn limits give way to
+   * Energy costs and cooldowns. "turns" (the default) is the legacy model.
+   */
+  readonly flow?: "turns" | "continuous";
+  readonly continuous?: ContinuousEconomy;
+}
+
+/** Phase C: the continuous action economy (Energy is momentum, short-term
+ * tempo; stamina stays the body's reserve). Never gates basic play: a
+ * weapon's cheapest attack stays legal when Energy cannot pay for it. */
+export interface ContinuousEconomy {
+  readonly hitGain?: number;
+  readonly evadeGain?: number;
+  readonly recoveryTicks?: number;
+  /** Energy regained per second at full stamina, balanced. */
+  readonly energyRegenPerSecond: number;
+  /** Share of the rate kept at zero stamina (a tired body regains momentum slower). */
+  readonly exhaustedRegenShare: number;
+  /** Energy bled away when a blow lands on the fighter. */
+  readonly energyLostOnHit: number;
+  /** What a free opener (a turn-mode free action: the quick draw, the rapid
+   * slash) costs in Energy, and its cooldown after it starts (ticks). */
+  readonly openerCost: number;
+  readonly openerCooldownTicks: number;
 }
 
 /** Current actor's budget; tracked separately from each actor's Energy pool. */
@@ -268,6 +298,7 @@ export interface DefenseSpec {
 export interface EquipmentSpec {
   readonly id: string;
   readonly label: string;
+  readonly basicAttackId?: string;
   readonly attackMoveIds: readonly string[];
   readonly defenseMoveIds: readonly string[];
   readonly switchCost: number;
@@ -343,6 +374,9 @@ export interface EncounterActor {
   readonly status: "ready" | "stunned";
   readonly cooldownUntilTurn: Readonly<Record<string, number>>;
   readonly switchedOnTurn: number | null;
+  /** Phase C: the tick each attack move is ready again (its cooldown). */
+  readonly readyAtTick?: number;
+  readonly moveReadyAtTick?: Readonly<Record<string, number>>;
 }
 
 export interface PendingHit {
@@ -512,6 +546,8 @@ export interface EncounterState {
   readonly defenseUsesSinceTurn: Readonly<Record<CombatantId, number>>;
   readonly phase: "decision" | "reaction" | "complete";
   readonly pending: PendingAttack | null;
+  /** Other live strikes, independent of the strike currently being sampled. */
+  readonly threats?: readonly PendingAttack[];
   readonly pendingCounter: PendingCounter | null;
   /** C6.6 Phase 5: an open counter window, if any. */
   readonly counterWindow?: CounterWindow | null;

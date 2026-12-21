@@ -1,5 +1,5 @@
 import {
-  DEFAULT_COMBAT_CATALOG, STANDARD_ENCOUNTER_RULES, createEncounter,
+  DEFAULT_COMBAT_CATALOG, CONTINUOUS_ENCOUNTER_RULES, createEncounter,
   type CombatCatalog, type EncounterActor, type EncounterState,
 } from "@trilok/combat";
 
@@ -10,7 +10,7 @@ export const PREVIEW_CATALOG: CombatCatalog = {
     ...DEFAULT_COMBAT_CATALOG.equipment,
     rakshasa_sword: {
       id: "rakshasa_sword", label: "Rakshasa Greatsword",
-      attackMoveIds: ["rakshasa_rapid_slash", "overhead_slash", "rakshasa_quick_slash", "rakshasa_thrust",
+      basicAttackId: "overhead_slash", attackMoveIds: ["rakshasa_rapid_slash", "overhead_slash", "rakshasa_quick_slash", "rakshasa_thrust",
         "rakshasa_kick", "rakshasa_crosscut", "rakshasa_combo", "rakshasa_deceiver", "rakshasa_delayed_heavy",
         "rakshasa_heavy"],
       defenseMoveIds: ["evade", "blade_deflect"],
@@ -19,7 +19,7 @@ export const PREVIEW_CATALOG: CombatCatalog = {
     },
     rakshasa_bow: {
       id: "rakshasa_bow", label: "Rakshasa Warbow",
-      attackMoveIds: ["rakshasa_arrow", "rakshasa_quick_draw", "rakshasa_recover"],
+      basicAttackId: "rakshasa_arrow", attackMoveIds: ["rakshasa_arrow", "rakshasa_quick_draw", "rakshasa_recover"],
       defenseMoveIds: ["evade", "countershot"],
       switchCost: 2,
       openingAttackIds: { missed: "rakshasa_quick_draw", dodge: "rakshasa_quick_draw" },
@@ -202,7 +202,7 @@ export function createPreviewEncounter(enemyLoadout?: readonly string[],
     combatant("hero", "bow", 100, 4, [], undefined, carried?.hero),
     combatant("enemy", enemyLoadout?.[0] ?? "rakshasa_sword", enemyStats?.hp ?? 88,
       enemyStats?.energy ?? 6, enemyStats?.armor ?? ["iron_helmet"], enemyLoadout, carried?.enemy),
-  ], PREVIEW_CATALOG, "hero", STANDARD_ENCOUNTER_RULES);
+  ], PREVIEW_CATALOG, "hero", CONTINUOUS_ENCOUNTER_RULES);
 }
 /** Retained for existing B0 tests; not used as a hardcoded AI policy. */
 export const SCRIPTED_ENEMY_MOVE = "overhead_slash" as const;
