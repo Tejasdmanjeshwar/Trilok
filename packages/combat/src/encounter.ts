@@ -138,7 +138,11 @@ export function getLegalEquipmentSwitches(
   catalog: CombatCatalog,
   actorId: CombatantId,
 ): readonly string[] {
-  if (!mayAct(state, actorId)) return [];
+  // A strike snapshots timing and interception geometry for the equipment
+  // facing it. Preserve that loadout until its last hit resolves. This
+  // restriction is specific to equipping, so the target can still strike.
+  if (!mayAct(state, actorId) || state.pending?.defenderId === actorId ||
+      state.threats?.some(p => p.defenderId === actorId)) return [];
   const actor = state.actors[actorId];
   if (!actor || actor.hp <= 0 || actor.status !== "ready" ||
       (!isContinuous(state) && actor.switchedOnTurn === state.turn)) return [];

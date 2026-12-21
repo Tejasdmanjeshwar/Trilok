@@ -1,3 +1,4 @@
+import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 import { describe, expect, it } from "vitest";
 import {
   COUNTER_WINDOW_DAMAGE_SHARE, COUNTER_WINDOW_TICKS, counterWindowRefusal, endTurn, getLegalReactions,
@@ -57,6 +58,17 @@ describe("C6.6 Phase 5 counter windows", () => {
     expect(counterWindowRefusal(r.state, PREVIEW_CATALOG, "hero", w.opensTick + 10, 1.7)).toBe("none");
     expect(counterWindowRefusal(r.state, PREVIEW_CATALOG, "enemy", w.opensTick + 10, 1.7)).toBeNull();
     expect(() => takeCounterWindow(r.state, PREVIEW_CATALOG, "enemy", w.closesTick + 1, 1.7)).toThrow(/closed/);
+  });
+  it("releases an ignored counter window after its inclusive closing tick", () => {
+    const session = new EncounterSession();
+    session.state = slashAt("evade", "perfect", false).state;
+    const window = session.state.counterWindow!;
+    const balanced = () => ({balanced:true, staminaShare:1});
+    session.advance(window.closesTick + .5, balanced);
+    expect(session.state.counterWindow).toBe(window);
+    session.advance(window.closesTick + 1, balanced);
+    expect(session.state.counterWindow).toBeNull();
+    expect(session.legalAttacks("hero", 1.7)).toContain("overhead_slash");
   });
   it("closes when the attacker acts again first", () => {
     const r = slashAt("evade", "perfect", false);

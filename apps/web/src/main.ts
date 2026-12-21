@@ -2971,7 +2971,9 @@ function projectileGeometry(
   const skinnedShot=skinnedActors&&!legacyMotion;
   const roughRelease=arrowReleaseMs(drawOrigin(attacker,destination).distanceTo(destination),impactMs,flight);
   const origin=skinnedShot?drawOrigin(attacker,destination,movement.positionAt(attacker.root,startTick+roughRelease)):attacker.socketWorld(new THREE.Vector3());
-  const releaseMs=skinnedShot?arrowReleaseMs(origin.distanceTo(destination),impactMs,flight):715;
+  // Every rig must release before its actual contact tick. A drawn shot
+  // can land before the default clip's 715 ms release.
+  const releaseMs=arrowReleaseMs(origin.distanceTo(destination),impactMs,flight);
   shotReleaseMs=releaseMs;
   const stationaryTarget=attackerHit.worldCenter("torso",new THREE.Vector3());
   const plain=(v:THREE.Vector3)=>({x:v.x,y:v.y,z:v.z});

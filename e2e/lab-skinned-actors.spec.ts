@@ -90,8 +90,20 @@ function expectBody(l:Lab,who:"hero"|"enemy",rootY:number):void{
 // The capture starts with the authored loadout. Once staging ends the
 // opponent chooses its own actions, with no further test intervention.
 async function finishStaging(page:Page):Promise<void>{
-  await page.evaluate(()=>window.dispatchEvent(new Event("trilok:finish-staging")));
-  await expect.poll(async()=>(await lab(page))?.phase,{timeout:180_000}).toBe("windup");
+  // Observe each frame in the page. A remote polling interval can span
+  // the entire windup, particularly under software WebGL.
+  const phase = await page.evaluate(()=>new Promise<string>(resolve=>{
+    const canvas = document.querySelector<HTMLCanvasElement>("#viewport canvas")!;
+    const deadline = performance.now() + 180000;
+    const observe = () => {
+      const current = (JSON.parse(canvas.dataset.labActors ?? "null") as Lab | null)?.phase;
+      if (current === "windup" || performance.now() >= deadline) resolve(current ?? "missing");
+      else requestAnimationFrame(observe);
+    };
+    window.dispatchEvent(new Event("trilok:finish-staging"));
+    requestAnimationFrame(observe);
+  }));
+  expect(phase).toBe("windup");
 }
 async function open(page:Page,seed:number,extra=""):Promise<Lab>{
   // The skinned characters are the Lab's default (no flag).
@@ -466,20 +478,21 @@ test("a player strike can overlap an incoming attack", async ({page}) => {
   await expect(page.locator("#loading")).toBeHidden({timeout:30000});
   // Software WebGL can take longer to complete a pointer click than the
   // windup lasts. Activate the keyboard click path on the first incoming cue.
-  const overlapped = await page.evaluate(() => new Promise<boolean>(resolve => {
+  const overlapped = await page.evaluate(() => new Promise<{phase:string;log:string}>(resolve => {
     const phase = document.querySelector("#phase")!;
     const button = document.querySelector<HTMLButtonElement>("#attack")!;
     const attempt = () => {
       if (phase.textContent !== "INCOMING" || button.disabled) return;
       observer.disconnect();
       button.click();
-      resolve(String(phase.textContent) === "BOTH STRIKING");
+      const log = (globalThis as {trilokCombatLog?:()=>string}).trilokCombatLog?.() ?? "";
+      resolve({phase:String(phase.textContent),log:log.split("\n").slice(-18).join("\n")});
     };
     const observer = new MutationObserver(attempt);
     observer.observe(phase, {childList:true,subtree:true});
     attempt();
   }));
-  expect(overlapped).toBe(true);
+  expect(overlapped.phase,overlapped.log).toBe("BOTH STRIKING");
   await expect(page.locator("#phase")).toHaveText("THE DUEL");
   await expect(page.locator("#runtime-fault")).toBeHidden();
   expect(errors).toEqual([]);

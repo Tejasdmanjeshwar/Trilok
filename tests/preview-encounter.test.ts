@@ -114,6 +114,35 @@ describe("Phase C, Slice 1 and Slice 2", () => {
     if (reverse) { enemy(); hero(); } else { hero(); enemy(); }
     return duel;
   }
+  it("preserves the defender's shield and reaction timings through a 600 ms shot", () => {
+    const d = new EncounterSession(PREVIEW_CATALOG, () =>
+      createPreviewEncounter(undefined, undefined, {enemy:["shield_guard"]}));
+    d.attack("hero", "enemy", "arrow", 5.95, 49100, "torso", undefined, [600]);
+    expect(d.state.pending?.impactTick).toBe(49700);
+    const reactions = d.legalReactions();
+    expect(reactions.map(o => o.moveId)).toContain("shield_guard");
+    // A plan made before the shot may try switching at the next AI tick.
+    expect(d.legalSwitches("enemy")).toEqual([]);
+    expect(() => d.equip("enemy","rakshasa_bow")).toThrow(/switch unavailable/i);
+    expect(d.legalReactions()).toEqual(reactions);
+    expect(d.legalAttacks("hero",5.95)).toContain("overhead_slash");
+    expect(d.resolveIfReady(49700,5.95,undefined,contact)?.outcome.damage).toBeGreaterThan(0);
+    expect(d.state.pending).toBeNull();
+    expect(d.legalSwitches("enemy")).toContain("rakshasa_bow");
+  });
+  it("keeps the player's loadout through the last hit, including after a miss", () => {
+    const d = new EncounterSession();
+    d.attack("enemy","hero","rakshasa_crosscut",1.7,1000,"head");
+    expect(d.legalSwitches("hero")).toEqual([]);
+    expect(d.legalAttacks("enemy",1.7)).toContain("arrow");
+    const miss = {contact:false,actualRegionId:null};
+    expect(d.resolveIfReady(2080,1.7,undefined,miss)?.outcome.finalHit).toBe(false);
+    expect(() => d.equip("hero","sword")).toThrow(/switch unavailable/i);
+    expect(d.legalReactions().map(o => o.technique)).toContain("dodge");
+    expect(d.resolveIfReady(2880,1.7,undefined,miss)?.outcome.finalHit).toBe(true);
+    d.equip("hero","sword");
+    expect(d.state.actors.hero!.equippedId).toBe("sword");
+  });
   it("keeps independent strikes and trades on the same step in either order", () => {
     const run = (reverse: boolean) => {
       const d = overlap(reverse);

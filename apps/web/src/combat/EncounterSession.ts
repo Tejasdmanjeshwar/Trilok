@@ -70,6 +70,12 @@ export class EncounterSession {
     if (!Number.isFinite(nowMs) || nowMs <= this.clockMs) return;
     const previous = this.clockMs;
     this.clockMs = nowMs;
+    // A declined opening must stop reserving the AI's decision and movement.
+    // Keep its inclusive last tick available even on fractional frame times.
+    const window = this.state.counterWindow;
+    if (this.continuous && window && Math.floor(nowMs) > window.closesTick) {
+      this.state = {...this.state, counterWindow: null};
+    }
     const economy = this.state.rules.continuous;
     if (!this.continuous || !economy || previous < 0 || this.state.phase === "complete") return;
     for (const id of this.state.turnOrder) {

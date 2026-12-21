@@ -2358,3 +2358,20 @@ loadout, unpressured spacing and player gestures. Movement, reactions and the cl
 stay live. A one-shot review event releases the AI for its own attack measurements.
 The separate overlap test uses an unstaged opponent and observes the incoming cue
 directly to avoid software-renderer click latency.
+
+### Phase C, Slice 1 and Slice 2 - reaction timing crash
+
+The tablet log from d114dc01 showed a 600 ms arrow aimed at a shield bearer
+at 5.95 m. Switching to a bow during that shot reproduced the missing timing
+exception. The shared equipment query now defers switching for the target until
+the final hit. This preserves the snapshotted defence timings and interception
+geometry while allowing a return strike. Declined counter windows expire after
+their inclusive closing tick so AI decisions and movement can resume.
+
+The first instrumented Chromium check also reproduced invalid ballistic aim.
+The proxy had a fixed 715 ms release even for shots landing earlier. All rigs
+now use the same release calculation. The second check observed both strikes
+and a return to idle without a runtime fault. For skinned captures the review
+now watches each frame for windup, since an entire attack could fall between
+remote polls. Local TypeScript and 74 targeted tests across nine files passed.
+The original tablet session has not been replayed on hardware.
