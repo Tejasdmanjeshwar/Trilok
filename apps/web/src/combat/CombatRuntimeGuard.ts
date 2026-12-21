@@ -57,6 +57,12 @@ export class CombatRuntimeGuard {
     this.worstFrameMs=0;
     this.faultMessage=null;
   }
+  /** Presentation metrics use draw intervals. Phase deadlines stay on game time. */
+  drawn(intervalMs:number):void {
+    this.frames++;
+    if (intervalMs > 50) this.slowFrames++;
+    this.worstFrameMs = Math.max(this.worstFrameMs, intervalMs);
+  }
   inspect(snapshot:RuntimeSnapshot):string|null {
     if(this.faultMessage)return this.faultMessage;
     if(!Number.isFinite(snapshot.nowMs)||!Number.isFinite(snapshot.phaseAtMs))
@@ -66,11 +72,8 @@ export class CombatRuntimeGuard {
       if(delta < -1)return "Combat clock moved backwards.";
       // The browser may suspend a hidden page; do not misreport tab resumes.
       if(delta>3000)this.graceUntil=snapshot.nowMs+5000;
-      if(delta>50)this.slowFrames++;
-      this.worstFrameMs=Math.max(this.worstFrameMs,delta);
     }
     this.lastFrame=snapshot.nowMs;
-    this.frames++;
     if(snapshot.presentation==="choice" || snapshot.presentation==="victory" ||
        snapshot.presentation==="defeat")return null;
     if(snapshot.nowMs < this.graceUntil)return null;

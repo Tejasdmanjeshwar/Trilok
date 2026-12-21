@@ -1703,7 +1703,12 @@ implementation detail has already been finalized.
 These should be resolved through prototypes and playtesting rather than
 prematurely hardcoded.
 
--   How much direct movement control does the player have during combat?
+Direct movement is now planned for Phase D. The player steers voluntarily,
+subject to inertia, collision, balance and action commitment. See the
+[direct control and performance plan](direct-control-and-performance-plan.md)
+for proposed bindings, assisted play, touch controls and sequencing.
+
+-   How much steering should each weapon allow during preparation and recovery?
 -   Which actions can be redirected, cancelled or interrupted, and at
     what phase?
 -   How much aim assistance or attack alignment is appropriate?

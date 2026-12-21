@@ -8,8 +8,6 @@ import {readFileSync} from "node:fs";
  * is kept. A new `let` must take one side or the other.
  */
 const KEPT:Readonly<Record<string,string>>={
-  frames:"frame counter of the page",
-  frameSeconds:"frame clock of the page",
   previous:"last frame time of the page",
   quality:"render quality setting",
   metricsCost:"cost of the review readout",
@@ -20,8 +18,6 @@ const KEPT:Readonly<Record<string,string>>={
   enemyFraming:"set from each body when it is built",
   reviewCamera:"review harness control, not fight state",
   shadowHalf:"the sun's shadow box over the fighters (SHADOW_CONFIG), set every frame, not fight state",
-  shadowFallback:"the device's shadow map size, kept for the session (a slow device stays on the smaller map)",
-  slowFrames:"the device's frame-time measure for the shadow fallback, kept for the session",
   arena:"the arena scene, a reusable asset (rebuilt only on a quality change)",
   decisionJournal:"replaced by newEnemyBrain() in reset()",
   presentation:"set by setPhase() in reset()",

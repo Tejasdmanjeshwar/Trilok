@@ -2409,3 +2409,45 @@ Local TypeScript passed. Vitest passed 90 tests across 12 files. Desktop Chromiu
 passed two short proxy checks (overlap 20.8 s, goal controls 36.6 s) before the
 final stamina tracking and windup camera adjustments. No tablet frame rate or
 battle balance measurements were made.
+
+## Phase C, Slice 5 - real draw timing and presentation cost
+
+Gameplay previously divided submitted frames by one fixed simulation tick per
+draw. It could show 60 FPS while several ticks ran between draws. The counter
+now counts successful draw intervals against browser timestamps. The fault
+report counts these draws separately from simulation deadline checks. A hidden
+tab, profile change or leaving loading starts a fresh measurement window.
+
+DEV > Performance shows real draw FPS, combat ticks per real second, average
+and peak ticks per draw, mean and p95/p99 frame times, frames over 50 ms and
+estimated missed profile intervals. Windows last at least one second. Estimates
+include intentional slow motion. CPU timings cover fixed updates (including
+pose, aim, camera and review), presentation and render submission. GPU time
+uses an optional asynchronous WebGL timer query. Draw timing cannot establish
+which frames reached the physical display.
+
+High targets 60 FPS and Mobile targets 30. Neither caps rendering. DEV >
+Adaptive resolution and shadows is on by default except in fixed replay.
+Sustained intervals over 45 ms can lower shadows to 512. Sustained intervals
+over 125% of the profile frame budget can lower pixel ratio in 10% steps to
+70% of its initial value. Each reduction requires three seconds of accumulated
+pressure with individual contributions capped at 250 ms. Switching profiles
+or toggling adaptation restores initial budgets. Tuning is provisional.
+
+Pose, movement, aim, camera projection, both strikes and swept contacts stay
+on the fixed clock. Effects, projectile visuals, feedback, shadow positioning
+and review serialization run once per drawn frame. No animation sources,
+movement speed limits or combat resource rules changed.
+
+Local TypeScript passed and 92 targeted tests passed across 11 files. Two
+staged Chromium proxy samples used software WebGL, an 800 x 450 viewport and
+a 50 ms virtual frame. The first 37 draws included 109 effects updates before
+and 37 after, with 109 and 111 hero pose updates respectively. Across 36 draw
+intervals the elapsed times were 13.91 s and 22.88 s (2.59 and 1.57 FPS).
+The HUD read 60 before and 3 after in the final reporting window. The second
+run verified three simulation steps per draw in DEV. These measurements show
+less repeated visual work. They do not demonstrate higher frame rate. Actual
+tablet GPU cost, sustained performance and thermal effects remain unmeasured.
+
+The [control and performance plan](reference/direct-control-and-performance-plan.md)
+records direct movement, HUD simplification and multi-touch for Phase D.

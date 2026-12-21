@@ -1,3 +1,5 @@
+import { AdaptiveDisplay, DISPLAY_BUDGET, RenderMeter } from "./core/RenderPerformance";
+import { PerformancePanel } from "./ui/PerformancePanel";
 import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from "@trilok/combat";
 import {contactTools} from "./ContactTools";
 import * as THREE from "three";
@@ -27,7 +29,7 @@ import { bodyLimits, turnStep, turnTimeMs, type BodyLimits } from "./movement/Fi
 import { LAB_PLAYER_LOOK, labCarriedDefenses, labDiscipline, meleePace, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
-import { configureLabClock, labFrame, labNow, labReview, labSlowMotion } from "./core/LabClock";
+import { configureLabClock, labFixedStepMs, labFrame, labNow, labReview, labSlowMotion, labTimeScale } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
 import { nextLookMs, pauseAfterMoveMs, archerMove, bladeMove, forwardDodgeDeg, SPACING } from "./combat/SpacingBrain";
 import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, ESCAPE_ROOM_CONFIG, LAB_ARENA, escapeRoom, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
@@ -258,24 +260,26 @@ scene.add(sun, sun.target);
  * (plus `spreadShare` of their separation, at most `maxHalfMeters`),
  * following them, so the map's texels go where the bodies are (the old
  * 46 m box spread 2048 texels over the whole arena). HIGH: 2048 soft;
- * MOBILE: 1024 plain filtering. A device whose frames stay over
- * `fallback.frameMs` for `fallback.seconds`, on either setting (a weak
- * laptop on HIGH as much as a phone), drops to the `fallback` map with
- * plain filtering (still real shadows; CI's software renderer took a
- * quarter longer over the Lab check with HIGH's soft 2048 map).
+ * MOBILE: 1024 plain filtering. Sustained real frame pressure can reduce
+ * either map to 512, independently of the simulation step.
  */
 const SHADOW_CONFIG = { halfMeters: 6, spreadShare: .6, maxHalfMeters: 14, stepMeters: 1,
-  mapSize: { high: 2048, low: 1024, fallback: 512 }, fallback: { frameMs: 45, seconds: 3, hitchMs: 250 },
   bias: -0.0004, normalBias: 0.03 };
 const SUN_OFFSET = sun.position.clone();
-let shadowHalf = 0, shadowFallback = false, slowFrames = 0;
+let shadowHalf = 0;
+const display = new AdaptiveDisplay();
+const meter = new RenderMeter();
+function applyResolution(): void {
+  const ratio = Math.min(devicePixelRatio || 1, DISPLAY_BUDGET[quality].maxRatio);
+  renderer.setPixelRatio(ratio * display.scale);
+}
 function applyQuality(): void {
   const high = quality === "high";
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, high ? 1.5 : 1));
+  applyResolution();
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = high && !shadowFallback ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  renderer.shadowMap.type = high && !display.fallback ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   sun.castShadow = true;
-  const size = shadowFallback ? SHADOW_CONFIG.mapSize.fallback : high ? SHADOW_CONFIG.mapSize.high : SHADOW_CONFIG.mapSize.low;
+  const size = display.fallback ? DISPLAY_BUDGET.fallbackShadow : DISPLAY_BUDGET[quality].shadow;
   sun.shadow.mapSize.set(size, size);
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 90;
@@ -287,9 +291,10 @@ function applyQuality(): void {
   renderer.shadowMap.needsUpdate = true;
 }
 /** The sun's shadow box over the fight this frame (SHADOW_CONFIG). */
-function followShadow(elapsedMs: number): void {
+const shadowMid = new THREE.Vector3();
+function followShadow(): void {
   const c = SHADOW_CONFIG;
-  const mid = hero.root.position.clone().add(enemy.root.position).multiplyScalar(.5);
+  const mid = shadowMid.copy(hero.root.position).add(enemy.root.position).multiplyScalar(.5);
   const apart = hero.root.position.distanceTo(enemy.root.position);
   const half = Math.min(c.maxHalfMeters, Math.ceil((c.halfMeters + apart * c.spreadShare) / c.stepMeters) * c.stepMeters);
   if (half !== shadowHalf) {
@@ -304,17 +309,6 @@ function followShadow(elapsedMs: number): void {
   sun.target.position.copy(mid);
   sun.position.copy(mid).add(SUN_OFFSET);
   sun.target.updateMatrixWorld();
-  // A device that cannot keep up: the smaller map, once (still real shadows).
-  // Measured in the fight only (loading stalls are not the device's pace),
-  // and a single stall over `hitchMs` is a hitch, not a slow device.
-  if (!shadowFallback && presentation !== "intro" && elapsedMs < c.fallback.hitchMs) {
-    slowFrames = elapsedMs > c.fallback.frameMs ? slowFrames + elapsedMs / 1000 : Math.max(0, slowFrames - elapsedMs / 1000);
-    if (slowFrames >= c.fallback.seconds) {
-      shadowFallback = true;
-      console.info(`Lab shadows: frames over ${c.fallback.frameMs} ms for ${c.fallback.seconds} s, shadow map ${c.mapSize.fallback}`);
-      applyQuality();
-    }
-  }
 }
 applyQuality();
 
@@ -752,7 +746,7 @@ function blowShove(breakdown:{readonly moveId:string},attacker:AnimatedWarrior,t
   return {impact:bodyImpact(blowImpulse(weapon,weight,runUp),limits),what:what+(runUp?` with a ${momentum.toFixed(1)} m/s run-up`:""),
     massKg:limits.massKg,absorbMps:limits.absorbMps,stepMps:limits.stepMps};
 }
-function staminaFrame(now:number):void{
+function staminaFrame(now:number,render:boolean):void{
   // Changing the focused threat must never charge a swing twice or hide
   // the other fighter's effort from the next tactical decision.
   for (const id of ["hero","enemy"] as const) {
@@ -769,7 +763,7 @@ function staminaFrame(now:number):void{
     restRate:stanceOf(id).restRate,
   });
   stamina.frame(now,{hero:frame("hero"),enemy:frame("enemy")});
-  for (const id of ["hero", "enemy"] as const) staminaBars[id].style.width = (100 * stamina.share(id)).toFixed(1) + "%";
+  if (render) for (const id of ["hero", "enemy"] as const) staminaBars[id].style.width = (100 * stamina.share(id)).toFixed(1) + "%";
   skinned(hero)?.fatigue(stamina.fatigue("hero"));
   skinned(enemy)?.fatigue(stamina.fatigue("enemy"));
   // Physics stage 1: each body's limits from its build and how tired it is.
@@ -4110,6 +4104,25 @@ const energyText = (value: number): string => Number.isInteger(value) ? String(v
 let energyShownKey = "";
 /** Phase C: the HUD follows Energy as it recovers (redrawn only when the
  * shown tenths change, not every frame). */
+function resetMeter(): void {
+  meter.reset();
+  display.clearPressure();
+  fpsDisplay.textContent = "Measuring FPS";
+}
+const performancePanel = new PerformancePanel(renderer, resetMeter);
+document.addEventListener("visibilitychange", resetMeter);
+const adaptiveToggle = document.createElement("input");
+adaptiveToggle.type = "checkbox";
+adaptiveToggle.checked = labFixedStepMs() === null;
+const adaptiveLabel = document.createElement("label");
+adaptiveLabel.append(adaptiveToggle, "Adaptive resolution and shadows");
+document.querySelector("#contact-tools div")?.append(adaptiveLabel);
+function resetQuality(): void {
+  display.reset();
+  resetMeter();
+  applyQuality();
+}
+adaptiveToggle.onchange = resetQuality;
 const combatDebug = document.createElement("pre");
 const combatToggle = document.createElement("input");
 combatToggle.type = "checkbox";
@@ -4120,8 +4133,8 @@ combatDebug.hidden = true;
 combatDebug.style.cssText = "position:fixed;top:15%;left:1%;background:#111d;color:white;padding:8px;z-index:40;pointer-events:none;font:12px monospace";
 document.body.append(combatDebug);
 combatToggle.onchange = () => { combatDebug.hidden = !combatToggle.checked; };
-function energyFrame(): void {
-  if (combatToggle.checked) {
+function energyFrame(render: boolean): void {
+  if (render && combatToggle.checked) {
     combatDebug.textContent = (background ? "Simultaneous strikes" : "Continuous combat") + "\n" +
       "Goal " + commandDeck.goal + " / " + commandDeck.selectedMoveId + "   AI " +
       (plannedEnemyDefense?.technique ?? enemyBrain.trace?.scores[0]?.detail ?? "observing") + "\n" +
@@ -5682,7 +5695,7 @@ qualityButton.addEventListener("click", () => {
   arena.dispose();
   arena = createArena(119, quality, {relief: LAB_GROUND_RELIEF});
   scene.add(arena.root);
-  applyQuality();
+  resetQuality();
   resize();
 });
 window.addEventListener("keydown", keyDown);
@@ -5771,9 +5784,7 @@ function advanceBackground(now: number): void {
 }
 
 let previous = labNow();
-let frames = 0;
-let frameSeconds = 0;
-function frame(now: number, render: boolean): void {
+function simulate(now: number, render: boolean): void {
   const elapsedSeconds = Math.min(1, Math.max(0, (now - previous) / 1000));
   // Rendering/clip integration is capped to prevent large visual jumps;
   // travel speed is derived from the ACTUAL elapsed interval instead.
@@ -5795,6 +5806,7 @@ function frame(now: number, render: boolean): void {
   if (presentation === "intro" && now - phaseAt >= INTRO_MS && charactersReady(now)) {
     warmShaders(now);
     loading.classList.add("hidden");
+    resetMeter();
     // C6.6 loading: how long the fighters took to be ready (ms).
     battleOpenedAfterMs = now - charactersWaitSince;
     resumeCombat(now);
@@ -5843,7 +5855,7 @@ function frame(now: number, render: boolean): void {
     else { plans[id] = null; action.run(now); }
   }
   enemyThinkFrame(now);
-  energyFrame();
+  energyFrame(render);
   // C6.6: each strike's tell, a glint on the opponent's weapon as its
   // reaction window opens (every strike of a combination has its own).
   // C6.6 Phase 2: the defender anticipates the blow (one rule for both
@@ -5979,7 +5991,7 @@ function frame(now: number, render: boolean): void {
   }
   strideStepFrame(now);
   pressFrame(now);
-  staminaFrame(now);
+  staminaFrame(now,render);
   continuousStanceFrame(now);
   spacingFrame(now);
   decisionFrame();
@@ -6115,6 +6127,19 @@ function frame(now: number, render: boolean): void {
   if (!frozen) struckDuringStop = null;
   // Phase 3a: the blade's sweep, from the pose this frame shows.
   recordSweep(now);
+  if (render) updateRenderDiagnostics(now);
+  bothStrikes(trackStrike, now);
+  movement.update(now);
+  followGround();
+  if (skinnedActors) {
+    sampleInvariants(elapsedSeconds);
+    updateBodyRadii();
+    logAnimation(now);
+  }
+  // Aim and camera projection feed the next shot, including on catch-up ticks.
+  updateAimAndCamera(delta,frozen);
+}
+function updateRenderDiagnostics(now: number): void {
   if(skinnedActors)updateActorStatus();
   contactOverlay?.body(skinned(hero)?.selfCollision,skinned(enemy)?.selfCollision);
   const propContacts=contactOverlay?.active?contactOverlay.update(labNow(),skinned(hero)!.contactProps(),skinned(enemy)!.contactProps()):undefined;
@@ -6158,16 +6183,8 @@ function frame(now: number, render: boolean): void {
     hero:hero.locomotionSource,enemy:enemy.locomotionSource,
     // The animation path never sets either authoritative actor transform.
   });
-  bothStrikes(trackStrike, now);
-  movement.update(now);
-  followGround();
-  if (skinnedActors) {
-    sampleInvariants(elapsedSeconds);
-    updateBodyRadii();
-    logAnimation(now);
-  }
-  effects.update(now);
-  projectiles.update(now);
+}
+function updateAimAndCamera(delta: number, frozen: boolean): void {
   // Owner (13 Dec): a melee hero idling or strafing in its own turn is
   // framed side-on (STANCE_SHOT); anything else keeps its shot.
   director.setIdleStance(skinnedActors && !legacyMotion && presentation === "choice" &&
@@ -6185,6 +6202,11 @@ function frame(now: number, render: boolean): void {
     const assisted = assistAim(aimCursor.value, targets, delta);
     if (assisted !== aimCursor.value) aimCursor.absolute(assisted.x, assisted.y, assisted.device);
   }
+}
+
+function present(now: number): void {
+  effects.update(now);
+  projectiles.update(now);
   if (!aimMarker.hidden) {
     const point = aimCursor.value;
     aimMarker.style.opacity = "1";
@@ -6220,15 +6242,31 @@ function frame(now: number, render: boolean): void {
     camera.position.copy(at).addScaledVector(fwd, reviewCamera.ahead).addScaledVector(side, reviewCamera.side).setY(at.y + (reviewCamera.up ?? .3));
     camera.lookAt(at);
   }
-  followShadow(elapsedSeconds * 1000);
-  if (!render) return;
-  renderer.render(scene, camera);
-  frames++;
-  frameSeconds += delta;
-  if (frameSeconds >= .8) {
-    fpsDisplay.textContent = Math.round(frames / frameSeconds) + " FPS";
-    frameSeconds = 0;
-    frames = 0;
+  followShadow();
+}
+
+function drawFrame(realNow:number, steps:number, started:number): void {
+  const detailed = performancePanel.enabled;
+  const simulated = detailed ? performance.now() : 0;
+  present(previous);
+  if (detailed) performancePanel.begin(realNow);
+  const prepared = detailed ? performance.now() : 0;
+  try { renderer.render(scene,camera); }
+  finally { if (detailed) performancePanel.end(); }
+  if (document.hidden) return;
+  const target = DISPLAY_BUDGET[quality].target;
+  const sample = meter.draw(realNow, steps, target, detailed, simulated - started,
+    prepared - simulated, detailed ? performance.now() - prepared : 0);
+  runtimeGuard.drawn(meter.intervalMs);
+  if (sample) {
+    fpsDisplay.textContent = Math.round(sample.fps) + " FPS";
+    if (detailed) performancePanel.show(sample, quality === "high" ? "High" : "Mobile",
+      target, sun.shadow.mapSize.x);
+  }
+  if (adaptiveToggle.checked && presentation !== "intro" && labTimeScale() === 1) {
+    const change = display.observe(meter.intervalMs,target);
+    if (change === "shadow") applyQuality();
+    if (change === "pixels") applyResolution();
   }
 }
 /**
@@ -6259,9 +6297,13 @@ function guardedFrame(realNow:number):void {
     // Discard suspended-tab time instead of replaying a fight on resume.
     const step = 1000 / 60;
     if (now - previous > 250) previous = now - 250;
+    const started = performancePanel.enabled ? performance.now() : 0;
+    let steps = 0;
     while (previous + step <= now + 1e-6) {
-      frame(previous + step, previous + step * 2 > now + 1e-6);
+      simulate(previous + step, previous + step * 2 > now + 1e-6);
+      steps++;
     }
+    if (steps) drawFrame(realNow, steps, started);
     const violation=runtimeGuard.inspect(runtimeSnapshot(now));
     if(violation)throw new Error(violation);
   }catch(error){
@@ -6290,6 +6332,8 @@ faultCopyButton.addEventListener("click",async()=>{
 renderer.setAnimationLoop(guardedFrame);
 window.addEventListener("pagehide", () => {
   renderer.setAnimationLoop(null);
+  document.removeEventListener("visibilitychange", resetMeter);
+  performancePanel.disposeQuery();
   observer.disconnect();
   window.removeEventListener("keydown", keyDown);
   choreography.cancel();
