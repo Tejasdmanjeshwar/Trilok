@@ -2583,3 +2583,9 @@ omitted refreshes accepted 17,820 draws. At 7 m/s the maximum position error
 was below 1e-9 m with zero relative camera drift. These tests cannot confirm
 device FPS, visual flicker, long-session jitter or the startup stall. Compare
 matched real-time logs with DEV Performance enabled from the start.
+
+The first Batch 2 CI run passed the animation bake and 10 Chromium checks.
+Verify passed 1,516 tests and flagged a separate shadow-pass variable in the
+fight-reset audit. The correction reads the existing profiler stage directly
+and tests that reset clears submission tracking. TypeScript and all six
+focused reset and history tests passed locally.

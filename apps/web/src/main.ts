@@ -281,9 +281,8 @@ const markCost = (stage: CostStage):void => perfHistory.mark(stage);
 scene.onBeforeRender=()=>markCost("renderList");
 // Break down main-pass submission only during explicit DEV capture.
 const direct=renderer.renderBufferDirect;
-let inShadow=false;
 const profileDirect:typeof direct=(view,world,geometry,material,object,group)=>{
-  if(inShadow) return direct.call(renderer,view,world,geometry,material,object,group);
+  if(!perfHistory.submitting) return direct.call(renderer,view,world,geometry,material,object,group);
   markCost((object as THREE.SkinnedMesh).isSkinnedMesh ? "skinDraw" :
     material.transparent ? "transparentDraw" : "opaqueDraw");
   direct.call(renderer,view,world,geometry,material,object,group);
@@ -294,8 +293,7 @@ renderer.shadowMap.render=(lights,world,view)=>{
   if(!perfHistory.recording) return renderShadows(lights,world,view);
   const before=renderer.info.render, calls=before.calls, triangles=before.triangles;
   markCost("shadowPass");
-  inShadow=true;
-  try { renderShadows(lights,world,view); } finally { inShadow=false; }
+  renderShadows(lights,world,view);
   perfHistory.shadows(before.calls-calls,before.triangles-triangles);
   markCost("submit");
 };

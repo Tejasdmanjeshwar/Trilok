@@ -68,6 +68,17 @@ describe("Phase C, Slice 5a performance export",()=>{
     expect(h.text()).toBe("");
   });
 
+  it("profiles main-pass draws only, with no renderer state carried over a reset",()=>{
+    const h=new PerformanceHistory(()=>1);
+    h.begin(0);
+    h.mark("shadowPass");
+    expect(h.submitting).toBe(false);
+    h.mark("submit");
+    expect(h.submitting).toBe(true);
+    h.reset();
+    expect(h.submitting).toBe(false);
+  });
+
   it("bounds detail independently of the full capture summary",()=>{
     const h=new PerformanceHistory(()=>1,4);
     for(let f=1;f<=30;f++){

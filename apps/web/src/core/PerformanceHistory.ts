@@ -61,6 +61,7 @@ export class PerformanceHistory {
   private previous=costs();
   private previousPhase="start";
   private stage:CostStage|null=null;
+  get submitting():boolean { return this.stage==="submit"; }
   get recording():boolean { return this.stage!==null; }
   private at=0;
   private total=new Aggregate();
