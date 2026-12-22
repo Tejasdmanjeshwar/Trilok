@@ -1,3 +1,4 @@
+import {modeSelector,stickPace} from "./input/Hybrid";
 import { DIRECT_CATALOG } from "./combat/direct-catalog";
 import { DirectControls } from "./input/DirectControls";
 import { branch, resolveBranch, type Branch } from "./input/DirectIntent";
@@ -429,8 +430,10 @@ const movement = new CombatMovementController("fixed",FIGHTER_STATE_RULES.moving
 const legacyMotion = labQuery.has("lab-legacy-motion");
 /** Action cancel windows (combat/ActionTimeline): observed and logged by
  * default; `?actionRules=enforce` refuses what they don't allow. */
-const manual=skinnedActors&&!legacyMotion&&labQuery.get("controls")!=="classic"&&
-  (!labReview()||labQuery.get("controls")==="direct");
+const requestedControls=labQuery.get("controls");
+const manual=skinnedActors&&!legacyMotion&&requestedControls!=="classic"&&
+  (!labReview()||requestedControls==="direct"||requestedControls==="hybrid");
+const hybrid=manual&&requestedControls!=="direct";
 let controls:DirectControls|undefined;
 const actionRulesMode = labQuery.get("actionRules") === "enforce" ? "enforce" as const : "observe" as const;
 movement.physicalTravel = skinnedActors && !legacyMotion;
@@ -2358,7 +2361,7 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
     tracking[name] = {trackedRadians: 0};
     // Physics stage 1: it turns to face at its body's rate (never a snap).
     const to = other.root.position.clone().sub(actor.root.position);
-    if(controls&&name==="hero"&&controls.mode==="free"&&!heldDraw&&!controls.held("guard")&&!holdsExchange(name)){
+    if(controls&&!hybrid&&name==="hero"&&controls.mode==="free"&&!heldDraw&&!controls.held("guard")&&!holdsExchange(name)){
       to.copy(desired);
     }
     if (to.x * to.x + to.z * to.z > 1e-6) {
@@ -2492,7 +2495,7 @@ function spacingFrame(now: number): void {
     if (role === spacingClass(other)) continue;
     const actor = id === "hero" ? hero : enemy, threat = id === "hero" ? enemy : hero;
     // The opponent starting to move is seen after its reaction time.
-    const otherMoving = !!movement.activity(threat.root)||(manual&&movement.paceOf(threat.root)>.35);
+    const otherMoving = !!movement.activity(threat.root)||(manual&&movement.speedOf(threat.root,now)>.35);
     if (otherMoving && !opponentWasMoving[id]) spacingLookAt[id] = Math.min(spacingLookAt[id], now + nextLookMs(reactionOf(id), strayRandom));
     opponentWasMoving[id] = otherMoving;
     if (now < spacingLookAt[id] || !spacingFree(id, now)) continue;
@@ -2873,7 +2876,7 @@ function updateMovePicker(): void {
   aimMarker.hidden = !(canAim && heldDraw);
   skinned(hero)?.setAiming(heldDraw !== null || (bowEquipped("hero") && isReadying(bowReady.hero.state(labNow()))));
   if (presentation !== "windup" || heldDraw) {
-    if (canAim) director.setShot("aim");
+    if (hybrid?!!heldDraw:canAim) director.setShot("aim");
     else if (isPlayerDecision()) director.setShot("decision");
   }
   const choice = choices.find(c => c.goal === commandDeck.goal);
@@ -5771,6 +5774,22 @@ function directAttack(kind:Branch,now:number){
     combatLog.add(now,"input","hero","manual "+kind+" → "+id);
   }
 }
+// The stick owns its heading through a camera cut. Explicit lock uses
+// target-relative strafe, with no dependency on camera animation.
+const cameraForward=new THREE.Vector3();
+const torsoScreen=new THREE.Vector3(),headScreen=new THREE.Vector3();
+function trackBow(c:DirectControls){
+  camera.updateMatrixWorld();
+  const visible=enemyHitVolumes.visibleRegionIds;
+  const center=visible.includes("torso")?"torso":visible[0];
+  if(!center){aimCursor.recenter();return}
+  enemyHitVolumes.worldCenter(center,torsoScreen).project(camera);
+  if(visible.includes("head"))enemyHitVolumes.worldCenter("head",headScreen).project(camera);
+  else headScreen.copy(torsoScreen);
+  if(torsoScreen.z>1||torsoScreen.z< -1){aimCursor.recenter();return}
+  const scale=Math.max(.06,Math.abs(headScreen.y-torsoScreen.y));
+  aimCursor.absolute(torsoScreen.x+c.aimX*scale/camera.aspect,torsoScreen.y+c.aimY*scale,"touch");
+}
 function directFrame(c:DirectControls,now:number,dt:number){
   if(presentation==="intro"||presentation==="boss_transition"||session.state.phase==="complete"){
     if(c.events.length||c.owners.size||preparing!==null||follow)c.clear();
@@ -5779,10 +5798,29 @@ function directFrame(c:DirectControls,now:number,dt:number){
   }
   const bow=bowEquipped("hero"),guard=c.held("guard");
   c.rotate(targetYaw(),dt,bow&&(guard||!!heldDraw));
-  const yaw=c.mode==="lock"?targetYaw():c.yaw;
   const {x,y}=c.axis();
+  const magnitude=Math.hypot(x,y);
+  if(hybrid){
+    if(magnitude<=.08)c.movementYaw=null;
+    else if(c.movementYaw===null){
+      camera.getWorldDirection(cameraForward);
+      c.movementYaw=Math.atan2(cameraForward.x,cameraForward.z);
+    }
+  }
+  const yaw=c.mode==="lock"?targetYaw():(c.movementYaw??c.yaw);
   const sprint=c.held("sprint")&&!guard&&stamina.share("hero")>.12;
-  const pace=Math.min(movement.limitsOf(hero.root).topMps,sprint?7:guard?1.65:3.1);
+  const top=movement.limitsOf(hero.root).topMps;
+  let pace=Math.min(top,sprint?7:guard?1.65:3.1);
+  if(hybrid){
+    const analog=!!(c.x||c.y);
+    const base=analog?stickPace(magnitude):magnitude*(sprint?5.35:3.25);
+    const speed=c.sprintLocked&&sprint?Math.max(base,4.4):base;
+    const cap=guard?1.85:sprint?5.35:4;
+    pace=magnitude>0?Math.min(top,cap,speed)/magnitude:0;
+    if(heldDraw&&c.precisionSlow&&!c.slowUsed&&Math.hypot(c.aimX,c.aimY)>.15){
+      c.slowUsed=true;labSlowMotion(.72,420,140);
+    }
+  }
   desired.set(y*Math.sin(yaw)-x*Math.cos(yaw),0,y*Math.cos(yaw)+x*Math.sin(yaw)).multiplyScalar(pace);
   while(c.events.length && c.events[0]!.time<=now+1e-6){
     const {action,phase,time}=c.events.shift()!;
@@ -5796,6 +5834,7 @@ function directFrame(c:DirectControls,now:number,dt:number){
         if(preparing!==null||heldDraw||recovering(hero,now))continue;
         if(heroCounterOpen(now)){takeCounterWindow("hero",now);continue}
         preparing=time;
+        c.slowUsed=false;
         if(bow&&now>=defenceLockUntil&&isPlayerDecision()&&!heroCounterOpen(now)&&
           session.legalAttacks("enemy",movement.separation(hero.root,enemy.root)).includes("arrow"))strikePress("mouse");
       }else if(preparing!==null){
@@ -5803,18 +5842,22 @@ function directFrame(c:DirectControls,now:number,dt:number){
         if(heldDraw){
           if(held<200&&session.legalAttacks("enemy",movement.separation(hero.root,enemy.root)).includes("quick_draw")){
             strikeCancel("quick shot");directAttack("light",now);
-          }else strikeRelease("mouse");
+          }else{
+            if(hybrid)trackBow(c);
+            strikeRelease("mouse");
+          }
         }else{
           const kind=action==="heavy"?"heavy":branch(held);
           directAttack(kind!=="light"||bow?kind:now<airUntil&&airUntil-now<300?"descending":
-            now<evadeUntil?"evade":sprint&&movement.paceOf(hero.root)>3?"running":"light",now);
+            now<evadeUntil?"evade":sprint&&movement.speedOf(hero.root,now)>3?"running":"light",now);
         }
       }
       continue;
     }
     if(phase!=="down")continue;
-    if(action==="lock")c.mode=c.mode==="lock"?"free":"lock";
-    if(action==="camera")c.mode=c.mode==="free"?"assist":c.mode==="assist"?"lock":"free";
+    if(action==="lock")c.mode=c.mode==="lock"?(hybrid?"assist":"free"):"lock";
+    if(action==="camera"&&hybrid){c.orbit=0;c.mode="assist"}
+    if(action==="camera"&&!hybrid)c.mode=c.mode==="free"?"assist":c.mode==="assist"?"lock":"free";
     if(action==="cancel"){interruptDirect();c.wheel(false)}
     if(action==="bow"||action==="sword"){
       interruptDirect();c.wheel(false);
@@ -5852,13 +5895,17 @@ function directFrame(c:DirectControls,now:number,dt:number){
   }
   if(!movement.activity(hero.root)&&!recovering(hero,now)&&!skinned(hero)?.kneeling&&
      ["ready","moving"].includes(fighters.hero.state)&&now>=defenceLockUntil&&!session.strike("hero")){
-    if(preparing!==null)desired.multiplyScalar(.5);
-    if(desired.lengthSq()>.01&&fighters.hero.state==="ready")fighterEvent(hero,"move",now);
-    movement.drive(hero.root,desired,now);
+    if(preparing!==null){
+      const share=THREE.MathUtils.smoothstep(now-preparing,0,360);
+      desired.multiplyScalar(hybrid?1-share*(bow?.32:.42):.5);
+    }
+    if((desired.lengthSq()>.001||movement.speedOf(hero.root,now)>.2)&&fighters.hero.state==="ready")
+      fighterEvent(hero,"move",now);
+    movement.drive(hero.root,desired,now,hybrid);
   }
   const cue=now<airUntil?"Airborne":now<landedAt?"Landing":heldDraw?"Draw":preparing!==null?branch(now-preparing):
     guard?bow?"Aim":"Guard":follow?"Follow-up":sprint?"Sprint":"";
-  c.label([bow?"Bow":"Sword",c.mode,cue].filter(Boolean).join(" · "));
+  c.label([bow?"Bow":"Sword",hybrid?(c.mode==="lock"?"Locked":""):c.mode,cue].filter(Boolean).join(" · "));
 }
 const focusPoint=new THREE.Vector3(),viewDir=new THREE.Vector3();
 function directView(c:DirectControls){
@@ -6219,7 +6266,7 @@ function simulate(now: number, render: boolean): void {
       // of the state/animation invariant per arrow).
       const followingThrough = state === "attacking" && skinned(actor)?.actionState === "attack";
       fsm(actor).settle(now, ((session.continuous ? !!session.strike(actor === hero ? "hero" : "enemy") : !between) && !own) || (own && animating) || followingThrough ||
-        (manual&&actor===hero&&state==="moving"&&(desired.lengthSq()>.01||movement.paceOf(hero.root)>.2)) ||
+        (manual&&actor===hero&&state==="moving"&&(desired.lengthSq()>.001||movement.speedOf(hero.root,now)>.2)) ||
         !!movement.activity(actor.root) || (!!plans[actor === hero ? "hero" : "enemy"] && state === "moving"));
     }
   }
@@ -6499,8 +6546,17 @@ function updateAimAndCamera(delta: number, frozen: boolean): void {
   director.setIdleStance(skinnedActors && !legacyMotion && presentation === "choice" &&
     spacingClass("hero") === "melee" && !session.state.pending && !reviewCamera &&
     (fighters.hero.state === "ready" || fighters.hero.state === "moving"));
-  if(controls && presentation!=="intro" && session.state.phase!=="complete"){directView(controls);return}
+  if(controls && !hybrid && presentation!=="intro" && session.state.phase!=="complete"){directView(controls);return}
+  if(hybrid&&controls){
+    director.orbit=controls.orbit;
+    director.drawing=!!heldDraw;
+  }
   director.update(frozen ? delta * .18 : delta);
+  if(hybrid&&controls){
+    aimMarker.hidden=!heldDraw;
+    if(heldDraw)trackBow(controls);
+    return;
+  }
   browserAim?.update(delta);
   // C6.6 strike gesture: slight aim assist while a shot is drawn (by device:
   // none for a mouse), toward the opponent's visible regions.
@@ -6703,13 +6759,15 @@ faultCopyButton.addEventListener("click",async()=>{
 });
 if(manual){
   controls=new DirectControls(renderer.domElement,{
-    now:labNow,reset,interrupt:interruptDirect,active:()=>!runtimeFault&&presentation!=="intro",
+    hybrid,bow:()=>bowEquipped("hero"),now:labNow,reset,interrupt:interruptDirect,active:()=>!runtimeFault&&presentation!=="intro",
     target:(x,y)=>{
       const p=enemy.root.position.clone();p.y+=1;p.project(camera);
       return p.z<1&&Math.hypot(x-innerWidth*(1+p.x)/2,y-innerHeight*(1-p.y)/2)<80;
     }
   });
   controls.yaw=targetYaw();
+}else if(requestedControls==="classic"&&skinnedActors&&!legacyMotion){
+  document.querySelector(".tools")?.prepend(modeSelector("classic"));
 }
 renderer.setAnimationLoop(guardedFrame);
 window.addEventListener("pagehide", () => {

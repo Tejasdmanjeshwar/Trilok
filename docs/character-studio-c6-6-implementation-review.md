@@ -2748,3 +2748,42 @@ At 412 × 775 the pad occupied x 230–398 and y 651–761. Both captures record
 the unsupported parallel shader compilation warning. Neither recorded a
 combat invariant breach. These checks do not establish device performance
 or Android acceptance.
+
+## Phase D, slices 5–8 — Hybrid controls playtest
+
+The Dec 22 direct-mode capture on build fc1c318b showed 59.80 FPS, two
+missed arrows out of three and 22 speed warnings while the hero was
+marked ready. The manual driver had used the average pace of a planned
+move to check for rest. Stick travel has no planned move. Both direct
+modes now use measured body velocity when settling after a run.
+
+Hybrid is the default in normal skinned play. Select a mode in Pause to
+restart with Hybrid, Manual (`?controls=direct`) or Classic
+(`?controls=classic`). Classic has a mode selector in the toolbar. Use
+`?controls=hybrid` for explicit Hybrid review and automated captures.
+
+- **Camera.** Hybrid restores the cinematic director and its action cues.
+  Drawing brings the view over the shoulder. Dragging the arena temporarily
+  offsets the view. A held stick keeps its heading through camera changes.
+  Tap the opponent for target-relative footwork and tap again to unlock.
+- **Archery.** Tap Strike for a legal quick shot. Hold to track the torso.
+  Drag the same finger up for head or down for legs. Release to shoot.
+  Slide toward Cancel until the label changes, then release to lower the bow.
+  Drag distance scales with screen size and the reticle follows projected
+  body height. Shot geometry, stamina, travel time and enemy reactions still
+  determine the result. A brief slowdown on precision drag is opt-in.
+- **Movement.** The stick has an 8% dead zone. Speed ramps through 0.85,
+  2.2 and 4 m/s at 30%, 60% and 90% throw, reaching 5.35 m/s when fresh.
+  Body limits still apply. Hybrid increases input acceleration and braking
+  within those limits and eases into the draw slowdown over 360 ms.
+- **Layout.** Strike, Guard, Dodge and Jump form the thumb cluster. Gear
+  holds weapon choices and techniques. Pause provides mirroring, size,
+  opacity, inset, height and sprint lock. These settings last for the page.
+
+A staged Chromium check used seed 957222268, a fixed review clock and
+emulated touch. The reticle moved from torso to head. A slide cancelled
+the first draw. The second shot while moving dealt 6 damage after a dodge.
+The log recorded no speed violations and one unsupported shader extension
+warning. The isolated button layout check found no overlap at 1163 × 632,
+820 × 1180, 390 × 844, 740 × 360 and 320 × 568 with either handedness at
+default offsets. Physical touch feel and performance still need device review.

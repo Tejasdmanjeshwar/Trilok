@@ -162,7 +162,7 @@ export class CombatMovementController {
   readonly peakAccel = new Map<THREE.Object3D, {asked: number; made: number}>();
   /** Movement rework: a desired ground velocity per actor (drive), and
    * until when it holds (ms). */
-  private readonly drives = new Map<THREE.Object3D, {velocity: THREE.Vector3; until: number}>();
+  private readonly drives = new Map<THREE.Object3D, {velocity: THREE.Vector3; until: number; responsive:boolean}>();
   /**
    * Movement rework: how each body's travel reads (review): starts and
    * stops (crossing MOVEMENT_FEEL.movingMps), stutters (a start within
@@ -287,10 +287,10 @@ export class CombatMovementController {
    * rest. A plan (approach, stepTo, a dodge...) takes over while it runs.
    * Without the physical body, the actor is placed at that velocity.
    */
-  drive(actor: THREE.Object3D, velocity: THREE.Vector3, now: number): void {
+  drive(actor: THREE.Object3D, velocity: THREE.Vector3, now: number, responsive=false): void {
     if (!this.home.has(actor)) throw new Error("Unregistered combatant.");
     const v = velocity.clone().setY(0);
-    this.drives.set(actor, {velocity: v, until: now + LOCOMOTION_PHYSICS.driveHoldMs});
+    this.drives.set(actor, {velocity: v, responsive, until: now + LOCOMOTION_PHYSICS.driveHoldMs});
   }
   /** The desired velocity it is driven at now (null: none). */
   driveOf(actor: THREE.Object3D, now: number): THREE.Vector3 | null {
@@ -548,7 +548,15 @@ export class CombatMovementController {
       if (gaitLimited) {
         // Movement rework: walking and running speed up, slow and turn
         // only as a gait can (LOCOMOTION_PHYSICS).
-        const l = limitLocomotionAccel(a.x, a.z, v.x, v.z, locomotionLimits(v.length(), limits));
+        const gait=locomotionLimits(v.length(),limits);
+        // Hand steering can plant and brake more firmly. Keep the same body
+        // limits as authored movement and leave autonomous travel unchanged.
+        const responsive=drive&&this.drives.get(actor)?.responsive;
+        const l=limitLocomotionAccel(a.x,a.z,v.x,v.z,responsive?{
+          accel:Math.min(limits.accel,gait.accel*1.65),
+          brake:Math.min(limits.brake,gait.brake*1.8),
+          lateral:gait.lateral*1.3
+        }:gait);
         // Never more than the speed change asked this step (no overshoot).
         a.set(l.x, 0, l.z);
         peak.made = Math.max(peak.made, a.length());

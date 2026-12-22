@@ -1,9 +1,37 @@
+import {aimDrag,modeSelector,thumbReach} from "./Hybrid";
 import {DirectIntent, defaults, type Action} from "./DirectIntent";
 import "./direct.css";
 
-type Hooks={now:()=>number; reset:()=>void; interrupt:()=>void; active:()=>boolean; target:(x:number,y:number)=>boolean};
+type Hooks={hybrid:boolean;bow:()=>boolean;now:()=>number; reset:()=>void; interrupt:()=>void; active:()=>boolean; target:(x:number,y:number)=>boolean};
 export class DirectControls extends DirectIntent {
   paused=false;
+  aimX=0;
+  aimY=0;
+  precisionSlow=false;
+  slowUsed=false;
+  orbit=0;
+  movementYaw:number|null=null;
+  private readonly cancelHint=document.createElement("span");
+  private cancelShot=false;
+  private aimPointer:number|null=null;
+  private mouseDraw=false;
+  private dragX=0;
+  private dragY=0;
+  private mirrored=false;
+  get sprintLocked(){return this.latched}
+  private resetAim(){
+    this.aimX=this.aimY=this.dragX=this.dragY=0;
+    this.cancelShot=false;
+    this.cancelHint.hidden=true;
+  }
+  private dragAim(dx:number,dy:number,touch:boolean){
+    const a=aimDrag(dx,dy,thumbReach(innerWidth,innerHeight),this.mirrored);
+    this.aimX=a.x;this.aimY=a.y;
+    this.cancelShot=touch&&a.cancel;
+    this.cancelHint.classList.toggle("cancelled",this.cancelShot);
+    this.cancelHint.textContent=this.cancelShot?"Release to cancel":this.mirrored?"Cancel →":"← Cancel";
+    this.cancelHint.hidden=!touch;
+  }
   mode:"free"|"assist"|"lock"="assist";
   yaw=0;
   pitch=.16;
@@ -29,19 +57,43 @@ export class DirectControls extends DirectIntent {
     const {signal}=this.abort;
     document.body.classList.add("manual");
     this.panel.id="direct";
+    this.panel.classList.toggle("hybrid",hooks.hybrid);
     this.status.setAttribute("aria-live","off");
     this.panel.innerHTML=`<button class="pause" aria-label="Pause and controls">Ⅱ</button>
       <div class="pad"></div>`;
     this.menu.innerHTML=`<h2>Duel paused</h2><button>Resume</button> <button>Restart</button>
-      <p>Move with WASD · Look with mouse or arrows · Q locks · V changes camera · Shift sprints · Space jumps</p>
-      <p>Click to strike, hold for heavy or draw, release to commit. Right button guards or aims. Middle button dodges. C cancels. Tab opens equipment.</p>
-      <p>F kick · R thrust · E feint · Sword only. With bow, use R for a quick shot or E to recover energy.</p>
-      <p>H heavy · J strike · K guard · Alt dodge. The wheel shows your equipped weapons and actions.</p>
+      <p class="key-help">Move with WASD · Look with mouse or arrows · Q locks · V changes camera · Shift sprints · Space jumps</p>
+      <p class="key-help">Click to strike, hold for heavy or draw, release to commit. Right button guards or aims. Middle button dodges. C cancels. Tab opens equipment.</p>
+      <p class="key-help">F kick · R thrust · E feint · Sword only. With bow, use R for a quick shot or E to recover energy.</p>
+      <p class="key-help">H heavy · J strike · K guard · Alt dodge. The wheel shows your equipped weapons and actions.</p>
       <label><input type="checkbox"> Left-handed</label> <label><input type="checkbox"> Sprint lock</label>
       <p>Touch size <input aria-label="Touch size" type="range" min="42" max="68" value="52">
       Opacity <input aria-label="Opacity" type="range" min="35" max="100" value="85"></p>
       <label><input type="checkbox"> Capture mouse on resume</label>
       <details><summary>Change keys</summary></details>`;
+    const modes=document.createElement("p");
+    modes.append("Controls ",modeSelector(hooks.hybrid?"hybrid":"direct")," · Changing mode restarts the duel");
+    this.menu.querySelector("h2")!.after(modes);
+    this.cancelHint.className="cancel-shot";
+    this.cancelHint.hidden=true;
+    this.panel.append(this.cancelHint);
+    if(hooks.hybrid){
+      const help=document.createElement("p");
+      help.textContent="Tap Strike for a quick shot. Hold to track the torso, drag to refine and release to fire. Slide toward Cancel to lower the bow. Drag the arena to adjust framing.";
+      modes.after(help);
+      const keyboard=document.createElement("details");
+      keyboard.innerHTML="<summary>Keyboard and mouse</summary>";
+      for(const line of this.menu.querySelectorAll(".key-help"))keyboard.append(line);
+      keyboard.querySelector("p")!.textContent="WASD moves · Drag to orbit · Q locks · V resets framing · Shift sprints · Space jumps";
+      this.menu.append(keyboard);
+      const options=document.createElement("div");
+      options.innerHTML='<label><input type="checkbox"> Brief slow motion on precision drag</label><br><label>Button inset <input type="range" min="0" max="50" value="0"></label><label>Height <input type="range" min="0" max="70" value="0"></label>';
+      this.menu.append(options);
+      const [slow,inset,height]=options.querySelectorAll("input");
+      slow!.onchange=()=>this.precisionSlow=slow!.checked;
+      inset!.oninput=()=>this.panel.style.setProperty("--inset",inset!.value+"px");
+      height!.oninput=()=>this.panel.style.setProperty("--lift",height!.value+"px");
+    }
     this.menu.addEventListener("cancel",e=>{e.preventDefault();this.pause(false);refresh()});
     this.panel.querySelector("button")!.onclick=()=>this.pause(true);
     const [resume,restart]=this.menu.querySelectorAll("button");
@@ -51,7 +103,8 @@ export class DirectControls extends DirectIntent {
     };
     restart!.onclick=()=>{this.pause(false);hooks.reset()};
     const [hand,lock,size,opacity,capture]=this.menu.querySelectorAll("input");
-    hand!.onchange=()=>this.panel.classList.toggle("mirror",hand!.checked);
+    if(hooks.hybrid&&matchMedia("(min-width:900px) and (min-height:520px)").matches)size!.value="64";
+    hand!.onchange=()=>this.panel.classList.toggle("mirror",this.mirrored=hand!.checked);
     lock!.onchange=()=>this.sprintLock=lock!.checked;
     size!.oninput=()=>this.panel.style.setProperty("--size",size!.value+"px");
     opacity!.oninput=()=>this.panel.style.setProperty("--alpha",String(+opacity!.value/100));
@@ -82,6 +135,10 @@ export class DirectControls extends DirectIntent {
     };
     const pad=this.panel.querySelector(".pad")!;
     for(const a of ["wheel","lock","jump","guard","dodge","strike"] as const)add(pad,a,a==="wheel"?"Gear":a);
+    if(hooks.hybrid){
+      this.panel.append(pad.querySelector('[data-action=wheel]')!);
+      pad.querySelector('[data-action=lock]')!.remove();
+    }
     for(const a of ["bow","sword","kick","technique","special","cancel"] as const)add(this.ring,a,a);
     const time=hooks.now;
     document.addEventListener("pointerdown",e=>{
@@ -105,6 +162,7 @@ export class DirectControls extends DirectIntent {
       const action=this.binding(e.code);
       if(!action)return;
       e.preventDefault();
+      if(hooks.hybrid&&(action==="strike"||action==="heavy")&&!this.held("strike"))this.resetAim();
       this.press(e.code,action,time());
     },{signal});
     window.addEventListener("keyup",e=>this.release(e.code,time()),{signal});
@@ -114,11 +172,18 @@ export class DirectControls extends DirectIntent {
       const action=(["strike","dodge","guard"] as const)[e.button];
       if(!action)return;
       e.preventDefault();
+      if(hooks.hybrid&&action==="strike"&&hooks.bow()){
+        this.resetAim();this.mouseDraw=true;
+      }
       this.press("mouse"+e.button,action,time());
     },{signal});
-    window.addEventListener("mouseup",e=>this.release("mouse"+e.button,time()),{signal});
+    window.addEventListener("mouseup",e=>{if(e.button===0)this.mouseDraw=false;this.release("mouse"+e.button,time())},{signal});
     canvas.addEventListener("mousemove",e=>{
-      if(!this.paused && hooks.active()){this.dx+=e.movementX;this.dy+=e.movementY}
+      if(this.paused||!hooks.active())return;
+      if(this.mouseDraw)this.dragAim(this.dragX+=e.movementX,this.dragY+=e.movementY,false);
+      else if(!hooks.hybrid||e.buttons||document.pointerLockElement){
+        this.dx+=e.movementX;this.dy+=e.movementY;
+      }
     },{signal});
     canvas.addEventListener("contextmenu",e=>e.preventDefault(),{signal});
     canvas.addEventListener("wheel",e=>{
@@ -127,9 +192,15 @@ export class DirectControls extends DirectIntent {
     const down=(e:PointerEvent)=>{
       if(this.paused||!hooks.active()||!(e.target instanceof HTMLElement))return;
       const id=e.pointerId,a=e.target.dataset.action as Action|undefined;
-      if(a)this.press("p"+id,a,time());
+      if(a){
+        if(hooks.hybrid&&a==="strike"&&hooks.bow()){
+          if(this.aimPointer!==null)return;
+          this.aimPointer=id;this.resetAim();this.dragAim(0,0,true);
+        }
+        this.press("p"+id,a,time());
+      }
       else if(e.target===canvas&&e.pointerType!=="mouse"){
-        if(hooks.target(e.clientX,e.clientY)&&this.look===null)this.look=id;
+        if(hooks.target(e.clientX,e.clientY)&&this.look===null&&(!hooks.hybrid||e.clientY<innerHeight*.68))this.look=id;
         else if((e.clientX<innerWidth/2)!==hand!.checked && this.stick===null){
           this.stick=id;
           this.joystick.hidden=false;
@@ -148,13 +219,16 @@ export class DirectControls extends DirectIntent {
       const p=this.pointers.get(e.pointerId);
       if(!p)return;
       const x=e.clientX-p.x,y=e.clientY-p.y;
-      if(e.pointerId===this.stick){
-        const r=Math.hypot(x,y),scale=Math.max(52,r);
+      if(e.pointerId===this.aimPointer){
+        this.dragAim(x,y,true);
+      }else if(e.pointerId===this.stick){
+        const r=Math.hypot(x,y),reach=hooks.hybrid?thumbReach(innerWidth,innerHeight):52;
+        const scale=Math.max(reach,r),outer=hooks.hybrid?reach*.90:65;
         this.x=x/scale;this.y=-y/scale;
-        if(r>65)this.latched=true;
+        if(r>outer)this.latched=true;
         if(r<16||!this.sprintLock)this.latched=false;
         this.joystick.style.backgroundPosition=(50+this.x*50)+"% "+(50-this.y*50)+"%";
-        if(r>65||this.latched)this.press("stick","sprint",time());
+        if(r>outer||this.latched)this.press("stick","sprint",time());
         else this.release("stick",time());
       }else if(e.pointerId===this.look){
         this.dx+=x*1.6;this.dy+=y*1.6;p.x=e.clientX;p.y=e.clientY;
@@ -164,7 +238,13 @@ export class DirectControls extends DirectIntent {
     const finish=(e:PointerEvent)=>{
       const p=this.pointers.get(e.pointerId);
       if(!p)return;
-      const cancel=e.type!=="pointerup";
+      let cancel=e.type!=="pointerup";
+      if(e.pointerId===this.aimPointer){
+        if(!cancel)this.dragAim(e.clientX-p.x,e.clientY-p.y,true);
+        cancel ||= this.cancelShot;
+        this.aimPointer=null;
+        this.cancelHint.hidden=true;
+      }
       this.pointers.delete(e.pointerId);
       this.release("p"+e.pointerId,time(),cancel);
       if(e.pointerId===this.stick){
@@ -173,7 +253,7 @@ export class DirectControls extends DirectIntent {
       }
       if(e.pointerId===this.look){
         this.look=null;
-        if(!cancel&&time()-p.time<250&&hooks.target(e.clientX,e.clientY))this.mode="lock";
+        if(!cancel&&time()-p.time<250&&hooks.target(e.clientX,e.clientY))this.mode=hooks.hybrid&&this.mode==="lock"?"assist":"lock";
       }
     };
     for(const type of ["pointerup","pointercancel","lostpointercapture"] as const)window.addEventListener(type,finish,{signal});
@@ -190,6 +270,8 @@ export class DirectControls extends DirectIntent {
   private binding(code:string){return (Object.keys(defaults) as Action[]).find(a=>this.bindings[a]===code)}
   override clear(){
     super.clear();
+    this.resetAim();this.mouseDraw=false;this.aimPointer=null;
+    this.movementYaw=null;this.orbit=0;this.slowUsed=false;
     this.stick=this.look=null;this.dx=this.dy=0;
     this.latched=false;this.pointers.clear();
     this.joystick.hidden=this.ring.hidden=true;
@@ -211,6 +293,16 @@ export class DirectControls extends DirectIntent {
     const dx=this.dx*.003+(Number(this.held("panRight"))-Number(this.held("panLeft")))*dt*2;
     const dy=this.dy*.003+(Number(this.held("panDown"))-Number(this.held("panUp")))*dt*2;
     this.dx=this.dy=0;
+    if(this.hooks.hybrid){
+      if(this.held("strike")||this.held("heavy")){
+        this.aimX=Math.max(-3,Math.min(3,this.aimX+dx));
+        this.aimY=Math.max(-3,Math.min(3,this.aimY-dy));
+        return;
+      }
+      this.orbit=Math.max(-.75,Math.min(.75,this.orbit-dx));
+      if(!dx)this.orbit*=Math.exp(-dt*1.35);
+      return;
+    }
     const sensitivity=precise?.38:1;
     this.yaw-=dx*sensitivity;
     this.pitch=Math.max(-.35,Math.min(.85,this.pitch+dy*sensitivity));

@@ -128,11 +128,14 @@ export class CombatCameraDirector {
   /** The player's turn in a melee stance: its "decision" shot is framed
    * side-on (STANCE_SHOT) while this is on. */
   private idleStance = false;
+  orbit=0;
+  drawing=false;
   setIdleStance(on: boolean): void {
     this.idleStance = on;
   }
   /** The shot being framed (a decision in a melee stance frames "stance"). */
   get framedShot(): CameraShot {
+    if(this.drawing)return "aim";
     return this.shot === "decision" && this.idleStance ? "stance" : this.shot;
   }
 
@@ -282,6 +285,7 @@ export class CombatCameraDirector {
       offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
       lift.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     }
+    if(this.orbit)offset.applyAxisAngle(new THREE.Vector3(0,1,0),this.orbit);
     const p = this.desiredPosition.copy(anchor).addScaledVector(offset, anchorScale);
     const t = this.desiredFocus.copy(focus).addScaledVector(lift, focusScale);
     // Owner review: in melee the hero's body hid the opponent's windup (the
@@ -289,7 +293,7 @@ export class CombatCameraDirector {
     // opponent ran through the hero). Shots that must show the opponent
     // swing the camera around the hero, away from the line, until the
     // hero's chest is clear of the sightline to the opponent's chest.
-    if (OPPONENT_SHOTS.has(shot)) this.clearSightline(p, hero, enemy, kh, ke);
+    if (OPPONENT_SHOTS.has(shot)||this.drawing) this.clearSightline(p, hero, enemy, kh, ke);
     else if (shot === "stance") this.clearStanceSightline(p, hero, enemy, kh, ke);
     else this.clearance = null;
     const factor = immediate || this.reduceMotion ? 1 : 1 - Math.exp(-speed * Math.min(delta, 0.1));
