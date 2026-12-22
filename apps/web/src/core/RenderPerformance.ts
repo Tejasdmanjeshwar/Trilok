@@ -4,6 +4,7 @@ export const DISPLAY_BUDGET = {
   low: {target:30, maxRatio:1, shadow:1024},
   fallbackShadow:512, shadowMs:45, pressureMs:3000, hitchMs:250,
   slowRatio:1.16, tailRatio:1.6, restoreMs:8000,
+  restoreMeanRatio:1.08, restoreTailShare:.08, restoreSpareShare:.8,
   minScale:.7, scaleStep:.1, longFrameMs:50, reportMs:1000,
 } as const;
 
@@ -50,11 +51,14 @@ export class AdaptiveDisplay {
     const strained=mean>budget*b.slowRatio || this.tail>this.count*.05;
     // Permit occasional missed refreshes when the complete callback
     // regularly finishes early. Do not require eight perfect seconds.
-    const stable=!strained && (mean<=budget*1.03 && this.tail<=this.count*.02 ||
-      mean<=budget*1.06 && this.spare>=this.count*.8);
+    // A late browser callback can miss a refresh even with spare CPU time.
+    // Allow sparse misses during recovery, never sustained overload.
+    const stable=mean<=budget*1.03 && this.tail<=this.count*.02 ||
+      mean<=budget*b.restoreMeanRatio && this.tail<=this.count*b.restoreTailShare &&
+      this.spare>=this.count*b.restoreSpareShare;
     this.spare=0;
     this.elapsed=this.count=this.tail=this.cpuBound=0;
-    this.pressure=strained&&!limited ? this.pressure+b.reportMs : 0;
+    this.pressure=strained&&!stable&&!limited ? this.pressure+b.reportMs : 0;
     this.severe=mean>b.shadowMs ? this.severe+b.reportMs : 0;
     this.headroom=stable ? this.headroom+b.reportMs : Math.max(0,this.headroom-2*b.reportMs);
     if(!this.fallback && this.severe>=b.pressureMs) {

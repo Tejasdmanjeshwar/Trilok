@@ -1356,6 +1356,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   };
   // Phase 2 probe: the tracked points of the pose last shown.
   let shownPoints:THREE.Vector3[]|null=null;
+  const visibleBones:THREE.Bone[]=[];
+  const visiblePositions:THREE.Vector3[]=[];
   /** C6.6 height fit: the strike's tilt toward the target's torso (rad). */
   let strikePitch=0;
   const VISIBLE_ROLES=["pelvis","head","palm_left","palm_right"],VISIBLE_METERS=.02;
@@ -1730,6 +1732,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(model){root.remove(model.human.spike.character.root);model.dispose();}
       hideProxy();
       model=built;
+      shownPoints=null;
+      visibleBones.length=visiblePositions.length=0;
+      for(const role of VISIBLE_ROLES){
+        const bone=boneByRole(role);
+        if(bone){visibleBones.push(bone);visiblePositions.push(new THREE.Vector3());}
+      }
       pose=new studio.StudioPosePreview(built);
       footLock=new LabFootLock(role=>{
         const j=built.human.spike.graph.joints.find(x=>x.role===role);
@@ -2660,7 +2668,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         gapProbe.sample(low,(motion!=="idle"?motion:probeState)+"|"+(shown.clip??"-"),probeDt);
       }
     }
-    const points=VISIBLE_ROLES.map(r=>boneWorld(r)).filter((v):v is THREE.Vector3=>!!v);
+    // The traversal above already refreshed every bone. Only the defence
+    // snapshot outlives this tick, and it clones its points on entry.
+    const points=visiblePositions;
+    for(let i=0;i<visibleBones.length;i++)points[i]!.setFromMatrixPosition(visibleBones[i]!.matrixWorld);
     if(defence&&motion===defence.motion){
       const now=labNow();
       defence.frames++;
@@ -2723,9 +2734,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     return [...byId.values()];
   };
   const boneWorld=(role:string):THREE.Vector3|undefined=>{
-    if(!model)return undefined;
-    const j=model.human.spike.graph.joints.find(x=>x.role===role);
-    const b=j&&model.human.spike.bones.get(j.id);
+    const b=boneByRole(role);
     return b?b.getWorldPosition(new THREE.Vector3()):undefined;
   };
   /** Phase 4: the kicking foot in the world (ankle to toe), the foot whose

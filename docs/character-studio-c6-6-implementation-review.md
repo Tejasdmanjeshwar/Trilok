@@ -2638,3 +2638,32 @@ Refresh the attached skin on both transitions between arena and fitting
 space, including before any grip solve. Local TypeScript and 18 focused tests
 passed with the correction, including fitting gada and mace hands on a
 translated, rotated model and restoring its capsule endpoints.
+
+## Phase C, Slice 5b - Batch 3 movement timing and rendering
+
+The owner's Windows capture on a2a907d1 recorded 52.59 FPS overall. The
+1,269 profiled draws averaged 15.11 ms CPU, 7.02 ms sampled GPU, 74.24
+main calls and 61 shadow calls at 70% linear resolution. Submission stages
+totalled 6.15 ms. The largest interval was 399.90 ms during introduction.
+At frame 987 the hero reached 7.3 m/s after a pointer replan timestamped
+ahead of the simulation. This is a plausible cause, not a confirmed replay.
+
+- Lab plans retain input time. Only fixed updates advance bodies. Fit and
+  bound ordinary physical travel using the existing moving limit (7 m/s)
+  before displacement. Preserve clip motion, impulses and independent checks.
+- Reuse tracking vectors, placement storage and final visible bone positions.
+  Refresh the bone list on body replacement. Defence snapshots still own copies.
+- Bake the five spare arrows in quiver space by shared material in gameplay.
+  The expected reduction is 30 meshes to six per equipped quiver. Keep arrow
+  zero, hand arrow, live string, shadows, collision and Studio fitting intact.
+- Log both callback entry delays around the worst interval. The delay includes
+  browser scheduling and earlier work on that frame. It cannot identify the
+  cause of the intro stall alone.
+- Provisional resolution recovery permits up to 8% slow draws and 1.08 times
+  target mean when at least 80% of callbacks use under 85% of budget. Keep
+  the eight-second recovery threshold, manual override and shadow sync.
+
+Cloud checks cover ahead-of-tick input, travel limits, callback attribution,
+resolution recovery, geometry bounds, index counts and independent arrow
+visibility. Compare a fresh device capture at the same settings and loadout
+before attributing FPS changes. No measured post-change device timings yet.

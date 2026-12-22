@@ -203,7 +203,7 @@ export class CombatMovementController {
      * it already approaches at (a re-plan keeps its pace) and to rest. */
     speeds?: {readonly start: number; readonly end: number},
   ): number {
-    this.update(now);
+    this.beforePlan(now);
     const toward = actor.position.clone().sub(target.position);
     toward.y = 0;
     const distance = toward.length();
@@ -227,7 +227,7 @@ export class CombatMovementController {
   retreat(actor: THREE.Object3D, now: number, durationMs: number): number {
     const destination = this.home.get(actor);
     if (!destination) throw new Error("Unregistered combatant.");
-    this.update(now);
+    this.beforePlan(now);
     return this.begin(actor, destination, now, durationMs, "retreat");
   }
 
@@ -247,7 +247,7 @@ export class CombatMovementController {
      * body can show (a short ramp, then a steady burst). */
     step: boolean | "evade" = false,
   ): void {
-    this.update(now);
+    this.beforePlan(now);
     const toward = attacker.position.clone().sub(actor.position);
     toward.y = 0;
     toward.normalize();
@@ -264,7 +264,7 @@ export class CombatMovementController {
    * world), ending where it lands (see dodge, step "evade"). */
   dodgeAway(actor: THREE.Object3D, away: THREE.Vector3, now: number, durationMs: number, distance: number,
     profile?: (t: number) => number): void {
-    this.update(now);
+    this.beforePlan(now);
     const dir = away.clone().setY(0).normalize();
     this.begin(actor, actor.position.clone().addScaledVector(dir, distance), now, durationMs, "evade", undefined, profile);
   }
@@ -274,7 +274,7 @@ export class CombatMovementController {
    * the clip's feet go. */
   carry(actor: THREE.Object3D, direction: THREE.Vector3, now: number, durationMs: number, meters: number,
     profile: (t: number) => number): void {
-    this.update(now);
+    this.beforePlan(now);
     const dir = direction.clone().setY(0).normalize();
     this.begin(actor, actor.position.clone().addScaledVector(dir, meters), now, durationMs, "carried", undefined, profile);
   }
@@ -301,7 +301,7 @@ export class CombatMovementController {
   /** Stops a move where it is now (a hit cut it short). With the physical
    * body it brakes to rest from the speed it has. */
   halt(actor: THREE.Object3D, now: number): void {
-    this.update(now);
+    this.beforePlan(now);
     this.moves.delete(actor);
   }
 
@@ -311,7 +311,7 @@ export class CombatMovementController {
     /** Owner (16 Dec): speeds at the ends (m/s): a step chained onto one
      * still under way starts at the pace the body has. Omitted: rest. */
     speeds?: {readonly start: number; readonly end: number}): number {
-    this.update(now);
+    this.beforePlan(now);
     const to = destination.clone();
     to.y = actor.position.y;
     return this.begin(actor, to, now, durationMs, "step", speeds);
@@ -320,7 +320,7 @@ export class CombatMovementController {
   /** A blow's push (combat/ImpactFeel): starts after the hit-stop
    * (`delayMs`), fast out then settling; it ends where it lands. */
   push(actor: THREE.Object3D, destination: THREE.Vector3, now: number, delayMs: number, durationMs: number): void {
-    this.update(now);
+    this.beforePlan(now);
     const to = destination.clone();
     to.y = actor.position.y;
     this.begin(actor, to, now + Math.max(0, delayMs), durationMs, "knockback");
@@ -356,6 +356,7 @@ export class CombatMovementController {
       // Physics stage 1: a plan the body cannot follow in its time is given
       // the time it needs (speeds scale as 1/k, accelerations as 1/k^2).
       const limits = this.limitsOf(actor);
+      const top = kind==="approach" || isLocomotionKind(kind) ? Math.min(limits.topMps,this.travelLimitMps) : limits.topMps;
       // Movement rework: walking, running and stepping are fitted to the
       // gait's limits at the plan's speed (LOCOMOTION_PHYSICS).
       const gait = LOCOMOTION_PHYSICS.enabled && isLocomotionKind(kind);
@@ -367,7 +368,7 @@ export class CombatMovementController {
         let k = 1;
         for (let i = 0; i < (gait ? 6 : 1); i++)
           k = Math.max(1, Math.sqrt(f.accel / Math.max(1e-6, accelAt(f.speed / k))) * BODY_TRACKING.fitMargin,
-            f.speed / Math.max(1e-6, limits.topMps) * BODY_TRACKING.fitMargin);
+            f.speed / Math.max(1e-6, top) * BODY_TRACKING.fitMargin);
         return k;
       };
       let fit = this.planPeaks(move);
@@ -376,7 +377,7 @@ export class CombatMovementController {
       // only touching its limit: a 4.4 m run took 1.65 s on 25% ramps.
       const travels = !speeds && (move.kind === "step" || this.physicalTravel && (kind === "approach" || kind === "retreat"));
       if (travels && stretch(fit) > 1.001) {
-        move.ramp = runRamp(move.from.distanceTo(to), gait ? accelAt(fit.speed / stretch(fit)) : Math.min(limits.accel, limits.brake), limits.topMps);
+        move.ramp = runRamp(move.from.distanceTo(to), gait ? accelAt(fit.speed / stretch(fit)) : Math.min(limits.accel, limits.brake), top);
         fit = this.planPeaks(move);
       }
       const k = stretch(fit);
@@ -415,9 +416,19 @@ export class CombatMovementController {
   /** Each move's ground covered as it plays (m, at m/s): what it costs
    * the body is the caller's (stamina). */
   onTravel: ((actor: THREE.Object3D, kind: MovementKind, meters: number, speedMps: number) => void) | null = null;
+  // In the Lab a pointer event can be ahead of the next simulation tick.
+  // Keep its plan timestamp, but never integrate either fighter on the input clock.
+  constructor(private readonly clock: "automatic" | "fixed" = "automatic",
+    private readonly travelLimitMps=Infinity) {}
+  private beforePlan(now:number):void {
+    if(this.clock==="automatic") this.update(now);
+  }
+  private readonly integration = [new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3(),
+    new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()] as const;
   private lastUpdateAt: number | null = null;
 
   update(now: number): void {
+    if(this.clock==="fixed" && this.lastUpdateAt!==null && now<this.lastUpdateAt) return;
     const dt = this.lastUpdateAt === null ? 0 : now - this.lastUpdateAt;
     const from = this.lastUpdateAt ?? now;
     this.lastUpdateAt = now;
@@ -468,7 +479,7 @@ export class CombatMovementController {
               now - movement.endsAt >= BODY_TRACKING.overtimeMs) this.moves.delete(actor);
         }
       }
-      if (this.moves.has(actor) || v.lengthSq() > 1e-6) this.placed.set(actor, actor.position.clone());
+      if (this.moves.has(actor) || v.lengthSq() > 1e-6) this.placed.set(actor, (placed ?? new THREE.Vector3()).copy(actor.position));
       else this.placed.delete(actor);
     }
     this.separateBodies(now);
@@ -505,11 +516,11 @@ export class CombatMovementController {
     const h = (to - from) / steps, s = h / 1000;
     const w = BODY_TRACKING.gainPerSecond, kp = w * w, kd = 2 * w;
     const p = actor.position, y = p.y;
-    const ref = new THREE.Vector3(), before = new THREE.Vector3(), after = new THREE.Vector3();
-    const a = new THREE.Vector3(), refV = new THREE.Vector3(), refA = new THREE.Vector3();
+    const [ref,before,after,a,refV,refA] = this.integration;
     const peak = this.peakAccel.get(actor) ?? {asked: 0, made: 0};
     const on = LOCOMOTION_PHYSICS.enabled;
     const drive = !movement && on ? this.driveOf(actor, to) : null;
+    const travel = movement ? movement.kind==="approach" || isLocomotionKind(movement.kind) : !!drive;
     const gaitBrake = on && !movement && (isLocomotionKind(this.lastKind.get(actor)) || this.drives.has(actor));
     const gaitLimited = on && (movement ? isLocomotionKind(movement.kind) && !movement.speeds?.end : !!drive || gaitBrake);
     for (let i = 1; i <= steps; i++) {
@@ -555,6 +566,9 @@ export class CombatMovementController {
         const speed = v.length();
         v.setLength(gaitLimited ? Math.max(cap, speed - locomotionLimits(speed, limits).brake * s) : cap);
       }
+      // Tracking corrections may exceed even a speed-fitted plan. Bound
+      // locomotion before displacement, leaving impulses and clip profiles alone.
+      if(travel && v.lengthSq()>this.travelLimitMps*this.travelLimitMps)v.setLength(this.travelLimitMps);
       p.addScaledVector(v, s);
       p.y = y;
     }

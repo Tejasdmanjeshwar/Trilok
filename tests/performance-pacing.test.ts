@@ -1,3 +1,4 @@
+import {CombatMovementController} from "../apps/web/src/movement/CombatMovementController";
 import {describe,expect,it} from "vitest";
 import {Group,Matrix4,Quaternion,Vector3} from "three";
 import {DrawPose} from "../apps/web/src/core/DrawPose";
@@ -60,6 +61,59 @@ describe("Phase C, Slice 5b live motion",()=>{
     expect(d.scale).toBe(.9);
     for(let i=0;i<480;i++) d.observe(i%30===0?33:1000/60,60,5,11);
     expect(d.scale).toBe(1);
+  });
+  it("recovers through sparse missed refreshes only with sustained callback headroom",()=>{
+    for(const cpu of [12,17]){
+      const d=new AdaptiveDisplay();
+      for(let i=0;i<120;i++)d.observe(25,60);
+      for(let i=0;i<540;i++)d.observe(i%16===0?2*SIM_STEP_MS:SIM_STEP_MS,60,5,cpu);
+      if(cpu===12)expect(d.scale).toBe(1);
+      else expect(d.scale).toBeLessThan(1);
+    }
+  });
+  it("keeps both bodies on fixed ticks when a pointer replan leads the next frame",()=>{
+    const m=new CombatMovementController("fixed",7),hero=new Group(),enemy=new Group();
+    hero.position.x=-5; enemy.position.x=5;
+    m.physicsBody=true;
+    m.register(hero); m.register(enemy);
+    m.update(0);
+    m.approach(hero,enemy,3,0,1800);
+    m.approach(enemy,hero,3,0,1800);
+    for(let i=1;i<=30;i++)m.update(i*SIM_STEP_MS);
+    const x=hero.position.x,y=enemy.position.x;
+    expect(x).toBeGreaterThan(-5);
+    expect(y).toBeLessThan(5);
+    m.approach(hero,enemy,3,540,250);
+    expect([hero.position.x,enemy.position.x]).toEqual([x,y]);
+    m.update(31*SIM_STEP_MS);
+    expect(Math.abs(hero.position.x-x)).toBeLessThanOrEqual(7/60);
+    expect(Math.abs(enemy.position.x-y)).toBeLessThanOrEqual(7/60);
+    const atTick=[hero.position.x,enemy.position.x];
+    m.update(500);
+    expect([hero.position.x,enemy.position.x]).toEqual(atTick);
+  });
+  it("limits a fast body before applying travel on every fixed tick",()=>{
+    const m=new CombatMovementController("fixed",7),actor=new Group(),goal=new Group();
+    goal.position.x=50;
+    m.physicsBody=true;
+    m.register(actor);
+    m.setLimits(actor,{...m.limitsOf(actor),topMps:12});
+    m.update(0);
+    m.approach(actor,goal,1,0,500);
+    let peak=0;
+    for(let i=1;i<=360;i++){
+      const x=actor.position.x;
+      m.update(i*SIM_STEP_MS);
+      peak=Math.max(peak,Math.abs(actor.position.x-x)*60);
+    }
+    expect(peak).toBeGreaterThan(3);
+    expect(peak).toBeLessThanOrEqual(7+1e-8);
+  });
+  it("distinguishes delayed callback entry from time spent between callbacks",()=>{
+    const s=new FrameSummary();
+    s.add(1,"intro",0,398,400,412,0);
+    s.add(2,"intro",400,413,415,426,400);
+    expect(s.text()).toContain("betweenCallbacksMs=1.00 priorCallbackDelayMs=398.00 callbackDelayMs=13.00");
   });
   it("attributes the longest gap to the prior callback and resets between fights",()=>{
     const s=new FrameSummary();

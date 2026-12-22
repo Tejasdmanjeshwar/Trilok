@@ -415,7 +415,7 @@ scene.add(hero.root, enemy.root);
 hero.face(enemy.root.position);
 enemy.face(hero.root.position);
 const director = new CombatCameraDirector(camera, hero.root, enemy.root);
-const movement = new CombatMovementController();
+const movement = new CombatMovementController("fixed",FIGHTER_STATE_RULES.moving.maxSpeed);
 // `?lab-legacy-motion`: the pre-R1 motion, to measure before against after.
 const legacyMotion = labQuery.has("lab-legacy-motion");
 /** Action cancel windows (combat/ActionTimeline): observed and logged by
@@ -6362,7 +6362,7 @@ function drawFrame(realNow:number, steps:number, started:number, now:number, cin
   const target = DISPLAY_BUDGET[quality].target;
   const sample = meter.draw(realNow, steps, target, detailed, simulated - started,
     prepared - simulated, detailed ? performance.now() - prepared : 0);
-  pacing.add(combatLog.frameId,presentation,meter.intervalMs,started,simulated,performance.now());
+  pacing.add(combatLog.frameId,presentation,meter.intervalMs,started,simulated,performance.now(),realNow);
   runtimeGuard.drawn(meter.intervalMs);
   if (detailed) {
     const canvas = renderer.domElement, info = renderer.info.render;

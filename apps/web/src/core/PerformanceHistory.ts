@@ -178,6 +178,7 @@ export class FrameSummary {
   private worst=0;
   private detail="";
   private previous="";
+  private priorLag=0;
   private sim=0;
   private draw=0;
   private end=0;
@@ -185,7 +186,8 @@ export class FrameSummary {
     this.elapsed=this.intervals=this.long=this.worst=0;
     this.detail=this.previous="";
   }
-  add(frame:number,phase:string,ms:number,start:number,simulated:number,end:number):void {
+  add(frame:number,phase:string,ms:number,start:number,simulated:number,end:number,raf=start):void {
+    const lag=start-raf;
     if(ms>0 && this.previous){
       this.elapsed+=ms;
       this.intervals++;
@@ -193,9 +195,11 @@ export class FrameSummary {
       if(ms>this.worst){
         this.worst=ms;
         this.detail=" f"+frame+" previous="+this.previous+" priorSimMs="+fmt(this.sim)+
-          " priorDrawMs="+fmt(this.draw)+" betweenCallbacksMs="+fmt(start-this.end);
+          " priorDrawMs="+fmt(this.draw)+" betweenCallbacksMs="+fmt(start-this.end)+
+          " priorCallbackDelayMs="+fmt(this.priorLag)+" callbackDelayMs="+fmt(lag);
       }
     }
+    this.priorLag=lag;
     this.previous=phase;
     this.sim=simulated-start;
     this.draw=end-simulated;

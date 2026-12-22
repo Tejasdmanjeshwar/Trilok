@@ -1,3 +1,4 @@
+import {batchQuiver} from "../apps/web/src/actors/BatchQuiver";
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {make} from "./helpers/studio-two-hand-fixtures";
@@ -85,6 +86,32 @@ describe("archery gear for a right-hand bow",()=>{
       expect(new THREE.Vector3().setFromMatrixPosition(L.quiver).x).toBeGreaterThan(0);
       expect(L.bowClearance).toBeGreaterThan(.003);
       expect(L.quiverClearance).toBeGreaterThan(.003);
+      const quiver=gear.object.getObjectByName("Quiver")!;
+      const nock=gear.arrowNockWorld();
+      const measure=()=>{
+        let meshes=0,indices=0;
+        const bounds=new THREE.Box3();
+        quiver.updateWorldMatrix(true,true);
+        quiver.traverseVisible(part=>{
+          if(!(part instanceof THREE.Mesh))return;
+          meshes++;
+          indices+=part.geometry.index?.count??part.geometry.attributes.position.count;
+          bounds.expandByObject(part,true);
+        });
+        return {meshes,indices,bounds};
+      };
+      const before=measure();
+      batchQuiver(gear.object);
+      const after=measure();
+      expect(before.meshes-after.meshes).toBe(24);
+      expect(after.indices).toBe(before.indices);
+      expect(after.bounds.min.distanceTo(before.bounds.min)).toBeLessThan(1e-6);
+      expect(after.bounds.max.distanceTo(before.bounds.max)).toBeLessThan(1e-6);
+      expect(gear.arrowNockWorld().distanceTo(nock)).toBeLessThan(1e-8);
+      gear.setArrowTaken(true);
+      expect(measure().meshes).toBe(after.meshes-6);
+      gear.setArrowTaken(false);
+      expect(measure().indices).toBe(before.indices);
       gear.dispose();
     }finally{human.dispose();}
   },120000);

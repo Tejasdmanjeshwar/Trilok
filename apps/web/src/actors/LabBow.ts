@@ -1,3 +1,4 @@
+import {batchQuiver} from "./BatchQuiver";
 import * as THREE from "three";
 import type {StudioHumanModel} from "../studio/StudioHumanModel";
 import type {StudioBowPreview} from "../studio/StudioArchery";
@@ -93,6 +94,7 @@ export class LabBow {
     frames:ReadonlyMap<string,JointFrame>){
     this.live=new StudioLiveBow(model,bow,frames);
     this.gear=new StudioArcheryGear(model,bow.descriptor);
+    batchQuiver(this.gear.object);
   }
   private get drawHand():"left"|"right"{return this.bow.descriptor.hand==="left"?"right":"left";}
   private fingers():THREE.Vector3{return drawingFingerContactWorld(this.model,this.drawHand);}
