@@ -87,3 +87,18 @@
 #direct.hybrid dialog input[type=range]{vertical-align:middle;max-width:32vw}
 #direct.hybrid dialog label{display:inline-block;padding:5px}
 #direct.hybrid dialog button{min-height:42px}
+
+#direct .rotate-phone{display:none}
+#direct .rotation{margin-bottom:12px}
+#direct .rotation span{display:block;color:#f3dcb6}
+@media (any-pointer:coarse) and (orientation:portrait){
+  #direct .rotate-phone:not([hidden]){
+    display:block;position:absolute;top:max(10px,env(safe-area-inset-top));right:62px;
+    min-height:44px;font-size:12px
+  }
+}
+@media (any-pointer:coarse) and (orientation:landscape){
+  #direct .pause{right:max(10px,env(safe-area-inset-right))}
+  .manual .top{padding-left:max(10px,env(safe-area-inset-left))}
+  .manual .enemy{right:max(2vw,env(safe-area-inset-right))}
+}

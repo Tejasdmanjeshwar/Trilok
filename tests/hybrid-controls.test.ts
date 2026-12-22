@@ -1,3 +1,4 @@
+import {requestLandscape} from "../apps/web/src/input/Landscape";
 import {expect, it, vi} from "vitest";
 import {Group, PerspectiveCamera, Vector3} from "three";
 import {aimDrag,stickPace,thumbReach} from "../apps/web/src/input/Hybrid";
@@ -67,4 +68,60 @@ it("brakes a hand-driven body without stopping instantly or reversing",()=>{
     prior=speed;
   }
   expect(prior).toBeCloseTo(0);
+});
+
+it("reaches both arms and legs with limited thumb room without cancelling",()=>{
+  for(const mirror of [true,false]){
+    const drag=aimDrag(mirror?-25:25,46,94,mirror,40,55);
+    expect(drag.cancel).toBe(false);
+    expect(drag.y).toBeLessThan(-1.4);
+    expect(Math.abs(drag.x)).toBeGreaterThan(.8);
+  }
+});
+
+it("slides along the arena edge without storing outward speed",()=>{
+  const body=new Group(),controller=new CombatMovementController("fixed",7);
+  controller.physicsBody=true;
+  controller.bounds={center:new Vector3(1,0,0),radius:2};
+  controller.register(body);
+  controller.update(0);
+  for(let tick=1;tick<=120;tick++){
+    const now=tick*1000/60;
+    controller.drive(body,new Vector3(5.35,0,0),now,true);
+    controller.update(now);
+    expect(body.position.x).toBeLessThanOrEqual(3.00001);
+  }
+  expect(body.position.x).toBeCloseTo(3);
+  expect(controller.velocityOf(body).x).toBeCloseTo(0);
+});
+
+it("does not build up speed against a stationary opponent",()=>{
+  const hero=new Group(),foe=new Group(),controller=new CombatMovementController("fixed",7);
+  foe.position.x=2;
+  controller.physicsBody=true;
+  for(const actor of [hero,foe]){
+    controller.register(actor);controller.setBodyRadius(actor,.4);
+  }
+  controller.update(0);
+  for(let tick=1;tick<=90;tick++){
+    const now=tick*1000/60;
+    controller.drive(hero,new Vector3(5,0,0),now,true);
+    controller.update(now);
+  }
+  expect(hero.position.x).toBeCloseTo(2-controller.bodyGap(hero,foe));
+  expect(controller.speedOf(hero,1500)).toBeCloseTo(0);
+  controller.clearDrive(hero);
+  expect(controller.driveOf(hero,1500)).toBeNull();
+});
+
+it("requests fullscreen before locking and tolerates denied browser permissions",async()=>{
+  const doc={fullscreenElement:null as null|object,documentElement:{
+    async requestFullscreen(){doc.fullscreenElement={}}
+  }};
+  const lock=vi.fn(async()=>{expect(doc.fullscreenElement).toBeTruthy()});
+  expect(await requestLandscape(doc as unknown as Document,{lock})).toEqual({entered:true,locked:true});
+  expect(lock).toHaveBeenCalledWith("landscape");
+  doc.fullscreenElement=null;
+  doc.documentElement.requestFullscreen=async()=>{throw Error("denied")};
+  expect(await requestLandscape(doc as unknown as Document,undefined)).toEqual({entered:false,locked:false});
 });

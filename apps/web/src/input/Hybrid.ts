@@ -11,13 +11,14 @@ export function thumbReach(width:number,height:number){
   return Math.min(104,Math.max(68,Math.min(width,height)*.15));
 }
 
-export function aimDrag(dx:number,dy:number,reach:number,mirrored:boolean){
+export function aimDrag(dx:number,dy:number,reach:number,mirrored:boolean,xRoom=Infinity,yRoom=Infinity){
   // Small adjustments near the torso, faster travel toward the extremities.
-  const axis=(v:number)=>{
-    const distance=Math.max(0,Math.abs(v)/reach-.035);
+  const axis=(v:number,room:number)=>{
+    const span=Math.min(reach,Math.max(28,room-8));
+    const distance=Math.max(0,Math.abs(v)/span-.035);
     return Math.sign(v)*Math.min(3,distance*(.95+distance*.9));
   };
-  return {x:axis(dx),y:axis(-dy),cancel:(mirrored?dx:-dx)>reach*1.6};
+  return {x:axis(dx,xRoom),y:axis(-dy,yRoom),cancel:(mirrored?dx:-dx)>reach*1.6};
 }
 
 export function modeSelector(mode:string){

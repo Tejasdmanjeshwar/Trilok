@@ -1,3 +1,4 @@
+import {landscapeControls} from "./Landscape";
 import {aimDrag,modeSelector,thumbReach} from "./Hybrid";
 import {DirectIntent, defaults, type Action} from "./DirectIntent";
 import "./direct.css";
@@ -25,7 +26,13 @@ export class DirectControls extends DirectIntent {
     this.cancelHint.hidden=true;
   }
   private dragAim(dx:number,dy:number,touch:boolean){
-    const a=aimDrag(dx,dy,thumbReach(innerWidth,innerHeight),this.mirrored);
+    const reach=thumbReach(innerWidth,innerHeight);
+    const origin=this.aimPointer===null?undefined:this.pointers.get(this.aimPointer);
+    // The strike thumb starts near two screen edges. Give a short outward
+    // sweep enough room to reach a limb without making fine adjustments jump.
+    const xRoom=origin?(dx>0?innerWidth-origin.x:origin.x):Infinity;
+    const yRoom=origin?(dy>0?innerHeight-origin.y:origin.y):Infinity;
+    const a=aimDrag(dx,dy,reach,this.mirrored,xRoom,yRoom);
     this.aimX=a.x;this.aimY=a.y;
     this.cancelShot=touch&&a.cancel;
     this.cancelHint.classList.toggle("cancelled",this.cancelShot);
@@ -97,6 +104,7 @@ export class DirectControls extends DirectIntent {
     this.menu.addEventListener("cancel",e=>{e.preventDefault();this.pause(false);refresh()});
     this.panel.querySelector("button")!.onclick=()=>this.pause(true);
     const [resume,restart]=this.menu.querySelectorAll("button");
+    landscapeControls(this.panel,this.menu,signal);
     resume!.onclick=()=>{
       this.pause(false);
       if(capture!.checked)canvas.requestPointerLock?.()?.catch(()=>{capture!.checked=false});

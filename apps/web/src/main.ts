@@ -5777,18 +5777,25 @@ function directAttack(kind:Branch,now:number){
 // The stick owns its heading through a camera cut. Explicit lock uses
 // target-relative strafe, with no dependency on camera animation.
 const cameraForward=new THREE.Vector3();
-const torsoScreen=new THREE.Vector3(),headScreen=new THREE.Vector3();
+const torsoScreen=new THREE.Vector3(),headScreen=new THREE.Vector3(),bowScreen=new THREE.Vector2();
 function trackBow(c:DirectControls){
   camera.updateMatrixWorld();
   const visible=enemyHitVolumes.visibleRegionIds;
   const center=visible.includes("torso")?"torso":visible[0];
   if(!center){aimCursor.recenter();return}
-  enemyHitVolumes.worldCenter(center,torsoScreen).project(camera);
+  enemyHitVolumes.aimCenter(center,torsoScreen).project(camera);
   if(visible.includes("head"))enemyHitVolumes.worldCenter("head",headScreen).project(camera);
   else headScreen.copy(torsoScreen);
   if(torsoScreen.z>1||torsoScreen.z< -1){aimCursor.recenter();return}
-  const scale=Math.max(.06,Math.abs(headScreen.y-torsoScreen.y));
-  aimCursor.absolute(torsoScreen.x+c.aimX*scale/camera.aspect,torsoScreen.y+c.aimY*scale,"touch");
+  // Use apparent body size, including a leaning opponent. Do not pull a
+  // deliberate offset back to the centre or choose a different hit region.
+  const scale=THREE.MathUtils.clamp(Math.hypot((headScreen.x-torsoScreen.x)*camera.aspect,
+    headScreen.y-torsoScreen.y),.04,.65);
+  bowScreen.set(torsoScreen.x+c.aimX*scale/camera.aspect,torsoScreen.y+c.aimY*scale);
+  const legs=c.aimY<-.43;
+  if(legs||(Math.abs(c.aimX)>.19&&c.aimY<.65))
+    enemyHitVolumes.assistLimb(camera,bowScreen,scale,legs);
+  aimCursor.absolute(bowScreen.x,bowScreen.y,"touch");
 }
 function directFrame(c:DirectControls,now:number,dt:number){
   if(presentation==="intro"||presentation==="boss_transition"||session.state.phase==="complete"){
@@ -5814,7 +5821,9 @@ function directFrame(c:DirectControls,now:number,dt:number){
   if(hybrid){
     const analog=!!(c.x||c.y);
     const base=analog?stickPace(magnitude):magnitude*(sprint?5.35:3.25);
-    const speed=c.sprintLocked&&sprint?Math.max(base,4.4):base;
+    // Even with sprint lock, feathering the stick toward neutral must
+    // brake the body instead of maintaining full speed until release.
+    const speed=c.sprintLocked&&sprint?Math.max(base,4.4*THREE.MathUtils.smoothstep(magnitude,.15,.85)):base;
     const cap=guard?1.85:sprint?5.35:4;
     pace=magnitude>0?Math.min(top,cap,speed)/magnitude:0;
     if(heldDraw&&c.precisionSlow&&!c.slowUsed&&Math.hypot(c.aimX,c.aimY)>.15){
@@ -5902,6 +5911,8 @@ function directFrame(c:DirectControls,now:number,dt:number){
     if((desired.lengthSq()>.001||movement.speedOf(hero.root,now)>.2)&&fighters.hero.state==="ready")
       fighterEvent(hero,"move",now);
     movement.drive(hero.root,desired,now,hybrid);
+  }else if(hybrid){
+    movement.clearDrive(hero.root);
   }
   const cue=now<airUntil?"Airborne":now<landedAt?"Landing":heldDraw?"Draw":preparing!==null?branch(now-preparing):
     guard?bow?"Aim":"Guard":follow?"Follow-up":sprint?"Sprint":"";

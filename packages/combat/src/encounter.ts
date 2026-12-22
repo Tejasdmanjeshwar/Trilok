@@ -391,12 +391,13 @@ function buildPendingAttack(state: EncounterState, input: QueueAttackInput, cata
         const geometry = input.projectileGeometry;
         const incomingStart=geometry.incoming.kind==="ballistic"
           ? geometry.incoming.startTick : geometry.incoming.segments[0]!.startTick;
+        const interval=clashInterval(incomingStart,impactTick);
+        if(!interval)continue;
         const config: InterceptionMove = {
           minSpeed: flight.minSpeed, maxSpeed: flight.maxSpeed,
           releaseDelayTicks: flight.releaseDelayTicks,
           acceleration: flight.gravity,
-          earliestClashTick: incomingStart + 18,
-          latestClashTick: impactTick - 30,
+          ...interval,
           continuationHorizonTicks: 900,
           targetRadiusMeters: flight.targetRadiusMeters,
           contactRadiusMeters: flight.contactRadiusMeters,
@@ -596,6 +597,13 @@ export function getLegalReactions(
   });
 }
 
+// A valid short flight can have no time left for a countershot.
+// Keep the attack and the other defenses intact in that case.
+function clashInterval(start:number,impact:number){
+  const earliestClashTick=start+18,latestClashTick=impact-30;
+  return earliestClashTick<=latestClashTick?{earliestClashTick,latestClashTick}:null;
+}
+
 /** Shared by the core, browser and AI: exact planning for a committed input tick. */
 function solveInterceptionPlan(
   pending: NonNullable<EncounterState["pending"]>,
@@ -608,6 +616,8 @@ function solveInterceptionPlan(
   if(!spec||!geometry)return null;
   const incomingStart=geometry.incoming.kind==="ballistic"
     ? geometry.incoming.startTick : geometry.incoming.segments[0]!.startTick;
+  const interval=clashInterval(incomingStart,impactTick);
+  if(!interval)return null;
   return planInterception({
     incoming:geometry.incoming,inputTick,
     launchOrigin:geometry.defenderLaunchOrigin,
@@ -615,8 +625,7 @@ function solveInterceptionPlan(
     move:{
       minSpeed:spec.minSpeed,maxSpeed:spec.maxSpeed,
       acceleration:spec.gravity,releaseDelayTicks:spec.releaseDelayTicks,
-      earliestClashTick:incomingStart+18,
-      latestClashTick:impactTick-30,
+      ...interval,
       continuationHorizonTicks:900,
       contactRadiusMeters:spec.contactRadiusMeters,
       targetRadiusMeters:spec.targetRadiusMeters,

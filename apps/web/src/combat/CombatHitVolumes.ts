@@ -137,6 +137,41 @@ export class CombatHitVolumes {
       this.actor.regionExposure?.[id] !== "hidden");
   }
 
+  // Touch aim starts midway down the body, independent of sphere ordering.
+  // Keep worldCenter's first-sphere contract for authored moves and the AI.
+  private readonly aimSample=new THREE.Vector3();
+  aimCenter(regionId:string,target:THREE.Vector3):THREE.Vector3 {
+    if(this.actor.regionExposure?.[regionId]==="hidden")throw new Error("Hidden aim region: "+regionId);
+    target.setScalar(0);
+    let count=0;
+    for(const mesh of this.proxies){
+      if(mesh.userData.regionId!==regionId)continue;
+      target.add(mesh.getWorldPosition(this.aimSample));
+      count++;
+    }
+    if(!count)throw new Error("Unknown aim region: "+regionId);
+    return target.divideScalar(count);
+  }
+
+  /** Nudge a deliberate drag toward a nearby limb. This adjusts only the
+   * displayed cursor. Camera ray and swept contact still decide what is hit. */
+  assistLimb(camera:THREE.PerspectiveCamera,point:THREE.Vector2,scale:number,legs:boolean):void {
+    const suffix=legs?"_leg":"_arm";
+    const radius=Math.min(.32*scale,.105);
+    let nearest=radius,x=point.x,y=point.y;
+    for(const mesh of this.proxies){
+      const id=mesh.userData.regionId as string;
+      if(!id.endsWith(suffix)||this.actor.regionExposure?.[id]==="hidden")continue;
+      const screen=mesh.getWorldPosition(this.aimSample).project(camera);
+      if(screen.z< -1||screen.z>1||Math.abs(screen.x)>1||Math.abs(screen.y)>1)continue;
+      const distance=Math.hypot((point.x-screen.x)*camera.aspect,point.y-screen.y);
+      if(distance<nearest){nearest=distance;x=screen.x;y=screen.y}
+    }
+    const weight=.68*(1-THREE.MathUtils.smoothstep(nearest,radius*.54,radius));
+    point.x+=(x-point.x)*weight;
+    point.y+=(y-point.y)*weight;
+  }
+
   worldCenter(regionId: string, target = new THREE.Vector3()): THREE.Vector3 {
     const mesh = this.byRegion.get(regionId);
     if (!mesh || this.actor.regionExposure?.[regionId] === "hidden") {

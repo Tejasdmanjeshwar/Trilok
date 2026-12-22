@@ -122,3 +122,23 @@ describe("v0.4-D4 deterministic extensible projectile motion",()=>{
     }
   });
 });
+
+describe("short flights in a bow duel",()=>{
+  it.each([37,38,40,47])("keeps a %i ms flight playable without a reversed clash window",flight=>{
+    const start=createPreviewEncounter(["rakshasa_bow"]);
+    const ready={...start,activeActorId:"enemy",turn:15};
+    const state=queueAttack(ready,{
+      attackerId:"enemy",defenderId:"hero",moveId:"rakshasa_recover",
+      distanceAtStartMeters:2,startedTick:0,hitOffsetsTicks:[301],
+      projectileGeometry:{
+        incoming:aimBallisticAt(301-flight,A,B,301,gravity),
+        defenderLaunchOrigin:B,attackerPosition:stillA,
+      },
+    },PREVIEW_CATALOG);
+    expect(state.pending?.impactTick).toBe(301);
+    const options=getLegalReactions(state,PREVIEW_CATALOG).map(o=>o.technique);
+    expect(options).toContain("dodge");
+    expect(options).not.toContain("projectile_intercept");
+    expect(getInterceptionPlan(state,PREVIEW_CATALOG,"countershot",245)).toBeNull();
+  });
+});

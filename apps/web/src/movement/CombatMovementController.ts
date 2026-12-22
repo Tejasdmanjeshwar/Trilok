@@ -298,6 +298,9 @@ export class CombatMovementController {
     return d && now <= d.until ? d.velocity.clone() : null;
   }
 
+  /** Release steering without cancelling authored travel or hit displacement. */
+  clearDrive(actor:THREE.Object3D):void { this.drives.delete(actor); }
+
   /** Stops a move where it is now (a hit cut it short). With the physical
    * body it brakes to rest from the speed it has. */
   halt(actor: THREE.Object3D, now: number): void {
@@ -520,6 +523,7 @@ export class CombatMovementController {
     const peak = this.peakAccel.get(actor) ?? {asked: 0, made: 0};
     const on = LOCOMOTION_PHYSICS.enabled;
     const drive = !movement && on ? this.driveOf(actor, to) : null;
+    const responsive=drive&&this.drives.get(actor)?.responsive;
     const travel = movement ? movement.kind==="approach" || isLocomotionKind(movement.kind) : !!drive;
     const gaitBrake = on && !movement && (isLocomotionKind(this.lastKind.get(actor)) || this.drives.has(actor));
     const gaitLimited = on && (movement ? isLocomotionKind(movement.kind) && !movement.speeds?.end : !!drive || gaitBrake);
@@ -551,7 +555,6 @@ export class CombatMovementController {
         const gait=locomotionLimits(v.length(),limits);
         // Hand steering can plant and brake more firmly. Keep the same body
         // limits as authored movement and leave autonomous travel unchanged.
-        const responsive=drive&&this.drives.get(actor)?.responsive;
         const l=limitLocomotionAccel(a.x,a.z,v.x,v.z,responsive?{
           accel:Math.min(limits.accel,gait.accel*1.65),
           brake:Math.min(limits.brake,gait.brake*1.8),
@@ -577,7 +580,22 @@ export class CombatMovementController {
       // Tracking corrections may exceed even a speed-fitted plan. Bound
       // locomotion before displacement, leaving impulses and clip profiles alone.
       if(travel && v.lengthSq()>this.travelLimitMps*this.travelLimitMps)v.setLength(this.travelLimitMps);
+      // A stick has no planned destination to clamp. Slide along the edge
+      // and shed only outward speed. Never snap an already displaced body back.
+      const boundary=responsive?this.bounds:null;
+      const radius=boundary?Math.max(boundary.radius,Math.hypot(p.x-boundary.center.x,p.z-boundary.center.z)):0;
       p.addScaledVector(v, s);
+      if(boundary){
+        const dx=p.x-boundary.center.x,dz=p.z-boundary.center.z;
+        const distance=Math.hypot(dx,dz);
+        if(distance>radius){
+          const nx=dx/distance,nz=dz/distance;
+          p.x=boundary.center.x+radius*nx;
+          p.z=boundary.center.z+radius*nz;
+          const out=Math.max(0,v.x*nx+v.z*nz);
+          v.x-=out*nx;v.z-=out*nz;
+        }
+      }
       p.y = y;
     }
     this.peakAccel.set(actor, peak);
@@ -620,6 +638,15 @@ export class CombatMovementController {
       axis.normalize();
       const movingA = this.isMoving(a, now), movingB = this.isMoving(b, now);
       const shareA = movingA === movingB ? .5 : movingA ? 1 : 0;
+      // A driven fighter pressing against another body cannot bank speed
+      // into it and burst forward when contact ends. Preserve lateral motion.
+      for(const actor of [a,b]){
+        if(!this.drives.get(actor)?.responsive||this.moves.has(actor))continue;
+        const v=this.velocity.get(actor);
+        if(!v)continue;
+        const closing=v.dot(axis);
+        if(actor===a?closing>0:closing<0)v.addScaledVector(axis,-closing);
+      }
       const overlap = gap - d;
       this.shift(a, axis.clone().multiplyScalar(-overlap * shareA));
       this.shift(b, axis.clone().multiplyScalar(overlap * (1 - shareA)));

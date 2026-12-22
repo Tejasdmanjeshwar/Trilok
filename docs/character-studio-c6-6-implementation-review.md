@@ -2787,3 +2787,30 @@ The log recorded no speed violations and one unsupported shader extension
 warning. The isolated button layout check found no overlap at 1163 × 632,
 820 × 1180, 390 × 844, 740 × 360 and 320 × 568 with either handedness at
 default offsets. Physical touch feel and performance still need device review.
+
+## Phase D follow-up — short flights, steering, tactical aim and landscape
+
+The build 44907131 diagnostic stopped on turn 15 as the opponent started
+rakshasa_recover. Release at +254 ms and impact at +301 ms left 47 ms in
+flight. The earliest clash was +272 ms and the latest +271 ms. The encounter
+now omits the impossible interception while retaining the projectile and the
+other legal defenses. Regression tests reproduced the exception at 38, 40
+and 47 ms before the fix. The solver still rejects malformed requests.
+
+Hybrid starts the reticle at the mean of the torso volumes. The first
+volume sits near the neck. The stick and camera keep their earlier mappings.
+Drag Strike around the projected body to refine the aim. Short outward
+drags scale to the available screen space. A small cursor adjustment near
+arms and legs leaves the final hit to the camera ray and swept projectile.
+
+The diagnostic contained no movement invariant warning. Separate movement
+checks cover running against another fighter and reaching the arena edge.
+Hybrid now sheds blocked velocity, clears stale steering on commitment and
+eases sprint lock as the thumb returns to neutral. These are targeted fixes.
+The reported intermittent movement still needs confirmation on hardware.
+
+In portrait touch mode, tap Landscape or choose Use landscape from Pause.
+Hybrid and Manual request fullscreen and orientation lock on that gesture.
+On browsers without rotation permission, turn the device manually. Exit
+landscape in Pause releases the lock. Chromium layout checks covered both
+handedness settings at five sizes and the denied-rotation fallback.
