@@ -15,6 +15,7 @@ export class AdaptiveDisplay {
   private count=0;
   private tail=0;
   private cpuBound=0;
+  private busy=0;
   private pressure=0;
   private severe=0;
   private headroom=0;
@@ -27,7 +28,7 @@ export class AdaptiveDisplay {
     return Math.max(DISPLAY_BUDGET.minScale,1-this.reductions*DISPLAY_BUDGET.scaleStep);
   }
   clearPressure():void {
-    this.elapsed=this.count=this.tail=this.cpuBound=0;
+    this.elapsed=this.count=this.tail=this.cpuBound=this.busy=0;
     this.pressure=this.severe=this.headroom=this.spare=0;
     this.lastMean=0;
     this.blocked=false;
@@ -44,10 +45,12 @@ export class AdaptiveDisplay {
     this.count++;
     if(ms>budget*b.tailRatio) this.tail++;
     if(frameCpuMs<budget*.85) this.spare++;
+    if(Number.isFinite(frameCpuMs)&&frameCpuMs>=budget)this.busy++;
     if(simulationMs>=budget) this.cpuBound++;
     if(this.elapsed+1e-6<b.reportMs) return null;
     const mean=this.elapsed/this.count;
     const limited=this.cpuBound>this.count/2;
+    const busy=this.busy>=this.count*.5;
     const strained=mean>budget*b.slowRatio || this.tail>this.count*.05;
     // Permit occasional missed refreshes when the complete callback
     // regularly finishes early. Do not require eight perfect seconds.
@@ -57,7 +60,7 @@ export class AdaptiveDisplay {
       mean<=budget*b.restoreMeanRatio && this.tail<=this.count*b.restoreTailShare &&
       this.spare>=this.count*b.restoreSpareShare;
     this.spare=0;
-    this.elapsed=this.count=this.tail=this.cpuBound=0;
+    this.elapsed=this.count=this.tail=this.cpuBound=this.busy=0;
     this.pressure=strained&&!stable&&!limited ? this.pressure+b.reportMs : 0;
     this.severe=mean>b.shadowMs ? this.severe+b.reportMs : 0;
     this.headroom=stable ? this.headroom+b.reportMs : Math.max(0,this.headroom-2*b.reportMs);
@@ -76,6 +79,12 @@ export class AdaptiveDisplay {
       // failed to improve cadence. Severe load still gets the safety floor.
       if(this.lastMean && mean>=this.lastMean*.97 && mean<=b.shadowMs) {
         this.blocked=true;
+        // Full callback time can include driver waits. Trial one step,
+        // then undo it if the callback stays busy and cadence did not improve.
+        if(busy && this.reductions>0){
+          this.reductions--;
+          return "pixels";
+        }
         return null;
       }
       this.lastMean=mean;

@@ -1,3 +1,5 @@
+import {clipPose} from "./ClipPose";
+import {batchRigidParts} from "./BatchQuiver";
 import {refreshSkin} from "../studio/RefreshSkin";
 import {blendPoses} from "./BlendPoses";
 import {SelfCollision} from "../studio/SelfCollision";
@@ -268,35 +270,6 @@ export function groundShallowFlight(lift:{left:Float32Array;right:Float32Array;b
     i=j;
   }
 };
-/** Rotation samples of a clip at t (s), clamped; the root trajectory is
- * not used (the combat moves the actor). */
-type RotationTrack=Extract<AnimationClipV1["tracks"][number],{channel:"rotation"}>;
-const rotationTracks=new WeakMap<AnimationClipV1,readonly RotationTrack[]>();
-function clipPose(clip:AnimationClipV1,t:number):SampledJointV1[]{
-  const s=Math.max(0,Math.min(clip.durationSeconds,t));
-  let tracks=rotationTracks.get(clip);
-  if(!tracks){
-    tracks=clip.tracks.filter(track=>track.channel==="rotation");
-    rotationTracks.set(clip,tracks);
-  }
-  const a=new THREE.Quaternion(),b=new THREE.Quaternion();
-  return tracks.map(track=>{
-    const times=track.timesSeconds,values=track.values;
-    let i=0, hi=times.length;
-    while(hi-i>1){
-      const mid=(i+hi)>>>1;
-      if(times[mid]!<s)i=mid;else hi=mid;
-    }
-    const j=Math.min(times.length-1,i+1);
-    a.set(...values[i]!);
-    if(j!==i){
-      const span=times[j]!-times[i]!;
-      const k=span>0?Math.max(0,Math.min(1,(s-times[i]!)/span)):0;
-      a.slerp(b.set(...values[j]!),k);
-    }
-    return {jointId:track.jointId,rotation:[a.x,a.y,a.z,a.w] as [number,number,number,number]};
-  });
-}
 /** Phase 1: motions whose clip may play on the upper body over walking
  * legs (a guard, a windup, a bow shot); the others keep their own legs (a
  * lunge, a roll, a fall). */
@@ -1271,6 +1244,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const POP_ROLES=["pelvis","spine_lower","chest","neck","head",...["clavicle","shoulder","elbow","wrist","hip","knee","ankle"]
     .flatMap(r=>[r+"_left",r+"_right"])];
   let popBones:{id:string;bone:THREE.Object3D}[]=[];
+  let legRoots:THREE.Object3D[]=[];
   let legBones:{id:string;bone:THREE.Object3D}[]=[];
   const solverSmoother=new SolverSmoother();
   // Review: `?solver-smooth-rad=<rad>` tries another jump threshold.
@@ -1459,7 +1433,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     character.position.copy(fitOffset);
     refreshSkin(model);
     for(const p of [kit.bow,kit.melee,kit.offhand,kit.shield,kit.labBow?.gear])if(p){
-      p.object.traverse(x=>{x.userData.skinnedLab=true;if((x as THREE.Mesh).isMesh)x.castShadow=true;});
+      p.object.traverse(x=>{
+        if((x as THREE.Mesh).isMesh)x.castShadow=true;
+      });
+      if(p===kit.shield||p===kit.labBow?.gear)batchRigidParts(p.object);
+      p.object.traverse(x=>{x.userData.skinnedLab=true;x.userData.labEquipment=true;});
       root.add(p.object);
     }
     selectProps();
@@ -1757,6 +1735,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         const b=j&&built.human.spike.bones.get(j.id);
         return b?[{id:r+side,bone:b}]:[];
       }));
+      // Find actual chain roots, including rigs with intervening twist bones.
+      legRoots=legBones.map(j=>j.bone).filter(bone=>{
+        for(let p=bone.parent;p;p=p.parent)if(legBones.some(j=>j.bone===p))return false;
+        return true;
+      });
       solverSmoother.reset();
       popProbe.forget();worldPopProbe.forget();blendPopProbe.forget();prelockPopProbe.forget();lockPopProbe.forget();
       inertia.reset();procedural.reset();gripLimiter.reset();lastHeadCorrection.identity();
@@ -2597,7 +2580,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(SOLVER_SMOOTHING.enabled&&footLock&&!options.legacyMotion&&!(death&&motion==="defeat")&&part("solversmooth")){
       const held=footLock.held;
       for(const {id,bone} of legBones)solverSmoother.step(id,bone.quaternion,deltaSeconds,smoothing,held[id.endsWith("_left")?"left":"right"]);
-      root.updateWorldMatrix(true,true);
+      for(const leg of legRoots)leg.updateWorldMatrix(true,true);
     }
     // 6d stage D: the grip opens, then the body goes limp on the ground.
     if(death&&motion==="defeat")deathFrame(deltaSeconds);

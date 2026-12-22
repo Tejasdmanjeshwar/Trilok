@@ -1,3 +1,5 @@
+import {poseProbe} from "./actors/BlendWorkerProbe";
+import {RenderWarmup} from "./core/RenderWarmup";
 import { DrawPose } from "./core/DrawPose";
 import { FrameSummary, PerformanceHistory, type CostStage } from "./core/PerformanceHistory";
 import { ShadowGrid } from "./core/ShadowGrid";
@@ -276,6 +278,7 @@ const meter = new RenderMeter();
 const drawClock = new DrawClock();
 const perfHistory = new PerformanceHistory();
 const pacing=new FrameSummary();
+const warmup=new RenderWarmup();
 const markCost = (stage: CostStage):void => perfHistory.mark(stage);
 // Three updates scene matrices before scene.onBeforeRender, then builds the
 // visible list, submits shadows and resets its counters for the main pass.
@@ -287,8 +290,10 @@ scene.onBeforeRender=()=>{
 // Break down main-pass submission only during explicit DEV capture.
 const direct=renderer.renderBufferDirect;
 const profileDirect:typeof direct=(view,world,geometry,material,object,group)=>{
+  const equipment=object.userData.labEquipment===true;
+  perfHistory.direct(material.uuid,equipment);
   if(!perfHistory.submitting) return direct.call(renderer,view,world,geometry,material,object,group);
-  markCost((object as THREE.SkinnedMesh).isSkinnedMesh ? "skinDraw" :
+  markCost(equipment ? "equipmentDraw" : (object as THREE.SkinnedMesh).isSkinnedMesh ? "skinDraw" :
     material.transparent ? "transparentDraw" : "opaqueDraw");
   direct.call(renderer,view,world,geometry,material,object,group);
   markCost("submit");
@@ -300,8 +305,9 @@ renderer.shadowMap.render=(lights,world,view)=>{
   markCost("shadowPass");
   renderShadows(lights,world,view);
   perfHistory.shadows(before.calls-calls,before.triangles-triangles);
-  markCost("submit");
+  markCost("mainSetup");
 };
+scene.onAfterRender=()=>markCost("renderEnd");
 
 function applyResolution(): void {
   const ratio = Math.min(devicePixelRatio || 1, DISPLAY_BUDGET[quality].maxRatio);
@@ -4245,6 +4251,8 @@ function reset(): void {
   combatLog.reset();
   perfHistory.reset();
   pacing.reset();
+  warmup.reset();
+  poseProbe.reset();
   drawPose.clear();
   resetMeter();
   defenseBuffer.clear();
@@ -4349,23 +4357,13 @@ function blowTail(): boolean {
     session.state.phase !== "complete" && (session.state.actors.hero?.hp ?? 0) > 0 &&
     (session.state.actors.enemy?.hp ?? 0) > 0;
 }
-/** Phase 3b: every shader the fight will need, compiled before it opens
- * (under the loading cover). The arrows, their trails, clash rings and
- * other effects wait hidden until first used, and a hidden object's shader
- * is only compiled when it is first drawn: the first shot stalled the page
- * (1.6 s in CI, ~0.7 s at 6x CPU throttle locally). Hidden objects are
- * shown for the compile only, in the same frame. */
-function warmShaders(now: number): void {
-  const hidden: THREE.Object3D[] = [];
-  scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } });
-  const started = performance.now();
-  try { renderer.compile(scene, camera); }
-  catch (error) { console.warn("Shader warm-up failed", error); }
-  finally { for (const o of hidden) o.visible = false; }
-  combatLog.add(now, "frame", "", `shaders warmed: ${hidden.length} hidden objects, ${Math.round(performance.now() - started)} ms`);
+/** Three compiles hidden meshes too. Submit once after both actors arrive,
+ * including hidden effect materials, without changing gameplay visibility. */
+function compileArena():Promise<unknown> {
+  scene.updateMatrixWorld(true);
+  return renderer.compileAsync(scene,camera);
 }
-
-/** One contact event controls presentation; authors select effects by ID. */
+/** One contact event controls presentation. Authors select effects by ID. */
 function presentConfirmedHit(
   breakdown:DamageBreakdown,
   spatial:SpatialImpact|null,
@@ -5694,7 +5692,7 @@ stanceButton.addEventListener("click", () => chooseHeroStance(0));
 altStanceButton.addEventListener("click", () => chooseHeroStance(1));
 restartButton.addEventListener("click", reset);
 /** Downloads the combat event log as text (owner: to share for diagnosis). */
-function combatReport():string { return combatLog.text() + pacing.text() + perfHistory.text(); }
+function combatReport():string { return combatLog.text() + pacing.text() + perfHistory.text() + poseProbe.report(); }
 function downloadCombatLog(): void {
   combatLog.describe([
     `saved ${new Date().toISOString()}`,
@@ -5867,8 +5865,7 @@ function simulate(now: number, render: boolean): void {
   });
   const expiredArrows = projectiles.expireTurn(session.state.turn);
   if (expiredArrows > 0) updateHud();
-  if (presentation === "intro" && now - phaseAt >= INTRO_MS && charactersReady(now)) {
-    warmShaders(now);
+  if (presentation === "intro" && now - phaseAt >= INTRO_MS && warmup.ready && charactersReady(now)) {
     loading.classList.add("hidden");
     resetMeter();
     // C6.6 loading: how long the fighters took to be ready (ms).
@@ -6416,7 +6413,10 @@ function guardedFrame(realNow:number):void {
     const started = performance.now();
     let steps = 0;
     combatLog.beginDraw(Math.min(previous+step,now),realNow);
-    if (performancePanel.enabled && presentation !== "intro") perfHistory.begin(started);
+    if (performancePanel.enabled && presentation !== "intro"){
+      perfHistory.begin(started);
+      if(labQuery.has("pose-worker-probe"))poseProbe.begin(combatLog.frameId);
+    }
     // The game clock already bounds catch-up. Never move previous past
     // unsampled motion. Every subsystem sees the exact tick being simulated.
     try {
@@ -6431,7 +6431,19 @@ function guardedFrame(realNow:number):void {
         steps++;
       }
     } finally { setLabTick(null); }
-    drawFrame(realNow,steps,started,now,cinematic);
+    if(presentation==="intro"){
+      // The cover is fully opaque. Keep loading, simulation and diagnostics
+      // alive without submitting incomplete models or counting phantom FPS.
+      if(charactersReady(now) && warmup.prepare(performance.now(),compileArena,
+        error=>console.warn("Shader warm-up failed",error))){
+        const at=performance.now();
+        followShadow();
+        renderer.renderBufferDirect=direct;
+        renderer.render(scene,camera);
+        warmup.drawn();
+        combatLog.add(now,"frame","",`shaders warmed: wait ${warmup.elapsed(at).toFixed(1)} ms, first draw ${(performance.now()-at).toFixed(1)} ms, ${renderer.info.programs?.length??0} programs, ${renderer.info.render.calls} calls`);
+      }
+    }else drawFrame(realNow,steps,started,now,cinematic);
     const violation=runtimeGuard.inspect(runtimeSnapshot(now));
     if(violation)throw new Error(violation);
   }catch(error){

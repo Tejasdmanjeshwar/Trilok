@@ -3,7 +3,7 @@ import { DISPLAY_BUDGET, type RenderMeter } from "./RenderPerformance";
 
 type Sample = NonNullable<ReturnType<RenderMeter["draw"]>>;
 const stages = ["combat", "movement", "AI", "tactics", "impacts", "pose", "layers", "skeleton", "ground", "weaponIK",
-  "feetIK", "selfCollision", "props", "contacts", "diagnostics", "cameraAim", "visuals", "interpolate", "sceneMatrices", "renderList", "shadowPass", "submit", "skinDraw", "transparentDraw", "opaqueDraw", "restore"] as const;
+  "feetIK", "selfCollision", "props", "contacts", "diagnostics", "cameraAim", "visuals", "interpolate", "sceneMatrices", "renderList", "shadowPass", "mainSetup", "submit", "equipmentDraw", "renderEnd", "skinDraw", "transparentDraw", "opaqueDraw", "restore"] as const;
 export type CostStage = typeof stages[number];
 const costs = () => Object.fromEntries(stages.map(k=>[k,0])) as Record<CostStage,number>;
 const fmt = (n:number) => n.toFixed(2);
@@ -20,6 +20,9 @@ class Aggregate {
   long=0;
   hitches=0;
   steps=0;
+  equipmentCalls=0;
+  equipmentShadows=0;
+  materialChanges=0;
   shadowCalls=0;
   shadowTriangles=0;
   calls=0;
@@ -49,6 +52,8 @@ class Aggregate {
       " worstMs="+fmt(this.worstMs)+" long="+this.long+" hitches="+this.hitches+
       " steps="+this.steps+" GPUms="+gpu+" gpuSamples="+this.gpuCount+
       " avgShadowCalls="+fmt(this.shadowCalls/this.frames)+" avgShadowTriangles="+fmt(this.shadowTriangles/this.frames)+
+      " avgEquipmentCalls="+fmt(this.equipmentCalls/this.frames)+" avgEquipmentShadows="+fmt(this.equipmentShadows/this.frames)+
+      " avgMaterialChanges="+fmt(this.materialChanges/this.frames)+
       " avgCalls="+fmt(this.calls/this.frames)+" avgTriangles="+fmt(this.triangles/this.frames)+
       " totalCPUms/draw="+fmt(totalCpu/this.frames)+" CPUms/draw "+ranking(this.cpu,this.frames);
   }
@@ -61,7 +66,20 @@ export class PerformanceHistory {
   private previous=costs();
   private previousPhase="start";
   private stage:CostStage|null=null;
-  get submitting():boolean { return this.stage==="submit"; }
+  private lastMaterial="";
+  get submitting():boolean { return this.stage==="submit"||this.stage==="mainSetup"; }
+  direct(material:string,equipment:boolean):void {
+    if(this.stage==="shadowPass"){
+      if(equipment){this.total.equipmentShadows++;this.window.equipmentShadows++;}
+      return;
+    }
+    if(!this.submitting)return;
+    if(material!==this.lastMaterial){
+      this.lastMaterial=material;
+      this.total.materialChanges++;this.window.materialChanges++;
+    }
+    if(equipment){this.total.equipmentCalls++;this.window.equipmentCalls++;}
+  }
   get recording():boolean { return this.stage!==null; }
   private at=0;
   private total=new Aggregate();
@@ -94,6 +112,7 @@ export class PerformanceHistory {
     this.stage=null;
   }
   begin(now:number) {
+    this.lastMaterial="";
     for(const k of stages) this.current[k]=0;
     this.at=now;
     this.stage="combat";

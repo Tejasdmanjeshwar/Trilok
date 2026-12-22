@@ -2667,3 +2667,38 @@ Cloud checks cover ahead-of-tick input, travel limits, callback attribution,
 resolution recovery, geometry bounds, index counts and independent arrow
 visibility. Compare a fresh device capture at the same settings and loadout
 before attributing FPS changes. No measured post-change device timings yet.
+
+## Phase C, Slice 5b - Batch 4 rendering and pose costs
+
+Owner capture 27a84138 on Windows Chrome, 1920 x 911 High, seed 378630597.
+The 17 complete pre-victory windows covered 828 draws in 17.15 s at 48.28 FPS.
+Average callback cost was 17.63 ms with 7.45 ms sampled GPU time. Main
+submission took 6.64 ms, pose 2.96 ms and shadows 1.54 ms. The worst gap
+followed 582.90 ms in the intro draw. CPU measurements can include driver waits.
+
+- Keep the opaque cover while models load. Compile the complete scene with
+  Three's asynchronous shader API and draw once before revealing the arena.
+  On rejection or after five seconds, fall back to the covered draw. Restart
+  invalidates old completions. The frame log separates wait and first draw.
+  Full pacing now excludes covered callbacks. Compare active windows across builds.
+- Combine compatible rigid shield fittings and quiver straps in socket space.
+  Preserve per-material shading, shadow flags, active arrow, IK and grip geometry.
+  Performance capture splits main setup, inter-draw submission, equipment,
+  scene completion, equipment shadow counts and material transitions. The
+  submission bucket alone is no longer comparable to previous captures.
+- Cache matching rotation key times per clip. Sample sparse tracks separately.
+  Refresh affected leg chains after smoothing, keeping the final world pass.
+- Trial resolution reduction remains available when callback time includes
+  driver waits. Undo an ineffective step after sustained busy callbacks and
+  block further cuts until recovery or reset. Manual controls remain available.
+- With Performance enabled and ?pose-worker-probe=1, compare live aligned
+  blends every twelfth draw when available. One transferable buffer is in
+  flight at a time, up to 120 samples. Export packing and dispatch, kernel
+  time, round-trip percentiles and maximum component error. The first trip
+  includes startup and delivery can include main-thread work. The comparison
+  never feeds a pose back into gameplay. Reset terminates the worker.
+
+Tests cover warm-up lifecycle, rigid bounds and flags, animation sampling,
+packed quaternion parity, cost attribution and resolution rollback. Compare
+matching device captures with and without the probe before enabling offload.
+Shader waits, GPU uploads and device FPS still require device measurements.

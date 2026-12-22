@@ -40,3 +40,42 @@ export function batchQuiver(gear:THREE.Object3D):void {
   }
   for(const mesh of batches)quiver.add(mesh);
 }
+
+/** Only for rigid, exclusively owned direct children, before attachment.
+ * Preserve the parent socket, independent visibility and material identity. */
+export function batchRigidParts(root:THREE.Object3D):void {
+  const groups=new Map<string,THREE.Mesh[]>();
+  for(const part of root.children){
+    if(!(part instanceof THREE.Mesh)||part instanceof THREE.SkinnedMesh||part instanceof THREE.InstancedMesh||
+      part.children.length||!part.visible||!part.matrixAutoUpdate||Array.isArray(part.material)||
+      part.material.transparent||part.morphTargetInfluences||part.scale.x*part.scale.y*part.scale.z<=0)continue;
+    const key=[part.material.uuid,part.castShadow,part.receiveShadow,part.renderOrder,
+      part.layers.mask,!!part.geometry.index,Object.keys(part.geometry.attributes).sort().join(",")].join("/");
+    const parts=groups.get(key)??[];
+    parts.push(part);
+    groups.set(key,parts);
+  }
+  for(const parts of groups.values()){
+    if(parts.length<2)continue;
+    const baked=parts.map(part=>{
+      part.updateMatrix();
+      return part.geometry.clone().applyMatrix4(part.matrix);
+    });
+    const merged=mergeGeometries(baked);
+    for(const geometry of baked)geometry.dispose();
+    if(!merged)continue;
+    const first=parts[0]!;
+    const batch=new THREE.Mesh(merged,first.material);
+    batch.name="RigidEquipment";
+    batch.matrixAutoUpdate=false;
+    batch.castShadow=first.castShadow;
+    batch.receiveShadow=first.receiveShadow;
+    batch.renderOrder=first.renderOrder;
+    batch.layers.mask=first.layers.mask;
+    for(const part of parts){
+      part.geometry.dispose();
+      root.remove(part);
+    }
+    root.add(batch);
+  }
+}

@@ -1,3 +1,4 @@
+import {poseProbe} from "./BlendWorkerProbe";
 import * as THREE from "three";
 import type {SampledJointV1} from "@trilok/character-core";
 
@@ -11,10 +12,13 @@ export function blendPoses(from:readonly SampledJointV1[],to:readonly SampledJoi
   // sets and temporary pairs when the two layouts already match.
   const q=new THREE.Quaternion(),r=new THREE.Quaternion();
   if(from.length===to.length && from.every((s,i)=>s.jointId===to[i]!.jointId)){
-    return from.map((s,i)=>{
+    const started=poseProbe.armed?performance.now():0;
+    const result=from.map<SampledJointV1>((s,i)=>{
       q.set(...(s.rotation??rest)).slerp(r.set(...(to[i]!.rotation??rest)),k);
       return {jointId:s.jointId,rotation:[q.x,q.y,q.z,q.w]};
     });
+    if(poseProbe.armed)poseProbe.capture(from,to,k,result,started);
+    return result;
   }
   const a=new Map<string,Q>(from.map(s=>[s.jointId,s.rotation??rest]));
   const b=new Map<string,Q>(to.map(s=>[s.jointId,s.rotation??rest]));
