@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import type {AnimationClipV1} from "@trilok/character-core";
+import type {AnimationClipV1} from "../packages/character-core/src/animation";
 import {batchRigidParts} from "../apps/web/src/actors/BatchQuiver";
 import {clipPose} from "../apps/web/src/actors/ClipPose";
 import {blendPacked} from "../apps/web/src/actors/PoseKernel";
