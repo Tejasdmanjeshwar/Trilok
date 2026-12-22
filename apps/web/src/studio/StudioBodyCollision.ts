@@ -1,3 +1,4 @@
+import {refreshSkin} from "./RefreshSkin";
 import * as THREE from "three";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {countStudioSolverWork} from "./StudioSolverDiagnostics";
@@ -41,13 +42,6 @@ const boneByRole=(model:StudioHumanModel,role:string):THREE.Bone=>{
   if(!bone)throw new Error("Missing anatomical collision bone: "+role);
   return bone;
 };
-/** Attached SkinnedMesh refreshes its inverse bind transform only in
- * updateMatrixWorld. Refresh ancestors and bones first, then the mesh,
- * before any CPU skin reads (including the first frame after reparenting). */
-function refreshSkin(model:StudioHumanModel):void {
-  model.human.spike.character.root.updateWorldMatrix(true,true);
-  model.human.mesh.updateMatrixWorld(true);
-}
 const boneWorld=(bone:THREE.Bone)=>bone.getWorldPosition(new THREE.Vector3());
 
 /** Only bind-source ownership/topology may be reused between poses. Root,

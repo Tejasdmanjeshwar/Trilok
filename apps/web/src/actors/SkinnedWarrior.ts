@@ -1,3 +1,4 @@
+import {refreshSkin} from "../studio/RefreshSkin";
 import {blendPoses} from "./BlendPoses";
 import {SelfCollision} from "../studio/SelfCollision";
 import {LAB_REACH_WINDOW_OFFSETS,LAB_CONTACT_DEPTH_METERS,windowReach,longAxis,stopAtReach,estimatedStop} from "./LabBladeReach";
@@ -1401,6 +1402,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // Fitted at the origin (an R3 hip offset put back after).
     const fitOffset=character.position.clone();
     character.position.set(0,0,0);
+    // The attached skin still carries the arena transform from torso calibration.
+    refreshSkin(model);
     pose.applyAnimationSamples([]);
     pose.setGrip("none");pose.setPose("neutral");
     character.updateWorldMatrix(true,true);
@@ -1452,7 +1455,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     parent?.add(character);
     character.position.copy(fitOffset);
-    character.updateWorldMatrix(true,true);
+    refreshSkin(model);
     for(const p of [kit.bow,kit.melee,kit.offhand,kit.shield,kit.labBow?.gear])if(p){
       p.object.traverse(x=>{x.userData.skinnedLab=true;if((x as THREE.Mesh).isMesh)x.castShadow=true;});
       root.add(p.object);

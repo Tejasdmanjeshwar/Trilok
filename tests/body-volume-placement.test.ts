@@ -1,3 +1,4 @@
+import {refreshSkin} from "../apps/web/src/studio/RefreshSkin";
 import {expect,it} from "vitest";
 import {Group,LineSegments,Ray,Scene,Vector3} from "three";
 import {DrawPose} from "../apps/web/src/core/DrawPose";
@@ -37,6 +38,30 @@ it("calibrates every capsule before first draw and after replacing the actor par
       check();
     }
   } finally { root.removeFromParent(); root.updateMatrixWorld(true); }
+});
+
+it("fits gada and mace palms at the origin between arena calibration and reattachment",()=>{
+  const actor=new Group();
+  actor.position.set(2.48,0,-3.05);
+  actor.rotation.y=-.75;
+  actor.add(root);
+  try {
+    pose.applyAnimationSamples([]);
+    const c=new SelfCollision(model);
+    const reference=snapshot(c);
+    actor.remove(root);
+    refreshSkin(model);
+    for(const id of ["gada","mace"] as const){
+      const gear=buildLoadout(id,"right","none");
+      try { expect(gear.weapon?.mainSocket.palm).toBeDefined(); }
+      finally {disposeLoadout(gear);}
+    }
+    actor.add(root);
+    pose.applyAnimationSamples([]);
+    refreshSkin(model);
+    expect(snapshot(c)).toEqual(reference);
+    expect(human.mesh.bindMatrixInverse.equals(human.mesh.matrixWorld.clone().invert())).toBe(true);
+  } finally { root.removeFromParent();refreshSkin(model); }
 });
 
 it("keeps the calibrated body when changing equipment and clearing sweep history",()=>{

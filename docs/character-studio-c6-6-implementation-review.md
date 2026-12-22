@@ -2630,3 +2630,11 @@ frame (the HUD partially covered the hero). The incoming arrow missed
 during a dodge for zero damage. A 1,500 ms hold released once 700 ms after
 input and dealt 14 damage. This used a fixed review clock, not a device
 performance benchmark. The permanent Chromium test covers that interaction.
+
+The initial CI run passed 1,527 tests, the animation bake and the new
+Chromium bow test. Two Chromium equipment checks caught a stale inverse
+bind matrix during the temporary move back to the origin for weapon fitting.
+Refresh the attached skin on both transitions between arena and fitting
+space, including before any grip solve. Local TypeScript and 18 focused tests
+passed with the correction, including fitting gada and mace hands on a
+translated, rotated model and restoring its capsule endpoints.
