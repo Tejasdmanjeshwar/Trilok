@@ -1,3 +1,4 @@
+import {blendPoses} from "./BlendPoses";
 import {SelfCollision} from "../studio/SelfCollision";
 import {LAB_REACH_WINDOW_OFFSETS,LAB_CONTACT_DEPTH_METERS,windowReach,longAxis,stopAtReach,estimatedStop} from "./LabBladeReach";
 import * as THREE from "three";
@@ -293,22 +294,6 @@ function clipPose(clip:AnimationClipV1,t:number):SampledJointV1[]{
       a.slerp(b.set(...values[j]!),k);
     }
     return {jointId:track.jointId,rotation:[a.x,a.y,a.z,a.w] as [number,number,number,number]};
-  });
-}
-/** Per-joint blend of two poses (missing joints count as rest). */
-function blendPoses(from:readonly SampledJointV1[],to:readonly SampledJointV1[],k:number):SampledJointV1[]{
-  if(k>=1)return [...to];
-  if(k<=0)return [...from];
-  type Q=readonly [number,number,number,number];
-  const rest:Q=[0,0,0,1];
-  const a=new Map<string,Q>(from.map(s=>[s.jointId,s.rotation??rest]));
-  const b=new Map<string,Q>(to.map(s=>[s.jointId,s.rotation??rest]));
-  const ids=new Set([...a.keys(),...b.keys()]);
-  const q=new THREE.Quaternion(),r=new THREE.Quaternion();
-  return [...ids].map(id=>{
-    q.set(...(a.get(id)??rest));r.set(...(b.get(id)??rest));
-    q.slerp(r,k);
-    return {jointId:id,rotation:[q.x,q.y,q.z,q.w] as [number,number,number,number]};
   });
 }
 /** Phase 1: motions whose clip may play on the upper body over walking

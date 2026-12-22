@@ -1,4 +1,4 @@
-import {Matrix4, Quaternion, Vector3, type Object3D} from "three";
+import {Matrix4, Quaternion, Vector3, type Object3D, type PerspectiveCamera} from "three";
 
 /** Two local transforms for presentation only. Matrix-driven props and
  * skeletons use the same alpha. Never mutate bone quaternions or root positions. */
@@ -6,12 +6,15 @@ class PoseSlot {
   object!:Object3D;
   parent:Object3D|null=null;
   auto=true;
+  camera?:PerspectiveCamera;
+  fromFov=0;
+  toFov=0;
   changed=false;
   readonly from=new Matrix4();
   readonly to=new Matrix4();
 }
 
-/** Reuse slots across consecutive cinematic frames. Restore before any
+/** Reuse slots across consecutive live frames. Restore before any
  * contact, aim or input query, including when the WebGL draw throws. */
 export class DrawPose {
   private readonly slots:PoseSlot[]=[];
@@ -28,6 +31,8 @@ export class DrawPose {
     const slot=this.slots[this.count]??=new PoseSlot();
     this.count++;
     slot.object=object;
+    slot.camera=(object as PerspectiveCamera).isPerspectiveCamera ? object as PerspectiveCamera : undefined;
+    if(slot.camera) slot.fromFov=slot.camera.fov;
     slot.parent=object.parent;
     slot.auto=object.matrixAutoUpdate;
     if(slot.auto) slot.from.compose(object.position,object.quaternion,object.scale);
@@ -45,11 +50,23 @@ export class DrawPose {
     for(let i=0;i<this.count;i++){
       const s=this.slots[i]!, o=s.object;
       if(!o.visible||o.parent!==s.parent||o.matrixAutoUpdate!==s.auto) continue;
+      if(s.camera){
+        s.toFov=s.camera.fov;
+        if(s.fromFov!==s.toFov){
+          s.changed=true;
+          s.camera.fov=s.fromFov+(s.toFov-s.fromFov)*alpha;
+          s.camera.updateProjectionMatrix();
+        }
+      }
       if(s.auto) s.to.compose(o.position,o.quaternion,o.scale);
       else s.to.copy(o.matrix);
       if(s.from.equals(s.to)) continue;
       s.from.decompose(this.a,this.q,this.scale);
-      s.to.decompose(this.b,this.endQ,this.endScale);
+      if(s.auto){
+        this.b.copy(o.position);
+        this.endQ.copy(o.quaternion);
+        this.endScale.copy(o.scale);
+      } else s.to.decompose(this.b,this.endQ,this.endScale);
       // Do not blend teleports or changes of equipment scale.
       if(this.a.distanceToSquared(this.b)>1 || this.scale.distanceToSquared(this.endScale)>1e-8 ||
          !Number.isFinite(this.q.lengthSq()+this.endQ.lengthSq())) continue;
@@ -63,6 +80,10 @@ export class DrawPose {
     for(let i=0;i<this.count;i++){
       const s=this.slots[i]!;
       if(!s.changed) continue;
+      if(s.camera && s.camera.fov!==s.toFov){
+        s.camera.fov=s.toFov;
+        s.camera.updateProjectionMatrix();
+      }
       s.object.matrix.copy(s.to);
       s.object.matrixAutoUpdate=s.auto;
       s.changed=false;

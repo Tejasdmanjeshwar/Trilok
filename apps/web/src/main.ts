@@ -1,5 +1,6 @@
 import { DrawPose } from "./core/DrawPose";
-import { PerformanceHistory, type CostStage } from "./core/PerformanceHistory";
+import { FrameSummary, PerformanceHistory, type CostStage } from "./core/PerformanceHistory";
+import { ShadowGrid } from "./core/ShadowGrid";
 import { AdaptiveDisplay, DISPLAY_BUDGET, RenderMeter } from "./core/RenderPerformance";
 import { PerformancePanel } from "./ui/PerformancePanel";
 import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from "@trilok/combat";
@@ -273,20 +274,32 @@ const display = new AdaptiveDisplay();
 const meter = new RenderMeter();
 const drawClock = new DrawClock();
 const perfHistory = new PerformanceHistory();
+const pacing=new FrameSummary();
 const markCost = (stage: CostStage):void => perfHistory.mark(stage);
 // Three updates scene matrices before scene.onBeforeRender, then builds the
 // visible list, submits shadows and resets its counters for the main pass.
 scene.onBeforeRender=()=>markCost("renderList");
+// Break down main-pass submission only during explicit DEV capture.
+const direct=renderer.renderBufferDirect;
+let inShadow=false;
+const profileDirect:typeof direct=(view,world,geometry,material,object,group)=>{
+  if(inShadow) return direct.call(renderer,view,world,geometry,material,object,group);
+  markCost((object as THREE.SkinnedMesh).isSkinnedMesh ? "skinDraw" :
+    material.transparent ? "transparentDraw" : "opaqueDraw");
+  direct.call(renderer,view,world,geometry,material,object,group);
+  markCost("submit");
+};
 const renderShadows=renderer.shadowMap.render.bind(renderer.shadowMap);
 renderer.shadowMap.render=(lights,world,view)=>{
   if(!perfHistory.recording) return renderShadows(lights,world,view);
   const before=renderer.info.render, calls=before.calls, triangles=before.triangles;
   markCost("shadowPass");
-  renderShadows(lights,world,view);
+  inShadow=true;
+  try { renderShadows(lights,world,view); } finally { inShadow=false; }
   perfHistory.shadows(before.calls-calls,before.triangles-triangles);
   markCost("submit");
 };
-const shadowClock={last:-Infinity};
+
 function applyResolution(): void {
   const ratio = Math.min(devicePixelRatio || 1, DISPLAY_BUDGET[quality].maxRatio);
   renderer.setPixelRatio(ratio * display.scale);
@@ -295,8 +308,7 @@ function applyQuality(): void {
   const high = quality === "high";
   applyResolution();
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.autoUpdate = false;
-  shadowClock.last=-Infinity;
+  renderer.shadowMap.autoUpdate = true;
   renderer.shadowMap.type = high && !display.fallback ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   sun.castShadow = true;
   const size = display.fallback ? DISPLAY_BUDGET.fallbackShadow : DISPLAY_BUDGET[quality].shadow;
@@ -311,21 +323,20 @@ function applyQuality(): void {
   renderer.shadowMap.needsUpdate = true;
 }
 /** The sun's shadow box over the fight this frame (SHADOW_CONFIG). */
-const shadowMid = new THREE.Vector3();
+const shadowGrid = new ShadowGrid(SUN_OFFSET);
 function followShadow(): void {
   const c = SHADOW_CONFIG;
-  const mid = shadowMid.copy(hero.root.position).add(enemy.root.position).multiplyScalar(.5);
-  const apart = hero.root.position.distanceTo(enemy.root.position);
-  const half = Math.min(c.maxHalfMeters, Math.ceil((c.halfMeters + apart * c.spreadShare) / c.stepMeters) * c.stepMeters);
+  // DrawPose changes local matrices for the draw only. Both roots are in scene space.
+  if(hero.root.matrixAutoUpdate) hero.root.updateMatrix();
+  if(enemy.root.matrixAutoUpdate) enemy.root.updateMatrix();
+  const mid=shadowGrid.center(hero.root.matrix,enemy.root.matrix,c,sun.shadow.mapSize.x);
+  const half=shadowGrid.half;
   if (half !== shadowHalf) {
     shadowHalf = half;
     const cam = sun.shadow.camera;
     cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
     cam.updateProjectionMatrix();
   }
-  // Moved in whole texels (no shimmer as the fighters walk).
-  const texel = 2 * half / sun.shadow.mapSize.x;
-  mid.set(Math.round(mid.x / texel) * texel, 0, Math.round(mid.z / texel) * texel);
   sun.target.position.copy(mid);
   sun.position.copy(mid).add(SUN_OFFSET);
   sun.target.updateMatrixWorld();
@@ -374,7 +385,7 @@ const createActor=(role:"archer"|"rakshasa"):AnimatedWarrior=>
     {look:opponent,seed:opponentSeed,legacyMotion:labQuery.has("lab-legacy-motion"),ground:arenaGround,profile:markCost}):createAnimatedWarrior(role);
 const hero: AnimatedWarrior = createActor("archer");
 const enemy: AnimatedWarrior = createActor("rakshasa");
-const cinemaPose=new DrawPose([hero.root,enemy.root,camera]);
+const drawPose=new DrawPose([hero.root,enemy.root,camera]);
 const skinned=(actor:AnimatedWarrior):SkinnedWarrior|undefined=>
   skinnedActors?actor as SkinnedWarrior:undefined;
 /** The opponent's starting weapon class (its first carried weapon). */
@@ -4138,7 +4149,7 @@ function visibilityChanged():void {
   reanchorLabClock();
   drawClock.reset();
   resetMeter();
-  cinemaPose.clear();
+  drawPose.clear();
 }
 document.addEventListener("visibilitychange", visibilityChanged);
 const adaptiveToggle = document.createElement("input");
@@ -4217,7 +4228,8 @@ function reset(): void {
   runtimeGuard.reset();
   combatLog.reset();
   perfHistory.reset();
-  cinemaPose.clear();
+  pacing.reset();
+  drawPose.clear();
   resetMeter();
   defenseBuffer.clear();
   // A new encounter: its own invariant count (and placing the fighters is
@@ -5665,10 +5677,11 @@ stanceButton.addEventListener("click", () => chooseHeroStance(0));
 altStanceButton.addEventListener("click", () => chooseHeroStance(1));
 restartButton.addEventListener("click", reset);
 /** Downloads the combat event log as text (owner: to share for diagnosis). */
-function combatReport():string { return combatLog.text() + perfHistory.text(); }
+function combatReport():string { return combatLog.text() + pacing.text() + perfHistory.text(); }
 function downloadCombatLog(): void {
   combatLog.describe([
     `saved ${new Date().toISOString()}`,
+    `build ${buildIdentity.buildId} commit ${buildIdentity.commitSha}`,
     `page ${location.pathname}${location.search}`,
     `opponent seed ${opponentSeed} ${opponentTitle()}; hero ${session.state.actors.hero?.loadoutIds?.join(", ") ?? ""}`,
     `viewport ${innerWidth}x${innerHeight} @${devicePixelRatio}; quality ${quality}; ${navigator.userAgent}`,
@@ -6294,28 +6307,22 @@ function present(now: number): void {
 
 function drawFrame(realNow:number, steps:number, started:number, now:number, cinematic:boolean): void {
   const detailed = perfHistory.recording;
-  const simulated = detailed||adaptiveToggle.checked ? performance.now() : 0;
+  const simulated = performance.now();
   markCost("visuals");
-  const blend=cinematic && cinemaPose.active;
+  const blend=drawPose.active;
   const alpha=Math.max(0,Math.min(1,(now-previous)/SIM_STEP_MS));
-  // Only reduced profiles reuse the last depth map between 30 Hz refreshes.
-  // Keep its light transform frozen with it to avoid sliding shadow edges.
-  const reuse=adaptiveToggle.checked && (display.fallback || display.scale<1);
-  if(!reuse || realNow-shadowClock.last>=1000/30-1){
-    followShadow();
-    renderer.shadowMap.needsUpdate=true;
-    shadowClock.last=realNow;
-  }
   let prepared=0;
   try {
     if(blend){
       markCost("interpolate");
-      cinemaPose.apply(alpha);
+      drawPose.apply(alpha);
     }
     markCost("visuals");
     present(blend?previous-(1-alpha)*SIM_STEP_MS:previous);
+    followShadow();
     if (detailed) performancePanel.begin(realNow,combatLog.frameId);
     prepared = detailed ? performance.now() : 0;
+    renderer.renderBufferDirect=detailed ? profileDirect : direct;
     markCost("sceneMatrices");
     renderer.render(scene,camera);
   } catch(error) {
@@ -6325,7 +6332,7 @@ function drawFrame(realNow:number, steps:number, started:number, now:number, cin
     if (detailed) performancePanel.end();
     if(blend){
       markCost("restore");
-      cinemaPose.restore();
+      drawPose.restore();
     }
     perfHistory.mark(null);
   }
@@ -6333,11 +6340,12 @@ function drawFrame(realNow:number, steps:number, started:number, now:number, cin
   const target = DISPLAY_BUDGET[quality].target;
   const sample = meter.draw(realNow, steps, target, detailed, simulated - started,
     prepared - simulated, detailed ? performance.now() - prepared : 0);
+  pacing.add(combatLog.frameId,presentation,meter.intervalMs,started,simulated,performance.now());
   runtimeGuard.drawn(meter.intervalMs);
   if (detailed) {
     const canvas = renderer.domElement, info = renderer.info.render;
     const graphics = quality+" target="+target+" "+canvas.width+"x"+canvas.height+
-      " shadow="+sun.shadow.mapSize.x+" shadowHz="+(reuse?30:60)+" adaptive="+adaptiveToggle.checked;
+      " shadow="+sun.shadow.mapSize.x+" shadowSync=draw adaptive="+adaptiveToggle.checked;
     perfHistory.finish(combatLog.frameId,meter.intervalMs,steps,presentation,graphics,
       info.calls,info.triangles,performancePanel.gpuSupported,sample);
   }
@@ -6347,7 +6355,7 @@ function drawFrame(realNow:number, steps:number, started:number, now:number, cin
       target, sun.shadow.mapSize.x);
   }
   if (adaptiveToggle.checked && presentation !== "intro" && !cinematic) {
-    const change = display.observe(meter.intervalMs,target,simulated-started);
+    const change = display.observe(meter.intervalMs,target,simulated-started,performance.now()-started);
     if (change === "shadow") applyQuality();
     if (change === "pixels") applyResolution();
   }
@@ -6379,8 +6387,11 @@ function guardedFrame(realNow:number):void {
   try {
     const step=SIM_STEP_MS;
     const cinematic=labTimeScale()<1;
-    if(!cinematic && cinemaPose.active) cinemaPose.clear();
-    const started = performancePanel.enabled||adaptiveToggle.checked ? performance.now() : 0;
+    // Keep review captures on exact ticks. Live draws share one interpolation
+    // fraction across the camera, both fighters, equipment and their shadows.
+    const interpolate=cinematic || (labFixedStepMs()===null && !reviewCamera);
+    if(!interpolate && drawPose.active) drawPose.clear();
+    const started = performance.now();
     let steps = 0;
     combatLog.beginDraw(Math.min(previous+step,now),realNow);
     if (performancePanel.enabled && presentation !== "intro") perfHistory.begin(started);
@@ -6389,9 +6400,9 @@ function guardedFrame(realNow:number):void {
     try {
       while (previous + step <= now + 1e-6) {
         const last=previous+step*2>now+1e-6;
-        if(cinematic && last) {
+        if(interpolate && last) {
           markCost("interpolate");
-          cinemaPose.capture();
+          drawPose.capture();
         }
         setLabTick(previous+step);
         simulate(previous+step,last);
@@ -6419,7 +6430,7 @@ faultCopyButton.addEventListener("click",async()=>{
   // The combat event log's latest lines go with it (what led to the fault).
   const tail=combatLog.text().trimEnd().split("\n");
   const report=runtimeGuard.report(formatBuildReport(buildIdentity),
-    runtimeSnapshot(labNow()))+"\n\n"+[...tail.filter(l=>l.startsWith("#")),...tail.filter(l=>!l.startsWith("#")).slice(-200)].join("\n")+"\n"+perfHistory.text(24);
+    runtimeSnapshot(labNow()))+"\n\n"+[...tail.filter(l=>l.startsWith("#")),...tail.filter(l=>!l.startsWith("#")).slice(-200)].join("\n")+"\n"+pacing.text()+perfHistory.text(24);
   try {
     await navigator.clipboard.writeText(report);
     faultCopyButton.textContent="REPORT COPIED";

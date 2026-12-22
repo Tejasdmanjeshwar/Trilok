@@ -17,6 +17,7 @@ export class AdaptiveDisplay {
   private pressure=0;
   private severe=0;
   private headroom=0;
+  private spare=0;
   private reductions=0;
   private lastMean=0;
   private blocked=false;
@@ -26,7 +27,7 @@ export class AdaptiveDisplay {
   }
   clearPressure():void {
     this.elapsed=this.count=this.tail=this.cpuBound=0;
-    this.pressure=this.severe=this.headroom=0;
+    this.pressure=this.severe=this.headroom=this.spare=0;
     this.lastMean=0;
     this.blocked=false;
   }
@@ -35,22 +36,27 @@ export class AdaptiveDisplay {
     this.fallback=false;
     this.reductions=0;
   }
-  observe(ms:number,target:number,simulationMs=0):"shadow"|"pixels"|null {
+  observe(ms:number,target:number,simulationMs=0,frameCpuMs=Infinity):"shadow"|"pixels"|null {
     const b=DISPLAY_BUDGET, budget=1000/target;
     if(!(ms>0)||ms>=b.hitchMs) return null;
     this.elapsed+=ms;
     this.count++;
     if(ms>budget*b.tailRatio) this.tail++;
+    if(frameCpuMs<budget*.85) this.spare++;
     if(simulationMs>=budget) this.cpuBound++;
     if(this.elapsed+1e-6<b.reportMs) return null;
     const mean=this.elapsed/this.count;
     const limited=this.cpuBound>this.count/2;
     const strained=mean>budget*b.slowRatio || this.tail>this.count*.05;
-    const stable=mean<=budget*1.03 && this.tail<=this.count*.02;
+    // Permit occasional missed refreshes when the complete callback
+    // regularly finishes early. Do not require eight perfect seconds.
+    const stable=!strained && (mean<=budget*1.03 && this.tail<=this.count*.02 ||
+      mean<=budget*1.06 && this.spare>=this.count*.8);
+    this.spare=0;
     this.elapsed=this.count=this.tail=this.cpuBound=0;
     this.pressure=strained&&!limited ? this.pressure+b.reportMs : 0;
     this.severe=mean>b.shadowMs ? this.severe+b.reportMs : 0;
-    this.headroom=stable ? this.headroom+b.reportMs : 0;
+    this.headroom=stable ? this.headroom+b.reportMs : Math.max(0,this.headroom-2*b.reportMs);
     if(!this.fallback && this.severe>=b.pressureMs) {
       this.fallback=true;
       this.clearPressure();

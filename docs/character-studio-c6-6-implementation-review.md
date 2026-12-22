@@ -2544,3 +2544,42 @@ opportunities and 15 simulation ticks in one second. Two local proxy Chromium
 checks passed (strike overlap and exported performance breakdown). These
 are correctness checks. Desktop and tablet FPS gains, thermal behaviour and
 the original loading stall on the owner's hardware remain unmeasured.
+
+## Phase C, Slice 5b - Batch 2 movement and shadow stability
+
+The owner's Windows High log showed 55.76 FPS over 963 draws, a 1344 x 637
+buffer on a 1920 x 911 viewport, 30 Hz shadows and 12.19 ms CPU per draw.
+Submission averaged 5.63 ms and pose 2.07 ms. The 500 ms gap at frame 198
+predated detailed capture. The log cannot identify its cause.
+
+- Live presentation now interpolates fighters, bones, equipment, camera and
+  field of view at one shared time, one fixed tick behind the simulation.
+  Restore simulation transforms after each draw. Keep exact-step reviews at
+  their authored samples. A 2 ms early-refresh allowance and whole-slot
+  deadlines reduce skips around 60 Hz. Combat, IK and contact retain their
+  fixed ticks. Interpolation adds up to one tick of visual latency.
+- Update shadows every draw even at reduced resolution. Snap the center in
+  light space and use a quarter-step margin when shrinking the coverage.
+  This increases work on reduced profiles. DEV adaptive resolution and
+  shadows still controls pixel and shadow-map sizes. Recovery tolerates
+  occasional misses when at least 80% of callbacks use under 85% of budget.
+- Downloaded logs identify the build. A bounded pacing summary includes
+  the worst interval, prior simulation and draw work and the callback gap.
+  DEV Performance adds main-pass skinned, transparent and opaque submission
+  timing. Remaining submit time includes renderer overhead. Compare the sum
+  of those four buckets with the previous submit number. Timing hooks add
+  overhead during capture. Driver waits can occur in any bucket.
+- Matching joint orders blend directly. Reordered or sparse poses retain the
+  keyed path. A Node microbenchmark after 100 warmups measured 1,000 sets
+  of four synthetic 64-joint blends packed into a reused Float64Array.
+  Synchronous mean 0.135 ms. One outstanding worker transfer with resident
+  poses measured median 0.205 ms, p95 0.653 ms, maximum 9.685 ms with equal
+  final output. Keep this work synchronous pending browser evidence of useful
+  overlap. This benchmark excludes clip loading, IK and browser scheduling.
+
+Local TypeScript, 25 focused tests and one proxy Chromium export check passed.
+A synthetic five-minute 60 Hz sequence with 1.4 ms early callbacks and 180
+omitted refreshes accepted 17,820 draws. At 7 m/s the maximum position error
+was below 1e-9 m with zero relative camera drift. These tests cannot confirm
+device FPS, visual flicker, long-session jitter or the startup stall. Compare
+matched real-time logs with DEV Performance enabled from the start.

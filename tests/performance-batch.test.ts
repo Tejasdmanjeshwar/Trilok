@@ -53,6 +53,8 @@ describe("Phase C, Slice 5b presentation independence",()=>{
     joint.rotation.y=Math.PI/2;
     weapon.matrix.makeTranslation(0,0,.4);
     camera.position.y=.6;
+    camera.fov=40;camera.updateProjectionMatrix();
+    const projection=camera.projectionMatrix.clone();
     actor.updateMatrixWorld(true);
     const held=weapon.matrixWorld.clone(), q=joint.quaternion.clone();
     p.apply(.5);
@@ -61,12 +63,14 @@ describe("Phase C, Slice 5b presentation independence",()=>{
     expect(actor.matrixWorld.elements[12]).toBeCloseTo(.1);
     expect(weapon.matrixWorld.elements[12]).toBeCloseTo(.1+.2/Math.sqrt(2));
     expect(camera.matrixWorld.elements[13]).toBeCloseTo(.3);
+    expect(camera.fov).toBe(45);
     expect(joint.quaternion.equals(q)).toBe(true);
     p.restore();
     expect(weapon.matrixWorld.equals(held)).toBe(true);
     expect(weapon.matrixAutoUpdate).toBe(false);
     expect(joint.matrixAutoUpdate).toBe(true);
     expect(camera.matrixWorld.elements[13]).toBeCloseTo(.6);
+    expect(camera.projectionMatrix.equals(projection)).toBe(true);
     p.clear();
     expect(p.active).toBe(false);
   });

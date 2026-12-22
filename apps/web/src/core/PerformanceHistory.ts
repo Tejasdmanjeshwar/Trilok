@@ -3,7 +3,7 @@ import { DISPLAY_BUDGET, type RenderMeter } from "./RenderPerformance";
 
 type Sample = NonNullable<ReturnType<RenderMeter["draw"]>>;
 const stages = ["combat", "movement", "AI", "tactics", "impacts", "pose", "layers", "skeleton", "ground", "weaponIK",
-  "feetIK", "selfCollision", "props", "contacts", "diagnostics", "cameraAim", "visuals", "interpolate", "sceneMatrices", "renderList", "shadowPass", "submit", "restore"] as const;
+  "feetIK", "selfCollision", "props", "contacts", "diagnostics", "cameraAim", "visuals", "interpolate", "sceneMatrices", "renderList", "shadowPass", "submit", "skinDraw", "transparentDraw", "opaqueDraw", "restore"] as const;
 export type CostStage = typeof stages[number];
 const costs = () => Object.fromEntries(stages.map(k=>[k,0])) as Record<CostStage,number>;
 const fmt = (n:number) => n.toFixed(2);
@@ -165,5 +165,43 @@ export class PerformanceHistory {
     ];
     if(this.window.frames) lines.push("partial f"+this.from+"-f"+this.last+" "+this.window.summary(this.supported));
     return lines.map(line=>"# PERF "+line+"\n").join("");
+  }
+}
+
+/** Always-on aggregate for gaps that happen before DEV capture is enabled.
+ * Retain only the worst gap and its preceding callback per phase group. */
+export class FrameSummary {
+  private elapsed=0;
+  private intervals=0;
+  private long=0;
+  private worst=0;
+  private detail="";
+  private previous="";
+  private sim=0;
+  private draw=0;
+  private end=0;
+  reset():void {
+    this.elapsed=this.intervals=this.long=this.worst=0;
+    this.detail=this.previous="";
+  }
+  add(frame:number,phase:string,ms:number,start:number,simulated:number,end:number):void {
+    if(ms>0 && this.previous){
+      this.elapsed+=ms;
+      this.intervals++;
+      if(ms>DISPLAY_BUDGET.longFrameMs) this.long++;
+      if(ms>this.worst){
+        this.worst=ms;
+        this.detail=" f"+frame+" previous="+this.previous+" priorSimMs="+fmt(this.sim)+
+          " priorDrawMs="+fmt(this.draw)+" betweenCallbacksMs="+fmt(start-this.end);
+      }
+    }
+    this.previous=phase;
+    this.sim=simulated-start;
+    this.draw=end-simulated;
+    this.end=end;
+  }
+  text():string {
+    return this.intervals ? "# pacing intervals="+this.intervals+" fps="+fmt(1000*this.intervals/this.elapsed)+
+      " long="+this.long+" worstMs="+fmt(this.worst)+this.detail+"\n" : "";
   }
 }

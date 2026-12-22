@@ -25,8 +25,12 @@ export class DrawClock {
   private due=-Infinity;
   reset():void { this.due=-Infinity; }
   ready(wall:number):boolean {
-    if(wall+0.5<this.due) return false;
-    this.due=(wall-this.due>=SIM_STEP_MS?wall:this.due)+SIM_STEP_MS;
+    // A slightly early refresh must not cost an entire display interval.
+    // After a missed refresh advance by whole slots, keeping the phase.
+    const tolerance=2;
+    if(wall+tolerance<this.due) return false;
+    if(wall-this.due>=MAX_CATCHUP_MS) this.due=wall;
+    this.due+=(1+Math.floor((wall+tolerance-this.due)/SIM_STEP_MS))*SIM_STEP_MS;
     return true;
   }
 }
