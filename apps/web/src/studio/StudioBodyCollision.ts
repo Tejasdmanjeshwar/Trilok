@@ -41,6 +41,13 @@ const boneByRole=(model:StudioHumanModel,role:string):THREE.Bone=>{
   if(!bone)throw new Error("Missing anatomical collision bone: "+role);
   return bone;
 };
+/** Attached SkinnedMesh refreshes its inverse bind transform only in
+ * updateMatrixWorld. Refresh ancestors and bones first, then the mesh,
+ * before any CPU skin reads (including the first frame after reparenting). */
+function refreshSkin(model:StudioHumanModel):void {
+  model.human.spike.character.root.updateWorldMatrix(true,true);
+  model.human.mesh.updateMatrixWorld(true);
+}
 const boneWorld=(bone:THREE.Bone)=>bone.getWorldPosition(new THREE.Vector3());
 
 /** Only bind-source ownership/topology may be reused between poses. Root,
@@ -144,8 +151,7 @@ export class StudioBodyCollision {
   constructor(model:StudioHumanModel){
     countStudioSolverWork("torsoBuilds");
     const {mesh,spike,template}=model.human;
-    spike.character.root.updateWorldMatrix(true,true);
-    mesh.updateWorldMatrix(true,false);
+    refreshSkin(model);
     const root=spike.character.root;
     this.bindRootInverse=root.matrixWorld.clone().invert();
     const lower=boneByRole(model,"spine_lower");
@@ -334,8 +340,7 @@ export class StudioBodyCollision {
   measureSkinnedSurface(model:StudioHumanModel,weapon:THREE.Matrix4,
     kind:BodyCollisionWeapon,dim:BodyCollisionDimensions):BodyClearance {
     const mesh=model.human.mesh;
-    model.human.spike.character.root.updateWorldMatrix(true,true);
-    mesh.updateWorldMatrix(true,false);
+    refreshSkin(model);
     const probes=this.collectProbes(model,weapon,kind,dim);
     const skin=new Map<number,THREE.Vector3>();
     const sourcePoint=(index:number):THREE.Vector3=>{

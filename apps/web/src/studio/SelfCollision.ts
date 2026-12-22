@@ -8,8 +8,8 @@ import type {StudioMeleePropPreview} from "./StudioMeleeProps";
 export const CLEARANCE={margin:.003,epsilon:.0001,sweepStep:.012,maxSweepSteps:32,
   maxTurn:.24,turnRate:3,fitIterations:14,penalty:6};
 type Side="left"|"right";
-type Part={name:string;travel:number;side?:Side;a:V;b:V;r:number;oldA:V;oldB:V;update:()=>void};
-const part=(name:string,r:number,side?:Side):Part=>({name,r,travel:0,side,a:new V(),b:new V(),oldA:new V(),oldB:new V(),update:()=>{}});
+type Part={name:string;travel:number;side?:Side;a:V;b:V;r:number;oldA:V;oldB:V;endpoints:(start:V,end:V)=>void};
+const part=(name:string,r:number,side?:Side):Part=>({name,r,travel:0,side,a:new V(),b:new V(),oldA:new V(),oldB:new V(),endpoints:()=>{}});
 const max=Math.max,min=Math.min;
 
 /** Frame-local broad phase. Test only the pairs that can interfere. No
@@ -66,16 +66,16 @@ export class SelfCollision{
     const bone=(name:string)=>this.bones.get(name)!;
     for(const s of new StudioBodyCollision(model).torsoCapsules()){
       const p=part("torso",s.radius);
-      p.update=()=>{p.a.copy(s.a).applyMatrix4(s.bone.matrixWorld);p.b.copy(s.b).applyMatrix4(s.bone.matrixWorld);};
+      p.endpoints=(start,end)=>{start.copy(s.a).applyMatrix4(s.bone.matrixWorld);end.copy(s.b).applyMatrix4(s.bone.matrixWorld);};
       this.body.push(p);
     }
     const span=(a:Bone,b:Bone)=>new V().setFromMatrixPosition(a.matrixWorld).distanceTo(new V().setFromMatrixPosition(b.matrixWorld));
     const width=span(bone("shoulder_left"),bone("shoulder_right"));
     const link=(name:string,a:Bone,b:Bone,r:number,side?:Side,from=0,to=1)=>{
       const p=part(name,r,side);
-      p.update=()=>{
-        p.a.setFromMatrixPosition(a.matrixWorld);p.b.setFromMatrixPosition(b.matrixWorld);
-        this.d.subVectors(p.b,p.a);p.a.addScaledVector(this.d,from);p.b.addScaledVector(this.d,to-1);
+      p.endpoints=(start,end)=>{
+        start.setFromMatrixPosition(a.matrixWorld);end.setFromMatrixPosition(b.matrixWorld);
+        this.d.subVectors(end,start);start.addScaledVector(this.d,from);end.addScaledVector(this.d,to-1);
       };
       (side?this.arms:this.body).push(p);
     };
@@ -83,7 +83,7 @@ export class SelfCollision{
     const head=bone("head"),skull=part("head",width*.29);
     const up=new V(0,width*.22,0).transformDirection(model.human.spike.character.root.matrixWorld)
       .transformDirection(head.matrixWorld.clone().invert()).multiplyScalar(width*.22);
-    skull.update=()=>{skull.a.copy(up).applyMatrix4(head.matrixWorld);skull.b.copy(skull.a);};
+    skull.endpoints=(start,end)=>{start.copy(up).applyMatrix4(head.matrixWorld);end.copy(start);};
     this.body.push(skull);
     for(const side of ["left","right"] as const){
       const at=(id:string)=>bone(id+"_"+side);
@@ -115,9 +115,9 @@ export class SelfCollision{
       for(const shape of shapes){
         if(!isCapsule(shape))continue;
         const p=part(shape.kind,shape.r,prop.hand);
-        p.update=()=>{
+        p.endpoints=(start,end)=>{
           m.multiplyMatrices(s.palm.matrixWorld,s.local);
-          p.a.copy(shape.a).applyMatrix4(m);p.b.copy(shape.b).applyMatrix4(m);
+          start.copy(shape.a).applyMatrix4(m);end.copy(shape.b).applyMatrix4(m);
         };
         this.weapons.push(p);
       }
@@ -218,7 +218,7 @@ export class SelfCollision{
   sample(sweep=false,margin=0):number{
     const moving=this.previous&&sweep;
     this.each(p=>{
-      p.update();
+      p.endpoints(p.a,p.b);
       p.travel=moving?Math.sqrt(max(p.a.distanceToSquared(p.oldA),p.b.distanceToSquared(p.oldB))):0;
     });
     this.endpointDepth=0;this.depth=0;this.pair="";this.tests=0;this.depths.fill(0);

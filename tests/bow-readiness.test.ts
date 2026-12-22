@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import {aimBallisticAt,getLegalReactions,queueAttack,type ProjectileTrajectory} from "../packages/combat/src/index";
 import {createPreviewEncounter,PREVIEW_CATALOG} from "../apps/web/src/combat/preview-encounter";
 import {EncounterSession} from "../apps/web/src/combat/EncounterSession";
-import {BOW_READINESS,BowReadiness} from "../apps/web/src/combat/BowReadiness";
+import {BOW_READINESS,BowReadiness,HeldArrow} from "../apps/web/src/combat/BowReadiness";
 
 describe("C6.6 Phase 5: a bow's readiness",()=>{
   const full=BOW_READINESS.nockMs+BOW_READINESS.drawMs;
@@ -77,4 +77,18 @@ describe("owner (16 Dec): a hold cut short lets the draw down", () => {
     // An empty bow stays empty.
     const e = new BowReadiness(); e.ease(); expect(e.state(0)).toBe("empty");
   });
+});
+
+it("keeps the original release timing and draw share when a dodge delays firing",()=>{
+  const shot=new HeldArrow("arrow",100,1000);
+  const bow=new BowReadiness();
+  bow.ready(100);
+  shot.release(550);
+  bow.holdAim(1100);
+  shot.release(1200);
+  expect(shot.releasedAt).toBe(550);
+  expect(shot.share).toBe(.5);
+  expect(bow.state(1200)).toBe("drawn");
+  bow.loose();
+  expect(bow.state(1200)).toBe("empty");
 });

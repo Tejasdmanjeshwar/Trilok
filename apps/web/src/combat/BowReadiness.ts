@@ -59,3 +59,14 @@ export class BowReadiness {
     return this.readyAt === null ? (this.nocked ? this.config.drawMs : this.fullMs) : Math.max(0, this.readyAt - now);
   }
 }
+
+/** One nocked arrow. A dodge may postpone firing, but never improves the
+ * timing grade or draw strength of an input already released. */
+export class HeldArrow {
+  releasedAt:number|null=null;
+  constructor(readonly moveId:string,readonly since:number,readonly fullAt:number){}
+  release(now:number):void { this.releasedAt??=now; }
+  get share():number {
+    return Math.min(1,Math.max(0,((this.releasedAt??this.since)-this.since)/Math.max(1,this.fullAt-this.since)));
+  }
+}

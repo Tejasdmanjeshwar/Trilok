@@ -1616,7 +1616,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     // (Into idle the draw goes on from where it is: an archer that rose
     // into its draw out of a roll.)
-    if(name!=="idle")aimSeconds=0;
+    // An evasive step does not take a second arrow from the quiver.
+    if(name!=="idle" && !(name==="dodge" && aiming))aimSeconds=0;
     ensure(source);
     // A hit reaction holds the fighter for most of its own length (its
     // recovery frame), not a fixed time: nothing moves or acts the fighter

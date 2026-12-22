@@ -45,9 +45,10 @@ export function contactTools(scene:Scene,review:boolean){
       actor.enabled=f.enabled;
       actor.inspect=inspect;
     }
-    view.draw(hero,enemy);
     status.hidden=!f.depth;
     if(f.depth)status.textContent=[hero?"You · "+depthText(hero):"",enemy?"Opponent · "+depthText(enemy):""].join(" | ");
+  },drawBody(hero?:SelfCollision,enemy?:SelfCollision){
+    view.draw(hero,enemy);
   },get active(){return !!overlay;},update(ms:number,a:readonly Object3D[],b:readonly Object3D[]){
     const hits=overlay?.update(ms,a,b);
     if(flags.details){

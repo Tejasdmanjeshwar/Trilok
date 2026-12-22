@@ -4,6 +4,7 @@ import { ShadowGrid } from "./core/ShadowGrid";
 import { AdaptiveDisplay, DISPLAY_BUDGET, RenderMeter } from "./core/RenderPerformance";
 import { PerformancePanel } from "./ui/PerformancePanel";
 import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from "@trilok/combat";
+import {resolveBladeSweep} from "./combat/BladeSweep";
 import {contactTools} from "./ContactTools";
 import * as THREE from "three";
 import {
@@ -13,7 +14,7 @@ import {
   type InterceptionPlan,
   type ReactionResolution, type PendingCounter, type ProjectileClash,
   meleeExecution, MELEE_COUNTER_REACH_METERS, exposedReach, COUNTER_WINDOW_DAMAGE_SHARE, OPENING_CHAIN_LIMIT, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent,
-  type WeaponStyle, type AttackSpec, sweepContact, trackYaw, angleBetween, followStep,
+  type WeaponStyle, type AttackSpec, trackYaw, angleBetween, followStep,
   type MeleeMissReason, type SweepSample, type TrackingState, type V3, type PendingAttack,
   fairHitOffsets,
   gradeOffense, moveEffects, COUNTER_WINDOW_TICKS, type MoveEffectSpec,
@@ -55,7 +56,7 @@ import { ARROW_FLIGHT_CONFIG, arrowReleaseMs, defaultDrawOffset, type DrawOffset
 import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
 import { meleeHitStopMs } from "./combat/MeleeFeel";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
-import { BowReadiness, isReadying, type BowReadinessState } from "./combat/BowReadiness";
+import { HeldArrow, BowReadiness, isReadying, type BowReadinessState } from "./combat/BowReadiness";
 import { chooseStance, STANCES, stanceOptions, type StanceEffect, type StanceId } from "./combat/TurnStance";
 import { type FighterEvent, FIGHTER_STATE_RULES } from "./combat/FighterStates";
 import { Fighter } from "./combat/Fighter";
@@ -278,7 +279,11 @@ const pacing=new FrameSummary();
 const markCost = (stage: CostStage):void => perfHistory.mark(stage);
 // Three updates scene matrices before scene.onBeforeRender, then builds the
 // visible list, submits shadows and resets its counters for the main pass.
-scene.onBeforeRender=()=>markCost("renderList");
+scene.onBeforeRender=()=>{
+  // Three has propagated the final (possibly interpolated) bone matrices.
+  contactOverlay?.drawBody(skinned(hero)?.selfCollision,skinned(enemy)?.selfCollision);
+  markCost("renderList");
+};
 // Break down main-pass submission only during explicit DEV capture.
 const direct=renderer.renderBufferDirect;
 const profileDirect:typeof direct=(view,world,geometry,material,object,group)=>{
@@ -1802,7 +1807,7 @@ const browserAim = new BrowserAimInput(renderer.domElement, aimCursor, {
  */
 const strike = new StrikeGesture();
 /** A shot being drawn while held: since when, and when it is fully drawn. */
-let heldDraw: {moveId: string; since: number; fullAt: number} | null = null;
+let heldDraw: HeldArrow | null = null;
 /** The hero's attack and hit a hold times (a release grades only that hit). */
 let armedBeat: {startedTick: number; hitIndex: number} | null = null;
 /** The hold started or armed a swing: its release reports a beat or its absence. */
@@ -1821,7 +1826,7 @@ function strikeAccepted(): boolean {
 }
 function strikePress(device: AimDevice): void {
   const now = labNow();
-  if (!strikeAccepted()) return;
+  if (!strikeAccepted() || heldDraw) return;
   if (heroCounterRising(now)) {
     // Kept for the opening a moment away (taken as the hero comes up).
     if (!rollCounterQueued) combatLog.add(now, "input", "hero", `counter tapped as it rises (${device}): taken as its opening opens`);
@@ -1837,7 +1842,7 @@ function strikePress(device: AimDevice): void {
   const move = session.catalog.attacks[commandDeck.selectedMoveId];
   if (isPlayerDecision() && !heroCounterOpen(now) && drawsWhileHeld(move)) {
     readyBow("hero", now, "draws to shoot");
-    heldDraw = {moveId: move!.id, since: now, fullAt: now + bowReady.hero.readyInMs(now)};
+    heldDraw = new HeldArrow(move!.id, now, now + bowReady.hero.readyInMs(now));
     heroAimSince = now;
     considerPress("enemy", "charges the draw", now, PURSUIT.chargeWithinMeters);
     updateHud();
@@ -1858,20 +1863,10 @@ function strikeRelease(device: AimDevice): void {
   if (held === null) return;
   combatLog.add(now, "input", "hero", `lets go (${device}) after ${Math.round(held)} ms`);
   if (heldDraw) {
-    const draw = heldDraw;
-    heldDraw = null;
-    heroAimSince = null;
-    const share = Math.min(1, (now - draw.since) / Math.max(1, draw.fullAt - draw.since));
-    combatLog.add(now, "input", "hero", `lets the draw go ${Math.round(now - draw.since)} ms after drawing `+
-      `(${share >= 1 ? `full draw +${Math.round(now - draw.fullAt)} ms` : `${Math.round(share * 100)}% drawn`})`);
-    startPlayerAttack(now, false, undefined, {moveId: draw.moveId, beatTick: draw.fullAt + SHOT_TIMING.settleMs, inputTick: now, drawnShare: share});
-    const shot = session.strike("hero");
-    heldDrawShownAt = shot?.attackerId === "hero" ? {since: draw.since, startedTick: shot.startedTick} : null;
-    const grade = session.state.pending?.attackerId === "hero" ? session.state.pending.offense?.grade : null;
-    if (grade) {
-      runtimeGuard.record(now, "offense-beat", grade);
-      combatLog.add(now, "input", "hero", `the shot's beat: ${grade} (${Math.round(now - draw.fullAt - SHOT_TIMING.settleMs)} ms from the settled draw)`);
-      if (grade === "perfect") sound.play("parry");
+    heldDraw.release(now);
+    if(!tryLooseDraw(now)) {
+      combatLog.add(now,"input","hero","release waits for dodge recovery");
+      notice("SHOT QUEUED");
     }
     return;
   }
@@ -1891,25 +1886,48 @@ function strikeRelease(device: AimDevice): void {
   combatLog.add(now, "input", "hero", `lets the swing go: ${grade} (beat ${Math.round(now - (p.startedTick + p.offense!.policy.targetOffsetTicks))} ms)`);
   if (grade === "perfect") sound.play("parry");
 }
-function strikeCancel(): void {
-  if (!strike.cancel()) return;
+/** The release keeps its original timing through a dodge. A hit or cancel
+ * clears it before recovery. Legality and Energy are checked at actual fire. */
+function tryLooseDraw(now:number):boolean {
+  const draw=heldDraw;
+  if(!draw || draw.releasedAt===null)return false;
+  const inputTick=draw.releasedAt;
+  if(!isPlayerDecision(true) || (skinnedActors && fighters.hero.state==="defending") ||
+      now<defenceLockUntil)return false;
+  heldDraw = null;
+  heroAimSince = null;
+  const share = draw.share;
+  combatLog.add(now, "input", "hero", `lets the draw go ${Math.round(inputTick - draw.since)} ms after drawing `+
+    `(${share >= 1 ? `full draw +${Math.round(inputTick - draw.fullAt)} ms` : `${Math.round(share * 100)}% drawn`})`);
+  startPlayerAttack(now, false, undefined, {moveId: draw.moveId, beatTick: draw.fullAt + SHOT_TIMING.settleMs, inputTick, drawnShare: share});
+  const shot = session.strike("hero");
+  heldDrawShownAt = shot?.attackerId === "hero" ? {since: draw.since, startedTick: shot.startedTick} : null;
+  const grade = session.state.pending?.attackerId === "hero" ? session.state.pending.offense?.grade : null;
+  if (grade) {
+    runtimeGuard.record(now, "offense-beat", grade);
+    combatLog.add(now, "input", "hero", `the shot's beat: ${grade} (${Math.round(inputTick - draw.fullAt - SHOT_TIMING.settleMs)} ms from the settled draw)`);
+    if (grade === "perfect") sound.play("parry");
+  }
+  if(!shot && !plans.hero){
+    bowReady.hero.ease();
+    updateHud();
+  }
+  return true;
+}
+function strikeCancel(reason?:string): void {
+  if (!strike.cancel() && !heldDraw) return;
   armedBeat = null;
   swingHeld = false;
   if (heldDraw) {
     const now = labNow();
     heldDraw = null;
     heroAimSince = null;
-    // Owner (16 Dec): a hold cut short (the blade took its opening first,
-    // or the move can no longer be aimed) lets the draw down in view: the
-    // bow stayed drawn before, costing its held draw and the aiming walk,
-    // and the let-go that followed did nothing.
-    const cut = !isPlayerDecision();
     bowReady.hero.ease();
     bowShown.hero = bowReady.hero.state(now);
-    combatLog.add(now, "input", "hero", cut ? "its draw is cut short: the blade took its opening first (the bow lowers, the arrow stays nocked)"
-      : "lowers the draw (let go without shooting)");
-    if (cut) notice("DRAW BROKEN", true);
-    updateHud();
+    skinned(hero)?.setAiming(false);
+    combatLog.add(now,"input","hero",reason ? "draw ended: "+reason : "lowers the draw (let go without shooting)");
+    if(reason==="hit")notice("DRAW BROKEN",true);
+    if(!reason)updateHud();
   }
 }
 /**
@@ -2217,7 +2235,7 @@ function recordSweep(now: number): void {
   }
   const exec = execOf(attacker, session.catalog.attacks[pending.moveId]!);
   const impact = pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick;
-  if (now < impact - exec.contactWindowTicks) return;
+  if (now < impact - exec.contactWindowTicks || now > impact + exec.contactLateTicks) return;
   const blade = skinned(attacker)?.weaponSegment();
   if (!blade) return;
   const volumes = defender === hero ? heroHitVolumes : enemyHitVolumes;
@@ -2237,7 +2255,7 @@ let blowTravel: {x: number; z: number; at: number} | null = null;
 const reactionChecks: {who: "hero" | "enemy"; at: number; from: THREE.Vector3; dir: Flat}[] = [];
 /** The verdict for the pending melee blow at its resolution: contact from
  * the blade's sweep, or a miss with its reason. Null: not decided by
- * geometry (a parry until Phase 7, a missing blade, the legacy view). */
+ * geometry (a parry until Phase 7, a projectile, the legacy view). */
 function meleeVerdict(now: number): {actualRegionId: string | null; contact: boolean; missReason?: MeleeMissReason} | "wait" | null {
   if (!skinnedActors || legacyMotion || !pendingMelee()) return null;
   const pending = session.state.pending!;
@@ -2246,18 +2264,14 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
   // decided by the blade (Phase 3b: timing always available, geometry has
   // the final say).
   if (chosen && chosen.technique !== "dodge") return null;
-  if (sweep.key !== blowKey()) return null;
-  reconcileStrikes();
-  bothStrikes(recordSweep, now);
-  if (!sweep.samples.length) return null;
   const attacker = pending.attackerId === "hero" ? hero : enemy;
   const defender = attacker === hero ? enemy : hero;
   const move = session.catalog.attacks[pending.moveId]!;
   const exec = execOf(attacker, move);
-  const hit = sweepContact(sweep.samples);
   const who = pending.attackerId === "hero" ? "hero" : "enemy";
   const impactTick = pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick;
-  if (!hit.contact && now < impactTick + exec.contactLateTicks) return "wait";
+  const hit=resolveBladeSweep(sweep,blowKey(),now,impactTick+exec.contactLateTicks);
+  if(hit==="wait")return hit;
   if (hit.contact) {
     combatLog.add(now, "contact", who, `${pending.moveId} sweep touches ${hit.regionId} (gap ${hit.gapMeters.toFixed(3)} m over ${sweep.samples.length} samples, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit, contact ${hit.tick === null ? "?" : Math.round(hit.tick - (pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick))} ms from impact)`);
     sweepStats.contacts++;
@@ -2284,7 +2298,7 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
   const shownNow = skinned(attacker)?.shownNow;
   const blade = skinned(attacker)?.weaponSegment();
   const local = (v: THREE.Vector3) => attacker.root.worldToLocal(v.clone()).toArray().map(x => x.toFixed(2)).join(",");
-  combatLog.add(now, "miss", who, `${pending.moveId} misses: ${reason} (clip ${shownNow?.clip ?? "-"}@${shownNow?.clipSeconds.toFixed(3) ?? "-"}s, blade ${blade ? local(blade.base) + " to " + local(blade.tip) : "-"} local, ${hit.gapMeters.toFixed(3)} m from the body, bearing ${bearing.toFixed(0)} deg, sep ${movement.separation(attacker.root, defender.root).toFixed(2)} m, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit)`);
+  combatLog.add(now, "miss", who, `${pending.moveId} misses: ${reason} (clip ${shownNow?.clip ?? "-"}@${shownNow?.clipSeconds.toFixed(3) ?? "-"}s, blade ${blade ? local(blade.base) + " to " + local(blade.tip) : "-"} local, ${Number.isFinite(hit.gapMeters)?hit.gapMeters.toFixed(3)+" m from the body":"no blade sample"}, bearing ${bearing.toFixed(0)} deg, sep ${movement.separation(attacker.root, defender.root).toFixed(2)} m, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit)`);
   sweepStats.misses[reason] = (sweepStats.misses[reason] ?? 0) + 1;
   return {actualRegionId: null, contact: false, missReason: reason};
 }
@@ -2748,8 +2762,8 @@ function decisionFrame(): void {
   decisionOpen = open;
   updateHud();
 }
-function isPlayerDecision(): boolean {
-  return !runtimeFault && (presentation === "choice" || (session.continuous && (presentation === "enemy_pause" || presentation === "windup"))) &&
+function isPlayerDecision(releasing=false): boolean {
+  return !runtimeFault && (presentation === "choice" || (session.continuous && (presentation === "enemy_pause" || presentation === "windup" || (releasing && presentation === "reaction")))) &&
     !plans.hero && !recovering(hero) && fighterAvailable("hero") &&
     (session.continuous ? !session.state.pendingCounter && !session.state.pendingProjectile : session.state.activeActorId === "hero");
 }
@@ -2823,13 +2837,14 @@ function updateMovePicker(): void {
   });
   const selected = commandDeck.selectedMoveId;
   const move = session.catalog.attacks[selected];
-  const canAim = isPlayerDecision() &&
-    move?.targeting?.mode === "free_aim" && available.includes(selected);
+  // Incoming arrows, AI intent changes and reaction cameras do not
+  // invalidate an arrow already held. Only explicit interruptions do.
+  const canAim = !!heldDraw || (isPlayerDecision() &&
+    move?.targeting?.mode === "free_aim" && available.includes(selected));
   aimedMoveChosen = canAim;
   // C6.6 strike gesture: the reticle shows only while a shot is drawn (held).
   aimControls.hidden = true;
   aimMarker.hidden = !(canAim && heldDraw);
-  if (!canAim && heldDraw) strikeCancel();
   skinned(hero)?.setAiming(heldDraw !== null || (bowEquipped("hero") && isReadying(bowReady.hero.state(labNow()))));
   if (presentation !== "windup" || heldDraw) {
     if (canAim) director.setShot("aim");
@@ -2839,7 +2854,7 @@ function updateMovePicker(): void {
   moveHint.textContent = choice ? choice.reason + " / " + moveDescription(selected) :
     isPlayerDecision() ? "No attack in range" : "Recovering";
   const counterOpen = heroCounterOpen(labNow()) || heroCounterRising(labNow());
-  attackButton.disabled = !counterOpen && heroBeatOpen() === null &&
+  attackButton.disabled = !heldDraw && !counterOpen && heroBeatOpen() === null &&
     (!(isPlayerDecision() || queueableIntent()) || !available.includes(selected));
   const action = query<HTMLElement>("#attack span");
   if (action.firstChild) action.firstChild.textContent = counterOpen ? "COUNTER" : canAim ? "HOLD · DRAW" : "STRIKE";
@@ -3176,11 +3191,11 @@ function startPlayerAttack(now = labNow(), escaped = false,
   /** C6.6 strike gesture: a shot drawn while held and let go now. */
   letGo?: {readonly moveId: string; readonly beatTick: number; readonly inputTick: number; readonly drawnShare: number}): void {
   // C6.6 Phase 5: in an opening, the strike is the counter.
-  if (!openingMove && heroCounterOpen(now)) { takeCounterWindow("hero", now); return; }
+  if (!letGo && !openingMove && heroCounterOpen(now)) { takeCounterWindow("hero", now); return; }
   // Phase 3b: an intent chosen while the hero still recovers from its last
   // action waits for it (queued) when that is soon enough for the intent,
   // rather than being refused.
-  const queueable = escaped ? null : queueableIntent(now);
+  const queueable = escaped || letGo ? null : queueableIntent(now);
   if (queueable) {
     const r = resolveMeleeIntent(queueable.intent, {separationMeters: movement.separation(hero.root, enemy.root),
       bearingDegrees: 0, recoveringMs: queueable.leftMs, committed: false, candidates: []});
@@ -3200,7 +3215,7 @@ function startPlayerAttack(now = labNow(), escaped = false,
       return;
     }
   }
-  if (!escaped && !isPlayerDecision()) {
+  if (!escaped && !isPlayerDecision(!!letGo)) {
     // Every refused input says why (the review reads it).
     runtimeGuard.record(now, "input-refused", "attack: " + [
       runtimeFault ? "fault" : "", presentation !== "choice" ? "phase " + presentation : "",
@@ -3233,7 +3248,7 @@ function startPlayerAttack(now = labNow(), escaped = false,
     const run = closingRun(hero, enemy, moveId, now);
     if (run < 0) {
       // Still busy (a dodge): the run, and the attack, wait for it.
-      plans.hero = {at: now + 100, run: t => startPlayerAttack(t)};
+      plans.hero = {at: now + 100, run: t => startPlayerAttack(t,false,undefined,letGo)};
       return;
     }
     if (run > 0) {
@@ -3922,6 +3937,7 @@ function showEnding(now: number): void {
   combatLog.add(now, "fighter", "hero", stamina.summary("hero"));
   combatLog.add(now, "fighter", "enemy", stamina.summary("enemy"));
   lastMessage = won ? "Victory! The guardian has fallen." : "Defeat. Restart to try again.";
+  if(heldDraw)strikeCancel("encounter ended");
   setPhase(won ? "victory" : "defeat", won ? "victory" : "reaction", now);
   // A fighter already down on its killing blow (presentConfirmedHit) keeps
   // falling: its clip is not started again.
@@ -4025,6 +4041,7 @@ function attemptDefense(kind: "dodge" | "parry",
   }
   const readyIn = option.technique === "projectile_intercept" ? bowReady.hero.readyInMs(Math.floor(inputTime)) : 0;
   const capture = session.captureDefense(option.technique, inputTime, "hero", readyIn);
+  if(capture.accepted && heldDraw && kind!=="dodge")strikeCancel(option.technique);
   if (capture.accepted && option.technique === "projectile_intercept") {
     if (readyIn > 0) combatLog.add(now, "defence", "hero", `countershot waits ${Math.round(readyIn)} ms for the draw`);
     looseBow("hero", now);
@@ -4119,6 +4136,7 @@ function changeWeapon(id: string): void {
     updateHud();
     return;
   }
+  if(heldDraw)strikeCancel("weapon switch");
   hero.equip(id);
   looseBow("hero", labNow());
   // Drawing a bow with a melee fighter close: step out of reach first.
@@ -4355,6 +4373,7 @@ function presentConfirmedHit(
   now:number,
 ):void {
   const isHero=breakdown.defenderId==="hero";
+  if(isHero && heldDraw && breakdown.finalDamage>0)strikeCancel("hit");
   runtimeGuard.record(now,"damage",breakdown.moveId+" / "+breakdown.defenderId+
     " / "+breakdown.finalDamage+" / "+(breakdown.actualRegionId??"none"));
   const target=isHero?hero:enemy;
@@ -5876,6 +5895,7 @@ function simulate(now: number, render: boolean): void {
   }
   markCost("movement");
   movement.update(now);
+  if(heldDraw?.releasedAt!=null)tryLooseDraw(now);
   // The player's controls follow the hero's stagger (enabled once over).
   const heroRecovering = recovering(hero, now);
   if (heroRecovering !== heroWasRecovering) { heroWasRecovering = heroRecovering; updateHud(); }
@@ -6177,9 +6197,9 @@ function simulate(now: number, render: boolean): void {
     }
   }
   if (!frozen) struckDuringStop = null;
-  // Phase 3a: the blade's sweep, from the pose this frame shows.
-  markCost("contacts");
-  recordSweep(now);
+  // A resolved strike can promote the parked attack during this tick.
+  // Restore its context before reading either fighter's geometry.
+  reconcileStrikes();
   if (render) {
     markCost("diagnostics");
     updateRenderDiagnostics(now);
@@ -6189,6 +6209,10 @@ function simulate(now: number, render: boolean): void {
   markCost("movement");
   movement.update(now);
   followGround();
+  // One authoritative sample per live blow after movement, before draw interpolation.
+  markCost("contacts");
+  bothStrikes(recordSweep,now);
+  markCost("movement");
   if (skinnedActors) {
     sampleInvariants(elapsedSeconds);
     updateBodyRadii();

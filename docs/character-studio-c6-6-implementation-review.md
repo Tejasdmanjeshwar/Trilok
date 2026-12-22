@@ -2589,3 +2589,44 @@ Verify passed 1,516 tests and flagged a separate shadow-pass variable in the
 fight-reset audit. The correction reads the existing profiler stage directly
 and tests that reset clears submission tracking. TypeScript and all six
 focused reset and history tests passed locally.
+
+## Phase C, Slice 5b - Collision placement and bow continuity
+
+The supplied screenshot showed a detached cluster of torso capsules. In a
+local audit the largest endpoint discrepancy after actor placement was
+4.023672 m. Rotation alone produced 0.194614 m. The attached skin still
+used the old inverse bind transform when the torso was first fitted. Update
+the skeleton hierarchy and then call the skinned mesh's updateMatrixWorld
+before reading CPU skin vertices for calibration or final surface checks.
+The DEV body view reads the displayed bone matrices after interpolation,
+using scratch endpoints separate from the solver and its sweep history.
+
+At frame 888 the supplied log recorded 14 damage with a 0.605 m blade gap
+during overlapping attacks. Only the focused strike had been sampled each
+tick. A missing or mismatched sweep could fall back to reach alone. Sample
+both after movement, keep each hit's own window, and treat missing contact
+as a miss after the late window. Existing parry and proxy rules remain.
+The log establishes the gap and the overlap. The exact fight was not replayed.
+
+A held shot now survives changes in the action picker, enemy release and
+miss reactions. Dodge preserves the input and bow draw progress. Releasing
+during dodge queues one shot for recovery with the original release timing
+and draw share. Check legality and Energy at execution. A damaging hit,
+weapon change, intercept, cancellation or encounter end clears the hold.
+The dodge clip may temporarily show a carried bow.
+
+Local TypeScript and 55 tests across eight files passed. All 18 capsule
+centres were inside posed skin at three samples each for slash, crouch,
+lateral dodge and walking. Three parent transforms reproduced reference
+endpoints and radii within one micrometre before and after the first draw.
+Tests also cover reparenting, equipment, sweep history, display interpolation
+and the 0.605 m miss. These samples do not establish full surface coverage
+for all morphs or animation frames.
+
+The first browser attempt displayed placeholders with missing local assets.
+After running the repository asset preparation script, a skinned Chromium
+check with bow opponent 11 showed aligned torso outlines in the sampled
+frame (the HUD partially covered the hero). The incoming arrow missed
+during a dodge for zero damage. A 1,500 ms hold released once 700 ms after
+input and dealt 14 damage. This used a fixed review clock, not a device
+performance benchmark. The permanent Chromium test covers that interaction.

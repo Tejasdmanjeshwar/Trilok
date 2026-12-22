@@ -23,6 +23,8 @@ export function bodySwitches(container:HTMLElement,settings:BodyOptions,change:(
 
 /** Independent of the character hierarchy and allocated only on request. */
 export class SelfCollisionView{
+  private readonly start=new V();
+  private readonly end=new V();
   private lines?:LineSegments<BufferGeometry,LineBasicMaterial>;
   constructor(readonly scene:Scene,readonly options:BodyOptions){}
   dispose(){
@@ -56,14 +58,18 @@ export class SelfCollisionView{
     for(const a of actors){
       if(!a)continue;
       if(f.volumes)for(const p of [...a.body,...a.arms]){
-        const axis=p.b.clone().sub(p.a).normalize();
+        // Read the matrices being displayed into separate scratch endpoints.
+        // Never write interpolated positions into the solver's swept history.
+        const start=this.start,end=this.end;
+        p.endpoints(start,end);
+        const axis=end.clone().sub(start).normalize();
         if(!axis.lengthSq())axis.y=1;
         const u=new V().crossVectors(axis,Math.abs(axis.y)>.9?new V(1,0,0):new V(0,1,0)).normalize();
         const v=new V().crossVectors(axis,u);
         for(const side of [u,v])for(const sign of [-1,1]){
           const offset=side.clone().multiplyScalar(sign*p.r);
-          line(p.a.clone().add(offset),p.b.clone().add(offset),0x48dcb6);
-          const centre=sign===1?p.b:p.a;
+          line(start.clone().add(offset),end.clone().add(offset),0x48dcb6);
+          const centre=sign===1?end:start;
           let prev=centre.clone().addScaledVector(side,p.r);
           for(let j=1;j<=8;j++){
             const t=j*Math.PI/8,next=centre.clone().addScaledVector(side,p.r*Math.cos(t)).addScaledVector(axis,sign*p.r*Math.sin(t));

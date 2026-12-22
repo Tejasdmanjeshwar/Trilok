@@ -557,3 +557,45 @@ test("performance capture reaches downloaded combat logs and fault reports",asyn
   expect(report).toContain("# PERF sample");
   await expect(page.locator("#runtime-fault")).toBeHidden();
 });
+
+test("a drawn arrow survives an incoming miss and releases once after dodging",async({page})=>{
+  test.setTimeout(240_000);
+  await page.setViewportSize({width:840,height:500});
+  await page.addInitScript(()=>localStorage.setItem("trilok.selfCollision.v1.volumes","true"));
+  await open(page,11,"&lab-step=20");
+  await expect(page.locator("input[name=volumes]")).toBeChecked();
+  await page.keyboard.down("Space");
+  // Run input on the page clock. A round trip to the driver can outlast
+  // a dodge window, especially with software rendering.
+  const result=await page.evaluate(async()=>{
+    const canvas=document.querySelector<HTMLCanvasElement>("#viewport canvas")!;
+    const status=()=>JSON.parse(canvas.dataset.labActors!) as Lab;
+    const frame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+    await frame();
+    const before=status().strike?.beat;
+    window.dispatchEvent(new Event("trilok:finish-staging"));
+    let dodged=false,held=false;
+    for(let n=0;n<100;n++){
+      await frame();
+      const s=status(),w=s.reaction,option=w?.options.find(o=>o.technique==="dodge");
+      if(!dodged&&w&&option&&w.now>=option.opens&&w.now<=option.closes){
+        window.dispatchEvent(new KeyboardEvent("keydown",{code:"KeyD"}));
+        dodged=true;
+      }
+      if(dodged&&!w){
+        held=!!s.strike?.held&&s.strike.beat===before&&before!=null;
+        window.dispatchEvent(new KeyboardEvent("keyup",{code:"Space"}));
+        break;
+      }
+    }
+    for(let i=0;i<22;i++)await frame();
+    const log=(globalThis as {trilokCombatLog?:()=>string}).trilokCombatLog?.()??"";
+    return {held,shots:(log.match(/player-input attack arrow/g)??[]).length,
+      outcome:log.split("\n").find(line=>line.includes("outcome")&&line.includes("on hero"))};
+  });
+  await page.keyboard.up("Space");
+  expect(result.outcome).toMatch(/dodge .*dmg 0/);
+  expect(result.held).toBe(true);
+  expect(result.shots).toBe(1);
+  await expect(page.locator("#runtime-fault")).toBeHidden();
+});
