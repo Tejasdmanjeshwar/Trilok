@@ -2702,3 +2702,49 @@ Tests cover warm-up lifecycle, rigid bounds and flags, animation sampling,
 packed quaternion parity, cost attribution and resolution rollback. Compare
 matching device captures with and without the probe before enabling offload.
 Shader waits, GPU uploads and device FPS still require device measurements.
+
+## Phase D, slices 1–4 — direct controls playtest
+
+The skinned Lab defaults to direct controls. Use `?controls=classic` for the
+previous assisted controls. Review captures and automated browsers retain
+the previous bindings unless explicitly started with `?controls=direct`.
+The proxy and legacy motion modes retain their original input.
+
+- **Movement and camera.** WASD moves relative to the camera. Shift sprints,
+  Space jumps, Q locks onto the opponent, V cycles the camera mode and the
+  mouse or arrow keys rotate the camera. The wheel selects the sole opponent.
+  Escape opens pause, restart, key bindings and touch settings. Mouse capture
+  is optional. Jump and dodge use the existing clips, stamina and body controller.
+- **Combat and HUD.** Left mouse or J strikes, right mouse or K guards or
+  aims, middle mouse or left Alt dodges. C cancels preparation. Use 1 for bow,
+  2 for sword and Tab for the equipment wheel. This loadout has two slots.
+  F kicks. R selects thrust or quick shot. E selects feint or recovery shot.
+  The normal HUD retains vitals, weapon, camera mode and a brief action cue.
+- **Touch.** Move on the left and look on the right. Push the stick beyond
+  its rim to sprint. Tap the opponent to lock or use the lock button. Gear
+  opens weapon and technique choices. The pause panel supports left-handed
+  layout, sprint lock, button size and opacity. Settings last for the page.
+- **Chains.** Tap for a light attack, hold at least 200 ms for heavy and
+  over 650 ms for charged. H requests heavy directly. Sword chains use the
+  existing slash and thrust clips. Charged crush uses the heavy impact marker,
+  5 Energy, 31 base damage and 1 s stagger. These values need playtesting.
+  One follow-up may wait through commitment or recovery. The scheduler checks
+  legality again at execution. A late jump attack requests a heavy landing
+  follow-up. Sprint and dodge attacks reuse thrust and slash. The melee
+  opponent considers observed retreat when deciding how aggressively to close.
+
+This is a playtest implementation. Check crowding, jump clearances, camera
+obstruction, guard timing, moving shots, sustained pursuit and touch cancellation
+on hardware. Camera collision covers terrain. The Lab still has one opponent,
+no third equipped weapon and no supernatural powers. Predictive interception,
+clashes and binds remain in the later contact work.
+
+Local checks used Chromium with software WebGL and a fixed review clock.
+Keyboard movement and pause worked, the jump played sword-shield-jump-2,
+and a charged swing out of reach was refused. With mobile emulation, the
+wheel switched from bow to sword, the stick initiated sprint, and a second
+finger held a charged attack. The sweep contacted the left arm for 26 damage.
+At 412 × 775 the pad occupied x 230–398 and y 651–761. Both captures recorded
+the unsupported parallel shader compilation warning. Neither recorded a
+combat invariant breach. These checks do not establish device performance
+or Android acceptance.

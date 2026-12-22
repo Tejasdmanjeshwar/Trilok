@@ -1,3 +1,6 @@
+import { DIRECT_CATALOG } from "./combat/direct-catalog";
+import { DirectControls } from "./input/DirectControls";
+import { branch, resolveBranch, type Branch } from "./input/DirectIntent";
 import {poseProbe} from "./actors/BlendWorkerProbe";
 import {RenderWarmup} from "./core/RenderWarmup";
 import { DrawPose } from "./core/DrawPose";
@@ -426,6 +429,9 @@ const movement = new CombatMovementController("fixed",FIGHTER_STATE_RULES.moving
 const legacyMotion = labQuery.has("lab-legacy-motion");
 /** Action cancel windows (combat/ActionTimeline): observed and logged by
  * default; `?actionRules=enforce` refuses what they don't allow. */
+const manual=skinnedActors&&!legacyMotion&&labQuery.get("controls")!=="classic"&&
+  (!labReview()||labQuery.get("controls")==="direct");
+let controls:DirectControls|undefined;
 const actionRulesMode = labQuery.get("actionRules") === "enforce" ? "enforce" as const : "observe" as const;
 movement.physicalTravel = skinnedActors && !legacyMotion;
 // C6.6 physics stage 1: bodies follow their plans within their limits.
@@ -472,7 +478,7 @@ type Presentation =
   | "intro" | "choice" | "attack" | "windup" | "reaction"
   | "enemy_pause" | "boss_transition" | "counter" | "projectile" | "victory" | "defeat";
 
-const session = new EncounterSession(PREVIEW_CATALOG,()=>
+const session = new EncounterSession(manual?DIRECT_CATALOG:PREVIEW_CATALOG,()=>
   skinnedActors?createPreviewEncounter(labEnemyEquipment(opponent.loadout),labOpponentStats(opponent),
     {hero:labCarriedDefenses(LAB_PLAYER_LOOK),enemy:labCarriedDefenses(opponent)})
     :createPreviewEncounter());
@@ -600,6 +606,7 @@ const aggressionOf=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.aggressio
  * the run takes (ms), 0 when there is none.
  */
 function pressIn(id:"hero"|"enemy",why:string,now:number,maxMeters:number,committed=true):number{
+  if(manual&&id==="hero")return 0;
   const actor=id==="hero"?hero:enemy,archer=id==="hero"?enemy:hero;
   // Into its strike's reach (the exposed opening's), else the stalk's edge.
   const reach=exposedReach(session.state,session.catalog,id);
@@ -646,6 +653,7 @@ const tooTiredToPress:Record<"hero"|"enemy",boolean>={hero:false,enemy:false};
 /** Its reaction time (ms), as its nature has it. */
 const reactionOf=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.reactionMs:enemyBrain.profile.perceptionDelayTicks;
 function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:number):void{
+  if(manual&&id==="hero")return;
   const other=id==="hero"?"enemy":"hero";
   if(!skinnedActors||legacyMotion||spacingClass(id)!=="melee"||spacingClass(other)!=="ranged"||press||pressQueued)return;
   if(!["ready","moving"].includes(fighters[id].state)||session.state.phase==="complete")return;
@@ -864,6 +872,7 @@ function pressFrame(now:number):void{
 }
 /** An archer acting while a melee fighter is close escapes first. */
 function needsEscape(actorId:"hero"|"enemy",ranged:boolean):boolean{
+  if(manual&&actorId==="hero")return false;
   if(!skinnedActors||!ranged)return false;
   const other=actorId==="hero"?"enemy":"hero";
   if(spacingClass(other)!=="melee")return false;
@@ -1796,7 +1805,7 @@ let enemyPauseUntil = 0;
 let lastMessage = (skinnedActors ? "Your opponent: " + opponentTitle() + ". " : "") +
   "Choose a move. Basic strikes, guard and evade are free.";
 const INTRO_MS = reduceMotion ? 250 : 1500;
-const browserAim = new BrowserAimInput(renderer.domElement, aimCursor, {
+const browserAim = manual ? null : new BrowserAimInput(renderer.domElement, aimCursor, {
   active: () => strikeAccepted(),
   aiming: () => aimedMoveChosen,
   press: device => strikePress(device),
@@ -1845,7 +1854,7 @@ function strikePress(device: AimDevice): void {
   const open = heroBeatOpen();
   if (open && session.strike("hero")) { armedBeat = {startedTick: open.startedTick, hitIndex: open.hitIndex}; swingHeld = isSwing(open.moveId); return; }
   if (isPlayerDecision()) updateMovePicker();
-  const move = session.catalog.attacks[commandDeck.selectedMoveId];
+  const move = session.catalog.attacks[manual&&bowEquipped("hero")?"arrow":commandDeck.selectedMoveId];
   if (isPlayerDecision() && !heroCounterOpen(now) && drawsWhileHeld(move)) {
     readyBow("hero", now, "draws to shoot");
     heldDraw = new HeldArrow(move!.id, now, now + bowReady.hero.readyInMs(now));
@@ -2024,6 +2033,7 @@ function stalkFrame(now: number, dt: number): void {
   const heroClass = spacingClass("hero"), enemyClass = spacingClass("enemy");
   if (heroClass === enemyClass || session.state.phase === "complete") return;
   const id = heroClass === "melee" ? "hero" : "enemy";
+  if(manual&&id==="hero")return;
   const stalker = id === "hero" ? hero : enemy, archer = id === "hero" ? enemy : hero;
   if (fighters[id].state !== "ready" || recovering(stalker, now) || movement.activity(stalker.root)) return;
   const pending = session.state.pending;
@@ -2348,6 +2358,9 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
     tracking[name] = {trackedRadians: 0};
     // Physics stage 1: it turns to face at its body's rate (never a snap).
     const to = other.root.position.clone().sub(actor.root.position);
+    if(controls&&name==="hero"&&controls.mode==="free"&&!heldDraw&&!controls.held("guard")&&!holdsExchange(name)){
+      to.copy(desired);
+    }
     if (to.x * to.x + to.z * to.z > 1e-6) {
       const yaw = actor.root.rotation.y, goal = Math.atan2(to.x, to.z);
       const limits = movement.limitsOf(actor.root);
@@ -2434,6 +2447,7 @@ const opponentWasMoving: Record<"hero" | "enemy", boolean> = {hero: false, enemy
 /** Free to reposition now: not acting, not reeling, not answering a blow,
  * not holding an opening, and (the opponent) not in its own turn's plan. */
 function spacingFree(id: "hero" | "enemy", now: number): boolean {
+  if(manual&&id==="hero")return false;
   const actor = id === "hero" ? hero : enemy;
   // Owner log (16 Dec): a fighter whose last step ended in the opponent's
   // turn stays "moving" (it settles only between turns); standing, it is
@@ -2478,7 +2492,7 @@ function spacingFrame(now: number): void {
     if (role === spacingClass(other)) continue;
     const actor = id === "hero" ? hero : enemy, threat = id === "hero" ? enemy : hero;
     // The opponent starting to move is seen after its reaction time.
-    const otherMoving = !!movement.activity(threat.root);
+    const otherMoving = !!movement.activity(threat.root)||(manual&&movement.paceOf(threat.root)>.35);
     if (otherMoving && !opponentWasMoving[id]) spacingLookAt[id] = Math.min(spacingLookAt[id], now + nextLookMs(reactionOf(id), strayRandom));
     opponentWasMoving[id] = otherMoving;
     if (now < spacingLookAt[id] || !spacingFree(id, now)) continue;
@@ -2529,11 +2543,14 @@ function spacingFrame(now: number): void {
       // The blade may run the retreat down (out of its own turn).
       if (!holdsExchange(other)) considerPress(other, "pursues the retreat", now, PURSUIT.withinMeters);
     } else {
-      if (!stanceOf(id).presses || press || pressQueued) continue;
+      // A duelist can see the player retreat after the normal perception delay.
+      const withdrawing=manual&&id==="enemy"&&otherMoving&&movement.velocityOf(threat.root)
+        .dot(threat.root.position.clone().sub(actor.root.position))>separation*.6;
+      if ((!stanceOf(id).presses&&!withdrawing) || press || pressQueued) continue;
       const reach = exposedReach(session.state, session.catalog, id);
       if (!reach) continue;
       const chained = bladeChain[id] !== null && movement.activity(actor.root) === "step";
-      const move = bladeMove({separation, reachMeters: reach.max, share, aggression: aggressionOf(id),
+      const move = bladeMove({separation, reachMeters: reach.max, share, aggression: withdrawing?Math.min(1,aggressionOf(id)+.18):aggressionOf(id),
         ...(chained ? {side: bladeChain[id]!} : {})}, strayRandom);
       bladeChain[id] = null;
       if (!move) continue;
@@ -2796,6 +2813,9 @@ function moveDescription(moveId: string): string {
 }
 
 /** Use the same domain legality query as the scripted opponent and future AI. */
+function guardIntent(id:"hero"|"enemy"):boolean {
+  return controls&&id==="hero"?controls.held("guard")&&!bowEquipped(id):stanceOf(id).guardUp;
+}
 function combatRead(id: "hero" | "enemy", now: number): CombatRead {
   const self = id === "hero" ? hero : enemy, target = self === hero ? enemy : hero;
   const other = id === "hero" ? "enemy" : "hero";
@@ -2809,8 +2829,8 @@ function combatRead(id: "hero" | "enemy", now: number): CombatRead {
     separatingMps: movement.velocityOf(target.root).sub(movement.velocityOf(self.root)).dot(line),
     facingError: facingOffDeg(self, target.root.position),
     targetFacingError: facingOffDeg(target, self.root.position),
-    targetRanged: bowEquipped(other), targetGuarded: stanceOf(other).guardUp,
-    stamina: stamina.share(id), guarded: stanceOf(id).guardUp,
+    targetRanged: bowEquipped(other), targetGuarded: guardIntent(other),
+    stamina: stamina.share(id), guarded: guardIntent(id),
     openingMs: Math.max(0, (session.state.actors[other]?.readyAtTick ?? 0) - now,
       (skinned(target)?.recoveryUntil ?? 0) - now),
     incomingMs: seen ? Math.max(0, incoming.impactTick - now) : null,
@@ -3195,13 +3215,13 @@ function startPlayerAttack(now = labNow(), escaped = false,
   /** Phase 6b: an opening taken with this attack (out of turn). */
   openingMove?: string,
   /** C6.6 strike gesture: a shot drawn while held and let go now. */
-  letGo?: {readonly moveId: string; readonly beatTick: number; readonly inputTick: number; readonly drawnShare: number}): void {
+  letGo?: {readonly moveId: string; readonly beatTick: number; readonly inputTick: number; readonly drawnShare: number}, directMove?:string): void {
   // C6.6 Phase 5: in an opening, the strike is the counter.
   if (!letGo && !openingMove && heroCounterOpen(now)) { takeCounterWindow("hero", now); return; }
   // Phase 3b: an intent chosen while the hero still recovers from its last
   // action waits for it (queued) when that is soon enough for the intent,
   // rather than being refused.
-  const queueable = escaped || letGo ? null : queueableIntent(now);
+  const queueable = escaped || letGo || directMove ? null : queueableIntent(now);
   if (queueable) {
     const r = resolveMeleeIntent(queueable.intent, {separationMeters: movement.separation(hero.root, enemy.root),
       bearingDegrees: 0, recoveringMs: queueable.leftMs, committed: false, candidates: []});
@@ -3234,7 +3254,7 @@ function startPlayerAttack(now = labNow(), escaped = false,
   // the HUD refreshed after the last action (CI: Rapid Slash, first action
   // only, still selected after a bow shot; the attack then threw).
   if (!escaped) updateMovePicker();
-  const moveId = openingMove ?? letGo?.moveId ?? commandDeck.selectedMoveId;
+  const moveId = openingMove ?? letGo?.moveId ?? directMove ?? commandDeck.selectedMoveId;
   if (!openingMove && !session.legalAttacks("enemy", movement.separation(hero.root, enemy.root)).includes(moveId)) {
     runtimeGuard.record(now, "input-refused", "attack: " + moveId + " not legal now");
     notice("MOVE UNAVAILABLE · CHOOSE ANOTHER", true);
@@ -3251,7 +3271,7 @@ function startPlayerAttack(now = labNow(), escaped = false,
     return;
   }
   if (!escaped) {
-    const run = closingRun(hero, enemy, moveId, now);
+    const run = manual?0:closingRun(hero, enemy, moveId, now);
     if (run < 0) {
       // Still busy (a dodge): the run, and the attack, wait for it.
       plans.hero = {at: now + 100, run: t => startPlayerAttack(t,false,undefined,letGo)};
@@ -3936,6 +3956,7 @@ function enemyActsAfterMove(now: number): void {
 
 function showEnding(now: number): void {
   if (session.state.phase !== "complete") return;
+  controls?.clear();
   const won = session.state.victorId === "hero";
   // A step still under way (footwork, a move away) ends where it is.
   movement.halt(hero.root, now);
@@ -4110,7 +4131,14 @@ function attemptDefense(kind: "dodge" | "parry",
   if (kind === "dodge") {
     // Its grade is known at the press (its offset from the strike).
     const grade = gradeReactionV2(Math.floor(inputTime) - capture.option.targetTick, capture.option.timing);
-    dodgeMove(hero, enemy, now, grade === "partial", rollIntended("hero", grade));
+    if(controls&&desired.lengthSq()>.01){
+      const dir=desired.clone().normalize();
+      const away=hero.root.position.clone().sub(enemy.root.position).normalize();
+      const side=dir.x*away.z-dir.z*away.x;
+      skinned(hero)?.pickDodge(Math.abs(side)<.48?"back":side>0?"right":"left");
+      skinned(hero)?.suppressDodgeTravel();
+      movement.dodgeAway(hero.root,dir,now,DODGE_BACK_MS,Math.min(1.65,Math.max(0,rayToCircle(hero.root.position,dir,OUTSKIRTS.radius-DODGE_EDGE_METERS))));
+    }else dodgeMove(hero, enemy, now, grade === "partial", rollIntended("hero", grade));
     dust(hero, now);
     if (grade === "perfect") perfectDodgeMoment("hero", now);
   }
@@ -4234,6 +4262,12 @@ function chooseHeroStance(which: 0 | 1 = 0): void {
 }
 
 function reset(): void {
+  if(controls){
+    controls.clear();
+    preparing=null; follow=null; lastCut="";
+    airUntil=landedAt=evadeUntil=chainUntil=0;
+    guardKey="";controls.pitch=.16;controls.mode="assist";
+  }
   stagingCapture = false;
   energyShownKey = "";
   choreography.cancel();
@@ -4292,6 +4326,7 @@ function reset(): void {
   // C6.6: a new encounter starts from the starting places, not where the
   // last one ended.
   placeAtStart();
+  if(controls)controls.yaw=targetYaw();
   spacing.reset();
   fighters.hero.reset(labNow());
   fighters.enemy.reset(labNow());
@@ -4371,7 +4406,10 @@ function presentConfirmedHit(
   now:number,
 ):void {
   const isHero=breakdown.defenderId==="hero";
-  if(isHero && heldDraw && breakdown.finalDamage>0)strikeCancel("hit");
+  if(isHero && breakdown.finalDamage>0){
+    if(controls){preparing=null;follow=null;lastCut=""}
+    if(heldDraw)strikeCancel("hit");
+  }
   runtimeGuard.record(now,"damage",breakdown.moveId+" / "+breakdown.defenderId+
     " / "+breakdown.finalDamage+" / "+(breakdown.actualRegionId??"none"));
   const target=isHero?hero:enemy;
@@ -5663,9 +5701,195 @@ function onCue(cue: CombatCue, at: number, now: number): void {
   }
 }
 
+// Manual input is consumed only at fixed simulation boundaries. The session
+// still owns resources, hit timing, recovery, reaction windows and legality.
+let preparing:number|null=null;
+let follow:{kind:Branch;until:number;weapon:string}|null=null;
+let lastCut="", chainUntil=0, airUntil=0, landedAt=0, evadeUntil=0, guardKey="";
+const desired=new THREE.Vector3();
+const targetYaw=()=>Math.atan2(enemy.root.position.x-hero.root.position.x,enemy.root.position.z-hero.root.position.z);
+function interruptDirect(){
+  preparing=null;follow=null;lastCut="";
+  strikeCancel("interrupted");
+  desired.setScalar(0);
+}
+function directEvade(now:number,jump:boolean):boolean{
+  const body=skinned(hero);
+  if(!body || stamina.share("hero")<.08 || now<defenceLockUntil || movement.activity(hero.root))return false;
+  const away=hero.root.position.clone().sub(enemy.root.position).setY(0).normalize();
+  const dir=desired.lengthSq()>.01?desired.clone().normalize():jump?desired.clone():away;
+  const side=dir.x*away.z-dir.z*away.x;
+  const travel=jump?"jump":Math.abs(side)<.48?"back":side>0?"right":"left";
+  const tier=jumpTier(LAB_PLAYER_LOOK.body["macro/weight"]??.5,LAB_PLAYER_LOOK.body["macro/muscle"]??.5,stamina.share("hero"));
+  body.jumpTier=tier;
+  if(jump&&(!tier||!body.evasionBody("jump")))return false;
+  const curve=body.dodgeCurve(travel);
+  const clip=body.evasionBody(travel);
+  const duration=clip?LAB_CLIPS[clip.clipId]?.durationSeconds:undefined;
+  const ms=Math.max(400,curve?.ms??(duration?duration*1000:550));
+  const meters=Math.min(ms*.0025,jump?Math.min(2,desired.length()*ms/1000):Math.min(2,curve?.meters||1.55));
+  const landing=hero.root.position.clone().addScaledVector(dir,meters);
+  if(landing.clone().setY(0).length()>OUTSKIRTS.radius-DODGE_EDGE_METERS ||
+      Math.abs(arena.groundHeight(landing.x,landing.z)-hero.root.position.y)>.48 ||
+      landing.distanceTo(enemy.root.position)<.8)return false;
+  const path=landing.clone().sub(hero.root.position);
+  const toEnemy=enemy.root.position.clone().sub(hero.root.position).setY(0);
+  const along=THREE.MathUtils.clamp(toEnemy.dot(path)/Math.max(.001,path.lengthSq()),0,1);
+  if(path.multiplyScalar(along).distanceTo(toEnemy)<.75&&along>0)return false;
+  if(!fighterEvent(hero,"defend",now,defenceTimeline("dodge",ms,DEFENCE_RECOVERY_MS,["evade"])))return false;
+  body.pickDodge(travel);
+  body.suppressDodgeTravel();
+  hero.play("dodge");
+  if(meters>.01)movement.dodgeAway(hero.root,dir,now,ms,meters);
+  defenceLockUntil=now+ms+DEFENCE_RECOVERY_MS;
+  defenceShownAt.set("hero",now);
+  if(jump&&tier){
+    stamina.effort("hero","jump",JUMP_ABILITY.effortPoints[tier],now);
+    airUntil=now+ms;landedAt=defenceLockUntil;
+  }else evadeUntil=defenceLockUntil+450;
+  return true;
+}
+function directAttack(kind:Branch,now:number){
+  const weapon=session.state.actors.hero!.equippedId;
+  if(heroCounterOpen(now)){takeCounterWindow("hero",now);return}
+  if(!isPlayerDecision()||now<defenceLockUntil||!["ready","moving"].includes(fighters.hero.state)){
+    if(!follow && (session.strike("hero")||now<defenceLockUntil||heroRecoveryLeftMs(now)>0||fighters.hero.state==="attacking"))
+      follow={kind,weapon,until:Math.max(now+750,session.strike("hero")?.impactTick??0,defenceLockUntil)+1250};
+    return;
+  }
+  const legal=session.legalAttacks("enemy",movement.separation(hero.root,enemy.root));
+  const id=bowEquipped("hero")?(kind==="special"?"recover_shot":kind==="kick"?undefined:"quick_draw"):
+    resolveBranch(kind,now<chainUntil?lastCut:"",legal);
+  if(!id||!legal.includes(id)){notice("UNAVAILABLE · CHECK WEAPON AND ENERGY",true);return}
+  const move=session.catalog.attacks[id]!;
+  if(move.delivery==="melee_contact" && closingGap(hero,enemy,move).over>0){
+    notice("MOVE CLOSER",true);return;
+  }
+  startPlayerAttack(now,false,undefined,undefined,id);
+  if(session.strike("hero")?.moveId===id){
+    lastCut=id;chainUntil=session.strike("hero")!.impactTick+1250;
+    combatLog.add(now,"input","hero","manual "+kind+" → "+id);
+  }
+}
+function directFrame(c:DirectControls,now:number,dt:number){
+  if(presentation==="intro"||presentation==="boss_transition"||session.state.phase==="complete"){
+    if(c.events.length||c.owners.size||preparing!==null||follow)c.clear();
+    if(session.state.phase==="complete")c.label("Duel over · Pause to restart");
+    return;
+  }
+  const bow=bowEquipped("hero"),guard=c.held("guard");
+  c.rotate(targetYaw(),dt,bow&&(guard||!!heldDraw));
+  const yaw=c.mode==="lock"?targetYaw():c.yaw;
+  const {x,y}=c.axis();
+  const sprint=c.held("sprint")&&!guard&&stamina.share("hero")>.12;
+  const pace=Math.min(movement.limitsOf(hero.root).topMps,sprint?7:guard?1.65:3.1);
+  desired.set(y*Math.sin(yaw)-x*Math.cos(yaw),0,y*Math.cos(yaw)+x*Math.sin(yaw)).multiplyScalar(pace);
+  while(c.events.length && c.events[0]!.time<=now+1e-6){
+    const {action,phase,time}=c.events.shift()!;
+    if(action==="wheel"){
+      c.wheelGesture(phase,time);
+      continue;
+    }
+    if(action==="strike"||action==="heavy"){
+      if(phase==="cancel"){interruptDirect();continue}
+      if(phase==="down"){
+        if(preparing!==null||heldDraw||recovering(hero,now))continue;
+        if(heroCounterOpen(now)){takeCounterWindow("hero",now);continue}
+        preparing=time;
+        if(bow&&now>=defenceLockUntil&&isPlayerDecision()&&!heroCounterOpen(now)&&
+          session.legalAttacks("enemy",movement.separation(hero.root,enemy.root)).includes("arrow"))strikePress("mouse");
+      }else if(preparing!==null){
+        const held=time-preparing;preparing=null;
+        if(heldDraw){
+          if(held<200&&session.legalAttacks("enemy",movement.separation(hero.root,enemy.root)).includes("quick_draw")){
+            strikeCancel("quick shot");directAttack("light",now);
+          }else strikeRelease("mouse");
+        }else{
+          const kind=action==="heavy"?"heavy":branch(held);
+          directAttack(kind!=="light"||bow?kind:now<airUntil&&airUntil-now<300?"descending":
+            now<evadeUntil?"evade":sprint&&movement.paceOf(hero.root)>3?"running":"light",now);
+        }
+      }
+      continue;
+    }
+    if(phase!=="down")continue;
+    if(action==="lock")c.mode=c.mode==="lock"?"free":"lock";
+    if(action==="camera")c.mode=c.mode==="free"?"assist":c.mode==="assist"?"lock":"free";
+    if(action==="cancel"){interruptDirect();c.wheel(false)}
+    if(action==="bow"||action==="sword"){
+      interruptDirect();c.wheel(false);
+      if(now>=defenceLockUntil)changeWeapon(action);
+    }
+    if(action==="kick"||action==="technique"||action==="special"){
+      interruptDirect();c.wheel(false);directAttack(action,now);
+    }
+    if(action==="guard"&&!bow){interruptDirect()}
+    if(action==="guard"&&presentation==="windup"&&!heldDraw&&now>=defenceLockUntil&&
+       session.legalReactions().some(o=>o.technique!=="dodge")){
+      interruptDirect();attemptDefense("parry",now);
+    }
+    if(action==="jump"||action==="dodge"){
+      interruptDirect();
+      if(now<defenceLockUntil)continue;
+      if(action==="dodge"&&presentation==="windup")attemptDefense("dodge",now);
+      else if(!isPlayerDecision()||!directEvade(now,action==="jump"))notice("NO ROOM OR STILL RECOVERING",true);
+    }
+  }
+
+  if(follow){
+    if(now>follow.until||follow.weapon!==session.state.actors.hero!.equippedId||recovering(hero,now))follow=null;
+    else if(now>=defenceLockUntil&&isPlayerDecision()&&["ready","moving"].includes(fighters.hero.state)){
+      const kind=follow.kind;follow=null;directAttack(kind,now);
+    }
+  }
+  const pending=session.state.pending;
+  if(guard&&!bow&&presentation==="windup"&&pending?.defenderId==="hero"&&!session.activeDefense){
+    const option=session.legalReactions().find(o=>o.technique==="weapon_deflect");
+    const key=pending.startedTick+"/"+pending.hitIndex;
+    if(option&&key!==guardKey&&now>=defenseOpeningTick(pending,option)){
+      guardKey=key;attemptDefense("parry",now);
+    }
+  }
+  if(!movement.activity(hero.root)&&!recovering(hero,now)&&!skinned(hero)?.kneeling&&
+     ["ready","moving"].includes(fighters.hero.state)&&now>=defenceLockUntil&&!session.strike("hero")){
+    if(preparing!==null)desired.multiplyScalar(.5);
+    if(desired.lengthSq()>.01&&fighters.hero.state==="ready")fighterEvent(hero,"move",now);
+    movement.drive(hero.root,desired,now);
+  }
+  const cue=now<airUntil?"Airborne":now<landedAt?"Landing":heldDraw?"Draw":preparing!==null?branch(now-preparing):
+    guard?bow?"Aim":"Guard":follow?"Follow-up":sprint?"Sprint":"";
+  c.label([bow?"Bow":"Sword",c.mode,cue].filter(Boolean).join(" · "));
+}
+const focusPoint=new THREE.Vector3(),viewDir=new THREE.Vector3();
+function directView(c:DirectControls){
+  const aim=bowEquipped("hero")&&(c.held("guard")||!!heldDraw);
+  const yaw=c.yaw;
+  const distance=aim?2.2:camera.aspect<1?5.4:3.6;
+  focusPoint.copy(hero.root.position);
+  focusPoint.y+=1.45;
+  const shoulder=aim?.44:Math.min(.55,camera.aspect*.6);
+  focusPoint.x-=Math.cos(yaw)*shoulder;
+  focusPoint.z+=Math.sin(yaw)*shoulder;
+  viewDir.set(Math.sin(yaw)*Math.cos(c.pitch),-Math.sin(c.pitch),Math.cos(yaw)*Math.cos(c.pitch));
+  // Sweep from shoulder to camera so intervening terrain shortens the boom.
+  for(let i=1;i<=8;i++){
+    camera.position.copy(focusPoint).addScaledVector(viewDir,-distance*i/8);
+    const p=camera.position;
+    if(p.y<arena.groundHeight(p.x,p.z)+.28){
+      p.copy(focusPoint).addScaledVector(viewDir,-distance*(i-1)/8);break;
+    }
+  }
+  camera.lookAt(focusPoint.add(viewDir));
+  camera.fov=aim?46:60;
+  camera.updateProjectionMatrix();camera.updateMatrixWorld();
+  aimCursor.recenter();
+  aimMarker.hidden=!aim;
+}
+
 function keyDown(event: KeyboardEvent): void {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.code === "KeyL" && event.shiftKey) { event.preventDefault(); downloadCombatLog(); return; }
+  if(manual)return;
   if (event.code === "KeyP") attemptDefense("parry");
   if (event.code === "KeyD") attemptDefense("dodge");
   if (event.code === "KeyE") chooseHeroStance(0);
@@ -5891,6 +6115,7 @@ function simulate(now: number, render: boolean): void {
     resumeCombat(now);
   }
   markCost("movement");
+  if(controls)directFrame(controls,now,elapsedSeconds);
   movement.update(now);
   if(heldDraw?.releasedAt!=null)tryLooseDraw(now);
   // The player's controls follow the hero's stagger (enabled once over).
@@ -5938,8 +6163,10 @@ function simulate(now: number, render: boolean): void {
       if (now >= from && !session.strike(pending.defenderId)) bracing = pending.defenderId === "hero" ? "hero" : "enemy";
     }
     // Its stance: braced, its guard stays up through the opponent's turn.
-    const guardUp = (id: "hero" | "enemy") => stanceOf(id).guardUp && !holdsExchange(id) && fighters[id].state === "ready";
-    skinned(hero)?.brace(bracing === "hero" || guardUp("hero"), enemy.root.position);
+    const guardUp = (id: "hero" | "enemy") => guardIntent(id) && !holdsExchange(id) && (fighters[id].state === "ready" || (manual&&id==="hero"&&fighters[id].state==="moving"));
+    const preparingMelee=manual&&preparing!==null&&!bowEquipped("hero")&&!session.strike("hero")&&
+      ["ready","moving"].includes(fighters.hero.state);
+    skinned(hero)?.brace((!manual&&bracing==="hero")||guardUp("hero")||preparingMelee,enemy.root.position);
     skinned(enemy)?.brace(bracing === "enemy" || guardUp("enemy"), hero.root.position);
   }
   if (skinnedActors && presentation === "windup") {
@@ -5992,9 +6219,11 @@ function simulate(now: number, render: boolean): void {
       // of the state/animation invariant per arrow).
       const followingThrough = state === "attacking" && skinned(actor)?.actionState === "attack";
       fsm(actor).settle(now, ((session.continuous ? !!session.strike(actor === hero ? "hero" : "enemy") : !between) && !own) || (own && animating) || followingThrough ||
+        (manual&&actor===hero&&state==="moving"&&(desired.lengthSq()>.01||movement.paceOf(hero.root)>.2)) ||
         !!movement.activity(actor.root) || (!!plans[actor === hero ? "hero" : "enemy"] && state === "moving"));
     }
   }
+  if(manual&&afterDodgeSpacing?.id==="hero")afterDodgeSpacing=null;
   if (afterDodgeSpacing && skinnedActors) {
     const actor = afterDodgeSpacing.id === "hero" ? hero : enemy;
     const threat = actor === hero ? enemy : hero;
@@ -6080,7 +6309,7 @@ function simulate(now: number, render: boolean): void {
     // Movement rework (owner, 18 Dec): the circling and gap keeping are a
     // desired velocity the bodies walk at within their gait (drive), not a
     // placement (it snapped from standing to 0.75 m/s in a frame).
-    driveToward(hero.root, next.a, delta, now);
+    if(!manual)driveToward(hero.root, next.a, delta, now);
     driveToward(enemy.root, next.b, delta, now);
     // (Facing: steerFacing's eased turn, not a snap each frame.)
   } else if (skinnedActors && !legacyMotion) {
@@ -6270,8 +6499,9 @@ function updateAimAndCamera(delta: number, frozen: boolean): void {
   director.setIdleStance(skinnedActors && !legacyMotion && presentation === "choice" &&
     spacingClass("hero") === "melee" && !session.state.pending && !reviewCamera &&
     (fighters.hero.state === "ready" || fighters.hero.state === "moving"));
+  if(controls && presentation!=="intro" && session.state.phase!=="complete"){directView(controls);return}
   director.update(frozen ? delta * .18 : delta);
-  browserAim.update(delta);
+  browserAim?.update(delta);
   // C6.6 strike gesture: slight aim assist while a shot is drawn (by device:
   // none for a mouse), toward the opponent's visible regions.
   if (heldDraw && aimedMoveChosen) {
@@ -6400,6 +6630,7 @@ window.addEventListener("unhandledrejection", e => combatLog.add(labNow(), "erro
   };
 }
 function guardedFrame(realNow:number):void {
+  if(controls?.paused&&!runtimeFault){reanchorLabClock();return}
   if(runtimeFault||document.hidden)return;
   if(labFixedStepMs()===null&&!drawClock.ready(realNow))return;
   const now=labFrame(realNow);
@@ -6470,6 +6701,16 @@ faultCopyButton.addEventListener("click",async()=>{
     faultCopyButton.textContent="REPORT COPIED";
   } catch { faultCopyButton.textContent="COPY UNAVAILABLE"; }
 });
+if(manual){
+  controls=new DirectControls(renderer.domElement,{
+    now:labNow,reset,interrupt:interruptDirect,active:()=>!runtimeFault&&presentation!=="intro",
+    target:(x,y)=>{
+      const p=enemy.root.position.clone();p.y+=1;p.project(camera);
+      return p.z<1&&Math.hypot(x-innerWidth*(1+p.x)/2,y-innerHeight*(1-p.y)/2)<80;
+    }
+  });
+  controls.yaw=targetYaw();
+}
 renderer.setAnimationLoop(guardedFrame);
 window.addEventListener("pagehide", () => {
   renderer.setAnimationLoop(null);
@@ -6485,7 +6726,8 @@ window.addEventListener("pagehide", () => {
   visualFeedback.dispose();
   sound.dispose();
   commandDeck.dispose();
-  browserAim.dispose();
+  browserAim?.dispose();
+  controls?.dispose();
   heroHitVolumes.dispose();
   enemyHitVolumes.dispose();
   hero.dispose();

@@ -1,6 +1,6 @@
 # Trilok gameplay controls and performance plan
 
-This plan records the decision to give players direct movement control. It resolves the movement question in [the combat design](continuous-time-tactical-combat-design.md) §30. Sections 7, 8, 22 and 23 still govern intent, commitment, shared rules and simulation timing. Only Phase C, Slice 5 is in the current implementation batch. The Phase D bindings and thresholds below are proposals for playtesting.
+This plan records the decision to give players direct movement control. It resolves the movement question in [the combat design](continuous-time-tactical-combat-design.md) §30. Sections 7, 8, 22 and 23 still govern intent, commitment, shared rules and simulation timing. Phase D slices 1–4 are in playtesting. See the [implementation review](../character-studio-c6-6-implementation-review.md) for current bindings and limitations. The thresholds below remain provisional.
 
 ## Phase C, Slice 5 — performance and timing
 

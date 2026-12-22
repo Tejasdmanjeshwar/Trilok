@@ -21,6 +21,7 @@ const meleeOverrides: Readonly<Record<string, {
 }>> = {
   overhead_slash: { sequence: ENEMY_STRIKE, motion: "windup", style:"heavy" },
   heavy_crush: { sequence: HEAVY_ATTACK, motion: "heavy_melee", style:"heavy" },
+  charged_crush: { sequence: HEAVY_ATTACK, motion: "heavy_melee", style:"heavy" },
   rakshasa_heavy: { sequence: HEAVY_ATTACK, motion: "heavy_melee", style:"heavy" },
   kick: { sequence: KICK_ATTACK, motion: "rapid_melee", style:"rapid" },
   rakshasa_kick: { sequence: KICK_ATTACK, motion: "rapid_melee", style:"rapid" },
