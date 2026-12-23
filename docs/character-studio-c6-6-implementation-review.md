@@ -2814,3 +2814,24 @@ Hybrid and Manual request fullscreen and orientation lock on that gesture.
 On browsers without rotation permission, turn the device manually. Exit
 landscape in Pause releases the lock. Chromium layout checks covered both
 handedness settings at five sizes and the denied-rotation fallback.
+
+## 7b.2 — Predicted melee interception
+
+During the last 200 ms of a melee hit, a timed weapon deflection can steer
+the parry or block pose. The Lab projects the incoming prop's translation
+and rotation up to 65 ms ahead, capped at the authored impact. A projected
+crossing leaves the guard in place. Otherwise the closest pair supplies
+the correction. Swords use the grip-to-blade effector. Shields and hafted
+weapons use the nearest surface. Paired arm rotations preserve a two-hand grip.
+
+Each blow sweeps the actual props after steering. The first measured touch
+provides the effect position and a combat log entry beginning with "guard"
+under "contact". A forecast alone never registers contact. Review both
+directions, a shield block, a two-hand guard and a miss with the DEV prop
+outlines and trails. Compare the logged time with the impact and inspect
+the grips and follow-through.
+
+The timing grade, damage and counters remain authoritative. An unreachable
+guard can still receive a timed parry without a measured crossing. Kicks,
+dodge and projectile interception keep their existing paths. Physical
+separation, recoil from relative force and trades belong to 7b.3.

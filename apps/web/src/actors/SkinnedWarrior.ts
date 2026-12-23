@@ -56,6 +56,9 @@ import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
 import type {StudioHumanModel} from "../studio/StudioHumanModel";
 import type {StudioPosePreview} from "../studio/StudioPosePreview";
+import {propFrame,type PropFrame} from "../studio/PropCollisionShapes";
+import {RigWeapon} from "../studio/RigWeapon";
+import {steerGuard,type GuardInterception} from "../combat/GuardInterception";
 import type {StudioMeleePropPreview} from "../studio/StudioMeleeProps";
 import type {StudioRoundShieldPreview} from "../studio/StudioShieldGrip";
 import type {StudioBowPreview} from "../studio/StudioArchery";
@@ -301,6 +304,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** The skinned character is loaded and drawn (the proxy until then). */
   readonly skinnedReady:boolean;
   readonly selfCollision:SelfCollision|undefined;
+  incomingBlade():PropFrame|null;
+  interceptGuard(hit:GuardInterception,blade:PropFrame,shielded:boolean,now:number,impact:number):void;
   /** Held geometry for the optional contact overlay, excluding dropped props. */
   contactProps():THREE.Object3D[];
   /** Why the character could not be built (the proxy stays), or null. */
@@ -2789,6 +2794,36 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get locomotionSource(){return proxy.locomotionSource;},
     get skinnedReady(){return ready;},
     get selfCollision(){return selfCollision;},
+    incomingBlade(){
+      if(!ready||death||!meleeProp||!meleeProp.object.visible||dropped(meleeProp)||
+        (shown.clip&&LAB_KICK_CLIPS.has(shown.clip)))return null;
+      return propFrame(meleeProp.object);
+    },
+    interceptGuard(hit,blade,shielded,now,impact){
+      const guard=shielded?shield:meleeProp;
+      if(!ready||death||motion!=="parry"||!guard||!guard.object.visible||dropped(guard))return;
+      const side=shielded?"left":"right";
+      const shoulder=boneByRole("shoulder_"+side),wrist=boneByRole("wrist_"+side);
+      if(!shoulder||!wrist)return;
+      let support:{shoulder:THREE.Bone;wrist:THREE.Bone}|undefined;
+      if(!shielded&&meleeProp?.otherSocket&&meleeProp.twoHandShare>0){
+        const shoulder=boneByRole("shoulder_left"),wrist=boneByRole("wrist_left");
+        if(!shoulder||!wrist)return;
+        support={shoulder,wrist};
+      }
+      const frame=propFrame(guard.object);
+      hit.step(now,impact,blade,frame,(goal,weight)=>{
+        // Blade targets use the palm socket and the measured guard-to-tip fraction.
+        // For a board or haft the nearest surface point rides the same rigid arm.
+        const point=goal.alongB!==null&&meleeProp?
+          new RigWeapon(meleeProp,goal.alongB).world():goal.point.clone().sub(goal.moveB);
+        steerGuard({shoulder,wrist,support},point,point.clone().add(goal.moveB),weight);
+        guard.update();
+        guard.object.matrix.premultiply(root.matrixWorld.clone().invert());
+        guard.object.matrixWorldNeedsUpdate=true;
+        return propFrame(guard.object);
+      });
+    },
     contactProps(){
       return [meleeProp,offhandProp,shield].flatMap(p=>p&&!dropped(p)&&p.object.visible?[p.object]:[]);
     },

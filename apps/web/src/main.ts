@@ -10,6 +10,7 @@ import { ShadowGrid } from "./core/ShadowGrid";
 import { AdaptiveDisplay, DISPLAY_BUDGET, RenderMeter } from "./core/RenderPerformance";
 import { PerformancePanel } from "./ui/PerformancePanel";
 import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from "@trilok/combat";
+import {GuardInterception} from "./combat/GuardInterception";
 import {resolveBladeSweep} from "./combat/BladeSweep";
 import {contactTools} from "./ContactTools";
 import * as THREE from "three";
@@ -2230,7 +2231,7 @@ function applyScenario(attacker: AnimatedWarrior, defender: AnimatedWarrior, now
   combatLog.add(now, "note", defender === hero ? "hero" : "enemy", `scenario ${P3_SCENARIO}: moves ${to.distanceTo(defender.root.position).toFixed(2)} m at commitment`);
 }
 /** The current blow's sweep record (reset per blow). */
-type Sweep = {key: string; samples: SweepSample[]; targetAtCommit: THREE.Vector3 | null; trackedDeg: number;
+type Sweep = {guard?:GuardInterception; key: string; samples: SweepSample[]; targetAtCommit: THREE.Vector3 | null; trackedDeg: number;
   line: THREE.Vector3 | null; followed: number; followAt: number};
 const freshSweep = (): Sweep => ({key: "", samples: [], targetAtCommit: null, trackedDeg: 0, line: null, followed: 0, followAt: 0});
 let sweep: Sweep = freshSweep();
@@ -2255,6 +2256,24 @@ function recordSweep(now: number): void {
   }
   const exec = execOf(attacker, session.catalog.attacks[pending.moveId]!);
   const impact = pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick;
+  // 7b.2: only steer an actual, timed guard. Never infer an input from
+  // proximity. Each hit owns its prior transforms, even on a parked strike.
+  if(now>=impact-200&&now<=impact&&now>=visualFeedback.frozenUntil&&session.activeDefense){
+    const choice=chosenDefense();
+    if(choice?.technique==="weapon_deflect"&&choice.grade!=="miss"){
+      const incoming=skinned(attacker)?.incomingBlade();
+      if(incoming){
+        const guard=sweep.guard??=new GuardInterception();
+        const hadContact=!!guard.contact;
+        skinned(defender)?.interceptGuard(guard,incoming,session.activeDefense.moveId==="shield_guard",now,impact);
+        if(!hadContact&&guard.contact){
+          const c=guard.contact;
+          combatLog.add(now,"contact",defender===hero?"hero":"enemy",
+            `guard ${c.partA} on ${c.partB} at ${c.timeMs.toFixed(1)} ms, ${(impact-c.timeMs).toFixed(1)} ms before impact`);
+        }
+      }
+    }
+  }
   if (now < impact - exec.contactWindowTicks || now > impact + exec.contactLateTicks) return;
   const blade = skinned(attacker)?.weaponSegment();
   if (!blade) return;
@@ -4848,7 +4867,7 @@ function finishSurvivingProjectile(now:number):void {
   choreography.start(ARCHERY_REACTION,now);
 }
 
-function playOutcome(result: ReactionResolution, now: number): void {
+function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE.Vector3): void {
   const out = result.outcome;
   combatLog.add(now, "outcome", out.attackerId, `${out.breakdown.moveId} on ${out.defenderId}: ${out.result}` +
     (out.technique ? ` ${out.technique} ${out.grade}` : "") + ` dmg ${out.damage}; hp hero ${session.state.actors.hero?.hp} ` +
@@ -4915,6 +4934,7 @@ function playOutcome(result: ReactionResolution, now: number): void {
   target.root.getWorldPosition(targetPoint);
   targetPoint.y += chestHeight(target, 1.7);
   if (impactWorldPoint) targetPoint.copy(impactWorldPoint);
+  if(out.technique==="weapon_deflect"&&out.grade!=="miss"&&guardPoint)targetPoint.copy(guardPoint);
   if (out.result === "out_of_reach" || out.result === "missed") {
     notice(out.result === "out_of_reach" ? "OUT OF REACH" : "MISSED", true);
     sound.play("miss");
@@ -5446,12 +5466,13 @@ function landPlayerHit(now: number): void {
     impactPoint:impactWorldPoint??enemy.root.position.clone()};
   const arrowReason=arrowMiss(pending,pendingSpatialImpact,now);
   const missReason=verdict?.missReason??arrowReason;
+  const guardPoint=sweep.key===blowKey()?sweep.guard?.contact?.point:undefined;
   const result=session.resolveIfReady(now,distance,waitingForDefense,
     pendingSpatialImpact?{...pendingSpatialImpact,...(missReason?{missReason}:{})}:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
   if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
-  playOutcome(result,now);
+  playOutcome(result,now,guardPoint);
   pendingSpatialImpact=null;
   plannedEnemyDefense=null;
   if(result.outcome.counter)beginPerfectCounter(result.outcome.counter,now);
@@ -5487,12 +5508,13 @@ function finishEnemyImpact(now: number): void {
     impactPoint:impactWorldPoint??hero.root.position.clone()};
   const arrowReason=arrowMiss(pending,pendingSpatialImpact,now);
   const missReason=verdict?.missReason??arrowReason;
+  const guardPoint=sweep.key===blowKey()?sweep.guard?.contact?.point:undefined;
   const result=session.resolveIfReady(now,distance,undefined,
     pendingSpatialImpact?{...pendingSpatialImpact,...(missReason?{missReason}:{})}:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
   if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
-  playOutcome(result,now);
+  playOutcome(result,now,guardPoint);
   pendingSpatialImpact=null;
   // A multi-hit attack is still in the defender's reaction phase after its
   // first hit. Do NOT cancel the choreography, retreat, or enter next turn.

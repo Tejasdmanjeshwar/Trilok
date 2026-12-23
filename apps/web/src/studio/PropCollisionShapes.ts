@@ -102,10 +102,13 @@ export function measureProps(a:PropFrame,b:PropFrame,timeMs:number):PropContact|
   return best;
 }
 
-/** Review-only sampled sweep. Rigid interpolation keeps blade length constant.
- * Report the closest sample, not an exact time of first impact. */
-export function sweepProps(a0:PropFrame,b0:PropFrame,a:PropFrame,b:PropFrame,fromMs:number,toMs:number):PropContact|null{
-  if(toMs<=fromMs||a0.shapes!==a.shapes||b0.shapes!==b.shapes)return measureProps(a,b,toMs);
+/** Sampled sweep. Rigid interpolation keeps blade length constant.
+ * Review returns closest approach. Live guards request the first surface crossing. */
+export function sweepProps(a0:PropFrame,b0:PropFrame,a:PropFrame,b:PropFrame,fromMs:number,toMs:number,firstTouch=false):PropContact|null{
+  if(toMs<=fromMs||a0.shapes!==a.shapes||b0.shapes!==b.shapes){
+    const current=measureProps(a,b,toMs);
+    return firstTouch&&!current?.touching?null:current;
+  }
   const span=toMs-fromMs;
   const path=(start:PropFrame,end:PropFrame)=>{
     const p=new V().setFromMatrixPosition(start.matrix),q=new V().setFromMatrixPosition(end.matrix);
@@ -122,6 +125,25 @@ export function sweepProps(a0:PropFrame,b0:PropFrame,a:PropFrame,b:PropFrame,fro
   const x=path(a0,a),y=path(b0,b);
   const steps=Math.max(1,Math.min(64,Math.ceil((x.travel+y.travel)/.01)));
   const sample=(t:number)=>measureProps(x.at(t),y.at(t),fromMs+span*t);
+  if(firstTouch){
+    // A rigid point travels at most translation + radius * angle. Skip
+    // clear intervals without stepping through the thinnest blade tip.
+    const travel=x.travel+y.travel;
+    let t=0;
+    for(let i=0;i<48;i++){
+      const hit=sample(t);
+      if(!hit)return null;
+      if(hit.touching){
+        hit.relativeMps=x.velocity(hit.point,t).sub(y.velocity(hit.point,t));
+        return hit;
+      }
+      if(t>=1||hit.gapMeters>travel*(1-t))return null;
+      t=Math.min(1,t+Math.max(hit.gapMeters,.0001)/travel);
+    }
+    // Grazing, nearly parallel blades can exhaust conservative advancement.
+    const closest=sweepProps(a0,b0,a,b,fromMs,toMs);
+    return closest?.touching?closest:null;
+  }
   let best:PropContact|null=null;
   for(let i=0;i<=steps;i++){
     const hit=sample(i/steps);
