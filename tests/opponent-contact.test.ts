@@ -87,3 +87,13 @@ describe("7b.3a opposing bodies and real striking surfaces",()=>{
     }
   });
 });
+
+it("distinguishes hammer shaft clearance from a damaging face",()=>{
+  const prop=propFrame(createMeleePropMesh("war-hammer"));
+  const body=[sphere(.01,.2)];
+  expect(obstruction(prop,body,undefined,0)).toMatchObject({kind:"haft",part:"solid",region:"left_arm"});
+  expect(strikeContact(undefined,{prop,body,tick:0},false)).toBeUndefined();
+  const face=[sphere(-.16,.4)];
+  expect(obstruction(prop,face,undefined,0)).toMatchObject({kind:"head",part:"blunt"});
+  expect(strikeContact(undefined,{prop,body:face,tick:0},false)?.contact).toBe(true);
+});

@@ -52,6 +52,7 @@ export function scores(surface:Surface,thrust:boolean):boolean{
 }
 
 export interface StrikeFrame {prop:PropFrame;body:readonly BodySphere[];tick:number}
+export interface StrikeWindow {start:number;end:number}
 export interface StrikeHit extends SweepContact {surface:Surface}
 const start=new V(),end=new V(),center=new V(),on=new V(),axis=new V();
 export function closest(a:V,b:V,p:V,out:V):V{
@@ -63,9 +64,15 @@ export function closest(a:V,b:V,p:V,out:V):V{
 /** Rigid interpolation sweeps both cutting edges through the moving target.
  * Bound the distance travelled between probes by the smallest limb radius.
  * Never connect different hands, newly equipped props or separate blows. */
-export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:boolean):StrikeHit|undefined{
+export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:boolean,window?:StrikeWindow):StrikeHit|undefined{
   const {prop,body,tick}=cur;
   const prior=prev&&prev.prop.shapes===prop.shapes&&tick>prev.tick&&tick-prev.tick<=50?prev:cur;
+  // The pose update may straddle either boundary. Probe both endpoints
+  // of the permitted interval without crediting startup or recovery.
+  const span=tick-prior.tick;
+  if(window&&(tick<window.start||prior.tick>window.end))return;
+  const lo=window&&span?Math.max(0,(window.start-prior.tick)/span):0;
+  const hi=window&&span?Math.min(1,(window.end-prior.tick)/span):1;
   const from=new V().setFromMatrixPosition(prior.prop.matrix),to=new V().setFromMatrixPosition(prop.matrix);
   const q0=new Quaternion().setFromRotationMatrix(prior.prop.matrix),q1=new Quaternion().setFromRotationMatrix(prop.matrix);
   const mat=new Matrix4(),q=new Quaternion(),p=new V();
@@ -77,7 +84,7 @@ export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:
   const steps=Math.min(96,Math.ceil((travel+from.distanceTo(to)+1.2*q0.angleTo(q1))/.025));
   const parts=weaponParts(prop);
   for(let n=0;n<=steps;n++){
-    const t=steps?n/steps:1;
+    const t=steps?lo+(hi-lo)*n/steps:hi;
     mat.makeRotationFromQuaternion(q.slerpQuaternions(q0,q1,t)).setPosition(p.lerpVectors(from,to,t));
     let best:StrikeHit|undefined,deepest=0;
     for(const {surface,shape} of parts){

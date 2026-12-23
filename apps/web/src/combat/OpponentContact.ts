@@ -61,14 +61,14 @@ export function allowance(permit:Permit|undefined,prop:PropFrame,surface:Surface
 /** Deepest excess over the permitted depth. For motion crossing a sphere,
  * keep the material point on the entry side until it slides clear. */
 export function obstruction(prop:PropFrame,body:Body,permit:Permit|undefined,now:number,prior?:StrikePose){
-  let excess=0,depth=0,allowed=0,region="",part:Surface="solid";
+  let excess=0,depth=0,allowed=0,region="",part:Surface="solid",kind="";
   const at=new V(),target=new V(),normal=new V();
   const previous=prior&&prior.prop.shapes===prop.shapes&&now-prior.now<=50?prior:undefined;
   const inverse=prop.matrix.clone().invert();
   const back=previous?.prop.matrix.clone().multiply(inverse);
   const local=new V();
   const taper=permit?.surface==="tip"?(weaponParts(prop).find(p=>p.surface==="tip")?.shape.b.y??Infinity)-.06:Infinity;
-  const test=(sphere:BodySphere,i:number,r:number,surface:Surface)=>{
+  const test=(sphere:BodySphere,i:number,r:number,surface:Surface,shapeKind:string)=>{
     const radius=sphere.radius+r;
     const distance=delta.subVectors(point,center).length();
     // The two tapered edges coincide with the point. Only the last
@@ -95,7 +95,7 @@ export function obstruction(prop:PropFrame,body:Body,permit:Permit|undefined,now
       }
     }
     if(push<=excess)return;
-    excess=push;region=sphere.regionId;part=surface;
+    excess=push;region=sphere.regionId;part=surface;kind=shapeKind;
     if(!normal.lengthSq())normal.set(1,0,0);
     at.copy(point);target.copy(at).addScaledVector(normal,push+.003);
   };
@@ -107,7 +107,7 @@ export function obstruction(prop:PropFrame,body:Body,permit:Permit|undefined,now
       const s=body[i]!;
       center.fromArray(s.center);
       closest(start,end,center,point);
-      test(s,i,shape.r,surface);
+      test(s,i,shape.r,surface,shape.kind);
     }
   }
   for(const shape of prop.shapes){
@@ -126,10 +126,10 @@ export function obstruction(prop:PropFrame,body:Body,permit:Permit|undefined,now
         point.y=Math.max(-h.y,Math.min(h.y,point.y));
       }
       point.applyMatrix4(prop.matrix);
-      test(s,i,0,"solid");
+      test(s,i,0,"solid",shape.kind);
     }
   }
-  return {at,target,depth,excess,allowed,region,part};
+  return {at,target,depth,excess,allowed,region,part,kind};
 }
 interface StrikePose {prop:PropFrame;body:Body;now:number}
 const metrics=()=>({ticks:0,bodyTicks:0,bodyPeakMm:0,bodyResidualMm:0,propTicks:0,propPeakMm:0,
@@ -144,7 +144,7 @@ export class OpponentContact{
     this.history=new WeakMap();
     this.stats=metrics();
   }
-  resolve(hero:SkinnedWarrior,enemy:SkinnedWarrior,now:number,separate:(axis:V,gap:number)=>void,
+  resolve(hero:SkinnedWarrior,enemy:SkinnedWarrior,now:number,separate:(axis:V,gap:number,source:string)=>void,
     sample:()=>void){
     const axis=enemy.root.position.clone().sub(hero.root.position).setY(0);
     if(axis.lengthSq()>3.6**2){sample();return;}
@@ -159,7 +159,7 @@ export class OpponentContact{
     const clear=()=>{
       const {gap,direction}=poseCorrection(a,b,axis);
       if(gap>.0001){
-        separate(direction,gap);
+        separate(direction,gap,"body");
         moved+=gap;
         refresh();
         axis.subVectors(enemy.root.position,hero.root.position).setY(0).normalize();
@@ -194,15 +194,19 @@ export class OpponentContact{
     // Yield along the approach line, then check the new pose again.
     if(corrected){
       for(let pass=0;pass<3;pass++){
-        let gap=0;
+        let gap=0,source="";
         for(const [id,actor,objects] of actors){
           for(const object of objects){
-            const hit=obstruction(propFrame(object),actor===hero?b:a,this.permits.get(id),now);
-            if(hit.excess>.003)gap=Math.max(gap,hit.excess+.008);
+            const prop=propFrame(object);
+            const hit=obstruction(prop,actor===hero?b:a,this.permits.get(id),now);
+            if(hit.excess>.003&&hit.excess+.008>gap){
+              gap=hit.excess+.008;
+              source=`${id} ${prop.id} ${hit.part} ${hit.kind} on ${hit.region}`;
+            }
           }
         }
         if(!gap)break;
-        separate(axis,gap);refresh();clear();
+        separate(axis,gap,source);refresh();clear();
       }
     }
     if(moved>.0001)stats.bodyTicks++;
@@ -218,7 +222,7 @@ export class OpponentContact{
         allowed=Math.max(allowed,hit.allowed);
         if(mm(hit.excess)>stats.residualPeakMm){
           stats.residualPeakMm=mm(hit.excess);
-          stats.worst=`${id} ${prop.id} ${hit.part} on ${hit.region} at ${Math.round(now)} ms`;
+          stats.worst=`${id} ${prop.id} ${hit.part} ${hit.kind} on ${hit.region} at ${Math.round(now)} ms`;
         }
       }
     }

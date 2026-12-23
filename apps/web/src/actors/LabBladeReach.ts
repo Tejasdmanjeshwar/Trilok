@@ -10,11 +10,14 @@ export function posedHead(head:Capsule,world:THREE.Matrix4,root:THREE.Object3D){
 
 /** Among clips with the correct hit count, prefer a reachable swing
  * before comparing timing. Keep the original pool for rejection reporting. */
-export function reachableSwings<T extends {reachMeters:number|null;strikeMs?:number}>(
-  matching:readonly T[],minReach:number,range:readonly [number,number]|null
+export function reachableSwings<T extends {reachMeters:number|null;strikeMs?:number;line?:string|null}>(
+  matching:readonly T[],minReach:number,range:readonly [number,number]|null,bluntSlash=false
 ):readonly T[]{
   const reachable=matching.filter(c=>c.reachMeters!==null&&c.reachMeters>=minReach);
-  const candidates=reachable.length?reachable:matching;
+  // A thrust can put the hands and haft ahead of the striking face.
+  // Prefer a head-led arc for blunt slashes when one reaches the target.
+  const arcs=bluntSlash?reachable.filter(c=>c.line==="sweep"||c.line==="overhead"):undefined;
+  const candidates=arcs?.length?arcs:reachable.length?reachable:matching;
   if(!range)return candidates;
   const [lo,hi]=range;
   const off=(c:T)=>c.strikeMs===undefined?0:Math.max(0,lo-c.strikeMs,c.strikeMs-hi);

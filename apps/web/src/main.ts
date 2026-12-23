@@ -2404,8 +2404,9 @@ function recordSweep(now: number): void {
   const exec = execOf(attacker, session.catalog.attacks[pending.moveId]!);
   const impact = pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick;
   const end=impact+exec.contactLateTicks;
-  if(now>end)return;
   const weaponSwing=session.catalog.attacks[pending.moveId]?.intent!=="kick";
+  const start=impact-exec.contactWindowTicks;
+  if(now>end&&(!weaponSwing||!sweep.strike||sweep.strike.tick>=end))return;
   const guardWindow=sweep.bodyAt===undefined&&now>=impact-200&&now>=visualFeedback.frozenUntil&&session.activeDefense;
   const choice=guardWindow?chosenDefense():null;
   if(!sweep.contest&&choice?.technique==="weapon_deflect"&&choice.grade!=="miss"&&guardWindow){
@@ -2416,7 +2417,15 @@ function recordSweep(now: number): void {
       skinned(defender)?.interceptGuard(guard,incoming,guardWindow.moveId==="shield_guard",now,impact);
     }
   }
-  const active=now>=impact-exec.contactWindowTicks;
+  const active=now>=start;
+  const thrust=session.catalog.attacks[pending.moveId]?.intent==="thrust";
+  if(weaponSwing&&!active&&now>=start-50){
+    const prop=skinned(attacker)?.incomingBlade();
+    if(prop){
+      sweep.strike={prop,body:exposedBody(defender),tick:now};
+      dodgeCheck()?.sample(sweep.strike,thrust,{start,end});
+    }else delete sweep.strike;
+  }
   if(!active&&(!sweep.guard?.contact||sweep.contest))return;
   if(active){
     const blade = weaponSwing?skinned(attacker)?.weaponSegment():skinned(attacker)?.kickingFoot();
@@ -2428,18 +2437,18 @@ function recordSweep(now: number): void {
         const prop=skinned(attacker)?.incomingBlade();
         if(!prop){delete sweep.strike;return;}
         const current={prop,body,tick:now};
-        const hit=strikeContact(sweep.strike,current,session.catalog.attacks[pending.moveId]?.intent==="thrust");
+        const hit=strikeContact(sweep.strike,current,thrust,{start,end});
         if(hit)sweep.hit=hit;
         sweep.strike=current;
       }
-      if(weaponSwing&&sweep.strike)dodgeCheck()?.sample(sweep.strike,session.catalog.attacks[pending.moveId]?.intent==="thrust");
+      if(weaponSwing&&sweep.strike)dodgeCheck()?.sample(sweep.strike,thrust,{start,end});
       if(!weaponSwing)dodgeCheck()?.kick(sweep.samples.at(-1)!);
       const bodyHit=weaponSwing?sweep.hit:sweepContact(sweep.samples.slice(-2),undefined,true);
       if(bodyHit?.contact&&bodyHit.tick!==null)sweep.bodyAt=bodyHit.tick;
     }
   }
   const c=sweep.guard?.contact;
-  if(c&&!sweep.contest&&guardWindow&&choice?.grade&&choice.grade!=="miss"&&c.timeMs<=(sweep.bodyAt??Infinity)){
+  if(c&&!sweep.contest&&guardWindow&&choice?.grade&&choice.grade!=="miss"&&c.timeMs<=end&&c.timeMs<=(sweep.bodyAt??Infinity)){
     const a=attacker===hero?"hero":"enemy",b=a==="hero"?"enemy":"hero";
     const shield=guardWindow.moveId==="shield_guard";
     const contest=contestGuard(weaponSide(a,pending.moveId),weaponSide(b),choice.grade,shield,c.alongB);
@@ -2459,7 +2468,7 @@ function recordSweep(now: number): void {
     }
     combatLog.add(now,"contact",b,`guard ${c.partA} on ${c.partB} at ${c.timeMs.toFixed(1)} ms: ${contest.result} (${contest.force.toFixed(1)} vs ${contest.resistance.toFixed(1)} N s)`);
   }
-  if(active&&weaponSwing&&background&&!session.activeDefense&&!sweep.contest&&now>=visualFeedback.frozenUntil){
+  if(active&&now<=end&&weaponSwing&&background&&!session.activeDefense&&!sweep.contest&&now>=visualFeedback.frozenUntil){
     const weapon=skinned(attacker)?.incomingBlade();
     if(weapon){
       sweep.previousBlade=sweep.currentBlade;
@@ -2498,6 +2507,10 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
   if(guarding&&!meleeContest&&now<impactTick+exec.contactLateTicks&&sweep.bodyAt===undefined)return "wait";
   const contest=meleeContest??(guarding?"uncovered":undefined);
   const deadline=impactTick+exec.contactLateTicks;
+  // Resolution runs before pose sampling. Allow the straddling tick to
+  // supply its clipped final segment before declaring a weapon miss.
+  if(!sweep.hit&&sweep.key===blowKey()&&sweep.strike&&sweep.strike.tick<deadline&&
+    now>=deadline&&now-sweep.strike.tick<=50)return "wait";
   const hit=move.intent==="kick"?resolveBladeSweep(sweep,blowKey(),now,deadline):
     (sweep.key===blowKey()?sweep.hit:undefined)??(now<deadline?"wait":sweepContact([]));
   if(hit==="wait")return hit;
@@ -3600,13 +3613,13 @@ const moveHits=(move:AttackSpec)=>move.hits?.length??1;
 const swingsOf=(clipId:string)=>LAB_CLIPS[clipId]?.strikes.length??1;
 /** The candidates whose swing fits the move (no more swings than its
  * hits, the first landing in its time); none that fit, the closest. */
-function timelyCandidates<T extends {id:string;strikeMs?:number;reachMeters:number|null}>(all:readonly T[],move:AttackSpec,minReach:number):readonly T[]{
+function timelyCandidates<T extends {id:string;strikeMs?:number;reachMeters:number|null;line?:string|null}>(all:readonly T[],move:AttackSpec,minReach:number,bluntSlash:boolean):readonly T[]{
   // Owner (16 Dec): a clip with a swing for every hit first (a three-blow
   // combo by a three-blow clip, not a two-swing one with a blow missing).
   const exact=all.filter(c=>swingsOf(c.id)===moveHits(move));
   const whole=exact.length?exact:all.filter(c=>swingsOf(c.id)<=moveHits(move));
   const [lo,hi]=swingRange(move);
-  return reachableSwings(whole.length?whole:all,minReach,MELEE_TIMING_FROM_CLIP?[lo,hi]:null);
+  return reachableSwings(whole.length?whole:all,minReach,MELEE_TIMING_FROM_CLIP?[lo,hi]:null,bluntSlash);
 }
 /** The clip each fighter swung last (resolveIntent: not twice running). */
 const lastSwing:{hero:string|null;enemy:string|null}={hero:null,enemy:null};
@@ -3622,7 +3635,10 @@ function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:Atta
   // Owner (15 Dec): never the same swing twice running while another fits;
   // a follow-up out of a swing links on from where that swing left the
   // weapon (the start nearest the blade now, any line the intent accepts).
-  const timely=timelyCandidates(body3.intentCandidates(motion,body,intent.kind),move,intent.rangeMeters.min*INTENT_CONFIG.minReachShare);
+  const weapon=weaponSide(who).weapon;
+  const bluntSlash=intent.kind==="slash"&&(weapon==="war-hammer"||weapon==="gada"||weapon==="mace");
+  const timely=timelyCandidates(body3.intentCandidates(motion,body,intent.kind),move,
+    intent.rangeMeters.min*INTENT_CONFIG.minReachShare,bluntSlash);
   const links=new Map(timely.map(c=>[c.id,body3.linkMeters(c.id)] as const));
   const following=[...links.values()].some(v=>v!==null);
   const candidates=following?[...timely].sort((a,b)=>(links.get(a.id)??Infinity)-(links.get(b.id)??Infinity)):timely;
@@ -6783,7 +6799,12 @@ function simulate(now: number, render: boolean): void {
     if(background)clashSwings(now);
   };
   if(skinnedActors&&!legacyMotion&&skinned(hero)!.skinnedReady&&skinned(enemy)!.skinnedReady){
-    opponentContact.resolve(skinned(hero)!,skinned(enemy)!,now,(axis,gap)=>{
+    opponentContact.resolve(skinned(hero)!,skinned(enemy)!,now,(axis,gap,source)=>{
+      const attack=session.state.pending;
+      if(attack&&gap>=.005){
+        const at=attack.hits[attack.hitIndex]?.impactTick??attack.impactTick;
+        combatLog.add(now,"contact",attack.attackerId,`${attack.moveId} clearance ${source}, ${Math.round(gap*1000)} mm requested at ${Math.round(now-at)} ms from impact`);
+      }
       movement.separatePoses(hero.root,enemy.root,axis,gap,now);
       followGround();
     },sampleStrikes);

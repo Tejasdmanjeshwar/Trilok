@@ -31,3 +31,28 @@ describe("blunt swing planning",()=>{
     expect(reachableSwings([near,slow],.765,[288,990])).toEqual([near,slow]);
   });
 });
+
+describe("war hammer rapid slash",()=>{
+  it("prefers an arc to a faster thrust only when it can reach",()=>{
+    const thrust={line:"thrust",strikeMs:383,reachMeters:.84};
+    const arc={line:"overhead",strikeMs:816,reachMeters:1.08};
+    const fast={line:"sweep",strikeMs:550,reachMeters:.57};
+    const range=[288,792] as const;
+    expect(reachableSwings([fast,thrust,arc],.765,range,true)).toEqual([arc]);
+    expect(reachableSwings([fast,thrust,arc],.765,range)).toEqual([thrust]);
+    expect(reachableSwings([fast,thrust],.765,range,true)).toEqual([thrust]);
+  });
+
+  it("counts crossings within partial steps only during the damaging interval",()=>{
+    const hammer=propFrame(createMeleePropMesh("war-hammer"));
+    const body=[{regionId:"left_arm",center:[-.105,.4,0] as const,radius:.04}];
+    const frame=(tick:number,z:number)=>({prop:{...hammer,matrix:hammer.matrix.clone().setPosition(0,0,z)},body,tick});
+    const active={start:25,end:150};
+    const early=frame(15,-.4),late=frame(155,.4);
+    expect(strikeContact(early,frame(35,.2),false,active)?.tick).toBeGreaterThanOrEqual(25);
+    expect(strikeContact(frame(135,-.4),late,false,active)?.tick).toBeLessThanOrEqual(150);
+    expect(strikeContact(frame(15,0),frame(35,.4),false,active)).toBeUndefined();
+    expect(strikeContact(frame(135,-.4),frame(155,0),false,active)).toBeUndefined();
+    expect(strikeContact(undefined,late,false,active)).toBeUndefined();
+  });
+});

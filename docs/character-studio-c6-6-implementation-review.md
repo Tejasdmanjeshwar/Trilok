@@ -2940,3 +2940,27 @@ Every counter needs its own body contact to deal damage. An unresolved
 bind times out after 2.6 seconds. The combat log records entry, lever
 lengths, choices, force, pressure and exit. The Binds summary includes
 candidate, entry and separation counts.
+
+## War-hammer rapid slash and clearance audit
+
+A staged rapid slash with opponent 1869204211 started 1.85 m from a
+stationary hero. The old thrust animation planned a 0.69 m stop. Prop
+clearance requested 42 mm of separation 87 ms before impact. Both prop
+and body corrections followed. At the cue the fighters were 1.05 m apart
+and the hammer face missed. The original player log has aggregate contact
+counts, so the cause of each push in that fight cannot be reconstructed.
+
+A blunt slash now prefers reachable sweeps or overheads before comparing
+clip timing. The same staged attack used axe-downward, planned a 0.93 m
+stop and reached 0.94 m at the cue. The hammer face touched the left arm
+10 ms after impact and dealt 6 damage. This was one staged comparison.
+The planner still allows a miss and preserves the original hit count.
+
+Weapon sweeps interpolate both boundaries of the active interval, including
+the last partial simulation step before a miss. The stationary dodge check
+uses the same interval. Neither increased reach nor extra recovery time
+contributes to damage. In the combat log, clearance entries during an attack
+identify body or prop, surface, part and region for requests of at least
+5 mm. They report requested separation, which can differ from travel near
+the arena edge. A sweep touch and the corresponding outcome establish
+whether a damaging surface connected and what damage it dealt.

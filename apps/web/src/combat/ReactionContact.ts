@@ -2,7 +2,7 @@ import {Matrix4,Quaternion,Vector3} from "three";
 import type {BodySphere,PendingCounter,SweepSample} from "@trilok/combat";
 import {sampleTrajectory,sweepContact,type ProjectileTrajectory} from "@trilok/combat";
 import {capsule,sweepProps,type PropFrame,type PropContact} from "../studio/PropCollisionShapes";
-import {strikeContact,type StrikeFrame,type StrikeHit} from "./WeaponSurfaces";
+import {strikeContact,type StrikeFrame,type StrikeHit,type StrikeWindow} from "./WeaponSurfaces";
 
 /** Each automatic riposte or accepted opening owns a fresh sweep. The
  * authored 140 ms active phase starts 80 ms before the impact cue. */
@@ -28,10 +28,10 @@ export class DodgeThreat {
   private previous?:StrikeFrame;
   private foot?:SweepSample;
   constructor(private readonly pose:readonly BodySphere[],public threatened=false){}
-  sample(frame:StrikeFrame,thrust:boolean){
+  sample(frame:StrikeFrame,thrust:boolean,window?:StrikeWindow){
     if(this.threatened)return;
     const still={...frame,body:this.pose};
-    this.threatened=!!strikeContact(this.previous,still,thrust);
+    this.threatened=!!strikeContact(this.previous,still,thrust,window);
     this.previous=still;
   }
   kick(frame:SweepSample){
