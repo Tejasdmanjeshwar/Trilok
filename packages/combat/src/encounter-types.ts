@@ -358,6 +358,8 @@ export interface CombatCatalog {
 }
 
 export interface EncounterActor {
+  /** Fraction remaining for each equipped item. Absent items are intact. */
+  readonly weaponCondition?: Readonly<Record<string,number>>;
   readonly id: CombatantId;
   readonly hp: number;
   readonly maxHp: number;
@@ -583,6 +585,11 @@ export interface CounterResolution {
   };
 }
 
+/** Measured at the spatial boundary. Omitted by the turn and proxy adapters. */
+export type GuardResult = "deflected"|"blocked"|"knocked_aside"|"broken_through"|"staggered";
+export type SwingResult = "clashed"|"repelled"|"driving";
+export type MeleeContest = GuardResult|SwingResult|"uncovered";
+
 export interface ReactionResolution {
   readonly state: EncounterState;
   readonly outcome: {
@@ -599,6 +606,7 @@ export interface ReactionResolution {
     readonly energyRefunded: number;
     /** Queued automatic retaliation; damage is applied at its own impact marker. */
     readonly counter: PendingCounter | null;
+    readonly meleeContest?: MeleeContest;
     readonly projectileClash: ProjectileClash | null;
     readonly breakdown: DamageBreakdown;
     readonly result: "hit" | "countered" | "clash" | "out_of_reach" | "missed";

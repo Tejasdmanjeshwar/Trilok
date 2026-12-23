@@ -305,6 +305,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   readonly skinnedReady:boolean;
   readonly selfCollision:SelfCollision|undefined;
   incomingBlade():PropFrame|null;
+  repelWeapon(point:THREE.Vector3,away:THREE.Vector3,shielded?:boolean,local?:THREE.Vector3):void;
   interceptGuard(hit:GuardInterception,blade:PropFrame,shielded:boolean,now:number,impact:number):void;
   /** Held geometry for the optional contact overlay, excluding dropped props. */
   contactProps():THREE.Object3D[];
@@ -1357,7 +1358,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     prop=undefined;meleeProp=undefined;offhandProp=undefined;shield=undefined;shieldGrip=[];weaponLength=0;heldId=null;weaponFault=null;
   };
   /** Shows the equipped class's weapons and hides the other's. */
+  let rebound:{object:THREE.Object3D;local:THREE.Vector3;point:THREE.Vector3;away:THREE.Vector3;age:number}|undefined;
   const selectProps=():void=>{
+    rebound=undefined;
     clearStrikeMeasures();
     const bow=domainWeapon==="bow";
     prop=bow?kit.bow:kit.melee;
@@ -2017,6 +2020,36 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     death=null;
   };
+  const guardArm=(shielded:boolean)=>{
+    const side=shielded?"left":"right";
+    const shoulder=boneByRole("shoulder_"+side),wrist=boneByRole("wrist_"+side);
+    if(!shoulder||!wrist)return;
+    let support:{shoulder:THREE.Bone;wrist:THREE.Bone}|undefined;
+    if(!shielded&&meleeProp?.otherSocket&&meleeProp.twoHandShare>0){
+      const shoulder=boneByRole("shoulder_left"),wrist=boneByRole("wrist_left");
+      if(!shoulder||!wrist)return;
+      support={shoulder,wrist};
+    }
+    return {shoulder,wrist,support};
+  };
+  // Rewind the measured material point toward contact, then turn it out
+  // of the opposing line. Ease back into authored follow-through.
+  const reboundFrame=(dt:number)=>{
+    if(!rebound)return;
+    const r=rebound;
+    r.age+=dt;
+    const t=r.age/.18,shielded=r.object===shield?.object;
+    const p=shielded?shield:meleeProp;
+    if(t>=1||death||!p||p.object!==r.object||dropped(p)){rebound=undefined;return;}
+    const arm=guardArm(shielded);
+    if(!arm)return;
+    const at=r.local.clone().applyMatrix4(propFrame(r.object).matrix);
+    const to=r.point.clone().addScaledVector(r.away,Math.min(1,t*3));
+    steerGuard(arm,at,to,1-t*t);
+    p.update();
+    r.object.matrix.premultiply(root.matrixWorld.clone().invert());
+    r.object.matrixWorldNeedsUpdate=true;
+  };
   const frame=(deltaSeconds:number,actionMs:number|undefined):void=>{
     if(!ready||!pose||!mixer||!model)return;
     // 6d stage D: down and limp: the ragdoll poses the body; nothing else.
@@ -2622,6 +2655,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     options.profile?.("props");
     placeProps(deltaSeconds,root.getWorldPosition(new THREE.Vector3()).y);
+    reboundFrame(deltaSeconds);
     options.profile?.("pose");
     // Phase 1: pose pops, on the rotations drawn (after every solver).
     // Review only: per bone per frame, nothing in play reads it.
@@ -2794,6 +2828,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get locomotionSource(){return proxy.locomotionSource;},
     get skinnedReady(){return ready;},
     get selfCollision(){return selfCollision;},
+    repelWeapon(point,away,shielded=false,local){
+      const p=shielded?shield:meleeProp;
+      if(!p||death||dropped(p))return;
+      const object=p.object;
+      rebound={object,point:point.clone(),local:local?.clone()??object.worldToLocal(point.clone()),away:away.clone(),age:0};
+      reboundFrame(0);
+    },
     incomingBlade(){
       if(!ready||death||!meleeProp||!meleeProp.object.visible||dropped(meleeProp)||
         (shown.clip&&LAB_KICK_CLIPS.has(shown.clip)))return null;
@@ -2802,22 +2843,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     interceptGuard(hit,blade,shielded,now,impact){
       const guard=shielded?shield:meleeProp;
       if(!ready||death||motion!=="parry"||!guard||!guard.object.visible||dropped(guard))return;
-      const side=shielded?"left":"right";
-      const shoulder=boneByRole("shoulder_"+side),wrist=boneByRole("wrist_"+side);
-      if(!shoulder||!wrist)return;
-      let support:{shoulder:THREE.Bone;wrist:THREE.Bone}|undefined;
-      if(!shielded&&meleeProp?.otherSocket&&meleeProp.twoHandShare>0){
-        const shoulder=boneByRole("shoulder_left"),wrist=boneByRole("wrist_left");
-        if(!shoulder||!wrist)return;
-        support={shoulder,wrist};
-      }
+      const arm=guardArm(shielded);
+      if(!arm)return;
       const frame=propFrame(guard.object);
       hit.step(now,impact,blade,frame,(goal,weight)=>{
         // Blade targets use the palm socket and the measured guard-to-tip fraction.
         // For a board or haft the nearest surface point rides the same rigid arm.
         const point=goal.alongB!==null&&meleeProp?
           new RigWeapon(meleeProp,goal.alongB).world():goal.point.clone().sub(goal.moveB);
-        steerGuard({shoulder,wrist,support},point,point.clone().add(goal.moveB),weight);
+        steerGuard(arm,point,point.clone().add(goal.moveB),weight);
         guard.update();
         guard.object.matrix.premultiply(root.matrixWorld.clone().invert());
         guard.object.matrixWorldNeedsUpdate=true;
@@ -2863,7 +2897,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get recoveryUntil(){return actions.recoveryUntil;},
     resetFight(){
       actions.reset();flinch=null;procedural.reset();
-      pendingDodge=undefined;pendingParry=undefined;dodgeTravelOff=false;pendingStrike=undefined;pendingCarryMs=0;carryUntilMs=0;
+      rebound=undefined;pendingDodge=undefined;pendingParry=undefined;dodgeTravelOff=false;pendingStrike=undefined;pendingCarryMs=0;carryUntilMs=0;
       nextHitWeight=undefined;nextHitDir=null;nextHitFold=true;nextHitRegion=null;pendingDeath=undefined;lastDeath=null;pendingHitSource=undefined;lastReaction=null;pendingStep=undefined;stepTaken=false;aimTwist=0;aimErrorDeg=null;
       flashPulse=null;aiming=false;aimSeconds=0;braceOn=false;fatigueLevel=0;strikePitch=0;lookTarget=null;kneelPlan=null;kneel=null;lowStanceAsked=0;lowStanceShown=0;
       idleBreak=undefined;idleBreaks=0;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);tipTrail.length=0;

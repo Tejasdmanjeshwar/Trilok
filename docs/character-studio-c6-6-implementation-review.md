@@ -2835,3 +2835,29 @@ The timing grade, damage and counters remain authoritative. An unreachable
 guard can still receive a timed parry without a measured crossing. Kicks,
 dodge and projectile interception keep their existing paths. Physical
 separation, recoil from relative force and trades belong to 7b.3.
+
+## 7b.3 — Weapon clashes and guard breaks
+
+In the skinned Lab, a timed melee weapon defence needs a measured interception
+before the incoming weapon reaches the body. An uncovered guard spends its
+committed cost but earns no perfect reward. Kicks and projectiles retain
+their own rules. Legacy encounters keep timing-only resolution.
+
+WeaponContest compares the authored swing impulse with resistance from
+muscle, stamina, condition, guard leverage, shield and timing. Condition
+defaults to full until equipment wear is supplied. The multipliers and
+recovery durations are initial tuning values. A held early block retains
+the existing chip damage. A knocked-aside guard gives partial protection.
+A breakthrough or stagger removes that protection, but still requires a
+body hit for damage. A successful deflection turns the weapon away.
+
+Two active melee swings use swept prop geometry. Comparable impulses stop
+both swings. Above a 1.35 ratio the stronger swing can continue toward the
+body. Earlier body contacts take priority and independent hits due together
+can trade. Recoil steers the losing arm from the contact point for 180 ms.
+Sustained binds are separate work for 7b.3b.
+
+For gameplay review, compare the same gada swing against an early sword
+block and a perfect parry. Then try two swords attacking together. Look
+for the guard result and impulse values or a weapon clash in the combat
+log. Inspect the hand grips and follow-through on PC and tablet.

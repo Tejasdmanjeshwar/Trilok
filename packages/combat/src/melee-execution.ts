@@ -198,9 +198,11 @@ function segmentSphere(a: V3, b: V3, s: BodySphere): {gap: number; point: V3} {
  * interpolated between them: contact when the blade comes within its own
  * radius plus the tolerance of a body volume.
  */
-export function sweepContact(samples: readonly SweepSample[], config = MELEE_CONTACT_CONFIG): SweepContact {
+export function sweepContact(samples: readonly SweepSample[], config = MELEE_CONTACT_CONFIG, first=false): SweepContact {
   let best = {gap: Infinity, regionId: null as string | null, tick: null as number | null, point: null as V3 | null};
+  const reach = config.bladeRadiusMeters + config.toleranceMeters;
   const test = (base: V3, tip: V3, body: readonly BodySphere[], tick: number) => {
+    if(first&&best.gap<=reach)return;
     for (const s of body) {
       const r = segmentSphere(base, tip, s);
       if (r.gap < best.gap) best = {gap: r.gap, regionId: s.regionId, tick, point: r.point};
@@ -219,7 +221,6 @@ export function sweepContact(samples: readonly SweepSample[], config = MELEE_CON
       test(base, tip, t < .5 ? prev.body : cur.body, Math.round(prev.tick + (cur.tick - prev.tick) * t));
     }
   }
-  const reach = config.bladeRadiusMeters + config.toleranceMeters;
   const contact = best.gap <= reach;
   return {contact, gapMeters: Math.max(0, best.gap === Infinity ? Infinity : best.gap),
     regionId: contact ? best.regionId : null, tick: contact ? best.tick : null, point: best.point};

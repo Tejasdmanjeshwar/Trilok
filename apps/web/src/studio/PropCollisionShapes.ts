@@ -72,6 +72,8 @@ export interface PropContact {
   moveB:V;
   /** World velocity of the material point on A relative to B. */
   relativeMps:V|null;
+  /** Material points at swept entry, before the rest of this tick's travel. */
+  localA?:V;localB?:V;
 }
 function fraction(frame:PropFrame,part:PropShape,p:V):number|null{
   if(part.kind!=="blade")return null;
@@ -135,6 +137,8 @@ export function sweepProps(a0:PropFrame,b0:PropFrame,a:PropFrame,b:PropFrame,fro
       if(!hit)return null;
       if(hit.touching){
         hit.relativeMps=x.velocity(hit.point,t).sub(y.velocity(hit.point,t));
+        hit.localA=hit.point.clone().applyMatrix4(x.at(t).matrix.invert());
+        hit.localB=hit.point.clone().applyMatrix4(y.at(t).matrix.invert());
         return hit;
       }
       if(t>=1||hit.gapMeters>travel*(1-t))return null;
@@ -142,7 +146,11 @@ export function sweepProps(a0:PropFrame,b0:PropFrame,a:PropFrame,b:PropFrame,fro
     }
     // Grazing, nearly parallel blades can exhaust conservative advancement.
     const closest=sweepProps(a0,b0,a,b,fromMs,toMs);
-    return closest?.touching?closest:null;
+    if(!closest?.touching)return null;
+    const time=(closest.timeMs-fromMs)/span;
+    closest.localA=closest.point.clone().applyMatrix4(x.at(time).matrix.invert());
+    closest.localB=closest.point.clone().applyMatrix4(y.at(time).matrix.invert());
+    return closest;
   }
   let best:PropContact|null=null;
   for(let i=0;i<=steps;i++){

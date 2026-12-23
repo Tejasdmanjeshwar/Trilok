@@ -1,5 +1,5 @@
 import type {
-  AttackDelivery, CombatCatalog, CombatantId, EncounterActor, EncounterState,
+  MeleeContest, AttackDelivery, CombatCatalog, CombatantId, EncounterActor, EncounterState,
   ReactionOption, ReactionPolicyOverride, ReactionResolution, ReactionTechnique,
   TimingAdjustments, PendingHit, AttackHitSpec, AttackSpec, EncounterRules, DamageType,
   PendingCounter, CounterResolution, ProjectileContinuationResolution, ProjectileAttackGeometry,
@@ -647,6 +647,7 @@ export function getInterceptionPlan(
 }
 
 export interface ResolveReactionInput {
+  readonly meleeContest?: MeleeContest;
   readonly defenderId: CombatantId;
   /** Optional stale-event guard for delayed animation/network adapters. */
   readonly hitId?: string;
@@ -1133,11 +1134,25 @@ export function resolveReaction(
   if(chosen?.feasibleWindow && !trajectoryPlan){
     throw new Error("Reaction trajectory is not physically feasible at input time.");
   }
-  const grade = chosen
+  const timedGrade = chosen
     ? gradeReactionWindow(input.reactionTick! -
       (chosen.technique==="projectile_intercept" ? chosen.targetTick :
         input.contactTick ?? chosen.targetTick), chosen.timing)
     : "miss";
+  const contest=input.meleeContest;
+  const stopped=contest==="clashed"||contest==="repelled";
+  const swing=stopped||contest==="driving";
+  const broken=contest==="broken_through"||contest==="staggered";
+  const failed=broken||contest==="uncovered";
+  if(contest&&(attack.delivery!=="melee_contact"||
+    (swing ? !!chosen : chosen?.technique!=="weapon_deflect"||timedGrade==="miss")||
+    (stopped&&input.contact!==false)||
+    (contest==="deflected"&&(timedGrade==="partial"||input.contact!==true)))){
+    throw new Error("Invalid melee contest for this reaction.");
+  }
+  // Spent defences stay spent. Only an actual deflection retains the
+  // perfect grade, its refund and its riposte.
+  const grade=failed?"miss":contest==="knocked_aside"||contest==="blocked"?"partial":timedGrade;
   const isClash = chosen?.technique === "projectile_intercept" &&
     attack.delivery === "ranged_projectile" && grade !== "miss" &&
     catalog.defenses[chosen.moveId]?.projectileInterception !== undefined;
@@ -1189,7 +1204,7 @@ export function resolveReaction(
     // Phase 3b (Tejas, 11 Dec): timing is always available, geometry has
     // the final say. A dodge the blade still touched is a graze at best
     // (the partial grade), however well it was timed.
-    reactionMultiplier: isClash ? 0 : dodgeTouched
+    reactionMultiplier: isClash || contest==="deflected" ? 0 : failed ? 1 : dodgeTouched
       ? Math.max(outcome?.[grade] ?? 1, outcome?.partial ?? 1) : (outcome?.[grade] ?? 1),
     inReach,
     contact: !isClash && input.contact !== false,
@@ -1235,7 +1250,7 @@ export function resolveReaction(
   const complete = remaining.length <= 1;
   const nextIndex = pending.hitIndex + 1;
   const nextHit = pending.hits[nextIndex];
-  const finalHit = !nextHit || complete;
+  const finalHit = !nextHit || complete || stopped;
   // Multi-hit actions advance their chain once. Reactions, misses and ungraded
   // hits cannot manufacture a rhythm bonus.
   const connected=(pending.offense?.connected??false)||damage>0;
@@ -1340,7 +1355,7 @@ export function resolveReaction(
   // draw after an arrow missed it or it dodged one); an answer to an answer
   // is the last (OPENING_CHAIN_LIMIT).
   const openingChain = pending.opening ? pending.opening.chain + 1 : 1;
-  const window = !counter && !isClash && finalHit && !complete && openingChain <= OPENING_CHAIN_LIMIT &&
+  const window = !stopped && !broken && contest!=="knocked_aside" && !counter && !isClash && finalHit && !complete && openingChain <= OPENING_CHAIN_LIMIT &&
     (damage === 0 || chosen?.technique === "weapon_deflect")
     ? openingCause(chosen?.technique ?? null, grade, evadedByTiming, input.contact === false || !inReach)
     : null;
@@ -1353,7 +1368,9 @@ export function resolveReaction(
   // C6.6 6c (C): a blow that staggers or unbalances the body it lands on
   // leaves it open: the fighter that landed it may follow up (an answer's
   // depth, OPENING_CHAIN_LIMIT, as any opening).
-  const effects = moveEffects(catalog, pending.moveId, breakdown.actualRegionId, damage);
+  const effects:MoveEffectSpec[] = [...moveEffects(catalog, pending.moveId, breakdown.actualRegionId, damage)];
+  if(contest==="staggered")effects.push({kind:"stagger",ms:650});
+  else if(broken||contest==="knocked_aside")effects.push({kind:"off_balance",ms:broken?700:350});
   if (!nextState.counterWindow && !counter && !isClash && finalHit && !complete && opensFollowUp(effects) &&
       (pending.opening ? pending.opening.chain + 1 : 1) <= OPENING_CHAIN_LIMIT) {
     const follow = openingCounterFor(nextState, catalog, pending.attackerId, "unbalanced", attack.delivery);
@@ -1391,9 +1408,10 @@ export function resolveReaction(
       energySpent: defenseCost,
       energyRefunded,
       counter,
+      ...(contest?{meleeContest:contest}:{}),
       projectileClash: clash,
       breakdown,
-      result: clash ? "clash" : !inReach ? "out_of_reach" : evadedByTiming ? "countered" :
+      result: clash || stopped ? "clash" : !inReach ? "out_of_reach" : evadedByTiming ? "countered" :
         input.contact === false || breakdown.reasons.includes("region_miss") ? "missed" :
         damage === 0 ? "countered" : "hit",
       ...(input.missReason && input.contact === false && !clash && !evadedByTiming ? {missReason: input.missReason} : {}),

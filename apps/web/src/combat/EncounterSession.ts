@@ -8,7 +8,7 @@ import {
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
   type ProjectileContinuationResolution,
   type ProjectileAttackGeometry, type InterceptionPlan,
-  type OffenseGrade, type MeleeMissReason,
+  type OffenseGrade, type MeleeContest, type MeleeMissReason,
 } from "@trilok/combat";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./preview-encounter";
 
@@ -119,7 +119,22 @@ export class EncounterSession {
   legalSwitches(actorId: string): readonly string[] {
     return getLegalEquipmentSwitches(this.state, this.catalog, actorId);
   }
-  legalReactions(): readonly ReactionOption[] { return getLegalReactions(this.state, this.catalog); }
+  // A parked hit may become focused again after the other actor recovers.
+  // A clash already sampled for that hit cannot be defended a second time.
+  private readonly metWeapons=new WeakSet<object>();
+  lockClash():void{
+    for(const p of [this.state.pending,...(this.state.threats??[])]){
+      const hit=p?.hits[p.hitIndex];
+      if(hit)this.metWeapons.add(hit);
+    }
+  }
+  get clashLocked():boolean{
+    const p=this.state.pending;
+    return !!p&&this.metWeapons.has(p.hits[p.hitIndex]!);
+  }
+  legalReactions(): readonly ReactionOption[] {
+    return this.clashLocked?[]:getLegalReactions(this.state, this.catalog);
+  }
   equip(actorId: string, weaponId: string): void {
     this.state = equipCombatant(this.state, actorId, weaponId, this.catalog);
   }
@@ -255,6 +270,7 @@ export class EncounterSession {
       readonly contactTick?: number;
       /** Phase 3: why a melee blow made no contact. */
       readonly missReason?: MeleeMissReason;
+      readonly meleeContest?: MeleeContest;
     },
   ): ReactionResolution | null {
     const pending = this.state.pending;
@@ -270,7 +286,7 @@ export class EncounterSession {
       this.selectedDefense?.plan?.clashTick ?? option!.clashTick :
       physicalProjectile ? spatial.contactTick ?? pending.impactTick :
       pending.impactTick)) return null;
-    if (!this.selectedDefense) {
+    if (!this.selectedDefense && !this.clashLocked) {
       if (physicalProjectile) {
         // Do not postpone contact because a possible input window runs later.
       } else if (pending.defenderId === "hero") {
@@ -288,6 +304,7 @@ export class EncounterSession {
       resolvedTick: tick,
       distanceAtImpactMeters,
       ...(spatial ? {
+        meleeContest:spatial.meleeContest,
         actualRegionId:spatial.actualRegionId,
         contact:spatial.contact,
         ...(spatial.contactTick!==undefined ? {contactTick:spatial.contactTick}:{}),
