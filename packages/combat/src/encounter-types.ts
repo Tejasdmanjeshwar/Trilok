@@ -512,7 +512,7 @@ export interface CounterWindow {
  * missed, or (C6.6 Phase 6b) an archer taking its turn within a blade's
  * reach ("exposed").
  */
-export type OpeningCause = "parry" | "dodge" | "missed" | "exposed" | "unbalanced";
+export type OpeningCause = "bind" | "parry" | "dodge" | "missed" | "exposed" | "unbalanced";
 /**
  * C6.6 6c (C): what a blow does to the body it lands on, besides damage, as
  * data. "stagger": it can neither act nor defend for `ms`; "off_balance":

@@ -306,6 +306,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   readonly selfCollision:SelfCollision|undefined;
   contactBody():BodySphere[];
   steerContact(object:THREE.Object3D,point:THREE.Vector3,target:THREE.Vector3):boolean;
+  bindWeapon():{object:THREE.Object3D;frame:PropFrame;twoHands:boolean}|null;
   guardFrame(shielded:boolean):PropFrame|null;
   kickingFoot():{base:THREE.Vector3;tip:THREE.Vector3}|null;
   incomingBlade():PropFrame|null;
@@ -2890,6 +2891,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       object.matrix.premultiply(root.matrixWorld.clone().invert());
       object.matrixWorldNeedsUpdate=true;
       return true;
+    },
+    bindWeapon(){
+      const frame=this.incomingBlade();
+      return frame&&meleeProp?{object:meleeProp.object,frame,twoHands:!!meleeProp.otherSocket&&meleeProp.twoHandShare>0}:null;
     },
     guardFrame(shielded){
       const prop=shielded?shield:meleeProp;

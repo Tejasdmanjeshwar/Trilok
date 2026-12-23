@@ -2,7 +2,7 @@ import {
   endTurn, equipCombatant, getLegalAttackMoves, getLegalEquipmentSwitches,
   getLegalReactions, getInterceptionPlan, gradeReactionV2,
   queueAttack, attackCost, plainAttackId, focusThreat, captureOffensiveTiming, resolveReaction, resolveCounter,
-  counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openExposedWindow, exposedOffer, deferCounterWindow,
+  counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openBindWindow, openExposedWindow, exposedOffer, deferCounterWindow,
   resolveProjectileContinuation, adjustEnergy, continuousEnergyGain, isContinuous,
   type CombatCatalog, type EncounterState, type ReactionOption,
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
@@ -99,6 +99,11 @@ export class EncounterSession {
   /** C6.6 Phase 5: why `actorId` cannot take its counter window now (null: it can). */
   counterRefusal(actorId: string, nowMs: number, distanceMeters: number) {
     return counterWindowRefusal(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
+  }
+  winBind(winner:"hero"|"enemy",nowMs:number):boolean{
+    const before=this.state;
+    this.state=openBindWindow(before,this.catalog,winner,winner==="hero"?"enemy":"hero",Math.floor(nowMs));
+    return this.state!==before;
   }
   /** Takes the open counter window; the counter then resolves like a riposte (counterIfReady). */
   takeCounter(actorId: string, nowMs: number, distanceMeters: number): void {

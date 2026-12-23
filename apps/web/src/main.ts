@@ -10,6 +10,8 @@ import { ShadowGrid } from "./core/ShadowGrid";
 import { AdaptiveDisplay, DISPLAY_BUDGET, RenderMeter } from "./core/RenderPerformance";
 import { PerformancePanel } from "./ui/PerformancePanel";
 import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from "@trilok/combat";
+import {LiveBind} from "./combat/LiveBind";
+import {bindPanel,bindKeys} from "./ui/BindPanel";
 import {contestGuard,contestSwings,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
 import {sweepContact,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
@@ -818,7 +820,7 @@ function staminaFrame(now:number,render:boolean):void{
   }
   const frame=(id:"hero"|"enemy")=>({
     drawHeld:bowReady[id].state(now)==="drawn",
-    standing:!movement.activity((id==="hero"?hero:enemy).root)&&fighters[id].state==="ready",
+    standing:!binding.active&&!movement.activity((id==="hero"?hero:enemy).root)&&fighters[id].state==="ready",
     restRate:stanceOf(id).restRate,
   });
   stamina.frame(now,{hero:frame("hero"),enemy:frame("enemy")});
@@ -1846,6 +1848,7 @@ function heroBeatOpen(): PendingAttack | null {
   return p?.attackerId === "hero" && p.offense && p.offense.inputTick === null ? p : null;
 }
 function strikeAccepted(): boolean {
+  if(binding.active)return false;
   return !runtimeFault && (isPlayerDecision() || heroCounterOpen(labNow()) || heroCounterRising(labNow()) || heroBeatOpen() !== null ||
     !!queueableIntent() || strike.held);
 }
@@ -2289,6 +2292,65 @@ function weaponSide(id:"hero"|"enemy",moveId?:string):WeaponSide{
     stamina:stamina.share(id),condition:actor.weaponCondition?.[actor.equippedId]??1,
     heavy:!!moveId&&session.catalog.attacks[moveId]?.intent==="heavy_strike"};
 }
+const bindUI=bindPanel(action=>{if(!controls?.paused)binding.choose(action);});
+const binding=new LiveBind({
+  actor:id=>skinned(id==="hero"?hero:enemy)!,
+  side:id=>weaponSide(id),
+  mind:()=>enemyBrain.profile,
+  spend:(id,points,now)=>stamina.effort(id,"bind",points,now),
+  log:(now,line)=>combatLog.add(now,"contact","",line),
+  enter(now){
+    interruptDirect();
+    defenseBuffer.clear();
+    for(const actor of [hero,enemy]){
+      movement.clearDrive(actor.root);
+      movement.halt(actor.root,now);
+    }
+    controls?.wheel(false);
+    notice("WEAPON BIND");
+    updateHud();
+  },
+  exit(now,end){
+    bindUI.hide();
+    if(!bindAllowed())return;
+    if(!session.state.pending&&!background){
+      for(const actor of [hero,enemy]){
+        actor.play("idle");
+        fsm(actor).end();
+        fsm(actor).settle(now,false);
+      }
+      resumeCombat(now);
+    }
+    const retreat=end.leaver??(end.winner&&end.reason!=="strike"?(end.winner==="hero"?"enemy":"hero"):undefined);
+    if(retreat){
+      const actor=retreat==="hero"?hero:enemy,other=actor===hero?enemy:hero;
+      const away=actor.root.position.clone().sub(other.root.position).setY(0).normalize();
+      const step=Math.min(end.leaver ? .46 : .24,rayToCircle(actor.root.position,away,OUTSKIRTS.radius-DODGE_EDGE_METERS));
+      if(step>.03)movement.stepTo(actor.root,actor.root.position.clone().addScaledVector(away,step),now,300);
+      if(end.winner)skinned(actor)?.jolt(away,GUARD_FEEL.recoilDeg);
+    }
+    if(end.winner&&session.winBind(end.winner,now)){
+      if(end.reason==="strike"||end.reason==="redirect"){
+        takeCounterWindow(end.winner,now);
+      }else{
+        notice(end.winner==="hero"?"BIND WON · COUNTER NOW":"GUARD FORCED ASIDE");
+        updateHud();
+      }
+    }else notice(end.reason==="released"?"DISENGAGED":"WEAPONS SEPARATE");
+  }
+});
+function bindAllowed(){
+  const st=session.state;
+  return st.phase!=="complete"&&!st.pendingCounter&&!st.pendingProjectile&&
+    !plans.hero&&!plans.enemy&&fighters.hero.state!=="staggered"&&fighters.enemy.state!=="staggered";
+}
+function bindFrame(now:number,render:boolean){
+  if(!binding.tracking)return;
+  const st=session.state,distance=movement.separation(hero.root,enemy.root);
+  const valid=bindAllowed();
+  binding.tick(now,distance,valid,!st.pending&&!background&&st.phase==="decision",now<visualFeedback.frozenUntil);
+  if(render&&binding.contest)bindUI.show(binding.contest,now,distance);
+}
 function rebound(actor:AnimatedWarrior,other:AnimatedWarrior,point:THREE.Vector3,local?:THREE.Vector3,shield=false):void{
   const back=actor.root.position.clone().sub(other.root.position).setY(0).normalize();
   const away=back.clone().multiplyScalar(.18).add(new THREE.Vector3(back.z,.08,-back.x).multiplyScalar(.24));
@@ -2308,8 +2370,15 @@ function clashSwings(now:number):void{
   const first=a==="hero"?hero:enemy,second=a==="hero"?enemy:hero;
   session.lockClash();
   [sweep.contest,other.contest]=contestSwings(weaponSide(a,p.moveId),weaponSide(b,q.moveId));
-  if(sweep.contest!=="driving")rebound(first,second,hit.point,hit.localA);
-  if(other.contest!=="driving")rebound(second,first,hit.point,hit.localB);
+  if(sweep.contest==="clashed"&&other.contest==="clashed"){
+    binding.offer(now,"clash",hit.relativeMps?.length()??0,()=>{
+      rebound(first,second,hit.point,hit.localA);
+      rebound(second,first,hit.point,hit.localB);
+    });
+  }else{
+    if(sweep.contest!=="driving")rebound(first,second,hit.point,hit.localA);
+    if(other.contest!=="driving")rebound(second,first,hit.point,hit.localB);
+  }
   combatLog.add(now,"contact",a,`weapon clash ${a} ${sweep.contest}, ${b} ${other.contest} at ${hit.timeMs.toFixed(1)} ms`);
   effects.impact(hit.point,now);
   sound.play("guard_clash");
@@ -2375,7 +2444,9 @@ function recordSweep(now: number): void {
     const contest=contestGuard(weaponSide(a,pending.moveId),weaponSide(b),choice.grade,shield,c.alongB);
     sweep.contest=contest.result;
     if(contest.result==="deflected"||contest.result==="blocked"){
-      if(weaponSwing)rebound(attacker,defender,c.point,c.localA);
+      if(weaponSwing&&!shield&&contest.result==="blocked"&&pending.hitIndex===pending.hits.length-1){
+        binding.offer(now,"block",c.relativeMps?.length()??0,()=>rebound(attacker,defender,c.point,c.localA));
+      }else if(weaponSwing)rebound(attacker,defender,c.point,c.localA);
       else skinned(attacker)?.jolt(attacker.root.position.clone().sub(defender.root.position).normalize(),GUARD_FEEL.recoilDeg);
     }
     else {
@@ -2890,6 +2961,7 @@ function heroRecoveryLeftMs(now = labNow()): number {
 /** Phase 3b: the hero's turn, its last blow resolved, only its recovery
  * left: the next intent may be chosen now. */
 function recoveryChoiceOpen(now = labNow()): boolean {
+  if(binding.active)return false;
   return !runtimeFault && (presentation === "choice" || presentation === "attack") && !plans.hero &&
     heroRecoveryLeftMs(now) > 0 && !session.state.pending && !session.state.pendingCounter &&
     session.state.phase === "decision" && (session.continuous || session.state.activeActorId === "hero");
@@ -4053,6 +4125,7 @@ function enemyGivesUpAttack(moveId: string, now: number, why?: string): void {
 }
 
 function fighterAvailable(id: "hero" | "enemy"): boolean {
+  if(binding.active)return false;
   const st = session.state;
   return st.phase !== "complete" && !session.strike(id) && !session.activeDefense &&
     !st.pendingCounter && !st.pendingProjectile && (st.actors[id]?.readyAtTick ?? 0) <= labNow();
@@ -4396,6 +4469,7 @@ function chooseHeroStance(which: 0 | 1 = 0): void {
 }
 
 function reset(): void {
+  binding.reset();bindUI.hide();
   opponentContact.reset();
   counterSweep=null;
   if(controls){
@@ -5986,6 +6060,20 @@ function directFrame(c:DirectControls,now:number,dt:number){
     if(session.state.phase==="complete")c.label("Duel over · Pause to restart");
     return;
   }
+  if(binding.active){
+    c.rotate(targetYaw(),dt,false);
+    while(c.events.length&&c.events[0]!.time<=now+1e-6){
+      const {action,phase}=c.events.shift()!;
+      if(phase!=="down")continue;
+      if(action==="strike"||action==="heavy")binding.choose("push");
+      if(action==="guard")binding.choose("redirect");
+      if(action==="kick"||action==="technique")binding.choose("strike");
+      if(action==="dodge"||action==="cancel")binding.choose("release");
+    }
+    if(c.axis().y<-.65)binding.choose("release");
+    c.label("Weapon bind");
+    return;
+  }
   const bow=bowEquipped("hero"),guard=c.held("guard");
   c.rotate(targetYaw(),dt,bow&&(guard||!!heldDraw));
   const {x,y}=c.axis();
@@ -6129,8 +6217,13 @@ function directView(c:DirectControls){
 
 function keyDown(event: KeyboardEvent): void {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+  if(binding.active&&bindKeys[event.code]&&!controls?.paused){
+    event.preventDefault();event.stopImmediatePropagation();
+    binding.choose(bindKeys[event.code]!);return;
+  }
   if (event.code === "KeyL" && event.shiftKey) { event.preventDefault(); downloadCombatLog(); return; }
   if(manual)return;
+  if(binding.active&&event.code!=="KeyR")return;
   if (event.code === "KeyP") attemptDefense("parry");
   if (event.code === "KeyD") attemptDefense("dodge");
   if (event.code === "KeyE") chooseHeroStance(0);
@@ -6157,7 +6250,7 @@ stanceButton.addEventListener("click", () => chooseHeroStance(0));
 altStanceButton.addEventListener("click", () => chooseHeroStance(1));
 restartButton.addEventListener("click", reset);
 /** Downloads the combat event log as text (owner: to share for diagnosis). */
-function combatReport():string { return combatLog.text() + pacing.text() + perfHistory.text() + poseProbe.report()+ "\n# Opponent contact "+JSON.stringify(opponentContact.stats)+"\n"; }
+function combatReport():string { return combatLog.text() + pacing.text() + perfHistory.text() + poseProbe.report()+ "\n# Opponent contact "+JSON.stringify(opponentContact.stats)+"\n# Binds "+JSON.stringify(binding.report())+"\n"; }
 function downloadCombatLog(): void {
   combatLog.describe([
     `saved ${new Date().toISOString()}`,
@@ -6429,7 +6522,7 @@ function simulate(now: number, render: boolean): void {
   }
   if (skinnedActors && labReview()) bothStrikes(sampleStrikeReads, now);
   if (skinnedActors) bowFrame(now);
-  counterFrame(now);
+  if(!binding.active)counterFrame(now);
   enemyBeatFrame(now);
   reflexFrame(now);
   // R2: between actions the fighters keep their spacing and circle.
@@ -6525,13 +6618,14 @@ function simulate(now: number, render: boolean): void {
     }
   }
   markCost("movement");
-  strideStepFrame(now);
-  pressFrame(now);
+  if(!binding.active){strideStepFrame(now);pressFrame(now);}
   staminaFrame(now,render);
   continuousStanceFrame(now);
-  spacingFrame(now);
+  if(!binding.active)spacingFrame(now);
   decisionFrame();
-  if (skinnedActors && !plans.hero && !plans.enemy && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
+  if(binding.active){
+    movement.clearDrive(hero.root);movement.clearDrive(enemy.root);
+  }else if (skinnedActors && !plans.hero && !plans.enemy && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
       ((presentation === "choice" || presentation === "enemy_pause") && session.state.phase === "decision" ||
         blowTail())) {
@@ -6634,8 +6728,10 @@ function simulate(now: number, render: boolean): void {
   }
   markCost("movement");
   const motionElapsed = Math.max(0, now - phaseAt);
-  steerFacing("hero", now, elapsedSeconds * 1000);
-  steerFacing("enemy", now, elapsedSeconds * 1000);
+  if(!binding.active){
+    steerFacing("hero", now, elapsedSeconds * 1000);
+    steerFacing("enemy", now, elapsedSeconds * 1000);
+  }
   // Movement controller sampled the committed presentation transforms above.
   // Pose presentation never changes actor position, legal combat reach or
   // dodge/parry windows. The legacy proxy is not a C5 skinned character.
@@ -6644,7 +6740,10 @@ function simulate(now: number, render: boolean): void {
   enemy.setLocomotionIntent(movement.locomotionIntent(enemy.root,elapsedSeconds));
   markCost("pose");
   const frozen = now < visualFeedback.frozenUntil;
-  if (!frozen) {
+  if(binding.active){
+    // Preserve the contact pose while the arm solver animates pressure.
+    hero.hold?.();enemy.hold?.();
+  }else if (!frozen) {
     const heroStrike = session.strike("hero");
     const enemyStrike = session.strike("enemy");
     const heroClipTime = heroStrike ? Math.max(0, now - heroStrike.startedTick) : motionElapsed;
@@ -6679,6 +6778,7 @@ function simulate(now: number, render: boolean): void {
   // One authoritative sample per live blow after movement, before draw interpolation.
   markCost("contacts");
   const sampleStrikes=()=>{
+    if(binding.active&&!frozen)binding.pose(now);
     const counter=session.state.pendingCounter;
     if(counter&&counterSweep?.counter===counter&&presentation==="counter"&&now>=counter.impactTick-80){
       const actor=counter.attackerId==="hero"?hero:enemy;
@@ -6693,6 +6793,7 @@ function simulate(now: number, render: boolean): void {
       followGround();
     },sampleStrikes);
   }else sampleStrikes();
+  bindFrame(now,render);
   markCost("movement");
   if (skinnedActors) {
     sampleInvariants(elapsedSeconds);
@@ -6718,7 +6819,7 @@ function updateRenderDiagnostics(now: number): void {
     const volumes=(v:CombatHitVolumes)=>v.describe().map(d=>({...d,
       center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));
     const metricsStart=performance.now();
-    renderer.domElement.dataset.labActors=JSON.stringify({propContacts,opponentContact:opponentContact.stats,perf:labPerf(),hero:view(hero),enemy:view(enemy),phase:presentation,
+    renderer.domElement.dataset.labActors=JSON.stringify({propContacts,bind:binding.report(),opponentContact:opponentContact.stats,perf:labPerf(),hero:view(hero),enemy:view(enemy),phase:presentation,
       movementFeel:(([h,e])=>({hero:h,enemy:e}))(movement.feelReport()),
       openedAfterMs:battleOpenedAfterMs,
       opponent:{seed:opponentSeed,label:opponent.label,build:opponent.build,body:opponent.body,
@@ -6983,6 +7084,7 @@ window.addEventListener("pagehide", () => {
   document.removeEventListener("visibilitychange", visibilityChanged);
   performancePanel.disposeQuery();
   observer.disconnect();
+  bindUI.dispose();
   window.removeEventListener("keydown", keyDown);
   choreography.cancel();
   arena.dispose();

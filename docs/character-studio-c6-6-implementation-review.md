@@ -2912,3 +2912,31 @@ A touched dodge is at best a partial graze. Perfect feedback and energy
 wait for the result. The pre-dodge pose is a stationary reference and does
 not predict what the defender would otherwise have done. The abstract
 legacy view has no posed contact checks.
+
+## 7b.3b — Weapon binds in the skinned Gameplay Lab
+
+A balanced clash or the final blow of a weapon block can start a bind.
+Crossed weapons must stay in contact across at least three samples and
+50 ms of live motion. Hit-stop adds no settling time. Fast crossings,
+parallel weapons and shield blocks keep their usual responses. Losing
+contact ends the contest. The arm solver steers both grips while body
+clearance remains active.
+
+The pressure bar shows the advantage. Each fighter braces by default.
+Strength, remaining stamina, grip, weapon condition, mass and distance
+from grip to contact determine how much force each can apply. The AI
+responds after its perception delay. Tap a button or use the number row.
+
+| Key | Action | Effect |
+| --- | --- | --- |
+| 1 | Push | Spend extra stamina to force the opponent's weapon aside. |
+| 2 | Redirect | Turn a push into a counter 90–390 ms after it starts if you have at least half the opposing force. A failed attempt loses leverage. |
+| 3 | Close strike | Attempt a counter within 1.65 m with at least 28% pressure advantage. |
+| 4 | Break away | Release and step back as far as the arena allows. |
+
+Winning through pressure or exhaustion opens a 700 ms counter window.
+Redirect and close strike attempt the equipped counter immediately.
+Every counter needs its own body contact to deal damage. An unresolved
+bind times out after 2.6 seconds. The combat log records entry, lever
+lengths, choices, force, pressure and exit. The Binds summary includes
+candidate, entry and separation counts.

@@ -696,11 +696,11 @@ export function endTurn(
 }
 
 /** C6.6 Phase 5: how long a counter window stays open, by its cause (ticks). */
-export const COUNTER_WINDOW_TICKS = { dodge: 700, parry: 700, missed: 550, exposed: 1800, unbalanced: 900 } as const;
+export const COUNTER_WINDOW_TICKS = { bind: 700, dodge: 700, parry: 700, missed: 550, exposed: 1800, unbalanced: 900 } as const;
 /** A taken window's counter deals this share of the weapon's riposte damage
  * (a perfect parry's automatic riposte deals it all), or of the opening
  * attack's own (Phase 6b; an exposed archer is struck in full). */
-export const COUNTER_WINDOW_DAMAGE_SHARE = { dodge: .6, parry: .7, missed: .5, exposed: 1, unbalanced: .8 } as const;
+export const COUNTER_WINDOW_DAMAGE_SHARE = { bind: .7, dodge: .6, parry: .7, missed: .5, exposed: 1, unbalanced: .8 } as const;
 /** A taken window's counter lunges in up to this far past its reach (m):
  * a riposte from a dodge steps back in. */
 export const COUNTER_WINDOW_LUNGE_METERS = .8;
@@ -737,6 +737,18 @@ function weaponCounterId(state: EncounterState, catalog: CombatCatalog, actorId:
     if (counterId && catalog.counters?.[counterId]?.delivery === "melee_contact") return counterId;
   }
   return null;
+}
+/** Winning the leverage contest creates one opportunity. The ensuing
+ * strike still has to reach its target during its own active frames. */
+export function openBindWindow(state:EncounterState,catalog:CombatCatalog,actorId:string,againstId:string,tick:number):EncounterState{
+  if(!isContinuous(state)||state.phase!=="decision"||state.pending||state.threats?.length||
+    state.pendingProjectile||state.pendingCounter||actorId===againstId||!validTick(tick)||
+    (state.actors[actorId]?.hp??0)<=0||(state.actors[againstId]?.hp??0)<=0||
+    (state.counterWindow&&state.counterWindow.closesTick>=tick))return state;
+  const counterId=weaponCounterId(state,catalog,actorId);
+  if(!counterId)return state;
+  return {...state,counterWindow:{actorId,againstId,counterId,cause:"bind",chain:1,
+    opensTick:tick,closesTick:tick+COUNTER_WINDOW_TICKS.bind}};
 }
 /**
  * C6.6 Phase 6b: how an actor takes an opening of this cause: with its
