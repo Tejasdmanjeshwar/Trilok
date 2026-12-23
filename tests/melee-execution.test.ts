@@ -107,7 +107,7 @@ describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reason
     const impact = session.state.pending!.impactTick;
     expect(session.captureDefense("dodge", impact - CLEAR).accepted).toBe(true);
     const r = session.resolveIfReady(impact, 1.2, undefined, { actualRegionId: "torso", contact: true })!;
-    expect(r.outcome).toMatchObject({ result: "hit", grade: "perfect", counter: null });
+    expect(r.outcome).toMatchObject({ result: "hit", grade: "partial", counter: null, energyRefunded: 0 });
     // The graze: the dodge outcome's partial share of the blow.
     expect(r.outcome.damage).toBeGreaterThan(0);
     expect(r.outcome.missReason).toBeUndefined();

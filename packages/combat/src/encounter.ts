@@ -647,6 +647,10 @@ export function getInterceptionPlan(
 }
 
 export interface ResolveReactionInput {
+  /** Would this path have touched the body where the dodge began? */
+  readonly dodgeThreat?: boolean;
+  /** Measured interception of a projectile by a held guard. */
+  readonly arrowGuard?: boolean;
   readonly meleeContest?: MeleeContest;
   readonly defenderId: CombatantId;
   /** Optional stale-event guard for delayed animation/network adapters. */
@@ -958,6 +962,8 @@ export function resolveCounter(
   state: EncounterState,
   resolvedTick: number,
   catalog: CombatCatalog,
+  /** A real-time miss has no struck region. Only abstract encounters use the default. */
+  impact: {actualRegionId:string|null} | "legacy",
 ): CounterResolution {
   const pending = state.pendingCounter;
   if (!pending) throw new Error("No pending counter.");
@@ -977,10 +983,10 @@ export function resolveCounter(
     damageType: pending.damageType,
     targeting: { mode: "actor" },
     intendedRegionId: null,
-    actualRegionId: resolveDefaultRegion(defender, catalog),
+    actualRegionId: impact==="legacy"?resolveDefaultRegion(defender,catalog):impact.actualRegionId,
     reactionMultiplier: 1,
     inReach: true,
-    contact: true,
+    contact: impact==="legacy"||impact.actualRegionId!==null,
   }, catalog);
   const updatedDefender = { ...defender, hp: defender.hp - breakdown.finalDamage };
   const actors = { ...state.actors, [defender.id]: updatedDefender };
@@ -1143,16 +1149,23 @@ export function resolveReaction(
   const stopped=contest==="clashed"||contest==="repelled";
   const swing=stopped||contest==="driving";
   const broken=contest==="broken_through"||contest==="staggered";
-  const failed=broken||contest==="uncovered";
+  const arrowParry=attack.delivery==="ranged_projectile"&&chosen?.technique==="weapon_deflect";
+  const guarded=contest==="deflected"||contest==="blocked"||
+    (arrowParry&&input.arrowGuard===true&&timedGrade!=="miss");
+  const failed=broken||contest==="uncovered"||(arrowParry&&input.arrowGuard===false);
   if(contest&&(attack.delivery!=="melee_contact"||
     (swing ? !!chosen : chosen?.technique!=="weapon_deflect"||timedGrade==="miss")||
     (stopped&&input.contact!==false)||
-    (contest==="deflected"&&(timedGrade==="partial"||input.contact!==true)))){
+    (contest==="deflected"&&timedGrade==="partial"))){
     throw new Error("Invalid melee contest for this reaction.");
   }
   // Spent defences stay spent. Only an actual deflection retains the
   // perfect grade, its refund and its riposte.
-  const grade=failed?"miss":contest==="knocked_aside"||contest==="blocked"?"partial":timedGrade;
+  const dodgeTouched=chosen?.technique==="dodge"&&input.contact===true;
+  const unthreatened=chosen?.technique==="dodge"&&input.contact===false&&
+    (input.dodgeThreat===false||input.distanceAtImpactMeters>attack.reachMeters&&input.dodgeThreat!==true);
+  const grade=failed||unthreatened?"miss":
+    contest==="knocked_aside"||contest==="blocked"||(dodgeTouched&&timedGrade!=="miss")?"partial":timedGrade;
   const isClash = chosen?.technique === "projectile_intercept" &&
     attack.delivery === "ranged_projectile" && grade !== "miss" &&
     catalog.defenses[chosen.moveId]?.projectileInterception !== undefined;
@@ -1182,8 +1195,7 @@ export function resolveReaction(
       input.actualRegionId === undefined) {
     throw new Error("Aimed shots require an authoritative impact region or explicit spatial miss.");
   }
-  const dodgeTouched = !isClash && chosen?.technique === "dodge" && input.contact === true;
-  const actualRegionId = isClash || !inReach || input.contact === false
+  const actualRegionId = isClash || guarded || !inReach || input.contact === false
     ? null : input.actualRegionId === undefined
       ? resolveDefaultRegion(defender, catalog) : input.actualRegionId;
   const rawBreakdown = resolveRegionDamage({
@@ -1204,10 +1216,10 @@ export function resolveReaction(
     // Phase 3b (Tejas, 11 Dec): timing is always available, geometry has
     // the final say. A dodge the blade still touched is a graze at best
     // (the partial grade), however well it was timed.
-    reactionMultiplier: isClash || contest==="deflected" ? 0 : failed ? 1 : dodgeTouched
+    reactionMultiplier: isClash || guarded ? 0 : failed ? 1 : dodgeTouched
       ? Math.max(outcome?.[grade] ?? 1, outcome?.partial ?? 1) : (outcome?.[grade] ?? 1),
     inReach,
-    contact: !isClash && input.contact !== false,
+    contact: !isClash && !guarded && input.contact !== false,
   }, catalog);
   const clash = isClash ? calculateProjectileClash(
     pending, attack, catalog.defenses[chosen!.moveId]!, grade,
@@ -1215,7 +1227,7 @@ export function resolveReaction(
   ) : null;
   const breakdown = clash ? {
     ...rawBreakdown, reasons: ["projectile_clash", clash.verdict],
-  } : rawBreakdown;
+  } : guarded ? {...rawBreakdown,reasons:["guard_contact",contest??"arrow_deflect"]} : rawBreakdown;
   const damage = breakdown.finalDamage;
   // One shared free first reaction per actor; any later dodge, deflect, or
   // intercept pays the authored cost. Changing technique cannot reset it.
@@ -1342,7 +1354,7 @@ export function resolveReaction(
   const evadedByTiming = !isClash && !dodgeTouched && chosen?.technique === "dodge" &&
     (outcome?.[grade] ?? 1) === 0;
   const counter = !isClash && finalHit && !complete && grade === "perfect" && chosen &&
-    damage === 0 && inReach && (evadedByTiming || input.contact !== false &&
+    damage === 0 && inReach && (guarded || evadedByTiming || input.contact !== false &&
     !breakdown.reasons.includes("region_miss"))
     ? selectPerfectCounter(state, catalog, chosen.moveId, pending.moveId, input.resolvedTick,
       input.distanceAtImpactMeters)
@@ -1411,10 +1423,10 @@ export function resolveReaction(
       ...(contest?{meleeContest:contest}:{}),
       projectileClash: clash,
       breakdown,
-      result: clash || stopped ? "clash" : !inReach ? "out_of_reach" : evadedByTiming ? "countered" :
+      result: clash || stopped ? "clash" : !inReach ? "out_of_reach" : guarded || evadedByTiming ? "countered" :
         input.contact === false || breakdown.reasons.includes("region_miss") ? "missed" :
         damage === 0 ? "countered" : "hit",
-      ...(input.missReason && input.contact === false && !clash && !evadedByTiming ? {missReason: input.missReason} : {}),
+      ...(input.missReason && input.contact === false && !clash && !guarded && !evadedByTiming ? {missReason: input.missReason} : {}),
       ...(effects.length ? {effects} : {}),
     },
   };

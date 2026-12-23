@@ -2890,3 +2890,25 @@ mesh clearance between simulation samples. For PC and tablet review, check
 a rush, idle crowding, a guarded swing, a successful thrust and recovery.
 Watch for arm or foot sliding and compare any visible overlap with the
 contact and outcome entries. Sustained weapon binds remain in 7b.3b.
+
+## Real-time defense and counter contact after 7b.3a
+
+The skinned Gameplay Lab checks the player and opponent by the same rules.
+Timing selects an attempt. Each accepted opening or automatic riposte
+gets a separate sweep from 80 ms before its cue to 60 ms after it.
+Only the first damaging surface to meet an exposed region scores.
+A miss spends the opening and completes recovery without a hit reaction.
+The counter log records the struck part, timing and damage or a miss.
+
+A guard must intercept the attack before body contact. A stopped block
+or parry has no body damage, superseding the earlier chip rule for real-time
+guards. A broken guard still requires body contact. Kicks use the kicking
+foot. A sword or board answering an arrow checks the swept tip against the
+moving guard. Arrow-on-arrow interception keeps its trajectory solver.
+
+Dodge timing still starts movement immediately. For an evade reward, the
+incoming path must threaten the pose at input and miss the moving fighter.
+A touched dodge is at best a partial graze. Perfect feedback and energy
+wait for the result. The pre-dodge pose is a stationary reference and does
+not predict what the defender would otherwise have done. The abstract
+legacy view has no posed contact checks.

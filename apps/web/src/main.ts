@@ -15,6 +15,7 @@ import {sweepContact,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
 import {OpponentContact,permitHit} from "./combat/OpponentContact";
 import {strikeContact,type StrikeFrame,type StrikeHit} from "./combat/WeaponSurfaces";
+import {ArrowGuard,CounterSweep,DodgeThreat,KickFrame} from "./combat/ReactionContact";
 import {resolveBladeSweep} from "./combat/BladeSweep";
 import {contactTools} from "./ContactTools";
 import * as THREE from "three";
@@ -2236,8 +2237,41 @@ function applyScenario(attacker: AnimatedWarrior, defender: AnimatedWarrior, now
 }
 /** The current blow's sweep record (reset per blow). */
 const opponentContact=new OpponentContact();
+let counterSweep:CounterSweep|null=null;
+const dodges=new WeakMap<object,DodgeThreat>();
+const arrowGuards=new WeakMap<object,ArrowGuard>();
+function exposedBody(actor:AnimatedWarrior){
+  const volumes=actor===hero?heroHitVolumes:enemyHitVolumes;
+  const exposed=new Set(volumes.visibleRegionIds);
+  return skinned(actor)!.contactBody().filter(d=>exposed.has(d.regionId));
+}
+function beginDodgeCheck(actor:AnimatedWarrior){
+  const defense=session.activeDefense;
+  if(!defense||!skinnedActors||legacyMotion)return;
+  dodges.set(defense,new DodgeThreat(exposedBody(actor),pendingRanged()&&shotRegion(actor)!==null));
+}
+function dodgeCheck(){
+  return session.activeDefense?dodges.get(session.activeDefense):undefined;
+}
+function sampleArrowGuard(now:number){
+  const defense=session.activeDefense,p=session.state.pending,path=p?.projectileGeometry?.incoming;
+  if(!defense||!p||!path||chosenDefense()?.technique!=="weapon_deflect")return;
+  const defender=p.defenderId==="hero"?hero:enemy;
+  let check=arrowGuards.get(defense);
+  if(!check){check=new ArrowGuard();arrowGuards.set(defense,check);}
+  check.sample(path,skinned(defender)!.guardFrame(defense.moveId==="shield_guard"),now,defense.tick);
+  return check;
+}
+function defenseGeometry(now:number){
+  const dodgeThreat=dodgeCheck()?.threatened;
+  const guard=skinnedActors&&!legacyMotion?sampleArrowGuard(now):undefined;
+  const arrowGuard=guard?.before(pendingSpatialImpact?.contactTick);
+  if(guard&&session.state.pending)combatLog.add(now,"contact",session.state.pending.defenderId,
+    arrowGuard?"arrow intercepted by guard":guard.contact?"guard arrived after arrow contact":"arrow missed guard");
+  return {dodgeThreat,arrowGuard,point:arrowGuard?guard?.contact?.point:undefined};
+}
 type Sweep = {
-  strike?:StrikeFrame; hit?:StrikeHit;
+  strike?:StrikeFrame; hit?:StrikeHit; foot?:KickFrame;
   contest?:MeleeContest; previousBlade?:SwingFrame; currentBlade?:SwingFrame; bodyAt?:number;
   guard?:GuardInterception; key: string; samples: SweepSample[]; targetAtCommit: THREE.Vector3 | null; trackedDeg: number;
   line: THREE.Vector3 | null; followed: number; followAt: number};
@@ -2284,7 +2318,8 @@ function clashSwings(now:number):void{
 /** After the pose of the frame: the attacker's blade and the defender's
  * body, inside the blow's contact window. */
 function recordSweep(now: number): void {
-  if (!skinnedActors || legacyMotion || !pendingMelee()) return;
+  if (!skinnedActors || legacyMotion) return;
+  if(!pendingMelee()){sampleArrowGuard(now);return;}
   const pending = session.state.pending!;
   const key = blowKey();
   if(sweep.key!==key)opponentContact.permits.delete(pending.attackerId);
@@ -2301,10 +2336,11 @@ function recordSweep(now: number): void {
   const end=impact+exec.contactLateTicks;
   if(now>end)return;
   const weaponSwing=session.catalog.attacks[pending.moveId]?.intent!=="kick";
-  const guardWindow=weaponSwing&&sweep.bodyAt===undefined&&now>=impact-200&&now>=visualFeedback.frozenUntil&&session.activeDefense;
+  const guardWindow=sweep.bodyAt===undefined&&now>=impact-200&&now>=visualFeedback.frozenUntil&&session.activeDefense;
   const choice=guardWindow?chosenDefense():null;
   if(!sweep.contest&&choice?.technique==="weapon_deflect"&&choice.grade!=="miss"&&guardWindow){
-    const incoming=skinned(attacker)?.incomingBlade();
+    const foot=!weaponSwing&&skinned(attacker)?.kickingFoot();
+    const incoming=weaponSwing?skinned(attacker)?.incomingBlade():foot?(sweep.foot??=new KickFrame()).frame(foot):null;
     if(incoming){
       const guard=sweep.guard??=new GuardInterception();
       skinned(defender)?.interceptGuard(guard,incoming,guardWindow.moveId==="shield_guard",now,impact);
@@ -2313,11 +2349,9 @@ function recordSweep(now: number): void {
   const active=now>=impact-exec.contactWindowTicks;
   if(!active&&(!sweep.guard?.contact||sweep.contest))return;
   if(active){
-    const blade = skinned(attacker)?.weaponSegment();
+    const blade = weaponSwing?skinned(attacker)?.weaponSegment():skinned(attacker)?.kickingFoot();
     if (!blade) return;
-    const volumes = defender === hero ? heroHitVolumes : enemyHitVolumes;
-    const exposed = new Set(volumes.visibleRegionIds);
-    const body = skinned(defender)!.contactBody().filter(d => exposed.has(d.regionId));
+    const body=exposedBody(defender);
     sweep.samples.push({tick: Math.round(now), base: v3(blade.base), tip: v3(blade.tip), body});
     if(sweep.bodyAt===undefined){
       if(weaponSwing){
@@ -2328,6 +2362,8 @@ function recordSweep(now: number): void {
         if(hit)sweep.hit=hit;
         sweep.strike=current;
       }
+      if(weaponSwing&&sweep.strike)dodgeCheck()?.sample(sweep.strike,session.catalog.attacks[pending.moveId]?.intent==="thrust");
+      if(!weaponSwing)dodgeCheck()?.kick(sweep.samples.at(-1)!);
       const bodyHit=weaponSwing?sweep.hit:sweepContact(sweep.samples.slice(-2),undefined,true);
       if(bodyHit?.contact&&bodyHit.tick!==null)sweep.bodyAt=bodyHit.tick;
     }
@@ -2338,7 +2374,10 @@ function recordSweep(now: number): void {
     const shield=guardWindow.moveId==="shield_guard";
     const contest=contestGuard(weaponSide(a,pending.moveId),weaponSide(b),choice.grade,shield,c.alongB);
     sweep.contest=contest.result;
-    if(contest.result==="deflected"||contest.result==="blocked")rebound(attacker,defender,c.point,c.localA);
+    if(contest.result==="deflected"||contest.result==="blocked"){
+      if(weaponSwing)rebound(attacker,defender,c.point,c.localA);
+      else skinned(attacker)?.jolt(attacker.root.position.clone().sub(defender.root.position).normalize(),GUARD_FEEL.recoilDeg);
+    }
     else {
       rebound(defender,attacker,c.point,c.localB,shield);
       if(contest.result==="broken_through"||contest.result==="staggered"){
@@ -2372,13 +2411,10 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
   if (!skinnedActors || legacyMotion || !pendingMelee()) return null;
   const pending = session.state.pending!;
   const chosen = chosenDefense();
-  if(chosen?.technique==="weapon_deflect"&&session.catalog.attacks[pending.moveId]?.intent==="kick")return null;
   const guarding=chosen?.technique==="weapon_deflect"&&chosen.grade!=="miss";
   const meleeContest=sweep.key===blowKey()?sweep.contest:undefined;
-  if(meleeContest==="clashed"||meleeContest==="repelled")
+  if(meleeContest==="clashed"||meleeContest==="repelled"||meleeContest==="deflected"||meleeContest==="blocked")
     return {contact:false,actualRegionId:null,meleeContest};
-  if(meleeContest==="deflected"||meleeContest==="blocked")
-    return {contact:true,actualRegionId:pending.intendedRegionId??"torso",meleeContest};
   const attacker = pending.attackerId === "hero" ? hero : enemy;
   const defender = attacker === hero ? enemy : hero;
   const move = session.catalog.attacks[pending.moveId]!;
@@ -2409,7 +2445,7 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
   const to = defender.root.position.clone().sub(attacker.root.position).setY(0);
   const bearing = THREE.MathUtils.radToDeg(angleBetween(attacker.root.rotation.y, Math.atan2(to.x, to.z)));
   const reason = meleeMissReason({
-    evading: chosen?.technique === "dodge",
+    evading: chosen?.technique === "dodge"&&dodgeCheck()?.threatened!==false,
     separationMeters: movement.separation(attacker.root, defender.root),
     reachMeters: move.reachMeters,
     bearingDegrees: bearing, arcDegrees: exec.arcDegrees,
@@ -2687,15 +2723,11 @@ let heroQueueWasOpen = "";
 /** A parry's (or intercept's) active time and any defence's recovery (ms),
  * for its action timeline. */
 const DEFENCE_ACTIVE_MS = 250, DEFENCE_RECOVERY_MS = 200;
-/** Phase 2 (Tejas, 11 Dec): a perfect dodge slows the whole fight for a
- * moment, until just after the blade passes (game ms after the impact),
- * then eases back. `?slowmo=off` turns it off. */
-/** startAfterMs: full speed this long after the press (two frames), so
- * the dodge visibly starts at once before time slows. */
 /** A turn into a roll that does not come (the dodge was not clean) ends
  * this long after its dodge (ms). */
 const ROLL_INTENT_HOLD_MS = 600;
-const PERFECT_DODGE_SLOWMO = {scale: .3, startAfterMs: 33, afterImpactMs: 160, easeMs: 120, maxMs: 600};
+/** Only a confirmed escape starts slow motion. */
+const PERFECT_DODGE_SLOWMO = {scale: .3, startAfterMs: 33, afterImpactMs: 160, easeMs: 120};
 const slowmoOff = new URLSearchParams(location.search).get("slowmo") === "off";
 /** When a perfect defence last slowed the fight (SLOW_MOTION_POLICY). */
 let defenceSlowmoAt: number | null = null;
@@ -2703,13 +2735,11 @@ const pendingRanged = (): boolean => {
   const p = session.state.pending;
   return !!p && session.catalog.attacks[p.moveId]?.delivery === "ranged_projectile";
 };
-function perfectDodgeMoment(who: "hero" | "enemy", now: number): void {
-  const impact = session.state.pending?.hits[session.state.pending.hitIndex]?.impactTick;
-  if (slowmoOff || impact === undefined) return;
-  if (!defenceSlowMotionAllowed(who, pendingRanged(), now, defenceSlowmoAt)) return;
+function perfectDodgeMoment(who: "hero" | "enemy", now: number,ranged:boolean): void {
+  if (slowmoOff || !defenceSlowMotionAllowed(who, ranged, now, defenceSlowmoAt)) return;
   defenceSlowmoAt = now;
   const c = PERFECT_DODGE_SLOWMO;
-  const length = Math.min(c.maxMs, Math.max(0, impact - now) + c.afterImpactMs);
+  const length = c.afterImpactMs;
   labSlowMotion(c.scale, length, c.easeMs, c.startAfterMs);
   combatLog.add(now, "camera", who, `perfect dodge slow motion x${c.scale} from +${c.startAfterMs} ms to +${Math.round(length)} ms of game time`);
 }
@@ -4234,7 +4264,7 @@ function attemptDefense(kind: "dodge" | "parry",
   runtimeGuard.record(inputTime,fromBuffer?"buffered-defense":"defense",
     kind+" / "+capture.option.moveId);
   if (kind === "dodge") {
-    // Its grade is known at the press (its offset from the strike).
+    beginDodgeCheck(hero);
     const grade = gradeReactionV2(Math.floor(inputTime) - capture.option.targetTick, capture.option.timing);
     if(controls&&desired.lengthSq()>.01){
       const dir=desired.clone().normalize();
@@ -4245,7 +4275,6 @@ function attemptDefense(kind: "dodge" | "parry",
       movement.dodgeAway(hero.root,dir,now,DODGE_BACK_MS,Math.min(1.65,Math.max(0,rayToCircle(hero.root.position,dir,OUTSKIRTS.radius-DODGE_EDGE_METERS))));
     }else dodgeMove(hero, enemy, now, grade === "partial", rollIntended("hero", grade));
     dust(hero, now);
-    if (grade === "perfect") perfectDodgeMoment("hero", now);
   }
   // 7a: a parry pressed early is a block: the guard takes the blow.
   const blocking = option.technique === "weapon_deflect" &&
@@ -4368,6 +4397,7 @@ function chooseHeroStance(which: 0 | 1 = 0): void {
 
 function reset(): void {
   opponentContact.reset();
+  counterSweep=null;
   if(controls){
     controls.clear();
     preparing=null; follow=null; lastCut="";
@@ -4689,6 +4719,7 @@ function presentConfirmedHit(
 }
 
 /** Find actual first contact, not a guessed hit at the authored deadline. */
+const arrowCheckedThrough=new WeakMap<object,number>();
 function trajectoryImpact(
   pending:NonNullable<typeof session.state.pending>,
   volumes:CombatHitVolumes,
@@ -4707,7 +4738,10 @@ function trajectoryImpact(
   // still misses (and the arrow flies on to the ground).
   const late=pending.impactTick+ARROW_LATE_MS;
   const end=Math.min(Math.floor(now),late);
-  const hit=volumes.firstTrajectoryContact(path,release,end);
+  // Never let a fighter moving into an arrow's old path get hit behind it.
+  const start=Math.min(end,arrowCheckedThrough.get(path)??release);
+  const hit=volumes.firstTrajectoryContact(path,start,end);
+  arrowCheckedThrough.set(path,end);
   if(hit)return hit;
   if(now<late)return null;
   const p=sampleTrajectory(path,pending.impactTick).position;
@@ -4837,7 +4871,7 @@ function arrowMiss(pending:NonNullable<typeof session.state.pending>,impact:Spat
   if(!pending.projectileGeometry||!impact||impact.contact)return undefined;
   const defender=pending.attackerId==="hero"?enemy:hero;
   const moved=arrowTargetAtShot?arrowTargetAtShot.distanceTo(defender.root.position):0;
-  const reason:MeleeMissReason=chosenDefense()?.technique==="dodge"?"evaded":
+  const reason:MeleeMissReason=chosenDefense()?.technique==="dodge"&&dodgeCheck()?.threatened!==false?"evaded":
     moved>MELEE_CONTACT_CONFIG.targetMovedMeters?"target_moved":"off_target";
   combatLog.add(now,"miss",pending.attackerId==="hero"?"hero":"enemy",`${pending.moveId} misses: ${reason} `+
     `(target moved ${moved.toFixed(2)} m since the shot, flight ends ${impact.impactPoint.distanceTo(
@@ -4962,6 +4996,8 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
   combatLog.add(now, "outcome", out.attackerId, `${out.breakdown.moveId} on ${out.defenderId}: ${out.result}` +
     (out.technique ? ` ${out.technique} ${out.grade}` : "") + (out.meleeContest?` ${out.meleeContest}`:"") + ` dmg ${out.damage}; hp hero ${session.state.actors.hero?.hp} ` +
     `enemy ${session.state.actors.enemy?.hp}; sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m`);
+  if(out.technique==="dodge"&&out.grade==="perfect"&&out.result==="countered")
+    perfectDodgeMoment(out.defenderId as "hero"|"enemy",now,session.catalog.attacks[out.breakdown.moveId]?.delivery==="ranged_projectile");
   if(out.projectileClash){
     playProjectileClash(out.projectileClash,now);
     return;
@@ -5037,7 +5073,7 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
   } else if (out.result === "out_of_reach" || out.result === "missed") {
     notice(out.result === "out_of_reach" ? "OUT OF REACH" : "MISSED", true);
     sound.play("miss");
-  } else if (out.technique && out.grade !== "miss") {
+  } else if (out.technique && out.grade !== "miss" && out.damage===0) {
     const kind = out.technique === "dodge" ? "dodge" :
       out.technique === "projectile_intercept" ? "intercept" : "parry";
     // R4: the defence started at the input keeps playing (restarting it at
@@ -5089,7 +5125,7 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
   // miss: owner, 12 Dec, it vanished mid-air); a parried or intercepted one
   // is stopped by the guard or the clash.
   if(projectileId && out.damage===0){
-    const flewOn=out.technique==="dodge"||!out.technique;
+    const flewOn=out.technique==="dodge"||!out.technique||out.grade==="miss";
     if(skinnedActors && flewOn)projectiles.flyOn(projectileId,now,{groundY:LAB_ARENA.center.y,center:LAB_ARENA.center,radius:LAB_ARENA.radius});
     else projectiles.stop(projectileId);
   }
@@ -5299,9 +5335,9 @@ function applyEnemyDefense(now: number): number | undefined {
     combatLog.add(now, "defence", "enemy", `${chosen.technique} accepted, ${Math.round(chosen.atTick - capture.option.targetTick)} ms from strike`);
     if (chosen.technique === "dodge") {
       const grade = gradeReactionV2(Math.floor(chosen.atTick) - capture.option.targetTick, capture.option.timing);
+      beginDodgeCheck(enemy);
       dodgeMove(enemy, hero, now, grade === "partial", rollIntended("enemy", grade));
       dust(enemy, now);
-      if (grade === "perfect") perfectDodgeMoment("enemy", now);
     }
     // 7a: a parry pressed early is a block (the same rule as the player's).
     const blocking = chosen.technique === "weapon_deflect" &&
@@ -5495,14 +5531,16 @@ const counterStats={opened:{hero:0,enemy:0},taken:{hero:0,enemy:0},expiredKey:""
 
 /**
  * A perfect counter is authored gameplay with its own delayed impact.
- * It is not a second player attack, costs no extra action and can never be
- * dodged, intercepted or recursively countered.
+ * It costs no extra action and does not open another reaction window.
+ * Movement can still carry the opponent clear of the swing.
  */
 function beginPerfectCounter(counter: PendingCounter, now: number, opening?: string): void {
   const fighter = counter.attackerId === "hero" ? hero : enemy;
   const target = counter.defenderId === "hero" ? hero : enemy;
   const ranged = counter.presentation === "bow_shot";
   if (ranged) throw new Error("Ranged interception continues its existing arrow, not a second attack.");
+  counterSweep=skinnedActors&&!legacyMotion?new CounterSweep(counter):null;
+  opponentContact.permits.delete(counter.attackerId);
   setPhase("counter", "counter", now);
   fighter.face(target.root.position);
   fighterEvent(fighter, "attack", now, attackTimeline("riposte",
@@ -5513,7 +5551,7 @@ function beginPerfectCounter(counter: PendingCounter, now: number, opening?: str
   effects.swing(fighter.root.position, fighter.root.rotation.y, now);
   choreography.start(SWORD_RIPOSTE_COUNTER, now);
   showEnemyIntent(counter.attackerId === "enemy" ? "AUTOMATIC COUNTER" : "COUNTERED");
-  lastMessage = opening ? "COUNTER · Struck into the opening!" : "PERFECT PARRY · Strong sword riposte!";
+  lastMessage = opening ? "COUNTER · Taking the opening" : "PERFECT PARRY · Riposte";
   notice(opening ? "COUNTER" : "PERFECT PARRY · RIPOSTE");
   updateHud();
 }
@@ -5521,11 +5559,31 @@ function beginPerfectCounter(counter: PendingCounter, now: number, opening?: str
 function finishPerfectCounter(now: number): void {
   const queued = session.state.pendingCounter;
   if (!queued || presentation !== "counter" || now < queued.impactTick) return;
-  const result = session.counterIfReady(now);
+  const check=counterSweep?.counter===queued?counterSweep:null;
+  const hit=check?.hit;
+  if(check&&!hit&&now<=check.deadline)return;
+  const result = session.counterIfReady(now,skinnedActors&&!legacyMotion?{actualRegionId:hit?.regionId??null}:"legacy");
   if (!result) return;
+  counterSweep=null;
   const victim = result.outcome.defenderId === "hero" ? hero : enemy;
-  victim.root.getWorldPosition(targetPoint);
-  targetPoint.y += chestHeight(victim, 1.65);
+  const {damage,breakdown}=result.outcome;
+  const detail=hit?.tick!=null?hit.surface+" on "+hit.regionId+" at "+Math.round(hit.tick-queued.impactTick)+" ms from impact":
+    skinnedActors&&!legacyMotion?"no scoring contact":"legacy";
+  combatLog.add(now,"counter",queued.attackerId,queued.id+" "+detail+" dmg "+damage+"; hp "+queued.defenderId+" "+session.state.actors[queued.defenderId]?.hp);
+  if(!damage){
+    lastMessage="Counter missed";
+    notice("COUNTER MISSED",true);
+    sound.play("miss");
+    updateHud();
+    return;
+  }
+  const permit=permitHit(hit,check?.prop,"hit",damage,breakdown.actualRegionId,now);
+  if(permit)opponentContact.permits.set(queued.attackerId,permit);
+  if(hit?.point)targetPoint.fromArray(hit.point);
+  else{
+    victim.root.getWorldPosition(targetPoint);
+    targetPoint.y += chestHeight(victim, 1.65);
+  }
   effects.impact(targetPoint, now);
   visualFeedback.emit("critical", targetPoint, now,
     result.outcome.damage, result.outcome.defenderId === "hero");
@@ -5536,8 +5594,7 @@ function finishPerfectCounter(now: number): void {
   director.impact(.20);
   sound.play("impact_body");
   notice("COUNTER STRIKE · " + result.outcome.damage + " DAMAGE");
-  lastMessage = "Automatic counter dealt " + result.outcome.damage +
-    " damage. The original attack was neutralized.";
+  lastMessage = "Counter dealt " + result.outcome.damage + " damage.";
   updateHud();
 }
 
@@ -5565,11 +5622,12 @@ function landPlayerHit(now: number): void {
   if(verdict==="wait")return;
   if(verdict)pendingSpatialImpact={actualRegionId:verdict.actualRegionId,contact:verdict.contact,
     impactPoint:impactWorldPoint??enemy.root.position.clone()};
-  const arrowReason=arrowMiss(pending,pendingSpatialImpact,now);
+  const geometry=defenseGeometry(now);
+  const arrowReason=geometry.arrowGuard?undefined:arrowMiss(pending,pendingSpatialImpact,now);
   const missReason=verdict?.missReason??arrowReason;
-  const guardPoint=sweep.key===blowKey()?sweep.guard?.contact?.point:undefined;
+  const guardPoint=geometry.point??(sweep.key===blowKey()?sweep.guard?.contact?.point:undefined);
   const result=session.resolveIfReady(now,distance,waitingForDefense,
-    pendingSpatialImpact?{...pendingSpatialImpact,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{})}:undefined);
+    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{})}:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
   if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
@@ -5607,11 +5665,12 @@ function finishEnemyImpact(now: number): void {
   if(verdict==="wait")return;
   if(verdict)pendingSpatialImpact={actualRegionId:verdict.actualRegionId,contact:verdict.contact,
     impactPoint:impactWorldPoint??hero.root.position.clone()};
-  const arrowReason=arrowMiss(pending,pendingSpatialImpact,now);
+  const geometry=defenseGeometry(now);
+  const arrowReason=geometry.arrowGuard?undefined:arrowMiss(pending,pendingSpatialImpact,now);
   const missReason=verdict?.missReason??arrowReason;
-  const guardPoint=sweep.key===blowKey()?sweep.guard?.contact?.point:undefined;
+  const guardPoint=geometry.point??(sweep.key===blowKey()?sweep.guard?.contact?.point:undefined);
   const result=session.resolveIfReady(now,distance,undefined,
-    pendingSpatialImpact?{...pendingSpatialImpact,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{})}:undefined);
+    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{})}:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
   if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
@@ -6620,6 +6679,11 @@ function simulate(now: number, render: boolean): void {
   // One authoritative sample per live blow after movement, before draw interpolation.
   markCost("contacts");
   const sampleStrikes=()=>{
+    const counter=session.state.pendingCounter;
+    if(counter&&counterSweep?.counter===counter&&presentation==="counter"&&now>=counter.impactTick-80){
+      const actor=counter.attackerId==="hero"?hero:enemy;
+      counterSweep.sample(now,skinned(actor)!.incomingBlade(),exposedBody(actor===hero?enemy:hero));
+    }
     bothStrikes(recordSweep,now);
     if(background)clashSwings(now);
   };

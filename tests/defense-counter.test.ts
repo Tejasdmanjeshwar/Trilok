@@ -52,7 +52,7 @@ describe("v0.4-D1 move-authored perfect defensive counters",()=>{
     const r=defended("slash","blade_deflect",PREVIEW_CATALOG,"sword","rakshasa_sword");
     expect(r.outcome.counter?.presentation).toBe("sword_riposte");
     expect(r.outcome.counter?.damage).toBe(30);
-    const impact=resolveCounter(r.state,r.state.pendingCounter!.impactTick,PREVIEW_CATALOG);
+    const impact=resolveCounter(r.state,r.state.pendingCounter!.impactTick,PREVIEW_CATALOG,{actualRegionId:"torso"});
     expect(impact.outcome.damage).toBe(30);
   });
   it("a perfect sword deflection of an arrow from across the arena earns no riposte (the sword must reach)",()=>{
@@ -124,7 +124,7 @@ describe("v0.4-D1 move-authored perfect defensive counters",()=>{
     expect(r.state.pendingCounter).not.toBeNull();
     expect(r.state.pending).toBeNull();
     expect(getLegalReactions(r.state,PREVIEW_CATALOG)).toEqual([]);
-    const result=resolveCounter(r.state,r.state.pendingCounter!.impactTick,PREVIEW_CATALOG);
+    const result=resolveCounter(r.state,r.state.pendingCounter!.impactTick,PREVIEW_CATALOG,{actualRegionId:"torso"});
     expect(result.state.pendingCounter).toBeNull();
     expect(result.state.pending).toBeNull();
   });

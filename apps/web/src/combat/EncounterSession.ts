@@ -250,10 +250,10 @@ export class EncounterSession {
   }
 
   /** The domain alone applies a perfect melee-parry riposte. */
-  counterIfReady(nowMs: number): CounterResolution | null {
+  counterIfReady(nowMs: number, impact: {actualRegionId:string|null}|"legacy"): CounterResolution | null {
     const counter = this.state.pendingCounter;
     if (!counter || Math.floor(nowMs) < counter.impactTick) return null;
-    const result = resolveCounter(this.state, Math.floor(nowMs), this.catalog);
+    const result = resolveCounter(this.state, Math.floor(nowMs), this.catalog,impact);
     this.state = result.state;
     return result;
   }
@@ -271,6 +271,8 @@ export class EncounterSession {
       /** Phase 3: why a melee blow made no contact. */
       readonly missReason?: MeleeMissReason;
       readonly meleeContest?: MeleeContest;
+      readonly dodgeThreat?:boolean;
+      readonly arrowGuard?:boolean;
     },
   ): ReactionResolution | null {
     const pending = this.state.pending;
@@ -305,6 +307,8 @@ export class EncounterSession {
       distanceAtImpactMeters,
       ...(spatial ? {
         meleeContest:spatial.meleeContest,
+        dodgeThreat:spatial.dodgeThreat,
+        arrowGuard:spatial.arrowGuard,
         actualRegionId:spatial.actualRegionId,
         contact:spatial.contact,
         ...(spatial.contactTick!==undefined ? {contactTick:spatial.contactTick}:{}),

@@ -34,7 +34,7 @@ describe("C6.6 Phase 5 counter windows", () => {
     const taken = takeCounterWindow(r.state, PREVIEW_CATALOG, "enemy", w.opensTick + 200, 1.7);
     expect(taken.counterWindow).toBeNull();
     expect(taken.pendingCounter!.damage).toBe(Math.round(30 * COUNTER_WINDOW_DAMAGE_SHARE.parry));
-    const hit = resolveCounter(taken, taken.pendingCounter!.impactTick, PREVIEW_CATALOG);
+    const hit = resolveCounter(taken, taken.pendingCounter!.impactTick, PREVIEW_CATALOG,{actualRegionId:"torso"});
     expect(hit.outcome).toMatchObject({attackerId: "enemy", defenderId: "hero"});
   });
   it("a perfect parry still ripostes on its own (no window)", () => {
