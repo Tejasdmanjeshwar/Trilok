@@ -1,5 +1,6 @@
+import {loadOptionalClips} from "../core/ClipQueue";
 import {clipPose} from "./ClipPose";
-import {batchRigidParts} from "./BatchQuiver";
+import {batchMeleeParts,batchRigidParts} from "./BatchQuiver";
 import {refreshSkin} from "../studio/RefreshSkin";
 import {blendPoses} from "./BlendPoses";
 import {SelfCollision} from "../studio/SelfCollision";
@@ -1185,6 +1186,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let selfCollision:SelfCollision|undefined;
   let model:StudioHumanModel|undefined,pose:StudioPosePreview|undefined;
   let mixer:CanonicalLocomotionMixer|undefined;
+  // Only rigid melee props have a fixed hull. Capture before batching so
+  // vertex sampling and tie breaks use the original geometry at release.
+  const dropHulls=new WeakMap<THREE.Object3D,{box:THREE.Box3;points:THREE.Vector3[]}>();
   type Prop={object:THREE.Object3D;update():void;dispose():void};
   /** 6d stage D: a death in progress (LAB_DEATH_PHYSICS): the props let go,
    * the ragdoll once down, and last frame's joints and prop frames (for
@@ -1436,6 +1440,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       p.object.traverse(x=>{
         if((x as THREE.Mesh).isMesh)x.castShadow=true;
       });
+      if(p===kit.melee||p===kit.offhand){
+        const box=localBox(p.object);
+        if(!box.isEmpty())dropHulls.set(p.object,{box,points:localPoints(p.object,box)});
+        batchMeleeParts(p.object);
+      }
       if(p===kit.shield||p===kit.labBow?.gear)batchRigidParts(p.object);
       p.object.traverse(x=>{x.userData.skinnedLab=true;x.userData.labEquipment=true;});
       root.add(p.object);
@@ -1448,7 +1457,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * (C6.6 loading: the full pools were 8-12 MB per fighter). */
   let clipsReady=false,clipFault:string|null=null,clipsStarted=0;
   const loadTimings:Record<string,number>={};
+  let preloadGeneration=0;
   const preload=():void=>{
+    const generation=++preloadGeneration, body=building;
+    const current=()=>!disposed&&body===building&&generation===preloadGeneration&&family()===f;
     clipsReady=false;clipFault=null;clipsStarted=labNow();
     const f=family();
     const required=new Set([...LAB_MOTIONS.flatMap(m=>style.subset(f,m,heldProp()).flatMap(s=>s.clips.map(c=>c.id))),
@@ -1459,17 +1471,22 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // 6c: every way of evading (Evasion) is weighed, so every dodge clip.
       ...labMotionPool(f,"dodge").flatMap(s=>s.clips.map(c=>c.id))]
       .filter(id=>!required.has(id)));
-    const fetchAll=(ids:Iterable<string>)=>Promise.all([...ids].map(id=>
-      loadClip(id).then(clip=>{loadedClips.set(id,onBody(id,clip));})));
-    fetchAll(required)
+    const fetchOne=async(id:string)=>{
+      if(loadedClips.has(id))return;
+      const clip=await loadClip(id);
+      if(current()&&!loadedClips.has(id))loadedClips.set(id,onBody(id,clip));
+    };
+    Promise.all([...required].map(fetchOne))
       .then(()=>{
-        if(family()!==f)return;
+        if(!current())return;
         clipsReady=true;
         loadTimings.clips=labNow()-clipsStarted;
-        void fetchAll(extra).catch(error=>console.warn("Lab extra clips unavailable",error));
+        const warn=(error:unknown)=>console.warn("Lab extra clips unavailable",error);
+        if(labReview())void Promise.all([...extra].map(fetchOne)).catch(warn);
+        else void loadOptionalClips(extra,current,fetchOne,warn);
       })
       .catch(error=>{
-        if(family()!==f)return;
+        if(!current())return;
         clipFault="animations unavailable ("+(error instanceof Error?error.message:String(error))+")";
         console.warn("Lab clips unavailable",error);
       });
@@ -1768,6 +1785,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         spineBones=new Map([procJoints.hips?.id,...chain].flatMap(id=>{const b=id&&built.human.spike.bones.get(id);return b?[[id,b]]:[];}));
       }
       // Rest rotations, before any pose (the mirror solves against them).
+      loadedClips.clear();
       restRotations=new Map(built.human.spike.graph.joints.flatMap(j=>{
         const b=built.human.spike.bones.get(j.id);
         return b?[[j.id,[b.quaternion.x,b.quaternion.y,b.quaternion.z,b.quaternion.w] as const]]:[];
@@ -1900,13 +1918,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * ragdoll from the frame the body reaches the ground. */
   const deathFrame=(deltaSeconds:number):void=>{
     if(!death||!model)return;
-    const c=LAB_DEATH_PHYSICS,graph=model.human.spike.graph;
+    const c=LAB_DEATH_PHYSICS;
     for(const f of death.past)f.age+=deltaSeconds;
-    const boneFor=(role:string)=>{const j=graph.joints.find(x=>x.role===role);return j?model!.human.spike.bones.get(j.id):undefined;};
+    const boneFor=boneByRole;
+    // Read the synchronized subtree directly. getWorldPosition would
+    // otherwise refresh all ancestors again for each recorded joint.
     root.updateWorldMatrix(true,true);
-    const floorY=root.getWorldPosition(new THREE.Vector3()).y;
+    const floorY=root.matrixWorld.elements[13]!;
     const end=warp[warp.length-1]?.ms??0;
-    const height=(role:string)=>{const b=boneFor(role);return b?b.getWorldPosition(new THREE.Vector3()).y-floorY:Infinity;};
+    const height=(role:string)=>(boneFor(role)?.matrixWorld.elements[13]??Infinity)-floorY;
     const down=height("pelvis")<c.contact.pelvis||height("chest")<c.contact.chest||end>0&&ownMs>=end*c.endShare;
     const held=[prop,offhandProp].filter((p):p is Prop=>!!p&&p.object.visible);
     if(!death.opened&&(down||end>0&&ownMs>=end*c.gripOpensShare)){
@@ -1917,7 +1937,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         const now=heldWorld(p),from=death.past.find(f=>f.props.has(p.object));
         const before=from?.props.get(p.object),span=from?.age??0;
         const v=new THREE.Vector3(),w=new THREE.Vector3();
-        const box=localBox(p.object),centre=box.getCenter(new THREE.Vector3());
+        const hull=dropHulls.get(p.object);
+        const box=hull?.box??localBox(p.object),centre=box.getCenter(new THREE.Vector3());
         if(before&&span>0){
           const a=new THREE.Vector3(),qa=new THREE.Quaternion(),b=new THREE.Vector3(),qb=new THREE.Quaternion(),sc=new THREE.Vector3();
           now.decompose(a,qa,sc);before.decompose(b,qb,sc);
@@ -1930,7 +1951,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           if(sn>1e-6)w.set(dq.x/sn,dq.y/sn,dq.z/sn).multiplyScalar(angle/span);
         }
         const mass=p===kit.bow?c.bowMassKg:BODY_IMPACT.weapons[(p===offhandProp?look.loadout.melee?.prop:look.loadout.melee?.prop) as keyof typeof BODY_IMPACT.weapons]?.massKg??1.2;
-        const body=new RigidProp({box,massKg:mass,points:localPoints(p.object,box)},now,v,w);
+        const body=new RigidProp({box,massKg:mass,points:hull?.points??localPoints(p.object,box)},now,v,w);
         death.dropped.set(p.object,body);
         const report:DropReport={v:+v.length().toFixed(2),w:+w.length().toFixed(2),size:box.getSize(new THREE.Vector3()).toArray().map(n=>+n.toFixed(3))};
         dropReport.push(report);
@@ -1972,7 +1993,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     // This frame's joints and held props, for the speeds at the hand-over.
     const joints=new Map<string,THREE.Vector3>(),props=new Map<THREE.Object3D,THREE.Matrix4>();
-    for(const role of c.roles){const b=boneFor(role);if(b)joints.set(role,b.getWorldPosition(new THREE.Vector3()));}
+    for(const role of c.roles){const b=boneFor(role);if(b)joints.set(role,new THREE.Vector3().setFromMatrixPosition(b.matrixWorld));}
     for(const p of held)if(!death.dropped.has(p.object))props.set(p.object,heldWorld(p));
     death.past.push({age:0,joints,props});
     // Kept: the newest frame at least the window old, and those after it.

@@ -51,3 +51,11 @@ Use weapon-specific transition graphs and one buffered follow-up. Repeated click
 Map left and right sticks to movement and camera, L3 to sprint and R3 to lock. Use RB/R1 for light, RT/R2 for heavy, LB/L1 for guard, LT/L2 for aim or modifier, B/Circle for dodge, A/Cross for jump, X/Square for technique, Y/Triangle for special, D-pad for weapons and Menu/Options for pause. Console implementation is deferred.
 
 See [Performance engineering across Trilok](performance-engineering.md) for the project-wide checklist and Phase C, Slice 5b optimization sequence.
+
+## D15 mobile stability pass — device validation pending
+
+The Android hybrid capture on build 44907131 (384 × 688, Low, bow against sword and shield) recorded 26 intervals of at least 100 ms in 60.7 seconds. Nineteen occurred in the first six sample windows. The worst interval was 513.2 ms on entry to defeat. GPU timing was unavailable. This capture predates the steering adjustments in c4cbe3b.
+
+Live hybrid and direct input now share a 50 ms maximum wall-time advance with the game clock. During a longer stall the whole encounter slows, including deadlines. There is no deferred burst. Each simulation step still samples movement and contacts at 60 Hz. Fixed review steps retain their requested duration. Optional clips load two at a time per actor during play, so some variants may become available later. Required and on-demand clips bypass the queue. Rigid melee parts share finishes within a prop, and drop hulls are sampled before batching.
+
+On physical phones and tablets, record the build, quality, orientation and seed. Compare the first exchanges, sustained combat and the ending separately. Check frame-time tails, hitches, peak steps and simulation rate alongside FPS. A lower simulation rate during sustained stalls is a tradeoff to track. Verify steering release, precision drag, weapon changes and both endings. Chromium emulation covers layout and input only.

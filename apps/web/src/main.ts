@@ -39,7 +39,7 @@ import { bodyLimits, turnStep, turnTimeMs, type BodyLimits } from "./movement/Fi
 import { LAB_PLAYER_LOOK, labCarriedDefenses, labDiscipline, meleePace, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
-import { configureLabClock, DrawClock, SIM_STEP_MS, setLabTick, reanchorLabClock, labFixedStepMs, labFrame, labNow, labReview, labSlowMotion, labTimeScale } from "./core/LabClock";
+import { configureLabClock, setLiveControlsClock, DrawClock, SIM_STEP_MS, setLabTick, reanchorLabClock, labFixedStepMs, labFrame, labNow, labReview, labSlowMotion, labTimeScale } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
 import { nextLookMs, pauseAfterMoveMs, archerMove, bladeMove, forwardDodgeDeg, SPACING } from "./combat/SpacingBrain";
 import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, ESCAPE_ROOM_CONFIG, LAB_ARENA, escapeRoom, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
@@ -433,6 +433,7 @@ const legacyMotion = labQuery.has("lab-legacy-motion");
 const requestedControls=labQuery.get("controls");
 const manual=skinnedActors&&!legacyMotion&&requestedControls!=="classic"&&
   (!labReview()||requestedControls==="direct"||requestedControls==="hybrid");
+setLiveControlsClock(manual);
 const hybrid=manual&&requestedControls!=="direct";
 let controls:DirectControls|undefined;
 const actionRulesMode = labQuery.get("actionRules") === "enforce" ? "enforce" as const : "observe" as const;

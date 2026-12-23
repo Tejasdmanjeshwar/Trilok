@@ -11,10 +11,16 @@ let virtual=0,lastReal=0;
 let tick:number|null=null;
 export const SIM_STEP_MS=1000/60;
 const MAX_CATCHUP_MS=250;
+let catchupMs=MAX_CATCHUP_MS;
+/** Live steering and end poses share a bounded game clock. Excess wall time
+ * pauses the encounter instead of replaying a burst of movement next draw. */
+export function setLiveControlsClock(active:boolean):void {
+  catchupMs=active?3*SIM_STEP_MS:MAX_CATCHUP_MS;
+}
 /** Discard suspended wall time here, before movement trajectories and
  * deadlines read the clock. Never skip ahead by changing a fighter's tick. */
 function elapsed(realNow:number):number {
-  return Math.min(MAX_CATCHUP_MS,Math.max(0,realNow-lastReal));
+  return Math.min(catchupMs,Math.max(0,realNow-lastReal));
 }
 export function reanchorLabClock():void { lastReal=performance.now(); }
 export function setLabTick(at:number|null):void { tick=at; }
@@ -50,6 +56,7 @@ let review=false;
 export const labReview=():boolean=>review;
 export function configureLabClock(search:string,automated=false):void{
   const query=new URLSearchParams(search);
+  setLiveControlsClock(false);
   review=automated||query.has("lab-review");
   const fps=Number(query.get("lab-step"));
   stepMs=Number.isFinite(fps)&&fps>=10&&fps<=240?1000/fps:null;

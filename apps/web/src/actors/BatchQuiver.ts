@@ -79,3 +79,10 @@ export function batchRigidParts(root:THREE.Object3D):void {
     root.add(batch);
   }
 }
+
+/** Melee props are rigid in the socket frame. Keep named collision roots
+ * and the blade's local frame intact for both camera and shadow passes. */
+export function batchMeleeParts(root:THREE.Object3D):void {
+  for(const child of root.children)if(child instanceof THREE.Group)batchRigidParts(child);
+  batchRigidParts(root);
+}
