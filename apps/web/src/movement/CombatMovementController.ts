@@ -3,6 +3,10 @@ import {locomotionIntentFromMovement,type LocomotionIntent} from "@trilok/charac
 import {DEFAULT_BODY_LIMITS,type BodyLimits} from "./FighterBody";
 import {isLocomotionKind,limitLocomotionAccel,locomotionLimits,LOCOMOTION_PHYSICS} from "./LocomotionPhysics";
 
+/** Only a controller-driven step needs walking legs over a melee clip.
+ * The displacement alone can also be a lunge, collision or recoil. */
+export type CombatLocomotionIntent=LocomotionIntent & {readonly stepping?:boolean};
+
 export type MovementKind = "approach" | "retreat" | "dodge" | "step" | "evade" | "knockback" | "carried";
 
 /**
@@ -745,7 +749,7 @@ export class CombatMovementController {
    * Combat approach/dodge legality remains with the existing domain.
    */
   locomotionIntent(actor:THREE.Object3D,deltaSeconds:number,
-    referenceSpeedMetersPerSecond=5):LocomotionIntent {
+    referenceSpeedMetersPerSecond=5):CombatLocomotionIntent {
     const previous=this.previousPresentation.get(actor);
     if(!previous)throw new Error("Unregistered combatant.");
     const now=actor.position;
@@ -770,7 +774,11 @@ export class CombatMovementController {
         Math.sin(actor.rotation.y-oldHeading),
         Math.cos(actor.rotation.y-oldHeading))/
           (Math.PI*deltaSeconds),-1,1):0;
-    return {...intent,turn};
+    const kind=this.activity(actor);
+    // Input can stop at commitment while momentum still carries the legs.
+    const coasting=!kind&&this.physicsBody&&(this.velocity.get(actor)?.lengthSq()??0)>.15**2;
+    const stepping=kind==="approach"||isLocomotionKind(kind??undefined)||coasting;
+    return stepping?{...intent,turn,stepping:true}:{...intent,turn};
   }
 
   /** Where its current move ends (null: not moving). */

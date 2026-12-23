@@ -1,9 +1,11 @@
 import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
 import type {AnimationClipV1} from "../packages/character-core/src/animation";
-import {clipForward,LAB_FOLLOW_THROUGH_METERS,LAB_MAX_CLOSE_SPEED,LAB_MAX_TRAVEL_SCALE,
+import {Group} from "three";
+import {CombatMovementController} from "../apps/web/src/movement/CombatMovementController";
+import {walkDuringStrike,clipForward,LAB_FOLLOW_THROUGH_METERS,LAB_MAX_CLOSE_SPEED,LAB_MAX_TRAVEL_SCALE,
   LAB_ROOT_MOTIONS,planStrikeWarp,travelScale,MIN_CLOSE_SPEED,AVERAGE_CLOSE_SPEED} from "../apps/web/src/actors/LabRootMotion";
-import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_DEFENCE_STARTS,LAB_DODGE_PUSH_OFF,labMotionPool,labWarp,type LabFamily} from "../apps/web/src/actors/SkinnedWarriorMotions";
+import {LAB_KICK_CLIPS,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_DEFENCE_STARTS,LAB_DODGE_PUSH_OFF,labMotionPool,labWarp,type LabFamily} from "../apps/web/src/actors/SkinnedWarriorMotions";
 
 const clip=(id:string):AnimationClipV1=>JSON.parse(readFileSync(
   "assets/animations/library/"+LAB_CLIPS[id]!.file+".clip.json","utf8")) as AnimationClipV1;
@@ -126,5 +128,39 @@ describe("closing pace into a blow (owner, 16 Dec)", () => {
       if (p.approachMeters > .3) expect(p.approachMeters / (p.approachMs / 1000)).toBeGreaterThanOrEqual(MIN_CLOSE_SPEED - 1e-6);
       expect(p.approachMeters / (p.approachMs / 1000)).toBeLessThanOrEqual(AVERAGE_CLOSE_SPEED + 1e-6);
     }
+  });
+});
+
+describe("attack footwork during live movement",()=>{
+  it.each([["axe-downward",.97,388],["axe-horizontal",1.35,279]] as const)(
+    "%s still walks after the requested approach time", (id,distance,ms)=>{
+      const m=new CombatMovementController("fixed",7);
+      m.physicsBody=true;m.physicalTravel=true;
+      const actor=new Group(),target=new Group();
+      target.position.z=1+distance;
+      m.register(actor);m.register(target);m.update(0);
+      const duration=m.approach(actor,target,1,0,ms);
+      expect(duration).toBeGreaterThan(ms+100);
+      let covered=0;
+      for(let t=16;t<duration;t+=16){
+        m.update(t);
+        const intent=m.locomotionIntent(actor,.016);
+        if(t>ms&&intent.forward>.05){
+          expect(walkDuringStrike("rapid_melee",id,!!intent.stepping)).toBe(true);
+          covered++;
+        }
+      }
+      expect(covered).toBeGreaterThan(5);
+      for(let t=Math.ceil(duration);t<duration+1500;t+=16)m.update(t);
+      expect(m.locomotionIntent(actor,.016).stepping).toBeFalsy();
+      expect(walkDuringStrike("rapid_melee",id,false)).toBe(false);
+    });
+  it("keeps authored footwork on kicks, jumps, spins, lunges and unreviewed clips",()=>{
+    for(const id of [...LAB_KICK_CLIPS,"greatsword-jump-attack","greatsword-high-spin-attack",
+      "axe-360-low","axe-360-high","sword-shield-attack-1","sword-shield-attack-2",
+      "sword-shield-attack-3","new-attack"]){
+      expect(walkDuringStrike("melee",id,true),id).toBe(false);
+    }
+    expect(walkDuringStrike("dodge","axe-horizontal",true)).toBe(false);
   });
 });

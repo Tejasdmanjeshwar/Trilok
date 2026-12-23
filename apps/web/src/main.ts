@@ -3764,7 +3764,6 @@ function closeIn(attacker:AnimatedWarrior,target:AnimatedWarrior,reach:number,
       Math.max(warp.approachMs,Math.min(RUN_UP_CONFIG.slowMs*1.5,2*warp.approachMeters/carried*1000)),
       LAB_MAX_CLOSE_SPEED*RUN_UP_CONFIG.peakShare);
     movement.approach(attacker.root,target.root,warp.stopMeters+warp.strikeTravelMeters,now,ms,{start:carried,end:0});
-    skinned(attacker)?.carryInto(ms);
     combatLog.add(now,"attack",attacker===hero?"hero":"enemy",
       `run-up: ${carried.toFixed(1)} m/s carried into the attack, slowing over ${warp.approachMeters.toFixed(2)} m in ${Math.round(ms)} ms`);
     return;

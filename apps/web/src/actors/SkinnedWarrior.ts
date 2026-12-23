@@ -8,7 +8,7 @@ import {posedHead,LAB_REACH_WINDOW_OFFSETS,LAB_CONTACT_DEPTH_METERS,windowReach,
 import * as THREE from "three";
 import {classifyStrikePath,STRIKE_LINE_FOLLOW_SECONDS,readVisibleStrike,VISIBLE_READ_CONFIG,STRIKE_LINE_LEAD_SECONDS,type StrikeLine,type StrikeLineKind} from "./StrikeLine";
 import type {
-  CanonicalLocomotionMixer,AnimationClipV1,LocomotionIntent,SampledJointV1,
+  CanonicalLocomotionMixer,AnimationClipV1,SampledJointV1,
 } from "@trilok/character-core";
 import type {BodySphere,IntentCandidate,WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
@@ -70,6 +70,7 @@ import {PosePopProbe,type LayerWeights,type PopReport,type Quat} from "./PosePro
 import {turnChain,additive,carryHipTurn,carryHipTurnChain,hipYaw,travelInTurnedHips,turnHips,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,SolverSmoother,SOLVER_SMOOTHING,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
 import {PROCEDURAL_POSE_CONFIG,ProceduralPose} from "./ProceduralPose";
 import {labFrameTime,labNow,labReview} from "../core/LabClock";
+import type {CombatLocomotionIntent} from "../movement/CombatMovementController";
 import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
 import {LabGrounding} from "./LabGrounding";
@@ -81,7 +82,7 @@ import {BODY_IMPACT} from "../combat/BodyImpact";
 import {clipStance,footSweepSpeed,idealClipSlide,LOCOMOTION_SWEEP_SAMPLES,LabLocomotion,LOCOMOTION_RATE,LOCOMOTION_STOP,type LocomotionClip} from "./LabLocomotion";
 import {LabActionStates,labActionState,type LabActionState} from "./LabActionStates";
 import type {HitWeight} from "../combat/HitReactions";
-import {clipForward,clipLateral,clipTravelCurve,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
+import {walkDuringStrike,clipForward,clipLateral,clipTravelCurve,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
   type StrikeWarpPlan,AVERAGE_CLOSE_SPEED,clipTravelFrom} from "./LabRootMotion";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
 import {footErrors,GROUND_IK,groundNormal,pelvisError,slopeTurn,type GroundQuery,type Side} from "./GroundIK";
@@ -488,11 +489,6 @@ export interface SkinnedWarrior extends AnimatedWarrior {
     body?:readonly StrikeBodySphere[],clipId?:string,swing?:readonly [number,number,number?]):{clipId:string;hitsMs:number[];runMs:number}|null;
   planStrike(name:Motion,timing:LabMotionTiming,separationMeters:number,reachMeters:number,
     fallbackApproachMs:number,body?:readonly StrikeBodySphere[],clipId?:string):(StrikeWarpPlan&{stopMeters:number;gapMeters:number;measuredReach:number|null;clipStartMs:number})|null;
-  /** Phase 4 run-up: the next attack starts on the move; for its first
-   * `ms` the clip may play on the upper body over the running legs (the
-   * mask follows the ground speed, so the whole body takes it as the run
-   * slows into the strike). The next play() uses it. */
-  carryInto(ms:number):void;
   /** Phase 3b: the clips that could carry a melee intent now (the
    * fighter's own pick for `name` first, then its other attack clips),
    * each with its attack line, its blade's reach into `body` and the
@@ -1185,8 +1181,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // R3: the planned attack clip and its warp; the running motion's warp and
   // forward travel committed so far; the body's visual hip offset.
   let pendingStrike:{name:Motion;source:LabMotionSource;scale:number;cap:number}|undefined;
-  /** Phase 4 run-up (carryInto): asked for the next attack, and the current one's. */
-  let pendingCarryMs=0,carryUntilMs=0;
   /** 7a: a block asked for the next parry (its guard taking the blow). */
   let pendingParry:LabMotionSource|undefined;
   let rootWarp:{scale:number;cap:number;lateral?:boolean}|null=null;
@@ -1201,7 +1195,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let lowerMask:ReadonlyMap<string,number>=new Map();
   let rootTrack={clip:null as string|null,z:0,x:0,travel:0};
   const bodyOffset=new THREE.Vector3();
-  let intent:LocomotionIntent={forward:0,lateral:0,turn:0,grounded:true};
+  let intent:CombatLocomotionIntent={forward:0,lateral:0,turn:0,grounded:true};
   let selfCollision:SelfCollision|undefined;
   let model:StudioHumanModel|undefined,pose:StudioPosePreview|undefined;
   let mixer:CanonicalLocomotionMixer|undefined;
@@ -1618,7 +1612,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         .map(x=>x.clips[0]!).filter(c=>c.id!==real&&(c.strikes?.length??0)===1&&(c.strikes![0]!)>=.35);
       if(leads.length)source=labFeintSource(leads[Math.floor(breakRandom()*leads.length)]!.id,source);
     }
-    carryUntilMs=pendingCarryMs;pendingCarryMs=0;
     rootTrack={clip:null,z:0,x:0,travel:0};
     warp=labWarp(source,timing??LAB_DEFAULT_TIMING[name]);
     if((name==="attack"||name==="intercept")&&family()==="bow"){
@@ -2276,7 +2269,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     let target:readonly SampledJointV1[]=resting;
     shown={clip:null,clipSeconds:0};
     let shownFeint=false;
-    let actionPose:readonly SampledJointV1[]|null=null,maskable=false,reactionWeight=0;
+    let actionPose:readonly SampledJointV1[]|null=null,maskable=false,walkingStrike=false,reactionWeight=0;
     /** Rising into the draw out of a roll: the bow follows the draw. */
     let risingDraw=false;
     /** 6d stage C: the aim walk carries the legs (LAB_AIM_WALK). */
@@ -2352,11 +2345,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         // Before the clip starts (an attacker closing in) the body keeps
         // its locomotion; an unloaded clip shows locomotion too.
         if(clip&&!(warp[0]!.ms>0&&ownMs<warp[0]!.ms)){
-          // (Never over a clip that carries the body itself, a lunge: its
-          // travel is not a walk.)
-          // (Phase 4: an attack carried out of a run is layered while the
-          // run lasts; its lunge comes after, on the whole body.)
-          actionPose=clipPose(clip,at.seconds);maskable=labMaskable(motion,family())&&!rootWarp||ownMs<carryUntilMs;
+          // Physics can extend or interrupt the approach. Keep the gait
+          // for its actual duration, independent of the attack clock.
+          actionPose=clipPose(clip,at.seconds);
+          walkingStrike=walkDuringStrike(motion,ref.id,!!intent.stepping);
+          maskable=walkingStrike||labMaskable(motion,family())&&!rootWarp;
           shown={clip:ref.id,clipSeconds:at.seconds};
           shownFeint=ref.untilSeconds!==undefined;
           // Rising out of an escape roll with the bow readied: the draw on
@@ -2398,7 +2391,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     if(actionPose)target=maskWeight>0?blendPoses(actionPose,maskedBlend(resting,actionPose,
       layersOn?upperMask:new Map([...upperBody].map(id=>[id,1])),1),maskWeight):actionPose;
-    // The bow's draw over walking legs keeps its side-on hip turn (in the
+    // The bow draw and mobile swings retain their hip turn (in the
     // spine): the arrow points where the draw aims, not ~90 deg off.
     {
       // The legs this frame walked in hips turned by last frame's stance.
@@ -2409,7 +2402,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         hipsId&&rest&&own&&part("stance")?hipYaw(own,rest)*maskWeight:0;
       if(legsYaw&&hipsId)target=turnHips(target,hipsId,legsYaw);
     }
-    if(actionPose&&maskWeight>0&&aimingClip(shown.clip)&&procJoints.hips&&procJoints.spine&&part("stance"))
+    if(actionPose&&maskWeight>0&&(walkingStrike||aimingClip(shown.clip))&&procJoints.hips&&procJoints.spine&&part("stance"))
       target=POSE_LAYER_CONFIG.hipTurnChain&&spineChain.length>1?carryHipTurnChain(target,actionPose,procJoints.hips.id,spineChain,maskWeight):
         carryHipTurn(target,actionPose,procJoints.hips.id,procJoints.spine.id,maskWeight);
     // A light hit while standing or stepping: a flinch added on the upper
@@ -2737,7 +2730,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // catch-up step the other foot is often still in its swing, and the
       // lifted foot read as planted. So the floor is also learnt standing
       // (both feet down) below the root, and the lower of the two is used.
-      const probeState=maskWeight>.5&&shown.clip?"layered":motion!=="idle"?motion:aimingClip(shown.clip)?"aim":speed>.05?(gaitShown.speed>LAB_PROBE_RUN_SPEED?"run":"locomotion"):"idle";
+      const probeState=walkingStrike?"movingStrike":maskWeight>.5&&shown.clip?"layered":motion!=="idle"?motion:aimingClip(shown.clip)?"aim":speed>.05?(gaitShown.speed>LAB_PROBE_RUN_SPEED?"run":"locomotion"):"idle";
       const rootY=root.getWorldPosition(new THREE.Vector3()).y;
       if(probeState==="idle"&&Number.isFinite(soleFloor))
         soleRest=soleRest===undefined?soleFloor-rootY:soleRest+(soleFloor-rootY-soleRest)*.1;
@@ -2973,7 +2966,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get recoveryUntil(){return actions.recoveryUntil;},
     resetFight(){
       actions.reset();flinch=null;procedural.reset();
-      rebound=undefined;pendingDodge=undefined;pendingParry=undefined;dodgeTravelOff=false;pendingStrike=undefined;pendingCarryMs=0;carryUntilMs=0;
+      rebound=undefined;pendingDodge=undefined;pendingParry=undefined;dodgeTravelOff=false;pendingStrike=undefined;
       nextHitWeight=undefined;nextHitDir=null;nextHitFold=true;nextHitRegion=null;pendingDeath=undefined;lastDeath=null;pendingHitSource=undefined;lastReaction=null;pendingStep=undefined;stepTaken=false;aimTwist=0;aimErrorDeg=null;
       flashPulse=null;aiming=false;aimSeconds=0;braceOn=false;fatigueLevel=0;strikePitch=0;lookTarget=null;kneelPlan=null;kneel=null;lowStanceAsked=0;lowStanceShown=0;
       idleBreak=undefined;idleBreaks=0;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);tipTrail.length=0;
@@ -3166,7 +3159,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       pendingStrike={name,source,scale:plan.scale,cap:plan.capMeters};
       return {...plan,stopMeters,gapMeters,measuredReach,clipStartMs:start};
     },
-    carryInto(ms){pendingCarryMs=Math.max(0,ms);},
     suppressDodgeTravel(){dodgeTravelOff=true;},
     get kneeling(){return !!kneel&&!kneel.rising;},
     get kneelExit(){return kneelExit;},

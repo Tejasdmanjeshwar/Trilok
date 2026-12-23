@@ -2964,3 +2964,30 @@ identify body or prop, surface, part and region for requests of at least
 5 mm. They report requested separation, which can differ from travel near
 the arena edge. A sweep touch and the corresponding outcome establish
 whether a damaging surface connected and what damage it dealt.
+
+## Attack footwork regression, 23 December
+
+At 93.567 s in the war-hammer log the approach requested 388 ms for
+0.97 m. Physics assigned 780 ms. The attack was already playing. The old
+layer timer only covered attacks carrying a prior run and used the
+requested duration. The R3 tests covered the plan and R1 covered foot
+locking, but neither exercised that handoff.
+
+For compact swings the controller now signals the actual approach, step
+or braking motion, and gait speed controls the leg blend. The spine carries
+the upper body's turn. The clip still supplies its own weapon motion.
+Kicks, jumps, spins, long lunges and clips without a reviewed walking
+blend retain their own leg animation. Contact and timing rules are unchanged.
+
+In one staged rapid attack per version with opponent 1869204211 from
+1.97 m, mean planted-foot speed went from 2.048 to 0.421 m/s. The share of
+plant time over 0.15 m/s went from 94.2% to 45.7%. Residual slip remains.
+Both swings missed. The initial placement of the actors in the harness
+caused a teleport warning before the measured approach.
+
+The root motion tests exercise both logged approach durations through
+the physical controller and protect full-body clips. The Chromium feel
+test checks each fighter's movingStrike samples when at least 0.35 s of
+plant time is available. The initial regression limits are 1 m/s mean
+or 80% visible slip. These catch severe skating and are not quality
+targets. A run without enough eligible plant time skips that assertion.

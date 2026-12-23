@@ -432,15 +432,23 @@ test("C6.6 R0: combat feel ("+variant+" motion, fixed step)",async({page})=>{
   const end=(await lab(page))!;
   const feel=end.feel;
   await shot(page,"r0-"+variant+"-end",[]);
-  // State-machine rework step 1: the invariants (speed per state, state and
-  // animation agreement, hits through the air, snaps to a mark) recorded with
-  // the feel numbers; reported, not yet asserted.
+  // Save the slide measurements and invariants before checking for regressions.
   writeFileSync(output+"/lab-feel-"+variant+"--metrics.json",JSON.stringify({testedSha:process.env.GITHUB_SHA??"local",
     morphology:"seed-9",clip:"lab-feel-"+variant,issues:errors,
     samples:[{snapshot:{...feel,invariants:end.invariants??null,
       // Phase 1: pose pops (one-frame joint speed spikes) per fighter.
       pose:{hero:(end.hero as {pose?:unknown}).pose??null,enemy:(end.enemy as {pose?:unknown}).pose??null}}}]},null,2));
   expect(Object.keys(feel.slide.hero??{}).length,"foot slide measured").toBeGreaterThan(0);
+  // Evaluate both fighters, independently of whether the legs were
+  // correctly layered. A tiny plant sample cannot establish sustained slip.
+  if(variant==="current")for(const who of ["hero","enemy"] as const){
+    const slide=feel.slide[who]?.movingStrike as
+      {plantedSeconds:number;meanSpeed:number;visibleShare:number}|undefined;
+    if(slide&&slide.plantedSeconds>=.35){
+      expect(slide.meanSpeed,`${who} moving strike planted-foot speed (m/s)`).toBeLessThan(1);
+      expect(slide.visibleShare,`${who} moving strike visible sliding`).toBeLessThan(.8);
+    }
+  }
   expect(feel.contacts.length,"contact gaps measured").toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });

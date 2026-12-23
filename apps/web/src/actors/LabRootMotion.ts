@@ -9,7 +9,7 @@ import type {Motion} from "./AnimatedWarrior";
  *
  * Now the clip's forward travel moves the actor, scaled so its strike lands
  * at the contact distance; the locomotion only covers what the clip can't,
- * and finishes before the clip begins. The combat's own timing (impact
+ * with walking legs when it overlaps the swing. Combat timing (impact
  * ticks, reaction windows) is not changed: the clip is still timed onto the
  * domain's impact (labWarp), so a move's tell stays the same every time.
  */
@@ -19,6 +19,15 @@ export const LAB_ROOT_MOTIONS:ReadonlySet<Motion>=new Set<Motion>([
   "melee","rapid_melee","heavy_melee","windup","flurry_melee","feint_melee",
   "delayed_melee","riposte",
 ]);
+/** Only these compact swings can give their legs to the gait. A new
+ * clip keeps its authored footwork until reviewed. In particular the
+ * kicking leg, support leg, spin pivot and travelling lunges stay paired.
+ * Check the current clip, since a feint can switch clips mid-action. */
+const walkingSwings=new Set(["axe-downward","axe-horizontal","greatsword-attack",
+  "ual2-sword-regular-a","ual2-sword-regular-b"]);
+export function walkDuringStrike(motion:Motion,clip:string,stepping:boolean):boolean{
+  return stepping&&LAB_ROOT_MOTIONS.has(motion)&&walkingSwings.has(clip);
+}
 /** How far past the strike's contact distance a follow-through may carry
  * the attacker (m): a step through, never through the target. */
 export const LAB_FOLLOW_THROUGH_METERS=.3;
