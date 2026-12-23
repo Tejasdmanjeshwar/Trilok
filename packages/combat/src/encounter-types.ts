@@ -590,9 +590,16 @@ export type GuardResult = "deflected"|"blocked"|"knocked_aside"|"broken_through"
 export type SwingResult = "clashed"|"repelled"|"driving";
 export type MeleeContest = GuardResult|SwingResult|"uncovered";
 
+export interface StrikeInterruption {
+  readonly moveId: string;
+  readonly weight: "flinch" | "light" | "heavy";
+  readonly result: "continued" | "interrupted" | "released" | "due";
+}
+
 export interface ReactionResolution {
   readonly state: EncounterState;
   readonly outcome: {
+    readonly interruption?: StrikeInterruption;
     readonly attackerId: string;
     readonly defenderId: string;
     readonly hitId: string;

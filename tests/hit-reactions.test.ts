@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {hitWeight,superArmour,HIT_STUN_MS} from "../apps/web/src/combat/HitReactions";
+import {strikeHitWeight,hitWeight,superArmour,HIT_STUN_MS} from "../apps/web/src/combat/HitReactions";
 import {LabActionStates} from "../apps/web/src/actors/LabActionStates";
 import {labHeldWeaponName,rollLabOpponent} from "../apps/web/src/actors/LabOpponents";
 
@@ -20,6 +20,23 @@ describe("hit-stun and super-armour (state-machine rework)",()=>{
     expect(superArmour({boss:true,phase:2})).toBe(1);
     expect(hitWeight({...base,armour:1})).toBe("flinch");
     expect(hitWeight({...base,critical:true,armour:1})).toBe("light");
+  });
+  it("layers the recorded 19 damage arrow over the armoured swing",()=>{
+    const hit={...base,armour:1,damage:19,defenderMaxHp:170};
+    const weight=strikeHitWeight(hit,hitWeight(hit),"absorb",true,false);
+    const a=new LabActionStates();
+    a.request("feint_melee",null,91416);
+    expect(a.request("hit",null,91882,{weight})).toBe("layer");
+    expect(a.state).toBe("attack");
+    expect(strikeHitWeight(hit,hitWeight(hit),"absorb",true,true)).toBe("light");
+    expect(strikeHitWeight(hit,hitWeight(hit),"step",true,false)).toBe("light");
+    expect(strikeHitWeight(hit,hitWeight(hit),"down",true,false)).toBe("heavy");
+  });
+  it("only carries a small unarmoured hit through committed melee",()=>{
+    expect(strikeHitWeight(base,"light","absorb",false,false)).toBe("light");
+    expect(strikeHitWeight(base,"light","absorb",true,false)).toBe("flinch");
+    expect(strikeHitWeight({...base,damage:11},"light","absorb",true,false)).toBe("light");
+    expect(strikeHitWeight({...base,critical:true,armour:1},"light","absorb",true,false)).toBe("light");
   });
   it("the animation states honour the weight: a flinch layers, a heavy hit holds longest",()=>{
     const a=new LabActionStates();

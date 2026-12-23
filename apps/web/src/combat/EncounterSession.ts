@@ -279,6 +279,7 @@ export class EncounterSession {
       readonly dodgeThreat?:boolean;
       readonly arrowGuard?:boolean;
     },
+    classifyInterruption?: Parameters<typeof resolveReaction>[3],
   ): ReactionResolution | null {
     const pending = this.state.pending;
     if (!pending) return null;
@@ -319,7 +320,7 @@ export class EncounterSession {
         ...(spatial.contactTick!==undefined ? {contactTick:spatial.contactTick}:{}),
         ...(spatial.missReason ? {missReason:spatial.missReason}:{}),
       } : {}),
-    }, this.catalog);
+    }, this.catalog, classifyInterruption);
     this.state = result.state;
     this.spent[pending.defenderId] = (this.spent[pending.defenderId] ?? 0) + result.outcome.energySpent;
     this.selectedDefense = null;

@@ -149,12 +149,50 @@ describe("Phase C, Slice 1 and Slice 2", () => {
       expect(d.state.threats).toHaveLength(1);
       expect(d.legalReactions()).toEqual([]);
       expect(() => d.attack("hero","enemy","slash",1.5,110)).toThrow();
-      expect(d.resolveIfReady(820,1.5,undefined,contact)!.outcome.damage).toBeGreaterThan(0);
+      expect(d.resolveIfReady(820,1.5,undefined,contact,()=>"heavy")!.outcome.interruption?.result).toBe("due");
       expect(d.resolveIfReady(820,1.5,undefined,contact)!.outcome.damage).toBeGreaterThan(0);
       expect(d.resolveIfReady(821,1.5)).toBeNull();
       return d.state.actors;
     };
     expect(run(false)).toEqual(run(true));
+  });
+  it.each([true,false])("keeps the 91.882s flinch and checks the swing's own contact (%s)", connects => {
+    const d = new EncounterSession();
+    d.attack("enemy","hero","rakshasa_deceiver",1.5,90516,"torso",undefined,[1460]);
+    d.attack("hero","enemy","arrow",1.5,91282,"torso",undefined,[600]);
+    const arrow = d.resolveIfReady(91882,1.26,undefined,contact,()=>"flinch")!;
+    expect(arrow.outcome.interruption).toEqual({moveId:"rakshasa_deceiver",weight:"flinch",result:"continued"});
+    expect(d.state.pending?.impactTick).toBe(91976);
+    expect(d.resolveIfReady(91975,1.26,undefined,contact)).toBeNull();
+    const swing = d.resolveIfReady(91976,1.26,undefined,connects?contact:{contact:false,actualRegionId:null})!;
+    expect(swing.outcome.damage>0).toBe(connects);
+    expect(d.resolveIfReady(91977,1.26)).toBeNull();
+  });
+  it.each(["light","heavy"] as const)("a %s reaction cancels a later strike", weight => {
+    const d = overlap(true,200);
+    const hit = d.resolveIfReady(820,1.5,undefined,contact,()=>weight)!;
+    expect(hit.outcome.interruption).toMatchObject({weight,result:"interrupted"});
+    expect(d.spent).toMatchObject({hero:1,enemy:1});
+    expect(d.resolveIfReady(1020,1.5)).toBeNull();
+  });
+  it("a lethal hit stops even an armoured attack",()=>{
+    const d = overlap(true,200);
+    d.state={...d.state,actors:{...d.state.actors,enemy:{...d.state.actors.enemy!,hp:1}}};
+    expect(d.resolveIfReady(820,1.5,undefined,contact,()=>"flinch")!.outcome.interruption?.result).toBe("interrupted");
+    expect(d.state.victorId).toBe("hero");
+  });
+  it.each([819,821])("only preserves an arrow already released at impact (release %s)",release=>{
+    const d=new EncounterSession();
+    const zero={x:0,y:0,z:0};
+    d.attack("hero","enemy","arrow",1.5,50,"torso",{
+      incoming:{kind:"ballistic",startTick:release,origin:zero,velocity:{...zero,z:45},acceleration:zero},
+      defenderLaunchOrigin:{...zero,z:1.5},
+      attackerPosition:{kind:"ballistic",startTick:50,origin:zero,velocity:zero,acceleration:zero},
+    });
+    d.attack("enemy","hero","rakshasa_rapid_slash",1.5,100,"torso");
+    const hit=d.resolveIfReady(820,1.5,undefined,contact,()=>"heavy")!;
+    expect(hit.outcome.interruption?.result).toBe(release<=820?"released":"interrupted");
+    expect(!!d.strike("hero")).toBe(release<=820);
   });
   it("interrupts a later windup once, without refunding it or duplicating contact", () => {
     const d = overlap(false, 200);

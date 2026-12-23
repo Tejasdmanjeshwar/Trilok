@@ -45,3 +45,14 @@ export function hitWeight(input:HitInput):HitWeight{
 export function superArmour(fighter:{readonly boss:boolean;readonly phase:number}):number{
   return fighter.boss&&fighter.phase>=2?1:0;
 }
+
+/** Only an absorbed blow can layer over an attack. A balanced fighter
+ * committed to melee can carry through a small hit even without armour. */
+export function strikeHitWeight(input:HitInput, weight:HitWeight,
+  impact:import("./BodyImpact").BodyImpactResult["kind"], committed:boolean, offBalance:boolean):HitWeight{
+  if(impact==="down"||weight==="heavy")return "heavy";
+  if(impact==="step"||offBalance)return "light";
+  if(weight==="flinch")return "flinch";
+  return committed&&!input.critical&&input.moveCost<HEAVY_MOVE_COST&&
+    input.damage<=input.defenderMaxHp*.10?"flinch":"light";
+}

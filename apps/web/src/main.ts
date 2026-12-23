@@ -77,7 +77,7 @@ import { type FighterEvent, FIGHTER_STATE_RULES } from "./combat/FighterStates";
 import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
 import { CombatInvariants } from "./combat/CombatInvariants";
-import { hitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
+import { hitWeight, strikeHitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
 import { ARMOUR_RECOIL, CAMERA_PUNCH, defenceSlowMotionAllowed, GUARD_FEEL, HIT_FLASH, HIT_STOP_STRUCK_RATE, IMPACT_FEEL, impactLayers, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget, SLOW_MOTION_POLICY } from "./combat/ImpactFeel";
 import { HIT_DIRECTION_CONFIG, angleDeg, blowDirection, type Flat } from "./combat/HitDirection";
 import { CombatRuntimeGuard, ENEMY_PAUSE_DEADLINE_MS, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
@@ -2010,16 +2010,30 @@ let lastTellKey = "";
 let currentStrikeKey = "";
 /** The latest hit's weight (the review reads it). */
 let lastHitWeight: {who: string; weight: HitWeight; moveId: string} | null = null;
-function hitWeightFor(breakdown: {readonly finalDamage: number; readonly critical: boolean; readonly moveId: string},
-  target: AnimatedWarrior): HitWeight {
+function hitForce(breakdown:DamageBreakdown, target:AnimatedWarrior, attacker:AnimatedWarrior) {
   const id = target === hero ? "hero" : "enemy";
   const actor = session.state.actors[id];
   const move = session.catalog.attacks[breakdown.moveId];
   const boss = id === "enemy" && skinnedActors && bossFight();
-  return hitWeight({damage: breakdown.finalDamage, defenderMaxHp: actor?.maxHp ?? 100,
+  const input = {damage: breakdown.finalDamage, defenderMaxHp: actor?.maxHp ?? 100,
     critical: breakdown.critical, moveCost: move?.resourceCost ?? 0,
     armour: superArmour({boss, phase: boss ? bossPhases.current.id : 1}),
-    moving: (skinned(target)?.shownNow.speed ?? 0) > .15 && fsm(target).state === "ready"});
+    moving: (skinned(target)?.shownNow.speed ?? 0) > .15 && fsm(target).state === "ready"};
+  const momentum=breakdown.finalDamage>0&&move?.delivery==="melee_contact"?carriedSpeed.get(attacker)??0:0;
+  const base=hitWeight(input);
+  const weight:HitWeight=momentum>=RUN_UP_CONFIG.heavyAboveMps&&base==="light"?"heavy":base;
+  return {input,weight,momentum};
+}
+
+function classifyInterruption(hit:DamageBreakdown,strike:PendingAttack,tick:number):HitWeight{
+  const id=strike.attackerId==="hero"?"hero":"enemy";
+  const target=id==="hero"?hero:enemy;
+  const attacker=id==="hero"?enemy:hero;
+  const {input,weight,momentum}=hitForce(hit,target,attacker);
+  const {impact}=blowShove(hit,attacker,target,weight,momentum);
+  const move=session.catalog.attacks[strike.moveId]!;
+  const committed=move.delivery==="melee_contact"&&tick>=strike.impactTick-execOf(target,move).commitLeadTicks;
+  return strikeHitWeight(input,weight,impact.kind,committed,tick<bodyEffects[id].offBalanceUntil);
 }
 /**
  * Strike tracking (state-machine rework; owner: hits through the air). A
@@ -2880,8 +2894,8 @@ function recovering(actor: AnimatedWarrior, now = labNow()): boolean {
 }
 /** C6.6 6c (C): what landed blows have left on each body (MoveEffectSpec):
  * staggered (no action, no defence), off balance (no defence), slowed. */
-interface BodyEffects {staggerUntil: number; slow: {until: number; factor: number} | null}
-const freshBodyEffects = (): BodyEffects => ({staggerUntil: -Infinity, slow: null});
+interface BodyEffects {staggerUntil: number; offBalanceUntil: number; slow: {until: number; factor: number} | null}
+const freshBodyEffects = (): BodyEffects => ({staggerUntil: -Infinity, offBalanceUntil: -Infinity, slow: null});
 const bodyEffects: Record<"hero" | "enemy", BodyEffects> = {hero: freshBodyEffects(), enemy: freshBodyEffects()};
 /** A fighter's mobility now: tiredness (stamina), then a slowing wound. */
 function mobility(id: "hero" | "enemy") {
@@ -2898,6 +2912,7 @@ function applyMoveEffects(id: "hero" | "enemy", moveId: string, effects: readonl
     const until = now + effect.ms * (effect.kind === "slow" ? 1 : recovery);
     if (effect.kind === "stagger") e.staggerUntil = Math.max(e.staggerUntil, until);
     if (effect.kind === "stagger" || effect.kind === "off_balance") {
+      e.offBalanceUntil = Math.max(e.offBalanceUntil, until);
       if (id === "hero") defenceLockUntil = Math.max(defenceLockUntil, until);
       else enemyDefenceLockUntil = Math.max(enemyDefenceLockUntil, until);
     }
@@ -4624,6 +4639,7 @@ function presentConfirmedHit(
   spatial:SpatialImpact|null,
   projectileId:string|null,
   now:number,
+  interruption?:ReactionResolution["outcome"]["interruption"],
 ):void {
   const isHero=breakdown.defenderId==="hero";
   if(isHero && breakdown.finalDamage>0){
@@ -4652,10 +4668,10 @@ function presentConfirmedHit(
   // fighters): a heavy hit from RUN_UP_CONFIG.heavyAboveMps, unless the
   // target's super-armour holds it to a flinch.
   const attackerBody=breakdown.attackerId==="hero"?hero:enemy;
-  const momentum=breakdown.finalDamage>0&&session.catalog.attacks[breakdown.moveId]?.delivery==="melee_contact"?
-    carriedSpeed.get(attackerBody)??0:0;
-  const baseWeight = hitWeightFor(breakdown, target);
-  const weight:HitWeight = momentum>=RUN_UP_CONFIG.heavyAboveMps&&baseWeight==="light"?"heavy":baseWeight;
+  const {weight:forceWeight,momentum}=hitForce(breakdown,target,attackerBody);
+  const weight=interruption?.weight??forceWeight;
+  if(interruption)combatLog.add(now,"reaction",isHero?"hero":"enemy",
+    `${interruption.moveId} ${interruption.result} on ${breakdown.moveId} (${weight})`);
   skinned(target)?.hitWeight(weight);
   // Phase 6: the blow's direction (the blade's travel or the arrow's
   // flight, swung off the line between the fighters): the reaction clip,
@@ -4704,11 +4720,11 @@ function presentConfirmedHit(
   // balance (combat/BodyImpact). Absorbed: the reaction plays in place, the
   // feet planted. Over the absorb limit: the stepping reaction, its own feet
   // carrying the body back. Super-armour (a flinch) keeps its footing.
-  const shove=skinnedActors&&!legacyMotion?blowShove(breakdown,attackerBody,target,weight,momentum):null;
+  const shove=skinnedActors&&!legacyMotion?blowShove(breakdown,attackerBody,target,forceWeight,momentum):null;
   // A blow stops what the struck body was doing on its feet (a run, a
   // step): it brakes from the speed it has (before, the knockback replaced
   // the move; taken on planted feet, a charge ran on through the hit).
-  if(shove){const act=movement.activity(target.root);if(act&&act!=="carried")movement.halt(target.root,now);}
+  if(shove&&interruption?.result!=="continued"){const act=movement.activity(target.root);if(act&&act!=="carried")movement.halt(target.root,now);}
   // Owner (15 Dec): the killing blow is the fall itself: the body goes down
   // on it (it reacted, stood, and only fell ~0.75 s later, as the turn ended).
   const lethal=skinnedActors&&!legacyMotion&&(session.state.actors[breakdown.defenderId]?.hp??1)<=0;
@@ -4935,6 +4951,7 @@ function protectiveReflex(pending:NonNullable<typeof session.state.pending>,defe
   reflexStats.slipped++;
   // Off balance: no defence for a moment after.
   const steady=now+PROTECTIVE_REFLEX.offBalanceMs*mobility(who).recoveryTime;
+  bodyEffects[who].offBalanceUntil=Math.max(bodyEffects[who].offBalanceUntil,steady);
   if(who==="hero")defenceLockUntil=Math.max(defenceLockUntil,steady);
   else enemyDefenceLockUntil=Math.max(enemyDefenceLockUntil,steady);
   combatLog.add(now,"defence",who,`slips the ${grade} shot at its ${region} by reflex (reflex ${reflex.toFixed(2)}, chance ${chance.toFixed(2)}): `+
@@ -5153,7 +5170,7 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
   } else if(out.meleeContest==="knocked_aside"){
     effects.impact(targetPoint,now);
     sound.play("guard_clash");
-    if(out.damage>0)presentConfirmedHit(out.breakdown,pendingSpatialImpact,projectileId,now);
+    if(out.damage>0)presentConfirmedHit(out.breakdown,pendingSpatialImpact,projectileId,now,out.interruption);
   } else if (out.result === "out_of_reach" || out.result === "missed") {
     notice(out.result === "out_of_reach" ? "OUT OF REACH" : "MISSED", true);
     sound.play("miss");
@@ -5199,7 +5216,7 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
     // A hit cuts a mistimed dodge short: the body stops where the strike
     // caught it (it no longer carries on clear of a blow that landed).
     if (skinnedActors && !legacyMotion && movement.activity(target.root) === "evade") movement.halt(target.root, now);
-    presentConfirmedHit(out.breakdown,pendingSpatialImpact,projectileId,now);
+    presentConfirmedHit(out.breakdown,pendingSpatialImpact,projectileId,now,out.interruption);
     notice((out.breakdown.offenseGrade==="perfect"?"✦ PERFECT RHYTHM · ":
       out.breakdown.offenseGrade==="good"?"GOOD RHYTHM · ":"")+
       (out.breakdown.critical?"PRECISION CRITICAL · ":"")+
@@ -5711,7 +5728,8 @@ function landPlayerHit(now: number): void {
   const missReason=verdict?.missReason??arrowReason;
   const guardPoint=geometry.point??(sweep.key===blowKey()?sweep.guard?.contact?.point:undefined);
   const result=session.resolveIfReady(now,distance,waitingForDefense,
-    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{})}:undefined);
+    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{})}:undefined,
+    skinnedActors&&!legacyMotion?classifyInterruption:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
   if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
@@ -5754,7 +5772,8 @@ function finishEnemyImpact(now: number): void {
   const missReason=verdict?.missReason??arrowReason;
   const guardPoint=geometry.point??(sweep.key===blowKey()?sweep.guard?.contact?.point:undefined);
   const result=session.resolveIfReady(now,distance,undefined,
-    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{})}:undefined);
+    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{})}:undefined,
+    skinnedActors&&!legacyMotion?classifyInterruption:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
   if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);

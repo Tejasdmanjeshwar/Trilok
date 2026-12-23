@@ -1,5 +1,5 @@
 import type {
-  MeleeContest, AttackDelivery, CombatCatalog, CombatantId, EncounterActor, EncounterState,
+  DamageBreakdown, StrikeInterruption, MeleeContest, AttackDelivery, CombatCatalog, CombatantId, EncounterActor, EncounterState,
   ReactionOption, ReactionPolicyOverride, ReactionResolution, ReactionTechnique,
   TimingAdjustments, PendingHit, AttackHitSpec, AttackSpec, EncounterRules, DamageType,
   PendingCounter, CounterResolution, ProjectileContinuationResolution, ProjectileAttackGeometry,
@@ -1111,6 +1111,7 @@ export function resolveReaction(
   state: EncounterState,
   input: ResolveReactionInput,
   catalog: CombatCatalog,
+  classifyInterruption?: (hit: DamageBreakdown, strike: PendingAttack, tick: number) => StrikeInterruption["weight"],
 ): ReactionResolution {
   if (state.pending?.defenderId !== input.defenderId && state.threats?.length) {
     const match = state.threats.find(p => p.defenderId === input.defenderId);
@@ -1403,10 +1404,19 @@ export function resolveReaction(
       chain: pending.opening ? pending.opening.chain + 1 : 1, cause: "unbalanced",
       opensTick: input.resolvedTick, closesTick: input.resolvedTick + COUNTER_WINDOW_TICKS.unbalanced } };
   }
+  let interruption: StrikeInterruption | undefined;
   if (state.threats?.length) {
-    // A released arrow and contacts due in this step survive a hit to their source.
-    const threats = state.threats.filter(p => p.attackerId !== defender.id || !damage ||
-      p.impactTick <= input.resolvedTick || (releaseTick(p) ?? Infinity) <= input.resolvedTick);
+    // Only future, unreleased strikes can be stopped. A flinch keeps the
+    // original strike and its contact checks, without queuing a new attack.
+    const threats = state.threats.filter(p => {
+      if (p.attackerId !== defender.id || !damage) return true;
+      const weight = classifyInterruption?.(breakdown, p, input.resolvedTick);
+      const result = (releaseTick(p) ?? Infinity) <= input.resolvedTick ? "released" :
+        p.impactTick <= input.resolvedTick ? "due" :
+        weight === "flinch" && updatedDefender.hp > 0 ? "continued" : "interrupted";
+      if (weight) interruption = {moveId: p.moveId, weight, result};
+      return result !== "interrupted";
+    });
     nextState = {...nextState, threats, counterWindow: null};
     if (threats.length !== state.threats.length) {
       const hurt = nextState.actors[defender.id]!;
@@ -1432,6 +1442,7 @@ export function resolveReaction(
       energySpent: defenseCost,
       energyRefunded,
       counter,
+      ...(interruption ? {interruption} : {}),
       ...(contest?{meleeContest:contest}:{}),
       projectileClash: clash,
       breakdown,
