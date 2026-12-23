@@ -156,6 +156,28 @@ export class LabFootLock {
     l.toe.updateWorldMatrix(true,false);
     return contactsAt(l.contacts,l.ankle,l.toe);
   }
+  // Some retargeted walks carry their whole stance on the toe tips.
+  // Remove only the sustained toe-down bias. Leave heel strike, steep
+  // toe-off and a free swing to the clip. Ground IK adds the slope later.
+  private readonly pitch=[0,0];
+  settleSoles(dt:number,stance:{left:number;right:number}|null):void{
+    this.legs.forEach((leg,i)=>{
+      if(!stance){this.pitch[i]=0;return;}
+      const {heel,tip}=this.contactsOf(leg);
+      const axis=new THREE.Vector3(tip.z-heel.z,0,heel.x-tip.x);
+      const pitch=Math.atan2(heel.y-tip.y,axis.length());
+      const support=i===0?stance.left:stance.right;
+      const wanted=support>=.5&&!leg.step ? THREE.MathUtils.clamp(pitch-.012,0,.45) : 0;
+      const last=this.pitch[i]!,rate=dt*6;
+      const angle=this.pitch[i]=last+THREE.MathUtils.clamp(wanted-last,-rate,rate);
+      if(angle>0&&axis.lengthSq()>1e-6)turn(leg.ankle,new THREE.Quaternion().setFromAxisAngle(axis.normalize(),-angle));
+    });
+  }
+  /** Preserve the corrected sole angle if the two-hand grip rewrites the pose. */
+  anklePose(){return this.legs.map(leg=>leg.ankle.quaternion.clone());}
+  restoreAnkles(pose:readonly THREE.Quaternion[]){
+    this.legs.forEach((leg,i)=>{leg.ankle.quaternion.copy(pose[i]!);leg.ankle.updateWorldMatrix(true,true);});
+  }
   /** F batch (review): each foot's sole contacts on the body as drawn
    * (world): heel, ball (the sole under the toe joint) and toe tips, keyed
    * "left:heel" and so on, for the slide probe's floor rule. */
@@ -301,7 +323,9 @@ export class LabFootLock {
         if(error.lengthSq()<4e-6)error.set(0,0,0);
         if(leg.mode)leg.error.copy(error).setY(0);
         const target=leg.ankle.getWorldPosition(new THREE.Vector3()).addScaledVector(error,smooth(leg.weight));
+        const attitude=leg.mode&&this.pitch[i]!>0?leg.ankle.getWorldQuaternion(new THREE.Quaternion()):null;
         if(error.lengthSq()>0)moved=solveLeg(leg,target);
+        if(attitude)setWorldQuaternion(leg.ankle,attitude);
         // A second pass: the hip swing also turns the foot, so the pivot
         // lands a little off (5-22 mm measured); correct what is left.
         if(leg.mode&&leg.weight>=1){
@@ -310,6 +334,7 @@ export class LabFootLock {
           rest.multiplyScalar(residualShare(rest.length()));
           if(rest.lengthSq()>1e-6)
             moved+=solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(rest));
+          if(attitude)setWorldQuaternion(leg.ankle,attitude);
         }
       }
       if(leg.weight<=0){leg.anchor=null;leg.error.set(0,0,0);}
@@ -488,7 +513,7 @@ export class LabFootLock {
     l.mode=null;l.anchor=null;l.weight=0;l.error.set(0,0,0);l.blocked=false;l.step=null;l.poseLast=null;l.poseSpeed=0;
     for(const p of PIVOTS)l.points[p].last=null;
   }
-  reset():void{this.hipsLast=null;this.swingSeconds=[0,0];this.swingWeight=[0,0];for(const l of this.legs){this.free(l);for(const p of PIVOTS)l.points[p].history=[];}}
+  reset():void{this.pitch.fill(0);this.hipsLast=null;this.swingSeconds=[0,0];this.swingWeight=[0,0];for(const l of this.legs){this.free(l);for(const p of PIVOTS)l.points[p].history=[];}}
 }
 
 /** How far straight down (m, negative) the ankle can go before the leg is

@@ -311,6 +311,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   steerContact(object:THREE.Object3D,point:THREE.Vector3,target:THREE.Vector3):boolean;
   bindWeapon():{object:THREE.Object3D;frame:PropFrame;twoHands:boolean}|null;
   guardFrame(shielded:boolean):PropFrame|null;
+  soleSample():import("../effects/Footfalls").SoleSample|null;
   kickingFoot():{base:THREE.Vector3;tip:THREE.Vector3}|null;
   incomingBlade():PropFrame|null;
   repelWeapon(point:THREE.Vector3,response:WeaponReaction,shielded?:boolean,local?:THREE.Vector3):void;
@@ -2563,6 +2564,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // Walking: the planted foot (the clips' stance) rests on the floor.
       const st=walkStance&&LOCOMOTION_GROUNDING.plantedFoot?walkStance:null;
       groundFoot=st&&(st.left>=.5)!==(st.right>=.5)?(st.left>=.5?"left":"right"):null;
+      const support=liftSource.kind==="stand"?{left:1,right:1}:
+        liftSource.kind==="walk"&&gaitShown.speed<3.2?walkStance:null;
+      footLock?.settleSoles(deltaSeconds,support);
       const rootY=root.getWorldPosition(new THREE.Vector3()).y;
       // The pelvis: down so the foot that hangs most reaches its target
       // (walking: the planted foot), GroundIK.
@@ -2616,10 +2620,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       meleeProp.update();
       // Phase 1: the grip's correction eases when the solve snaps (it
       // gives up past its turn limit, or finds another answer).
+      const ankles=footLock&&liftSource.kind!=="clip"?footLock.anklePose():null;
       const raw=meleeProp.solve(held);
       if(!layersOn){if(raw)pose.applyAnimationSamples(raw);}
       else if(!part("grip")){if(raw)pose.applyAnimationSamples(raw);}
       else if(raw||gripLimiter.active)pose.applyAnimationSamples(gripLimiter.step(held,raw,deltaSeconds));
+      if(ankles)footLock?.restoreAnkles(ankles);
     }
     options.profile?.("feetIK");
     // R1: planted feet stay put while the locomotion carries the body. Last
@@ -2677,11 +2683,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         const planted=(s:Side)=>liftSource.kind==="walk"?pv[s]!==null:!st[s];
         const ref=(["left","right"] as const).find(s=>planted(s));
         const rise=(s:Side)=>ref?groundRel(f.low[s],rootY)-groundRel(f.low[ref],rootY):0;
-        // Walking, a held foot is the foot lock's and the pelvis's (pushed
-        // down as well, it slid 3-6 m/s on one walk frame in ten, measured):
-        // it follows only the ground's rise under it.
+        // A held walk can correct small residual height errors within the
+        // leg's reach. Never pull the travelling foot down to meet the floor.
         const target=(s:Side)=>liftSource.kind==="clip"?ground(s)+f.lift[s]:
-          planted(s)?(liftSource.kind==="walk"?f.low[s].y+rise(s):ground(s)):Math.max(f.low[s].y+rise(s),ground(s));
+          planted(s)?(liftSource.kind==="walk"?Math.max(ground(s),f.low[s].y+rise(s)-.025):ground(s)):Math.max(f.low[s].y+rise(s),ground(s));
         const slope=groundQuery?{
           left:f.lift.left<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.left.x,f.low.left.z),footLock.footForward("left")):null,
           right:f.lift.right<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.right.x,f.low.right.z),footLock.footForward("right")):null}:undefined;
@@ -2902,6 +2907,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       }
       if(!source||!layersOn)procedural.kick(dir.clone(),response.torso*12);
     },
+    soleSample(){
+      return ready&&!death&&footLock&&grounding?{
+        contacts:footLock.soleContacts(),offset:grounding.sole,held:footLock.held,
+      }:null;
+    },
     contactBody(){
       if(!ready||death)return [];
       root.updateWorldMatrix(true,true);
@@ -2993,7 +3003,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     recovering(now){return actions.recovering(now);},
     get recoveryUntil(){return actions.recoveryUntil;},
     resetFight(){
-      actions.reset();flinch=null;procedural.reset();
+      actions.reset();flinch=null;procedural.reset();footLock?.reset();
       rebound=undefined;pendingDodge=undefined;pendingParry=undefined;dodgeTravelOff=false;pendingStrike=undefined;
       nextHitWeight=undefined;nextHitDir=null;nextHitFold=true;nextHitRegion=null;pendingDeath=undefined;lastDeath=null;pendingHitSource=undefined;lastReaction=null;pendingStep=undefined;stepTaken=false;aimTwist=0;aimErrorDeg=null;
       flashPulse=null;aiming=false;aimSeconds=0;braceOn=false;fatigueLevel=0;strikePitch=0;lookTarget=null;kneelPlan=null;kneel=null;lowStanceAsked=0;lowStanceShown=0;

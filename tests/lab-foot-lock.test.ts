@@ -211,3 +211,34 @@ describe("C6.6 R1 foot lock",()=>{
     expect(drift).toBeLessThan(.01);
   });
 });
+
+describe("loaded sole alignment",()=>{
+  it("rests a toe-down stance while preserving free legs, toe-off and authored kicks",()=>{
+    const l=leg(),r=leg();
+    const bones:Record<string,THREE.Bone>={};
+    for(const k of ["hip","knee","ankle","foot","toe"] as const){
+      bones[k+"_left"]=l[k];bones[k+"_right"]=r[k];
+    }
+    const lock=new LabFootLock(k=>bones[k]);
+    const pose=(angle:number,support:{left:number;right:number}|null)=>{
+      l.ankle.rotation.x=r.ankle.rotation.x=angle;
+      lock.settleSoles(1/60,support);
+      return lock.soleContacts();
+    };
+    const stance={left:1,right:0};
+    for(let i=0;i<6;i++)pose(.4,stance);
+    const at=pose(.4,stance);
+    expect(Math.abs(at["left:heel"]!.y-at["left:tip"]!.y)).toBeLessThan(.005);
+    expect(at["right:heel"]!.y-at["right:tip"]!.y).toBeGreaterThan(.08);
+    const corrected=lock.anklePose();
+    l.ankle.rotation.x=.4;
+    lock.restoreAnkles(corrected);
+    expect(l.ankle.rotation.x).toBeCloseTo(.012);
+    const off=pose(.92,stance);
+    expect(off["left:heel"]!.y-off["left:tip"]!.y).toBeGreaterThan(.1);
+    pose(.7,null);
+    expect(l.ankle.rotation.x).toBeCloseTo(.7);
+    pose(-.2,stance);
+    expect(l.ankle.rotation.x).toBeCloseTo(-.2);
+  });
+});

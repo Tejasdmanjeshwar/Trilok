@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-export type FeedbackKind = "hit" | "parry" | "dodge" | "miss" | "step" | "armor" | "critical" | "weakpoint" | "intercept" | "blood";
+export type FeedbackKind = "hit" | "parry" | "dodge" | "miss" | "armor" | "critical" | "weakpoint" | "intercept" | "blood";
 
 interface Particle {
   activeUntil: number;
@@ -112,8 +112,8 @@ export class CombatFeedback {
       : kind === "critical" ? 0xffe09c
       : kind === "weakpoint" ? 0xf6a3a8
       : kind === "miss" ? 0xf19a76
-      : kind === "step" ? 0xa1a18a : 0xffd18a;
-    const count = kind === "step" ? 7 : kind === "dodge" ? 13 :
+      : 0xffd18a;
+    const count = kind === "dodge" ? 13 :
       kind === "blood" ? 20 : 26;
     this.tint.setHex(tint);
 
@@ -129,8 +129,7 @@ export class CombatFeedback {
       particle.y = position.y;
       particle.z = position.z;
       particle.vx = Math.cos(angle) * speed;
-      particle.vy = (kind === "step" ? .25 + (i % 4) * .11 :
-        kind === "blood" ? .18 + (i % 5) * .33 : 1.2 + (i % 5) * .41) * this.scale;
+      particle.vy = (kind === "blood" ? .18 + (i % 5) * .33 : 1.2 + (i % 5) * .41) * this.scale;
       particle.vz = Math.sin(angle) * speed;
       this.colors[index * 3] = this.tint.r;
       this.colors[index * 3 + 1] = this.tint.g;
@@ -138,7 +137,7 @@ export class CombatFeedback {
     }
     (this.geometry.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
 
-    if (kind !== "step" && kind !== "blood") {
+    if (kind !== "blood") {
       this.flashAt = nowMs;
       this.flashDuration = kind === "critical" ? 390 : kind === "hit" || kind === "miss" ? 290 : 200;
       this.flashStrength = kind === "critical" ? .55 : kind === "hit" ? .44 : kind === "parry" ? .38 : .25;

@@ -1,3 +1,5 @@
+import {Footfalls} from "./effects/Footfalls";
+import {FootDust} from "./effects/FootDust";
 import {modeSelector,stickPace} from "./input/Hybrid";
 import { DIRECT_CATALOG } from "./combat/direct-catalog";
 import { DirectControls } from "./input/DirectControls";
@@ -486,7 +488,8 @@ impactDirector
   });
 const heroSocket = new THREE.Vector3();
 const targetPoint = new THREE.Vector3();
-const effectPoint = new THREE.Vector3();
+const footDust=new FootDust(scene);
+const footfalls={hero:new Footfalls(),enemy:new Footfalls()};
 let choreography = new SequencePlayer<CombatCue>();
 type Presentation =
   | "intro" | "choice" | "attack" | "windup" | "reaction"
@@ -1980,9 +1983,16 @@ function enemyBeatFrame(now: number): void {
 }
 
 
-function dust(actor: AnimatedWarrior, now: number): void {
-  effectPoint.set(actor.root.position.x, .18, actor.root.position.z);
-  visualFeedback.emit("step", effectPoint, now);
+function sampleSteps(now:number){
+  for(const id of ["hero","enemy"] as const){
+    const actor=id==="hero"?hero:enemy;
+    const sole=skinned(actor)?.soleSample();
+    if(!sole){footfalls[id].reset();continue;}
+    footfalls[id].sample(now,actor.root.position,sole,arenaGround,ARENA_PLINTH.radius,step=>{
+      sound.play("step");
+      if(!reduceMotion)footDust.emit(step,now,quality==="low"||display.fallback);
+    });
+  }
 }
 
 function notice(message: string, warning = false): void {
@@ -3585,7 +3595,6 @@ function startPlayerAttack(now = labNow(), escaped = false,
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
     closeIn(hero, enemy, move.reachMeters, presentationPlan, now, move, heroPerf);
-    dust(hero, now);
   }
   hero.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
   if (!session.strike("enemy")) enemy.play("idle");
@@ -3874,14 +3883,12 @@ function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:strin
       // plan from rest braked the body at each link of its chase).
       const ms=movement.approach(attacker.root,target.root,end,now,asked,{start:Math.min(speed,pace),end:speed})||asked;
       runUps.set(attacker,{speed:speed*asked/ms,at:now+ms});
-      dust(attacker,now);
       return ms;
     }
   }
   const distance=gap-within*.8;
   const asked=Math.max(300,distance/CLOSING_RUN_SPEED*1000);
   const ms=movement.approach(attacker.root,target.root,stop+within*.8,now,asked,pace>.5?{start:pace,end:0}:undefined)||asked;
-  dust(attacker,now);
   return ms;
 }
 /**
@@ -3987,7 +3994,6 @@ function beginEnemyAttack(moveId: string, now: number,
   choreography.start(presentationPlan.sequence, now);
   if (move.delivery === "melee_contact") {
     closeIn(enemy, hero, move.reachMeters, presentationPlan, now, move, enemyPerf);
-    dust(enemy, now);
     sound.play(presentationPlan.feel?.windupSound ?? "melee_ready");
     enemy.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
     // (A feint is announced as the strike it pretends to be.)
@@ -4368,7 +4374,6 @@ function attemptDefense(kind: "dodge" | "parry",
       skinned(hero)?.suppressDodgeTravel();
       movement.dodgeAway(hero.root,dir,now,DODGE_BACK_MS,Math.min(1.65,Math.max(0,rayToCircle(hero.root.position,dir,OUTSKIRTS.radius-DODGE_EDGE_METERS))));
     }else dodgeMove(hero, enemy, now, grade === "partial", rollIntended("hero", grade));
-    dust(hero, now);
   }
   // 7a: a parry pressed early is a block: the guard takes the blow.
   const blocking = option.technique === "weapon_deflect" &&
@@ -4554,6 +4559,7 @@ function reset(): void {
   pendingInterceptRelease=null;
   impactDirector.clear();
   visualFeedback.reset();
+  footfalls.hero.reset();footfalls.enemy.reset();footDust.reset();
   // C6.6: a new encounter starts from the starting places, not where the
   // last one ended.
   placeAtStart();
@@ -5434,7 +5440,6 @@ function applyEnemyDefense(now: number): number | undefined {
       const grade = gradeReactionV2(Math.floor(chosen.atTick) - capture.option.targetTick, capture.option.timing);
       beginDodgeCheck(enemy);
       dodgeMove(enemy, hero, now, grade === "partial", rollIntended("enemy", grade));
-      dust(enemy, now);
     }
     // 7a: a parry pressed early is a block (the same rule as the player's).
     const blocking = chosen.technique === "weapon_deflect" &&
@@ -5800,7 +5805,6 @@ function finishEnemyImpact(now: number): void {
   // shows. The pre-rework review still walks back to its mark.
   if (!skinnedActors || legacyMotion) {
     movement.retreat(enemy.root,now,ARCHERY_REACTION.durationMs);
-    dust(enemy,now);
   }
   enemyBrain.markRecovering();
   setPhase("reaction","reaction",now);
@@ -5931,10 +5935,8 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       if (!skinnedActors || legacyMotion) {
         if (session.state.pending?.attackerId === "enemy") {
           movement.retreat(enemy.root, now, 675);
-          dust(enemy, now);
         } else {
           movement.retreat(hero.root, now, 675);
-          dust(hero, now);
         }
       }
       director.setShot("decision");
@@ -6823,6 +6825,7 @@ function simulate(now: number, render: boolean): void {
       followGround();
     },sampleStrikes);
   }else sampleStrikes();
+  if(skinnedActors&&!legacyMotion&&!frozen&&!binding.active)sampleSteps(now);
   bindFrame(now,render);
   markCost("movement");
   if (skinnedActors) {
@@ -6911,6 +6914,7 @@ function updateAimAndCamera(delta: number, frozen: boolean): void {
 
 function present(now: number): void {
   effects.update(now);
+  footDust.update(now);
   projectiles.update(now);
   if (!aimMarker.hidden) {
     const point = aimCursor.value;
@@ -7118,6 +7122,7 @@ window.addEventListener("pagehide", () => {
   window.removeEventListener("keydown", keyDown);
   choreography.cancel();
   arena.dispose();
+  footDust.dispose();
   effects.dispose();
   projectiles.dispose();
   surfaceMarks.dispose();
