@@ -13,6 +13,8 @@ import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from 
 import {contestGuard,contestSwings,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
 import {sweepContact,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
+import {OpponentContact,permitHit} from "./combat/OpponentContact";
+import {strikeContact,type StrikeFrame,type StrikeHit} from "./combat/WeaponSurfaces";
 import {resolveBladeSweep} from "./combat/BladeSweep";
 import {contactTools} from "./ContactTools";
 import * as THREE from "three";
@@ -2233,7 +2235,9 @@ function applyScenario(attacker: AnimatedWarrior, defender: AnimatedWarrior, now
   combatLog.add(now, "note", defender === hero ? "hero" : "enemy", `scenario ${P3_SCENARIO}: moves ${to.distanceTo(defender.root.position).toFixed(2)} m at commitment`);
 }
 /** The current blow's sweep record (reset per blow). */
+const opponentContact=new OpponentContact();
 type Sweep = {
+  strike?:StrikeFrame; hit?:StrikeHit;
   contest?:MeleeContest; previousBlade?:SwingFrame; currentBlade?:SwingFrame; bodyAt?:number;
   guard?:GuardInterception; key: string; samples: SweepSample[]; targetAtCommit: THREE.Vector3 | null; trackedDeg: number;
   line: THREE.Vector3 | null; followed: number; followAt: number};
@@ -2283,6 +2287,7 @@ function recordSweep(now: number): void {
   if (!skinnedActors || legacyMotion || !pendingMelee()) return;
   const pending = session.state.pending!;
   const key = blowKey();
+  if(sweep.key!==key)opponentContact.permits.delete(pending.attackerId);
   if (sweep.key !== key) sweep = {key, samples: [], targetAtCommit: null, trackedDeg: 0, line: null, followed: 0, followAt: now};
   const attacker = pending.attackerId === "hero" ? hero : enemy;
   const defender = attacker === hero ? enemy : hero;
@@ -2312,12 +2317,19 @@ function recordSweep(now: number): void {
     if (!blade) return;
     const volumes = defender === hero ? heroHitVolumes : enemyHitVolumes;
     const exposed = new Set(volumes.visibleRegionIds);
-    const body = volumes.describe().filter(d => exposed.has(d.regionId))
-      .map(d => ({regionId: d.regionId, center: d.center, radius: d.radius}));
+    const body = skinned(defender)!.contactBody().filter(d => exposed.has(d.regionId));
     sweep.samples.push({tick: Math.round(now), base: v3(blade.base), tip: v3(blade.tip), body});
     if(sweep.bodyAt===undefined){
-      const bodyHit=sweepContact(sweep.samples.slice(-2),undefined,true);
-      if(bodyHit.contact&&bodyHit.tick!==null)sweep.bodyAt=bodyHit.tick;
+      if(weaponSwing){
+        const prop=skinned(attacker)?.incomingBlade();
+        if(!prop){delete sweep.strike;return;}
+        const current={prop,body,tick:now};
+        const hit=strikeContact(sweep.strike,current,session.catalog.attacks[pending.moveId]?.intent==="thrust");
+        if(hit)sweep.hit=hit;
+        sweep.strike=current;
+      }
+      const bodyHit=weaponSwing?sweep.hit:sweepContact(sweep.samples.slice(-2),undefined,true);
+      if(bodyHit?.contact&&bodyHit.tick!==null)sweep.bodyAt=bodyHit.tick;
     }
   }
   const c=sweep.guard?.contact;
@@ -2377,10 +2389,12 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
   // Wait for a final sample when input lands on the impact tick.
   if(guarding&&!meleeContest&&now<impactTick+exec.contactLateTicks&&sweep.bodyAt===undefined)return "wait";
   const contest=meleeContest??(guarding?"uncovered":undefined);
-  const hit=resolveBladeSweep(sweep,blowKey(),now,impactTick+exec.contactLateTicks);
+  const deadline=impactTick+exec.contactLateTicks;
+  const hit=move.intent==="kick"?resolveBladeSweep(sweep,blowKey(),now,deadline):
+    (sweep.key===blowKey()?sweep.hit:undefined)??(now<deadline?"wait":sweepContact([]));
   if(hit==="wait")return hit;
   if (hit.contact) {
-    combatLog.add(now, "contact", who, `${pending.moveId} sweep touches ${hit.regionId} (gap ${hit.gapMeters.toFixed(3)} m over ${sweep.samples.length} samples, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit, contact ${hit.tick === null ? "?" : Math.round(hit.tick - (pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick))} ms from impact)`);
+    combatLog.add(now, "contact", who, `${pending.moveId} ${sweep.hit?.surface??"foot"} sweep touches ${hit.regionId} (gap ${hit.gapMeters.toFixed(3)} m over ${sweep.samples.length} samples, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit, contact ${hit.tick === null ? "?" : Math.round(hit.tick - (pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick))} ms from impact)`);
     sweepStats.contacts++;
     sweepContactGap = {at: now, gap: hit.gapMeters};
     // Phase 6: the blade's travel at the contact (its tip, the two samples
@@ -2405,7 +2419,7 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
   const shownNow = skinned(attacker)?.shownNow;
   const blade = skinned(attacker)?.weaponSegment();
   const local = (v: THREE.Vector3) => attacker.root.worldToLocal(v.clone()).toArray().map(x => x.toFixed(2)).join(",");
-  combatLog.add(now, "miss", who, `${pending.moveId} misses: ${reason} (clip ${shownNow?.clip ?? "-"}@${shownNow?.clipSeconds.toFixed(3) ?? "-"}s, blade ${blade ? local(blade.base) + " to " + local(blade.tip) : "-"} local, ${Number.isFinite(hit.gapMeters)?hit.gapMeters.toFixed(3)+" m from the body":"no blade sample"}, bearing ${bearing.toFixed(0)} deg, sep ${movement.separation(attacker.root, defender.root).toFixed(2)} m, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit)`);
+  combatLog.add(now, "miss", who, `${pending.moveId} misses: ${reason} (clip ${shownNow?.clip ?? "-"}@${shownNow?.clipSeconds.toFixed(3) ?? "-"}s, blade ${blade ? local(blade.base) + " to " + local(blade.tip) : "-"} local, ${Number.isFinite(hit.gapMeters)?hit.gapMeters.toFixed(3)+" m from the body":sweep.strike?"no scoring surface contact":"no blade sample"}, bearing ${bearing.toFixed(0)} deg, sep ${movement.separation(attacker.root, defender.root).toFixed(2)} m, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit)`);
   sweepStats.misses[reason] = (sweepStats.misses[reason] ?? 0) + 1;
   return {actualRegionId: null, contact: false, missReason: reason,meleeContest:contest};
 }
@@ -4353,6 +4367,7 @@ function chooseHeroStance(which: 0 | 1 = 0): void {
 }
 
 function reset(): void {
+  opponentContact.reset();
   if(controls){
     controls.clear();
     preparing=null; follow=null; lastCut="";
@@ -4937,6 +4952,13 @@ function finishSurvivingProjectile(now:number):void {
 
 function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE.Vector3): void {
   const out = result.outcome;
+  if(sweep.key.startsWith(out.attackerId+"|"+out.breakdown.moveId+"|")&&sweep.key.endsWith("|"+out.hitIndex)){
+    const permit=permitHit(sweep.hit,sweep.strike?.prop,out.result,out.damage,out.breakdown.actualRegionId,now);
+    if(permit){
+      opponentContact.permits.set(out.attackerId,permit);
+      combatLog.add(now,"contact",out.attackerId,permit.surface+" penetration allowed on "+permit.region+" for 120 ms");
+    }
+  }
   combatLog.add(now, "outcome", out.attackerId, `${out.breakdown.moveId} on ${out.defenderId}: ${out.result}` +
     (out.technique ? ` ${out.technique} ${out.grade}` : "") + (out.meleeContest?` ${out.meleeContest}`:"") + ` dmg ${out.damage}; hp hero ${session.state.actors.hero?.hp} ` +
     `enemy ${session.state.actors.enemy?.hp}; sep ${movement.separation(hero.root, enemy.root).toFixed(2)} m`);
@@ -6076,7 +6098,7 @@ stanceButton.addEventListener("click", () => chooseHeroStance(0));
 altStanceButton.addEventListener("click", () => chooseHeroStance(1));
 restartButton.addEventListener("click", reset);
 /** Downloads the combat event log as text (owner: to share for diagnosis). */
-function combatReport():string { return combatLog.text() + pacing.text() + perfHistory.text() + poseProbe.report(); }
+function combatReport():string { return combatLog.text() + pacing.text() + perfHistory.text() + poseProbe.report()+ "\n# Opponent contact "+JSON.stringify(opponentContact.stats)+"\n"; }
 function downloadCombatLog(): void {
   combatLog.describe([
     `saved ${new Date().toISOString()}`,
@@ -6597,8 +6619,16 @@ function simulate(now: number, render: boolean): void {
   followGround();
   // One authoritative sample per live blow after movement, before draw interpolation.
   markCost("contacts");
-  bothStrikes(recordSweep,now);
-  if(background)clashSwings(now);
+  const sampleStrikes=()=>{
+    bothStrikes(recordSweep,now);
+    if(background)clashSwings(now);
+  };
+  if(skinnedActors&&!legacyMotion&&skinned(hero)!.skinnedReady&&skinned(enemy)!.skinnedReady){
+    opponentContact.resolve(skinned(hero)!,skinned(enemy)!,now,(axis,gap)=>{
+      movement.separatePoses(hero.root,enemy.root,axis,gap,now);
+      followGround();
+    },sampleStrikes);
+  }else sampleStrikes();
   markCost("movement");
   if (skinnedActors) {
     sampleInvariants(elapsedSeconds);
@@ -6624,7 +6654,7 @@ function updateRenderDiagnostics(now: number): void {
     const volumes=(v:CombatHitVolumes)=>v.describe().map(d=>({...d,
       center:d.center.map(n=>Math.round(n*1000)/1000),radius:Math.round(d.radius*1000)/1000}));
     const metricsStart=performance.now();
-    renderer.domElement.dataset.labActors=JSON.stringify({propContacts,perf:labPerf(),hero:view(hero),enemy:view(enemy),phase:presentation,
+    renderer.domElement.dataset.labActors=JSON.stringify({propContacts,opponentContact:opponentContact.stats,perf:labPerf(),hero:view(hero),enemy:view(enemy),phase:presentation,
       movementFeel:(([h,e])=>({hero:h,enemy:e}))(movement.feelReport()),
       openedAfterMs:battleOpenedAfterMs,
       opponent:{seed:opponentSeed,label:opponent.label,build:opponent.build,body:opponent.body,

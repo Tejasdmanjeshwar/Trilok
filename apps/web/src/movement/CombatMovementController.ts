@@ -614,6 +614,21 @@ export class CombatMovementController {
     const ra = this.bodyRadius.get(a), rb = this.bodyRadius.get(b);
     return ra && rb ? ra + rb + BODY_COLLISION.marginMeters : 0;
   }
+  /** Carry a posed contact correction through the remaining movement path.
+   * Transfer the share of a fighter pinned at the arena edge to the other. */
+  separatePoses(a:THREE.Object3D,b:THREE.Object3D,axis:THREE.Vector3,gap:number,now:number):void{
+    const room=(actor:THREE.Object3D,sign:number)=>{
+      if(!this.bounds)return gap;
+      const offset=actor.position.clone().sub(this.bounds.center).setY(0);
+      const along=offset.dot(axis)*sign;
+      return Math.max(0,Math.sqrt(Math.max(0,this.bounds.radius**2-offset.lengthSq()+along**2))-along);
+    };
+    const moving=this.isMoving(a,now);
+    const share=moving===this.isMoving(b,now) ? .5 : moving?1:0;
+    const right=room(b,1),left=Math.min(room(a,-1),Math.max(gap*share,gap-right));
+    this.shift(a,axis.clone().multiplyScalar(-left));
+    this.shift(b,axis.clone().multiplyScalar(Math.min(right,gap-left)));
+  }
   /**
    * C6.6 crowd control: two bodies never pass into each other. Overlap is
    * pushed out along the line between them; a fighter on the move yields

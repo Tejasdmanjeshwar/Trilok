@@ -2861,3 +2861,32 @@ For gameplay review, compare the same gada swing against an early sword
 block and a perfect parry. Then try two swords attacking together. Look
 for the guard result and impulse values or a weapon clash in the combat
 log. Inspect the hand grips and follow-through on PC and tablet.
+
+## 7b.3a — Opposing bodies and weapon penetration
+
+1. Skinned Lab fighters keep their existing ground radii. At close range,
+   bone spheres cover both posed bodies through the fingers and toes.
+   Corrections move the remaining movement path too. Crossed limbs can
+   slide apart if that takes less travel than backing up. Ranged targeting
+   still uses the original hit volumes.
+2. During the active window, each blow tracks the moving opponent and the
+   equipped prop. Sword edges and axe bits score cuts, sword points score
+   thrusts and blunt heads score impacts. Hilts, guards, shafts and boards
+   are solid. Kicks keep their own foot sweep. Guard and clash ordering
+   uses the time of the first scoring contact.
+3. A damaging hit on the measured region can admit the same edge by up
+   to 35 mm or the same point by up to 60 mm. These initial tuning limits
+   fade to zero over 120 ms. A new blow clears the previous allowance.
+4. After sampling, use the hand and shoulder chain to move held props
+   clear, including support grips. Recheck the bodies and yield space
+   if the arm cannot withdraw the weapon. The Lab review data and combat
+   log include opponent contact statistics. Body values measure spacing
+   corrections. Prop values measure penetration of the collision volumes.
+   Residual ticks count excess above 3 mm after correction. The worst
+   residual identifies the weapon, part, region and simulation time.
+
+These measurements approximate the animated skin. They cannot certify
+mesh clearance between simulation samples. For PC and tablet review, check
+a rush, idle crowding, a guarded swing, a successful thrust and recovery.
+Watch for arm or foot sliding and compare any visible overlap with the
+contact and outcome entries. Sustained weapon binds remain in 7b.3b.

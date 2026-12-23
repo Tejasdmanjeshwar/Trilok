@@ -10,7 +10,7 @@ import {classifyStrikePath,STRIKE_LINE_FOLLOW_SECONDS,readVisibleStrike,VISIBLE_
 import type {
   CanonicalLocomotionMixer,AnimationClipV1,LocomotionIntent,SampledJointV1,
 } from "@trilok/character-core";
-import type {IntentCandidate,WeaponId} from "@trilok/combat";
+import type {BodySphere,IntentCandidate,WeaponId} from "@trilok/combat";
 import {createAnimatedWarrior,type AnimatedWarrior,type Motion} from "./AnimatedWarrior";
 import type {WarriorRole} from "./warrior";
 import {labMotionPool,LAB_AIM_WALK,LAB_AIM_RECOIL,type LabLocomotionSet} from "./SkinnedWarriorMotions";
@@ -304,6 +304,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** The skinned character is loaded and drawn (the proxy until then). */
   readonly skinnedReady:boolean;
   readonly selfCollision:SelfCollision|undefined;
+  contactBody():BodySphere[];
+  steerContact(object:THREE.Object3D,point:THREE.Vector3,target:THREE.Vector3):boolean;
   incomingBlade():PropFrame|null;
   repelWeapon(point:THREE.Vector3,away:THREE.Vector3,shielded?:boolean,local?:THREE.Vector3):void;
   interceptGuard(hit:GuardInterception,blade:PropFrame,shielded:boolean,now:number,impact:number):void;
@@ -1642,11 +1644,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   };
 
   /** Hit spheres on the body's bones, sized from it (see CombatHitVolumes). */
+  let contactLayout:HitVolumeSpec[]=[];
   const hitLayout=(built:StudioHumanModel,weight:number):HitVolumeSpec[]=>{
     const {graph,bones}=built.human.spike;
     built.human.spike.character.root.updateWorldMatrix(true,true);
-    const bone=(role:string):THREE.Object3D=>{
-      const j=graph.joints.find(x=>x.role===role);
+    const bone=(role:string,hand?:string):THREE.Object3D=>{
+      const j=graph.joints.find(x=>x.role===role&&(!hand||x.id.includes("arm["+hand+",0]")));
       const b=j&&bones.get(j.id);
       if(!b)throw new Error("Missing body joint "+role);
       return b;
@@ -1681,7 +1684,39 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       for(const k of [.3,.72])put(leg,bone("hip_"+side),Hp.clone().lerp(K,k),THREE.MathUtils.clamp(thigh*.2*(.9+.3*weight),.065,.12));
       for(const k of [.3,.72])put(leg,bone("knee_"+side),K.clone().lerp(A,k),THREE.MathUtils.clamp(shin*.15,.05,.08));
     }
-    return out;
+    // Close the joint gaps for posed melee only. Keep projectile targeting stable.
+    const ranged=out.slice();
+    // The skull centre sits above and behind the jaw. Use the neutral
+    // feet to find forward independently of the actor's world yaw.
+    const forward=at(bone("toe_left")).sub(at(bone("ankle_left")))
+      .add(at(bone("toe_right"))).sub(at(bone("ankle_right"))).setY(0).normalize();
+    put("head",head,H.clone().addScaledVector(forward,.065),.085);
+    for(const side of ["left","right"]){
+      const joint=(name:string)=>name.startsWith("finger_")?bone(name,side):bone(name+"_"+side);
+      const arm=side+"_arm",leg=side+"_leg";
+      const add=(region:string,name:string,r:number)=>{
+        const parent=joint(name);
+        put(region,parent,at(parent),r);
+      };
+      add(arm,"shoulder",.091);
+      add(arm,"elbow",.063);
+      add(arm,"wrist",.049);
+      add(arm,"palm",.073);
+      add(arm,"finger_middle_0",.069);
+      add(arm,"finger_middle_1",.056);
+      add(arm,"finger_index_2",.035);
+      add(arm,"finger_ring_2",.035);
+      add(leg,"hip",.106);
+      add(leg,"knee",.083);
+      add(leg,"ankle",.062);
+      add(leg,"foot",.065);
+      add(leg,"toe",.051);
+      put("torso",chest,at(joint("shoulder")).lerp(C,.55),torso*.78);
+      for(const [a,b,r] of [["hip","knee",.095],["knee","ankle",.07]] as const)
+        put(leg,joint(a),at(joint(a)).lerp(at(joint(b)),.51),r);
+    }
+    contactLayout=out;
+    return ranged;
   };
 
   /** Proxy surfaces still drawn: the body, its props and anything attached
@@ -2834,6 +2869,25 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const object=p.object;
       rebound={object,point:point.clone(),local:local?.clone()??object.worldToLocal(point.clone()),away:away.clone(),age:0};
       reboundFrame(0);
+    },
+    contactBody(){
+      if(!ready||death)return [];
+      root.updateWorldMatrix(true,true);
+      return contactLayout.map(({regionId,parent,center,radius})=>({
+        regionId,center:center.clone().applyMatrix4(parent.matrixWorld).toArray(),
+        radius:radius*parent.matrixWorld.getMaxScaleOnAxis()
+      }));
+    },
+    steerContact(object,point,target){
+      const prop=[meleeProp,offhandProp,shield].find(p=>p?.object===object);
+      if(!prop||death||dropped(prop))return false;
+      const arm=guardArm(prop!==meleeProp);
+      if(!arm)return false;
+      steerGuard(arm,point,target,1);
+      prop.update();
+      object.matrix.premultiply(root.matrixWorld.clone().invert());
+      object.matrixWorldNeedsUpdate=true;
+      return true;
     },
     incomingBlade(){
       if(!ready||death||!meleeProp||!meleeProp.object.visible||dropped(meleeProp)||
