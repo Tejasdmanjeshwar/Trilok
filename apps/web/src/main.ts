@@ -13,7 +13,8 @@ import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from 
 import {reachableSwings} from "./actors/LabBladeReach";
 import {LiveBind} from "./combat/LiveBind";
 import {bindPanel,bindKeys} from "./ui/BindPanel";
-import {contestGuard,contestSwings,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
+import {exchangeReaction} from "./combat/WeaponReaction";
+import {contestGuard,contestSwings,swingImpulse,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
 import {sweepContact,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
 import {OpponentContact,permitHit} from "./combat/OpponentContact";
@@ -2366,12 +2367,6 @@ function bindFrame(now:number,render:boolean){
   binding.tick(now,distance,valid,!st.pending&&!background&&st.phase==="decision",now<visualFeedback.frozenUntil);
   if(render&&binding.contest)bindUI.show(binding.contest,now,distance);
 }
-function rebound(actor:AnimatedWarrior,other:AnimatedWarrior,point:THREE.Vector3,local?:THREE.Vector3,shield=false):void{
-  const back=actor.root.position.clone().sub(other.root.position).setY(0).normalize();
-  const away=back.clone().multiplyScalar(.18).add(new THREE.Vector3(back.z,.08,-back.x).multiplyScalar(.24));
-  skinned(actor)?.repelWeapon(point,away,shield,local);
-  skinned(actor)?.jolt(back,GUARD_FEEL.recoilDeg);
-}
 /** Resolve the two active swings once, after both poses have been sampled.
  * A driving weapon still needs its own body sweep to do damage. */
 function clashSwings(now:number):void{
@@ -2384,16 +2379,16 @@ function clashSwings(now:number):void{
   const a=p.attackerId==="hero"?"hero":"enemy",b=a==="hero"?"enemy":"hero";
   const first=a==="hero"?hero:enemy,second=a==="hero"?enemy:hero;
   session.lockClash();
-  [sweep.contest,other.contest]=contestSwings(weaponSide(a,p.moveId),weaponSide(b,q.moveId));
-  if(sweep.contest==="clashed"&&other.contest==="clashed"){
-    binding.offer(now,"clash",hit.relativeMps?.length()??0,()=>{
-      rebound(first,second,hit.point,hit.localA);
-      rebound(second,first,hit.point,hit.localB);
-    });
-  }else{
-    if(sweep.contest!=="driving")rebound(first,second,hit.point,hit.localA);
-    if(other.contest!=="driving")rebound(second,first,hit.point,hit.localB);
-  }
+  const left=weaponSide(a,p.moveId),right=weaponSide(b,q.moveId);
+  [sweep.contest,other.contest]=contestSwings(left,right);
+  const reactions=exchangeReaction(hit,second.root.position.clone().sub(first.root.position),
+    sweep.contest,swingImpulse(left),swingImpulse(right));
+  const recoil=()=>{
+    skinned(first)?.repelWeapon(hit.point,reactions[0],false,hit.localA);
+    skinned(second)?.repelWeapon(hit.point,reactions[1],false,hit.localB);
+  };
+  if(sweep.contest==="clashed")binding.offer(now,"clash",hit.relativeMps?.length()??0,recoil);
+  else recoil();
   combatLog.add(now,"contact",a,`weapon clash ${a} ${sweep.contest}, ${b} ${other.contest} at ${hit.timeMs.toFixed(1)} ms`);
   effects.impact(hit.point,now);
   sound.play("guard_clash");
@@ -2467,18 +2462,19 @@ function recordSweep(now: number): void {
     const shield=guardWindow.moveId==="shield_guard";
     const contest=contestGuard(weaponSide(a,pending.moveId),weaponSide(b),choice.grade,shield,c.alongB);
     sweep.contest=contest.result;
-    if(contest.result==="deflected"||contest.result==="blocked"){
-      if(weaponSwing&&!shield&&contest.result==="blocked"&&pending.hitIndex===pending.hits.length-1){
-        binding.offer(now,"block",c.relativeMps?.length()??0,()=>rebound(attacker,defender,c.point,c.localA));
-      }else if(weaponSwing)rebound(attacker,defender,c.point,c.localA);
-      else skinned(attacker)?.jolt(attacker.root.position.clone().sub(defender.root.position).normalize(),GUARD_FEEL.recoilDeg);
-    }
-    else {
-      rebound(defender,attacker,c.point,c.localB,shield);
-      if(contest.result==="broken_through"||contest.result==="staggered"){
-        effects.impact(c.point,now);
-        sound.play("guard_clash");
-      }
+    const reactions=exchangeReaction(c,defender.root.position.clone().sub(attacker.root.position),
+      contest.result,contest.force,contest.resistance);
+    const recoil=()=>{
+      if(weaponSwing)skinned(attacker)?.repelWeapon(c.point,reactions[0],false,c.localA);
+      else skinned(attacker)?.jolt(reactions[0].direction,reactions[0].torso*12);
+      skinned(defender)?.repelWeapon(c.point,reactions[1],shield,c.localB);
+    };
+    if(weaponSwing&&!shield&&contest.result==="blocked"&&pending.hitIndex===pending.hits.length-1)
+      binding.offer(now,"block",c.relativeMps?.length()??0,recoil);
+    else recoil();
+    if(contest.result==="broken_through"||contest.result==="staggered"){
+      effects.impact(c.point,now);
+      sound.play("guard_clash");
     }
     combatLog.add(now,"contact",b,`guard ${c.partA} on ${c.partB} at ${c.timeMs.toFixed(1)} ms: ${contest.result} (${contest.force.toFixed(1)} vs ${contest.resistance.toFixed(1)} N s)`);
   }

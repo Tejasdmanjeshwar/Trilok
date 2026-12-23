@@ -23,13 +23,14 @@ export function predictBlade(before:PropFrame,current:PropFrame,dt:number,remain
 export interface GuardArm {
   shoulder:Object3D;
   wrist:Object3D;
-  support?:{shoulder:Object3D;wrist:Object3D};
+  elbow?:Object3D;
+  support?:{shoulder:Object3D;wrist:Object3D;elbow?:Object3D};
 }
 
 /** Short CCD correction on top of this tick's authored pose. With two
  * hands, each pair of pivots defines a common axis. Both sockets receive the
  * same rigid transform about it, preserving the support grip exactly. */
-export function steerGuard(arm:GuardArm,point:V,target:V,weight:number):void{
+export function steerGuard(arm:GuardArm,point:V,target:V,weight:number,recoil?:{wrist:number;elbow:number;shoulder:number;catchWeight:number}):void{
   const at=point.clone();
   const position=(joint:Object3D)=>joint.getWorldPosition(new V());
   const turn=(joint:Object3D,q:Quaternion)=>{
@@ -50,17 +51,30 @@ export function steerGuard(arm:GuardArm,point:V,target:V,weight:number):void{
       turn(support,q);
       at.sub(pivot).applyQuaternion(q).add(pivot);
     };
+    if(recoil){
+      pair(arm.wrist,other.wrist,.16*recoil.wrist);
+      if(arm.elbow&&other.elbow)pair(arm.elbow,other.elbow,.14*recoil.elbow);
+      pair(arm.shoulder,other.shoulder,.21*Math.max(recoil.shoulder,recoil.catchWeight));
+      pair(arm.wrist,other.shoulder,.12*recoil.shoulder);
+      return;
+    }
     pair(arm.shoulder,other.shoulder,.28);
     pair(arm.wrist,other.shoulder,.2);
     pair(arm.shoulder,other.wrist,.2);
     return;
   }
-  for(const joint of [arm.wrist,arm.shoulder]){
+  const joints=recoil&&arm.elbow?[arm.wrist,arm.elbow,arm.shoulder]:[arm.wrist,arm.shoulder];
+  for(const joint of joints){
     const origin=position(joint);
     const a=at.clone().sub(origin),b=target.clone().sub(origin);
     if(a.lengthSq()<1e-8||b.lengthSq()<1e-8)continue;
     const rotation=new Quaternion().setFromUnitVectors(a.normalize(),b.normalize());
-    const q=new Quaternion().rotateTowards(rotation,(joint===arm.wrist ? .32 : .48)*weight);
+    const limit=joint===arm.wrist ? .32 : .48;
+    const q=new Quaternion();
+    if(recoil){
+      const portion=joint===arm.wrist ? .42*recoil.wrist : joint===arm.elbow ? .55*recoil.elbow : recoil.shoulder;
+      q.rotateTowards(rotation,Math.min(limit,q.angleTo(rotation))*Math.max(portion,recoil.catchWeight)*weight);
+    }else q.rotateTowards(rotation,limit*weight);
     turn(joint,q);
     at.sub(origin).applyQuaternion(q).add(origin);
   }

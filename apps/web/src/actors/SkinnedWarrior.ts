@@ -59,6 +59,7 @@ import type {StudioPosePreview} from "../studio/StudioPosePreview";
 import {weaponParts} from "../combat/WeaponSurfaces";
 import {propFrame,type PropFrame} from "../studio/PropCollisionShapes";
 import {RigWeapon} from "../studio/RigWeapon";
+import {recoilPose,recoilTarget,type WeaponReaction} from "../combat/WeaponReaction";
 import {steerGuard,type GuardInterception} from "../combat/GuardInterception";
 import type {StudioMeleePropPreview} from "../studio/StudioMeleeProps";
 import type {StudioRoundShieldPreview} from "../studio/StudioShieldGrip";
@@ -312,7 +313,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   guardFrame(shielded:boolean):PropFrame|null;
   kickingFoot():{base:THREE.Vector3;tip:THREE.Vector3}|null;
   incomingBlade():PropFrame|null;
-  repelWeapon(point:THREE.Vector3,away:THREE.Vector3,shielded?:boolean,local?:THREE.Vector3):void;
+  repelWeapon(point:THREE.Vector3,response:WeaponReaction,shielded?:boolean,local?:THREE.Vector3):void;
   interceptGuard(hit:GuardInterception,blade:PropFrame,shielded:boolean,now:number,impact:number):void;
   /** Held geometry for the optional contact overlay, excluding dropped props. */
   contactProps():THREE.Object3D[];
@@ -1282,6 +1283,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const inertia=new Inertializer(part("inertia")?"inertial":"frozen");
   const gripLimiter=new CorrectionLimiter();
   const procedural=new ProceduralPose();
+  let recoilMask=new Map<string,number>();
   let upperMask:ReadonlyMap<string,number>=new Map();
   let armsMask:ReadonlyMap<string,number>=new Map();
   let maskWeight=0,lastShownClip:string|null=null,locomotionWeight=0,sprintWeight=0;
@@ -1365,7 +1367,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     prop=undefined;meleeProp=undefined;offhandProp=undefined;shield=undefined;shieldGrip=[];weaponLength=0;heldId=null;weaponFault=null;
   };
   /** Shows the equipped class's weapons and hides the other's. */
-  let rebound:{object:THREE.Object3D;local:THREE.Vector3;point:THREE.Vector3;away:THREE.Vector3;age:number}|undefined;
+  let rebound:{object:THREE.Object3D;local:THREE.Vector3;point:THREE.Vector3;response:WeaponReaction;source?:LabMotionSource;age:number}|undefined;
   const selectProps=():void=>{
     rebound=undefined;
     clearStrikeMeasures();
@@ -1809,6 +1811,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       inertia.reset();procedural.reset();gripLimiter.reset();lastHeadCorrection.identity();
       {
         const roleOf=new Map(built.human.spike.graph.joints.map(j=>[j.id,j.role]));
+        recoilMask=new Map([...roleOf].filter(([,role])=>role==="spine_lower"||role==="chest"||role==="neck").map(([id])=>[id,1]));
         upperMask=featheredMask(upperBody,id=>roleOf.get(id));
         armsMask=new Map(studio.canonicalBodyMask(built.human.spike.graph,"both-arms").map(id=>[id,1] as const));
         lowerMask=new Map(built.human.spike.graph.joints.map(j=>[j.id,1-(upperMask.get(j.id)??0)] as const).filter(([,w])=>w>0));
@@ -2063,31 +2066,29 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const side=shielded?"left":"right";
     const shoulder=boneByRole("shoulder_"+side),wrist=boneByRole("wrist_"+side);
     if(!shoulder||!wrist)return;
-    let support:{shoulder:THREE.Bone;wrist:THREE.Bone}|undefined;
+    let support:{shoulder:THREE.Bone;wrist:THREE.Bone;elbow?:THREE.Bone}|undefined;
     if(!shielded&&meleeProp?.otherSocket&&meleeProp.twoHandShare>0){
       const shoulder=boneByRole("shoulder_left"),wrist=boneByRole("wrist_left");
       if(!shoulder||!wrist)return;
-      support={shoulder,wrist};
+      support={shoulder,wrist,elbow:boneByRole("elbow_left")};
     }
-    return {shoulder,wrist,support};
+    return {shoulder,wrist,elbow:boneByRole("elbow_"+side),support};
   };
   // Rewind the measured material point toward contact, then turn it out
   // of the opposing line. Ease back into authored follow-through.
-  const reboundFrame=(dt:number)=>{
+  const reboundFrame=()=>{
     if(!rebound)return;
-    const r=rebound;
-    r.age+=dt;
-    const t=r.age/.18,shielded=r.object===shield?.object;
+    const r=rebound,shielded=r.object===shield?.object;
     const p=shielded?shield:meleeProp;
-    if(t>=1||death||!p||p.object!==r.object||dropped(p)){rebound=undefined;return;}
+    if(death||!p||p.object!==r.object||dropped(p)){rebound=undefined;return;}
     const arm=guardArm(shielded);
     if(!arm)return;
-    const at=r.local.clone().applyMatrix4(propFrame(r.object).matrix);
-    const to=r.point.clone().addScaledVector(r.away,Math.min(1,t*3));
-    steerGuard(arm,at,to,1-t*t);
+    // update() writes a world matrix. placeProps converts it after the
+    // self-collision pass, so the final grip follows any clearance fix.
     p.update();
-    r.object.matrix.premultiply(root.matrixWorld.clone().invert());
-    r.object.matrixWorldNeedsUpdate=true;
+    const at=r.local.clone().applyMatrix4(r.object.matrix);
+    const weights=recoilPose(r.response,r.age);
+    steerGuard(arm,at,recoilTarget(at,r.point,r.response,weights),1,weights);
   };
   const frame=(deltaSeconds:number,actionMs:number|undefined):void=>{
     if(!ready||!pose||!mixer||!model)return;
@@ -2405,6 +2406,21 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(actionPose&&maskWeight>0&&(walkingStrike||aimingClip(shown.clip))&&procJoints.hips&&procJoints.spine&&part("stance"))
       target=POSE_LAYER_CONFIG.hipTurnChain&&spineChain.length>1?carryHipTurnChain(target,actionPose,procJoints.hips.id,spineChain,maskWeight):
         carryHipTurn(target,actionPose,procJoints.hips.id,procJoints.spine.id,maskWeight);
+    // Blend an authored directional lean without importing its root,
+    // footwork or grip. The weapon solver owns the arms after animation.
+    if(rebound){
+      rebound.age+=deltaSeconds;
+      if(death||rebound.age>=rebound.response.duration)rebound=undefined;
+      else if(layersOn&&rebound.source&&!flinch){
+        const src=rebound.source,clip=loadedClips.get(src.clips[0]!.id);
+        if(clip){
+          const start=src.startSeconds??0;
+          const t=Math.min(clip.durationSeconds,start+rebound.age*(src.rate??1));
+          reactionWeight=recoilPose(rebound.response,rebound.age).torso;
+          target=additive(target,clipPose(clip,t),clipPose(clip,start),reactionWeight,recoilMask);
+        }
+      }
+    }
     // A light hit while standing or stepping: a flinch added on the upper
     // body over whatever plays (eased in fast, out slower).
     if(flinch){
@@ -2682,6 +2698,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     // 6d stage D: the grip opens, then the body goes limp on the ground.
     if(death&&motion==="defeat")deathFrame(deltaSeconds);
+    reboundFrame();
     options.profile?.("selfCollision");
     if(selfCollision&&!options.legacyMotion){
       if(!death&&meleeProp&&!dropped(meleeProp)){
@@ -2694,7 +2711,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     options.profile?.("props");
     placeProps(deltaSeconds,root.getWorldPosition(new THREE.Vector3()).y);
-    reboundFrame(deltaSeconds);
     options.profile?.("pose");
     // Phase 1: pose pops, on the rotations drawn (after every solver).
     // Review only: per bone per frame, nothing in play reads it.
@@ -2867,12 +2883,24 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get locomotionSource(){return proxy.locomotionSource;},
     get skinnedReady(){return ready;},
     get selfCollision(){return selfCollision;},
-    repelWeapon(point,away,shielded=false,local){
+    repelWeapon(point,response,shielded=false,local){
       const p=shielded?shield:meleeProp;
       if(!p||death||dropped(p))return;
       const object=p.object;
-      rebound={object,point:point.clone(),local:local?.clone()??object.worldToLocal(point.clone()),away:away.clone(),age:0};
-      reboundFrame(0);
+      const dir=response.direction;
+      const candidates=pool(family(),response.torso>.4?"hit_heavy":"hit_arm").concat(pool(family(),"hit"))
+        .filter(s=>s.clips.length===1&&leanCache.get(s.clips[0]!.id))
+        .map(src=>({src,lean:leanCache.get(src.clips[0]!.id)!}));
+      const best=pickReaction(candidates,ownFrame(dir),HIT_DIRECTION_CONFIG,false);
+      const source=best&&best.score>.25?best.pick.src:undefined;
+      rebound={object,point:point.clone(),local:local?.clone()??object.worldToLocal(point.clone()),response,source,age:0};
+      // Contact was sampled after posing. Catch a swept crossing on this
+      // draw too, before hit-stop can freeze the blades past each other.
+      if(response.catchBlade&&local){
+        const at=local.clone().applyMatrix4(propFrame(object).matrix);
+        this.steerContact(object,at,recoilTarget(at,point,response,recoilPose(response,0)));
+      }
+      if(!source||!layersOn)procedural.kick(dir.clone(),response.torso*12);
     },
     contactBody(){
       if(!ready||death)return [];
@@ -3245,6 +3273,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       intent={...value};
     },
     play(name,timing){
+      // Never pull a new counter, dodge or hit back to a previous contact.
+      if(name!=="idle"&&name!=="parry")rebound=undefined;
       const same=name===motion;
       proxy.play(name);
       if(same&&name==="idle"&&actions.state==="idle")return;

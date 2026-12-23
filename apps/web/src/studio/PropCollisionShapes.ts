@@ -70,6 +70,8 @@ export interface PropContact {
   timeMs:number;point:V;gapMeters:number;touching:boolean;
   /** Shortest rigid translation of B to touch A. Zero on overlap. */
   moveB:V;
+  /** Surface normal from A to B, including at swept entry. */
+  normal?:V;
   /** World velocity of the material point on A relative to B. */
   relativeMps:V|null;
   /** Material points at swept entry, before the rest of this tick's travel. */
@@ -99,7 +101,7 @@ export function measureProps(a:PropFrame,b:PropFrame,timeMs:number):PropContact|
     const normal=q.clone().sub(p).normalize();
     const point=p.clone().addScaledVector(normal,Math.max(0,Math.min(distance,(distance+ra-rb)/2)));
     best={a:a.id,b:b.id,partA:left.kind,partB:right.kind,alongA:fraction(a,left,p),alongB:fraction(b,right,q),
-      timeMs,point,gapMeters:gap,touching:gap<=1e-8,moveB:normal.multiplyScalar(-Math.max(0,gap)),relativeMps:null};
+      timeMs,point,gapMeters:gap,touching:gap<=1e-8,normal:gap<=1e-8?normal.clone():undefined,moveB:normal.multiplyScalar(-Math.max(0,gap)),relativeMps:null};
   }
   return best;
 }

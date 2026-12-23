@@ -2991,3 +2991,29 @@ test checks each fighter's movingStrike samples when at least 0.35 s of
 plant time is available. The initial regression limits are 1 m/s mean
 or 80% visible slip. These catch severe skating and are not quality
 targets. A run without enough eligible plant time skips that assertion.
+
+## 7b.4 — Reactions on weapon contact
+
+The skinned Gameplay Lab uses the measured surface normal and the relative
+motion of the two contact points. When the normal is undefined, relative
+velocity and then the line between the fighters supply a direction. A
+deflection also carries the incoming blade along the guard. Both fighters
+respond to the same contest. A sustained bind takes priority over rebound.
+
+The stopped weapon returns toward its swept contact point, with a bounded
+correction. The driving weapon yields slightly on its own path and still
+needs a body contact to deal damage. Recoil travels from wrist to elbow to
+shoulder. Paired pivots preserve the support grip. A directional reaction
+clip adds spine, chest and neck rotation over the current action. A procedural
+torso kick covers unavailable clips. The normal self-collision pass follows
+the arm correction. Recoil never translates the fighter root.
+
+The initial visual recovery ranges from 130 ms for the attacker driving
+through a staggered guard to 600 ms for the staggered defender. Existing
+combat timers still control the next legal action. A new attack, dodge,
+hit, defeat or weapon change clears the old weapon correction.
+
+For PC and tablet review, compare a heavy gada against a sword on a perfect
+parry and an early guard. Look for different blade travel, a yielding guard
+and stable planted feet. Check a two-handed clash, a sustained bind and a
+quick counter for hand separation or a pull toward the previous contact.
