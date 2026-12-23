@@ -1,4 +1,26 @@
 import * as THREE from "three";
+import type {Capsule} from "../studio/PropCollisionShapes";
+
+/** Use the same round striking face as the live sweep. The pose solver
+ * supplies a world matrix before the actor root is taken back out. */
+export function posedHead(head:Capsule,world:THREE.Matrix4,root:THREE.Object3D){
+  const point=root.worldToLocal(head.a.clone().applyMatrix4(world));
+  return {base:point,tip:point,radius:head.r};
+}
+
+/** Among clips with the correct hit count, prefer a reachable swing
+ * before comparing timing. Keep the original pool for rejection reporting. */
+export function reachableSwings<T extends {reachMeters:number|null;strikeMs?:number}>(
+  matching:readonly T[],minReach:number,range:readonly [number,number]|null
+):readonly T[]{
+  const reachable=matching.filter(c=>c.reachMeters!==null&&c.reachMeters>=minReach);
+  const candidates=reachable.length?reachable:matching;
+  if(!range)return candidates;
+  const [lo,hi]=range;
+  const off=(c:T)=>c.strikeMs===undefined?0:Math.max(0,lo-c.strikeMs,c.strikeMs-hi);
+  const best=Math.min(...candidates.map(off));
+  return candidates.filter(c=>off(c)===best);
+}
 
 /** A melee fighter stops this far inside its weapon's measured reach (m),
  * so the blade meets the front of the body, and never closer than this. */

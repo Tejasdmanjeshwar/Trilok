@@ -10,6 +10,7 @@ import { ShadowGrid } from "./core/ShadowGrid";
 import { AdaptiveDisplay, DISPLAY_BUDGET, RenderMeter } from "./core/RenderPerformance";
 import { PerformancePanel } from "./ui/PerformancePanel";
 import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from "@trilok/combat";
+import {reachableSwings} from "./actors/LabBladeReach";
 import {LiveBind} from "./combat/LiveBind";
 import {bindPanel,bindKeys} from "./ui/BindPanel";
 import {contestGuard,contestSwings,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
@@ -27,7 +28,7 @@ import {
   type ProjectileAttackGeometry,
   type InterceptionPlan,
   type ReactionResolution, type PendingCounter, type ProjectileClash,
-  meleeExecution, MELEE_COUNTER_REACH_METERS, exposedReach, COUNTER_WINDOW_DAMAGE_SHARE, OPENING_CHAIN_LIMIT, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent,
+  meleeExecution, MELEE_COUNTER_REACH_METERS, exposedReach, COUNTER_WINDOW_DAMAGE_SHARE, OPENING_CHAIN_LIMIT, meleeMissReason, MELEE_CONTACT_CONFIG, RANGED_CONTACT_LATE_TICKS, intentExecution, meleeIntent, resolveMeleeIntent, INTENT_CONFIG,
   type WeaponStyle, type AttackSpec, trackYaw, angleBetween, followStep,
   type MeleeMissReason, type SweepSample, type TrackingState, type V3, type PendingAttack,
   fairHitOffsets,
@@ -3599,19 +3600,13 @@ const moveHits=(move:AttackSpec)=>move.hits?.length??1;
 const swingsOf=(clipId:string)=>LAB_CLIPS[clipId]?.strikes.length??1;
 /** The candidates whose swing fits the move (no more swings than its
  * hits, the first landing in its time); none that fit, the closest. */
-function timelyCandidates<T extends {id:string;strikeMs?:number}>(all:readonly T[],move:AttackSpec):readonly T[]{
+function timelyCandidates<T extends {id:string;strikeMs?:number;reachMeters:number|null}>(all:readonly T[],move:AttackSpec,minReach:number):readonly T[]{
   // Owner (16 Dec): a clip with a swing for every hit first (a three-blow
   // combo by a three-blow clip, not a two-swing one with a blow missing).
   const exact=all.filter(c=>swingsOf(c.id)===moveHits(move));
   const whole=exact.length?exact:all.filter(c=>swingsOf(c.id)<=moveHits(move));
-  const candidates=whole.length?whole:all;
-  if(!MELEE_TIMING_FROM_CLIP)return candidates;
   const [lo,hi]=swingRange(move);
-  const off=(c:T)=>c.strikeMs===undefined?0:Math.max(0,lo-c.strikeMs,c.strikeMs-hi);
-  const timely=candidates.filter(c=>off(c)===0);
-  if(timely.length)return timely;
-  const best=Math.min(...candidates.map(off));
-  return candidates.filter(c=>off(c)===best);
+  return reachableSwings(whole.length?whole:all,minReach,MELEE_TIMING_FROM_CLIP?[lo,hi]:null);
 }
 /** The clip each fighter swung last (resolveIntent: not twice running). */
 const lastSwing:{hero:string|null;enemy:string|null}={hero:null,enemy:null};
@@ -3627,7 +3622,7 @@ function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:Atta
   // Owner (15 Dec): never the same swing twice running while another fits;
   // a follow-up out of a swing links on from where that swing left the
   // weapon (the start nearest the blade now, any line the intent accepts).
-  const timely=timelyCandidates(body3.intentCandidates(motion,body,intent.kind),move);
+  const timely=timelyCandidates(body3.intentCandidates(motion,body,intent.kind),move,intent.rangeMeters.min*INTENT_CONFIG.minReachShare);
   const links=new Map(timely.map(c=>[c.id,body3.linkMeters(c.id)] as const));
   const following=[...links.values()].some(v=>v!==null);
   const candidates=following?[...timely].sort((a,b)=>(links.get(a.id)??Infinity)-(links.get(b.id)??Infinity)):timely;

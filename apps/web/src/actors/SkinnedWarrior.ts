@@ -4,7 +4,7 @@ import {batchMeleeParts,batchRigidParts} from "./BatchQuiver";
 import {refreshSkin} from "../studio/RefreshSkin";
 import {blendPoses} from "./BlendPoses";
 import {SelfCollision} from "../studio/SelfCollision";
-import {LAB_REACH_WINDOW_OFFSETS,LAB_CONTACT_DEPTH_METERS,windowReach,longAxis,stopAtReach,estimatedStop} from "./LabBladeReach";
+import {posedHead,LAB_REACH_WINDOW_OFFSETS,LAB_CONTACT_DEPTH_METERS,windowReach,longAxis,stopAtReach,estimatedStop} from "./LabBladeReach";
 import * as THREE from "three";
 import {classifyStrikePath,STRIKE_LINE_FOLLOW_SECONDS,readVisibleStrike,VISIBLE_READ_CONFIG,STRIKE_LINE_LEAD_SECONDS,type StrikeLine,type StrikeLineKind} from "./StrikeLine";
 import type {
@@ -56,6 +56,7 @@ import {labMeleeFamily,LAB_PLAYER_LOOK,type LabFighterLook} from "./LabOpponents
 import type {HitVolumeSpec} from "../combat/CombatHitVolumes";
 import type {StudioHumanModel} from "../studio/StudioHumanModel";
 import type {StudioPosePreview} from "../studio/StudioPosePreview";
+import {weaponParts} from "../combat/WeaponSurfaces";
 import {propFrame,type PropFrame} from "../studio/PropCollisionShapes";
 import {RigWeapon} from "../studio/RigWeapon";
 import {steerGuard,type GuardInterception} from "../combat/GuardInterception";
@@ -966,14 +967,17 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * times of a motion's clips, posed on this body with the two-hand grip
    * solved (the pose shown is put back after). Null without a melee weapon
    * or a loaded clip. */
-  const bladeAt=(s:LabMotionSource,times:(ref:LabMotionSource["clips"][number])=>readonly number[]):
-    {clip:number;t:number;base:THREE.Vector3;tip:THREE.Vector3}[]|null=>{
+  const bladeAt=(s:LabMotionSource,times:(ref:LabMotionSource["clips"][number])=>readonly number[],forReach=false):
+    {clip:number;t:number;base:THREE.Vector3;tip:THREE.Vector3;radius?:number}[]|null=>{
     if(!pose||!model||!kit.melee||!kit.meleeAxis||!meleeProp||domainWeapon!=="melee")return null;
     const kick=s.clips.some(c=>LAB_KICK_CLIPS.has(c.id));
     const character=model.human.spike.character.root;
     const kept=character.position.clone();
     const graph=model.human.spike.graph;
-    const out:{clip:number;t:number;base:THREE.Vector3;tip:THREE.Vector3}[]=[];
+    // Plan blunt swings from the same head that can score. The shaft and
+    // finial still obstruct motion, but neither can make a clip reachable.
+    const head=forReach&&!kick?weaponParts(propFrame(kit.melee.object)).find(p=>p.surface==="blunt")?.shape:undefined;
+    const out:{clip:number;t:number;base:THREE.Vector3;tip:THREE.Vector3;radius?:number}[]=[];
     character.position.set(0,0,0);
     try{
       for(const [index,ref] of s.clips.entries()){
@@ -996,6 +1000,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           // update() places the prop in world space (the frame then takes
           // the actor root back out of it).
           const m=kit.melee.object.matrix;
+          if(head){
+            out.push({clip:index,t,...posedHead(head,m,root)});
+            continue;
+          }
           out.push({clip:index,t,base:root.worldToLocal(kit.meleeAxis[0].clone().applyMatrix4(m)),
             tip:root.worldToLocal(kit.meleeAxis[1].clone().applyMatrix4(m))});
         }
@@ -1036,11 +1044,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * volumes (facing the attacker); the least over its strikes. Null when
    * the blade never meets the body.
    */
-  const windowBlades=new Map<LabMotionSource,{base:THREE.Vector3;tip:THREE.Vector3}[]|null>();
+  const windowBlades=new Map<LabMotionSource,ReturnType<typeof bladeAt>>();
   const bodyReach=(s:LabMotionSource,body:readonly StrikeBodySphere[]):number|null=>{
     if(!windowBlades.has(s)){
       const W=LAB_REACH_WINDOW_OFFSETS;
-      windowBlades.set(s,bladeAt(s,ref=>(ref.strikes??[]).flatMap(t=>W.map(o=>t-o))));
+      windowBlades.set(s,bladeAt(s,ref=>(ref.strikes??[]).flatMap(t=>W.map(o=>t-o)),true));
     }
     const blades=windowBlades.get(s);
     if(!blades||!body.length)return null;
@@ -1048,11 +1056,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     let least=Infinity;
     for(let g=0;g<blades.length;g+=n){
       let best=-Infinity;
-      for(const {base,tip} of blades.slice(g,g+n))for(let i=0;i<=12;i++){
+      for(const {base,tip,radius} of blades.slice(g,g+n))for(let i=0;i<=(radius===undefined?12:0);i++){
         p.lerpVectors(base,tip,i/12);
         for(const sp of body){
           // The sphere at separation D sits at (-x, y, D - z) here.
-          const rr=sp.radius+LAB_CONTACT_REACH_METERS,dx=p.x+sp.center[0],dy=p.y-sp.center[1];
+          const rr=sp.radius+(radius??LAB_CONTACT_REACH_METERS),dx=p.x+sp.center[0],dy=p.y-sp.center[1];
           const q=rr*rr-dx*dx-dy*dy;
           if(q>=0)best=Math.max(best,p.z+sp.center[2]+Math.sqrt(q));
         }
