@@ -61,7 +61,7 @@ import { planDodge } from "./actors/StrikeLine";
 import { BODY_IMPACT, blowImpulse, bodyImpact, type BodyImpactResult, STEP_ROOM_SHARE } from "./combat/BodyImpact";
 import { chooseEvasion, EVASION_CONFIG, evasionRead, JUMP_ABILITY, jumpTier, type EvasionOption, type EvasionWay } from "./actors/Evasion";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
-import { CombatEffects } from "./effects/CombatEffects";
+import { CombatEffects,guardMaterial,bodyMaterial } from "./effects/CombatEffects";
 import { ProjectileClashEffects } from "./effects/ProjectileClashEffects";
 import { SurfaceMarks } from "./effects/SurfaceMarks";
 import { arrowWoundLifetime } from "./effects/ArrowWoundLifetime";
@@ -81,7 +81,7 @@ import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
 import { CombatInvariants } from "./combat/CombatInvariants";
 import { hitWeight, strikeHitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
-import { ARMOUR_RECOIL, CAMERA_PUNCH, defenceSlowMotionAllowed, GUARD_FEEL, HIT_FLASH, HIT_STOP_STRUCK_RATE, IMPACT_FEEL, impactLayers, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget, SLOW_MOTION_POLICY } from "./combat/ImpactFeel";
+import { ARMOUR_RECOIL, CAMERA_PUNCH, defenceSlowMotionAllowed, GUARD_FEEL, HIT_FLASH, HIT_STOP_STRUCK_RATE, IMPACT_FEEL, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget, SLOW_MOTION_POLICY } from "./combat/ImpactFeel";
 import { HIT_DIRECTION_CONFIG, angleDeg, blowDirection, type Flat } from "./combat/HitDirection";
 import { CombatRuntimeGuard, ENEMY_PAUSE_DEADLINE_MS, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
@@ -461,18 +461,16 @@ movement.register(hero.root);
 movement.register(enemy.root);
 hero.equip("bow");
 enemy.equip(enemyStartWeapon());
-const effects = new CombatEffects(scene);
-effects.camera = camera;
+const sound = new CombatAudio();
+const effects = new CombatEffects(scene,(id,power)=>sound.contact(id,power),reduceMotion);
 const projectiles = new ProjectileClashEffects(scene);
+projectiles.onGround=(point,v,now)=>effects.impact("earth",point,new THREE.Vector3(v.x,Math.abs(v.y),v.z),.38,now,quality==="low");
 const surfaceMarks = new SurfaceMarks();
 const visualFeedback = new CombatFeedback(scene, host!, reduceMotion);
-const sound = new CombatAudio();
 const impactDirector = new ImpactEffectDirector();
 impactDirector
-  .register("blood_splat", context => visualFeedback.emit(
-    "blood",context.point,context.presentAtMs))
   .register("wound_mark", context => {
-    if(context.attachment)surfaceMarks.add("wound",{
+    if(context.attachment&&!context.breakdown?.reasons.some(r=>r.startsWith("armor:")))surfaceMarks.add("wound",{
       point:context.point,normal:context.normal,anchor:context.attachment,
     });
   })
@@ -1550,7 +1548,6 @@ function defenceFeedback(kind:"dodge"|"parry"|"intercept",grade:string,target:An
     if(SLOW_MOTION_POLICY.forHeroOnly&&target!==hero)return;
     visualFeedback.holdImpact(now,perfect?80:grade==="good"?40:0);
     director.impact(perfect?.18:.08,perfect?.35:.15);
-    if(perfect)effects.swing(target.root.position,target.root.rotation.y,now,"rapid");
   }else if(kind==="parry"&&perfect){
     visualFeedback.holdImpact(now,110);
     director.impact(.5,.6);
@@ -1627,8 +1624,6 @@ function applyMarkScale():void{
   (host as HTMLElement).style.setProperty("--lab-mark-scale",k.toFixed(3));
   visualFeedback.setScale(k);
   surfaceMarks.setScale(k);
-  effects.setEffectScale(k);
-  projectiles.setEffectScale(k);
 }
 /** Where each fighter starts an encounter (the circling moves the movement
  * controller's "home" with them; a new encounter starts from here). */
@@ -1661,7 +1656,6 @@ skinned(hero)?.onBody(info=>{
   applyMarkScale();
   // Arrows sized to the archer.
   const arrow=arrowVisualScale(info.heightMeters);
-  effects.setScale(markScale(),arrow);
   projectiles.setScale(markScale(),arrow);
 });
 skinned(enemy)?.onBody(info=>{
@@ -1917,7 +1911,7 @@ function strikeRelease(device: AimDevice): void {
   const grade = session.captureOffense(now, "hero", true);
   runtimeGuard.record(now, "offense-beat", grade);
   combatLog.add(now, "input", "hero", `lets the swing go: ${grade} (beat ${Math.round(now - (p.startedTick + p.offense!.policy.targetOffsetTicks))} ms)`);
-  if (grade === "perfect") sound.play("parry");
+  if (grade === "perfect") sound.play("ui");
 }
 /** The release keeps its original timing through a dodge. A hit or cancel
  * clears it before recovery. Legality and Energy are checked at actual fire. */
@@ -1939,7 +1933,7 @@ function tryLooseDraw(now:number):boolean {
   if (grade) {
     runtimeGuard.record(now, "offense-beat", grade);
     combatLog.add(now, "input", "hero", `the shot's beat: ${grade} (${Math.round(inputTick - draw.fullAt - SHOT_TIMING.settleMs)} ms from the settled draw)`);
-    if (grade === "perfect") sound.play("parry");
+    if (grade === "perfect") sound.play("ui");
   }
   if(!shot && !plans.hero){
     bowReady.hero.ease();
@@ -2017,6 +2011,7 @@ function setPhase(next: Presentation, shot: CameraShot, now = labNow()): void {
  * plays out; LabActionStates). */
 let heroWasRecovering = false;
 let lastTellKey = "";
+let chargedShotTick:number|undefined;
 /** The strike the hero is answering (its bar marks the result). */
 let currentStrikeKey = "";
 /** The latest hit's weight (the review reads it). */
@@ -2297,7 +2292,7 @@ function defenseGeometry(now:number){
   const arrowGuard=guard?.before(pendingSpatialImpact?.contactTick);
   if(guard&&session.state.pending)combatLog.add(now,"contact",session.state.pending.defenderId,
     arrowGuard?"arrow intercepted by guard":guard.contact?"guard arrived after arrow contact":"arrow missed guard");
-  return {dodgeThreat,arrowGuard,point:arrowGuard?guard?.contact?.point:undefined};
+  return {dodgeThreat,arrowGuard,contact:arrowGuard?guard?.contact:undefined,point:arrowGuard?guard?.contact?.point:undefined};
 }
 type Sweep = {
   strike?:StrikeFrame; hit?:StrikeHit; foot?:KickFrame;
@@ -2370,6 +2365,34 @@ function bindAllowed(){
   return st.phase!=="complete"&&!st.pendingCounter&&!st.pendingProjectile&&
     !plans.hero&&!plans.enemy&&fighters.hero.state!=="staggered"&&fighters.enemy.state!=="staggered";
 }
+/** Read final world poses after both collision corrections. Never bridge a
+ * guard, a parked strike changing owners, or a discontinuity in the pose. */
+function sampleTrails(now:number,frozen:boolean){
+  for(const id of ["hero","enemy"] as const){
+    const actor=skinned(id==="hero"?hero:enemy);
+    const p=session.strike(id),counter=session.state.pendingCounter;
+    const move=p&&session.catalog.attacks[p.moveId];
+    let key:string|null=null;
+    if(!frozen&&!binding.tracking){
+      if(counter?.attackerId===id&&now>=counter.impactTick-220&&now<=counter.impactTick+120){
+        key="counter/"+counter.impactTick;
+      }else if(p&&move?.delivery==="melee_contact"&&move.intent!=="kick"){
+        const impact=p.hits[p.hitIndex]?.impactTick??p.impactTick;
+        const contest=(session.state.pending?.attackerId===id?sweep:background?.sweep)?.contest;
+        const start=Math.max(feintBreakTick(p)??p.startedTick,impact-(move.intent==="heavy_strike"?350:220));
+        if(now>=start&&now<=impact+100&&contest!=="blocked"&&contest!=="clashed"&&contest!=="repelled")
+          key=p.startedTick+"/"+p.hitIndex+"/"+(contest??"swing");
+      }
+    }
+    const tip=move?.delivery==="melee_contact"||key?actor?.weaponSegment()?.tip??null:null;
+    if(tip&&p&&!frozen&&move?.intent==="heavy_strike"){
+      const until=(p.hits[p.hitIndex]?.impactTick??p.impactTick)-now;
+      if(until>260&&until<=450&&impactDirector.claim([id,p.startedTick,p.hitIndex,"windup"].join("/")))
+        effects.glint(id,tip,now);
+    }
+    effects.pose(id,tip,key,key?actor?.incomingBlade()??null:null,counter?.attackerId===id?counter.damageType==="pierce":move?.intent==="thrust",now);
+  }
+}
 function bindFrame(now:number,render:boolean){
   if(!binding.tracking)return;
   const st=session.state,distance=movement.separation(hero.root,enemy.root);
@@ -2400,8 +2423,10 @@ function clashSwings(now:number):void{
   if(sweep.contest==="clashed")binding.offer(now,"clash",hit.relativeMps?.length()??0,recoil);
   else recoil();
   combatLog.add(now,"contact",a,`weapon clash ${a} ${sweep.contest}, ${b} ${other.contest} at ${hit.timeMs.toFixed(1)} ms`);
-  effects.impact(hit.point,now);
-  sound.play("guard_clash");
+  if(impactDirector.claim(blowKey()+"/clash")){
+    const direction=hit.relativeMps??hit.normal??second.root.position.clone().sub(first.root.position);
+    effects.impact(guardMaterial(hit),hit.point,direction,Math.max(swingImpulse(left),swingImpulse(right))/80,now,quality==="low");
+  }
   notice("WEAPON CLASH");
 }
 /** After the pose of the frame: the attacker's blade and the defender's
@@ -2482,10 +2507,8 @@ function recordSweep(now: number): void {
     if(weaponSwing&&!shield&&contest.result==="blocked"&&pending.hitIndex===pending.hits.length-1)
       binding.offer(now,"block",c.relativeMps?.length()??0,recoil);
     else recoil();
-    if(contest.result==="broken_through"||contest.result==="staggered"){
-      effects.impact(c.point,now);
-      sound.play("guard_clash");
-    }
+    if(impactDirector.claim(blowKey()+"/guard"))effects.impact(guardMaterial(c),c.point,c.relativeMps??c.normal??defender.root.position.clone().sub(attacker.root.position),
+      contest.force/80,now,quality==="low");
     combatLog.add(now,"contact",b,`guard ${c.partA} on ${c.partB} at ${c.timeMs.toFixed(1)} ms: ${contest.result} (${contest.force.toFixed(1)} vs ${contest.resistance.toFixed(1)} N s)`);
   }
   if(active&&now<=end&&weaponSwing&&background&&!session.activeDefense&&!sweep.contest&&now>=visualFeedback.frozenUntil){
@@ -2501,7 +2524,7 @@ function recordSweep(now: number): void {
 let struckDuringStop: AnimatedWarrior | null = null;
 /** Phase 6: the blade's travel at the last melee contact (world, m per
  * sample) and when; the blow's direction comes from it. */
-let blowTravel: {x: number; z: number; at: number} | null = null;
+let blowTravel: {x: number; y:number; z: number; at: number} | null = null;
 /** Phase 6: each landed hit's target, checked once its push is over: did
  * it move the way the blow pushed (the log's "reaction check"). */
 const reactionChecks: {who: "hero" | "enemy"; at: number; from: THREE.Vector3; dir: Flat}[] = [];
@@ -2535,6 +2558,7 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
     (sweep.key===blowKey()?sweep.hit:undefined)??(now<deadline?"wait":sweepContact([]));
   if(hit==="wait")return hit;
   if (hit.contact) {
+    if(hit.point)impactWorldPoint=new THREE.Vector3().fromArray(hit.point);
     combatLog.add(now, "contact", who, `${pending.moveId} ${sweep.hit?.surface??"foot"} sweep touches ${hit.regionId} (gap ${hit.gapMeters.toFixed(3)} m over ${sweep.samples.length} samples, turned ${sweep.trackedDeg.toFixed(0)} deg and followed ${sweep.followed.toFixed(2)} m after commit, contact ${hit.tick === null ? "?" : Math.round(hit.tick - (pending.hits[pending.hitIndex]?.impactTick ?? pending.impactTick))} ms from impact)`);
     sweepStats.contacts++;
     sweepContactGap = {at: now, gap: hit.gapMeters};
@@ -2543,7 +2567,7 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
     {
       const i = Math.max(1, sweep.samples.findIndex(sample => hit.tick !== null && sample.tick >= hit.tick));
       const a = sweep.samples[Math.min(i, sweep.samples.length - 1) - 1], b = sweep.samples[Math.min(i, sweep.samples.length - 1)];
-      blowTravel = a && b && b !== a ? {x: b.tip[0] - a.tip[0], z: b.tip[2] - a.tip[2], at: now} : null;
+      blowTravel = a && b && b !== a ? {x: b.tip[0] - a.tip[0], y:b.tip[1]-a.tip[1], z: b.tip[2] - a.tip[2], at: now} : null;
     }
     return {actualRegionId: hit.regionId, contact: true,meleeContest:contest};
   }
@@ -3574,6 +3598,7 @@ function startPlayerAttack(now = labNow(), escaped = false,
       manualAim ? candidate?.regionId ?? null : null,
       shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets,
       letGo ? letGo.beatTick - Math.floor(now) : shot?.beatMs, letGo?.inputTick);
+    if(shot&&letGo&&letGo.drawnShare>=1)chargedShotTick=session.strike("hero")?.startedTick;
     logPending(now);
     arrowTargetAtShot = move.delivery === "ranged_projectile" ? enemy.root.position.clone() : null;
     shotSnapshot = candidate;
@@ -3598,7 +3623,6 @@ function startPlayerAttack(now = labNow(), escaped = false,
   }
   hero.play(presentationPlan.motion,motionTiming(presentationPlan.sequence));
   if (!session.strike("enemy")) enemy.play("idle");
-  if (!background) effects.clear();
   if (!background) projectiles.clearActive();
   incomingProjectileId = null;
   interceptorProjectileId = null;
@@ -4429,6 +4453,7 @@ function resetMeter(): void {
 }
 const performancePanel = new PerformancePanel(renderer, resetMeter, (frame, ms) => perfHistory.gpu(frame,ms));
 function visibilityChanged():void {
+  if(document.hidden)sound.stop();
   reanchorLabClock();
   drawClock.reset();
   resetMeter();
@@ -4550,7 +4575,9 @@ function reset(): void {
   blowTravel = null;
   choreography.cancel();
   director.resetAccents();
+  chargedShotTick=undefined;
   effects.clear();
+  sound.stop();
   projectiles.clear();
   surfaceMarks.clear();
   incomingProjectileId = null;
@@ -4643,6 +4670,8 @@ function presentConfirmedHit(
   now:number,
   interruption?:ReactionResolution["outcome"]["interruption"],
 ):void {
+  const eventId=[breakdown.attackerId,projectileId??sweep.key,breakdown.hitId,session.state.turn,"body"].join("/");
+  if(!impactDirector.claim(eventId))return;
   const isHero=breakdown.defenderId==="hero";
   if(isHero && breakdown.finalDamage>0){
     if(controls){preparing=null;follow=null;lastCut=""}
@@ -4661,7 +4690,6 @@ function presentConfirmedHit(
   const kind=breakdown.critical?"critical":
     breakdown.reasons.some(reason=>reason.startsWith("armor:"))?"armor":
     breakdown.reasons.includes("weak_point")?"weakpoint":"hit";
-  effects.impact(targetPoint,now);
   visualFeedback.emit(kind,targetPoint,now,breakdown.finalDamage,isHero);
   const region=breakdown.actualRegionId;
   // Hit-stun and super-armour (combat/HitReactions): the blow's weight
@@ -4680,7 +4708,12 @@ function presentConfirmedHit(
   // the torso's kick and the knockback follow it.
   const melee=session.catalog.attacks[breakdown.moveId]?.delivery==="melee_contact";
   const travel=melee?(blowTravel&&now-blowTravel.at<300?blowTravel:null):
-    spatial?.velocity&&spatial.velocity.lengthSq()>1e-6?{x:spatial.velocity.x,z:spatial.velocity.z}:null;
+    spatial?.velocity&&spatial.velocity.lengthSq()>1e-6?spatial.velocity:null;
+  const kicked=session.catalog.attacks[breakdown.moveId]?.intent==="kick";
+  const material=bodyMaterial(kicked?"kick":weaponSide(breakdown.attackerId==="hero"?"hero":"enemy").weapon,
+    !melee,breakdown.reasons.some(r=>r.startsWith("armor:")));
+  effects.impact(material,targetPoint,travel?new THREE.Vector3(travel.x,travel.y,travel.z):
+    target.root.position.clone().sub(attackerBody.root.position),weight==="heavy"?1:.64,now,quality==="low");
   const blow=skinnedActors&&!legacyMotion?blowDirection({x:attackerBody.root.position.x,z:attackerBody.root.position.z},
     {x:target.root.position.x,z:target.root.position.z},travel?{x:travel.x,z:travel.z}:null):null;
   if(blow)skinned(target)?.hitFrom(blow,region);
@@ -4701,13 +4734,7 @@ function presentConfirmedHit(
       // stay where they are (it slid the attacker 0.18 m in 0.2 s before).
       skinned(attackerBody)?.jolt(back,ARMOUR_RECOIL.deg);
     }
-    // Layered impact sound: what struck (blade, kick, arrow) and what it
-    // struck (flesh, armour), over the weight's own cue.
-    const hitMove=session.catalog.attacks[breakdown.moveId];
-    const kicked=hitMove?.intent?.includes("kick")??false;
-    const layers=impactLayers({melee,kick:kicked,armoured,heavy:weight==="heavy"});
-    sound.layers(layers,weight==="heavy");
-    combatLog.add(now,"reaction",isHero?"hero":"enemy",`impact: flash ${flash.toFixed(2)}, sound ${weight} + ${layers.join(" + ")}`+
+    combatLog.add(now,"reaction",isHero?"hero":"enemy",`impact: flash ${flash.toFixed(2)}, sound ${weight} ${material}`+
       (blow?`, camera punch ${punch.toFixed(3)} m along the blow`:"")+(armoured?`, the ${breakdown.attackerId}'s ${kicked?"kick":"blade"} bounces off armour (its torso jolted ${ARMOUR_RECOIL.deg} deg)`:""));
     // A finishing blow slows the fight for a moment (game time).
     const defenderHp=session.state.actors[breakdown.defenderId]?.hp;
@@ -4775,12 +4802,10 @@ function presentConfirmedHit(
   const impact=IMPACT_FEEL[weight];
   const share=feel?1:RANGED_FEEL_SHARE;
   if(feel){
-    sound.play(feel.contactSound);
     visualFeedback.holdImpact(now,reduceMotion?0:Math.max(impact.hitStopMs,
       meleeHitStopMs(feel,breakdown.critical,false,reduceMotion)));
     director.impact(feel.cameraShake+impact.shake+(breakdown.critical?.03:0),feel.cameraFocus);
   }else{
-    sound.play("hit");
     if(!reduceMotion)visualFeedback.holdImpact(now,impact.hitStopMs*share);
     director.impact((breakdown.critical?.23:isHero?.15:.12)+impact.shake*share);
   }
@@ -4814,8 +4839,7 @@ function presentConfirmedHit(
     breakdown,turn:session.state.turn,
   };
   impactDirector.dispatch(
-    (projectileId??"melee")+":"+breakdown.hitId+":"+
-      breakdown.attackerId+":"+session.state.turn,
+    eventId+"/attachments",
     effectsForAttack(session.catalog,breakdown.moveId,breakdown),context);
   if(projectileId)projectiles.stop(projectileId);
 }
@@ -4999,7 +5023,7 @@ function playProjectileClash(clash: ProjectileClash, now: number): void {
   projectiles.clash(clash.incomingProjectileId,clash.interceptorProjectileId,
     clash.verdict,clashPoint,now);
   visualFeedback.emit("intercept",clashPoint,now,0,false);
-  sound.play("clash");
+  effects.impact("snap",clashPoint,new THREE.Vector3(0,1,0),.7,now,quality==="low");
   director.impact(.13);
   if (clash.continuation && clash.survivingProjectileId) {
     const continued=clash.continuation;
@@ -5087,7 +5111,7 @@ function finishSurvivingProjectile(now:number):void {
   choreography.start(ARCHERY_REACTION,now);
 }
 
-function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE.Vector3): void {
+function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE.Vector3, arrowContact?:ReturnType<typeof defenseGeometry>["contact"]): void {
   const out = result.outcome;
   if(sweep.key.startsWith(out.attackerId+"|"+out.breakdown.moveId+"|")&&sweep.key.endsWith("|"+out.hitIndex)){
     const permit=permitHit(sweep.hit,sweep.strike?.prop,out.result,out.damage,out.breakdown.actualRegionId,now);
@@ -5170,8 +5194,6 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
   if(out.meleeContest==="clashed"||out.meleeContest==="repelled"){
     if(out.meleeContest==="repelled")applyMoveEffects(out.attackerId as "hero"|"enemy",out.breakdown.moveId,[{kind:"off_balance",ms:350}],now);
   } else if(out.meleeContest==="knocked_aside"){
-    effects.impact(targetPoint,now);
-    sound.play("guard_clash");
     if(out.damage>0)presentConfirmedHit(out.breakdown,pendingSpatialImpact,projectileId,now,out.interruption);
   } else if (out.result === "out_of_reach" || out.result === "missed") {
     notice(out.result === "out_of_reach" ? "OUT OF REACH" : "MISSED", true);
@@ -5193,7 +5215,8 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
     if (skinnedActors) defenceFeedback(kind, out.grade, target, now);
     director.setShot("counter");
     visualFeedback.emit(kind, targetPoint, now, out.damage, isHero);
-    if (kind !== "dodge") effects.impact(targetPoint, now);
+    if(arrowContact&&out.technique==="weapon_deflect"&&impactDirector.claim(projectileId+"/guard/"+arrowContact.timeMs))
+      effects.impact(guardMaterial(arrowContact),arrowContact.point,arrowContact.relativeMps??arrowContact.normal??new THREE.Vector3(0,1,0),.58,now,quality==="low");
     notice((isHero ? "" : "ENEMY ") +
       kind.toUpperCase() + " · " + out.grade.toUpperCase());
     const incoming=session.catalog.attacks[out.breakdown.moveId];
@@ -5210,10 +5233,9 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
         skinned(striker)?.jolt({x:-s2t.x,z:-s2t.z},GUARD_FEEL.recoilDeg);
         skinned(target)?.jolt({x:s2t.x,z:s2t.z},GUARD_FEEL.guardDeg);
       }
-      sound.play("guard_clash");
       visualFeedback.holdImpact(now,meleeHitStopMs(guardedFeel,false,true,reduceMotion));
       director.impact(guardedFeel.cameraShake*.6,guardedFeel.cameraFocus*.45);
-    }else sound.play(kind);
+    }
   } else if (out.damage > 0) {
     // A hit cuts a mistimed dodge short: the body stops where the strike
     // caught it (it no longer carries on clear of a blow that landed).
@@ -5650,7 +5672,6 @@ function beginPerfectCounter(counter: PendingCounter, now: number, opening?: str
     SWORD_RIPOSTE_COUNTER.durationMs, ["melee"]));
   fighter.play("riposte",motionTiming(SWORD_RIPOSTE_COUNTER));
   sound.play("slash");
-  effects.swing(fighter.root.position, fighter.root.rotation.y, now);
   choreography.start(SWORD_RIPOSTE_COUNTER, now);
   showEnemyIntent(counter.attackerId === "enemy" ? "AUTOMATIC COUNTER" : "COUNTERED");
   lastMessage = opening ? "COUNTER · Taking the opening" : "PERFECT PARRY · Riposte";
@@ -5686,7 +5707,9 @@ function finishPerfectCounter(now: number): void {
     victim.root.getWorldPosition(targetPoint);
     targetPoint.y += chestHeight(victim, 1.65);
   }
-  effects.impact(targetPoint, now);
+  const side=queued.attackerId==="hero"?"hero":"enemy";
+  if(impactDirector.claim("counter/"+queued.id+"/"+queued.impactTick))effects.impact(bodyMaterial(weaponSide(side).weapon,false,breakdown.reasons.some(r=>r.startsWith("armor:"))),
+    targetPoint,victim.root.position.clone().sub((side==="hero"?hero:enemy).root.position),.78,now,quality==="low");
   visualFeedback.emit("critical", targetPoint, now,
     result.outcome.damage, result.outcome.defenderId === "hero");
   // The struck fighter's state follows its body (it was still "attacking"
@@ -5694,7 +5717,6 @@ function finishPerfectCounter(now: number): void {
   fighterEvent(victim, "hit", now, reactionTimeline("light"));
   victim.play("hit");
   director.impact(.20);
-  sound.play("impact_body");
   notice("COUNTER STRIKE · " + result.outcome.damage + " DAMAGE");
   lastMessage = "Counter dealt " + result.outcome.damage + " damage.";
   updateHud();
@@ -5734,7 +5756,7 @@ function landPlayerHit(now: number): void {
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
   if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
-  playOutcome(result,now,guardPoint);
+  playOutcome(result,now,guardPoint,geometry.contact);
   pendingSpatialImpact=null;
   plannedEnemyDefense=null;
   if(result.outcome.counter)beginPerfectCounter(result.outcome.counter,now);
@@ -5778,7 +5800,7 @@ function finishEnemyImpact(now: number): void {
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
   if(result.outcome.hitIndex===0)enemyBrain.observeMove(result.outcome.attackerId,pending.moveId);
-  playOutcome(result,now,guardPoint);
+  playOutcome(result,now,guardPoint,geometry.contact);
   pendingSpatialImpact=null;
   // A multi-hit attack is still in the defender's reaction phase after its
   // first hit. Do NOT cancel the choreography, retreat, or enter next turn.
@@ -5896,16 +5918,18 @@ function onCue(cue: CombatCue, at: number, now: number): void {
         projectiles.launch(id,heroSocket,shotSnapshot?.toward ?? targetPoint,
           at,Math.max(1,pending.impactTick-at));
       }
+      if(!enemyAttacks&&pending.startedTick===chargedShotTick){
+        effects.glint("hero",heroSocket,now);
+        chargedShotTick=undefined;
+      }
       sound.play("release");
       break;
     }
     case "melee_swing": {
       const pending=session.state.pending;
       if(!pending)break;
-      const actor=pending.attackerId==="enemy"?enemy:hero;
       const feel=presentationForAttack(session.catalog.attacks[pending.moveId]!).feel;
       if(feel){
-        effects.swing(actor.root.position,actor.root.rotation.y,at,feel.style);
         sound.play(feel.swingSound);
       }
       break;
@@ -5961,9 +5985,7 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       const pending=session.state.pending;
       if(pending){
         const feel=presentationForAttack(session.catalog.attacks[pending.moveId]!).feel;
-        const swinger=pending.attackerId==="hero"?hero:enemy;
         if(feel){
-          effects.swing(swinger.root.position,swinger.root.rotation.y,at,feel.style);
           sound.play(feel.swingSound);
         }
       }
@@ -6540,9 +6562,7 @@ function simulate(now: number, render: boolean): void {
         lastTellKey = key;
         const attacker = pending.attackerId === "hero" ? hero : enemy;
         const segment = skinned(attacker)?.weaponSegment();
-        const at = segment ? segment.tip.clone() :
-          attacker.root.getWorldPosition(new THREE.Vector3()).setY(attacker.root.position.y + 1.4);
-        if (!reduceMotion) effects.glint(at, now);
+        if(segment)effects.glint(pending.attackerId==="hero"?"hero":"enemy",segment.tip,now);
         sound.play("draw");
       }
     }
@@ -6827,6 +6847,8 @@ function simulate(now: number, render: boolean): void {
   }else sampleStrikes();
   if(skinnedActors&&!legacyMotion&&!frozen&&!binding.active)sampleSteps(now);
   bindFrame(now,render);
+  sound.bind(binding.contest?.pressure??null,binding.slipMps);
+  if(skinnedActors&&!legacyMotion&&!reduceMotion)sampleTrails(now,frozen);
   markCost("movement");
   if (skinnedActors) {
     sampleInvariants(elapsedSeconds);
@@ -7029,7 +7051,7 @@ window.addEventListener("unhandledrejection", e => combatLog.add(labNow(), "erro
   };
 }
 function guardedFrame(realNow:number):void {
-  if(controls?.paused&&!runtimeFault){reanchorLabClock();return}
+  if(controls?.paused&&!runtimeFault){sound.bind(null);reanchorLabClock();return}
   if(runtimeFault||document.hidden)return;
   if(labFixedStepMs()===null&&!drawClock.ready(realNow))return;
   const now=labFrame(realNow);

@@ -19,7 +19,7 @@ interface EmbeddedArrow {
 interface Flight {
   id: string | null;
   readonly root: THREE.Group;
-  readonly trail: THREE.Line;
+  readonly trail: THREE.Mesh;
   readonly from: THREE.Vector3;
   readonly to: THREE.Vector3;
   readonly point: THREE.Vector3;
@@ -46,10 +46,32 @@ function createFlight(color: number): Flight {
   const root=createArrowVisual({feathers:color===0x9de3d7?0x8ac6ba:0xe2d8bc});
   root.visible=false;
   const geo=new THREE.BufferGeometry();
-  geo.setAttribute("position",new THREE.BufferAttribute(new Float32Array(9*3),3));
-  const trail=new THREE.Line(geo,new THREE.LineBasicMaterial({
-    color,transparent:true,opacity:.54,depthWrite:false,
+  const uv=[],indices=[];
+  for(let i=0;i<9;i++){
+    const j=i*2;
+    uv.push(i/8,0,i/8,1);
+    if(i)indices.push(j-2,j-1,j,j,j-1,j+1);
+  }
+  geo.setIndex(indices).setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  geo.setAttribute("position",new THREE.BufferAttribute(new Float32Array(18*3),3).setUsage(THREE.DynamicDrawUsage));
+  const trail=new THREE.Mesh(geo,new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
+    uniforms:{direction:{value:new THREE.Vector3()},tint:{value:new THREE.Color(color)}},
+    vertexShader:`uniform vec3 direction; varying vec2 strip;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        vec2 d=(mat3(modelViewMatrix)*direction).xy;
+        p.xy+=normalize(vec2(-d.y,d.x)+vec2(.00001,0.))*(uv.y-.5)*.025*(.1+.9*uv.x);
+        gl_Position=projectionMatrix*p;strip=uv;
+      }`,
+    fragmentShader:`varying vec2 strip; uniform vec3 tint;
+      void main(){
+        gl_FragColor=vec4(tint,strip.x*.56*(1.-smoothstep(.02,.5,abs(strip.y-.5))));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
   }));
+  trail.frustumCulled=false;
   trail.visible=false;
   return {
     id:null,root,trail,from:new THREE.Vector3(),to:new THREE.Vector3(),
@@ -78,29 +100,13 @@ export class ProjectileClashEffects {
     createFlight(0xf2dcae),createFlight(0x9de3d7),
   ];
   private readonly up=new THREE.Vector3(0,1,0);
-  private readonly ringMaterial=new THREE.MeshBasicMaterial({
-    color:0xffedbf,transparent:true,opacity:0,depthWrite:false,
-    blending:THREE.AdditiveBlending,
-  });
-  private readonly ring=new THREE.Mesh(new THREE.TorusGeometry(.27,.055,7,20),this.ringMaterial);
-  private readonly shards: THREE.Mesh[]=[];
-  private burstAt=-1;
-  private readonly burstPoint=new THREE.Vector3();
+  onGround?:(point:THREE.Vector3,velocity:THREE.Vector3,now:number)=>void;
   private readonly temp=new THREE.Vector3();
   private readonly embedded: EmbeddedArrow[]=[];
   private static readonly MAX_EMBEDDED=16;
-  /** C6.6 human-size fighters: arrow visuals and clash sparks at their
-   * scale (1 for the proxies). */
-  private effectScale=1;
   private readonly arrowScale=new THREE.Vector3(1,1,1);
-  /** Clash rings and sparks only (the arrows keep their size). */
-  setEffectScale(effect:number):void{
-    if(!(effect>0))throw new Error("Invalid effect scale.");
-    this.effectScale=effect;
-  }
   setScale(effect:number,arrow:THREE.Vector3=new THREE.Vector3(1,1,1)):void {
     if(!(effect>0)||![arrow.x,arrow.y,arrow.z].every(v=>v>0))throw new Error("Invalid effect scale.");
-    this.effectScale=effect;
     this.arrowScale.copy(arrow);
     for(const f of this.flights)f.root.scale.copy(arrow);
   }
@@ -112,19 +118,6 @@ export class ProjectileClashEffects {
 
   constructor(scene: THREE.Scene) {
     for(const f of this.flights)this.group.add(f.root,f.trail);
-    this.ring.visible=false;
-    this.group.add(this.ring);
-    const material=new THREE.MeshBasicMaterial({
-      color:0xf6dc9b,transparent:true,opacity:.94,depthWrite:false,
-      blending:THREE.AdditiveBlending,
-    });
-    const geometry=new THREE.TetrahedronGeometry(.09,0);
-    for(let i=0;i<8;i++){
-      const shard=new THREE.Mesh(geometry,material);
-      shard.visible=false;
-      this.group.add(shard);
-      this.shards.push(shard);
-    }
     scene.add(this.group);
   }
   private find(id:string):Flight | undefined{return this.flights.find(f=>f.id===id);}
@@ -318,23 +311,10 @@ export class ProjectileClashEffects {
     // The stronger arrow survives the collision as the exact same visual.
     if(verdict!=="incoming_survives")this.stop(incomingId);
     if(verdict!=="interceptor_survives")this.stop(interceptorId);
-    this.burstPoint.copy(point);this.burstAt=at;
-    this.ring.position.copy(point);this.ring.scale.setScalar(.3*this.effectScale);
-    this.ring.visible=true;
-    this.ring.lookAt(point.x,point.y,point.z+1);
-    this.ringMaterial.opacity=1;
-    for(let i=0;i<this.shards.length;i++){
-      const shard=this.shards[i]!;
-      shard.visible=true;
-      shard.position.copy(point);
-      shard.rotation.set(i*.35,i*.7,0);
-    }
   }
-  /** New action: retire shots and clash sparks, but preserve old wounds. */
+  /** New action: retire shots, but preserve old wounds. */
   clearActive():void{
     for(const f of this.flights)this.release(f);
-    this.burstAt=-1;this.ring.visible=false;
-    for(const shard of this.shards)shard.visible=false;
   }
   /** Restart/dispose: forget both active shots and wound history. */
   clear():void{
@@ -366,16 +346,18 @@ export class ProjectileClashEffects {
       if(!f.flying)continue;
       this.place(f,now);
       const t=Math.min(1,Math.max(0,(now-f.start)/f.duration));
+      (f.trail.material as THREE.ShaderMaterial).uniforms.direction!.value.copy(f.direction);
       const positions=f.trail.geometry.getAttribute("position") as THREE.BufferAttribute;
       for(let i=0;i<9;i++){
         const t0=Math.max(0,t-(8-i)*.015);
         if(f.trajectory){
-          const pos=sampleTrajectory(f.trajectory,Math.max(f.start,now-(8-i)*14)).position;
+          const pos=sampleTrajectory(f.trajectory,Math.max(f.start,now-(8-i)*10)).position;
           f.point.set(pos.x,pos.y,pos.z);
         }else{
           f.point.copy(f.from).lerp(f.to,t0);
         }
-        positions.setXYZ(i,f.point.x,f.point.y,f.point.z);
+        positions.setXYZ(i*2,f.point.x,f.point.y,f.point.z);
+        positions.setXYZ(i*2+1,f.point.x,f.point.y,f.point.z);
       }
       positions.needsUpdate=true;
       // A missed arrow lands: it sticks in the ground where its flight meets
@@ -390,6 +372,7 @@ export class ProjectileClashEffects {
           // Back along the flight to the ground plane (a slow frame overshoots).
           const back=(land.groundY-p.y)/v.y;
           const contact=new THREE.Vector3(p.x,p.y,p.z).addScaledVector(v,back);contact.y=land.groundY;
+          this.onGround?.(contact,v,now);
           const dir=v.normalize();
           f.root.position.copy(contact).addScaledVector(dir,PROJECTILE_POOL_CONFIG.groundDepth-this.tipOffset);
           f.root.quaternion.setFromUnitVectors(this.up,dir);
@@ -413,22 +396,6 @@ export class ProjectileClashEffects {
       // Stop only once the impact resolver has consumed the flight. At t=1
       // the arrow stays at its destination for slow frames/reaction grace.
     }
-    if(this.burstAt<0)return;
-    const t=Math.min(1,(now-this.burstAt)/430);
-    this.ring.visible=t<1;
-    this.ring.scale.setScalar((.3+t*3.7)*this.effectScale);
-    this.ringMaterial.opacity=(1-t)*.9;
-    for(let i=0;i<this.shards.length;i++){
-      const shard=this.shards[i]!;
-      shard.visible=t<1;
-      const angle=i*Math.PI*2/this.shards.length;
-      const radius=t*1.4*this.effectScale;
-      shard.position.set(this.burstPoint.x+Math.cos(angle)*radius,
-        this.burstPoint.y+Math.sin(angle*1.5)*radius,
-        this.burstPoint.z+Math.sin(angle)*radius);
-      shard.scale.setScalar(Math.max(.08,1-t)*this.effectScale);
-    }
-    if(t>=1)this.burstAt=-1;
   }
   dispose():void{
     this.clearEmbedded();
@@ -440,12 +407,6 @@ export class ProjectileClashEffects {
       });
       f.trail.geometry.dispose();
       (f.trail.material as THREE.Material).dispose();
-    }
-    this.ring.geometry.dispose();
-    this.ringMaterial.dispose();
-    if(this.shards.length){
-      this.shards[0]!.geometry.dispose();
-      (this.shards[0]!.material as THREE.Material).dispose();
     }
     this.group.removeFromParent();
   }

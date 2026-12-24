@@ -555,14 +555,14 @@ export class StudioRoundShieldPreview {
     const leather=material(0x382a22,.08,.85);
     const board=new THREE.Mesh(new THREE.CylinderGeometry(radiusBoard,radiusBoard*.985,
       thickness,64,1),wood);
-    registerProp(this.object,"round",[{kind:"disc",half:new THREE.Vector3(radiusBoard,radiusBoard,thickness/2),z:thickness/2}]);
+    const bossRadius=Math.max(handWidth*.55,.035*factor);
+    registerProp(this.object,"round",[{kind:"disc",bossRadius,rim:.006*factor,half:new THREE.Vector3(radiusBoard,radiusBoard,thickness/2),z:thickness/2}]);
     board.rotation.x=Math.PI/2;board.position.z=thickness*.5;board.castShadow=true;
     this.object.add(board);
     const face=new THREE.Mesh(new THREE.CircleGeometry(radiusBoard*.93,64),hide);
     face.position.z=thickness+.0006;this.object.add(face);
     const rim=new THREE.Mesh(new THREE.TorusGeometry(radiusBoard,.006*factor,8,72),bronze);
     rim.position.z=thickness*.5;this.object.add(rim);
-    const bossRadius=Math.max(handWidth*.55,.035*factor);
     const dome=(r:number)=>new THREE.SphereGeometry(r,24,12,0,Math.PI*2,0,Math.PI/2);
     const boss=new THREE.Mesh(dome(bossRadius),iron);
     boss.rotation.x=Math.PI/2;boss.scale.set(1,.55,1);boss.position.z=thickness;

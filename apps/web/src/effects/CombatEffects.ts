@@ -1,177 +1,160 @@
-import * as THREE from "three";
-import {createArrowVisual,ARROW_TIP_OFFSET} from "./ArrowVisual";
-import { MELEE_FEEL, type MeleeStyle } from "../combat/MeleeFeel";
+import * as T from "three";
+import type {PropContact,PropFrame} from "../studio/PropCollisionShapes";
+import {WeaponTrail} from "./WeaponTrails";
 
-/** Reusable arrow, slash and impact geometry: no allocations during attack updates. */
+export type ContactSound="steel"|"armour"|"shield"|"smash"|"cut"|"thud"|"arrow"|"earth"|"snap";
+type Actor="hero"|"enemy";
+export function guardMaterial(c:PropContact):ContactSound{
+  if(c.a==="kick")return "thud";
+  if(c.partB==="disc"||c.partB==="box"){
+    if(c.metalFitting)return "steel";
+    return ["gada","war-hammer","mace"].includes(c.a)?"smash":"shield";
+  }
+  const timber=(id:string,part:string)=>part==="haft"&&id!=="sword"&&id!=="greatsword";
+  return timber(c.a,c.partA)||timber(c.b,c.partB)?"shield":"steel";
+}
+export function bodyMaterial(id:string,arrow:boolean,armoured:boolean):ContactSound{
+  if(armoured)return id==="kick"?"thud":"armour";
+  if(arrow)return "arrow";
+  return id==="sword"||id==="greatsword"||id.endsWith("-axe")?"cut":"thud";
+}
+
+const recipes={
+  // Count, speed, lifetime (s), length, thickness, sRGB.
+  steel:[13,4.9,.24,.105,.006,0xffce7a],
+  armour:[7,3.8,.17,.071,.005,0xffdf9d],
+  shield:[6,2.5,.29,.042,.011,0xc59660],
+  smash:[10,3.6,.34,.055,.016,0xad7950],
+  cut:[6,2.1,.16,.05,.009,0x781d19],
+  thud:[4,1.3,.15,.025,.014,0x997858],
+  arrow:[3,1.6,.13,.023,.006,0x793426],
+  earth:[6,1.7,.23,.022,.014,0xa48056],
+  snap:[8,3.1,.24,.062,.008,0xcba16f],
+} as const;
+const slots=96;
+const up=new T.Vector3(0,1,0);
+function highlight(scene:T.Scene){
+  const mesh=new T.Mesh(new T.PlaneGeometry(.24,.24),new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{pulse:{value:0}},
+    vertexShader:`varying vec2 v;
+      void main(){v=uv*2.-1.;vec4 p=modelViewMatrix*vec4(0.,0.,0.,1.);
+        p.xy+=position.xy;p.z+=.035;gl_Position=projectionMatrix*p;}`,
+    fragmentShader:`varying vec2 v; uniform float pulse;
+      void main(){float ray=exp(-28.*abs(v.x))+exp(-48.*abs(v.y));
+        float a=(ray+exp(-7.*length(v)))*(1.-smoothstep(.0,1.,length(v)));
+        gl_FragColor=vec4(1.,.87,.61,pulse*a);}`
+  }));
+  mesh.visible=false;scene.add(mesh);
+  return {mesh,at:-Infinity};
+}
+
+/** One instanced batch for directional fragments and sparks. The same
+ * classified impact starts its sound once, even if particles are disabled. */
 export class CombatEffects {
-  private readonly group = new THREE.Group();
-  private readonly arrow = new THREE.Group();
-  private readonly trail: THREE.Line;
-  private readonly ring: THREE.Mesh;
-  private readonly slash: THREE.Mesh;
-  private readonly slashMaterial = new THREE.MeshBasicMaterial({
-    color: 0xffe2a0, transparent: true, opacity: .82,
-    blending: THREE.AdditiveBlending, depthWrite: false,
+  private readonly trails:Record<Actor,WeaponTrail>;
+  private readonly lights:Record<Actor,ReturnType<typeof highlight>>;
+  private readonly geometry=new T.InstancedBufferGeometry();
+  private readonly material=new T.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms:{now:{value:0}},
+    vertexShader:`
+      uniform float now;
+      attribute vec4 origin,velocity,shape,tint;
+      varying vec2 v; varying vec4 colorLife;
+      void main(){
+        float t=clamp((now-origin.w)*.001/velocity.w,0.,1.);
+        float age=t*velocity.w;
+        vec3 point=origin.xyz+velocity.xyz*age-vec3(0.,4.9*age*age,0.);
+        vec4 p=modelViewMatrix*vec4(point,1.);
+        vec2 axis=(mat3(modelViewMatrix)*(velocity.xyz-vec3(0.,9.8*age,0.))).xy;
+        axis=normalize(axis+vec2(.0001,0.));
+        p.xy+=(axis*position.x*shape.x+vec2(-axis.y,axis.x)*position.y*shape.y)*(1.-t*.6);
+        gl_Position=projectionMatrix*p;v=uv*2.-1.;
+        colorLife=vec4(tint.xyz*(1.+shape.z*(1.-t)*3.),tint.w*(1.-t*t));
+      }`,
+    fragmentShader:`varying vec2 v; varying vec4 colorLife;
+      void main(){
+        float edge=length(v*vec2(.91,1.));
+        gl_FragColor=vec4(colorLife.rgb,colorLife.a*(1.-smoothstep(.35,1.,edge)));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
   });
-  private readonly ringMaterial = new THREE.MeshBasicMaterial({ color: 0xf8d194, transparent: true, opacity: .8, depthWrite: false });
-  private readonly start = new THREE.Vector3();
-  private readonly end = new THREE.Vector3();
-  private readonly point = new THREE.Vector3();
-  private readonly up = new THREE.Vector3(0,1,0);
-  private readonly direction = new THREE.Vector3();
-  private flightAt = -1;
-  private flightDuration = 1;
-  private burstAt = -1;
-  private slashAt = -1;
-  private slashDurationMs = 380;
-  private slashInitialOpacity = .82;
-  /** C6.6 human-size fighters: effects and arrows at their scale. */
-  private effectScale = 1;
-  private arrowLength = 1;
-
-  /** Rings and swing streaks only (the arrow keeps its size). */
-  setEffectScale(effect:number):void{
-    if(!(effect>0))throw new Error("Invalid effect scale.");
-    this.effectScale=effect;
+  private readonly batch=new T.Mesh(this.geometry,this.material);
+  private cursor=0;
+  private until=-Infinity;
+  constructor(scene:T.Scene,private readonly audio:(id:ContactSound,power:number)=>void,private readonly reduced=false){
+    this.trails={hero:new WeaponTrail(scene),enemy:new WeaponTrail(scene)};
+    this.lights={hero:highlight(scene),enemy:highlight(scene)};
+    const plane=new T.PlaneGeometry();
+    this.geometry.setIndex(plane.index);
+    for(const name of ["position","uv"])this.geometry.setAttribute(name,plane.getAttribute(name));
+    for(const name of ["origin","velocity","shape","tint"])
+      this.geometry.setAttribute(name,new T.InstancedBufferAttribute(new Float32Array(slots*4),4).setUsage(T.DynamicDrawUsage));
+    this.geometry.instanceCount=0;
+    this.batch.visible=false;this.batch.frustumCulled=false;this.batch.name="Contact fragments";
+    scene.add(this.batch);
   }
-  /** `effect` scales rings and swing streaks; `arrow` is the arrow visual's
-   * scale (arrowVisualScale), 1 for the proxies. */
-  setScale(effect:number,arrow:THREE.Vector3=new THREE.Vector3(1,1,1)):void {
-    if(!(effect>0)||![arrow.x,arrow.y,arrow.z].every(v=>v>0))throw new Error("Invalid effect scale.");
-    this.effectScale=effect;
-    this.arrowLength=arrow.y;
-    this.arrow.scale.copy(arrow);
+  glint(id:Actor,at:T.Vector3,now:number){
+    if(this.reduced)return;
+    this.lights[id].mesh.position.copy(at);this.lights[id].at=now;
   }
-
-  constructor(scene: THREE.Scene) {
-    this.arrow.add(createArrowVisual());
-    this.arrow.visible = false;
-    this.group.add(this.arrow);
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(13*3),3));
-    this.trail = new THREE.Line(geometry,new THREE.LineBasicMaterial({color:0xfbe0a6,transparent:true,opacity:.48,depthWrite:false}));
-    this.trail.visible = false;
-    this.group.add(this.trail);
-    this.ring = new THREE.Mesh(new THREE.TorusGeometry(.35,.04,6,28),this.ringMaterial);
-    this.ring.visible = false;
-    this.group.add(this.ring);
-
-    // A single curved weapon streak reused for each melee swing.
-    const path = new THREE.CatmullRomCurve3(Array.from({length: 8}, (_, i) => {
-      const a = -0.85 + (i / 7) * 2.7;
-      return new THREE.Vector3(Math.cos(a) * 1.2, 1.65 + Math.sin(a) * 1.1, 1.25);
-    }));
-    this.slash = new THREE.Mesh(new THREE.TubeGeometry(path, 26, .045, 5, false), this.slashMaterial);
-    this.slash.visible = false;
-    this.slash.renderOrder = 2;
-    this.group.add(this.slash);
-    // Two crossed flat bars, additive, always facing the camera.
-    const bar=(w:number,h:number)=>new THREE.PlaneGeometry(w,h);
-    const star=new THREE.Group();
-    for(const [w,h,r] of [[.5,.05,0],[.05,.5,0],[.32,.035,Math.PI/4],[.32,.035,-Math.PI/4]] as const){
-      const m=new THREE.Mesh(bar(w,h),this.glintMaterial);m.rotation.z=r;star.add(m);
+  pose(id:Actor,tip:T.Vector3|null,key:string|null,frame:PropFrame|null,thrust:boolean,now:number){
+    if(this.reduced)return;
+    const light=this.lights[id];
+    if(tip&&now-light.at<190)light.mesh.position.copy(tip);
+    if(frame&&key)this.trails[id].sample(key,frame,thrust,now);
+    else this.trails[id].break();
+  }
+  impact(id:ContactSound,point:T.Vector3,direction:T.Vector3,power:number,now:number,low=false){
+    const strength=T.MathUtils.clamp(power,.2,1);
+    this.audio(id,strength);
+    if(this.reduced)return;
+    const [count,speed,life,length,width,hex]=recipes[id];
+    const metal=id==="steel"||id==="armour";
+    const color=new T.Color(hex);
+    const axis=direction.lengthSq()>1e-8?direction.clone().normalize():up;
+    const side=new T.Vector3().crossVectors(axis,Math.abs(axis.y)>.95?new T.Vector3(1,0,0):up).normalize();
+    const other=new T.Vector3().crossVectors(axis,side);
+    const v=new T.Vector3();
+    for(let i=0;i<Math.ceil(count*(.5+.5*strength)*(low ? .55 : 1));i++){
+      const j=this.cursor++%slots,angle=this.cursor*2.399963;
+      const k=.55+.45*((this.cursor*.754877)%1);
+      const spread=id==="cut" ? .32 : metal?1.4:.85;
+      v.copy(axis).addScaledVector(side,Math.sin(angle)*spread*k).addScaledVector(other,Math.cos(angle)*spread*k)
+        .normalize().multiplyScalar(speed*k*(.4+.6*strength));
+      const set=(name:string,x:number,y:number,z:number,w:number)=>{
+        const a=this.geometry.getAttribute(name) as T.InstancedBufferAttribute;
+        a.setXYZW(j,x,y,z,w);a.needsUpdate=true;
+      };
+      set("origin",point.x,point.y,point.z,now);
+      set("velocity",v.x,v.y,v.z,life*k);
+      set("shape",length*k,width,metal?1:0,0);
+      set("tint",color.r,color.g,color.b,metal ? .96 : .78);
     }
-    this.glintMesh=star;
-    star.visible=false;star.renderOrder=3;
-    this.group.add(star);
-    scene.add(this.group);
+    this.geometry.instanceCount=Math.min(this.cursor,slots);
+    this.until=Math.max(this.until,now+life*1000);
   }
-  private readonly glintMaterial=new THREE.MeshBasicMaterial({color:0xfff3c4,transparent:true,opacity:0,
-    blending:THREE.AdditiveBlending,depthWrite:false,depthTest:false,side:THREE.DoubleSide});
-  private readonly glintMesh:THREE.Group;
-  private glintAt=-1;
-  /** The camera the glint faces (set by the presenter). */
-  camera:THREE.Camera|null=null;
-
-  launch(from:THREE.Vector3,to:THREE.Vector3,time:number,duration:number):void {
-    this.start.copy(from);
-    this.end.copy(to);
-    this.flightAt = time;
-    this.flightDuration = duration;
-    this.arrow.visible = this.trail.visible = true;
-  }
-  impact(at:THREE.Vector3,time:number):void {
-    this.arrow.visible = this.trail.visible = false;
-    this.flightAt = -1;
-    this.burstAt = time;
-    this.ring.position.copy(at);
-    this.ring.visible = true;
-  }
-  swing(origin: THREE.Vector3, facingRadians: number, time: number,
-    style: MeleeStyle = "standard"): void {
-    const feel=MELEE_FEEL[style];
-    this.slash.position.copy(origin);
-    this.slash.rotation.y = facingRadians;
-    this.slash.scale.setScalar(feel.trailScale*this.effectScale);
-    this.slashInitialOpacity=style==="heavy"?1:style==="rapid"?.68:.82;
-    this.slashDurationMs=feel.trailDurationMs;
-    this.slashMaterial.opacity=this.slashInitialOpacity;
-    this.slash.visible = true;
-    this.slashAt = time;
-  }
-  /** C6.6: a strike's tell, a short star glint on the weapon (each strike
-   * of a combination gets its own). */
-  glint(at:THREE.Vector3,time:number):void {
-    this.glintMesh.position.copy(at);
-    this.glintMesh.visible=true;
-    this.glintAt=time;
-  }
-  clear():void {
-    this.glintAt=-1;this.glintMesh.visible=false;
-    this.flightAt = this.burstAt = this.slashAt = -1;
-    this.arrow.visible = this.trail.visible = this.ring.visible = this.slash.visible = false;
-  }
-  private interpolate(t:number):void {
-    this.point.copy(this.start).lerp(this.end,t);
-    this.point.y += Math.sin(t*Math.PI)*.6*this.effectScale;
-    this.point.addScaledVector(this.direction,-ARROW_TIP_OFFSET*this.arrowLength);
-  }
-  update(now:number):void {
-    if(this.flightAt >= 0) {
-      const t=Math.min(1,Math.max(0,(now-this.flightAt)/this.flightDuration));
-      this.direction.copy(this.end).sub(this.start).normalize();
-      this.interpolate(t);
-      this.arrow.position.copy(this.point);
-      this.arrow.quaternion.setFromUnitVectors(this.up,this.direction);
-      const positions=this.trail.geometry.getAttribute("position") as THREE.BufferAttribute;
-      for(let i=0;i<13;i++){
-        this.interpolate(Math.max(0,t-(12-i)*.014));
-        positions.setXYZ(i,this.point.x,this.point.y,this.point.z);
-      }
-      positions.needsUpdate=true;
-      if(t>=1){this.flightAt=-1;this.arrow.visible=this.trail.visible=false;}
-    }
-    if(this.slashAt>=0){
-      const t=Math.min(1,Math.max(0,(now-this.slashAt)/this.slashDurationMs));
-      this.slash.visible=t<1;
-      this.slashMaterial.opacity=this.slashInitialOpacity*Math.pow(1-t,1.65);
-      if(t>=1)this.slashAt=-1;
-    }
-    if(this.glintAt>=0){
-      const t=Math.min(1,(now-this.glintAt)/260);
-      const pulse=Math.sin(Math.PI*Math.min(1,t*1.4));
-      this.glintMaterial.opacity=Math.max(0,pulse);
-      this.glintMesh.scale.setScalar((.35+.9*pulse)*this.effectScale);
-      this.glintMesh.rotation.z=t*.9;
-      if(this.camera)this.glintMesh.quaternion.copy(this.camera.quaternion);
-      this.glintMesh.rotateZ(t*.9);
-      if(t>=1){this.glintAt=-1;this.glintMesh.visible=false;}
-    }
-    if(this.burstAt>=0){
-      const t=Math.min(1,(now-this.burstAt)/480);
-      this.ring.visible=t<1;
-      this.ring.scale.setScalar((.4+t*3.1)*this.effectScale);
-      this.ringMaterial.opacity=Math.max(0,.8*(1-t));
-      if(t>=1)this.burstAt=-1;
+  update(now:number){
+    this.material.uniforms.now!.value=now;
+    this.batch.visible=now<this.until;
+    for(const id of ["hero","enemy"] as const){
+      this.trails[id].update(now);
+      const {at,mesh}=this.lights[id],t=(now-at)/190;
+      mesh.visible=t>=0&&t<1;
+      if(mesh.visible)mesh.material.uniforms.pulse!.value=Math.sin(t*Math.PI)*.95;
     }
   }
-  dispose():void {
-    this.group.traverse(o=>{
-      if(!(o instanceof THREE.Mesh || o instanceof THREE.Line)) return;
-      o.geometry.dispose();
-      const materials=Array.isArray(o.material)?o.material:[o.material];
-      for(const material of materials)material.dispose();
-    });
-    this.group.removeFromParent();
+  clear(){
+    this.cursor=this.geometry.instanceCount=0;this.until=-Infinity;this.batch.visible=false;
+    for(const id of ["hero","enemy"] as const){
+      this.trails[id].clear();this.lights[id].at=-Infinity;this.lights[id].mesh.visible=false;
+    }
+  }
+  dispose(){
+    this.batch.removeFromParent();this.geometry.dispose();this.material.dispose();
+    for(const id of ["hero","enemy"] as const){
+      this.trails[id].dispose();
+      const {mesh}=this.lights[id];mesh.removeFromParent();mesh.geometry.dispose();mesh.material.dispose();
+    }
   }
 }

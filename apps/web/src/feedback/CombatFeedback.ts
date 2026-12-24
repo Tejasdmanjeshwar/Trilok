@@ -2,17 +2,6 @@ import * as THREE from "three";
 
 export type FeedbackKind = "hit" | "parry" | "dodge" | "miss" | "armor" | "critical" | "weakpoint" | "intercept" | "blood";
 
-interface Particle {
-  activeUntil: number;
-  beganAt: number;
-  lifetime: number;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-}
 interface DamageView {
   readonly element: HTMLDivElement;
   readonly world: THREE.Vector3;
@@ -20,7 +9,6 @@ interface DamageView {
   amount: number;
 }
 
-const MAX_PARTICLES = 64;
 const MAX_NUMBERS = 6;
 
 export function falloff(elapsedMs: number, durationMs: number): number {
@@ -34,55 +22,25 @@ export function falloff(elapsedMs: number, durationMs: number): number {
  * an argument and never calculated here. No per-frame geometry allocations.
  */
 export class CombatFeedback {
-  private readonly particles: Particle[] = Array.from({ length: MAX_PARTICLES }, () => ({
-    activeUntil: -1, beganAt: 0, lifetime: 0,
-    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
-  }));
-  private readonly geometry = new THREE.BufferGeometry();
-  private readonly material = new THREE.PointsMaterial({
-    size: 0.23,
-    sizeAttenuation: true,
-    transparent: true,
-    opacity: 0.92,
-    depthWrite: false,
-    vertexColors: true,
-    blending: THREE.AdditiveBlending,
-  });
-  private readonly points: THREE.Points;
-  private readonly positions = new Float32Array(MAX_PARTICLES * 3);
-  private readonly colors = new Float32Array(MAX_PARTICLES * 3);
   private readonly overlay = document.createElement("div");
   private readonly damageViews: DamageView[] = [];
   private readonly projected = new THREE.Vector3();
-  private readonly tint = new THREE.Color();
-  private cursor = 0;
   private nextDamage = 0;
   private flashAt = -1;
   private flashDuration = 1;
   private flashStrength = 0;
   private holdUntil = -1;
-  /** C6.6 human-size fighters: sparks, their spread and the damage numbers
-   * at the fighters' scale (1 for the proxies). */
   private scale = 1;
   setScale(scale: number): void {
     if (!(scale > 0)) throw new Error("Invalid feedback scale.");
     this.scale = scale;
-    this.material.size = .23 * scale;
   }
 
   constructor(
-    private readonly scene: THREE.Scene,
+    _scene: THREE.Scene,
     private readonly screen: HTMLElement,
     private readonly reducedMotion: boolean,
   ) {
-    this.positions.fill(9999);
-    this.geometry.setAttribute("position", new THREE.BufferAttribute(this.positions, 3));
-    this.geometry.setAttribute("color", new THREE.BufferAttribute(this.colors, 3));
-    this.points = new THREE.Points(this.geometry, this.material);
-    this.points.frustumCulled = false;
-    this.points.name = "CombatSparksPool";
-    this.scene.add(this.points);
-
     this.overlay.className = "combat-impact-overlay";
     this.overlay.setAttribute("aria-hidden", "true");
     this.screen.appendChild(this.overlay);
@@ -106,43 +64,12 @@ export class CombatFeedback {
     amount = 0,
     isHeroDamage = false,
   ): void {
-    const tint = kind === "blood" ? 0x8f2334
-      : kind === "parry" || kind === "dodge" || kind === "intercept" ? 0x91dddc
-      : kind === "armor" ? 0xa8c9df
-      : kind === "critical" ? 0xffe09c
-      : kind === "weakpoint" ? 0xf6a3a8
-      : kind === "miss" ? 0xf19a76
-      : 0xffd18a;
-    const count = kind === "dodge" ? 13 :
-      kind === "blood" ? 20 : 26;
-    this.tint.setHex(tint);
-
-    for (let i = 0; i < count; i++) {
-      const index = (this.cursor++ % MAX_PARTICLES);
-      const particle = this.particles[index]!;
-      const angle = i * 2.399963 + (this.cursor % 9) * 0.37;
-      const speed = (1.2 + (i % 7) * 0.37) * this.scale;
-      particle.beganAt = nowMs;
-      particle.lifetime = (kind === "blood" ? 190 : 260) + (i % 6) * 48;
-      particle.activeUntil = nowMs + particle.lifetime;
-      particle.x = position.x;
-      particle.y = position.y;
-      particle.z = position.z;
-      particle.vx = Math.cos(angle) * speed;
-      particle.vy = (kind === "blood" ? .18 + (i % 5) * .33 : 1.2 + (i % 5) * .41) * this.scale;
-      particle.vz = Math.sin(angle) * speed;
-      this.colors[index * 3] = this.tint.r;
-      this.colors[index * 3 + 1] = this.tint.g;
-      this.colors[index * 3 + 2] = this.tint.b;
-    }
-    (this.geometry.getAttribute("color") as THREE.BufferAttribute).needsUpdate = true;
-
     if (kind !== "blood") {
       this.flashAt = nowMs;
       this.flashDuration = kind === "critical" ? 390 : kind === "hit" || kind === "miss" ? 290 : 200;
       this.flashStrength = kind === "critical" ? .55 : kind === "hit" ? .44 : kind === "parry" ? .38 : .25;
       this.overlay.className = "combat-impact-overlay " + kind;
-      if (!this.reducedMotion && (kind === "hit" || kind === "critical" || kind === "parry" || kind === "miss")) {
+      if (!this.reducedMotion && (kind === "hit" || kind === "critical" || kind === "parry")) {
         this.holdUntil = Math.max(this.holdUntil, nowMs + (kind === "parry" ? 55 : 45));
       }
     }
@@ -169,22 +96,6 @@ export class CombatFeedback {
   get frozenUntil(): number { return this.holdUntil; }
 
   update(nowMs: number, camera: THREE.Camera): void {
-    for (let i = 0; i < MAX_PARTICLES; i++) {
-      const p = this.particles[i]!;
-      const offset = i * 3;
-      if (nowMs >= p.activeUntil) {
-        this.positions[offset] = 9999;
-        this.positions[offset + 1] = 9999;
-        this.positions[offset + 2] = 9999;
-        continue;
-      }
-      const age = (nowMs - p.beganAt) / 1000;
-      this.positions[offset] = p.x + p.vx * age;
-      this.positions[offset + 1] = p.y + p.vy * age - 3.6 * this.scale * age * age;
-      this.positions[offset + 2] = p.z + p.vz * age;
-    }
-    (this.geometry.getAttribute("position") as THREE.BufferAttribute).needsUpdate = true;
-
     const flash = this.flashAt < 0 ? 0
       : this.flashStrength * falloff(nowMs - this.flashAt, this.flashDuration);
     this.overlay.style.opacity = String(flash);
@@ -217,7 +128,6 @@ export class CombatFeedback {
     this.flashAt = -1;
     this.flashStrength = 0;
     this.overlay.style.opacity = "0";
-    for (const particle of this.particles) particle.activeUntil = -1;
     for (const view of this.damageViews) {
       view.beganAt = -1;
       view.element.style.opacity = "0";
@@ -225,9 +135,6 @@ export class CombatFeedback {
   }
 
   dispose(): void {
-    this.scene.remove(this.points);
-    this.geometry.dispose();
-    this.material.dispose();
     this.overlay.remove();
     for (const view of this.damageViews) view.element.remove();
   }

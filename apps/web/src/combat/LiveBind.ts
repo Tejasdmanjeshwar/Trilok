@@ -29,6 +29,7 @@ export class LiveBind {
   private totals={candidates:0,entered:0,separated:0};
   constructor(private readonly hooks:Hooks){}
   get contest(){return this.link?.contest;}
+  get slipMps(){return this.link?.slipMps??0;}
   get active(){return !!this.contest;}
   get tracking(){return !!this.link;}
   report(){

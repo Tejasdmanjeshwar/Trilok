@@ -97,6 +97,7 @@ export class WeaponBind {
   private readonly anchors:Pair<V>;
   private readonly shapes:Pair<PropFrame["shapes"]>;
   private prior:Pair<V>;
+  slipMps=0;
   readonly point:V;
   readonly arms:Pair<number>;
   private constructor(readonly began:number,props:Pair<PropFrame>,contact:PropContact){
@@ -122,10 +123,11 @@ export class WeaponBind {
     const p=this.positions(props);
     if(p.hero.distanceTo(p.enemy)>(this.contest ? .045 : .065))return false;
     if(ms<=0)return true;
+    const slip=p.hero.clone().sub(this.prior.hero).sub(p.enemy).add(this.prior.enemy).length();
+    this.slipMps=frozen?0:slip*1000/ms;
+    this.prior=p;
     if(!this.contest){
-      const slip=p.hero.clone().sub(this.prior.hero).sub(p.enemy).add(this.prior.enemy).length();
       if(slip>ms*.0016||c.point.distanceTo(this.point)>.075)return false;
-      this.prior=p;
       // Hit-stop repeats a single pose. It supplies no evidence of a bind.
       if(!frozen){
         this.elapsed+=ms;

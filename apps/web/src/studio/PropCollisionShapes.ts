@@ -2,7 +2,7 @@ import {Matrix4,Quaternion,Vector3 as V,type Object3D} from "three";
 
 /** Metres in the prop's own construction frame. No mesh traversal or skin fitting. */
 export type Capsule={kind:"blade"|"haft"|"head";a:V;b:V;r:number};
-export type Board={kind:"disc"|"box";half:V;z:number};
+export type Board={kind:"disc"|"box";half:V;z:number;bossRadius?:number;rim?:number};
 export type PropShape=Capsule|Board;
 export interface PropFrame {id:string;shapes:readonly PropShape[];matrix:Matrix4}
 const shapes=new WeakMap<Object3D,Omit<PropFrame,"matrix">>();
@@ -64,6 +64,7 @@ function boardPoints(p:V,q:V,board:Board,matrix:Matrix4):[V,V]{
 }
 
 export interface PropContact {
+  metalFitting?:boolean;
   a:string;b:string;partA:PropShape["kind"];partB:PropShape["kind"];
   /** Fraction from blade guard to point, null for non-blades. */
   alongA:number|null;alongB:number|null;
@@ -102,6 +103,12 @@ export function measureProps(a:PropFrame,b:PropFrame,timeMs:number):PropContact|
     const point=p.clone().addScaledVector(normal,Math.max(0,Math.min(distance,(distance+ra-rb)/2)));
     best={a:a.id,b:b.id,partA:left.kind,partB:right.kind,alongA:fraction(a,left,p),alongB:fraction(b,right,q),
       timeMs,point,gapMeters:gap,touching:gap<=1e-8,normal:gap<=1e-8?normal.clone():undefined,moveB:normal.multiplyScalar(-Math.max(0,gap)),relativeMps:null};
+    if(best.touching&&right.kind==="disc"&&right.bossRadius){
+      const local=q.clone().applyMatrix4(b.matrix.clone().invert());
+      const r=Math.hypot(local.x,local.y),boss=right.bossRadius,stud=boss*2.1*Math.SQRT1_2;
+      best.metalFitting=r>=right.half.x-(right.rim??0)||
+        (local.z>=right.z&&(r<=boss||Math.hypot(Math.abs(local.x)-stud,Math.abs(local.y)-stud)<=boss*.32));
+    }
   }
   return best;
 }

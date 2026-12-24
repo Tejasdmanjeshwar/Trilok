@@ -112,3 +112,15 @@ A local Chromium probe requested a 3.6 m forward walk over 2.4 s with the review
 | Maximum lowest contact height | 90.7 mm | 19.7 mm |
 
 The walks entered at different phases and speeds. These are observations from short samples, not paired frames or evidence for all fighters. The correction eases out excess pitch in standing and walking stance, leaves a steep push-off available and skips dedicated action clips. The vertical correction for a held walking foot is reach limited. A heel can still lift and a held foot can still briefly clear the floor. Check turns, starts, uneven terrain, sprint handoffs, kicks and attack footwork at normal speed on PC and tablet. No physical tablet measurements were taken.
+
+## 7b.5b and 7b.5c implementation notes
+
+The combat presentation uses a shared pool of 96 depth-tested fragments and separate 32-sample weapon histories for the two fighters. The physical guard, strike and arrow paths select contact positions. A guard break and the following body strike have independent event keys. A miss no longer adds a presentation hold. Damage, interception and reaction rules stay with the combat simulation.
+
+The round shield uses its projected rim, boss and four studs to select metal feedback. These are material regions on the existing collision disc. They do not extend its collision volume. Armour uses the damage breakdown. Missed arrows use the existing ground plane.
+
+The optional audio bank in `apps/web/src/feedback/foley.wav` contains edited original effects generated with Sound for Trilok. `Foley.ts` records clip offsets in 24 kHz mono frames. Playback limits one-shots to 14 concurrent sources and separates repeat starts of the same clip by 22 ms. The bind loop follows pressure and relative slip at the weapon anchors. UI and stage cues retain synthesized tones.
+
+The native Three.js strips use posed weapon geometry and angular subdivision during fast turns. The inspected Quarks trail implementation expands a centerline. Keeping both material points on the moving weapon was the deciding factor. No runtime performance comparison was made. The prototype uses 135 ms for sword, 205 ms for greatsword, 102 ms for axe, 118 ms for blunt, 85 ms for thrust and 80 ms of sampled arrow flight.
+
+Review at normal speed on tablet and PC. Check simultaneous swings, hard stops, combo transitions, a bind with changing pressure, a deflected arrow and a missed arrow landing. Check the sound mix on speakers with audio enabled. Heavy distortion, ground gouges, camera tuning and hit-stop retuning remain outside this pass.
