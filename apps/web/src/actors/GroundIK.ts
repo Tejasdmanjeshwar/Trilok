@@ -68,3 +68,14 @@ export function footErrors(gap:Readonly<Record<Side,number>>,lift:Readonly<Recor
 export function pelvisError(err:Readonly<Record<Side,number>>,planted:Side|null):number{
   return planted?err[planted]:Math.max(err.left,err.right);
 }
+
+/** A corrective step already has a lift from the leg solver. Even a
+ * planted frame in the source animation must let that foot clear the
+ * ground until it lands. A walk can settle a held foot by up to 25 mm. */
+export function soleTarget(kind:"clip"|"walk"|"stand",floor:number,sole:number,
+  lift:number,rise:number,held:boolean,stepping:boolean):number{
+  if(stepping)return Math.max(floor,sole+rise);
+  if(kind==="clip")return floor+lift;
+  if(kind==="stand")return floor;
+  return Math.max(floor,sole+rise-(held ? .025 : 0));
+}

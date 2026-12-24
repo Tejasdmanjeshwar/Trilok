@@ -86,7 +86,7 @@ import type {HitWeight} from "../combat/HitReactions";
 import {walkDuringStrike,clipForward,clipLateral,clipTravelCurve,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
   type StrikeWarpPlan,AVERAGE_CLOSE_SPEED,clipTravelFrom} from "./LabRootMotion";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
-import {footErrors,GROUND_IK,groundNormal,pelvisError,slopeTurn,type GroundQuery,type Side} from "./GroundIK";
+import {soleTarget,footErrors,GROUND_IK,groundNormal,pelvisError,slopeTurn,type GroundQuery,type Side} from "./GroundIK";
 
 /** The Studio character code, loaded only when a skinned actor is made (it
  * is large; the default Lab never downloads it). */
@@ -2562,11 +2562,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // floated the body 5-12 cm in strikes, hits, dodges and the aim.
       // Without GROUND_LIFT they keep their hip path, as before.
       const free=!GROUND_LIFT.enabled&&!!shownClip&&hasStudioTrajectory(shownClip);
-      // The clip's legs show in proportion to the mask (walking legs under
-      // it rest on the floor); a kneel shows its roll's.
-      const liftClip=kneel?.clipId??(shownClip&&!aimWalking?shown.clip:null);
+      // A layered strike walks just like an aimed shot. Its stance,
+      // pelvis, sole lift and ankle preservation must use the same legs.
+      const gaitLegs=aimWalking||walkingStrike&&maskWeight>0;
+      const liftClip=kneel?.clipId??(shownClip&&!gaitLegs?shown.clip:null);
       liftSource=liftClip?{kind:"clip",clip:liftClip,seconds:kneel?kneel.seconds:shown.clipSeconds,share:kneel?1:1-maskWeight}:
-        walkStance||speed>.05?{kind:"walk"}:{kind:"stand"};
+        gaitLegs||walkStance||speed>.05?{kind:"walk"}:{kind:"stand"};
       // Walking: the planted foot (the clips' stance) rests on the floor.
       const st=walkStance&&LOCOMOTION_GROUNDING.plantedFoot?walkStance:null;
       groundFoot=st&&(st.left>=.5)!==(st.right>=.5)?(st.left>=.5?"left":"right"):null;
@@ -2686,16 +2687,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         // Planted is what the foot lock holds (a foot the walk calls down
         // but the lock has let go of is being carried: pinned, it glided at
         // 1-3 m/s on walk starts, measured).
-        const planted=(s:Side)=>liftSource.kind==="walk"?pv[s]!==null:!st[s];
+        const planted=(s:Side)=>!st[s]&&(liftSource.kind!=="walk"||pv[s]!==null);
         const ref=(["left","right"] as const).find(s=>planted(s));
         const rise=(s:Side)=>ref?groundRel(f.low[s],rootY)-groundRel(f.low[ref],rootY):0;
-        // A held walk can correct small residual height errors within the
-        // leg's reach. Never pull the travelling foot down to meet the floor.
-        const target=(s:Side)=>liftSource.kind==="clip"?ground(s)+f.lift[s]:
-          planted(s)?(liftSource.kind==="walk"?Math.max(ground(s),f.low[s].y+rise(s)-.025):ground(s)):Math.max(f.low[s].y+rise(s),ground(s));
+        const target=(s:Side)=>soleTarget(liftSource.kind,ground(s),f.low[s].y,f.lift[s],rise(s),planted(s),st[s]);
         const slope=groundQuery?{
-          left:f.lift.left<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.left.x,f.low.left.z),footLock.footForward("left")):null,
-          right:f.lift.right<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.right.x,f.low.right.z),footLock.footForward("right")):null}:undefined;
+          left:!st.left&&f.lift.left<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.left.x,f.low.left.z),footLock.footForward("left")):null,
+          right:!st.right&&f.lift.right<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.right.x,f.low.right.z),footLock.footForward("right")):null}:undefined;
         groundIk=footLock.placeFeet({left:target("left"),right:target("right")},1,slope,GROUND_IK);
       }
     }

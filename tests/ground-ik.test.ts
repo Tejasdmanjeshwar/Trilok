@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {footErrors,groundNormal,pelvisError,slopeTurn} from "../apps/web/src/actors/GroundIK";
+import {soleTarget,footErrors,groundNormal,pelvisError,slopeTurn} from "../apps/web/src/actors/GroundIK";
 import {LabFootLock,reachDown} from "../apps/web/src/actors/LabFootLock";
 import {LabGrounding} from "../apps/web/src/actors/LabGrounding";
 import {groundShallowFlight} from "../apps/web/src/actors/SkinnedWarrior";
@@ -24,6 +24,32 @@ function rig(bend=.02){
 }
 const lowOf=(c:Record<string,THREE.Vector3>,side:string)=>Math.min(c[side+":heel"]!.y,c[side+":ball"]!.y,c[side+":tip"]!.y);
 describe("Ground IK",()=>{
+  it.each(["walk","clip"] as const)("preserves a catch-up step through final %s grounding",kind=>{
+    const {l,r,lock}=rig(.12),dt=1/60;
+    const floor=lowOf(lock.soleContacts(),"left");
+    let clearance=0,slide=0,last:THREE.Vector3|undefined;
+    for(let i=0;i<24;i++){
+      for(const joint of [l.hip,l.knee,l.ankle,r.hip,r.knee,r.ankle])joint.quaternion.identity();
+      for(const leg of [l,r]){
+        leg.root.position.z=1.5*i*dt;
+        leg.root.updateMatrixWorld(true);
+      }
+      lock.apply(dt,true,false,{left:1,right:0});
+      const sole=lowOf(lock.soleContacts(),"left");
+      const height=soleTarget(kind,floor,sole,0,0,lock.held.left,lock.stepping.left);
+      lock.placeFeet({left:height,right:null},1);
+      const contacts=lock.soleContacts();
+      const heel=contacts["left:heel"]!;
+      if(lock.stepping.left)expect(lowOf(contacts,"left")).toBeGreaterThanOrEqual(sole-.001);
+      clearance=Math.max(clearance,heel.y-floor);
+      if(last&&Math.max(last.y,heel.y)<floor+.01)
+        slide=Math.max(slide,Math.hypot(heel.x-last.x,heel.z-last.z)/dt);
+      last=heel;
+    }
+    expect(lock.travelSteps).toBeGreaterThan(0);
+    expect(clearance).toBeGreaterThan(.024);
+    expect(slide).toBeLessThan(.5);
+  });
   it("moves a foot onto its target height and nothing else: the foot keeps its turn, no sideways slide",()=>{
     for(const d of [.01,.03,.08]){
       const {lock}=rig(),c0=lock.soleContacts();
