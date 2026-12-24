@@ -35,10 +35,18 @@ const LAB_CONTACT_REACH_METERS=.06;
 const REACTION_VARIETY={minScore:.6,scoreSlack:.25};
 const LINK_LEAD_SECONDS=.35;
 /** Physics stage 2: the aim solve (the spine turned to keep a nocked arrow
- * on the opponent): its most turn (deg), how fast it closes the error (per
+ * on its aim, left and right, up and down): its most turn (deg), how fast it closes the error (per
  * second), its turning speed cap (deg/s), and how fast it eases back off
  * the string (per second). */
-export const AIM_SOLVE={enabled:true,maxDeg:45,maxDegPerSecond:240,releaseGainPerSecond:5};
+export const AIM_SOLVE={enabled:true,maxDeg:45,maxDegPerSecond:240,releaseGainPerSecond:5,
+  /** Up and down (deg): a target up or down a slope. */
+  maxPitchDeg:30,
+  /** A blow shakes the aim: for this long (s) after it, and with a hurt arm
+   * or torso, the bow comes back at a share of that speed. */
+  shaken:{seconds:.45,share:.2},hurtShare:.45,
+  /** The drawn arrow's line is still the arrow's this long after the string
+   * has gone (ms): the release falls between two poses. */
+  lineMs:120};
 /** Physics stage 1: a dodge clip's own ground travel (SkinnedWarrior.dodgeCurve). */
 export interface DodgeCurve {readonly clipId:string;readonly meters:number;readonly ms:number;readonly profile:(t:number)=>number}
 export interface StrikeBodySphere {readonly center:readonly [number,number,number];readonly radius:number}
@@ -295,8 +303,10 @@ const LAB_PROCEDURAL_ALLOW:Partial<Record<Motion,number>>={dodge:.3,defeat:0,vic
 export const BRACE_CONFIG={inSeconds:.18,outSeconds:.35,guardWeight:.8};
 const LAB_KICK_DEG={flinch:5,light:8,heavy:12};
 /** The pre-Phase 1 blend lengths (s), for `?poseLayers=off`. */
-/** A fallen body takes the ground's slope over this (s). */
-const RAGDOLL_SLOPE_SECONDS=.35;
+/** A falling body is laid along the ground under it as its hips come down:
+ * from and to these shares of its standing hip height, on the slope over
+ * `span` (m, about a body's length), at most `maxDeg`. */
+const LAY_ON_GROUND={from:.95,to:.4,span:1.2,maxDeg:35};
 const LEGACY_BLEND_SECONDS={default:.15,player:.08,hit:.05,idle:.15};
 /** A finished clip hands back to the weapon idle after this long (ms). */
 const RETURN_TO_IDLE_MS=120;
@@ -381,10 +391,16 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   shortDodge(way:"left"|"right",kind:"slip"|"step"):DodgeCurve|null;
   /** The stepping reaction asked for is not played (no room behind). */
   dropStepReaction():void;
-  /** Physics stage 2 (aim solve): the nocked arrow's yaw error to the
-   * opponent (deg; null with none on the string), and the spine's turn. */
+  /** Which way the drawn arrow is wanted (world, unit; null: level, at the
+   * opponent). The body turns to it as far and as fast as it can. */
+  aimArrow(direction:THREE.Vector3|null):void;
+  /** The drawn arrow as last shown (nock to rest, world): the way it will
+   * fly. Null with none on the string. */
+  readonly drawnArrow:{readonly nock:THREE.Vector3;readonly rest:THREE.Vector3}|null;
+  /** Physics stage 2 (aim solve): how far the drawn arrow points off its
+   * aim (deg; null with none on the string), and the spine's turn. */
   readonly aimErrorDeg:number|null;
-  readonly aimTwistDeg:number;
+  readonly aimTwistDeg:number;readonly aimPitchDeg:number;
   /** Whether the last hit played started the stepping reaction. */
   readonly stepTaken:boolean;
   /** R3.1: how far the picked dodge's own clip carries the body (m); 0 for
@@ -970,7 +986,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const groundQuery=options.ground??null;
   // (In a jump the body follows its flight, not the ground passing under it.)
   let airborneUntil=0;
-  const groundRel=(p:{readonly x:number;readonly z:number},rootY:number)=>groundQuery&&labNow()>=airborneUntil?groundQuery.height(p.x,p.z)-rootY:0;
+  // (A falling body's clip is stood on level ground, then laid along the
+  // slope whole: layOnGround.)
+  const groundRel=(p:{readonly x:number;readonly z:number},rootY:number)=>groundQuery&&labNow()>=airborneUntil&&!(death&&motion==="defeat")?groundQuery.height(p.x,p.z)-rootY:0;
   /** Where each foot's lift comes from this frame: a clip's legs (its
    * own lift, GROUND_LIFT), walking legs (the lift above the planted or
    * lower foot, as the walk shows it) or standing (feet down; a corrective
@@ -983,7 +1001,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(!low||!grounding)return null;
     const raw={left:low.left.y-grounding.sole-rootY,right:low.right.y-grounding.sole-rootY};
     const gap={left:raw.left-groundRel(low.left,rootY),right:raw.right-groundRel(low.right,rootY)};
-    const bodyGap=bodyLowNow(low)-grounding.sole-rootY-Math.min(groundRel(low.left,rootY),groundRel(low.right,rootY));
+    // (A roll's feet are over its head: the ground is the one under its hips.)
+    const hips=boneByRole("pelvis")?.getWorldPosition(new THREE.Vector3())??low.left;
+    const bodyGap=bodyLowNow(low)-grounding.sole-rootY-groundRel(hips,rootY);
     const ref:Side=groundFoot??(raw.left<=raw.right?"left":"right");
     // (Never below the ground: a walk's swinging toe that dips under the
     // planted foot is lifted clear, not aimed into the floor.)
@@ -1294,6 +1314,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
      * point in it (its own frame), the time since the fingers began to go. */
     grips:Map<THREE.Object3D,{palm:string;local:THREE.Vector3;age:number;report:DropReport;releasedAt?:THREE.Vector3}>;
     pelvisRest:THREE.Vector3|null;
+    /** The plane it was laid on (LAY_ON_GROUND). */
+    laidOn:((x:number,z:number)=>number)|null;
     /** Recent frames (oldest first) and their age (s): speeds are taken
      * over LAB_DEATH_PHYSICS.speedWindowSeconds, not one frame (a clip
      * catching up after a hit-stop moves a hand several frames' worth). */
@@ -1373,6 +1395,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** Physics stage 2 (aim solve): the spine's turn (rad) that keeps the
    * nocked arrow on the opponent, and the arrow's last error (deg). */
   let aimTwist=0,aimErrorDeg:number|null=null;
+  /** The same up and down, about `aimAxis` (the body's frame). */
+  let aimPitch=0,aimAt:THREE.Vector3|null=null,shakenUntil=0;
+  let drawn:{nock:THREE.Vector3;rest:THREE.Vector3;at:number}|null=null;
+  const aimAxis=new THREE.Vector3(1,0,0);
+  const aimTurn=()=>new THREE.Quaternion().setFromAxisAngle(aimAxis,aimPitch)
+    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),aimTwist));
   let spineChain:string[]=[];
   /** The draw's side-on hip turn shown over walking legs (rad; see aimStanceLegs). */
   let stanceYaw=0;
@@ -1668,7 +1696,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const startMotion=(name:Motion,timing:LabMotionTiming|undefined):void=>{
     motion=name;ownMs=0;clockSync=true;clockDebt=0;lastActionMs=undefined;
     if(name==="defeat"&&LAB_DEATH_PHYSICS.enabled&&!options.legacyMotion&&part("death"))
-      death={dropped:new Map(),grips:new Map(),opened:false,ragdoll:null,pelvisRest:null,past:[]};
+      death={dropped:new Map(),grips:new Map(),opened:false,ragdoll:null,pelvisRest:null,laidOn:null,past:[]};
     if(name==="idle"){source={clips:[]};if(!idleSource)pickIdle();}
     else if(name==="dodge"&&pendingDodge){source=pendingDodge;pendingDodge=undefined;}
     else if(name==="parry"&&pendingParry){source=pendingParry;pendingParry=undefined;}
@@ -2027,7 +2055,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       grip.report.jumpMeters=+new THREE.Vector3().setFromMatrixPosition(frame).distanceTo(new THREE.Vector3().setFromMatrixPosition(body.matrix())).toFixed(3);
     const hand=boneByRole(grip.palm)?.getWorldPosition(new THREE.Vector3());
     const k=Math.min(1,grip.age/c.looseSeconds);
-    const why=hand&&hand.y-floorY<c.handFloorMeters?"hand down":body.landedAt!==null?"weapon touched the ground":k>=1?"grip gone":null;
+    const why=hand&&hand.y-(groundQuery?.height(hand.x,hand.z)??floorY)<c.handFloorMeters?"hand down":body.landedAt!==null?"weapon touched the ground":k>=1?"grip gone":null;
     if(why){
       body.release();
       grip.releasedAt=body.position.clone();
@@ -2055,6 +2083,30 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       p.object.matrixWorldNeedsUpdate=true;
     }
   };
+  /** A death clip is made for level ground: as the hips come down, the whole
+   * body is turned to the slope under it and stands at that ground's height
+   * (a clip throws it up to 2 m from where its actor stands). */
+  const layOnGround=():void=>{
+    const pelvis=boneByRole("pelvis");
+    if(!groundQuery||!death||!model||!pelvis)return;
+    const c=LAY_ON_GROUND,character=model.human.spike.character.root;
+    root.updateWorldMatrix(true,true);
+    const p=pelvis.getWorldPosition(new THREE.Vector3()),rootY=root.matrixWorld.elements[13]!;
+    const x=Math.min(1,Math.max(0,(c.from-(p.y-rootY)/hipHeight)/(c.from-c.to)));
+    const up=new THREE.Vector3(0,1,0),n=groundNormal(groundQuery,p.x,p.z,c.span);
+    const full=new THREE.Quaternion().setFromUnitVectors(up,n),angle=up.angleTo(n);
+    const share=x*x*(3-2*x)*Math.min(1,THREE.MathUtils.degToRad(c.maxDeg)/Math.max(1e-6,angle));
+    const turn=new THREE.Quaternion().slerp(full,share),y=groundQuery.height(p.x,p.z);
+    const world=character.matrixWorld.clone()
+      .premultiply(new THREE.Matrix4().makeTranslation(-p.x,-rootY,-p.z))
+      .premultiply(new THREE.Matrix4().makeRotationFromQuaternion(turn))
+      .premultiply(new THREE.Matrix4().makeTranslation(p.x,y,p.z));
+    if(character.parent)world.premultiply(character.parent.matrixWorld.clone().invert());
+    world.decompose(character.position,character.quaternion,new THREE.Vector3());
+    character.updateWorldMatrix(false,true);
+    const laid=up.clone().applyQuaternion(turn);
+    death.laidOn=(px,pz)=>y-(laid.x*(px-p.x)+laid.z*(pz-p.z))/laid.y;
+  };
   /** 6d stage D, each frame of a death clip: the weapons let go of, then the
    * ragdoll from the frame the body reaches the ground. */
   const deathFrame=(deltaSeconds:number):void=>{
@@ -2066,8 +2118,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // otherwise refresh all ancestors again for each recorded joint.
     root.updateWorldMatrix(true,true);
     const floorY=root.matrixWorld.elements[13]!;
+    const groundAt=(x:number,z:number)=>groundQuery?groundQuery.height(x,z):floorY;
     const end=warp[warp.length-1]?.ms??0;
-    const height=(role:string)=>(boneFor(role)?.matrixWorld.elements[13]??Infinity)-floorY;
+    const height=(role:string)=>{const e=boneFor(role)?.matrixWorld.elements;return e?e[13]!-groundAt(e[12]!,e[14]!):Infinity;};
     const down=height("pelvis")<c.contact.pelvis||height("chest")<c.contact.chest||end>0&&ownMs>=end*c.endShare;
     const held=[prop,offhandProp].filter((p):p is Prop=>!!p&&p.object.visible);
     if(!death.opened&&(down||end>0&&ownMs>=end*c.gripOpensShare)){
@@ -2145,6 +2198,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** Ends a death (a new fight): the pelvis back, the props in hand again. */
   const endDeath=():void=>{
     if(!death)return;
+    model?.human.spike.character.root.quaternion.identity();
     if(death.ragdoll&&death.pelvisRest&&model){
       const j=model.human.spike.graph.joints.find(x=>x.role==="pelvis");
       const b=j&&model.human.spike.bones.get(j.id);
@@ -2185,9 +2239,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // 6d stage D: down and limp: the ragdoll poses the body; nothing else.
     if(death?.ragdoll){
       const floorY=root.getWorldPosition(new THREE.Vector3()).y;
-      // The clip lay it on level ground: it settles onto the slope there is.
-      const k=Math.min(1,death.ragdoll.seconds/RAGDOLL_SLOPE_SECONDS),onto=k*k*(3-2*k);
-      death.ragdoll.step(deltaSeconds,groundQuery?(x,z)=>floorY+(groundQuery.height(x,z)-floorY)*onto:floorY);
+      death.ragdoll.step(deltaSeconds,groundQuery?(x,z)=>groundQuery.height(x,z):floorY,death.laidOn??undefined);
       death.ragdoll.apply();
       placeProps(deltaSeconds,floorY);
       return;
@@ -2625,6 +2677,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     bodyOffset.lerp(offsetTarget,1-Math.exp(-deltaSeconds/.06));
     if(bodyOffset.lengthSq()<1e-8)bodyOffset.set(0,0,0);
     model.human.spike.character.root.position.copy(bodyOffset);
+    if(death)model.human.spike.character.root.quaternion.identity();
     // F batch: the walk's hip sway, while the locomotion has the legs (the
     // same frames the foot lock holds travelling feet).
     {
@@ -2643,7 +2696,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     // The aim solve's turn, on the spine above the hips (the legs keep the
     // stance the clip or the roll left).
-    if(aimTwist&&procJoints.hips&&spineChain.length)target=turnChain(target,procJoints.hips.id,spineChain,aimTwist);
+    if((aimTwist||aimPitch)&&procJoints.hips&&spineChain.length)target=turnChain(target,procJoints.hips.id,spineChain,aimTurn());
     // Layer 4: lean, look-at, recoil kick and breathing.
     if(part("procedural"))target=proceduralLayer(target,deltaSeconds,ahead,right);
     const graph=model.human.spike.graph;
@@ -2691,39 +2744,62 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         if(character.position.y!==y){character.position.y=y;character.updateWorldMatrix(false,true);}
       }
     }
+    if(death&&motion==="defeat"&&!options.legacyMotion)layOnGround();
     options.profile?.("weaponIK");
     // A bow in hand: the Studio's bow presentation (live string and arrow,
     // the quiver), on the clip shown.
-    if(kit.labBow&&domainWeapon==="bow"&&kit.bow&&prop===kit.bow&&!dropped(kit.bow)){
-      kit.labBow.update(risingDraw?QUIVER_CLIP:shown.clip,risingDraw?aimSeconds:shown.clipSeconds,root.getWorldPosition(new THREE.Vector3()).y);
-    }
+    const showBow=(again=false)=>kit.labBow!.update(risingDraw?QUIVER_CLIP:shown.clip,risingDraw?aimSeconds:shown.clipSeconds,root.getWorldPosition(new THREE.Vector3()).y,again);
+    if(kit.labBow&&domainWeapon==="bow"&&kit.bow&&prop===kit.bow&&!dropped(kit.bow))showBow();
     // Physics stage 2 (aim solve, owner's report 15 Dec: the archer aimed
     // the wrong way after a hit or a roll, its hips left 12-30 deg off the
     // draw by the kneel and the low stance): with an arrow on the string,
-    // the spine turns until the arrow points at the opponent (yaw only), at
-    // a body's rate; off the string it eases back.
+    // the spine turns until the arrow points where it is wanted (aimArrow),
+    // at a body's rate; off the string it eases back. What it cannot reach
+    // in time it does not: the arrow flies the way it points.
     {
-      const line=domainWeapon==="bow"?kit.labBow?.arrowLine:null;
-      const c=AIM_SOLVE;
-      if(c.enabled&&line&&lookTarget&&spineChain.length){
-        const lx=line.rest.x-line.nock.x,lz=line.rest.z-line.nock.z;
-        const tx=lookTarget.x-line.rest.x,tz=lookTarget.z-line.rest.z;
-        if(Math.hypot(lx,lz)>1e-4&&Math.hypot(tx,tz)>.3){
-          const d=Math.atan2(tx,tz)-Math.atan2(lx,lz),err=Math.atan2(Math.sin(d),Math.cos(d));
-          aimErrorDeg=THREE.MathUtils.radToDeg(err);
-          // The turn that puts the arrow on the opponent now (a spine turn
-          // turns the arrow by as much), taken in as the draw comes to full
-          // (no twist while the arrow is still being nocked), at most at a
-          // body's turning speed.
-          const max=THREE.MathUtils.degToRad(c.maxDeg),step=THREE.MathUtils.degToRad(c.maxDegPerSecond)*deltaSeconds;
+      const line=domainWeapon==="bow"?kit.labBow?.arrowLine:null,c=AIM_SOLVE,rad=THREE.MathUtils.degToRad;
+      if(c.enabled&&line&&(aimAt||lookTarget)&&spineChain.length){
+        const inverse=root.getWorldQuaternion(new THREE.Quaternion()).invert();
+        const want=aimAt?aimAt.clone():lookTarget!.clone().sub(line.nock).setY(0);
+        const points=line.rest.clone().sub(line.nock);
+        if(points.lengthSq()>1e-8&&want.x*want.x+want.z*want.z>1e-4){
+          want.normalize().applyQuaternion(inverse);points.normalize().applyQuaternion(inverse);
+          const d=Math.atan2(want.x,want.z)-Math.atan2(points.x,points.z),yaw=Math.atan2(Math.sin(d),Math.cos(d));
+          const pitch=Math.asin(want.y)-Math.asin(THREE.MathUtils.clamp(points.y,-1,1));
+          // The turn that puts the arrow on its aim now (a spine turn turns
+          // the arrow by as much), taken in as the draw comes to full (no
+          // twist while the arrow is still being nocked).
           const share=kit.labBow?.drawShare??1;
-          const want=Math.max(-max,Math.min(max,(aimTwist+err)*share));
-          aimTwist+=Math.max(-step,Math.min(step,want-aimTwist));
+          const hurt=Math.max(condition.torso,condition.arm.left,condition.arm.right);
+          const step=rad(c.maxDegPerSecond)*deltaSeconds*(labNow()<shakenUntil?c.shaken.share:1)*(1-(1-c.hurtShare)*hurt);
+          const toward=(now:number,to:number,max:number)=>now+THREE.MathUtils.clamp(THREE.MathUtils.clamp(to*share,-rad(max),rad(max))-now,-step,step);
+          const before=aimTurn().invert();
+          aimAxis.set(-want.z,0,want.x).normalize();
+          aimTwist=toward(aimTwist,aimTwist+yaw,c.maxDeg);
+          aimPitch=toward(aimPitch,aimPitch+pitch,c.maxPitchDeg);
+          // On this pose, not the next: a frame behind, a moving draw arm
+          // left the arrow 1-5 deg off its aim.
+          const change=new THREE.Quaternion().slerp(aimTurn().multiply(before),1/spineChain.length);
+          const facing=inverse.clone().invert(),turn=facing.clone().multiply(change).multiply(inverse);
+          for(const id of spineChain){
+            const bone=spineBones.get(id);
+            if(!bone?.parent)continue;
+            const parent=bone.parent.getWorldQuaternion(new THREE.Quaternion());
+            bone.quaternion.premultiply(parent.clone().invert().multiply(turn).multiply(parent)).normalize();
+            bone.updateWorldMatrix(false,true);
+          }
+          showBow(true);
+          const now=kit.labBow!.arrowLine;
+          if(now)aimErrorDeg=THREE.MathUtils.radToDeg(now.rest.clone().sub(now.nock).applyQuaternion(inverse).angleTo(want));
         }
+        const now=kit.labBow?.arrowLine;
+        if(now)drawn={nock:now.nock.clone(),rest:now.rest.clone(),at:labNow()};
       }else{
-        aimErrorDeg=null;
-        aimTwist*=Math.exp(-deltaSeconds*c.releaseGainPerSecond);
+        if(!drawn||labNow()-drawn.at>c.lineMs)aimErrorDeg=null;
+        const ease=Math.exp(-deltaSeconds*c.releaseGainPerSecond);
+        aimTwist*=ease;aimPitch*=ease;
         if(Math.abs(aimTwist)<1e-4)aimTwist=0;
+        if(Math.abs(aimPitch)<1e-4)aimPitch=0;
       }
     }
     // A two-handed weapon: the other fist onto the handle where it reaches.
@@ -2793,7 +2869,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         // 1-3 m/s on walk starts, measured).
         const planted=(s:Side)=>!st[s]&&(liftSource.kind!=="walk"||pv[s]!==null);
         const ref=(["left","right"] as const).find(s=>planted(s));
-        const slopeRise=(s:Side)=>ref?groundRel(f.low[s],rootY)-groundRel(f.low[ref],rootY):0;
+        // Between steps nothing is held (a run, a foot let go): the foot the
+        // body rests on is then the one the other's ground is taken from.
+        // (It was none: that foot stayed level with the body on a slope.)
+        const from:Side=ref??groundFoot??(f.raw.left<=f.raw.right?"left":"right");
+        const slopeRise=(s:Side)=>groundRel(f.low[s],rootY)-groundRel(f.low[from],rootY);
         const rise=(s:Side):number=>!ref||planted(s)?slopeRise(s):swingRise(slopeRise(s),target(ref),f.low[ref].y);
         const target=(s:Side):number=>soleTarget(liftSource.kind,ground(s),f.low[s].y,f.lift[s],rise(s),planted(s),st[s],air[s]);
         const slope=groundQuery?{
@@ -3116,6 +3196,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         props:[...death.dropped.values()].map(b=>{const r=b.rest();return {at:b.position.toArray().map(n=>+n.toFixed(3)),asleep:b.asleep,low:+r.low.toFixed(3),tilt:Math.round(r.tilt),floor:+b.floorY.toFixed(3)};})}:null,
       lastDeath:lastDeathDrop};},
     face:target=>{proxy.face(target);(lookTarget??=new THREE.Vector3()).copy(target);},
+    aimArrow(direction){aimAt=direction?(aimAt??new THREE.Vector3()).copy(direction):null;},
+    get drawnArrow(){return drawn&&labNow()-drawn.at<=AIM_SOLVE.lineMs?drawn:null;},
     lookAt(target){(lookTarget??=new THREE.Vector3()).copy(target);},
     socketWorld(target){
       // Projectiles leave the bow hand (or the weapon hand) of the body.
@@ -3134,7 +3216,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     resetFight(){
       actions.reset();flinch=null;procedural.reset();footLock?.reset();
       rebound=undefined;pendingDodge=undefined;pendingParry=undefined;dodgeTravelOff=false;pendingStrike=undefined;
-      nextHitWeight=undefined;nextHitDir=null;nextHitFold=true;nextHitRegion=null;pendingDeath=undefined;lastDeath=null;pendingHitSource=undefined;lastReaction=null;pendingStep=undefined;stepTaken=false;aimTwist=0;aimErrorDeg=null;
+      nextHitWeight=undefined;nextHitDir=null;nextHitFold=true;nextHitRegion=null;pendingDeath=undefined;lastDeath=null;pendingHitSource=undefined;lastReaction=null;pendingStep=undefined;stepTaken=false;aimTwist=0;aimErrorDeg=null;aimPitch=0;aimAt=null;drawn=null;shakenUntil=0;
       flashPulse=null;aiming=false;aimSeconds=0;braceOn=false;condition=SOUND_BODY;hurtIdle=0;strikePitch=0;lookTarget=null;kneelPlan=null;kneel=null;lowStanceAsked=0;lowStanceShown=0;
       idleBreak=undefined;idleBreaks=0;nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);tipTrail.length=0;
       // 6d stage D: the body and the weapons back from a death.
@@ -3425,6 +3507,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     get stepTaken(){return stepTaken;},
     get aimErrorDeg(){return aimErrorDeg;},
     get aimTwistDeg(){return THREE.MathUtils.radToDeg(aimTwist);},
+    get aimPitchDeg(){return THREE.MathUtils.radToDeg(aimPitch);},
     dodgeCurve(prefer){
       if(!ready||options.legacyMotion)return null;
       return dodgeCurveOf(prefer?LAB_DODGE_BY_TRAVEL(family(),prefer,jumpTier)[0]:pendingDodge);
@@ -3495,6 +3578,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         if(stepTaken){pendingHitSource=pendingStep;lastReaction=null;}
         pendingStep=undefined;
       }
+      if(labActionState(name)==="hit")shakenUntil=labNow()+AIM_SOLVE.shaken.seconds*1000;
       if(labActionState(name)==="hit"&&(decision==="layer"||decision==="start")&&((blow&&directional)||lookTarget)){
         const away=blow&&directional?new THREE.Vector3(blow.x,0,blow.z):root.position.clone().sub(lookTarget!);
         procedural.kick(away,LAB_KICK_DEG[decision==="layer"?"flinch":weight==="heavy"||name==="hit_heavy"?"heavy":"light"]);

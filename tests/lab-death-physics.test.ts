@@ -232,4 +232,38 @@ describe("6d stage D: the ragdoll",()=>{
     const knee=bones.get("knee_left")!.getWorldPosition(new THREE.Vector3());
     expect(knee.distanceTo(rd.at("knee_left")!)).toBeLessThan(.02);
   });
+  /** The clip's last frame, lying along a slope (rise `k` per metre of z). */
+  const lying=(k:number)=>{
+    const {roots,bones}=body();
+    roots.rotation.x=-Math.PI/2-Math.atan(k);roots.position.set(0,.12*Math.hypot(1,k),0);roots.updateMatrixWorld(true);
+    const last=new Map<string,THREE.Vector3>();
+    for(const [r,b] of bones)last.set(r,b.getWorldPosition(new THREE.Vector3()));
+    return {bones,last,rd:new LabRagdoll(r=>bones.get(r),null,1/60,restOf(),r=>last.get(r))};
+  };
+  it("rests on a slope and on a mound's round top, without a fault or a slide",()=>{
+    for(const [k,bow] of [[-.35,0],[-.2,.18],[.3,.1]] as const){
+      const {rd,last}=lying(k),plane=(_x:number,z:number)=>k*z,ground=(x:number,z:number)=>k*z-bow*(x*x+z*z);
+      let t=0;
+      while(!rd.asleep&&t<8){rd.step(1/60,ground,plane);t+=1/60;}
+      expect(rd.asleep).toBe(true);expect(rd.faulted).toBe(false);
+      for(const r of ["pelvis","chest","head","knee_left","palm_right"]){
+        const p=rd.at(r)!,h=p.y-ground(p.x,p.z);
+        expect(h).toBeGreaterThan(-.005);expect(h).toBeLessThan(.3);
+      }
+      expect(rd.at("pelvis")!.sub(last.get("pelvis")!).setY(0).length()).toBeLessThan(.1);
+    }
+  });
+  it("comes to rest: no joint is stopped while it still moves, nor put back at once",()=>{
+    const {bones,last}=lying(0);
+    // Handed over still moving, thrown up: past a settle, so it goes back.
+    for(const throwBy of [.02,-.2]){
+      const previous=new Map([...last].map(([r,p])=>[r,p.clone().add(new THREE.Vector3(0,throwBy,0))] as const));
+      const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf(),r=>last.get(r));
+      let was=rd.at("head")!,speed=0,jump=0;
+      for(let i=0;i<600&&!rd.asleep;i++){rd.step(1/60,0);const at=rd.at("head")!;speed=at.distanceTo(was)*60;jump=Math.max(jump,speed);was=at;}
+      expect(rd.asleep).toBe(true);
+      expect(speed).toBeLessThan(.05);
+      expect(jump).toBeLessThan(RAGDOLL_CONFIG.maxStartSpeed*1.1);
+    }
+  });
 });

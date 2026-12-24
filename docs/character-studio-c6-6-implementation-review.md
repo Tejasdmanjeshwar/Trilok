@@ -3159,3 +3159,34 @@ Known limits: an arrow aimed at a leg just behind the mound can pass through
 its top; arrows do not hit the stones; the enemy does not plan a way round a
 stone, it slides round. Whole fights on the new ground were not run.
 
+## Feet, falls and arrows on slopes, 24 December
+
+From the owner's play-test: bodies floating on slopes, falls that floated and
+froze, and arrows that left in another direction than the bow pointed.
+
+- **Feet.** A foot followed the slope only while the other was held. Between
+  steps, the foot the body rests on is now the reference. A rolling body is
+  grounded by the ground under its hips, not under its feet.
+- **Falls.** A death clip is made for level ground and may carry the body 2 m
+  from its actor. As the hips come down, the whole body is turned to the slope
+  under it and set at that ground's height (`LAY_ON_GROUND`); the ragdoll then
+  settles onto the real ground. Before, hips that had to drop further than
+  the 0.35 m a settle allows were put back and stopped at once (the likely
+  freeze; read from the code, not reproduced).
+- **Rest.** Contact damping comes on from 0.8 s to 2.4 s
+  (`RAGDOLL_CONFIG.calm`), so motion dies away before the ragdoll sleeps. A
+  fault eases back over 0.5 s.
+- **Arrows.** The arrow leaves along the drawn arrow, always. `aimBows` gives
+  each archer the flight its shot wants on every tick (stray, lead and nerve
+  included), and the spine turns the bow onto it, left and right and up and
+  down, on the pose shown. The turn is limited: 240 deg/s, a fifth of that for
+  0.45 s after a blow, down to 45% with a hurt arm or torso. What the bow does
+  not reach in time is a miss.
+
+Measured in the browser: settled shots left 0.1 to 1.1 deg off their aim (4 to
+7 m, up and down the mound); one half-drawn at 1.3 m was 10 deg off and
+missed. A fall on the mound's side came to rest with the head 12 cm and the
+hips 20 cm over the ground (11 and 18 cm on the flat). Running across the
+slope, the lower foot's median height was 4.6 cm (7.0 before, 4.6 on the
+flat). How often a hurt archer now misses over whole fights was not measured.
+

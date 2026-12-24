@@ -259,5 +259,9 @@ describe("physics stage 2: the aim solve's spine turn",()=>{
     const chest=hips.clone().multiply(new THREE.Quaternion(...by.get("s1")!)).multiply(new THREE.Quaternion(...by.get("s2")!));
     const want=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),.4).multiply(hips);
     expect(chest.angleTo(want)).toBeLessThan(1e-6);
+    // Any turn, not only about the vertical (an aim up a slope).
+    const up=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.3).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),.4));
+    const tilted=new Map(turnChain(pose,"hips",["s1","s2"],up).map(s=>[s.jointId,s.rotation!]));
+    expect(hips.clone().multiply(new THREE.Quaternion(...tilted.get("s1")!)).multiply(new THREE.Quaternion(...tilted.get("s2")!)).angleTo(up.multiply(hips))).toBeLessThan(1e-6);
   });
 });

@@ -201,11 +201,14 @@ export function carryHipTurnChain(pose:readonly JointSample[],action:readonly Jo
 
 /** Physics stage 2 (aim solve): the spine chain turned `yaw` rad about the
  * hips' up axis in all, shared evenly along it (the hips and legs stay). */
-export function turnChain(pose:readonly JointSample[],hipsId:string,chain:readonly string[],yaw:number):JointSample[]{
-  if(!yaw||!chain.length)return [...pose];
+export function turnChain(pose:readonly JointSample[],hipsId:string,chain:readonly string[],
+  /** About the vertical (rad), or any turn in the body's frame. */
+  turn:number|THREE.Quaternion):JointSample[]{
+  if(!turn||!chain.length)return [...pose];
   const shown=byId(pose),pt=shown.get(hipsId);
   if(!pt)return [...pose];
-  const share=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw/chain.length);
+  const share=typeof turn==="number"?new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),turn/chain.length):
+    new THREE.Quaternion().slerp(turn,1/chain.length);
   const out=new Map<string,Q>();
   const cum=new THREE.Quaternion(...pt);
   for(const id of chain){

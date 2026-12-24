@@ -98,8 +98,10 @@ export class LabBow {
   }
   private get drawHand():"left"|"right"{return this.bow.descriptor.hand==="left"?"right":"left";}
   private fingers():THREE.Vector3{return drawingFingerContactWorld(this.model,this.drawHand);}
-  /** After the clip pose is applied (and before the props are placed). */
-  update(clip:string|null,seconds:number,floorY:number):void{
+  /** After the clip pose is applied (and before the props are placed).
+   * `again`: the same frame, its upper body since turned whole (the aim). */
+  update(clip:string|null,seconds:number,floorY:number,again=false):void{
+    this.live.cleared=again;
     if(clip!==this.lastClip){this.live.reset();this.lastClip=clip;}
     this.arrowLine=null;this.drawShare=0;
     let handArrow:{nock:THREE.Vector3;tip:THREE.Vector3}|null=null;

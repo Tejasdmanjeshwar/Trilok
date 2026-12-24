@@ -325,6 +325,9 @@ export class StudioLiveBow {
    * point once it is behind the grip and close to the arrow line; the arrow
    * runs from the nock through the arrow rest, so bow, arrow and hand agree.
    */
+  /** The arms are clear of the body already this frame (a second look at a
+   * pose turned whole): the clearance eases, and would answer itself. */
+  cleared=false;
   kevin(o:{world:()=>THREE.Matrix4;draw:()=>THREE.Vector3|null;tilt:BowTiltStyle;
     released:boolean;onBack:boolean;floorY?:number|null}):void{
     this.clearance.floorY=o.floorY??null;
@@ -373,7 +376,7 @@ export class StudioLiveBow {
       return [{p:grip,q:upper!,radius:d.handleRadiusMeters},{p:grip,q:lower!,radius:d.handleRadiusMeters},
         {p:upper!,q:nock,radius:.002,ignore},{p:lower!,q:nock,radius:.002,ignore}];
     };
-    this.clearance.apply(()=>segmentsOf(o.world()));
+    if(!this.cleared)this.clearance.apply(()=>segmentsOf(o.world()));
     // After the shot the clip lowers the arm with the bow still at its shot
     // angle; on our body that can lie across the thigh. Turn it clear.
     const world=o.released?this.turnClear(o.world(),segmentsOf):o.world();

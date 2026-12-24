@@ -22,7 +22,11 @@ export const RAGDOLL_CONFIG={
   /** Never faster than this at the start (m/s): a clip's hitch is not a throw. */
   maxStartSpeed:6,
   /** At rest below this speed (m/s) for `sleepSeconds`, then frozen. */
-  sleepSpeed:.05,sleepSeconds:.6,
+  sleepSpeed:.02,sleepSeconds:.3,
+  /** The last of the motion dies away: damping on what touches the ground
+   * comes on from `from` over `over` (s), up to `perSecond`, so the body
+   * comes to rest instead of being stopped. */
+  calm:{from:.8,over:1.6,perSecond:10},
   /** How close a folded joint's ends may come, as a share of the bones' sum. */
   foldShare:{elbow:.25,knee:.3,spine:.75,neck:.7},
   /** Guards (deg): how far the chest may twist against the pelvis from the
@@ -38,7 +42,9 @@ export const RAGDOLL_CONFIG={
   /** Settling only: if the pelvis ever moves further than this (m) from
    * where the clip left it, that is a fault, and the body goes back to the
    * clip's last frame and stays there (never a deformity). */
-  maxSettleMeters:.35,
+  maxSettleMeters:.35,returnSeconds:.5,
+  /** What the clip left under uneven ground comes up out of it over this (s). */
+  riseSeconds:.35,
   /** No joint thinner than this against the floor (m); a joint the clip's
    * last frame has within `contactHeight` of the floor rests at that height. */
   minRadius:.02,contactHeight:.35,
@@ -96,7 +102,9 @@ const FRAMES:readonly (readonly [string,string,string,string,string])[]=[
   ["chest","chest","neck","shoulder_right","shoulder_left"],
 ];
 
-interface Particle{at:THREE.Vector3;prev:THREE.Vector3;radius:number}
+interface Particle{at:THREE.Vector3;prev:THREE.Vector3;radius:number;
+  /** How far under its place on the ground it started (m). */
+  sunk:number}
 interface Distance{a:string;b:string;length:number;min?:boolean;max?:boolean}
 
 /** An orthonormal frame from an up and a side direction. */
@@ -178,7 +186,7 @@ export class LabRagdoll{
       const before=previous?.get(role);
       const v=before&&dt>0?at.clone().sub(before).divideScalar(dt).clampLength(0,c.maxStartSpeed):new THREE.Vector3();
       // Verlet: the previous position one step back along the velocity.
-      this.particles.set(role,{at,prev:at.clone().addScaledVector(v,-c.step),radius});
+      this.particles.set(role,{at,prev:at.clone().addScaledVector(v,-c.step),radius,sunk:0});
     }
     const has=(r:string)=>this.particles.has(r);
     const dist=(a:string,b:string)=>this.particles.get(a)!.at.distanceTo(this.particles.get(b)!.at);
@@ -334,8 +342,11 @@ export class LabRagdoll{
   }
   /** A particle's world position (review and tests). */
   at(role:string):THREE.Vector3|undefined{return this.particles.get(role)?.at.clone();}
-  /** `floor`: the ground's height under a point (world). */
-  step(dt:number,floor:number|FloorAt):void{
+  /** Going back to the clip's last frame (a fault): from where, how far. */
+  private back:{from:Map<string,THREE.Vector3>;seconds:number}|null=null;
+  /** `floor`: the ground's height under a point (world). `laidOn`: the plane
+   * the clip was laid on, when the ground is not one. */
+  step(dt:number,floor:number|FloorAt,laidOn?:FloorAt):void{
     if(this.asleep||!(dt>0))return;
     const c=RAGDOLL_CONFIG,floorAt=typeof floor==="number"?()=>floor:floor;
     // First: each joint the clip rests near the floor rests at the height
@@ -345,31 +356,43 @@ export class LabRagdoll{
     // out of it whole (joint by joint it would bend).
     if(this.seconds===0){
       if(this.shape.length)for(const p of this.particles.values()){
-        const h=p.at.y-floorAt(p.at.x,p.at.z);
+        const h=p.at.y-(laidOn??floorAt)(p.at.x,p.at.z);
         if(h<c.contactHeight)p.radius=Math.max(c.minRadius,h);
+        if(laidOn)p.sunk=Math.max(0,floorAt(p.at.x,p.at.z)+p.radius-p.at.y);
       }
       let deepest=0;
-      for(const p of this.particles.values())deepest=Math.max(deepest,floorAt(p.at.x,p.at.z)+p.radius-p.at.y);
+      for(const p of this.particles.values())deepest=Math.max(deepest,floorAt(p.at.x,p.at.z)+p.radius-p.sunk-p.at.y);
       if(deepest>0)for(const p of this.particles.values()){p.at.y+=deepest;p.prev.y+=deepest;}
+    }
+    if(this.back){
+      this.back.seconds+=dt;
+      const t=Math.min(1,this.back.seconds/c.returnSeconds),k=t*t*(3-2*t);
+      for(const [r,p] of this.particles){p.at.lerpVectors(this.back.from.get(r)!,this.start.get(r)!,k);p.prev.copy(p.at);}
+      if(t>=1){for(const [r,p] of this.particles)p.at.copy(this.start.get(r)!);this.asleep=true;}
+      return;
     }
     this.carry=Math.min(this.carry+dt,.1);
     while(this.carry>=c.step){this.carry-=c.step;this.sub(c.step,floorAt);this.seconds+=c.step;}
-    // A fault: back to where the clip left it, still.
+    // A fault: back to where the clip left it, and still.
     if(this.shape.length&&this.particles.get("pelvis")!.at.distanceTo(this.start.get("pelvis")!)>c.maxSettleMeters){
-      for(const [r,p] of this.particles){const at=this.start.get(r);if(at){p.at.copy(at);p.prev.copy(at);}}
-      this.faulted=true;this.asleep=true;
+      this.back={from:new Map([...this.particles].map(([r,p])=>[r,p.at.clone()])),seconds:0};
+      this.faulted=true;
     }
   }
   private sub(h:number,floorAt:FloorAt):void{
     const c=RAGDOLL_CONFIG;
     let fastest=0;
+    const s01=(x:number)=>{const t=Math.min(1,Math.max(0,x));return t*t*(3-2*t);};
+    const calm=Math.exp(-c.calm.perSecond*h*s01((this.seconds-c.calm.from)/c.calm.over)),risen=1-s01(this.seconds/c.riseSeconds);
+    const lowOf=(p:Particle)=>floorAt(p.at.x,p.at.z)+p.radius-p.sunk*risen;
     this.limitFix=0;this.limitBy={};
     for(const p of this.particles.values()){
-      const grounded=p.at.y-p.radius<=floorAt(p.at.x,p.at.z)+.005;
+      const grounded=p.at.y<=lowOf(p)+.005;
       const keep=Math.pow(grounded?c.floorFriction:c.airDamping,h);
       const v=p.at.clone().sub(p.prev);
       // On the floor, sliding is damped harder than falling.
       if(grounded){v.x*=keep;v.z*=keep;v.y*=Math.pow(c.airDamping,h);}else v.multiplyScalar(keep);
+      v.multiplyScalar(calm);
       p.prev.copy(p.at);
       p.at.add(v);p.at.y-=c.gravity*h*h;
       fastest=Math.max(fastest,v.length()/h);
@@ -390,7 +413,7 @@ export class LabRagdoll{
       // guards from the rest pose would fight it.)
       if(!this.shape.length)this.limit();
       for(const p of this.particles.values()){
-        const low=floorAt(p.at.x,p.at.z)+p.radius;
+        const low=lowOf(p);
         if(p.at.y<low){
           p.at.y=low;
           // Out of the floor without a bounce: no speed upward from the push.

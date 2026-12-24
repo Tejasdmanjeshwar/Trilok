@@ -855,7 +855,7 @@ function aimNote(archer:AnimatedWarrior):string{
   if(!b)return "";
   const e=b.aimErrorDeg;
   return e===null?"; no arrow on the string at release (aim not measured)":
-    `; the drawn arrow points ${Math.abs(e).toFixed(1)} deg ${e>=0?"right":"left"} of the opponent, spine turned ${b.aimTwistDeg.toFixed(1)} deg to aim`;
+    `; the drawn arrow points ${e.toFixed(1)} deg off its aim, spine turned ${b.aimTwistDeg.toFixed(1)} deg and ${b.aimPitchDeg.toFixed(1)} up to aim`;
 }
 /** Physics stage 2: the blow's impulse and what it does to the struck body. */
 const STEP_REACTION_ID="hit-receiving-an-uppercut";
@@ -4765,7 +4765,7 @@ function reset(): void {
   // Every encounter starts clean (owner, 15 Dec): the fight's own state
   // below; only reusable assets (loaded clips, fitted props, the scene)
   // carry over. tests/fight-reset.test.ts keeps this list complete.
-  afterDodgeSpacing = null; aimedMoveChosen = false; arrowTargetAtShot = null; shotReleaseMs = null;
+  afterDodgeSpacing = null; aimedMoveChosen = false; arrowTargetAtShot = null; shotAim = null; shotReleaseMs = null;
   contactKey = ""; currentStrikeKey = ""; lastTellKey = ""; staminaSwing.hero = staminaSwing.enemy = -1;
   counterRefusalSaid = ""; counterWindowSeen = null; enemyCounterAt = null; heroCounterWas = ""; heroQueueWasOpen = "";
   defenceLockUntil = -Infinity; enemyDefenceLockUntil = -Infinity; enemyPauseUntil = 0;
@@ -5047,6 +5047,68 @@ function releaseGrade(pending:NonNullable<typeof session.state.pending>):string{
     gradeOffense(enemyBeat.at-(pending.startedTick+pending.offense.policy.targetOffsetTicks),pending.offense.policy):null;
   return pending.offense?.grade??planned??"none";
 }
+/** The flight a shot wants now, leaving `from` at tick `at`: at the body as
+ * it is, leading its motion over the flight (the point chosen at the press,
+ * up to a second earlier, missed a moving blade by 0.45-1.18 m: 3 of 10
+ * shots). Not a dodge already made against it: that is the dodge's to
+ * decide. The body aims the bow along it (aimBows), so nothing about the
+ * aim is decided at the release itself. */
+function aimedFlight(pending:NonNullable<typeof session.state.pending>,attacker:AnimatedWarrior,defender:AnimatedWarrior,
+  from:THREE.Vector3,at:number,now:number):{flight:ReturnType<typeof aimBallisticAt>;tracked:number}{
+  const planned=pending.projectileGeometry!.incoming,release=planned.kind==="ballistic"?planned.startTick:at;
+  const point=new THREE.Vector3().copy(sampleTrajectory(planned,pending.impactTick).position as THREE.Vector3Like);
+  const key=pending.attackerId+":"+pending.startedTick;
+  if(shotAim?.key!==key)shotAim={key,shift:new THREE.Vector3(),nerve:null};
+  // (Once it dodges, the aim stays where it was, not back at the press's.)
+  if(ARROW_AIM.tracks&&arrowTargetAtShot&&chosenDefense()?.technique!=="dodge"){
+    const shift=defender.root.position.clone().sub(arrowTargetAtShot)
+      .addScaledVector(movement.velocityOf(defender.root).setY(0),Math.max(0,pending.impactTick-at)/1000*ARROW_AIM.leadShare);
+    if(shift.length()>ARROW_AIM.maxShiftMeters)shift.setLength(ARROW_AIM.maxShiftMeters);
+    shotAim.shift.copy(shift);
+  }
+  point.add(shotAim.shift);
+  // The archer's nerve goes, or holds, just before it looses: in time for
+  // the bow to be seen to move.
+  if(!shotAim.nerve&&now>=release-ARROW_AIM.nerveMs)shotAim.nerve=nerveAim(pending,attacker,defender,planned,point,now).clone().sub(point);
+  if(shotAim.nerve)point.add(shotAim.nerve);
+  return {flight:aimBallisticAt(at,{x:from.x,y:from.y,z:from.z},{x:point.x,y:point.y,z:point.z},pending.impactTick,
+    planned.kind==="ballistic"?planned.acceleration:{x:0,y:-9.81,z:0}),tracked:shotAim.shift.length()};
+}
+/** The aim of the shot under way: how far it has followed its target, and
+ * where the archer's nerve moved it (null: not yet tried). */
+let shotAim:{key:string;shift:THREE.Vector3;nerve:THREE.Vector3|null}|null=null;
+/** Each archer's bow is brought onto the flight it wants, from the draw on:
+ * the shot under way, a countershot's planned flight, or (drawn and held)
+ * the opponent's chest. */
+function aimBows(now:number):void{
+  if(!skinnedActors||legacyMotion)return;
+  for(const id of ["hero","enemy"] as const){
+    const [archer,target]=id==="hero"?[hero,enemy]:[enemy,hero],body=skinned(archer);
+    if(!body)continue;
+    const line=body.drawnArrow;
+    if(!line){body.aimArrow(null);continue;}
+    const pending=session.state.pending,planned=pending?.projectileGeometry?.incoming;
+    let v:{readonly x:number;readonly y:number;readonly z:number}|null=null;
+    if(pendingInterceptRelease&&pending?.attackerId!==id){
+      const f=pendingInterceptRelease.plan.flight;
+      if(f.kind==="ballistic")v=f.velocity;
+    }else if(pending&&pending.attackerId===id&&planned?.kind==="ballistic"){
+      const at=Math.max(Math.floor(now),planned.startTick);
+      if(pending.impactTick-at>=10){
+        const f=aimedFlight(pending,archer,target,line.nock,at,now).flight;
+        if(f.kind==="ballistic")v=f.velocity;
+      }
+    }
+    if(!v){
+      const chest=(target===hero?heroHitVolumes:enemyHitVolumes).worldCenter("torso",new THREE.Vector3());
+      const seconds=line.nock.distanceTo(chest)/drawnFlight(drawRate(id,now)).speedMetersPerSecond;
+      // Where it will be by then, and up by what the arrow falls on the way.
+      v=chest.sub(line.nock).divideScalar(Math.max(.01,seconds)).add(movement.velocityOf(target.root).setY(0));
+      v={x:v.x,y:v.y+9.81*seconds/2,z:v.z};
+    }
+    body.aimArrow(new THREE.Vector3(v.x,v.y,v.z).normalize());
+  }
+}
 /** A blade's pressure on an archer (threatPressure; 0 with no blade). */
 function bladePressure(archer:AnimatedWarrior,threat:AnimatedWarrior,distanceMeters=movement.separation(archer.root,threat.root)):number{
   const reach=exposedReach(session.state,session.catalog,threat===hero?"hero":"enemy")?.max;
@@ -5152,7 +5214,7 @@ function protectiveReflex(pending:NonNullable<typeof session.state.pending>,defe
  * (and where it is going over the flight: `leadShare` of its velocity),
  * at most `maxShiftMeters` from the point chosen at the press. The same
  * for both archers. */
-const ARROW_AIM={tracks:true,leadShare:1,maxShiftMeters:2.5};
+const ARROW_AIM={tracks:true,leadShare:1,maxShiftMeters:2.5,nerveMs:150};
 /** Phase 4: how long past its planned impact an arrow's flight is still swept for contact (ms). */
 const ARROW_LATE_MS=RANGED_CONTACT_LATE_TICKS;
 /** Phase 3b: arrows fly where they were aimed when loosed (no homing);
@@ -6065,24 +6127,24 @@ function onCue(cue: CombatCue, at: number, now: number): void {
         // the flight drawn, the hit test and the instincts stay one.
         const planned=pending.projectileGeometry.incoming;
         if(skinnedActors&&!legacyMotion&&planned.kind==="ballistic"&&pending.impactTick-Math.floor(at)>=10){
-          // Owner (16 Dec): the archer aims at the body as it is when the
-          // arrow leaves, leading its motion over the flight (the point
-          // chosen at the press, up to a second earlier, missed a moving
-          // blade by 0.45-1.18 m: 3 of 10 shots). Not a dodge already made
-          // against it: that is the dodge's to decide.
-          const point=new THREE.Vector3().copy(sampleTrajectory(planned,pending.impactTick).position as THREE.Vector3Like);
-          let tracked=0;
-          if(ARROW_AIM.tracks&&arrowTargetAtShot&&chosenDefense()?.technique!=="dodge"){
-            const flight=Math.max(0,pending.impactTick-Math.floor(at))/1000;
-            const shift=defender.root.position.clone().sub(arrowTargetAtShot).setY(0)
-              .addScaledVector(movement.velocityOf(defender.root).setY(0),flight*ARROW_AIM.leadShare);
-            if(shift.length()>ARROW_AIM.maxShiftMeters)shift.setLength(ARROW_AIM.maxShiftMeters);
-            point.add(shift);tracked=shift.length();
-            arrowTargetAtShot=defender.root.position.clone();
+          // The arrow leaves along the drawn arrow, whatever it was aimed
+          // at (owner, 24 Dec: it flew at the target from a bow pointing
+          // elsewhere). The body has been bringing the bow onto this flight
+          // since the draw (aimBows); what it did not reach is a miss.
+          const line=skinned(attacker)?.drawnArrow,who=enemyAttacks?"enemy":"hero";
+          // From the string: at arm's length the bow is already past the body.
+          const from=line?.nock??heroSocket;
+          const {flight:ideal,tracked}=aimedFlight(pending,attacker,defender,from,Math.floor(at),now);
+          if(tracked>.05)combatLog.add(now,"attack",who,`tracks its target to the release: aim moved ${tracked.toFixed(2)} m`);
+          if(arrowTargetAtShot&&chosenDefense()?.technique!=="dodge")arrowTargetAtShot=defender.root.position.clone();
+          let incoming=ideal;
+          if(line&&ideal.kind==="ballistic"){
+            const v=ideal.velocity,wanted=new THREE.Vector3(v.x,v.y,v.z),along=line.rest.clone().sub(line.nock).normalize();
+            const off=THREE.MathUtils.radToDeg(along.angleTo(wanted)),reach=defender.root.position.distanceTo(attacker.root.position);
+            combatLog.add(now,"attack",who,`the arrow flies as the bow points: ${off.toFixed(1)} deg off its aim (${(Math.tan(Math.min(1.4,off*Math.PI/180))*reach).toFixed(2)} m at the target)`);
+            along.multiplyScalar(wanted.length());
+            incoming={...ideal,velocity:{x:along.x,y:along.y,z:along.z}};
           }
-          const aimed=nerveAim(pending,attacker,defender,planned,point,now);
-          if(tracked>.05)combatLog.add(now,"attack",enemyAttacks?"enemy":"hero",`tracks its target to the release: aim moved ${tracked.toFixed(2)} m`);
-          const incoming=aimBallisticAt(Math.floor(at),{x:heroSocket.x,y:heroSocket.y,z:heroSocket.z},{x:aimed.x,y:aimed.y,z:aimed.z},pending.impactTick,planned.acceleration);
           session.state={...session.state,pending:{...pending,projectileGeometry:{...pending.projectileGeometry,incoming}}};
         }
         const flightPath=session.state.pending!.projectileGeometry!.incoming;
@@ -6101,7 +6163,7 @@ function onCue(cue: CombatCue, at: number, now: number): void {
           const flown=flightPath.kind==="ballistic"?flightPath.velocity:path.velocity;
           const speed=Math.hypot(flown.x,flown.y,flown.z);
           combatLog.add(now,"attack",enemyAttacks?"enemy":"hero",`arrow leaves at ${speed.toFixed(1)} m/s, `+
-            `${Math.round(pending.impactTick-path.startTick)} ms flight; bow hand ${heroSocket.distanceTo(planned).toFixed(2)} m from the planned start${flightPath!==path?" (leaves from the hand, re-aimed at the same point)":""} `+
+            `${Math.round(pending.impactTick-path.startTick)} ms flight; bow hand ${heroSocket.distanceTo(planned).toFixed(2)} m from the planned start${flightPath!==path?" (leaves from the bow)":""} `+
             `(hand ahead ${drawn.ahead.toFixed(2)}, up ${drawn.up.toFixed(2)}, left ${drawn.side.toFixed(2)} m; height ${(chestHeight(attacker,1.7)/.62).toFixed(2)} m)`+
             aimNote(attacker));
         }
@@ -7047,6 +7109,7 @@ function simulate(now: number, render: boolean): void {
   // Pose presentation never changes actor position, legal combat reach or
   // dodge/parry windows. The legacy proxy is not a C5 skinned character.
   followGround();
+  aimBows(now);
   hero.setLocomotionIntent(movement.locomotionIntent(hero.root,elapsedSeconds));
   enemy.setLocomotionIntent(movement.locomotionIntent(enemy.root,elapsedSeconds));
   markCost("pose");
