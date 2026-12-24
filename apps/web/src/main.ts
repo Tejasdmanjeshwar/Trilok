@@ -72,6 +72,7 @@ import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackAt, archeryAttack
 import { FEINT_CONFIG, LAB_CLIPS, LAB_SHORT_DODGES } from "./actors/SkinnedWarriorMotions";
 import { ARROW_FLIGHT_CONFIG, arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
 import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
+import {WakeBudget} from "./effects/WakeBudget";
 import { AirWake } from "./effects/AirWake";
 import { groundNormal } from "./actors/GroundIK";
 import { ContactPose,holdMs } from "./feedback/ContactPose";
@@ -464,6 +465,7 @@ movement.register(enemy.root);
 hero.equip("bow");
 enemy.equip(enemyStartWeapon());
 const sound = new CombatAudio();
+const wakeBudget=new WakeBudget();
 const air=new AirWake(scene,reduceMotion);
 const contactPose=new ContactPose();
 function holdContact(now:number,weapon:string,guard:boolean,heavy:boolean){
@@ -479,7 +481,7 @@ const effects = new CombatEffects(scene,(id,power)=>sound.contact(id,power),redu
   const drift=travel.clone().projectOnPlane(normal).normalize();
   const strength=Math.min(1,travel.length()/10)*(1-Math.max(0,gap)/.28);
   const surface=Math.hypot(x,z)<=ARENA_PLINTH.radius?"sandstone":"soil";
-  footDust.emit({point,normal,drift,strength,side:"left",surface},now,quality==="low");
+  footDust.emit({point,normal,drift,strength,side:"left",surface},now,quality==="low"||display.fallback,true);
   if(gap<=.035&&travel.y< -1){
     effects.fragments("earth",point,drift.addScaledVector(normal,1.6),strength,now,quality==="low");
     if(style==="blunt")air.pulse(point,normal,now,surface==="sandstone"&&gap<=0?"stone":"ground");
@@ -4474,6 +4476,7 @@ function resetMeter(): void {
   combatLog.reanchor();
   meter.reset();
   display.clearPressure();
+  wakeBudget.reset();air.setDetail(true);
   fpsDisplay.textContent = "Measuring FPS";
 }
 const performancePanel = new PerformancePanel(renderer, resetMeter, (frame, ms) => perfHistory.gpu(frame,ms));
@@ -4489,7 +4492,7 @@ const adaptiveToggle = document.createElement("input");
 adaptiveToggle.type = "checkbox";
 adaptiveToggle.checked = labFixedStepMs() === null;
 const adaptiveLabel = document.createElement("label");
-adaptiveLabel.append(adaptiveToggle, "Adaptive resolution and shadows");
+adaptiveLabel.append(adaptiveToggle, "Adaptive effects, resolution and shadows");
 document.querySelector("#contact-tools div")?.append(adaptiveLabel);
 function resetQuality(): void {
   display.reset();
@@ -7050,7 +7053,11 @@ function drawFrame(realNow:number, steps:number, started:number, now:number, cin
   if (detailed) {
     const canvas = renderer.domElement, info = renderer.info.render;
     const graphics = quality+" target="+target+" "+canvas.width+"x"+canvas.height+
-      " shadow="+sun.shadow.mapSize.x+" shadowSync=draw adaptive="+adaptiveToggle.checked;
+      " shadow="+sun.shadow.mapSize.x+" shadowSync=draw adaptive="+adaptiveToggle.checked+
+      " wakeBytes="+air.textureBytes+" copied="+Number(air.copied(info.frame))+
+      " fragments="+effects.particles.active+" dust="+footDust.particles.active+
+      " evicted="+(effects.particles.evicted+footDust.particles.evicted)+
+      " dropped="+(effects.particles.dropped+footDust.particles.dropped);
     perfHistory.finish(combatLog.frameId,meter.intervalMs,steps,presentation,graphics,
       info.calls,info.triangles,performancePanel.gpuSupported,sample);
   }
@@ -7060,6 +7067,8 @@ function drawFrame(realNow:number, steps:number, started:number, now:number, cin
       target, sun.shadow.mapSize.x);
   }
   if (adaptiveToggle.checked && presentation !== "intro" && !cinematic) {
+    const detail=wakeBudget.observe(meter.intervalMs,target,air.copied(renderer.info.render.frame),simulated-started);
+    air.setDetail(detail&&!display.fallback);
     const change = display.observe(meter.intervalMs,target,simulated-started,performance.now()-started);
     if (change === "shadow") applyQuality();
     if (change === "pixels") applyResolution();

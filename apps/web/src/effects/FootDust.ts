@@ -1,3 +1,4 @@
+import {ParticleSlots} from "./ParticleSlots";
 import * as THREE from "three";
 import type {Footfall} from "./Footfalls";
 
@@ -78,7 +79,12 @@ export class FootDust {
   });
   private readonly mesh=new THREE.Mesh(this.geometry,this.material);
   private cursor=0;
-  private until=-Infinity;
+  readonly particles:ParticleSlots;
+  private readonly side=new THREE.Vector3();
+  private put(name:string,slot:number,x:number,y:number,z:number,w:number){
+    const a=this.geometry.getAttribute(name) as THREE.InstancedBufferAttribute;
+    a.setXYZW(slot,x,y,z,w);a.needsUpdate=true;
+  }
   constructor(scene:THREE.Scene){
     const plane=new THREE.PlaneGeometry(1,1);
     this.geometry.setIndex(plane.index);
@@ -86,37 +92,34 @@ export class FootDust {
     this.geometry.setAttribute("uv",plane.attributes.uv!);
     for(const key of ["originTime","driftLife","surfaceSize","shape"])
       this.geometry.setAttribute(key,new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY*4),4).setUsage(THREE.DynamicDrawUsage));
-    this.geometry.instanceCount=0;
+    this.particles=new ParticleSlots(this.geometry,["originTime","driftLife","surfaceSize","shape"],6);
     this.mesh.name="FootDust";this.mesh.frustumCulled=false;this.mesh.visible=false;
     scene.add(this.mesh);
   }
-  emit(step:Footfall,now:number,low:boolean){
+  emit(step:Footfall,now:number,low:boolean,secondary=false){
     const {point,normal,drift,strength,surface}=step;
     const count=dustCount(step,low);
     for(let i=0;i<count;i++){
-      const slot=this.cursor++%CAPACITY;
+      this.cursor++;
       const seed=(this.cursor*.61803399)%1;
       const life=190+105*strength+50*seed;
       const travel=.045+.14*strength+.035*i;
       const spread=(i===0?0:i===1?1:-1)*.065;
-      const put=(name:string,x:number,y:number,z:number,w:number)=>{
-        const a=this.geometry.getAttribute(name) as THREE.InstancedBufferAttribute;
-        a.setXYZW(slot,x,y,z,w);a.needsUpdate=true;
-      };
-      put("originTime",point.x,point.y,point.z,now);
-      const side=new THREE.Vector3().crossVectors(normal,drift).multiplyScalar(spread);
-      put("driftLife",drift.x*travel+side.x,drift.y*travel+side.y,drift.z*travel+side.z,life);
-      put("surfaceSize",normal.x,normal.y,normal.z,.08+.045*strength+.015*seed);
-      put("shape",.09+.09*strength,seed*6.28,1.1+.45*seed,surface==="soil"?1:0);
-      this.until=Math.max(this.until,now+life);
-      this.geometry.instanceCount=Math.min(CAPACITY,this.cursor);
+      const slot=this.particles.take(now,life,secondary);
+      if(slot<0)continue;
+      this.put("originTime",slot,point.x,point.y,point.z,now);
+      const side=this.side.crossVectors(normal,drift).multiplyScalar(spread);
+      this.put("driftLife",slot,drift.x*travel+side.x,drift.y*travel+side.y,drift.z*travel+side.z,life);
+      this.put("surfaceSize",slot,normal.x,normal.y,normal.z,.08+.045*strength+.015*seed);
+      this.put("shape",slot,.09+.09*strength,seed*6.28,1.1+.45*seed,surface==="soil"?1:0);
+
     }
   }
   update(now:number){
     this.material.uniforms.clockMs!.value=now;
-    this.mesh.visible=now<this.until;
-    if(!this.mesh.visible&&this.cursor)this.reset();
+    this.particles.expire(now);
+    this.mesh.visible=this.particles.active>0;
   }
-  reset(){this.mesh.visible=false;this.until=-Infinity;this.cursor=this.geometry.instanceCount=0;}
+  reset(){this.mesh.visible=false;this.cursor=0;this.particles.reset();}
   dispose(){this.mesh.removeFromParent();this.geometry.dispose();this.material.dispose();this.noise.dispose();}
 }

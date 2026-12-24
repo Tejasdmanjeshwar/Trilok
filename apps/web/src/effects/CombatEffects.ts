@@ -1,3 +1,4 @@
+import {ParticleSlots} from "./ParticleSlots";
 import type {AirWake} from "./AirWake";
 import * as T from "three";
 import type {PropContact,PropFrame} from "../studio/PropCollisionShapes";
@@ -82,7 +83,16 @@ export class CombatEffects {
   });
   private readonly batch=new T.Mesh(this.geometry,this.material);
   private cursor=0;
-  private until=-Infinity;
+  readonly particles:ParticleSlots;
+  private readonly color=new T.Color();
+  private readonly axis=new T.Vector3();
+  private readonly side=new T.Vector3();
+  private readonly other=new T.Vector3();
+  private readonly velocity=new T.Vector3();
+  private put(name:string,j:number,x:number,y:number,z:number,w:number){
+    const attr=this.geometry.getAttribute(name) as T.InstancedBufferAttribute;
+    attr.setXYZW(j,x,y,z,w);attr.needsUpdate=true;
+  }
   constructor(scene:T.Scene,private readonly audio:(id:ContactSound,power:number)=>void,private readonly reduced=false,air?:AirWake,gust?:ConstructorParameters<typeof WeaponTrail>[2]){
     this.trails={hero:new WeaponTrail(scene,air,gust),enemy:new WeaponTrail(scene,air,gust)};
     this.lights={hero:highlight(scene),enemy:highlight(scene)};
@@ -91,7 +101,7 @@ export class CombatEffects {
     for(const name of ["position","uv"])this.geometry.setAttribute(name,plane.getAttribute(name));
     for(const name of ["origin","velocity","shape","tint"])
       this.geometry.setAttribute(name,new T.InstancedBufferAttribute(new Float32Array(slots*4),4).setUsage(T.DynamicDrawUsage));
-    this.geometry.instanceCount=0;
+    this.particles=new ParticleSlots(this.geometry,["origin","velocity","shape","tint"],32);
     this.batch.visible=false;this.batch.frustumCulled=false;this.batch.name="Contact fragments";
     scene.add(this.batch);
   }
@@ -116,32 +126,29 @@ export class CombatEffects {
     if(this.reduced)return;
     const [count,speed,life,length,width,hex]=recipes[id];
     const metal=id==="steel"||id==="armour";
-    const color=new T.Color(hex);
-    const axis=direction.lengthSq()>1e-8?direction.clone().normalize():up;
-    const side=new T.Vector3().crossVectors(axis,Math.abs(axis.y)>.95?new T.Vector3(1,0,0):up).normalize();
-    const other=new T.Vector3().crossVectors(axis,side);
-    const v=new T.Vector3();
+    const color=this.color.setHex(hex);
+    const axis=this.axis.copy(direction.lengthSq()>1e-8?direction:up).normalize();
+    const side=this.side.crossVectors(axis,Math.abs(axis.y)>.95?this.other.set(1,0,0):up).normalize();
+    const other=this.other.crossVectors(axis,side);
+    const v=this.velocity;
     for(let i=0;i<Math.ceil(count*(.5+.5*strength)*(low ? .55 : 1));i++){
-      const j=this.cursor++%slots,angle=this.cursor*2.399963;
+      const angle=++this.cursor*2.399963;
       const k=.55+.45*((this.cursor*.754877)%1);
+      const j=this.particles.take(now,life*k*1000,id==="earth");
+      if(j<0)continue;
       const spread=id==="cut" ? .32 : metal?1.4:.85;
       v.copy(axis).addScaledVector(side,Math.sin(angle)*spread*k).addScaledVector(other,Math.cos(angle)*spread*k)
         .normalize().multiplyScalar(speed*k*(.4+.6*strength));
-      const set=(name:string,x:number,y:number,z:number,w:number)=>{
-        const a=this.geometry.getAttribute(name) as T.InstancedBufferAttribute;
-        a.setXYZW(j,x,y,z,w);a.needsUpdate=true;
-      };
-      set("origin",point.x,point.y,point.z,now);
-      set("velocity",v.x,v.y,v.z,life*k);
-      set("shape",length*k,width,metal?1:0,0);
-      set("tint",color.r,color.g,color.b,metal ? .96 : .78);
+      this.put("origin",j,point.x,point.y,point.z,now);
+      this.put("velocity",j,v.x,v.y,v.z,life*k);
+      this.put("shape",j,length*k,width,metal?1:0,0);
+      this.put("tint",j,color.r,color.g,color.b,metal ? .96 : .78);
     }
-    this.geometry.instanceCount=Math.min(this.cursor,slots);
-    this.until=Math.max(this.until,now+life*1000);
   }
   update(now:number){
     this.material.uniforms.now!.value=now;
-    this.batch.visible=now<this.until;
+    this.particles.expire(now);
+    this.batch.visible=this.particles.active>0;
     for(const id of ["hero","enemy"] as const){
       this.trails[id].update(now);
       const {at,mesh}=this.lights[id],t=(now-at)/190;
@@ -150,7 +157,7 @@ export class CombatEffects {
     }
   }
   clear(){
-    this.cursor=this.geometry.instanceCount=0;this.until=-Infinity;this.batch.visible=false;
+    this.cursor=0;this.particles.reset();this.batch.visible=false;
     for(const id of ["hero","enemy"] as const){
       this.trails[id].clear();this.lights[id].at=-Infinity;this.lights[id].mesh.visible=false;
     }

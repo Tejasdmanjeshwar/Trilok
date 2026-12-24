@@ -20,6 +20,21 @@ export const airUniforms=()=>({backdrop:{value:null as T.Texture|null},pixels:{v
  * readback, processing of the HUD, or copy while no wake is visible. */
 export class AirWake {
   private frame=-1;
+  private detail=true;
+  private readonly axis=new T.Vector3();
+  private readonly forward=new T.Vector3(0,0,1);
+  private readonly backdrop={value:null as T.Texture|null};
+  get textureBytes(){return this.texture?this.size.x*this.size.y*4:0;}
+  copied(frame:number){return this.frame===frame;}
+  private release(){
+    this.texture?.dispose();this.texture=undefined;
+    this.backdrop.value=null;this.frame=-1;
+  }
+  setDetail(enabled:boolean){
+    if(this.detail===enabled)return;
+    this.detail=enabled;
+    if(!enabled)this.release();
+  }
   private readonly size=new T.Vector2();
   private texture?:T.FramebufferTexture;
   private readonly waves:T.Mesh<T.PlaneGeometry,T.ShaderMaterial>[]=[];
@@ -69,16 +84,20 @@ export class AirWake {
   }
   attach(mesh:T.Mesh){
     mesh.renderOrder=-2;
+    (mesh.material as T.ShaderMaterial).uniforms.backdrop=this.backdrop;
     mesh.onBeforeRender=(renderer,_scene,_camera,_geometry,material)=>{
       const u=(material as T.ShaderMaterial).uniforms;
       u.bend!.value=0;
-      if(this.reduced||renderer.getRenderTarget())return;
+      if(!this.detail||this.reduced||renderer.getRenderTarget())return;
       if(this.frame!==renderer.info.render.frame){
         renderer.getDrawingBufferSize(this.size);
         const {x,y}=this.size;
-        if(!x||!y)return;
+        if(!x||!y||Math.max(x,y)>renderer.capabilities.maxTextureSize){
+          this.release();
+          return;
+        }
         if(this.texture?.image.width!==x||this.texture.image.height!==y){
-          this.texture?.dispose();
+          this.release();
           this.texture=new T.FramebufferTexture(x,y);
           this.texture.minFilter=this.texture.magFilter=T.LinearFilter;
         }
@@ -94,7 +113,7 @@ export class AirWake {
     if(this.reduced)return;
     const mesh=this.waves[this.cursor++%this.waves.length]!;
     mesh.position.copy(at);
-    mesh.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),axis.clone().normalize());
+    mesh.quaternion.setFromUnitVectors(this.forward,this.axis.copy(axis).normalize());
     mesh.userData={now,life:kind==="head"?94:kind==="stone"?520:kind==="ground"?290:182};
     mesh.material.uniforms.kind!.value=kind==="head"?1:kind==="stone"?3:0;
     mesh.scale.setScalar(kind==="head"?.29:kind==="release"?.43:.85);
@@ -106,9 +125,9 @@ export class AirWake {
       if(mesh.visible)mesh.material.uniforms.age!.value=t;
     }
   }
-  clear(){for(const mesh of this.waves){mesh.visible=false;mesh.userData={};}}
+  clear(){this.release();for(const mesh of this.waves){mesh.visible=false;mesh.userData={};}}
   dispose(){
-    this.texture?.dispose();
+    this.release();
     for(const m of this.waves){m.removeFromParent();m.geometry.dispose();m.material.dispose();}
   }
 }

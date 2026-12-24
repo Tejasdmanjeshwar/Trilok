@@ -136,3 +136,45 @@ Review at normal speed on tablet and PC. Check simultaneous swings, hard stops, 
 **Evidence.** Two scripted Chromium gameplay captures used opponent seed 7, classic controls, high quality, pixel ratio 1 and fixed 30 Hz playback. A sword slash at 1100 × 620 and a full-draw arrow at 960 × 720 with touch enabled were recorded at normal and quarter speed. These were short, staged actions. The captures predate the final arrow-tip softening and do not validate the contact mix or haptics. The arrow covered the planned 8 m encounter in a logged 150 ms flight. The same-frame comparison disabled displacement while retaining the visible ribbons.
 
 A separate 512 × 512 WebGL test rendered a striped background with refraction off and on. Counting pixels with an absolute red-channel difference above 8 gave 2787 for sword, 10724 for greatsword, 327 for hand axe, 1034 for battle axe, 4611 for gada, 3774 for mace, 3768 for war hammer and 196 for the straight arrow. The retired arrow still displaced 425 pixels after 35 ms and zero after 170 ms. All sampled WebGL error codes were zero. These are shader checks, not performance or physical device results. The pose test compares the same timed sweep with the arm hold enabled and disabled. Full encounter parity, physical tablet frame time, hardware rumble and the wider 5e review remain unverified.
+
+## 7b.5e validation and performance review
+
+**Decision.** The controlled checks pass. Physical PC and tablet frame budgets and exact timing equivalence between independently loaded encounters remain open. No perceptual polish or balance changes are included in this pass.
+
+### Gameplay and timing
+
+Two short Chromium Gameplay Lab captures used seed 7, boss disabled, classic controls, the staged opponent, rush scenario, 960 × 540 viewport and fixed 30 Hz playback. Both requested a slash from 1.24 m after equipping the sword. The comparison disabled secondary effects, contacts' draw pose, overlay, dust, marks and pressure fronts in the diagnostic harness. Actor reaction, camera and combat rules remained enabled. Both produced a left-arm hit, a missed defence, 19 damage and 61 remaining HP.
+
+| Observation | Enabled | Disabled |
+|---|---:|---:|
+| Attack start on the review clock (ms) | 6766.67 | 4000.00 |
+| Separation near the authored cue (m) | 1.667 | 1.615 |
+| Clip time near the cue (s) | 0.584 | 0.600 |
+| Sweep contact after input (ms) | 608.67 | 600.00 |
+| Resolution after input, rounded (ms) | 633 | 617 |
+| Median / peak draw calls over 30 draws | 44 / 51 | 43 / 44 |
+
+The two runs started after different loading intervals. The bodies already differed in spacing at the cue. An 8.67 ms contact difference cannot be attributed to effects from these captures. A future full replay should restore the same initial animation phase, move state and transforms before comparing every tick. Fixed-pose tests compare the actual sweep tick, reaction window, outcome and HP across full, scaled and disabled effects for deflection, guard break and uncovered strikes. The existing draw-pose test also compares sweeps after interpolation and restoration.
+
+Isolated paired visual fixtures used the same camera and geometry for simultaneous swings, counter whiff, guard impact, release from a bind, missed arrow landing, interrupted swing and two foot plants. The scaled setting retained the trail silhouettes. The two foot-plant captures were pixel-identical. These fixtures exercise the renderer separately from the rules for entering or leaving each action.
+
+### Reproducible rendering probe
+
+Run `node scripts/measure-combat-vfx.mjs` with Playwright Chromium installed, or set `CHROMIUM_PATH` to a local Chromium executable. The probe uses a local Vite server and produces JSON. Each mode warms all relevant pressure-front slots and 18 frames, then measures 36 draws of two moving weapon strips, a solid arrow and repeated bursts. Off retains the board and arrow. Scaled retains the effects and skips the framebuffer copy. The intervals are wall time between draws. Submission includes the update and possible driver waits. Chromium used SwiftShader at pixel ratio 1, with antialiasing on for high and off for low. No GPU timer samples were available.
+
+| Viewport and mode | Median / p95 interval (ms) | p95 submission (ms) | Median calls | Copy bytes per active draw |
+|---|---:|---:|---:|---:|
+| 1280 × 720 high, off | 16.3 / 37.6 | 1.6 | 7 | 0 |
+| High, full | 25.2 / 51.7 | 1.8 | 13 | 3686400 |
+| High, scaled | 22.5 / 56.6 | 1.0 | 13 | 0 |
+| 1024 × 768 low, off | 16.6 / 16.9 | 0.5 | 7 | 0 |
+| Low, full | 16.7 / 42.4 | 0.9 | 13 | 3145728 |
+| Low, scaled | 16.6 / 28.6 | 0.8 | 13 | 0 |
+
+Desktop p95 was above 16.67 ms in all three modes and worsened when scaled. Tablet-sized p95 fell below 33.33 ms when scaled. These are short software-renderer samples. The probe does not model a physical device or the whole arena. An untimed additive coverage pass counted transparent geometry before alpha masking. High covered 7.95% of pixels with 1.44 layers on average over covered pixels, peak 6. Low covered 10.13% with 1.16 layers, peak 2. Full and scaled coverage matched within each viewport.
+
+Peak fragment / dust counts were 26 / 9 on high and 14 / 3 on low, with zero drops or evictions. The timed draws created no new WebGL buffers or textures. JavaScript heap allocations were not measured. Eight resets per mode returned to the same warmed active resource counts. Disposal left only the board's geometry and program and zero textures. The separate saturation test reserves 32 of 96 fragment slots for contacts and six of 20 dust slots for steps. Expired records leave the draw immediately.
+
+### Scaling and diagnostics
+
+Full refraction remains the starting setting for both tiers. With adaptation enabled, one second containing at least six eligible wake draws with at least half above 116% of budget suppresses refraction. Simulation-bound draws and isolated hitches are excluded. The system waits for eight seconds of accumulated headroom to restore it. The severe shadow fallback also suppresses the copy. Reduced motion and oversized drawing buffers skip the copy. Disable adaptive effects in the review tools to force full detail within hardware limits. Performance captures include copy status, wake texture bytes, active fragments and dust, drops and evictions.
