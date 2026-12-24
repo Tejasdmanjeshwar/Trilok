@@ -71,6 +71,8 @@ export interface LabMotionSource {
   readonly props?:readonly string[];
 }
 export interface LabMotionTiming {
+  readonly swingRate?:number;
+  readonly recoveryScale?:number;
   /** Combat action length (ms): the motion's sequence duration. */
   readonly durationMs:number;
   /** Combat impact (or release) times (ms), in order. */
@@ -703,7 +705,8 @@ export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly 
     ...feints.slice(0,timing.feintsMs?.length??0).map((s,i)=>({s,ms:timing.feintsMs![i]!}))].sort((a,b)=>a.s-b.s);
   const anchors:WarpAnchor[]=[];
   const first=marks[0]!.ms,lead=marks[0]!.s*1000;
-  if(first>=lead)anchors.push({ms:first-lead,s:0});
+  const windup=lead/(timing.swingRate??1);
+  if(first>=windup)anchors.push({ms:first-windup,s:0});
   // Physics stage 2: a windup is sped up by at most LAB_WINDUP_FIT; with
   // less time than that, the clip comes in further on (blended from the
   // pose before), its swing at a body's own speed. A 720 ms windup was
@@ -715,7 +718,7 @@ export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly 
     if(ms>last.ms&&s>last.s)anchors.push({ms,s});
   }
   const end=anchors[anchors.length-1]!;
-  anchors.push({ms:end.ms+(total-end.s)*1000,s:total});
+  anchors.push({ms:end.ms+(total-end.s)*1000*(timing.recoveryScale??1),s:total});
   return anchors;
 }
 /** Chain time (s) at action time `ms` (held at both ends). */

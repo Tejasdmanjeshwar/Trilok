@@ -1,6 +1,6 @@
 import {Matrix4,Quaternion,Vector3 as V} from "three";
 import type {BodySphere,SweepContact} from "@trilok/combat";
-import {capsule,isCapsule,type Capsule,type PropFrame,type PropShape} from "../studio/PropCollisionShapes";
+import {capsule,isCapsule,pointVelocity,type Capsule,type PropFrame,type PropShape} from "../studio/PropCollisionShapes";
 
 export type Surface="edge"|"tip"|"blunt"|"solid";
 export interface Part {surface:Surface; shape:Capsule}
@@ -62,7 +62,10 @@ export function strikingParts(frame:PropFrame,thrust:boolean):readonly Part[]{
 
 export interface StrikeFrame {prop:PropFrame;body:readonly BodySphere[];tick:number}
 export interface StrikeWindow {start:number;end:number}
-export interface StrikeHit extends SweepContact {surface:Surface}
+export interface StrikeHit extends SweepContact {
+  surface:Surface;
+  motion?:{velocity:V;gripRelativeMps:number;angularSpeed:number;acceleration:V|null};
+}
 const start=new V(),end=new V(),center=new V(),on=new V(),axis=new V();
 export function closest(a:V,b:V,p:V,out:V):V{
   axis.subVectors(b,a);
@@ -73,7 +76,7 @@ export function closest(a:V,b:V,p:V,out:V):V{
 /** Rigid interpolation sweeps both cutting edges through the moving target.
  * Bound the distance travelled between probes by the smallest limb radius.
  * Never connect different hands, newly equipped props or separate blows. */
-export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:boolean,window?:StrikeWindow):StrikeHit|undefined{
+export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:boolean,window?:StrikeWindow,earlier?:StrikeFrame):StrikeHit|undefined{
   const {prop,body,tick}=cur;
   const prior=prev&&prev.prop.shapes===prop.shapes&&tick>prev.tick&&tick-prev.tick<=50?prev:cur;
   // The pose update may straddle either boundary. Probe both endpoints
@@ -90,7 +93,8 @@ export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:
     const a=prior.body[i],b=body[i]!;
     if(a?.regionId===b.regionId)travel=Math.max(travel,p.fromArray(a.center).distanceTo(center.fromArray(b.center)));
   }
-  const steps=Math.min(96,Math.ceil((travel+from.distanceTo(to)+1.2*q0.angleTo(q1))/.025));
+  const angle=q0.angleTo(q1);
+  const steps=Math.min(96,Math.ceil((travel+from.distanceTo(to)+1.2*angle)/.025));
   const parts=strikingParts(prop,thrust);
   for(let n=0;n<=steps;n++){
     const t=steps?lo+(hi-lo)*n/steps:hi;
@@ -113,7 +117,21 @@ export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:
         }
       }
     }
-    if(best)return best;
+    if(best){
+      if(span&&best.point){
+        // Follow the same material point through all three poses, even
+        // when the nearest part of the cutting edge changes mid-swing.
+        const local=p.fromArray(best.point).applyMatrix4(mat.invert());
+        const velocity=pointVelocity(local,prior.prop.matrix,prop.matrix,span);
+        const dt=earlier?prior.tick-earlier.tick:0;
+        const previous=earlier&&earlier.prop.shapes===prop.shapes&&dt>0&&dt<=50?
+          pointVelocity(local,earlier.prop.matrix,prior.prop.matrix,dt):null;
+        const gripRelativeMps=velocity.distanceTo(to.sub(from).multiplyScalar(1000/span));
+        best.motion={velocity,gripRelativeMps,angularSpeed:angle*1000/span,
+          acceleration:previous?previous.sub(velocity).multiplyScalar(-2000/(span+dt)):null};
+      }
+      return best;
+    }
   }
   return undefined;
 }

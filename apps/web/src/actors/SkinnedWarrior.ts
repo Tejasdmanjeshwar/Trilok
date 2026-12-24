@@ -445,7 +445,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** The player is aiming a bow shot: the archer takes an arrow from the
    * quiver, nocks and draws to the anchor, and holds the full draw (as the
    * Studio's Bow · arrow from quiver); off, it lowers back to the idle. */
-  setAiming(on:boolean):void;
+  setAiming(on:boolean,readyMs?:number):void;
+  readonly gripSpanM:number;
   /** R0 feel measurements: planted-foot slide per state, and the last
    * defence's response times (page clock, ms). */
   readonly feel:{slide:Record<string,SlideStats>;ground:Record<string,GroundGapStats>;
@@ -574,7 +575,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let idleBreak:{id:string;seconds:number}|undefined,lastBreak:string|undefined;
   let idleBreaks=0,nextBreakIn=breakRange(LAB_IDLE_BREAK_SECONDS.first);
   // Bow aim: the draw from the quiver, held at full draw.
-  let aiming=false,aimSeconds=0,aimHeld=0;
+  let aiming=false,aimSeconds=0,aimHeld=0,aimRate=1;
   let pendingDodge:LabMotionSource|undefined;
   let dodgeTravelOff=false,dodgeCarried=false;
   let nextHitWeight:HitWeight|undefined;
@@ -2287,7 +2288,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(motion==="idle"&&drawing&&quiver){
       const full=aimSeconds>=quiver.durationSeconds;
       aimHeld=full?aimHeld+deltaSeconds:0;
-      aimSeconds=Math.min(quiver.durationSeconds,aimSeconds+deltaSeconds);
+      aimSeconds=Math.min(quiver.durationSeconds,aimSeconds+deltaSeconds*aimRate);
       // Owner: an archer must keep its distance while it aims: stepping,
       // the legs walk (feet locked) and the upper body holds the draw.
       const hold=full?loadedClips.get(AIM_HOLD_CLIP):undefined;
@@ -2372,7 +2373,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           // full on the upper body by the rise.
           const drawFrom=rise===undefined?undefined:Math.min(rise,LAB_ESCAPE_ROLL_DRAW_SECONDS[ref.id]??rise);
           if(motion==="dodge"&&drawing&&quiver&&rise!==undefined&&drawFrom!==undefined&&at.seconds>drawFrom&&upperMask.size&&part("rise")){
-            aimSeconds=Math.min(quiver.durationSeconds,aimSeconds+deltaSeconds);
+            aimSeconds=Math.min(quiver.durationSeconds,aimSeconds+deltaSeconds*aimRate);
             risingDraw=true;
             const w=drawFrom<rise?smoothstep((at.seconds-drawFrom)/(rise-drawFrom)):
               smoothstep((at.seconds-rise)/Math.max(1e-3,clip.durationSeconds-rise));
@@ -3098,7 +3099,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       return {base:kit.meleeAxis[0].clone().applyMatrix4(m),tip:kit.meleeAxis[1].clone().applyMatrix4(m)};
     },
     get aimingBow(){return aiming;},
-    setAiming(on){
+    get gripSpanM(){return meleeProp?.otherSocket?meleeProp.fistSpacing():0;},
+    setAiming(on,readyMs){
+      if(on&&readyMs!==undefined)aimRate=(LAB_CLIPS[QUIVER_CLIP]!.durationSeconds-aimSeconds)*1000/Math.max(1,readyMs);
+      if(!on)aimRate=1;
       if(on===aiming)return;
       aiming=on;
       if(motion==="idle")inertia.transition(layersOn?POSE_LAYER_CONFIG.inertia.aim:on?.12:.25);

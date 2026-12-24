@@ -28,11 +28,11 @@ export class BowReadiness {
   /** An eased draw: the arrow stays on the string. */
   private nocked = false;
   constructor(readonly config = BOW_READINESS) {}
-  private get fullMs(): number { return this.config.nockMs + this.config.drawMs; }
+
   /** Starts readying (nock and draw); a bow already readying keeps its time. */
-  ready(now: number): void {
+  ready(now: number, rate=1): void {
     this.settle(now);
-    if (this.readyAt === null) this.readyAt = now + (this.nocked ? this.config.drawMs : this.fullMs);
+    if (this.readyAt === null) this.readyAt = now + this.readyInMs(now,rate);
   }
   /** A draw held past holdMs is eased (its arrow stays nocked). */
   private settle(now: number): void {
@@ -54,9 +54,9 @@ export class BowReadiness {
     return this.readyAt === null ? (this.nocked ? "nocked" : "empty") : now >= this.readyAt ? "drawn" : "drawing";
   }
   /** How long until an arrow could leave, from now (ms). */
-  readyInMs(now: number): number {
+  readyInMs(now: number,rate=1): number {
     this.settle(now);
-    return this.readyAt === null ? (this.nocked ? this.config.drawMs : this.fullMs) : Math.max(0, this.readyAt - now);
+    return this.readyAt === null ? (this.nocked ? 0 : this.config.nockMs) + Math.round(this.config.drawMs/rate) : Math.max(0, this.readyAt - now);
   }
 }
 

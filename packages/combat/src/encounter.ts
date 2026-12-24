@@ -215,7 +215,15 @@ export function getLegalAttackMoves(
   });
 }
 
+/** A single commitment supplies the recovery for the entire blow, even
+ * when another threat takes focus between hits. */
+function recoveryTicks(state: EncounterState, scale=1): number {
+  if(!Number.isFinite(scale)||scale<=0) throw new Error("Invalid recovery scale.");
+  return Math.round((state.rules.continuous?.recoveryTicks ?? 0)*scale);
+}
+
 export interface QueueAttackInput {
+  readonly recoveryScale?: number;
   readonly attackerId: string;
   readonly defenderId: string;
   readonly moveId: string;
@@ -372,6 +380,7 @@ function buildPendingAttack(state: EncounterState, input: QueueAttackInput, cata
   validateTimingAdjustments(adjustments);
   const authoredHits: readonly AttackHitSpec[] = move.hits ??
     [{ id: "impact", offsetTicks: move.impactOffsetTicks }];
+  if(input.recoveryScale!==undefined) recoveryTicks(state,input.recoveryScale);
   const fitted = input.hitOffsetsTicks ? fairHitOffsets(state, input, catalog, input.hitOffsetsTicks) : null;
   const rawHits: readonly AttackHitSpec[] = fitted ?
     authoredHits.map((hit, i) => ({ ...hit, offsetTicks: fitted[i]! })) : authoredHits;
@@ -435,6 +444,7 @@ function buildPendingAttack(state: EncounterState, input: QueueAttackInput, cata
     moveId: input.moveId,
     startedTick: input.startedTick,
     hitIndex: 0,
+    ...(input.recoveryScale!==undefined?{recoveryScale:input.recoveryScale}:{}),
     hits,
     turnPolicy: { ...policy },
     targeting: { ...targeting },
@@ -1002,6 +1012,10 @@ export function resolveCounter(
   }, catalog);
   const updatedDefender = { ...defender, hp: defender.hp - breakdown.finalDamage };
   const actors = { ...state.actors, [defender.id]: updatedDefender };
+  if(isContinuous(state)&&pending.recoveryScale!==undefined){
+    actors[attacker.id]={...attacker,readyAtTick:Math.max(attacker.readyAtTick??0,
+      resolvedTick+recoveryTicks(state,pending.recoveryScale))};
+  }
   const remaining = Object.values(actors).filter(actor => actor.hp > 0);
   const complete = remaining.length <= 1;
   return {
@@ -1337,7 +1351,7 @@ export function resolveReaction(
     const currentAttacker = continuing.actors[attacker.id]!;
     const updatedAttacker: EncounterActor = {
       ...currentAttacker,
-      ...(isContinuous(state) ? {readyAtTick: input.resolvedTick + (state.rules.continuous?.recoveryTicks ?? 0)} : {}),
+      ...(isContinuous(state) ? {readyAtTick: input.resolvedTick + recoveryTicks(state,pending.recoveryScale)} : {}),
       resource: Math.min(currentAttacker.maxResource, currentAttacker.resource + completedGain),
     };
     const nextActors = {

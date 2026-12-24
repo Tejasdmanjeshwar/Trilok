@@ -147,7 +147,7 @@ export class EncounterSession {
   attack(attackerId: string, defenderId: string, moveId: string,
     distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
     projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
-    offenseBeatOffsetTicks?: number, offenseInputTick?: number): void {
+    offenseBeatOffsetTicks?: number, offenseInputTick?: number, recoveryScale?:number): void {
     if (this.selectedDefense && this.continuous) throw new Error("Committed to defence");
     const before = this.state.actors[attackerId]?.resource ?? 0;
     this.state = queueAttack(this.state, {
@@ -156,6 +156,7 @@ export class EncounterSession {
       intendedRegionId,
       ...(projectileGeometry ? { projectileGeometry } : {}),
       ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
+      ...(recoveryScale!==undefined?{recoveryScale}:{}),
       ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
       ...(offenseInputTick !== undefined ? { offenseInputTick: Math.floor(offenseInputTick) } : {}),
     }, this.catalog);
@@ -164,12 +165,13 @@ export class EncounterSession {
   /** C6.6 Phase 6b: the opening taken with its weapon's opening attack, out of turn. */
   openingAttack(attackerId: string, distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
     projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
-    offenseBeatOffsetTicks?: number, offenseInputTick?: number): void {
+    offenseBeatOffsetTicks?: number, offenseInputTick?: number, recoveryScale?:number): void {
     const before = this.state.actors[attackerId]!.resource;
     this.state = queueOpeningAttack(this.state, this.catalog, {
       attackerId, distanceAtStartMeters: distanceMeters, startedTick: Math.floor(nowMs), intendedRegionId,
       ...(projectileGeometry ? { projectileGeometry } : {}),
       ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
+      ...(recoveryScale!==undefined?{recoveryScale}:{}),
       ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
       ...(offenseInputTick !== undefined ? { offenseInputTick: Math.floor(offenseInputTick) } : {}),
     });

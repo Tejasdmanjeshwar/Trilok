@@ -1866,6 +1866,7 @@ The risk is two pools that do the same job; the combat document keeps every reso
 | 7b.3b | Binds: sustained contact when geometry and relative motion support it; pressure, disengage, bind counter, close strike; resolved by leverage, strength, timing and the weapons; never forced onto a clash that separates | A bind is distinct from a clash, and both fighters can act in it |
 | 7b.4–7b.5 | Reactions; effects. 7b.5 first adds a sample-based audio layer with semantic events and material pairs (combat document §10.2) | As before |
 | 7b.6a | [Fighter attributes and weapon physics audit](reference/weapon-physics-7b6.md) | Existing motion, force and feedback paths mapped before tuning |
+| 7b.6b | [Fighter effort and weapon motion](reference/weapon-physics-7b6.md#7b6b--fighter-effort-in-the-lab) | Both fighters share intent, capability, stress, motion and recovery calculations |
 | 7b.6 | Tuning per family, Western and Indian in a planned blend: sword and shield, greatsword, gada, mace, axes, khanda or talwar, dhal, spear (bhala) | Each weapon fights like itself |
 
 **Reasons for this order:**

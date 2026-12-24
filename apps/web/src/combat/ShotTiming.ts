@@ -34,7 +34,7 @@ export function shotPlan(input: {
   /** Owner (16 Dec): how long the body needs to turn to its target (ms):
    * an arrow never leaves before the archer faces what it shoots. */
   readonly faceInMs?: number;
-}, flight = ARROW_FLIGHT_CONFIG): ShotPlan {
+}, flight: Pick<typeof ARROW_FLIGHT_CONFIG,"minFlightMs"> & {speedMetersPerSecond:number} = ARROW_FLIGHT_CONFIG): ShotPlan {
   const timed = input.letGo ? input.releaseLeadMs : Math.max(0, Math.min(input.authoredReleaseMs,
     input.readyInMs + SHOT_TIMING.settleMs + input.releaseLeadMs));
   const releaseMs = Math.max(timed, input.faceInMs ?? 0);

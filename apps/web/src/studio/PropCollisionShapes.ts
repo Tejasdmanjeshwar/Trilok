@@ -113,6 +113,11 @@ export function measureProps(a:PropFrame,b:PropFrame,timeMs:number):PropContact|
   return best;
 }
 
+/** Average world velocity of one fixed point on the prop, in m/s. */
+export function pointVelocity(local:V,start:Matrix4,end:Matrix4,spanMs:number):V{
+  return local.clone().applyMatrix4(end).sub(local.clone().applyMatrix4(start)).multiplyScalar(1000/spanMs);
+}
+
 /** Sampled sweep. Rigid interpolation keeps blade length constant.
  * Review returns closest approach. Live guards request the first surface crossing. */
 export function sweepProps(a0:PropFrame,b0:PropFrame,a:PropFrame,b:PropFrame,fromMs:number,toMs:number,firstTouch=false):PropContact|null{
@@ -129,7 +134,7 @@ export function sweepProps(a0:PropFrame,b0:PropFrame,a:PropFrame,b:PropFrame,fro
       at:(t:number)=>({...end,matrix:matrixAt(t)}),
       velocity:(point:V,t:number)=>{
         const local=point.clone().applyMatrix4(matrixAt(t).invert());
-        return local.clone().applyMatrix4(end.matrix).sub(local.applyMatrix4(start.matrix)).multiplyScalar(1000/span);
+        return pointVelocity(local,start.matrix,end.matrix,span);
       }};
     function matrixAt(t:number){return new Matrix4().makeRotationFromQuaternion(u.clone().slerp(v,t)).setPosition(p.clone().lerp(q,t));}
   };

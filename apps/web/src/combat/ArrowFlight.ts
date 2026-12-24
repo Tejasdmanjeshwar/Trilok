@@ -1,15 +1,8 @@
-/**
- * Phase 3b (Tejas, 12 Dec): how an arrow flies, as most action games do it.
- * An arrow leaves the bow at one speed (no slower for a near target) from
- * the bow hand at full draw, on a ballistic line to its aim point. The
- * combat's hit time (the blow's impact tick, its defence windows) stays;
- * the archer holds full draw and looses by the flight's time before it.
- * A far shot that the draw cannot release early enough for flies faster
- * instead (never slower than the configured speed).
- */
+/** The draw sets nominal speed. The shot's fair impact window and actual
+ * hand position constrain the ballistic trajectory at release. */
 export const ARROW_FLIGHT_CONFIG = Object.freeze({
-  /** Launch speed (m/s): game arrows are ~40-60 (real ones 60-90, read as
-   * a streak); one speed for every arrow, player and opponent alike. */
+  /** Nominal launch speed (m/s): game arrows are ~40-60 (real ones 60-90, read as
+   * a streak) before accounting for the draw. */
   speedMetersPerSecond: 45,
   /** The earliest release after the shot begins (ms): the draw's own
    * length (ARCHERY_ATTACK's authored release). */
@@ -17,6 +10,14 @@ export const ARROW_FLIGHT_CONFIG = Object.freeze({
   /** The shortest flight (ms): an arrow is always seen leaving. */
   minFlightMs: 40,
 });
+
+/** Effective launch speed from draw capability and stored energy. A
+ * partial draw retains the minimum needed to clear the bow. */
+export function drawnFlight(rate:number,share=1){
+  const draw=Math.max(0,Math.min(1,share));
+  return {...ARROW_FLIGHT_CONFIG,speedMetersPerSecond:
+    ARROW_FLIGHT_CONFIG.speedMetersPerSecond*rate*Math.sqrt(.36+.64*draw*draw)};
+}
 
 /** When the arrow leaves, after the shot begins (ms), for a target
  * `distanceMeters` away hit at `impactMs`. */

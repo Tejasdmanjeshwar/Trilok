@@ -399,6 +399,7 @@ export interface ProjectileAttackGeometry {
 }
 
 export interface PendingAttack {
+  readonly recoveryScale?: number;
   readonly attackerId: CombatantId;
   readonly defenderId: CombatantId;
   readonly moveId: string;
@@ -473,6 +474,7 @@ export interface ProjectileContinuationResolution {
 }
 
 export interface PendingCounter {
+  readonly recoveryScale?: number;
   readonly id: string;
   /** Original defender automatically retaliates against original attacker. */
   readonly attackerId: CombatantId;

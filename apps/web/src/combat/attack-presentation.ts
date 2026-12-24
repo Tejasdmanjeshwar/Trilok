@@ -68,19 +68,18 @@ export function presentationForAttack(move: AttackSpec): AttackPresentationPlan 
  * C6.6: the plan retimed to the hits as performed (`impactsMs`, from the
  * attack's start, as the rules took them): every cue keeps its place
  * between the hits (a piecewise-linear map anchored at the start and each
- * hit), the rest after the last hit keeps its length, and the approach ends
- * before the first hit. Nothing is stretched past its authored timing:
- * the hits only come sooner (fairHitOffsets).
+ * hit). Scale the tail separately by recovery effort. The approach ends
+ * before the first hit and fairHitOffsets still bounds the markers.
  */
-export function retimePresentation(plan: AttackPresentationPlan, impactsMs: readonly number[]): AttackPresentationPlan {
+export function retimePresentation(plan: AttackPresentationPlan, impactsMs: readonly number[], recovery=1): AttackPresentationPlan {
   const marked = plan.sequence.cues.filter(cue =>
     cue.type === "melee_impact" || cue.type === "enemy_impact" || cue.type === "arrow_hit")
     .map(cue => cue.atMs).sort((a, b) => a - b);
-  if (marked.length !== impactsMs.length || marked.every((t, i) => t === impactsMs[i])) return plan;
+  if (marked.length !== impactsMs.length || !marked.length || recovery===1 && marked.every((t, i) => t === impactsMs[i])) return plan;
   const from = [0, ...marked], to = [0, ...impactsMs];
   const last = marked[marked.length - 1]!, shift = impactsMs[impactsMs.length - 1]! - last;
   const map = (t: number): number => {
-    if (t >= last) return Math.max(0, t + shift);
+    if (t >= last) return Math.max(0, last + shift + Math.round((t-last)*recovery));
     for (let i = 1; i < from.length; i++) {
       if (t <= from[i]!) {
         const a = from[i - 1]!, b = from[i]!;
@@ -91,7 +90,7 @@ export function retimePresentation(plan: AttackPresentationPlan, impactsMs: read
   };
   return {
     ...plan,
-    sequence: { ...plan.sequence, durationMs: Math.max(1, plan.sequence.durationMs + shift),
+    sequence: { ...plan.sequence, durationMs: Math.max(1, map(plan.sequence.durationMs)),
       cues: plan.sequence.cues.map(cue => ({ ...cue, atMs: map(cue.atMs) })) },
     approachDurationMs: Math.max(100, Math.min(plan.approachDurationMs, impactsMs[0]! - 100)),
   };
