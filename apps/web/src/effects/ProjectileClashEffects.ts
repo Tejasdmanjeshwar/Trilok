@@ -1,6 +1,7 @@
 import {airUniforms,refraction,type AirWake} from "./AirWake";
 import * as THREE from "three";
 import type {SlopeGround} from "../movement/Slope";
+import {firstGroundContact} from "../combat/ArrowGround";
 import { createArrowVisual, ARROW_TIP_OFFSET } from "./ArrowVisual";
 import {
   appendTrajectorySegment, sampleTrajectory, type ProjectileTrajectory, type ProjectileClashVerdict,
@@ -33,6 +34,9 @@ interface Flight {
   /** Phase 4: a missed arrow stuck in the ground since (ms); the slot
    * returns to the pool once it has faded. */
   lodgedAt: number | null;
+  /** Looked at for the ground up to this tick, and when it met it. */
+  swept: number;
+  met: number | null;
 }
 /**
  * C6.6 Phase 4 (owner, 12 Dec): arrows are pooled; a missed one is a pool
@@ -96,7 +100,7 @@ function createFlight(color: number,air?:AirWake): Flight {
   return {
     id:null,root,trail,from:new THREE.Vector3(),to:new THREE.Vector3(),
     point:new THREE.Vector3(),direction:new THREE.Vector3(),
-    start:0,duration:1,flying:false,trajectory:null,lodgedAt:null,
+    start:0,duration:1,flying:false,trajectory:null,lodgedAt:null,swept:0,met:null,
   };
 }
 /** Fades a pooled arrow (its own materials: createArrowVisual makes them per arrow). */
@@ -121,7 +125,10 @@ export class ProjectileClashEffects {
   private cursor=0;
   private clock=0;
   private readonly up=new THREE.Vector3(0,1,0);
-  onGround?:(point:THREE.Vector3,velocity:THREE.Vector3,now:number)=>void;
+  /** Says false when the arrow does not stick there (a stone). */
+  onGround?:(point:THREE.Vector3,velocity:THREE.Vector3,now:number)=>boolean|void;
+  /** What stops every arrow in the air, hit or miss. */
+  ground?:SlopeGround;
   private readonly temp=new THREE.Vector3();
   private readonly embedded: EmbeddedArrow[]=[];
   private static readonly MAX_EMBEDDED=16;
@@ -182,6 +189,7 @@ export class ProjectileClashEffects {
     f.trajectory=path;
     f.start=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
     f.duration=1;
+    f.swept=f.start;f.met=null;
     f.flying=true;
     f.root.visible=true;
     f.trail.visible=false;
@@ -393,7 +401,15 @@ export class ProjectileClashEffects {
         continue;
       }
       if(!f.flying)continue;
-      this.place(f,now);
+      const land=this.landing.get(f),ground=land?.ground??this.ground;
+      if(f.trajectory&&ground&&f.met===null&&now>f.swept){
+        // It stops where it meets the ground and waits there for the
+        // resolver's word (a miss: flyOn), as at the end of its flight.
+        f.met=firstGroundContact(f.trajectory,f.swept,now,ground)?.tick??null;
+        f.swept=now;
+      }
+      const shown=Math.min(now,f.met??now);
+      this.place(f,shown);
       f.trail.visible=now>f.start;
       const t=Math.min(1,Math.max(0,(now-f.start)/f.duration));
       (f.trail.material as THREE.ShaderMaterial).uniforms.clock!.value=now;
@@ -402,7 +418,7 @@ export class ProjectileClashEffects {
       for(let i=0;i<9;i++){
         const t0=Math.max(0,t-(8-i)*.015);
         if(f.trajectory){
-          const pos=sampleTrajectory(f.trajectory,Math.max(f.start,now-(8-i)*15)).position;
+          const pos=sampleTrajectory(f.trajectory,Math.max(f.start,shown-(8-i)*15)).position;
           f.point.set(pos.x,pos.y,pos.z);
         }else{
           f.point.copy(f.from).lerp(f.to,t0);
@@ -414,26 +430,24 @@ export class ProjectileClashEffects {
       // A missed arrow lands: it sticks in the ground where its flight meets
       // it (the same pooled mesh); one far off past the arena, or in the air
       // too long, goes straight back to the pool.
-      const land=this.landing.get(f);
       if(land&&f.trajectory){
-        const sample=sampleTrajectory(f.trajectory,now);
-        const p=sample.position;
-        const v=new THREE.Vector3(sample.velocity.x,sample.velocity.y,sample.velocity.z);
-        const groundY=land.ground.height(p.x,p.z);
-        if(p.y<=groundY&&(v.y<0||groundY-p.y>.05)){
-          // Back along the flight to the ground plane (a slow frame overshoots).
-          const back=v.y<0?Math.max(-.05,(groundY-p.y)/v.y):0;
-          const contact=new THREE.Vector3(p.x,p.y,p.z).addScaledVector(v,back);contact.y=land.ground.height(contact.x,contact.z);
-          this.onGround?.(contact,v,now);
-          const dir=v.normalize();
+        if(f.met!==null){
+          const {position,velocity}=sampleTrajectory(f.trajectory,f.met);
+          const contact=new THREE.Vector3(position.x,position.y,position.z),v=new THREE.Vector3(velocity.x,velocity.y,velocity.z);
+          // (On the ground exactly; a stone's side is not a height to be set to.)
+          const y=land.ground.height(contact.x,contact.z);
+          if(Math.abs(y-contact.y)<.05)contact.y=y;
+          const lodges=this.onGround?.(contact,v,now)!==false,dir=v.normalize();
+          this.retire(f,contact);
+          if(!lodges){this.release(f);continue;}
           f.root.position.copy(contact).addScaledVector(dir,PROJECTILE_POOL_CONFIG.groundDepth-this.tipOffset);
           f.root.quaternion.setFromUnitVectors(this.up,dir);
-          this.retire(f,contact);
           f.trail.visible=false;
           this.landing.delete(f);
           f.flying=false;f.id=null;f.trajectory=null;f.lodgedAt=now;
           continue;
         }
+        const p=sampleTrajectory(f.trajectory,now).position;
         if(Math.hypot(p.x-land.center.x,p.z-land.center.z)>land.radius+PROJECTILE_POOL_CONFIG.farMeters||now>=land.until){
           this.release(f);
           continue;

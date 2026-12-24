@@ -44,6 +44,9 @@ export const AIM_SOLVE={enabled:true,maxDeg:45,maxDegPerSecond:240,releaseGainPe
   /** A blow shakes the aim: for this long (s) after it, and with a hurt arm
    * or torso, the bow comes back at a share of that speed. */
   shaken:{seconds:.45,share:.2},hurtShare:.45,
+  /** Once on its aim (within `deg`) it is held there this much faster, so
+   * a change of clip under it does not swing the bow off. */
+  steady:{deg:3,gain:4},
   /** The drawn arrow's line is still the arrow's this long after the string
    * has gone (ms): the release falls between two poses. */
   lineMs:120};
@@ -1394,7 +1397,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let lookTarget:THREE.Vector3|null=null;
   /** Physics stage 2 (aim solve): the spine's turn (rad) that keeps the
    * nocked arrow on the opponent, and the arrow's last error (deg). */
-  let aimTwist=0,aimErrorDeg:number|null=null;
+  let aimTwist=0,aimErrorDeg:number|null=null,steady=false;
   /** The same up and down, about `aimAxis` (the body's frame). */
   let aimPitch=0,aimAt:THREE.Vector3|null=null,shakenUntil=0;
   let drawn:{nock:THREE.Vector3;rest:THREE.Vector3;at:number}|null=null;
@@ -2771,7 +2774,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           // twist while the arrow is still being nocked).
           const share=kit.labBow?.drawShare??1;
           const hurt=Math.max(condition.torso,condition.arm.left,condition.arm.right);
-          const step=rad(c.maxDegPerSecond)*deltaSeconds*(labNow()<shakenUntil?c.shaken.share:1)*(1-(1-c.hurtShare)*hurt);
+          if(labNow()<shakenUntil||aimErrorDeg===null)steady=false;
+          else if(aimErrorDeg<c.steady.deg)steady=true;
+          const step=rad(c.maxDegPerSecond)*deltaSeconds*(labNow()<shakenUntil?c.shaken.share:steady?c.steady.gain:1)*(1-(1-c.hurtShare)*hurt);
           const toward=(now:number,to:number,max:number)=>now+THREE.MathUtils.clamp(THREE.MathUtils.clamp(to*share,-rad(max),rad(max))-now,-step,step);
           const before=aimTurn().invert();
           aimAxis.set(-want.z,0,want.x).normalize();

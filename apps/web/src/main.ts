@@ -78,6 +78,7 @@ import { ImpactEffectDirector, type ImpactVisualContext } from "./feedback/Impac
 import { CombatAudio } from "./feedback/CombatAudio";
 import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackAt, archeryAttackFor, type CombatCue } from "./combat/sequences";
 import { FEINT_CONFIG, LAB_CLIPS, LAB_SHORT_DODGES, LAB_TRAVERSAL, strikesLeft } from "./actors/SkinnedWarriorMotions";
+import {firstGroundContact} from "./combat/ArrowGround";
 import { drawnFlight, ARROW_FLIGHT_CONFIG, arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
 import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
 import {WakeBudget} from "./effects/WakeBudget";
@@ -525,7 +526,15 @@ const effects = new CombatEffects(scene,(id,power)=>sound.contact(id,power),redu
   }
 });
 const projectiles = new ProjectileClashEffects(scene,air);
-projectiles.onGround=(point,v,now)=>effects.impact("earth",point,new THREE.Vector3(v.x,Math.abs(v.y),v.z),.38,now,quality==="low");
+projectiles.ground=arenaGround;
+projectiles.onGround=(point,v,now)=>{
+  // Earth holds an arrow; a stone breaks it.
+  const stone=hitsStone(point);
+  effects.impact(stone?"snap":"earth",point,stone?v.clone().multiplyScalar(-.2):new THREE.Vector3(v.x,Math.abs(v.y),v.z),.38,now,quality==="low");
+  return !stone;
+};
+/** A point on the ground is a stone's (its side counts: the bisected contact is just inside). */
+function hitsStone(p:{readonly x:number;readonly z:number}):boolean{return arena.groundHeight(p.x,p.z)>arena.bareHeight(p.x,p.z)+.01;}
 const surfaceMarks = new SurfaceMarks();
 const visualFeedback = new CombatFeedback(scene, host!, reduceMotion);
 const impactDirector = new ImpactEffectDirector();
@@ -3302,7 +3311,7 @@ function updateMovePicker(): void {
   aimedMoveChosen = canAim;
   // C6.6 strike gesture: the reticle shows only while a shot is drawn (held).
   aimControls.hidden = true;
-  aimMarker.hidden = !(canAim && heldDraw);
+  aimMarker.hidden = !markerShown();
   skinned(hero)?.setAiming(heldDraw !== null || (bowEquipped("hero") && isReadying(bowReady.hero.state(labNow()))));
   if (presentation !== "windup" || heldDraw) {
     if (hybrid?!!heldDraw:canAim) director.setShot("aim");
@@ -3475,6 +3484,9 @@ const SHOT_FACE_ALLOWANCE_DEG=15;
 /** A shot loosed before the body has finished turning to it strays by this
  * much per degree still to turn (m/deg): 40 deg short, 0.4 m. */
 const SHOT_FACE_STRAY={metersPerDeg:.01};
+/** How far the hero's shot strays from its marker (seen: the marker and the
+ * bow move by it as it looses). */
+const heroStray=new THREE.Vector3();
 function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:AttackSpec,now:number,aimAt?:THREE.Vector3,
   /** C6.6 strike gesture: a draw held and let go, and how much was drawn. */
   letGoShare?:number):
@@ -3525,12 +3537,14 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   const steadiness=move.steadiness??1;
   const pressed=composureShortfall(archerySkill(id),pressure)*COMPOSURE_UNDER_THREAT.strayMeters*steadiness;
   const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters*steadiness+(letGoShare===undefined?0:underDrawSpread(letGoShare))+pressed+unturnedDeg*SHOT_FACE_STRAY.metersPerDeg;
+  const aimed=target.clone();
   if(spread>0){
     const line=target.clone().sub(attacker.root.position).setY(0).normalize();
     const across=new THREE.Vector3(-line.z,0,line.x);
     const r=spread*Math.sqrt(strayRandom()),a=strayRandom()*Math.PI*2;
     target.addScaledVector(across,r*Math.cos(a)).setY(target.y+r*Math.sin(a));
   }
+  if(id==="hero")heroStray.copy(target).sub(aimed);
   const geometry=projectileGeometry(attacker,defender,Math.floor(now),target,impact,Math.min(plan.releaseMs,latestRelease),flight);
   combatLog.add(now,"attack",id,`shot: bow ${bowReady[id].state(now)} (drawn in ${Math.round(readyIn)} ms, nominal ${flight.speedMetersPerSecond.toFixed(1)} m/s), release +${Math.round(shotReleaseMs??0)} ms, `+
     `hits +${impact} ms (authored +${move.impactOffsetTicks}); ${moving.onTheMove?`on the move at ${moving.paceMps.toFixed(1)} m/s`:walking&&speed>.05?"plants its feet":kind?`from its ${kind}`:"standing"}`+
@@ -4765,7 +4779,7 @@ function reset(): void {
   // Every encounter starts clean (owner, 15 Dec): the fight's own state
   // below; only reusable assets (loaded clips, fitted props, the scene)
   // carry over. tests/fight-reset.test.ts keeps this list complete.
-  afterDodgeSpacing = null; aimedMoveChosen = false; arrowTargetAtShot = null; shotAim = null; shotReleaseMs = null;
+  afterDodgeSpacing = null; aimedMoveChosen = false; arrowTargetAtShot = null; shotAim = null; markWasBlocked = false; shotReleaseMs = null;
   contactKey = ""; currentStrikeKey = ""; lastTellKey = ""; staminaSwing.hero = staminaSwing.enemy = -1;
   counterRefusalSaid = ""; counterWindowSeen = null; enemyCounterAt = null; heroCounterWas = ""; heroQueueWasOpen = "";
   defenceLockUntil = -Infinity; enemyDefenceLockUntil = -Infinity; enemyPauseUntil = 0;
@@ -5011,6 +5025,8 @@ function presentConfirmedHit(
 
 /** Find actual first contact, not a guessed hit at the authored deadline. */
 const arrowCheckedThrough=new WeakMap<object,number>();
+/** Where a flight met the ground or a stone. */
+const arrowStopped=new WeakMap<object,NonNullable<ReturnType<typeof firstGroundContact>>>();
 function trajectoryImpact(
   pending:NonNullable<typeof session.state.pending>,
   volumes:CombatHitVolumes,
@@ -5031,9 +5047,19 @@ function trajectoryImpact(
   const end=Math.min(Math.floor(now),late);
   // Never let a fighter moving into an arrow's old path get hit behind it.
   const start=Math.min(end,arrowCheckedThrough.get(path)??release);
-  const hit=volumes.firstTrajectoryContact(path,start,end);
+  // The ground or a stone in the way stops it first.
+  const met=arrowStopped.get(path)??firstGroundContact(path,start,end,arenaGround);
+  const hit=met&&met.tick<=start?null:volumes.firstTrajectoryContact(path,start,met?.tick??end);
   arrowCheckedThrough.set(path,end);
   if(hit)return hit;
+  if(met){
+    if(!arrowStopped.has(path)){
+      arrowStopped.set(path,met);
+      combatLog.add(now,"miss",pending.attackerId==="hero"?"hero":"enemy",`the arrow meets ${hitsStone(met.point)?"a stone":"the ground"} at (${met.point.x.toFixed(2)}, ${met.point.y.toFixed(2)}, ${met.point.z.toFixed(2)}), ${Math.round(met.tick-release)} ms out`);
+    }
+    if(now<pending.impactTick)return null;
+    return {actualRegionId:null,contact:false,impactPoint:new THREE.Vector3(met.point.x,met.point.y,met.point.z)};
+  }
   if(now<late)return null;
   const p=sampleTrajectory(path,pending.impactTick).position;
   return {actualRegionId:null,contact:false,
@@ -5056,12 +5082,15 @@ function releaseGrade(pending:NonNullable<typeof session.state.pending>):string{
 function aimedFlight(pending:NonNullable<typeof session.state.pending>,attacker:AnimatedWarrior,defender:AnimatedWarrior,
   from:THREE.Vector3,at:number,now:number):{flight:ReturnType<typeof aimBallisticAt>;tracked:number}{
   const planned=pending.projectileGeometry!.incoming,release=planned.kind==="ballistic"?planned.startTick:at;
-  const point=new THREE.Vector3().copy(sampleTrajectory(planned,pending.impactTick).position as THREE.Vector3Like);
-  const key=pending.attackerId+":"+pending.startedTick;
-  if(shotAim?.key!==key)shotAim={key,shift:new THREE.Vector3(),nerve:null};
+  const key=pending.attackerId+":"+pending.startedTick,marked=heroLoosing(pending);
+  if(shotAim?.key!==key)shotAim={key,shift:new THREE.Vector3(),nerve:null,mark:null,point:new THREE.Vector3()};
+  // The player's shot goes where its marker is (which follows the
+  // opponent), not where it was when let go.
+  if(marked&&(!shotAim.mark||chosenDefense()?.technique!=="dodge"))shotAim.mark=markerPoint().add(heroStray);
+  const point=shotAim.mark?.clone()??new THREE.Vector3().copy(sampleTrajectory(planned,pending.impactTick).position as THREE.Vector3Like);
   // (Once it dodges, the aim stays where it was, not back at the press's.)
   if(ARROW_AIM.tracks&&arrowTargetAtShot&&chosenDefense()?.technique!=="dodge"){
-    const shift=defender.root.position.clone().sub(arrowTargetAtShot)
+    const shift=(shotAim.mark?new THREE.Vector3():defender.root.position.clone().sub(arrowTargetAtShot))
       .addScaledVector(movement.velocityOf(defender.root).setY(0),Math.max(0,pending.impactTick-at)/1000*ARROW_AIM.leadShare);
     if(shift.length()>ARROW_AIM.maxShiftMeters)shift.setLength(ARROW_AIM.maxShiftMeters);
     shotAim.shift.copy(shift);
@@ -5071,15 +5100,31 @@ function aimedFlight(pending:NonNullable<typeof session.state.pending>,attacker:
   // the bow to be seen to move.
   if(!shotAim.nerve&&now>=release-ARROW_AIM.nerveMs)shotAim.nerve=nerveAim(pending,attacker,defender,planned,point,now).clone().sub(point);
   if(shotAim.nerve)point.add(shotAim.nerve);
+  shotAim.point.copy(point);
   return {flight:aimBallisticAt(at,{x:from.x,y:from.y,z:from.z},{x:point.x,y:point.y,z:point.z},pending.impactTick,
     planned.kind==="ballistic"?planned.acceleration:{x:0,y:-9.81,z:0}),tracked:shotAim.shift.length()};
 }
-/** The aim of the shot under way: how far it has followed its target, and
- * where the archer's nerve moved it (null: not yet tried). */
-let shotAim:{key:string;shift:THREE.Vector3;nerve:THREE.Vector3|null}|null=null;
+/** The aim of the shot under way: how far it has followed its target, where
+ * the archer's nerve moved it (null: not yet tried), the point under the
+ * player's marker (its own aimed shots), and the point it comes to. */
+let shotAim:{key:string;shift:THREE.Vector3;nerve:THREE.Vector3|null;mark:THREE.Vector3|null;point:THREE.Vector3}|null=null;
+/** The player's aimed shot is let go and its arrow is still on the string. */
+function heroLoosing(pending=session.state.pending):boolean{
+  const path=pending?.projectileGeometry?.incoming;
+  return pending?.attackerId==="hero"&&path?.kind==="ballistic"&&incomingProjectileId===null&&
+    session.catalog.attacks[pending.moveId]?.targeting?.mode==="free_aim";
+}
+/** The marker shows from the draw until the arrow leaves: marker, bow and
+ * arrow are one line, as a gun's sight, barrel and bullet are. */
+const markerShown=():boolean=>!!heldDraw||heroLoosing();
+/** The point in the world under the marker. */
+function markerPoint():THREE.Vector3{
+  const {x,y}=aimCursor.value;
+  return enemyHitVolumes.snapshotCameraAim(camera,x,y,hero.socketWorld(heroSocket),36).toward;
+}
 /** Each archer's bow is brought onto the flight it wants, from the draw on:
  * the shot under way, a countershot's planned flight, or (drawn and held)
- * the opponent's chest. */
+ * the player's marker, the opponent's chest. */
 function aimBows(now:number):void{
   if(!skinnedActors||legacyMotion)return;
   for(const id of ["hero","enemy"] as const){
@@ -5100,10 +5145,12 @@ function aimBows(now:number):void{
       }
     }
     if(!v){
-      const chest=(target===hero?heroHitVolumes:enemyHitVolumes).worldCenter("torso",new THREE.Vector3());
+      const marked=id==="hero"&&!!heldDraw;
+      const chest=marked?markerPoint():(target===hero?heroHitVolumes:enemyHitVolumes).worldCenter("torso",new THREE.Vector3());
       const seconds=line.nock.distanceTo(chest)/drawnFlight(drawRate(id,now)).speedMetersPerSecond;
       // Where it will be by then, and up by what the arrow falls on the way.
-      v=chest.sub(line.nock).divideScalar(Math.max(.01,seconds)).add(movement.velocityOf(target.root).setY(0));
+      v=chest.sub(line.nock).divideScalar(Math.max(.01,seconds));
+      if(!marked)v=new THREE.Vector3().copy(v as THREE.Vector3Like).add(movement.velocityOf(target.root).setY(0));
       v={x:v.x,y:v.y+9.81*seconds/2,z:v.z};
     }
     body.aimArrow(new THREE.Vector3(v.x,v.y,v.z).normalize());
@@ -5298,11 +5345,13 @@ function finishSurvivingProjectile(now:number):void {
   if(!pending || presentation!=="projectile")return;
   const volumes=pending.defenderId==="hero"?heroHitVolumes:enemyHitVolumes;
   const end=Math.min(Math.floor(now),pending.impactTick);
+  const met=pending.trajectory && end>=lastClashTick
+    ? firstGroundContact(pending.trajectory,lastClashTick,end,arenaGround):null;
   const hit=pending.trajectory && end>=lastClashTick
-    ? volumes.firstTrajectoryContact(pending.trajectory,lastClashTick,end)
+    ? volumes.firstTrajectoryContact(pending.trajectory,lastClashTick,met?.tick??end)
     : null;
   if(!hit && now<pending.impactTick)return;
-  const spatial=hit ?? (pending.trajectory
+  const spatial=hit ?? (met?{actualRegionId:null,contact:false,impactPoint:new THREE.Vector3(met.point.x,met.point.y,met.point.z)}:pending.trajectory
     ? volumes.impactTrajectory(pending.trajectory,lastClashTick,pending.impactTick)
     : followthroughAim?volumes.impact(followthroughAim):null);
   const from=pending.attackerId==="hero"?hero:enemy;
@@ -6411,7 +6460,7 @@ function directAttack(kind:Branch,now:number){
 // The stick owns its heading through a camera cut. Explicit lock uses
 // target-relative strafe, with no dependency on camera animation.
 const cameraForward=new THREE.Vector3();
-const torsoScreen=new THREE.Vector3(),headScreen=new THREE.Vector3(),bowScreen=new THREE.Vector2();
+const torsoScreen=new THREE.Vector3(),headScreen=new THREE.Vector3(),bowScreen=new THREE.Vector2(),drawOffset=new THREE.Vector2();
 function trackBow(c:DirectControls){
   camera.updateMatrixWorld();
   const visible=enemyHitVolumes.visibleRegionIds;
@@ -6425,9 +6474,12 @@ function trackBow(c:DirectControls){
   // deliberate offset back to the centre or choose a different hit region.
   const scale=THREE.MathUtils.clamp(Math.hypot((headScreen.x-torsoScreen.x)*camera.aspect,
     headScreen.y-torsoScreen.y),.04,.65);
-  bowScreen.set(torsoScreen.x+c.aimX*scale/camera.aspect,torsoScreen.y+c.aimY*scale);
-  const legs=c.aimY<-.43;
-  if(legs||(Math.abs(c.aimX)>.19&&c.aimY<.65))
+  // (Let go, the control's own offset is back at zero: the shot keeps its.)
+  if(heldDraw&&heldDraw.releasedAt===null)drawOffset.set(c.aimX,c.aimY);
+  const {x,y}=drawOffset;
+  bowScreen.set(torsoScreen.x+x*scale/camera.aspect,torsoScreen.y+y*scale);
+  const legs=y<-.43;
+  if(legs||(Math.abs(x)>.19&&y<.65))
     enemyHitVolumes.assistLimb(camera,bowScreen,scale,legs);
   aimCursor.absolute(bowScreen.x,bowScreen.y,"touch");
 }
@@ -6582,7 +6634,7 @@ function directFrame(c:DirectControls,now:number,dt:number){
 }
 const focusPoint=new THREE.Vector3(),viewDir=new THREE.Vector3();
 function directView(c:DirectControls){
-  const aim=bowEquipped("hero")&&(c.held("guard")||!!heldDraw);
+  const aim=bowEquipped("hero")&&(c.held("guard")||markerShown());
   const yaw=c.yaw;
   const distance=aim?2.2:camera.aspect<1?5.4:3.6;
   focusPoint.copy(hero.root.position);
@@ -7239,12 +7291,12 @@ function updateAimAndCamera(delta: number): void {
   if(controls && !hybrid && presentation!=="intro" && session.state.phase!=="complete"){directView(controls);return}
   if(hybrid&&controls){
     director.orbit=controls.orbit;
-    director.drawing=!!heldDraw;
   }
+  // (The view holds while the arrow is on the string: a cut would move the mark.)
+  director.drawing=markerShown();
   director.update(delta);
   if(hybrid&&controls){
-    aimMarker.hidden=!heldDraw;
-    if(heldDraw)trackBow(controls);
+    if(markerShown())trackBow(controls);
     return;
   }
   browserAim?.update(delta);
@@ -7260,21 +7312,38 @@ function updateAimAndCamera(delta: number): void {
   }
 }
 
+/** The bow is on the marker within this (deg). */
+const AIM_SETTLED_DEG = 2;
+const markerScreen = new THREE.Vector3();
+let markWasBlocked = false;
+/** The ground or a stone stands between the drawn arrow and its mark. */
+function markBlocked(): boolean {
+  const from = skinned(hero)?.drawnArrow?.nock;
+  if (!from) return false;
+  const v = (heroLoosing() ? shotAim?.point.clone() ?? markerPoint() : markerPoint()).sub(from);
+  return firstGroundContact({kind: "ballistic", startTick: 0, origin: from, velocity: v, acceleration: {x: 0, y: 0, z: 0}}, 0, 1000, arenaGround) !== null;
+}
 function present(now: number): void {
   air.update(now);
   effects.update(now);
   footDust.update(now);
   projectiles.update(now);
+  aimMarker.hidden = !(markerShown() || controls && !hybrid && bowEquipped("hero") && controls.held("guard"));
   if (!aimMarker.hidden) {
-    const point = aimCursor.value;
+    // Loosing, it is where the shot is aimed now: its lead and stray show.
+    const loosed = heroLoosing() ? shotAim?.point : undefined;
+    const point = loosed ? markerScreen.copy(loosed).project(camera) : aimCursor.value;
+    aimMarker.classList.toggle("aim-settling", (skinned(hero)?.aimErrorDeg ?? Infinity) > AIM_SETTLED_DEG);
     aimMarker.style.opacity = "1";
     aimMarker.style.left = ((point.x * .5 + .5) * viewport.clientWidth) + "px";
     aimMarker.style.top = ((1 - (point.y * .5 + .5)) * viewport.clientHeight) + "px";
-    const region = enemyHitVolumes.pickCamera(camera, point.x, point.y);
-    if (region !== hoveredRegion) {
+    const blocked = markBlocked();
+    const region = blocked ? null : enemyHitVolumes.pickCamera(camera, aimCursor.value.x, aimCursor.value.y);
+    if (region !== hoveredRegion || blocked !== markWasBlocked) {
       hoveredRegion = region;
+      markWasBlocked = blocked;
       aimMarkerLabel.textContent = region
-        ? region.replaceAll("_", " ").toUpperCase() : "MISS";
+        ? region.replaceAll("_", " ").toUpperCase() : blocked ? "BLOCKED" : "MISS";
       const armor = region !== null && (
         session.state.actors.enemy!.equippedArmorIds?.some(id =>
           session.catalog.armor?.[id]?.coverage.some(cover =>

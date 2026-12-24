@@ -247,8 +247,10 @@ export class CombatHitVolumes {
         ? sphere.geometry.parameters.radius *
           sphere.getWorldScale(new THREE.Vector3()).x : .18;
       const inset=Math.min(.14,Math.max(.035,radius*.60));
-      toward.copy(hit.point).addScaledVector(
-        center.clone().sub(hit.point).normalize(),inset);
+      // Inwards along the line of sight: it stays under the marker.
+      const along=this.caster.ray.direction;
+      toward.copy(hit.point).addScaledVector(along,
+        Math.min(inset,Math.max(0,center.clone().sub(hit.point).dot(along))));
     } else {
       const center=this.rig.getWorldPosition(new THREE.Vector3())
         .add(new THREE.Vector3(0,1.6,0));

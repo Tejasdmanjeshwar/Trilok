@@ -3190,3 +3190,28 @@ hips 20 cm over the ground (11 and 18 cm on the flat). Running across the
 slope, the lower foot's median height was 4.6 cm (7.0 before, 4.6 on the
 flat). How often a hurt archer now misses over whole fights was not measured.
 
+## One line from marker to arrow, and arrows stopped by the ground, 24 December
+
+The owner's rule: as a gun's sight, barrel and bullet are one line, so are
+the marker, the bow and the arrow.
+
+- **One aim point.** The point under the marker (`markerPoint`) is what the
+  bow is turned onto from the draw to the release; before, a held draw pointed
+  at the opponent's chest. The marker now stays until the arrow leaves and the
+  view holds with it. The shot's lead, stray and nerve move that one point, so
+  marker, bow and arrow move together. The bow points above the mark by what
+  the arrow drops on the way.
+- **Not there yet.** The marker is wide and faint while the bow is more than
+  2 deg off it, and reads BLOCKED when the ground or a stone is in the way.
+- **Steady.** A bow on its mark is held there through a change of clip
+  (`AIM_SOLVE.steady`); a shaken or hurt archer still comes back slowly.
+- **Ground and stones.** `firstGroundContact` sweeps a flight against the
+  heights bodies stand on, stones included. The hit test and the arrow drawn
+  both use it. Earth holds the arrow, a stone breaks it.
+
+Measured in the browser, aiming off the body's middle, once drawn: the arrow
+was at most 0.4 deg off its aim up to the release, and four shots left 0.2 to
+0.5 deg off. A shot let go low met the ground where the log says. Stones and
+the mound were checked in unit tests on the real arena, not in a live shot.
+The opponent does not yet look for a clear line before it shoots.
+

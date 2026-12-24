@@ -163,6 +163,9 @@
 .aim-marker small { font-size: .6rem; font-weight: 700; letter-spacing: .08em;
   background: #59382fd6; border-color: #d7a68d9e; }
 .aim-marker.aim-on-target span { color: #a9f0cb; -webkit-text-stroke: 1px #1f563b; }
+.aim-marker span { transition: transform .12s, opacity .12s; }
+/* The bow is not on the mark yet: an arrow let go now goes wide of it. */
+.aim-marker.aim-settling span { transform: scale(1.6); opacity: .5; }
 .aim-marker.aim-on-target small { background: #17442ed9; border-color: #8bd3b0bf; }
 .viewport canvas { touch-action: none; }
 @media (max-width:760px) {
