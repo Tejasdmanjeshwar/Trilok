@@ -3234,3 +3234,13 @@ Measured, same scripted run on flat ground, before and after: standing frames wi
 
 Open: pushing off into a sprint, the back foot reaches its limit and still slips (about 0.9 m/s for 0.12 s); the enemy's fast slashes still step with both feet close together; knee smoothness after these changes was not measured.
 
+## Hits on the move, blows in a dodge, and feet fitted to the skin, 24 December
+
+- **A blow taken on the move** plays on the upper body, over legs that keep walking, running or braking with the body. Hits were the one reaction never layered: their clips stand on planted feet and were dragged along for up to 2.3 m. The stepping reaction starts only from a stand (under 1 m/s).
+- **A blow taken in a dodge or roll** no longer cuts it to a standing hurt pose. A light one is shown over the dodge, which keeps its travel. A heavy one taken off the feet staggers the body as it comes up; on its feet, at once. A dodge pressed too late for a blow that then misses is played after it instead of being dropped.
+- **Ground contact comes from the drawn skin** (`BodySkin`). The contacts used to be placed on the lowest foot joint, about 3 cm inside the foot, with one fixed height taken off: right for a flat foot only. A tipped foot was drawn 2-3 cm up while every internal check read zero. The body's lowest surface in rolls and falls was its hit spheres, wider than the body.
+- **A lift held longer than gravity allows is the recording's drift** (`GROUND_LIFT.longestFlight`): a death clip lay 8-9 cm over the floor for 1.7 s.
+- **A stepping foot keeps its height** through the solver smoothing.
+- **Shadows meet the feet**: their bias had moved them off the body.
+
+Measured on the drawn skin, one 26 s run before and after: hero standing 1.9 -> 0.0 cm (median), enemy wind-up 2.6 -> 0.0, enemy quick attack 2.7 -> 0.2. A falling body lying down: 8-9 -> about 1 cm. In hits on a moving body the planted foot moved at 0.1-0.8 m/s while the body braked from up to 2.4 m/s. Known: the body dips up to 6 cm into the floor for about half a second as the ragdoll takes over.

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import {carryingPivot,contactsAt,footContacts,plantFoot,type FootContacts,type FootPivot} from "../characters/geometry/ReverseFoot";
+import {lowestSkin,type SkinPoint} from "../characters/geometry/BodySkin";
 
 /**
  * C6.6 rework R1: planted feet stay put (foot locking, the usual last step
@@ -119,6 +120,8 @@ interface Leg {
   readonly hip:THREE.Bone;readonly knee:THREE.Bone;readonly ankle:THREE.Bone;readonly toe:THREE.Bone;
   /** The sole's contacts in the foot's bones (the reverse foot). */
   readonly contacts:FootContacts;
+  /** The drawn sole (BodySkin); empty: the contacts stand for it. */
+  readonly sole:readonly SkinPoint[];
   /** Which contact carries the foot (state-machine rework, owner: feet
    * slide when walking; the reverse foot's order); null: free. */
   mode:FootPivot|null;
@@ -156,12 +159,17 @@ export class LabFootLock {
   /** Which contact carries each foot now (null: free), for review. */
   get pivots():{left:FootPivot|null;right:FootPivot|null}{return {left:this.legs[0]!.mode,right:this.legs[1]!.mode};}
   /** `bones` gives each leg joint by role; the body must be at rest (the
-   * sole's contacts are measured from it, on the lowest foot joint). */
-  constructor(bones:(role:string)=>THREE.Bone|undefined){
+   * sole's contacts are measured from it, on the lowest foot joint, or on
+   * the drawn sole when `soleOf` gives it). */
+  constructor(bones:(role:string)=>THREE.Bone|undefined,
+    soleOf?:(bones:readonly THREE.Bone[],forward:THREE.Vector3)=>readonly SkinPoint[]){
     this.legs=(["left","right"] as const).map(side=>{
       const get=(r:string)=>{const b=bones(r+"_"+side);if(!b)throw new Error("Missing leg joint "+r+"_"+side);return b;};
-      const ankle=get("ankle"),toe=get("toe"),sole=[ankle,bones("foot_"+side),toe].flatMap(b=>b?[b.getWorldPosition(new THREE.Vector3()).y]:[]);
-      return {hip:get("hip"),knee:get("knee"),ankle,toe,contacts:footContacts(plantFoot(ankle,toe,Math.min(...sole))),
+      const ankle=get("ankle"),toe=get("toe"),joints=[ankle,bones("foot_"+side),toe].flatMap(b=>b?[b]:[]);
+      const at=(b:THREE.Object3D)=>b.getWorldPosition(new THREE.Vector3()),forward=at(toe).sub(at(ankle)).setY(0).normalize();
+      const sole=soleOf?.(joints,forward)??[];
+      const floor=sole.length?lowestSkin(sole).y:Math.min(...joints.map(b=>at(b).y));
+      return {hip:get("hip"),knee:get("knee"),ankle,toe,sole,contacts:footContacts(plantFoot(ankle,toe,floor)),
         mode:null,anchor:null,weight:0,error:new THREE.Vector3(),blocked:false,step:null,released:0,poseLast:null,poseSpeed:0,
         points:{heel:{history:[],last:null},ball:{history:[],last:null},tip:{history:[],last:null}}};
     });
@@ -171,6 +179,14 @@ export class LabFootLock {
     l.toe.updateWorldMatrix(true,false);
     return contactsAt(l.contacts,l.ankle,l.toe);
   }
+  /** The lowest point of a foot as posed now (world). */
+  private lowest(l:Leg):THREE.Vector3{
+    const at=this.contactsOf(l);
+    if(l.sole.length)return lowestSkin(l.sole);
+    const ball=at.ball.setY(at.ball.y-l.contacts.ballHeight);
+    return [at.heel,ball,at.tip].reduce((a,p)=>p.y<a.y?p:a);
+  }
+  get lowPoints():{left:THREE.Vector3;right:THREE.Vector3}{return {left:this.lowest(this.legs[0]!),right:this.lowest(this.legs[1]!)};}
   // Some retargeted walks carry their whole stance on the toe tips.
   // Remove only the sustained toe-down bias. Leave heel strike, steep
   // toe-off and a free swing to the clip. Ground IK adds the slope later.
@@ -425,7 +441,7 @@ export class LabFootLock {
   private swingRamp=[0,0];
   private clearSwing(stance:{readonly left:number;readonly right:number},dt:number):void{
     const share=[stance.left,stance.right];
-    const lowOf=(l:Leg)=>{const at=this.contactsOf(l);return Math.min(at.heel.y,at.ball.y-l.contacts.ballHeight,at.tip.y);};
+    const lowOf=(l:Leg)=>this.lowest(l).y;
     this.legs.forEach((leg,i)=>{
       const other=this.legs[1-i]!;
       const swinging=!(share[i]!>=.5||!(share[1-i]!>=.5)||leg.step||leg.mode);
@@ -517,7 +533,7 @@ export class LabFootLock {
       // ankle pitches the foot, and a toe-down foot dragged its tip over
       // the ground (measured in game: 2.5 m/s at the tip, within 1.5 cm).
       const now=this.contactsOf(leg),pivot=now[leg.mode??"heel"];
-      const low=Math.min(now.heel.y,now.ball.y-leg.contacts.ballHeight,now.tip.y);
+      const low=this.lowest(leg).y;
       const rest=new THREE.Vector3(to.x-pivot.x,Math.max(0,to.y-low),to.z-pivot.z);
       rest.multiplyScalar(residualShare(rest.length()));
       if(rest.lengthSq()>1e-6)
@@ -552,7 +568,7 @@ export class LabFootLock {
     this.legs.forEach((leg,i)=>{
       const side=i===0?"left":"right",want=target[side];
       if(want===null||!Number.isFinite(want))return;
-      const lowOf=()=>{const at=this.contactsOf(leg);return Math.min(at.heel.y,at.ball.y-leg.contacts.ballHeight,at.tip.y);};
+      const lowOf=()=>this.lowest(leg).y;
       // The foot keeps the animation's turn in the world (only its place
       // changes): bending the knee turned the foot with the shin, so the
       // heel and toe tipped and slid (1-1.6 cm sideways for a 1 cm lift,
@@ -579,7 +595,7 @@ export class LabFootLock {
   }
   /** No sole under the floor (world y under each foot); feet above it are left. */
   keepAbove(floor:{readonly left:number;readonly right:number}):void{
-    const low=this.legs.map(leg=>{const at=this.contactsOf(leg);return Math.min(at.heel.y,at.ball.y-leg.contacts.ballHeight,at.tip.y);});
+    const low=this.legs.map(leg=>this.lowest(leg).y);
     const up=(i:number,y:number)=>low[i]!<y-.003?y:null;
     const left=up(0,floor.left),right=up(1,floor.right);
     if(left===null&&right===null)return;

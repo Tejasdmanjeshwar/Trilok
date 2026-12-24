@@ -86,6 +86,7 @@ import {labFrameTime,labNow,labReview} from "../core/LabClock";
 import type {CombatLocomotionIntent} from "../movement/CombatMovementController";
 import {labGait} from "./LabGait";
 import {LabFootLock} from "./LabFootLock";
+import {BodySkin,lowestSkin} from "../characters/geometry/BodySkin";
 import {LabGrounding} from "./LabGrounding";
 import {blendedSway,clipTravel,fromTurnedHips,LOCOMOTION_SWAY} from "./LocomotionSway";
 import {footDerivedPath,footPathOffset,FOOT_ROOT_MOTION,startPhase,type FootPath} from "./FootRootMotion";
@@ -276,12 +277,23 @@ export const GROUND_LIFT={enabled:true,rate:30,
   /** A whole-body lift that never reaches this is the retarget's drift, not
    * a hop (a strike held both feet 3 cm up for 0.4 s): shown on the floor
    * (m). Real hops and dives measured 15-50 cm. */
-  minFlight:.06}
+  minFlight:.06,
+  /** Nor can a body stay up longer than gravity lets it (s; a 50 cm dive is
+   * .64 s): a height held longer is drift too (a death clip lay 8 cm over
+   * the floor for 1.7 s, measured on the skin). */
+  longestFlight:.7}
 /** Ground IK batch: each stretch where the whole body is off the ground
  * but never higher than `minFlight` is put back down (the feet keep their
- * lift above the body's). In place. */
-export function groundShallowFlight(lift:{left:Float32Array;right:Float32Array;body:Float32Array},minFlight:number):void{
+ * lift above the body's), and so is any height held for `longest` samples.
+ * In place. */
+export function groundShallowFlight(lift:{left:Float32Array;right:Float32Array;body:Float32Array},minFlight:number,longest=Infinity):void{
   const b=lift.body;
+  const held=new Float32Array(b.length);
+  for(let i=0;i+longest<=b.length;i++){
+    const low=Math.min(...b.subarray(i,i+longest));
+    if(low>0)for(let k=i;k<i+longest;k++)held[k]=Math.max(held[k]!,low);
+  }
+  held.forEach((h,k)=>{for(const a of [lift.left,lift.right,b])a[k]=Math.max(0,a[k]!-h);});
   for(let i=0;i<b.length;){
     if(!(b[i]!>0)){i++;continue;}
     let j=i,peak=0;
@@ -311,6 +323,11 @@ const LAB_KICK_DEG={flinch:5,light:8,heavy:12};
  * `span` (m, about a body's length), at most `maxDeg`. */
 const LAY_ON_GROUND={from:.95,to:.4,span:1.2,maxDeg:35};
 const LEGACY_BLEND_SECONDS={default:.15,player:.08,hit:.05,idle:.15};
+/** A blow on a body moving faster than this is taken on its own legs (m/s). */
+const HIT_ON_LEGS_MPS=.3;
+/** In a dodge the body is off its feet with its hips under this share of
+ * their standing height, or both feet this high (m). */
+const OFF_FEET={hips:.72,lift:.08};
 /** A finished clip hands back to the weapon idle after this long (ms). */
 const RETURN_TO_IDLE_MS=120;
 /** The proxy heights the Lab camera was framed for (m). */
@@ -553,6 +570,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   intentCandidates(name:Motion,body:readonly StrikeBodySphere[],intent?:string):IntentCandidate[];
   /** The motion and clip shown now, and the weapon family and ground speed
    * (cheap, per frame; `presentation` is the full review report). */
+  /** The dodge under way, and whether it has the body on its feet now (null: none). */
+  readonly dodgeBody:"on_feet"|"off_feet"|null;
   readonly shownNow:{motion:Motion;clip:string|null;clipSeconds:number;family:LabFamily;speed:number};
   /** Owner (16 Dec): the death the last killing blow chose (null: the
    * fighter's own), with the blow in its frame (+z ahead), region, weight. */
@@ -635,6 +654,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // The action state machine, and a light hit's upper-body flinch layer.
   const actions=new LabActionStates<LabMotionTiming|undefined>();
   let flinch:{source:LabMotionSource;seconds:number}|null=null;
+  /** A blow taken on the move is an upper-body reaction: the legs go on
+   * under it, braking or running on as the body does (owner, 24 Dec: the
+   * whole-body reaction stood on planted feet while the body travelled up
+   * to 2.3 m). For the whole reaction, so the legs change hands only once. */
+  let hitOnLegs=false;
   /** Phase 6: each reaction clip's lean on this body (measured in the
    * background, one clip a frame), the next blow's direction, the clip
    * chosen for it and the last choice (for the log). */
@@ -917,30 +941,15 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * a standing frame is 0 whatever height its recorded hip path puts the
    * body at, and a roll or a jump keeps its true height. */
   const liftCache=new Map<string,{left:Float32Array;right:Float32Array;body:Float32Array}>();
-  /** Each foot's lowest sole (world) as drawn now, from the reverse foot's
-   * contacts (null without the foot lock). */
+  /** Each foot's lowest sole (world) as drawn now (null without the foot
+   * lock). */
   const footLows=():Record<Side,THREE.Vector3>|null=>{
     if(!footLock)return null;
-    const out:Partial<Record<Side,THREE.Vector3>>={};
-    for(const [k,v] of Object.entries(footLock.soleContacts())){
-      const side=k.slice(0,k.indexOf(":")) as Side,cur=out[side];
-      if(!cur||v.y<cur.y)out[side]=v;
-    }
-    return out.left&&out.right?out as Record<Side,THREE.Vector3>:null;
+    return footLock.lowPoints;
   };
-  /** The body's lowest surface (world y) as drawn now: the soles and the
-   * bottoms of the body's volumes (a roll rests on its back, not its feet). */
-  const bodyLowNow=(feet:Record<Side,THREE.Vector3>):number=>{
-    let low=Math.min(feet.left.y,feet.right.y);
-    if(bodyInfo){
-      const c=new THREE.Vector3(),sc=new THREE.Vector3();
-      for(const v of bodyInfo.hitVolumes){
-        v.parent.getWorldScale(sc);
-        low=Math.min(low,c.copy(v.center).applyMatrix4(v.parent.matrixWorld).y-v.radius*sc.x);
-      }
-    }
-    return low;
-  };
+  /** The body's lowest surface (world y) as drawn now: its skin (a roll
+   * rests on its back, not its feet). */
+  const bodyLowNow=():number=>lowestSkin(bodySkin!.all).y;
   const clipLift=(clipId:string,seconds:number):Record<Side|"body",number>=>{
     const none={left:0,right:0,body:0};
     if(!GROUND_LIFT.enabled)return none;
@@ -959,7 +968,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           root.updateWorldMatrix(true,true);
           const y=root.getWorldPosition(new THREE.Vector3()).y,low=footLows();
           if(!low)return none;
-          raw.left.push(low.left.y-y);raw.right.push(low.right.y-y);raw.body.push(bodyLowNow(low)-y);
+          raw.left.push(low.left.y-y);raw.right.push(low.right.y-y);raw.body.push(bodyLowNow()-y);
         }
       }finally{
         character.position.copy(kept);
@@ -975,7 +984,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // reactions, 3.7 m/s at p90 measured).
       const of=(a:number[])=>Float32Array.from(a,v=>Math.max(0,v-floor));
       lift={left:of(raw.left),right:of(raw.right),body:of(raw.body)};
-      groundShallowFlight(lift,GROUND_LIFT.minFlight);
+      groundShallowFlight(lift,GROUND_LIFT.minFlight,Math.round(GROUND_LIFT.longestFlight*GROUND_LIFT.rate));
       liftCache.set(clipId,lift);
     }
     const at=(a:Float32Array)=>{
@@ -1006,7 +1015,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const gap={left:raw.left-groundRel(low.left,rootY),right:raw.right-groundRel(low.right,rootY)};
     // (A roll's feet are over its head: the ground is the one under its hips.)
     const hips=boneByRole("pelvis")?.getWorldPosition(new THREE.Vector3())??low.left;
-    const bodyGap=bodyLowNow(low)-grounding.sole-rootY-groundRel(hips,rootY);
+    const bodyGap=()=>bodyLowNow()-grounding!.sole-rootY-groundRel(hips,rootY);
     const ref:Side=groundFoot??(raw.left<=raw.right?"left":"right");
     // (Never below the ground: a walk's swinging toe that dips under the
     // planted foot is lifted clear, not aimed into the floor.)
@@ -1034,7 +1043,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // must reach) or, none planted (a roll, a jump), its body's lowest
     // surface; walking, the planted foot; standing, the lower foot.
     const err=footErrors(gap,lift);
-    const pelvis=source.kind==="clip"?(planted.length?Math.max(...planted.map(s=>err[s])):bodyGap-bodyLift):
+    const pelvis=source.kind==="clip"?(planted.length?Math.max(...planted.map(s=>err[s])):bodyGap()-bodyLift):
       pelvisError(err,groundFoot);
     return {low,raw,gap,lift,pelvis,bodyLift};
   };
@@ -1423,6 +1432,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const groundVelocity=new THREE.Vector3();
   let gaitShown={speed:0,rate:1,authored:0};
   let footLock:LabFootLock|undefined;
+  /** The drawn skin that can touch the ground (BodySkin). */
+  let bodySkin:BodySkin|undefined;
   let defence:{motion:Motion;motionAt:number;firstFrameAt:number|null;evadedAt:number|null;
     pelvis:THREE.Vector3|null;visibleAt:number|null;visibleFrames:number|null;frames:number;
     shownBefore:THREE.Vector3[]|null}|null=null;
@@ -1697,6 +1708,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     return best.pick.src;
   };
   const startMotion=(name:Motion,timing:LabMotionTiming|undefined):void=>{
+    if(!HIT_MOTIONS.includes(name))hitOnLegs=false;
     motion=name;ownMs=0;clockSync=true;clockDebt=0;lastActionMs=undefined;
     if(name==="defeat"&&LAB_DEATH_PHYSICS.enabled&&!options.legacyMotion&&part("death"))
       death={dropped:new Map(),grips:new Map(),opened:false,ragdoll:null,pelvisRest:null,laidOn:null,past:[]};
@@ -1904,10 +1916,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         if(bone){visibleBones.push(bone);visiblePositions.push(new THREE.Vector3());}
       }
       pose=new studio.StudioPosePreview(built);
+      bodySkin=new BodySkin(built.human.mesh);
       footLock=new LabFootLock(role=>{
         const j=built.human.spike.graph.joints.find(x=>x.role===role);
         return j?built.human.spike.bones.get(j.id):undefined;
-      });
+      },(bones,forward)=>bodySkin!.sole(bones,forward));
       mixer=new studio.CanonicalLocomotionMixer(built.human.spike.graph,
         studio.loadStudioLocomotionLibrary(built.human.spike.graph));
       upperBody=new Set(studio.canonicalBodyMask(built.human.spike.graph,"upper-body"));
@@ -2008,9 +2021,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         // (groundFoot, from the clips' stance).
         const lock=footLock;
         grounding=lock?new LabGrounding(()=>{
-          let low=Infinity;
-          for(const [k,v] of Object.entries(lock.soleContacts()))if(!groundFoot||k.startsWith(groundFoot))low=Math.min(low,v.y);
-          return low;
+          const low=lock.lowPoints;
+          return groundFoot?low[groundFoot].y:Math.min(low.left.y,low.right.y);
         },box.min.y):feet.length?new LabGrounding(feet,box.min.y):null;
       }
       bodyInfo={heightMeters,hitVolumes:hitLayout(built,next.body["macro/weight"]??.5)};
@@ -2519,7 +2531,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           // for its actual duration, independent of the attack clock.
           actionPose=clipPose(clip,at.seconds);
           walkingStrike=walkDuringStrike(motion,ref.id,!!intent.stepping);
-          maskable=walkingStrike||labMaskable(motion,family())&&!rootWarp;
+          maskable=walkingStrike||hitOnLegs||labMaskable(motion,family())&&!rootWarp;
           shown={clip:ref.id,clipSeconds:at.seconds};
           shownFeint=ref.untilSeconds!==undefined;
           // Rising out of an escape roll with the bow readied: the draw on
@@ -2550,7 +2562,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // The mask comes in with the ground speed.
     {
       const m=POSE_LAYER_CONFIG.mask;
-      const want=actionPose&&(maskable&&part("mask")||!part("mask")&&aimingClip(shown.clip))&&upperMask.size?Math.min(1,speed*m.speedGain):0;
+      const want=actionPose&&(maskable&&part("mask")||!part("mask")&&aimingClip(shown.clip))&&upperMask.size?hitOnLegs?1:Math.min(1,speed*m.speedGain):0;
       // A jump in the mask is blended like any change of pose (the legs
       // within POSE_LAYER_CONFIG.inertia.legs): eased over 0.2 s instead,
       // the legs glided as the archer stopped (aim slide 0.3% -> 9.5%).
@@ -2681,6 +2693,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         if(rootWarp.lateral)offsetTarget.x=0;
       }
       if(dodgeCarried&&motion==="dodge")offsetTarget.x=0;
+      // The hips are the legs' own under an upper-body reaction.
+      if(hitOnLegs)offsetTarget.set(0,0,0);
     }else rootTrack.clip=null;
     if(kneelOffset)offsetTarget.set(...kneelOffset);
     else if(lowOffset)offsetTarget.add(new THREE.Vector3(...lowOffset));
@@ -2731,7 +2745,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const free=!GROUND_LIFT.enabled&&!!shownClip&&hasStudioTrajectory(shownClip);
       // A layered strike walks just like an aimed shot. Its stance,
       // pelvis, sole lift and ankle preservation must use the same legs.
-      const gaitLegs=aimWalking||walkingStrike&&maskWeight>0;
+      const gaitLegs=aimWalking||(walkingStrike||hitOnLegs)&&maskWeight>0;
       const liftClip=kneel?.clipId??(shownClip&&!gaitLegs?shown.clip:null);
       liftSource=liftClip?{kind:"clip",clip:liftClip,seconds:kneel?kneel.seconds:shown.clipSeconds,share:kneel?1:1-maskWeight}:
         gaitLegs||walkStance||speed>.05?{kind:"walk"}:{kind:"stand"};
@@ -2838,7 +2852,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // measured worse, 8.3% vs 5.8% visible idle slide.)
       // 6d stage C: standing with no clip of its own on the legs (the idle,
       // the guard, the standing draw), planted feet are held as well.
-      const standingFeet=motion==="idle"&&!kneel&&speed<.05&&(shown.clip===null||aimingClip(shown.clip))&&part("standlock");
+      const standingFeet=(motion==="idle"||hitOnLegs)&&!kneel&&speed<.05&&(shown.clip===null||hitOnLegs||aimingClip(shown.clip))&&part("standlock");
       // F batch: while a walk shows, the lock follows its clips' stance,
       // at any speed (below 0.15 m/s the walk still played, unheld).
       const legsFree=shown.clip===null||aimWalking||(layersOn?maskWeight>0:aimingClip(shown.clip)&&motion==="idle");
@@ -2905,7 +2919,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       for(const leg of legRoots)leg.updateWorldMatrix(true,true);
       // Settling a jump can carry a toe through the floor (up to 8 cm at a
       // sprint's take-off, measured): it stays on top.
-      if(floors)footLock.keepAbove(floors);
+      // A step or a swing keeps its height too (settled out of it, a
+      // stepping foot skimmed the floor at 5 m/s, measured).
+      if(floors){const air=footLock.clearance;footLock.keepAbove({left:floors.left+air.left,right:floors.right+air.right});}
     }
     footLock?.markSoles();
     // 6d stage D: the grip opens, then the body goes limp on the ground.
@@ -3248,6 +3264,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       locomotion=null;measured.clear();aimWalk=null;aimWalkTried=false;
       this.resetFight();
       void build(next);
+    },
+    get dodgeBody(){
+      if(motion!=="dodge"||!shown.clip||kneel)return null;
+      const lift=clipLift(shown.clip,shown.clipSeconds),hips=boneByRole("pelvis")?.getWorldPosition(new THREE.Vector3());
+      return Math.min(lift.left,lift.right)>OFF_FEET.lift||
+        hips&&hips.y-root.getWorldPosition(new THREE.Vector3()).y<hipHeight*OFF_FEET.hips?"off_feet":"on_feet";
     },
     get shownNow(){return {motion,clip:shown.clip,clipSeconds:shown.clipSeconds,family:family(),speed:gaitShown.speed};},
     get lastDeath(){return lastDeath;},
@@ -3609,6 +3631,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       }
       if(decision!=="start")return;
       if(name!=="idle")flinch=null;
+      if(labActionState(name)==="hit")hitOnLegs=!stepTaken&&gaitShown.speed>HIT_ON_LEGS_MPS;
       startMotion(name,timing);
       if(name==="dodge"||name==="parry"||name==="intercept")
         defence={motion:name,motionAt:labNow(),firstFrameAt:null,evadedAt:null,pelvis:null,

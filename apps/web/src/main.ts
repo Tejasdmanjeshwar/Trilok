@@ -291,7 +291,8 @@ scene.add(sun, sun.target);
  * either map to 512, independently of the simulation step.
  */
 const SHADOW_CONFIG = { halfMeters: 6, spreadShare: .6, maxHalfMeters: 14, stepMeters: 1,
-  bias: -0.0004, normalBias: 0.03 };
+  // Small: larger, the shadow began 3-4 cm off the feet and they looked to float.
+  bias: -0.0001, normalBias: 0.01 };
 const SUN_OFFSET = sun.position.clone();
 let shadowHalf = 0;
 const display = new AdaptiveDisplay();
@@ -2106,6 +2107,8 @@ let chargedShotTick:number|undefined;
 let currentStrikeKey = "";
 /** The latest hit's weight (the review reads it). */
 let lastHitWeight: {who: string; weight: HitWeight; moveId: string} | null = null;
+/** Heavy blows taken in a roll, shown as it comes up (staggerFrame). */
+let staggerAfterRoll:Record<"hero"|"enemy",{blow:ReturnType<typeof blowDirection>|null;region:DamageBreakdown["actualRegionId"]}|null>={hero:null,enemy:null};
 function hitForce(breakdown:DamageBreakdown, target:AnimatedWarrior, attacker:AnimatedWarrior) {
   const id = target === hero ? "hero" : "enemy";
   const actor = session.state.actors[id];
@@ -4507,6 +4510,8 @@ function attemptDefense(kind: "dodge" | "parry",
     const blowIn = (session.state.pending?.hits[session.state.pending.hitIndex]?.impactTick ?? Infinity) - now;
     const cutShort = kind === "dodge" && capture.reason === "too_late" && blowIn < LATE_DODGE_SHOWN_MS;
     if (cutShort) combatLog.add(now, "defence", "hero", `dodge pressed ${Math.max(0, Math.round(blowIn))} ms before the blow: too late to show (the hit answers)`);
+    // Not dropped: if the blow misses, the dodge follows at once.
+    if(cutShort&&controls)evadeWish={jump:false,until:now+EVADE_BUFFER_MS,late:true};
     if (skinnedActors && !cutShort && (capture.reason === "too_early" || capture.reason === "too_late") && !fromBuffer) {
       // R4: the early press plays (a parry raised, a short duck) and must
       // recover before another; the strike still lands on its own time.
@@ -4685,7 +4690,7 @@ function chooseHeroStance(which: 0 | 1 = 0): void {
 function reset(): void {
   binding.reset();bindUI.hide();
   opponentContact.reset();
-  counterSweep=null;
+  counterSweep=null;staggerAfterRoll={hero:null,enemy:null};
   if(controls){
     controls.clear();
     preparing=null; follow=null; lastCut="";
@@ -4844,6 +4849,7 @@ function presentConfirmedHit(
   const isHero=breakdown.defenderId==="hero";
   if(isHero && breakdown.finalDamage>0){
     // A bow's hold outlives the blow: still held, it draws again once the body is free.
+    if(evadeWish?.late)evadeWish=null;
     if(controls){preparing=bowEquipped("hero")&&preparing!==null?now:null;follow=null;lastCut=""}
     if(heldDraw)strikeCancel("hit");
   }
@@ -4872,7 +4878,12 @@ function presentConfirmedHit(
   const weight=interruption?.weight??forceWeight;
   if(interruption)combatLog.add(now,"reaction",isHero?"hero":"enemy",
     `${interruption.moveId} ${interruption.result} on ${breakdown.moveId} (${weight})`);
-  skinned(target)?.hitWeight(weight);
+  // Hit in a dodge (owner, 24 Dec: a roll cut to a standing hurt pose in one
+  // frame): a light blow is shown over the dodge, which plays on; a heavy one
+  // staggers a body on its feet at once, and a rolling one as it comes up.
+  const dodgeBody=(session.state.actors[breakdown.defenderId]?.hp??1)>0?skinned(target)?.dodgeBody??null:null;
+  const rides=dodgeBody!==null&&(weight!=="heavy"||dodgeBody==="off_feet");
+  skinned(target)?.hitWeight(rides?"flinch":weight);
   // Phase 6: the blow's direction (the blade's travel or the arrow's
   // flight, swung off the line between the fighters): the reaction clip,
   // the torso's kick and the knockback follow it.
@@ -4937,11 +4948,14 @@ function presentConfirmedHit(
   // A blow stops what the struck body was doing on its feet (a run, a
   // step): it brakes from the speed it has (before, the knockback replaced
   // the move; taken on planted feet, a charge ran on through the hit).
-  if(shove&&interruption?.result!=="continued"){const act=movement.activity(target.root);if(act&&act!=="carried")movement.halt(target.root,now);}
+  if(shove&&!rides&&interruption?.result!=="continued"){const act=movement.activity(target.root);if(act&&act!=="carried")movement.halt(target.root,now);}
   // Owner (15 Dec): the killing blow is the fall itself: the body goes down
   // on it (it reacted, stood, and only fell ~0.75 s later, as the turn ended).
   const lethal=skinnedActors&&!legacyMotion&&(session.state.actors[breakdown.defenderId]?.hp??1)<=0;
-  let stepCurve=!lethal&&shove&&shove.impact.kind!=="absorb"&&weight!=="flinch"?skinned(target)?.stepReaction()??null:null;
+  // (A body on the move brakes and stumbles on its own running legs: the
+  // stepping reaction starts from a stand.)
+  const running=shove?.impact.kind==="step"&&movement.speedOf(target.root,now)>1;
+  let stepCurve=!lethal&&!rides&&!running&&shove&&shove.impact.kind!=="absorb"&&weight!=="flinch"?skinned(target)?.stepReaction()??null:null;
   let noRoom=false;
   if(stepCurve&&shove){
     const back=new THREE.Vector3(0,0,-1).applyQuaternion(target.root.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
@@ -4958,9 +4972,14 @@ function presentConfirmedHit(
   } else if (stepCurve) {
     fighterEvent(target, "hit", now, reactionTimeline("heavy"));
     target.play("hit_heavy");
-  } else if (weight === "flinch") {
+  } else if (weight === "flinch" || rides) {
     // The upper body flinches; the fighter's state does not change.
     target.play("hit");
+    if(rides){
+      if(weight==="heavy")staggerAfterRoll[isHero?"hero":"enemy"]={blow,region};
+      combatLog.add(now,"reaction",isHero?"hero":"enemy",`struck in its dodge (${weight}, ${dodgeBody==="off_feet"?"off its feet":"on its feet"}): the dodge plays on`+
+        (weight==="heavy"?", it staggers as it comes up":""));
+    }
   } else {
   fighterEvent(target, "hit", now, reactionTimeline(weight));
   target.play(weight==="heavy"?"hit_heavy":
@@ -5005,7 +5024,7 @@ function presentConfirmedHit(
         (meters<stepCurve.meters*i.stepShare-.01?" (arena edge)":"")+(off!==null?`, ${off} deg off the blow`:"")+
         (i.kind==="down"?"; would go down (no downed state yet: shown as the largest stagger)":"");
     }else if(i.kind!=="absorb")moved=weight==="flinch"?"; super-armour keeps its footing":lethal?"; falls where it stands":
-      noRoom?"; no room behind it to step (arena edge): taken in place":"; no stepping clip loaded, taken in place";
+      running||rides?"; taken on the move":noRoom?"; no room behind it to step (arena edge): taken in place":"; no stepping clip loaded, taken in place";
     combatLog.add(now,"move",who,`blow ${shove.what}: impulse ${i.impulse.toFixed(0)} N s, `+
       `${i.deltaMps.toFixed(2)} m/s on ${shove.massKg.toFixed(0)} kg (absorbs ${shove.absorbMps.toFixed(2)}, steps under ${shove.stepMps.toFixed(2)}): `+
       `${i.kind==="absorb"?"taken on planted feet":i.kind}`+moved);
@@ -6363,14 +6382,32 @@ function directEvade(now:number,jump:boolean):boolean{
 /** A jump or dodge pressed while the body is still busy is kept this long
  * and starts the moment it may; a tap is enough, nothing is held. */
 const EVADE_BUFFER_MS=350;
-let evadeWish:{jump:boolean;until:number}|null=null;
+let evadeWish:{jump:boolean;until:number;late?:boolean}|null=null;
 /** Whether the hero's body is free to leave the ground: what it is doing
  * decides, not whose phase of the fight shows. */
 const heroMayEvade=(now:number)=>!runtimeFault&&!falling.hero&&now>=defenceLockUntil&&!plans.hero&&!recovering(hero,now)&&fighterAvailable("hero")&&
   ["ready","moving"].includes(fighters.hero.state)&&!movement.activity(hero.root);
+/** A heavy blow taken off the feet: the stagger waits for the landing. */
+function staggerFrame(now:number):void{
+  for(const id of ["hero","enemy"] as const){
+    const due=staggerAfterRoll[id],actor=id==="hero"?hero:enemy,body=skinned(actor);
+    if(!due||body?.dodgeBody==="off_feet")continue;
+    staggerAfterRoll[id]=null;
+    // (Something else has the body since: another blow, a fall.)
+    if(!body||(session.state.actors[id]?.hp??0)<=0||fighters[id].state==="staggered")continue;
+    movement.halt(actor.root,now);
+    if(!fighterEvent(actor,"hit",now,reactionTimeline("heavy")))continue;
+    if(due.blow)body.hitFrom(due.blow,due.region);
+    body.hitWeight("heavy");
+    actor.play("hit_heavy");
+    combatLog.add(now,"reaction",id,"comes up out of its roll staggering");
+  }
+}
 function evadeFrame(now:number):void{
   if(!evadeWish)return;
-  const {jump,until}=evadeWish;
+  const {jump,until,late}=evadeWish;
+  // Pressed too late for this blow: it waits for the blow to pass.
+  if(late&&presentation==="windup"&&session.state.pending&&now<=until)return;
   // A dodge pressed as the blow comes is the timed defence; earlier it
   // simply moves the body, and the blow meets it or not.
   const pending=session.state.pending;
@@ -6905,6 +6942,7 @@ function simulate(now: number, render: boolean): void {
     resumeCombat(now);
   }
   markCost("movement");
+  staggerFrame(now);
   if(controls)directFrame(controls,now,elapsedSeconds);
   movement.update(now);
   if(heldDraw?.releasedAt!=null)tryLooseDraw(now);

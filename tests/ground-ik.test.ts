@@ -115,6 +115,11 @@ describe("Ground IK",()=>{
     const hop=make([0,.05,.2,.1,0]);
     groundShallowFlight(hop,.06);
     expect(hop.body[2]).toBeCloseTo(.2,5);
+    // Thrown up, then lying 8 cm over the floor longer than any flight lasts.
+    const fall=make([0,.2,.3,.1,.08,.08,.09,.08,.08,.08]);
+    groundShallowFlight(fall,.06,5);
+    expect(fall.body[2]).toBeCloseTo(.22,5);
+    expect(Math.max(...fall.body.slice(4))).toBe(0);
   });
   it("a swinging foot keeps the clearance its step asks for, a planted one stays down",()=>{
     expect(soleTarget("clip",1,1.01,.02,0,false,false,.05)).toBeCloseTo(1.05);
