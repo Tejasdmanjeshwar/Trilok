@@ -4,7 +4,7 @@ import {ProjectileClashEffects,PROJECTILE_POOL_CONFIG} from "../apps/web/src/eff
 import type {ProjectileTrajectory} from "../packages/combat/src/index";
 
 /** C6.6 Phase 4: a missed arrow flies on, lands, fades and returns to the pool. */
-const arena={groundY:0,center:new THREE.Vector3(),radius:9.5};
+const arena={ground:{height:()=>0},center:new THREE.Vector3(),radius:9.5};
 const shot=(start:number,vy=-2,vx=45):ProjectileTrajectory=>({kind:"ballistic",startTick:start,
   origin:{x:0,y:1.6,z:0},velocity:{x:vx,y:vy,z:0},acceleration:{x:0,y:0,z:0}});
 const run=(p:ProjectileClashEffects,from:number,to:number)=>{for(let t=from;t<=to;t+=16)p.update(t);};

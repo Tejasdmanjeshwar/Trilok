@@ -9,7 +9,7 @@ const v=(x:number,z:number)=>new THREE.Vector3(x,0,z);
 describe("escape room for a ranged fighter",()=>{
   it("measures the open ground straight away from the threat",()=>{
     expect(escapeRoom(v(0,0),v(-1,0))).toBeCloseTo(LAB_ARENA.radius,6);
-    expect(escapeRoom(v(9,0),v(8,0))).toBeCloseTo(.5,6);
+    expect(escapeRoom(v(LAB_ARENA.radius-.5,0),v(8,0))).toBeCloseTo(.5,6);
   });
   it("keeps its distance toward open ground, not into the edge (owner's log)",()=>{
     // The log: after a grazed dodge at (-7.58, 3.28) it backed 1.6 m to

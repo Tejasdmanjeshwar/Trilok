@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
-import { SeededRandom, terrainHeight, valueNoise } from "./terrain";
+import type { Solid } from "../movement/CollideAndSlide";
+import { LAB_ARENA } from "../movement/CombatSpacing";
+import { ARENA_STONES, SeededRandom, terrainHeight, valueNoise } from "./terrain";
 
 export type ArenaQuality = "high" | "low";
 
@@ -10,17 +12,21 @@ export interface ArenaInstance {
    * stone plinth's top in the arena, the terrain outside it): what feet
    * stand on. */
   groundHeight(x: number, z: number): number;
+  /** What stands on it and stops a body (the stones). `groundHeight` has
+   * their tops; `bareHeight` is the ground without them. */
+  readonly solids: readonly Solid[];
+  bareHeight(x: number, z: number): number;
   dispose(): void;
 }
 /** The stone plinth: its radius and the height of its top (m). */
-export const ARENA_PLINTH = { radius: 11.3, top: 0.04, height: 0.16 };
+export const ARENA_PLINTH = { radius: 14.5, top: 0.04, height: 0.16 };
 /** The terrain mesh is drawn this far below the terrain height (m). */
 const GROUND_SINK = 0.09;
 export interface ArenaOptions {
-  /** Ground IK batch (`?lab-ground=uneven`): uneven ground over the arena
-   * (height above the plinth's top, m), drawn as a fine patch in place of
-   * the flat plinth, to try the feet on bumps and slopes. */
+  /** The arena's ground over the plinth's top (m); none: flat. */
   relief?: (x: number, z: number) => number;
+  /** With its low stones (ARENA_STONES). */
+  stones?: boolean;
 }
 /** Ground IK batch: a test relief for the arena, gentle bumps on a slight
  * slope (up to about 12 deg), flat at the centre's height. */
@@ -118,32 +124,50 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
   const stoneLight = new THREE.MeshStandardMaterial({ color: 0xc0ae8c, roughness: 0.9 });
   const moss = new THREE.MeshStandardMaterial({ color: 0x576f4d, roughness: 1 });
   const relief = options.relief;
+  // The arena's ground as drawn is what feet stand on: a disc fine enough
+  // for its slopes, a rim down to the clearing, and its rings laid on it.
+  const height = (x: number, z: number) => ARENA_PLINTH.top + (relief ? relief(x, z) : 0);
+  const drape = (geometry: THREE.BufferGeometry, material: THREE.Material, lift: number) => {
+    geometry.rotateX(-Math.PI / 2);
+    const p = geometry.getAttribute("position") as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + height(p.getX(i), p.getZ(i)) + lift);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.receiveShadow = true;
+    root.add(mesh);
+    return p;
+  };
+  const floor = new THREE.RingGeometry(0, ARENA_PLINTH.radius, relief ? 144 : 64, relief ? 72 : 1);
+  const floorStone = sandstone.clone();
+  const at = drape(floor, floorStone, 0);
   if (relief) {
-    // A fine patch over the arena (10 cm cells: the feet stand on what is
-    // drawn), at the plinth's top plus the relief.
-    const size = 2 * ARENA_PLINTH.radius, cells = Math.round(size / 0.1);
-    const patchGeometry = new THREE.PlaneGeometry(size, size, cells, cells);
-    patchGeometry.rotateX(-Math.PI / 2);
-    const p = patchGeometry.getAttribute("position") as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) p.setY(i, ARENA_PLINTH.top + relief(p.getX(i), p.getZ(i)));
-    patchGeometry.computeVertexNormals();
-    const patch = new THREE.Mesh(patchGeometry, sandstone);
-    patch.receiveShadow = true;
-    root.add(patch);
-  } else {
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(ARENA_PLINTH.radius, ARENA_PLINTH.radius + 0.4, ARENA_PLINTH.height, 64), sandstone);
-    plinth.position.y = ARENA_PLINTH.top - ARENA_PLINTH.height / 2;
-    plinth.receiveShadow = true;
-    root.add(plinth);
+    // Worn lighter on top, mossy where it dips and where it is steep: a
+    // slope is seen before it is felt.
+    const tint = new Float32Array(at.count * 3), normal = floor.getAttribute("normal");
+    const top = new THREE.Color(0xc0ae8c), low = new THREE.Color(0x66734f), level = new THREE.Color(0x988970), c = new THREE.Color();
+    for (let i = 0; i < at.count; i++) {
+      const h = at.getY(i) - ARENA_PLINTH.top, steep = Math.min(1, (1 - normal.getY(i)) / 0.06);
+      c.copy(level).lerp(h > 0 ? top : low, Math.min(1, Math.abs(h) / 0.7) * 0.8).lerp(low, steep * 0.8);
+      c.toArray(tint, i * 3);
+    }
+    floor.setAttribute("color", new THREE.BufferAttribute(tint, 3));
+    floorStone.color.set(0xffffff);
+    floorStone.vertexColors = true;
   }
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(10.8, 0.11, 6, 80), stoneLight);
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.07;
-  if (!relief) root.add(ring);
-  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(9.5, 0.055, 5, 70), moss);
-  innerRing.rotation.x = -Math.PI / 2;
-  innerRing.position.y = 0.055;
-  if (!relief) root.add(innerRing);
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(ARENA_PLINTH.radius, ARENA_PLINTH.radius + 0.4, ARENA_PLINTH.height, 64, 1, true), sandstone);
+  rim.position.y = ARENA_PLINTH.top - ARENA_PLINTH.height / 2;
+  rim.receiveShadow = true;
+  root.add(rim);
+  drape(new THREE.TorusGeometry(ARENA_PLINTH.radius - 0.5, 0.11, 6, 96), stoneLight, 0.03);
+  drape(new THREE.TorusGeometry(LAB_ARENA.radius, 0.055, 5, 128), moss, 0.015);
+
+  const solids: Solid[] = (options.stones ? ARENA_STONES : []).map(s => ({ ...s, top: ARENA_PLINTH.top + s.top }));
+  for (const s of solids) {
+    const block = new THREE.Mesh(new THREE.CylinderGeometry(s.radius, s.radius, s.top + 0.3, 28), stoneLight);
+    block.position.set(s.x, (s.top - 0.3) / 2, s.z);
+    block.castShadow = block.receiveShadow = true;
+    root.add(block);
+  }
 
   const ruins = [
     [-13.8, -9.8, false], [13.5, -10, false],
@@ -212,7 +236,7 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
   );
   for (let i = 0; i < rockCount; i++) {
     const a = random.range(0, Math.PI * 2);
-    const r = Math.sqrt(random.range(0.018, 1)) * 75;
+    const r = Math.sqrt(random.range(0.05, 1)) * 75;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     const scale = random.range(0.3, 1.6);
@@ -265,11 +289,16 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
   root.updateMatrixWorld(true);
   root.traverse(o=>{o.matrixAutoUpdate=false;o.matrixWorldAutoUpdate=false;});
 
+  const bareHeight = (x: number, z: number) =>
+    Math.hypot(x, z) <= ARENA_PLINTH.radius ? height(x, z) : terrainHeight(x, z, seed) - GROUND_SINK;
   return {
     root,
+    solids,
+    bareHeight,
     groundHeight(x: number, z: number): number {
-      if (Math.hypot(x, z) <= ARENA_PLINTH.radius) return ARENA_PLINTH.top + (relief ? relief(x, z) : 0);
-      return terrainHeight(x, z, seed) - GROUND_SINK;
+      let y = bareHeight(x, z);
+      for (const s of solids) if (s.top > y && Math.hypot(x - s.x, z - s.z) < s.radius) y = s.top;
+      return y;
     },
     dispose() {
       const geometry = new Set<THREE.BufferGeometry>();

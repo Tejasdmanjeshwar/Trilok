@@ -3,6 +3,8 @@ import * as THREE from "three";
 import {CombatSpacing,LAB_ARENA,escapeDirection,escapePlan,spacingBand} from "../apps/web/src/movement/CombatSpacing";
 
 /** C6.6 rework R2: spacing bands and the dance between actions. */
+/** The arena the logged cases below were fought in. */
+const LOGGED={center:LAB_ARENA.center,radius:9.5};
 describe("C6.6 R2 spacing",()=>{
   it("sets the band by what both hold: melee close, mixed middle, archers far",()=>{
     const mm=spacingBand("melee","melee"),mr=spacingBand("melee","ranged"),rr=spacingBand("ranged","ranged");
@@ -86,14 +88,14 @@ describe("C6.6 R2 spacing",()=>{
   it("escapes backwards, or sideways toward the centre when the edge is behind",()=>{
     expect(escapeDirection(new THREE.Vector3(0,0,0),new THREE.Vector3(2,0,0),2.4)).toBe("back");
     const edge=new THREE.Vector3(-8.5,0,0);
-    const way=escapeDirection(edge,new THREE.Vector3(-6.5,0,0),2.4);
+    const way=escapeDirection(edge,new THREE.Vector3(-6.5,0,0),2.4,LOGGED);
     expect(way).not.toBe("back");
   });
   it("from the outskirts it never steps toward the threat (owner log 12 Dec: 1.84 -> 0.61 m)",()=>{
     // The hero after a perfect dodge, 10.8 m out; the opponent between it
     // and the centre.
     const hero=new THREE.Vector3(-8.17,0,7.1),threat=new THREE.Vector3(-6.82,0,5.98);
-    const plan=escapePlan(hero,threat,.6);
+    const plan=escapePlan(hero,threat,.6,LOGGED);
     expect(plan.to.distanceTo(threat)).toBeGreaterThanOrEqual(hero.distanceTo(threat)-1e-9);
     expect(plan.to.length()).toBeLessThanOrEqual(hero.length()+1e-9);
   });
@@ -104,13 +106,13 @@ describe("C6.6 R2 spacing",()=>{
     // Back to the wall: a diagonal or sidestep that lands a metre inside
     // and still opens the gap from the threat.
     const archer=new THREE.Vector3(-8.5,0,0),threat=new THREE.Vector3(-6.5,0,0);
-    const cornered=escapePlan(archer,threat,2.4);
+    const cornered=escapePlan(archer,threat,2.4,LOGGED);
     expect(cornered.way).toBe("step");
-    expect(cornered.to.length()).toBeLessThanOrEqual(LAB_ARENA.radius-1+1e-6);
+    expect(cornered.to.length()).toBeLessThanOrEqual(LOGGED.radius-1+1e-6);
     expect(cornered.to.distanceTo(threat)).toBeGreaterThan(archer.distanceTo(threat));
     // In a corner-like squeeze (wall behind and to one side) it still finds a way.
-    const tight=escapePlan(new THREE.Vector3(-6,0,-6.3),new THREE.Vector3(-4.6,0,-4.9),2.4);
-    expect(tight.to.length()).toBeLessThanOrEqual(LAB_ARENA.radius-1+1e-6);
+    const tight=escapePlan(new THREE.Vector3(-6,0,-6.3),new THREE.Vector3(-4.6,0,-4.9),2.4,LOGGED);
+    expect(tight.to.length()).toBeLessThanOrEqual(LOGGED.radius-1+1e-6);
   });
   it("adjusts the gap at a walking pace or not at all (no creeping shuffle)",()=>{
     const band=spacingBand("melee","ranged");

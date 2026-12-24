@@ -1,4 +1,6 @@
 import * as THREE from "three";
+/** The ground's height under a point (world m). */
+export type FloorAt=(x:number,z:number)=>number;
 
 /**
  * C6.6 6d stage D (owner: the grip opens and the weapon falls as a physics
@@ -158,14 +160,16 @@ export class RigidProp{
     const rn=r.clone().cross(n);
     return this.invMass+this.applyInvInertia(rn).cross(r).dot(n);
   }
-  step(dt:number,floorY:number):void{
+  /** `floor`: the ground's height under a point (world). */
+  step(dt:number,floor:number|FloorAt):void{
     if(this.asleep||!(dt>0))return;
-    this.floorY=floorY;
+    const floorAt=typeof floor==="number"?()=>floor:floor;
+    this.floorY=floorAt(this.position.x,this.position.z);
     const c=PROP_PHYSICS;
     this.carry=Math.min(this.carry+dt,.1);
-    while(this.carry>=c.step){this.carry-=c.step;this.sub(c.step,floorY);}
+    while(this.carry>=c.step){this.carry-=c.step;this.sub(c.step,floorAt);}
   }
-  private sub(h:number,floorY:number):void{
+  private sub(h:number,floorAt:FloorAt):void{
     const c=PROP_PHYSICS;
     this.velocity.y-=c.gravity*h;
     this.velocity.multiplyScalar(Math.max(0,1-c.linearDamping*h));
@@ -181,7 +185,7 @@ export class RigidProp{
     const angles:number[]=[];
     for(const p of this.points){
       const r=p.clone().applyQuaternion(this.quaternion);
-      const y=this.position.y+r.y;
+      const y=this.position.y+r.y,floorY=floorAt(this.position.x+r.x,this.position.z+r.z);
       // (Resting contact flickers between sub-steps: within a few mm counts.)
       if(y<floorY+.005){near=true;angles.push(Math.atan2(r.z,r.x));}
       if(y>=floorY)continue;

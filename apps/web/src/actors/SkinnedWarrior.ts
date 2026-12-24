@@ -295,6 +295,8 @@ const LAB_PROCEDURAL_ALLOW:Partial<Record<Motion,number>>={dodge:.3,defeat:0,vic
 export const BRACE_CONFIG={inSeconds:.18,outSeconds:.35,guardWeight:.8};
 const LAB_KICK_DEG={flinch:5,light:8,heavy:12};
 /** The pre-Phase 1 blend lengths (s), for `?poseLayers=off`. */
+/** A fallen body takes the ground's slope over this (s). */
+const RAGDOLL_SLOPE_SECONDS=.35;
 const LEGACY_BLEND_SECONDS={default:.15,player:.08,hit:.05,idle:.15};
 /** A finished clip hands back to the weapon idle after this long (ms). */
 const RETURN_TO_IDLE_MS=120;
@@ -438,7 +440,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   condition(state:BodyCondition):void;
   /** A jump's flight over the ground on its way (JumpFlight), readied as
    * the next dodge; null when it cannot show it. */
-  jump(clipId:string,ground:(seconds:number)=>number):JumpFlight|null;
+  jump(clipId:string,ground:(seconds:number,height:number)=>number):JumpFlight|null;
+  /** Off the ground for `ms` (a fall): its feet do not reach for it. */
+  offGround(ms:number):void;
   /** A clip that travels forward, readied as the next dodge (LAB_TRAVERSAL):
    * how far and how long it goes; null when it cannot show it. */
   traverse(clipId:string,rate:number,startSeconds:number):DodgeCurve|null;
@@ -2039,7 +2043,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(body){
         const grip=death!.grips.get(p.object);
         if(grip)loosenGrip(p,body,grip,deltaSeconds,floorY);
-        body.step(deltaSeconds,floorY);
+        body.step(deltaSeconds,groundQuery?(x,z)=>groundQuery.height(x,z):floorY);
         if(grip&&body.asleep&&grip.report.restFromHandMeters===undefined){
           const hand=boneByRole(grip.palm)?.getWorldPosition(new THREE.Vector3());
           if(hand)grip.report.restFromHandMeters=+Math.hypot(body.position.x-hand.x,body.position.z-hand.z).toFixed(2);
@@ -2181,7 +2185,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // 6d stage D: down and limp: the ragdoll poses the body; nothing else.
     if(death?.ragdoll){
       const floorY=root.getWorldPosition(new THREE.Vector3()).y;
-      death.ragdoll.step(deltaSeconds,floorY);
+      // The clip lay it on level ground: it settles onto the slope there is.
+      const k=Math.min(1,death.ragdoll.seconds/RAGDOLL_SLOPE_SECONDS),onto=k*k*(3-2*k);
+      death.ragdoll.step(deltaSeconds,groundQuery?(x,z)=>floorY+(groundQuery.height(x,z)-floorY)*onto:floorY);
       death.ragdoll.apply();
       placeProps(deltaSeconds,floorY);
       return;
@@ -3379,6 +3385,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     jolt(d,deg){procedural.kick(new THREE.Vector3(d.x,0,d.z),deg);},
     slip(d,deg){procedural.slip(new THREE.Vector3(d.x,0,d.z),deg);},
     condition(state){condition=state;},
+    offGround(ms){airborneUntil=Math.max(airborneUntil,labNow()+ms);},
     jump(id,ground){
       const clip=ready&&!options.legacyMotion?loadedClips.get(id):undefined,arc=clip?jumpArc(clip):null;
       if(!clip||!arc)return null;

@@ -41,6 +41,7 @@ import {
 import { MOVING_SHOT, movingShot, shotPlan, SHOT_TIMING, underDrawSpread } from "./combat/ShotTiming";
 import { EnemyCombatBrain, ENEMY_PROFILES, STAMINA, isTemperament, COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, flinchLatencyMs, releaseErrorTicks, seesThreat, PURSUIT, chargeChance, judgesInTime, STALK_COMMIT, catchMs, loweredCommitChance, readStamina, type BowRead, journaledBrain, threatPressure, PROTECTIVE_REFLEX, protectiveReflexChance, reflexCanAct, sampleNature, temperamentFor, type AIProfile, journalText, type DecisionJournal, type DefenderSight, type DefenseIntent } from "@trilok/combat-ai";
 import { SequencePlayer } from "@trilok/choreography";
+import { arenaRelief } from "./world/terrain";
 import { ARENA_PLINTH, createArena, testRelief, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
 import {BODY_CONDITION, BodyWounds, lameSpeed, SOUND_BODY, type BodyCondition} from "./combat/BodyCondition";
@@ -54,10 +55,12 @@ import { bodyLimits, turnStep, turnTimeMs, type BodyLimits } from "./movement/Fi
 import { LAB_PLAYER_LOOK, labCarriedDefenses, labDiscipline, meleePace, labEnemyEquipment, labHeldWeaponName, labOpponentStats, rollLabOpponent, type LabFighterLook } from "./actors/LabOpponents";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encounter";
 import { arrowVisualScale } from "./effects/ArrowVisual";
-import type {JumpFlight} from "./actors/JumpArc";
+import {JUMP_ARC,type JumpFlight} from "./actors/JumpArc";
+import {CONTROLLER,supportHeight} from "./movement/CollideAndSlide";
 import { configureLabClock, setLiveControlsClock, DrawClock, SIM_STEP_MS, setLabTick, reanchorLabClock, labFixedStepMs, labFrame, labNow, labReview, labSlowMotion, labTimeScale } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
 import { nextLookMs, pauseAfterMoveMs, archerMove, bladeMove, forwardDodgeDeg, SPACING } from "./combat/SpacingBrain";
+import { slopeEffort } from "./movement/Slope";
 import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, ESCAPE_ROOM_CONFIG, LAB_ARENA, escapeRoom, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search, navigator.webdriver === true);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
@@ -369,25 +372,45 @@ function followShadow(): void {
 }
 applyQuality();
 
-/** Ground IK batch: `?lab-ground=uneven` lays bumps and a slope over the
- * arena (the feet's ground IK on uneven ground); the fighters' height
- * follows it. */
-const LAB_GROUND_RELIEF = new URLSearchParams(location.search).get("lab-ground") === "uneven" ? testRelief : undefined;
-let arena: ArenaInstance = createArena(119, quality, {relief: LAB_GROUND_RELIEF});
+/** The arena's ground: level in the middle with a mound, a terrace and a
+ * hollow around it (arenaRelief). `?lab-ground=flat` levels it, `uneven`
+ * covers it in bumps (reviews). */
+const LAB_GROUND = new URLSearchParams(location.search).get("lab-ground");
+const LAB_GROUND_RELIEF = LAB_GROUND === "flat" ? undefined : LAB_GROUND === "uneven" ? testRelief : arenaRelief;
+const LAB_GROUND_OPTIONS = {relief: LAB_GROUND_RELIEF, stones: LAB_GROUND === null};
+let arena: ArenaInstance = createArena(119, quality, LAB_GROUND_OPTIONS);
 /** What the fighters' feet stand on: the surface drawn (GroundIK). */
 const arenaGround = {height: (x: number, z: number) => arena.groundHeight(x, z)};
-/** Each fighter's height is the ground drawn under it (the plinth's top;
- * on uneven ground the bumps), so its root is where it stands; the feet's
- * ground IK then finds the ground under each foot. */
+/** What a body can stand on under a point, its feet at `feet`: the ground,
+ * or a stone's top it has reached. */
+const support = (x: number, z: number, feet: number) => supportHeight({solids: arena.solids, ground: arenaBare, bounds: null}, x, z, feet);
+const arenaBare = {height: (x: number, z: number) => arena.bareHeight(x, z)};
+/** A body off the ground without a jump (it went over an edge). */
+const falling: Record<"hero" | "enemy", {mps: number} | null> = {hero: null, enemy: null};
+let groundedAt = 0;
+/** Each fighter's height: on the ground under it, in its jump's flight
+ * (JumpFlight), or falling, with gravity, to what is below. */
 function followGround(): void {
-  for (const a of [hero, enemy]) a.root.position.y = arena.groundHeight(a.root.position.x, a.root.position.z);
-  // In a jump: where its flight has it, until the ground is met.
-  if (airborne) {
-    const t = (labNow() - airborne.at) / 1000;
-    if (t >= airborne.flight.landSeconds) airborne = null;
-    else hero.root.position.y = airborne.from + airborne.flight.base(t);
+  const now = labNow(), dt = Math.min(.05, Math.max(0, now - groundedAt) / 1000);
+  groundedAt = now;
+  if (airborne && now - airborne.at >= airborne.flight.landSeconds * 1000) airborne = null;
+  for (const id of ["hero", "enemy"] as const) {
+    const actor = id === "hero" ? hero : enemy, p = actor.root.position;
+    if (id === "hero" && airborne) { p.y = airborne.from + airborne.flight.base((now - airborne.at) / 1000); falling.hero = null; continue; }
+    const under = support(p.x, p.z, p.y);
+    if (!falling[id] && p.y - under > CONTROLLER.snap && dt > 0) {
+      falling[id] = {mps: 0};
+      skinned(actor)?.offGround(Math.sqrt(2 * (p.y - under) / JUMP_ARC.gravity) * 1000);
+    }
+    const f = falling[id];
+    if (f) { f.mps += JUMP_ARC.gravity * dt; p.y -= f.mps * dt; if (p.y > under) continue; falling[id] = null; }
+    // Up a step at a body's pace (a slope is slower than that).
+    p.y = under > p.y && p.y > under - CONTROLLER.step - 1e-6 ? Math.min(under, p.y + CONTROLLER.riseMps * dt) : under;
   }
 }
+/** How high its feet are, for what it clears. */
+const feetOf = (actor: THREE.Object3D) => actor === hero.root && airborne ?
+  airborne.from + airborne.flight.height((labNow() - airborne.at) / 1000) : actor.position.y;
 /** The hero's jump under way: when and from what height it was thrown. */
 let airborne: {readonly at: number; readonly from: number; readonly flight: JumpFlight} | null = null;
 scene.add(arena.root);
@@ -464,6 +487,14 @@ movement.physicsBody = skinnedActors && !legacyMotion;
 /** The arena and its outskirts: where a fighter may go to get clear. */
 const OUTSKIRTS = {center: LAB_ARENA.center, radius: LAB_ARENA.radius + ARENA_OUTSKIRTS_METERS};
 if (skinnedActors) movement.bounds = OUTSKIRTS;
+movement.ground = arenaBare;
+movement.solids = arena.solids;
+movement.feetOf = feetOf;
+movement.offGround = actor => !!falling[actor === hero.root ? "hero" : "enemy"];
+movement.onCollide = (actor, n, into) => {
+  if (into > .5) combatLog.add(labNow(), "move", actor === hero.root ? "hero" : "enemy",
+    `meets something solid at ${into.toFixed(1)} m/s and slides along it (${n.x.toFixed(2)}, ${n.z.toFixed(2)})`);
+};
 // R2: the camera follows the combat line as the fighters circle.
 if (skinnedActors) director.setCombatAxisReference(ENEMY_HOME.clone().sub(HERO_HOME));
 movement.register(hero.root);
@@ -1780,7 +1811,7 @@ let stamina = newStamina();
 movement.onTravel=(actor,kind,meters,speed)=>{
   const id=actor===hero.root?"hero":"enemy",now=labNow();
   if(kind==="step"&&now<backingUntil[id])stamina.backAway(id,meters,speed,now);
-  else stamina.travel(id,kind,meters,speed,now);
+  else stamina.travel(id,kind,meters*slopeEffort(movement.gradeOf(actor)),speed,now);
 };
 // Physics stage 1: a plan asked faster than the body can follow is given
 // the time it needs.
@@ -4644,7 +4675,7 @@ function reset(): void {
   if(controls){
     controls.clear();
     preparing=null; follow=null; lastCut="";
-    airUntil=evadeUntil=chainUntil=0;airborne=null;evadeWish=null;sprinting=false;
+    airUntil=evadeUntil=chainUntil=0;airborne=falling.hero=falling.enemy=null;groundedAt=0;evadeWish=null;sprinting=false;
     guardKey="";controls.pitch=.16;controls.mode="assist";
   }
   stagingCapture = false;
@@ -5389,7 +5420,7 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
   // is stopped by the guard or the clash.
   if(projectileId && out.damage===0){
     const flewOn=out.technique==="dodge"||!out.technique||out.grade==="miss";
-    if(skinnedActors && flewOn)projectiles.flyOn(projectileId,now,{groundY:LAB_ARENA.center.y,center:LAB_ARENA.center,radius:LAB_ARENA.radius});
+    if(skinnedActors && flewOn)projectiles.flyOn(projectileId,now,{ground:arenaGround,center:LAB_ARENA.center,radius:LAB_ARENA.radius});
     else projectiles.stop(projectileId);
   }
   defenceShownAt.delete(out.defenderId);
@@ -6223,7 +6254,7 @@ const EVADE_BUFFER_MS=350;
 let evadeWish:{jump:boolean;until:number}|null=null;
 /** Whether the hero's body is free to leave the ground: what it is doing
  * decides, not whose phase of the fight shows. */
-const heroMayEvade=(now:number)=>!runtimeFault&&now>=defenceLockUntil&&!plans.hero&&!recovering(hero,now)&&fighterAvailable("hero")&&
+const heroMayEvade=(now:number)=>!runtimeFault&&!falling.hero&&now>=defenceLockUntil&&!plans.hero&&!recovering(hero,now)&&fighterAvailable("hero")&&
   ["ready","moving"].includes(fighters.hero.state)&&!movement.activity(hero.root);
 function evadeFrame(now:number):void{
   if(!evadeWish)return;
@@ -6252,9 +6283,9 @@ function directJump(body:SkinnedWarrior,now:number):boolean{
   // Thrown with the run's speed; gravity and the ground on its way decide
   // when it lands (JumpFlight), and the stick has the body again at once.
   const from=hero.root.position.clone(),room=speed>.1?openGround(dir,8,false):0;
-  const ground=(t:number)=>{
+  const ground=(t:number,y=0)=>{
     const m=Math.min(room,speed*t);
-    return arena.groundHeight(from.x+dir.x*m,from.z+dir.z*m)-from.y;
+    return support(from.x+dir.x*m,from.z+dir.z*m,from.y+y)-from.y;
   };
   let clip:string=LAB_TRAVERSAL.jump[runJumpKind(tier,lame)],flight=running?body.jump(clip,ground):null;
   if(!flight){clip=body.evasionBody("jump")?.clipId??"";flight=body.jump(clip,ground);}
@@ -6269,7 +6300,7 @@ function directJump(body:SkinnedWarrior,now:number):boolean{
   defenceLockUntil=airUntil=now+ms;airborne={at:now,from:from.y,flight};
   defenceShownAt.set("hero",now);
   stamina.effort("hero","jump",JUMP_ABILITY.effortPoints[tier??"hop"],now);
-  combatLog.add(now,"move","hero",`${running?"running ":""}jump (${clip}): ${speed.toFixed(1)} m/s off the ground, ${meters.toFixed(2)} m, lands after ${Math.round(ms)} ms ${(ground(ms/1000)*100).toFixed(0)} cm ${ground(ms/1000)<0?"lower":"higher"}`);
+  combatLog.add(now,"move","hero",`${running?"running ":""}jump (${clip}): ${speed.toFixed(1)} m/s off the ground, ${meters.toFixed(2)} m, lands after ${Math.round(ms)} ms ${(flight.base(ms/1000)*100).toFixed(0)} cm ${flight.base(ms/1000)<0?"lower":"higher"}`);
   return true;
 }
 /** A dodge whose clip stays in place: ground (m) and time (ms). */
@@ -6611,7 +6642,7 @@ qualityButton.addEventListener("click", () => {
   quality = quality === "high" ? "low" : "high";
   qualityButton.textContent = "⚙ " + (quality === "high" ? "HIGH" : "MOBILE");
   arena.dispose();
-  arena = createArena(119, quality, {relief: LAB_GROUND_RELIEF});
+  arena = createArena(119, quality, LAB_GROUND_OPTIONS);
   scene.add(arena.root);
   resetQuality();
   resize();

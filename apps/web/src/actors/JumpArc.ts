@@ -47,29 +47,33 @@ export interface JumpFlight{
   /** Where the clip's own ground is `t` s after the press, over where it
    * stood (m): the path less the rise the clip shows. */
   base(t:number):number;
+  /** How high the body is thrown `t` s after the press, over where it
+   * stood (m): what it clears. */
+  height(t:number):number;
 }
 /** The longest fall followed (s). */
 const MOST_FLIGHT_SECONDS=3;
-/** `ground(t)`: the ground over where it stood (m), under where the body is
- * `t` s after the press. `scale`: the body's size to the clip's. */
-export function jumpFlight(arc:JumpArc,scale:number,ground:(t:number)=>number):JumpFlight{
+/** `ground(t, y)`: the ground over where it stood (m), under where the body
+ * is `t` s after the press and `y` m up. `scale`: the body's size to the clip's. */
+export function jumpFlight(arc:JumpArc,scale:number,ground:(t:number,y:number)=>number):JumpFlight{
   const crouch=arc.from-arc.startSeconds,clipSeconds=arc.to-arc.from,offSeconds=crouch/arc.rate;
   const height=arc.heightMeters*scale,level=clipSeconds/arc.rate,g=8*height/level**2,v=g*level/2;
-  const off=ground(offSeconds),path=(s:number)=>off+v*s-g*s*s/2;
+  const off=ground(offSeconds,0),path=(s:number)=>off+v*s-g*s*s/2;
   let air=level;
   for(let s=1/60,over=0;s<=MOST_FLIGHT_SECONDS;s+=1/60){
-    const gap=path(s)-ground(offSeconds+s);
+    const gap=path(s)-ground(offSeconds+s,path(s));
     // Falling onto it, or rising ground met on the way up.
     if(gap<=0){air=s-(over>0?gap/(gap-over):0)/60;break;}
     over=gap;
   }
   // (Never landed before the feet could come down.)
   air=Math.max(level/2,air);
-  const land=ground(offSeconds+air);
+  const land=ground(offSeconds+air,path(air));
   return {offSeconds,landSeconds:offSeconds+air,rate:clipSeconds/air,
+    height:t=>t<=offSeconds?ground(t,0):path(Math.min(air,t-offSeconds)),
     base(t){
       const s=t-offSeconds;
-      if(s<=0)return ground(t);
+      if(s<=0)return ground(t,0);
       if(s>=air)return land;
       const k=s/air;
       return path(s)-4*height*k*(1-k);

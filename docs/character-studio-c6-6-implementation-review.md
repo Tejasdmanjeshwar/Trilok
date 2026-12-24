@@ -3119,3 +3119,43 @@ Strafing keeps the weapon's own clips, because the injured pack has none.
 Add `?condition=limp-left` to the Lab address to review one condition
 (`limp-right`, `tired`, `hurt`, `torso`, `head`, `arm-left`, `arm-right`).
 Six hit reactions for ribs, stomach, kidneys and head joined the pools.
+
+## Collide and slide, and ground with slopes, 24 December
+
+Every way a fighter is moved (steering, planned runs, dodges, lunges, shoves,
+body separation) ends in one kinematic controller,
+`movement/CollideAndSlide.ts`, called once at the end of
+`CombatMovementController.update`.
+
+- **Sweep, not overlap test.** An upright cylinder is swept from where the
+  body last stood clear, so a fast move does not pass through a thin thing.
+  It stops a skin (5 mm) short, and the rest of the move goes along the
+  surface, at most four surfaces a move; in a corner it stops.
+- **Speed follows.** Speed into a surface is lost, speed along it is kept, and
+  steering is turned along the surface while it is touched. Square on to a
+  round surface, 30% of the speed takes the body round it.
+- **Overlaps** (coming down beside a stone) are worked out at 2.5 m/s, not at
+  once. A body held by a surface gives no ground: the other body is moved.
+- **Height.** Rises up to 0.3 m are stepped onto, at 4 m/s. Ground rising more
+  than that within 0.3 m is a wall. A drop of more than 0.2 m is a fall under
+  gravity, with the speed kept and nothing to push on. A jump clears whatever
+  its real height clears, and lands on what is under it.
+- **Placing is not moving.** Only `rehome` places a body without a sweep.
+- A wall, ledge or step can be added as one more `Solid` (a cylinder today; a
+  box needs its own sweep in the same function).
+
+The arena is 12 m in radius (was 9.5 m), with a mound (0.9 m), a flat-topped
+terrace (0.7 m), a hollow (0.4 m) and two low stones (0.45 and 0.5 m). The
+centre and one quarter are flat. Grade changes pace, acceleration, braking,
+shove distance and stamina (`movement/Slope.ts`). `?lab-ground=flat` is the
+level arena without stones.
+
+Measured in the browser, one run: climbing the mound 1.8 m/s against 3.5 m/s
+down it; a run square into a stone slid round it, never closer than the body's
+radius; a running jump landed on top of the stone still at 3.25 m/s, then ran
+off the far side and fell to the ground.
+
+Known limits: an arrow aimed at a leg just behind the mound can pass through
+its top; arrows do not hit the stones; the enemy does not plan a way round a
+stone, it slides round. Whole fights on the new ground were not run.
+

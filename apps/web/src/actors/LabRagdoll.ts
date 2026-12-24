@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type {FloorAt} from "./LabPropPhysics";
 
 /**
  * C6.6 6d stage D (owner: the body goes from its death clip to a ragdoll at
@@ -333,9 +334,10 @@ export class LabRagdoll{
   }
   /** A particle's world position (review and tests). */
   at(role:string):THREE.Vector3|undefined{return this.particles.get(role)?.at.clone();}
-  step(dt:number,floorY:number):void{
+  /** `floor`: the ground's height under a point (world). */
+  step(dt:number,floor:number|FloorAt):void{
     if(this.asleep||!(dt>0))return;
-    const c=RAGDOLL_CONFIG;
+    const c=RAGDOLL_CONFIG,floorAt=typeof floor==="number"?()=>floor:floor;
     // First: each joint the clip rests near the floor rests at the height
     // the clip shows it (on its skin, a quiver, a shield: the clip lies on
     // the floor as authored, so the body neither sinks nor fights the pose
@@ -343,27 +345,27 @@ export class LabRagdoll{
     // out of it whole (joint by joint it would bend).
     if(this.seconds===0){
       if(this.shape.length)for(const p of this.particles.values()){
-        const h=p.at.y-floorY;
+        const h=p.at.y-floorAt(p.at.x,p.at.z);
         if(h<c.contactHeight)p.radius=Math.max(c.minRadius,h);
       }
       let deepest=0;
-      for(const p of this.particles.values())deepest=Math.max(deepest,floorY+p.radius-p.at.y);
+      for(const p of this.particles.values())deepest=Math.max(deepest,floorAt(p.at.x,p.at.z)+p.radius-p.at.y);
       if(deepest>0)for(const p of this.particles.values()){p.at.y+=deepest;p.prev.y+=deepest;}
     }
     this.carry=Math.min(this.carry+dt,.1);
-    while(this.carry>=c.step){this.carry-=c.step;this.sub(c.step,floorY);this.seconds+=c.step;}
+    while(this.carry>=c.step){this.carry-=c.step;this.sub(c.step,floorAt);this.seconds+=c.step;}
     // A fault: back to where the clip left it, still.
     if(this.shape.length&&this.particles.get("pelvis")!.at.distanceTo(this.start.get("pelvis")!)>c.maxSettleMeters){
       for(const [r,p] of this.particles){const at=this.start.get(r);if(at){p.at.copy(at);p.prev.copy(at);}}
       this.faulted=true;this.asleep=true;
     }
   }
-  private sub(h:number,floorY:number):void{
+  private sub(h:number,floorAt:FloorAt):void{
     const c=RAGDOLL_CONFIG;
     let fastest=0;
     this.limitFix=0;this.limitBy={};
     for(const p of this.particles.values()){
-      const grounded=p.at.y-p.radius<=floorY+.005;
+      const grounded=p.at.y-p.radius<=floorAt(p.at.x,p.at.z)+.005;
       const keep=Math.pow(grounded?c.floorFriction:c.airDamping,h);
       const v=p.at.clone().sub(p.prev);
       // On the floor, sliding is damped harder than falling.
@@ -388,7 +390,7 @@ export class LabRagdoll{
       // guards from the rest pose would fight it.)
       if(!this.shape.length)this.limit();
       for(const p of this.particles.values()){
-        const low=floorY+p.radius;
+        const low=floorAt(p.at.x,p.at.z)+p.radius;
         if(p.at.y<low){
           p.at.y=low;
           // Out of the floor without a bounce: no speed upward from the push.

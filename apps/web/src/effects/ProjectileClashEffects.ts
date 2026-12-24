@@ -1,5 +1,6 @@
 import {airUniforms,refraction,type AirWake} from "./AirWake";
 import * as THREE from "three";
+import type {SlopeGround} from "../movement/Slope";
 import { createArrowVisual, ARROW_TIP_OFFSET } from "./ArrowVisual";
 import {
   appendTrajectorySegment, sampleTrajectory, type ProjectileTrajectory, type ProjectileClashVerdict,
@@ -215,7 +216,7 @@ export class ProjectileClashEffects {
    * `expiresAtTurn`). One flying off far past the arena is gone after
    * `maxMs`. A straight (non-trajectory) flight flies past as before.
    */
-  flyOn(id:string,at:number,arena:{readonly groundY:number;readonly center:THREE.Vector3;readonly radius:number}):void{
+  flyOn(id:string,at:number,arena:{readonly ground:SlopeGround;readonly center:THREE.Vector3;readonly radius:number}):void{
     const f=this.find(id);
     if(!f||!f.flying)return;
     if(!f.trajectory){this.flyPast(id,at);return;}
@@ -226,7 +227,7 @@ export class ProjectileClashEffects {
       f.trajectory=appendTrajectorySegment(f.trajectory,at,sample.velocity,{x:0,y:-9.81,z:0});
     this.landing.set(f,{...arena,until:at+PROJECTILE_POOL_CONFIG.flightMs});
   }
-  private readonly landing=new Map<Flight,{groundY:number;center:THREE.Vector3;radius:number;until:number}>();
+  private readonly landing=new Map<Flight,{ground:SlopeGround;center:THREE.Vector3;radius:number;until:number}>();
   /** Back to the pool: hidden, unaddressed, opaque again. */
   private release(f:Flight):void{
     this.landing.delete(f);this.passing.delete(f);
@@ -418,10 +419,11 @@ export class ProjectileClashEffects {
         const sample=sampleTrajectory(f.trajectory,now);
         const p=sample.position;
         const v=new THREE.Vector3(sample.velocity.x,sample.velocity.y,sample.velocity.z);
-        if(p.y<=land.groundY&&v.y<0){
+        const groundY=land.ground.height(p.x,p.z);
+        if(p.y<=groundY&&(v.y<0||groundY-p.y>.05)){
           // Back along the flight to the ground plane (a slow frame overshoots).
-          const back=(land.groundY-p.y)/v.y;
-          const contact=new THREE.Vector3(p.x,p.y,p.z).addScaledVector(v,back);contact.y=land.groundY;
+          const back=v.y<0?Math.max(-.05,(groundY-p.y)/v.y):0;
+          const contact=new THREE.Vector3(p.x,p.y,p.z).addScaledVector(v,back);contact.y=land.ground.height(contact.x,contact.z);
           this.onGround?.(contact,v,now);
           const dir=v.normalize();
           f.root.position.copy(contact).addScaledVector(dir,PROJECTILE_POOL_CONFIG.groundDepth-this.tipOffset);

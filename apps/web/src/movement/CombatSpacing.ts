@@ -37,7 +37,7 @@ export const STALK_CONFIG={goalMeters:2.7,walkMps:1.1,openingMps:1.9,stopMeters:
 /** Inside this an archer facing a melee fighter escapes before acting. */
 export const ESCAPE_INSIDE_METERS=4;
 export interface ArenaBounds {readonly center:THREE.Vector3;readonly radius:number}
-export const LAB_ARENA:ArenaBounds={center:new THREE.Vector3(0,0,0),radius:9.5};
+export const LAB_ARENA:ArenaBounds={center:new THREE.Vector3(0,0,0),radius:12};
 /** How far past the arena's edge a fighter may go to get clear (m): a
  * cornered fighter may step out and come back in rather than pass through
  * its opponent (owner, 12 Dec). Footwork drifts back inside; nothing ends

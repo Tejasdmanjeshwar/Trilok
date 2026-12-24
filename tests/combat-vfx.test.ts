@@ -55,7 +55,7 @@ describe("7b.5 material contacts",()=>{
     p.onGround=ground;
     p.launchTrajectory("a",{kind:"ballistic",startTick:0,origin:{x:0,y:1,z:0},
       velocity:{x:8,y:-5,z:0},acceleration:{x:0,y:0,z:0}},0);
-    p.flyOn("a",80,{center:new V(),groundY:0,radius:10});
+    p.flyOn("a",80,{center:new V(),ground:{height:()=>0},radius:10});
     p.update(120);expect(ground).not.toHaveBeenCalled();
     p.update(300);p.update(340);
     expect(ground).toHaveBeenCalledTimes(1);expect(ground.mock.calls[0]![0].y).toBe(0);

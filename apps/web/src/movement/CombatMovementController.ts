@@ -2,6 +2,8 @@ import * as THREE from "three";
 import {locomotionIntentFromMovement,type LocomotionIntent} from "@trilok/character-core";
 import {DEFAULT_BODY_LIMITS,type BodyLimits} from "./FighterBody";
 import {isLocomotionKind,limitLocomotionAccel,locomotionLimits,LOCOMOTION_PHYSICS} from "./LocomotionPhysics";
+import {collideAndSlide, CONTROLLER, type Solid} from "./CollideAndSlide";
+import {gradeAlong, slopeLimits, slopePace, slopeSlide, type SlopeGround} from "./Slope";
 
 /** Only a controller-driven step needs walking legs over a melee clip.
  * The displacement alone can also be a lunge, collision or recoil. */
@@ -92,7 +94,9 @@ export const MOVEMENT_FEEL = {movingMps: .3, stillMps: .12, stutterMs: 300} as c
 /** C6.6 crowd control: a body's ground radius is its widest torso
  * sphere times radiusScale (shoulders and arms); bodies keep their radii
  * plus marginMeters apart. */
-export const BODY_COLLISION = {marginMeters: .05, radiusScale: 1.5};
+export const BODY_COLLISION = {marginMeters: .05, radiusScale: 1.5,
+  /** A body not yet measured (m). */
+  radiusMeters: .3};
 
 /**
  * C6.6 Phase 4: a trapezoid profile that may start and end moving, for a
@@ -189,6 +193,72 @@ export class CombatMovementController {
 
   /** A body's limits (its build, how tired it is). */
   setLimits(actor: THREE.Object3D, limits: BodyLimits): void { this.limits.set(actor, limits); }
+  /** What stands on the ground and stops a body (CollideAndSlide). */
+  solids: readonly Solid[] = [];
+  /** How high a body's feet are (world m): what it clears in the air. */
+  feetOf: (actor: THREE.Object3D) => number = actor => actor.position.y;
+  /** Met a surface (its normal, away from it), for review. */
+  onCollide: ((actor: THREE.Object3D, normal: {readonly x: number; readonly z: number}, speedInto: number) => void) | null = null;
+  /** Where each body last stood clear: the next sweep starts there. */
+  private readonly clearAt = new Map<THREE.Object3D, {x: number; z: number}>();
+  /** Every move since the last one ends here, whatever made it: swept from
+   * where the body last stood clear, it slides along what it meets. A plan
+   * under way shifts with it (`placed`). */
+  private slide(actor: THREE.Object3D, now: number, seconds: number, others: readonly Solid[] = []): boolean {
+    const p = actor.position, from = this.clearAt.get(actor) ?? {x: p.x, z: p.z};
+    const r = collideAndSlide(from, p, this.radiusOf(actor), this.feetOf(actor),
+      {solids: others.length ? [...this.solids, ...others] : this.solids, ground: this.ground, bounds: this.bounds}, CONTROLLER.pushMps * seconds);
+    p.x = r.x; p.z = r.z;
+    this.clearAt.set(actor, {x: p.x, z: p.z});
+    if (!r.normals.length) return false;
+    const v = this.velocity.get(actor);
+    for (const n of r.normals) {
+      const into = v ? -(v.x * n.x + v.z * n.z) : 0;
+      if (into <= 0) continue;
+      v!.x += n.x * into; v!.z += n.z * into;
+      this.onCollide?.(actor, n, into);
+    }
+    this.touching.set(actor, {normals: r.normals, aside: r.aside, until: now + CONTROLLER.touchMs});
+    return true;
+  }
+  private radiusOf(actor: THREE.Object3D): number { return this.bodyRadius.get(actor) ?? BODY_COLLISION.radiusMeters; }
+  /** The surfaces it last met. */
+  private readonly touching = new Map<THREE.Object3D, {normals: readonly {x: number; z: number}[]; aside?: {x: number; z: number}; until: number}>();
+  /** What it is steered at, along the surfaces it touches: its legs push
+   * along a wall, not into it. */
+  private alongSurfaces(actor: THREE.Object3D, drive: THREE.Vector3, now: number): void {
+    const t = this.touching.get(actor);
+    if (!t || now > t.until) return;
+    let into = 0;
+    for (const n of t.normals) {
+      const d = -(drive.x * n.x + drive.z * n.z);
+      if (d > 0) { drive.x += n.x * d; drive.z += n.z * d; into = Math.max(into, d); }
+    }
+    const least = CONTROLLER.around * into;
+    if (t.aside && drive.length() < least) drive.set(t.aside.x * least, 0, t.aside.z * least);
+  }
+  /** All of them, clear of what is solid and of each other: one held by a
+   * wall gives no ground, so the other is the one moved. */
+  private resolve(now: number, seconds: number): void {
+    this.separateBodies(now);
+    const held = new Set([...this.home.keys()].filter(actor => this.slide(actor, now, seconds)));
+    if (!held.size) return;
+    for (const a of held) for (const b of this.bodyRadius.keys()) {
+      if (a === b || held.has(b) || !this.bodyRadius.has(a)) continue;
+      const gap = this.bodyGap(a, b), dx = b.position.x - a.position.x, dz = b.position.z - a.position.z, d = Math.hypot(dx, dz);
+      if (d >= gap || d < 1e-4) continue;
+      this.shift(b, new THREE.Vector3(dx, 0, dz).multiplyScalar((gap - d) / d));
+      this.slide(b, now, seconds);
+    }
+  }
+  /** Off the ground (a fall): nothing to push against. */
+  offGround: (actor: THREE.Object3D) => boolean = () => false;
+  /** The ground they move over (null: flat). */
+  ground: SlopeGround | null = null;
+  /** Rise per metre where it stands, the way it moves (or along `way`). */
+  gradeOf(actor: THREE.Object3D, way: {readonly x: number; readonly z: number} | undefined = this.velocity.get(actor)): number {
+    return way ? gradeAlong(this.ground, actor.position.x, actor.position.z, way.x, way.z) : 0;
+  }
   limitsOf(actor: THREE.Object3D): BodyLimits { return this.limits.get(actor) ?? DEFAULT_BODY_LIMITS; }
   /** The body's velocity now (m/s, world, on the ground). */
   velocityOf(actor: THREE.Object3D): THREE.Vector3 { return this.velocity.get(actor)?.clone() ?? new THREE.Vector3(); }
@@ -330,8 +400,9 @@ export class CombatMovementController {
    * (`delayMs`), fast out then settling; it ends where it lands. */
   push(actor: THREE.Object3D, destination: THREE.Vector3, now: number, delayMs: number, durationMs: number): void {
     this.beforePlan(now);
-    const to = destination.clone();
-    to.y = actor.position.y;
+    // Shoved up a slope it stops sooner, down one it slides further.
+    const by = destination.clone().sub(actor.position).setY(0);
+    const to = actor.position.clone().addScaledVector(by, slopeSlide(this.gradeOf(actor, by)));
     this.begin(actor, to, now + Math.max(0, delayMs), durationMs, "knockback");
   }
 
@@ -347,6 +418,9 @@ export class CombatMovementController {
       const offset = to.clone().sub(this.bounds.center).setY(0);
       if (offset.length() > this.bounds.radius) to.copy(this.bounds.center).add(offset.setLength(this.bounds.radius)).setY(destination.y);
     }
+    // A walk or run up a slope takes longer.
+    const grade = isLocomotionKind(kind) ? this.gradeOf(actor, to.clone().sub(actor.position)) : 0;
+    if (grade && !speeds) durationMs /= slopePace(grade);
     this.placed.delete(actor);
     this.lastKind.set(actor, kind);
     this.drives.delete(actor);
@@ -370,7 +444,7 @@ export class CombatMovementController {
       // Movement rework: walking, running and stepping are fitted to the
       // gait's limits at the plan's speed (LOCOMOTION_PHYSICS).
       const gait = LOCOMOTION_PHYSICS.enabled && isLocomotionKind(kind);
-      const accelAt = (speed: number) => gait ? (l => Math.min(l.accel, l.brake))(locomotionLimits(speed, limits)) : limits.accel;
+      const accelAt = (speed: number) => gait ? (l => Math.min(l.accel, l.brake))(slopeLimits(locomotionLimits(speed, limits), grade)) : limits.accel;
       // Stretched k times, a plan's speeds fall by k and its accelerations
       // by k^2; the gait allows less at a lower speed, so the stretch is
       // found by iterating (a few steps converge).
@@ -462,7 +536,8 @@ export class CombatMovementController {
       if (exact && movement) {
         const t = Math.max(0, Math.min(1, (now - movement.beganAt) / (movement.endsAt - movement.beganAt)));
         actor.position.copy(movement.from).lerp(movement.to, this.blend(movement, t)).setY(was.y);
-        if (dt > 0) v.set((actor.position.x - was.x) / (dt / 1000), 0, (actor.position.z - was.z) / (dt / 1000));
+        // (Its last tick covers only part of a step: the speed is the tick before's.)
+        if (dt > 0 && !(movement.keepsSpeed && now > movement.endsAt)) v.set((actor.position.x - was.x) / (dt / 1000), 0, (actor.position.z - was.z) / (dt / 1000));
       } else if (dt > 0 && !this.physicsBody) {
         // Driven without the physical body: placed at its velocity.
         const d = this.driveOf(actor, now);
@@ -492,7 +567,7 @@ export class CombatMovementController {
       if (this.moves.has(actor) || v.lengthSq() > 1e-6) this.placed.set(actor, (placed ?? new THREE.Vector3()).copy(actor.position));
       else this.placed.delete(actor);
     }
-    this.separateBodies(now);
+    this.resolve(now, dt / 1000);
   }
   private recordFeel(actor: THREE.Object3D, movement: Move | undefined, v: THREE.Vector3, dt: number, now: number): void {
     let f = this.feel.get(actor);
@@ -529,11 +604,15 @@ export class CombatMovementController {
     const [ref,before,after,a,refV,refA] = this.integration;
     const peak = this.peakAccel.get(actor) ?? {asked: 0, made: 0};
     const on = LOCOMOTION_PHYSICS.enabled;
-    const drive = !movement && on ? this.driveOf(actor, to) : null;
+    const loose = !movement && this.offGround(actor);
+    const drive = !movement && on && !loose ? this.driveOf(actor, to) : null;
     const responsive=drive&&this.drives.get(actor)?.responsive;
     const travel = movement ? movement.kind==="approach" || isLocomotionKind(movement.kind) : !!drive;
     const gaitBrake = on && !movement && (isLocomotionKind(this.lastKind.get(actor)) || this.drives.has(actor));
     const gaitLimited = on && (movement ? isLocomotionKind(movement.kind) && !movement.speeds?.end : !!drive || gaitBrake);
+    // On a slope: gravity along the way it goes, and the pace it can keep.
+    const grade = gaitLimited ? this.gradeOf(actor, v.lengthSq() > .01 ? v : drive ?? undefined) : 0;
+    if (drive) { drive.multiplyScalar(slopePace(this.gradeOf(actor, drive))); this.alongSurfaces(actor, drive, to); }
     for (let i = 1; i <= steps; i++) {
       const at = from + h * i;
       if (movement && at >= movement.beganAt) {
@@ -549,10 +628,11 @@ export class CombatMovementController {
       else if (drive) {
         // Driven: toward the desired velocity (within the gait, below).
         a.copy(drive).sub(v).multiplyScalar(1 / Math.max(s, 1e-3)).setY(0);
-      } else {
+      } else if (loose) a.set(0, 0, 0);
+      else {
         // No plan: brake to rest (within the gait after a walk or run).
         const speed = v.length();
-        const brake = gaitBrake ? locomotionLimits(speed, limits).brake : limits.brake;
+        const brake = gaitBrake ? slopeLimits(locomotionLimits(speed, limits), grade).brake : limits.brake;
         a.copy(v).multiplyScalar(speed > 0 ? -Math.min(brake, speed / s) / speed : 0);
       }
       const asked = a.length();
@@ -562,11 +642,11 @@ export class CombatMovementController {
         const gait=locomotionLimits(v.length(),limits);
         // Hand steering can plant and brake more firmly. Keep the same body
         // limits as authored movement and leave autonomous travel unchanged.
-        const l=limitLocomotionAccel(a.x,a.z,v.x,v.z,responsive?{
+        const l=limitLocomotionAccel(a.x,a.z,v.x,v.z,slopeLimits(responsive?{
           accel:Math.min(limits.accel,gait.accel*1.65),
           brake:Math.min(limits.brake,gait.brake*1.8),
           lateral:gait.lateral*1.3
-        }:gait);
+        }:gait,grade));
         // Never more than the speed change asked this step (no overshoot).
         a.set(l.x, 0, l.z);
         peak.made = Math.max(peak.made, a.length());
@@ -587,22 +667,7 @@ export class CombatMovementController {
       // Tracking corrections may exceed even a speed-fitted plan. Bound
       // locomotion before displacement, leaving impulses and clip profiles alone.
       if(travel && v.lengthSq()>this.travelLimitMps*this.travelLimitMps)v.setLength(this.travelLimitMps);
-      // A stick has no planned destination to clamp. Slide along the edge
-      // and shed only outward speed. Never snap an already displaced body back.
-      const boundary=responsive?this.bounds:null;
-      const radius=boundary?Math.max(boundary.radius,Math.hypot(p.x-boundary.center.x,p.z-boundary.center.z)):0;
       p.addScaledVector(v, s);
-      if(boundary){
-        const dx=p.x-boundary.center.x,dz=p.z-boundary.center.z;
-        const distance=Math.hypot(dx,dz);
-        if(distance>radius){
-          const nx=dx/distance,nz=dz/distance;
-          p.x=boundary.center.x+radius*nx;
-          p.z=boundary.center.z+radius*nz;
-          const out=Math.max(0,v.x*nx+v.z*nz);
-          v.x-=out*nx;v.z-=out*nz;
-        }
-      }
       p.y = y;
     }
     this.peakAccel.set(actor, peak);
@@ -646,6 +711,7 @@ export class CombatMovementController {
     const right=room(b,1),left=Math.min(room(a,-1),Math.max(gap*share,gap-right));
     this.shift(a,axis.clone().multiplyScalar(-left));
     this.shift(b,axis.clone().multiplyScalar(Math.min(right,gap-left)));
+    this.slide(a,now,0);this.slide(b,now,0);
   }
   /**
    * C6.6 crowd control: two bodies never pass into each other. Overlap is
@@ -823,6 +889,8 @@ export class CombatMovementController {
   rehome(actor: THREE.Object3D, position: THREE.Vector3): void {
     const home = this.home.get(actor);
     if (!home) throw new Error("Unregistered combatant.");
+    // Put there, not moved there: nothing between is met.
+    this.clearAt.delete(actor);this.touching.delete(actor);
     home.copy(position);
     if (!this.moves.has(actor)) {
       actor.position.copy(position);
@@ -832,6 +900,7 @@ export class CombatMovementController {
 
   reset(): void {
     this.lastUpdateAt = null;
+    this.clearAt.clear();this.touching.clear();
     this.moves.clear();
     this.placed.clear();
     this.velocity.clear();
