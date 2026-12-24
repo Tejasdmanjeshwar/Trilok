@@ -88,6 +88,17 @@ describe("real-time defense and retaliation",()=>{
     expect(resolve(false).outcome.grade).toBe("miss");
     expect(resolve(true).outcome.damage).toBe(0);
   });
+  it("an arrow that meets a carried shield is blocked, with a defence or without",()=>{
+    const {s,input}=defend(true);
+    const hit={contact:true,actualRegionId:"torso" as string|null};
+    const none={defenderId:input.defenderId,defenseMoveId:null,reactionTick:null,resolvedTick:input.resolvedTick,distanceAtImpactMeters:input.distanceAtImpactMeters};
+    expect(resolveReaction(s,{...none,...hit},C).outcome.damage).toBeGreaterThan(0);
+    const r=resolveReaction(s,{...none,contact:true,actualRegionId:null,shieldStop:true},C);
+    expect(r.outcome).toMatchObject({damage:0,result:"countered",technique:null,counter:null});
+    expect(r.outcome.breakdown.reasons).toContain("shield_stop");
+    // A parry made too late does not open the shield.
+    expect(resolveReaction(s,{...input,arrowGuard:false,...hit,shieldStop:true},C).outcome.damage).toBe(0);
+  });
   it("checks the kicking foot against the board",()=>{
     const kick=new KickFrame();
     const foot=(z:number)=>kick.frame({base:new Vector3(0,0,z),tip:new Vector3(.12,0,z)});

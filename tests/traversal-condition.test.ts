@@ -68,7 +68,7 @@ describe("what a fight does to the body",()=>{
 });
 describe("out of breath",()=>{
   it("a sprint empties it, it stays spent until some is back, walking returns less than standing",()=>{
-    const nature={endurance:.5,build:"balanced" as const,discipline:"melee" as const};
+    const nature={endurance:.5,build:"balanced" as const};
     const run=(strolling:boolean)=>{
       const s=new FighterStamina({hero:nature,enemy:nature},()=>{});
       const f=(standing:boolean,walk=false)=>({drawHeld:false,standing,strolling:walk});

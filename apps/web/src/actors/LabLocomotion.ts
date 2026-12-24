@@ -281,6 +281,8 @@ export class LabLocomotion{
   }
   /** Movement rework: standing (no step under way or settling). */
   get standing():boolean{return !this.last&&!this.settle;}
+  /** Where the cycle is (0-1): a gait taking over starts there, in step. */
+  get cycle():number{return this.phase;}
   /** Movement rework: where the next walk starts (start phase matching). */
   setPhase(phase:number):void{if(Number.isFinite(phase))this.phase=((phase%1)+1)%1;}
   /** Forget any step in progress (a new body, a new fight). */

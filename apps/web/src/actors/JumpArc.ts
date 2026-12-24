@@ -79,13 +79,15 @@ export function jumpFlight(arc:JumpArc,scale:number,ground:(t:number,y:number)=>
       return path(s)-4*height*k*(1-k);
     }};
 }
-/** The clip with its flight on that parabola. */
-export function ballisticJump(clip:AnimationClipV1):AnimationClipV1{
+/** The clip with its flight on that parabola (`heightMeters`: as high as
+ * this instead). */
+export function ballisticJump(clip:AnimationClipV1,heightMeters?:number):AnimationClipV1{
   const arc=jumpArc(clip),r=clip.rootTrajectory;
   if(!arc||!r)return clip;
+  const height=heightMeters??arc.heightMeters;
   const positionsMeters=r.positionsMeters.map((p,i)=>{
     const s=(r.timesSeconds[i]!-arc.from)/(arc.to-arc.from);
-    return s<=0||s>=1?p:[p[0],4*arc.heightMeters*s*(1-s),p[2]] as typeof p;
+    return s<=0||s>=1?p:[p[0],4*height*s*(1-s),p[2]] as typeof p;
   });
   return {...clip,rootTrajectory:{...r,positionsMeters}};
 }

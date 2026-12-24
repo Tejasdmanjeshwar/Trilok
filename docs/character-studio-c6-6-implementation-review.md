@@ -3263,3 +3263,22 @@ While down or rising it cannot be struck, cannot act, and the opponent waits. It
 **More of the hits show.** The clip leaning best with a blow was always the one taken, so most of the library never appeared. Any clip that leans nearly as well may now answer it (`fittingReactions`). The same 14 heavy blows: 5 different clips before, 9 after.
 
 Measured live on the drawn skin, one fall of each kind, on level ground and on the mound (up, down, across): the median body point on the ground within 1 cm, the worst 6 cm in for a few frames; hands leaned on within 2 cm of it; the weapon 2 cm over it, 1 cm in at worst. From blow to feet: 1.5-2.8 s.
+
+## Eleven observations: falls, feet, bodies, limps, stamina, archers, shields, charges and ducks, 24 December
+
+The same rules for both fighters throughout.
+
+1. **Falls.** At most one full knockdown per fighter per fight (`KNOCKDOWN.perFight`). Clips play at 0.95-1.1 of their own speed (was 1.15-1.35). Falls and get-ups are drawn from several, mirrored ones included, never the last one again. Blow to feet: 2.6-2.9 s on level ground, four kinds of fall.
+2. **Feet at rest.** The standing foot's reach is measured along the ground and is 12 cm (`STANDING_FOOT_LOCK`): with the height counted, a foot on a slope was nearly out of reach where it stood. Corrective steps over 15.6 s, left/right: tired 45/26 to 0/1, unhurt 2/15 to 0/1.
+3. **A dead body stays a ragdoll** (`LabRagdoll`). It is handed over as it meets the ground, is never pulled to the clip's last frame, and loses its motion over about 2-3.5 s. Friction is Coulomb's; the distance limits add no energy.
+4. **Limps** only with a hurt leg, mirrored to the worse one and blended in. The player's walk slows with it too (3.25 to 2.1 m/s on a fully hurt leg); only the opponent's did.
+5. **Stamina** is the body's and its tier's, never the weapon's.
+6. **Each effort has its own cost and recovery** (run, dodge, jump, swing, heavy, draw, guard). Recovery is quick at the start of a fight and slows as it goes on and with wounds.
+7. **Archers.** The opponent nocks and draws by the player's rules (`bowPace`): skill, tier, tiredness and a hurt arm set the pace, and any hit breaks the draw (a heavy one loses the arrow). Nock and draw: enemy 977-1007 ms, player 965-975 ms.
+8. **Shields** stop an arrow wherever it meets them, raised or not; it stays stuck in the shield. Raised, the shield arm goes between the chest and the archer (`coverFrame`).
+9. **and 10. Charges** (`LAB_CHARGES`, `CHARGE`). A run goes on into a leap, a jump cut or a slide under the guard, ending in the blow: one clip, begun at the pace of the run. What the run has over the clip's first strides runs out in 0.4 s (`handOver`); added whole, it put the body in the target's face 0.8 s before the blow. The opponent decides as its run begins, by its temper; the player's is an attack at a sprint. Not when lame or under 35% stamina. Four of four landed as the blow did.
+11. **Ducks and counters** (`DUCK`). A dodge with no direction goes under a blow that passes overhead; an opponent with a blade does so by its temper. The old duck bobbed 19 cm and was rising again after 0.3 s; this one takes the hips down 43 cm in 0.25 s. A blow no longer re-aims down at a body that ducks. A counter goes in as far as its own blade reaches.
+
+**The blade's path.** `bladeAt` left out the hips' own rise and fall (up to 30 cm in a lunge), and `strikeAhead` the attacker's tilt toward a taller or shorter target. Every dodge was chosen against a blade 10-30 cm off, and every strike's stopping distance came from the same poses. `evasionBody` now also goes over from the pose the body has.
+
+Measured in short duels only. Not seen live: an opponent ducking (same code as the player's). Known: the quiver's strap is rigid and stands off a bent body.

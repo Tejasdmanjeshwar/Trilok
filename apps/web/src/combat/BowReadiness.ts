@@ -6,6 +6,10 @@
  * (the rules' interception plan then decides whether it can still meet the
  * arrow). Loosing empties the bow: a quick second arrow can come before the
  * next is drawn. The same for both fighters; tunable.
+ *
+ * Owner (24 Dec, "they nock, draw and release faster despite getting hit"):
+ * the nock and the draw both go at the archer's own pace (bowPace), and a
+ * hit breaks either fighter's draw.
  */
 export const BOW_READINESS = {
   /** Taking an arrow and nocking it (ms). */
@@ -17,6 +21,17 @@ export const BOW_READINESS = {
    * nocked: drawing it again takes drawMs. */
   holdMs: 4000,
 };
+
+/** How much of its pace an archer keeps, by its skill (0-1), how tired it is
+ * and its worse arm's injury (0-1 each). */
+export const BOW_PACE = {unskilled: .72, skilled: 1.12, tired: .25, hurtArm: .4, min: .45, max: 1.3};
+/** How fast this archer nocks and draws (1: BOW_READINESS's times): what its
+ * body can draw now (`rate`, FighterEffort) by its skill, breath and arms. */
+export function bowPace(rate: number, skill: number, fatigue: number, armInjury: number, c = BOW_PACE): number {
+  const clamp = (v: number): number => Math.min(1, Math.max(0, v));
+  return Math.min(c.max, Math.max(c.min, rate * (c.unskilled + (c.skilled - c.unskilled) * clamp(skill)) *
+    (1 - c.tired * clamp(fatigue)) * (1 - c.hurtArm * clamp(armInjury))));
+}
 
 export type BowReadinessState = "empty" | "nocked" | "drawing" | "drawn";
 /** Drawing or drawn: the bow is being readied (it shows the draw). */
@@ -56,7 +71,7 @@ export class BowReadiness {
   /** How long until an arrow could leave, from now (ms). */
   readyInMs(now: number,rate=1): number {
     this.settle(now);
-    return this.readyAt === null ? (this.nocked ? 0 : this.config.nockMs) + Math.round(this.config.drawMs/rate) : Math.max(0, this.readyAt - now);
+    return this.readyAt === null ? Math.round(((this.nocked ? 0 : this.config.nockMs) + this.config.drawMs) / rate) : Math.max(0, this.readyAt - now);
   }
 }
 

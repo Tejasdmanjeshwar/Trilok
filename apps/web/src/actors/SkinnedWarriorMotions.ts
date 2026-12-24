@@ -134,6 +134,8 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "greatsword-slash-5":{file:"mixamo-packs/greatsword/greatsword-slash-5",durationSeconds:1.4333,strikes:[0.3827]},
   "greatsword-high-spin-attack":{file:"mixamo-packs/greatsword/greatsword-high-spin-attack",durationSeconds:1.8667,strikes:[1.1163]},
   "greatsword-jump-attack":{file:"mixamo-packs/greatsword/greatsword-jump-attack",durationSeconds:2.1667,strikes:[1.2177]},
+  "greatsword-slide-attack":{file:"mixamo-packs/greatsword/greatsword-slide-attack",durationSeconds:2.1333,strikes:[1.28]},
+  "axe-run-jump-attack":{file:"mixamo-packs/axe/axe-run-jump-attack",durationSeconds:3.6667,strikes:[1.74]},
   "greatsword-blocking-1":{file:"mixamo-packs/greatsword/greatsword-blocking-1",durationSeconds:0.5,strikes:[]},
   "greatsword-blocking-2":{file:"mixamo-packs/greatsword/greatsword-blocking-2",durationSeconds:0.9667,strikes:[]},
   "greatsword-blocking-3":{file:"mixamo-packs/greatsword/greatsword-blocking-3",durationSeconds:0.5,strikes:[]},
@@ -219,7 +221,8 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "longbow-dodge-left":{file:"mixamo-packs/longbow/longbow-dodge-left",durationSeconds:.9667,strikes:[]},
   "longbow-dodge-right":{file:"mixamo-packs/longbow/longbow-dodge-right",durationSeconds:.9667,strikes:[]},
   "dodge-back":{file:"mixamo-packs/dodge/dodge-back",durationSeconds:2.6667,strikes:[]},
-  "dodge-duck":{file:"mixamo-packs/dodge/dodge-duck",durationSeconds:2.2333,strikes:[]},
+  "sword-shield-crouch":{file:"mixamo-packs/sword-shield/sword-shield-crouch",durationSeconds:0.5667,strikes:[]},
+  "sword-shield-crouching-1":{file:"mixamo-packs/sword-shield/sword-shield-crouching-1",durationSeconds:0.5,strikes:[]},
   // 6c close-out: in-place jumps over a low blade (hips, source: the hop
   // up 0.40 m at 0.30 s, off the ground 0.13-0.63 s; the athletic jump up
   // 0.52 m at 0.50 s, off 0.17-0.77 s). The others crouch too long first.
@@ -285,6 +288,7 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "injured-walk-backwards-mirror":{file:"mixamo-packs/injured/injured-walk-backwards",durationSeconds:1.6667,strikes:[],mirrorOf:"injured-walk-backwards"},
   "injured-run-backwards-mirror":{file:"mixamo-packs/injured/injured-run-backwards",durationSeconds:.6,strikes:[],mirrorOf:"injured-run-backwards"},
   "injured-idle":{file:"mixamo-packs/injured/injured-idle",durationSeconds:9.2333,strikes:[]},
+  "injured-idle-mirror":{file:"mixamo-packs/injured/injured-idle",durationSeconds:9.2333,strikes:[],mirrorOf:"injured-idle"},
   "injured-hurting-idle":{file:"mixamo-packs/injured/injured-hurting-idle",durationSeconds:5.9667,strikes:[]},
   "injured-stumble-idle":{file:"mixamo-packs/injured/injured-stumble-idle",durationSeconds:5.0667,strikes:[]},
   "hit-rib-hit":{file:"mixamo-packs/hit/hit-rib-hit",durationSeconds:1,strikes:[]},
@@ -311,16 +315,24 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "death-crouching-headshot-front":{file:"mixamo-packs/death/death-crouching-headshot-front",durationSeconds:1.9,strikes:[]},
   // Owner (24 Dec): knocked down and up again (combat/Knockdown).
   "hit-livershot-knockdown":{file:"mixamo-packs/hit/hit-livershot-knockdown",durationSeconds:2.8,strikes:[]},
+  "hit-livershot-knockdown-mirror":{file:"mixamo-packs/hit/hit-livershot-knockdown",durationSeconds:2.8,strikes:[],mirrorOf:"hit-livershot-knockdown"},
   "knockdown-running-hit-to-head":{file:"mixamo-packs/knockdown/knockdown-running-hit-to-head",durationSeconds:2.5333,strikes:[]},
+  "knockdown-running-hit-to-head-mirror":{file:"mixamo-packs/knockdown/knockdown-running-hit-to-head",durationSeconds:2.5333,strikes:[],mirrorOf:"knockdown-running-hit-to-head"},
   "knockdown-running-hit-to-side":{file:"mixamo-packs/knockdown/knockdown-running-hit-to-side",durationSeconds:2.8,strikes:[]},
   "knockdown-running-hit-to-side-mirror":{file:"mixamo-packs/knockdown/knockdown-running-hit-to-side",durationSeconds:2.8,strikes:[],mirrorOf:"knockdown-running-hit-to-side"},
   "knockdown-tripping":{file:"mixamo-packs/knockdown/knockdown-tripping",durationSeconds:2.1,strikes:[]},
+  "knockdown-tripping-mirror":{file:"mixamo-packs/knockdown/knockdown-tripping",durationSeconds:2.1,strikes:[],mirrorOf:"knockdown-tripping"},
   "ual2-laytoidle":{file:"actions/ual2-laytoidle",durationSeconds:1.5333,strikes:[]},
+  "ual2-laytoidle-mirror":{file:"actions/ual2-laytoidle",durationSeconds:1.5333,strikes:[],mirrorOf:"ual2-laytoidle"},
+  "getup-getting-up-1":{file:"mixamo-packs/getup/getup-getting-up-1",durationSeconds:2.7,strikes:[]},
+  "getup-getting-up-1-mirror":{file:"mixamo-packs/getup/getup-getting-up-1",durationSeconds:2.7,strikes:[],mirrorOf:"getup-getting-up-1"},
   "knockdown-quick-get-up":{file:"mixamo-packs/knockdown/knockdown-quick-get-up",durationSeconds:1.6667,strikes:[]},
+  "knockdown-quick-get-up-mirror":{file:"mixamo-packs/knockdown/knockdown-quick-get-up",durationSeconds:1.6667,strikes:[],mirrorOf:"knockdown-quick-get-up"},
   "hit-hit-to-the-legs":{file:"mixamo-packs/hit/hit-hit-to-the-legs",durationSeconds:3.1667,strikes:[]},
   "hit-fall-flat":{file:"mixamo-packs/hit/hit-fall-flat",durationSeconds:2.5333,strikes:[]},
   "hit-sweep-fall":{file:"mixamo-packs/hit/hit-sweep-fall",durationSeconds:2.5,strikes:[]},
   "hit-shoulder-hit-and-fall":{file:"mixamo-packs/hit/hit-shoulder-hit-and-fall",durationSeconds:3.1,strikes:[]},
+  "hit-shoulder-hit-and-fall-mirror":{file:"mixamo-packs/hit/hit-shoulder-hit-and-fall",durationSeconds:3.1,strikes:[],mirrorOf:"hit-shoulder-hit-and-fall"},
 };
 /**
  * Owner (24 Dec): two weapons, two hands. The one-handed swings a dual
@@ -403,9 +415,14 @@ const sidesteps=(f:LabFamily):LabMotionSource[]=>[
   {clips:[c(LAB_SIDESTEPS[f].left)],natural:true,travel:"left"},
   {clips:[c(LAB_SIDESTEPS[f].right)],natural:true,travel:"right"},
 ];
+/** Owner (24 Dec): the duck, down in .25 s (the hips 43 cm), a moment under
+ * the blade, and up. (The dodge pack's own bobs 19 cm and is on its way up
+ * after .3 s: measured, it cleared a blade by 0-9 cm.) */
+const DUCK:LabMotionSource={clips:[c("sword-shield-crouch"),{...c("sword-shield-crouch-idle"),untilSeconds:.3},c("sword-shield-crouching-1")],
+  natural:true,travel:"short",rate:1.4,startSeconds:.3};
 const DODGES:readonly LabMotionSource[]=[
   {clips:[c("dodge-back")],natural:true,travel:"back",rate:1.6,startSeconds:LAB_DODGE_PUSH_OFF["dodge-back"]},
-  {clips:[c("dodge-duck")],natural:true,travel:"short",rate:1.3},
+  DUCK,
   {clips:[c("ual1-roll")],natural:true,travel:"side"},
   {clips:[c("greatsword-jump-2")],natural:true,travel:"jump",jump:"hop"},
   {clips:[c("sword-shield-jump-2")],natural:true,travel:"jump",jump:"athletic"},
@@ -545,6 +562,18 @@ export const LAB_GUARD:Readonly<Record<LabFamily,{readonly id:string;readonly ho
 export const LAB_BLOCKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
   "one-hand":["axe-block-react-large"],dual:["axe-block-react-large"],shield:["sword-shield-block-2"],"two-hand":["greatsword-blocking-2"],bow:[],
 });
+/**
+ * Owner (24 Dec): the charge: a body arriving at a run goes on into one of
+ * these, the last strides, the leap (or the slide under the guard) and the
+ * blow one motion. `leapMeters`: how high the hips are thrown (the clip's own
+ * 1.1 m is a tale's).
+ */
+export const LAB_CHARGES:Readonly<Record<LabFamily,readonly LabMotionSource[]>>=(()=>{
+  const at=(id:string,rate:number):LabMotionSource=>({clips:[c(id)],rate});
+  const all=[at("axe-run-jump-attack",1.25),at("greatsword-jump-attack",1.1),at("greatsword-slide-attack",1.1)];
+  return Object.freeze({"one-hand":all,shield:all,dual:all,"two-hand":all,bow:[]});
+})();
+export const LAB_LEAP_METERS:Readonly<Record<string,number>>=Object.freeze({"axe-run-jump-attack":.35});
 const POOLS:Readonly<Record<LabFamily,Pools>>={"one-hand":ONE_HAND,shield:SHIELD,"two-hand":TWO_HAND,bow:BOW,dual:DUAL};
 /**
  * Idles (game animation practice: a base loop most of the time, broken now
@@ -633,10 +662,15 @@ export const LAB_INJURED={
   lameLeg:"right" as "left"|"right",
   gait:{SIDE_A:{forward:{walk:"injured-walk",run:"injured-run"},back:{walk:"injured-walk-backwards",run:"injured-run-backwards"}},
     SIDE_B:{forward:{walk:"injured-walk-mirror",run:"injured-run-mirror"},back:{walk:"injured-walk-backwards-mirror",run:"injured-run-backwards-mirror"}}},
-  idle:{hurt:"injured-hurting-idle",lame:"injured-idle",tired:"injured-stumble-idle"},
-  /** A leg this injured limps, until it is below `off`; the idle comes and
-   * goes over `idleSeconds`, over at most `idleWeight` of the guard. */
-  on:.35,off:.25,badlyHurt:.8,idleSeconds:.9,idleWeight:.85,
+  /** A lame leg's idle is its side's; all on the upper body only: the feet
+   * keep the guard's stance (24 Dec: each stood its own way, and a tired
+   * fighter shuffled between the two, 4.5 steps a second). */
+  idle:{hurt:"injured-hurting-idle",lameright:"injured-idle",lameleft:"injured-idle-mirror",tired:"injured-stumble-idle"},
+  /** Only an injured leg limps (24 Dec), from this injury until it is below
+   * `off`; it changes legs once the other is worse by `swapBy`. The gait
+   * comes in over `gaitSeconds`, in step with the one before it; the idle
+   * over `idleSeconds`, over at most `idleWeight` of the guard. */
+  on:.35,off:.25,swapBy:.1,gaitSeconds:.7,idleSeconds:.9,idleWeight:.85,
 } as const;
 export const LAB_INJURED_CLIPS:readonly string[]=[...Object.values(LAB_INJURED.gait).flatMap(g=>Object.values(g).flatMap(d=>[d.walk,d.run])),
   ...Object.values(LAB_INJURED.idle)];

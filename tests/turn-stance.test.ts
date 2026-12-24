@@ -49,12 +49,12 @@ describe("owner 16 Dec: a stance for the opponent's turn, not an end-turn button
 });
 
 describe("a stance's rest rate on the stamina pool", () => {
-  const nature = {endurance: .5, build: "balanced" as const, discipline: "mixed" as const};
+  const nature = {endurance: .5, build: "balanced" as const};
   const rested = (restRate: number) => {
     const s = new FighterStamina({hero: nature, enemy: nature}, () => {});
     s.effort("hero", "jump", 30, 0);
     s.frame(0, {hero: {standing: true, drawHeld: false}, enemy: {standing: true, drawHeld: false}});
-    s.frame(8000, {hero: {standing: true, drawHeld: false, restRate}, enemy: {standing: true, drawHeld: false}});
+    s.frame(3000, {hero: {standing: true, drawHeld: false, restRate}, enemy: {standing: true, drawHeld: false}});
     return s.share("hero");
   };
   it("catching breath rests faster, on its toes not at all", () => {

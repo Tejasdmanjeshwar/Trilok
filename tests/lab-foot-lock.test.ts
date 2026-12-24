@@ -200,9 +200,9 @@ describe("C6.6 R1 foot lock",()=>{
     const {l,r,lock,frame,at}=pair(),dt=1/60;
     for(let i=0;i<20;i++)frame(0,0,()=>lock.apply(dt,true,false,{left:1,right:1}));
     let was={l:at(l),r:at(r)},ground=was.l.y;
-    // The idle's stance has both feet 12 cm from where the walk left them.
+    // The idle's stance has both feet 16 cm from where the walk left them.
     for(let i=0;i<60;i++){
-      frame(.12,-.12,()=>lock.apply(dt,false,true));
+      frame(.16,-.16,()=>lock.apply(dt,false,true));
       const now={l:at(l),r:at(r)};
       expect(lock.held.left||lock.held.right).toBe(true);
       for(const k of ["l","r"] as const)
@@ -210,7 +210,7 @@ describe("C6.6 R1 foot lock",()=>{
       was=now;
     }
     expect(lock.standingSteps).toBe(2);
-    expect(at(l).z).toBeCloseTo(.12+.15,1);
+    expect(at(l).z).toBeCloseTo(.16+.15,1);
   });
   it("24 Dec: a sole under the floor is put back on it, one above is left",()=>{
     const {l,r,lock,frame,at}=pair();

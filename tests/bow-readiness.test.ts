@@ -2,7 +2,7 @@ import {describe,expect,it} from "vitest";
 import {aimBallisticAt,getLegalReactions,queueAttack,type ProjectileTrajectory} from "../packages/combat/src/index";
 import {createPreviewEncounter,PREVIEW_CATALOG} from "../apps/web/src/combat/preview-encounter";
 import {EncounterSession} from "../apps/web/src/combat/EncounterSession";
-import {BOW_READINESS,BowReadiness,HeldArrow} from "../apps/web/src/combat/BowReadiness";
+import {BOW_PACE,BOW_READINESS,bowPace,BowReadiness,HeldArrow} from "../apps/web/src/combat/BowReadiness";
 
 describe("C6.6 Phase 5: a bow's readiness",()=>{
   const full=BOW_READINESS.nockMs+BOW_READINESS.drawMs;
@@ -91,4 +91,24 @@ it("keeps the original release timing and draw share when a dodge delays firing"
   expect(bow.state(1200)).toBe("drawn");
   bow.loose();
   expect(bow.state(1200)).toBe("empty");
+});
+
+describe("owner (24 Dec): an archer nocks and draws at its own pace", () => {
+  it("skill quickens it; a tired body and a hurt arm slow it", () => {
+    expect(bowPace(1, .9, 0, 0)).toBeGreaterThan(bowPace(1, .7, 0, 0));
+    expect(bowPace(1, 0, 0, 0)).toBeCloseTo(BOW_PACE.unskilled);
+    expect(bowPace(1, .7, 1, 0)).toBeLessThan(bowPace(1, .7, .4, 0));
+    expect(bowPace(1, .7, 0, 1)).toBeCloseTo(bowPace(1, .7, 0, 0) * (1 - BOW_PACE.hurtArm));
+    expect(bowPace(.76, 0, 1, 1)).toBe(BOW_PACE.min);
+  });
+  it("the pace is the nock's as well as the draw's, and a broken draw starts again", () => {
+    const b = new BowReadiness(), full = b.config.nockMs + b.config.drawMs;
+    expect(b.readyInMs(0, .5)).toBe(full * 2);
+    b.ready(0, .5);
+    expect(b.state(full * 2 - 1)).toBe("drawing");
+    b.ease();
+    expect(b.readyInMs(full, .5)).toBe(b.config.drawMs * 2);
+    b.loose();
+    expect(b.readyInMs(full, .5)).toBe(full * 2);
+  });
 });

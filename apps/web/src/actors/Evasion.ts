@@ -148,7 +148,10 @@ export function chooseEvasion(blade: readonly EvasionBlade[], options: readonly 
   /** Owner (15 Dec): a dodge made with the intent to roll (unit x, z in the
    * defender's frame: the roll's way). Among the ways that clear, the one
    * most along it, so the dodge and the roll read as one movement. */
-  prefer?: readonly [number, number]): EvasionChoice | null {
+  prefer?: readonly [number, number],
+  /** Owner (24 Dec): the way this fighter means to take, if it clears (a
+   * duck under a high blow keeps it in reach to answer). */
+  wants?: EvasionWay | null): EvasionChoice | null {
   const scores = scoreEvasion(blade, options, read, config);
   if (!scores.length) return null;
   const dirOf = new Map(options.map(o => [o.way, o.move.dir] as const));
@@ -159,6 +162,7 @@ export function chooseEvasion(blade: readonly EvasionBlade[], options: readonly 
   const ranked = [...scores].sort((a, b) =>
     a.clears !== b.clears ? (a.clears ? -1 : 1)
     : !a.clears && Math.abs(a.clearance - b.clearance) > 1e-3 ? b.clearance - a.clearance
+    : wants && a.clears && (a.way === wants) !== (b.way === wants) ? (a.way === wants ? -1 : 1)
     : prefer && Math.abs(along(a.way) - along(b.way)) > 1e-3 ? along(b.way) - along(a.way)
     : Math.abs(a.gained - b.gained) > 1e-3 ? b.gained - a.gained
     : Math.abs(a.stamina - b.stamina) > 1e-3 ? a.stamina - b.stamina

@@ -79,7 +79,7 @@ export const ENEMY_PROFILES = {
     timingErrorTicks: 160, aggression: .48, conservation: .68,
     switchingPreference: .35, defensePreference: .42,
     decisionNoise: .28, minThinkTicks: 340, intelligence: .2, insight: .35, counterTake: .3, composure: 0,
-    reflex: .45, adaptability: .1, endurance: .45,
+    reflex: .45, adaptability: .1, endurance: .35,
   },
   capable: {
     id: "capable", fightingStyle:"duelist", awareness: .70, perceptionDelayTicks: 250,
@@ -93,7 +93,7 @@ export const ENEMY_PROFILES = {
     timingErrorTicks: 70, aggression: .73, conservation: .37,
     switchingPreference: .76, defensePreference: .78,
     decisionNoise: .09, minThinkTicks: 230, intelligence: .95, insight: .85, counterTake: .8, composure: .9,
-    reflex: .9, adaptability: .4, endurance: .75,
+    reflex: .9, adaptability: .4, endurance: .85,
   },
 } satisfies Record<string, AIProfile>;
 

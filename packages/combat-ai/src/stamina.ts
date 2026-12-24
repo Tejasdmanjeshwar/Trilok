@@ -6,16 +6,22 @@
  * runs and escapes, how far a dodge carries, how long it takes to be ready
  * to defend again), and the body shows it (laboured breathing, a stoop).
  *
- * The reserve comes from the fighter's endurance (a capability trait),
- * nudged by its build and its training: a melee fighter's is greater than
- * an archer's, so a skilled melee fighter outlasts one in a long close
- * fight. All data; the same rules for every fighter.
+ * Owner (24 Dec): stamina belongs to the character, never to the weapon in
+ * its hands. The reserve comes from its endurance (a trait of its skill
+ * tier, varied per fighter), its build and its body (muscle, age); its body
+ * also sets what each effort costs it. It comes back fast in a fresh
+ * fighter, and slower as wounds and the fight's work add up. All data; the
+ * same rules for every fighter.
  */
 const clamp = (v: number, a = 0, b = 1): number => Math.min(b, Math.max(a, v));
 
 export type StaminaBuild = "tank" | "balanced" | "nimble";
-/** What it trained with: melee only, a bow only, or both. */
-export type StaminaDiscipline = "melee" | "mixed" | "ranged";
+/** The body's own part, each 0-1 (the character's macros: .5 is average;
+ * an age of .5 is 25 years, 1 is 90). */
+export interface Physique { readonly muscle: number; readonly weight: number; readonly age: number }
+export const AVERAGE_PHYSIQUE: Physique = { muscle: .5, weight: .5, age: .5 };
+/** What an effort is, for its cost to this body and the breath after it. */
+export type Effort = "run" | "dodge" | "jump" | "swing" | "heavy" | "draw" | "guard" | "surge";
 
 export const STAMINA = {
   /** The reserve (points) at endurance 0 and 1. */
@@ -23,8 +29,12 @@ export const STAMINA = {
   /** Added to endurance (then kept in 0-1). */
   nudge: {
     build: { tank: .05, balanced: 0, nimble: -.05 } as Readonly<Record<StaminaBuild, number>>,
-    discipline: { melee: .12, mixed: 0, ranged: -.12 } as Readonly<Record<StaminaDiscipline, number>>,
+    /** By how far the muscle is from average, and by the years past 25. */
+    muscle: .2, age: -.3,
   },
+  /** Moving the body costs a heavy one more; swinging and drawing cost a
+   * strong one less (share per unit from average). */
+  physique: { carry: .4, strength: -.4 },
   cost: {
     /** Per metre covered faster than walkFreeMps (a run, an escape, a
      * pursuit); footwork and circling at a walk are free. */
@@ -47,10 +57,15 @@ export const STAMINA = {
     backPerMeter: .6,
   },
   recovery: {
-    /** Points a second, standing, at endurance 0 and 1. */
-    perSecond: { atZero: .8, atOne: 2.4 },
-    /** It starts this long after the last exertion (ms). */
-    afterMs: 1500,
+    /** Points a second, standing, at endurance 0 and 1, by a fresh and
+     * unhurt fighter (24 Dec: .8-2.4 gave almost nothing back: 80 points
+     * were gone in 50 s, whatever the fighter did). */
+    perSecond: { atZero: 4, atOne: 8 },
+    /** The breath starts to come back this long after each effort (ms). */
+    afterMs: { run: 700, dodge: 900, jump: 900, swing: 900, heavy: 1400, draw: 700, guard: 600, surge: 1500 } as Readonly<Record<Effort, number>>,
+    /** How much of the rate wounds take (at all health lost), and the work
+     * of a long fight (at `wornAt` times the reserve spent). */
+    woundLoss: .7, wearLoss: .4, wornAt: 4,
   },
   effect: {
     /** Tiredness starts below this share of the reserve and is total at 0. */
@@ -62,10 +77,17 @@ export const STAMINA = {
 };
 export type StaminaConfig = typeof STAMINA;
 
-/** Endurance after its build and training (0-1). */
-export function effectiveEndurance(endurance: number, build: StaminaBuild, discipline: StaminaDiscipline,
+/** Endurance after its build and body (0-1). */
+export function effectiveEndurance(endurance: number, build: StaminaBuild, body: Physique = AVERAGE_PHYSIQUE,
   config: StaminaConfig = STAMINA): number {
-  return clamp(endurance + (config.nudge.build[build] ?? 0) + (config.nudge.discipline[discipline] ?? 0));
+  const n = config.nudge;
+  return clamp(endurance + (n.build[build] ?? 0) + n.muscle * (body.muscle - .5) + n.age * Math.max(0, body.age - .5));
+}
+/** How much of an effort's price this body pays. */
+export function bodyCostShare(effort: Effort, body: Physique, config: StaminaConfig = STAMINA): number {
+  const p = config.physique;
+  return effort === "run" || effort === "dodge" || effort === "jump" ? 1 + p.carry * (body.weight - .5)
+    : effort === "surge" ? 1 : 1 + p.strength * (body.muscle - .5);
 }
 /** How much one exertion costs (points). */
 export const runCost = (meters: number, speedMps: number, config: StaminaConfig = STAMINA): number =>
@@ -100,7 +122,8 @@ export function mobilityAt(fatigue: number, config: StaminaConfig = STAMINA): Mo
 export class StaminaPool {
   readonly max: number;
   private points: number;
-  private lastExertion = -Infinity;
+  private restsFrom = -Infinity;
+  private worked = 0;
   constructor(readonly endurance: number, readonly config: StaminaConfig = STAMINA) {
     const r = config.reserve;
     this.max = r.atZero + (r.atOne - r.atZero) * clamp(endurance);
@@ -111,19 +134,25 @@ export class StaminaPool {
   get fatigue(): number { return fatigueAt(this.share, this.config); }
   get mobility(): Mobility { return mobilityAt(this.fatigue, this.config); }
   /** Spends `points` (never below 0: an action is never stopped). */
-  spend(points: number, now: number): void {
+  spend(points: number, now: number, effort: Effort = "swing"): void {
     if (!(points > 0)) return;
     this.points = Math.max(0, this.points - points);
-    this.lastExertion = now;
+    this.worked += points;
+    this.restsFrom = Math.max(this.restsFrom, now + this.config.recovery.afterMs[effort]);
   }
-  /** Standing for `dtMs` up to `now`: it comes back after afterMs, at
-   * `share` of its rate (a stance: catching its breath, on its toes). */
-  rest(dtMs: number, now: number, share = 1): void {
-    const since = now - this.lastExertion - this.config.recovery.afterMs;
+  /** Points a second it gets back standing: fast while fresh, less with the
+   * health it has lost (`wounds`, 0-1) and the work of the fight so far. */
+  recoveryRate(wounds = 0): number {
+    const r = this.config.recovery, p = r.perSecond;
+    return (p.atZero + (p.atOne - p.atZero) * clamp(this.endurance)) * (1 - r.woundLoss * clamp(wounds)) *
+      (1 - r.wearLoss * clamp(this.worked / (r.wornAt * this.max)));
+  }
+  /** Standing for `dtMs` up to `now`: it comes back once the last effort's
+   * breath is caught, at `share` of its rate (a stroll, a stance). */
+  rest(dtMs: number, now: number, share = 1, wounds = 0): void {
+    const since = now - this.restsFrom;
     if (since <= 0 || !(dtMs > 0)) return;
-    const p = this.config.recovery.perSecond;
-    const rate = p.atZero + (p.atOne - p.atZero) * clamp(this.endurance);
-    this.points = Math.min(this.max, this.points + Math.max(0, share) * rate * Math.min(dtMs, since) / 1000);
+    this.points = Math.min(this.max, this.points + Math.max(0, share) * this.recoveryRate(wounds) * Math.min(dtMs, since) / 1000);
   }
-  reset(): void { this.points = this.max; this.lastExertion = -Infinity; }
+  reset(): void { this.points = this.max; this.restsFrom = -Infinity; this.worked = 0; }
 }

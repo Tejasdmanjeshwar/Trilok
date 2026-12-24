@@ -58,9 +58,11 @@ const STANCE_NEAR=.02;
  * drags them over the ground. A held foot the pose pulls more than
  * `reach` away takes a short step to where the pose has it, lifted
  * `lift` m at its middle over `seconds` (one foot at a time), instead of
- * gliding there.
+ * gliding there. The reach is measured along the ground (24 Dec: with the
+ * height counted, a foot on a slope was nearly out of reach where it stood,
+ * and stepped again for every degree the body turned: "like dancing").
  */
-export const STANDING_FOOT_LOCK={enabled:true,reach:.08,seconds:.2,lift:.05};
+export const STANDING_FOOT_LOCK={enabled:true,reach:.12,seconds:.2,lift:.05};
 /**
  * F batch (owner: feet slide while walking and strafing). Travelling with
  * the clip's stance given, a held foot the body has carried past
@@ -353,7 +355,7 @@ export class LabFootLock {
         }
       }
       const point=at[leg.mode??"heel"];
-      if(stand&&leg.mode&&leg.anchor&&leg.weight>=1&&leg.anchor.distanceTo(point)>STANDING_FOOT_LOCK.reach&&
+      if(stand&&leg.mode&&leg.anchor&&leg.weight>=1&&Math.hypot(leg.anchor.x-point.x,leg.anchor.z-point.z)>STANDING_FOOT_LOCK.reach&&
         !this.legs.some(l=>l.step)){
         // Pulled too far while standing: step there (one foot at a time;
         // the other holds until this one is down).

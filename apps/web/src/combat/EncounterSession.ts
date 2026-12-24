@@ -280,6 +280,7 @@ export class EncounterSession {
       readonly meleeContest?: MeleeContest;
       readonly dodgeThreat?:boolean;
       readonly arrowGuard?:boolean;
+      readonly shieldStop?:boolean;
     },
     classifyInterruption?: Parameters<typeof resolveReaction>[3],
   ): ReactionResolution | null {
@@ -317,6 +318,7 @@ export class EncounterSession {
         meleeContest:spatial.meleeContest,
         dodgeThreat:spatial.dodgeThreat,
         arrowGuard:spatial.arrowGuard,
+        shieldStop:spatial.shieldStop,
         actualRegionId:spatial.actualRegionId,
         contact:spatial.contact,
         ...(spatial.contactTick!==undefined ? {contactTick:spatial.contactTick}:{}),

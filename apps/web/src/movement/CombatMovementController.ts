@@ -384,6 +384,13 @@ export class CombatMovementController {
     this.moves.delete(actor);
   }
 
+  /** Its run goes over into a clip that has strides of its own: of the speed
+   * it has, `keepMps` stays its own (the clip carries the rest). */
+  handOver(actor: THREE.Object3D, keepMps: number, now: number): void {
+    this.halt(actor, now);
+    this.velocity.get(actor)?.clampLength(0, Math.max(0, keepMps));
+  }
+
   /** A step to a chosen point (an escape strafe) with physical
    * acceleration, the gait showing it. */
   stepTo(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number,

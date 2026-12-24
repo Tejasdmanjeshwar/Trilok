@@ -18,6 +18,8 @@ export interface SpatialImpact {
   readonly velocity?: THREE.Vector3;
   /** Parent bone/rig socket for persistent effects; never sent into pure combat. */
   readonly attachment?: THREE.Object3D;
+  /** A shield on its arm met the arrow before the body did. */
+  readonly shieldStop?: boolean;
 }
 
 /** One hit sphere on a body bone (C6.6 skinned actors): center and radius

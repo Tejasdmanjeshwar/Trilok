@@ -661,6 +661,9 @@ export interface ResolveReactionInput {
   readonly dodgeThreat?: boolean;
   /** Measured interception of a projectile by a held guard. */
   readonly arrowGuard?: boolean;
+  /** The arrow met a shield the defender carries before its body: blocked,
+   * whatever the defender chose, or did not. */
+  readonly shieldStop?: boolean;
   readonly meleeContest?: MeleeContest;
   readonly defenderId: CombatantId;
   /** Optional stale-event guard for delayed animation/network adapters. */
@@ -1178,8 +1181,9 @@ export function resolveReaction(
   const broken=contest==="broken_through"||contest==="staggered";
   const arrowParry=attack.delivery==="ranged_projectile"&&chosen?.technique==="weapon_deflect";
   const guarded=contest==="deflected"||contest==="blocked"||
-    (arrowParry&&input.arrowGuard===true&&timedGrade!=="miss");
-  const failed=broken||contest==="uncovered"||(arrowParry&&input.arrowGuard===false);
+    input.shieldStop===true||(arrowParry&&input.arrowGuard===true&&timedGrade!=="miss");
+  if(input.shieldStop&&attack.delivery!=="ranged_projectile")throw new Error("Only an arrow is stopped by a carried shield.");
+  const failed=!input.shieldStop&&(broken||contest==="uncovered"||(arrowParry&&input.arrowGuard===false));
   if(contest&&(attack.delivery!=="melee_contact"||
     (swing ? !!chosen : chosen?.technique!=="weapon_deflect"||timedGrade==="miss")||
     (stopped&&input.contact!==false)||
@@ -1254,7 +1258,7 @@ export function resolveReaction(
   ) : null;
   const breakdown = clash ? {
     ...rawBreakdown, reasons: ["projectile_clash", clash.verdict],
-  } : guarded ? {...rawBreakdown,reasons:["guard_contact",contest??"arrow_deflect"]} : rawBreakdown;
+  } : guarded ? {...rawBreakdown,reasons:["guard_contact",contest??(input.shieldStop?"shield_stop":"arrow_deflect")]} : rawBreakdown;
   const damage = breakdown.finalDamage;
   // One shared free first reaction per actor; any later dodge, deflect, or
   // intercept pays the authored cost. Changing technique cannot reset it.

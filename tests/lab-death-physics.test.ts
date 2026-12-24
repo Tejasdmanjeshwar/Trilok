@@ -179,40 +179,46 @@ describe("6d stage D: the ragdoll",()=>{
     const twist=Math.abs(2*Math.atan2(new THREE.Vector3(rel.x,rel.y,rel.z).dot(y),rel.w))*180/Math.PI;
     expect(Math.min(twist,360-twist)).toBeLessThan(L.spineTwist+tol);
   });
-  it("keeps the death clip's last pose, only settling it onto the ground",()=>{
+  it("goes limp little by little: an arm held up sinks to the ground, no joint jumps",()=>{
     const {roots,bones}=body();
-    // The clip's last frame: lying on its back, a knee drawn up, an arm out,
-    // 4 cm above the floor (the ragdoll takes over where the clip ends).
+    // Handed over lying on its back, a knee drawn up, an arm raised.
     bones.get("hip_left")!.rotation.x=-.9;bones.get("knee_left")!.rotation.x=1.4;
-    bones.get("shoulder_right")!.rotation.z=-1.2;
+    bones.get("shoulder_right")!.rotation.x=-1.3;
     roots.rotation.x=-Math.PI/2;roots.position.set(0,.16,0);roots.updateMatrixWorld(true);
-    const last=new Map<string,THREE.Vector3>();
-    for(const [r,b] of bones)last.set(r,b.getWorldPosition(new THREE.Vector3()));
-    const rd=new LabRagdoll(r=>bones.get(r),null,1/60,restOf(),r=>last.get(r));
-    let t=0;
-    while(!rd.asleep&&t<5){rd.step(1/60,0);t+=1/60;}
-    expect(rd.asleep).toBe(true);
-    // Each bone still points as the clip left it (within a few degrees),
-    // the body barely moved across the floor, and nothing is under it.
-    for(const [a,b] of [["hip_left","knee_left"],["knee_left","ankle_left"],["shoulder_right","elbow_right"],["spine_lower","chest"],["hip_right","knee_right"]] as const){
-      const was=last.get(b)!.clone().sub(last.get(a)!).normalize(),now=rd.at(b)!.sub(rd.at(a)!).normalize();
-      expect(Math.acos(Math.min(1,was.dot(now)))*180/Math.PI).toBeLessThan(8);
+    const rd=new LabRagdoll(r=>bones.get(r),null,1/60,restOf());
+    const up=rd.at("palm_right")!.y;
+    let was=rd.at("palm_right")!,fastest=0,early=0,t=0;
+    while(!rd.asleep&&t<12){
+      rd.step(1/60,0);t+=1/60;
+      const at=rd.at("palm_right")!;fastest=Math.max(fastest,at.distanceTo(was)*60);was=at;
+      if(t<.1)early=at.y;
     }
-    const slid=rd.at("pelvis")!.sub(last.get("pelvis")!).setY(0).length();
-    expect(slid).toBeLessThan(.05);
+    expect(rd.asleep).toBe(true);
+    expect(up).toBeGreaterThan(.4);expect(early).toBeGreaterThan(up*.8);
+    expect(was.y).toBeLessThan(.12);
+    expect(fastest).toBeLessThan(4);
     for(const r of ["pelvis","chest","head","knee_left","palm_right"])expect(rd.at(r)!.y).toBeGreaterThan(-.005);
   });
-  it("a settling that runs away goes back to the clip's last frame, never a deformity",()=>{
-    const {roots,bones}=body();
-    roots.rotation.x=-Math.PI/2;roots.position.set(0,.16,0);roots.updateMatrixWorld(true);
-    const last=new Map<string,THREE.Vector3>(),previous=new Map<string,THREE.Vector3>();
-    for(const [r,b] of bones){const p=b.getWorldPosition(new THREE.Vector3());last.set(r,p);previous.set(r,p.clone().add(new THREE.Vector3(0,-.2,0)));}
-    // Handed over thrown upward at the start's speed cap, well past a settle.
-    const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf(),r=>last.get(r));
-    for(let i=0;i<120&&!rd.asleep;i++)rd.step(1/60,0);
-    expect(rd.faulted).toBe(true);
-    expect(rd.asleep).toBe(true);
-    for(const r of ["pelvis","chest","head","knee_left","palm_right"])expect(rd.at(r)!.distanceTo(last.get(r)!)).toBeLessThan(1e-9);
+  it("lies as its fall had it: the same pose thrown two ways comes to rest two ways",()=>{
+    const rest=(vx:number,vz:number)=>{
+      const {roots,bones}=body();
+      roots.rotation.x=-1.1;roots.position.y=-.35;roots.updateMatrixWorld(true);
+      // Its upper body carried on, its legs not.
+      const previous=new Map([...bones].map(([r,b])=>{const p=b.getWorldPosition(new THREE.Vector3());
+        return [r,/hip|knee|ankle|toe|pelvis/.test(r)?p:p.add(new THREE.Vector3(-vx/60,0,-vz/60))] as const;}));
+      const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf());
+      for(let t=0;!rd.asleep&&t<12;t+=1/60)rd.step(1/60,0);
+      expect(rd.asleep).toBe(true);
+      return ["head","palm_left","palm_right","knee_left","knee_right"].map(r=>rd.at(r)!.sub(rd.at("pelvis")!));
+    };
+    const a=rest(2.5,0),b=rest(-2.5,.5);
+    expect(Math.max(...a.map((p,i)=>p.distanceTo(b[i]!)))).toBeGreaterThan(.2);
+  });
+  it("rests as deep as the skin about each joint is",()=>{
+    const {rd}=lying(0);
+    for(let t=0;!rd.asleep&&t<12;t+=1/60)rd.step(1/60,0,r=>r==="chest"?.18:r==="pelvis"?.09:undefined);
+    expect(rd.at("chest")!.y).toBeCloseTo(.18,1);
+    expect(rd.at("pelvis")!.y).toBeCloseTo(.09,1);
   });
   it("carries the clip's motion at the start, and drives the bones after it",()=>{
     const {roots,bones}=body();
@@ -238,14 +244,14 @@ describe("6d stage D: the ragdoll",()=>{
     roots.rotation.x=-Math.PI/2-Math.atan(k);roots.position.set(0,.12*Math.hypot(1,k),0);roots.updateMatrixWorld(true);
     const last=new Map<string,THREE.Vector3>();
     for(const [r,b] of bones)last.set(r,b.getWorldPosition(new THREE.Vector3()));
-    return {bones,last,rd:new LabRagdoll(r=>bones.get(r),null,1/60,restOf(),r=>last.get(r))};
+    return {bones,last,rd:new LabRagdoll(r=>bones.get(r),null,1/60,restOf())};
   };
-  it("rests on a slope and on a mound's round top, without a fault or a slide",()=>{
+  it("rests on a slope and on a mound's round top, without a slide",()=>{
     for(const [k,bow] of [[-.35,0],[-.2,.18],[.3,.1]] as const){
-      const {rd,last}=lying(k),plane=(_x:number,z:number)=>k*z,ground=(x:number,z:number)=>k*z-bow*(x*x+z*z);
+      const {rd,last}=lying(k),ground=(x:number,z:number)=>k*z-bow*(x*x+z*z);
       let t=0;
-      while(!rd.asleep&&t<8){rd.step(1/60,ground,plane);t+=1/60;}
-      expect(rd.asleep).toBe(true);expect(rd.faulted).toBe(false);
+      while(!rd.asleep&&t<12){rd.step(1/60,ground);t+=1/60;}
+      expect(rd.asleep).toBe(true);
       for(const r of ["pelvis","chest","head","knee_left","palm_right"]){
         const p=rd.at(r)!,h=p.y-ground(p.x,p.z);
         expect(h).toBeGreaterThan(-.005);expect(h).toBeLessThan(.3);
@@ -253,14 +259,14 @@ describe("6d stage D: the ragdoll",()=>{
       expect(rd.at("pelvis")!.sub(last.get("pelvis")!).setY(0).length()).toBeLessThan(.1);
     }
   });
-  it("comes to rest: no joint is stopped while it still moves, nor put back at once",()=>{
+  it("comes to rest: no joint is stopped while it still moves, nor moved at once",()=>{
     const {bones,last}=lying(0);
-    // Handed over still moving, thrown up: past a settle, so it goes back.
+    // Handed over still moving, or thrown up.
     for(const throwBy of [.02,-.2]){
       const previous=new Map([...last].map(([r,p])=>[r,p.clone().add(new THREE.Vector3(0,throwBy,0))] as const));
-      const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf(),r=>last.get(r));
+      const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf());
       let was=rd.at("head")!,speed=0,jump=0;
-      for(let i=0;i<600&&!rd.asleep;i++){rd.step(1/60,0);const at=rd.at("head")!;speed=at.distanceTo(was)*60;jump=Math.max(jump,speed);was=at;}
+      for(let i=0;i<720&&!rd.asleep;i++){rd.step(1/60,0);const at=rd.at("head")!;speed=at.distanceTo(was)*60;jump=Math.max(jump,speed);was=at;}
       expect(rd.asleep).toBe(true);
       expect(speed).toBeLessThan(.05);
       expect(jump).toBeLessThan(RAGDOLL_CONFIG.maxStartSpeed*1.1);

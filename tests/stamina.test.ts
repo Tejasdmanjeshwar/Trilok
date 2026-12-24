@@ -1,23 +1,32 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
-  backCost, dodgeCost, drawHeldCost, shotCost, swingCost, effectiveEndurance, ENEMY_PROFILES, fatigueAt, mobilityAt, runCost, sampleNature,
+  AVERAGE_PHYSIQUE, backCost, bodyCostShare, dodgeCost, drawHeldCost, shotCost, swingCost, effectiveEndurance, ENEMY_PROFILES, fatigueAt, mobilityAt, runCost, sampleNature,
   STAMINA, StaminaPool,
 } from "../packages/combat-ai/src/index";
 import { FighterStamina } from "../apps/web/src/combat/FighterStamina";
 import { CombatMovementController } from "../apps/web/src/movement/CombatMovementController";
 import { ProceduralPose } from "../apps/web/src/actors/ProceduralPose";
-import { labDiscipline, LAB_PLAYER_LOOK } from "../apps/web/src/actors/LabOpponents";
 
 describe("B: stamina, the body's reserve for a fight", () => {
-  it("comes from endurance, nudged by build and training: melee above ranged", () => {
-    const melee = effectiveEndurance(.6, "balanced", "melee"), ranged = effectiveEndurance(.6, "balanced", "ranged");
-    expect(melee).toBeGreaterThan(effectiveEndurance(.6, "balanced", "mixed"));
-    expect(effectiveEndurance(.6, "balanced", "mixed")).toBeGreaterThan(ranged);
-    expect(effectiveEndurance(.6, "tank", "mixed")).toBeGreaterThan(effectiveEndurance(.6, "nimble", "mixed"));
-    expect(effectiveEndurance(1, "tank", "melee")).toBeLessThanOrEqual(1);
-    expect(effectiveEndurance(0, "nimble", "ranged")).toBeGreaterThanOrEqual(0);
-    expect(new StaminaPool(melee).max).toBeGreaterThan(new StaminaPool(ranged).max);
+  it("comes from endurance, its build and its body: muscle helps, years do not", () => {
+    const of = (body: Partial<typeof AVERAGE_PHYSIQUE>) => effectiveEndurance(.6, "balanced", { ...AVERAGE_PHYSIQUE, ...body });
+    expect(of({})).toBe(.6);
+    expect(of({ muscle: .9 })).toBeGreaterThan(.6);
+    expect(of({ muscle: .1 })).toBeLessThan(.6);
+    expect(of({ age: .8 })).toBeLessThan(.6);
+    expect(of({ age: .3 })).toBe(.6);
+    expect(effectiveEndurance(.6, "tank")).toBeGreaterThan(effectiveEndurance(.6, "nimble"));
+    expect(effectiveEndurance(1, "tank", { muscle: 1, weight: .5, age: .5 })).toBeLessThanOrEqual(1);
+    expect(effectiveEndurance(0, "nimble", { muscle: 0, weight: .5, age: 1 })).toBeGreaterThanOrEqual(0);
+  });
+  it("a heavy body pays more to move, a strong one less to swing and draw", () => {
+    const heavy = { ...AVERAGE_PHYSIQUE, weight: 1 }, strong = { ...AVERAGE_PHYSIQUE, muscle: 1 };
+    expect(bodyCostShare("run", heavy)).toBeGreaterThan(1);
+    expect(bodyCostShare("swing", heavy)).toBe(1);
+    expect(bodyCostShare("heavy", strong)).toBeLessThan(1);
+    expect(bodyCostShare("draw", strong)).toBeLessThan(1);
+    expect(bodyCostShare("run", strong)).toBe(1);
   });
   it("is a trait of every tier, sampled per fighter, and grows with skill", () => {
     expect(ENEMY_PROFILES.novice.endurance).toBeLessThan(ENEMY_PROFILES.capable.endurance);
@@ -25,11 +34,6 @@ describe("B: stamina, the body's reserve for a fight", () => {
     const a = sampleNature(ENEMY_PROFILES.capable, "balanced", 1).endurance!, b = sampleNature(ENEMY_PROFILES.capable, "balanced", 2).endurance!;
     expect(a).not.toBe(b);
     expect(Math.abs(a - ENEMY_PROFILES.capable.endurance)).toBeLessThanOrEqual(.06 + 1e-9);
-  });
-  it("training is what the fighter carries, not what it holds", () => {
-    expect(labDiscipline(LAB_PLAYER_LOOK)).toBe("mixed");
-    expect(labDiscipline({ ...LAB_PLAYER_LOOK, loadout: { bow: true } })).toBe("ranged");
-    expect(labDiscipline({ ...LAB_PLAYER_LOOK, loadout: { melee: { prop: "gada", shield: false }, bow: false } })).toBe("melee");
   });
   it("costs only exertion: walking footwork is free, running, dodging and holding a draw are not", () => {
     expect(runCost(3, STAMINA.cost.walkFreeMps)).toBe(0);
@@ -55,7 +59,7 @@ describe("B: stamina, the body's reserve for a fight", () => {
     const half = mobilityAt(.5);
     expect(half.speed).toBeLessThan(1);expect(half.speed).toBeGreaterThan(STAMINA.effect.spent.speed);
   });
-  it("comes back slowly while standing, only after a pause, faster with endurance", () => {
+  it("comes back while standing, only after a pause, faster with endurance", () => {
     const slow = new StaminaPool(.2), fast = new StaminaPool(.8);
     slow.spend(50, 0); fast.spend(50, 0);
     slow.rest(500, 500); expect(slow.current).toBeCloseTo(slow.max - 50); // within afterMs
@@ -65,11 +69,25 @@ describe("B: stamina, the body's reserve for a fight", () => {
     // Seconds of rest, not a refill.
     expect(slow.current).toBeLessThan(slow.max);
   });
+  it("each effort has its own pause: a heavy strike's breath takes longer than a slash's", () => {
+    const back = (effort: "swing" | "heavy") => { const p = new StaminaPool(.5); p.spend(20, 0, effort); p.rest(1200, 1200); return p.current - (p.max - 20); };
+    expect(back("swing")).toBeGreaterThan(0);
+    expect(back("heavy")).toBe(0);
+  });
+  it("comes back fast in a fresh fighter, slower with wounds and with the fight's work", () => {
+    const p = new StaminaPool(.6), fresh = p.recoveryRate();
+    expect(fresh).toBeGreaterThan(5);
+    expect(p.recoveryRate(.5)).toBeLessThan(fresh);
+    expect(p.recoveryRate(1)).toBeCloseTo(fresh * (1 - STAMINA.recovery.woundLoss));
+    for (let i = 0; i < 8; i++) p.spend(p.max, i * 1000);
+    expect(p.recoveryRate()).toBeCloseTo(fresh * (1 - STAMINA.recovery.wearLoss));
+    p.reset(); expect(p.recoveryRate()).toBe(fresh);
+  });
 });
 
 describe("B: each fighter's stamina in the Lab", () => {
-  const natures = { hero: { endurance: .6, build: "balanced", discipline: "mixed" },
-    enemy: { endurance: .6, build: "balanced", discipline: "mixed" } } as const;
+  const natures = { hero: { endurance: .6, build: "balanced" },
+    enemy: { endurance: .6, build: "balanced" } } as const;
   it("charges runs, dodges, heavy swings and held draws; a push costs nothing; standing rests", () => {
     const logs: string[] = [];
     const s = new FighterStamina(natures, (_, who, t) => logs.push(who + " " + t));
@@ -144,8 +162,8 @@ describe("owner (16 Dec): an archer's work costs too", () => {
     expect(backCost(2.4, 4)).toBe(Math.max(runCost(2.4, 4), 2.4 * STAMINA.cost.backPerMeter));
   });
   it("the fight's totals name shots and backing away", () => {
-    const s = new FighterStamina({hero: {endurance: .6, build: "balanced", discipline: "mixed"},
-      enemy: {endurance: .6, build: "balanced", discipline: "melee"}}, () => {});
+    const s = new FighterStamina({hero: {endurance: .6, build: "balanced"},
+      enemy: {endurance: .6, build: "balanced"}}, () => {});
     s.shot("hero", 0); s.backAway("hero", 2.4, 1.9, 10);
     expect(s.spentBy("hero")).toEqual({shots: 2, "backing away": 2.4 * STAMINA.cost.backPerMeter});
   });

@@ -1,7 +1,8 @@
 import {describe,expect,it,vi} from "vitest";
 import {readFileSync} from "node:fs";
 import * as THREE from "three";
-import {LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_FAMILIES,LAB_SIGNATURE_MOTIONS,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
+import {clipForward} from "../apps/web/src/actors/LabRootMotion";
+import {LAB_CHARGES,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_FAMILIES,LAB_SIGNATURE_MOTIONS,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
   labWarp,LAB_SIDESTEPS,LAB_WINDUP_FIT,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {ADULT_AGE_MACRO,LAB_BUILD_MELEE,LAB_PLAYER_LOOK,labEnemyEquipment,labMeleeFamily,
   makeHumanAgeYears,rollLabOpponent,labOpponentStats,LAB_ARCHETYPES,type LabFighterLook} from "../apps/web/src/actors/LabOpponents";
@@ -37,7 +38,10 @@ const COMBOS=new Set(["axe-combo-attack-2","axe-combo-attack-3","greatsword-slas
   "sword-shield-slash-4"]);
 /** Strikes moved to where the posed blade is out in front (C6.6 Phase 4,
  * measured on the body); the manifest marker had it still raised. */
-const MEASURED:Record<string,number>={"ual2-sword-regular-c":.67,"sword-shield-attack-1":1.17};
+const MEASURED:Record<string,number>={"ual2-sword-regular-c":.67,"sword-shield-attack-1":1.17,
+  "axe-run-jump-attack":1.74,"greatsword-slide-attack":1.28};
+/** Its manifest marker is on the run-in (.18 s), not on a blow. */
+const MISMARKED=new Set(["greatsword-slide-attack"]);
 
 describe("C6.6 Lab: clip table",()=>{
   it.each(Object.entries(LAB_CLIPS))("%s: length and strike match the baked clip and its markers",(id,entry)=>{
@@ -60,7 +64,7 @@ describe("C6.6 Lab: clip table",()=>{
     const own=e.mirrorOf??id;
     if(own in MEASURED){
       expect(e.strikes[0]).toBe(MEASURED[own]);
-      expect(Math.abs(e.strikes[0]!-marked[0]!)).toBeLessThan(.1);
+      if(!MISMARKED.has(own))expect(Math.abs(e.strikes[0]!-marked[0]!)).toBeLessThan(.1);
       return;
     }
     e.strikes.forEach((s,i)=>expect(Math.abs(s-marked[i]!)).toBeLessThan(.002));
@@ -75,13 +79,28 @@ describe("C6.6 Lab: clip table",()=>{
       }
     }
   });
+  it("every blade can charge: one blow each, carried in over two metres or more (owner, 24 Dec)",()=>{
+    for(const family of LAB_FAMILIES){
+      expect(LAB_CHARGES[family].length,family).toBe(family==="bow"?0:3);
+      for(const s of LAB_CHARGES[family]){
+        const {id,strikes}=s.clips[0]!;
+        const clip=JSON.parse(readFileSync(LIB+LAB_CLIPS[id]!.file+".clip.json","utf8")) as Parameters<typeof clipForward>[0];
+        expect(strikes,id).toHaveLength(1);
+        expect(clipForward(clip,strikes![0]!),id).toBeGreaterThan(2);
+        // Lands within a plain or a heavy blow's own time (their authored 1450 and 1850 ms).
+        expect(strikes![0]!*1000/(s.rate??1),id).toBeLessThan(1450*1.1);
+        // On the move from its first strides: a run goes on into it.
+        expect(clipForward(clip,.3)/.3*(s.rate??1),id).toBeGreaterThan(1.5);
+      }
+    }
+  });
   it("uses idles that loop, the new dodges with their travel, and timed attacks",()=>{
     for(const family of LAB_FAMILIES){
       for(const s of labMotionPool(family,"idle"))expect(s.loop,family).toBe(true);
       const dodges=labMotionPool(family,"dodge").map(s=>[s.clips[0]!.id,s.travel]);
       // Physics stage 1: the sidesteps are the quick strafes (real steps).
       const side=LAB_SIDESTEPS[family];
-      expect(dodges).toEqual(expect.arrayContaining([[side.right,"right"],[side.left,"left"],["dodge-back","back"],["dodge-duck","short"]]));
+      expect(dodges).toEqual(expect.arrayContaining([[side.right,"right"],[side.left,"left"],["dodge-back","back"],["sword-shield-crouch","short"]]));
       for(const motion of ["melee","rapid_melee","heavy_melee","flurry_melee","riposte"] as Motion[])
         if(family!=="bow")for(const s of labMotionPool(family,motion))
           expect(s.clips.some(c=>(c.strikes?.length??0)>0),family+" "+motion+" "+s.clips[0]!.id).toBe(true);

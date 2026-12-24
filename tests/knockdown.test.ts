@@ -1,6 +1,6 @@
 import {readFileSync} from "node:fs";
 import {describe,expect,it} from "vitest";
-import {FALLS,GET_UPS,KNOCKDOWN,KNOCKDOWN_CLIPS,fallFor,fallPace,fitsRoom,type FallCause} from "../apps/web/src/combat/Knockdown";
+import {FALLS,GET_UPS,KNOCKDOWN,KNOCKDOWN_CLIPS,fallClips,fresh,fallFor,fallPace,fitsRoom,type FallCause} from "../apps/web/src/combat/Knockdown";
 import {LAB_CLIPS,chainAt,labClipLength,labWarp,type LabMotionSource} from "../apps/web/src/actors/SkinnedWarriorMotions";
 
 const cause=(over:Partial<FallCause>):FallCause=>
@@ -54,14 +54,20 @@ describe("knocked down and up again",()=>{
       if(f.ends)expect(end.hips,id).toBeLessThan(-.6);
       else expect(end.upright,id).toBeGreaterThan(.8);
     }
-    for(const [id,g] of Object.entries(GET_UPS)){
+    for(const [id,g] of Object.entries(GET_UPS).flatMap(([id,ups])=>ups.map(g=>[id,g] as const))){
       expect(lying(g.clip,g.from).hips,id).toBeLessThan(-.6);
       expect(lying(g.clip,g.until).upright,id).toBeGreaterThan(.8);
     }
   });
+  it("no two falls or get-ups running look the same",()=>{
+    for(const ups of Object.values(GET_UPS))for(const last of ups)for(const roll of [0,.5,.999])expect(fresh(ups,last,roll)).not.toBe(last);
+    expect(fresh(["only"],"only",.3)).toBe("only");
+    expect(fallClips(FALLS.head)).toHaveLength(2);
+    expect(KNOCKDOWN.perFight).toBe(1);
+  });
   it("a chained clip begins where it is asked to",()=>{
     const source:LabMotionSource={natural:true,rate:1.2,clips:[
-      {id:FALLS.flat.clip,strikes:[],fromSeconds:.3,untilSeconds:1.85},{id:GET_UPS.front.clip,strikes:[],fromSeconds:.3,untilSeconds:1.66}]};
+      {id:FALLS.flat.clip,strikes:[],fromSeconds:.3,untilSeconds:1.85},{id:GET_UPS.front[0]!.clip,strikes:[],fromSeconds:.3,untilSeconds:1.66}]};
     expect(labClipLength(source.clips[0]!)).toBeCloseTo(1.55,6);
     expect(chainAt(source,0)).toEqual({index:0,seconds:.3});
     expect(chainAt(source,1.65).index).toBe(1);

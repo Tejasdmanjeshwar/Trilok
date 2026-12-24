@@ -5,11 +5,11 @@
  * movement plays them), melee blows (by intent) and a drawn bow held; and it rests a
  * fighter standing still. Pure (no Three.js, no DOM); the same for both.
  */
-import { backCost, dodgeCost, drawHeldCost, effectiveEndurance, runCost, shotCost, StaminaPool, STAMINA, swingCost,
-  type Mobility, type StaminaBuild, type StaminaConfig, type StaminaDiscipline } from "@trilok/combat-ai";
+import { AVERAGE_PHYSIQUE, backCost, bodyCostShare, dodgeCost, drawHeldCost, effectiveEndurance, runCost, shotCost, StaminaPool, STAMINA, swingCost,
+  type Effort, type Mobility, type Physique, type StaminaBuild, type StaminaConfig } from "@trilok/combat-ai";
 
 export type StaminaFighter = "hero" | "enemy";
-export interface StaminaNature { readonly endurance: number; readonly build: StaminaBuild; readonly discipline: StaminaDiscipline }
+export interface StaminaNature { readonly endurance: number; readonly build: StaminaBuild; readonly body?: Physique }
 /** What each fighter is doing this frame. */
 export interface StaminaFrame {
   /** Standing: no move under way and free to act (it rests). */
@@ -20,6 +20,8 @@ export interface StaminaFrame {
   readonly drawHeld: boolean;
   /** Its standing rest's rate (its stance: x2 catching its breath, 0 on its toes). */
   readonly restRate?: number;
+  /** The share of its health it has lost: its breath comes back slower. */
+  readonly wounds?: number;
 }
 /** Ground covered (as the movement controller reports it). */
 export type StaminaTravelKind = "approach" | "retreat" | "dodge" | "step" | "evade" | "knockback" | "carried";
@@ -38,13 +40,13 @@ export class FighterStamina {
   constructor(readonly natures: Readonly<Record<StaminaFighter, StaminaNature>>,
     private readonly log: (now: number, who: StaminaFighter, text: string) => void,
     readonly config: StaminaConfig = STAMINA) {
-    const pool = (n: StaminaNature) => new StaminaPool(effectiveEndurance(n.endurance, n.build, n.discipline, config), config);
+    const pool = (n: StaminaNature) => new StaminaPool(effectiveEndurance(n.endurance, n.build, n.body, config), config);
     this.pools = { hero: pool(natures.hero), enemy: pool(natures.enemy) };
   }
   /** How it was made, for the log. */
   describe(who: StaminaFighter): string {
     const n = this.natures[who], p = this.pools[who];
-    return `stamina ${Math.round(p.max)} (endurance ${n.endurance.toFixed(2)}, ${n.build}, ${n.discipline}: ${p.endurance.toFixed(2)})`;
+    return `stamina ${Math.round(p.max)} (endurance ${n.endurance.toFixed(2)}, ${n.build} body: ${p.endurance.toFixed(2)}; fresh, ${p.recoveryRate().toFixed(1)}/s back standing)`;
   }
   share(who: StaminaFighter): number { return this.pools[who].share; }
   fatigue(who: StaminaFighter): number { return this.pools[who].fatigue; }
@@ -58,21 +60,21 @@ export class FighterStamina {
   travel(who: StaminaFighter, kind: StaminaTravelKind, meters: number, speedMps: number, now: number): void {
     // Driven by a blow (a push, a reaction's steps): no effort of its own.
     if (kind === "knockback" || kind === "carried") return;
-    if (kind === "dodge" || kind === "evade") this.spend(who, "dodge", dodgeCost(meters, this.config), now);
-    else this.spend(who, "run", runCost(meters, speedMps, this.config), now);
+    if (kind === "dodge" || kind === "evade") this.spend(who, "dodge", dodgeCost(meters, this.config), now, "dodge");
+    else this.spend(who, "run", runCost(meters, speedMps, this.config), now, "run");
   }
   /** Owner (16 Dec): ground covered backing away from a blade (keeping its
    * range, making room): work at any pace. */
   backAway(who: StaminaFighter, meters: number, speedMps: number, now: number): void {
-    this.spend(who, "backing away", backCost(meters, speedMps, this.config), now);
+    this.spend(who, "backing away", backCost(meters, speedMps, this.config), now, "run");
   }
   /** An arrow loosed. */
-  shot(who: StaminaFighter, now: number): void { this.spend(who, "shots", shotCost(this.config), now); }
+  shot(who: StaminaFighter, now: number): void { this.spend(who, "shots", shotCost(this.config), now, "draw"); }
   /** 7a / 6c close-out: an effort that is not travel or a swing (a blow
    * taken on the guard, a jump), in points. */
-  effort(who: StaminaFighter, cause: "guard" | "jump" | "bind" | "surge", points: number, now: number): void { this.spend(who, cause, points, now); }
+  effort(who: StaminaFighter, cause: "guard" | "jump" | "charge" | "bind" | "surge", points: number, now: number): void { this.spend(who, cause, points, now, cause === "bind" ? "guard" : cause === "charge" ? "jump" : cause); }
   /** A melee blow starting, by its intent. */
-  swing(who: StaminaFighter, intent: string | undefined, now: number): void { this.spend(who, "swings", swingCost(intent, this.config), now); }
+  swing(who: StaminaFighter, intent: string | undefined, now: number): void { this.spend(who, "swings", swingCost(intent, this.config), now, intent === "heavy_strike" ? "heavy" : "swing"); }
 
   frame(now: number, frames: Readonly<Record<StaminaFighter, StaminaFrame>>): void {
     const dt = this.lastFrameAt === null ? 0 : Math.max(0, now - this.lastFrameAt);
@@ -80,8 +82,8 @@ export class FighterStamina {
     if (dt <= 0) return;
     for (const who of ["hero", "enemy"] as const) {
       const f = frames[who];
-      if (f.drawHeld) this.spend(who, "held draw", drawHeldCost(dt, this.config), now);
-      else if (f.standing || f.strolling) this.pools[who].rest(dt, now, (f.restRate ?? 1) * (f.standing ? 1 : WINDED.walkRestShare));
+      if (f.drawHeld) this.spend(who, "held draw", drawHeldCost(dt, this.config), now, "draw");
+      else if (f.standing || f.strolling) this.pools[who].rest(dt, now, (f.restRate ?? 1) * (f.standing ? 1 : WINDED.walkRestShare), f.wounds);
       this.note(who, now);
     }
   }
@@ -95,9 +97,10 @@ export class FighterStamina {
     this.lastFrameAt = null;
   }
 
-  private spend(who: StaminaFighter, cause: string, points: number, now: number): void {
-    if (!(points > 0)) return;
-    this.pools[who].spend(points, now);
+  private spend(who: StaminaFighter, cause: string, price: number, now: number, effort: Effort): void {
+    if (!(price > 0)) return;
+    const points = price * bodyCostShare(effort, this.natures[who].body ?? AVERAGE_PHYSIQUE, this.config);
+    this.pools[who].spend(points, now, effort);
     this.spent[who][cause] = (this.spent[who][cause] ?? 0) + points;
     this.note(who, now);
   }

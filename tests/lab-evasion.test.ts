@@ -37,6 +37,13 @@ describe("6c evasion chosen against the swing's path",()=>{
     expect(c.way).toBe("duck");
     expect(c.scores.find(s=>s.way==="back")!.clears).toBe(false);
   });
+  it("meaning to duck, ducks a blow that passes overhead, and no other (owner, 24 Dec)",()=>{
+    // Both the hop back and the duck clear a short head-high cut.
+    expect(chooseEvasion(sweep(1.6,1.6),options)!.way).toBe("back");
+    expect(chooseEvasion(sweep(1.6,1.6),options,undefined,undefined,undefined,"duck")!.way).toBe("duck");
+    // At the waist the duck is cut: the way that clears is taken.
+    expect(chooseEvasion(sweep(1.0,1.6),options,undefined,undefined,undefined,"duck")!.way).toBe("back");
+  });
   it("never offers a way without a clip (no jump clip yet)",()=>{
     const c=chooseEvasion(sweep(.5,3.5),options)!;
     expect(c.scores.some(s=>s.way==="jump")).toBe(false);

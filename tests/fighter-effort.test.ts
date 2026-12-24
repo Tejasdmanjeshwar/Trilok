@@ -165,11 +165,11 @@ describe("fighter effort",()=>{
     expect(meter.sample(at(3),root(3),false,48)).toBe(0);
     expect(meter.sample(at(3,.4),root(3),false,300)).toBe(0);
   });
-  it("holds the nock duration fixed and shares draw speed with the flight plan",()=>{
+  it("shares one pace between the nock, the draw and the flight plan",()=>{
     const bow=new BowReadiness(),state=new FighterEffort();
     const rate=state.plan(fighter,"draw",0).rate;
     bow.ready(0,rate);
-    expect(bow.readyInMs(0)).toBe(bow.config.nockMs+Math.round(bow.config.drawMs/rate));
+    expect(bow.readyInMs(0)).toBe(Math.round((bow.config.nockMs+bow.config.drawMs)/rate));
     expect(state.plan({...fighter,fatigue:1},"draw",0).rate).toBeLessThan(rate);
     const land=(share:number)=>{
       const flight=drawnFlight(rate,share);
