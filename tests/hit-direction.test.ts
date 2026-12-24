@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { angleDeg, blowDirection, pickReaction, reactionScore, toLocal, toWorld } from "../apps/web/src/combat/HitDirection";
+import { angleDeg, blowDirection, fittingReactions, pickReaction, reactionScore, toLocal, toWorld } from "../apps/web/src/combat/HitDirection";
 
 /** C6.6 Phase 6: a hit reads in the direction of the blow (same rules for both fighters). */
 describe("the blow's direction", () => {
@@ -53,5 +53,12 @@ describe("the reaction that answers it", () => {
   });
   it("a clip without a lean has no direction", () => {
     expect(reactionScore(clips[4]!.lean, {x: 1, z: 0})).toBe(0);
+  });
+  it("every clip that leans nearly as well as the best may answer a blow, a bad one never", () => {
+    const at = (id: string, deg: number) => ({id, lean: {x: Math.sin(deg * Math.PI / 180) * .3, y: 0, z: Math.cos(deg * Math.PI / 180) * .3}});
+    const pool = [at("dead on", 90), at("near", 60), at("off", 20), at("against", -90)];
+    const ids = (push: {x: number; z: number}) => fittingReactions(pool, push, {least: .6, slack: .25}).map(c => c.id);
+    expect(ids({x: 1, z: 0})).toEqual(["dead on", "near"]);
+    expect(ids({x: 0, z: -1})).toEqual([]);
   });
 });

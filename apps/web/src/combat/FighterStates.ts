@@ -12,13 +12,15 @@
  *   staggered  a hit reaction, until its recovery frame (the hit clip):
  *              it may not move, circle or attack; it may defend the next
  *              strike of a combination
+ *   floored    knocked down by a blow (combat/Knockdown), until it is back on
+ *              its feet: it can do nothing, and nothing reaches it
  *   down       defeated (the defeat clip), until a new encounter
  *
  * A refused transition changes nothing and is reported, so the caller waits
  * (it never forces an animation over another state's).
  */
-export type FighterState="ready"|"moving"|"attacking"|"defending"|"staggered"|"down";
-export type FighterEvent="move"|"attack"|"defend"|"hit"|"defeat"|"settle"|"reset";
+export type FighterState="ready"|"moving"|"attacking"|"defending"|"staggered"|"floored"|"down";
+export type FighterEvent="move"|"attack"|"defend"|"hit"|"knockdown"|"defeat"|"settle"|"reset";
 
 /**
  * What each state allows, as data (state-machine rework): the transitions,
@@ -45,10 +47,14 @@ export const FIGHTER_STATE_RULES:Readonly<Record<FighterState,FighterStateRules>
   attacking:{canMove:false,canAttack:true,canDefend:true,maxSpeed:7},
   defending:{canMove:false,canAttack:true,canDefend:true,maxSpeed:5},
   staggered:{canMove:false,canAttack:false,canDefend:true,maxSpeed:5},
+  // (It goes down with the speed it was running at.)
+  floored:{canMove:false,canAttack:false,canDefend:false,maxSpeed:7},
   down:{canMove:false,canAttack:false,canDefend:false,maxSpeed:.5},
 });
+/** Held by a blow it took, on its feet or on the ground. */
+export const reeling=(state:FighterState):boolean=>state==="staggered"||state==="floored";
 const TARGET:Readonly<Record<Exclude<FighterEvent,"reset">,FighterState>>=Object.freeze({
-  move:"moving",attack:"attacking",defend:"defending",hit:"staggered",defeat:"down",settle:"ready",
+  move:"moving",attack:"attacking",defend:"defending",hit:"staggered",knockdown:"floored",defeat:"down",settle:"ready",
 });
 function permits(state:FighterState,event:Exclude<FighterEvent,"reset">):boolean{
   const r=FIGHTER_STATE_RULES[state];
@@ -77,10 +83,10 @@ export class FighterStates{
   /** May it start this (without changing anything)? */
   can(event:FighterEvent,now:number):boolean{
     if(event==="reset")return true;
-    if(event==="settle"&&this.current==="staggered"&&this.recovering(now))return false;
+    if(event==="settle"&&reeling(this.current)&&this.recovering(now))return false;
     // Out of a stagger only once recovered (a defence of the next strike
     // aside).
-    if(this.current==="staggered"&&event!=="defend"&&event!=="hit"&&event!=="defeat"&&this.recovering(now))
+    if(this.current==="staggered"&&event!=="defend"&&event!=="hit"&&event!=="knockdown"&&event!=="defeat"&&this.recovering(now))
       return false;
     return permits(this.current,event);
   }

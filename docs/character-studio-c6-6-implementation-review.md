@@ -3244,3 +3244,22 @@ Open: pushing off into a sprint, the back foot reaches its limit and still slips
 - **Shadows meet the feet**: their bias had moved them off the body.
 
 Measured on the drawn skin, one 26 s run before and after: hero standing 1.9 -> 0.0 cm (median), enemy wind-up 2.6 -> 0.0, enemy quick attack 2.7 -> 0.2. A falling body lying down: 8-9 -> about 1 cm. In hits on a moving body the planted foot moved at 0.1-0.8 m/s while the body braked from up to 2.4 m/s. Known: the body dips up to 6 cm into the floor for about half a second as the ragdoll takes over.
+
+## Knocked down and up again, 24 December
+
+A heavy blow puts a body on the ground when it has no feet to stagger on (`combat/Knockdown`), the same for both fighters:
+
+- **In a roll**: the roll breaks into a tumble, entered where the tumble's hips are turned most like the roll's.
+- **At a run (from 2.6 m/s)**: a fall chosen by where it was struck and from which side (head, side, legs, a trip, flat on its face, thrown back), carrying the body's own speed; further down a slope than up one, and swept down on the spot with no room ahead.
+- **A body blow it cannot step out of, standing**: to its knees and up again.
+- Any other blow, standing or walking, staggers as before. A light one never knocks down.
+
+While down or rising it cannot be struck, cannot act, and the opponent waits. It is not put down again for 8 s.
+
+**On the ground.** The body lies along the slope (`layOnGround`) and its drawn skin rests on it (`restOnGround`). Each hand and foot the clip leans on is put on the ground under it, palm and sole turned to the slope (`leanOnGround`). What a hand holds is turned about the wrist to stay out of the ground (`keepOut`); it has the last word there, so the weapon-against-own-body correction is off until the body is up. A two-handed grip lets the second hand go to break the fall.
+
+**The clips.** Most were already in the library, unused: `hit-hit-to-the-legs`, `hit-livershot-knockdown`, `hit-fall-flat`, `hit-sweep-fall`, `hit-shoulder-hit-and-fall`, and the get-up from the back `ual2-laytoidle` (1.53 s). New (pack `knockdown`, four clips): a run struck in the head and in the side, a trip, and a quick get-up from the front, which the library lacked (its others take 2.7-11 s). Six standing hits of the Hit pack that no fight used are in too: two to the body, one to the kidney, three heavy ones for the head only.
+
+**More of the hits show.** The clip leaning best with a blow was always the one taken, so most of the library never appeared. Any clip that leans nearly as well may now answer it (`fittingReactions`). The same 14 heavy blows: 5 different clips before, 9 after.
+
+Measured live on the drawn skin, one fall of each kind, on level ground and on the mound (up, down, across): the median body point on the ground within 1 cm, the worst 6 cm in for a few frames; hands leaned on within 2 cm of it; the weapon 2 cm over it, 1 cm in at worst. From blow to feet: 1.5-2.8 s.

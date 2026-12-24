@@ -42,4 +42,16 @@ describe("C6.6 fighter states",()=>{
     g.send("hit",0);g.send("move",1);
     expect(g.log.at(-1)).toMatchObject({event:"move",from:"staggered",to:null});
   });
+  it("a fighter knocked down does nothing until it is back on its feet",()=>{
+    let recovering=true;
+    const f=new FighterStates(()=>recovering);
+    f.send("defend",0);
+    expect(f.send("knockdown",10)).toBe(true);
+    expect(f.state).toBe("floored");
+    for(const e of ["move","attack","defend"] as const)expect(f.send(e,20),e).toBe(false);
+    f.settle(500,false);
+    expect(f.state).toBe("floored");
+    recovering=false;f.settle(2000,false);
+    expect(f.state).toBe("ready");
+  });
 });

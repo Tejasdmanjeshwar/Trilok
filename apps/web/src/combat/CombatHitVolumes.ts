@@ -39,6 +39,8 @@ export class CombatHitVolumes {
   private readonly proxies: THREE.Mesh[] = [];
   private readonly byRegion = new Map<string, THREE.Mesh>();
   private readonly caster = new THREE.Raycaster();
+  /** Nothing touches the body now (it is on the ground: combat/Knockdown). */
+  untouchable = false;
   private readonly screenPoint = new THREE.Vector2();
   private readonly worldPoint = new THREE.Vector3();
   private readonly rayDirection = new THREE.Vector3();
@@ -372,6 +374,7 @@ export class CombatHitVolumes {
   }
 
   private firstVisibleHit(): THREE.Intersection | null {
+    if (this.untouchable) return null;
     const candidates = this.caster.intersectObjects(this.proxies, false);
     return candidates.find(hit =>
       this.actor.regionExposure?.[hit.object.userData.regionId as string] !== "hidden") ?? null;

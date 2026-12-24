@@ -201,7 +201,7 @@ export class LabFootLock {
       const wanted=support>=.5&&!leg.step ? THREE.MathUtils.clamp(pitch-.012,0,.45) : 0;
       const last=this.pitch[i]!,rate=dt*6;
       const angle=this.pitch[i]=last+THREE.MathUtils.clamp(wanted-last,-rate,rate);
-      if(angle>0&&axis.lengthSq()>1e-6)turn(leg.ankle,new THREE.Quaternion().setFromAxisAngle(axis.normalize(),-angle));
+      if(angle>0&&axis.lengthSq()>1e-6)turnBone(leg.ankle,new THREE.Quaternion().setFromAxisAngle(axis.normalize(),-angle));
     });
   }
   /** Preserve the corrected sole angle if the two-hand grip rewrites the pose. */
@@ -573,22 +573,12 @@ export class LabFootLock {
       // changes): bending the knee turned the foot with the shin, so the
       // heel and toe tipped and slid (1-1.6 cm sideways for a 1 cm lift,
       // measured), and the lowest point went the wrong way.
-      const foot=leg.ankle.getWorldQuaternion(new THREE.Quaternion());
       const start=lowOf();
       const q=slope?.[side];
-      if(q){turn(leg.ankle,new THREE.Quaternion().slerp(q,w));foot.copy(leg.ankle.getWorldQuaternion(new THREE.Quaternion()));}
+      if(q)turnBone(leg.ankle,new THREE.Quaternion().slerp(q,w));
       this.pressing[i]=want-start>1e-3;
       const total=THREE.MathUtils.clamp((want-start)*w,-limits.maxDown,limits.maxUp);
-      for(let pass=0;pass<2;pass++){
-        let d=start+total-lowOf();
-        // Only as far down as the leg reaches: an ankle asked past it was
-        // swung toward the target by the hip, and the foot slid sideways
-        // (2-3 m/s while standing, measured). The pelvis brings it the rest.
-        d=Math.max(d,reachDown(leg));
-        if(Math.abs(d)<=1e-4)break;
-        solveLeg(leg,leg.ankle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,d,0)));
-        setWorldQuaternion(leg.ankle,foot);
-      }
+      placeLimb(leg,lowOf,start+total,Infinity);
       moved[side]=Math.abs(lowOf()-start);
     });
     return moved;
@@ -652,8 +642,23 @@ function setWorldQuaternion(bone:THREE.Bone,q:THREE.Quaternion):void{
   bone.quaternion.copy(parent.invert().multiply(q)).normalize();
   bone.updateMatrixWorld(true);
 }
+/** Bends a limb until its end's lowest point (`lowOf`, world y) is at `want`,
+ * the end keeping its turn in the world. */
+export function placeLimb(limb:{hip:THREE.Bone;knee:THREE.Bone;ankle:THREE.Bone},lowOf:()=>number,want:number,most:number):void{
+  const end=limb.ankle.getWorldQuaternion(new THREE.Quaternion()),start=lowOf();
+  const goal=start+THREE.MathUtils.clamp(want-start,-most,most);
+  for(let pass=0;pass<2;pass++){
+    // Only as far down as the limb reaches: an ankle asked past it was
+    // swung toward the target by the hip, and the foot slid sideways
+    // (2-3 m/s while standing, measured). The pelvis brings it the rest.
+    const d=Math.max(goal-lowOf(),reachDown(limb));
+    if(Math.abs(d)<=1e-4)break;
+    solveLeg(limb,limb.ankle.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,d,0)));
+    setWorldQuaternion(limb.ankle,end);
+  }
+}
 /** Rotate a bone in world space by `r` (its children follow). */
-function turn(bone:THREE.Bone,r:THREE.Quaternion):void{
+export function turnBone(bone:THREE.Bone,r:THREE.Quaternion):void{
   const parent=bone.parent?bone.parent.getWorldQuaternion(new THREE.Quaternion()):new THREE.Quaternion();
   bone.quaternion.premultiply(parent.clone().invert().multiply(r).multiply(parent)).normalize();
   bone.updateMatrixWorld(true);
@@ -717,11 +722,11 @@ export function solveLeg(leg:{hip:THREE.Bone;knee:THREE.Bone;ankle:THREE.Bone},t
   }
   if(axis&&Math.abs(want-reach)>1e-4){
     // Rotating bc about axis (ba x bc) by +d moves it away from ba (opens).
-    turn(leg.knee,new THREE.Quaternion().setFromAxisAngle(axis,wanted-now));
+    turnBone(leg.knee,new THREE.Quaternion().setFromAxisAngle(axis,wanted-now));
   }
   // Hip: swing the hip-ankle line onto the target.
   const C2=leg.ankle.getWorldPosition(new THREE.Vector3());
   const from=C2.sub(A).normalize(),to=target.clone().sub(A).normalize();
-  turn(leg.hip,new THREE.Quaternion().setFromUnitVectors(from,to));
+  turnBone(leg.hip,new THREE.Quaternion().setFromUnitVectors(from,to));
   return leg.ankle.getWorldPosition(new THREE.Vector3()).distanceTo(start);
 }

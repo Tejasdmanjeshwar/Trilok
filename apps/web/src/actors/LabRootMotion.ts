@@ -111,9 +111,9 @@ export const CLIP_TRAVEL_CURVE={samples:48,doneShare:.995};
  * a hip path.
  */
 export function clipTravelCurve(clip:AnimationClipV1,startSeconds:number,rate:number,scale:number,
-  config=CLIP_TRAVEL_CURVE):{meters:number;ms:number;profile:(t:number)=>number}|null{
+  config=CLIP_TRAVEL_CURVE,untilSeconds=Infinity):{meters:number;ms:number;profile:(t:number)=>number}|null{
   if(!clip.rootTrajectory)return null;
-  const n=config.samples,start=Math.max(0,startSeconds),end=clip.durationSeconds-1e-3;
+  const n=config.samples,start=Math.max(0,startSeconds),end=Math.min(clip.durationSeconds,untilSeconds)-1e-3;
   if(end<=start||!(rate>0))return null;
   const at=(t:number):[number,number]=>[clipLateral(clip,t),clipForward(clip,t)];
   const [x0,z0]=at(start),[x1,z1]=at(end),len=Math.hypot(x1-x0,z1-z0);

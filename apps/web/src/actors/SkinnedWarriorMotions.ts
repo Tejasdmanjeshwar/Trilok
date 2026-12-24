@@ -16,11 +16,13 @@ export interface LabClipRef {
   /** C6.6 Phase 5: a feint: the clip is broken off here (s), before its
    * strike, and the chain goes on into the real one. */
   readonly untilSeconds?:number;
+  /** Natural chains (a fall, then getting up): where the clip begins (s). */
+  readonly fromSeconds?:number;
 }
 /** How long a clip runs in its chain (s): to its break-off when a feint. */
 export function labClipLength(ref:LabClipRef):number{
   const clip=LAB_CLIPS[ref.id];
-  return ref.untilSeconds??clip?.endSeconds??clip?.durationSeconds??0;
+  return Math.max(0,(ref.untilSeconds??clip?.endSeconds??clip?.durationSeconds??0)-(ref.fromSeconds??0));
 }
 /** Tunable: a feint breaks its swing off this long before the strike it
  * shows would land (s), the blade already committed and coming. */
@@ -34,10 +36,13 @@ export function labFeintSource(lead:string,real:LabMotionSource):LabMotionSource
   const strike=LAB_CLIPS[lead]?.strikes[0]??.5;
   return {clips:[{id:lead,strikes:[],untilSeconds:Math.max(.15,strike-FEINT_CONFIG.breakLeadSeconds)},...real.clips]};
 }
+/** Heavy hits made for the head: only a heavy blow to the head shows them. */
+export const LAB_BIG_HEAD_HITS:readonly string[]=["hit-big-hit-to-head-1","hit-big-hit-to-head-2","hit-big-hit-to-head-3"];
 /** Physics stage 2: hit-pack clips are authored unarmed (a boxer's guard):
  * the arms keep the fighter's own guard over them (weapon in hand). */
 export const LAB_KEEP_ARMS:ReadonlySet<string>=new Set(["hit-receiving-an-uppercut",
-  "hit-rib-hit","hit-stomach-hit","hit-kidney-hit","hit-head-hit","hit-big-rib-hit","hit-big-stomach-hit","longbow-dodge-left","longbow-dodge-right"]);
+  "hit-rib-hit","hit-stomach-hit","hit-kidney-hit","hit-head-hit","hit-big-rib-hit","hit-big-stomach-hit",
+  "hit-hit-to-body-1","hit-hit-to-body-2","hit-big-kidney-hit",...LAB_BIG_HEAD_HITS,"longbow-dodge-left","longbow-dodge-right"]);
 /**
  * Owner (16 Dec): the dodge for a shot is not the run a blade's sidestep is.
  * A shot at the head is slipped: the body bends off its line (the dodge
@@ -288,6 +293,12 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "hit-head-hit":{file:"mixamo-packs/hit/hit-head-hit",durationSeconds:1.4333,strikes:[]},
   "hit-big-rib-hit":{file:"mixamo-packs/hit/hit-big-rib-hit",durationSeconds:1.6,strikes:[]},
   "hit-big-stomach-hit":{file:"mixamo-packs/hit/hit-big-stomach-hit",durationSeconds:1.4,strikes:[]},
+  "hit-hit-to-body-1":{file:"mixamo-packs/hit/hit-hit-to-body-1",durationSeconds:1.1667,strikes:[]},
+  "hit-hit-to-body-2":{file:"mixamo-packs/hit/hit-hit-to-body-2",durationSeconds:1.3333,strikes:[]},
+  "hit-big-kidney-hit":{file:"mixamo-packs/hit/hit-big-kidney-hit",durationSeconds:1.6,strikes:[]},
+  "hit-big-hit-to-head-1":{file:"mixamo-packs/hit/hit-big-hit-to-head-1",durationSeconds:1.6333,strikes:[]},
+  "hit-big-hit-to-head-2":{file:"mixamo-packs/hit/hit-big-hit-to-head-2",durationSeconds:1.5667,strikes:[]},
+  "hit-big-hit-to-head-3":{file:"mixamo-packs/hit/hit-big-hit-to-head-3",durationSeconds:1.3,strikes:[]},
   // Owner (16 Dec): the Death pack, chosen by the killing blow (labDeathFor).
   // Root travel on the source: flying back 1.42 m back, falling back 0.63 m
   // back, falling forward 0.87 m, from the back 1.15 m and back headshot
@@ -298,6 +309,18 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "death-from-the-back":{file:"mixamo-packs/death/death-from-the-back",durationSeconds:2.9667,strikes:[]},
   "death-from-back-headshot":{file:"mixamo-packs/death/death-from-back-headshot",durationSeconds:3.7,strikes:[]},
   "death-crouching-headshot-front":{file:"mixamo-packs/death/death-crouching-headshot-front",durationSeconds:1.9,strikes:[]},
+  // Owner (24 Dec): knocked down and up again (combat/Knockdown).
+  "hit-livershot-knockdown":{file:"mixamo-packs/hit/hit-livershot-knockdown",durationSeconds:2.8,strikes:[]},
+  "knockdown-running-hit-to-head":{file:"mixamo-packs/knockdown/knockdown-running-hit-to-head",durationSeconds:2.5333,strikes:[]},
+  "knockdown-running-hit-to-side":{file:"mixamo-packs/knockdown/knockdown-running-hit-to-side",durationSeconds:2.8,strikes:[]},
+  "knockdown-running-hit-to-side-mirror":{file:"mixamo-packs/knockdown/knockdown-running-hit-to-side",durationSeconds:2.8,strikes:[],mirrorOf:"knockdown-running-hit-to-side"},
+  "knockdown-tripping":{file:"mixamo-packs/knockdown/knockdown-tripping",durationSeconds:2.1,strikes:[]},
+  "ual2-laytoidle":{file:"actions/ual2-laytoidle",durationSeconds:1.5333,strikes:[]},
+  "knockdown-quick-get-up":{file:"mixamo-packs/knockdown/knockdown-quick-get-up",durationSeconds:1.6667,strikes:[]},
+  "hit-hit-to-the-legs":{file:"mixamo-packs/hit/hit-hit-to-the-legs",durationSeconds:3.1667,strikes:[]},
+  "hit-fall-flat":{file:"mixamo-packs/hit/hit-fall-flat",durationSeconds:2.5333,strikes:[]},
+  "hit-sweep-fall":{file:"mixamo-packs/hit/hit-sweep-fall",durationSeconds:2.5,strikes:[]},
+  "hit-shoulder-hit-and-fall":{file:"mixamo-packs/hit/hit-shoulder-hit-and-fall",durationSeconds:3.1,strikes:[]},
 };
 /**
  * Owner (24 Dec): two weapons, two hands. The one-handed swings a dual
@@ -408,11 +431,11 @@ const ONE_HAND:Pools={
   parry:natural("ual2-sword-block","axe-block-react-large"),
   intercept:natural("ual2-sword-block"),
   dodge:[...sidesteps("one-hand"),...DODGES],
-  hit:natural("ual1-hit-chest","sword-shield-impact-2","axe-react-large-gut","hit-rib-hit","hit-stomach-hit","hit-kidney-hit"),
+  hit:natural("ual1-hit-chest","sword-shield-impact-2","axe-react-large-gut","hit-rib-hit","hit-stomach-hit","hit-kidney-hit","hit-hit-to-body-1","hit-hit-to-body-2"),
   // Heavy hits stagger (a knockdown would leave the fighter on the ground
   // into its next turn).
   // Phase 6: and one thrown straight back (a heavy frontal blow to the head).
-  hit_heavy:natural("axe-react-large-from-left","axe-react-large-from-right","axe-react-large-gut","greatsword-impact-3","hit-big-rib-hit","hit-big-stomach-hit"),
+  hit_heavy:natural("axe-react-large-from-left","axe-react-large-from-right","axe-react-large-gut","greatsword-impact-3","hit-big-rib-hit","hit-big-stomach-hit","hit-big-kidney-hit",...LAB_BIG_HEAD_HITS),
   hit_arm:natural("sword-shield-impact-1","sword-shield-impact-3"),
   hit_head:natural("ual1-hit-head","sword-shield-impact-3","hit-head-hit"),
   victory:natural("axe-taunt-battlecry","axe-taunt-chest-thump","sword-shield-power-up"),
@@ -431,7 +454,7 @@ const SHIELD:Pools={
   flurry_melee:one("sword-shield-slash-2","sword-shield-slash-4"),
   parry:natural("sword-shield-block-1","sword-shield-block-2"),
   intercept:natural("sword-shield-block-1","sword-shield-block-2"),
-  hit:natural("sword-shield-impact-1","sword-shield-impact-2","ual1-hit-chest","hit-rib-hit","hit-stomach-hit","hit-kidney-hit"),
+  hit:natural("sword-shield-impact-1","sword-shield-impact-2","ual1-hit-chest","hit-rib-hit","hit-stomach-hit","hit-kidney-hit","hit-hit-to-body-1","hit-hit-to-body-2"),
   victory:natural("sword-shield-power-up","axe-taunt-battlecry"),
   defeat:natural("sword-shield-death-1","sword-shield-death-2"),
 };
@@ -455,8 +478,8 @@ const TWO_HAND:Pools={
   parry:natural("greatsword-blocking-1","greatsword-blocking-2","greatsword-blocking-3"),
   intercept:natural("greatsword-blocking-1","greatsword-blocking-3"),
   dodge:[...sidesteps("two-hand"),...DODGES],
-  hit:natural("greatsword-impact-1","greatsword-impact-3","greatsword-impact-5","hit-rib-hit","hit-stomach-hit","hit-kidney-hit"),
-  hit_heavy:natural("greatsword-impact-2","greatsword-impact-3","axe-react-large-gut","hit-big-rib-hit","hit-big-stomach-hit"),
+  hit:natural("greatsword-impact-1","greatsword-impact-3","greatsword-impact-5","hit-rib-hit","hit-stomach-hit","hit-kidney-hit","hit-hit-to-body-1","hit-hit-to-body-2"),
+  hit_heavy:natural("greatsword-impact-2","greatsword-impact-3","axe-react-large-gut","hit-big-rib-hit","hit-big-stomach-hit","hit-big-kidney-hit",...LAB_BIG_HEAD_HITS),
   hit_arm:natural("greatsword-impact-4","greatsword-impact-1"),
   hit_head:natural("greatsword-impact-2","ual1-hit-head","hit-head-hit"),
   victory:natural("greatsword-power-up","axe-taunt-battlecry"),
@@ -493,10 +516,10 @@ const BOW:Pools={
   // Phase 6: the archer's reactions also lean back and to each side
   // (measured on the body: its own clips only hunch forward, so a blow
   // pushing it back or sideways had nothing that moved that way).
-  hit:natural("ual1-hit-chest","sword-shield-impact-1","greatsword-impact-1","hit-rib-hit","hit-stomach-hit","hit-kidney-hit"),
+  hit:natural("ual1-hit-chest","sword-shield-impact-1","greatsword-impact-1","hit-rib-hit","hit-stomach-hit","hit-kidney-hit","hit-hit-to-body-1","hit-hit-to-body-2"),
   hit_arm:natural("ual1-hit-chest","sword-shield-impact-3"),
   hit_head:natural("ual1-hit-head","sword-shield-impact-3","hit-head-hit"),
-  hit_heavy:natural("axe-react-large-gut","ual1-hit-chest","axe-react-large-from-left","axe-react-large-from-right","hit-big-rib-hit","hit-big-stomach-hit"),
+  hit_heavy:natural("axe-react-large-gut","ual1-hit-chest","axe-react-large-from-left","axe-react-large-from-right","hit-big-rib-hit","hit-big-stomach-hit","hit-big-kidney-hit",...LAB_BIG_HEAD_HITS),
   victory:natural("sword-shield-power-up"),
   defeat:natural("ual1-death01"),
 };
@@ -822,7 +845,7 @@ export function chainAt(source:LabMotionSource,s:number):{index:number;seconds:n
   let at=s;
   for(let i=0;i<source.clips.length;i++){
     const d=labClipLength(source.clips[i]!);
-    if(at<=d||i===source.clips.length-1)return {index:i,seconds:Math.max(0,Math.min(d,at))};
+    if(at<=d||i===source.clips.length-1)return {index:i,seconds:(source.clips[i]!.fromSeconds??0)+Math.max(0,Math.min(d,at))};
     at-=d;
   }
   return {index:0,seconds:0};

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {describe,expect,it} from "vitest";
-import {BodySkin,lowestSkin} from "../apps/web/src/characters/geometry/BodySkin";
+import {BodySkin,lowestSkin,skinClearance} from "../apps/web/src/characters/geometry/BodySkin";
 
 /** A box "foot" 24 cm long, 8 cm wide, its joint 9 cm above its sole. */
 function foot(){
@@ -35,5 +35,12 @@ describe("the drawn body's ground points",()=>{
       const low=drawn();
       expect(lowestSkin(skin.all).y,turn.join("/")).toBeCloseTo(low,2);
     }
+  });
+  it("clearance is taken from the ground under each point, on a slope too",()=>{
+    const {bone,mesh}=foot(),sole=new BodySkin(mesh).sole([bone],new THREE.Vector3(0,0,1));
+    const low=lowestSkin(sole).y;
+    expect(skinClearance(sole,()=>low-.05)).toBeCloseTo(.05,6);
+    // Rising 1 in 4 ahead: the toes (18 cm on) are the first in it.
+    expect(skinClearance(sole,(_x,z)=>low+z*.25)).toBeCloseTo(-.18*.25,2);
   });
 });

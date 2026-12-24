@@ -56,6 +56,8 @@ export class BodySkin{
     this.byBone=skinByBone(mesh);
     this.all=[...this.byBone.values()].flatMap(v=>support(v,ALL_ROUND));
   }
+  /** A part that may meet the ground any way up (a hand). */
+  part(bones:readonly THREE.Bone[]):SkinPoint[]{return bones.flatMap(b=>support(this.byBone.get(b)??[],ALL_ROUND));}
   /** One foot's sole: the skin on its bones, in the tilts a foot takes. */
   sole(bones:readonly THREE.Bone[],forward:THREE.Vector3):SkinPoint[]{
     const f=forward.clone().setY(0).normalize(),side=new THREE.Vector3(0,1,0).cross(f);
@@ -64,6 +66,14 @@ export class BodySkin{
       new THREE.Vector3(0,-1,0).addScaledVector(f,tan(p)).addScaledVector(side,tan(r))));
     return support(bones.flatMap(b=>this.byBone.get(b)??[]),down);
   }
+}
+/** How far the nearest of the points is over the ground under it, as posed
+ * now (m; negative: in it). */
+export function skinClearance(points:readonly SkinPoint[],ground:(x:number,z:number)=>number):number{
+  const at=new THREE.Vector3();
+  let least=Infinity;
+  for(const p of points){at.copy(p.local).applyMatrix4(p.bone.matrixWorld);least=Math.min(least,at.y-ground(at.x,at.z));}
+  return least;
 }
 /** The lowest of the points as posed now (world). */
 export function lowestSkin(points:readonly SkinPoint[]):THREE.Vector3{

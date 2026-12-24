@@ -13,8 +13,8 @@ import type {BodyLimits} from "../movement/FighterBody";
  * Under the body's absorb limit the feet stay planted: an in-place reaction
  * (no slide). Up to its step limit it recovers with steps the way it was
  * pushed: a stepping reaction clip carries the body on its own feet.
- * Beyond it would go down (no rules state for a downed fighter yet: shown
- * as the largest stagger, and logged). Data, tunable; the same for both.
+ * Beyond it, a blow to the body takes it down (Knockdown); elsewhere it is
+ * the largest stagger. Data, tunable; the same for both.
  *
  * Reference values: sword 1.1-1.4 kg, one-hand axe and mace 1-1.6 kg,
  * two-hand axe 2-3 kg, longsword/greatsword 2-3 kg, war hammer about 3 kg,

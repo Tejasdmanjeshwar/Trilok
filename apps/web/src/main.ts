@@ -60,7 +60,7 @@ import {CONTROLLER,supportHeight} from "./movement/CollideAndSlide";
 import { configureLabClock, setLiveControlsClock, DrawClock, SIM_STEP_MS, setLabTick, reanchorLabClock, labFixedStepMs, labFrame, labNow, labReview, labSlowMotion, labTimeScale } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
 import { nextLookMs, pauseAfterMoveMs, archerMove, bladeMove, forwardDodgeDeg, SPACING } from "./combat/SpacingBrain";
-import { slopeEffort } from "./movement/Slope";
+import { gradeAlong, slopeEffort, slopeSlide } from "./movement/Slope";
 import { ARENA_OUTSKIRTS_METERS, CombatSpacing, ESCAPE_INSIDE_METERS, ESCAPE_ROOM_CONFIG, LAB_ARENA, escapeRoom, STALK_CONFIG, escapePlan, stalkStep, spacingBand, type SpacingClass } from "./movement/CombatSpacing";
 configureLabClock(location.search, navigator.webdriver === true);
 import { defenceLatencies, segmentSphereGap, type DefenceTimeline } from "./actors/LabFeelProbe";
@@ -88,7 +88,8 @@ import { ContactPose,holdMs } from "./feedback/ContactPose";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { HeldArrow, BowReadiness, isReadying, type BowReadinessState } from "./combat/BowReadiness";
 import { chooseStance, STANCES, stanceOptions, type StanceEffect, type StanceId } from "./combat/TurnStance";
-import { type FighterEvent, FIGHTER_STATE_RULES } from "./combat/FighterStates";
+import { type FighterEvent, FIGHTER_STATE_RULES, reeling } from "./combat/FighterStates";
+import { type FallId, KNOCKDOWN, fallFor, fitsRoom } from "./combat/Knockdown";
 import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
 import { CombatInvariants } from "./combat/CombatInvariants";
@@ -2108,6 +2109,8 @@ let currentStrikeKey = "";
 /** The latest hit's weight (the review reads it). */
 let lastHitWeight: {who: string; weight: HitWeight; moveId: string} | null = null;
 /** Heavy blows taken in a roll, shown as it comes up (staggerFrame). */
+/** When each fighter was last back on its feet after a knockdown (ms). */
+let upAgainAt={hero:-Infinity,enemy:-Infinity};
 let staggerAfterRoll:Record<"hero"|"enemy",{blow:ReturnType<typeof blowDirection>|null;region:DamageBreakdown["actualRegionId"]}|null>={hero:null,enemy:null};
 function hitForce(breakdown:DamageBreakdown, target:AnimatedWarrior, attacker:AnimatedWarrior) {
   const id = target === hero ? "hero" : "enemy";
@@ -2363,6 +2366,7 @@ const dodges=new WeakMap<object,DodgeThreat>();
 const arrowGuards=new WeakMap<object,ArrowGuard>();
 function exposedBody(actor:AnimatedWarrior){
   const volumes=actor===hero?heroHitVolumes:enemyHitVolumes;
+  if(volumes.untouchable)return [];
   const exposed=new Set(volumes.visibleRegionIds);
   return skinned(actor)!.contactBody().filter(d=>exposed.has(d.regionId));
 }
@@ -2495,7 +2499,7 @@ const binding=new LiveBind({
 function bindAllowed(){
   const st=session.state;
   return st.phase!=="complete"&&!st.pendingCounter&&!st.pendingProjectile&&
-    !plans.hero&&!plans.enemy&&fighters.hero.state!=="staggered"&&fighters.enemy.state!=="staggered";
+    !plans.hero&&!plans.enemy&&!reeling(fighters.hero.state)&&!reeling(fighters.enemy.state);
 }
 /** Read final world poses after both collision corrections. Never bridge a
  * guard, a parked strike changing owners, or a discontinuity in the pose. */
@@ -2759,6 +2763,12 @@ const tracking: Record<"hero" | "enemy", TrackingState> = {hero: {trackedRadians
 function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
   const actor = name === "hero" ? hero : enemy;
   const other = name === "hero" ? enemy : hero;
+  // On the ground, and getting up, it lies the way it fell.
+  if (fighters[name].state === "floored") {
+    turnVelocity[name] = 0;
+    if (rollFacing?.id === name) rollFacing = null;
+    return;
+  }
   // 6c: an escape roll faces its way out, then turns back to the threat,
   // both at a body's capped rate (never a snap).
   if (rollFacing?.id === name && now >= (rollFacing.from ?? 0)) {
@@ -4359,6 +4369,8 @@ function enemyThinkFrame(now: number): void {
   if (!fighterAvailable("enemy") || session.state.counterWindow || recovering(enemy, now) ||
       plannedEnemyDefense || now < enemyDefenceLockUntil) return;
   if (!["ready", "moving"].includes(fighters.enemy.state) || skinned(enemy)?.kneeling) return;
+  // (It lets an opponent on the ground get up: nothing reaches it there.)
+  if (fighters.hero.state === "floored") return;
   beginEnemyDecision(now);
 }
 
@@ -4453,7 +4465,7 @@ function attemptDefense(kind: "dodge" | "parry",
   const now = labNow();
   // R4: a whiffed defence is committed to its recovery; presses in it are
   // ignored (mashing never finds the window).
-  if (skinnedActors && now < defenceLockUntil) { notice("STILL RECOVERING", true); return; }
+  if (skinnedActors && (now < defenceLockUntil || fighters.hero.state === "floored")) { notice("STILL RECOVERING", true); return; }
   const inputTime=atTick ?? now;
   const available = session.legalReactions();
   if (kind === "parry" && !available.some(o => o.technique !== "dodge")) kind = "dodge";
@@ -4690,7 +4702,8 @@ function chooseHeroStance(which: 0 | 1 = 0): void {
 function reset(): void {
   binding.reset();bindUI.hide();
   opponentContact.reset();
-  counterSweep=null;staggerAfterRoll={hero:null,enemy:null};
+  counterSweep=null;staggerAfterRoll={hero:null,enemy:null};upAgainAt={hero:-Infinity,enemy:-Infinity};
+  heroHitVolumes.untouchable=enemyHitVolumes.untouchable=false;
   if(controls){
     controls.clear();
     preparing=null; follow=null; lastCut="";
@@ -4880,9 +4893,11 @@ function presentConfirmedHit(
     `${interruption.moveId} ${interruption.result} on ${breakdown.moveId} (${weight})`);
   // Hit in a dodge (owner, 24 Dec: a roll cut to a standing hurt pose in one
   // frame): a light blow is shown over the dodge, which plays on; a heavy one
-  // staggers a body on its feet at once, and a rolling one as it comes up.
+  // staggers a body on its feet at once, one in the air as it lands, and breaks
+  // a roll into a tumble (combat/Knockdown).
   const dodgeBody=(session.state.actors[breakdown.defenderId]?.hp??1)>0?skinned(target)?.dodgeBody??null:null;
-  const rides=dodgeBody!==null&&(weight!=="heavy"||dodgeBody==="off_feet");
+  const rides=dodgeBody!==null&&(weight!=="heavy"||dodgeBody==="in_air"||
+    dodgeBody==="rolling"&&!mayFall(breakdown.defenderId==="hero"?"hero":"enemy",now));
   skinned(target)?.hitWeight(rides?"flinch":weight);
   // Phase 6: the blow's direction (the blade's travel or the arrow's
   // flight, swung off the line between the fighters): the reaction clip,
@@ -4945,17 +4960,20 @@ function presentConfirmedHit(
   // feet planted. Over the absorb limit: the stepping reaction, its own feet
   // carrying the body back. Super-armour (a flinch) keeps its footing.
   const shove=skinnedActors&&!legacyMotion?blowShove(breakdown,attackerBody,target,forceWeight,momentum):null;
+  const lethal=skinnedActors&&!legacyMotion&&(session.state.actors[breakdown.defenderId]?.hp??1)<=0;
+  // Before the blow stops it: a fall carries the speed the body has.
+  const fall=weight==="heavy"&&!lethal&&!rides&&interruption?.result!=="continued"?
+    knockedDown(target,blow,region,dodgeBody==="rolling",shove?.impact.kind==="down",now):null;
   // A blow stops what the struck body was doing on its feet (a run, a
   // step): it brakes from the speed it has (before, the knockback replaced
   // the move; taken on planted feet, a charge ran on through the hit).
-  if(shove&&!rides&&interruption?.result!=="continued"){const act=movement.activity(target.root);if(act&&act!=="carried")movement.halt(target.root,now);}
+  if(shove&&!rides&&!fall&&interruption?.result!=="continued"){const act=movement.activity(target.root);if(act&&act!=="carried")movement.halt(target.root,now);}
   // Owner (15 Dec): the killing blow is the fall itself: the body goes down
   // on it (it reacted, stood, and only fell ~0.75 s later, as the turn ended).
-  const lethal=skinnedActors&&!legacyMotion&&(session.state.actors[breakdown.defenderId]?.hp??1)<=0;
   // (A body on the move brakes and stumbles on its own running legs: the
   // stepping reaction starts from a stand.)
   const running=shove?.impact.kind==="step"&&movement.speedOf(target.root,now)>1;
-  let stepCurve=!lethal&&!rides&&!running&&shove&&shove.impact.kind!=="absorb"&&weight!=="flinch"?skinned(target)?.stepReaction()??null:null;
+  let stepCurve=!lethal&&!rides&&!fall&&!running&&shove&&shove.impact.kind!=="absorb"&&weight!=="flinch"?skinned(target)?.stepReaction()??null:null;
   let noRoom=false;
   if(stepCurve&&shove){
     const back=new THREE.Vector3(0,0,-1).applyQuaternion(target.root.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
@@ -4969,6 +4987,15 @@ function presentConfirmedHit(
     const death=skinned(target)?.lastDeath;
     combatLog.add(now,"fighter",isHero?"hero":"enemy","falls on the killing blow"+(death?
       ` (${death.clip}: struck ${death.push.z>0?"from behind":"from the front"} in the ${death.region??"body"}, ${death.weight??"light"})`:""));
+  } else if (fall) {
+    const who=isHero?"hero":"enemy";
+    fighterEvent(target,"knockdown",now,reactionTimeline("heavy"));
+    target.play("hit_heavy");
+    movement.carry(target.root,fall.dir,now,fall.ms,fall.meters,fall.profile);
+    if(isHero){airUntil=now;evadeWish=null;}
+    (isHero?heroHitVolumes:enemyHitVolumes).untouchable=true;
+    combatLog.add(now,"reaction",who,`knocked down (${fall.id}: ${fall.why}): ${fall.clipId} from ${fall.fromSeconds.toFixed(2)} s, `+
+      `${fall.meters.toFixed(2)} m over ${Math.round(fall.ms)} ms, down in ${Math.round(fall.landsMs)} ms, up by ${fall.getUp} in ${Math.round(fall.upMs)} ms`);
   } else if (stepCurve) {
     fighterEvent(target, "hit", now, reactionTimeline("heavy"));
     target.play("hit_heavy");
@@ -4977,8 +5004,8 @@ function presentConfirmedHit(
     target.play("hit");
     if(rides){
       if(weight==="heavy")staggerAfterRoll[isHero?"hero":"enemy"]={blow,region};
-      combatLog.add(now,"reaction",isHero?"hero":"enemy",`struck in its dodge (${weight}, ${dodgeBody==="off_feet"?"off its feet":"on its feet"}): the dodge plays on`+
-        (weight==="heavy"?", it staggers as it comes up":""));
+      combatLog.add(now,"reaction",isHero?"hero":"enemy",`struck in its dodge (${weight}, ${(dodgeBody??"").replace("_"," ")}): the dodge plays on`+
+        (weight==="heavy"?", it staggers as it comes down":""));
     }
   } else {
   fighterEvent(target, "hit", now, reactionTimeline(weight));
@@ -5022,9 +5049,9 @@ function presentConfirmedHit(
       const off=blow?Math.round(angleDeg({x:back.x,z:back.z},blow)):null;
       moved=`; steps back ${meters.toFixed(2)} m over ${Math.round(stepCurve.ms)} ms on ${STEP_REACTION_ID}'s own feet`+
         (meters<stepCurve.meters*i.stepShare-.01?" (arena edge)":"")+(off!==null?`, ${off} deg off the blow`:"")+
-        (i.kind==="down"?"; would go down (no downed state yet: shown as the largest stagger)":"");
+        (i.kind==="down"?"; the most it can step out of":"");
     }else if(i.kind!=="absorb")moved=weight==="flinch"?"; super-armour keeps its footing":lethal?"; falls where it stands":
-      running||rides?"; taken on the move":noRoom?"; no room behind it to step (arena edge): taken in place":"; no stepping clip loaded, taken in place";
+      fall?"; goes down":running||rides?"; taken on the move":noRoom?"; no room behind it to step (arena edge): taken in place":"; no stepping clip loaded, taken in place";
     combatLog.add(now,"move",who,`blow ${shove.what}: impulse ${i.impulse.toFixed(0)} N s, `+
       `${i.deltaMps.toFixed(2)} m/s on ${shove.massKg.toFixed(0)} kg (absorbs ${shove.absorbMps.toFixed(2)}, steps under ${shove.stepMps.toFixed(2)}): `+
       `${i.kind==="absorb"?"taken on planted feet":i.kind}`+moved);
@@ -5230,7 +5257,7 @@ function protectiveReflex(pending:NonNullable<typeof session.state.pending>,defe
   const body=skinned(defender);
   if(!path||!body||!skinnedActors||legacyMotion)return;
   const who=defender===hero?"hero":"enemy";
-  if(["staggered","down"].includes(fighters[who].state))return;
+  if(["staggered","floored","down"].includes(fighters[who].state))return;
   const release=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
   const volumes=defender===hero?heroHitVolumes:enemyHitVolumes;
   const meets=volumes.firstTrajectoryContact(path,release,pending.impactTick+ARROW_LATE_MS);
@@ -5810,7 +5837,7 @@ function heroCounterRising(now:number):boolean{
 function heroCounterOpen(now:number):boolean{
   const w=session.state.counterWindow;
   return !!w&&w.actorId==="hero"&&counterPresentable()&&!rollPending("hero")&&now>=w.opensTick&&now<=w.closesTick&&
-    fighters.hero.state!=="staggered"&&now>=defenceLockUntil;
+    !reeling(fighters.hero.state)&&now>=defenceLockUntil;
 }
 function takeCounterWindow(id:"hero"|"enemy",now:number):boolean{
   const actor=id==="hero"?hero:enemy,other=id==="hero"?enemy:hero;
@@ -5948,7 +5975,7 @@ function counterFrame(now:number):void{
       combatLog.add(now,"counter","enemy",(take?rolled?"takes its opening as it comes up out of the roll":
         `sees the opening, counters in ${delay} ms`:"lets the opening pass")+why);
     }
-    if(enemyCounterAt.take&&now>=enemyCounterAt.at&&now<=w.closesTick&&fighters.enemy.state!=="staggered"&&
+    if(enemyCounterAt.take&&now>=enemyCounterAt.at&&now<=w.closesTick&&!reeling(fighters.enemy.state)&&
       now>=enemyDefenceLockUntil){
       enemyCounterAt.take=false;
       takeCounterWindow("enemy",now);
@@ -6348,8 +6375,8 @@ function interruptDirect(){
 }
 /** Ground free along `dir` (unit), up to `meters`: to the arena's edge, the
  * opponent, or (on foot) a step too high to take. */
-function openGround(dir:THREE.Vector3,meters:number,onFoot=true):number{
-  const at=hero.root.position,to=enemy.root.position.clone().sub(at);
+function openGround(dir:THREE.Vector3,meters:number,onFoot=true,actor=hero):number{
+  const at=actor.root.position,to=(actor===hero?enemy:hero).root.position.clone().sub(at);
   const free=roomBefore(dir,to,Math.min(meters,Math.max(0,rayToCircle(at,dir,OUTSKIRTS.radius-DODGE_EDGE_METERS))));
   const end=at.clone().addScaledVector(dir,free);
   return onFoot&&Math.abs(arena.groundHeight(end.x,end.z)-at.y)>.48?0:free;
@@ -6387,14 +6414,50 @@ let evadeWish:{jump:boolean;until:number;late?:boolean}|null=null;
  * decides, not whose phase of the fight shows. */
 const heroMayEvade=(now:number)=>!runtimeFault&&!falling.hero&&now>=defenceLockUntil&&!plans.hero&&!recovering(hero,now)&&fighterAvailable("hero")&&
   ["ready","moving"].includes(fighters.hero.state)&&!movement.activity(hero.root);
-/** A heavy blow taken off the feet: the stagger waits for the landing. */
+/** Knocked down again only a while after getting up (KNOCKDOWN.againAfterMs). */
+const mayFall=(id:"hero"|"enemy",now:number)=>now-upAgainAt[id]>=KNOCKDOWN.againAfterMs;
+/** The knockdown a heavy blow brings this body (fallFor), and the ground it
+ * covers; null: it staggers. */
+function knockedDown(target:AnimatedWarrior,blow:Flat|null,region:string|null|undefined,rolling:boolean,overwhelms:boolean,now:number){
+  const id=target===hero?"hero":"enemy",body=skinned(target);
+  if(!body||!mayFall(id,now))return null;
+  const facing=target.root.getWorldQuaternion(new THREE.Quaternion()),inverse=facing.clone().invert();
+  const own=(v:THREE.Vector3)=>v.applyQuaternion(inverse);
+  const velocity=movement.velocityOf(target.root).setY(0),mps=velocity.length();
+  let kind=fallFor({rolling,velocity:own(velocity.clone()),push:blow?own(new THREE.Vector3(blow.x,0,blow.z)):null,region,overwhelms});
+  if(!kind)return null;
+  const plan=(k:FallId)=>{
+    const f=body.knockdown(k,mps);
+    if(!f)return null;
+    const dir=new THREE.Vector3(f.heading.x,0,f.heading.z).applyQuaternion(facing).setY(0).normalize();
+    // Down a slope a falling body goes further, up one less.
+    const meters=f.meters*slopeSlide(gradeAlong(arenaGround,target.root.position.x,target.root.position.z,dir.x,dir.z));
+    return {...f,dir,meters,room:openGround(dir,meters,false,target)};
+  };
+  let fall=plan(kind),why=rolling?"struck in its roll":`struck in the ${region??"body"} at ${mps.toFixed(1)} m/s`;
+  if(!fall)return null;
+  if(!rolling&&!fitsRoom(fall.meters,fall.room)){
+    why+=`, ${fall.room.toFixed(1)} m free ahead`;kind="swept";fall=plan(kind);
+    if(!fall)return null;
+  }
+  return {...fall,id:kind,why,meters:Math.min(fall.meters,fall.room)};
+}
+/** Back on its feet: it can be struck again, and not put down for a while. */
+function flooredFrame(now:number):void{
+  for(const [id,volumes] of [["hero",heroHitVolumes],["enemy",enemyHitVolumes]] as const){
+    if(!volumes.untouchable||fighters[id].state==="floored")continue;
+    volumes.untouchable=false;upAgainAt[id]=now;
+    combatLog.add(now,"reaction",id,"is back on its feet");
+  }
+}
+/** A heavy blow taken in the air: the stagger waits for the landing. */
 function staggerFrame(now:number):void{
   for(const id of ["hero","enemy"] as const){
     const due=staggerAfterRoll[id],actor=id==="hero"?hero:enemy,body=skinned(actor);
-    if(!due||body?.dodgeBody==="off_feet")continue;
+    if(!due||body?.dodgeBody==="in_air"||body?.dodgeBody==="rolling")continue;
     staggerAfterRoll[id]=null;
     // (Something else has the body since: another blow, a fall.)
-    if(!body||(session.state.actors[id]?.hp??0)<=0||fighters[id].state==="staggered")continue;
+    if(!body||(session.state.actors[id]?.hp??0)<=0||reeling(fighters[id].state))continue;
     movement.halt(actor.root,now);
     if(!fighterEvent(actor,"hit",now,reactionTimeline("heavy")))continue;
     if(due.blow)body.hitFrom(due.blow,due.region);
@@ -6912,7 +6975,7 @@ function simulate(now: number, render: boolean): void {
   session.advance(now, id => {
     const actor = id === "hero" ? hero : enemy;
     return {staminaShare: stamina.share(id as "hero" | "enemy"),
-      balanced: !recovering(actor, now) && (!skinnedActors || fsm(actor).state !== "staggered")};
+      balanced: !recovering(actor, now) && (!skinnedActors || !reeling(fsm(actor).state))};
   });
   const expiredArrows = projectiles.expireTurn(session.state.turn);
   if (expiredArrows > 0) updateHud();
@@ -6928,10 +6991,10 @@ function simulate(now: number, render: boolean): void {
   // decision taken then had its closing run refused and the attack then
   // glided 5 m at 12 m/s (owner's log, 11 Dec).
   if (presentation === "enemy_pause" && now >= enemyPauseUntil && !plans.enemy &&
-      !recovering(enemy, now) && (!skinnedActors || fsm(enemy).state !== "staggered" ||
+      !recovering(enemy, now) && (!skinnedActors || !reeling(fsm(enemy).state) ||
         now - fsm(enemy).states.since > STAGGER_LIMIT_MS)) {
-    if (skinnedActors && fsm(enemy).state === "staggered")
-      combatLog.add(now, "error", "enemy", `still staggered after ${STAGGER_LIMIT_MS} ms: its turn goes on`);
+    if (skinnedActors && reeling(fsm(enemy).state))
+      combatLog.add(now, "error", "enemy", `still ${fsm(enemy).state} after ${STAGGER_LIMIT_MS} ms: its turn goes on`);
     resumeCombat(now);
   }
   // Not while the opponent's escape or closing run is under way: the
@@ -6942,6 +7005,7 @@ function simulate(now: number, render: boolean): void {
     resumeCombat(now);
   }
   markCost("movement");
+  flooredFrame(now);
   staggerFrame(now);
   if(controls)directFrame(controls,now,elapsedSeconds);
   movement.update(now);
@@ -7033,7 +7097,7 @@ function simulate(now: number, render: boolean): void {
       // opponent's whole sequence; a dodge no longer ends at its burst while
       // the clip still plays). Attacks and runs end between actions.
       const state = fsm(actor).state;
-      const own = state === "defending" || state === "staggered";
+      const own = state === "defending" || reeling(state);
       const animating = (skinned(actor)?.actionState ?? "idle") !== "idle";
       // (An attack's clip may hold, e.g. a bow after its release: attacks
       // settle between actions as before, or a follow-up could not move.)
@@ -7055,7 +7119,7 @@ function simulate(now: number, render: boolean): void {
     const threat = actor === hero ? enemy : hero;
     const state = fighters[afterDodgeSpacing.id].state;
     const opening = session.state.counterWindow;
-    if (now - afterDodgeSpacing.notBefore > 2500 || state === "staggered" || state === "down" ||
+    if (now - afterDodgeSpacing.notBefore > 2500 || reeling(state) || state === "down" ||
         state === "attacking" || session.state.pendingCounter?.attackerId === afterDodgeSpacing.id) afterDodgeSpacing = null;
     // Phase 5: its own opening holds the step away (it would carry it out
     // of the counter's reach) until the opening is taken or closes.
@@ -7102,7 +7166,7 @@ function simulate(now: number, render: boolean): void {
     const actor = id === "hero" ? hero : enemy, archer = id === "hero" ? enemy : hero;
     const state = fighters[id].state;
     if (now - afterMissClose.notBefore > 2500 || session.state.phase === "complete" ||
-        state === "staggered" || state === "down" || state === "attacking") afterMissClose = null;
+        reeling(state) || state === "down" || state === "attacking") afterMissClose = null;
     else if (!movement.activity(actor.root) && (state === "ready" || state === "moving")) {
       afterMissClose = null;
       const ms = pressIn(id, "closes in after the arrow missed", now, MISS_PUNISH_CONFIG.closeMeters);

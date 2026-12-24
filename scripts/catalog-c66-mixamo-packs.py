@@ -56,6 +56,12 @@ PACKS = {
   # hit, lying hurt, the get-ups), with a few standing turns and crouches.
   "Mixamo_Getup_Knockdown.zip": ("getup", "Knockdown & get-up", []),
   "Death_Pack.zip": ("death", "Death", []),
+  # Owner (24 Dec): single clips zipped by hand: struck down at a run (in the
+  # head, in the side), a trip, and a quick get-up from face down (the other
+  # packs' take 8-11 s). Two more, a run cut down at the legs and a liver
+  # shot, were the Hit pack's own (every joint within 0.1 deg) and are not
+  # baked again.
+  "Knockdown_Pack.zip": ("knockdown", "Knockdown", []),
 }
 # Categories decided per clip where the name misleads (Hit pack: "kick to the
 # groin" is the one kicked, a reaction; the stabs and headbutt attack).
@@ -69,7 +75,7 @@ CATEGORY_OF = {("hit", "stabbing"): "attack", ("hit", "illegal headbutt"): "atta
                    "crouch to stand", "lifting")},
                **{("getup", n): "idle" for n in ("look over shoulder", "standing")}}
 # Whole packs of one category (their names carry none).
-PACK_CATEGORY = {"combo": "attack", "death": "react"}
+PACK_CATEGORY = {"combo": "attack", "death": "react", "knockdown": "react"}
 
 def fbx_seconds(b):
     ver = struct.unpack_from('<I', b, 23)[0]; big = ver >= 7500; stop = [None]

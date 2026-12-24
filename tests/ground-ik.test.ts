@@ -1,7 +1,7 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {soleTarget,footErrors,groundNormal,pelvisError,slopeTurn} from "../apps/web/src/actors/GroundIK";
-import {LabFootLock,reachDown} from "../apps/web/src/actors/LabFootLock";
+import {LabFootLock,placeLimb,reachDown} from "../apps/web/src/actors/LabFootLock";
 import {LabGrounding} from "../apps/web/src/actors/LabGrounding";
 import {groundShallowFlight} from "../apps/web/src/actors/SkinnedWarrior";
 
@@ -125,5 +125,17 @@ describe("Ground IK",()=>{
     expect(soleTarget("clip",1,1.01,.02,0,false,false,.05)).toBeCloseTo(1.05);
     expect(soleTarget("walk",1,1,0,0,false,true,.04)).toBeCloseTo(1.04);
     expect(soleTarget("clip",1,1.01,.02,0,false,false)).toBeCloseTo(1.02);
+  });
+  it("a leaned-on hand is put on the ground under it, keeping its turn",()=>{
+    const hip=new THREE.Bone(),knee=new THREE.Bone(),ankle=new THREE.Bone();
+    hip.position.y=.5;knee.position.set(0,-.28,.08);ankle.position.set(0,-.27,-.05);
+    hip.add(knee);knee.add(ankle);hip.updateMatrixWorld(true);
+    const low=()=>ankle.getWorldPosition(new THREE.Vector3()).y-.02,turn=ankle.getWorldQuaternion(new THREE.Quaternion());
+    placeLimb({hip,knee,ankle},low,.1,.3);
+    expect(low()).toBeCloseTo(.1,2);
+    expect(ankle.getWorldQuaternion(new THREE.Quaternion()).angleTo(turn)).toBeLessThan(1e-3);
+    // Never moved further than it is allowed to be.
+    placeLimb({hip,knee,ankle},low,.4,.1);
+    expect(low()).toBeCloseTo(.2,2);
   });
 });

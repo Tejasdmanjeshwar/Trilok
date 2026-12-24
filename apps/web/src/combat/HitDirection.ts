@@ -93,6 +93,15 @@ export function pickReaction<T extends {readonly lean: ReactionLean | null}>(can
   return best;
 }
 
+/** Every candidate that answers the blow nearly as well as the best one does
+ * (`slack`), none that answers it badly (`least`). */
+export function fittingReactions<T extends {readonly lean: ReactionLean | null}>(candidates: readonly T[],
+  push: Flat, {least, slack}: {readonly least: number; readonly slack: number}, config = HIT_DIRECTION_CONFIG, allowFold = true): T[] {
+  const scores = candidates.map(c => c.lean ? reactionScore(c.lean, push, config, allowFold) : 0);
+  const from = Math.max(least, Math.max(...scores) - slack);
+  return candidates.filter((_, i) => scores[i]! >= from);
+}
+
 /** Regions a fold (doubling over) may answer. */
 export const FOLD_REGIONS: ReadonlySet<string> = new Set(["torso", "abdomen", "chest", "pelvis"]);
 

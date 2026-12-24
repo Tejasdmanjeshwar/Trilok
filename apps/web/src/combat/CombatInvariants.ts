@@ -56,6 +56,7 @@ const AGREES:Readonly<Record<FighterState,readonly AnimationFamily[]>>=Object.fr
   attacking:["attack","idle"],
   defending:["defence","idle"],
   staggered:["hit"],
+  floored:["hit"],
   down:["defeat"],
 });
 /** An animation may trail its state change by this long (a cross-fade). */

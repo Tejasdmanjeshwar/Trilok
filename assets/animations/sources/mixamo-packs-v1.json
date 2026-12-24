@@ -3385,6 +3385,59 @@
           "durationSeconds": 3.3333
         }
       ]
+    },
+    {
+      "id": "knockdown",
+      "label": "Knockdown",
+      "archive": "Knockdown_Pack.zip",
+      "archiveSha256": "d78d30ee52ecf600dd0acc4f263ef5884eda60e0ab9f2f4fb7d20737b8e46a83",
+      "archiveBytes": 462973,
+      "clips": [
+        {
+          "id": "knockdown-quick-get-up",
+          "productId": "react.knockdown.quick-get-up",
+          "label": "Knockdown · quick get up",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Knockdown/Quick Get Up.fbx",
+          "sourceSha256": "d49dcc0383a8cd08df3ac0ec9d6266fc7ae432b19fecc3ac50d4420edfbf18e0",
+          "sourceBytes": 451424,
+          "durationSeconds": 1.6667
+        },
+        {
+          "id": "knockdown-running-hit-to-head",
+          "productId": "react.knockdown.running-hit-to-head",
+          "label": "Knockdown · running hit to head",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Knockdown/Running Hit To Head.fbx",
+          "sourceSha256": "43d7b4693ab31996bd0d6021b9fe2e6a026668e2f1dd1c07744388846af5b3b3",
+          "sourceBytes": 549696,
+          "durationSeconds": 2.5333
+        },
+        {
+          "id": "knockdown-running-hit-to-side",
+          "productId": "react.knockdown.running-hit-to-side",
+          "label": "Knockdown · running hit to side",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Knockdown/Running Hit To Side.fbx",
+          "sourceSha256": "e42fc0b353469a4f0dbb872ab8c4e4eb911490815538f8bf40dabf304c477ce1",
+          "sourceBytes": 579936,
+          "durationSeconds": 2.8
+        },
+        {
+          "id": "knockdown-tripping",
+          "productId": "react.knockdown.tripping",
+          "label": "Knockdown · tripping",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Knockdown/Tripping.fbx",
+          "sourceSha256": "671ae337151f01d93b5b491d8133834e5262e5d185a36fcf4b10ae8947291c23",
+          "sourceBytes": 500560,
+          "durationSeconds": 2.1
+        }
+      ]
     }
   ]
 }

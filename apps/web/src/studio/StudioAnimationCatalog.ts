@@ -15,7 +15,7 @@ export type AnimationCategory="idle"|"move"|"turn"|"melee"|"bow"|"spell"|"throw"
   "attack"|"defend"|"dodge"|"react";
 /** "alt" is the older UAL set; the pack names are the Mixamo packs. */
 export type AnimationLibraryName="primary"|"alt"|"greatsword"|"sword-shield"|"axe"|"dodge"|"locomotion"|
-  "longbow"|"adventure"|"injured"|"hit"|"combo"|"death"|"getup";
+  "longbow"|"adventure"|"injured"|"hit"|"combo"|"death"|"getup"|"knockdown";
 export interface AnimationCatalogEntry {
   readonly productId:string;
   readonly assetId:string;
@@ -510,6 +510,10 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("react.getup.standing-up","getup-standing-up","Knockdown & get-up · standing up","react","getup"),
   entry("idle.getup.standing","getup-standing","Knockdown & get-up · standing","idle","getup"),
   entry("react.getup.stumble-backwards","getup-stumble-backwards","Knockdown & get-up · stumble backwards","react","getup"),
+  entry("react.knockdown.quick-get-up","knockdown-quick-get-up","Knockdown · quick get up","react","knockdown"),
+  entry("react.knockdown.running-hit-to-head","knockdown-running-hit-to-head","Knockdown · running hit to head","react","knockdown"),
+  entry("react.knockdown.running-hit-to-side","knockdown-running-hit-to-side","Knockdown · running hit to side","react","knockdown"),
+  entry("react.knockdown.tripping","knockdown-tripping","Knockdown · tripping","react","knockdown"),
 ]);
 
 const byAsset=new Map(ANIMATION_CATALOG.map(e=>[e.assetId,e]));
