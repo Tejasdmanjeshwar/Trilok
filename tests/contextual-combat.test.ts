@@ -71,6 +71,15 @@ describe("Phase C, Slice 4 tactical evaluation", () => {
     expect(decide({incomingMs:1400}).detail).toContain("interrupt");
     expect(decide({openingMs:1100}).detail).toContain("exploit");
   });
+  it("presses a winded archer: no rest beside it, no waiting out its arrows",()=>{
+    const near={targetRanged:true,distance:1.7} as const;
+    expect(decide({...near,stamina:.2}).result.kind).toBe("hold");
+    expect(decide({...near,stamina:.2,targetWinded:true}).result.kind).toBe("attack");
+    // Itself at its last breath, it still rests.
+    expect(decide({...near,stamina:.02,targetWinded:true}).result.kind).toBe("hold");
+    expect(decide({...near,incomingMs:150}).result.kind).toBe("attack");
+    expect(decide({incomingMs:150}).result.kind).toBe("hold");
+  });
   it("uses profile, fatigue and facing without bypassing cost",()=>{
     expect(tacticalGoal(base,.8,"brute")).toBe("exploit");
     expect(tacticalGoal(base,.8,"duelist")).toBe("attack");

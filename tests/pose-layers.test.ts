@@ -21,6 +21,21 @@ describe("C6.6 Phase 1: pose layers",()=>{
     expect(angleDeg(get(out,"arm"),about([0,0,1],90))).toBeLessThan(1e-3);
     expect(angleDeg(get(out,"spine"),about([0,1,0],10))).toBeLessThan(1e-3);
   });
+  it("lets the legs settle longer than the rest when a swing changes hands",()=>{
+    const pose=(d:number):JointSample[]=>[{jointId:"hip",rotation:about([1,0,0],d)},{jointId:"arm",rotation:about([1,0,0],d)}];
+    const i=new Inertializer();i.setFastJoints(["hip"],.18);
+    for(let k=0;k<4;k++)i.step(pose(0),1/60);
+    i.transition(.22,.34);
+    let out=pose(0),last=0,most=0;
+    for(let k=1;k<=16;k++){
+      out=i.step(pose(60),1/60);
+      const a=angleDeg(get(out,"hip"),about([1,0,0],0));most=Math.max(most,a-last);last=a;
+    }
+    // At 0.27 s the arm is there and the leg is still on its way, never in a jump.
+    expect(angleDeg(get(out,"arm"),about([1,0,0],60))).toBeLessThan(1e-3);
+    expect(angleDeg(get(out,"hip"),about([1,0,0],60))).toBeGreaterThan(.1);
+    expect(most).toBeLessThan(7);
+  });
   it("adds a reaction's change from its own start on top of any pose",()=>{
     const base=[{jointId:"chest",rotation:about([0,1,0],45)}];
     const ref=[{jointId:"chest",rotation:about([1,0,0],10)}];

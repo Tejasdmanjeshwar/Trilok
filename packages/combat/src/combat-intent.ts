@@ -8,6 +8,8 @@ export interface CombatRead {
   readonly facingError: number;
   readonly targetGuarded: boolean;
   readonly targetRanged: boolean;
+  /** Out of breath, as anyone can see: it can only walk. */
+  readonly targetWinded?: boolean;
   readonly targetFacingError: number;
   readonly stamina: number;
   readonly guarded: boolean;

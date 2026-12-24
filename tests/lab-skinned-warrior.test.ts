@@ -56,8 +56,10 @@ describe("C6.6 Lab: clip table",()=>{
       return;
     }
     expect(e.strikes.length).toBe(marked.length);
-    if(id in MEASURED){
-      expect(e.strikes[0]).toBe(MEASURED[id]);
+    // (A left-hand swing is its clip's mirror: measured the same.)
+    const own=e.mirrorOf??id;
+    if(own in MEASURED){
+      expect(e.strikes[0]).toBe(MEASURED[own]);
       expect(Math.abs(e.strikes[0]!-marked[0]!)).toBeLessThan(.1);
       return;
     }

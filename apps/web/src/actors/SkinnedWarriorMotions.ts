@@ -89,13 +89,16 @@ export interface LabMotionTiming {
  * (measured on the body), where the marker had the blade still raised:
  * ual2-sword-regular-c, sword-shield-attack-1 (one chop; the marker's first
  * "swing" was its windup peak) and sword-shield-slash-4. */
-export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly durationSeconds:number;
+export interface LabClipEntry{readonly file:string;readonly durationSeconds:number;
   readonly strikes:readonly number[];
   /** A left/right mirror of this clip, made on the body (C6.6 dodges). */
   readonly mirrorOf?:string;
   /** Played to here (s), not to its end: a combo's blow the move has no
    * hit for is left out (the body blends on from here). */
-  readonly endSeconds?:number}>>=Object.freeze({
+  readonly endSeconds?:number;
+  /** Strikes (by index) the left hand makes; a mirrored clip's all are. */
+  readonly leftStrikes?:readonly number[]}
+const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "dodge-left":{file:"mixamo-packs/dodge/dodge-right",durationSeconds:1.4333,strikes:[],mirrorOf:"dodge-right"},
   "sword-shield-slash-1":{file:"mixamo-packs/sword-shield/sword-shield-slash-1",durationSeconds:1.5,strikes:[0.6]},
   "sword-shield-slash-2":{file:"mixamo-packs/sword-shield/sword-shield-slash-2",durationSeconds:3.5333,strikes:[0.7,1.23]},
@@ -254,7 +257,9 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   // (the hands' second peak at 1.53 s is the same cut carried through).
   // Two-hand club: three heavy blows at 1.45, 2.82 and 3.90 s.
   "combo-one-hand-club":{file:"mixamo-packs/combo/combo-one-hand-club",durationSeconds:3.6333,strikes:[0.65,1.3,2.22],endSeconds:2.5},
-  "combo-dual-weapon":{file:"mixamo-packs/combo/combo-dual-weapon",durationSeconds:3.6333,strikes:[0.73,1.15,1.78]},
+  "combo-dual-weapon":{file:"mixamo-packs/combo/combo-dual-weapon",durationSeconds:3.6333,strikes:[0.73,1.15,1.78],
+    // Measured: the left arm drives the first and third blow.
+    leftStrikes:[0,2]},
   "combo-two-hand-sword":{file:"mixamo-packs/combo/combo-two-hand-sword",durationSeconds:3.2667,strikes:[0.63,1.27,2.2]},
   "combo-two-hand-club":{file:"mixamo-packs/combo/combo-two-hand-club",durationSeconds:5.4333,strikes:[1.45,2.82,3.9]},
   // Owner (24 Dec): moves made on the run (LAB_TRAVERSAL), the injured gait
@@ -293,7 +298,26 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "death-from-the-back":{file:"mixamo-packs/death/death-from-the-back",durationSeconds:2.9667,strikes:[]},
   "death-from-back-headshot":{file:"mixamo-packs/death/death-from-back-headshot",durationSeconds:3.7,strikes:[]},
   "death-crouching-headshot-front":{file:"mixamo-packs/death/death-crouching-headshot-front",durationSeconds:1.9,strikes:[]},
-});
+};
+/**
+ * Owner (24 Dec): two weapons, two hands. The one-handed swings a dual
+ * wielder also makes with its left hand: each clip's mirror, made on the
+ * body when it loads, so the step and the hips drive that side too.
+ */
+export const LAB_LEFT_SWINGS:readonly string[]=["sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5",
+  "sword-shield-attack-3","axe-horizontal","axe-downward","axe-360-high",
+  "ual2-sword-regular-a","ual2-sword-regular-b","ual2-sword-regular-c"];
+export const leftSwing=(id:string):string=>id+"-left";
+export const LAB_CLIPS:Readonly<Record<string,LabClipEntry>>=Object.freeze({...CLIPS,
+  ...Object.fromEntries(LAB_LEFT_SWINGS.map(id=>[leftSwing(id),{...CLIPS[id]!,mirrorOf:id}]))});
+/** Which hand's weapon a clip strikes with at `seconds`: its next blow's
+ * (just after a blow, still that blow's). */
+export function strikesLeft(id:string|null,seconds=0):boolean{
+  const e=id?LAB_CLIPS[id]:undefined;
+  if(!e?.leftStrikes)return !!e?.mirrorOf&&e.strikes.length>0;
+  const i=e.strikes.findIndex(t=>seconds<=t+.1);
+  return e.leftStrikes.includes(i<0?e.strikes.length-1:i);
+}
 /** Phase 4: each family's kicks (the kick intent's executions). */
 export const LAB_KICKS:Readonly<Record<LabFamily,readonly string[]>>=Object.freeze({
   "one-hand":["axe-kick-1","axe-kick-2"],
@@ -441,10 +465,16 @@ const TWO_HAND:Pools={
 /**
  * Owner (16 Dec): two one-handed weapons (sword, hand axe or mace in each
  * hand, any pair; rare). Plain moves are the one-handed set; the twin
- * weapons combo is its main combination.
+ * weapons combo is its main combination. Each single swing comes from
+ * either hand (LAB_LEFT_SWINGS).
  */
+const eitherHand=(pool:readonly LabMotionSource[]):LabMotionSource[]=>[...pool,
+  ...pool.filter(s=>s.clips.every(c=>LAB_LEFT_SWINGS.includes(c.id))).map(s=>({...s,clips:s.clips.map(r=>c(leftSwing(r.id)))}))];
 const DUAL:Pools={
   ...ONE_HAND,
+  attack:eitherHand(ONE_HAND.attack),melee:eitherHand(ONE_HAND.melee),rapid_melee:eitherHand(ONE_HAND.rapid_melee),
+  heavy_melee:eitherHand(ONE_HAND.heavy_melee),windup:eitherHand(ONE_HAND.windup),feint_melee:eitherHand(ONE_HAND.feint_melee),
+  delayed_melee:eitherHand(ONE_HAND.delayed_melee),riposte:eitherHand(ONE_HAND.riposte),
   flurry_melee:[...one("combo-dual-weapon"),...one("sword-shield-slash-2","ual2-sword-regular-combo")],
   dodge:[...sidesteps("dual"),...DODGES],
 };

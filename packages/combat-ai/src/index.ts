@@ -414,13 +414,20 @@ export class EnemyCombatBrain {
     const allowed=ctx.attackAllowlist ? new Set(ctx.attackAllowlist) : null;
     const available = getLegalAttackMoves(state, catalog, targetId, distanceMeters, { attackerId: actorId, tick })
       .filter(id=>!allowed||allowed.has(id));
-    const read = continuous ? ctx.observation : undefined;
+    const seen = continuous ? ctx.observation : undefined;
+    // Owner (24 Dec): a target out of breath is the moment to press. The
+    // fighter spends of its own reserve for it, the bolder the deeper.
+    const pressing = !!seen?.targetWinded && seen.stamina > INTENT_TUNING.tired * (1 - aggression);
+    const read = seen && pressing ? { ...seen, stamina: Math.max(seen.stamina, INTENT_TUNING.tired) } : seen;
     const plain = plainAttackId(catalog, state.rules, actor.equippedId);
     const preferred = read && resolveStrikeGoal(tacticalGoal(read, aggression,
       this.battleStyle ?? this.profile.fightingStyle ?? "duelist"), read, catalog, available,
       id => attackCost(state.rules, catalog.attacks[id]!, plain));
     const incoming = read?.incomingMs ?? null;
     const canBeat = preferred && incoming !== null && preferred.contactMs < incoming;
+    // An arrow lands whether it closes in or stands there: only a blade it
+    // would run onto is a trade to hold back from.
+    const badTrade = incoming !== null && !canBeat && !read?.targetRanged;
     for (const moveId of available) {
       const move = catalog.attacks[moveId]!;
       const recovery = continuous ? 0 : move.turnPolicy?.energyGainOnCompletion ?? 0;
@@ -474,9 +481,10 @@ export class EnemyCombatBrain {
       if (read && preferred) {
         if (moveId === preferred.moveId) {
           detail = preferred.goal + " / " + preferred.reason;
-          score += canBeat ? .85 : incoming !== null ? 0 : preferred.goal === "attack" ? .24 : .48;
+          score += canBeat ? .85 : badTrade ? 0 : preferred.goal === "attack" ? .24 : .48;
         }
-        if (incoming !== null && !canBeat) score -= (1 - aggression) * .85;
+        if (badTrade) score -= (1 - aggression) * .85;
+        if (pressing && isMelee) score += .12 + .25 * aggression;
         if (read.stamina < INTENT_TUNING.tired && !move.staminaFree)
           score -= this.profile.conservation * (1 + costPenalty);
         if (read.facingError > INTENT_TUNING.guardAngle) score -= .55;
@@ -511,7 +519,7 @@ export class EnemyCombatBrain {
       .33 + (normalizedEnergy > .4 ? -.18 : .05);
     let holdReason = continuous ? "hold and look again" : "conserve Energy";
     if (read) {
-      if (incoming !== null && !canBeat) {
+      if (badTrade) {
         endScore += .68 + this.profile.defensePreference * (1 - aggression);
         holdReason = "avoid late trade";
       } else if (read.stamina < INTENT_TUNING.tired && !read.openingMs) {

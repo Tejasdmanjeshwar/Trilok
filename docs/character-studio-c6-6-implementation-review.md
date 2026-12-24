@@ -3023,6 +3023,44 @@ quick counter for hand separation or a pull toward the previous contact.
 
 ## Footwork in attacks, movement on the run and visible injuries, 24 December
 
+## Jump, dodge, pressing and either hand, 24 December
+
+Reported: a jump floats and is cut by a run; a melee fighter with breath to
+spare does not press a winded archer; a dual wielder strikes with one hand.
+
+**Which action wins.** Hit and defeat, then an attack or the next defence,
+then a dodge, jump or guard under way, then the idle and the walk. A tap is
+enough. `LabActionStates.commit` holds a defence to its end; an idle asked for
+meanwhile (a change of the fight's phase did) waits. A press while the body is
+busy is kept 350 ms (`evadeWish`) and starts when the body is free, whatever
+the phase. A jump or dodge follows the stick.
+
+**The jump** (`actors/JumpArc.ts`). The clip gives the height; the body leaves
+the ground at the speed that takes, with the run's velocity, and falls under
+one gravity (12.5 m/s^2; the clips fell at 5 to 10). It lands where that path
+meets `arena.groundHeight`, so a drop is a longer flight and a rise a shorter
+one, and the clip plays at the rate that brings the feet down then. Vaults and
+climbs are not in this: the arena has nothing to climb and scenery has no
+collision shapes yet.
+
+**Pressing** was a general fault, not one character's. The run aimed where the
+target stood and braked there; it now steers at where a hand-moved target is
+going, 20 times a second. An arrow it has no answer to no longer stops it. A
+winded target (`CombatRead.targetWinded`) is a reason to attack: personality
+sets how deep into its own reserve it goes.
+
+**Either hand.** Dual swings have mirrored copies made on load; the blade that
+strikes is the one measured for reach, contact and force. The feet change
+places over 0.34 s (`legsSwitch`). Two blend faults made that a snap: the legs
+could not settle longer than the rest, and a source change was read as a
+second jump one frame later and cut its own blend.
+
+Measured in short scripted runs: ground jumps on a tap ran 395 to 692 ms to
+landing, none cut; on uneven ground two landed 7 cm up and 4 cm down, on it.
+A winded archer walking away was reached and struck twice in 12 s. Peak foot
+speed in left swings 5 and 17 m/s, right swings 9 to 18. Not checked: win rates,
+other builds, mobile.
+
 ### Sliding in attacks
 
 The owner's log showed feet sliding while attacking. Four causes were

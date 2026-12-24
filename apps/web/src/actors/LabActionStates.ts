@@ -13,7 +13,10 @@ import {HIT_STUN_MS,type HitWeight} from "../combat/HitReactions";
  *
  *   idle      : anything starts at once.
  *   attack    : anything the combat starts cuts it (its own timing rules).
- *   defence   : anything cuts it (a multi-strike move's next defence).
+ *   defence   : an attack, a hit or its next defence cuts it. A return to
+ *               idle waits until the body is through it (`commit`): a jump
+ *               or a dodge under way is never dropped because the fight
+ *               around it changed phase (owner, 24 Dec).
  *   hit       : a new hit or a defeat cut it; a return to idle waits for its recovery point. An attack or a defence is
  *               timed by the combat and starts at once: the combat itself
  *               does not start one while `recovering` (main.ts), so the
@@ -40,6 +43,7 @@ export class LabActionStates<T=unknown>{
   private current:LabActionState="idle";
   private recoverAt=-Infinity;
   private queued:LabActionRequest<T>|null=null;
+  private committedUntil=-Infinity;
   get state():LabActionState{return this.current;}
   get pending():Motion|null{return this.queued?.motion??null;}
   /** Until when (ms) the fighter may not start an action of its own. */
@@ -77,9 +81,16 @@ export class LabActionStates<T=unknown>{
       this.queued={motion,payload};
       return "queue";
     }
+    if(this.current==="defence"&&now<this.committedUntil&&next==="idle"){
+      this.queued={motion,payload};
+      return "queue";
+    }
+    this.queued=null;
     this.enter(next,now);
     return "start";
   }
+  /** The body is committed to the defence it starts, until then (ms). */
+  commit(until:number):void{this.committedUntil=until;}
   /** The running motion ended (its clip played out) or the presenter went
    * back to idle. */
   finished(now:number):LabActionRequest<T>|null{
@@ -95,12 +106,16 @@ export class LabActionStates<T=unknown>{
     // (it stayed "hit" forever, so the fighter never left its stagger and
     // the opponent's turn stalled: owner's fault report, 11 Dec).
     if(this.current==="hit"&&now>=this.recoverAt)return this.release(now);
+    if(this.current==="defence"&&this.queued&&now>=this.committedUntil)return this.release(now);
     return null;
   }
   /** The running hit reaction's own recovery frame (ms on the page clock). */
   holdUntil(at:number):void{if(this.current==="hit")this.recoverAt=Math.max(this.recoverAt,at);}
-    reset():void{this.current="idle";this.recoverAt=-Infinity;this.queued=null;}
-  private enter(state:LabActionState,_now:number):void{this.current=state;}
+    reset():void{this.current="idle";this.recoverAt=this.committedUntil=-Infinity;this.queued=null;}
+  private enter(state:LabActionState,_now:number):void{
+    this.current=state;
+    if(state!=="defence")this.committedUntil=-Infinity;
+  }
   private release(now:number):LabActionRequest<T>|null{
     const q=this.queued;
     this.queued=null;

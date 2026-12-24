@@ -65,4 +65,20 @@ describe("a hit whose clip ends before its recovery point", () => {
     s.update(600);
     expect(s.state).toBe("idle");
   });
+  it("a dodge or jump on a tap plays through whatever asks for the idle meanwhile",()=>{
+    const s=new LabActionStates<string>();
+    s.commit(1700);
+    expect(s.request("dodge","jump",1000)).toBe("start");
+    expect(s.request("idle","phase change",1367)).toBe("queue");
+    expect(s.state).toBe("defence");
+    expect(s.update(1699)).toBeNull();
+    expect(s.update(1700)?.payload).toBe("phase change");
+    expect(s.state).toBe("idle");
+    // A hit still cuts it, and leaves nothing of it behind.
+    s.commit(3000);s.request("dodge","d",2000);s.request("idle","i",2100);
+    expect(s.request("hit","h",2200)).toBe("start");
+    expect(s.state).toBe("hit");
+    expect(s.request("dodge","next",2300)).toBe("start");
+    expect(s.request("idle","i",2301)).toBe("start");
+  });
 });

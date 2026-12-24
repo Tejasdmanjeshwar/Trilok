@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {LAB_CLIPS,LAB_DEATH_CLIPS,labClipLength,labDeathFor,labMotionPool,LabMoveStyle} from "../apps/web/src/actors/SkinnedWarriorMotions";
+import {LAB_CLIPS,LAB_DEATH_CLIPS,labClipLength,labDeathFor,labMotionPool,LabMoveStyle,LAB_LEFT_SWINGS,leftSwing,strikesLeft} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {LAB_DUAL_WIELD,labHeldWeaponName,labMeleeFamily,rollLabOpponent} from "../apps/web/src/actors/LabOpponents";
 import {PREVIEW_CATALOG} from "../apps/web/src/combat/preview-encounter";
 import {validateCombatCatalog} from "../packages/combat/src/index";
@@ -56,6 +56,19 @@ describe("rare dual wield (owner, 16 Dec)",()=>{
   it("leaves every other opponent as it was",()=>{
     const look=looks.find(l=>!l.loadout.melee?.offhand&&l.loadout.melee)!;
     expect(labMeleeFamily(look.loadout.melee)).not.toBe("dual");
+  });
+  it("strikes with either hand: each single swing from both, the twin combo in turn",()=>{
+    for(const m of ["melee","rapid_melee","heavy_melee","windup","riposte"] as const){
+      const all=labMotionPool("dual",m).map(s=>s.clips[0]!.id),left=all.filter(id=>strikesLeft(id));
+      expect(left.length,m).toBeGreaterThan(0);
+      expect(left.length,m).toBe(all.length-left.length);
+    }
+    expect([.6,.8,1.1,1.7,3].map(t=>strikesLeft("combo-dual-weapon",t))).toEqual([true,true,false,true,true]);
+    // The same blow at the same moment, and nobody else's.
+    for(const id of LAB_LEFT_SWINGS)expect(LAB_CLIPS[leftSwing(id)]).toMatchObject({mirrorOf:id,strikes:LAB_CLIPS[id]!.strikes});
+    for(const f of ["one-hand","shield","two-hand"] as const)
+      expect(labMotionPool(f,"melee").some(s=>strikesLeft(s.clips[0]!.id))).toBe(false);
+    expect(strikesLeft("injured-walk-mirror")).toBe(false);
   });
   it("names both weapons on the HUD",()=>{
     expect(labHeldWeaponName(dual[0]!,"rakshasa_sword","x")).toMatch(/ \+ (Sword|Hand Axe|Mace)$/);

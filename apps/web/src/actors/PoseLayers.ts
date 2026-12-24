@@ -32,6 +32,9 @@ export const POSE_LAYER_CONFIG={
      * blend by the foot locks (standing and clip), so the legs blend over a
      * believable time like the rest of the body. */
     legs:.18,
+    /** Into or out of a mirrored swing the feet trade places (about 0.65 m):
+     * at `legs` they did it in under 0.1 s, a snap. */
+    legsSwitch:.34,
     /** 6d stage C (owner: legs stopped dead): into the idle, where the
      * standing foot lock holds planted feet, the legs settle over this
      * instead of `legs`. */
@@ -309,6 +312,7 @@ export class Inertializer {
   debug:Record<string,unknown>[]|null=null;
   private lastTarget=new Map<string,Q>();
   private prevTarget=new Map<string,Q>();
+  private justCaptured=false;
   /** Review: blends started by a target jump no transition announced. */
   autoCaptures=0;
   /** Forget the pose shown (a new body): the next frame is taken as is. */
@@ -344,7 +348,9 @@ export class Inertializer {
           const step=qa.clone().multiply(qb);
           expected=tuple(step.multiply(qa).normalize());
         }
-        if(quatAngle4(expected,rotation??REST)>a.minRad){
+        // (The frame after a blend starts, a target that stays where the change
+        // put it is no second jump: read as one, it cut the blend short.)
+        if(quatAngle4(expected,rotation??REST)>a.minRad&&!(this.justCaptured&&quatAngle4(was,rotation??REST)<=a.minRad)){
           this.pending=Math.max(a.seconds,this.length-this.elapsed);
           this.autoCaptures++;
           break;
@@ -353,7 +359,7 @@ export class Inertializer {
     }
     const captured=this.pending!==null;
     if(this.pending!==null){
-      this.capture(target,this.pending,this.pendingFast??this.fastSeconds);
+      this.capture(target,this.pending,this.pendingFast??(this.fastSeconds>0?Math.min(this.pending,this.fastSeconds):this.pending));
       this.pending=null;this.pendingFast=null;
     }
     this.elapsed+=dt;
@@ -387,7 +393,7 @@ export class Inertializer {
         }
       }
     }
-    this.prevTarget=this.lastTarget;
+    this.prevTarget=this.lastTarget;this.justCaptured=captured;
     this.lastTarget=tNow;
     this.before=this.last;this.lastDt=dt;
     this.last=byId(out);
@@ -409,8 +415,8 @@ export class Inertializer {
     this.last=byId(out);
     return out;
   }
-  private capture(target:readonly JointSample[],seconds:number,fastSeconds=this.fastSeconds):void{
-    this.offsets.clear();this.elapsed=0;this.length=seconds;
+  private capture(target:readonly JointSample[],seconds:number,fastSeconds:number):void{
+    this.offsets.clear();this.elapsed=0;this.length=this.fast.size?Math.max(seconds,fastSeconds):seconds;
     // (step() advances `elapsed` by the frame right after this.)
     if(!this.last.size)return;
     const t=byId(target);
@@ -436,7 +442,7 @@ export class Inertializer {
         const vs=Math.sqrt(Math.max(0,1-vel.w*vel.w));
         if(vs>1e-6){w.set(vel.x/vs,vel.y/vs,vel.z/vs).multiplyScalar(angle/this.lastDt);v0=w.dot(axis);}
       }
-      this.offsets.set(id,{axis:axis.clone(),x0,v0,length:this.fast.has(id)&&fastSeconds>0?Math.min(seconds,fastSeconds):seconds});
+      this.offsets.set(id,{axis:axis.clone(),x0,v0,length:this.fast.has(id)?fastSeconds:seconds});
     }
   }
 }
