@@ -116,4 +116,9 @@ describe("Ground IK",()=>{
     groundShallowFlight(hop,.06);
     expect(hop.body[2]).toBeCloseTo(.2,5);
   });
+  it("a swinging foot keeps the clearance its step asks for, a planted one stays down",()=>{
+    expect(soleTarget("clip",1,1.01,.02,0,false,false,.05)).toBeCloseTo(1.05);
+    expect(soleTarget("walk",1,1,0,0,false,true,.04)).toBeCloseTo(1.04);
+    expect(soleTarget("clip",1,1.01,.02,0,false,false)).toBeCloseTo(1.02);
+  });
 });

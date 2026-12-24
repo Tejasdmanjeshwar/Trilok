@@ -52,6 +52,8 @@ interface Move {
   /** 6c close-out: the share of the path covered at time share t (a clip's
    * own travel curve), in place of the kind's profile. */
   readonly profile?: (t: number) => number;
+  /** The body keeps its speed when this ends (a running jump lands). */
+  readonly keepsSpeed?: boolean;
   /** Physics stage 1: the time-up lag has been reported. */
   reported?: boolean;
   /** Physics stage 1: the fastest the body follows it (m/s). */
@@ -267,10 +269,10 @@ export class CombatMovementController {
   /** C6.6 Phase 2: a reaction dodge along a given ground direction (unit,
    * world), ending where it lands (see dodge, step "evade"). */
   dodgeAway(actor: THREE.Object3D, away: THREE.Vector3, now: number, durationMs: number, distance: number,
-    profile?: (t: number) => number): void {
+    profile?: (t: number) => number, keepsSpeed = false): void {
     this.beforePlan(now);
     const dir = away.clone().setY(0).normalize();
-    this.begin(actor, actor.position.clone().addScaledVector(dir, distance), now, durationMs, "evade", undefined, profile);
+    this.begin(actor, actor.position.clone().addScaledVector(dir, distance), now, durationMs, "evade", undefined, profile, keepsSpeed);
   }
 
   /** Physics stage 2: travel a clip carries the body (a reaction's steps),
@@ -337,7 +339,7 @@ export class CombatMovementController {
   bounds: {readonly center: THREE.Vector3; readonly radius: number} | null = null;
 
   private begin(actor: THREE.Object3D, destination: THREE.Vector3, now: number, durationMs: number, kind: MovementKind,
-    speeds?: {readonly start: number; readonly end: number}, profile?: (t: number) => number): number {
+    speeds?: {readonly start: number; readonly end: number}, profile?: (t: number) => number, keepsSpeed = false): number {
     if (!this.home.has(actor)) throw new Error("Unregistered combatant.");
     if (!Number.isFinite(durationMs) || durationMs <= 0) throw new Error("Invalid movement duration.");
     const to = destination.clone();
@@ -357,6 +359,7 @@ export class CombatMovementController {
       kind,
       ...(speeds ? {speeds} : {}),
       ...(profile ? {profile} : {}),
+      ...(keepsSpeed ? {keepsSpeed} : {}),
     };
     let given = durationMs;
     if (this.physicsBody && !profile) {
@@ -470,12 +473,12 @@ export class CombatMovementController {
       if (driven) this.home.get(actor)?.copy(actor.position);
       if (this.onTravel && dt > 0) {
         const meters = Math.hypot(actor.position.x - was.x, actor.position.z - was.z);
-        if (meters > 0) this.onTravel(actor, movement?.kind ?? "step", meters, meters / (dt / 1000));
+        if (meters > 0) this.onTravel(actor, movement?.keepsSpeed ? "carried" : movement?.kind ?? "step", meters, meters / (dt / 1000));
       }
       if (dt > 0) this.recordFeel(actor, movement, v, dt, now);
       if (movement) {
         const done = now >= movement.endsAt;
-        if (done && exact) { this.moves.delete(actor); if (this.physicsBody && movement.profile) v.set(0, 0, 0); }
+        if (done && exact) { this.moves.delete(actor); if (this.physicsBody && movement.profile && !movement.keepsSpeed) v.set(0, 0, 0); }
         else if (done) {
           const off = Math.hypot(actor.position.x - movement.to.x, actor.position.z - movement.to.z);
           if (!movement.reported) {
@@ -617,6 +620,17 @@ export class CombatMovementController {
   bodyGap(a: THREE.Object3D, b: THREE.Object3D): number {
     const ra = this.bodyRadius.get(a), rb = this.bodyRadius.get(b);
     return ra && rb ? ra + rb + BODY_COLLISION.marginMeters : 0;
+  }
+  /** Two bodies touching: a run toward the other is over, its speed into
+   * the other spent. Steps aside and pushes go on. */
+  endApproach(a:THREE.Object3D,b:THREE.Object3D):void{
+    for(const [actor,other] of [[a,b],[b,a]] as const){
+      if(this.moves.get(actor)?.kind==="approach")this.moves.delete(actor);
+      const v=this.velocity.get(actor);
+      if(!v)continue;
+      const toward=other.position.clone().sub(actor.position).setY(0).normalize(),closing=v.dot(toward);
+      if(closing>0&&!this.moves.has(actor))v.addScaledVector(toward,-closing);
+    }
   }
   /** Carry a posed contact correction through the remaining movement path.
    * Transfer the share of a fighter pinned at the arena edge to the other. */

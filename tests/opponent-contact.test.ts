@@ -3,7 +3,7 @@ import {Group,Vector3 as V} from "three";
 import {createMeleePropMesh,MELEE_PROP_IDS} from "../apps/web/src/studio/StudioMeleeProps";
 import {propFrame} from "../apps/web/src/studio/PropCollisionShapes";
 import {strikeContact,weaponParts} from "../apps/web/src/combat/WeaponSurfaces";
-import {allowance,bodyGap,poseCorrection,obstruction,permitHit} from "../apps/web/src/combat/OpponentContact";
+import {allowance,bodyCorrection,bodyGap,poseCorrection,obstruction,permitHit} from "../apps/web/src/combat/OpponentContact";
 import {CombatMovementController} from "../apps/web/src/movement/CombatMovementController";
 
 const sphere=(x:number,y:number,z=0,radius=.03)=>({center:[x,y,z] as const,radius,regionId:"left_arm"});
@@ -22,6 +22,11 @@ describe("7b.3a opposing bodies and real striking surfaces",()=>{
     m.separatePoses(a,b,axis,gap,0);
     expect(a.position.x).toBeCloseTo(-gap);
     expect(b.position.x).toBe(1);
+  });
+  it("crossed arms never move the bodies; an arm in the other's chest does",()=>{
+    const axis=new V(1,0,0),torso=(x:number)=>({center:[x,1,0] as const,radius:.15,regionId:"torso"});
+    expect(bodyCorrection([sphere(0,1)],[sphere(-.02,1)],axis).gap).toBeCloseTo(0);
+    expect(bodyCorrection([sphere(0,1)],[torso(.05)],axis).gap).toBeGreaterThan(.05);
   });
   it("clears overlapping intervals even when the second correction would re-enter the first",()=>{
     const axis=new V(1,0,0),a=[sphere(0,1)],b=[sphere(-.1,1),sphere(0,1)];

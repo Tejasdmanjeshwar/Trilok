@@ -69,13 +69,21 @@ export function pelvisError(err:Readonly<Record<Side,number>>,planted:Side|null)
   return planted?err[planted]:Math.max(err.left,err.right);
 }
 
+/** How far a foot in the air rises with the ground under it and with the
+ * leg it stands on: when the ground step lifts a planted foot that hung
+ * low, the other leg's swing goes up by as much, or it scrapes the floor. */
+export function swingRise(slope:number,plantedTarget:number,plantedSole:number):number{
+  return slope+Math.max(0,plantedTarget-plantedSole);
+}
+
 /** A corrective step already has a lift from the leg solver. Even a
  * planted frame in the source animation must let that foot clear the
- * ground until it lands. A walk can settle a held foot by up to 25 mm. */
+ * ground until it lands, by the `clearance` its step or swing asks for
+ * (LabFootLock). A walk can settle a held foot by up to 25 mm. */
 export function soleTarget(kind:"clip"|"walk"|"stand",floor:number,sole:number,
-  lift:number,rise:number,held:boolean,stepping:boolean):number{
-  if(stepping)return Math.max(floor,sole+rise);
-  if(kind==="clip")return floor+lift;
+  lift:number,rise:number,held:boolean,stepping:boolean,clearance=0):number{
+  if(kind==="clip"&&!stepping)return floor+Math.max(lift,clearance);
+  if(stepping||clearance>0)return Math.max(floor+clearance,sole+rise);
   if(kind==="stand")return floor;
   return Math.max(floor,sole+rise-(held ? .025 : 0));
 }

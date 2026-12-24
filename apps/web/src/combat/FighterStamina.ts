@@ -14,6 +14,8 @@ export interface StaminaNature { readonly endurance: number; readonly build: Sta
 export interface StaminaFrame {
   /** Standing: no move under way and free to act (it rests). */
   readonly standing: boolean;
+  /** Walking at a pace that costs nothing: its breath comes back slower. */
+  readonly strolling?: boolean;
   /** A drawn bow held. */
   readonly drawHeld: boolean;
   /** Its standing rest's rate (its stance: x2 catching its breath, 0 on its toes). */
@@ -22,10 +24,15 @@ export interface StaminaFrame {
 /** Ground covered (as the movement controller reports it). */
 export type StaminaTravelKind = "approach" | "retreat" | "dodge" | "step" | "evade" | "knockback" | "carried";
 
+/** Out of breath at `atShare` of the reserve, until `untilShare` is back
+ * (a gap, or the sprint flickered on and off at the mark). */
+export const WINDED = { atShare: .03, untilShare: .22, walkRestShare: .5, walkMps: 1.7 };
+
 export class FighterStamina {
   private readonly pools: Record<StaminaFighter, StaminaPool>;
   private readonly spent: Record<StaminaFighter, Record<string, number>> = { hero: {}, enemy: {} };
   private readonly tired: Record<StaminaFighter, boolean> = { hero: false, enemy: false };
+  private readonly spentOut: Record<StaminaFighter, boolean> = { hero: false, enemy: false };
   private readonly lowest: Record<StaminaFighter, number> = { hero: 1, enemy: 1 };
   private lastFrameAt: number | null = null;
   constructor(readonly natures: Readonly<Record<StaminaFighter, StaminaNature>>,
@@ -41,6 +48,9 @@ export class FighterStamina {
   }
   share(who: StaminaFighter): number { return this.pools[who].share; }
   fatigue(who: StaminaFighter): number { return this.pools[who].fatigue; }
+  /** Out of breath: from an empty reserve until some of it is back. It can
+   * only walk meanwhile (the caller's drive). */
+  winded(who: StaminaFighter): boolean { return this.spentOut[who]; }
   mobility(who: StaminaFighter): Mobility { return this.pools[who].mobility; }
   /** Points spent so far, by cause. */
   spentBy(who: StaminaFighter): Readonly<Record<string, number>> { return this.spent[who]; }
@@ -71,7 +81,7 @@ export class FighterStamina {
     for (const who of ["hero", "enemy"] as const) {
       const f = frames[who];
       if (f.drawHeld) this.spend(who, "held draw", drawHeldCost(dt, this.config), now);
-      else if (f.standing) this.pools[who].rest(dt, now, f.restRate ?? 1);
+      else if (f.standing || f.strolling) this.pools[who].rest(dt, now, (f.restRate ?? 1) * (f.standing ? 1 : WINDED.walkRestShare));
       this.note(who, now);
     }
   }
@@ -81,7 +91,7 @@ export class FighterStamina {
     return `stamina ${Math.round(this.pools[who].current)}/${Math.round(this.pools[who].max)}, lowest ${(this.lowest[who] * 100).toFixed(0)}% (spent: ${parts || "none"})`;
   }
   reset(): void {
-    for (const who of ["hero", "enemy"] as const) { this.pools[who].reset(); this.spent[who] = {}; this.tired[who] = false; this.lowest[who] = 1; }
+    for (const who of ["hero", "enemy"] as const) { this.pools[who].reset(); this.spent[who] = {}; this.tired[who] = this.spentOut[who] = false; this.lowest[who] = 1; }
     this.lastFrameAt = null;
   }
 
@@ -96,6 +106,11 @@ export class FighterStamina {
   static readonly logHysteresis = .05;
   private note(who: StaminaFighter, now: number): void {
     this.lowest[who] = Math.min(this.lowest[who], this.pools[who].share);
+    const out = this.share(who) <= (this.spentOut[who] ? WINDED.untilShare : WINDED.atShare);
+    if (out !== this.spentOut[who]) {
+      this.spentOut[who] = out;
+      this.log(now, who, out ? "out of breath: it can only walk" : "can run again");
+    }
     const tired = this.tired[who] ? this.share(who) < this.config.effect.fromShare + FighterStamina.logHysteresis
       : this.pools[who].fatigue > 0;
     if (tired === this.tired[who]) return;

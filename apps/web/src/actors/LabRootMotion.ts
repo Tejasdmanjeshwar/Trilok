@@ -19,12 +19,15 @@ export const LAB_ROOT_MOTIONS:ReadonlySet<Motion>=new Set<Motion>([
   "melee","rapid_melee","heavy_melee","windup","flurry_melee","feint_melee",
   "delayed_melee","riposte",
 ]);
-/** Only these compact swings can give their legs to the gait. A new
+/** Only these compact swings (one swing, under half a metre of their own
+ * travel to the strike) can give their legs to the gait. A new
  * clip keeps its authored footwork until reviewed. In particular the
  * kicking leg, support leg, spin pivot and travelling lunges stay paired.
  * Check the current clip, since a feint can switch clips mid-action. */
 const walkingSwings=new Set(["axe-downward","axe-horizontal","greatsword-attack",
-  "ual2-sword-regular-a","ual2-sword-regular-b"]);
+  "ual2-sword-regular-a","ual2-sword-regular-b","ual2-sword-regular-c",
+  "sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5",
+  "greatsword-slash-1","greatsword-slash-5"]);
 export function walkDuringStrike(motion:Motion,clip:string,stepping:boolean):boolean{
   return stepping&&LAB_ROOT_MOTIONS.has(motion)&&walkingSwings.has(clip);
 }

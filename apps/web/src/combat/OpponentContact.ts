@@ -45,6 +45,21 @@ export function poseCorrection(a:Body,b:Body,axis:V){
   return {gap,direction};
 }
 
+/** Bodies part no faster than a person gives ground (m/s). A deep overlap
+ * clears over several ticks. Moved out at once, the fighter slid up to
+ * 286 mm in a tick. */
+export const YIELD_MPS=1.8;
+const arm=(region:string)=>region.endsWith("_arm");
+/** The room two bodies need. Crossed arms brush past each other: they
+ * never move the fighters. */
+export function bodyCorrection(a:Body,b:Body,axis:V){
+  const full=poseCorrection(a,b,axis);
+  if(full.gap<=.0001)return full;
+  const core=(body:Body)=>body.filter(s=>!arm(s.regionId));
+  const parts=[poseCorrection(core(a),b,axis),poseCorrection(a,core(b),axis)];
+  return parts[0]!.gap>=parts[1]!.gap?parts[0]!:parts[1]!;
+}
+
 export interface Permit {region:string;surface:"edge"|"tip";shapes:PropFrame["shapes"];at:number}
 export function permitHit(hit:StrikeHit|undefined,prop:PropFrame|undefined,result:string,damage:number,
   region:string|null|undefined,now:number):Permit|undefined{
@@ -137,15 +152,19 @@ const metrics=()=>({ticks:0,bodyTicks:0,bodyPeakMm:0,bodyResidualMm:0,propTicks:
 const mm=(meters:number)=>Math.round(meters*1000);
 export class OpponentContact{
   readonly permits=new Map<string,Permit>();
+  private lastAt=-Infinity;
   private history=new WeakMap<Object3D,StrikePose>();
   stats=metrics();
   reset(){
     this.permits.clear();
+    this.lastAt=-Infinity;
     this.history=new WeakMap();
     this.stats=metrics();
   }
   resolve(hero:SkinnedWarrior,enemy:SkinnedWarrior,now:number,separate:(axis:V,gap:number,source:string)=>void,
-    sample:()=>void){
+    sample:()=>void,touch?:()=>void){
+    let room=YIELD_MPS*Math.min(50,Math.max(0,now-this.lastAt))/1000;
+    this.lastAt=now;
     const axis=enemy.root.position.clone().sub(hero.root.position).setY(0);
     if(axis.lengthSq()>3.6**2){sample();return;}
     axis.normalize();
@@ -157,8 +176,11 @@ export class OpponentContact{
     const refresh=()=>{a=hero.contactBody();b=enemy.contactBody();};
     let moved=0;
     const clear=()=>{
-      const {gap,direction}=poseCorrection(a,b,axis);
+      const {gap:need,direction}=bodyCorrection(a,b,axis);
+      if(need>.005)touch?.();
+      const gap=Math.min(need,room);
       if(gap>.0001){
+        room-=gap;
         separate(direction,gap,"body");
         moved+=gap;
         refresh();
@@ -205,13 +227,15 @@ export class OpponentContact{
             }
           }
         }
-        if(!gap)break;
+        gap=Math.min(gap,room);
+        if(gap<=.0001)break;
+        room-=gap;moved+=gap;
         separate(axis,gap,source);refresh();clear();
       }
     }
     if(moved>.0001)stats.bodyTicks++;
     stats.bodyPeakMm=Math.max(stats.bodyPeakMm,mm(moved));
-    if(moved)stats.bodyResidualMm=Math.max(stats.bodyResidualMm,mm(bodyGap(a,b,axis)));
+    if(moved)stats.bodyResidualMm=Math.max(stats.bodyResidualMm,mm(bodyCorrection(a,b,axis).gap));
     for(const [id,actor,objects] of actors){
       const body=actor===hero?b:a;
       for(const object of objects){

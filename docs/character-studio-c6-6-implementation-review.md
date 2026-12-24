@@ -3020,3 +3020,64 @@ For PC and tablet review, compare a heavy gada against a sword on a perfect
 parry and an early guard. Look for different blade travel, a yielding guard
 and stable planted feet. Check a two-handed clash, a sustained bind and a
 quick counter for hand separation or a pull toward the previous contact.
+
+## Footwork in attacks, movement on the run and visible injuries, 24 December
+
+### Sliding in attacks
+
+The owner's log showed feet sliding while attacking. Four causes were
+found and changed:
+
+- Body clearance moved fighters by up to 286 mm in one tick. Crossed arms
+  no longer move the bodies, and a real overlap clears at 1.8 m/s at most.
+- A fighter kept following its target after its own clip had planted its
+  feet. A clip on its own footwork is no longer dragged. The planned
+  approach ends once the two bodies touch.
+- Two overlapping attacks shared one approach plan. Each strike keeps its
+  own (`lastStrikePlan` in the strike context).
+- A planted foot out of the leg's reach slid along. It now takes a step,
+  with clearance under the swinging foot.
+
+An opponent starting an attack also set the other fighter back to idle and
+cut off its dodge or jump. That action now plays out.
+
+### Movement
+
+- `movement/Traversal.ts` holds the rules. A jump leaves the ground with the
+  body's own velocity, changed by one push toward the stick, and lands at
+  that speed. From 2.2 m/s it uses a running-jump clip.
+- A dodge from 2.9 m/s is a dive, a tucked roll or a lunge, by weight,
+  muscle and stamina. It covers the clip's own ground, or falls back to the
+  short dodge when there is no room.
+- The opponent in the way shortens a jump and never refuses it.
+- A sprint turns the body the way it runs.
+- An empty reserve leaves the fighter out of breath until 22% is back. The
+  player can then only walk at 1.7 m/s, which recovers at half the standing
+  rate. The opponent keeps its existing tired slowdown.
+
+### Attacks at any distance
+
+Manual melee attacks are never refused for distance. Out of reach, the
+swing uses the clip's own lunge (limited to 0.7 m past reach) and the
+body's momentum. It does not run to or turn after the target. The opponent
+ignores such a swing unless the two close to within 0.9 m of its reach.
+The dodge and parry window bar has been removed from the HUD.
+
+### Injuries
+
+`combat/BodyCondition.ts` adds up the damage each region has taken during
+the fight. Both fighters use the same rules, and damage is unchanged.
+
+| Condition | What it shows |
+| --- | --- |
+| Leg | The injured pack's walk and run, mirrored for the left leg; up to 35% slower; no sprint, dive or high jump once it limps |
+| Arm | The torso sinks to that side |
+| Torso | The torso curls, with an injured idle; an empty hand goes where that clip takes it |
+| Head or neck | The head hangs |
+| Low health | From 55% it hunches; badly hurt, it drags a leg |
+| Tired | Heavy breathing, a stoop and an unsteady idle |
+
+Strafing keeps the weapon's own clips, because the injured pack has none.
+Add `?condition=limp-left` to the Lab address to review one condition
+(`limp-right`, `tired`, `hurt`, `torso`, `head`, `arm-left`, `arm-right`).
+Six hit reactions for ribs, stomach, kidneys and head joined the pools.

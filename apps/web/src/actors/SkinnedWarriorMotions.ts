@@ -36,7 +36,8 @@ export function labFeintSource(lead:string,real:LabMotionSource):LabMotionSource
 }
 /** Physics stage 2: hit-pack clips are authored unarmed (a boxer's guard):
  * the arms keep the fighter's own guard over them (weapon in hand). */
-export const LAB_KEEP_ARMS:ReadonlySet<string>=new Set(["hit-receiving-an-uppercut","longbow-dodge-left","longbow-dodge-right"]);
+export const LAB_KEEP_ARMS:ReadonlySet<string>=new Set(["hit-receiving-an-uppercut",
+  "hit-rib-hit","hit-stomach-hit","hit-kidney-hit","hit-head-hit","hit-big-rib-hit","hit-big-stomach-hit","longbow-dodge-left","longbow-dodge-right"]);
 /**
  * Owner (16 Dec): the dodge for a shot is not the run a blade's sidestep is.
  * A shot at the head is slipped: the body bends off its line (the dodge
@@ -256,6 +257,32 @@ export const LAB_CLIPS:Readonly<Record<string,{readonly file:string;readonly dur
   "combo-dual-weapon":{file:"mixamo-packs/combo/combo-dual-weapon",durationSeconds:3.6333,strikes:[0.73,1.15,1.78]},
   "combo-two-hand-sword":{file:"mixamo-packs/combo/combo-two-hand-sword",durationSeconds:3.2667,strikes:[0.63,1.27,2.2]},
   "combo-two-hand-club":{file:"mixamo-packs/combo/combo-two-hand-club",durationSeconds:5.4333,strikes:[1.45,2.82,3.9]},
+  // Owner (24 Dec): moves made on the run (LAB_TRAVERSAL), the injured gait
+  // (LAB_INJURED) and hits by the part struck. Hips, source: the running
+  // jumps rise 0.57 m (athletic) and 0.15 m (low); the roll is lowest at
+  // 0.75 s, on its feet again by 1.2 s.
+  "sword-shield-jump-1":{file:"mixamo-packs/sword-shield/sword-shield-jump-1",durationSeconds:.8333,strikes:[]},
+  "greatsword-jump-1":{file:"mixamo-packs/greatsword/greatsword-jump-1",durationSeconds:.6333,strikes:[]},
+  "injured-run-jump":{file:"mixamo-packs/injured/injured-run-jump",durationSeconds:.7333,strikes:[]},
+  "adventure-falling-to-roll":{file:"mixamo-packs/adventure/adventure-falling-to-roll",durationSeconds:1.4667,strikes:[]},
+  "longbow-dodge-forward":{file:"mixamo-packs/longbow/longbow-dodge-forward",durationSeconds:1,strikes:[]},
+  "injured-walk":{file:"mixamo-packs/injured/injured-walk",durationSeconds:1.6333,strikes:[]},
+  "injured-run":{file:"mixamo-packs/injured/injured-run",durationSeconds:.6333,strikes:[]},
+  "injured-walk-backwards":{file:"mixamo-packs/injured/injured-walk-backwards",durationSeconds:1.6667,strikes:[]},
+  "injured-run-backwards":{file:"mixamo-packs/injured/injured-run-backwards",durationSeconds:.6,strikes:[]},
+  "injured-walk-mirror":{file:"mixamo-packs/injured/injured-walk",durationSeconds:1.6333,strikes:[],mirrorOf:"injured-walk"},
+  "injured-run-mirror":{file:"mixamo-packs/injured/injured-run",durationSeconds:.6333,strikes:[],mirrorOf:"injured-run"},
+  "injured-walk-backwards-mirror":{file:"mixamo-packs/injured/injured-walk-backwards",durationSeconds:1.6667,strikes:[],mirrorOf:"injured-walk-backwards"},
+  "injured-run-backwards-mirror":{file:"mixamo-packs/injured/injured-run-backwards",durationSeconds:.6,strikes:[],mirrorOf:"injured-run-backwards"},
+  "injured-idle":{file:"mixamo-packs/injured/injured-idle",durationSeconds:9.2333,strikes:[]},
+  "injured-hurting-idle":{file:"mixamo-packs/injured/injured-hurting-idle",durationSeconds:5.9667,strikes:[]},
+  "injured-stumble-idle":{file:"mixamo-packs/injured/injured-stumble-idle",durationSeconds:5.0667,strikes:[]},
+  "hit-rib-hit":{file:"mixamo-packs/hit/hit-rib-hit",durationSeconds:1,strikes:[]},
+  "hit-stomach-hit":{file:"mixamo-packs/hit/hit-stomach-hit",durationSeconds:1.2,strikes:[]},
+  "hit-kidney-hit":{file:"mixamo-packs/hit/hit-kidney-hit",durationSeconds:1.1333,strikes:[]},
+  "hit-head-hit":{file:"mixamo-packs/hit/hit-head-hit",durationSeconds:1.4333,strikes:[]},
+  "hit-big-rib-hit":{file:"mixamo-packs/hit/hit-big-rib-hit",durationSeconds:1.6,strikes:[]},
+  "hit-big-stomach-hit":{file:"mixamo-packs/hit/hit-big-stomach-hit",durationSeconds:1.4,strikes:[]},
   // Owner (16 Dec): the Death pack, chosen by the killing blow (labDeathFor).
   // Root travel on the source: flying back 1.42 m back, falling back 0.63 m
   // back, falling forward 0.87 m, from the back 1.15 m and back headshot
@@ -357,13 +384,13 @@ const ONE_HAND:Pools={
   parry:natural("ual2-sword-block","axe-block-react-large"),
   intercept:natural("ual2-sword-block"),
   dodge:[...sidesteps("one-hand"),...DODGES],
-  hit:natural("ual1-hit-chest","sword-shield-impact-2","axe-react-large-gut"),
+  hit:natural("ual1-hit-chest","sword-shield-impact-2","axe-react-large-gut","hit-rib-hit","hit-stomach-hit","hit-kidney-hit"),
   // Heavy hits stagger (a knockdown would leave the fighter on the ground
   // into its next turn).
   // Phase 6: and one thrown straight back (a heavy frontal blow to the head).
-  hit_heavy:natural("axe-react-large-from-left","axe-react-large-from-right","axe-react-large-gut","greatsword-impact-3"),
+  hit_heavy:natural("axe-react-large-from-left","axe-react-large-from-right","axe-react-large-gut","greatsword-impact-3","hit-big-rib-hit","hit-big-stomach-hit"),
   hit_arm:natural("sword-shield-impact-1","sword-shield-impact-3"),
-  hit_head:natural("ual1-hit-head","sword-shield-impact-3"),
+  hit_head:natural("ual1-hit-head","sword-shield-impact-3","hit-head-hit"),
   victory:natural("axe-taunt-battlecry","axe-taunt-chest-thump","sword-shield-power-up"),
   defeat:natural("ual1-death01","sword-shield-death-1","sword-shield-death-2",
     "longbow-death-backward-1","longbow-death-forward-1"),
@@ -380,7 +407,7 @@ const SHIELD:Pools={
   flurry_melee:one("sword-shield-slash-2","sword-shield-slash-4"),
   parry:natural("sword-shield-block-1","sword-shield-block-2"),
   intercept:natural("sword-shield-block-1","sword-shield-block-2"),
-  hit:natural("sword-shield-impact-1","sword-shield-impact-2","ual1-hit-chest"),
+  hit:natural("sword-shield-impact-1","sword-shield-impact-2","ual1-hit-chest","hit-rib-hit","hit-stomach-hit","hit-kidney-hit"),
   victory:natural("sword-shield-power-up","axe-taunt-battlecry"),
   defeat:natural("sword-shield-death-1","sword-shield-death-2"),
 };
@@ -404,10 +431,10 @@ const TWO_HAND:Pools={
   parry:natural("greatsword-blocking-1","greatsword-blocking-2","greatsword-blocking-3"),
   intercept:natural("greatsword-blocking-1","greatsword-blocking-3"),
   dodge:[...sidesteps("two-hand"),...DODGES],
-  hit:natural("greatsword-impact-1","greatsword-impact-3","greatsword-impact-5"),
-  hit_heavy:natural("greatsword-impact-2","greatsword-impact-3","axe-react-large-gut"),
+  hit:natural("greatsword-impact-1","greatsword-impact-3","greatsword-impact-5","hit-rib-hit","hit-stomach-hit","hit-kidney-hit"),
+  hit_heavy:natural("greatsword-impact-2","greatsword-impact-3","axe-react-large-gut","hit-big-rib-hit","hit-big-stomach-hit"),
   hit_arm:natural("greatsword-impact-4","greatsword-impact-1"),
-  hit_head:natural("greatsword-impact-2","ual1-hit-head"),
+  hit_head:natural("greatsword-impact-2","ual1-hit-head","hit-head-hit"),
   victory:natural("greatsword-power-up","axe-taunt-battlecry"),
   defeat:natural("greatsword-death-1","greatsword-death-2"),
 };
@@ -436,10 +463,10 @@ const BOW:Pools={
   // Phase 6: the archer's reactions also lean back and to each side
   // (measured on the body: its own clips only hunch forward, so a blow
   // pushing it back or sideways had nothing that moved that way).
-  hit:natural("ual1-hit-chest","sword-shield-impact-1","greatsword-impact-1"),
+  hit:natural("ual1-hit-chest","sword-shield-impact-1","greatsword-impact-1","hit-rib-hit","hit-stomach-hit","hit-kidney-hit"),
   hit_arm:natural("ual1-hit-chest","sword-shield-impact-3"),
-  hit_head:natural("ual1-hit-head","sword-shield-impact-3"),
-  hit_heavy:natural("axe-react-large-gut","ual1-hit-chest","axe-react-large-from-left","axe-react-large-from-right"),
+  hit_head:natural("ual1-hit-head","sword-shield-impact-3","hit-head-hit"),
+  hit_heavy:natural("axe-react-large-gut","ual1-hit-chest","axe-react-large-from-left","axe-react-large-from-right","hit-big-rib-hit","hit-big-stomach-hit"),
   victory:natural("sword-shield-power-up"),
   defeat:natural("ual1-death01"),
 };
@@ -530,6 +557,36 @@ export const LAB_ESCAPE_ROLL_RISE_SECONDS:Readonly<Record<string,number>>=Object
 export const LAB_ESCAPE_ROLL_DRAW_SECONDS:Readonly<Record<string,number>>=Object.freeze({
   "longbow-dive-forward":.9,
 });
+/**
+ * Owner (24 Dec): jumping or dodging on the run is one movement, in the
+ * direction the body is going, by what the body can do. A jump: the
+ * athletic leap, a low one, or a lame one. A dodge: a dive and roll, a
+ * tucked roll, or (a heavy, tired or lame body) a lunging step.
+ */
+export const LAB_TRAVERSAL={
+  jump:{athletic:"sword-shield-jump-1",low:"greatsword-jump-1",lame:"injured-run-jump"},
+  dodge:{athletic:{id:"longbow-dive-forward",startSeconds:.2},ordinary:{id:"adventure-falling-to-roll",startSeconds:.12},
+    heavy:{id:"longbow-dodge-forward",startSeconds:.05}},
+  /** The dodge's playback, by the speed it is entered at. */
+  rate:{min:1.15,max:1.5},
+} as const;
+/**
+ * Owner (24 Dec): the injured pack. Its gait favours one leg; the other
+ * leg's is its mirror. Arms stay the fighter's own (a weapon in hand).
+ * Strafes stay the weapon's (the pack has none).
+ */
+export const LAB_INJURED={
+  /** The leg the pack's own gait favours (measured: tests/lab-locomotion). */
+  lameLeg:"right" as "left"|"right",
+  gait:{SIDE_A:{forward:{walk:"injured-walk",run:"injured-run"},back:{walk:"injured-walk-backwards",run:"injured-run-backwards"}},
+    SIDE_B:{forward:{walk:"injured-walk-mirror",run:"injured-run-mirror"},back:{walk:"injured-walk-backwards-mirror",run:"injured-run-backwards-mirror"}}},
+  idle:{hurt:"injured-hurting-idle",lame:"injured-idle",tired:"injured-stumble-idle"},
+  /** A leg this injured limps, until it is below `off`; the idle comes and
+   * goes over `idleSeconds`, over at most `idleWeight` of the guard. */
+  on:.35,off:.25,badlyHurt:.8,idleSeconds:.9,idleWeight:.85,
+} as const;
+export const LAB_INJURED_CLIPS:readonly string[]=[...Object.values(LAB_INJURED.gait).flatMap(g=>Object.values(g).flatMap(d=>[d.walk,d.run])),
+  ...Object.values(LAB_INJURED.idle)];
 export const LAB_IDLE_BREAK_SECONDS={first:[4,9] as const,next:[6,14] as const,blendIn:.4,blendOut:.5};
 /** The bow shot's clip time against the combat's release cue (ms): from
  * clip time `fromSeconds` (an aiming archer may already be at full draw),

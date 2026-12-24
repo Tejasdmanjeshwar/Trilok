@@ -59,6 +59,10 @@ export const PROCEDURAL_POSE_CONFIG={
   /** Tired (stamina): breathing stays at least this exerted (x fatigue)
    * and the chest stoops forward (deg x fatigue), settling (s). */
   fatigue:{breathFloor:1,stoopDeg:7,settle:.8},
+  /** Injured (BodyCondition, at 1): the body curls over a torso wound and
+   * when badly hurt, sinks to the side of a hurt arm or leg, and the head
+   * hangs. Never in a strike (the torso allowance). */
+  injury:{curlDeg:11,sideDeg:8,headDeg:14,settle:.6},
   /** The procedural layer counts as shaping the frame (the review's layer
    * count) from this size (deg, lean, look-at and kick; not breathing). */
   activeDeg:2,
@@ -95,6 +99,8 @@ export interface ProceduralInput {
   readonly brace?:{readonly weight:number;readonly away:THREE.Vector3};
   /** 0..1: how tired the body is (stamina): laboured breathing, a stoop. */
   readonly fatigue?:number;
+  /** Injuries: curl and head 0..1, side -1..1 (+ to the body's left). */
+  readonly injury?:{readonly curl:number;readonly side:number;readonly head:number};
 }
 export interface ProceduralOutput {
   /** World rotations to put on each joint (the chain's corrections stack:
@@ -122,7 +128,7 @@ export class ProceduralPose {
   private readonly kickDir=new THREE.Vector3(0,0,-1);
   private slipAngle=0;private slipTarget=0;private slipHold=0;
   private readonly slipDir=new THREE.Vector3(1,0,0);
-  private exertion=0;private breathPhase=0;private stoop=0;
+  private exertion=0;private breathPhase=0;private stoop=0;private curl=0;private side=0;private hang=0;
   private primed=false;
   private torso=1;
   constructor(readonly config=PROCEDURAL_POSE_CONFIG){}
@@ -147,7 +153,7 @@ export class ProceduralPose {
   }
   /** Exertion (0..1) raised by an action: breathing quickens, then fades. */
   exert(amount:number):void{this.exertion=Math.min(1,this.exertion+amount);}
-  reset():void{this.stoop=0;this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.slipAngle=0;this.slipTarget=0;this.slipHold=0;this.lean.set(0,0,0);this.yaw=0;this.chestYaw=0;this.pitch=0;this.strikePitch=0;}
+  reset():void{this.stoop=this.curl=this.side=this.hang=0;this.primed=false;this.torso=1;this.kickAngle=0;this.kickSpeed=0;this.slipAngle=0;this.slipTarget=0;this.slipHold=0;this.lean.set(0,0,0);this.yaw=0;this.chestYaw=0;this.pitch=0;this.strikePitch=0;}
   update(input:ProceduralInput):ProceduralOutput{
     const c=this.config,dt=Math.max(0,input.dt);
     // Lean into acceleration.
@@ -192,6 +198,10 @@ export class ProceduralPose {
     const fatigue=THREE.MathUtils.clamp(input.fatigue??0,0,1);
     this.exertion=Math.max(fatigue*c.fatigue.breathFloor,this.exertion-dt/c.breath.fadeSeconds);
     this.stoop=settle(this.stoop,fatigue*c.fatigue.stoopDeg*deg,dt,c.fatigue.settle);
+    const inj=input.injury,I=c.injury;
+    this.curl=settle(this.curl,(inj?.curl??0)*I.curlDeg*deg,dt,I.settle);
+    this.side=settle(this.side,(inj?.side??0)*I.sideDeg*deg,dt,I.settle);
+    this.hang=settle(this.hang,(inj?.head??0)*I.headDeg*deg*input.allow,dt,I.settle);
     const hz=c.breath.restHz+(c.breath.exertedHz-c.breath.restHz)*this.exertion;
     this.breathPhase=(this.breathPhase+dt*hz*2*Math.PI)%(2*Math.PI);
     const breath=(c.breath.restDeg+(c.breath.exertedDeg-c.breath.restDeg)*this.exertion)*deg*Math.sin(this.breathPhase);
@@ -214,11 +224,12 @@ export class ProceduralPose {
       .multiply(new THREE.Quaternion().setFromAxisAngle(input.right,this.pitch*share));
     // Height fit: about the body's right, + tilts the top up and back.
     const strikeQ=(share:number)=>new THREE.Quaternion().setFromAxisAngle(input.right,this.strikePitch*share);
-    const spine=leanQ(c.lean.split.spine).multiply(kickQ(c.kick.split.spine)).multiply(slipQ(c.slip.split.spine,T)).multiply(strikeQ(c.strike.split.spine));
-    const chest=leanQ(c.lean.split.chest).multiply(kickQ(c.kick.split.chest)).multiply(slipQ(c.slip.split.chest,T)).multiply(lookQ(c.look.split.chest*T,this.chestYaw)).multiply(breathQ)
-      .multiply(strikeQ(c.strike.split.chest));
+    const injuryQ=(share:number)=>tip(input.forward,this.curl*share*T).multiply(tip(input.right,-this.side*share*T));
+    const spine=injuryQ(.5).multiply(leanQ(c.lean.split.spine).multiply(kickQ(c.kick.split.spine)).multiply(slipQ(c.slip.split.spine,T)).multiply(strikeQ(c.strike.split.spine)));
+    const chest=injuryQ(.5).multiply(leanQ(c.lean.split.chest).multiply(kickQ(c.kick.split.chest)).multiply(slipQ(c.slip.split.chest,T)).multiply(lookQ(c.look.split.chest*T,this.chestYaw)).multiply(breathQ)
+      .multiply(strikeQ(c.strike.split.chest)));
     const neck=lookQ(c.look.split.neck).multiply(slipQ(c.slip.split.neck,1));
-    const head=lookQ(c.look.split.head);
+    const head=tip(input.forward,this.hang).multiply(lookQ(c.look.split.head));
     const lookDeg=Math.hypot(this.yaw,this.pitch)/deg;
     const parts={leanDeg:leanAngle*T/deg,lookDeg,kickDeg:(Math.abs(this.kickAngle)+Math.abs(this.slipAngle))*T/deg,breathDeg:Math.abs(breath)*T/deg};
     return {spine,chest,neck,head,sizeDeg:parts.leanDeg+parts.lookDeg+parts.kickDeg,parts};

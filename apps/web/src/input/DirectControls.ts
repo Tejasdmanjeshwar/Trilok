@@ -20,6 +20,8 @@ export class DirectControls extends DirectIntent {
   private dragY=0;
   private mirrored=false;
   get sprintLocked(){return this.latched}
+  /** The body can no longer sprint: a locked sprint lets go. */
+  releaseSprint(){this.latched=false}
   private resetAim(){
     this.aimX=this.aimY=this.dragX=this.dragY=0;
     this.cancelShot=false;
