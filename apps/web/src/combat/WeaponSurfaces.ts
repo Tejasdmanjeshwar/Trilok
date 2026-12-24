@@ -4,11 +4,11 @@ import {capsule,isCapsule,type Capsule,type PropFrame,type PropShape} from "../s
 
 export type Surface="edge"|"tip"|"blunt"|"solid";
 export interface Part {surface:Surface; shape:Capsule}
-const profiles=new WeakMap<readonly PropShape[],Part[]>();
+const profiles=new WeakMap<readonly PropShape[],{parts:Part[];swing:Part[];thrust:Part[]}>();
 
 /** Metres in the construction frame. Reuse the prop's own outline, even
  * after rigid batching. The inner part of an axe bit is not its edge. */
-export function weaponParts(frame:PropFrame):readonly Part[]{
+function profile(frame:PropFrame){
   const known=profiles.get(frame.shapes);
   if(known)return known;
   const parts:Part[]=[];
@@ -43,12 +43,21 @@ export function weaponParts(frame:PropFrame):readonly Part[]{
     add("solid",capsule("haft",.032,0,-.424,0,-.4));
     add("solid",capsule("haft",.035,0,.44,0,.51));
   }
-  profiles.set(frame.shapes,parts);
-  return parts;
+  const swing=parts.filter(p=>p.surface==="edge"||p.surface==="blunt");
+  const tips=parts.filter(p=>p.surface==="tip");
+  // Shared move sets can request a thrust even with a head-only weapon.
+  // Keep point-only thrusts where a point exists. Never promote the haft.
+  const result={parts,swing,thrust:tips.length?tips:swing};
+  profiles.set(frame.shapes,result);
+  return result;
 }
 
-export function scores(surface:Surface,thrust:boolean):boolean{
-  return surface==="blunt"||surface===(thrust?"tip":"edge");
+export function weaponParts(frame:PropFrame):readonly Part[]{
+  return profile(frame).parts;
+}
+export function strikingParts(frame:PropFrame,thrust:boolean):readonly Part[]{
+  const p=profile(frame);
+  return thrust?p.thrust:p.swing;
 }
 
 export interface StrikeFrame {prop:PropFrame;body:readonly BodySphere[];tick:number}
@@ -82,13 +91,12 @@ export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:
     if(a?.regionId===b.regionId)travel=Math.max(travel,p.fromArray(a.center).distanceTo(center.fromArray(b.center)));
   }
   const steps=Math.min(96,Math.ceil((travel+from.distanceTo(to)+1.2*q0.angleTo(q1))/.025));
-  const parts=weaponParts(prop);
+  const parts=strikingParts(prop,thrust);
   for(let n=0;n<=steps;n++){
     const t=steps?lo+(hi-lo)*n/steps:hi;
     mat.makeRotationFromQuaternion(q.slerpQuaternions(q0,q1,t)).setPosition(p.lerpVectors(from,to,t));
     let best:StrikeHit|undefined,deepest=0;
     for(const {surface,shape} of parts){
-      if(!scores(surface,thrust))continue;
       start.copy(shape.a).applyMatrix4(mat);end.copy(shape.b).applyMatrix4(mat);
       for(let i=0;i<body.length;i++){
         const b=body[i]!,a=prior.body[i];

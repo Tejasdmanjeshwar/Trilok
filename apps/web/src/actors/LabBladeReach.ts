@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import type {Capsule} from "../studio/PropCollisionShapes";
 
-/** Use the same round striking face as the live sweep. The pose solver
+/** Use the same striking segment as the live sweep. The pose solver
  * supplies a world matrix before the actor root is taken back out. */
 export function posedHead(head:Capsule,world:THREE.Matrix4,root:THREE.Object3D){
   const point=root.worldToLocal(head.a.clone().applyMatrix4(world));
-  return {base:point,tip:point,radius:head.r};
+  const tip=head.a.equals(head.b)?point:root.worldToLocal(head.b.clone().applyMatrix4(world));
+  return {base:point,tip,radius:head.r};
 }
 
 /** Among clips with the correct hit count, prefer a reachable swing

@@ -51,6 +51,26 @@ describe("7b.3a opposing bodies and real striking surfaces",()=>{
     expect(strikeContact(undefined,{prop,body,tick:0},false)).toBeUndefined();
     expect(weaponParts(prop).some(p=>p.surface!=="solid")).toBe(true);
   });
+  it.each(MELEE_PROP_IDS)("has a live %s striking surface for both attack intents",id=>{
+    const prop=propFrame(createMeleePropMesh(id));
+    const parts=weaponParts(prop);
+    for(const thrust of [false,true]){
+      const target=thrust&&parts.some(p=>p.surface==="tip")?"tip":
+        parts.some(p=>p.surface==="edge")?"edge":"blunt";
+      const faces=parts.filter(p=>p.surface===target);
+      expect(faces.length).toBeGreaterThan(0);
+      for(const {shape} of faces){
+        const {x,y}=shape.a.clone().lerp(shape.b,.5);
+        const hit=(z:number)=>strikeContact(undefined,{prop,body:[sphere(x,y,z,.01)],tick:10},thrust);
+        expect(hit(shape.r+.009)?.surface).toBe(target);
+        expect(hit(shape.r+.011)).toBeUndefined();
+      }
+      expect(strikeContact(undefined,{prop,body:[sphere(0,-.04)],tick:10},thrust)).toBeUndefined();
+    }
+  });
+  it("keeps a sword thrust point-only",()=>{
+    expect(strikeContact(undefined,strike(0,.4),true)).toBeUndefined();
+  });
   it("requires the axe bit, the hammer face or the mace head",()=>{
     for(const [id,x,y,surface] of [["hand-axe",-.11,.25,"edge"],["war-hammer",-.13,.4,"blunt"],["mace",0,.33,"blunt"]] as const){
       const prop=propFrame(createMeleePropMesh(id));

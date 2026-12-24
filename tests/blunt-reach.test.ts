@@ -3,9 +3,10 @@ import {Group,Vector3} from "three";
 import {posedHead,reachableSwings} from "../apps/web/src/actors/LabBladeReach";
 import {createMeleePropMesh} from "../apps/web/src/studio/StudioMeleeProps";
 import {propFrame} from "../apps/web/src/studio/PropCollisionShapes";
-import {strikeContact,weaponParts} from "../apps/web/src/combat/WeaponSurfaces";
+import {EncounterSession} from "../apps/web/src/combat/EncounterSession";
+import {strikeContact,strikingParts,weaponParts} from "../apps/web/src/combat/WeaponSurfaces";
 
-describe("blunt swing planning",()=>{
+describe("weapon head swing planning",()=>{
   it.each(["gada","mace","war-hammer"] as const)("plans with the scoring face of the %s",id=>{
     const root=new Group(),object=createMeleePropMesh(id);
     root.position.set(3,0,-2);
@@ -22,6 +23,27 @@ describe("blunt swing planning",()=>{
     expect(probe(pose.base.clone().add(new Vector3(0,pose.radius+.019,0)))?.surface).toBe("blunt");
     expect(probe(pose.base.clone().add(new Vector3(0,pose.radius+.021,0)))).toBeUndefined();
     expect(probe(object.position.clone())).toBeUndefined();
+  });
+  it("plans both battle axe bits and resolves a thrust on either one",()=>{
+    const root=new Group(),axe=createMeleePropMesh("battle-axe");
+    root.add(axe);
+    axe.rotation.y=Math.PI/2;
+    const prop=propFrame(axe);
+    const bits=strikingParts(prop,false);
+    expect(bits).toHaveLength(2);
+    for(const {shape} of bits){
+      const {base,tip}=posedHead(shape,prop.matrix,root);
+      expect(base.distanceTo(tip)).toBeGreaterThan(.08);
+      const duel=new EncounterSession();
+      duel.equip("hero","sword"); // Lab melee moves share this domain slot.
+      duel.attack("hero","enemy","thrust",1.5,100);
+      const tick=duel.state.pending!.impactTick;
+      const body=[{regionId:"left_arm",center:tip.toArray(),radius:.02}];
+      const hit=strikeContact(undefined,{prop,body,tick},true);
+      expect(hit?.surface).toBe("edge");
+      const result=duel.resolveIfReady(tick,1.5,undefined,{contact:!!hit,actualRegionId:hit?.regionId??null});
+      expect(result?.outcome.damage).toBeGreaterThan(0);
+    }
   });
   it("chooses the closest reachable timing when fast clips miss the target",()=>{
     const fast={strikeMs:550,reachMeters:-.24},near={strikeMs:816,reachMeters:1.46};

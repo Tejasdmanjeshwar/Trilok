@@ -1,0 +1,41 @@
+# 7b.6a — Fighter attributes and weapon physics audit
+
+The Lab already measures some motion and models some forces. A faster arm can change a trail today. A stronger fighter can win a guard contest. There is no single calculation that makes this fighter swing this weapon faster, then carries that speed into both effects and impact.
+
+## Existing owners and gaps
+
+| Input or outcome | Where it comes from today | What should change |
+|---|---|---|
+| Build and capability | `LabOpponents` supplies body macros, loadout, build and boss HP, Energy and armor. `main.weaponSide` reads muscle, current stamina, equipped condition and heavy intent for either side. Endurance, build and discipline already feed stamina. | Reuse those values. Weight and height already affect posed reach or body response. Keep fatigue separate from the Energy cost of starting an action. Weapon condition is separate from arm injury. |
+| Skill and tier | `ENEMY_PROFILES` and temperament influence perception, decisions, timing and endurance. `labDiscipline` infers training from the loadout. `meleePace` changes pursuit. | No per-weapon mastery or injured-arm torque input was found on the swing path. Expose earned proficiency through the fighter model if available. Avoid an extra boss or AI speed multiplier on top of the underlying stats. |
+| Weapon geometry | Studio registers shapes once. `WeaponSurfaces` derives solids, edges, points and blunt faces. `SkinnedWarrior.bodyReach` caches posed strike windows against the defender. | Reuse grip and striking positions for lever arms. Geometry alone cannot supply mass distribution. Sword planning still approximates reach with a blade axis, so the live sweep has final say. |
+| Timing | `performMelee` selects a clip. `strikeSchedule` uses closure time, clip markers and source rate. Pending hit ticks drive `performedPlan` and animation warp. Feints keep authored timing. | Apply one bounded capability adjustment to the swing portion before committing ticks. Keep approach travel, markers, guard windows, recovery and planted feet synchronized. Never independently speed up playback. |
+| Impulse and resistance | `BodyImpact` owns kg, nominal m/s, transfer, coupled mass and run-up. `WeaponContest` adjusts impulse and resistance for strength, stamina, condition, leverage and grade. `WeaponBind` adds grip distance and hand count. `WeaponReaction` uses measured relative motion for direction. | Keep the existing mass table. Add balance or effective inertia only where measured or authored. A sustained bind needs grip pressure, a collision needs relative closing speed. Avoid applying the strength or run-up contribution twice. |
+| Contact and HP | `strikeContact` sweeps moving poses. Guards and clashes can intercept first. `encounter.resolveReaction` checks reach and `encounter-damage` applies move, region and armor rules. | Keep geometric eligibility independent of effect intensity. Preserve explicit misses, armor and the reach limit. Log distance at contact and resolution if investigating separation after an early touch. |
+| Feedback | `WeaponTrails` takes the faster world endpoint, requires over 1.3 m/s to join and saturates strength at 8 m/s. Styles specify lifetime and width. `holdContact` holds arms for presentation. | Separate motion relative to the grip from whole-body travel. Preserve world paths for rendering. Use the actual contact point for sparks and impulse. Keep visual holds and effects quality outside simulation. |
+| Bow | `prepareShot`, `ArrowFlight` and `projectileGeometry` plan release at a nominal 45 m/s with timing limits and gravity. `BODY_IMPACT.arrow` assumes 55 m/s. | Use the existing trajectory velocity at contact for transfer and in flight for the wake. Draw capability belongs in release planning. Avoid another projectile integrator. |
+
+## Contact regression
+
+The prior head planner selected the first blunt face. Axes fell through to the long axis, which runs through the haft. The shared thrust check also demanded a point even on weapons with only cutting edges. Both axes failed the new contact test before the change.
+
+The cached profile now selects the point for pointed thrusts and otherwise retains the actual striking faces. Live attacks, counters and dodge threat checks share that decision. Head reach groups both battle axe bits into the same strike and uses each segment's own radius. The spike, haft and inner metal remain solid. No wider window, added reach allowance or automatic damage. Damage type still comes from the move catalog.
+
+## Implementation order
+
+- **6b** Derive one per-blow schedule from fighter capability and weapon inertia. Sample the existing fixed-step poses in metres and seconds. Track grip-relative speed, angular speed and acceleration. Reset on discontinuity, equipment change or a new blow. Cache local geometry and reuse sample storage.
+- **6c** Feed that motion to existing trails, refraction, dust and sound events. Keep family shapes and reduced-motion controls. A sprint with a steady weapon should produce no swing.
+- **6d** Use velocity at the contacting point relative to the target, projected onto the contact normal, for transfer and resistance. Keep glancing blows distinct from direct hits. Calibrate against current nominal impulses before changing damage.
+- **6e** Have AI read the same committed schedule, reach and recovery through its existing perception delays.
+- **6f** Compare fast and fatigued fighters on the same clip, light and heavy weapons on the same fighter, mirrored actors, both axe bits, point-only thrusts, moving defenders, guards, misses and arrow flight. Compare identical simulation inputs across render rates and effect settings.
+
+## Timing check from 7b.5e
+
+The [earlier comparison](combat-vfx-audit-7b5.md) differed by 8.67 ms. Two more independent Chromium loads at 960 × 540, 30 Hz review, opponent seed 7, rush, 1.24 m start, both launched the same slash at 11,100 ms after gating the intro. Matching input time still left different body poses.
+
+| Capture | Planned stop | First recorded active separation | Live result | Same poses replayed with and without effects |
+|---|---:|---:|---|---|
+| Full effects | 1.75 m | 1.848 m | Miss | Both missed |
+| Effects disabled | 1.68 m | 1.584 m | Left arm, 19 damage | Both contacted at +599.405 ms |
+
+Each replay used the captured prop matrices, body spheres and sample times with the same 525–650 ms active interval. Toggling the effects pose and update calls preserved the complete sweep result in each recording. The separate live runs already requested different body clearance 550 ms before impact. This isolates the sweep from that variation. The cause of the earlier state divergence remains open. A full determinism check needs the same fighter poses, motion phase, AI and movement state at input, including prior collision samples.
