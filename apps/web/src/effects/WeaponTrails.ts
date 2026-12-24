@@ -1,9 +1,10 @@
+import {airUniforms,refraction,type AirWake} from "./AirWake";
 import * as T from "three";
 import {weaponParts} from "../combat/WeaponSurfaces";
 import type {PropFrame} from "../studio/PropCollisionShapes";
 
 const styles={
-  sword:[135,.14,.62,0],greatsword:[205,.37,.44,1],axe:[102,.18,.47,2],
+  sword:[165,.21,.84,0],greatsword:[215,.44,.64,1],axe:[102,.18,.47,2],
   blunt:[118,.22,.29,3],thrust:[85,.028,.5,4],
 } as const;
 export type TrailStyle=keyof typeof styles;
@@ -37,7 +38,7 @@ const shader=`
     return fract(sin(dot(p,vec2(41.35,87.13)))*1784.45);
   }
   void main(){
-    float age=v.x, y=v.y;
+    float age=clamp(v.x,0.,1.), y=v.y;
     float width=1.-smoothstep(.15,1.,age);
     float d=abs(y-.5)*2.;
     vec2 p=vec2(age*12.,y*9.);
@@ -45,17 +46,28 @@ const shader=`
     float cut=mix(mix(grain(cell),grain(cell+vec2(1.,0.)),f.x),
                   mix(grain(cell+vec2(0.,1.)),grain(cell+1.),f.x),f.y);
     float body=1.-smoothstep(.1,.98,d/max(.01,width));
-    float edge=1.-smoothstep(.0,.12+fwidth(y),abs(y-.83));
-    float alpha=body*.28+edge*.72;
+    float edge=1.-smoothstep(.0,.037+fwidth(y),abs(y-(.52+.3*width)));
+    float filament=exp(-85.*abs(y-.26-.13*cut))*width;
+    float alpha=body*.16+edge*.93;
     vec3 tint=vec3(.89,.93,1.);
     if(profile==1.) alpha=body*.52+edge*.48;
     if(profile==2.) alpha=body*(.62+.38*cut)+edge*.24;
     if(profile==3.){alpha=body*body*(.68+.32*cut);tint=vec3(.74,.66,.51);}
     if(profile==4.) alpha=body;
-    float decay=width*(1.-smoothstep(.42,1.,age+cut*.25));
+    float decay=width*(1.-smoothstep(.48,.98,age+cut*.32));
+    alpha=alpha*(.7+.3*cut)+filament*.42;
+    if(profile==2.)alpha*=smoothstep(.12,.47,cut+width*.18);
+    if(profile==3.)alpha*=.55;
+    vec2 gradient=vec2(dFdx(y),dFdy(y));
+    vec2 across=gradient/max(.00001,length(gradient));
+    float wave=sin(age*19.+cut*3.);
+    float amount=profile==0.?3.3:profile==1.?9.:profile==2.?7.:profile==3.?6.:2.7;
+    float pressure=profile==2.?sign(y-.5)*exp(-5.*abs(y-.5)):wave;
+    vec2 displacement=(across*pressure+vec2(-across.y,across.x)*(cut-.5))*amount;
     gl_FragColor=vec4(tint,alpha*decay*strength);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    gl_FragColor=refractScene(gl_FragColor,displacement,body*decay*min(1.,strength*2.));
   }`;
 /** A bounded strip per fighter. Disconnected spans get no triangles. */
 export class WeaponTrail {
@@ -68,9 +80,9 @@ export class WeaponTrail {
   private readonly geometry=new T.BufferGeometry().setAttribute("position",this.pos).setAttribute("uv",this.uv).setIndex(this.indices);
   private readonly material=new T.ShaderMaterial({
     transparent:true,side:T.DoubleSide,depthWrite:false,forceSinglePass:true,
-    uniforms:{profile:{value:0},strength:{value:0}},
+    uniforms:{...airUniforms(),profile:{value:0},strength:{value:0}},
     vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-    fragmentShader:"uniform float strength;\n"+shader,
+    fragmentShader:refraction+"uniform float strength;\n"+shader,
   });
   readonly mesh=new T.Mesh(this.geometry,this.material);
   private key="";
@@ -88,7 +100,12 @@ export class WeaponTrail {
   private length=0;
   private cursor=0;
   private last(){return this.points[(this.cursor+count-1)%count]!;}
-  constructor(scene:T.Scene){
+  private lastPulse=-Infinity;
+  private lastDust=-Infinity;
+  private readonly travel=new T.Vector3();
+  constructor(scene:T.Scene,private readonly air?:AirWake,
+    private readonly gust?:(p:T.Vector3,v:T.Vector3,style:TrailStyle,now:number)=>void){
+    air?.attach(this.mesh);
     this.mesh.visible=false;this.mesh.name="Weapon sweep";this.mesh.frustumCulled=false;scene.add(this.mesh);
   }
   sample(key:string,frame:PropFrame,thrust:boolean,now:number){
@@ -104,6 +121,16 @@ export class WeaponTrail {
     const angle=this.previous.angleTo(this.rotation);
     const join=key===this.key&&dt>0&&dt<=55&&span<1.3&&angle<2&&span*1000/dt>1.3;
     if(join)this.speed=T.MathUtils.clamp(span*1000/dt/8,.35,1);
+    if(join&&this.speed>.43&&style!=="thrust"&&style!=="sword"){
+      this.travel.subVectors(this.b,prev.b).multiplyScalar(1000/dt);
+      if(style==="blunt"&&now-this.lastPulse>=60){
+        this.air?.pulse(this.b,this.travel,now,"head");this.lastPulse=now;
+      }
+      if(now-this.lastDust>=68){
+        this.gust?.(this.a.y<this.b.y?this.a:this.b,this.travel,style,now);
+        this.lastDust=now;
+      }
+    }
     // Subdivide large angular steps around the grip instead of cutting
     // straight across the arc between low-frequency animation samples.
     const steps=join?Math.min(4,Math.ceil(Math.max(span/.22,angle/.2))):1;
@@ -142,6 +169,6 @@ export class WeaponTrail {
     this.material.uniforms.profile!.value=profile;this.material.uniforms.strength!.value=strength*this.speed;
     this.pos.needsUpdate=this.uv.needsUpdate=this.indices.needsUpdate=true;
   }
-  clear(){this.break();this.length=0;this.mesh.visible=false;}
+  clear(){this.lastPulse=this.lastDust=-Infinity;this.break();this.length=0;this.mesh.visible=false;}
   dispose(){this.mesh.removeFromParent();this.geometry.dispose();this.material.dispose();}
 }

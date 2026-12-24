@@ -19,6 +19,16 @@ export class CombatAudio {
   private loading=false;
   private enabled=false;
   private step=0;
+  private movementBus?:GainNode;
+  chop(){
+    const ctx=this.ctx;
+    if(!ctx||!this.enabled)return;
+    const gain=this.movementBus?.gain,t=ctx.currentTime;
+    gain?.cancelScheduledValues(t);
+    gain?.setTargetAtTime(.3,t,.008);
+    gain?.setTargetAtTime(1,t+.07,.055);
+    this.voice("thud",.26,.76);
+  }
   private last=new Map<Clip,number>();
   private voices=new Set<AudioBufferSourceNode>();
   private scrape?:{source:AudioBufferSourceNode;gain:GainNode};
@@ -53,7 +63,12 @@ export class CombatAudio {
     source.buffer=this.bank;
     source.playbackRate.value=rate;
     gain.gain.value=volume;
-    source.connect(gain).connect(ctx.destination);
+    if(id==="swish"||id==="heavy"||id.startsWith("step")){
+      if(!this.movementBus){
+        this.movementBus=ctx.createGain();this.movementBus.connect(ctx.destination);
+      }
+      source.connect(gain).connect(this.movementBus);
+    }else source.connect(gain).connect(ctx.destination);
     source.onended=()=>{source.disconnect();gain.disconnect();this.voices.delete(source);};
     const [start,length]=FOLEY[id];
     if(loop){

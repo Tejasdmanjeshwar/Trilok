@@ -11,8 +11,10 @@ export interface SurfaceMarkContact {
   readonly point: THREE.Vector3;
   readonly normal: THREE.Vector3;
   readonly anchor: THREE.Object3D;
+  readonly tangent?: THREE.Vector3;
 }
 const DEFAULT_STYLES: Readonly<Record<string,SurfaceMarkStyle>>={
+  slash: {innerColor:0x512022,rimColor:0x782c26,radius:.16,opacity:.82},
   wound: {innerColor:0x561f29,rimColor:0x9b3543,radius:.12,opacity:.95},
   scorch: {innerColor:0x292528,rimColor:0x63433c,radius:.18},
   frost: {innerColor:0x9cdae1,rimColor:0x4b9cb2,radius:.17,opacity:.8},
@@ -61,13 +63,17 @@ export class SurfaceMarks {
       });
       const mesh=new THREE.Mesh(this.disc,material);
       const r=style.radius*layer.scale*this.scale;
-      mesh.scale.set(r,r,1);
+      mesh.scale.set(r,id==="slash"?r*.075:r,1);
       mesh.position.z=layer.offset;
       mesh.renderOrder=3;
       root.add(mesh);
     }
     root.position.copy(contact.point).addScaledVector(normal,.011);
     root.quaternion.setFromUnitVectors(this.front,normal);
+    if(contact.tangent){
+      const line=contact.tangent.clone().applyQuaternion(root.quaternion.clone().invert());
+      root.rotateZ(Math.atan2(line.y,line.x));
+    }
     // Preserve the world contact location and facing before parenting to bone.
     anchor.updateWorldMatrix(true,false);
     anchor.attach(root);

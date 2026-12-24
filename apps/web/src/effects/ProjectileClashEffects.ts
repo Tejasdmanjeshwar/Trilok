@@ -1,3 +1,4 @@
+import {airUniforms,refraction,type AirWake} from "./AirWake";
 import * as THREE from "three";
 import { createArrowVisual, ARROW_TIP_OFFSET } from "./ArrowVisual";
 import {
@@ -42,9 +43,7 @@ interface Flight {
  * over fadeMs and returns.
  */
 export const PROJECTILE_POOL_CONFIG={maxFlights:6,farMeters:12,flightMs:3000,lodgedMs:4000,fadeMs:600,groundDepth:.18};
-function createFlight(color: number): Flight {
-  const root=createArrowVisual({feathers:color===0x9de3d7?0x8ac6ba:0xe2d8bc});
-  root.visible=false;
+function makeWake(color:number,air?:AirWake){
   const geo=new THREE.BufferGeometry();
   const uv=[],indices=[];
   for(let i=0;i<9;i++){
@@ -56,23 +55,43 @@ function createFlight(color: number): Flight {
   geo.setAttribute("position",new THREE.BufferAttribute(new Float32Array(18*3),3).setUsage(THREE.DynamicDrawUsage));
   const trail=new THREE.Mesh(geo,new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,side:THREE.DoubleSide,forceSinglePass:true,
-    uniforms:{direction:{value:new THREE.Vector3()},tint:{value:new THREE.Color(color)}},
+    uniforms:{...airUniforms(),fade:{value:1},clock:{value:0},direction:{value:new THREE.Vector3()},tint:{value:new THREE.Color(color)}},
     vertexShader:`uniform vec3 direction; varying vec2 strip;
       void main(){
         vec4 p=modelViewMatrix*vec4(position,1.);
         vec2 d=(mat3(modelViewMatrix)*direction).xy;
-        p.xy+=normalize(vec2(-d.y,d.x)+vec2(.00001,0.))*(uv.y-.5)*.025*(.1+.9*uv.x);
+        p.xy+=normalize(vec2(-d.y,d.x)+vec2(.00001,0.))*(uv.y-.5)*max(.17,-p.z*.025)*(.56+.44*uv.x);
         gl_Position=projectionMatrix*p;strip=uv;
       }`,
-    fragmentShader:`varying vec2 strip; uniform vec3 tint;
+    fragmentShader:refraction+`varying vec2 strip; uniform vec3 tint;uniform float clock,fade;
       void main(){
-        gl_FragColor=vec4(tint,strip.x*.56*(1.-smoothstep(.02,.5,abs(strip.y-.5))));
+        float t=strip.x,y=strip.y*2.-1.;
+        float phase=t*25.-clock*.035;
+        float ripple=sin(phase)+.35*sin(phase*1.74);
+        float tipFade=1.-smoothstep(.91,1.,t);
+        float envelope=smoothstep(.0,.4,t)*fade*tipFade;
+        float core=exp(-abs(y)*11.)*(.45+.55*t);
+        float helix=exp(-abs(y-.44*sin(phase))*23.)+exp(-abs(y+.37*cos(phase))*29.);
+        float shear=exp(-abs(y-.16*ripple)*3.);
+        vec2 gradient=vec2(dFdx(y),dFdy(y));
+        vec2 n=gradient/max(.00001,length(gradient));
+        float lateral=1.-smoothstep(.72,1.,abs(y));
+        float a=(core+.28*helix+.17*shear)*envelope*lateral;
+        gl_FragColor=vec4(mix(tint,vec3(1.),core),min(.96,a));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        gl_FragColor=refractScene(gl_FragColor,n*(3.*ripple+sign(y)*2.),
+          envelope*(1.-smoothstep(.15,.98,abs(y))));
       }`,
   }));
-  trail.frustumCulled=false;
-  trail.visible=false;
+  trail.name="Arrow air wake";trail.frustumCulled=false;trail.visible=false;
+  air?.attach(trail);
+  return trail;
+}
+function createFlight(color: number,air?:AirWake): Flight {
+  const root=createArrowVisual({feathers:color===0x9de3d7?0x8ac6ba:0xe2d8bc});
+  root.visible=false;
+  const trail=makeWake(color,air);
   return {
     id:null,root,trail,from:new THREE.Vector3(),to:new THREE.Vector3(),
     point:new THREE.Vector3(),direction:new THREE.Vector3(),
@@ -96,9 +115,10 @@ function setOpacity(root:THREE.Object3D,opacity:number):void{
  */
 export class ProjectileClashEffects {
   private readonly group=new THREE.Group();
-  private readonly flights: Flight[]=[
-    createFlight(0xf2dcae),createFlight(0x9de3d7),
-  ];
+  private readonly flights: Flight[];
+  private readonly tails:ReturnType<typeof makeWake>[];
+  private cursor=0;
+  private clock=0;
   private readonly up=new THREE.Vector3(0,1,0);
   onGround?:(point:THREE.Vector3,velocity:THREE.Vector3,now:number)=>void;
   private readonly temp=new THREE.Vector3();
@@ -116,8 +136,11 @@ export class ProjectileClashEffects {
     return this.embedded.filter(item=>item.ownerId===ownerId).length;
   }
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene,private readonly air?:AirWake) {
+    this.flights=[createFlight(0xf2dcae,air),createFlight(0x9de3d7,air)];
+    this.tails=[makeWake(0xffffff,air),makeWake(0xffffff,air)];
     for(const f of this.flights)this.group.add(f.root,f.trail);
+    this.group.add(...this.tails);
     scene.add(this.group);
   }
   private find(id:string):Flight | undefined{return this.flights.find(f=>f.id===id);}
@@ -130,7 +153,7 @@ export class ProjectileClashEffects {
     if(!free&&this.flights.filter(f=>f.flying).length>=2)
       throw new Error("Only two concurrent clash projectiles are supported.");
     if(!free&&this.flights.length<PROJECTILE_POOL_CONFIG.maxFlights){
-      free=createFlight(this.flights.length%2?0x9de3d7:0xf2dcae);
+      free=createFlight(this.flights.length%2?0x9de3d7:0xf2dcae,this.air);
       free.root.scale.copy(this.arrowScale);
       this.flights.push(free);this.group.add(free.root,free.trail);
     }
@@ -148,7 +171,8 @@ export class ProjectileClashEffects {
     f.from.copy(from); f.to.copy(to);
     f.start=start; f.duration=duration; f.flying=true;
     f.trajectory=null;
-    f.root.visible=f.trail.visible=true;
+    f.root.visible=true;
+    f.trail.visible=false;
     this.place(f,start);
   }
   /** Renderer consumes the same mathematical trajectory as the combat domain. */
@@ -158,7 +182,8 @@ export class ProjectileClashEffects {
     f.start=path.kind==="ballistic"?path.startTick:path.segments[0]!.startTick;
     f.duration=1;
     f.flying=true;
-    f.root.visible=f.trail.visible=true;
+    f.root.visible=true;
+    f.trail.visible=false;
     this.place(f,now);
   }
 
@@ -252,6 +277,7 @@ export class ProjectileClashEffects {
     flight.root.updateWorldMatrix(true,false);
     anchor.updateWorldMatrix(true,false);
     anchor.attach(flight.root);
+    this.retire(flight,contact);
     flight.trail.removeFromParent();
     flight.trail.geometry.dispose();
     (flight.trail.material as THREE.Material).dispose();
@@ -265,7 +291,7 @@ export class ProjectileClashEffects {
       const [oldest]=this.embedded.splice(temporary>=0?temporary:0,1);
       this.disposeEmbedded(oldest!.root);
     }
-    const replacement=createFlight(index===0?0xf2dcae:0x9de3d7);
+    const replacement=createFlight(index===0?0xf2dcae:0x9de3d7,this.air);
     replacement.root.scale.copy(this.arrowScale);
     this.flights[index]=replacement;
     this.group.add(replacement.root,replacement.trail);
@@ -297,9 +323,10 @@ export class ProjectileClashEffects {
     for(const item of this.embedded)this.disposeEmbedded(item.root);
     this.embedded.length=0;
   }
-  stop(id:string):void{
+  stop(id:string,point?:THREE.Vector3):void{
     const f=this.find(id);
     if(!f)return;
+    this.retire(f,point);
     this.passing.delete(f);this.landing.delete(f);
     f.flying=false;f.id=null;f.trajectory=null;
     f.root.visible=f.trail.visible=false;
@@ -309,11 +336,12 @@ export class ProjectileClashEffects {
     verdict:ProjectileClashVerdict,point:THREE.Vector3,at:number,
   ):void{
     // The stronger arrow survives the collision as the exact same visual.
-    if(verdict!=="incoming_survives")this.stop(incomingId);
-    if(verdict!=="interceptor_survives")this.stop(interceptorId);
+    if(verdict!=="incoming_survives")this.stop(incomingId,point);
+    if(verdict!=="interceptor_survives")this.stop(interceptorId,point);
   }
   /** New action: retire shots, but preserve old wounds. */
   clearActive():void{
+    for(const tail of this.tails)tail.visible=false;
     for(const f of this.flights)this.release(f);
   }
   /** Restart/dispose: forget both active shots and wound history. */
@@ -335,7 +363,27 @@ export class ProjectileClashEffects {
     }
     f.root.quaternion.setFromUnitVectors(this.up,f.direction);
   }
+  private retire(f:Flight,point?:THREE.Vector3){
+    if(!f.trail.visible||this.air?.reduced)return;
+    const tail=this.tails[this.cursor++%2]!;
+    const src=(f.trail.material as THREE.ShaderMaterial).uniforms;
+    const u=tail.material.uniforms;
+    u.direction!.value.copy(src.direction!.value);
+    u.tint!.value.copy(src.tint!.value);
+    const position=tail.geometry.getAttribute("position") as THREE.BufferAttribute;
+    position.copyArray(f.trail.geometry.getAttribute("position").array);
+    if(point)for(const j of [16,17])position.setXYZ(j,point.x,point.y,point.z);
+    position.needsUpdate=true;
+    tail.userData.at=this.clock;tail.visible=true;
+  }
   update(now:number):void{
+    this.clock=now;
+    for(const tail of this.tails)if(tail.visible){
+      const age=Math.max(0,now-tail.userData.at)/145;
+      tail.visible=age<1;
+      tail.material.uniforms.fade!.value=(1-Math.min(1,age))**2;
+      tail.material.uniforms.clock!.value=now;
+    }
     for(const f of this.flights){
       if(f.lodgedAt!==null){
         const fade=(now-f.lodgedAt-PROJECTILE_POOL_CONFIG.lodgedMs)/PROJECTILE_POOL_CONFIG.fadeMs;
@@ -345,13 +393,15 @@ export class ProjectileClashEffects {
       }
       if(!f.flying)continue;
       this.place(f,now);
+      f.trail.visible=now>f.start;
       const t=Math.min(1,Math.max(0,(now-f.start)/f.duration));
+      (f.trail.material as THREE.ShaderMaterial).uniforms.clock!.value=now;
       (f.trail.material as THREE.ShaderMaterial).uniforms.direction!.value.copy(f.direction);
       const positions=f.trail.geometry.getAttribute("position") as THREE.BufferAttribute;
       for(let i=0;i<9;i++){
         const t0=Math.max(0,t-(8-i)*.015);
         if(f.trajectory){
-          const pos=sampleTrajectory(f.trajectory,Math.max(f.start,now-(8-i)*10)).position;
+          const pos=sampleTrajectory(f.trajectory,Math.max(f.start,now-(8-i)*15)).position;
           f.point.set(pos.x,pos.y,pos.z);
         }else{
           f.point.copy(f.from).lerp(f.to,t0);
@@ -376,6 +426,7 @@ export class ProjectileClashEffects {
           const dir=v.normalize();
           f.root.position.copy(contact).addScaledVector(dir,PROJECTILE_POOL_CONFIG.groundDepth-this.tipOffset);
           f.root.quaternion.setFromUnitVectors(this.up,dir);
+          this.retire(f,contact);
           f.trail.visible=false;
           this.landing.delete(f);
           f.flying=false;f.id=null;f.trajectory=null;f.lodgedAt=now;
@@ -408,6 +459,7 @@ export class ProjectileClashEffects {
       f.trail.geometry.dispose();
       (f.trail.material as THREE.Material).dispose();
     }
+    for(const tail of this.tails){tail.geometry.dispose();tail.material.dispose();}
     this.group.removeFromParent();
   }
 }

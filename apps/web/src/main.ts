@@ -72,7 +72,9 @@ import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackAt, archeryAttack
 import { FEINT_CONFIG, LAB_CLIPS, LAB_SHORT_DODGES } from "./actors/SkinnedWarriorMotions";
 import { ARROW_FLIGHT_CONFIG, arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
 import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
-import { meleeHitStopMs } from "./combat/MeleeFeel";
+import { AirWake } from "./effects/AirWake";
+import { groundNormal } from "./actors/GroundIK";
+import { ContactPose,holdMs } from "./feedback/ContactPose";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { HeldArrow, BowReadiness, isReadying, type BowReadinessState } from "./combat/BowReadiness";
 import { chooseStance, STANCES, stanceOptions, type StanceEffect, type StanceId } from "./combat/TurnStance";
@@ -81,7 +83,7 @@ import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
 import { CombatInvariants } from "./combat/CombatInvariants";
 import { hitWeight, strikeHitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
-import { ARMOUR_RECOIL, CAMERA_PUNCH, defenceSlowMotionAllowed, GUARD_FEEL, HIT_FLASH, HIT_STOP_STRUCK_RATE, IMPACT_FEEL, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget, SLOW_MOTION_POLICY } from "./combat/ImpactFeel";
+import { ARMOUR_RECOIL, CAMERA_PUNCH, defenceSlowMotionAllowed, GUARD_FEEL, HIT_FLASH, IMPACT_FEEL, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget, SLOW_MOTION_POLICY } from "./combat/ImpactFeel";
 import { HIT_DIRECTION_CONFIG, angleDeg, blowDirection, type Flat } from "./combat/HitDirection";
 import { CombatRuntimeGuard, ENEMY_PAUSE_DEADLINE_MS, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
@@ -462,8 +464,28 @@ movement.register(enemy.root);
 hero.equip("bow");
 enemy.equip(enemyStartWeapon());
 const sound = new CombatAudio();
-const effects = new CombatEffects(scene,(id,power)=>sound.contact(id,power),reduceMotion);
-const projectiles = new ProjectileClashEffects(scene);
+const air=new AirWake(scene,reduceMotion);
+const contactPose=new ContactPose();
+function holdContact(now:number,weapon:string,guard:boolean,heavy:boolean){
+  if(reduceMotion||!skinnedActors||legacyMotion||binding.tracking)return;
+  contactPose.request(now,holdMs(weapon,guard,heavy),()=>[
+    ...skinned(hero)!.contactArms(),...skinned(enemy)!.contactArms()
+  ]);
+}
+const effects = new CombatEffects(scene,(id,power)=>sound.contact(id,power),reduceMotion,air,(head,travel,style,now)=>{
+  const {x,z}=head,y=arenaGround.height(x,z),gap=head.y-y;
+  if(gap>.28||gap<-.08)return;
+  const normal=groundNormal(arenaGround,x,z),point=new THREE.Vector3(x,y,z).addScaledVector(normal,.005);
+  const drift=travel.clone().projectOnPlane(normal).normalize();
+  const strength=Math.min(1,travel.length()/10)*(1-Math.max(0,gap)/.28);
+  const surface=Math.hypot(x,z)<=ARENA_PLINTH.radius?"sandstone":"soil";
+  footDust.emit({point,normal,drift,strength,side:"left",surface},now,quality==="low");
+  if(gap<=.035&&travel.y< -1){
+    effects.fragments("earth",point,drift.addScaledVector(normal,1.6),strength,now,quality==="low");
+    if(style==="blunt")air.pulse(point,normal,now,surface==="sandstone"&&gap<=0?"stone":"ground");
+  }
+});
+const projectiles = new ProjectileClashEffects(scene,air);
 projectiles.onGround=(point,v,now)=>effects.impact("earth",point,new THREE.Vector3(v.x,Math.abs(v.y),v.z),.38,now,quality==="low");
 const surfaceMarks = new SurfaceMarks();
 const visualFeedback = new CombatFeedback(scene, host!, reduceMotion);
@@ -1546,12 +1568,12 @@ function defenceFeedback(kind:"dodge"|"parry"|"intercept",grade:string,target:An
     // The opponent's dodge plays at full speed (SLOW_MOTION_POLICY: no
     // freeze or slowing for its defences).
     if(SLOW_MOTION_POLICY.forHeroOnly&&target!==hero)return;
-    visualFeedback.holdImpact(now,perfect?80:grade==="good"?40:0);
+
     director.impact(perfect?.18:.08,perfect?.35:.15);
   }else if(kind==="parry"&&perfect){
-    visualFeedback.holdImpact(now,110);
+
     director.impact(.5,.6);
-    // Phase 6: and slows the fight for a moment (game time), after the freeze.
+    // Keep the existing perfect-parry slow-motion policy separate from the arm hold.
     const parrier=target===hero?"hero":"enemy";
     if(!slowmoOff&&skinnedActors&&!legacyMotion&&defenceSlowMotionAllowed(parrier,pendingRanged(),now,defenceSlowmoAt)){
       defenceSlowmoAt=now;
@@ -2367,13 +2389,13 @@ function bindAllowed(){
 }
 /** Read final world poses after both collision corrections. Never bridge a
  * guard, a parked strike changing owners, or a discontinuity in the pose. */
-function sampleTrails(now:number,frozen:boolean){
+function sampleTrails(now:number){
   for(const id of ["hero","enemy"] as const){
     const actor=skinned(id==="hero"?hero:enemy);
     const p=session.strike(id),counter=session.state.pendingCounter;
     const move=p&&session.catalog.attacks[p.moveId];
     let key:string|null=null;
-    if(!frozen&&!binding.tracking){
+    if(!binding.tracking){
       if(counter?.attackerId===id&&now>=counter.impactTick-220&&now<=counter.impactTick+120){
         key="counter/"+counter.impactTick;
       }else if(p&&move?.delivery==="melee_contact"&&move.intent!=="kick"){
@@ -2385,7 +2407,7 @@ function sampleTrails(now:number,frozen:boolean){
       }
     }
     const tip=move?.delivery==="melee_contact"||key?actor?.weaponSegment()?.tip??null:null;
-    if(tip&&p&&!frozen&&move?.intent==="heavy_strike"){
+    if(tip&&p&&move?.intent==="heavy_strike"){
       const until=(p.hits[p.hitIndex]?.impactTick??p.impactTick)-now;
       if(until>260&&until<=450&&impactDirector.claim([id,p.startedTick,p.hitIndex,"windup"].join("/")))
         effects.glint(id,tip,now);
@@ -2397,7 +2419,7 @@ function bindFrame(now:number,render:boolean){
   if(!binding.tracking)return;
   const st=session.state,distance=movement.separation(hero.root,enemy.root);
   const valid=bindAllowed();
-  binding.tick(now,distance,valid,!st.pending&&!background&&st.phase==="decision",now<visualFeedback.frozenUntil);
+  binding.tick(now,distance,valid,!st.pending&&!background&&st.phase==="decision");
   if(render&&binding.contest)bindUI.show(binding.contest,now,distance);
 }
 /** Resolve the two active swings once, after both poses have been sampled.
@@ -2424,6 +2446,7 @@ function clashSwings(now:number):void{
   else recoil();
   combatLog.add(now,"contact",a,`weapon clash ${a} ${sweep.contest}, ${b} ${other.contest} at ${hit.timeMs.toFixed(1)} ms`);
   if(impactDirector.claim(blowKey()+"/clash")){
+    holdContact(now,swingImpulse(left)>swingImpulse(right)?left.weapon:right.weapon,true,false);
     const direction=hit.relativeMps??hit.normal??second.root.position.clone().sub(first.root.position);
     effects.impact(guardMaterial(hit),hit.point,direction,Math.max(swingImpulse(left),swingImpulse(right))/80,now,quality==="low");
   }
@@ -2451,7 +2474,7 @@ function recordSweep(now: number): void {
   const weaponSwing=session.catalog.attacks[pending.moveId]?.intent!=="kick";
   const start=impact-exec.contactWindowTicks;
   if(now>end&&(!weaponSwing||!sweep.strike||sweep.strike.tick>=end))return;
-  const guardWindow=sweep.bodyAt===undefined&&now>=impact-200&&now>=visualFeedback.frozenUntil&&session.activeDefense;
+  const guardWindow=sweep.bodyAt===undefined&&now>=impact-200&&session.activeDefense;
   const choice=guardWindow?chosenDefense():null;
   if(!sweep.contest&&choice?.technique==="weapon_deflect"&&choice.grade!=="miss"&&guardWindow){
     const foot=!weaponSwing&&skinned(attacker)?.kickingFoot();
@@ -2507,11 +2530,13 @@ function recordSweep(now: number): void {
     if(weaponSwing&&!shield&&contest.result==="blocked"&&pending.hitIndex===pending.hits.length-1)
       binding.offer(now,"block",c.relativeMps?.length()??0,recoil);
     else recoil();
+    if(weaponSwing&&contest.result!=="broken_through"&&contest.result!=="staggered")
+      holdContact(now,weaponSide(a).weapon,true,false);
     if(impactDirector.claim(blowKey()+"/guard"))effects.impact(guardMaterial(c),c.point,c.relativeMps??c.normal??defender.root.position.clone().sub(attacker.root.position),
       contest.force/80,now,quality==="low");
     combatLog.add(now,"contact",b,`guard ${c.partA} on ${c.partB} at ${c.timeMs.toFixed(1)} ms: ${contest.result} (${contest.force.toFixed(1)} vs ${contest.resistance.toFixed(1)} N s)`);
   }
-  if(active&&now<=end&&weaponSwing&&background&&!session.activeDefense&&!sweep.contest&&now>=visualFeedback.frozenUntil){
+  if(active&&now<=end&&weaponSwing&&background&&!session.activeDefense&&!sweep.contest){
     const weapon=skinned(attacker)?.incomingBlade();
     if(weapon){
       sweep.previousBlade=sweep.currentBlade;
@@ -2520,8 +2545,8 @@ function recordSweep(now: number): void {
   }
   if (sweep.samples.length > 120) sweep.samples.shift();
 }
-/** Phase 6: the body struck by the blow whose hit-stop is running. */
-let struckDuringStop: AnimatedWarrior | null = null;
+
+
 /** Phase 6: the blade's travel at the last melee contact (world, m per
  * sample) and when; the blow's direction comes from it. */
 let blowTravel: {x: number; y:number; z: number; at: number} | null = null;
@@ -4576,6 +4601,7 @@ function reset(): void {
   choreography.cancel();
   director.resetAccents();
   chargedShotTick=undefined;
+  air.clear();contactPose.clear();
   effects.clear();
   sound.stop();
   projectiles.clear();
@@ -4618,7 +4644,7 @@ function reset(): void {
   counterRefusalSaid = ""; counterWindowSeen = null; enemyCounterAt = null; heroCounterWas = ""; heroQueueWasOpen = "";
   defenceLockUntil = -Infinity; enemyDefenceLockUntil = -Infinity; enemyPauseUntil = 0;
   feelAt = -Infinity; feelLast = undefined; feintRecheck = null; heroChaseSince = null; stances.hero = stances.enemy = null; tooTiredToKeep.hero = tooTiredToKeep.enemy = false; heroWasRecovering = false;
-  lastClashTick = 0; lastHitWeight = null; strikeAim = null; struckDuringStop = null;
+  lastClashTick = 0; lastHitWeight = null; strikeAim = null;
   sweep = freshSweep(); sweepContactGap = null; trackNote = freshTrackNote(); trackedStrikes = 0;
   bodyRadiiAt = -Infinity; strayState = straySeed();
   enemyBrain = newEnemyBrain();
@@ -4710,18 +4736,31 @@ function presentConfirmedHit(
   const travel=melee?(blowTravel&&now-blowTravel.at<300?blowTravel:null):
     spatial?.velocity&&spatial.velocity.lengthSq()>1e-6?spatial.velocity:null;
   const kicked=session.catalog.attacks[breakdown.moveId]?.intent==="kick";
-  const material=bodyMaterial(kicked?"kick":weaponSide(breakdown.attackerId==="hero"?"hero":"enemy").weapon,
-    !melee,breakdown.reasons.some(r=>r.startsWith("armor:")));
+  const weapon=!melee?"bow":kicked?"kick":weaponSide(breakdown.attackerId==="hero"?"hero":"enemy").weapon;
+  if(weight!=="flinch"||breakdown.critical)holdContact(now,weapon,false,weight==="heavy"||breakdown.critical);
+  director.accent(weapon.endsWith("-axe"),!melee&&breakdown.critical);
+  const material=bodyMaterial(weapon,!melee,breakdown.reasons.some(r=>r.startsWith("armor:")));
+  if(weapon.endsWith("-axe"))sound.chop();
+  if(material==="cut"&&region&&travel){
+    const surface=(isHero?heroHitVolumes:enemyHitVolumes).surfaceAt(region,targetPoint);
+    if(surface)surfaceMarks.add("slash",{...surface,tangent:new THREE.Vector3(travel.x,travel.y,travel.z)});
+  }
+  if(!reduceMotion&&weight==="heavy"&&["war-hammer","mace","gada"].includes(weapon)){
+    try{
+      const pad=navigator.getGamepads?.().find(p=>p?.connected&&p.vibrationActuator);
+      void pad?.vibrationActuator.playEffect("dual-rumble",{duration:95,strongMagnitude:.65,weakMagnitude:.25}).catch(()=>{});
+    }catch{/* A sandboxed page can deny Gamepad access. */}
+  }
   effects.impact(material,targetPoint,travel?new THREE.Vector3(travel.x,travel.y,travel.z):
     target.root.position.clone().sub(attackerBody.root.position),weight==="heavy"?1:.64,now,quality==="low");
   const blow=skinnedActors&&!legacyMotion?blowDirection({x:attackerBody.root.position.x,z:attackerBody.root.position.z},
     {x:target.root.position.x,z:target.root.position.z},travel?{x:travel.x,z:travel.z}:null):null;
   if(blow)skinned(target)?.hitFrom(blow,region);
   if(skinnedActors&&!legacyMotion){
-    struckDuringStop=target;
+
     // Phase 6: the struck body glows; the camera is jolted along the blow.
     const flash=HIT_FLASH.strength[weight]*(breakdown.critical?1.25:1);
-    skinned(target)?.flash(flash);
+    if(!reduceMotion)skinned(target)?.flash(flash);
     const share=melee?1:RANGED_FEEL_SHARE;
     const punch=CAMERA_PUNCH.meters[weight]*share*(breakdown.critical?1.3:1);
     if(blow)director.punch(blow,punch,CAMERA_PUNCH.decay);
@@ -4740,7 +4779,7 @@ function presentConfirmedHit(
     const defenderHp=session.state.actors[breakdown.defenderId]?.hp;
     if(!slowmoOff&&defenderHp!==undefined&&defenderHp<=0){
       const c=IMPACT_SLOWMO.finishingBlow;
-      labSlowMotion(c.scale,c.ms,c.easeMs,0);
+      labSlowMotion(c.scale,c.ms+110,c.easeMs,110);
       combatLog.add(now,"camera",breakdown.attackerId,`finishing blow slow motion x${c.scale} for ${c.ms} ms of game time`);
     }
   }
@@ -4796,17 +4835,13 @@ function presentConfirmedHit(
   }
   const move=session.catalog.attacks[breakdown.moveId];
   const feel=move?.delivery==="melee_contact" ? presentationForAttack(move).feel : null;
-  // Impact feel by the blow's weight (combat/ImpactFeel): both freeze on
-  // contact, the target is driven back, a melee attacker drives through.
+  // Contact pose is applied only at draw time.
   const attacker=breakdown.attackerId==="hero"?hero:enemy;
   const impact=IMPACT_FEEL[weight];
   const share=feel?1:RANGED_FEEL_SHARE;
   if(feel){
-    visualFeedback.holdImpact(now,reduceMotion?0:Math.max(impact.hitStopMs,
-      meleeHitStopMs(feel,breakdown.critical,false,reduceMotion)));
     director.impact(feel.cameraShake+impact.shake+(breakdown.critical?.03:0),feel.cameraFocus);
   }else{
-    if(!reduceMotion)visualFeedback.holdImpact(now,impact.hitStopMs*share);
     director.impact((breakdown.critical?.23:isHero?.15:.12)+impact.shake*share);
   }
   if(skinnedActors&&!legacyMotion&&shove){
@@ -5215,8 +5250,10 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
     if (skinnedActors) defenceFeedback(kind, out.grade, target, now);
     director.setShot("counter");
     visualFeedback.emit(kind, targetPoint, now, out.damage, isHero);
-    if(arrowContact&&out.technique==="weapon_deflect"&&impactDirector.claim(projectileId+"/guard/"+arrowContact.timeMs))
+    if(arrowContact&&out.technique==="weapon_deflect"&&impactDirector.claim(projectileId+"/guard/"+arrowContact.timeMs)){
+      holdContact(now,"bow",true,false);
       effects.impact(guardMaterial(arrowContact),arrowContact.point,arrowContact.relativeMps??arrowContact.normal??new THREE.Vector3(0,1,0),.58,now,quality==="low");
+    }
     notice((isHero ? "" : "ENEMY ") +
       kind.toUpperCase() + " · " + out.grade.toUpperCase());
     const incoming=session.catalog.attacks[out.breakdown.moveId];
@@ -5233,7 +5270,7 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
         skinned(striker)?.jolt({x:-s2t.x,z:-s2t.z},GUARD_FEEL.recoilDeg);
         skinned(target)?.jolt({x:s2t.x,z:s2t.z},GUARD_FEEL.guardDeg);
       }
-      visualFeedback.holdImpact(now,meleeHitStopMs(guardedFeel,false,true,reduceMotion));
+
       director.impact(guardedFeel.cameraShake*.6,guardedFeel.cameraFocus*.45);
     }
   } else if (out.damage > 0) {
@@ -5708,6 +5745,7 @@ function finishPerfectCounter(now: number): void {
     targetPoint.y += chestHeight(victim, 1.65);
   }
   const side=queued.attackerId==="hero"?"hero":"enemy";
+  holdContact(now,weaponSide(side).weapon,false,false);
   if(impactDirector.claim("counter/"+queued.id+"/"+queued.impactTick))effects.impact(bodyMaterial(weaponSide(side).weapon,false,breakdown.reasons.some(r=>r.startsWith("armor:"))),
     targetPoint,victim.root.position.clone().sub((side==="hero"?hero:enemy).root.position),.78,now,quality==="low");
   visualFeedback.emit("critical", targetPoint, now,
@@ -5920,6 +5958,7 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       }
       if(!enemyAttacks&&pending.startedTick===chargedShotTick){
         effects.glint("hero",heroSocket,now);
+        air.pulse(heroSocket,targetPoint.clone().sub(heroSocket),now,"release");
         chargedShotTick=undefined;
       }
       sound.play("release");
@@ -6786,11 +6825,11 @@ function simulate(now: number, render: boolean): void {
   hero.setLocomotionIntent(movement.locomotionIntent(hero.root,elapsedSeconds));
   enemy.setLocomotionIntent(movement.locomotionIntent(enemy.root,elapsedSeconds));
   markCost("pose");
-  const frozen = now < visualFeedback.frozenUntil;
+
   if(binding.active){
     // Preserve the contact pose while the arm solver animates pressure.
     hero.hold?.();enemy.hold?.();
-  }else if (!frozen) {
+  }else{
     const heroStrike = session.strike("hero");
     const enemyStrike = session.strike("enemy");
     const heroClipTime = heroStrike ? Math.max(0, now - heroStrike.startedTick) : motionElapsed;
@@ -6801,15 +6840,7 @@ function simulate(now: number, render: boolean): void {
     enemy.update(delta,
       counter && counter.attackerId === "enemy" ? motionElapsed :
       enemyStrike ? Math.max(0, now - enemyStrike.startedTick) : presentation === "windup" ? motionElapsed : undefined);
-  } else {
-    // Phase 6: the struck body reacts through the hit-stop (slowed); the
-    // attacker holds.
-    for (const actor of [hero, enemy]) {
-      if (struckDuringStop === actor) actor.update(delta * HIT_STOP_STRUCK_RATE, undefined);
-      else actor.hold?.();
-    }
   }
-  if (!frozen) struckDuringStop = null;
   // A resolved strike can promote the parked attack during this tick.
   // Restore its context before reading either fighter's geometry.
   reconcileStrikes();
@@ -6825,7 +6856,7 @@ function simulate(now: number, render: boolean): void {
   // One authoritative sample per live blow after movement, before draw interpolation.
   markCost("contacts");
   const sampleStrikes=()=>{
-    if(binding.active&&!frozen)binding.pose(now);
+    if(binding.active)binding.pose(now);
     const counter=session.state.pendingCounter;
     if(counter&&counterSweep?.counter===counter&&presentation==="counter"&&now>=counter.impactTick-80){
       const actor=counter.attackerId==="hero"?hero:enemy;
@@ -6845,10 +6876,10 @@ function simulate(now: number, render: boolean): void {
       followGround();
     },sampleStrikes);
   }else sampleStrikes();
-  if(skinnedActors&&!legacyMotion&&!frozen&&!binding.active)sampleSteps(now);
+  if(skinnedActors&&!legacyMotion&&!binding.active)sampleSteps(now);
   bindFrame(now,render);
   sound.bind(binding.contest?.pressure??null,binding.slipMps);
-  if(skinnedActors&&!legacyMotion&&!reduceMotion)sampleTrails(now,frozen);
+  if(skinnedActors&&!legacyMotion&&!reduceMotion)sampleTrails(now);
   markCost("movement");
   if (skinnedActors) {
     sampleInvariants(elapsedSeconds);
@@ -6857,7 +6888,7 @@ function simulate(now: number, render: boolean): void {
   }
   // Aim and camera projection feed the next shot, including on catch-up ticks.
   markCost("cameraAim");
-  updateAimAndCamera(delta,frozen);
+  updateAimAndCamera(delta);
 }
 function updateRenderDiagnostics(now: number): void {
   if(skinnedActors)updateActorStatus();
@@ -6904,7 +6935,7 @@ function updateRenderDiagnostics(now: number): void {
     // The animation path never sets either authoritative actor transform.
   });
 }
-function updateAimAndCamera(delta: number, frozen: boolean): void {
+function updateAimAndCamera(delta: number): void {
   // Owner (13 Dec): a melee hero idling or strafing in its own turn is
   // framed side-on (STANCE_SHOT); anything else keeps its shot.
   director.setIdleStance(skinnedActors && !legacyMotion && presentation === "choice" &&
@@ -6915,7 +6946,7 @@ function updateAimAndCamera(delta: number, frozen: boolean): void {
     director.orbit=controls.orbit;
     director.drawing=!!heldDraw;
   }
-  director.update(frozen ? delta * .18 : delta);
+  director.update(delta);
   if(hybrid&&controls){
     aimMarker.hidden=!heldDraw;
     if(heldDraw)trackBow(controls);
@@ -6935,6 +6966,7 @@ function updateAimAndCamera(delta: number, frozen: boolean): void {
 }
 
 function present(now: number): void {
+  air.update(now);
   effects.update(now);
   footDust.update(now);
   projectiles.update(now);
@@ -6983,6 +7015,8 @@ function drawFrame(realNow:number, steps:number, started:number, now:number, cin
   const alpha=Math.max(0,Math.min(1,(now-previous)/SIM_STEP_MS));
   let prepared=0;
   try {
+    if(binding.tracking)contactPose.clear();
+    else contactPose.apply(now);
     if(blend){
       markCost("interpolate");
       drawPose.apply(alpha);
@@ -7004,6 +7038,7 @@ function drawFrame(realNow:number, steps:number, started:number, now:number, cin
       markCost("restore");
       drawPose.restore();
     }
+    contactPose.restore();
     perfHistory.mark(null);
   }
   if (document.hidden) return;
@@ -7145,6 +7180,7 @@ window.addEventListener("pagehide", () => {
   choreography.cancel();
   arena.dispose();
   footDust.dispose();
+  air.dispose();
   effects.dispose();
   projectiles.dispose();
   surfaceMarks.dispose();

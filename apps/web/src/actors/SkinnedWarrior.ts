@@ -313,6 +313,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   guardFrame(shielded:boolean):PropFrame|null;
   soleSample():import("../effects/Footfalls").SoleSample|null;
   kickingFoot():{base:THREE.Vector3;tip:THREE.Vector3}|null;
+  contactArms():THREE.Object3D[];
   incomingBlade():PropFrame|null;
   repelWeapon(point:THREE.Vector3,response:WeaponReaction,shielded?:boolean,local?:THREE.Vector3):void;
   interceptGuard(hit:GuardInterception,blade:PropFrame,shielded:boolean,now:number,impact:number):void;
@@ -2941,6 +2942,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     },
     kickingFoot(){
       return ready&&!death&&shown.clip&&LAB_KICK_CLIPS.has(shown.clip)?footSegment():null;
+    },
+    contactArms(){
+      const arms:THREE.Object3D[]=[];
+      for(const o of [boneByRole("shoulder_left"),boneByRole("shoulder_right"),meleeProp?.object,shield?.object])
+        if(o?.visible)arms.push(o);
+      return arms;
     },
     incomingBlade(){
       if(!ready||death||!meleeProp||!meleeProp.object.visible||dropped(meleeProp)||

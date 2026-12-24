@@ -46,6 +46,16 @@ export class CombatCameraDirector {
   // Aim stays player-side. A screen reticle, not a region lock, determines aim.
   private shot: CameraShot = "intro";
   private shake = 0;
+  private drop=0;
+  private zoom=0;
+  private nextZoom=0;
+  accent(chop:boolean,criticalArrow:boolean){
+    if(this.reduceMotion)return;
+    if(chop)this.drop=.065;
+    if(criticalArrow&&this.elapsed>=this.nextZoom){
+      this.zoom=3.2;this.nextZoom=this.elapsed+.65;
+    }
+  }
   private strikeFocus = 0;
   private windupTension = 0;
   private elapsed = 0;
@@ -164,6 +174,7 @@ export class CombatCameraDirector {
       Math.min(1.5,Math.max(0,weight)));
   }
   resetAccents():void {
+    this.drop=this.zoom=this.nextZoom=0;
     this.shake=0;this.strikeFocus=0;this.windupTension=0;
   }
 
@@ -314,6 +325,10 @@ export class CombatCameraDirector {
       this.windupTension*=Math.exp(-6*Math.max(0,delta));
       this.strikeFocus*=Math.exp(-10*Math.max(0,delta));
     }
+    this.camera.position.y-=this.drop;
+    this.drop*=Math.exp(-18*delta);
+    fov-=this.zoom;
+    this.zoom*=Math.exp(-11*delta);
     this.camera.fov += (fov - this.camera.fov) * factor;
     this.camera.updateProjectionMatrix();
     this.camera.lookAt(this.focus);

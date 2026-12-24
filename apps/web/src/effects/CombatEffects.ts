@@ -1,3 +1,4 @@
+import type {AirWake} from "./AirWake";
 import * as T from "three";
 import type {PropContact,PropFrame} from "../studio/PropCollisionShapes";
 import {WeaponTrail} from "./WeaponTrails";
@@ -82,8 +83,8 @@ export class CombatEffects {
   private readonly batch=new T.Mesh(this.geometry,this.material);
   private cursor=0;
   private until=-Infinity;
-  constructor(scene:T.Scene,private readonly audio:(id:ContactSound,power:number)=>void,private readonly reduced=false){
-    this.trails={hero:new WeaponTrail(scene),enemy:new WeaponTrail(scene)};
+  constructor(scene:T.Scene,private readonly audio:(id:ContactSound,power:number)=>void,private readonly reduced=false,air?:AirWake,gust?:ConstructorParameters<typeof WeaponTrail>[2]){
+    this.trails={hero:new WeaponTrail(scene,air,gust),enemy:new WeaponTrail(scene,air,gust)};
     this.lights={hero:highlight(scene),enemy:highlight(scene)};
     const plane=new T.PlaneGeometry();
     this.geometry.setIndex(plane.index);
@@ -108,6 +109,10 @@ export class CombatEffects {
   impact(id:ContactSound,point:T.Vector3,direction:T.Vector3,power:number,now:number,low=false){
     const strength=T.MathUtils.clamp(power,.2,1);
     this.audio(id,strength);
+    if(this.reduced)return;
+    this.fragments(id,point,direction,strength,now,low);
+  }
+  fragments(id:ContactSound,point:T.Vector3,direction:T.Vector3,strength:number,now:number,low=false){
     if(this.reduced)return;
     const [count,speed,life,length,width,hex]=recipes[id];
     const metal=id==="steel"||id==="armour";

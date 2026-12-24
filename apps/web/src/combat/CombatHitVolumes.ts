@@ -119,6 +119,22 @@ export class CombatHitVolumes {
     }
   }
 
+  /** Use the struck region's nearest sphere only to orient and attach a
+   * decal. The sweep remains the sole source of the impact position. */
+  surfaceAt(region:string,point:THREE.Vector3){
+    let distance=Infinity,hit:THREE.Mesh|undefined;
+    const center=new THREE.Vector3(),scale=new THREE.Vector3();
+    for(const mesh of this.proxies){
+      if(mesh.userData.regionId!==region)continue;
+      mesh.getWorldPosition(center);mesh.getWorldScale(scale);
+      const gap=Math.abs(center.distanceTo(point)-(mesh.geometry as THREE.SphereGeometry).parameters.radius*scale.x);
+      if(gap<distance){hit=mesh;distance=gap;}
+    }
+    if(!hit?.parent||distance>.065)return;
+    const normal=point.clone().sub(hit.getWorldPosition(center)).normalize();
+    if(normal.lengthSq()>.5)return {point,normal,anchor:hit.parent};
+  }
+
   /** The volumes now (review metrics): region, world center and radius. */
   describe(): { regionId: string; center: [number, number, number]; radius: number }[] {
     this.rig.updateWorldMatrix(true, true);

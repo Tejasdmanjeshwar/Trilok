@@ -29,7 +29,7 @@ export class CombatFeedback {
   private flashAt = -1;
   private flashDuration = 1;
   private flashStrength = 0;
-  private holdUntil = -1;
+
   private scale = 1;
   setScale(scale: number): void {
     if (!(scale > 0)) throw new Error("Invalid feedback scale.");
@@ -64,14 +64,11 @@ export class CombatFeedback {
     amount = 0,
     isHeroDamage = false,
   ): void {
-    if (kind !== "blood") {
+    if (!this.reducedMotion && kind !== "blood") {
       this.flashAt = nowMs;
       this.flashDuration = kind === "critical" ? 390 : kind === "hit" || kind === "miss" ? 290 : 200;
       this.flashStrength = kind === "critical" ? .55 : kind === "hit" ? .44 : kind === "parry" ? .38 : .25;
       this.overlay.className = "combat-impact-overlay " + kind;
-      if (!this.reducedMotion && (kind === "hit" || kind === "critical" || kind === "parry")) {
-        this.holdUntil = Math.max(this.holdUntil, nowMs + (kind === "parry" ? 55 : 45));
-      }
     }
 
     if (amount > 0) {
@@ -85,15 +82,6 @@ export class CombatFeedback {
         (kind === "critical" ? " critical-damage" : kind === "armor" ? " armor-damage" : "");
     }
   }
-
-  /** Presentation-only hit-stop: never blocks the authoritative combat clock. */
-  holdImpact(nowMs:number,durationMs:number):void {
-    if(this.reducedMotion)return;
-    if(!Number.isFinite(nowMs)||!Number.isFinite(durationMs)||durationMs<0||durationMs>120)
-      throw new Error("Invalid presentation-only hit stop.");
-    this.holdUntil=Math.max(this.holdUntil,nowMs+durationMs);
-  }
-  get frozenUntil(): number { return this.holdUntil; }
 
   update(nowMs: number, camera: THREE.Camera): void {
     const flash = this.flashAt < 0 ? 0
@@ -124,7 +112,7 @@ export class CombatFeedback {
   }
 
   reset(): void {
-    this.holdUntil = -1;
+
     this.flashAt = -1;
     this.flashStrength = 0;
     this.overlay.style.opacity = "0";
