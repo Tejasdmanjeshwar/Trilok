@@ -2363,7 +2363,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         if(sprint<.5)walkStance=sample.stance??null;
         walkStride={stride:sample.stride??1,weight:sample.amount*(1-sprint)};
         gaitShown={speed:ground,rate:sample.rate,authored:sample.authored};
-      }else if(Math.abs(turning)<.05)speed=0;
+      }else{
+        // Turning on the spot is standing: the feet are held and step round
+        // as the hips turn away from them (STANDING_FOOT_LOCK). The general
+        // turn clip, faded in by the turn's speed, switched that hold off,
+        // and a fighter keeps turning to face the other: neither foot was
+        // held on a third of the hero's standing frames (measured).
+        speed=0;
+      }
     }
     let idlePose=idleSource&&sampleSource(idleSource,idleSeconds);
     // Idle breaks: only while standing in the idle (any motion, a step or
@@ -2850,13 +2857,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(groundVelocity.lengthSq()>.0025)travelDir.copy(groundVelocity).setY(0).normalize();
       if(legsFree&&walkStride&&part("stride"))footLock.warpStride(travelDir,walkStride.stride,walkStride.weight);
       if(labReview()){kneeStages.pre=popBones.filter(b=>b.id.startsWith("knee")).map(b=>+(2*Math.acos(Math.min(1,Math.abs(b.bone.quaternion.w)))).toFixed(4));sampleBones(prelockPopProbe,deltaSeconds);}
-      footLock.apply(deltaSeconds,travelling,standingFeet&&!aimWalking,stance??undefined);
+      footLock.apply(deltaSeconds,travelling,standingFeet&&!aimWalking,stance??undefined,legsFree&&(locoSettling||aimWalkSettling));
       if(labReview()){kneeStages.lock=popBones.filter(b=>b.id.startsWith("knee")).map(b=>+(2*Math.acos(Math.min(1,Math.abs(b.bone.quaternion.w)))).toFixed(4));const st=footLock.stepping;sampleBones(lockPopProbe,deltaSeconds,`${footLockOn}|${clipStance?"clip":stance?"walk":"-"}|${st.left||st.right?"step":""}|${motion}`);}
     }
     // Ground IK batch: each foot onto the ground under it plus its lift
     // (GroundIK), a planted foot turned to the slope. The last leg step: it
     // also takes up the pelvis's easing, so no foot floats in a change.
     groundIk={left:0,right:0};
+    let floors:{left:number;right:number}|null=null;
     if(footLock&&grounding&&GROUND_IK.enabled&&!options.legacyMotion&&!(death&&motion==="defeat")&&part("groundik")){
       const rootY=root.getWorldPosition(new THREE.Vector3()).y;
       const f=footState(liftSource,rootY,deltaSeconds,false);
@@ -2868,6 +2876,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         // (pulled down, the swing skimmed the floor: walking slide 0.1 ->
         // 0.7 m/s measured).
         const ground=(s:Side)=>f.low[s].y-f.gap[s];
+        floors={left:ground("left"),right:ground("right")};
         const st=footLock.stepping,pv=footLock.pivots,air=footLock.clearance;
         // Planted is what the foot lock holds (a foot the walk calls down
         // but the lock has let go of is being carried: pinned, it glided at
@@ -2894,6 +2903,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const held=footLock.held;
       for(const {id,bone} of legBones)solverSmoother.step(id,bone.quaternion,deltaSeconds,smoothing,held[id.endsWith("_left")?"left":"right"]);
       for(const leg of legRoots)leg.updateWorldMatrix(true,true);
+      // Settling a jump can carry a toe through the floor (up to 8 cm at a
+      // sprint's take-off, measured): it stays on top.
+      if(floors)footLock.keepAbove(floors);
     }
     footLock?.markSoles();
     // 6d stage D: the grip opens, then the body goes limp on the ground.

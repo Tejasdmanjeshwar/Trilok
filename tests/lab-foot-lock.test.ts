@@ -182,6 +182,63 @@ describe("C6.6 R1 foot lock",()=>{
     lock.apply(dt,false,false);
     expect(lock.last.left).toBeLessThan(.06);
   });
+  /** Two legs on the ground; `frame` poses them, then runs the lock. */
+  function pair(){
+    const l=leg(),r=leg();
+    const bones:Record<string,THREE.Bone>={hip_left:l.hip,knee_left:l.knee,ankle_left:l.ankle,foot_left:l.foot,toe_left:l.toe,
+      hip_right:r.hip,knee_right:r.knee,ankle_right:r.ankle,foot_right:r.foot,toe_right:r.toe};
+    const lock=new LabFootLock(role=>bones[role]);
+    const frame=(lz:number,rz:number,run:()=>void)=>{
+      for(const b of [l.hip,l.knee,r.hip,r.knee])b.quaternion.identity();
+      l.root.position.set(0,1,lz);r.root.position.set(.3,1,rz);
+      l.root.updateMatrixWorld(true);r.root.updateMatrixWorld(true);
+      run();lock.markSoles();
+    };
+    return {l,r,lock,frame,at:(x:{toe:THREE.Bone})=>x.toe.getWorldPosition(new THREE.Vector3())};
+  }
+  it("24 Dec: from a walk to a stand no foot is let go; the feet step to the stance one at a time",()=>{
+    const {l,r,lock,frame,at}=pair(),dt=1/60;
+    for(let i=0;i<20;i++)frame(0,0,()=>lock.apply(dt,true,false,{left:1,right:1}));
+    let was={l:at(l),r:at(r)},ground=was.l.y;
+    // The idle's stance has both feet 12 cm from where the walk left them.
+    for(let i=0;i<60;i++){
+      frame(.12,-.12,()=>lock.apply(dt,false,true));
+      const now={l:at(l),r:at(r)};
+      expect(lock.held.left||lock.held.right).toBe(true);
+      for(const k of ["l","r"] as const)
+        if(Math.max(now[k].y,was[k].y)<ground+.004)expect(Math.hypot(now[k].x-was[k].x,now[k].z-was[k].z)).toBeLessThan(.01);
+      was=now;
+    }
+    expect(lock.standingSteps).toBe(2);
+    expect(at(l).z).toBeCloseTo(.12+.15,1);
+  });
+  it("24 Dec: a sole under the floor is put back on it, one above is left",()=>{
+    const {l,r,lock,frame,at}=pair();
+    frame(0,0,()=>{l.root.position.y=.95;l.root.updateMatrixWorld(true);});
+    const right=at(r).y,want=at(r).y;
+    expect(at(l).y).toBeCloseTo(want-.05,3);
+    lock.keepAbove({left:want,right:want-.01});
+    expect(at(l).y).toBeCloseTo(want,2);
+    expect(at(r).y).toBe(right);
+  });
+  it("24 Dec: a body put somewhere else is not held to where it stood",()=>{
+    const {l,lock,frame,at}=pair(),dt=1/60;
+    for(let i=0;i<20;i++)frame(0,0,()=>lock.apply(dt,false,true));
+    const z=at(l).z;
+    frame(8,8,()=>lock.apply(dt,false,true));
+    expect(at(l).z-z).toBeCloseTo(8,2);
+    expect(lock.standingSteps).toBe(0);
+  });
+  it("24 Dec: the foot carrying the body waits while the other is in the air",()=>{
+    const {lock,frame}=pair(),dt=1/60;
+    for(let i=0;i<20;i++)frame(0,0,()=>lock.apply(dt,true,false,{left:1,right:1}));
+    for(let i=0;i<20;i++)frame(.28,0,()=>lock.apply(dt,true,false,{left:1,right:0}));
+    expect(lock.travelSteps).toBe(0);
+    expect(lock.held.left).toBe(true);
+    // The other foot is down again (held from its first frame): now it steps.
+    for(let i=0;i<2;i++)frame(.28,0,()=>lock.apply(dt,true,false,{left:1,right:1}));
+    expect(lock.travelSteps).toBe(1);
+  });
   it("the shared reverse foot: heel from touchdown, then the ball as the clip lifts the heel; the carrying contact stays put",()=>{
     const l=leg(),r=leg();
     const bones:Record<string,THREE.Bone>={hip_left:l.hip,knee_left:l.knee,ankle_left:l.ankle,foot_left:l.foot,toe_left:l.toe,

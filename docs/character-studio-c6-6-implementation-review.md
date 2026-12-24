@@ -3215,3 +3215,22 @@ was at most 0.4 deg off its aim up to the release, and four shots left 0.2 to
 the mound were checked in unit tests on the real arena, not in a live shot.
 The opponent does not yet look for a clear line before it shoots.
 
+## Feet that stay down, and a held bow that draws, 24 December
+
+Owner: feet still slide; the bow shows "charged" with no draw or marker, then nocks and shoots on release.
+
+**Why feet still slid.** The foot lock held feet well while it ran, but was switched off or let go in these cases:
+
+- *Turning on the spot.* The general turn clip was faded in by the turn's speed, which made the body count as neither walking nor standing. A fighter keeps turning to face the other. Turning is now standing: held feet that step round.
+- *Coming to a stand.* The touchdown guess had no history on the first standing frame, called both feet up and let both go. Planted feet now stay down, and a foot in the air is brought in with a step.
+- *A catch-up step with the other foot in the air.* The carrying foot now waits (up to `waitReach`).
+- *Sprint landings.* The clip called the foot down late. A foot pressing on the floor with the other in the air is now planted.
+- The leg smoothing ran after the feet were placed and could carry a toe through the floor (6 of 1616 walking foot frames before, 0 of 1434 after). `keepAbove` puts it back on top.
+- A foot is no longer held to a place more than 0.8 m away (after a rehome).
+
+Measured, same scripted run on flat ground, before and after: standing frames with neither foot held, hero 146 of 332 to 9 of 314, opponent 523 of 1078 to 1 of 990; sprint frames with a foot on the floor that were held, 23 of 59 to 73 of 82. Feet resting on the floor but moving faster than 0.5 m/s: standing 8.6% to 3.0%, walking 24% to 18%, sprint 49% to 26%; running rose 12% to 22% (toes that were under the floor, and so not counted, now rest on it). In a scripted duel, standing: 12.7% to 1.1%. These are single runs.
+
+**The bow.** A press while the hero was struck, recovering or defending started a hold but no draw, nothing tried again, and letting go fell back to the quick shot. Now a held press draws as soon as the body is free (also after a blow breaks the draw), the label reads "Wait" until then, and a hold of 200 ms or more that never drew looses nothing ("NOT DRAWN"). A tap is still the quick shot. Measured in a live fight, pressing as the hero is struck: 5 of 5 long holds drew, 6 of 6 short ones loosed nothing.
+
+Open: pushing off into a sprint, the back foot reaches its limit and still slips (about 0.9 m/s for 0.12 s); the enemy's fast slashes still step with both feet close together; knee smoothness after these changes was not measured.
+

@@ -98,6 +98,8 @@ export const SWING_RELEASE={enabled:true,seconds:.22,
 // Review: `?travel-step=<m>` tries another catch-up reach.
 if(typeof location!=="undefined"){const q=Number(new URLSearchParams(location.search).get("travel-step"));if(Number.isFinite(q)&&q>0)queueMicrotask(()=>{(TRAVEL_FOOT_STEP as {reach:number}).reach=q;});
   const sec=Number(new URLSearchParams(location.search).get("travel-step-s"));if(Number.isFinite(sec)&&sec>0)queueMicrotask(()=>{(TRAVEL_FOOT_STEP as {seconds:number}).seconds=sec;});}
+/** Further (m) than this from its pose, a foot is not held or brought in. */
+const STAND_IN_REACH=.8;
 export const STANCE_MOTION={enabled:false,mps:.3,share:.25,seconds:.03};
 /** `seconds` (owner, 19 Dec, legs flapping): 0.14 s flicked a foot 20 cm
  * through the air with the knee at about 6 rad/s; at 0.24 s the legs' shake
@@ -224,6 +226,8 @@ export class LabFootLock {
       share:this.lastShare[i]??null,step:!!l.step,blocked:l.blocked}));
   }
   private lastShare:(number|null)[]=[null,null];
+  /** The floor held this foot up last frame (placeFeet): it presses on it. */
+  private pressing=[false,false];
   private hipsLast:THREE.Vector3|null=null;
   /** Corrective steps taken while standing (review). */
   standingSteps=0;
@@ -236,7 +240,10 @@ export class LabFootLock {
     /** F batch: while travelling, how much of the walk shown has each foot
      * down (its clips' stance, LabLocomotion). Given, a foot is planted
      * while its share is at least half, instead of by the height guess. */
-    stance?:{readonly left:number;readonly right:number}):void{
+    stance?:{readonly left:number;readonly right:number},
+    /** The body has stopped and its last step is coming down: what is
+     * planted stays planted, whatever the walk's cycle says. */
+    stopping=false):void{
     this.air.fill(0);
     if(!(dt>0)||dt>.2){for(const l of this.legs)this.free(l);return;}
     this.time+=dt;
@@ -248,8 +255,14 @@ export class LabFootLock {
     this.hipsLast=hipsNow;this.hipsSpeed+=(hipsSpeed-this.hipsSpeed)*(1-Math.exp(-dt/.1));
     this.legs.forEach((leg,i)=>{
       const at=this.contactsOf(leg);
+      // Put somewhere else (a reset, a rehome): nothing to hold there.
+      if(leg.anchor&&leg.anchor.distanceTo(at.heel)>STAND_IN_REACH)this.free(leg);
       const down={heel:false,ball:false,tip:false};
-      const share=stance&&travelling?(i===0?stance.left:stance.right):undefined;
+      let share=stance&&travelling?(i===0?stance.left:stance.right):undefined;
+      // A run's foot that has come down onto the floor is planted, though
+      // its clip calls it down only later: with the other foot in the air it
+      // skidded until then (~100 ms a stride in a sprint, measured).
+      if(share!==undefined&&share<.5&&this.pressing[i]&&(leg.mode||leg.weight<=0)&&!this.legs[1-i]!.mode)share=1;
       this.lastShare[i]=share===undefined?null:+share.toFixed(3);
       // The animated sole's speed over the ground (STANCE_MOTION).
       const low=PIVOTS.reduce((a,p)=>at[p].y<at[a].y?p:a,"heel" as FootPivot);
@@ -269,6 +282,11 @@ export class LabFootLock {
         }
         for(const p of PIVOTS){leg.points[p].history.length=0;leg.points[p].last=null;}
       }else if(active)for(const p of PIVOTS)down[p]=this.planted(leg.points[p],at[p],dt);
+      // A standing body's weight is on its planted feet: they are let go
+      // only to step. (Coming to a stand, from a walk or a clip, the height
+      // guess above has no history yet and called both feet up: both were
+      // let go in one frame and glided into the idle at 2-5 m/s, measured.)
+      if((stand||stopping&&travelling)&&leg.mode&&!leg.step)down[leg.mode]=true;
       if(leg.step&&share!==undefined&&share<.5&&leg.step.t>0){
         // The clip has lifted this foot since: its own swing takes over from
         // where the step has it. (The step held on, and the other foot could
@@ -277,6 +295,28 @@ export class LabFootLock {
       }
       if(leg.step){this.stepLeg(leg,at,dt,i);return;}
       if(!down.heel&&!down.ball&&!down.tip)leg.blocked=false;
+      if(stand)leg.blocked=false;
+      // (Not after the body was put somewhere else: that place is gone.)
+      if(stand&&!leg.mode&&this.shown[i]&&this.shown[i]!.heel.distanceTo(at.heel)<STAND_IN_REACH){
+        // Off the ground as the body comes to a stand: the lower foot, with
+        // no other to stand on, goes straight down; else it steps in, or
+        // waits where it is for the other's step to land.
+        const other=this.legs[1-i]!,was=this.shown[i]!,off=this.shown[1-i];
+        const low=PIVOTS.reduce((a,p)=>was[p].y<was[a].y?p:a,"tip" as FootPivot);
+        const above=off?was[low].y-Math.min(off.heel.y,off.ball.y,off.tip.y):0;
+        const alone=!other.mode&&above<=0;
+        if(alone||other.mode){
+          leg.mode=low;leg.anchor=was[low].clone();leg.weight=1;leg.blocked=false;
+          // (On the ground already: held there; the reach below decides.)
+          if(!alone&&!other.step&&above>PLANT_HEIGHT){
+            leg.step={from:leg.anchor.clone(),t:0,seconds:STANDING_FOOT_LOCK.seconds,lift:STANDING_FOOT_LOCK.lift};
+            this.standingSteps++;
+            this.stepLeg(leg,at,dt,i);
+            return;
+          }
+          down[low]=true;
+        }
+      }
       // Pivot (the reverse foot's order): the lowest contact on the ground.
       // A new pivot's anchor carries last frame's correction, so nothing
       // jumps; none on the ground: the foot is free.
@@ -312,7 +352,10 @@ export class LabFootLock {
       const reach=share!==undefined&&share>=.5?TRAVEL_FOOT_STEP.reach:MAX_REACH;
       const trail=leg.mode&&leg.anchor?leg.anchor.distanceTo(point):0;
       const steps=share!==undefined&&share>=.5&&TRAVEL_FOOT_STEP.enabled;
-      if(steps&&leg.mode&&leg.anchor&&trail>(this.legs.some(l=>l.step)?TRAVEL_FOOT_STEP.waitReach:reach)){
+      if(steps&&leg.mode&&leg.anchor&&trail>(
+        // The other foot in the air (its swing, or a step): this one carries
+        // the body, and waits. (Both were off the ground, measured.)
+        this.legs.some((l,k)=>l.step||k!==i&&(!l.mode||(k===0?stance!.left:stance!.right)<.5))?TRAVEL_FOOT_STEP.waitReach:reach)){
         // Carried too far while the clip has the foot down: step there.
         const c=TRAVEL_FOOT_STEP;
         leg.step={from:leg.anchor.clone(),t:0,seconds:c.seconds,lift:c.lift};
@@ -320,10 +363,13 @@ export class LabFootLock {
         this.stepLeg(leg,at,dt,i);
         return;
       }
-      if(!steps&&trail>reach){
+      // (Standing, a foot pulled too far while the other steps waits for its
+      // own step; let go "until it lifts", it never lifted and drifted.)
+      if(!steps&&trail>(stand?TRAVEL_FOOT_STEP.waitReach:reach)){
         // Too far from the clip's own pose: let go (ease out), no re-anchor
         // until this foot lifts (re-anchoring mid-stance was a visible hop).
-        leg.mode=null;leg.blocked=true;
+        leg.mode=null;leg.blocked=!stand;
+        if(stand)leg.weight=0;
       }
       const step=dt/EASE_SECONDS;
       if(!leg.mode&&share!==undefined&&SWING_RELEASE.enabled&&leg.weight>0){
@@ -515,6 +561,7 @@ export class LabFootLock {
       const start=lowOf();
       const q=slope?.[side];
       if(q){turn(leg.ankle,new THREE.Quaternion().slerp(q,w));foot.copy(leg.ankle.getWorldQuaternion(new THREE.Quaternion()));}
+      this.pressing[i]=want-start>1e-3;
       const total=THREE.MathUtils.clamp((want-start)*w,-limits.maxDown,limits.maxUp);
       for(let pass=0;pass<2;pass++){
         let d=start+total-lowOf();
@@ -530,9 +577,22 @@ export class LabFootLock {
     });
     return moved;
   }
+  /** No sole under the floor (world y under each foot); feet above it are left. */
+  keepAbove(floor:{readonly left:number;readonly right:number}):void{
+    const low=this.legs.map(leg=>{const at=this.contactsOf(leg);return Math.min(at.heel.y,at.ball.y-leg.contacts.ballHeight,at.tip.y);});
+    const up=(i:number,y:number)=>low[i]!<y-.003?y:null;
+    const left=up(0,floor.left),right=up(1,floor.right);
+    if(left===null&&right===null)return;
+    const pressing=[...this.pressing];
+    this.placeFeet({left,right},1);
+    this.pressing=pressing;
+  }
   /** Where each held foot stands, once its pose is final (world). */
   private soles:(THREE.Vector3|null)[]=[null,null];
+  /** Every contact as last shown (world). */
+  private shown:(Record<FootPivot,THREE.Vector3>|null)[]=[null,null];
   markSoles():void{
+    this.legs.forEach((leg,i)=>{this.shown[i]=this.contactsOf(leg);});
     this.legs.forEach((leg,i)=>{this.soles[i]=leg.mode&&leg.weight>=1&&!leg.step?this.contactsOf(leg)[leg.mode]:null;});
   }
   /** The body was moved after its pose: the held feet go back to where they
@@ -559,7 +619,7 @@ export class LabFootLock {
     l.mode=null;l.anchor=null;l.weight=0;l.error.set(0,0,0);l.blocked=false;l.step=null;l.poseLast=null;l.poseSpeed=0;
     for(const p of PIVOTS)l.points[p].last=null;
   }
-  reset():void{this.soles=[null,null];this.air.fill(0);this.hipsSpeed=0;this.pitch.fill(0);this.hipsLast=null;this.swingSeconds=[0,0];this.swingWeight=[0,0];for(const l of this.legs){this.free(l);for(const p of PIVOTS)l.points[p].history=[];}}
+  reset():void{this.pressing=[false,false];this.soles=[null,null];this.shown=[null,null];this.air.fill(0);this.hipsSpeed=0;this.pitch.fill(0);this.hipsLast=null;this.swingSeconds=[0,0];this.swingWeight=[0,0];for(const l of this.legs){this.free(l);for(const p of PIVOTS)l.points[p].history=[];}}
 }
 
 /** How far straight down (m, negative) the ankle can go before the leg is

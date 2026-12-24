@@ -4843,7 +4843,8 @@ function presentConfirmedHit(
   if(!impactDirector.claim(eventId))return;
   const isHero=breakdown.defenderId==="hero";
   if(isHero && breakdown.finalDamage>0){
-    if(controls){preparing=null;follow=null;lastCut=""}
+    // A bow's hold outlives the blow: still held, it draws again once the body is free.
+    if(controls){preparing=bowEquipped("hero")&&preparing!==null?now:null;follow=null;lastCut=""}
     if(heldDraw)strikeCancel("hit");
   }
   runtimeGuard.record(now,"damage",breakdown.moveId+" / "+breakdown.defenderId+
@@ -6483,6 +6484,11 @@ function trackBow(c:DirectControls){
     enemyHitVolumes.assistLimb(camera,bowScreen,scale,legs);
   aimCursor.absolute(bowScreen.x,bowScreen.y,"touch");
 }
+/** A held strike draws the bow as soon as the hero may. */
+function drawWhenFree(now:number):void{
+  if(now>=defenceLockUntil&&isPlayerDecision()&&["ready","moving"].includes(fighters.hero.state)&&!heroCounterOpen(now)&&!heroCounterRising(now)&&
+    session.legalAttacks("enemy",movement.separation(hero.root,enemy.root)).includes("arrow"))strikePress("mouse");
+}
 function directFrame(c:DirectControls,now:number,dt:number){
   if(presentation==="intro"||presentation==="boss_transition"||session.state.phase==="complete"){
     if(c.events.length||c.owners.size||preparing!==null||follow)c.clear();
@@ -6544,12 +6550,11 @@ function directFrame(c:DirectControls,now:number,dt:number){
     if(action==="strike"||action==="heavy"){
       if(phase==="cancel"){interruptDirect();continue}
       if(phase==="down"){
-        if(preparing!==null||heldDraw||recovering(hero,now))continue;
+        if(preparing!==null||heldDraw||recovering(hero,now)&&!bow)continue;
         if(heroCounterOpen(now)&&takeCounterWindow("hero",now))continue;
         preparing=time;
         c.slowUsed=false;
-        if(bow&&now>=defenceLockUntil&&isPlayerDecision()&&!heroCounterOpen(now)&&
-          session.legalAttacks("enemy",movement.separation(hero.root,enemy.root)).includes("arrow"))strikePress("mouse");
+        if(bow)drawWhenFree(now);
       }else if(preparing!==null){
         const held=time-preparing;preparing=null;
         if(heldDraw){
@@ -6559,6 +6564,12 @@ function directFrame(c:DirectControls,now:number,dt:number){
             if(hybrid)trackBow(c);
             strikeRelease("mouse");
           }
+        }else if(bow&&held>=200){
+          // Held, but the body was never free to draw: nothing is on the
+          // string, so nothing is loosed. (It nocked and shot in one go,
+          // out of a hold that had shown no draw and no marker.)
+          combatLog.add(now,"input","hero",`lets go after ${Math.round(held)} ms with no arrow drawn (the body was not free)`);
+          notice("NOT DRAWN",true);
         }else{
           const kind=action==="heavy"?"heavy":branch(held);
           directAttack(kind!=="light"||bow?kind:now<airUntil&&airUntil-now<300?"descending":
@@ -6592,6 +6603,8 @@ function directFrame(c:DirectControls,now:number,dt:number){
     }
   }
   evadeFrame(now);
+  // Still held as the body comes free (after a blow, a dodge, a shot): it draws now.
+  if(bow&&preparing!==null&&!heldDraw&&(c.held("strike")||c.held("heavy")))drawWhenFree(now);
 
   if(follow){
     if(now>follow.until||follow.weapon!==session.state.actors.hero!.equippedId||recovering(hero,now))follow=null;
@@ -6628,7 +6641,7 @@ function directFrame(c:DirectControls,now:number,dt:number){
     sprinting=false;
     movement.clearDrive(hero.root);
   }
-  const cue=now<airUntil?"Airborne":heldDraw?"Draw":preparing!==null?branch(now-preparing):
+  const cue=now<airUntil?"Airborne":heldDraw?"Draw":preparing!==null?(bow?"Wait":branch(now-preparing)):
     guard?bow?"Aim":"Guard":follow?"Follow-up":spent?"Out of breath":sprint?"Sprint":"";
   c.label([bow?"Bow":"Sword",hybrid?(c.mode==="lock"?"Locked":""):c.mode,cue].filter(Boolean).join(" · "));
 }
