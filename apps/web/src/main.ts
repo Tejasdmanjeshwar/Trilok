@@ -4706,6 +4706,7 @@ function reset(): void {
   enemyBrain = newEnemyBrain();
   stamina = newStamina();
   efforts=freshEfforts();
+  freeSwingTick=null;
   wounds={hero:new BodyWounds(),enemy:new BodyWounds()};
   perceivedHitKey = null;
   plannedEnemyDefense = null;
