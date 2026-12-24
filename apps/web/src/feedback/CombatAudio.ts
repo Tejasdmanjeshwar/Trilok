@@ -85,6 +85,11 @@ export class CombatAudio {
     if(k>.84&&(id==="armour"||id==="cut"||id==="smash"))this.voice("thud",.18,.8);
     this.voice(id,.25+.42*k,1.09-.16*k+Math.random()*.055);
   }
+  /** A weapon through the air: louder with speed, lower with weight. */
+  swing(mps:number,massKg:number){
+    const pace=Math.min(1,mps/25),weight=Math.min(1,massKg/6);
+    this.voice(massKg>=2.5?"heavy":"swish",.11+.15*pace,1.2-.32*weight+.16*pace+Math.random()*.05);
+  }
   play(name:SoundCue){
     if(!this.enabled)return;
     const clip=name==="step"?(`step${this.step++%3}` as Clip):movement[name];

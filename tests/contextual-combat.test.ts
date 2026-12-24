@@ -28,6 +28,14 @@ describe("Phase C, Slice 3 contextual intent", () => {
     expect(choose("interrupt",{distance:2,incomingMs:300})?.reason).toBe("trade risk");
     expect(choose("interrupt",{distance:1,facingError:150,incomingMs:700})?.reason).toBe("trade risk");
   });
+  it("times a move by how this body performs it, not by the catalog",()=>{
+    const strikes=(landsMs:number,reachM=2)=>Object.fromEntries(["rapid_slash","slash","thrust","kick","heavy_crush","feint"].map(id=>[id,{landsMs,reachM}]));
+    const at=(landsMs:number)=>choose("interrupt",{distance:1.9,incomingMs:500,strikes:strikes(landsMs)});
+    expect(at(400)).toMatchObject({contactMs:400});
+    expect(at(400)?.reason).not.toBe("trade risk");
+    expect(at(600)?.reason).toBe("trade risk");
+    expect(choose("interrupt",{distance:1.9,incomingMs:500,strikes:strikes(400,1)})!.contactMs).toBeGreaterThan(400);
+  });
   it("preserves aimed shots and supports urgent or tired archery", () => {
     expect(choose("attack",{},true)?.moveId).toBe("arrow");
     expect(choose("interrupt",{},true)?.moveId).toBe("quick_draw");

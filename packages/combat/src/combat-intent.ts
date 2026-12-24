@@ -13,6 +13,9 @@ export interface CombatRead {
   readonly guarded: boolean;
   readonly openingMs: number;
   readonly incomingMs: number | null;
+  /** Each melee move as this body would perform it now: its blow lands
+   * this long after it starts, from this far. The catalog's otherwise. */
+  readonly strikes?: Readonly<Record<string, { readonly landsMs: number; readonly reachM: number }>>;
 }
 export type StrikeGoal = "attack" | "interrupt" | "exploit" | "conserve";
 export const STRIKE_GOALS: readonly StrikeGoal[] = ["attack", "interrupt", "exploit", "conserve"];
@@ -39,8 +42,8 @@ export function resolveStrikeGoal(goal: StrikeGoal, read: CombatRead, catalog: C
     const move = catalog.attacks[id];
     if (!move) continue;
     const melee = move.delivery === "melee_contact";
-    const gap = Math.max(0, distance - move.reachMeters);
-    const contactMs = move.impactOffsetTicks +
+    const gap = Math.max(0, distance - (read.strikes?.[id]?.reachM ?? move.reachMeters));
+    const contactMs = (read.strikes?.[id]?.landsMs ?? move.impactOffsetTicks) +
       Math.round(1000 * Math.max(gap / t.approachMps, read.facingError / t.turnDegPerSecond));
     const quick = move.turnPolicy?.freeAction;
     const kick = move.intent === "kick";

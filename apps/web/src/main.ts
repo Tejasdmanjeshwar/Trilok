@@ -16,11 +16,12 @@ import {reachableSwings} from "./actors/LabBladeReach";
 import {LiveBind} from "./combat/LiveBind";
 import {bindPanel,bindKeys} from "./ui/BindPanel";
 import {exchangeReaction} from "./combat/WeaponReaction";
-import {contestGuard,contestSwings,swingImpulse,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
+import {contestGuard,contestSwings,swingDrive,swingImpulse,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
 import {sweepContact,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
 import {OpponentContact,permitHit} from "./combat/OpponentContact";
-import {strikeContact,type StrikeFrame,type StrikeHit} from "./combat/WeaponSurfaces";
+import {pointVelocity} from "./studio/PropCollisionShapes";
+import {strikeContact,SwingMeter,type StrikeFrame,type StrikeHit} from "./combat/WeaponSurfaces";
 import {ArrowGuard,CounterSweep,DodgeThreat,KickFrame} from "./combat/ReactionContact";
 import {resolveBladeSweep} from "./combat/BladeSweep";
 import {contactTools} from "./ContactTools";
@@ -828,11 +829,13 @@ function blowShove(breakdown:{readonly moveId:string},attacker:AnimatedWarrior,t
   const melee=move?.delivery==="melee_contact";
   const kicked=move?.intent?.includes("kick")??false;
   const prop=(attackerId==="hero"?LAB_PLAYER_LOOK:opponent).loadout.melee?.prop;
-  const weapon=!melee?BODY_IMPACT.arrow:kicked?BODY_IMPACT.kick:BODY_IMPACT.weapons[prop??"sword"];
+  const nominal=!melee?BODY_IMPACT.arrow:kicked?BODY_IMPACT.kick:BODY_IMPACT.weapons[prop??"sword"];
+  const drive=melee?landedBlow(attackerId)?.drive??1:1;
+  const weapon=drive===1?nominal:{...nominal,swingMps:nominal.swingMps*drive};
   const what=!melee?"arrow":kicked?"kick":`${weight} ${prop??"sword"}`;
   const runUp=momentum>0?{attackerKg:limitsOf(attackerId).massKg,mps:momentum}:undefined;
   const limits=limitsOf(targetId);
-  return {impact:bodyImpact(blowImpulse(weapon,weight,runUp),limits),what:what+(runUp?` with a ${momentum.toFixed(1)} m/s run-up`:""),
+  return {impact:bodyImpact(blowImpulse(weapon,weight,runUp),limits),what:what+(drive===1?"":` x${drive.toFixed(2)}`)+(runUp?` with a ${momentum.toFixed(1)} m/s run-up`:""),
     massKg:limits.massKg,absorbMps:limits.absorbMps,stepMps:limits.stepMps};
 }
 function staminaFrame(now:number,render:boolean):void{
@@ -2334,12 +2337,15 @@ const blowKey = (): string => {
   return p ? `${p.attackerId}|${p.moveId}|${p.startedTick}|${p.hitIndex}` : "";
 };
 const v3 = (v: THREE.Vector3): V3 => [v.x, v.y, v.z];
-function weaponSide(id:"hero"|"enemy",moveId?:string):WeaponSide{
+/** A blow's measured strength against its clip's own (WeaponContest). */
+const driveOf=(id:"hero"|"enemy",tick:number,velocity?:THREE.Vector3|null,normal?:THREE.Vector3|null,local?:THREE.Vector3)=>
+  swingDrive(velocity,normal,skinned(id==="hero"?hero:enemy)?.strikeMps(tick,local));
+function weaponSide(id:"hero"|"enemy",moveId?:string,drive=1):WeaponSide{
   const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
   const actor=session.state.actors[id]!;
   return {weapon:look.loadout.melee?.prop??"sword",muscle:look.body["macro/muscle"]??.5,
     stamina:stamina.share(id),condition:actor.weaponCondition?.[actor.equippedId]??1,
-    heavy:!!moveId&&session.catalog.attacks[moveId]?.intent==="heavy_strike"};
+    heavy:!!moveId&&session.catalog.attacks[moveId]?.intent==="heavy_strike",drive};
 }
 const freshEfforts=()=>({hero:new FighterEffort(),enemy:new FighterEffort()});
 let efforts=freshEfforts();
@@ -2425,7 +2431,12 @@ function bindAllowed(){
 }
 /** Read final world poses after both collision corrections. Never bridge a
  * guard, a parked strike changing owners, or a discontinuity in the pose. */
-function sampleTrails(now:number){
+/** Posed weapons are heard from their measured speed (sampleSwings). A kick
+ * and the proxy keep the authored cue. */
+const swingsHeard=(p:PendingAttack)=>skinnedActors&&!legacyMotion&&session.catalog.attacks[p.moveId]?.intent!=="kick";
+const freshMeters=()=>({hero:new SwingMeter(),enemy:new SwingMeter()});
+let swingMeters=freshMeters();
+function sampleSwings(now:number){
   for(const id of ["hero","enemy"] as const){
     const actor=skinned(id==="hero"?hero:enemy);
     const p=session.strike(id),counter=session.state.pendingCounter;
@@ -2448,7 +2459,13 @@ function sampleTrails(now:number){
       if(until>260&&until<=450&&impactDirector.claim([id,p.startedTick,p.hitIndex,"windup"].join("/")))
         effects.glint(id,tip,now);
     }
-    effects.pose(id,tip,key,key?actor?.incomingBlade()??null:null,counter?.attackerId===id?counter.damageType==="pierce":move?.intent==="thrust",now);
+    const blade=key?actor?.incomingBlade()??null:null,meter=swingMeters[id];
+    const thrust=counter?.attackerId===id?counter.damageType==="pierce":move?.intent==="thrust";
+    const mps=meter.sample(blade,(id==="hero"?hero:enemy).root.position,thrust,now);
+    // A swing is heard as it gets up to speed: most of its clip's strike.
+    if(key&&meter.heardAt(key.replace(/\/[a-z]+$/,""),mps,Math.max(3,.6*(actor?.strikeMps()??8))))
+      sound.swing(mps,BODY_IMPACT.weapons[weaponSide(id).weapon].massKg);
+    effects.pose(id,tip,key,blade,thrust,now,mps);
   }
 }
 function bindFrame(now:number,render:boolean){
@@ -2470,7 +2487,13 @@ function clashSwings(now:number):void{
   const a=p.attackerId==="hero"?"hero":"enemy",b=a==="hero"?"enemy":"hero";
   const first=a==="hero"?hero:enemy,second=a==="hero"?enemy:hero;
   session.lockClash();
-  const left=weaponSide(a,p.moveId),right=weaponSide(b,q.moveId);
+  // Each weapon's own speed where they meet: the faster one drives through.
+  const own=(s:Sweep,local?:THREE.Vector3)=>{
+    const from=s.previousBlade,to=s.currentBlade!,dt=from?to.now-from.now:0;
+    return from&&local&&dt>0&&dt<=50?pointVelocity(local,from.blade.matrix,to.blade.matrix,dt):null;
+  };
+  const left=weaponSide(a,p.moveId,driveOf(a,hit.timeMs,own(sweep,hit.localA),hit.normal,hit.localA));
+  const right=weaponSide(b,q.moveId,driveOf(b,hit.timeMs,own(other,hit.localB),hit.normal?.clone().negate(),hit.localB));
   [sweep.contest,other.contest]=contestSwings(left,right);
   const reactions=exchangeReaction(hit,second.root.position.clone().sub(first.root.position),
     sweep.contest,swingImpulse(left),swingImpulse(right));
@@ -2480,7 +2503,7 @@ function clashSwings(now:number):void{
   };
   if(sweep.contest==="clashed")binding.offer(now,"clash",hit.relativeMps?.length()??0,recoil);
   else recoil();
-  combatLog.add(now,"contact",a,`weapon clash ${a} ${sweep.contest}, ${b} ${other.contest} at ${hit.timeMs.toFixed(1)} ms`);
+  combatLog.add(now,"contact",a,`weapon clash ${a} ${sweep.contest}, ${b} ${other.contest} at ${hit.timeMs.toFixed(1)} ms (${swingImpulse(left).toFixed(1)} vs ${swingImpulse(right).toFixed(1)} N s, swings x${left.drive!.toFixed(2)} and x${right.drive!.toFixed(2)})`);
   if(impactDirector.claim(blowKey()+"/clash")){
     holdContact(now,swingImpulse(left)>swingImpulse(right)?left.weapon:right.weapon,true,false);
     const direction=hit.relativeMps??hit.normal??second.root.position.clone().sub(first.root.position);
@@ -2556,7 +2579,8 @@ function recordSweep(now: number): void {
   if(c&&!sweep.contest&&guardWindow&&choice?.grade&&choice.grade!=="miss"&&c.timeMs<=end&&c.timeMs<=(sweep.bodyAt??Infinity)){
     const a=attacker===hero?"hero":"enemy",b=a==="hero"?"enemy":"hero";
     const shield=guardWindow.moveId==="shield_guard";
-    const contest=contestGuard(weaponSide(a,pending.moveId),weaponSide(b),choice.grade,shield,c.alongB);
+    const striker=weaponSide(a,pending.moveId,driveOf(a,c.timeMs,c.relativeMps,c.normal,weaponSwing?c.localA:undefined));
+    const contest=contestGuard(striker,weaponSide(b),choice.grade,shield,c.alongB);
     sweep.contest=contest.result;
     const reactions=exchangeReaction(c,defender.root.position.clone().sub(attacker.root.position),
       contest.result,contest.force,contest.resistance);
@@ -2572,7 +2596,7 @@ function recordSweep(now: number): void {
       holdContact(now,weaponSide(a).weapon,true,false);
     if(impactDirector.claim(blowKey()+"/guard"))effects.impact(guardMaterial(c),c.point,c.relativeMps??c.normal??defender.root.position.clone().sub(attacker.root.position),
       contest.force/80,now,quality==="low");
-    combatLog.add(now,"contact",b,`guard ${c.partA} on ${c.partB} at ${c.timeMs.toFixed(1)} ms: ${contest.result} (${contest.force.toFixed(1)} vs ${contest.resistance.toFixed(1)} N s)`);
+    combatLog.add(now,"contact",b,`guard ${c.partA} on ${c.partB} at ${c.timeMs.toFixed(1)} ms: ${contest.result} (${contest.force.toFixed(1)} vs ${contest.resistance.toFixed(1)} N s, swing x${striker.drive!.toFixed(2)})`);
   }
   if(active&&now<=end&&weaponSwing&&background&&!session.activeDefense&&!sweep.contest){
     const weapon=skinned(attacker)?.incomingBlade();
@@ -2585,8 +2609,10 @@ function recordSweep(now: number): void {
 }
 
 
-/** Phase 6: the travel direction at the last melee contact (world) and when; the blow's direction comes from it. */
-let blowTravel: {x: number; y:number; z: number; at: number} | null = null;
+/** The last melee contact: whose, when, its velocity (m/s, world: the
+ * blow's direction comes from it) and its measured strength. */
+let blowTravel: {by:"hero"|"enemy"; velocity:THREE.Vector3; drive:number; at: number} | null = null;
+const landedBlow=(by:"hero"|"enemy")=>blowTravel?.by===by&&labNow()-blowTravel.at<300?blowTravel:null;
 /** Phase 6: each landed hit's target, checked once its push is over: did
  * it move the way the blow pushed (the log's "reaction check"). */
 const reactionChecks: {who: "hero" | "enemy"; at: number; from: THREE.Vector3; dir: Flat}[] = [];
@@ -2626,13 +2652,14 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
     sweepContactGap = {at: now, gap: hit.gapMeters};
     const motion=sweep.hit?.motion;
     if(motion){
-      const {velocity,gripRelativeMps,angularSpeed,acceleration}=motion;
-      blowTravel={x:velocity.x,y:velocity.y,z:velocity.z,at:now};
-      combatLog.add(now,"contact",who,`at contact ${velocity.length().toFixed(2)} m/s (${gripRelativeMps.toFixed(2)} relative to grip), ${angularSpeed.toFixed(2)} rad/s, ${acceleration?.length().toFixed(1)??"unknown"} m/s²`);
+      const {local,velocity,closing,normal,gripRelativeMps,angularSpeed,acceleration}=motion;
+      blowTravel={by:who,velocity,drive:driveOf(who,hit.tick??now,closing,normal,local),at:now};
+      combatLog.add(now,"contact",who,`at contact ${velocity.length().toFixed(2)} m/s (${gripRelativeMps.toFixed(2)} relative to grip), ${angularSpeed.toFixed(2)} rad/s, ${acceleration?.length().toFixed(1)??"unknown"} m/s², x${blowTravel.drive.toFixed(2)} of its clip`);
     }else{
       const i = Math.max(1, sweep.samples.findIndex(sample => hit.tick !== null && sample.tick >= hit.tick));
       const a = sweep.samples[Math.min(i, sweep.samples.length - 1) - 1], b = sweep.samples[Math.min(i, sweep.samples.length - 1)];
-      blowTravel = a && b && b !== a ? {x: b.tip[0] - a.tip[0], y:b.tip[1]-a.tip[1], z: b.tip[2] - a.tip[2], at: now} : null;
+      const velocity=a&&b&&b.tick>a.tick?new THREE.Vector3(b.tip[0]-a.tip[0],b.tip[1]-a.tip[1],b.tip[2]-a.tip[2]).multiplyScalar(1000/(b.tick-a.tick)):null;
+      blowTravel=velocity&&{by:who,velocity,drive:driveOf(who,hit.tick??now,velocity),at:now};
     }
     return {actualRegionId: hit.regionId, contact: true,meleeContest:contest};
   }
@@ -3147,6 +3174,18 @@ function moveDescription(moveId: string): string {
 function guardIntent(id:"hero"|"enemy"):boolean {
   return controls&&id==="hero"?controls.held("guard")&&!bowEquipped(id):stanceOf(id).guardUp;
 }
+/** Its melee moves on its own body, for either fighter's read: the clip,
+ * effort and reach a swing started now would have. */
+function performedStrikes(id: "hero" | "enemy"): NonNullable<CombatRead["strikes"]> {
+  const self = id === "hero" ? hero : enemy;
+  const out: Record<string, {landsMs: number; reachM: number}> = {};
+  if (!skinnedActors || legacyMotion || bowEquipped(id)) return out;
+  for (const moveId of session.catalog.equipment[session.state.actors[id]!.equippedId]!.attackMoveIds) {
+    const strike = standingStrike(self, moveId);
+    if (strike) out[moveId] = strike;
+  }
+  return out;
+}
 function combatRead(id: "hero" | "enemy", now: number): CombatRead {
   const self = id === "hero" ? hero : enemy, target = self === hero ? enemy : hero;
   const other = id === "hero" ? "enemy" : "hero";
@@ -3165,6 +3204,7 @@ function combatRead(id: "hero" | "enemy", now: number): CombatRead {
     openingMs: Math.max(0, (session.state.actors[other]?.readyAtTick ?? 0) - now,
       (skinned(target)?.recoveryUntil ?? 0) - now),
     incomingMs: seen ? Math.max(0, incoming.impactTick - now) : null,
+    strikes: performedStrikes(id),
   };
 }
 let nextIntentRefresh = 0;
@@ -3828,6 +3868,7 @@ const MELEE_TIMING_FROM_CLIP=labQuery.get("melee-timing")!=="authored";
  * comparing them with the authored ones. */
 function performedPlan<T extends Parameters<typeof retimePresentation>[0]>(plan:T,move:AttackSpec,perf:MeleePerformance|null,now:number,who:"hero"|"enemy"):T{
   const pending=session.state.pending;
+  for(const key of expectedClips.keys())if(key.startsWith(who+"/"))expectedClips.delete(key);
   if(!perf?.effort||!pending)return plan;
   commitEffort(who,perf.effort,now);
   const hits=pending.hits.map(h=>h.impactTick-pending.startedTick);
@@ -3920,16 +3961,21 @@ function closingGap(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackS
  * performs it swings at its own speed (performMelee), never later than
  * authored. Measured from the authored time alone, a quick slash (+751 ms
  * by its clip, +1450 authored) was judged to close 3 m in its windup and
- * swung from 2.1 m at an archer backing away. */
+ * swung from 2.1 m at an archer backing away.
+ * The swing a move is expected to play stays the same until this fighter
+ * next attacks: asking again never picks another one. */
+const expectedClips=new Map<string,string>();
 function strikeLandsInMs(attacker:AnimatedWarrior,target:AnimatedWarrior,move:AttackSpec,fromMeters:number):number{
   const presentation=presentationForAttack(move);
   const authored=presentation.sequence.cues.find(c=>
     c.type==="melee_impact"||c.type==="enemy_impact")?.atMs??move.impactOffsetTicks;
   if(!MELEE_TIMING_FROM_CLIP||move.pattern?.kind==="feint")return authored;
-  const schedule=skinned(attacker)?.strikeSchedule(presentation.motion,fromMeters,move.reachMeters,targetBody(target),undefined,swingRange(move));
+  const id=attacker===hero?"hero":"enemy",key=`${id}/${session.state.actors[id]!.equippedId}/${move.id}`;
+  const schedule=skinned(attacker)?.strikeSchedule(presentation.motion,fromMeters,move.reachMeters,targetBody(target),expectedClips.get(key),swingRange(move));
   const first=schedule?.hitsMs[0];
   if(first===undefined)return authored;
-  const effort=planEffort(attacker===hero?"hero":"enemy",swingIntent(move,presentation.motion),labNow());
+  expectedClips.set(key,schedule!.clipId);
+  const effort=planEffort(id,swingIntent(move,presentation.motion),labNow());
   return Math.min(authored,Math.max(0,first-schedule!.runMs)/effort.rate);
 }
 /** A gap this much past what the windup closes is still swung at (m). */
@@ -3937,11 +3983,13 @@ const CLOSING_SLACK_METERS=.3;
 /** The farthest a melee blow lands from when its body starts it at rest
  * (the end of a run, m), less a margin; null for a move that is not melee
  * or a body not ready. closingGap allows CLOSING_SLACK_METERS past this. */
-function blowLandsFrom(attacker:AnimatedWarrior,moveId:string):number|null{
+const blowLandsFrom=(attacker:AnimatedWarrior,moveId:string)=>standingStrike(attacker,moveId)?.reachM??null;
+function standingStrike(attacker:AnimatedWarrior,moveId:string):{landsMs:number;reachM:number}|null{
   const move=session.catalog.attacks[moveId];
   if(!skinnedActors||legacyMotion||!skinned(attacker)?.skinnedReady||move?.delivery!=="melee_contact")return null;
   const target=attacker===hero?enemy:hero,stop=meleeStop(attacker,move.reachMeters);
-  return stop+closableInWindup(strikeLandsInMs(attacker,target,move,stop),attacker,0)-BLOW_STOP_MARGIN_METERS;
+  const landsMs=Math.round(strikeLandsInMs(attacker,target,move,stop));
+  return {landsMs,reachM:stop+closableInWindup(landsMs,attacker,0)-BLOW_STOP_MARGIN_METERS};
 }
 /** How far inside the blow's reach a run stops (m): the target may step. */
 const BLOW_STOP_MARGIN_METERS=.15;
@@ -4641,6 +4689,8 @@ function reset(): void {
   exposedWatch = {key: "", since: null, offered: false};
   reactionChecks.length = 0;
   blowTravel = null;
+  swingMeters=freshMeters();
+  expectedClips.clear();
   choreography.cancel();
   director.resetAccents();
   chargedShotTick=undefined;
@@ -4777,7 +4827,8 @@ function presentConfirmedHit(
   // flight, swung off the line between the fighters): the reaction clip,
   // the torso's kick and the knockback follow it.
   const melee=session.catalog.attacks[breakdown.moveId]?.delivery==="melee_contact";
-  const travel=melee?(blowTravel&&now-blowTravel.at<300?blowTravel:null):
+  const landed=melee?landedBlow(breakdown.attackerId==="hero"?"hero":"enemy"):null;
+  const travel=melee?landed?.velocity??null:
     spatial?.velocity&&spatial.velocity.lengthSq()>1e-6?spatial.velocity:null;
   const kicked=session.catalog.attacks[breakdown.moveId]?.intent==="kick";
   const weapon=!melee?"bow":kicked?"kick":weaponSide(breakdown.attackerId==="hero"?"hero":"enemy").weapon;
@@ -4796,7 +4847,7 @@ function presentConfirmedHit(
     }catch{/* A sandboxed page can deny Gamepad access. */}
   }
   effects.impact(material,targetPoint,travel?new THREE.Vector3(travel.x,travel.y,travel.z):
-    target.root.position.clone().sub(attackerBody.root.position),weight==="heavy"?1:.64,now,quality==="low");
+    target.root.position.clone().sub(attackerBody.root.position),(weight==="heavy"?1:.64)*(landed?.drive??1),now,quality==="low");
   const blow=skinnedActors&&!legacyMotion?blowDirection({x:attackerBody.root.position.x,z:attackerBody.root.position.z},
     {x:target.root.position.x,z:target.root.position.z},travel?{x:travel.x,z:travel.z}:null):null;
   if(blow)skinned(target)?.hitFrom(blow,region);
@@ -5767,7 +5818,8 @@ function beginPerfectCounter(counter: PendingCounter, now: number, opening?: str
     sequence.cues.filter(c => c.type === "counter_impact").map(c => c.atMs),
     sequence.durationMs, ["melee"]));
   fighter.play("riposte",motionTiming(sequence,effort));
-  sound.play("slash");
+  if(skinnedActors&&!legacyMotion)skinned(fighter)?.strikeMps(undefined,undefined,true);
+  else sound.play("slash");
   choreography.start(sequence, now);
   showEnemyIntent(counter.attackerId === "enemy" ? "AUTOMATIC COUNTER" : "COUNTERED");
   lastMessage = opening ? "COUNTER · Taking the opening" : "PERFECT PARRY · Riposte";
@@ -5799,6 +5851,7 @@ function finishPerfectCounter(now: number): void {
   }
   const permit=permitHit(hit,check?.prop,"hit",damage,breakdown.actualRegionId,now);
   if(permit)opponentContact.permits.set(queued.attackerId,permit);
+  const drive=driveOf(queued.attackerId==="hero"?"hero":"enemy",hit?.tick??now,hit?.motion?.closing,hit?.motion?.normal,hit?.motion?.local);
   if(hit?.point)targetPoint.fromArray(hit.point);
   else{
     victim.root.getWorldPosition(targetPoint);
@@ -5807,7 +5860,7 @@ function finishPerfectCounter(now: number): void {
   const side=queued.attackerId==="hero"?"hero":"enemy";
   holdContact(now,weaponSide(side).weapon,false,false);
   if(impactDirector.claim("counter/"+queued.id+"/"+queued.impactTick))effects.impact(bodyMaterial(weaponSide(side).weapon,false,breakdown.reasons.some(r=>r.startsWith("armor:"))),
-    targetPoint,victim.root.position.clone().sub((side==="hero"?hero:enemy).root.position),.78,now,quality==="low");
+    targetPoint,victim.root.position.clone().sub((side==="hero"?hero:enemy).root.position),.78*drive,now,quality==="low");
   visualFeedback.emit("critical", targetPoint, now,
     result.outcome.damage, result.outcome.defenderId === "hero");
   // The struck fighter's state follows its body (it was still "attacking"
@@ -6028,7 +6081,7 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       const pending=session.state.pending;
       if(!pending)break;
       const feel=presentationForAttack(session.catalog.attacks[pending.moveId]!).feel;
-      if(feel){
+      if(feel&&!swingsHeard(pending)){
         sound.play(feel.swingSound);
       }
       break;
@@ -6084,7 +6137,7 @@ function onCue(cue: CombatCue, at: number, now: number): void {
       const pending=session.state.pending;
       if(pending){
         const feel=presentationForAttack(session.catalog.attacks[pending.moveId]!).feel;
-        if(feel){
+        if(feel&&!swingsHeard(pending)){
           sound.play(feel.swingSound);
         }
       }
@@ -6939,7 +6992,7 @@ function simulate(now: number, render: boolean): void {
   if(skinnedActors&&!legacyMotion&&!binding.active)sampleSteps(now);
   bindFrame(now,render);
   sound.bind(binding.contest?.pressure??null,binding.slipMps);
-  if(skinnedActors&&!legacyMotion&&!reduceMotion)sampleTrails(now);
+  if(skinnedActors&&!legacyMotion)sampleSwings(now);
   markCost("movement");
   if (skinnedActors) {
     sampleInvariants(elapsedSeconds);

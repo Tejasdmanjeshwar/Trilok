@@ -461,6 +461,12 @@ export interface SkinnedWarrior extends AnimatedWarrior {
    * posed on this body) and where its tip will be, in world space from
    * where the fighter stands and faces now. Null when no strike comes. */
   nextStrikeLine():(StrikeLine&{tipWorld:THREE.Vector3})|null;
+  /** 7b.6: how fast this clip carries the weapon through its
+   * nearest strike (m/s, on this body, no effort applied): over the whole
+   * strike, or at the moment it showed at `tick`. `local`: that point of
+   * the weapon (prop frame), its outer part otherwise. Only from poses measured
+   * already: `measure` poses them now, before the tick's pose. */
+  strikeMps(tick?:number,local?:THREE.Vector3,measure?:boolean):number|null;
   /** Phase 5: whether the bow is being drawn or held drawn. */
   readonly aimingBow:boolean;
   /** Phase 5 (review): each strike's line in a clip, posed on this body. */
@@ -1042,7 +1048,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * the blade never meets the body.
    */
   const windowBlades=new Map<LabMotionSource,{blades:ReturnType<typeof bladeAt>;stride:number}>();
-  const bodyReach=(s:LabMotionSource,body:readonly StrikeBodySphere[]):number|null=>{
+  const strikeWindow=(s:LabMotionSource)=>{
     let cached=windowBlades.get(s);
     if(!cached){
       const W=LAB_REACH_WINDOW_OFFSETS;
@@ -1054,7 +1060,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       cached={blades,stride:W.length*(heads.length||1)};
       windowBlades.set(s,cached);
     }
-    const {blades,stride:n}=cached;
+    return cached;
+  };
+  const bodyReach=(s:LabMotionSource,body:readonly StrikeBodySphere[]):number|null=>{
+    const {blades,stride:n}=strikeWindow(s);
     if(!blades||!body.length)return null;
     const p=new THREE.Vector3();
     let least=Infinity;
@@ -3065,6 +3074,27 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     strikeLinesOf(clipId){
       const strikes=LAB_CLIPS[clipId]?.strikes;
       return strikes?.length?strikeLines({clips:[{id:clipId,strikes}]}):null;
+    },
+    strikeMps(tick,local,measure=false){
+      if(!ready||motion==="idle"||!source.clips.length)return null;
+      const window=measure?strikeWindow(source):windowBlades.get(source);
+      if(!window?.blades?.length)return null;
+      const W=LAB_REACH_WINDOW_OFFSETS,n=window.stride,heads=n/W.length;
+      const now=sampleWarp(warp,ownMs-(tick===undefined?0:labNow()-tick));
+      let offset=0;
+      const at=source.clips.flatMap(c=>{const o=offset;offset+=labClipLength(c);return (c.strikes??[]).map(t=>o+t);});
+      const strike=at.reduce((best,t,i)=>Math.abs(t-now)<Math.abs(at[best]!-now)?i:best,0);
+      const [base,tip]=kit.meleeAxis??[],axis=base&&tip?.clone().sub(base);
+      const along=local&&axis?Math.max(0,Math.min(1,local.clone().sub(base!).dot(axis)/axis.lengthSq())):.75;
+      const path=window.blades.slice(strike*n,(strike+1)*n).filter((_,i)=>i%heads===0)
+        .map(b=>b.base.clone().lerp(b.tip,along));
+      if(path.length<W.length)return null;
+      // The window runs from after the marker back to before it.
+      const speed=(i:number,j:number)=>path.slice(i,j).reduce((sum,p,k)=>sum+p.distanceTo(path[i+k+1]!),0)/(W[j]!-W[i]!)*(source.rate??1);
+      if(tick===undefined)return speed(0,W.length-1);
+      const before=at[strike]!-now,next=W.findIndex(o=>o>before);
+      const i=Math.max(0,Math.min(W.length-2,(next<0?W.length:next)-1));
+      return speed(i,i+1);
     },
     nextStrikeLine(){
       if(!ready||motion==="idle"||!source.clips.length)return null;

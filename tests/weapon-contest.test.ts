@@ -1,8 +1,8 @@
 import {describe,expect,it} from "vitest";
-import {Matrix4} from "three";
+import {Matrix4,Vector3} from "three";
 import {sweepContact,type MeleeContest,type SweepSample} from "../packages/combat/src/index";
 import {EncounterSession} from "../apps/web/src/combat/EncounterSession";
-import {contestGuard,contestSwings,meetSwings,type WeaponSide} from "../apps/web/src/combat/WeaponContest";
+import {contestGuard,contestSwings,meetSwings,swingDrive,swingImpulse,SWING_DRIVE,type WeaponSide} from "../apps/web/src/combat/WeaponContest";
 import {capsule} from "../apps/web/src/studio/PropCollisionShapes";
 
 const sword:WeaponSide={weapon:"sword",muscle:.5,stamina:1,condition:1,heavy:false};
@@ -25,6 +25,29 @@ describe("7b.3 weapon contest",()=>{
     expect(hold({...sword,muscle:1}).resistance).toBeGreaterThan(hold(sword).resistance);
     expect(hold(sword,0).resistance).toBeGreaterThan(hold(sword,1).resistance);
     expect(hold(sword,.5,true).resistance).toBeGreaterThan(hold(sword).resistance);
+  });
+  it("takes force from the measured swing, less for a glancing one",()=>{
+    const v=new Vector3(0,0,10),into=new Vector3(0,0,1),along=new Vector3(1,0,0);
+    expect(swingDrive(v,into,10)).toBeCloseTo(1);
+    expect(swingDrive(v,along,10)).toBeLessThan(swingDrive(v,into,10));
+    expect(swingDrive(v.clone().multiplyScalar(1.2),into,10)).toBeCloseTo(1.2);
+    expect(swingDrive(v.clone().multiplyScalar(9),into,10)).toBe(SWING_DRIVE.max);
+    expect(swingDrive(new Vector3(),into,10)).toBe(SWING_DRIVE.min);
+    // Nothing measured: the weapon's nominal swing.
+    expect(swingDrive(null,into,10)).toBe(1);
+    expect(swingDrive(v,null,null)).toBe(1);
+    expect(swingImpulse({...sword,drive:1.2})).toBeCloseTo(1.2*swingImpulse(sword));
+    const slow={...sword,drive:.8},fast={...sword,drive:1.2};
+    expect(contestSwings(fast,slow)).toEqual(["driving","repelled"]);
+    expect(contestSwings({...sword,drive:.95},{...sword,drive:1.1})).toEqual(["clashed","clashed"]);
+  });
+  it("a head-heavy weapon hits harder than it parries",()=>{
+    const hold=(weapon:WeaponSide["weapon"],shield=false)=>contestGuard({...sword,heavy:true},{...sword,weapon},"partial",shield,.5).resistance;
+    // A gada no longer shrugs off a committed sword blow by mass alone.
+    expect(contestGuard({...sword,heavy:true},{...gada,heavy:false},"partial",false,.5).result).toBe("knocked_aside");
+    expect(hold("greatsword")).toBeGreaterThan(hold("gada"));
+    expect(hold("sword")).toBeGreaterThan(hold("mace"));
+    expect(hold("mace",true)).toBeGreaterThan(hold("sword",true));
   });
   it("tests between ticks and respects earlier body hits and stale samples",()=>{
     const a=frame(0,-.3),b=frame(0,.3),c=frame(16,.3),d=frame(16,-.3);

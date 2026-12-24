@@ -109,11 +109,11 @@ export class CombatEffects {
     if(this.reduced)return;
     this.lights[id].mesh.position.copy(at);this.lights[id].at=now;
   }
-  pose(id:Actor,tip:T.Vector3|null,key:string|null,frame:PropFrame|null,thrust:boolean,now:number){
+  pose(id:Actor,tip:T.Vector3|null,key:string|null,frame:PropFrame|null,thrust:boolean,now:number,mps?:number){
     if(this.reduced)return;
     const light=this.lights[id];
     if(tip&&now-light.at<190)light.mesh.position.copy(tip);
-    if(frame&&key)this.trails[id].sample(key,frame,thrust,now);
+    if(frame&&key)this.trails[id].sample(key,frame,thrust,now,mps);
     else this.trails[id].break();
   }
   impact(id:ContactSound,point:T.Vector3,direction:T.Vector3,power:number,now:number,low=false){

@@ -25,15 +25,18 @@ import type {BodyLimits} from "../movement/FighterBody";
 export interface WeaponImpact {readonly massKg: number; readonly swingMps: number; readonly transfer: number}
 
 export const BODY_IMPACT = {
+  /** `guard`: how well the weapon parries for its mass. A sword's crossguard
+   * and even balance set 1. A head-heavy weapon hits hard and is slow to
+   * bring across, so its mass must not make it the best guard. */
   weapons: {
-    sword: {gyrationM: 0.39, massKg: 1.2, swingMps: 13, transfer: .6},
-    "hand-axe": {gyrationM: 0.25, massKg: 1.0, swingMps: 12, transfer: .7},
-    mace: {gyrationM: 0.3, massKg: 1.5, swingMps: 11, transfer: 1},
-    "battle-axe": {gyrationM: 0.39, massKg: 2.5, swingMps: 10, transfer: .7},
-    greatsword: {gyrationM: 0.52, massKg: 2.8, swingMps: 11, transfer: .6},
-    "war-hammer": {gyrationM: 0.41, massKg: 3, swingMps: 9.5, transfer: 1},
-    gada: {gyrationM: 0.49, massKg: 6, swingMps: 8, transfer: 1},
-  } as Readonly<Record<MeleePropId, WeaponImpact & {readonly gyrationM:number}>>,
+    sword: {guard: 1, gyrationM: 0.39, massKg: 1.2, swingMps: 13, transfer: .6},
+    "hand-axe": {guard: .85, gyrationM: 0.25, massKg: 1.0, swingMps: 12, transfer: .7},
+    mace: {guard: .85, gyrationM: 0.3, massKg: 1.5, swingMps: 11, transfer: 1},
+    "battle-axe": {guard: .9, gyrationM: 0.39, massKg: 2.5, swingMps: 10, transfer: .7},
+    greatsword: {guard: 1, gyrationM: 0.52, massKg: 2.8, swingMps: 11, transfer: .6},
+    "war-hammer": {guard: .8, gyrationM: 0.41, massKg: 3, swingMps: 9.5, transfer: 1},
+    gada: {guard: .65, gyrationM: 0.49, massKg: 6, swingMps: 8, transfer: 1},
+  } as Readonly<Record<MeleePropId, WeaponImpact & {readonly gyrationM:number;readonly guard:number}>>,
   /** A kick: the leg's mass (kg), its speed at the foot, all passed on. */
   kick: {massKg: 10, swingMps: 7, transfer: 1} as WeaponImpact,
   /** An arrow: light and fast, mostly stopped in the body. */

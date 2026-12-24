@@ -64,7 +64,9 @@ export interface StrikeFrame {prop:PropFrame;body:readonly BodySphere[];tick:num
 export interface StrikeWindow {start:number;end:number}
 export interface StrikeHit extends SweepContact {
   surface:Surface;
-  motion?:{velocity:V;gripRelativeMps:number;angularSpeed:number;acceleration:V|null};
+  /** `local`: the point that struck, on the prop. `closing`: its velocity
+   * relative to the struck part. `normal`: into that part. */
+  motion?:{local:V;velocity:V;closing:V;normal:V;gripRelativeMps:number;angularSpeed:number;acceleration:V|null};
 }
 const start=new V(),end=new V(),center=new V(),on=new V(),axis=new V();
 export function closest(a:V,b:V,p:V,out:V):V{
@@ -99,7 +101,7 @@ export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:
   for(let n=0;n<=steps;n++){
     const t=steps?lo+(hi-lo)*n/steps:hi;
     mat.makeRotationFromQuaternion(q.slerpQuaternions(q0,q1,t)).setPosition(p.lerpVectors(from,to,t));
-    let best:StrikeHit|undefined,deepest=0;
+    let best:StrikeHit|undefined,deepest=0,struck=0;
     for(const {surface,shape} of parts){
       start.copy(shape.a).applyMatrix4(mat);end.copy(shape.b).applyMatrix4(mat);
       for(let i=0;i<body.length;i++){
@@ -111,7 +113,7 @@ export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:
         if(on.distanceToSquared(center)>radius*radius)continue;
         const gap=on.distanceTo(center)-b.radius;
         if(!best||shape.r-gap>deepest){
-          deepest=shape.r-gap;
+          deepest=shape.r-gap;struck=i;
           best={surface,contact:true,regionId:b.regionId,gapMeters:Math.max(0,gap),
             tick:prior.tick+t*(tick-prior.tick),point:[on.x,on.y,on.z]};
         }
@@ -127,11 +129,42 @@ export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:
         const previous=earlier&&earlier.prop.shapes===prop.shapes&&dt>0&&dt<=50?
           pointVelocity(local,earlier.prop.matrix,prior.prop.matrix,dt):null;
         const gripRelativeMps=velocity.distanceTo(to.sub(from).multiplyScalar(1000/span));
-        best.motion={velocity,gripRelativeMps,angularSpeed:angle*1000/span,
+        const b=body[struck]!,a=prior.body[struck],closing=velocity.clone();
+        if(a?.regionId===b.regionId)closing.sub(center.fromArray(b.center).sub(on.fromArray(a.center)).multiplyScalar(1000/span));
+        const normal=new V().fromArray(b.center);
+        if(a?.regionId===b.regionId)normal.lerp(on.fromArray(a.center),1-t);
+        normal.sub(on.fromArray(best.point)).normalize();
+        best.motion={local:local.clone(),velocity,closing,normal,gripRelativeMps,angularSpeed:angle*1000/span,
           acceleration:previous?previous.sub(velocity).multiplyScalar(-2000/(span+dt)):null};
       }
       return best;
     }
   }
   return undefined;
+}
+
+/** Speed of a fighter's striking surface against its own body, sampled once
+ * per tick for the trail and the swing sound. Running with a steady weapon
+ * is not a swing. Never spans another prop, a teleport or a stall. */
+export class SwingMeter {
+  private last?:{prop:PropFrame;root:V;at:number};
+  private heard="";
+  private readonly body=new V();
+  sample(prop:PropFrame|null,root:V,thrust:boolean,now:number):number{
+    const p=this.last,dt=p?now-p.at:0;
+    if(p&&prop&&dt<=0)return 0;
+    this.last=prop?{prop,root:root.clone(),at:now}:undefined;
+    if(!p||!prop||p.prop.shapes!==prop.shapes||dt>50||p.root.distanceTo(root)>1)return 0;
+    this.body.subVectors(root,p.root).multiplyScalar(1000/dt);
+    let mps=0;
+    for(const {shape} of strikingParts(prop,thrust))for(const end of [shape.a,shape.b])
+      mps=Math.max(mps,pointVelocity(end,p.prop.matrix,prop.matrix,dt).distanceTo(this.body));
+    return mps;
+  }
+  /** True once per swing, as it gets up to speed. */
+  heardAt(key:string,mps:number,floor:number):boolean{
+    if(key===this.heard||mps<floor)return false;
+    this.heard=key;
+    return true;
+  }
 }

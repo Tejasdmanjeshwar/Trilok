@@ -50,3 +50,16 @@ The table above records the starting audit. Both sides now plan an action throug
 - Nocking keeps its own duration. Capability changes draw time and nominal launch speed. A partial draw carries less energy. The existing ballistic solver still accounts for actual hand position, aim and the fair impact window.
 
 Two short Chromium checks exercised the Lab before final rate and recovery tuning. A staged wounded heavy attack triggered a burst and missed a retreating target. A bow shot flew from the hand and missed. Both resolved at zero damage. These probes check integration only. Natural burst frequency and balance across fights remain unmeasured.
+
+## 7b.6c–f — Measured swings in force, effects, sound and AI
+
+One measured swing now feeds all four. HP damage, armor, reach and the contact test are unchanged.
+
+- **Force.** `swingDrive` compares the speed of the point that struck, relative to the part it struck, with the speed the same clip gives that point at the same moment. A blow sliding along the surface keeps 55% of a square one. The result is held between x0.70 and x1.35 and multiplies the nominal impulse, so the existing weapon table stays the calibration. Raw speed was rejected: sword clips alone range from about 5 to 45 m/s at the strike. Guard contests, swings meeting, body reactions, kicks, counters and contact effects use it. Without a measurement it is 1.
+- **Trails and sound.** `SwingMeter` samples the striking surface against the fighter's own body each tick. A run with a steady weapon reads zero. Trails take strength and dust from it and still follow the world path. A swing is heard once, as it reaches 60% of its clip's strike speed, louder with speed and lower with weight. Kicks and the proxy keep their authored cue.
+- **AI and command deck.** `CombatRead.strikes` holds, for each of the fighter's own melee moves, when it would land and from how far, on this body with current effort. Strike goals and move choice use it instead of the catalog. It is an estimate made before the clip is chosen, held steady until that fighter attacks again. Reading the opponent still goes through the existing perception delays.
+- **Existing weapon families.** `BODY_IMPACT.weapons.guard` separates parrying from mass: sword and greatsword 1, battle axe .9, hand axe and mace .85, war hammer .8, gada .65. A held gada no longer stops a committed sword blow by weight alone. Recovery now spreads further between light and heavy weapons. Khanda, talwar, dhal and spear still need models and clips.
+
+Unit comparisons cover tired and fresh swings, square and glancing blows, retreating defenders, mirrored fighters, light and heavy weapons, guards, running and teleports. Both axe bits and thrusts keep their earlier tests. Arrow flight is unchanged.
+
+Short software-rendered Lab duels checked integration. With the final comparison, measured blows spread over the whole x0.70–x1.35 range and some sat at each limit. A rapid gada slash reached the upper limit twice: its clip is fitted into 720 ms where it wants about 1,100, so the head does travel faster. Reading all moves took 0.5 ms at the median and 2.4 ms at the 95th percentile. Two swings meeting did not occur in those duels and is covered by unit tests only. Win rates, the sound by ear and frame rate on a real GPU were not measured.

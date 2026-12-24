@@ -108,7 +108,8 @@ export class WeaponTrail {
     air?.attach(this.mesh);
     this.mesh.visible=false;this.mesh.name="Weapon sweep";this.mesh.frustumCulled=false;scene.add(this.mesh);
   }
-  sample(key:string,frame:PropFrame,thrust:boolean,now:number){
+  /** `mps`: the measured swing (SwingMeter), or the edge's own travel. */
+  sample(key:string,frame:PropFrame,thrust:boolean,now:number,mps?:number){
     const style=trailStyle(frame.id,thrust);
     if(!trailEdge(frame,style,this.a,this.b)){this.break();return;}
     if(style!==this.style||this.shapes!==frame.shapes){
@@ -119,9 +120,10 @@ export class WeaponTrail {
     frame.matrix.decompose(this.offset,this.rotation,this.scale);
     const span=Math.max(this.b.distanceTo(prev.b),this.a.distanceTo(prev.a));
     const angle=this.previous.angleTo(this.rotation);
-    const join=key===this.key&&dt>0&&dt<=55&&span<1.3&&angle<2&&span*1000/dt>1.3;
-    if(join)this.speed=T.MathUtils.clamp(span*1000/dt/8,.35,1);
-    if(join&&this.speed>.43&&style!=="thrust"&&style!=="sword"){
+    const swing=mps??span*1000/dt;
+    const join=key===this.key&&dt>0&&dt<=55&&span<1.3&&angle<2&&swing>1.3;
+    if(join)this.speed=T.MathUtils.clamp(swing/12,.35,1);
+    if(join&&swing>3.5&&style!=="thrust"&&style!=="sword"){
       this.travel.subVectors(this.b,prev.b).multiplyScalar(1000/dt);
       if(style==="blunt"&&now-this.lastPulse>=60){
         this.air?.pulse(this.b,this.travel,now,"head");this.lastPulse=now;

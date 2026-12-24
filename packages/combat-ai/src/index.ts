@@ -424,7 +424,7 @@ export class EnemyCombatBrain {
     for (const moveId of available) {
       const move = catalog.attacks[moveId]!;
       const recovery = continuous ? 0 : move.turnPolicy?.energyGainOnCompletion ?? 0;
-      const maxReach = move.reachMeters;
+      const maxReach = read?.strikes?.[moveId]?.reachM ?? move.reachMeters;
       const isMelee = move.delivery === "melee_contact";
       const viable = isMelee ? clamp((move.engageRangeMeters - distanceMeters) /
         Math.max(1, move.engageRangeMeters - maxReach)) : 1;

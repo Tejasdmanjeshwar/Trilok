@@ -2,7 +2,7 @@ import {BODY_IMPACT} from "./BodyImpact";
 import type {WeaponSide} from "./WeaponContest";
 
 export type EffortIntent="rapid"|"slash"|"heavy_strike"|"thrust"|"feint"|"counter"|"kick"|"draw";
-export interface Capability extends Omit<WeaponSide,"heavy"> {
+export interface Capability extends Omit<WeaponSide,"heavy"|"drive"> {
   heightM:number; gripSpanM:number; weight:number; health:number; fatigue:number;
   balance:number; mobility:number; specialist:boolean;
   aggression:number; composure:number; insight:number; reflex:number;
@@ -79,7 +79,7 @@ export class FighterEffort {
     const momentum=inertia*omega;
     const resistance=momentum/(8*available*leverage);
     const redirect=clamp((.88+.24*control)/(1+.38*resistance*brake),.48,1);
-    const recovery=clamp((restrained ? .85 : 1)*brake*(.83+.19*resistance+.18*fatigue+.13*crash+(surge ? .35 : 0)),.75,1.55);
+    const recovery=clamp((restrained ? .85 : 1)*brake*(.6+.52*resistance+.18*fatigue+.13*crash+(surge ? .35 : 0)),.75,1.55);
     return {rate,recovery,redirect,surge,inertia,acceleration,momentum};
   }
 }

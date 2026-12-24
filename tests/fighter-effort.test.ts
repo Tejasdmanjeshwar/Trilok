@@ -7,7 +7,9 @@ import {shotPlan} from "../apps/web/src/combat/ShotTiming";
 import {presentationForAttack,retimePresentation} from "../apps/web/src/combat/attack-presentation";
 import {PREVIEW_CATALOG} from "../apps/web/src/combat/preview-encounter";
 import {EncounterSession} from "../apps/web/src/combat/EncounterSession";
-import {strikeContact} from "../apps/web/src/combat/WeaponSurfaces";
+import {swingDrive} from "../apps/web/src/combat/WeaponContest";
+import {strikeContact,strikingParts,SwingMeter} from "../apps/web/src/combat/WeaponSurfaces";
+import {Vector3} from "three";
 import {createMeleePropMesh} from "../apps/web/src/studio/StudioMeleeProps";
 import {propFrame} from "../apps/web/src/studio/PropCollisionShapes";
 
@@ -117,6 +119,51 @@ describe("fighter effort",()=>{
     expect(motion.gripRelativeMps).toBeCloseTo(0);
     expect(strikeContact(b,c,false,undefined,{...a,prop:propFrame(createMeleePropMesh("mace"))})!.motion!.acceleration).toBeNull();
     expect(strikeContact(a,frame(100,0),false)!.motion).toBeUndefined();
+  });
+  it("recovers slower from heavier weapons",()=>{
+    const recovery=(weapon:Capability["weapon"])=>new FighterEffort().plan({...fighter,weapon},"slash",0).recovery;
+    expect(recovery("hand-axe")).toBeLessThan(recovery("greatsword"));
+    expect(recovery("greatsword")).toBeLessThan(recovery("gada"));
+    expect(recovery("gada")/recovery("hand-axe")).toBeGreaterThan(1.15);
+  });
+  it("separates the blow's closing speed from the target's own movement",()=>{
+    const mace=propFrame(createMeleePropMesh("mace"));
+    const head=strikingParts(mace,false)[0]!.shape;
+    const frame=(tick:number,z:number,body:number)=>({tick,prop:{...mace,matrix:mace.matrix.clone().setPosition(0,0,z)},
+      body:[{regionId:"torso",center:[head.a.x,head.a.y,body] as const,radius:.1}]});
+    const away=strikeContact(frame(0,-.25,.05),frame(20,-.05,.09),false)!.motion!;
+    expect(away.velocity.z).toBeCloseTo(10);
+    expect(away.closing.z).toBeCloseTo(8);
+    expect(away.normal.z).toBeGreaterThan(.99);
+  });
+  it("compares measured force: fatigue, retreat, glance and either side alike",()=>{
+    const mace=propFrame(createMeleePropMesh("mace")),head=strikingParts(mace,false)[0]!.shape;
+    // A 10 m/s clip performed at `rate`, by a fighter facing `side`.
+    const drive=(rate:number,retreat=0,offset=0,side=1)=>{
+      const frame=(tick:number,z:number,body:number)=>({tick,prop:{...mace,matrix:mace.matrix.clone().setPosition(0,0,z*side)},
+        body:[{regionId:"torso",center:[head.a.x,head.a.y+offset,body*side] as const,radius:.1}]});
+      const m=strikeContact(frame(0,-.05-.2*rate,.05),frame(20,-.05,.05+retreat*.02),false)!.motion!;
+      return swingDrive(m.closing,m.normal,10);
+    };
+    expect(drive(1)).toBeCloseTo(1,1);
+    expect(drive(.8)).toBeLessThan(drive(1));
+    expect(drive(1,2)).toBeLessThan(drive(1));
+    expect(drive(1,0,.12)).toBeLessThan(drive(1));
+    expect(drive(1.1,1,0,-1)).toBeCloseTo(drive(1.1,1,0,1));
+  });
+  it("hears and trails the swing, never the run or a teleport",()=>{
+    const prop=propFrame(createMeleePropMesh("sword"));
+    const at=(z:number,angle=0)=>({...prop,matrix:prop.matrix.clone().makeRotationX(angle).setPosition(0,0,z)});
+    const meter=new SwingMeter(),root=(z:number)=>new Vector3(0,0,z);
+    expect(meter.sample(at(0),root(0),false,0)).toBe(0);
+    expect(meter.sample(at(.1),root(.1),false,16)).toBeCloseTo(0);
+    const swung=meter.sample(at(.2,.3),root(.2),false,32);
+    expect(swung).toBeGreaterThan(8);
+    expect(meter.heardAt("a",swung,8)).toBe(true);
+    expect(meter.heardAt("a",swung,8)).toBe(false);
+    expect(meter.heardAt("b",3,8)).toBe(false);
+    expect(meter.sample(at(3),root(3),false,48)).toBe(0);
+    expect(meter.sample(at(3,.4),root(3),false,300)).toBe(0);
   });
   it("holds the nock duration fixed and shares draw speed with the flight plan",()=>{
     const bow=new BowReadiness(),state=new FighterEffort();
