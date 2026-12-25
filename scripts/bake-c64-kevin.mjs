@@ -63,6 +63,7 @@ const gameOutput=resolve(root,variantStage?"assets/animations/library/variants":
  * release. */
 const ACTION_MARKERS=Object.freeze({
   "melee-attack-1h-right":["windup","strike","recover"],
+  "melee-attack-polearm":["windup","strike","recover"],
   "melee-attack-shield":["windup","strike","recover"],
   "archer-bow-shot-release":["release","recover"],
   "throwing-spear-release":["windup","release","recover"],

@@ -1,0 +1,6 @@
+# Trilok: all rights reserved. No AI training, no text and data mining, no
+# datasets, without written permission (Article 4(3), Directive (EU) 2019/790).
+# See LICENSE. Published with the site by apps/web/vite.config.mjs.
+User-Agent: *
+Disallow: /
+Content-Usage: train-ai=n

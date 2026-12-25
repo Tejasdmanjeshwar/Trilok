@@ -1,0 +1,28 @@
+#weapon-bind {
+  position:fixed; z-index:15; left:50%; transform:translateX(-50%);
+  bottom:max(8dvh,env(safe-area-inset-bottom)); width:min(440px,94vw);
+  box-sizing:border-box; padding:12px; border:1px solid #ba955a; border-radius:12px;
+  background:#0d211ff5; color:#faebc9; font:13px system-ui; box-shadow:0 5px 24px #0006;
+}
+#weapon-bind[hidden]{display:none}
+#weapon-bind header {display:flex;justify-content:space-between;align-items:center}
+#weapon-bind strong {text-transform:uppercase;letter-spacing:.09em;color:#ffda8e}
+#weapon-bind .balance {height:6px;margin:10px 0;background:#a74935;border-radius:5px;overflow:hidden}
+#weapon-bind i {display:block;height:100%;background:#69d4bf}
+#weapon-bind .choices {display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+#weapon-bind button {min-height:46px;padding:4px;border-radius:6px;border:1px solid #b69766;
+  background:#203937;color:inherit;touch-action:manipulation;font:600 13px system-ui;cursor:pointer}
+#weapon-bind button.ready {background:#775521;border-color:#ffda8e}
+#weapon-bind button:disabled {opacity:.48;cursor:default}
+#weapon-bind kbd {color:#ffda8e}
+#weapon-bind small {display:block;text-align:center;margin-top:7px;font-size:12px}
+@media(any-pointer:coarse){#weapon-bind{bottom:max(3dvh,env(safe-area-inset-bottom))}#weapon-bind kbd{display:none}}
+body.binding :is(.command-panel,.actions,#direct .pad,#direct output){visibility:hidden}
+@media(min-width:760px){
+  body.binding:not(.manual) #weapon-bind {left:auto;right:4vw;transform:none;bottom:10dvh;width:min(50vw,440px)}
+}
+@media(max-width:759px){
+  body.binding:not(.manual) .hud {visibility:hidden}
+  #weapon-bind {bottom:3dvh}
+  #weapon-bind strong,#weapon-bind span {font-size:11px}
+}

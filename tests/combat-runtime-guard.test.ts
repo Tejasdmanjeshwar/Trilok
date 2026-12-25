@@ -5,7 +5,7 @@ import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 
 function pendingFixture() {
   const session=new EncounterSession();
-  session.end("hero");
+    // Either fighter can initiate without a handover.
   session.attack("enemy","hero","overhead_slash",6,1000);
   return {session, pending:session.state.pending!,
     dodge:session.legalReactions().find(o=>o.technique==="dodge")!};
@@ -28,6 +28,15 @@ describe("D10 buffered defensive input",()=>{
     const ready=b.take(pending,opening);
     expect(ready).toMatchObject({kind:"dodge",executeTick:opening});
     expect(b.take(pending,opening+30)).toBeNull();
+  });
+  it("buffers through recovery only when that hit still has a legal window",()=>{
+    const {pending,dodge}=pendingFixture(), b=new BufferedDefense();
+    const ready=dodge.targetTick;
+    expect(b.offer("dodge",pending,dodge,ready-40,ready)).toBe(true);
+    expect(b.take(pending,ready-1)).toBeNull();
+    expect(b.take(pending,ready)?.executeTick).toBe(ready);
+    const late=ready+dodge.timing.lateTicks+1;
+    expect(b.offer("dodge",pending,dodge,late-20,late)).toBe(false);
   });
   it("cannot resurrect a stale hit or a reaction after its true late deadline",()=>{
     const {pending,dodge}=pendingFixture(),b=new BufferedDefense();
@@ -86,5 +95,16 @@ describe("D10 runtime phase supervision",()=>{
     expect(guard.inspect(s({presentation:"projectile",nowMs:3000,projectileImpactTick:2200}))).toBeNull();
     expect(guard.inspect(s({presentation:"projectile",nowMs:5000,projectileImpactTick:2200}))).toBeNull();
     expect(guard.inspect(s({presentation:"projectile",nowMs:6000,projectileImpactTick:2200}))).toContain("stalled");
+  });
+});
+
+describe("C6.6 intro waits for the characters",()=>{
+  it("lets the intro run while the bodies load, but not forever",()=>{
+    const guard=new CombatRuntimeGuard();
+    const intro=(nowMs:number)=>s({nowMs,phaseAtMs:0,presentation:"intro",domainPhase:"decision",
+      actorId:"hero",pendingImpactTick:null,sequenceId:null});
+    for(let t=1000;t<=60_000;t+=16)expect(guard.inspect(intro(t))).toBeNull();
+    for(let t=60_000;t<=119_000;t+=500)expect(guard.inspect(intro(t))).toBeNull();
+    expect(guard.inspect(intro(120_100))).toContain("stalled in intro");
   });
 });

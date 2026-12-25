@@ -33,15 +33,17 @@ export class BufferedDefense {
   }
   get pending(): QueuedDefense | null { return this.queued; }
   offer(kind: DefenseKey, pending: PendingAttack,
-    option: ReactionOption, inputMs: number): boolean {
+    option: ReactionOption, inputMs: number, readyAtMs = 0): boolean {
     const inputTick=Math.floor(inputMs);
-    const earliest=defenseOpeningTick(pending,option);
+    const earliest=Math.max(defenseOpeningTick(pending,option), Math.ceil(readyAtMs));
+    const latest=Math.min(option.targetTick+option.timing.lateTicks,
+      option.feasibleWindow?.lastTick ?? Infinity);
+    if (!Number.isFinite(earliest) || earliest > latest) return false;
     if (this.queued || !Number.isSafeInteger(inputTick) ||
         inputTick < earliest-this.leadTicks || inputTick >= earliest) return false;
     this.queued={
       key:pendingHitKey(pending), kind, inputTick, executeTick:earliest,
-      latestTick:Math.min(option.targetTick+option.timing.lateTicks,
-        option.feasibleWindow?.lastTick ?? Infinity),
+      latestTick:latest,
     };
     return true;
   }

@@ -189,14 +189,13 @@ Use **Actions → Phase Acceptance → Run workflow** and choose:
 
 `.github/workflows/phase-acceptance.yml` first runs the same strict TypeScript,
 full deterministic unit and replay suite, production build and compiled
-build-identity check. Only after those checks pass, **two independent browser
-jobs** rebuild the same checkout and execute the **entire** Playwright suite
-once each for desktop Chromium and touch Chromium. Each job keeps one worker,
-preserving the existing serial WebGL tests within a viewport, but the two
-viewports execute concurrently, with `fail-fast: false` so both report their
-results even if one fails.
+build-identity check. Only after those checks pass, independent browser jobs
+rebuild the same checkout and execute the **entire** Playwright suite once each
+for desktop Chromium and touch Chromium. Each viewport is split into four parts
+that run side by side (`--shard`), one worker per job, with `fail-fast: false`
+so all report their results even if one fails.
 
-Each browser job uploads its own `phase-<phase>-<viewport>-evidence` artifact
+Each browser job uploads its own `phase-<phase>-<viewport>-evidence-<part>` artifact
 containing `test-results/**/*.png` screenshots and JSON observations, and
 records the selected phase, viewport, ref and **actual checked-out commit SHA**
 in the Actions run summary. A green *overall* workflow requires deterministic

@@ -120,3 +120,35 @@ describe("v0.4-C rig-following precision impact", () => {
     volumes.dispose(); rig.dispose();
   });
 });
+
+it("centres assisted aim across all torso spheres while keeping the authored target",()=>{
+  const {rig,volumes}=fixture();
+  const anchor=new THREE.Group();
+  rig.root.add(anchor);
+  volumes.rebind([1.65,1.3,.95].map(y=>({
+    regionId:"torso",parent:anchor,center:new THREE.Vector3(0,y,0),radius:.2
+  })));
+  const before=volumes.worldCenter("torso");
+  const middle=volumes.aimCenter("torso",new THREE.Vector3());
+  expect(middle.y).toBeCloseTo(before.y-.35);
+  anchor.position.y=.25;
+  expect(volumes.aimCenter("torso",new THREE.Vector3()).y).toBeCloseTo(middle.y+.25);
+  volumes.dispose();rig.dispose();
+});
+
+it("nudges only an exposed limb near a drag, preserving misses outside the assist radius",()=>{
+  const {rig,volumes}=fixture();
+  volumes.rebind([{regionId:"right_arm",parent:rig.root,center:new THREE.Vector3(.5,1.4,0),radius:.09}]);
+  const camera=new THREE.PerspectiveCamera(50,1.5,.1,100);
+  const center=volumes.worldCenter("right_arm");
+  camera.position.copy(center).add(new THREE.Vector3(0,0,4));
+  camera.lookAt(center);
+  camera.updateMatrixWorld();
+  const near=new THREE.Vector2(.03,0),far=new THREE.Vector2(.5,0);
+  volumes.assistLimb(camera,near,.3,false);
+  volumes.assistLimb(camera,far,.3,false);
+  expect(near.x).toBeGreaterThan(0);
+  expect(near.x).toBeLessThan(.03);
+  expect(far.x).toBe(.5);
+  volumes.dispose();rig.dispose();
+});

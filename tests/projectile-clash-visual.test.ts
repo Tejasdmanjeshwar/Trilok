@@ -23,7 +23,7 @@ describe("two simultaneous projectile visuals with stable identities",()=>{
   it("the winning interception projectile continues with its ORIGINAL identity",()=>{
     const {fx,A,B}=fixture();
     const clash=new THREE.Vector3(8,1,0);
-    fx.clash("A","B","interceptor_survives",clash,80);
+    fx.clash("A","B","interceptor_survives",clash);
     expect(()=>fx.position("A",80)).toThrow();
     // The exact same B slot is reused and the loser remains destroyed.
     fx.continue("B",new THREE.Vector3(-7,1,0),80,150);
@@ -35,7 +35,7 @@ describe("two simultaneous projectile visuals with stable identities",()=>{
   });
   it("mutual destruction removes both and reuses the pool for the next attack",()=>{
     const {fx,A,B}=fixture();
-    fx.clash("A","B","mutual_destruction",new THREE.Vector3(5,1,0),75);
+    fx.clash("A","B","mutual_destruction",new THREE.Vector3(5,1,0));
     expect(()=>fx.position("A",75)).toThrow();
     expect(()=>fx.position("B",75)).toThrow();
     fx.launch("C",A,B,100,100);
@@ -47,7 +47,7 @@ describe("two simultaneous projectile visuals with stable identities",()=>{
   });
   it("a weaker intercept leaves the incoming visual alive without respawning",()=>{
     const {fx}=fixture();
-    fx.clash("A","B","incoming_survives",new THREE.Vector3(7,1,0),75);
+    fx.clash("A","B","incoming_survives",new THREE.Vector3(7,1,0));
     expect(()=>fx.position("B",75)).toThrow();
     fx.continue("A",new THREE.Vector3(12,1,0),75,80);
     expect(fx.position("A",115).x).toBeCloseTo(9.75);

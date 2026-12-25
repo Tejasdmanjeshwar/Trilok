@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type {AnatomicalGraphV1} from "@trilok/character-core";
 import type {AnatomicalFK,AnatomicalMotion,JointTarget}
   from "../characters/geometry/AnatomicalFK";
-import {fitConstrainedIK,type IKFit,type IKFreedom} from "./ConstrainedIK";
+import {type IKFreedom} from "./ConstrainedIK";
 
 /** Source-rig-independent mechanisms for any contact-constrained equipment.
  * Contact geometries and skin tests belong to the caller, not the solver.
@@ -104,14 +104,6 @@ export function composeContactPose(base:readonly JointTarget[],
   freedoms.forEach((f,i)=>pose.set(f.jointId+"/"+f.motion,
     {jointId:f.jointId,motion:f.motion,radians:values[i]!}));
   return [...pose.values()];
-}
-/** Caller owns a geometry-specific residual: cylinders, shields and dynamic
- * string/point contacts all use identical legal parameter bounds and DLS. */
-export function solveContactConstraints(seed:readonly number[],
-  freedoms:readonly ContactFreedom[],
-  residual:(values:readonly number[])=>readonly number[],
-  iterations=24):IKFit{
-  return fitConstrainedIK(seed,freedoms,residual,iterations);
 }
 export function clampContactSeed(values:readonly number[],
   freedoms:readonly ContactFreedom[]):number[]{

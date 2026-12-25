@@ -2,9 +2,9 @@ import * as THREE from "three";
 import type {JointTarget,AnatomicalFK,AnatomicalMotion} from "../characters/geometry/AnatomicalFK";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import type {HandSide} from "./StudioTwoHandGrip";
-import {fitConstrainedIK,fitCanonicalIK} from "./ConstrainedIK";
+import {fitCanonicalIK} from "./ConstrainedIK";
 import {mirrorContactDifferenceSign} from "./StudioContactIK";
-import {HAND_SURFACE_REGIONS,measureSourceCylinder,sourceHandSamples,
+import {measureSourceCylinder,sourceHandSamples,
   type SourceCylinderRegion} from "./StudioSourceContact";
 
 /** A grip fit is an alternating constrained search of source finger FK and

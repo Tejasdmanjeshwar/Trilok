@@ -79,18 +79,3 @@ export function focusPosition(human:AnatomicalHuman,area:StudioFocus):
   return {target,distance:choice.distance};
 }
 
-/** Friendly list; never expose raw semantic IDs in the creator. */
-export function inspectionJoints(human:AnatomicalHuman):
-  readonly {id:string;label:string}[] {
-  return human.spike.graph.joints
-    .filter(j=>!j.role.startsWith("finger_")||j.role.endsWith("_0"))
-    .map(j=>{
-      const side=/arm\[(left|right),|leg\[(left|right),/.exec(j.id);
-      const label=j.role.replace(/_[0-2]$/,"").replace(/_(left|right)$/,"")
-        .replace(/_/g," ");
-      const name=label.charAt(0).toUpperCase()+label.slice(1);
-      return {id:j.id,label:(side?.[1]??side?.[2]??
-        (j.role.endsWith("_left")?"left":j.role.endsWith("_right")?"right":""))
-        .replace(/^./,c=>c.toUpperCase())+" "+name};
-    }).map(item=>({id:item.id,label:item.label.trim()}));
-}

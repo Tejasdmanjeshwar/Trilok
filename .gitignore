@@ -50,3 +50,6 @@ assets/animations/kevin-local/
 
 # Mixamo source FBX: used once to bake, never committed (raw files may not be redistributed).
 assets/animations/sources/mixamo/*.fbx
+# C6.6: per-target binary body files generated from the same pinned rows.
+apps/web/public/anatomy/makehuman-body-v1-bin/
+apps/web/public/anatomy/makehuman-body-v1-bin.json

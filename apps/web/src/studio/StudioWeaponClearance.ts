@@ -47,11 +47,13 @@ const DOFS:readonly (readonly [string,AnatomicalMotion,number])[]=[
   ["elbow","rotation",1.0],["elbow","flexion",.6],["shoulder","rotation",.7],
 ];
 
-const segmentDistance=(p1:THREE.Vector3,q1:THREE.Vector3,p2:THREE.Vector3,q2:THREE.Vector3)=>{
-  const d1=q1.clone().sub(p1),d2=q2.clone().sub(p2),r=p1.clone().sub(p2);
+const D1=new THREE.Vector3(),D2=new THREE.Vector3(),R=new THREE.Vector3();
+export const segmentDistance=(p1:THREE.Vector3,q1:THREE.Vector3,p2:THREE.Vector3,q2:THREE.Vector3,
+  d1=D1,d2=D2,r=R,closest?:THREE.Vector3)=>{
+  d1.subVectors(q1,p1);d2.subVectors(q2,p2);r.subVectors(p1,p2);
   const a=d1.dot(d1),e=d2.dot(d2),f=d2.dot(r);
   let s=0,t=0;
-  if(a<=1e-12&&e<=1e-12)return p1.distanceTo(p2);
+  if(a<=1e-12&&e<=1e-12){closest?.copy(p1);return p1.distanceTo(p2);}
   if(a<=1e-12){t=THREE.MathUtils.clamp(f/e,0,1);}
   else{
     const c=d1.dot(r);
@@ -64,7 +66,8 @@ const segmentDistance=(p1:THREE.Vector3,q1:THREE.Vector3,p2:THREE.Vector3,q2:THR
       else if(t>1){t=1;s=THREE.MathUtils.clamp((b-c)/a,0,1);}
     }
   }
-  return p1.clone().addScaledVector(d1,s).distanceTo(p2.clone().addScaledVector(d2,t));
+  closest?.copy(p1).addScaledVector(d1,s);
+  return r.addScaledVector(d1,s).addScaledVector(d2,-t).length();
 };
 
 export class StudioWeaponClearance {
@@ -79,7 +82,7 @@ export class StudioWeaponClearance {
   private angles:number[];
   /** No history to smooth from yet: the first corrected frame may snap. */
   private warm=false;
-  constructor(private readonly model:StudioHumanModel,hand:"left"|"right",
+  constructor(model:StudioHumanModel,hand:"left"|"right",
     frames:ReadonlyMap<string,JointFrame>){
     const {graph,bones,skeleton}=model.human.spike;
     const role=(r:string,side?:string)=>{

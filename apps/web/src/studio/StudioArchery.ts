@@ -5,7 +5,7 @@ import type {AnatomicalGraphV1} from "@trilok/character-core";
 import {AnatomicalFK,type AnatomicalMotion,type JointTarget}
   from "../characters/geometry/AnatomicalFK";
 import type {StudioHumanModel} from "./StudioHumanModel";
-import {fitConstrainedIK,fitCanonicalIK} from "./ConstrainedIK";
+import {fitCanonicalIK} from "./ConstrainedIK";
 import {StudioBodyCollision} from "./StudioBodyCollision";
 import {calibrateGripSpreads,handContactTargets,fitHandleCenter}
   from "./StudioWeaponGrip";
@@ -582,7 +582,6 @@ export function solveArcheryPose(model:StudioHumanModel,fk:AnatomicalFK,
     descriptor.maximumDrawMeters*fraction);
   let target=localNock.clone().applyMatrix4(world);
   if(fraction>0){
-    const local=world.clone().invert();
     for(let i=0;i<10&&collisions.clearance(target)<.025*scale;i++){
       localNock.z+=.018*scale;
       target=localNock.clone().applyMatrix4(world);
@@ -1088,6 +1087,19 @@ export function createArrow(d:BowReferenceV1,factor:number,m:{shaft:THREE.Materi
   }
   return group;
 }
+/** A solved bow pose in the body's own mirror, for the other hand: its bow
+ * frame, nock and rest change sides, so nothing is solved again. */
+export function mirroredBowResult(result:ArcheryPoseResult,graph:AnatomicalGraphV1):ArcheryPoseResult{
+  const d=result.descriptor,hand=oppositeHand(d.hand),side=new THREE.Matrix4().makeScale(-1,1,1);
+  const palm=graph.joints.find(j=>j.role==="palm_"+hand&&j.id.includes("arm["+hand+",0]"));
+  const socket=graph.sockets.find(s=>s.purpose==="primary_grip"&&s.parentJointId===palm?.id);
+  if(!socket)throw new Error("Missing bow socket on the "+hand+" hand");
+  const descriptor:BowReferenceV1={...d,id:"bow/"+hand,hand,socketId:socket.id,
+    arrowRest:{...d.arrowRest,lateralOffsetMeters:-d.arrowRest.lateralOffsetMeters}};
+  validateBowReference(descriptor,graph);
+  return {...result,hand,descriptor,bowWorld:side.clone().multiply(result.bowWorld).multiply(side),
+    nockWorld:result.nockWorld.clone().applyMatrix4(side)};
+}
 /** One disposable, replaceable reference asset. The entire hierarchy is in
  * bow local coordinates; neither render nor UI callbacks launch a projectile. */
 export class StudioBowPreview {
@@ -1097,7 +1109,9 @@ export class StudioBowPreview {
   readonly tipLocal:THREE.Vector3;
   private readonly socketOffset:THREE.Matrix4;
   /** Full-body clips: the bow is aimed per frame (StudioLiveBow) and its
-   * string and arrow follow the draw hand; otherwise the static fit is used. */
+   * string and arrow follow the draw hand; otherwise the static fit is used.
+   * Kept as the hand holds it (in its socket): the arm may move on after the
+   * aim, or be a falling body's that no aim is worked out for. */
   private live:THREE.Matrix4|undefined;
   private readonly staticParts:THREE.Object3D[]=[];
   private readonly liveStrings:readonly THREE.Mesh[];
@@ -1216,7 +1230,7 @@ export class StudioBowPreview {
    * braced; the arrow shows only while drawn and before release. */
   setLive(world:THREE.Matrix4,nockLocal:THREE.Vector3|null,arrow:boolean,
     arrowLengthMeters=this.descriptor.arrowLengthMeters):void{
-    this.live=world.clone();
+    this.live=this.model.human.spike.character.socketWorld(this.descriptor.socketId).invert().multiply(world);
     for(const part of this.staticParts)part.visible=false;
     const nock=nockLocal??this.braceNockLocal;
     for(const mesh of this.liveStrings){
@@ -1258,9 +1272,8 @@ export class StudioBowPreview {
   }
   update():void{
     this.object.matrixAutoUpdate=false;
-    if(this.live)this.object.matrix.copy(this.live);
-    else this.object.matrix.multiplyMatrices(this.model.human.spike.character
-      .socketWorld(this.descriptor.socketId),this.socketOffset);
+    this.object.matrix.multiplyMatrices(this.model.human.spike.character
+      .socketWorld(this.descriptor.socketId),this.live??this.socketOffset);
     this.object.matrixWorldNeedsUpdate=true;
   }
   dispose():void{

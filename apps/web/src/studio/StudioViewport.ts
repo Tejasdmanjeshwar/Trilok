@@ -1,3 +1,4 @@
+import {PropContactOverlay} from "./PropContactOverlay";
 import * as THREE from "three";
 import {getBuildIdentity} from "../build-info";
 import {initialStudioRecipe} from "./StudioRecipe";
@@ -62,6 +63,7 @@ import {StudioAnimationPlayback} from "./StudioAnimationPlayback";
 import {blendStudioVisualRootPose,withStudioVisualRootOffset,withStudioVisualRootPose,STUDIO_VISUAL_ROOT_BOUND_METERS} from "./StudioVisualRootPose";
 import {footGroundingShiftMeters,restHipHeightMeters} from "./StudioFootGrounding";
 import {compensateUpperBodyForBasePelvis} from "./StudioUpperBodyPelvisCompensation";
+import {StudioRigCheckView,type RigCheckState} from "./StudioRigCheckView";
 import {isShortTap,isDoubleTap,isTrustedMouseDoubleClick,focusAreaForSkinTriangle,positionForFocusedAngle,
   type StudioTap} from "./StudioSurfaceFocus";
 
@@ -110,6 +112,10 @@ export interface StudioViewport {
   setShieldType(type:ShieldType):void;
   setExpression(expression:StudioExpression):Promise<boolean>;
   setInspection(options:StudioInspectionOptions):void;
+  /** C6.6 7b.0: the rig check (pose by hand, weights, deformation). On:
+   * the controller; `listener` hears its state, and null when it ends (off,
+   * or the body was rebuilt). Off: undefined. */
+  setRigCheck(on:boolean,listener?:(state:RigCheckState|null)=>void):StudioRigCheckView|undefined;
   resetView():void;
   selectAnimation(id:string|null):void;
   playAnimation(playing:boolean):void;
@@ -146,6 +152,7 @@ export function createStudioViewport(
   onAnimationState?:(state:StudioAnimationState|undefined)=>void,
 ):StudioViewport {
   const scene=new THREE.Scene();
+  const contactOverlay=new URLSearchParams(location.search).has("prop-contacts")?new PropContactOverlay(scene):undefined;
   const perspective=new THREE.PerspectiveCamera(40,1,.05,90);
   const orthographic=new THREE.OrthographicCamera(-1,1,1,-1,.05,90);
   let camera:THREE.PerspectiveCamera|THREE.OrthographicCamera=perspective;
@@ -286,7 +293,6 @@ export function createStudioViewport(
   let animationId:string|null=null;
   let equipment:EquipmentChoice="none";
   let upperMode:StudioUpperBodyMode="equipment";
-  let upperWeight=1;
   let privateUpperClipId:string|null=null;
   let privateUpperSampler:AnimationSampler|undefined;
   let privateUpperDuration=1;
@@ -464,30 +470,37 @@ export function createStudioViewport(
     const grab=studioClipEvents(animationId??"").find(e=>e.kind==="grab");
     return !!grab&&state.timeSeconds>=grab.at*state.durationSeconds;
   }
-  /** Bow · arrow from quiver: the bow carried until the nock, then drawn by
-   * the clip's hands. Returns false for any other clip. */
+  /** Bow · nocked draw: any clip whose bake measured a nock marker (the
+   * archery source clip from the quiver, the longbow pack's aim clips). The
+   * bow is carried until the nock, then drawn by the clip's hands; from a
+   * release marker the string is braced and the bow eases back to its fitted
+   * grip. The grab (arrow out of the quiver) is optional. Returns false for
+   * any clip without a nock. */
+  const UNAIM_SECONDS=.25;
   function quiverDraw(bow:StudioBowPreview,live:StudioLiveBow):boolean{
     handArrow=null;
     const local=studioArrowInDrawHand(animationId),state=animation?.state,model=active;
-    if(!local||!state||!model)return false;
+    if(!state||!model)return false;
     const events=studioClipEvents(animationId??"");
     const at=(kind:string)=>{const e=events.find(x=>x.kind===kind);return e?e.at*state.durationSeconds:undefined;};
-    const grab=at("grab"),nock=at("nock"),t=state.timeSeconds;
-    if(grab===undefined||nock===undefined)return false;
+    const grab=at("grab"),nock=at("nock"),release=at("release"),t=state.timeSeconds;
+    if(nock===undefined)return false;
+    const released=release!==undefined&&t>=release;
     // Until the arrow nears the string the bow is carried as fitted to the
     // hand. Then it turns, over NOCK_ALIGN_SECONDS, to point its arrow line
     // at the draw fingers (keeping the hand's roll), and from the nock the
-    // string is on the fingers: the arrow is nocked for the rest of the
-    // clip, whatever the bow arm is doing. The tilt options apply as in
-    // Bow · draw.
+    // string is on the fingers: the arrow is nocked until the release (or the
+    // clip's end), whatever the bow arm is doing. The tilt options apply as
+    // in Bow · draw.
     const drawHand=bow.descriptor.hand==="left"?"right":"left";
     const fingers=()=>drawingFingerContactWorld(model,drawHand);
-    const turning=smooth((t-(nock-NOCK_ALIGN_SECONDS))/NOCK_ALIGN_SECONDS);
+    const turning=released?1-smooth((t-release)/UNAIM_SECONDS)
+      :smooth((t-(nock-NOCK_ALIGN_SECONDS))/NOCK_ALIGN_SECONDS);
     if(turning<=0)live.carry(STUDIO_FLOOR_Y);
     else live.kevin({world:()=>blendFrames(bow.handFittedWorld(),
         aimedAtFingers(bow.handFittedWorld(),fingers(),bow.arrowRestLocal),turning),
-      draw:()=>t>=nock?fingers():null,tilt:bowTiltStyle,released:false,onBack:false,floorY:STUDIO_FLOOR_Y});
-    if(t>=grab&&t<nock){
+      draw:()=>t>=nock&&!released?fingers():null,tilt:bowTiltStyle,released,onBack:false,floorY:STUDIO_FLOOR_Y});
+    if(local&&grab!==undefined&&t>=grab&&t<nock){
       const {graph,bones}=model.human.spike;
       const wristId=graph.joints.find(j=>j.role==="wrist_"+drawHand&&j.id.includes("arm["+drawHand+",0]"))?.id;
       const wrist=wristId?bones.get(wristId):undefined;
@@ -1282,7 +1295,6 @@ export function createStudioViewport(
   function setUpperBodyWeight(weight:number):void {
     if(!Number.isFinite(weight)||weight<0||weight>1)
       throw new Error("Invalid upper-body layer weight");
-    upperWeight=weight;
     upperFade={startMs:performance.now(),from:visibleUpperWeight,to:weight};
     if(!animation){visibleUpperWeight=weight;upperFade=undefined;}
     applyUpperBodyLayers();
@@ -2317,6 +2329,39 @@ const WEAPON_MARGIN=.015;
       scene.add(markers);
     }
   }
+  let rigCheck:StudioRigCheckView|undefined;
+  let rigListener:((state:RigCheckState|null)=>void)|undefined;
+  /** Props are hidden while the body is posed by hand (their grips would
+   * pull the hands back); shown again when the rig check ends. */
+  function heldObjects():THREE.Object3D[]{
+    const all:(THREE.Object3D|undefined)[]=
+      [sword?.object,bowGear?.object,shield?.object,throwingProp?.object,meleeProp?.object];
+    return all
+      .filter((o):o is THREE.Object3D=>!!o);
+  }
+  function endRigCheck():void{
+    if(!rigCheck)return;
+    rigCheck.dispose();rigCheck=undefined;
+    const listener=rigListener;rigListener=undefined;
+    listener?.(null);
+  }
+  function setRigCheck(on:boolean,listener?:(state:RigCheckState|null)=>void):StudioRigCheckView|undefined{
+    if(!on){
+      if(!rigCheck)return undefined;
+      endRigCheck();
+      for(const o of heldObjects())o.visible=true;
+      posePreview?.setPose(pose);refreshSword();updateMarkers();
+      return undefined;
+    }
+    if(rigCheck){rigListener=listener??rigListener;return rigCheck;}
+    if(!active||!posePreview||!renderer||!controls)return undefined;
+    stopAnimation();
+    for(const o of heldObjects())o.visible=false;
+    rigListener=listener;
+    rigCheck=new StudioRigCheckView({scene,camera:()=>camera,canvas:renderer.domElement,controls,
+      model:active,human:active.human,preview:posePreview,onChange:state=>rigListener?.(state)});
+    return rigCheck;
+  }
   function setInspection(next:StudioInspectionOptions):void {
     inspection={...next};refreshInspection();
   }
@@ -2387,6 +2432,9 @@ const WEAPON_MARGIN=.015;
       sword?.update();bowGear?.update();shield?.update();throwingProp?.update();meleeProp?.update();
       emitAnimation();
     }
+    rigCheck?.update();
+    if(rigCheck)contactOverlay?.update(performance.now(),rigCheck.pose.weapon?[rigCheck.pose.weapon.prop.object]:[]);
+    else contactOverlay?.update(performance.now(),meleeProp?[meleeProp.object]:[],shield?[shield.object]:[]);
     updateMarkers();
     if(element.clientWidth>0 && element.clientHeight>0) {
       renderer.render(scene,camera);
@@ -2582,6 +2630,7 @@ const WEAPON_MARGIN=.015;
       const previousPose=posePreview;
       const selectedAnimation=animationId;
       animation?.dispose();animation=undefined;
+      endRigCheck();
       disposeInspection();
       clearSword();
       scene.add(incoming.human.spike.character.root);
@@ -2651,6 +2700,7 @@ const WEAPON_MARGIN=.015;
     }finally{loading=false;}
   }
   function dispose():void {
+    contactOverlay?.dispose();
     if(disposed)return;
     disposed=true;ticket++;
     animation?.dispose();animation=undefined;
@@ -2689,5 +2739,5 @@ const WEAPON_MARGIN=.015;
   return {load,applyMorphology,applyRecipe,setView,setLight,setOrthographic,
     focus,returnFromFocus,setPose,selectAnimation,playAnimation,seekAnimation,setAnimationSpeed,setAnimationLoop,setMovementPreviewSpeed,
     setMovementPreviewDirection,stepAnimation,resetAnimation,setEquipment,setThrowingItem,setMeleeLoadout,setThrowTarget,setUpperBodyMode,setPrivateUpperClip,
-    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setBowTiltStyle,setExpression,setInspection,resetView,dispose};
+    setUpperBodyWeight,setStanceTransitionSeconds,setShieldStance,setArcheryState,setAuthoredBowStage,setArcheryDraw,setShieldType,setBowProfile,setBowCantStyle,setBowTiltStyle,setExpression,setInspection,setRigCheck,resetView,dispose};
 }

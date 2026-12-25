@@ -50,7 +50,7 @@ jobs:
             fi
             echo "Validated cleanup report: $REPORT for $PHASE"
           fi
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -75,20 +75,21 @@ jobs:
       - name: Verify exact checkout build identity
         run: node scripts/verify-build-identity.mjs
 
-  # Each viewport keeps one worker for repeatable WebGL measurements, but
-  # desktop and touch no longer block one another or share a 40-minute budget.
+  # Each job keeps one worker for repeatable WebGL measurements; the viewports
+  # and four parts of the suite each run side by side.
   browser:
-    name: Chromium acceptance (${{ matrix.project }})
+    name: Chromium acceptance (${{ matrix.project }} ${{ matrix.part }}/4)
     needs: acceptance
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         project: [desktop-chromium, touch-chromium]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -113,7 +114,8 @@ jobs:
       - name: Run complete ${{ matrix.project }} browser suite
         env:
           PROJECT: ${{ matrix.project }}
-        run: pnpm test:e2e --project="$PROJECT"
+          PART: ${{ matrix.part }}
+        run: pnpm test:e2e --project="$PROJECT" --fully-parallel --shard="$PART/4"
       - name: Record tested phase, revision and viewport
         if: always()
         env:
@@ -133,14 +135,14 @@ jobs:
             if [ -n "$NOTES" ]; then
               echo "- Notes: $NOTES"
             fi
-            echo "- Acceptance requires both green browser projects, deterministic checks and rendered screenshot review."
+            echo "- Acceptance requires every green browser job, deterministic checks and rendered screenshot review."
             echo "- This workflow does not automatically mark any phase complete."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload rendered browser screenshots and diagnostics for review
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: phase-${{ inputs.phase }}-${{ matrix.project }}-evidence
+          name: phase-${{ inputs.phase }}-${{ matrix.project }}-evidence-${{ matrix.part }}
           path: |
             test-results/**/*.png
             test-results/**/*.json

@@ -33,7 +33,6 @@ automatic E2E on slices is not a claim that those changes are visually verified.
 ## Architecture
 
 - `packages/combat`: pure TypeScript turn rules, reaction grading and resolution; no dependency on Three.js or DOM.
-- `packages/core`: common interfaces and contracts.
 - `apps/web`: Three.js rendering, browser UI, controls and presentation adapter.
 - `docs`: architectural direction and development milestones.
 

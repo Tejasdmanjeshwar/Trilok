@@ -27,13 +27,17 @@ export class ImpactEffectDirector {
     this.handlers.set(id,handler);
     return this;
   }
-  dispatch(eventId:string,ids:readonly string[],context:ImpactVisualContext):boolean{
+  claim(eventId:string):boolean{
     if(!eventId||this.consumed.has(eventId))return false;
     this.consumed.add(eventId);
     this.history.push(eventId);
     if(this.history.length>this.maxHistory){
       this.consumed.delete(this.history.shift()!);
     }
+    return true;
+  }
+  dispatch(eventId:string,ids:readonly string[],context:ImpactVisualContext):boolean{
+    if(!this.claim(eventId))return false;
     for(const id of ids)this.handlers.get(id)?.(context);
     return true;
   }

@@ -14,7 +14,6 @@ export interface PresetOptionsV1 {
 }
 const identity=[0,0,0,1] as const;
 const FOUNDATION="humanoid[0]";
-const torsoCap="bow_draw";
 interface MutableModule {
   id:string; kind: AnatomyModuleV1["kind"]; topologyFamilyId:string;
   attachedToSegment:string|null; segmentIds:string[]; jointIds:string[];

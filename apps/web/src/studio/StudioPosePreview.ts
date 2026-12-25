@@ -92,6 +92,18 @@ export class StudioPosePreview {
   }
   /** Contact constraints use this exact calibrated FK, never a duplicate rig. */
   get animationFrames(){return this.fk.frames;}
+  /** C6.6 7b.0: the shared FK, for the Studio's rig check (it poses
+   * through these calibrated freedoms and limits, never a second rig). */
+  get rigFK():AnatomicalFK{return this.fk;}
+  /** C6.6 7b.0: shows a rig-check pose through the same path as the
+   * Studio's own poses: the FK, then the pose correctives (the raised-arm
+   * shoulder fill), then the world matrices. */
+  applyRigTargets(targets:readonly JointTarget[]):void{
+    if(!this.correctives)this.correctives=new HumanPoseCorrectives(this.model.human,STUDIO_CORRECTIVES);
+    this.fk.apply(targets);
+    this.correctives.apply(targets);
+    this.model.human.spike.character.root.updateWorldMatrix(true,true);
+  }
   /** Shared C2/C5 anatomical pose owner during C6 base-clip playback. */
   applyAnimationSamples(samples: readonly {
     readonly jointId: string;
@@ -99,9 +111,26 @@ export class StudioPosePreview {
     readonly translation?: readonly [number, number, number];
   }[]): void {
     if (!this.correctives) this.correctives = new HumanPoseCorrectives(this.model.human,STUDIO_CORRECTIVES);
-    this.fk.applyRestDeltas(samples);
-    this.correctives.applyAnimationSamples(samples);
+    // One world pass covers FK and the corrective shoulder probes. The
+    // correctives change morph weights only, so this is the completed pose.
+    this.fk.applyRestDeltas(samples,false);
     this.model.human.spike.character.root.updateWorldMatrix(true, true);
+    this.correctives.applyAnimationSamples(samples);
+  }
+  /** The skin helpers and correctives to bones something else has posed (the
+   * ragdoll): the same pose through the same FK, the pelvis left where it is. */
+  syncSkin():void{
+    const {graph,bones}=this.model.human.spike,root=bones.get(graph.joints[0]!.id)!,at=root.position.clone();
+    this.applyAnimationSamples(this.capturePose());
+    root.position.copy(at);root.updateMatrixWorld(true);
+  }
+  /** The whole pose the bones have now, whatever put them there. */
+  capturePose():SampledJointV1[]{
+    const {graph,bones}=this.model.human.spike;
+    return graph.joints.map(j=>{
+      const q=this.fk.frames.get(j.id)!.rest.clone().invert().multiply(bones.get(j.id)!.quaternion).normalize();
+      return {jointId:j.id,rotation:[q.x,q.y,q.z,q.w] as const};
+    });
   }
   /** Capture the already C5-constrained pose as canonical local rest deltas.
    * Contact solvers run once per equipment/character change, not per frame.

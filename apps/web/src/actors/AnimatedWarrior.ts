@@ -4,7 +4,7 @@ import type { WeaponId } from "@trilok/combat";
 import type { LocomotionIntent } from "@trilok/character-core";
 import {LegacyCanonicalLegProjection} from "./LegacyCanonicalLegProjection";
 
-export type Motion = "idle" | "attack" | "flurry_melee" | "feint_melee" | "delayed_melee" | "rapid_melee" | "heavy_melee" | "melee" | "windup" | "parry" | "intercept" | "riposte" | "dodge" | "hit" | "hit_heavy" | "hit_arm" | "hit_head" | "victory";
+export type Motion = "idle" | "attack" | "flurry_melee" | "feint_melee" | "delayed_melee" | "rapid_melee" | "heavy_melee" | "melee" | "windup" | "parry" | "intercept" | "riposte" | "dodge" | "hit" | "hit_heavy" | "hit_arm" | "hit_head" | "victory" | "defeat";
 type Key = readonly [number, number, number, number];
 type Joint = "LeftArm" | "RightArm" | "Torso";
 type Pose = Partial<Record<Joint, readonly Key[]>>;
@@ -112,6 +112,12 @@ function clips(): Record<Motion, THREE.AnimationClip> {
       RightArm: [[0,0,0,.1],[.05,.95,0,.61],[.3,.48,0,.34],[.76,0,0,.1]],
       Torso: [[0,0,0,0],[.05,.75,-.2,0],[.25,.45,-.1,0],[.76,0,0,0]],
     }),
+    // The loser sinks and stays down (the skinned Lab plays death clips).
+    defeat: clip("defeat", 2.4, {
+      LeftArm: [[0,0,0,-.1],[.6,.4,0,-.3],[2.4,.2,0,-.15]],
+      RightArm: [[0,0,0,.1],[.6,.4,0,.3],[2.4,.2,0,.15]],
+      Torso: [[0,0,0,0],[.5,.45,0,.12],[1.2,.95,0,.18],[2.4,1.05,0,.18]],
+    }),
     victory: clip("victory", 1.5, {
       LeftArm: [[0,0,0,-.1],[.6,-.55,0,-.2],[1.5,-.55,0,-.2]],
       RightArm: [[0,0,0,.1],[.6,-2.1,0,.1],[1.5,-2.1,0,.1]],
@@ -124,8 +130,13 @@ export interface AnimatedWarrior {
   readonly root: THREE.Group;
   /** Opt-in QA inspection of which leg-presentation data is active. */
   readonly locomotionSource?:"legacy"|"kevin";
-  play(name: Motion): void;
+  /** `timing` (optional): the combat sequence's length and impact ticks,
+   * for presenters that time source clips to them (C6.6 skinned actor). */
+  play(name: Motion, timing?: { readonly durationMs: number; readonly impactsMs: readonly number[] }): void;
   update(deltaSeconds: number, actionElapsedMs?: number): void;
+  /** A frame the body is held (a hit-stop): update is not called, while
+   * the combat's clock runs on (C6.6 Phase 1: the clip catches up after). */
+  hold?(): void;
   socketWorld(target: THREE.Vector3): THREE.Vector3;
   face(target: THREE.Vector3): void;
   equip(weapon: WeaponId): void;

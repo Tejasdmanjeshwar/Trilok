@@ -315,24 +315,31 @@ function interpolateQuaternion(a: Quat, b: Quat, alpha: number): Quat {
   const sign = cosine < 0 ? -1 : 1;
   cosine = Math.min(1, Math.max(0, Math.abs(cosine)));
   if (cosine > .9995)
-    return unit(a.map((v, i) => v + alpha * (sign * b[i]! - v)));
+    return unit([a[0] + alpha * (sign * b[0] - a[0]), a[1] + alpha * (sign * b[1] - a[1]),
+      a[2] + alpha * (sign * b[2] - a[2]), a[3] + alpha * (sign * b[3] - a[3])]);
   const angle = Math.acos(cosine);
   const divisor = Math.sin(angle);
   const left = Math.sin((1 - alpha) * angle) / divisor;
   const right = sign * Math.sin(alpha * angle) / divisor;
-  return unit(a.map((v, i) => left * v + right * b[i]!));
+  return unit([left * a[0] + right * b[0], left * a[1] + right * b[1],
+    left * a[2] + right * b[2], left * a[3] + right * b[3]]);
 }
-function sampleTrack(track: AnimationTrackV1, seconds: number): Quat | Vec3 {
-  const times = track.timesSeconds;
-  const values = track.values;
-  if (seconds <= 0) return values[0]!;
-  if (seconds >= times[times.length - 1]!) return values[values.length - 1]!;
+/** The last key at or before a time strictly inside the track. */
+function keyBefore(times: readonly number[], seconds: number): number {
   let lo = 0, hi = times.length - 1;
   while (hi - lo > 1) {
     const mid = (hi + lo) >>> 1;
     if (times[mid]! <= seconds) lo = mid;
     else hi = mid;
   }
+  return lo;
+}
+function sampleTrack(track: AnimationTrackV1, seconds: number, key = -1): Quat | Vec3 {
+  const times = track.timesSeconds;
+  const values = track.values;
+  if (seconds <= 0) return values[0]!;
+  if (seconds >= times[times.length - 1]!) return values[values.length - 1]!;
+  const lo = key < 0 ? keyBefore(times, seconds) : key, hi = lo + 1;
   const ratio = (seconds - times[lo]!) / (times[hi]! - times[lo]!);
   if (track.channel === "rotation")
     return interpolateQuaternion(track.values[lo]!, track.values[hi]!, ratio);
@@ -389,23 +396,28 @@ export function createAnimationSampler(clip: AnimationClipV1,
   graph: AnatomicalGraphV1): AnimationSampler {
   validateAnimationClip(clip, graph);
   const jointIds = [...new Set(clip.tracks.map(t => t.jointId))];
-  const byJoint = new Map<string, AnimationTrackV1[]>();
-  for (const track of clip.tracks) {
-    const entries = byJoint.get(track.jointId) ?? [];
-    entries.push(track);
-    byJoint.set(track.jointId, entries);
-  }
+  // Baked tracks share their key times: the key is looked up once for all
+  // the tracks on one timeline, not once per joint.
+  const timelines: (readonly number[])[] = [];
+  const timelineOf = (times: readonly number[]): number => {
+    const known = timelines.findIndex(t => t.length === times.length && t.every((v, i) => v === times[i]));
+    return known >= 0 ? known : timelines.push(times) - 1;
+  };
+  const joints = jointIds.map(jointId => ({jointId, tracks: clip.tracks
+    .filter(t => t.jointId === jointId).map(track => ({track, timeline: timelineOf(track.timesSeconds)}))}));
+  const keys = timelines.map(() => 0);
   return {
     clipId: clip.id, jointIds,
     sample(seconds) {
       if (!finite(seconds)) throw new Error("Invalid animation sample time");
       const clamped = Math.min(clip.durationSeconds, Math.max(0, seconds));
-      return jointIds.map(jointId => {
+      for (let i = 0; i < timelines.length; i++) keys[i] = keyBefore(timelines[i]!, clamped);
+      return joints.map(({jointId, tracks}) => {
         const result: {jointId: string; rotation?: Quat; translation?: Vec3} = {jointId};
-        for (const track of byJoint.get(jointId)!) {
-          if (track.channel === "rotation")
-            result.rotation = sampleTrack(track, clamped) as Quat;
-          else result.translation = sampleTrack(track, clamped) as Vec3;
+        for (const {track, timeline} of tracks) {
+          const value = sampleTrack(track, clamped, keys[timeline]);
+          if (track.channel === "rotation") result.rotation = value as Quat;
+          else result.translation = value as Vec3;
         }
         return result;
       });

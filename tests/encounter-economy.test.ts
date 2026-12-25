@@ -6,7 +6,10 @@ import {
   type CombatCatalog, type EncounterActor, type EncounterRules, type EncounterState,
 } from "../packages/combat/src/index";
 
-const catalog = DEFAULT_COMBAT_CATALOG;
+// The economy's rules, tested with a one-Energy shot (the catalog's arrow
+// costs 2: its price is the catalog's balance, not these rules).
+const catalog: CombatCatalog = {...DEFAULT_COMBAT_CATALOG, attacks: {...DEFAULT_COMBAT_CATALOG.attacks,
+  arrow: {...DEFAULT_COMBAT_CATALOG.attacks.arrow!, resourceCost: 1}}};
 
 function actor(id: string, equippedId: string = "bow", energy = 4, maxEnergy = 8): EncounterActor {
   return {
@@ -134,8 +137,10 @@ describe("v0.4-A.2 Energy action economy", () => {
   });
 
   it("grants one free defense, charges later hits and never refunds spent Energy", () => {
+    // The cost rules alone (7a's perfect-parry reward is in guard-block.test.ts).
     const combo: CombatCatalog = {
       ...catalog,
+      defenses: {...catalog.defenses, blade_deflect: {...catalog.defenses.blade_deflect!, perfectEnergyRefund: 0, perfectEnergyGain: 0}},
       attacks: {
         ...catalog.attacks,
         arrow: {
@@ -214,5 +219,18 @@ describe("free first-action melee",()=>{
     let s=start(actor("hero","sword",8));
     s=finish(attack(s,"slash",0));
     expect(()=>attack(s,"rapid_slash",3000)).toThrow();
+  });
+});
+describe("recovery shot (owner, 16 Dec)", () => {
+  it("costs no Energy or stamina and needs a steady stance", () => {
+    const shot = DEFAULT_COMBAT_CATALOG.attacks.recover_shot!;
+    expect(shot.resourceCost).toBe(0);
+    expect(shot.staminaFree).toBe(true);
+    expect(shot.steadiness).toBeGreaterThan(1);
+    expect(DEFAULT_COMBAT_CATALOG.attacks.arrow!.staminaFree).toBeUndefined();
+  });
+  it("refuses a negative steadiness", () => {
+    expect(() => validateCombatCatalog({...DEFAULT_COMBAT_CATALOG, attacks: {...DEFAULT_COMBAT_CATALOG.attacks,
+      recover_shot: {...DEFAULT_COMBAT_CATALOG.attacks.recover_shot!, steadiness: -1}}})).toThrow();
   });
 });

@@ -11,8 +11,10 @@ export interface SurfaceMarkContact {
   readonly point: THREE.Vector3;
   readonly normal: THREE.Vector3;
   readonly anchor: THREE.Object3D;
+  readonly tangent?: THREE.Vector3;
 }
 const DEFAULT_STYLES: Readonly<Record<string,SurfaceMarkStyle>>={
+  slash: {innerColor:0x512022,rimColor:0x782c26,radius:.16,opacity:.82},
   wound: {innerColor:0x561f29,rimColor:0x9b3543,radius:.12,opacity:.95},
   scorch: {innerColor:0x292528,rimColor:0x63433c,radius:.18},
   frost: {innerColor:0x9cdae1,rimColor:0x4b9cb2,radius:.17,opacity:.8},
@@ -27,6 +29,13 @@ export class SurfaceMarks {
   private readonly disc=new THREE.CircleGeometry(1,18);
   private readonly front=new THREE.Vector3(0,0,1);
   constructor(private readonly maxMarks=12){}
+  /** C6.6 human-size fighters: wound marks at their scale (1 for the
+   * proxies). */
+  private scale=1;
+  setScale(scale:number):void{
+    if(!(scale>0))throw new Error("Invalid surface mark scale.");
+    this.scale=scale;
+  }
   register(id:string,style:SurfaceMarkStyle):this {
     if(!id||this.styles.has(id)||!Number.isFinite(style.radius)||style.radius<=0)
       throw new Error("Invalid or duplicate surface mark style.");
@@ -53,13 +62,18 @@ export class SurfaceMarks {
         polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
       });
       const mesh=new THREE.Mesh(this.disc,material);
-      mesh.scale.set(style.radius*layer.scale,style.radius*layer.scale,1);
+      const r=style.radius*layer.scale*this.scale;
+      mesh.scale.set(r,id==="slash"?r*.075:r,1);
       mesh.position.z=layer.offset;
       mesh.renderOrder=3;
       root.add(mesh);
     }
     root.position.copy(contact.point).addScaledVector(normal,.011);
     root.quaternion.setFromUnitVectors(this.front,normal);
+    if(contact.tangent){
+      const line=contact.tangent.clone().applyQuaternion(root.quaternion.clone().invert());
+      root.rotateZ(Math.atan2(line.y,line.x));
+    }
     // Preserve the world contact location and facing before parenting to bone.
     anchor.updateWorldMatrix(true,false);
     anchor.attach(root);

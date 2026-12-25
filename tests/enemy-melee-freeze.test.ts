@@ -6,7 +6,7 @@ import { createWarrior } from "../apps/web/src/actors/warrior";
 import { CombatHitVolumes } from "../apps/web/src/combat/CombatHitVolumes";
 import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 import { presentationForAttack } from "../apps/web/src/combat/attack-presentation";
-import { PREVIEW_CATALOG } from "../apps/web/src/combat/preview-encounter";
+import { createPreviewEncounter, PREVIEW_CATALOG } from "../apps/web/src/combat/preview-encounter";
 import { CombatMovementController } from "../apps/web/src/movement/CombatMovementController";
 import type { CombatCue } from "../apps/web/src/combat/sequences";
 
@@ -46,29 +46,31 @@ describe("D8.1: enemy opening melee cannot freeze the arena", () => {
   });
 
   it("resolves the actual AI first-turn rapid strike at its 720ms marker", () => {
-    const session = new EncounterSession();
-    session.end("hero");
+    // Force the melee scenario, since continuous AI can also choose to switch.
+    const session = new EncounterSession(PREVIEW_CATALOG, () => createPreviewEncounter(["rakshasa_sword"]));
+    // Either fighter can initiate without a handover.
     const brain = new EnemyCombatBrain({...ENEMY_PROFILES.capable, decisionNoise: 0}, 119);
     const intent = brain.decide({
       state: session.state, catalog: session.catalog,
-      actorId:"enemy", targetId:"hero", distanceMeters:9, tick:1000,
+      actorId:"enemy", targetId:"hero", distanceMeters:9, tick:1000, attackAllowlist:["rakshasa_rapid_slash"],
     });
     expect(intent).toEqual({kind:"attack",moveId:"rakshasa_rapid_slash"});
     if (intent.kind !== "attack") throw new Error("Expected opening melee attack.");
     session.attack("enemy","hero",intent.moveId,9,1000,"head");
     expect(session.state.pending?.impactTick).toBe(1720);
-    expect(session.resolveIfReady(1720,9)).toBeNull(); // defender's late dodge grace
-    const result = session.resolveIfReady(1840,9);
+    expect(session.resolveIfReady(1719,9)).toBeNull();
+    // Melee defences must beat the blow: no late grace after the impact.
+    const result = session.resolveIfReady(1720,9);
     expect(result?.outcome).toMatchObject({result:"out_of_reach",damage:0});
     expect(session.state.pending).toBeNull();
     expect(session.state.phase).toBe("decision");
-    expect(session.state.activeActorId).toBe("enemy");
+    expect(session.strike("enemy")).toBeUndefined();
     expect(session.state.turnBudget.actionsUsed).toBe(0);
   });
 
   it("requires hit geometry within reach but accepts explicit missed melee contact", () => {
     const session = new EncounterSession();
-    session.end("hero");
+    // Either fighter can initiate without a handover.
     session.attack("enemy","hero","rakshasa_rapid_slash",1.7,100,"head");
     expect(() => session.resolveIfReady(940,1.7)).toThrow(/authoritative impact region/);
     const rig = createWarrior("archer");

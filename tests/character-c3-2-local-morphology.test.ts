@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import {
   createHumanLocalRecipe, validateHumanLocalRecipe,
-  humanLocalMorphologyFingerprint, DEFAULT_HUMAN_LOCAL_MORPHOLOGY,
+  humanLocalMorphologyFingerprint,
   canonicalRecipeJSON,
 } from "../packages/character-core/src/index";
 import { bindTemplateToSemanticRig, parseAnatomicalOBJ } from

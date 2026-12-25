@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { ProjectileClashEffects } from "../apps/web/src/effects/ProjectileClashEffects";
+import { ProjectileClashEffects, PROJECTILE_POOL_CONFIG } from "../apps/web/src/effects/ProjectileClashEffects";
 import { SurfaceMarks } from "../apps/web/src/effects/SurfaceMarks";
 import {
   arrowWoundLifetime, DEFAULT_ARROW_WOUND_RULES,
@@ -74,29 +74,30 @@ describe("D9 severe vs temporary arrow persistence",()=>{
     projectiles.dispose();
   });
 
-  it("supports defender-specific wound counts and keeps two active flight slots available",()=>{
+  it("keeps as many as a body can hold, the oldest temporary one going first, and two active flight slots",()=>{
     const scene=new THREE.Scene(),projectiles=new ProjectileClashEffects(scene);
     const hero=new THREE.Group(),enemy=new THREE.Group();
     scene.add(hero,enemy);
     const from=new THREE.Vector3(0,1,0),to=new THREE.Vector3(4,1,0);
-    for(let i=0;i<18;i++){
+    for(let i=0;i<40;i++){
       const id="injury-"+i;
       projectiles.launch(id,from,to,0,500);
       expect(projectiles.embed(id,i%2?hero:enemy,to,new THREE.Vector3(1,0,0),.12,{
         ownerId:i%2?"hero":"enemy",
-        expiresAtTurn:i<10?3:null,
+        expiresAtTurn:i<20?3:null,
       })).toBe(true);
     }
-    expect(projectiles.embeddedCount).toBe(16);
-    expect(projectiles.embeddedCountFor("hero")+
-      projectiles.embeddedCountFor("enemy")).toBe(16);
+    // 20 shot into each: 10 for a few turns, 10 for good.
+    const max=PROJECTILE_POOL_CONFIG.perBody;
+    expect([projectiles.embeddedCountFor("hero"),projectiles.embeddedCountFor("enemy")]).toEqual([max,max]);
+    expect(hero.children).toHaveLength(max);
     projectiles.launch("flight-A",from,to,100,100);
     projectiles.launch("flight-B",to,from,100,100);
     expect(()=>projectiles.launch("third-active",from,to,100,100)).toThrow();
     projectiles.clearActive();
-    expect(projectiles.embeddedCount).toBe(16);
-    expect(projectiles.expireTurn(3)).toBe(8);
-    expect(projectiles.embeddedCount).toBe(8);
+    expect(projectiles.embeddedCount).toBe(2*max);
+    expect(projectiles.expireTurn(3)).toBe(2*(max-10));
+    expect(projectiles.embeddedCount).toBe(20);
     projectiles.dispose();
   });
 

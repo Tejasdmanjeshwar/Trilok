@@ -54,8 +54,14 @@ describe("v0.4-D7: deterministic aiming and a correctly rendered arrow",()=>{
   it("flight mesh has distinct arrowhead, shaft, nock and three feather vanes",()=>{
     const arrow=createArrowVisual();
     expect(arrow.name).toBe("MedievalArrow");
-    expect(arrow.children.filter(child=>child.name.startsWith("Fletching_"))).toHaveLength(3);
-    expect(arrow.children).toHaveLength(6);
+    // One draw, shared by every arrow: a shaft, a head wider than it at the
+    // tip, vanes wider still at the nock.
+    expect(arrow.children).toHaveLength(1);
+    const {geometry,material}=arrow.children[0] as THREE.Mesh,at=geometry.getAttribute("position");
+    const other=createArrowVisual().children[0] as THREE.Mesh;
+    expect(other.geometry).toBe(geometry);expect(other.material).toBe(material);
+    const wide=(from:number,to:number)=>Math.max(...Array.from({length:at.count},(_,i)=>i).filter(i=>at.getY(i)>=from&&at.getY(i)<=to).map(i=>Math.hypot(at.getX(i),at.getZ(i))));
+    expect(wide(.5,.51)).toBeGreaterThan(.08);expect(wide(.52,.53)).toBeLessThan(.04);expect(wide(-.5,-.4)).toBeGreaterThan(.15);
     expect(ARROW_TIP_OFFSET).toBeCloseTo(.7);
     arrow.traverse(object=>{
       if(object instanceof THREE.Mesh){

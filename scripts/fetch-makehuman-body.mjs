@@ -109,3 +109,42 @@ await writeFile(chunkIndex,JSON.stringify(index)+"\n");
 console.log("C3.6 cloud deploy chunks:",chunks.length,
   "largest",Math.max(...chunks.map(c=>c.compressedBytes)),"bytes",
   "total",chunks.reduce((n,c)=>n+c.compressedBytes,0),"bytes");
+
+/**
+ * C6.6 loading: the same original rows, one small binary file per target, so
+ * a body downloads only the ~80 targets its recipe uses (about 4 MB) instead
+ * of the whole 846-target atlas (37 MB compressed, 158 MB of JSON to parse).
+ * Lossless: every source displacement has at most three decimals (checked
+ * here; the build fails otherwise), so it is stored as an int16 of
+ * thousandths; vertex ids ascend and are stored as uint16 steps.
+ * Layout: "MHB1", uint32 rows, uint16 id steps[rows], int16 x[rows],
+ * int16 y[rows], int16 z[rows]; gzip. The index pins each file's SHA-256.
+ */
+const binDir=resolve(publicDir,"makehuman-body-v1-bin");
+const binTargets=[];
+await mkdir(binDir,{recursive:true});
+for(const [n,target] of allTargets.entries()){
+  const rows=target.rows,count=rows.length/4;
+  const raw=Buffer.alloc(8+count*8);
+  raw.write("MHB1",0,"ascii");raw.writeUInt32LE(count,4);
+  let previous=0;
+  for(let i=0;i<count;i++){
+    const id=rows[4*i];
+    const step=i?id-previous:id;
+    if(!Number.isSafeInteger(id)||step<(i?1:0)||step>0xffff)
+      throw new Error("Body target ids must ascend in uint16 steps: "+target.id);
+    raw.writeUInt16LE(step,8+2*i);previous=id;
+    for(let axis=0;axis<3;axis++){
+      const value=rows[4*i+1+axis],q=Math.round(value*1000);
+      if(q/1000!==value||Math.abs(q)>32767)
+        throw new Error("Body displacement not exact in thousandths: "+target.id);
+      raw.writeInt16LE(q,8+2*count+2*count*axis+2*i);
+    }
+  }
+  const file=String(n).padStart(3,"0")+".bin.gz";
+  await writeFile(resolve(binDir,file),gzipSync(raw,{level:9}));
+  binTargets.push({id:target.id,file,rows:count,sha256:sha(raw)});
+}
+await writeFile(resolve(publicDir,"makehuman-body-v1-bin.json"),JSON.stringify({schemaVersion:1,
+  revision,license:"CC0-1.0",sourceManifestHash:fingerprint,targets:binTargets})+"\n");
+console.log("C6.6 per-target body files:",binTargets.length);

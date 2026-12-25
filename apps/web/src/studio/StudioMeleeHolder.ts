@@ -42,6 +42,12 @@ const HOLDER_SHAPES:Readonly<Record<MeleePropId,HolderShape>>={
   gada:{kind:"loop",at:.30},
 };
 
+/** Where along the handle (+Y) a belt holds it: a scabbard by its throat and
+ * a second ring further down, a loop where it is. */
+export function holderHangsAt(id:MeleePropId):readonly number[]{
+  const s=HOLDER_SHAPES[id];
+  return s.kind==="sheath"?[s.from+.03,s.from+(s.to-s.from)*.3]:[s.at];
+}
 /** The scabbard (blades) or strap loop (hafts) in the prop's frame. */
 export function createMeleeHolderMesh(id:MeleePropId):THREE.Group{
   const g=new THREE.Group();

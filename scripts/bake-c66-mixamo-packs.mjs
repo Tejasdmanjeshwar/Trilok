@@ -22,6 +22,7 @@ import {createServer} from "vite";
 import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {readFile,writeFile,mkdir} from "node:fs/promises";
+import {existsSync} from "node:fs";
 import {resolve,dirname} from "node:path";
 import {fileURLToPath} from "node:url";
 import {deriveVisualPelvisOffsets} from "./lib/kevin-visual-pelvis-offsets.mjs";
@@ -183,6 +184,8 @@ try{
     await server.ssrLoadModule("/apps/web/src/characters/animation/MixamoHumanoidSkeletonAdapter.ts");
   const {parseAnatomicalOBJ,bindTemplateToSemanticRig}=
     await server.ssrLoadModule("/apps/web/src/characters/geometry/AnatomicalTemplate.ts");
+  const {AnatomicalFK}=await server.ssrLoadModule("/apps/web/src/characters/geometry/AnatomicalFK.ts");
+  const bowLimits=await server.ssrLoadModule("/apps/web/src/studio/BowDrawLimits.ts");
 
   const graph=createAnatomyPreset({archetype:"human"});
   const rig=canonicalRigIdentity(graph);
@@ -196,6 +199,67 @@ try{
   const spike=human.spike;
   const calibrationSha256=sha(Buffer.concat([objBytes,rigBytes,weightsBytes]));
   spike.character.root.updateMatrixWorld(true);
+  const fk=new AnatomicalFK(graph,spike.bones,{jawTipWorldRest:human.jawTipWorldRest,
+    forearmSkinBones:spike.forearmSkinBones,shoulderSkinBones:spike.shoulderSkinBones});
+  /**
+   * A bow clip drawn from its first frame (catalog archery "drawn"), through
+   * the bow's pipeline as the archery source clip is: markers from the
+   * source hands, limits checked on the target body.
+   * - "nock" at 0 (the arrow is on the string from the start); "release"
+   *   where the source draw (right) hand first leaves faster than
+   *   RELEASE_MIN_SPEED_MPS relative to the hips over two 1/30 s spans
+   *   running (sampled at 60 Hz), as the string leaves. A loop must not
+   *   release.
+   * - Every frame before the release, after this rig's FK: the draw
+   *   knuckles behind the bow grip within ON_STRING_MAX_DEGREES of the bow
+   *   forearm, the draw shorter than MAX_DRAW_LIMB_LENGTHS default limbs,
+   *   and the knuckles at the face (ANCHOR_MAX_METERS). Fails the bake
+   *   otherwise: such a clip cannot show a drawn bow without breaking it.
+   */
+  const archeryMarkers=(info,times,frames,retargeted)=>{
+    const duration=times[times.length-1];
+    const rel=frames.map(f=>{const h=f.get("Hips").position,r=f.get("RightHand").position;return r.map((v,k)=>v-h[k]);});
+    // Sampled at 60 Hz between keys (keys can be uneven, as in handMarkers):
+    // the release is the first step the hand leaves faster than the release
+    // speed over two 1/30 s spans running (one fast span is not a release).
+    const handAt=t=>{
+      let i=0;while(i<times.length-2&&times[i+1]<=t)i++;
+      const a=times[i],b=times[i+1],x=b>a?Math.min(1,Math.max(0,(t-a)/(b-a))):0;
+      return rel[i].map((v,k)=>v+(rel[i+1][k]-v)*x);
+    };
+    const SPAN=1/30,STEP=1/60;
+    const speedAt=t=>Math.hypot(...handAt(t+SPAN).map((v,k)=>v-handAt(t)[k]))/SPAN;
+    let releaseSeconds=null;
+    for(let t=0;t+2*SPAN<=duration&&releaseSeconds===null;t+=STEP)
+      if(speedAt(t)>bowLimits.RELEASE_MIN_SPEED_MPS&&speedAt(t+SPAN)>bowLimits.RELEASE_MIN_SPEED_MPS)releaseSeconds=t;
+    const release=releaseSeconds===null?-1:times.findIndex(t=>t>=releaseSeconds);
+    if(releaseSeconds!==null&&info.behavior==="loop")throw Error("Drawn bow loop releases: "+info.id);
+    const joint=(role,side)=>{const j=graph.joints.find(x=>x.role===role&&(!side||x.id.includes("arm["+side+",0]")));
+      if(!j)throw Error("No joint "+role);return spike.bones.get(j.id);};
+    const at=b=>b.getWorldPosition(new THREE.Vector3());
+    const until=release<0?times.length:release;
+    let maxDeg=0,maxDraw=0,minDraw=Infinity,maxAnchor=0;
+    for(let i=0;i<until;i++){
+      fk.applyRestDeltas(retargeted[i]);
+      spike.character.root.updateMatrixWorld(true);
+      const knuckle=at(joint("finger_middle_0","right")),grip=at(joint("palm_left","left"));
+      const forearm=grip.clone().sub(at(joint("elbow_left","left"))).normalize();
+      const line=grip.clone().sub(knuckle);
+      const deg=THREE.MathUtils.radToDeg(line.clone().normalize().angleTo(forearm));
+      const draw=line.length(),anchor=knuckle.distanceTo(at(joint("head")));
+      maxDeg=Math.max(maxDeg,deg);maxDraw=Math.max(maxDraw,draw);minDraw=Math.min(minDraw,draw);maxAnchor=Math.max(maxAnchor,anchor);
+      const limit=bowLimits.MAX_DRAW_LIMB_LENGTHS*bowLimits.DEFAULT_LIMB_LENGTH_METERS;
+      if(deg>bowLimits.ON_STRING_MAX_DEGREES||draw>limit||anchor>bowLimits.ANCHOR_MAX_METERS)
+        throw Error(info.id+" breaks the bow's draw limits at "+times[i].toFixed(3)+" s: draw hand "+deg.toFixed(1)+
+          " deg off the bow forearm (max "+bowLimits.ON_STRING_MAX_DEGREES+"), draw "+draw.toFixed(3)+" m (max "+limit.toFixed(2)+
+          "), knuckles "+anchor.toFixed(3)+" m from the head (max "+bowLimits.ANCHOR_MAX_METERS+")");
+    }
+    const r6=v=>Math.round(v*1e6)/1e6;
+    const events=[{kind:"nock",at:0},...(releaseSeconds===null?[]:[{kind:"release",at:Math.round(releaseSeconds/duration*1000)/1000}])];
+    return {events,summary:{kind:"drawn",drawnFrames:until,
+      releaseSeconds:releaseSeconds===null?null:r6(releaseSeconds),
+      maxDrawHandOffForearmDegrees:r6(maxDeg),drawMeters:[r6(minDraw),r6(maxDraw)],maxAnchorMeters:r6(maxAnchor)}};
+  };
   const targetRig=createHumanRestDescriptor(graph,calibrationSha256,graph.joints.map(j=>({
     targetJointId:j.id,nodeId:j.id,
     worldPosition:pos(spike.bones.get(j.id)),worldRotation:quat(spike.bones.get(j.id)),
@@ -204,6 +268,12 @@ try{
    for(const pack of packs){
     if(!/^[a-z0-9-]+$/.test(pack.id))throw Error("Invalid pack id");
     const archive=resolve(sources,pack.archive);
+    // The sources branch holds only the zips a bake was run for: a pack whose
+    // zip is not there keeps its committed clips (asked for by --pack, it fails).
+    if(!only&&!existsSync(archive)){
+      console.log("::notice title=Mixamo pack bake::"+pack.archive+" not in the sources; "+pack.id+" kept as committed");
+      continue;
+    }
     const archiveBytes=await readFile(archive);
     if(sha(archiveBytes)!==pack.archiveSha256)throw Error("Pack archive hash mismatch: "+pack.id);
     const destination=resolve(root,"assets/animations/library/mixamo-packs",pack.id);
@@ -316,6 +386,13 @@ try{
       if(pack.twoHandedGrip)grip.push(...gripSamples(sourceFrames,profile,mappings));
       const kinds=info.behavior==="one_shot"?MARKERS[info.category]:undefined;
       const events=kinds?handMarkers(info.id,kinds,times,sourceFrames):[];
+      // Drawn bow clips: the bow's own pipeline (archeryMarkers).
+      let archery;
+      if(info.archery){
+        if(info.archery!=="drawn")throw Error("Unknown archery kind for "+info.id);
+        archery=archeryMarkers(info,times,sourceFrames,retargeted);
+        events.push(...archery.events);
+      }
       // Draw and sheathe: the catalog's measured holder change (batch 4).
       if(info.holder){
         if(!["chest","pelvis"].includes(info.holder.bone)||!["take","put"].includes(info.holder.direction)||
@@ -362,7 +439,8 @@ try{
         bytes:Buffer.byteLength(encoded),bakeSha256:sha(encoded),keyCount:times.length,
         sourceKeyCount:sourceTimes.length,
         rootMotion:clip.rootMotion,...summary,
-        ...(info.holder?{holder:{bone:info.holder.bone,direction:info.holder.direction}}:{})});
+        ...(info.holder?{holder:{bone:info.holder.bone,direction:info.holder.direction}}:{}),
+        ...(archery?{archery:archery.summary}:{})});
     }
     files["manifest.json"]=JSON.stringify({schemaVersion:1,kind:"c6.6-mixamo-pack",
       pack:pack.id,label:pack.label,revision:REVISION,license:catalog.license,

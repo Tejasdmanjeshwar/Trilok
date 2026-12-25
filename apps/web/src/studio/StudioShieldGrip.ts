@@ -1,3 +1,4 @@
+import {registerProp} from "./PropCollisionShapes";
 import * as THREE from "three";
 import type {AnatomicalGraphV1} from "@trilok/character-core";
 import type {AnatomicalFK,AnatomicalMotion,JointTarget} from "../characters/geometry/AnatomicalFK";
@@ -360,6 +361,8 @@ export class StudioShieldPreview {
       bevelThickness:.0025*factor,bevelSize:.004*factor,bevelSegments:2,
       curveSegments:12}),wood);
     board.position.z=-this.descriptor.thicknessMeters;
+    const halfDepth=this.descriptor.thicknessMeters/2;
+    registerProp(this.object,"heater",[{kind:"box",half:new THREE.Vector3(width*.47,length*.52,halfDepth),z:-halfDepth}]);
     board.castShadow=true;this.object.add(board);
     const outline=new THREE.Mesh(new THREE.TorusGeometry(1,.006*factor,5,44),bronze);
     outline.scale.set(width*.425,length*.47,1);
@@ -442,10 +445,6 @@ export class StudioShieldPreview {
 /** Shield construction: center-grip round (hand-held, like a sword) or the
  * strapped forearm shield. */
 export type ShieldType="round"|"strapped";
-export const SHIELD_TYPES:Readonly<Record<ShieldType,string>>=Object.freeze({
-  round:"Round shield · center grip",
-  strapped:"Strapped shield · forearm",
-});
 export interface RoundShieldContactReport {
   readonly gripGapMeters:number;
   /** Closest skinned forearm/hand vertex behind the board (negative = through it). */
@@ -552,13 +551,14 @@ export class StudioRoundShieldPreview {
     const leather=material(0x382a22,.08,.85);
     const board=new THREE.Mesh(new THREE.CylinderGeometry(radiusBoard,radiusBoard*.985,
       thickness,64,1),wood);
+    const bossRadius=Math.max(handWidth*.55,.035*factor);
+    registerProp(this.object,"round",[{kind:"disc",bossRadius,rim:.006*factor,half:new THREE.Vector3(radiusBoard,radiusBoard,thickness/2),z:thickness/2}]);
     board.rotation.x=Math.PI/2;board.position.z=thickness*.5;board.castShadow=true;
     this.object.add(board);
     const face=new THREE.Mesh(new THREE.CircleGeometry(radiusBoard*.93,64),hide);
     face.position.z=thickness+.0006;this.object.add(face);
     const rim=new THREE.Mesh(new THREE.TorusGeometry(radiusBoard,.006*factor,8,72),bronze);
     rim.position.z=thickness*.5;this.object.add(rim);
-    const bossRadius=Math.max(handWidth*.55,.035*factor);
     const dome=(r:number)=>new THREE.SphereGeometry(r,24,12,0,Math.PI*2,0,Math.PI/2);
     const boss=new THREE.Mesh(dome(bossRadius),iron);
     boss.rotation.x=Math.PI/2;boss.scale.set(1,.55,1);boss.position.z=thickness;

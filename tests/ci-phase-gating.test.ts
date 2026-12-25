@@ -43,7 +43,8 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).toMatch(/needs:\s*acceptance/);
         expect(source).toMatch(/fail-fast:\s*false/);
         expect(source).toMatch(/project:\s*\[desktop-chromium,\s*touch-chromium\]/);
-        expect(source).toMatch(/pnpm test:e2e --project="\$PROJECT"/);
+        expect(source).toMatch(/part:\s*\[1, 2, 3, 4\]/);
+        expect(source).toContain('pnpm test:e2e --project="$PROJECT" --fully-parallel --shard="$PART/4"');
         expect(source).toMatch(/phase-\$\{\{ inputs.phase \}\}-\$\{\{ matrix.project \}\}-evidence/);
         continue;
       }
@@ -156,25 +157,13 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
         expect(source).not.toMatch(/playwright|chromium/i);
         continue;
       }
-      if(path==="c64-animation-forensics.yml"){
-        // The expensive 23-clip source-skinned review is a manual-only
-        // diagnostic, exactly like C6.3 source-backed owner acceptance.
-        // Never allow it to run automatically for every PR push.
-        expect(source).toMatch(/workflow_dispatch:/);
-        expect(source).not.toMatch(/^  pull_request:/m);
-        expect(source).not.toMatch(/^  push:/m);
-        expect(source).toContain("e2e/studio-pose-forensics.spec.ts");
-        expect(source).toContain("actions/upload-artifact@v4");
-        expect(source).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
-        continue;
-      }
       expect(source, `${path} must not install or execute browsers during subphases`)
         .not.toMatch(/playwright\s+(install|test)|pnpm\s+(test:e2e|exec\s+playwright)|chromium/i);
     }
   });
-  it("retires completed C5.5 and C6.3 one-off workflows",()=>{
+  it("retires completed C5.5, C6.3 and C6.4 one-off workflows",()=>{
     for(const retired of ["c64-throwing-grip-chromium.yml","c55-controlled-solver-comparison.yml",
-      "c63-kevin-chromium-review.yml","c63-kevin-owner-bake.yml","c63-turn-source-probe.yml"])
+      "c64-animation-forensics.yml","c63-kevin-chromium-review.yml","c63-kevin-owner-bake.yml","c63-turn-source-probe.yml"])
       expect(paths,retired).not.toContain(retired);
     // Reusable C6.3 sources remain available through package scripts.
     expect(readFileSync("package.json","utf8")).toContain("animation:bake:kevin");
@@ -245,6 +234,10 @@ describe("Trilok CI budget and phase acceptance policy",()=>{
     expect(manifest).toContain("bench:studio");
     expect(readFileSync(join(dir,"studio-solver-benchmark.yml"),"utf8"))
       .toMatch(/workflow_dispatch:/);
+  });
+  it("pins the third-party action to a commit, which a moved tag cannot change",()=>{
+    for(const path of paths)for(const [,action] of readFileSync(join(dir,path),"utf8").matchAll(/uses: (\S+)/g))
+      if(!action!.startsWith("actions/"))expect(action,path).toMatch(/@[0-9a-f]{40}$/);
   });
   it("uses committed and frozen pnpm dependency resolutions in all workflows",()=>{
     const manifest=readFileSync("package.json","utf8");

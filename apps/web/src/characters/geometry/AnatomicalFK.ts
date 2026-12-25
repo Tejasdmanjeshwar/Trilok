@@ -14,6 +14,20 @@ export interface JointTarget {
   readonly motion: AnatomicalMotion;
   readonly radians: number;
 }
+/**
+ * C6.6 7b.0 (owner, 18 Dec: "add the knee shin twist"): the tibia's axial
+ * rotation at the knee. None with the knee straight (the joint locks); it
+ * opens as the knee bends, to about 34 degrees external and 26 internal by
+ * 90 degrees of flexion (Kapandji: 40 / 30). It lets the thigh turn out
+ * while the shin and the planted foot stay: the knee can track over the
+ * toes. Positive turns the shin (and the foot) out, on either leg.
+ */
+export const KNEE_TWIST = { external: .6, internal: .45, fullAtFlexion: Math.PI / 2 };
+/** The shin twist allowed at a knee flexion (rad). */
+export function kneeTwistLimit(flexion: number): { min: number; max: number } {
+  const open = THREE.MathUtils.clamp(flexion / KNEE_TWIST.fullAtFlexion, 0, 1);
+  return { min: -KNEE_TWIST.internal * open, max: KNEE_TWIST.external * open };
+}
 export interface JointFreedom {
   /** Unit rotation axis in the bone's rest-local basis. */
   readonly axis: THREE.Vector3;
@@ -264,10 +278,36 @@ export class AnatomicalFK {
         add("rotation", yaw, -.65, .65);
       } else if (role.startsWith("knee_")) {
         add("flexion", kneePitch, -.07, 2.55);
-      } else if (role.startsWith("ankle_")) {
-        add("flexion", pitch, -.62, .52);
-      } else if (role.startsWith("toe_")) {
-        add("flexion", pitch, -.45, .65);
+        // The shin's own axis (knee -> ankle), signed so + turns it out:
+        // up the shin on the left leg, down it on the right.
+        const ankle = side ? byRole("ankle_" + side) : undefined;
+        if (side && ankle) {
+          const shin = ankle.clone().sub(at(joint.id)!);
+          add("rotation", safeUnit(side === "left" ? shin.negate() : shin, yaw),
+            -KNEE_TWIST.internal, KNEE_TWIST.external);
+        }
+      } else if (role.startsWith("ankle_") || role.startsWith("toe_")) {
+        // C6.6 7b.0 (owner, 18 Dec: the standard foot IK): the ankle and toe
+        // hinges follow the FOOT, not the body. A foot that toes out (9.8
+        // degrees on the MakeHuman body) has its talocrural axis turned out
+        // with it, so a bending ankle carries the knee over the toes; a hinge
+        // square to the body sent the knee 10-23 degrees inside the foot's
+        // line with the sole planted. Level, across the foot (ankle -> toe),
+        // signed as the former body pitch so every existing pose keeps its
+        // sense; a foot along +Z (the spike) is unchanged.
+        const ankle = byRole("ankle_" + side) ?? at(joint.id)!;
+        const toe = byRole("toe_" + side) ?? at(joint.id)!;
+        const along = toe.clone().sub(ankle).projectOnPlane(up);
+        const footLine = along.lengthSq() > 1e-8 ? along.normalize() : forward.clone();
+        const hinge = safeUnit(up.clone().cross(footLine), pitch);
+        if (hinge.dot(pitch) < 0) hinge.negate();
+        if (role.startsWith("ankle_")) {
+          add("flexion", hinge, -.62, .52);
+          // Subtalar inversion (+) and eversion (-), about the foot's long
+          // axis: about 26 degrees in and 15 out (AAOS: 35 / 15 for the
+          // whole foot). Positive turns the sole toward the midline.
+          if (side) add("abduction", footLine.clone().multiplyScalar(side === "left" ? -1 : 1), -.26, .45);
+        } else add("flexion", hinge, -.45, .65);
       } else if (role === "spine_lower" || role === "chest") {
         add("rotation", yaw, -.55, .55);
         add("flexion", pitch, -.32, .42);
@@ -311,13 +351,19 @@ export class AnatomicalFK {
    * semantic bones and their weighted skin-only siblings. Never animate vertices.
    * Source deltas must be checked and normalized before mutating any bone.
    */
+  private readonly updates=new Map<string,number>();
+  private readonly deltaRotation=new THREE.Quaternion();
+  private readonly twistRotation=new THREE.Quaternion();
+  private readonly rootOffset=new THREE.Vector3();
   applyRestDeltas(samples: readonly {
     readonly jointId: string;
     readonly rotation?: readonly [number, number, number, number];
     readonly translation?: readonly [number, number, number];
-  }[]): void {
-    const updates = new Map<string, typeof samples[number]>();
-    for (const sample of samples) {
+  }[], refreshWorld=true): void {
+    const updates=this.updates;
+    updates.clear();
+    for (let i=0;i<samples.length;i++) {
+      const sample=samples[i]!;
       if (updates.has(sample.jointId) || !this.frames.has(sample.jointId))
         throw new Error("Invalid animation joint " + sample.jointId);
       if (sample.rotation) {
@@ -330,19 +376,21 @@ export class AnatomicalFK {
            !sample.translation.every(Number.isFinite) ||
            sample.translation.some(v => Math.abs(v) > MAX_PRESENTATION_PELVIS_OFFSET_METERS)))
         throw new Error("Invalid presentation pelvis offset " + sample.jointId);
-      updates.set(sample.jointId, sample);
+      updates.set(sample.jointId, i);
     }
     for (const joint of this.graph.joints) {
       const frame = this.frames.get(joint.id)!;
       const bone = this.bones.get(joint.id)!;
-      const sample = updates.get(joint.id);
-      const delta = sample?.rotation ?
-        new THREE.Quaternion(...sample.rotation) : new THREE.Quaternion();
+      const index=updates.get(joint.id);
+      const sample=index===undefined?undefined:samples[index];
+      const delta=this.deltaRotation;
+      if(sample?.rotation) delta.set(...sample.rotation);
+      else delta.identity();
       bone.quaternion.copy(frame.rest).multiply(delta);
       if (joint.parentId === null) {
         bone.position.copy(this.restRootPosition);
         if (sample?.translation)
-          bone.position.add(new THREE.Vector3(...sample.translation));
+          bone.position.add(this.rootOffset.set(...sample.translation));
       }
       const forearm = this.proximalForearmSkin.get(joint.id);
       if (forearm) {
@@ -351,16 +399,16 @@ export class AnatomicalFK {
         const axis = frame.freedoms.get("rotation")?.axis;
         if (!axis) throw new Error("Missing calibrated forearm twist axis");
         const projection = delta.x*axis.x + delta.y*axis.y + delta.z*axis.z;
-        const twist = new THREE.Quaternion(
+        const twist = this.twistRotation.set(
           axis.x*projection, axis.y*projection, axis.z*projection, delta.w);
         if (twist.lengthSq() < 1e-10) throw new Error("Ambiguous forearm twist");
         twist.normalize().invert();
-        const swing = delta.clone().multiply(twist).normalize();
+        const swing = delta.multiply(twist).normalize();
         forearm.quaternion.copy(frame.rest).multiply(swing);
       }
       this.syncShoulderConnector(joint.id, bone);
     }
-    this.bones.get(this.graph.joints[0]!.id)!.updateWorldMatrix(true, true);
+    if(refreshWorld) this.bones.get(this.graph.joints[0]!.id)!.updateWorldMatrix(true, true);
   }
 
   private readonly restRootPosition: THREE.Vector3 = new THREE.Vector3();
@@ -386,6 +434,31 @@ export class AnatomicalFK {
 
   /** Prevalidate the whole command before changing any bones. Fixed DOF order
    * makes results independent of caller target order or Map insertion order. */
+  /** Numerical arm trials only. The caller first applies the fixed pose,
+   * then publishes the winning pose with apply() including skin helpers.
+   * Reuse the same anatomical order, rest frames and calibrated bounds. */
+  armTrial(channels:readonly Pick<JointTarget,"jointId"|"motion">[],palms:readonly THREE.Bone[]){
+    const delta=new THREE.Quaternion();
+    const joints=[...new Set(channels.map(c=>c.jointId))].map(id=>{
+      const bone=this.bones.get(id)!,frame=this.frames.get(id)!;
+      const axes=order.flatMap(m=>{
+        const i=channels.findIndex(c=>c.jointId===id&&c.motion===m);
+        return i<0?[]:[{i,f:frame.freedoms.get(m)!}];
+      });
+      return {bone,frame,axes};
+    });
+    return (values:readonly number[])=>{
+      for(const {bone,frame,axes} of joints){
+        bone.quaternion.copy(frame.rest);
+        for(const {i,f} of axes){
+          const angle=THREE.MathUtils.clamp(values[i]!,f.min,f.max);
+          if(angle)bone.quaternion.multiply(delta.setFromAxisAngle(f.axis,angle));
+        }
+      }
+      for(const p of palms)p.updateWorldMatrix(true,false);
+    };
+  }
+
   apply(targets: readonly JointTarget[]): void {
     const commands = new Map<string, Map<AnatomicalMotion, number>>();
     for (const target of targets) {
@@ -400,6 +473,13 @@ export class AnatomicalFK {
         throw new Error("Duplicate anatomical FK target " + target.jointId + "/" + target.motion);
       motions.set(target.motion,
         THREE.MathUtils.clamp(target.radians, freedom.min, freedom.max));
+    }
+    // The knee's twist opens with its bend (a coupled limit).
+    for (const [jointId, motions] of commands) {
+      const twist = motions.get("rotation");
+      if (twist === undefined || !this.frames.get(jointId)!.role.startsWith("knee_")) continue;
+      const lim = kneeTwistLimit(motions.get("flexion") ?? 0);
+      motions.set("rotation", THREE.MathUtils.clamp(twist, lim.min, lim.max));
     }
     for (const joint of this.graph.joints) {
       const frame = this.frames.get(joint.id)!;

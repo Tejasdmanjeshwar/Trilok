@@ -118,7 +118,7 @@ describe("v0.4-D3 one continuous projectile clash",()=>{
     },PREVIEW_CATALOG);
     expect(result.outcome.counter?.presentation).toBe("sword_riposte");
     expect(result.outcome.projectileClash).toBeNull();
-    const counter=resolveCounter(result.state,result.state.pendingCounter!.impactTick,PREVIEW_CATALOG);
+    const counter=resolveCounter(result.state,result.state.pendingCounter!.impactTick,PREVIEW_CATALOG,{actualRegionId:"torso"});
     expect(counter.outcome.damage).toBe(30);
   });
   it("unreacted incoming arrow still resolves normally at its original impact",()=>{

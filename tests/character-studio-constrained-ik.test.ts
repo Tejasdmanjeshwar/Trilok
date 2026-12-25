@@ -16,6 +16,19 @@ describe("bounded coupled IK optimization",()=>{
     expect(Math.abs(fit.values[0]!-fit.values[1]!+.22)).toBeLessThan(.001);
     expect(fit.iterations).toBeLessThanOrEqual(52);
   });
+  it("opt-in early stop (Pose by hand): fewer iterations, same answer; off by default",()=>{
+    // A two-link reach with a soft pull toward zero: the cost never reaches
+    // zero, so the plain fit spends its last iterations on tiny gains.
+    const residual=(v:readonly number[])=>[Math.sin(v[0]!)+Math.sin(v[0]!+v[1]!)-1.2,
+      Math.cos(v[0]!)+Math.cos(v[0]!+v[1]!)-.9,v[0]!*.02,v[1]!*.02];
+    const bounds=[{min:-2,max:2},{min:0,max:2.5}];
+    const full=fitConstrainedIK([0,.3],bounds,residual,52);
+    expect(fitConstrainedIK([0,.3],bounds,residual,52,.35,0)).toEqual(full);
+    const early=fitConstrainedIK([0,.3],bounds,residual,52,.35,1e-9);
+    expect(early.evaluations).toBeLessThan(full.evaluations*.6);
+    expect(Math.abs(early.values[0]!-full.values[0]!)).toBeLessThan(1e-3);
+    expect(Math.abs(early.values[1]!-full.values[1]!)).toBeLessThan(1e-3);
+  });
   it("respects morphology-dependent joint limits and is deterministic",()=>{
     const bounds=[{min:-.21,max:.11},{min:-.45,max:.35}];
     const residual=(v:readonly number[])=>[v[0]!-1,v[1]!+.18];

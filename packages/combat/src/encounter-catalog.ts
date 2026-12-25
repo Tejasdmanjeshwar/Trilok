@@ -1,13 +1,17 @@
 import type {
+  OpeningCause, MoveEffectSpec,
   AttackDelivery, CombatCatalog, ReactionPolicyOverride, ReactionTechnique,
 } from "./encounter-types";
 import { validateTimingProfile } from "./encounter-timing";
 import { validateAttackTurnPolicy } from "./encounter-economy";
 import { STANDARD_RHYTHM, validateOffensiveTiming } from "./offensive-timing";
 import { validateTargetCatalog } from "./encounter-damage";
+import { validateMeleeExecution } from "./melee-execution";
+import { WEAPON_INTENTS, validateMeleeIntents } from "./melee-intents";
 
 const TECHNIQUES: readonly ReactionTechnique[] = ["dodge", "weapon_deflect", "projectile_intercept"];
 const DELIVERIES: readonly AttackDelivery[] = ["melee_contact", "ranged_projectile", "area"];
+const OPENING_CAUSES: readonly OpeningCause[] = ["parry", "dodge", "missed", "exposed", "unbalanced"];
 
 function assertId(id: string): void {
   if (!id || typeof id !== "string") throw new Error("Missing catalog identifier.");
@@ -53,6 +57,7 @@ function validateTimingReferences(
 /** Validate authored content once at loading; never silently ignore bad IDs. */
 export function validateCombatCatalog(catalog: CombatCatalog): void {
   validateTargetCatalog(catalog);
+  validateMeleeIntents();
   for (const [id, move] of Object.entries(catalog.attacks)) {
     assertId(id);
     if (move.id !== id || !known(move.delivery, DELIVERIES)) throw new Error("Invalid attack definition: " + id);
@@ -60,7 +65,15 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
     nonnegative(move.resourceCost, "attack cost");
     nonnegative(move.reachMeters, "reach");
     nonnegative(move.engageRangeMeters, "engagement");
+    validateMeleeExecution(id, move.execution);
+    if (move.intent !== undefined && (move.delivery !== "melee_contact" ||
+        !WEAPON_INTENTS.sword_shield.some(i => i.kind === move.intent && i.available === "now"))) {
+      throw new Error("Unknown or unavailable melee intent on " + id + ": " + move.intent);
+    }
     nonnegative(move.impactOffsetTicks, "impact marker");
+    if (move.openingMinRangeMeters !== undefined) nonnegative(move.openingMinRangeMeters, "opening range");
+    if (move.steadiness !== undefined) nonnegative(move.steadiness, "steadiness");
+    if (move.targeting?.spreadMeters !== undefined) nonnegative(move.targeting.spreadMeters, "spread");
     if (move.reachMeters <= 0 || move.engageRangeMeters < move.reachMeters || move.impactOffsetTicks <= 0) {
       throw new Error("Invalid attack range or impact timing: " + id);
     }
@@ -77,6 +90,15 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
           throw new Error("Invalid or duplicate impact effect: " + id);
         }
         keys.add(effect.id);
+      }
+    }
+    // C6.6 6c: secondary effects (stagger, off balance, slow).
+    for (const effect of move.secondaryEffects ?? []) {
+      if (!["stagger", "off_balance", "slow"].includes(effect.kind) || !(effect.ms > 0) || !Number.isFinite(effect.ms) ||
+          (effect.kind === "slow") !== (effect.speedFactor !== undefined) ||
+          effect.speedFactor !== undefined && !(effect.speedFactor > 0 && effect.speedFactor < 1) ||
+          effect.regions?.some(r => !/^[a-z][a-z0-9_]*$/.test(r))) {
+        throw new Error("Invalid secondary effect: " + id);
       }
     }
     if(move.pattern){
@@ -156,6 +178,11 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
       }
     }
     nonnegative(defense.resourceCost, "defense cost");
+    for (const [ticks, what] of [[defense.meleeClearanceTicks, "melee"], [defense.rangedClearanceTicks, "ranged"]] as const) {
+      if (ticks !== undefined && (!Number.isSafeInteger(ticks) || ticks < 0 || ticks > 300)) {
+        throw new Error(`Invalid ${what} clearance ticks: ` + id);
+      }
+    }
     const clash = defense.projectileInterception;
     if (clash?.flight) {
       const flight=clash.flight;
@@ -219,7 +246,8 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
         (counter.delivery === "melee_contact" && counter.presentation !== "sword_riposte") ||
         !Number.isSafeInteger(counter.impactOffsetTicks) ||
         counter.impactOffsetTicks < 100 || counter.impactOffsetTicks > 10_000 ||
-        !Number.isFinite(counter.damage) || counter.damage <= 0) {
+        !Number.isFinite(counter.damage) || counter.damage <= 0 ||
+        (counter.reachMeters !== undefined && !(counter.reachMeters > 0 && counter.reachMeters <= 10))) {
       throw new Error("Invalid authored counter: " + id);
     }
     if (!["pierce", "slash", "blunt", "divine"].includes(counter.damageType)) {
@@ -230,6 +258,10 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
     assertId(id);
     if (equipment.id !== id || !equipment.label) throw new Error("Invalid equipment: " + id);
     nonnegative(equipment.switchCost, "switch cost");
+    if (equipment.evadeClearanceShare !== undefined &&
+        (!(equipment.evadeClearanceShare >= 0) || equipment.evadeClearanceShare > 1)) {
+      throw new Error("Invalid evade clearance share: " + id);
+    }
     if (new Set(equipment.attackMoveIds).size !== equipment.attackMoveIds.length ||
         new Set(equipment.defenseMoveIds).size !== equipment.defenseMoveIds.length) {
       throw new Error("Duplicate equipment move references: " + id);
@@ -237,6 +269,12 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
     if (equipment.attackMoveIds.some(move => !catalog.attacks[move]) ||
         equipment.defenseMoveIds.some(move => !catalog.defenses[move])) {
       throw new Error("Equipment references unknown move: " + id);
+    }
+    // Phase 6b: an opening is taken with one of the weapon's own attacks.
+    for (const [cause, move] of Object.entries(equipment.openingAttackIds ?? {})) {
+      if (!OPENING_CAUSES.includes(cause as OpeningCause) || !move || !equipment.attackMoveIds.includes(move)) {
+        throw new Error("Invalid opening attack on " + id + ": " + cause);
+      }
     }
   }
   for (const [delivery, perTechnique] of Object.entries(catalog.reactionTimingDefaults ?? {})) {
@@ -259,33 +297,89 @@ export function validateCombatCatalog(catalog: CombatCatalog): void {
  * Shared data. "Bow intercepts ranged" is an equipped defense technique,
  * not a hardcoded exception in the resolver.
  */
+/** C6.6 6c: an arrow in a leg: the body moves at 70% for 4 s (tunable). */
+export const LEG_WOUND_SLOW = { kind: "slow", ms: 4000, speedFactor: .7, regions: ["left_leg", "right_leg"] } as const satisfies MoveEffectSpec;
 export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   equipment: {
-    bow: { id: "bow", label: "Longbow", attackMoveIds: ["arrow", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2 },
-    sword: { id: "sword", label: "Sword", attackMoveIds: ["rapid_slash", "slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2 },
+    // Phase 6b: a bow takes an opening (an arrow that missed it, one it
+    // dodged) with a quick draw; a blade strikes an archer exposed in its
+    // reach with a rapid slash.
+    bow: { id: "bow", label: "Longbow", basicAttackId: "arrow", attackMoveIds: ["arrow", "quick_draw", "recover_shot"], defenseMoveIds: ["evade", "countershot"], switchCost: 2,
+      openingAttackIds: { missed: "quick_draw", dodge: "quick_draw" },
+      // Owner (16 Dec): a bow is light: the archer is off a blade's line in
+      // half the time a heavy weapon's wielder needs (90 ms, not 180).
+      evadeClearanceShare: .5 },
+    sword: { id: "sword", label: "Sword", basicAttackId: "slash", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "feint_slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2,
+      openingAttackIds: { exposed: "rapid_slash" } },
+    // Nothing in the hands, or both busy with a weapon (rearm): a kick and
+    // the feet are all there is. Nobody carries it as a weapon.
+    fists: { id: "fists", label: "Bare hands", basicAttackId: "kick", attackMoveIds: ["kick"], defenseMoveIds: ["evade"], switchCost: 0 },
   },
   attacks: {
-    arrow: { id: "arrow", delivery: "ranged_projectile", damage: 18, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 1,
+    // Precision Arrow: 2 Energy (a slash's price: at range it is the safer
+    // blow, so not also the cheaper one), at most 3 a turn: Energy decides.
+    arrow: { id: "arrow", delivery: "ranged_projectile", damage: 18, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 2,
       damageType: "pierce", targeting: { mode: "free_aim", precisionCriticalMultiplier: 1.4 },
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 3 },
-      offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:715 } },
+      // C6.6 6c: an arrow in the leg slows the body for a while.
+      secondaryEffects: [LEG_WOUND_SLOW],
+      // A drawn shot's beat: let go once the aim settles at full draw (a
+      // wider window than a blade's: a draw is held, a swing is not).
+      offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:715,goodWindowTicks:250,perfectWindowTicks:100 } },
+    // Phase 6b: a snap shot: nocked, drawn and loosed in one motion, aimed
+    // but not settled (it strays). Free as a turn's first action (as the
+    // blade's rapid slash), and a bow's counter through an opening, which
+    // needs room to draw.
+    quick_draw: { id: "quick_draw", delivery: "ranged_projectile", damage: 9, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 650, resourceCost: 0,
+      damageType: "pierce", targeting: { mode: "actor", spreadMeters: .15 }, openingMinRangeMeters: 2,
+      secondaryEffects: [LEG_WOUND_SLOW],
+      turnPolicy: { continuation: "continue", firstActionOnly: true, freeAction: true, maxUsesPerTurn: 1 } },
     recover_shot: { id: "recover_shot", delivery: "ranged_projectile", damage: 8, reachMeters: 36, engageRangeMeters: 36, impactOffsetTicks: 1150, resourceCost: 0,
       damageType: "pierce", targeting: { mode: "actor" },
+      // Owner (16 Dec): automatic, and free of stamina and Energy; it needs
+      // range and a steady stance (its stray under pressure or on the move
+      // is doubled).
+      staminaFree: true, steadiness: 2,
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1, energyGainOnCompletion: 2 } },
     rapid_slash: { id: "rapid_slash", delivery: "melee_contact", damage: 9, reachMeters: 1.9,
       engageRangeMeters: 15, impactOffsetTicks: 720, resourceCost: 0,
-      damageType: "slash", targeting: { mode: "actor" },
+      damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
       turnPolicy: { continuation: "continue", firstActionOnly: true, freeAction: true, maxUsesPerTurn: 1 },
+      // C6.6 6c: the quick cut that catches an archer up close throws it
+      // off balance: the blade may follow up (one mistake is costly).
+      secondaryEffects: [{ kind: "off_balance", ms: 700 }],
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:560,goodWindowTicks:95,perfectWindowTicks:40 } },
     slash: { id: "slash", delivery: "melee_contact", damage: 22, reachMeters: 1.9, engageRangeMeters: 15, impactOffsetTicks: 1450, resourceCost: 2,
-      damageType: "slash", targeting: { mode: "actor" },
+      damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
       turnPolicy: { continuation: "continue", maxUsesPerTurn: 3 },
       offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:1240 } },
+    // C6.6 Phase 5: a swing begun and broken off before it lands (the feint
+    // cue), then the real one: a defender who answers the first is still
+    // recovering when the second comes. The opponent's deceiver, the same
+    // rule for the player.
+    feint_slash: { id: "feint_slash", delivery: "melee_contact", damage: 14, reachMeters: 1.9, engageRangeMeters: 15, impactOffsetTicks: 1460, resourceCost: 2,
+      damageType: "slash", targeting: { mode: "actor" }, intent: "slash",
+      pattern: { kind: "feint", feintAtTicks: [900], swingLeadTicks: 210 },
+      turnPolicy: { continuation: "end", maxUsesPerTurn: 1 } },
+    // Phase 3b: a point attack through an opening; narrow, stiff once
+    // committed, a little longer reach.
+    thrust: { id: "thrust", delivery: "melee_contact", damage: 20, reachMeters: 2.1, engageRangeMeters: 15, impactOffsetTicks: 1450, resourceCost: 2,
+      damageType: "pierce", targeting: { mode: "actor" }, intent: "thrust",
+      turnPolicy: { continuation: "continue", maxUsesPerTurn: 2 },
+      offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:1240 } },
+    // Phase 4: a quick front kick that drives the target back (its intent's
+    // pushMeters): space for the blade, little damage.
+    kick: { id: "kick", delivery: "melee_contact", damage: 6, reachMeters: 1.3, engageRangeMeters: 15, impactOffsetTicks: 650, resourceCost: 1,
+      damageType: "blunt", targeting: { mode: "actor" }, intent: "kick",
+      turnPolicy: { continuation: "continue", maxUsesPerTurn: 1 },
+      secondaryEffects: [{ kind: "off_balance", ms: 900 }],
+      offensiveTiming: { ...STANDARD_RHYTHM,targetOffsetTicks:500,goodWindowTicks:95,perfectWindowTicks:40 } },
     heavy_crush: {
       id: "heavy_crush", delivery: "melee_contact", damage: 26,
       reachMeters: 2, engageRangeMeters: 15, impactOffsetTicks: 1850, resourceCost: 4,
-      damageType: "blunt", targeting: { mode: "actor" },
+      damageType: "blunt", targeting: { mode: "actor" }, intent: "heavy_strike",
       turnPolicy: { continuation: "end", maxUsesPerTurn: 1 },
+      secondaryEffects: [{ kind: "stagger", ms: 800 }],
       reactionPolicy: { mode: "inherit", deny: ["weapon_deflect"] },
       counterPolicy: { mode: "deny" },
       timingProfileOverrides: { dodge: "heavy_dodge" },
@@ -294,8 +388,29 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
     },
   },
   defenses: {
-    evade: { id: "evade", technique: "dodge", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "dodge" },
-    blade_deflect: { id: "blade_deflect", technique: "weapon_deflect", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "parry", perfectEnergyRefund: 0 },
+    evade: { id: "evade", technique: "dodge", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "dodge",
+      // Phase 2 (Tejas, 11 Dec): a dodge must be pressed early enough for
+      // the body to clear the blade. Physics stage 1: the body moves on its
+      // dodge clip's own curve now (the old 80 ms assumed a 4.7 m/s burst
+      // from the first frame, a slide). Measured on the clips (source m) in
+      // the first 180 ms: the quick strafes 0.43-0.65 m, the hop back from
+      // its push-off 0.35 m; in 140 ms a strafe is 0.32-0.51 m off an
+      // arrow's line. So the press comes 180 ms ahead of a blade and 140 ms
+      // ahead of an arrow. Whether that clears a given blade is the evasion
+      // check's (the blade's path against the body on the clip).
+      meleeClearanceTicks: 180, rangedClearanceTicks: 140 },
+    // 7a (owner, 15 Dec): the guard and the parry are one defence along
+    // its timing. Pressed close to the blow it deflects (good: no damage,
+    // an opening; perfect: the riposte, and Energy back plus one). Pressed
+    // earlier, the guard is up in time: a block (partial: a share gets
+    // through, no opening). A mistimed parry falls back to a block.
+    blade_deflect: { id: "blade_deflect", technique: "weapon_deflect", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "parry", perfectEnergyRefund: 1, perfectEnergyGain: 1 },
+    // 7a: a shield's guard (carried, EncounterActor.carriedDefenseMoveIds):
+    // the same timing, a smaller share through a block, and raised against
+    // arrows as well (its own timing for both). Arrows stuck in it and its
+    // wear are 7c.
+    shield_guard: { id: "shield_guard", technique: "weapon_deflect", resourceCost: 1, cooldownTurns: 0, timingProfileId: "standard",
+      timingOverrideProfileId: "shield_guard", outcomeProfileId: "shield", perfectEnergyRefund: 1, perfectEnergyGain: 1 },
     countershot: { id: "countershot", technique: "projectile_intercept", resourceCost: 2, cooldownTurns: 0, timingProfileId: "standard", outcomeProfileId: "parry", perfectEnergyRefund: 0 },
   },
   counters: {
@@ -311,11 +426,17 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   timings: {
     // Fallback for authored content that does not yet select delivery defaults.
     standard: { earlyTicks: 380, lateTicks: 280, perfectTicks: 90, goodTicks: 200 },
-    melee_dodge: { earlyTicks: 280, lateTicks: 120, perfectTicks: 65, goodTicks: 140 },
-    melee_parry: { earlyTicks: 130, lateTicks: 70, perfectTicks: 35, goodTicks: 70 },
+    // Melee: a defence must beat the blow (owner, 11 Dec): no late side, so
+    // the hit reaction plays the instant the blade lands (a 120 ms late
+    // window held it back after contact).
+    melee_dodge: { earlyTicks: 280, lateTicks: 0, perfectTicks: 65, goodTicks: 140 },
+    // 7a: the guard is up from 600 ms before the blow (a block); within
+    // 100 ms it deflects, within 45 ms perfectly (was 130 / 70 / 35).
+    melee_parry: { earlyTicks: 600, lateTicks: 0, perfectTicks: 45, goodTicks: 100 },
+    shield_guard: { earlyTicks: 600, lateTicks: 0, perfectTicks: 45, goodTicks: 100 },
     ranged_dodge: { earlyTicks: 170, lateTicks: 90, perfectTicks: 50, goodTicks: 95 },
     ranged_parry: { earlyTicks: 90, lateTicks: 50, perfectTicks: 25, goodTicks: 50 },
-    heavy_dodge: { earlyTicks: 360, lateTicks: 140, perfectTicks: 75, goodTicks: 150 },
+    heavy_dodge: { earlyTicks: 360, lateTicks: 0, perfectTicks: 75, goodTicks: 150 },
   },
   reactionTimingDefaults: {
     melee_contact: {
@@ -330,7 +451,9 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
   },
   outcomes: {
     dodge: { perfect: 0, good: 0, partial: 0.36, miss: 1 },
-    parry: { perfect: 0, good: 0.14, partial: 0.57, miss: 1 },
+    // 7a: a deflection lets nothing through; a block (partial) a share.
+    parry: { perfect: 0, good: 0, partial: 0.3, miss: 1 },
+    shield: { perfect: 0, good: 0, partial: 0.12, miss: 1 },
   },
   anatomies: {
     humanoid: {

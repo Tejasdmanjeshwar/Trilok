@@ -4,10 +4,13 @@
  * SRP: this package chooses intents only. It never edits HP, resources,
  * cooldowns, combat phases or reaction outcomes. The core is authoritative.
  */
+import { SeededRandom } from "./random";
+import { ANTICIPATION, temperShift, type Capability, type Temperament } from "./nature";
 import {
-  getLegalAttackMoves, getLegalEquipmentSwitches, getLegalReactions,
+  INTENT_TUNING, resolveStrikeGoal, plainAttackId, type CombatRead, type StrikeGoal,
+  attackCost, getLegalAttackMoves, getLegalEquipmentSwitches, getLegalReactions,
   type CombatCatalog, type EncounterActor, type EncounterState,
-  type ReactionOption, type ReactionTechnique,
+  type ReactionTechnique,
 } from "@trilok/combat";
 
 export type Tactic = "observe" | "decide" | "commit" | "react" | "recover" | "defeated";
@@ -32,52 +35,65 @@ function tacticalPath(leaf: Tactic): TacticalPath {
 export type CombatIntent =
   | { readonly kind: "attack"; readonly moveId: string }
   | { readonly kind: "equip"; readonly equipmentId: string }
-  | { readonly kind: "end_turn" };
+  | { readonly kind: "end_turn" }
+  /** Phase C (continuous flow): nothing worth starting now; look again
+   * after a moment (there is no turn to end). */
+  | { readonly kind: "hold" };
 export interface DefenseIntent {
   readonly moveId: string;
   readonly technique: ReactionTechnique;
   readonly atTick: number;
 }
+/**
+ * C6.6 Phase 5: what the defender can see of the current hit. `threatFromTick`:
+ * when this strike becomes visible (its motion starts: the attack's start for
+ * the first hit, the previous impact for a later one). `aimFromTick`: when
+ * where it is aimed becomes readable (null: never, e.g. no aim shown). The
+ * defender decides only once it has perceived the threat (its reaction delay
+ * after it shows) and only from what it has seen by then.
+ */
+export interface DefenderSight {
+  readonly threatFromTick: number;
+  readonly aimFromTick: number | null;
+  /** A projectile: when it leaves (it can be reacted to only once seen
+   * leaving; before, only anticipated from the draw: ANTICIPATION). */
+  readonly releaseTick?: number;
+}
 export type FightingStyle = "duelist" | "trickster" | "brute";
-export interface AIProfile {
+/**
+ * A fighter's nature: what training and body allow (Capability) and what it
+ * chooses to do (Temperament), both general (never tied to one weapon, move
+ * or body part; see nature.ts). Moves say what they demand, bodies say what
+ * is vulnerable.
+ */
+export interface AIProfile extends Capability, Temperament {
   /** Distinct authored move choices, regardless of combat tier. */
   readonly fightingStyle?: FightingStyle;
   readonly id: string;
-  /** Probability of noticing and attempting a legal defense, 0..1. */
-  readonly awareness: number;
-  /** Min delay from first telegraph (ms/ticks). */
-  readonly perceptionDelayTicks: number;
-  /** Maximum magnitude of seeded reaction-timing error. */
-  readonly timingErrorTicks: number;
-  /** Preferred risk-taking; greater values favor aggressive actions. */
-  readonly aggression: number;
-  /** How much to protect future Energy for defense or key moves. */
-  readonly conservation: number;
-  readonly switchingPreference: number;
-  readonly defensePreference: number;
-  /** Select non-greedy legal candidates by temperature/noise. */
-  readonly decisionNoise: number;
-  readonly minThinkTicks: number;
-  readonly intelligence?: number;
 }
+/** The skill tiers: capability by training, with a neutral temperament
+ * (nature.ts TEMPERAMENTS shifts and varies them per fighter). */
 export const ENEMY_PROFILES = {
   novice: {
     id: "novice", fightingStyle:"brute", awareness: .43, perceptionDelayTicks: 330,
     timingErrorTicks: 160, aggression: .48, conservation: .68,
     switchingPreference: .35, defensePreference: .42,
-    decisionNoise: .28, minThinkTicks: 340, intelligence: .2,
+    decisionNoise: .28, minThinkTicks: 340, intelligence: .2, insight: .35, counterTake: .3, composure: 0,
+    reflex: .45, adaptability: .1, endurance: .35,
   },
   capable: {
     id: "capable", fightingStyle:"duelist", awareness: .70, perceptionDelayTicks: 250,
     timingErrorTicks: 105, aggression: .62, conservation: .48,
     switchingPreference: .60, defensePreference: .66,
-    decisionNoise: .15, minThinkTicks: 270, intelligence: .6,
+    decisionNoise: .15, minThinkTicks: 270, intelligence: .6, insight: .6, counterTake: .55, composure: .6,
+    reflex: .78, adaptability: .25, endurance: .6,
   },
   elite: {
     id: "elite", fightingStyle:"trickster", awareness: .83, perceptionDelayTicks: 190,
     timingErrorTicks: 70, aggression: .73, conservation: .37,
     switchingPreference: .76, defensePreference: .78,
-    decisionNoise: .09, minThinkTicks: 230, intelligence: .95,
+    decisionNoise: .09, minThinkTicks: 230, intelligence: .95, insight: .85, counterTake: .8, composure: .9,
+    reflex: .9, adaptability: .4, endurance: .85,
   },
 } satisfies Record<string, AIProfile>;
 
@@ -89,7 +105,18 @@ export interface AIDecisionContext {
   readonly distanceMeters: number;
   readonly tick: number;
   /** AI-only phase gate; domain attack legality is still queried first. */
+  readonly observation?: CombatRead;
   readonly attackAllowlist?: readonly string[];
+}
+
+/** Phase C, Slice 4. Profile weights shape preference, never eligibility.
+ * A read contains only threats that have crossed the perception delay. */
+export function tacticalGoal(read: CombatRead, aggression: number, style: FightingStyle): StrikeGoal {
+  if (read.incomingMs !== null) return "interrupt";
+  if (read.stamina < INTENT_TUNING.tired) return "conserve";
+  if (read.openingMs > 0 || read.targetFacingError >= INTENT_TUNING.flankDegrees ||
+      style === "trickster" && read.targetGuarded || style === "brute" && aggression > .65) return "exploit";
+  return "attack";
 }
 
 export interface ActionScore {
@@ -104,7 +131,7 @@ export interface DecisionTrace {
   readonly selected: CombatIntent;
 }
 
-function validateProfile(profile: AIProfile): void {
+export function validateProfile(profile: AIProfile): void {
   if(profile.fightingStyle && !["duelist","trickster","brute"].includes(profile.fightingStyle))
     throw new Error("Unknown AI fighting style.");
   if (profile.intelligence !== undefined && (!Number.isFinite(profile.intelligence) || profile.intelligence < 0 || profile.intelligence > 1)) throw new Error("Invalid AI intelligence.");
@@ -113,6 +140,10 @@ function validateProfile(profile: AIProfile): void {
       throw new Error("Invalid AI profile probability: " + property);
     }
   }
+  for (const property of ["insight", "composure", "reflex", "counterTake", "adaptability", "endurance"] as const) {
+    const v = profile[property];
+    if (v !== undefined && (!Number.isFinite(v) || v < 0 || v > 1)) throw new Error("Invalid AI profile probability: " + property);
+  }
   for (const property of ["perceptionDelayTicks", "timingErrorTicks", "minThinkTicks"] as const) {
     if (!Number.isSafeInteger(profile[property]) || profile[property] < 0 || profile[property] > 5000) {
       throw new Error("Invalid AI timing: " + property);
@@ -120,25 +151,37 @@ function validateProfile(profile: AIProfile): void {
   }
 }
 
-/** Fast, nonzero xorshift32 PRNG; no browser RNG or wall-clock access. */
-export class SeededRandom {
-  private state: number;
-  constructor(seed: number) {
-    if (!Number.isSafeInteger(seed)) throw new Error("AI seed must be a safe integer.");
-    this.state = (seed | 0) || 0x6d2b79f5;
-  }
-  next(): number {
-    let x = this.state;
-    x ^= x << 13;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    this.state = x;
-    return (x >>> 0) / 0x100000000;
-  }
-}
-
 function clamp(v: number, a = 0, b = 1): number { return Math.min(b, Math.max(a, v)); }
 /** Pure threat recognition model; profiles supply skill, memory supplies pattern frequency. */
+/** C6.6 Phase 5: share of its timing error a defender aims inside a
+ * window that ends at the clash (tunable). */
+export const AIM_INSIDE_EDGE_SHARE = .5;
+/**
+ * C6.6 Phase 5 (plan 10.6, learning without cheating): each sighting of the
+ * same move in this encounter makes the defender expect it a little more
+ * (awareness, scaled by intelligence) and time it a little better, up to a
+ * bound; habit alone never lifts its awareness above maxAwareness, so it
+ * never answers every one.
+ */
+export const HABIT_CONFIG = { perSighting: .05, maxBonus: .25, timingShare: .35, maxAwareness: .92 };
+/** How much a defender has come to expect a move seen `sightings` times (0..maxBonus). */
+export function habitBonus(sightings: number, intelligence: number): number {
+  return Math.min(HABIT_CONFIG.maxBonus, Math.max(0, sightings) * HABIT_CONFIG.perSighting * intelligence);
+}
+/**
+ * C6.6 Phase 5: where a defender aims its press. It aims a share of its own
+ * imprecision inside where the window ends (a countershot also before the
+ * clash), as a fighter would: aiming at the window's last tick (a melee
+ * deflect's ends at impact) refused every late error, half its answers
+ * (4 of 5 feint answers in a probe).
+ */
+export function defenseAimTick(choice: {technique: string; targetTick: number; clashTick: number;
+  timing: {earlyTicks: number; lateTicks: number}}, timingErrorTicks: number): number {
+  const end = choice.targetTick + choice.timing.lateTicks;
+  const windowEnd = choice.technique === "projectile_intercept" ? Math.min(end, choice.clashTick) : end;
+  const edge = windowEnd - Math.round(timingErrorTicks * AIM_INSIDE_EDGE_SHARE);
+  return Math.max(choice.targetTick - choice.timing.earlyTicks, Math.min(choice.targetTick, edge));
+}
 export function threatRecognition(profile: AIProfile, repeatCount: number, weakPoint: boolean): number {
   const intelligence = profile.intelligence ?? profile.awareness;
   return clamp(profile.awareness + Math.max(0, Math.min(5, repeatCount)) * .10 * intelligence +
@@ -165,6 +208,41 @@ function averageExpectedDamage(actor: EncounterActor, catalog: CombatCatalog, we
  * HFSM is event-driven and owns commitments, not combat legality.
  * The only policy decisions take place in decide/react modes.
  */
+/** C6.6 Phase 6b: what an opening offers the one who may take it. */
+export interface OpeningContext {
+  /** The damage its opening attack would deal. */
+  readonly damage: number;
+  readonly targetHp: number;
+  /** Its own health (0-1). */
+  readonly ownHpShare: number;
+  /** Whether the other could answer if it misses (an answer to an answer is the last). */
+  readonly answerable: boolean;
+}
+/** C6.6 Phase 6b: the opening utility's weights (tunable). */
+export const OPENING_UTILITY = {
+  /** Temper: (aggression - 0.5) x this. */
+  aggression: .3,
+  /** A blow that would end the fight. */
+  finisher: .4,
+  /** Being answered if it misses: x (1 - aggression). */
+  risk: .2,
+  /** Hurt (under `hurtShare`): x conservation. */
+  caution: .25, hurtShare: .3,
+};
+/** The terms of the opening utility (their sum is the chance it takes it). */
+export function openingTerms(profile: AIProfile, context?: OpeningContext): Record<string, number> {
+  const skill = profile.counterTake ?? profile.aggression ?? .5;
+  if (!context) return { skill };
+  const w = OPENING_UTILITY;
+  return {
+    skill,
+    temper: (profile.aggression - .5) * w.aggression,
+    finisher: context.damage >= context.targetHp ? w.finisher : 0,
+    risk: context.answerable ? -w.risk * (1 - profile.aggression) : 0,
+    caution: context.ownHpShare < w.hurtShare ? -w.caution * profile.conservation : 0,
+  };
+}
+
 export class EnemyCombatBrain {
   private readonly random: SeededRandom;
   private tactic: Tactic = "observe";
@@ -181,6 +259,14 @@ export class EnemyCombatBrain {
   private battleStyle:FightingStyle|null=null;
   private aggressionBonus=0;
   private awarenessBonus=0;
+  private lastTargetId = "hero";
+  /** How far its temper has moved with the fight (nature.ts temperShift):
+   * its blows on `targetId` answered or not, and its own health. */
+  temperNow(targetId: string, ownHpShare: number): number {
+    const seen = this.observedDefenses.get(targetId);
+    return temperShift(this.profile, { landed: seen?.ignored ?? 0,
+      answered: seen ? seen.parry + seen.dodge : 0, ownHpShare });
+  }
   /** Phase changes retain seeded RNG and learned player habits. */
   setBattleStage(style:FightingStyle,aggressionBonus:number,awarenessBonus:number):void {
     if(!["duelist","trickster","brute"].includes(style) ||
@@ -212,6 +298,8 @@ export class EnemyCombatBrain {
     return item?{...item}:null;
   }
   private readonly observedTargets = new Map<string,{region:string;streak:number}>();
+  /** C6.6 Phase 5: how often each attacker's move has been seen (this encounter). */
+  private readonly observedMoves = new Map<string,number>();
   private switchTurn = -1;
   private reactionToken: string | null = null;
   private plannedReaction: DefenseIntent | null = null;
@@ -230,12 +318,23 @@ export class EnemyCombatBrain {
     this.battleStyle=null;
     this.aggressionBonus=0;
     this.awarenessBonus=0;
+    this.lastTargetId="hero";
     this.observedTargets.clear();
+    this.observedMoves.clear();
     this.observedDefenses.clear();
     this.switchTurn = -1;
     this.reactionToken = null;
     this.plannedReaction = null;
     this._trace = null;
+  }
+  /** C6.6 Phase 5: one more sighting of `moveId` by `attackerId` (habit). */
+  observeMove(attackerId: string, moveId: string): void {
+    const key = attackerId + "|" + moveId;
+    this.observedMoves.set(key, (this.observedMoves.get(key) ?? 0) + 1);
+  }
+  /** Times `moveId` by `attackerId` has been seen this encounter. */
+  sightings(attackerId: string, moveId: string): number {
+    return this.observedMoves.get(attackerId + "|" + moveId) ?? 0;
   }
   observeAttack(attackerId: string, regionId: string | null): void {
     if (!regionId) { this.observedTargets.delete(attackerId); return; }
@@ -264,16 +363,23 @@ export class EnemyCombatBrain {
     return this.random.next()<intelligence || target.regionExposure?.[anatomy.defaultRegionId]==="hidden"
       ?scored[0]!.id:anatomy.defaultRegionId;
   }
+  /** When this defender has perceived the hit (its reaction delay after it shows). */
+  perceivesAt(sight: DefenderSight): number {
+    return sight.threatFromTick + this.profile.perceptionDelayTicks;
+  }
   markCommitted(): void { this.transition("commit"); }
   markRecovering(): void { this.transition("recover"); }
   onEncounter(state: EncounterState, actorId: string): void {
     if (state.actors[actorId]?.hp === 0 || state.phase === "complete") {
       this.transition("defeated");
+    } else if (state.rules.flow === "continuous" && (state.pending?.attackerId === actorId ||
+        state.threats?.some(p => p.attackerId === actorId))) {
+      this.transition("commit");
     } else if (state.pending?.defenderId === actorId) {
       this.transition("react");
     } else if (state.pending?.attackerId === actorId) {
       this.transition("commit");
-    } else if (state.phase === "decision" && state.activeActorId === actorId) {
+    } else if (state.phase === "decision" && (state.rules.flow === "continuous" || state.activeActorId === actorId)) {
       this.transition("decide");
     } else {
       this.transition("observe");
@@ -286,43 +392,63 @@ export class EnemyCombatBrain {
     if (!Number.isFinite(distanceMeters) || distanceMeters < 0 ||
         !Number.isSafeInteger(tick) || tick < 0) throw new Error("Invalid AI decision context.");
     this.onEncounter(state, actorId);
+    if (state.rules.flow === "continuous" && this.tactic === "react") this.transition("decide");
     const actor = state.actors[actorId];
     const target = state.actors[targetId];
+    const continuous = state.rules.flow === "continuous";
     if (!actor || !target || this.tactic !== "decide" ||
-        state.activeActorId !== actorId) {
+        (!continuous && state.activeActorId !== actorId)) {
       throw new Error("AI cannot decide outside its own decision phase.");
     }
+    this.lastTargetId = targetId;
+    const aggression = clamp(this.profile.aggression + this.aggressionBonus + this.temperNow(targetId, actor.hp / Math.max(1, actor.maxHp)));
     const candidates: ActionScore[] = [];
     const normalizedEnergy = actor.resource / Math.max(1, actor.maxResource);
     const targetFraction = target.hp / Math.max(1, target.maxHp);
-    const remaining = state.rules.maxActionsPerTurn - state.turnBudget.actionsUsed;
+    // Phase C: no per-turn budget (Energy and cooldowns brake the tempo).
+    const remaining = continuous ? Infinity : state.rules.maxActionsPerTurn - state.turnBudget.actionsUsed;
     if(ctx.attackAllowlist &&
         (new Set(ctx.attackAllowlist).size!==ctx.attackAllowlist.length ||
          ctx.attackAllowlist.some(id=>!catalog.attacks[id])))
       throw new Error("Invalid AI phase attack allowlist.");
     const allowed=ctx.attackAllowlist ? new Set(ctx.attackAllowlist) : null;
-    const available = getLegalAttackMoves(state, catalog, targetId, distanceMeters)
+    const available = getLegalAttackMoves(state, catalog, targetId, distanceMeters, { attackerId: actorId, tick })
       .filter(id=>!allowed||allowed.has(id));
+    const seen = continuous ? ctx.observation : undefined;
+    // Owner (24 Dec): a target out of breath is the moment to press. The
+    // fighter spends of its own reserve for it, the bolder the deeper.
+    const pressing = !!seen?.targetWinded && seen.stamina > INTENT_TUNING.tired * (1 - aggression);
+    const read = seen && pressing ? { ...seen, stamina: Math.max(seen.stamina, INTENT_TUNING.tired) } : seen;
+    const plain = plainAttackId(catalog, actor.equippedId);
+    const preferred = read && resolveStrikeGoal(tacticalGoal(read, aggression,
+      this.battleStyle ?? this.profile.fightingStyle ?? "duelist"), read, catalog, available,
+      id => attackCost(state.rules, catalog.attacks[id]!, plain));
+    const incoming = read?.incomingMs ?? null;
+    const canBeat = preferred && incoming !== null && preferred.contactMs < incoming;
+    // An arrow lands whether it closes in or stands there: only a blade it
+    // would run onto is a trade to hold back from.
+    const badTrade = incoming !== null && !canBeat && !read?.targetRanged;
     for (const moveId of available) {
       const move = catalog.attacks[moveId]!;
-      const recovery = move.turnPolicy?.energyGainOnCompletion ?? 0;
-      const maxReach = move.reachMeters;
+      const recovery = continuous ? 0 : move.turnPolicy?.energyGainOnCompletion ?? 0;
+      const maxReach = read?.strikes?.[moveId]?.reachM ?? move.reachMeters;
       const isMelee = move.delivery === "melee_contact";
       const viable = isMelee ? clamp((move.engageRangeMeters - distanceMeters) /
         Math.max(1, move.engageRangeMeters - maxReach)) : 1;
       const expected = move.damage / Math.max(1, target.hp);
-      const costPenalty = move.resourceCost / Math.max(1, actor.maxResource);
+      const costPenalty = attackCost(state.rules, move, plain) / Math.max(1, actor.maxResource);
       const ending = move.turnPolicy?.continuation !== "continue";
-      let score = .34 + Math.min(1,this.profile.aggression+this.aggressionBonus) * .23 +
+      let score = .34 + aggression * .23 +
         clamp(expected * 1.8, 0, .5) +
         (isMelee ? .12 * viable : distanceMeters >= 4 ? .14 : -.07);
       // Distant melee attacks require a conspicuous approach. Switching to
       // ranged equipment can be safer and more effective at this distance.
       if (isMelee) score -= clamp((distanceMeters - maxReach) / 12) * .48;
       score -= costPenalty * this.profile.conservation * .55;
-      score -= ending && remaining > 1 ? .10 : 0;
+      score -= !continuous && ending && remaining > 1 ? .10 : 0;
       score -= this.recentMove === moveId ? .15 : 0;
-      if(move.turnPolicy?.freeAction)score+=.7;
+      // (Phase C: the opener is no longer free, only quick and cheap.)
+      if(move.turnPolicy?.freeAction)score+=continuous?.15:.7;
       if(move.pattern){
         const style=this.battleStyle??this.profile.fightingStyle??"duelist";
         const affinity={
@@ -334,7 +460,7 @@ export class EnemyCombatBrain {
         // A wounded enemy becomes less predictable and more willing to commit.
         if(actor.hp/actor.maxHp<.45)
           score+=(move.pattern.kind==="delayed"?.14:.07)*
-            Math.min(1,this.profile.aggression+this.aggressionBonus);
+            aggression;
         const history=this.observedDefenses.get(targetId);
         const total=history ? history.parry+history.dodge+history.ignored : 0;
         const confidence=(this.profile.intelligence??this.profile.awareness)*Math.min(1,total/4);
@@ -351,9 +477,21 @@ export class EnemyCombatBrain {
         score = .13 + missing * .82 + (normalizedEnergy < .2 ? .2 : 0) -
           (targetFraction < .25 ? .14 : 0);
       }
-      candidates.push({ intent: { kind: "attack", moveId }, score, detail: recovery ? "recovery" : "attack" });
+      let detail = recovery ? "recovery" : "attack";
+      if (read && preferred) {
+        if (moveId === preferred.moveId) {
+          detail = preferred.goal + " / " + preferred.reason;
+          score += canBeat ? .85 : badTrade ? 0 : preferred.goal === "attack" ? .24 : .48;
+        }
+        if (badTrade) score -= (1 - aggression) * .85;
+        if (pressing && isMelee) score += .12 + .25 * aggression;
+        if (read.stamina < INTENT_TUNING.tired && !move.staminaFree)
+          score -= this.profile.conservation * (1 + costPenalty);
+        if (read.facingError > INTENT_TUNING.guardAngle) score -= .55;
+      }
+      candidates.push({ intent: { kind: "attack", moveId }, score, detail });
     }
-    if (this.switchTurn !== state.turn) {
+    if (continuous || this.switchTurn !== state.turn) {
       const alternatives = getLegalEquipmentSwitches(state, catalog, actorId);
       for (const equipmentId of alternatives) {
         const next = catalog.equipment[equipmentId]!;
@@ -367,7 +505,7 @@ export class EnemyCombatBrain {
         const canAttack = next.attackMoveIds.some(id => {
           const move = catalog.attacks[id]!;
           return (!allowed||allowed.has(id)) &&
-            move.resourceCost <= afterCost && move.engageRangeMeters >= distanceMeters;
+            attackCost(state.rules, move, plainAttackId(catalog, equipmentId)) <= afterCost && move.engageRangeMeters >= distanceMeters;
         });
         const score = .26 + match * this.profile.switchingPreference +
           clamp(difference * .03, -.20, .20) +
@@ -377,9 +515,23 @@ export class EnemyCombatBrain {
         candidates.push({ intent: { kind: "equip", equipmentId }, score, detail: "weapon compatibility" });
       }
     }
-    const endScore = available.length ? .05 + (normalizedEnergy < .16 ? .08 : 0) :
+    let endScore = available.length ? .05 + (normalizedEnergy < .16 ? .08 : 0) :
       .33 + (normalizedEnergy > .4 ? -.18 : .05);
-    candidates.push({ intent: { kind: "end_turn" }, score: endScore, detail: "conserve Energy" });
+    let holdReason = continuous ? "hold and look again" : "conserve Energy";
+    if (read) {
+      if (badTrade) {
+        endScore += .68 + this.profile.defensePreference * (1 - aggression);
+        holdReason = "avoid late trade";
+      } else if (read.stamina < INTENT_TUNING.tired && !read.openingMs) {
+        endScore += .35 + this.profile.conservation;
+        holdReason = "catch breath";
+      } else if (read.facingError > INTENT_TUNING.guardAngle) {
+        endScore += .8;
+        holdReason = "turn to face";
+      }
+    }
+    candidates.push({ intent: continuous ? { kind: "hold" } : { kind: "end_turn" }, score: endScore,
+      detail: holdReason });
     // Bounded candidate enumeration and reproducible noise. No frame-loop planning.
     if (candidates.length > 32) throw new Error("AI action budget exceeded.");
     const ranked = candidates.map(c => ({
@@ -389,9 +541,43 @@ export class EnemyCombatBrain {
     if (selected.kind === "attack") this.recentMove = selected.moveId;
     if (selected.kind === "equip") this.switchTurn = state.turn;
     this._trace = { turn: state.turn, tactic: this.tactic, scores: ranked, selected };
-    this.transition(selected.kind === "end_turn" ? "recover" : "commit");
+    this.transition(selected.kind === "end_turn" || selected.kind === "hold" ? "recover" : "commit");
     return selected;
   }
+
+  /**
+   * C6.6 Phase 5: whether this defender reads a feint's swing as false
+   * (seeded, once per call: the caller asks once per feint it sees). The
+   * same swing fools a player who answers it; this is the opponent's eye.
+   */
+  readsFeint(): boolean {
+    return this.random.next() < (this.profile.insight ?? this.profile.intelligence ?? .5);
+  }
+  /**
+   * C6.6 Phase 5: whether it takes a counter window it has seen (seeded,
+   * one draw per window). Phase 6b: a utility, not a coin: its skill's
+   * readiness to counter (counterTake), its temper, a blow that would end
+   * the fight, the risk of being answered if it misses, and caution when
+   * hurt (OPENING_UTILITY). The same rules the player's opponent plays by.
+   */
+  takesOpening(context?: OpeningContext): boolean {
+    const shift = this.temperNow(this.lastTargetId, context?.ownHpShare ?? 1);
+    const terms = openingTerms(shift ? { ...this.profile, aggression: clamp(this.profile.aggression + shift) } : this.profile, context);
+    const chance = clamp(Object.values(terms).reduce((a, b) => a + b, 0));
+    const roll = this.random.next();
+    this.lastOpening = { chance, roll, terms };
+    return roll < chance;
+  }
+  /** The last opening decision's utility, for the log. */
+  lastOpening: { chance: number; roll: number; terms: Readonly<Record<string, number>> } | null = null;
+  /** Forget the reaction planned for the pending hit (after a feint, the
+   * real strike is planned afresh from when it shows). */
+  /** Why the last planReaction gave no answer (for the log), if it did not. */
+  lastRefusal: string | null = null;
+  /** Whether its last planned answer to a projectile was a read of the draw
+   * (ANTICIPATION) rather than a reaction to seeing it leave. */
+  lastAnticipated = false;
+  forgetReaction(): void { this.reactionToken = null; this.plannedReaction = null; }
 
   /**
    * A single attempt per pending hit. Uses only domain-authorized reactions,
@@ -399,7 +585,7 @@ export class EnemyCombatBrain {
    * It never modifies hit results or widens reaction windows.
    */
   planReaction(state: EncounterState, catalog: CombatCatalog, defenderId: string,
-    nowTick: number): DefenseIntent | null {
+    nowTick: number, sight?: DefenderSight): DefenseIntent | null {
     if (!Number.isSafeInteger(nowTick) || nowTick < 0) throw new Error("Invalid perception tick.");
     const pending = state.pending;
     if (!pending || pending.defenderId !== defenderId) return null;
@@ -407,20 +593,28 @@ export class EnemyCombatBrain {
     const token = pending.attackerId + "|" + pending.startedTick + "|" + pending.moveId +
       "|" + pending.hitIndex + "|" + hit.id;
     if (this.reactionToken === token) return this.plannedReaction;
+    // Phase 5: not perceived yet, so nothing is decided (ask again later).
+    if (sight && nowTick < this.perceivesAt(sight)) return null;
     this.reactionToken = token;
     this.plannedReaction = null;
     this.onEncounter(state, defenderId);
     const available = getLegalReactions(state, catalog);
     const memory=this.observedTargets.get(pending.attackerId);
-    const repeated=pending.intendedRegionId && memory?.region===pending.intendedRegionId ? memory.streak : 0;
+    // Where the blow is aimed counts only once it can be seen.
+    const aimed=!sight||(sight.aimFromTick!==null&&sight.aimFromTick<=nowTick)?pending.intendedRegionId:null;
+    const repeated=aimed && memory?.region===aimed ? memory.streak : 0;
     const anatomyId=state.actors[defenderId]?.anatomyId;
-    const vulnerable=pending.intendedRegionId&&anatomyId
-      ?catalog.anatomies?.[anatomyId]?.regions[pending.intendedRegionId] : undefined;
+    const vulnerable=aimed&&anatomyId
+      ?catalog.anatomies?.[anatomyId]?.regions[aimed] : undefined;
     const weakThreat=!!vulnerable && vulnerable.vulnerabilityMultiplier>1 &&
-      state.actors[defenderId]?.regionExposure?.[pending.intendedRegionId!]!=="protected";
+      state.actors[defenderId]?.regionExposure?.[aimed!]!=="protected";
     const intelligence=this.profile.intelligence??this.profile.awareness;
-    const awareness=clamp(threatRecognition(this.profile,repeated,weakThreat)+this.awarenessBonus);
-    if (!available.length || this.random.next() >= awareness) return null;
+    const base=clamp(threatRecognition(this.profile,repeated,weakThreat)+this.awarenessBonus);
+    const habit=habitBonus(this.sightings(pending.attackerId,pending.moveId),intelligence);
+    const awareness=habit>0?Math.min(Math.max(base,HABIT_CONFIG.maxAwareness),clamp(base+habit)):base;
+    this.lastAnticipated = false;
+    if (!available.length) { this.lastRefusal = "no legal reaction"; return null; }
+    if (this.random.next() >= awareness) { this.lastRefusal = `missed it (awareness ${awareness.toFixed(2)})`; return null; }
     const actor = state.actors[defenderId]!;
     const weighted = available.map(option => {
       const outcome = catalog.outcomes[option.outcomeProfileId]!;
@@ -433,17 +627,52 @@ export class EnemyCombatBrain {
       score += (this.random.next() - .5) * this.profile.decisionNoise;
       return { option, score };
     }).sort((a,b) => b.score - a.score);
-    const choice = weighted[0]!.option;
+    let choice = weighted[0]!.option;
     // The action is triggered after perceiving the attack, with uncertainty
     // that sometimes places the input outside its legal graded window.
     const timingError = Math.round((this.random.next() * 2 - 1) * this.profile.timingErrorTicks *
-      (1-Math.min(.6,repeated*.12*intelligence+(weakThreat?.12*intelligence:0))));
-    const targetTick = choice.targetTick + timingError;
-    const perceivedAt = Math.max(nowTick, pending.startedTick + this.profile.perceptionDelayTicks);
+      (1-Math.min(.6,repeated*.12*intelligence+(weakThreat?.12*intelligence:0)+
+        habit/HABIT_CONFIG.maxBonus*HABIT_CONFIG.timingShare*intelligence)));
+    let targetTick = defenseAimTick(choice, this.profile.timingErrorTicks) + timingError;
+    // A projectile too quick to answer after seeing it leave: only a read of
+    // the draw can time it (a guess, by insight; ANTICIPATION).
+    let anticipated = false;
+    if (sight?.releaseTick !== undefined && targetTick < sight.releaseTick + this.profile.perceptionDelayTicks) {
+      const insight = this.profile.insight ?? this.profile.intelligence ?? .5;
+      const read = clamp(insight * ANTICIPATION.readShare);
+      if (this.random.next() >= read) {
+        this.lastRefusal = `too quick to see leave (answer ${targetTick - sight.releaseTick} ms after the release, `+
+          `reaction ${this.profile.perceptionDelayTicks} ms) and the release not read (insight ${read.toFixed(2)})`;
+        return null;
+      }
+      // A read can only take it out of the line: nobody parries a shot it
+      // never saw leave.
+      if (choice.technique !== "dodge") {
+        const dodge = available.find(option => option.technique === "dodge");
+        if (!dodge) { this.lastRefusal = `read the release, but a ${choice.technique} needs the shot seen leaving`; return null; }
+        targetTick += defenseAimTick(dodge, this.profile.timingErrorTicks) - defenseAimTick(choice, this.profile.timingErrorTicks);
+        choice = dodge;
+      }
+      anticipated = true;
+      targetTick += Math.round((this.random.next() * 2 - 1) * ANTICIPATION.guessErrorTicks * (1 - insight));
+    }
+    const intercept = choice.technique === "projectile_intercept";
+    const perceivedAt = sight ? nowTick : Math.max(nowTick, pending.startedTick + this.profile.perceptionDelayTicks);
+    // The rules' own window decides, as for the player (only a countershot
+    // must also be loosed before the clash).
     if (targetTick < perceivedAt || targetTick > choice.targetTick + choice.timing.lateTicks ||
         targetTick < choice.targetTick - choice.timing.earlyTicks ||
-        targetTick > choice.clashTick) return null;
+        (intercept && targetTick > choice.clashTick)) {
+      this.lastRefusal = `${choice.technique} timing ${targetTick - choice.targetTick} ms off, outside its window${anticipated ? " (guessed the release)" : ""}`;
+      return null;
+    }
+    this.lastRefusal = null;
+    this.lastAnticipated = anticipated;
     this.plannedReaction = { moveId: choice.moveId, technique: choice.technique, atTick: targetTick };
     return this.plannedReaction;
   }
 }
+export * from "./decision-journal";
+export * from "./nature";
+export * from "./stamina";
+export { SeededRandom } from "./random";

@@ -214,7 +214,7 @@ describe("C3.6 original MakeHuman body asset correspondence",()=>{
     const atlas=JSON.parse(readFileSync("assets/cache/makehuman-body-v1.json","utf8")) as BodyAtlas;
     const a=makeHuman(),b=makeHuman();
     try{
-      const aRoot=a.spike.character.root,bRoot=b.spike.character.root;
+      const bRoot=b.spike.character.root;
       bRoot.position.set(1.2,.4,-.8);
       bRoot.rotation.y=.72;
       bRoot.updateMatrixWorld(true);
@@ -241,7 +241,6 @@ describe("C3.6 original MakeHuman body asset correspondence",()=>{
     try {
       const rig=instance.sourceRig!;
       const ctrl=new MakeHumanBodyController(instance,atlas);
-      const sourceIds=instance.template.sourceVertexIds;
       const scale=instance.template.conversionMetersPerSourceUnit;
       const targetMap=validateBodyAtlas(atlas,instance.template.sourceVertexCount);
       const base=Float32Array.from(instance.mesh.geometry.getAttribute("position").array as ArrayLike<number>);

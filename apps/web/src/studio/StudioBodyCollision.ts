@@ -1,3 +1,4 @@
+import {refreshSkin} from "./RefreshSkin";
 import * as THREE from "three";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {countStudioSolverWork} from "./StudioSolverDiagnostics";
@@ -143,9 +144,8 @@ export class StudioBodyCollision {
 
   constructor(model:StudioHumanModel){
     countStudioSolverWork("torsoBuilds");
-    const {mesh,spike,template}=model.human;
-    spike.character.root.updateWorldMatrix(true,true);
-    mesh.updateWorldMatrix(true,false);
+    const {mesh,spike}=model.human;
+    refreshSkin(model);
     const root=spike.character.root;
     this.bindRootInverse=root.matrixWorld.clone().invert();
     const lower=boneByRole(model,"spine_lower");
@@ -205,6 +205,18 @@ export class StudioBodyCollision {
     this.torsoTriangles=topology.triangles;
     this.sourceTriangleCount=topology.triangles.length;
     countStudioSolverWork("torsoTriangles",topology.triangles.length);
+  }
+
+  /** Compact horizontal capsules for moving limbs. Fit once in the
+   * assembled rest pose and carry the endpoints in bone space. */
+  torsoCapsules(){
+    return this.sections.filter((_,i)=>i%3===0||i===this.sections.length-1).map(s=>{
+      const bone=this.carriers[s.carrier]!;
+      const local=this.bindMatrices[s.carrier]!.clone().invert().multiply(this.bindRootInverse.clone().invert());
+      const half=Math.max(0,s.rx-s.rz);
+      const end=(x:number)=>new THREE.Vector3(s.cx+x,s.y,s.cz).applyMatrix4(local);
+      return {bone,a:end(-half),b:end(half),radius:s.rz};
+    });
   }
 
   /**
@@ -322,8 +334,7 @@ export class StudioBodyCollision {
   measureSkinnedSurface(model:StudioHumanModel,weapon:THREE.Matrix4,
     kind:BodyCollisionWeapon,dim:BodyCollisionDimensions):BodyClearance {
     const mesh=model.human.mesh;
-    model.human.spike.character.root.updateWorldMatrix(true,true);
-    mesh.updateWorldMatrix(true,false);
+    refreshSkin(model);
     const probes=this.collectProbes(model,weapon,kind,dim);
     const skin=new Map<number,THREE.Vector3>();
     const sourcePoint=(index:number):THREE.Vector3=>{

@@ -18,6 +18,18 @@ export interface SpatialImpact {
   readonly velocity?: THREE.Vector3;
   /** Parent bone/rig socket for persistent effects; never sent into pure combat. */
   readonly attachment?: THREE.Object3D;
+  /** A shield on its arm met the arrow before the body did. */
+  readonly shieldStop?: boolean;
+}
+
+/** One hit sphere on a body bone (C6.6 skinned actors): center and radius
+ * in the bone's own frame. A region may have several (the first is the one
+ * aimed at). */
+export interface HitVolumeSpec {
+  readonly regionId: string;
+  readonly parent: THREE.Object3D;
+  readonly center: THREE.Vector3;
+  readonly radius: number;
 }
 
 /**
@@ -29,6 +41,8 @@ export class CombatHitVolumes {
   private readonly proxies: THREE.Mesh[] = [];
   private readonly byRegion = new Map<string, THREE.Mesh>();
   private readonly caster = new THREE.Raycaster();
+  /** Nothing touches the body now (it is on the ground: combat/Knockdown). */
+  untouchable = false;
   private readonly screenPoint = new THREE.Vector2();
   private readonly worldPoint = new THREE.Vector3();
   private readonly rayDirection = new THREE.Vector3();
@@ -73,9 +87,109 @@ export class CombatHitVolumes {
     this.caster.layers.set(13);
   }
 
+  /**
+   * Moves the volumes onto another body (the C6.6 skinned character, whose
+   * bones carry them from then on). Region ids stay the anatomy's; regions
+   * the layout doesn't cover keep their current volume.
+   */
+  rebind(layout: readonly HitVolumeSpec[]): void {
+    const covered = new Set(layout.map(spec => spec.regionId));
+    for (const spec of layout) {
+      if (!this.byRegion.has(spec.regionId)) throw new Error("Unknown hit region: " + spec.regionId);
+      if (!(spec.radius > 0) || ![spec.center.x, spec.center.y, spec.center.z].every(Number.isFinite))
+        throw new Error("Invalid hit volume: " + spec.regionId);
+    }
+    for (let i = this.proxies.length - 1; i >= 0; i--) {
+      const proxy = this.proxies[i]!;
+      if (!covered.has(proxy.userData.regionId as string)) continue;
+      proxy.removeFromParent();
+      proxy.geometry.dispose();
+      (proxy.material as THREE.Material).dispose();
+      this.proxies.splice(i, 1);
+    }
+    for (const id of covered) this.byRegion.delete(id);
+    for (const spec of layout) {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(spec.radius, 10, 8),
+        new THREE.MeshBasicMaterial({ visible: false }),
+      );
+      mesh.position.copy(spec.center);
+      mesh.name = "HitVolume_" + spec.regionId;
+      mesh.userData.regionId = spec.regionId;
+      mesh.layers.set(13);
+      spec.parent.add(mesh);
+      this.proxies.push(mesh);
+      if (!this.byRegion.has(spec.regionId)) this.byRegion.set(spec.regionId, mesh);
+    }
+  }
+
+  /** Use the struck region's nearest sphere only to orient and attach a
+   * decal. The sweep remains the sole source of the impact position. */
+  surfaceAt(region:string,point:THREE.Vector3){
+    let distance=Infinity,hit:THREE.Mesh|undefined;
+    const center=new THREE.Vector3(),scale=new THREE.Vector3();
+    for(const mesh of this.proxies){
+      if(mesh.userData.regionId!==region)continue;
+      mesh.getWorldPosition(center);mesh.getWorldScale(scale);
+      const gap=Math.abs(center.distanceTo(point)-(mesh.geometry as THREE.SphereGeometry).parameters.radius*scale.x);
+      if(gap<distance){hit=mesh;distance=gap;}
+    }
+    if(!hit?.parent||distance>.065)return;
+    const normal=point.clone().sub(hit.getWorldPosition(center)).normalize();
+    if(normal.lengthSq()>.5)return {point,normal,anchor:hit.parent};
+  }
+
+  /** The volumes now (review metrics): region, world center and radius. */
+  describe(): { regionId: string; center: [number, number, number]; radius: number }[] {
+    this.rig.updateWorldMatrix(true, true);
+    const scale = new THREE.Vector3();
+    return this.proxies.map(mesh => {
+      const c = mesh.getWorldPosition(new THREE.Vector3());
+      mesh.getWorldScale(scale);
+      const radius = (mesh.geometry as THREE.SphereGeometry).parameters.radius * scale.x;
+      return { regionId: mesh.userData.regionId as string,
+        center: [c.x, c.y, c.z] as [number, number, number], radius };
+    });
+  }
+
   get visibleRegionIds(): readonly string[] {
     return [...this.byRegion.keys()].filter(id =>
       this.actor.regionExposure?.[id] !== "hidden");
+  }
+
+  // Touch aim starts midway down the body, independent of sphere ordering.
+  // Keep worldCenter's first-sphere contract for authored moves and the AI.
+  private readonly aimSample=new THREE.Vector3();
+  aimCenter(regionId:string,target:THREE.Vector3):THREE.Vector3 {
+    if(this.actor.regionExposure?.[regionId]==="hidden")throw new Error("Hidden aim region: "+regionId);
+    target.setScalar(0);
+    let count=0;
+    for(const mesh of this.proxies){
+      if(mesh.userData.regionId!==regionId)continue;
+      target.add(mesh.getWorldPosition(this.aimSample));
+      count++;
+    }
+    if(!count)throw new Error("Unknown aim region: "+regionId);
+    return target.divideScalar(count);
+  }
+
+  /** Nudge a deliberate drag toward a nearby limb. This adjusts only the
+   * displayed cursor. Camera ray and swept contact still decide what is hit. */
+  assistLimb(camera:THREE.PerspectiveCamera,point:THREE.Vector2,scale:number,legs:boolean):void {
+    const suffix=legs?"_leg":"_arm";
+    const radius=Math.min(.32*scale,.105);
+    let nearest=radius,x=point.x,y=point.y;
+    for(const mesh of this.proxies){
+      const id=mesh.userData.regionId as string;
+      if(!id.endsWith(suffix)||this.actor.regionExposure?.[id]==="hidden")continue;
+      const screen=mesh.getWorldPosition(this.aimSample).project(camera);
+      if(screen.z< -1||screen.z>1||Math.abs(screen.x)>1||Math.abs(screen.y)>1)continue;
+      const distance=Math.hypot((point.x-screen.x)*camera.aspect,point.y-screen.y);
+      if(distance<nearest){nearest=distance;x=screen.x;y=screen.y}
+    }
+    const weight=.68*(1-THREE.MathUtils.smoothstep(nearest,radius*.54,radius));
+    point.x+=(x-point.x)*weight;
+    point.y+=(y-point.y)*weight;
   }
 
   worldCenter(regionId: string, target = new THREE.Vector3()): THREE.Vector3 {
@@ -137,8 +251,10 @@ export class CombatHitVolumes {
         ? sphere.geometry.parameters.radius *
           sphere.getWorldScale(new THREE.Vector3()).x : .18;
       const inset=Math.min(.14,Math.max(.035,radius*.60));
-      toward.copy(hit.point).addScaledVector(
-        center.clone().sub(hit.point).normalize(),inset);
+      // Inwards along the line of sight: it stays under the marker.
+      const along=this.caster.ray.direction;
+      toward.copy(hit.point).addScaledVector(along,
+        Math.min(inset,Math.max(0,center.clone().sub(hit.point).dot(along))));
     } else {
       const center=this.rig.getWorldPosition(new THREE.Vector3())
         .add(new THREE.Vector3(0,1.6,0));
@@ -260,6 +376,7 @@ export class CombatHitVolumes {
   }
 
   private firstVisibleHit(): THREE.Intersection | null {
+    if (this.untouchable) return null;
     const candidates = this.caster.intersectObjects(this.proxies, false);
     return candidates.find(hit =>
       this.actor.regionExposure?.[hit.object.userData.regionId as string] !== "hidden") ?? null;

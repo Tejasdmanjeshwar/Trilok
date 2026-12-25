@@ -149,6 +149,7 @@ export * from "./encounter-types";
 export * from "./encounter-catalog";
 export * from "./encounter";
 export * from "./encounter-economy";
+export * from "./combat-intent";
 export * from "./offensive-timing";
 export { resolveRegionDamage, validateActorTargets, validateTargetCatalog, resolveDefaultRegion } from "./encounter-damage";
 export { resolveEffectiveTiming, gradeReactionWindow, validateTimingProfile, validateTimingAdjustments } from "./encounter-timing";
@@ -156,5 +157,7 @@ export { resolveEffectiveTiming, gradeReactionWindow, validateTimingProfile, val
 export { calculateProjectileClash } from "./encounter-clash";
 
 export * from "./projectile-motion";
+export * from "./melee-execution";
+export * from "./melee-intents";
 
 export { selectImpactEffects, effectsForAttack } from "./impact-effects";

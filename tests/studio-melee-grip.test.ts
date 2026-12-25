@@ -116,7 +116,10 @@ describe("C6.6 two-handed grip solve over every pack clip",()=>{
       const ids=new Set(p.mainFingers.map(f=>f.jointId));
       let frames=0,held=0,worstMeters=0,worstDegrees=0,checked=0;
       const heldByPack=new Map<string,[number,number]>();
-      for(const pack of catalog.packs){
+      // The hit pack is authored unarmed (a boxer's guard): its arms are
+      // never shown with a weapon in hand (LAB_KEEP_ARMS keeps the
+      // fighter's own guard over them), so its fists are not held to a handle.
+      for(const pack of catalog.packs.filter(x=>x.id!=="hit")){
         for(const entry of pack.clips){
           const clip=JSON.parse(readFileSync("assets/animations/library/mixamo-packs/"+pack.id+"/"+entry.id+".clip.json","utf8")) as AnimationClipV1;
           const times=[...new Set(clip.tracks.flatMap(t=>t.timesSeconds))].sort((a,b)=>a-b);

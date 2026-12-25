@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {MAX_DRAW_LIMB_LENGTHS,ON_STRING_MAX_DEGREES} from "./BowDrawLimits";
 import type {JointFrame} from "../characters/geometry/AnatomicalFK";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {drawingFingerContactWorld,type BowReferenceV1,type StudioBowPreview} from "./StudioArchery";
@@ -32,12 +33,9 @@ export function studioBowCantStyle(search=typeof location==="undefined"?"":locat
   return new URLSearchParams(search).get("bow-cant")==="target"?"target":"traditional";
 }
 /** Draw hand counts as "on the string" within this angle of the bow forearm. */
-const ON_STRING_MAX_ANGLE=THREE.MathUtils.degToRad(60);
+const ON_STRING_MAX_ANGLE=THREE.MathUtils.degToRad(ON_STRING_MAX_DEGREES);
 /** At full draw the arrow tip sits at least this far in front of the grip. */
 const ARROW_PAST_REST_METERS=.05;
-/** Longest believable draw, in bow limb lengths (about 1.3 m on the default
- * bow): beyond it the hands are apart, not drawing. */
-const MAX_DRAW_LIMB_LENGTHS=2;
 /** A carried bow may touch this much before it is turned toward the travel. */
 const CARRY_TOLERANCE_METERS=.01;
 /** Most the forearms roll to cant the bow (pronation/supination reserve). */
@@ -51,6 +49,10 @@ const TURN_RATE_PER_SECOND=5;
 /** The string side changes by rolling the bow about its limbs at this
  * rate (rad/s; a quarter turn in 0.25 s), never in one frame. */
 const ROLL_RATE_PER_SECOND=2*Math.PI;
+/** However the clearing turn changes, the bow never turns in the hand faster
+ * than this (rad/s): what clears it best can change from one frame to the
+ * next, the hand cannot. */
+const HAND_TURN_PER_SECOND=5;
 /** Another string side must clear this much more before the bow rolls to
  * it; without this the best side could change between frames and the bow
  * flipped a quarter or half turn in one frame. */
@@ -151,6 +153,12 @@ export class StudioLiveBow {
   private flip=0;
   private roll=0;
   private lastTurnMs:number|undefined;
+  /** This frame's length (s), from a caller with its own clock. */
+  frameSeconds:number|null=null;
+  /** The bow's turn in the hand, as shown; `aimed`: caught up with a draw,
+   * which it then follows exactly (the arrow is on the string). */
+  private readonly inHand=new THREE.Quaternion();
+  private aimed=false;
   /** The carried bow's turn-clear state, for diagnostics. */
   turnState={share:0,flipDegrees:0,penetrationMeters:0};
   /** Top of the bow hand (the index knuckle the arrow rests on), in the
@@ -251,7 +259,7 @@ export class StudioLiveBow {
     };
     this.clearance.floorY=floorY;
     this.clearance.apply(()=>segmentsOf(this.bow.handFittedWorld()));
-    const world=this.turnClear(this.bow.handFittedWorld(),segmentsOf);
+    const world=this.turnInHand(this.turnClear(this.bow.handFittedWorld(),segmentsOf),false);
     this.warm=true;
     this.bow.setLive(world,null,false);
     this.last={drawn:false,drawMeters:0,fingersMeters:0,fingersAngleDegrees:0,cantDegrees:0,released:false};
@@ -267,7 +275,8 @@ export class StudioLiveBow {
     const origin=new THREE.Vector3(),rotation=new THREE.Quaternion(),scale=new THREE.Vector3();
     world.decompose(origin,rotation,scale);
     const limbs=new THREE.Vector3(0,1,0).applyQuaternion(rotation);
-    const travel=new THREE.Vector3(0,0,limbs.z<0?-1:1);
+    const travel=new THREE.Vector3(0,0,1).transformDirection(this.model.human.spike.character.root.matrixWorld);
+    if(limbs.dot(travel)<0)travel.negate();
     const full=new THREE.Quaternion().setFromUnitVectors(limbs,travel);
     const candidate=(share:number,flip:number)=>new THREE.Matrix4().compose(origin,
       new THREE.Quaternion().slerp(full,share).multiply(rotation)
@@ -297,9 +306,7 @@ export class StudioLiveBow {
         if(p<=CARRY_TOLERANCE_METERS){needed=i/10;break;}
       }
     }
-    const now=performance.now();
-    const dt=this.warm&&this.lastTurnMs!==undefined?Math.min(.1,Math.max(0,(now-this.lastTurnMs)/1000)):0;
-    this.lastTurnMs=now;
+    const dt=this.warm?this.stepSeconds():0;
     const step=TURN_RATE_PER_SECOND*dt;
     this.turnShare=this.warm?this.turnShare+THREE.MathUtils.clamp(needed-this.turnShare,-step,step):needed;
     const target=bestAt(this.turnShare,this.warm&&this.turnShare>0?this.flip:undefined);
@@ -318,6 +325,20 @@ export class StudioLiveBow {
       penetrationMeters:shown.penetration};
     return shown.world;
   }
+  private stepSeconds():number{
+    if(this.frameSeconds!==null)return this.frameSeconds;
+    const now=performance.now(),dt=this.lastTurnMs===undefined?0:Math.min(.1,Math.max(0,(now-this.lastTurnMs)/1000));
+    this.lastTurnMs=now;
+    return dt;
+  }
+  /** The bow towards `goal`, as far as the hand turns it there this frame. */
+  private turnInHand(goal:THREE.Matrix4,aiming:boolean):THREE.Matrix4{
+    const q=quaternionOf(this.bow.handFittedWorld()),want=q.clone().invert().multiply(quaternionOf(goal));
+    if(!this.warm||aiming&&this.aimed)this.inHand.copy(want);
+    else this.inHand.rotateTowards(want,HAND_TURN_PER_SECOND*(this.frameSeconds??1/60));
+    this.aimed=aiming&&this.inHand.angleTo(want)<1e-3;
+    return new THREE.Matrix4().compose(new THREE.Vector3().setFromMatrixPosition(goal),q.multiply(this.inHand),new THREE.Vector3(1,1,1));
+  }
   /**
    * Kevin's archer clips: the bow where Kevin's animation puts it. `world`
    * recomputes the bow frame from the current bones (the wrist correction
@@ -327,10 +348,14 @@ export class StudioLiveBow {
    * point once it is behind the grip and close to the arrow line; the arrow
    * runs from the nock through the arrow rest, so bow, arrow and hand agree.
    */
+  /** The arms are clear of the body already this frame (a second look at a
+   * pose turned whole): the clearance eases, and would answer itself. */
+  cleared=false;
   kevin(o:{world:()=>THREE.Matrix4;draw:()=>THREE.Vector3|null;tilt:BowTiltStyle;
     released:boolean;onBack:boolean;floorY?:number|null}):void{
     this.clearance.floorY=o.floorY??null;
     if(o.onBack){
+      this.warm=false;
       this.bow.setLive(o.world(),null,false);
       this.last={drawn:false,drawMeters:0,fingersMeters:0,fingersAngleDegrees:0,cantDegrees:0,released:o.released};
       return;
@@ -375,10 +400,10 @@ export class StudioLiveBow {
       return [{p:grip,q:upper!,radius:d.handleRadiusMeters},{p:grip,q:lower!,radius:d.handleRadiusMeters},
         {p:upper!,q:nock,radius:.002,ignore},{p:lower!,q:nock,radius:.002,ignore}];
     };
-    this.clearance.apply(()=>segmentsOf(o.world()));
+    if(!this.cleared)this.clearance.apply(()=>segmentsOf(o.world()));
     // After the shot the clip lowers the arm with the bow still at its shot
     // angle; on our body that can lie across the thigh. Turn it clear.
-    const world=o.released?this.turnClear(o.world(),segmentsOf):o.world();
+    const world=this.turnInHand(o.released?this.turnClear(o.world(),segmentsOf):o.world(),!o.released);
     this.warm=true;
     const nock=this.nockOf(world,o.released?null:o.draw());
     this.bow.arrowRestLocal.copy(this.restIn(world));
@@ -464,10 +489,6 @@ export function propWorld(holder:THREE.Matrix4,row:{position:THREE.Vector3;rotat
   holder.decompose(p,q,s);
   return new THREE.Matrix4().compose(p.clone().add(row.position.clone().applyQuaternion(q)),
     q.clone().multiply(row.rotation),new THREE.Vector3(1,1,1));
-}
-/** Roll a bow frame about its own arrow axis (+Z) through the grip. */
-export function rollBow(world:THREE.Matrix4,radians:number):THREE.Matrix4{
-  return world.clone().multiply(new THREE.Matrix4().makeRotationZ(radians));
 }
 /** Current roll of a bow frame from upright (world up projected about +Z). */
 export function bowRoll(world:THREE.Matrix4):number{
