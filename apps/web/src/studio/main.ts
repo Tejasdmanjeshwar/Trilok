@@ -16,6 +16,7 @@ import {BOW_PROFILES,type BowProfile} from "./StudioBowGeometry";
 import {isSwordShieldEquipment,shieldHand,type ShieldStance} from "./StudioShieldGrip";
 import {createStudioMorphEditor} from "./StudioMorphEditor";
 import {createStudioGeneratorPanel,type StudioGeneratorPanel} from "./StudioGeneratorPanel";
+import type {StudioAnimalPanel} from "./StudioAnimalPanel";
 import {STUDIO_VIEWS,STUDIO_LIGHTS,type StudioView,type StudioLight} from "./StudioPresentation";
 import {STUDIO_FOCUS,STUDIO_POSES,STUDIO_EXPRESSIONS,
   type StudioFocus,type StudioPose,type StudioExpression}
@@ -52,6 +53,7 @@ host.innerHTML=String.raw`
       <button type="button" data-section="character" aria-current="page"><span aria-hidden="true">◈</span> Character</button>
       <button type="button" data-section="pose"><span aria-hidden="true">♙</span> Pose</button>
       <button type="button" data-section="generate"><span aria-hidden="true">✧</span> Generate</button>
+      <button type="button" data-section="animals"><span aria-hidden="true">♞</span> Animals</button>
       <button type="button" data-section="view"><span aria-hidden="true">◎</span> View</button>
       <button type="button" data-section="inspection"><span aria-hidden="true">⌕</span> Inspect</button>
     </nav>
@@ -59,13 +61,14 @@ host.innerHTML=String.raw`
       <div class="studio-stage-top">
         <div><span class="studio-indicator" aria-hidden="true"></span> <span id="studio-scene-label">Human · Relaxed</span></div>
         <div class="studio-stage-meta">
-          <span class="studio-stage-note">CHARACTER PREVIEW</span>
+          <span class="studio-stage-note" id="studio-stage-note">CHARACTER PREVIEW</span>
           <a class="studio-build-revision" href="/build-info.json" target="_blank"
             rel="noopener noreferrer" aria-label="View deployed Character Studio build revision"
             title="View exact deployed build SHA">BUILD ${studioBuild.commitSha==="unknown"?"LOCAL":studioBuild.commitSha.slice(0,8)}</a>
         </div>
       </div>
       <div id="studio-viewport" class="studio-viewport" aria-label="Three-dimensional character stage"></div>
+      <div id="studio-animal-stage" class="studio-animal-stage" hidden></div>
       <div class="studio-loading" id="studio-loading" role="status" aria-live="polite">
         <span class="studio-spinner" aria-hidden="true"></span>
         <strong>Preparing your character</strong>
@@ -401,6 +404,7 @@ host.innerHTML=String.raw`
         <label class="studio-switch"><input type="checkbox" id="studio-inspect-joints"/> Joint markers</label>
         <p class="studio-inspection-note">Pose and inspection are previews only. They do not change your character's shape.</p>
       </div>
+      <div id="studio-animal-panel" class="studio-extra-panel" hidden></div>
       <div id="studio-editor" hidden></div>
       <div id="studio-generate-editor" hidden></div>
       <div class="studio-inspector-foot"><span class="gold-star" aria-hidden="true">✧</span> A closer look at your next character.</div>
@@ -453,6 +457,8 @@ copyGripReport.addEventListener("click",()=>{
 /** The clip being fetched for the base list (undefined when none). Declared
  * before the viewport, whose state callback reads it. */
 let animationPending:string|null|undefined;
+/** The Animals section replaces the character preview while it is open. */
+let animalsOpen=false;
 const viewport=createStudioViewport(element("#studio-viewport"),()=>{
   loading.hidden=true;failure.hidden=true;
   document.documentElement.dataset.studioReady="true";
@@ -609,6 +615,8 @@ for(const clip of STUDIO_ANIMATIONS)animationSelect.add(new Option(clip.label,cl
  * layered, otherwise the moving base, otherwise the static pose. It looks
  * controls up lazily because the viewport can report state during setup. */
 function updateSceneLabel():void {
+  // The Animals section labels its own preview.
+  if(animalsOpen)return;
   const label=document.querySelector<HTMLElement>("#studio-scene-label");
   if(!label)return;
   const picked=(id:string):string=>{
@@ -891,7 +899,8 @@ startOverButton.addEventListener("click",()=>{
   }
 });
 function keyboardHistory(event:KeyboardEvent):void {
-  if(!(event.ctrlKey||event.metaKey)||event.altKey||event.isComposing)return;
+  // Never edit the character while it is out of sight.
+  if(animalsOpen||!(event.ctrlKey||event.metaKey)||event.altKey||event.isComposing)return;
   const target=event.target;
   if(target instanceof HTMLTextAreaElement||target instanceof HTMLInputElement&&
       target.type!=="range"||target instanceof HTMLElement&&target.isContentEditable)return;
@@ -929,6 +938,43 @@ host.querySelectorAll<HTMLButtonElement>("[data-light]").forEach(button=>
     if(!Object.hasOwn(STUDIO_LIGHTS,light))return;
     viewport.setLight(light);setPressed("light",light);
   }));
+let animalPanel:StudioAnimalPanel|undefined;
+let animalPanelImport:Promise<void>|undefined;
+let resumeCharacterAnimation=false;
+function setAnimalsOpen(open:boolean):void {
+  if(open===animalsOpen)return;
+  animalsOpen=open;
+  element("#studio-viewport").hidden=open;
+  element("#studio-animal-stage").hidden=!open;
+  element("#studio-animal-panel").hidden=!open;
+  element(".studio-edit-actions").hidden=open;
+  element(".studio-stage").classList.toggle("studio-stage-animals",open);
+  element("#studio-stage-note").textContent=open?"ANIMAL PREVIEW":"CHARACTER PREVIEW";
+  if(!open){
+    animalPanel?.close();
+    if(resumeCharacterAnimation)viewport.playAnimation(true);
+    resumeCharacterAnimation=false;
+    updateSceneLabel();
+    return;
+  }
+  resumeCharacterAnimation=animationPlay.textContent==="Pause";
+  if(resumeCharacterAnimation)viewport.playAnimation(false);
+  // Animal code and models are fetched on first use.
+  animalPanelImport??=import("./StudioAnimalPanel").then(({createStudioAnimalPanel})=>{
+    animalPanel=createStudioAnimalPanel(element("#studio-animal-panel"),
+      element("#studio-animal-stage"),label=>{element("#studio-scene-label").textContent=label;});
+  });
+  void animalPanelImport.then(()=>{
+    if(!animalsOpen)return;
+    animalPanel?.open((host!.querySelector<HTMLElement>('[data-light][aria-pressed="true"]')
+      ?.dataset.light??"daylight") as StudioLight);
+  }).catch(error=>{
+    animalPanelImport=undefined;
+    console.error("Animals section unavailable",error);
+    element("#studio-animal-panel").textContent=
+      "Animals could not be opened. Check your connection, then open this section again.";
+  });
+}
 const sections={
   character:{context:"YOUR CHARACTER",title:"Meet your character",
     description:"A human foundation ready to explore. Rotate and zoom to examine the silhouette, face, and proportions."},
@@ -942,6 +988,8 @@ const sections={
     description:"Explore natural movements and expressions. Your character design remains unchanged."},
   generate:{context:"MAKE IT YOUR OWN",title:"Create a new character",
     description:"One click creates a completely new human with randomly different features, build and appearance."},
+  animals:{context:"BEASTS OF WAR",title:"Meet the animals",
+    description:"Mounts and war animals at real scale. Filter their movements by ride, battle or war."},
   inspection:{context:"A CLOSER LOOK",title:"Inspect the anatomy",
     description:"Reveal the skeleton, joint locations, and underlying surface only when you need them."},
   view:{context:"THE VIEW",title:"Find your angle",
@@ -957,11 +1005,12 @@ host.querySelectorAll<HTMLButtonElement>("[data-section]").forEach(button=>
     }
     const editing=id==="body"||id==="face"||id==="appearance";
     element("#studio-editor").hidden=!editing;
-    element(".studio-settings").hidden=editing||id==="pose"||id==="inspection"||id==="generate";
+    element(".studio-settings").hidden=editing||id==="pose"||id==="inspection"||id==="generate"||id==="animals";
     element("#studio-pose-panel").hidden=id!=="pose";
     poseWorkspace.setSectionVisible(id==="pose");
     element("#studio-inspection-panel").hidden=id!=="inspection";
     element("#studio-generate-editor").hidden=id!=="generate";
+    setAnimalsOpen(id==="animals");
     if(editing)morphEditor.show(id);
     element("#studio-context").textContent=sections[id].context;
     element("#studio-title").textContent=sections[id].title;
@@ -970,7 +1019,7 @@ host.querySelectorAll<HTMLButtonElement>("[data-section]").forEach(button=>
 void viewport.load();
 window.addEventListener("pagehide",()=>{
   window.removeEventListener("keydown",keyboardHistory);
-  generatorPanel?.dispose();morphEditor.dispose();poseWorkspace.dispose();viewport.dispose();
+  animalPanel?.dispose();generatorPanel?.dispose();morphEditor.dispose();poseWorkspace.dispose();viewport.dispose();
 },{once:true});
 
 }

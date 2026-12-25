@@ -147,6 +147,17 @@ Quaternius's CC0 dedications do not confer exclusive Trilok ownership over the u
 - **Distribution:** only the canonical baked motion is embedded in the game
   and Character Studio.
 
+## Asian elephant model — CC0-1.0
+
+- **Source:** Mint, https://mint.gg, supplied by the Trilok owner. The GLB's
+  own metadata reads `generator: "Mint, mint.gg"`, `copyright: "CC0 1.0"`.
+- **License:** Creative Commons CC0 1.0 Universal, as stated in that metadata.
+  https://creativecommons.org/publicdomain/zero/1.0/
+- **File:** `assets/animals/asian-elephant.glb`, unmodified: one skinned mesh,
+  a 24-bone rig, 11 clips and three textures. SHA-256
+  `669bbcd44c5f6a5dcf8b40f897e135ab8991de05d4c832b9ae5788ec63f0d2b8`.
+- **Distribution:** fetched by Character Studio when Animals is opened.
+
 ## 2. Runtime dependency — Three.js
 
 | Component | Declared range | License | Source / license evidence |

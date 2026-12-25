@@ -402,3 +402,13 @@ h1{font-size:19px;letter-spacing:-.035em;margin:0;line-height:1.2}
   .studio-transport button,.studio-transport select{min-height:44px;padding:0 8px}
 }
 @media(forced-colors:active){.studio-layer,.studio-segmented,.studio-chips button,.studio-dpad button{border:1px solid CanvasText}}
+/* Animals: its own preview and playback bar in place of the character's. */
+.studio-animal-stage{position:absolute;inset:0;display:flex;flex-direction:column}
+.studio-animal-viewport{position:relative;flex:1;min-height:0;touch-action:none}
+.studio-animal-viewport canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}
+.studio-animal-stage .studio-transport{position:relative}
+.studio-animal-status{position:absolute;left:0;right:0;top:45%;z-index:2;margin:0;padding:0 24px;text-align:center;color:#e1e2df;font-size:13px;pointer-events:none}
+.studio-animal-retry{position:absolute;left:50%;top:53%;transform:translateX(-50%);z-index:3;min-height:44px;padding:0 16px;border:1px solid #ffffff45;border-radius:8px;background:#1b2530;color:#eee4d2}
+.studio-stage-animals :is(.studio-stage-bottom,.studio-loading,.studio-error,.studio-visual-status,.studio-copy-grip-failure){display:none}
+.studio-animal-clips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.studio-animal-clips button{min-height:44px;padding:0 12px;border:1px solid #485762;border-radius:9px;background:#1b2732;color:#dde2e3;font-size:12px;font-weight:600;text-align:left}
