@@ -20,6 +20,15 @@ const matching = response.workflow_runs.filter(run =>
 matching.sort((a,b) => Number(b.run_number) - Number(a.run_number));
 const chosen = matching[0];
 if (!chosen || !Number.isSafeInteger(chosen.id) || chosen.id < 1) throw Error("Latest PR head has no successful exact-SHA Verify run; do not deploy a stale artifact");
+// Re-check after selection. A newer run or a PR update cannot silently
+// substitute another artifact for the one which triggered this deployment.
+if (process.env.GITHUB_EVENT_NAME === "workflow_run") {
+  const {workflow_run: trigger} = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+  if (trigger.workflow_id !== workflowId ||
+      (trigger.event === "pull_request" && (trigger.id !== chosen.id || trigger.head_sha !== pr.head.sha))) {
+    throw Error("Verify event no longer matches the selected run");
+  }
+}
 const variables = {APPROVED_PR_NUMBER:String(requested),APPROVED_SOURCE_SHA:pr.head.sha,APPROVED_VERIFY_RUN:String(chosen.id),APPROVED_STACK_FINGERPRINT:stack.fingerprint};
 if (process.env.GITHUB_ENV) appendFileSync(process.env.GITHUB_ENV,Object.entries(variables).map(([key,value])=>key+"="+value+"\n").join(""));
 console.log(JSON.stringify({pr:requested,sourceSha:pr.head.sha,verifyRun:chosen.id,stack:stack.chain.map(item=>item.number),stackFingerprint:stack.fingerprint}));

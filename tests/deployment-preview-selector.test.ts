@@ -1,4 +1,5 @@
 import {afterEach,describe,expect,it} from "vitest";
+import { selectLabPreview } from "../scripts/select-lab-preview.mjs";
 import { selectPreviewPr } from "../scripts/select-netlify-preview-pr.mjs";
 import {mkdtempSync,writeFileSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -12,7 +13,7 @@ const branch="feat/example-preview";
 const dirs:string[]=[];
 function runSelector(options:{
   head?:string,prNumber?:number,prState?:string,fork?:boolean,
-  runs?:Record<string,unknown>[],branch?:string,
+  runs?:Record<string,unknown>[],branch?:string,trigger?:Record<string,unknown>,
 }={}){
   const dir=mkdtempSync(join(tmpdir(),"trilok-preview-selector-")); dirs.push(dir);
   const number=options.prNumber??112;
@@ -34,11 +35,13 @@ function runSelector(options:{
   writeFileSync(paths[1],"777");
   writeFileSync(paths[2],JSON.stringify({workflow_runs:options.runs??[valid]}));
   writeFileSync(paths[3],JSON.stringify([pr]));
-  const envPath=join(dir,"env");
+  const envPath=join(dir,"env"),eventPath=join(dir,"event.json");
+  writeFileSync(eventPath,JSON.stringify({workflow_run:options.trigger}));
   const result=spawnSync(process.execPath,[script,...paths],{
     encoding:"utf8",timeout:5000,
     env:{...process.env,PREVIEW_PR_NUMBER:String(number),
-      GITHUB_REPOSITORY:repository,GITHUB_ENV:envPath},
+      GITHUB_REPOSITORY:repository,GITHUB_ENV:envPath,
+      GITHUB_EVENT_NAME:options.trigger?"workflow_run":"workflow_dispatch",GITHUB_EVENT_PATH:eventPath},
   });
   return {...result, output:result.status===0?readFileSync(envPath,"utf8"):""};
 }
@@ -126,9 +129,13 @@ describe("Netlify automatic preview PR discovery",()=>{
     expect(()=>selectPreviewPr({items:[]}, {repository})).toThrow(/listing is missing/);
     expect(()=>selectPreviewPr([{}], {repository})).toThrow(/No open/);
   });
-  it("keeps the preview workflow manual, main-only, and opt-in for selection",()=>{
+  // Automatic drafts use successful Verify completions. The manual selector
+  // still supports stacked PRs and never receives an automatic fallback.
+  it("keeps both preview paths on main and separates manual selection",()=>{
     const source=readFileSync(resolve(".github/workflows/netlify-development-preview.yml"),"utf8");
     expect(source).toContain('default: ""');
+    expect(source).toContain('if [[ "$GITHUB_EVENT_NAME" == "workflow_run" ]]; then');
+    expect(source).toContain('PREVIEW_PR_NUMBER="$(node scripts/select-lab-preview.mjs');
     expect(source).toContain('required: false');
     expect(source).toContain('scripts/select-netlify-preview-pr.mjs');
     expect(source).toContain('gh api --paginate --slurp');
@@ -136,5 +143,52 @@ describe("Netlify automatic preview PR discovery",()=>{
     expect(source).toContain("if: github.ref == 'refs/heads/main'");
     expect(source).not.toMatch(/^  push:/m);
     expect(source).not.toMatch(/^  pull_request:/m);
+  });
+});
+
+describe("automatic Lab draft after Verify",()=>{
+  const lab="feat/c6-6-lab-integration";
+  const repo={full_name:repository};
+  const mainSha="b".repeat(40);
+  const pr={number:163,state:"open",base:{ref:"main",repo,sha:mainSha},head:{ref:lab,repo,sha}};
+  const run={name:"Verify",workflow_id:777,path:".github/workflows/ci.yml",event:"pull_request",
+    repository:repo,head_repository:repo,head_branch:lab,head_sha:sha,pull_requests:[{number:163}],
+    status:"completed",conclusion:"success",id:345};
+  const select=(over:Record<string,unknown>={},pages=[[pr]])=>
+    selectLabPreview(pages,{...run,...over},repository,mainSha);
+  it("selects only the verified Lab PR across pages",()=>{
+    expect(select({},[[{...pr,number:999,head:{...pr.head,ref:"unrelated"}}],[pr]])).toBe(163);
+    expect(runSelector({prNumber:163,branch:lab,trigger:run}).output).toContain("APPROVED_VERIFY_RUN=345");
+  });
+  it("rejects failed, foreign, stale, unrelated or unlinked completions",()=>{
+    for(const over of [{status:"in_progress"},{conclusion:"failure"},{conclusion:"cancelled"},
+      {head_repository:{full_name:"fork/game"}},{repository:{full_name:"fork/game"}},
+      {path:".github/workflows/unrelated.yml"},{name:"Build"},{head_branch:"unrelated"},
+      {head_sha:mainSha},{pull_requests:[]},{pull_requests:[{number:7}]}]){
+      expect(()=>select(over)).toThrow();
+    }
+  });
+  it("rejects ambiguous, closed or forked PRs and never substitutes another branch",()=>{
+    for(const pages of [[],[[pr,pr]],[[{...pr,state:"closed"}]],
+      [[{...pr,head:{...pr.head,repo:{full_name:"fork/game"}}}]],
+      [[{...pr,base:{...pr.base,ref:"other"}}]]]){
+      expect(()=>select({},pages)).toThrow();
+    }
+  });
+  it("only picks up an existing verified Lab build on an explicit current main request",()=>{
+    const push={event:"push",head_branch:"main",head_sha:mainSha,head_commit:{message:"ci: enable [preview-lab]"}};
+    expect(select(push)).toBe(163);
+    expect(()=>select({...push,head_commit:{message:"ordinary change"}})).toThrow();
+    expect(()=>select({...push,head_sha:sha})).toThrow();
+    expect(()=>select({...push,head_branch:lab})).toThrow();
+    expect(runSelector({prNumber:163,branch:lab,trigger:{...run,...push},runs:[]}).status).not.toBe(0);
+  });
+  it("fails if a different run, SHA or workflow is resolved after selection",()=>{
+    for(const over of [{id:346},{head_sha:mainSha},{workflow_id:778}]){
+      const result=runSelector({prNumber:163,branch:lab,trigger:{...run,...over}});
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("Verify event no longer matches");
+      expect(result.output).toBe("");
+    }
   });
 });

@@ -160,10 +160,21 @@ committed after review.
 
 ## Netlify development preview
 
-`.github/workflows/netlify-development-preview.yml` is dispatched by hand on
-`main` and deploys an existing Verify build as a Netlify draft (never
-production). Input `pull_request`: a PR number deploys that PR head's passing
-PR Verify build. Blank auto-selects the one unambiguous open PR targeting
+`.github/workflows/netlify-development-preview.yml` runs on trusted `main`.
+After Verify succeeds for a same-repository PR from
+`feat/c6-6-lab-integration` into `main`, it automatically deploys that run's
+static artifact as a Netlify draft. The PR must still be open at the same
+head. A fork, a stale event or an ambiguous branch cannot select another PR.
+Only the checked-out main scripts run with access to deployment credentials.
+The workflow summary records the draft URL, source SHA and build checkout SHA.
+
+To pick up a Lab build verified before automation was enabled, a trusted
+`main` commit can include `[preview-lab]`. After that main commit passes
+Verify, the workflow looks up the open Lab PR and requires a passing Verify
+for its current head as usual. Ordinary main pushes do not deploy.
+
+Manual dispatch on `main` remains available. A PR number in `pull_request`
+deploys that PR head's passing PR Verify build. Blank auto-selects the one unambiguous open PR targeting
 `main`. `main` deploys the current main head's own passing push Verify build,
 for changes merged straight to main without a PR. It stops if main or the PR
 moved after its build was resolved.
