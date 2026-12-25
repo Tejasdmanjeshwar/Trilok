@@ -148,8 +148,22 @@ export function getLegalEquipmentSwitches(
       (!isContinuous(state) && actor.switchedOnTurn === state.turn)) return [];
   return actor.loadoutIds.filter(id => {
     const equipment = catalog.equipment[id];
-    return id !== actor.equippedId && equipment !== undefined;
+    return id !== actor.equippedId && equipment !== undefined && !actor.lostIds?.includes(id);
   });
+}
+
+/** What the hands hold now, whatever put it there or took it away: its
+ * weapons change hands in their own time, also while a blow is on its way
+ * (which is timed against every defence it could have by then). `fists`:
+ * nothing, or not ready yet. `lost`: which of its weapons lie on the ground. */
+export function rearm(state: EncounterState, catalog: CombatCatalog, actorId: string, equipmentId: string,
+  lost: readonly string[] = []): EncounterState {
+  const actor = getActor(state, actorId);
+  if (!catalog.equipment[equipmentId] || equipmentId !== "fists" && !actor.loadoutIds.includes(equipmentId)) {
+    throw new Error("Not one of its weapons: " + equipmentId);
+  }
+  if (lost.some(id => !actor.loadoutIds.includes(id))) throw new Error("Not one of its weapons: " + lost.join(", "));
+  return withActor(state, { ...actor, equippedId: equipmentId, lostIds: [...lost] });
 }
 
 export function equipCombatant(
@@ -390,7 +404,9 @@ function buildPendingAttack(state: EncounterState, input: QueueAttackInput, cata
   const fitted = input.hitOffsetsTicks ? fairHitOffsets(state, input, catalog, input.hitOffsetsTicks) : null;
   const rawHits: readonly AttackHitSpec[] = fitted ?
     authoredHits.map((hit, i) => ({ ...hit, offsetTicks: fitted[i]! })) : authoredHits;
-  const defenseIds = defenseIdsOf(catalog, defender);
+  // (A weapon may change hands before the blow lands: rearm.)
+  const defenseIds = [...new Set([defender.equippedId, ...defender.loadoutIds, "fists"]
+    .flatMap(id => catalog.equipment[id] ? defenseIdsOf(catalog, { ...defender, equippedId: id }) : []))];
   const hits: PendingHit[] = rawHits.map(hit => {
     const impactTick = input.startedTick + hit.offsetTicks;
     if (!validTick(impactTick)) throw new Error("Invalid attack impact tick.");

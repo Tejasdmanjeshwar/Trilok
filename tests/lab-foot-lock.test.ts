@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {LabFootLock,solveLeg,STANDING_FOOT_LOCK,TRAVEL_FOOT_STEP} from "../apps/web/src/actors/LabFootLock";
+import {LabFootLock,solveLeg,STANDING_FOOT_LOCK,TRAVEL_FOOT_STEP,travelStepSeconds} from "../apps/web/src/actors/LabFootLock";
 
 /** C6.6 rework R1: planted feet held by a two-bone leg solve. */
 function leg(){
@@ -238,6 +238,23 @@ describe("C6.6 R1 foot lock",()=>{
     // The other foot is down again (held from its first frame): now it steps.
     for(let i=0;i<2;i++)frame(.28,0,()=>lock.apply(dt,true,false,{left:1,right:1}));
     expect(lock.travelSteps).toBe(1);
+  });
+  it("25 Dec: a foot on the floor does not skim it; one in the air, or a body falling, is let be",()=>{
+    const skim=(floor:number,share=1)=>{
+      const {l,lock,frame,at}=pair(),dt=1/60,low=()=>({left:floor,right:floor});
+      frame(0,0,()=>{});lock.markSoles();
+      const from=at(l).z;
+      frame(.06,0,()=>{lock.gripFloor(low(),dt,share);});
+      return at(l).z-from;
+    };
+    const {l,at}=pair(),ground=at(l).y;
+    expect(skim(ground)).toBeLessThan(.02);
+    expect(skim(ground-.6)).toBeGreaterThan(.05);
+    expect(skim(ground,0)).toBeCloseTo(.06,3);
+  });
+  it("25 Dec: the faster the hips go, the quicker a foot catches up",()=>{
+    expect(travelStepSeconds(3)).toBeLessThan(travelStepSeconds(1));
+    expect(travelStepSeconds(0)).toBe(TRAVEL_FOOT_STEP.seconds);
   });
   it("the shared reverse foot: heel from touchdown, then the ball as the clip lifts the heel; the carrying contact stays put",()=>{
     const l=leg(),r=leg();

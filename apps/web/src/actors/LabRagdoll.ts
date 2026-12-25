@@ -20,6 +20,8 @@ import {segmentDistance} from "../studio/StudioWeaponClearance";
  */
 export const RAGDOLL_CONFIG={
   gravity:9.81,
+  /** On its limbs alone, falling slower than this (m/s) for so long: down. */
+  propped:{mps:.2,seconds:.7},
   /** Velocity kept per second falling free, in the air once it has met the
    * ground, and on the floor (Verlet damping). */
   fallDamping:.97,airDamping:.6,floorDamping:.12,
@@ -240,7 +242,11 @@ export class LabRagdoll{
   private landedY=0;
   /** How fast the whole body was coming down, a moment ago at most (m/s):
    * its legs may have met the ground first. */
-  private falling=0;
+  private falling=0;private propped=0;
+  private land():void{
+    if(this.landedAt!==null)return;
+    this.landedAt=this.seconds;this.landedMps=this.falling;this.landedY=this.particles.get("pelvis")!.at.y;
+  }
   /** The body's own travel this sub-step: a joint's correction stops a part
    * against the rest of the body, not the body's fall. */
   private readonly drift=new THREE.Vector3();
@@ -577,6 +583,7 @@ export class LabRagdoll{
     if(this.landedAt===null)this.falling=Math.max(this.falling*Math.exp(-h/.6),-this.drift.y/h);
     // Hanging: the hips over the drop, lower than what it is caught on.
     const hips=this.particles.get("pelvis")!,free=hips.at.y-hips.radius-floorAt(hips.at.x,hips.at.z)>c.hang.below;
+    let touches=false;
     for(let k=0;k<c.iterations;k++){
       this.match();
       for(const d of this.distances){
@@ -601,9 +608,7 @@ export class LabRagdoll{
           p.at.y=low;
           if(p.prev.y<low)p.prev.y=low;
         }else if(p.at.y<low){
-          if(k===0&&CORE.has(role)){
-            if(this.landedAt===null){this.landedAt=this.seconds;this.landedMps=this.falling;this.landedY=this.particles.get("pelvis")!.at.y;}
-          }
+          if(k===0){touches=true;if(CORE.has(role))this.land();}
           const sx=p.at.x-p.prev.x,sz=p.at.z-p.prev.z,slide=Math.hypot(sx,sz),off=slide>1e-9?Math.min(1,c.friction*(low-p.at.y)/slide):0;
           p.at.x-=sx*off;p.at.z-=sz*off;
           p.at.y=low;
@@ -612,6 +617,10 @@ export class LabRagdoll{
         }
       }
     }
+    // Propped on its limbs, its trunk off the ground: down all the same once
+    // it falls no further.
+    this.propped=this.landedAt===null&&touches&&-this.drift.y/h<c.propped.mps?this.propped+h:0;
+    if(this.propped>=c.propped.seconds)this.land();
     const still=1-(1-c.settle.keep)*ease01((this.lain-c.settle.from)/c.settle.over);
     if(still<1)for(const p of this.particles.values())p.at.lerpVectors(p.from,p.at,still);
     for(const p of this.particles.values())fastest=Math.max(fastest,p.at.distanceTo(p.from)/h);

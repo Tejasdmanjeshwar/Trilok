@@ -278,6 +278,26 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "sword-shield-jump-1":{file:"mixamo-packs/sword-shield/sword-shield-jump-1",durationSeconds:.8333,strikes:[]},
   "greatsword-jump-1":{file:"mixamo-packs/greatsword/greatsword-jump-1",durationSeconds:.6333,strikes:[]},
   "injured-run-jump":{file:"mixamo-packs/injured/injured-run-jump",durationSeconds:.7333,strikes:[]},
+  // Weapons put away, drawn and picked up; the empty-handed fighter's blows
+  // (WeaponCarry). A step off an edge, on purpose.
+  "sword-shield-draw-1":{file:"mixamo-packs/sword-shield/sword-shield-draw-1",durationSeconds:0.5,strikes:[]},
+  "sword-shield-draw-2":{file:"mixamo-packs/sword-shield/sword-shield-draw-2",durationSeconds:0.7667,strikes:[]},
+  "sword-shield-sheathe-1":{file:"mixamo-packs/sword-shield/sword-shield-sheathe-1",durationSeconds:1.2667,strikes:[]},
+  "sword-shield-sheathe-2":{file:"mixamo-packs/sword-shield/sword-shield-sheathe-2",durationSeconds:0.8,strikes:[]},
+  "greatsword-draw-1":{file:"mixamo-packs/greatsword/greatsword-draw-1",durationSeconds:0.4667,strikes:[]},
+  "greatsword-draw-2":{file:"mixamo-packs/greatsword/greatsword-draw-2",durationSeconds:0.7667,strikes:[]},
+  "axe-disarm-over-shoulder":{file:"mixamo-packs/axe/axe-disarm-over-shoulder",durationSeconds:1.6333,strikes:[]},
+  "longbow-equip-bow":{file:"mixamo-packs/longbow/longbow-equip-bow",durationSeconds:0.9,strikes:[]},
+  "longbow-disarm-bow":{file:"mixamo-packs/longbow/longbow-disarm-bow",durationSeconds:1.1,strikes:[]},
+  "getup-lifting":{file:"mixamo-packs/getup/getup-lifting",durationSeconds:7.2,strikes:[]},
+  "ual1-punch-jab":{file:"actions/ual1-punch-jab",durationSeconds:0.8667,strikes:[.1499]},
+  "longbow-fall-a-loop":{file:"mixamo-packs/longbow/longbow-fall-a-loop",durationSeconds:1.0667,strikes:[]},
+  "sword-shield-draw-1-mirror":{file:"mixamo-packs/sword-shield/sword-shield-draw-1",durationSeconds:0.5,strikes:[],mirrorOf:"sword-shield-draw-1"},
+  "sword-shield-draw-2-mirror":{file:"mixamo-packs/sword-shield/sword-shield-draw-2",durationSeconds:0.7667,strikes:[],mirrorOf:"sword-shield-draw-2"},
+  "sword-shield-sheathe-1-mirror":{file:"mixamo-packs/sword-shield/sword-shield-sheathe-1",durationSeconds:1.2667,strikes:[],mirrorOf:"sword-shield-sheathe-1"},
+  "sword-shield-sheathe-2-mirror":{file:"mixamo-packs/sword-shield/sword-shield-sheathe-2",durationSeconds:0.8,strikes:[],mirrorOf:"sword-shield-sheathe-2"},
+  "getup-lifting-mirror":{file:"mixamo-packs/getup/getup-lifting",durationSeconds:7.2,strikes:[],mirrorOf:"getup-lifting"},
+  "axe-unarmed-idle":{file:"mixamo-packs/axe/axe-unarmed-idle",durationSeconds:1.8,strikes:[]},
   "adventure-hard-landing":{file:"mixamo-packs/adventure/adventure-hard-landing",durationSeconds:2,strikes:[]},
   "adventure-falling-idle":{file:"mixamo-packs/adventure/adventure-falling-idle",durationSeconds:.7,strikes:[]},
   "adventure-falling-to-roll":{file:"mixamo-packs/adventure/adventure-falling-to-roll",durationSeconds:1.4667,strikes:[]},
@@ -654,8 +674,9 @@ export const LAB_TRAVERSAL={
   jump:{athletic:"sword-shield-jump-1",low:"greatsword-jump-1",lame:"injured-run-jump"},
   dodge:{athletic:{id:"longbow-dive-forward",startSeconds:.2},ordinary:{id:"adventure-falling-to-roll",startSeconds:.12},
     heavy:{id:"longbow-dodge-forward",startSeconds:.05}},
-  /** Off an edge without a jump, and what lands it: on its feet, or a roll. */
-  fall:{air:"adventure-falling-idle",hard:"adventure-hard-landing",roll:"adventure-falling-to-roll"},
+  /** Off an edge on purpose (legs under it) or not (arms and legs flail),
+   * and what lands the first: on its feet, or a roll. */
+  fall:{air:"longbow-fall-a-loop",slip:"adventure-falling-idle",hard:"adventure-hard-landing",roll:"adventure-falling-to-roll"},
   /** The dodge's playback, by the speed it is entered at. */
   rate:{min:1.15,max:1.5},
 } as const;

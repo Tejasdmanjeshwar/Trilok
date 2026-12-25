@@ -24,6 +24,8 @@ import {contestGuard,contestSwings,swingDrive,swingImpulse,meetSwings,type Swing
 import {sweepContact,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
 import {OpponentContact,permitHit} from "./combat/OpponentContact";
+import {DISARM,HAND_OF,PICK_UP,tornOut,type CarryItem,type Held} from "./actors/WeaponCarry";
+import {clearWalls} from "./combat/WallContact";
 import {pointVelocity} from "./studio/PropCollisionShapes";
 import {KNOCK,knockContact,strikeContact,SwingMeter,type StrikeFrame,type StrikeHit} from "./combat/WeaponSurfaces";
 import {ArrowGuard,arrowLine,CounterSweep,DodgeThreat,KickFrame} from "./combat/ReactionContact";
@@ -61,7 +63,7 @@ import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encoun
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import {JUMP_ARC,type JumpFlight} from "./actors/JumpArc";
 import {CONTROLLER,supportHeight} from "./movement/CollideAndSlide";
-import {LANDING,dropOf,fallHarm,landingFor} from "./movement/Landing";
+import {LANDING,dropOf,fallHarm,landingFor,meansToDrop} from "./movement/Landing";
 import { nextOnWay, walkable } from "./movement/Route";
 import { configureLabClock, setLiveControlsClock, DrawClock, SIM_STEP_MS, setLabTick, reanchorLabClock, labFixedStepMs, labFrame, labNow, labReview, labSlowMotion, labTimeScale } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
@@ -396,7 +398,7 @@ const arenaGround = {height: (x: number, z: number) => arena.groundHeight(x, z)}
 const support = (x: number, z: number, feet: number) => supportHeight({solids: arena.solids, ground: arenaBare, bounds: null}, x, z, feet);
 const arenaBare = {height: (x: number, z: number) => arena.bareHeight(x, z)};
 /** A body off the ground without a jump (it went over an edge). */
-const falling: Record<"hero" | "enemy", {mps: number} | null> = {hero: null, enemy: null};
+const falling: Record<"hero" | "enemy", {mps: number; meant?: boolean; limpAt?: number} | null> = {hero: null, enemy: null};
 let groundedAt = 0;
 /** Each fighter's height: on the ground under it, in its jump's flight
  * (JumpFlight), or falling, with gravity, to what is below. A limp body is
@@ -408,54 +410,88 @@ function followGround(limps = false): void {
   if (airborne && now - airborne.at >= airborne.flight.landSeconds * 1000) {
     const { flight } = airborne, end = flight.landSeconds, mps = (flight.height(end - .03) - flight.height(end)) / .03;
     airborne = null;
-    landed("hero", mps, now);
+    landed("hero", mps, now, false, true);
   }
   for (const id of ["hero", "enemy"] as const) {
     const actor = id === "hero" ? hero : enemy, p = actor.root.position;
     const limp = skinned(actor)?.limp;
-    if (limp) { falling[id] = null; if (limps) followLimp(id, limp, now, dt); continue; }
-    if (id === "hero" && airborne) { p.y = airborne.from + airborne.flight.base((now - airborne.at) / 1000); falling.hero = null; continue; }
+    if (limp) { slippedAt[id] = falling[id]?.mps ?? slippedAt[id]; falling[id] = null; if (limps) followLimp(id, limp, now, dt); continue; }
+    if (id === "hero" && airborne) { p.y = airborne.from + jumpHeight(airborne, now); falling.hero = null; continue; }
     const under = support(p.x, p.z, p.y);
     if (!falling[id] && p.y - under > CONTROLLER.snap && dt > 0) {
       falling[id] = {mps: 0};
       const ms = Math.sqrt(2 * (p.y - under) / JUMP_ARC.gravity) * 1000;
       skinned(actor)?.offGround(ms);
-      if (p.y - under > DROP_SHOWN_METERS) dropOff(id, ms, now);
+      if (p.y - under > DROP_SHOWN_METERS) dropOff(id, ms, now, falling[id]!);
     }
     const f = falling[id];
-    if (f) { f.mps += JUMP_ARC.gravity * dt; p.y -= f.mps * dt; if (p.y > under) continue; falling[id] = null; p.y = under; landed(id, f.mps, now); continue; }
+    if (f) {
+      f.mps += JUMP_ARC.gravity * dt; p.y -= f.mps * dt;
+      // A slip: from here physics has the body, and the ground.
+      if (f.limpAt !== undefined && now >= f.limpAt && skinned(actor)?.fallLimp()) continue;
+      if (p.y > under) continue;
+      falling[id] = null; p.y = under; landed(id, f.mps, now, false, f.meant); continue;
+    }
     // Up a step at a body's pace (a slope is slower than that).
     p.y = under > p.y && p.y > under - CONTROLLER.step - 1e-6 ? Math.min(under, p.y + CONTROLLER.riseMps * dt) : under;
   }
 }
 /** From this high a step off an edge shows a fall (m). */
 const DROP_SHOWN_METERS = 1;
-/** Off an edge on its feet: it falls with the speed it had, and shows it. */
-function dropOff(id: "hero" | "enemy", ms: number, now: number): void {
-  const actor = id === "hero" ? hero : enemy, body = skinned(actor);
-  combatLog.add(now, "move", id, `goes off an edge at ${movement.speedOf(actor.root, now).toFixed(1)} m/s, ${Math.round(ms)} ms to the ground`);
-  if (!body || body.floored || fighters[id].state === "down") return;
-  // Knocked off it: nothing it can do about the fall.
-  if (reeling(fighters[id].state)) {
-    if (!body.fallLimp()) return;
-    fighterEvent(actor, "knockdown", now, reactionTimeline("heavy"));
+/** How much of a slip's fall the body still fights, before physics has it. */
+const SLIP_FLAIL = .45;
+/** Off an edge: on purpose it goes down legs first, to land and roll; slipped
+ * or knocked off it flails, and physics takes it down (`meansToDrop`). */
+function dropOff(id: "hero" | "enemy", ms: number, now: number, fall: NonNullable<typeof falling.hero>): void {
+  const actor = id === "hero" ? hero : enemy, body = skinned(actor), state = fighters[id].state;
+  const speed = movement.speedOf(actor.root, now), way = movement.velocityOf(actor.root).setY(0).normalize(), yaw = actor.root.rotation.y;
+  const carried = ["carried", "knockback"].includes(movement.activity(actor.root) ?? "");
+  fall.meant = meansToDrop(!reeling(state) && !carried && state !== "attacking" && state !== "down", speed, way.x * Math.sin(yaw) + way.z * Math.cos(yaw));
+  combatLog.add(now, "move", id, `${fall.meant ? "drops" : "slips"} off an edge at ${speed.toFixed(1)} m/s, ${Math.round(ms)} ms to the ground`);
+  if (!body || body.floored || state === "down") return;
+  const event: [FighterEvent, Parameters<typeof fighterEvent>[3]] = fall.meant ? ["defend", defenceTimeline("dodge", ms, 0, ["evade"])] : ["knockdown", reactionTimeline("heavy")];
+  if (!fighterEvent(actor, event[0], now, event[1])) return;
+  if (!fall.meant) {
+    fall.limpAt = now + ms * SLIP_FLAIL;
+    movement.handOver(actor.root, speed, now);
+    body.reactWith(LAB_TRAVERSAL.fall.slip);
+    body.hitWeight("heavy");
+    actor.play("hit_heavy");
     return;
   }
-  if (!fighterEvent(actor, "defend", now, defenceTimeline("dodge", ms, 0, ["evade"]))) return;
+  if (id === "hero") defenceLockUntil = airUntil = now + ms;
   body.traverse(LAB_TRAVERSAL.fall.air, 1, 0);
   body.suppressDodgeTravel();
   actor.play("dodge");
-  if (id === "hero") defenceLockUntil = airUntil = now + ms;
+}
+/** The jump's height (m from where it left). Past an edge the leap is over
+ * and the body goes down as off any drop, its own clip's rise behind it. */
+function jumpHeight(jump: NonNullable<typeof airborne>, now: number): number {
+  const t = (now - jump.at) / 1000, { flight } = jump, height = flight.height(t);
+  if (!jump.drops && height < -.25 && flight.base(flight.landSeconds) < -DROP_SHOWN_METERS) {
+    jump.drops = true;
+    const body = skinned(hero);
+    body?.traverse(LAB_TRAVERSAL.fall.air, 1, 0);
+    body?.suppressDodgeTravel();
+    hero.play("dodge");
+  }
+  return jump.drops ? height : flight.base(t);
 }
 /** Physics alone has the body: its actor goes where it goes, the ground
  * hurts it by the speed it meets it at, and at rest it gets up from how it
  * lies (or does not). */
-const limpSeen: Record<"hero" | "enemy", {over: number; landed: boolean} | null> = {hero: null, enemy: null};
+const slippedAt: Record<"hero" | "enemy", number> = {hero: 0, enemy: 0};
+/** Of the hips' way down, what they would sink on level ground too (m). */
+const LYING_DROP = .5;
+const limpSeen: Record<"hero" | "enemy", {over: number; landed: boolean; from?: number} | null> = {hero: null, enemy: null};
 function followLimp(id: "hero" | "enemy", limp: NonNullable<SkinnedWarrior["limp"]>, now: number, dt: number): void {
   const actor = id === "hero" ? hero : enemy, p = actor.root.position;
   let seen = limpSeen[id];
   if (!seen) {
     seen = limpSeen[id] = {over: Math.max(.2, limp.at.y - p.y), landed: false};
+    // (How high a slip's fall began, by the speed it already has.)
+    if (slippedAt[id]) seen.from = limp.at.y + slippedAt[id] ** 2 / (2 * JUMP_ARC.gravity);
+    slippedAt[id] = 0;
     // What its root still had to go is the body's own speed now: carried on
     // under a body already lying, it shook it (owner, 25 Dec).
     movement.handOver(actor.root, 0, now);
@@ -468,7 +504,7 @@ function followLimp(id: "hero" | "enemy", limp: NonNullable<SkinnedWarrior["limp
   movement.place(actor.root, limp.at.x, limp.at.z);
   p.y = Math.max(arena.groundHeight(limp.at.x, limp.at.z), limp.at.y - seen.over);
   if (limp.landedMps === null) seen.landed = false;
-  else if (!seen.landed) { seen.landed = true; landed(id, limp.landedMps, now, true); }
+  else if (!seen.landed) { seen.landed = true; landed(id, Math.max(limp.landedMps, seen.from === undefined ? 0 : Math.sqrt(2 * JUMP_ARC.gravity * Math.max(0, seen.from - limp.at.y - LYING_DROP))), now, true); }
   if (!limp.still || (session.state.actors[id]?.hp ?? 0) <= 0) return;
   const up = skinned(actor)?.riseFromFall();
   if (!up) return;
@@ -478,11 +514,11 @@ function followLimp(id: "hero" | "enemy", limp: NonNullable<SkinnedWarrior["limp
   combatLog.add(now, "reaction", id, `at rest on its ${up.lying}: gets up by ${up.clip} in ${Math.round(up.ms)} ms (${Math.round(up.vigour * 100)}% left in it)`);
 }
 /** A body meets the ground at `mps` (Landing). */
-function landed(id: "hero" | "enemy", mps: number, now: number, limp = false): void {
+function landed(id: "hero" | "enemy", mps: number, now: number, limp = false, meant = false): void {
   const actor = id === "hero" ? hero : enemy, body = skinned(actor), speed = movement.speedOf(actor.root, now);
   const who = session.state.actors[id];
   if (!body || !who || legacyMotion) return;
-  const alive = who.hp > 0, how = limp ? "limp" : landingFor(mps, speed);
+  const alive = who.hp > 0, how = limp ? "limp" : landingFor(mps, speed, meant);
   // (A limp body is heard part by part: BodyImpacts.)
   if (!limp) landingEffect(actor, mps, now);
   if (how === "soft" || !alive) return;
@@ -502,7 +538,8 @@ function landed(id: "hero" | "enemy", mps: number, now: number, limp = false): v
     const { fall, rate } = LAB_TRAVERSAL, dir = movement.velocityOf(actor.root).setY(0).normalize();
     const curve = body.traverse(fall.roll, rate.min, .12);
     if (curve && fighterEvent(actor, "defend", now, defenceTimeline("dodge", curve.ms, 0, ["evade"]))) {
-      const meters = openGround(dir, curve.meters, false, actor);
+      // (No further than what it came with carries it.)
+      const meters = openGround(dir, curve.meters * THREE.MathUtils.clamp(speed / 4, .6, .82), false, actor);
       body.suppressDodgeTravel();
       actor.play("dodge");
       movement.dodgeAway(actor.root, dir, now, curve.ms, meters, curve.profile);
@@ -513,7 +550,7 @@ function landed(id: "hero" | "enemy", mps: number, now: number, limp = false): v
   }
   movement.halt(actor.root, now);
   fighterEvent(actor, "hit", now, reactionTimeline("heavy"));
-  body.land();
+  body.reactWith(LAB_TRAVERSAL.fall.hard);
   body.hitWeight("heavy");
   actor.play("hit_heavy");
 }
@@ -529,7 +566,7 @@ function landingEffect(actor: AnimatedWarrior, mps: number, now: number): void {
 const feetOf = (actor: THREE.Object3D) => actor === hero.root && airborne ?
   airborne.from + airborne.flight.height((labNow() - airborne.at) / 1000) : actor.position.y;
 /** The hero's jump under way: when and from what height it was thrown. */
-let airborne: {readonly at: number; readonly from: number; readonly flight: JumpFlight} | null = null;
+let airborne: {readonly at: number; readonly from: number; readonly flight: JumpFlight; drops?: boolean} | null = null;
 scene.add(arena.root);
 // C6.6 (batch L1, default since phase A) presents both combatants with the
 // Studio's skinned character; combat runs on the same proxies either way.
@@ -2136,9 +2173,22 @@ function strikeAccepted(): boolean {
   return !runtimeFault && (isPlayerDecision() || heroCounterOpen(labNow()) || heroCounterRising(labNow()) || heroBeatOpen() !== null ||
     !!queueableIntent() || strike.held);
 }
+/** Pressed while the weapon is still on its way to the hand: it strikes with
+ * that weapon once it is there (`tapped`: let go again meanwhile). */
+let strikeWaits: {device: AimDevice; tapped: boolean} | null = null;
+function strikeOnceArmed(): void {
+  if (!strikeWaits || handsOf("hero")?.busy) return;
+  const {device, tapped} = strikeWaits;
+  strikeWaits = null;
+  // (A bow only tapped was never drawn.)
+  if (tapped && bowEquipped("hero")) return;
+  strikePress(device);
+  if (tapped) strikeRelease(device);
+}
 function strikePress(device: AimDevice): void {
   const now = labNow();
   if (!strikeAccepted() || heldDraw) return;
+  if (handsOf("hero")?.busy) { strikeWaits = {device, tapped: false}; return; }
   if (heroCounterRising(now)) {
     // Kept for the opening a moment away (taken as the hero comes up).
     if (!rollCounterQueued) combatLog.add(now, "input", "hero", `counter tapped as it rises (${device}): taken as its opening opens`);
@@ -2171,6 +2221,7 @@ const isSwing = (moveId: string | undefined): boolean =>
   !!moveId && session.catalog.attacks[moveId]?.delivery === "melee_contact";
 function strikeRelease(device: AimDevice): void {
   const now = labNow();
+  if (strikeWaits?.device === device) { strikeWaits.tapped = true; return; }
   const held = strike.release(now, device);
   if (held === null) return;
   combatLog.add(now, "input", "hero", `lets go (${device}) after ${Math.round(held)} ms`);
@@ -2227,6 +2278,7 @@ function tryLooseDraw(now:number):boolean {
   return true;
 }
 function strikeCancel(reason?:string): void {
+  strikeWaits = null;
   if (!strike.cancel() && !heldDraw) return;
   armedBeat = null;
   swingHeld = false;
@@ -2599,6 +2651,8 @@ function applyScenario(attacker: AnimatedWarrior, defender: AnimatedWarrior, now
 }
 /** The current blow's sweep record (reset per blow). */
 const opponentContact=new OpponentContact();
+/** What the walls moved this fight (the combat log's report). */
+const wallContacts={bodyPeakMm:0,limbs:0,props:0};
 let counterSweep:CounterSweep|null=null;
 const dodges=new WeakMap<object,DodgeThreat>();
 const arrowGuards=new WeakMap<object,ArrowGuard>();
@@ -2875,6 +2929,9 @@ function clashSwings(now:number):void{
   const way=hit.relativeMps??second.root.position.clone().sub(first.root.position),met=Math.max(swingImpulse(left),swingImpulse(right))*WEAPON_WEAR.striker;
   takeWear(a,strikingItem(a),met,now,way.clone().negate(),hit.point);
   takeWear(b,strikingItem(b),met,now,way,hit.point);
+  for(const [id,met,own,push] of [[a,swingImpulse(right),swingImpulse(left),way.clone().negate()],[b,swingImpulse(left),swingImpulse(right),way]] as const)
+    if(tornOut(met,own,{twoHands:bodyOf(id)?.swinging==="both",swing:true}))
+      disarm(id,strikingItem(id),push,`${met.toFixed(0)} against its own ${own.toFixed(0)} N s`,now);
   combatLog.add(now,"contact",a,`weapon clash ${a} ${sweep.contest}, ${b} ${other.contest} at ${hit.timeMs.toFixed(1)} ms (${swingImpulse(left).toFixed(1)} vs ${swingImpulse(right).toFixed(1)} N s, swings x${left.drive!.toFixed(2)} and x${right.drive!.toFixed(2)})`);
   if(impactDirector.claim(blowKey()+"/clash")){
     holdContact(now,swingImpulse(left)>swingImpulse(right)?left.weapon:right.weapon,true,false);
@@ -2963,6 +3020,8 @@ function recordSweep(now: number): void {
     if(takeWear(b,item,contest.force*guardShare(choice.grade),now,way,c.point)&&contest.result!=="staggered")contest={...contest,result:"broken_through"};
     if(weaponSwing)takeWear(a,strikingItem(a),contest.force*WEAPON_WEAR.striker,now,way.clone().negate(),c.point);
     sweep.contest=contest.result;
+    if(!shield&&tornOut(contest.force,contest.resistance,{twoHands:bodyOf(b)?.swinging==="both",swing:false}))
+      disarm(b,"main",way,`${contest.force.toFixed(0)} against ${contest.resistance.toFixed(0)} N s`,now);
     const reactions=exchangeReaction(c,defender.root.position.clone().sub(attacker.root.position),
       contest.result,contest.force,contest.resistance);
     const recoil=()=>{
@@ -4652,11 +4711,19 @@ function beginEnemyDecision(now: number): void {
     tick: Math.floor(now), observation: combatRead("enemy", now),
     // Lab: `?p3enemymoves=a,b` limits the opponent to these moves (the
     // Phase 3b intent runs exercise one intent at a time).
-    attackAllowlist:P3_ENEMY_MOVES ?? stage.attackAllowlist,
+    attackAllowlist:session.state.actors.enemy!.equippedId==="fists"?undefined:P3_ENEMY_MOVES ?? stage.attackAllowlist,
   });
   const evaluation = enemyBrain.trace?.scores[0];
   if (evaluation) combatLog.add(now, "perceive", "enemy",
     evaluation.detail + " -> " + (intent.kind === "attack" ? intent.moveId : intent.kind));
+  if (intent.kind === "equip" && handsOf("enemy")) {
+    const to = intent.equipmentId.includes("bow") ? "bow" : "melee";
+    if (needsEscape("enemy", to === "bow")) escape(enemy, hero, now);
+    if (switchWeapon("enemy", to, now)) showEnemyIntent("SWITCHING WEAPONS");
+    enemyThinkAt = now + 250;
+    if (presentation === "enemy_pause") resumeCombat(now);
+    return;
+  }
   if (intent.kind === "equip") {
     session.equip("enemy", intent.equipmentId);
     looseBow("enemy", now);
@@ -4812,6 +4879,7 @@ function enemyThinkFrame(now: number): void {
   if (!["ready", "moving"].includes(fighters.enemy.state) || skinned(enemy)?.kneeling) return;
   // (One still tumbling is struck where it comes to rest, not where it was.)
   if (fighters.hero.state === "floored" && (!advantage?.press || movement.activity(hero.root) === "carried")) return;
+  if (enemyRearms(now)) return;
   if (enemyGoesRound(now) || now < enemyThinkAt) return;
   beginEnemyDecision(now);
 }
@@ -5039,8 +5107,182 @@ function attemptDefense(kind: "dodge" | "parry",
   finishEnemyImpact(now);
 }
 
+/** Weapons change hands (WeaponCarry; owner, 25 Dec): the body does it, in
+ * the time it takes, and the rules hold only what its hands hold: no
+ * striking or guarding with a weapon that is not in them. The same for both
+ * fighters. */
+type Id="hero"|"enemy";
+const bodyOf=(id:Id)=>skinnedActors&&!legacyMotion?skinned(id==="hero"?hero:enemy):undefined;
+const handsOf=(id:Id)=>bodyOf(id)?.carried;
+/** Its body is built and its weapons are on it. */
+const carries=(id:Id)=>Object.keys(handsOf(id)?.places??{}).length>0;
+const weaponIn=(id:Id,held:Held):string=>held==="none"?"fists":
+  session.state.actors[id]!.loadoutIds.find(w=>w.includes("bow")===(held==="bow"))??"fists";
+/** Until when each is bent down for a weapon (ms), and what is asked of the
+ * hero's hands while it is not yet free. */
+const pickingUp:Record<Id,number|null>={hero:null,enemy:null};
+let weaponWish:{to:"bow"|"sword";until:number}|null=null;
+/** The hero goes to its weapon and bends for it, until then at the latest (ms). */
+let fetching:number|null=null;
+/** Sheathed until the fight opens, and again once it is won. */
+let weaponsOut=false;
+const freeHands=(id:Id,now:number):boolean=>fighterAvailable(id)&&!plans[id]&&!recovering(id==="hero"?hero:enemy,now)&&
+  ["ready","moving"].includes(fighters[id].state)&&pickingUp[id]===null;
+function weaponsFrame(now:number):void{
+  for(const id of ["hero","enemy"] as const){
+    const body=bodyOf(id),actor=session.state.actors[id];
+    if(!body||!actor||!carries(id))continue;
+    if(pickingUp[id]!==null){
+      if(fighters[id].state!=="defending")pickingUp[id]=null;
+      else if(now>=pickingUp[id]!){pickingUp[id]=null;fsm(id==="hero"?hero:enemy).settle(now,false);body.play("idle");}
+    }
+    if(session.state.phase==="complete"){
+      // The one left standing puts its weapon away.
+      if(weaponsOut&&actor.hp>0&&now-phaseAt>SHEATHE_AFTER_MS&&fighters[id].state!=="down"){
+        weaponsOut=false;body.atEase(true);body.play("idle");body.carry("none");
+      }
+      continue;
+    }
+    if(!weaponsOut||actor.hp<=0||session.strike(id))continue;
+    // Both hands full of two weapons, or a shield still slung: seen to.
+    const {places,busy,held}=body.carried;
+    if(!busy&&held!=="none"&&freeHands(id,now)&&(held==="bow"?["main","offhand","shield"] as const:["offhand","shield"] as const)
+      .some(i=>places[i]===(held==="bow"?"hand":"body")))body.carry(held);
+    const hands=body.carried,want=weaponIn(id,hands.busy?"none":hands.held);
+    const lost=([["bow","bow"],["main","melee"]] as const).filter(([i])=>hands.places[i]==="ground").map(([,h])=>weaponIn(id,h));
+    if(want===actor.equippedId&&lost.join()===(actor.lostIds??[]).join())continue;
+    session.rearm(id,want,lost);
+    looseBow(id,now);
+    if(id==="enemy"&&want!=="fists")enemyThinkAt=Math.min(enemyThinkAt,now);
+    updateHud();
+  }
+}
+/** Before the fight both stand with their weapons on them; it opens with
+ * both drawing. */
+function sheathed():void{
+  for(const id of ["hero","enemy"] as const){
+    const body=bodyOf(id);
+    if(body&&carries(id)&&body.carried.held!=="none"){body.arrange("none");body.atEase(true);}
+  }
+}
+function drawWeapons(now:number):void{
+  sheathed();weaponsOut=true;
+  for(const id of ["hero","enemy"] as const){
+    bodyOf(id)?.atEase(false);
+    if(bodyOf(id))switchWeapon(id,id==="hero"||enemyStartWeapon()==="bow"?"bow":"melee",now);
+  }
+}
+/** The winner stands a while before it puts its weapon away (ms). */
+const SHEATHE_AFTER_MS=2600;
+function switchWeapon(id:Id,to:Held,now:number,drop=false):boolean{
+  const body=bodyOf(id),actor=id==="hero"?hero:enemy;
+  if(!body)return false;
+  if(id==="hero"&&heldDraw)strikeCancel("weapon switch");
+  if(body.actionState!=="idle")actor.play("idle");
+  const {held}=body.carried,ms=body.carry(to,{drop});
+  if(ms===null)return false;
+  looseBow(id,now);
+  weaponsFrame(now);
+  sound.play("ui");
+  combatLog.add(now,"move",id,`${[held==="none"?"":drop?"lets go of its weapon":"puts its weapon away",to==="none"?"":`draws its ${to==="bow"?"bow":"blade"}`].filter(Boolean).join(" and ")}: ready in ${Math.round(ms)} ms`);
+  return true;
+}
+/** Its own weapon lying nearest, within reach of the way up or down. */
+function lyingNear(id:Id){
+  const at=(id==="hero"?hero:enemy).root.position;
+  return (bodyOf(id)?.lying()??[]).map(w=>({...w,meters:Math.hypot(w.at.x-at.x,w.at.z-at.z)}))
+    .filter(w=>Math.abs(w.at.y-at.y)<.7).sort((a,b)=>a.meters-b.meters)[0];
+}
+/** The walk to where its hand comes down on the weapon (m/s), or null once
+ * it stands there. */
+function walkToWeapon(id:Id,at:THREE.Vector3,now:number,most:number):THREE.Vector3|null{
+  const root=(id==="hero"?hero:enemy).root,way=at.clone().sub(root.position).setY(0);
+  if(way.lengthSq()<1e-3)way.set(Math.sin(root.rotation.y),0,Math.cos(root.rotation.y));
+  const left=way.length()-PICK_UP.standOff;
+  if(Math.abs(left)<.13&&movement.speedOf(root,now)<PICK_UP.mps)return null;
+  return way.normalize().multiplyScalar(Math.sign(left)*Math.min(most,Math.abs(left)*3.4));
+}
+function pickUpWeapon(id:Id,weapon:{readonly item:CarryItem;readonly at:THREE.Vector3},now:number):boolean{
+  const body=bodyOf(id),actor=id==="hero"?hero:enemy;
+  if(!body||!freeHands(id,now))return false;
+  const ms=body.pickUp(weapon.item);
+  if(ms===null)return false;
+  if(!fighterEvent(actor,"defend",now,defenceTimeline("dodge",ms,0,["evade"]))){body.play("idle");return false;}
+  // It turns to it as it goes down.
+  const way=weapon.at.clone().sub(actor.root.position);
+  movement.halt(actor.root,now);
+  rollFacing={id,yaw:Math.atan2(way.x,way.z),ends:now+ms};
+  pickingUp[id]=now+ms;
+  if(id==="hero")defenceLockUntil=now+ms;else enemyDefenceLockUntil=now+ms;
+  weaponsFrame(now);
+  combatLog.add(now,"move",id,`bends down for its ${weapon.item} (${Math.round(ms)} ms, open to a blow)`);
+  return true;
+}
+/** Torn out of its hand by a blow. */
+function disarm(id:Id,item:CarryItem,way:THREE.Vector3,why:string,now:number):boolean{
+  const push=way.clone().setY(0);
+  if(!bodyOf(id)?.letGo(item,push.lengthSq()>1e-6?push.setLength(1.3).setY(.9):new THREE.Vector3(0,.9,0)))return false;
+  weaponsFrame(now);
+  combatLog.add(now,"contact",id,`is disarmed: its ${item} is torn out of its hand (${why})`);
+  notice(id==="hero"?"DISARMED · G picks it up, 1 or 2 draws the other":"ENEMY DISARMED",id==="hero");
+  if(id==="hero"){follow=null;weaponWish=null;}
+  else{
+    if(plans.enemy){movement.halt(enemy.root,now);enemyDropsPlan("its attack",now,"its weapon is gone");}
+    // (Not before the weapon has come down: until then it lies nowhere.)
+    enemyThinkAt=now+Math.max(900,enemyBrain.profile.perceptionDelayTicks);
+  }
+  return true;
+}
+/** G: takes up its weapon where it stands over it, else lets go of the one in hand. */
+function handsAction(now:number):void{
+  const near=lyingNear("hero");
+  if(near&&near.meters<=PICK_UP.reachMeters){fetching=now+1800;return;}
+  if(near&&near.meters<3){notice("STEP CLOSER TO PICK IT UP",true);return;}
+  if(freeHands("hero",now)&&handsOf("hero")?.held!=="none")switchWeapon("hero","none",now,true);
+}
+/** An empty-handed opponent draws what it still carries, else goes for what
+ * it lost. Whether its hands (or its legs) have it now. */
+function enemyRearms(now:number):boolean{
+  const hands=handsOf("enemy");
+  if(!hands||!weaponsOut)return false;
+  if(hands.busy)return true;
+  if(hands.held!=="none"||!freeHands("enemy",now))return false;
+  const far=movement.separation(enemy.root,hero.root)>5,ready=(["bow","main"] as const).filter(i=>hands.places[i]==="body");
+  const draw=ready.find(i=>(i==="bow")===far)??ready[0];
+  if(draw&&switchWeapon("enemy",draw==="bow"?"bow":"melee",now)){showEnemyIntent("DRAWS ITS WEAPON");return true;}
+  const near=lyingNear("enemy");
+  if(!near||near.meters>9)return false;
+  const go=walkToWeapon("enemy",near.at,now,Math.min(PURSUIT.runMps*mobility("enemy").speed,movement.limitsOf(enemy.root).topMps));
+  if(!go){
+    if(pickUpWeapon("enemy",near,now))showEnemyIntent("PICKS UP ITS WEAPON");
+    return true;
+  }
+  if(!walkable(enemy.root.position,near.at,arenaBare))return false;
+  if(fighters.enemy.state!=="moving"&&!fighterEvent(enemy,"move",now))return true;
+  if(skinned(enemy)?.actionState!=="idle")enemy.play("idle");
+  showEnemyIntent("GOES FOR ITS WEAPON");
+  movement.drive(enemy.root,go,now);
+  return true;
+}
 function changeWeapon(id: string): void {
-  if (!isPlayerDecision() || (id !== "bow" && id !== "sword")) return;
+  if (id !== "bow" && id !== "sword") return;
+  const hands = carries("hero") ? handsOf("hero") : undefined;
+  if (hands) {
+    const now = labNow(), to = id === "bow" ? "bow" : "melee", main = id === "bow" ? "bow" : "main";
+    if (hands.places[main] === "ground") { notice(`YOUR ${id.toUpperCase()} IS ON THE GROUND · G over it picks it up`, true); return; }
+    if (!hands.places[main]) return;
+    // Asked for again while the other is still on its way to its place: let go of.
+    const again = hands.busy && Object.entries(hands.places).some(([i, at]) => at === "hand" && (i === "bow") !== (to === "bow"));
+    if (hands.busy ? !again : hands.held === to) { weaponWish = null; return; }
+    if (!isPlayerDecision() || !freeHands("hero", now) || now < defenceLockUntil) { weaponWish = {to: id, until: now + 700}; return; }
+    weaponWish = null;
+    if (!switchWeapon("hero", to, now, again)) return;
+    if (needsEscape("hero", to === "bow") && !manual) escape(hero, enemy, now);
+    lastMessage = "Drawing the " + session.catalog.equipment[id]!.label.toLowerCase() + ".";
+    updateHud();
+    return;
+  }
+  if (!isPlayerDecision()) return;
   try {
     session.equip("hero", id);
   } catch (error) {
@@ -5144,12 +5386,13 @@ function chooseHeroStance(which: 0 | 1 = 0): void {
 function reset(): void {
   binding.reset();bindUI.hide();
   opponentContact.reset();
+  Object.assign(wallContacts,{bodyPeakMm:0,limbs:0,props:0});
   counterSweep=null;staggerAfterRoll={hero:null,enemy:null};timesDown={hero:0,enemy:0};
   heroHitVolumes.untouchable=enemyHitVolumes.untouchable=false;
   if(controls){
     controls.clear();
     preparing=null; follow=null; lastCut="";
-    airUntil=evadeUntil=chainUntil=0;airborne=falling.hero=falling.enemy=limpSeen.hero=limpSeen.enemy=null;groundedAt=0;groundStruckAt=-Infinity;evadeWish=null;sprinting=false;
+    airUntil=evadeUntil=chainUntil=0;airborne=falling.hero=falling.enemy=limpSeen.hero=limpSeen.enemy=null;slippedAt.hero=slippedAt.enemy=0;groundedAt=0;groundStruckAt=-Infinity;evadeWish=null;sprinting=false;
     guardKey="";controls.pitch=.16;controls.mode="assist";
   }
   stagingCapture = false;
@@ -5256,6 +5499,7 @@ function reset(): void {
   perceivedHitKey = null;
   plannedEnemyDefense = null;
   enemyIntent = "OBSERVING";
+  pickingUp.hero=pickingUp.enemy=null;weaponWish=null;strikeWaits=null;fetching=null;weaponsOut=false;
   hero.equip("bow");
   enemy.equip(enemyStartWeapon());
   hero.play("idle");
@@ -5513,6 +5757,12 @@ function presentConfirmedHit(
     combatLog.add(now,"move",who,`blow ${shove.what}: impulse ${i.impulse.toFixed(0)} N s, `+
       `${i.deltaMps.toFixed(2)} m/s on ${shove.massKg.toFixed(0)} kg (absorbs ${shove.absorbMps.toFixed(2)}, steps under ${shove.stepMps.toFixed(2)}): `+
       `${i.kind==="absorb"?"taken on planted feet":i.kind}`+moved);
+  }
+  // The arm that holds it, badly hurt and struck hard, lets it go.
+  if(weight==="heavy"&&!lethal&&blow&&region?.endsWith("_arm")){
+    const who=isHero?"hero":"enemy",side=region.startsWith("left")?"left":"right",places=handsOf(who)?.places;
+    const item=places&&(["main","offhand","bow"] as const).find(i=>places[i]==="hand"&&HAND_OF[i]===side);
+    if(item&&conditionOf(who).arm[side]>=DISARM.arm)disarm(who,item,new THREE.Vector3(blow.x,0,blow.z),`a heavy blow on its hurt ${side} arm`,now);
   }
   const context:ImpactVisualContext={
     projectileId,point:targetPoint.clone(),
@@ -7032,14 +7282,15 @@ function directDodge(body:SkinnedWarrior,now:number):boolean{
 function directAttack(kind:Branch,now:number){
   const weapon=session.state.actors.hero!.equippedId;
   if(heroCounterOpen(now)&&takeCounterWindow("hero",now))return;
-  if(!isPlayerDecision()||now<defenceLockUntil||!["ready","moving"].includes(fighters.hero.state)){
+  const busy=!!handsOf("hero")?.busy;
+  if(busy||!isPlayerDecision()||now<defenceLockUntil||!["ready","moving"].includes(fighters.hero.state)){
     // Kept and struck as soon as it may (the latest press wins).
     evadeWish=null;
     follow={kind,weapon,until:Math.max(now+750,session.strike("hero")?.impactTick??0,defenceLockUntil)+1250};
     return;
   }
   const legal=session.legalAttacks("enemy",strikeSeparation());
-  const id=bowEquipped("hero")?(kind==="special"?"recover_shot":kind==="kick"?undefined:"quick_draw"):
+  const id=weapon==="fists"?"kick":bowEquipped("hero")?(kind==="special"?"recover_shot":kind==="kick"?undefined:"quick_draw"):
     resolveBranch(kind,now<chainUntil?lastCut:"",legal);
   if(!id||!legal.includes(id)){notice("UNAVAILABLE · CHECK WEAPON AND ENERGY",true);return}
   startPlayerAttack(now,false,undefined,undefined,id);
@@ -7132,6 +7383,15 @@ function directFrame(c:DirectControls,now:number,dt:number){
   // Out of breath it walks until some is back.
   if(spent)pace=Math.min(pace,WINDED.walkMps/Math.max(magnitude,1));
   desired.set(y*Math.sin(yaw)-x*Math.cos(yaw),0,y*Math.cos(yaw)+x*Math.sin(yaw)).multiplyScalar(pace);
+  if(fetching!==null){
+    const near=lyingNear("hero"),stop=!near||now>fetching||preparing!==null||!!heldDraw||!!evadeWish||!!follow;
+    if(stop)fetching=null;
+    else if(freeHands("hero",now)){
+      const go=walkToWeapon("hero",near.at,now,2.4);
+      if(go)desired.copy(go);
+      else{fetching=null;desired.set(0,0,0);pickUpWeapon("hero",near,now);}
+    }
+  }
   while(c.events.length && c.events[0]!.time<=now+1e-6){
     const {action,phase,time}=c.events.shift()!;
     if(action==="wheel"){
@@ -7176,8 +7436,9 @@ function directFrame(c:DirectControls,now:number,dt:number){
     if(action==="cancel"){interruptDirect();c.wheel(false)}
     if(action==="bow"||action==="sword"){
       interruptDirect();c.wheel(false);
-      if(now>=defenceLockUntil)changeWeapon(action);
+      if(now>=defenceLockUntil||handsOf("hero"))changeWeapon(action);
     }
+    if(action==="hands"){interruptDirect();c.wheel(false);handsAction(now)}
     if(action==="kick"||action==="technique"||action==="special"){
       interruptDirect();c.wheel(false);directAttack(action,now);
     }
@@ -7194,12 +7455,14 @@ function directFrame(c:DirectControls,now:number,dt:number){
     }
   }
   evadeFrame(now);
+  if(weaponWish){if(now>weaponWish.until)weaponWish=null;else changeWeapon(weaponWish.to)}
   // Still held as the body comes free (after a blow, a dodge, a shot): it draws now.
   if(bow&&preparing!==null&&!heldDraw&&(c.held("strike")||c.held("heavy")))drawWhenFree(now);
 
   if(follow){
-    if(now>follow.until||follow.weapon!==session.state.actors.hero!.equippedId||recovering(hero,now))follow=null;
-    else if(now>=defenceLockUntil&&isPlayerDecision()&&["ready","moving"].includes(fighters.hero.state)){
+    // (Pressed while the hands were at work: struck with what they come up with.)
+    if(now>follow.until||follow.weapon!=="fists"&&follow.weapon!==session.state.actors.hero!.equippedId||recovering(hero,now))follow=null;
+    else if(!handsOf("hero")?.busy&&now>=defenceLockUntil&&isPlayerDecision()&&["ready","moving"].includes(fighters.hero.state)){
       const kind=follow.kind;follow=null;directAttack(kind,now);
     }
   }
@@ -7234,7 +7497,7 @@ function directFrame(c:DirectControls,now:number,dt:number){
   }
   const cue=now<airUntil?"Airborne":heldDraw?"Draw":preparing!==null?(bow?"Wait":branch(now-preparing)):
     guard?bow?"Aim":"Guard":follow?"Follow-up":spent?"Out of breath":sprint?"Sprint":"";
-  c.label([bow?"Bow":"Sword",hybrid?(c.mode==="lock"?"Locked":""):c.mode,cue].filter(Boolean).join(" · "));
+  c.label([bow?"Bow":session.state.actors.hero!.equippedId!=="fists"?"Sword":handsOf("hero")?.busy?"Drawing":"Bare hands",hybrid?(c.mode==="lock"?"Locked":""):c.mode,cue].filter(Boolean).join(" · "));
 }
 const focusPoint=new THREE.Vector3(),viewDir=new THREE.Vector3();
 function directView(c:DirectControls){
@@ -7291,7 +7554,7 @@ stanceButton.addEventListener("click", () => chooseHeroStance(0));
 altStanceButton.addEventListener("click", () => chooseHeroStance(1));
 restartButton.addEventListener("click", reset);
 /** Downloads the combat event log as text (owner: to share for diagnosis). */
-function combatReport():string { return combatLog.text() + pacing.text() + perfHistory.text() + poseProbe.report()+ "\n# Opponent contact "+JSON.stringify(opponentContact.stats)+"\n# Binds "+JSON.stringify(binding.report())+"\n"; }
+function combatReport():string { return combatLog.text() + pacing.text() + perfHistory.text() + poseProbe.report()+ "\n# Opponent contact "+JSON.stringify(opponentContact.stats)+"\n# Wall contact "+JSON.stringify(wallContacts)+"\n# Binds "+JSON.stringify(binding.report())+"\n"; }
 function downloadCombatLog(): void {
   combatLog.describe([
     `saved ${new Date().toISOString()}`,
@@ -7471,6 +7734,7 @@ function simulate(now: number, render: boolean): void {
     resetMeter();
     // C6.6 loading: how long the fighters took to be ready (ms).
     battleOpenedAfterMs = now - charactersWaitSince;
+    drawWeapons(now);
     resumeCombat(now);
   }
   // C6.6: the opponent acts only once out of a hit's stagger.
@@ -7494,6 +7758,8 @@ function simulate(now: number, render: boolean): void {
   markCost("movement");
   flooredFrame(now);
   staggerFrame(now);
+  if(presentation==="intro")sheathed();
+  else{weaponsFrame(now);strikeOnceArmed();}
   if(controls)directFrame(controls,now,elapsedSeconds);
   movement.update(now);
   if(heldDraw?.releasedAt!=null)tryLooseDraw(now);
@@ -7829,6 +8095,12 @@ function simulate(now: number, render: boolean): void {
     // Tracking and clearance move the body after its pose. The planted
     // feet stay on the ground they stood on.
     skinned(hero)!.keepSoles();skinned(enemy)!.keepSoles();
+    // Out of the walls (WallContact): a cliff's side, a stone's.
+    for(const id of ["hero","enemy"] as const){
+      const actor=id==="hero"?hero:enemy,body=skinned(actor)!;
+      const met=clearWalls(body,arenaGround,elapsedSeconds,by=>{movement.nudge(actor.root,by,now);followGround();body.keepSoles();});
+      if(met){wallContacts.bodyPeakMm=Math.max(wallContacts.bodyPeakMm,met.bodyMm);wallContacts.limbs+=met.limbs;wallContacts.props+=met.props;}
+    }
     skinned(hero)!.settleContact(elapsedSeconds);skinned(enemy)!.settleContact(elapsedSeconds);
   }else sampleStrikes();
   if(skinnedActors&&!legacyMotion&&!binding.active)sampleSteps(now);

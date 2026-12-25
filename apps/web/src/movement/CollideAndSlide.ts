@@ -33,6 +33,9 @@ export const CONTROLLER = {
   /** Ground is looked at this far ahead (m): rising more than a step within
    * it (45 degrees), it is a wall. */
   ahead: .3,
+  /** A wall is kept this far (m) from the body's own width: room for its
+   * shoulders and arms. */
+  wallGap: .1,
   /** An overlap is worked out at this speed (m/s). */
   pushMps: 2.5,
   /** A step is risen onto at this speed (m/s). */
@@ -106,11 +109,23 @@ export function collideAndSlide(from: {readonly x: number; readonly z: number}, 
     // Ground that rises more than a step within `ahead` is a wall across its
     // fall line. Looked at all along the way: a thin ridge is not jumped.
     if (w.ground) {
-      const ux = rx / len, uz = rz / len;
+      const ux = rx / len, uz = rz / len, gap = radius + c.wallGap - c.ahead;
       for (let q = 0; q < len * t; q += c.ahead / 2) {
-        const x = p.x + ux * q, z = p.z + uz * q, ax = x + ux * c.ahead, az = z + uz * c.ahead;
+        const x = p.x + ux * q, z = p.z + uz * q;
+        let ax = x + ux * c.ahead, az = z + uz * c.ahead;
         const here = w.ground.height(x, z), there = w.ground.height(ax, az);
-        const wall = there - Math.max(feet, here) > c.step;
+        let wall = there - Math.max(feet, here) > c.step, stop = q;
+        if (!wall && gap > 0) {
+          // Its width from it, not only its middle.
+          const met = (at: number) => w.ground!.height(p.x + ux * (at + c.ahead + gap), p.z + uz * (at + c.ahead + gap)) -
+            Math.max(feet, w.ground!.height(p.x + ux * (at + gap), p.z + uz * (at + gap))) > c.step;
+          if (met(q)) {
+            wall = true; ax += ux * gap; az += uz * gap;
+            let clear = Math.max(0, q - c.ahead / 2);
+            if (met(clear)) stop = clear;
+            else for (let k = 0; k < 4; k++) { const m = (clear + stop) / 2; if (met(m)) stop = m; else clear = m; }
+          }
+        }
         if (!wall && !(w.edge !== undefined && here - there > w.edge)) continue;
         // Its line, from all round where it is met: a wall's at any angle.
         let gx = 0, gz = 0;
@@ -120,7 +135,7 @@ export function collideAndSlide(from: {readonly x: number; readonly z: number}, 
         }
         if (!wall) { gx = -gx; gz = -gz; }
         const g = Math.hypot(gx, gz), up = g > 1e-6 && gx * ux + gz * uz > 0;
-        hit(q / len, up ? -gx / g : -ux, up ? -gz / g : -uz, false);
+        hit(stop / len, up ? -gx / g : -ux, up ? -gz / g : -uz, false);
         break;
       }
     }

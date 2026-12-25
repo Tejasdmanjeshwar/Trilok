@@ -311,6 +311,9 @@ export const DEFAULT_COMBAT_CATALOG: CombatCatalog = {
       evadeClearanceShare: .5 },
     sword: { id: "sword", label: "Sword", basicAttackId: "slash", attackMoveIds: ["rapid_slash", "slash", "thrust", "kick", "feint_slash", "heavy_crush"], defenseMoveIds: ["evade", "blade_deflect"], switchCost: 2,
       openingAttackIds: { exposed: "rapid_slash" } },
+    // Nothing in the hands, or both busy with a weapon (rearm): a kick and
+    // the feet are all there is. Nobody carries it as a weapon.
+    fists: { id: "fists", label: "Bare hands", basicAttackId: "kick", attackMoveIds: ["kick"], defenseMoveIds: ["evade"], switchCost: 0 },
   },
   attacks: {
     // Precision Arrow: 2 Energy (a slash's price: at range it is the safer

@@ -579,7 +579,8 @@ test("a drawn arrow survives an incoming miss and releases once after dodging",a
     const canvas=document.querySelector<HTMLCanvasElement>("#viewport canvas")!;
     const status=()=>JSON.parse(canvas.dataset.labActors!) as Lab;
     const frame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
-    await frame();
+    // (The bow comes into its hand first, then the string back.)
+    for(let n=0;n<120&&status().strike?.beat==null;n++)await frame();
     const before=status().strike?.beat;
     window.dispatchEvent(new Event("trilok:finish-staging"));
     let dodged=false,held=false;

@@ -1,5 +1,5 @@
 import {
-  endTurn, equipCombatant, getLegalAttackMoves, getLegalEquipmentSwitches,
+  endTurn, equipCombatant, rearm, getLegalAttackMoves, getLegalEquipmentSwitches,
   getLegalReactions, getInterceptionPlan, gradeReactionV2,
   queueAttack, attackCost, plainAttackId, focusThreat, captureOffensiveTiming, resolveReaction, resolveCounter,
   counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openBindWindow, openExposedWindow, exposedOffer, deferCounterWindow,
@@ -147,6 +147,10 @@ export class EncounterSession {
   }
   equip(actorId: string, weaponId: string): void {
     this.state = equipCombatant(this.state, actorId, weaponId, this.catalog);
+  }
+  /** Its hands hold this now (WeaponCarry): the rules follow the body. */
+  rearm(actorId: string, weaponId: string, lost: readonly string[] = []): void {
+    this.state = rearm(this.state, this.catalog, actorId, weaponId, lost);
   }
   end(actorId: string): void { this.state = endTurn(this.state, actorId); }
   attack(attackerId: string, defenderId: string, moveId: string,

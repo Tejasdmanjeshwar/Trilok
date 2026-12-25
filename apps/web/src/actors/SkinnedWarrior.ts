@@ -102,6 +102,7 @@ import {LabActionStates,labActionState,type LabActionState} from "./LabActionSta
 import {REACTION_PACE,type HitWeight} from "../combat/HitReactions";
 import {walkDuringStrike,clipForward,clipLateral,clipTravelCurve,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
   type StrikeWarpPlan,AVERAGE_CLOSE_SPEED,clipTravelFrom} from "./LabRootMotion";
+import {CARRY,CARRY_CLIPS,HAND_OF,PICK_UP,leadAt,planCarry,reachAt,restPose,restRotation,restsOn,type CarryItem,type CarryPlace,type CarryPlan,type CarryStep,type Hand,type Held,type Places} from "./WeaponCarry";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
 import {BODY_CONDITION,SOUND_BODY,type BodyCondition,type Swinging} from "../combat/BodyCondition";
 import {soleTarget,swingRise,footErrors,GROUND_IK,groundNormal,pelvisError,slopeTurn,type GroundQuery,type Side} from "./GroundIK";
@@ -109,13 +110,13 @@ import {soleTarget,swingRise,footErrors,GROUND_IK,groundNormal,pelvisError,slope
 /** The Studio character code, loaded only when a skinned actor is made (it
  * is large; the default Lab never downloads it). */
 async function studioModules(){
-  const [human,morph,posing,melee,archery,directional,library,core,grip,shield,skin]=await Promise.all([
+  const [human,morph,posing,melee,archery,directional,library,core,grip,shield,skin,holder]=await Promise.all([
     import("../studio/StudioHumanModel"),import("../studio/StudioMorphCatalog"),
     import("../studio/StudioPosePreview"),import("../studio/StudioMeleeProps"),
     import("../studio/StudioArchery"),import("../studio/StudioDirectionalLocomotion"),
     import("../studio/StudioAnimationLibrary"),import("@trilok/character-core"),
     import("../studio/StudioFullBodyGrip"),import("../studio/StudioShieldGrip"),
-    import("../studio/StudioSkinMaterial"),
+    import("../studio/StudioSkinMaterial"),import("../studio/StudioMeleeHolder"),
   ]);
   const bow=await import("./LabBow");
   return {buildStudioHuman:human.buildStudioHuman,defaultStudioMorphState:morph.defaultStudioMorphState,
@@ -125,7 +126,8 @@ async function studioModules(){
     CanonicalLocomotionMixer:core.CanonicalLocomotionMixer,withHeldGrip:grip.withHeldGrip,
     canonicalBodyMask:core.canonicalBodyMask,mirrorRestDeltaClip:core.mirrorRestDeltaClip,
     StudioRoundShieldPreview:shield.StudioRoundShieldPreview,
-    applyStudioSkinMaterial:skin.applyStudioSkinMaterial,LabBow:bow.LabBow};
+    applyStudioSkinMaterial:skin.applyStudioSkinMaterial,
+    createMeleeHolderMesh:holder.createMeleeHolderMesh,bodySkin:holder.bodySkin,signedDistance:holder.signedDistance,objectSamplePoints:holder.objectSamplePoints,LabBow:bow.LabBow};
 }
 type StudioModules=Awaited<ReturnType<typeof studioModules>>;
 
@@ -163,6 +165,7 @@ const clipFiles=import.meta.glob<AnimationClipV1>([
   "../../../../assets/animations/library/mixamo-packs/knockdown/*.clip.json",
   "../../../../assets/animations/library/mixamo-packs/getup/getup-getting-up-{1,2,3}.clip.json",
   "../../../../assets/animations/library/mixamo-packs/getup/getup-stumble-backwards.clip.json",
+  "../../../../assets/animations/library/mixamo-packs/getup/getup-lifting.clip.json",
 ],{import:"default"});
 const clipCache=new Map<string,Promise<AnimationClipV1>>();
 /** The get-up and the fall's clip shown last, by either fighter in any fight. */
@@ -172,6 +175,8 @@ const lastShown:{getUp?:GetUp;fall?:string}={};
 const LAB_FRAME_DELTA_CAP=.25;
 /** Phase 6: the hit motions whose clips are chosen by the blow's direction. */
 const HIT_MOTIONS:readonly Motion[]=["hit","hit_heavy","hit_arm","hit_head"];
+/** Empty hands: held up to fight (its first frame), and hanging at ease. */
+const FISTS_CLIP="ual1-punch-jab",EASE_CLIP="axe-unarmed-idle";
 const QUIVER_CLIP="archer-draw-arrow-from-quiver",RELEASE_CLIP="archer-bow-shot-release";
 /** 6c close-out: a full draw held past the quiver clip plays the longbow
  * pack's aim (over the walking legs when it steps), not a frozen frame. */
@@ -385,6 +390,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   steerContact(object:THREE.Object3D,point:THREE.Vector3,target:THREE.Vector3):boolean;
   /** After the bodies' contacts: an arm they held off its pose comes back to
    * it by degrees once let go. */
+  /** An arm or a leg bent so its point `from` comes to `to` (a wall). */
+  steerLimb(region:"left_arm"|"right_arm"|"left_leg"|"right_leg",from:THREE.Vector3,to:THREE.Vector3):boolean;
   settleContact(seconds:number):void;
   bindWeapon():{object:THREE.Object3D;frame:PropFrame;twoHands:boolean}|null;
   guardFrame(shielded:boolean):PropFrame|null;
@@ -551,8 +558,8 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** Alive and at rest after a fall: its actor is put where it lies, and it
    * gets up from there. */
   riseFromFall():{clip:string;lying:Lying;ms:number;vigour:number}|null;
-  /** The next stagger is a hard landing on its feet. */
-  land():boolean;
+  /** The next stagger plays this clip: a hard landing, a slip. */
+  reactWith(clipId:string):boolean;
   /** A clip that travels forward, readied as the next dodge (LAB_TRAVERSAL):
    * how far and how long it goes; null when it cannot show it. */
   traverse(clipId:string,rate:number,startSeconds:number):DodgeCurve|null;
@@ -578,6 +585,23 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** 7c: a held thing breaks: a shield falls off the arm, a weapon snaps
    * and what comes off falls (`velocity`: how the blow sends it, m/s). */
   breakHeld(item:HeldItem,velocity:THREE.Vector3):void;
+  /** Weapons change hands (WeaponCarry): what is asked for is drawn from the
+   * body, what is held put away or let fall. When it is in hand and ready
+   * (ms), or null: nothing to do, or what is asked for is not on the body. */
+  carry(to:Held,options?:{readonly drop?:boolean}):number|null;
+  /** What it holds, whether its hands are at work on a weapon, and where its
+   * things are. */
+  readonly carried:{readonly held:Held;readonly busy:boolean;readonly places:Places};
+  /** All of it at once: `to` in hand, the rest on the body. */
+  arrange(to:Held):void;
+  /** Out of the hand and away (a blow tore it out, or it is let fall). */
+  letGo(item:CarryItem,velocity:THREE.Vector3):boolean;
+  /** Its things on the ground, and where each is taken hold of. */
+  lying():readonly {readonly item:CarryItem;readonly at:THREE.Vector3}[];
+  /** Bends down for one of them; how long that takes (ms), or null. */
+  pickUp(item:CarryItem):number|null;
+  /** At ease: empty hands hang instead of being held up to fight. */
+  atEase(on:boolean):void;
   readonly dualWields:boolean;
   /** When the current action's recovery ends (page clock, ms). */
   readonly recoveryUntil:number;
@@ -1167,8 +1191,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   type Striker={readonly prop:StudioMeleePropPreview;readonly axis:readonly [THREE.Vector3,THREE.Vector3]};
   /** The weapon a clip strikes with then: the left hand's or the main one. */
   const strikerOf=(clipId:string|null,seconds=0):Striker|null=>
-    kit.offhand&&kit.offhandAxis&&strikesLeft(clipId,seconds)?{prop:kit.offhand,axis:kit.offhandAxis}:
-      kit.melee&&kit.meleeAxis?{prop:kit.melee,axis:kit.meleeAxis}:null;
+    kit.offhand&&kit.offhandAxis&&inHand("offhand")&&(strikesLeft(clipId,seconds)||!inHand("main"))?{prop:kit.offhand,axis:kit.offhandAxis}:
+      kit.melee&&kit.meleeAxis&&inHand("main")?{prop:kit.melee,axis:kit.meleeAxis}:null;
   /** The one in the swing shown now. */
   const strikerNow=():Striker|null=>strikerOf(labActionState(motion)==="attack"?shown.clip:null,shown.clipSeconds);
   const bladeAt=(s:LabMotionSource,times:(ref:LabMotionSource["clips"][number])=>readonly number[],heads:readonly Part[]=[],by?:Striker):
@@ -1475,6 +1499,21 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     /** The melee weapon's long axis in its own frame (base, tip). */
     meleeAxis?:[THREE.Vector3,THREE.Vector3];offhandAxis?:[THREE.Vector3,THREE.Vector3]};
   let kit:Kit={shieldGrip:[],meleeLength:0,faults:[]};
+  /** Where each of its things is (WeaponCarry): how one on the body sits
+   * there, one on the ground as a body of its own, and one that has just
+   * changed place on its way into the new one. */
+  const places:Partial<Record<CarryItem,CarryPlace>>={};
+  const rests=new Map<CarryItem,{bone:THREE.Bone;local:THREE.Matrix4;holder?:THREE.Object3D}>(),lying=new Map<CarryItem,RigidProp>();
+  /** The palm (and the wrist's turn) in each thing's own frame, as it holds it. */
+  const palmIn=new Map<CarryItem,THREE.Vector3>(),wristIn=new Map<CarryItem,THREE.Quaternion>();
+  const settling=new Map<CarryItem,{was:THREE.Matrix4;off:THREE.Matrix4|null;age:number}>();
+  let carrying:{plan:CarryPlan;seconds:number;done:Set<CarryStep>}|null=null;
+  let picking:{item:CarryItem;seconds:number;taken:boolean}|null=null;
+  let easy=false,bareShown=0;
+  const itemProp=(i:CarryItem):Prop|undefined=>i==="bow"?kit.bow:i==="main"?kit.melee:i==="offhand"?kit.offhand:kit.shield;
+  const inHand=(i:CarryItem):boolean=>places[i]==="hand"&&!(i==="shield"&&broke("shield"));
+  const propIdOf=(i:CarryItem)=>i==="main"?look.loadout.melee?.prop??"sword":i==="offhand"?look.loadout.melee?.offhand:undefined;
+  const massOf=(i:CarryItem):number=>i==="bow"?LAB_DEATH_PHYSICS.bowMassKg:i==="shield"?LAB_DEATH_PHYSICS.shieldMassKg:BODY_IMPACT.weapons[propIdOf(i) as keyof typeof BODY_IMPACT.weapons]?.massKg??1.2;
   // R0 measurements.
   const footProbe=new FootSlideProbe();
   /** Ground IK batch: the soles against the real floor, per state (review). */
@@ -1516,6 +1555,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const procedural=new ProceduralPose();
   let recoilMask=new Map<string,number>();
   let upperMask:ReadonlyMap<string,number>=new Map();
+  let sideArm:Record<Hand,ReadonlyMap<string,number>>={left:new Map(),right:new Map()};
   let armsMask:ReadonlyMap<string,number>=new Map(),mainArmMask:ReadonlyMap<string,number>=new Map();
   let maskWeight=0,lastShownClip:string|null=null,locomotionWeight=0,sprintWeight=0;
   let lookTarget:THREE.Vector3|null=null;
@@ -1610,6 +1650,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const clearStrikeMeasures=():void=>{reachCache.clear();windowBlades.clear();lineCache.clear();evasionCache.clear();};
   const disposeProps=():void=>{
     mendProps();
+    for(const {holder} of rests.values())if(holder){
+      holder.removeFromParent();
+      holder.traverse(o=>{const m=o as THREE.Mesh;if(m.isMesh){m.geometry.dispose();(m.material as THREE.Material).dispose();}});
+    }
+    rests.clear();palmIn.clear();lying.clear();settling.clear();carrying=null;picking=null;
+    for(const i of Object.keys(places) as CarryItem[])delete places[i];
     kit.labBow?.dispose();kit.bow?.dispose();kit.melee?.dispose();kit.offhand?.dispose();kit.shield?.dispose();
     kit={shieldGrip:[],meleeLength:0,faults:[]};
     prop=undefined;meleeProp=undefined;offhandProp=undefined;shield=undefined;shieldGrip=[];weaponLength=0;heldId=null;weaponFault=null;
@@ -1624,20 +1670,96 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const selectProps=():void=>{
     rebound=undefined;
     clearStrikeMeasures();
-    const bow=domainWeapon==="bow";
-    prop=bow?kit.bow:kit.melee;
-    meleeProp=bow?undefined:kit.melee;
-    offhandProp=bow?undefined:kit.offhand;
-    shield=bow||broke("shield")?undefined:kit.shield;
+    const bow=domainWeapon==="bow",of=<T,>(i:CarryItem,p:T|undefined)=>inHand(i)?p:undefined;
+    prop=bow?of("bow",kit.bow):of("main",kit.melee);
+    meleeProp=bow?undefined:of("main",kit.melee);
+    offhandProp=bow?undefined:of("offhand",kit.offhand);
+    shield=bow?undefined:of("shield",kit.shield);
     shieldGrip=shield?kit.shieldGrip:[];
-    weaponLength=bow?0:kit.meleeLength;
+    weaponLength=meleeProp?kit.meleeLength:0;
     heldId=prop?(bow?"bow":look.loadout.melee?.prop??"sword"):null;
-    weaponFault=prop?null:kit.faults.join("; ")||"no weapon for "+domainWeapon;
-    if(kit.bow)kit.bow.object.visible=bow;
-    // The quiver stays on the back whatever is in hand.
-    if(kit.melee)kit.melee.object.visible=!bow;
-    if(kit.offhand)kit.offhand.object.visible=!bow;
-    if(kit.shield)kit.shield.object.visible=!bow&&!broke("shield");
+    weaponFault=Object.keys(places).length?null:kit.faults.join("; ")||"no weapon for "+domainWeapon;
+    // What is not in hand is on the body or on the ground, and seen there.
+    for(const i of Object.keys(places) as CarryItem[])itemProp(i)!.object.visible=i!=="shield"||!broke("shield");
+  };
+  /** The held weapon decides how it stands, walks and fights. */
+  const armed=():void=>{
+    const next=places.bow==="hand"?"bow":"melee";
+    if(next===domainWeapon){selectProps();return;}
+    domainWeapon=next;selectProps();
+    inertia.transition(POSE_LAYER_CONFIG.inertia.locomotion);
+    preload();pickIdle();
+    // (Whatever else it is doing it goes on with: bent down for it, say.)
+    if(motion==="idle")startMotion(motion,undefined);
+  };
+  const stopCarrying=():void=>{
+    if(!carrying&&!picking)return;
+    if(carrying)inertia.transition(POSE_LAYER_CONFIG.inertia.player);
+    carrying=null;picking=null;
+  };
+  /** From where it is seen now into its new place, over CARRY.settleSeconds. */
+  const move=(i:CarryItem,to:CarryPlace):void=>{
+    const p=itemProp(i)!;
+    root.updateWorldMatrix(true,false);
+    settling.set(i,{was:root.matrixWorld.clone().multiply(p.object.matrix),off:null,age:0});
+    lying.delete(i);places[i]=to;
+  };
+  const arrange=(to:Held):void=>{
+    carrying=null;picking=null;settling.clear();lying.clear();
+    for(const i of Object.keys(places) as CarryItem[])places[i]=(i==="bow"?"bow":"melee")===to?"hand":"body";
+  };
+  const letGo=(i:CarryItem,velocity:THREE.Vector3):boolean=>{
+    const p=itemProp(i);
+    if(!p||!inHand(i))return false;
+    const at=heldWorld(p),box=dropHulls.get(p.object)?.box??localBox(p.object);
+    lying.set(i,new RigidProp({box,massKg:massOf(i),points:dropHulls.get(p.object)?.points??localPoints(p.object,box)},at,velocity,
+      new THREE.Vector3(velocity.z,0,-velocity.x).multiplyScalar(1.8)));
+    places[i]="ground";settling.delete(i);
+    return true;
+  };
+  /** How each thing sits on this body when it is not in hand: laid by
+   * WeaponCarry's places, then pushed off the skin until it is clear. (The
+   * body stands neutral at the origin: buildProps.) */
+  const fitRests=():void=>{
+    if(!model||!studio)return;
+    const items=(["bow","main","offhand","shield"] as const).filter(i=>itemProp(i));
+    const skins=new Map<string,ReturnType<StudioModules["bodySkin"]>>(),scale=heightMeters/1.75;
+    for(const i of items){
+      const p=itemProp(i)!,propId=propIdOf(i),on=restsOn(i,propId),pose=restPose(i,on),bone=boneByRole(pose.bone);
+      if(!bone)continue;
+      const at=heldWorld(p),palm=boneByRole("palm_"+HAND_OF[i]);
+      if(palm)palmIn.set(i,palm.getWorldPosition(new THREE.Vector3()).applyMatrix4(at.clone().invert()));
+      const wrist=boneByRole("wrist_"+HAND_OF[i]);
+      if(wrist)wristIn.set(i,new THREE.Quaternion().setFromRotationMatrix(at).invert().multiply(wrist.getWorldQuaternion(new THREE.Quaternion())));
+      const box=localBox(p.object),size=box.getSize(new THREE.Vector3()).toArray(),order=[0,1,2].sort((a,b)=>size[b]!-size[a]!);
+      const unit=(k:number)=>new THREE.Vector3().setComponent(k,1);
+      const axis=i==="main"?kit.meleeAxis:i==="offhand"?kit.offhandAxis:undefined;
+      const turn=restRotation(pose,axis?axis[1].clone().sub(axis[0]):unit(order[0]!),unit(order[2]!));
+      const anchor=axis?palmIn.get(i)??axis[0]:box.getCenter(new THREE.Vector3());
+      const out=new THREE.Vector3(...pose.out),spot=bone.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(...pose.at).multiplyScalar(scale));
+      spot.sub(anchor.clone().applyQuaternion(turn));
+      const holder=on==="hip"&&propId?studio.createMeleeHolderMesh(propId):undefined;
+      const side=i==="offhand"?"right":"left";
+      let skin=skins.get(side);
+      if(!skin)skins.set(side,skin=studio.bodySkin(model,{excludeArm:side}));
+      // (The quiver is on the back too: the bow goes over it.)
+      const points=[...studio.objectSamplePoints(p.object,120),...(holder?studio.objectSamplePoints(holder,60):[])].map(v=>v.applyQuaternion(turn));
+      const clear=i==="bow"?.05:.012;
+      for(let k=0;k<14;k++){
+        let near=Infinity;
+        for(const v of points)near=Math.min(near,studio.signedDistance(skin,v.clone().add(spot)));
+        if(near>=clear)break;
+        spot.addScaledVector(out,Math.max(.006,Math.min(.08,clear-near)));
+      }
+      const local=bone.matrixWorld.clone().invert().multiply(new THREE.Matrix4().compose(spot,turn,new THREE.Vector3(1,1,1)));
+      if(holder){
+        holder.matrixAutoUpdate=false;
+        holder.traverse(o=>{o.userData.skinnedLab=true;});
+        root.add(holder);
+      }
+      rests.set(i,{bone,local,holder});
+      places[i]="body";
+    }
   };
   const buildProps=():void=>{
     disposeProps();
@@ -1706,6 +1828,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       }
       catch(error){fault(melee.offhand+" (left hand)",error);}
     }
+    character.updateWorldMatrix(true,true);
+    fitRests();
     parent?.add(character);
     character.position.copy(fitOffset);
     refreshSkin(model);
@@ -1722,6 +1846,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       p.object.traverse(x=>{x.userData.skinnedLab=true;x.userData.labEquipment=true;});
       root.add(p.object);
     }
+    arrange(domainWeapon);
     selectProps();
   };
   /** The clips this fighter's own moves use, fetched before the fight opens
@@ -1736,9 +1861,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const current=()=>!disposed&&body===building&&generation===preloadGeneration&&family()===f;
     clipsReady=false;clipFault=null;clipsStarted=labNow();
     const f=family();
-    const required=new Set([...LAB_MOTIONS.flatMap(m=>style.subset(f,m,heldProp()).flatMap(s=>s.clips.map(c=>c.id))),
-      ...(idleSource?idleSource.clips.map(c=>c.id):[]),...locomotionIds(f),
-      ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...(LAB_GUARD[f]?[LAB_GUARD[f]!.id]:[]),...LAB_KICKS[f]]);
+    // What it fights with now, and whatever else it carries: a weapon drawn
+    // finds its motions there (it stood still until they had come).
+    const other:LabFamily|null=domainWeapon==="bow"?player||look.loadout.melee?labMeleeFamily(look.loadout.melee):null:player||look.loadout.bow?"bow":null;
+    const ofWeapon=(g:LabFamily,prop:string|undefined)=>[...LAB_MOTIONS.flatMap(m=>style.subset(g,m,prop)),...labMotionPool(g,"idle",prop)]
+      .flatMap(s=>s.clips.map(c=>c.id)).concat(locomotionIds(g),LAB_GUARD[g]?[LAB_GUARD[g]!.id]:[],LAB_KICKS[g]);
+    const required=new Set([...ofWeapon(f,heldProp()),...(other?ofWeapon(other,other==="bow"?undefined:look.loadout.melee?.prop??"sword"):[]),
+      ...(idleSource?idleSource.clips.map(c=>c.id):[]),
+      ...(look.loadout.bow||player?[QUIVER_CLIP,RELEASE_CLIP]:[]),...CARRY_CLIPS,FISTS_CLIP,EASE_CLIP,PICK_UP.clip,PICK_UP.clip+"-mirror"]);
     const extra=new Set([...LAB_MOTIONS.filter(m=>LAB_ROOT_MOTIONS.has(m)||HIT_MOTIONS.includes(m))
       .flatMap(m=>pool(f,m).flatMap(s=>s.clips.map(c=>c.id))),...LAB_IDLE_BREAKS[f],...LAB_ESCAPE_ROLLS[f],LAB_LOW_STANCE.clips[f],...LAB_INJURED_CLIPS,...Object.values(LAB_TRAVERSAL.jump),...Object.values(LAB_TRAVERSAL.fall),...Object.values(LAB_TRAVERSAL.dodge).map(d=>d.id),STEP_REACTION.clipId,LAB_SHORT_DODGES.slip.left,LAB_SHORT_DODGES.slip.right,LAB_SHORT_DODGES.step.left,LAB_SHORT_DODGES.step.right,...(f==="bow"?[AIM_HOLD_CLIP,LAB_AIM_RECOIL.clipId,...Object.values(LAB_AIM_WALK.set).map(d=>d.walk)]:[]),...LAB_DEATH_CLIPS,...KNOCKDOWN_CLIPS,...LAB_CHARGES[f].flatMap(s=>s.clips.map(c=>c.id)),
       // 6c: every way of evading (Evasion) is weighed, so every dodge clip.
@@ -1749,15 +1879,17 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const clip=await loadClip(id);
       if(current()&&!loadedClips.has(id))loadedClips.set(id,onBody(id,clip));
     };
-    Promise.all([...required].map(fetchOne))
-      .then(()=>{
-        if(!current())return;
-        clipsReady=true;
-        loadTimings.clips=labNow()-clipsStarted;
-        const warn=(error:unknown)=>console.warn("Lab extra clips unavailable",error);
-        if(labReview())void Promise.all([...extra].map(fetchOne)).catch(warn);
-        else void loadOptionalClips(extra,current,fetchOne,warn);
-      })
+    const opened=()=>{
+      if(!current())return;
+      clipsReady=true;
+      loadTimings.clips=labNow()-clipsStarted;
+      const warn=(error:unknown)=>console.warn("Lab extra clips unavailable",error);
+      if(labReview())void Promise.all([...extra].map(fetchOne)).catch(warn);
+      else void loadOptionalClips(extra,current,fetchOne,warn);
+    };
+    const missing=[...required].filter(id=>!loadedClips.has(id));
+    if(!missing.length)opened();
+    else Promise.all(missing.map(fetchOne)).then(opened)
       .catch(error=>{
         if(!current())return;
         clipFault="animations unavailable ("+(error instanceof Error?error.message:String(error))+")";
@@ -2099,6 +2231,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         recoilMask=new Map([...roleOf].filter(([,role])=>role==="spine_lower"||role==="chest"||role==="neck").map(([id])=>[id,1]));
         upperMask=featheredMask(upperBody,id=>roleOf.get(id));
         mainArmMask=new Map(studio.canonicalBodyMask(built.human.spike.graph,"right-arm").map(id=>[id,1] as const));
+        for(const side of ["left","right"] as const)sideArm[side]=new Map(studio.canonicalBodyMask(built.human.spike.graph,`${side}-arm`).map(id=>[id,1] as const));
         armsMask=new Map(studio.canonicalBodyMask(built.human.spike.graph,"both-arms").map(id=>[id,1] as const));
         lowerMask=new Map(built.human.spike.graph.joints.map(j=>[j.id,1-(upperMask.get(j.id)??0)] as const).filter(([,w])=>w>0));
         legIds=new Set(built.human.spike.graph.joints.filter(j=>!upperBody.has(j.id)).map(j=>j.id));
@@ -2240,10 +2373,96 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     const y=groundQuery!.height(x,z);
     return y>body.position.y+EDGE_FALL.meters?groundQuery!.height(body.position.x,body.position.z):y;
   };
+  /** A thing that has just changed place comes into the new one from where it
+   * was: `frame` (its new place, world) is drawn back by what is left. */
+  const settle=(i:CarryItem,frame:THREE.Matrix4,dt:number):void=>{
+    const s=settling.get(i);
+    if(!s)return;
+    s.off??=frame.clone().invert().multiply(s.was);
+    s.age+=dt;
+    const k=smoothstep(s.age/CARRY.settleSeconds);
+    if(k>=1){settling.delete(i);return;}
+    const at=new THREE.Vector3(),q=new THREE.Quaternion(),one=new THREE.Vector3();
+    s.off.decompose(at,q,one);
+    frame.multiply(new THREE.Matrix4().compose(at.multiplyScalar(1-k),q.slerp(new THREE.Quaternion(),k),one.set(1,1,1)));
+  };
+  /** What is on the body rides its bone; what is on the ground lies there. */
+  const placeCarried=(inverse:THREE.Matrix4,dt:number,floorY:number):void=>{
+    for(const i of Object.keys(places) as CarryItem[]){
+      const p=itemProp(i)!,rest=rests.get(i),body=lying.get(i);
+      if(rest?.holder){
+        rest.holder.matrix.copy(inverse).multiply(rest.bone.matrixWorld).multiply(rest.local);
+        rest.holder.matrixWorldNeedsUpdate=true;
+      }
+      if(places[i]==="hand"||!p.object.visible)continue;
+      if(body){body.step(dt,groundQuery?propFloor(body):floorY);p.object.matrix.copy(body.matrix());}
+      else if(rest){p.object.matrix.copy(rest.bone.matrixWorld).multiply(rest.local);settle(i,p.object.matrix,dt);}
+      p.object.matrix.premultiply(inverse);
+      p.object.matrixWorldNeedsUpdate=true;
+    }
+  };
+  /** The hands' work on the weapons: each change of place at its moment, and
+   * the arm layer over what the body does. */
+  const carryFrame=(dt:number,target:readonly SampledJointV1[]):readonly SampledJointV1[]=>{
+    if(picking&&!picking.taken){
+      picking.seconds+=dt;
+      if(picking.seconds>=(PICK_UP.grabAt-PICK_UP.from)/PICK_UP.rate){
+        picking.taken=true;
+        // (Only what its hand has come down to: carried off meanwhile, it stays there.)
+        const grip=palmIn.get(picking.item),palm=boneByRole("palm_"+HAND_OF[picking.item]),frame=lying.get(picking.item)?.matrix();
+        if(grip&&palm&&frame&&grip.clone().applyMatrix4(frame).distanceTo(palm.getWorldPosition(new THREE.Vector3()))<PICK_UP.graspMeters){move(picking.item,"hand");armed();}
+      }
+    }else if(picking)picking.seconds+=dt;
+    if(!carrying)return target;
+    carrying.seconds+=dt;
+    const {plan,seconds,done}=carrying;
+    let changed=false;
+    for(const step of plan.steps){
+      if(seconds<step.swapAt||done.has(step))continue;
+      done.add(step);changed=true;
+      if(step.kind==="drop")letGo(step.item,new THREE.Vector3(0,-.2,0).addScaledVector(new THREE.Vector3(0,0,1).applyQuaternion(root.quaternion),.5));
+      else move(step.item,step.kind==="take"?"hand":"body");
+    }
+    if(changed)armed();
+    for(const step of plan.steps){
+      const at=reachAt(step,seconds),clip=at&&loadedClips.get(at.id);
+      if(at&&clip)target=maskedBlend(target,clipPose(clip,at.seconds),sideArm[step.hand],at.weight);
+    }
+    if(seconds>=plan.doneAt)carrying=null;
+    return target;
+  };
+  /** The palm led onto the weapon where it lies, round the moment it is
+   * taken or left there. */
+  const leadHands=():void=>{
+    const lead=(i:CarryItem,frame:THREE.Matrix4|undefined,w:number,most:number)=>{
+      const grip=palmIn.get(i),palm=boneByRole("palm_"+HAND_OF[i]),arm=guardArm(HAND_OF[i]==="left");
+      if(!frame||!grip||!palm||!arm||w<=0)return;
+      arm.support=undefined;
+      // The hand turns the way it will hold it there.
+      const hold=wristIn.get(i),now=arm.wrist.getWorldQuaternion(new THREE.Quaternion());
+      if(hold){
+        const want=new THREE.Quaternion().setFromRotationMatrix(frame).multiply(hold),angle=now.angleTo(want);
+        const turned=now.clone().slerp(want,w*Math.min(1,CARRY.wristRad/Math.max(1e-6,angle)));
+        arm.wrist.quaternion.copy(arm.wrist.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(turned)).normalize();
+        arm.wrist.updateWorldMatrix(false,true);
+      }
+      const from=palm.getWorldPosition(new THREE.Vector3()),by=grip.clone().applyMatrix4(frame).sub(from).clampLength(0,most);
+      for(let k=0;k<2;k++){
+        const now=palm.getWorldPosition(new THREE.Vector3());
+        steerGuard(arm,now,from.clone().addScaledVector(by,w),1);
+      }
+    };
+    if(carrying)for(const step of carrying.plan.steps){
+      const rest=rests.get(step.item);
+      if(step.kind!=="drop"&&rest)lead(step.item,rest.bone.matrixWorld.clone().multiply(rest.local),leadAt(step.swapAt,carrying.seconds),.45);
+    }
+    if(picking&&!picking.taken)lead(picking.item,lying.get(picking.item)?.matrix(),leadAt((PICK_UP.grabAt-PICK_UP.from)/PICK_UP.rate,picking.seconds),.6);
+  };
   const placeProps=(deltaSeconds:number,floorY:number):void=>{
     root.updateWorldMatrix(true,false);
     const inverse=root.matrixWorld.clone().invert();
-    for(const p of [prop,offhandProp,shield,kit.labBow?.gear]){
+    placeCarried(inverse,deltaSeconds,floorY);
+    for(const p of [...heldNow(),kit.labBow?.gear]){
       if(!p)continue;
       const body=death?.dropped.get(p.object);
       if(body){
@@ -2256,7 +2475,10 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           if(grip.releasedAt)grip.report.travelMeters=+Math.hypot(body.position.x-grip.releasedAt.x,body.position.z-grip.releasedAt.z).toFixed(2);
         }
         p.object.matrix.copy(body.matrix());
-      }else p.update();
+      }else{
+        p.update();
+        for(const i of settling.keys())if(itemProp(i)===p)settle(i,p.object.matrix,deltaSeconds);
+      }
       p.object.matrix.premultiply(inverse);
       p.object.matrixWorldNeedsUpdate=true;
     }
@@ -2471,10 +2693,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** A held prop where its arm has it now, as its parent (the actor) sees it. */
   const rideArm=(p:Prop):void=>{
     p.update();
+    for(const i of settling.keys())if(itemProp(i)===p)settle(i,p.object.matrix,0);
     p.object.matrix.premultiply(root.matrixWorld.clone().invert());
     p.object.matrixWorldNeedsUpdate=true;
   };
-  const heldNow=()=>[prop,offhandProp,shield].filter((p):p is Prop=>!!p&&p.object.visible);
+  const heldNow=()=>(Object.keys(places) as CarryItem[]).filter(inHand).map(i=>itemProp(i)!);
   /** From here physics alone has the body, with the speed it had. */
   const goLimp=(fell:boolean):void=>{
       const c=LAB_DEATH_PHYSICS,boneFor=boneByRole;
@@ -2848,6 +3071,12 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         resting=maskedBlend(resting,clipPose(clip,at),upperMask,guardApplied);
       }
     }
+    // Empty hands are held up to fight, or hang.
+    {
+      const clip=loadedClips.get(easy?EASE_CLIP:FISTS_CLIP),bare=!prop&&!carrying&&!picking&&!heldNow().length;
+      bareShown=Math.min(1,Math.max(0,bareShown+(bare?1:-1)*deltaSeconds/.25));
+      if(bareShown>0&&clip&&armsMask.size&&!heldNow().length)resting=maskedBlend(resting,clipPose(clip,easy?idleSeconds%clip.durationSeconds:0),armsMask,smoothstep(bareShown));
+    }
     // Phase 1 layers. 1: locomotion (the resting pose above). 2: the action
     // (a combat clip or the bow's draw), on the whole body, or on the upper
     // body over the walking legs. 3: additive reactions. 4: procedural.
@@ -3027,6 +3256,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         reactionWeight=w;
       }
     }
+    if(!options.legacyMotion)target=carryFrame(deltaSeconds,target);
     // The walk's jump is blended only when the legs show it (a clip's own
     // lunge changes the ground speed too: a blend restarted mid-strike
     // moved the blade at its impact).
@@ -3245,7 +3475,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // gives up past its turn limit, or finds another answer).
       const ankles=footLock&&liftSource.kind!=="clip"?footLock.anklePose():null;
       // (Knocked down, the second hand lets go: it breaks the fall.)
-      const raw=floored?undefined:meleeProp.solve(held);
+      const raw=floored||carrying||picking?undefined:meleeProp.solve(held);
       if(!layersOn){if(raw)pose.applyAnimationSamples(raw);}
       else if(!part("grip")){if(raw)pose.applyAnimationSamples(raw);}
       else if(raw||gripLimiter.active)pose.applyAnimationSamples(gripLimiter.step(held,raw,deltaSeconds));
@@ -3344,6 +3574,14 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // A step or a swing keeps its height too (settled out of it, a
       // stepping foot skimmed the floor at 5 m/s, measured).
       if(floors){const air=footLock.clearance;footLock.keepAbove({left:floors.left+air.left,right:floors.right+air.right});}
+      if(floors&&part("floorgrip"))footLock.gripFloor(floors,deltaSeconds);
+    }
+    if(floored&&footLock&&groundQuery&&!death&&!options.legacyMotion&&part("floorgrip")){
+      // Stumbling back before it goes down (and rising after), it is on its feet.
+      const f=footLock.lowPoints,hips=boneByRole("pelvis")!.getWorldPosition(new THREE.Vector3());
+      const up=hips.y-groundQuery.height(hips.x,hips.z);
+      footLock.gripFloor({left:groundQuery.height(f.left.x,f.left.z),right:groundQuery.height(f.right.x,f.right.z)},deltaSeconds,
+        THREE.MathUtils.smoothstep(up,.45*hipHeight,.8*hipHeight));
     }
     footLock?.markSoles();
     // 6d stage D: the grip opens, then the body goes limp on the ground.
@@ -3366,6 +3604,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       }
     }
     options.profile?.("props");
+    leadHands();
     placeProps(deltaSeconds,root.getWorldPosition(new THREE.Vector3()).y);
     noteArms();
     options.profile?.("pose");
@@ -3620,6 +3859,26 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       rideArm(prop);
       return true;
     },
+    steerLimb(region,from,to){
+      if(death||limp||!ready)return false;
+      const side=region.startsWith("left")?"left":"right";
+      if(region.endsWith("_arm")){
+        // (A hand on a two-hand haft goes with the haft.)
+        const arm=guardArm(side==="left"&&!(meleeProp?.otherSocket&&meleeProp.twoHandShare>0));
+        if(!arm)return false;
+        holdOff(arm);
+        steerGuard(arm,from,to,1);
+        for(const p of heldNow())if(!dropped(p))rideArm(p);
+        return true;
+      }
+      const hip=boneByRole("hip_"+side),knee=boneByRole("knee_"+side),ankle=boneByRole("ankle_"+side);
+      if(!hip||!knee||!ankle)return false;
+      const foot=ankle.getWorldQuaternion(new THREE.Quaternion());
+      solveLeg({hip,knee,ankle},ankle.getWorldPosition(new THREE.Vector3()).add(to).sub(from));
+      ankle.quaternion.copy(ankle.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(foot)).normalize();
+      ankle.updateMatrixWorld(true);
+      return true;
+    },
     settleContact(seconds){
       if(!heldOff.size)return;
       if(death||limp||!ready){heldOff.clear();return;}
@@ -3728,6 +3987,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       // 6d stage D: the body and the weapons back from a death.
       endDeath();
       mendProps();
+      easy=false;arrange(domainWeapon);selectProps();
       // 6d stage C: no step left half-settled from the last fight.
       locomotion?.blend.reset();aimWalk?.blend.reset();locoSettling=false;aimWalking=false;aimWalkSettling=false;sway.weight=0;sway.live=false;
       if(motion!=="idle")startMotion("idle",undefined);
@@ -4109,9 +4369,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       actions.endsAt(labNow()+ms);
       return {clip:up.clip,lying:ends,ms,vigour:left};
     },
-    land(){
-      if(!ready||options.legacyMotion||!loadedClips.has(LAB_TRAVERSAL.fall.hard))return false;
-      pendingStep={clips:[{id:LAB_TRAVERSAL.fall.hard,strikes:[]}],natural:true,rate:REACTION_PACE.heavy};
+    reactWith(id){
+      if(!ready||options.legacyMotion||!loadedClips.has(id))return false;
+      pendingStep={clips:[{id,strikes:[]}],natural:true,rate:REACTION_PACE.heavy};
       return true;
     },
     dropStepReaction(){pendingStep=undefined;},
@@ -4145,11 +4405,42 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     },
     equip(id:WeaponId){
       proxy.equip(id);
-      const next=id==="bow"?"bow":"melee";
-      if(next!==domainWeapon){
-        domainWeapon=next;selectProps();
-        preload();pickIdle();startMotion(motion,undefined);
-      }
+      const next=id==="bow"?"bow":"melee",changed=next!==domainWeapon;
+      domainWeapon=next;arrange(next);selectProps();
+      if(changed){preload();pickIdle();startMotion(motion,undefined);}
+    },
+    arrange(to){arrange(to);armed();},
+    carry(to,o={}){
+      if(!ready||death||limp||floored||options.legacyMotion||picking)return null;
+      const plan=planCarry({to,places,prop:propIdOf("main"),offhandProp:propIdOf("offhand"),drop:o.drop,
+        hurt:{left:condition.arm.left,right:condition.arm.right}});
+      if(!plan)return null;
+      if(carrying)inertia.transition(POSE_LAYER_CONFIG.inertia.player);
+      carrying={plan,seconds:0,done:new Set()};
+      return plan.readyAt*1000;
+    },
+    get carried(){
+      return {held:(places.bow==="hand"?"bow":inHand("main")||inHand("offhand")?"melee":"none") as Held,
+        busy:!!picking||!!carrying&&carrying.seconds<carrying.plan.readyAt,places};
+    },
+    letGo(item,velocity){
+      if(!ready||death||!letGo(item,velocity))return false;
+      stopCarrying();armed();
+      return true;
+    },
+    lying(){
+      return [...lying].map(([item,body])=>({item,at:(palmIn.get(item)?.clone()??new THREE.Vector3()).applyMatrix4(body.matrix())}));
+    },
+    pickUp(item){
+      const id=PICK_UP.clip+(HAND_OF[item]==="left"?"-mirror":"");
+      if(!ready||death||limp||floored||options.legacyMotion||!lying.has(item)||!loadedClips.has(id))return null;
+      stopCarrying();
+      pendingDodge={clips:[{id,strikes:[]}],natural:true,rate:PICK_UP.rate,startSeconds:PICK_UP.from};dodgeTravelOff=true;
+      this.play("dodge");
+      picking={item,seconds:0,taken:false};
+      return (PICK_UP.until-PICK_UP.from)/PICK_UP.rate*1000;
+    },
+    atEase(on){easy=on;
     },
     setLocomotion:moving=>proxy.setLocomotion(moving),
     setLocomotionIntent(value){
@@ -4157,6 +4448,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       intent={...value};
     },
     play(name,timing){
+      // Another action, or a blow, stops the hands where they are.
+      if(name!=="idle")stopCarrying();
+      else if(picking)picking=null;
       // Never pull a new counter, dodge or hit back to a previous contact.
       if(name!=="idle"&&name!=="parry")rebound=undefined;
       const same=name===motion;

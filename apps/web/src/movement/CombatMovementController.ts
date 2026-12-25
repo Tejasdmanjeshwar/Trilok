@@ -726,6 +726,9 @@ export class CombatMovementController {
     this.shift(b,axis.clone().multiplyScalar(Math.min(right,gap-left)));
     this.slide(a,now,0);this.slide(b,now,0);
   }
+  /** Moved out of a wall its pose reaches into (WallContact): what it was
+   * doing shifts with it. */
+  nudge(actor:THREE.Object3D,by:THREE.Vector3,now:number):void{this.shift(actor,by);this.slide(actor,now,0);}
   /**
    * C6.6 crowd control: two bodies never pass into each other. Overlap is
    * pushed out along the line between them; a fighter on the move yields

@@ -3472,3 +3472,41 @@ spills more each time. Wound, spray and drips all follow that amount.
 **Breath** (`BREATH_COST`). A hurt chest, gut, neck or head, and blood running,
 slow the return of stamina, for both fighters; bleeding slackens over about 25 s,
 the injury stays. The body shows it as tiredness; there is no meter.
+
+## Weapons carried, two falls off a cliff, walls and feet, 25 Dec 2026
+
+**Weapons are carried, not swapped** (`WeaponCarry`). What is not in hand is on
+the body or on the ground: blades hang at the hip, long weapons, bow and shield
+go on the back, set off the drawn skin. Each hand has its own line of work
+(sheathe, draw), played on its arm over the legs' own motion; the hand is led onto
+the grip and the weapon changes place only there. Bow to sword 0.72 s, sword to
+bow 0.94 s, to the floor and on 0.19 s; a hurt arm is slower. No attack or guard
+till it is in hand; a hit or a dodge stops it where it was. The rules follow
+the hand (`rearm`, `lostIds`, and `fists`: kick and evade).
+
+**Dropped, torn out, picked up.** `G` drops what is held, or fetches an own weapon
+lying near; the other weapon's key pressed twice drops instead of sheathing. A
+guard or a swing beaten by far more than the hand holds (`DISARM`), or a heavy
+blow on a badly hurt weapon arm, tears it out. Either fighter walks to its weapon,
+bends (`getup-lifting`, the only baked clip whose hand reaches the floor) and is
+open to a blow for 1.3 s. The hand takes only what it has come within 0.3 m of.
+
+**Two falls** (`meansToDrop`). Off an edge on its feet, in charge of them and
+looking where it goes: legs under it (`longbow-fall-a-loop`), then a roll and up,
+from a walk too. Backwards, sideways, out of a blow or a lunge: it flails, physics
+has it for the rest, and it takes the harm of the whole drop. 3 m: 12 against 30.
+A body propped on its limbs never counted as landed and never rose
+(`LabRagdoll` `propped`).
+
+**Walls** (`WallContact`). Only the body's middle was kept out of rock. Now every
+part is: the body is moved off, an arm or blade is steered along it. About 1,280
+frames beside the cliff: arm in the rock 416 frames to 0-14, deepest 0.40 to 0.18 m.
+
+**Feet** (`gripFloor`, quicker catch-up steps, a pivot change that keeps its
+place). Four duels: a foot on the ground slid 10-16 cm/s, now 4.4; two more at
+the end of the batch: 2.8-3.7.
+
+**Loading.** A change of weapon marked the clips unloaded, and the body stood
+still until the new weapon's had come. Every weapon a fighter carries is loaded
+before the fight opens; an attack held before the weapon is in hand waits for it
+(`strikeWaits`).

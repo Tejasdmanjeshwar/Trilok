@@ -5,7 +5,7 @@ import {gradeAlong,slopeEffort,slopeLimits,slopePace,slopeSlide} from "../apps/w
 import {CombatMovementController} from "../apps/web/src/movement/CombatMovementController";
 import {collideAndSlide} from "../apps/web/src/movement/CollideAndSlide";
 import {nextOnWay,walkable} from "../apps/web/src/movement/Route";
-import {fallHarm,landingFor} from "../apps/web/src/movement/Landing";
+import {fallHarm,landingFor,meansToDrop} from "../apps/web/src/movement/Landing";
 import {LAB_ARENA} from "../apps/web/src/movement/CombatSpacing";
 import {RigidProp} from "../apps/web/src/actors/LabPropPhysics";
 
@@ -71,6 +71,11 @@ describe("the terrace",()=>{
     const v=(m:number)=>Math.sqrt(2*12.5*m);
     expect(landingFor(v(.9),0)).toBe("soft");
     expect(landingFor(v(3),0)).toBe("hard");expect(landingFor(v(3),4)).toBe("roll");expect(landingFor(v(5),4)).toBe("crash");
+    // Gone down on purpose, a walk is enough to roll out of it, a jump's extra height too.
+    expect(landingFor(v(3),1.2,true)).toBe("roll");expect(landingFor(v(4.2),3,true)).toBe("roll");expect(landingFor(v(3),0,true)).toBe("hard");
+    // On purpose: in charge of its feet and looking where it goes.
+    expect(meansToDrop(true,3,1)).toBe(true);expect(meansToDrop(true,3,-1)).toBe(false);
+    expect(meansToDrop(true,3,0)).toBe(false);expect(meansToDrop(false,3,1)).toBe(false);
     expect(fallHarm(v(1),"hard")).toBe(0);
     expect(fallHarm(v(3),"roll")).toBeLessThan(fallHarm(v(3),"hard"));expect(fallHarm(v(3),"hard")).toBeLessThan(fallHarm(v(3),"limp"));
     expect(fallHarm(v(3),"limp")).toBeGreaterThan(.1);expect(fallHarm(v(3),"limp")).toBeLessThan(.4);

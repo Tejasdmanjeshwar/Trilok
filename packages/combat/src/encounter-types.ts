@@ -367,6 +367,8 @@ export interface EncounterActor {
   readonly maxResource: number;
   readonly equippedId: string;
   readonly loadoutIds: readonly string[];
+  /** Its weapons out of its hands and off its body (on the ground). */
+  readonly lostIds?: readonly string[];
   readonly anatomyId?: string;
   readonly equippedArmorIds?: readonly string[];
   /** 7a: defences the body carries apart from its weapon (a shield's

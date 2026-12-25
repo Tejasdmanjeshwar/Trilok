@@ -149,7 +149,7 @@ export class DirectControls extends DirectIntent {
       this.panel.append(pad.querySelector('[data-action=wheel]')!);
       pad.querySelector('[data-action=lock]')!.remove();
     }
-    for(const a of ["bow","sword","kick","technique","special","cancel"] as const)add(this.ring,a,a);
+    for(const a of ["bow","sword","hands","kick","technique","special","cancel"] as const)add(this.ring,a,a==="hands"?"drop / take":a);
     const time=hooks.now;
     document.addEventListener("pointerdown",e=>{
       if(e.target===canvas&&e.pointerType==="mouse"&&this.wheelOpen)this.wheel(false);
