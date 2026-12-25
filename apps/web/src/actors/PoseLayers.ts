@@ -245,6 +245,42 @@ export function additive(base:readonly JointSample[],clip:readonly JointSample[]
   });
 }
 
+/**
+ * A swing (or a draw, a step) broken by a blow (owner, 25 Dec: struck while
+ * kneeling into a cut, the next frame stood in the hurt pose). As fighters
+ * in the big action games: it is not swapped for the reaction. What was
+ * playing carries on under it with its momentum running out over
+ * `runOutSeconds`, the blow is added on the torso from its first frame, and
+ * the body comes round into the reaction no faster than a limb may turn:
+ * the further it was from it (a kneel, a lunge), the longer it takes.
+ */
+export const BROKEN_OFF={runOutSeconds:.16,radPerSecond:4.5,legs:[.18,.65],upper:[.26,.65]} as const;
+export interface BrokenOff{seconds:number;rate:number;age:number;
+  /** The reaction's first pose; how long each part takes to come round (s). */
+  first?:readonly JointSample[];over?:{legs:number;upper:number}}
+/** One frame of it: `sample` is the broken motion at its own time. Null
+ * once the reaction has the body. */
+export function breakOff(b:BrokenOff,dt:number,sample:(seconds:number)=>readonly JointSample[],reaction:readonly JointSample[],
+  legs:ReadonlySet<string>,torso:ReadonlyMap<string,number>):JointSample[]|null{
+  const c=BROKEN_OFF;
+  b.age+=dt;b.seconds+=dt*b.rate*Math.exp(-b.age/c.runOutSeconds);
+  const from=sample(b.seconds);
+  b.first??=reaction;
+  if(!b.over){
+    const to=byId(reaction),far={legs:0,upper:0};
+    for(const {jointId,rotation} of from){
+      const q=to.get(jointId),part=legs.has(jointId)?"legs":"upper";
+      if(q)far[part]=Math.max(far[part],quatAngle4(rotation??REST,q));
+    }
+    const over=(rad:number,[min,max]:readonly [number,number])=>Math.min(max,Math.max(min,rad/c.radPerSecond));
+    b.over={legs:over(far.legs,c.legs),upper:over(far.upper,c.upper)};
+  }
+  if(b.age>=Math.max(b.over.legs,b.over.upper))return null;
+  const struck=additive(from,reaction,b.first,1,torso),k=(s:number)=>THREE.MathUtils.smoothstep(b.age/s,0,1);
+  const [kl,ku]=[k(b.over.legs),k(b.over.upper)];
+  return maskedBlend(struck,reaction,new Map([...from,...reaction].map(j=>[j.jointId,legs.has(j.jointId)?kl:ku])),1);
+}
+
 /** A feathered mask from joint ids and their roles. */
 export function featheredMask(ids:Iterable<string>,roleOf:(id:string)=>string|undefined,
   feather:Readonly<Record<string,number>>=POSE_LAYER_CONFIG.maskFeather):Map<string,number>{

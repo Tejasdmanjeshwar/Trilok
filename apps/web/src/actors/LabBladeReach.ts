@@ -40,7 +40,7 @@ const LAB_BODY_RADIUS_METERS=.22;
 const LAB_MIN_STOP_METERS=.55;
 /** Moments around each strike its reach is measured at (s): the blow's
  * contact window before it (DEFAULT_MELEE_EXECUTION.contactWindowTicks,
- * 75 ms) and its grace after it (contactLateTicks, 50 ms). */
+ * 75 ms) and most of its grace after it (contactLateTicks). */
 export const LAB_REACH_WINDOW_OFFSETS=[-.05,-.025,0,.025,.05,.075];
 
 /** Shared by the Lab and offline contact measurements on the neutral body. */

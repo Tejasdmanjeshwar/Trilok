@@ -680,6 +680,9 @@ export interface ResolveReactionInput {
   readonly contactTick?: number;
   /** Phase 3: why a melee blow made no contact (with contact=false). */
   readonly missReason?: MeleeMissReason;
+  /** The share of its damage a melee contact does (0..1]: less than all
+   * when the weapon struck with its hilt or haft. */
+  readonly contactShare?: number;
 }
 
 function nextLivingActor(state: EncounterState, currentId: string, actors: Readonly<Record<string, EncounterActor>>): string {
@@ -1213,6 +1216,8 @@ export function resolveReaction(
   if (input.resolvedTick < earliestResolution) {
     throw new Error("Attack cannot resolve before its clash or impact tick.");
   }
+  const share=input.contactShare??1;
+  if(!(share>0&&share<=1)||(share<1&&attack.delivery!=="melee_contact"))throw new Error("Invalid contact share.");
   const outcome = chosen ? catalog.outcomes[chosen.outcomeProfileId]! : null;
   const inReach = input.distanceAtImpactMeters <= attack.reachMeters + 0.0001 ||
     (input.contact === true && input.distanceAtImpactMeters <= attack.reachMeters + CONTACT_REACH_SLACK_METERS);
@@ -1234,7 +1239,7 @@ export function resolveReaction(
     defender,
     moveId: pending.moveId,
     hitId: hit.id,
-    baseDamage: attack.damage * hit.damageMultiplier * (pending.opening?.damageShare ?? 1),
+    baseDamage: attack.damage * hit.damageMultiplier * (pending.opening?.damageShare ?? 1) * share,
     ...(pending.offense ? {
       offenseGrade: pending.offense.grade ?? "miss" as OffenseGrade,
       offenseMultiplier: offensiveMultiplier(pending.offense.grade,

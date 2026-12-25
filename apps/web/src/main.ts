@@ -21,7 +21,7 @@ import {sweepContact,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
 import {OpponentContact,permitHit} from "./combat/OpponentContact";
 import {pointVelocity} from "./studio/PropCollisionShapes";
-import {strikeContact,SwingMeter,type StrikeFrame,type StrikeHit} from "./combat/WeaponSurfaces";
+import {KNOCK,knockContact,strikeContact,SwingMeter,type StrikeFrame,type StrikeHit} from "./combat/WeaponSurfaces";
 import {ArrowGuard,CounterSweep,DodgeThreat,KickFrame} from "./combat/ReactionContact";
 import {resolveBladeSweep} from "./combat/BladeSweep";
 import {contactTools} from "./ContactTools";
@@ -2452,7 +2452,7 @@ function defenseGeometry(now:number){
   return {dodgeThreat,arrowGuard,shieldStop:!!stop,contact,stuck,point:contact?.point};
 }
 type Sweep = {
-  earlier?:StrikeFrame; strike?:StrikeFrame; hit?:StrikeHit; foot?:KickFrame;
+  earlier?:StrikeFrame; strike?:StrikeFrame; hit?:StrikeHit; knock?:StrikeHit; foot?:KickFrame;
   contest?:MeleeContest; previousBlade?:SwingFrame; currentBlade?:SwingFrame; bodyAt?:number;
   guard?:GuardInterception; key: string; samples: SweepSample[]; targetAtCommit: THREE.Vector3 | null; trackedDeg: number;
   line: THREE.Vector3 | null; followed: number; followAt: number};
@@ -2693,6 +2693,7 @@ function recordSweep(now: number): void {
         if(!prop){delete sweep.strike;delete sweep.earlier;return;}
         const current={prop,body,tick:now};
         const hit=strikeContact(sweep.strike,current,thrust,{start,end},sweep.earlier);
+        if(!hit&&!sweep.knock){const knock=knockContact(sweep.strike,current,thrust,{start,end},sweep.earlier);if(knock)sweep.knock=knock;}
         if(sweep.strike)sweep.earlier=sweep.strike;
         if(hit)sweep.hit=hit;
         sweep.strike=current;
@@ -2747,7 +2748,7 @@ const reactionChecks: {who: "hero" | "enemy"; at: number; from: THREE.Vector3; d
 /** The verdict for the pending melee blow at its resolution: contact from
  * the blade's sweep, or a miss with its reason. Null: not decided by
  * geometry (a projectile or the legacy view). */
-function meleeVerdict(now: number): {actualRegionId: string | null; contact: boolean; meleeContest?:MeleeContest; missReason?: MeleeMissReason} | "wait" | null {
+function meleeVerdict(now: number): {actualRegionId: string | null; contact: boolean; meleeContest?:MeleeContest; missReason?: MeleeMissReason;contactShare?:number} | "wait" | null {
   if (!skinnedActors || legacyMotion || !pendingMelee()) return null;
   const pending = session.state.pending!;
   const chosen = chosenDefense();
@@ -2771,7 +2772,7 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
   if(!sweep.hit&&sweep.key===blowKey()&&sweep.strike&&sweep.strike.tick<deadline&&
     now>=deadline&&now-sweep.strike.tick<=50)return "wait";
   const hit=move.intent==="kick"?resolveBladeSweep(sweep,blowKey(),now,deadline):
-    (sweep.key===blowKey()?sweep.hit:undefined)??(now<deadline?"wait":sweepContact([]));
+    (sweep.key===blowKey()?sweep.hit??(now<deadline?undefined:sweep.hit=sweep.knock):undefined)??(now<deadline?"wait":sweepContact([]));
   if(hit==="wait")return hit;
   if (hit.contact) {
     if(hit.point)impactWorldPoint=new THREE.Vector3().fromArray(hit.point);
@@ -2789,7 +2790,7 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
       const velocity=a&&b&&b.tick>a.tick?new THREE.Vector3(b.tip[0]-a.tip[0],b.tip[1]-a.tip[1],b.tip[2]-a.tip[2]).multiplyScalar(1000/(b.tick-a.tick)):null;
       blowTravel=velocity&&{by:who,velocity,drive:driveOf(who,hit.tick??now,velocity),at:now};
     }
-    return {actualRegionId: hit.regionId, contact: true,meleeContest:contest};
+    return {actualRegionId: hit.regionId, contact: true,meleeContest:contest,...(sweep.hit&&sweep.hit===sweep.knock?{contactShare:KNOCK.share}:{})};
   }
   const to = defender.root.position.clone().sub(attacker.root.position).setY(0);
   const bearing = THREE.MathUtils.radToDeg(angleBetween(attacker.root.rotation.y, Math.atan2(to.x, to.z)));
@@ -6265,7 +6266,7 @@ function landPlayerHit(now: number): void {
   const missReason=verdict?.missReason??arrowReason;
   const guardPoint=geometry.point??(sweep.key===blowKey()?sweep.guard?.contact?.point:undefined);
   const result=session.resolveIfReady(now,distance,waitingForDefense,
-    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,shieldStop:geometry.shieldStop,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{})}:undefined,
+    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,shieldStop:geometry.shieldStop,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{}),...(verdict?.contactShare?{contactShare:verdict.contactShare}:{})}:undefined,
     skinnedActors&&!legacyMotion?classifyInterruption:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
@@ -6309,7 +6310,7 @@ function finishEnemyImpact(now: number): void {
   const missReason=verdict?.missReason??arrowReason;
   const guardPoint=geometry.point??(sweep.key===blowKey()?sweep.guard?.contact?.point:undefined);
   const result=session.resolveIfReady(now,distance,undefined,
-    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,shieldStop:geometry.shieldStop,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{})}:undefined,
+    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,shieldStop:geometry.shieldStop,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{}),...(verdict?.contactShare?{contactShare:verdict.contactShare}:{})}:undefined,
     skinnedActors&&!legacyMotion?classifyInterruption:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);

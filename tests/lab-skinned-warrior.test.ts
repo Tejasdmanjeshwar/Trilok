@@ -33,13 +33,17 @@ const MOTIONS=Object.keys(LAB_DEFAULT_TIMING) as Motion[];
  * swing peaks (the manifests mark one). */
 /** Owner (16 Dec): the Combo pack's three-blow combos (blows measured on
  * the source; the manifest marks one of them). */
-const THREE_BLOWS=new Set(["combo-one-hand-club","combo-dual-weapon","combo-two-hand-sword","combo-two-hand-club"]);
+const THREE_BLOWS=new Set(["combo-one-hand-club","combo-dual-weapon","combo-two-hand-club"]);
 const COMBOS=new Set(["axe-combo-attack-2","axe-combo-attack-3","greatsword-slash-2","sword-shield-slash-2",
-  "sword-shield-slash-4"]);
+  // (Its third blow never comes forward: played to the end of its second.)
+  "combo-two-hand-sword"]);
 /** Strikes moved to where the posed blade is out in front (C6.6 Phase 4,
- * measured on the body); the manifest marker had it still raised. */
+ * measured on the body: tests/strike-markers holds every one to it); the
+ * manifest marker had it still raised. */
 const MEASURED:Record<string,number>={"ual2-sword-regular-c":.67,"sword-shield-attack-1":1.17,
-  "axe-run-jump-attack":1.74,"greatsword-slide-attack":1.28};
+  "axe-run-jump-attack":1.74,"greatsword-slide-attack":1.28,
+  "greatsword-slash-1":.65,"greatsword-slash-3":.95,"greatsword-slash-5":.48,"greatsword-jump-attack":1.11,
+  "greatsword-high-spin-attack":1.135,"axe-360-low":.985,"axe-downward":.845};
 /** Its manifest marker is on the run-in (.18 s), not on a blow. */
 const MISMARKED=new Set(["greatsword-slide-attack"]);
 
@@ -56,7 +60,7 @@ describe("C6.6 Lab: clip table",()=>{
       for(let i=1;i<n;i++)expect(e.strikes[i-1]!).toBeLessThan(e.strikes[i]!);
       expect(e.strikes[n-1]!).toBeLessThan(e.durationSeconds);
       // The marked strike is one of the swings.
-      expect(Math.min(...e.strikes.map(s=>Math.abs(s-marked[0]!)))).toBeLessThan(.15);
+      expect(Math.min(...e.strikes.map(s=>Math.abs(s-marked[0]!)))).toBeLessThan(.21);
       return;
     }
     expect(e.strikes.length).toBe(marked.length);
@@ -64,7 +68,7 @@ describe("C6.6 Lab: clip table",()=>{
     const own=e.mirrorOf??id;
     if(own in MEASURED){
       expect(e.strikes[0]).toBe(MEASURED[own]);
-      if(!MISMARKED.has(own))expect(Math.abs(e.strikes[0]!-marked[0]!)).toBeLessThan(.1);
+      if(!MISMARKED.has(own))expect(Math.abs(e.strikes[0]!-marked[0]!)).toBeLessThan(.21);
       return;
     }
     e.strikes.forEach((s,i)=>expect(Math.abs(s-marked[i]!)).toBeLessThan(.002));

@@ -90,10 +90,10 @@ export interface LabMotionTiming {
 /** Clip lengths and marker times (s), from the baked clips and manifests
  * (checked by tests/lab-skinned-warrior.test.ts against the files). Combo
  * clips carry the swing peaks measured in the animation audit, one per hit.
- * C6.6 Phase 4: a few strikes are where the posed blade is out in front
- * (measured on the body), where the marker had the blade still raised:
- * ual2-sword-regular-c, sword-shield-attack-1 (one chop; the marker's first
- * "swing" was its windup peak) and sword-shield-slash-4. */
+ * A strike is where the posed weapon cuts through a body ahead, measured
+ * on the body (tests/strike-markers.test.ts), not the manifest's marker:
+ * the two-handed ones marked the top of the wind-up, 0.1-0.2 s before the
+ * cut, so the blow was judged with the blade still behind the shoulder. */
 export interface LabClipEntry{readonly file:string;readonly durationSeconds:number;
   readonly strikes:readonly number[];
   /** A left/right mirror of this clip, made on the body (C6.6 dodges). */
@@ -108,7 +108,6 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "sword-shield-slash-1":{file:"mixamo-packs/sword-shield/sword-shield-slash-1",durationSeconds:1.5,strikes:[0.6]},
   "sword-shield-slash-2":{file:"mixamo-packs/sword-shield/sword-shield-slash-2",durationSeconds:3.5333,strikes:[0.7,1.23]},
   "sword-shield-slash-3":{file:"mixamo-packs/sword-shield/sword-shield-slash-3",durationSeconds:1.5667,strikes:[0.8163]},
-  "sword-shield-slash-4":{file:"mixamo-packs/sword-shield/sword-shield-slash-4",durationSeconds:2.3,strikes:[0.5,1.38]},
   "sword-shield-slash-5":{file:"mixamo-packs/sword-shield/sword-shield-slash-5",durationSeconds:1.3667,strikes:[0.5836]},
   "sword-shield-attack-1":{file:"mixamo-packs/sword-shield/sword-shield-attack-1",durationSeconds:2.3333,strikes:[1.17]},
   "sword-shield-attack-2":{file:"mixamo-packs/sword-shield/sword-shield-attack-2",durationSeconds:1.3,strikes:[0.6162]},
@@ -126,14 +125,12 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "sword-shield-idle-4":{file:"mixamo-packs/sword-shield/sword-shield-idle-4",durationSeconds:2.5,strikes:[]},
   "sword-shield-death-1":{file:"mixamo-packs/sword-shield/sword-shield-death-1",durationSeconds:2.3,strikes:[]},
   "sword-shield-death-2":{file:"mixamo-packs/sword-shield/sword-shield-death-2",durationSeconds:3.9,strikes:[]},
-  "greatsword-attack":{file:"mixamo-packs/greatsword/greatsword-attack",durationSeconds:1.2,strikes:[0.45]},
-  "greatsword-slash-1":{file:"mixamo-packs/greatsword/greatsword-slash-1",durationSeconds:1.2667,strikes:[0.5497]},
-  "greatsword-slash-2":{file:"mixamo-packs/greatsword/greatsword-slash-2",durationSeconds:3.5333,strikes:[0.78,1.65]},
-  "greatsword-slash-3":{file:"mixamo-packs/greatsword/greatsword-slash-3",durationSeconds:1.8333,strikes:[0.7498]},
-  "greatsword-slash-4":{file:"mixamo-packs/greatsword/greatsword-slash-4",durationSeconds:1.8,strikes:[0.3168]},
-  "greatsword-slash-5":{file:"mixamo-packs/greatsword/greatsword-slash-5",durationSeconds:1.4333,strikes:[0.3827]},
-  "greatsword-high-spin-attack":{file:"mixamo-packs/greatsword/greatsword-high-spin-attack",durationSeconds:1.8667,strikes:[1.1163]},
-  "greatsword-jump-attack":{file:"mixamo-packs/greatsword/greatsword-jump-attack",durationSeconds:2.1667,strikes:[1.2177]},
+  "greatsword-slash-1":{file:"mixamo-packs/greatsword/greatsword-slash-1",durationSeconds:1.2667,strikes:[0.65]},
+  "greatsword-slash-2":{file:"mixamo-packs/greatsword/greatsword-slash-2",durationSeconds:3.5333,strikes:[0.84,1.775]},
+  "greatsword-slash-3":{file:"mixamo-packs/greatsword/greatsword-slash-3",durationSeconds:1.8333,strikes:[0.95]},
+  "greatsword-slash-5":{file:"mixamo-packs/greatsword/greatsword-slash-5",durationSeconds:1.4333,strikes:[0.48]},
+  "greatsword-high-spin-attack":{file:"mixamo-packs/greatsword/greatsword-high-spin-attack",durationSeconds:1.8667,strikes:[1.135]},
+  "greatsword-jump-attack":{file:"mixamo-packs/greatsword/greatsword-jump-attack",durationSeconds:2.1667,strikes:[1.11]},
   "greatsword-slide-attack":{file:"mixamo-packs/greatsword/greatsword-slide-attack",durationSeconds:2.1333,strikes:[1.28]},
   "axe-run-jump-attack":{file:"mixamo-packs/axe/axe-run-jump-attack",durationSeconds:3.6667,strikes:[1.74]},
   "greatsword-blocking-1":{file:"mixamo-packs/greatsword/greatsword-blocking-1",durationSeconds:0.5,strikes:[]},
@@ -153,11 +150,11 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "greatsword-death-1":{file:"mixamo-packs/greatsword/greatsword-death-1",durationSeconds:2.4,strikes:[]},
   "greatsword-death-2":{file:"mixamo-packs/greatsword/greatsword-death-2",durationSeconds:2.5,strikes:[]},
   "axe-horizontal":{file:"mixamo-packs/axe/axe-horizontal",durationSeconds:2.4,strikes:[0.9504]},
-  "axe-360-low":{file:"mixamo-packs/axe/axe-360-low",durationSeconds:2.5,strikes:[0.9175]},
+  "axe-360-low":{file:"mixamo-packs/axe/axe-360-low",durationSeconds:2.5,strikes:[0.985]},
   "axe-360-high":{file:"mixamo-packs/axe/axe-360-high",durationSeconds:3.1667,strikes:[1.0513]},
-  "axe-downward":{file:"mixamo-packs/axe/axe-downward",durationSeconds:2.2667,strikes:[0.816]},
-  "axe-combo-attack-2":{file:"mixamo-packs/axe/axe-combo-attack-2",durationSeconds:4.2,strikes:[0.93,1.72]},
-  "axe-combo-attack-3":{file:"mixamo-packs/axe/axe-combo-attack-3",durationSeconds:2.7333,strikes:[1.02,1.77]},
+  "axe-downward":{file:"mixamo-packs/axe/axe-downward",durationSeconds:2.2667,strikes:[0.845]},
+  "axe-combo-attack-2":{file:"mixamo-packs/axe/axe-combo-attack-2",durationSeconds:4.2,strikes:[1.02,1.625]},
+  "axe-combo-attack-3":{file:"mixamo-packs/axe/axe-combo-attack-3",durationSeconds:2.7333,strikes:[1.01,1.66]},
   "axe-block-react-large":{file:"mixamo-packs/axe/axe-block-react-large",durationSeconds:1,strikes:[]},
   "axe-react-large-from-left":{file:"mixamo-packs/axe/axe-react-large-from-left",durationSeconds:1,strikes:[]},
   "axe-react-large-from-right":{file:"mixamo-packs/axe/axe-react-large-from-right",durationSeconds:1.7,strikes:[]},
@@ -268,8 +265,8 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "combo-dual-weapon":{file:"mixamo-packs/combo/combo-dual-weapon",durationSeconds:3.6333,strikes:[0.73,1.15,1.78],
     // Measured: the left arm drives the first and third blow.
     leftStrikes:[0,2]},
-  "combo-two-hand-sword":{file:"mixamo-packs/combo/combo-two-hand-sword",durationSeconds:3.2667,strikes:[0.63,1.27,2.2]},
-  "combo-two-hand-club":{file:"mixamo-packs/combo/combo-two-hand-club",durationSeconds:5.4333,strikes:[1.45,2.82,3.9]},
+  "combo-two-hand-sword":{file:"mixamo-packs/combo/combo-two-hand-sword",durationSeconds:3.2667,strikes:[0.65,1.33],endSeconds:1.95},
+  "combo-two-hand-club":{file:"mixamo-packs/combo/combo-two-hand-club",durationSeconds:5.4333,strikes:[1.54,2.86,3.93]},
   // Owner (24 Dec): moves made on the run (LAB_TRAVERSAL), the injured gait
   // (LAB_INJURED) and hits by the part struck. Hips, source: the running
   // jumps rise 0.57 m (athletic) and 0.15 m (low); the roll is lowest at
@@ -433,13 +430,11 @@ const ONE_HAND:Pools={
   attack:one("sword-shield-slash-1","sword-shield-slash-5","axe-horizontal","ual2-sword-regular-c"),
   melee:one("sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5","sword-shield-attack-3",
     "axe-horizontal","ual2-sword-regular-c"),
-  // One swing per hit: sword-shield-slash-4 swings twice (a flurry's), and
-  // a rapid slash cut it off in its heavier second swing (owner, 12 Dec).
   rapid_melee:one("ual2-sword-regular-a","ual2-sword-regular-b","sword-shield-slash-5",
     "sword-shield-slash-1"),
   heavy_melee:one("axe-downward","axe-360-high","sword-shield-slash-3"),
   windup:one("axe-downward","ual2-sword-regular-c"),
-  flurry_melee:[...one("sword-shield-slash-2","sword-shield-slash-4","ual2-sword-regular-combo"),
+  flurry_melee:[...one("sword-shield-slash-2","ual2-sword-regular-combo"),
     // Owner (16 Dec): the club combo for the one-handed axe and mace.
     {clips:[c("combo-one-hand-club")],props:["mace","hand-axe"]}],
   feint_melee:one("sword-shield-slash-3","axe-horizontal"),
@@ -468,7 +463,7 @@ const SHIELD:Pools={
   melee:one("sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5","sword-shield-attack-3",
     "axe-horizontal"),
   rapid_melee:one("sword-shield-slash-5","sword-shield-slash-1","ual2-sword-regular-a"),
-  flurry_melee:one("sword-shield-slash-2","sword-shield-slash-4"),
+  flurry_melee:one("sword-shield-slash-2","ual2-sword-regular-combo"),
   parry:natural("sword-shield-block-1","sword-shield-block-2"),
   intercept:natural("sword-shield-block-1","sword-shield-block-2"),
   hit:natural("sword-shield-impact-1","sword-shield-impact-2","ual1-hit-chest","hit-rib-hit","hit-stomach-hit","hit-kidney-hit","hit-hit-to-body-1","hit-hit-to-body-2"),
@@ -481,17 +476,18 @@ const TWO_HAND:Pools={
   idle:loops("greatsword-idle-1"),
   attack:one("greatsword-slash-1","greatsword-slash-5","axe-horizontal"),
   melee:one("greatsword-slash-1","greatsword-slash-3","greatsword-slash-5","axe-horizontal","axe-360-low"),
-  rapid_melee:one("greatsword-slash-4","greatsword-slash-5","greatsword-attack","greatsword-slash-1"),
+  rapid_melee:one("greatsword-slash-5","greatsword-slash-1"),
   heavy_melee:one("greatsword-high-spin-attack","axe-downward","axe-360-high","greatsword-slash-3"),
   windup:one("axe-downward","greatsword-jump-attack"),
   flurry_melee:[...one("axe-combo-attack-3","axe-combo-attack-2","greatsword-slash-2"),
     // Owner (16 Dec): the club combo for the gada, battle axe and war
     // hammer; the two-hand sword combo for the greatsword.
     {clips:[c("combo-two-hand-club")],props:["gada","battle-axe","war-hammer"]},
-    {clips:[c("combo-two-hand-sword")],props:["greatsword"]}],
+    // (Its own third blow never comes forward: a quick slash ends it.)
+    {clips:[c("combo-two-hand-sword"),c("greatsword-slash-5")],props:["greatsword"]}],
   feint_melee:one("greatsword-slash-3","greatsword-high-spin-attack"),
   delayed_melee:one("greatsword-high-spin-attack","axe-downward"),
-  riposte:one("greatsword-slash-5","greatsword-slash-4"),
+  riposte:one("greatsword-slash-5"),
   parry:natural("greatsword-blocking-1","greatsword-blocking-2","greatsword-blocking-3"),
   intercept:natural("greatsword-blocking-1","greatsword-blocking-3"),
   dodge:[...sidesteps("two-hand"),...DODGES],

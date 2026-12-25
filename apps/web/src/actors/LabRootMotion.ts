@@ -24,7 +24,7 @@ export const LAB_ROOT_MOTIONS:ReadonlySet<Motion>=new Set<Motion>([
  * clip keeps its authored footwork until reviewed. In particular the
  * kicking leg, support leg, spin pivot and travelling lunges stay paired.
  * Check the current clip, since a feint can switch clips mid-action. */
-const walkingSwings=new Set(["axe-downward","axe-horizontal","greatsword-attack",
+const walkingSwings=new Set(["axe-downward","axe-horizontal",
   "ual2-sword-regular-a","ual2-sword-regular-b","ual2-sword-regular-c",
   "sword-shield-slash-1","sword-shield-slash-3","sword-shield-slash-5",
   "greatsword-slash-1","greatsword-slash-5"]);

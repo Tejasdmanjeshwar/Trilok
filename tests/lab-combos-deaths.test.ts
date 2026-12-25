@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {LAB_CLIPS,LAB_DEATH_CLIPS,labClipLength,labDeathFor,labMotionPool,LabMoveStyle,LAB_LEFT_SWINGS,leftSwing,strikesLeft} from "../apps/web/src/actors/SkinnedWarriorMotions";
+import {LAB_CLIPS,LAB_FAMILIES,LAB_DEATH_CLIPS,labClipLength,labDeathFor,labMotionPool,LabMoveStyle,LAB_LEFT_SWINGS,leftSwing,strikesLeft} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {LAB_DUAL_WIELD,labHeldWeaponName,labMeleeFamily,rollLabOpponent} from "../apps/web/src/actors/LabOpponents";
 import {PREVIEW_CATALOG} from "../apps/web/src/combat/preview-encounter";
 import {validateCombatCatalog} from "../packages/combat/src/index";
@@ -25,9 +25,9 @@ describe("owner's combos (16 Dec)",()=>{
     const hits=PREVIEW_CATALOG.attacks.rakshasa_combo!.hits!.length;
     expect(hits).toBe(3);
     for(const id of ["combo-one-hand-club","combo-dual-weapon","combo-two-hand-sword","combo-two-hand-club"]){
-      const clip=LAB_CLIPS[id]!;
-      expect(clip.strikes.length).toBe(hits);
-      expect(clip.strikes.at(-1)!).toBeLessThan(labClipLength({id}));
+      const source=LAB_FAMILIES.flatMap(f=>labMotionPool(f,"flurry_melee")).find(s=>s.clips[0]!.id===id)!;
+      expect(source.clips.reduce((n,c)=>n+c.strikes!.length,0),id).toBe(hits);
+      for(const c of source.clips)expect(c.strikes!.at(-1)!).toBeLessThan(labClipLength(c));
     }
     // The one-hand club's fourth blow (2.73 s) is left out.
     expect(labClipLength({id:"combo-one-hand-club"})).toBeLessThan(2.73);

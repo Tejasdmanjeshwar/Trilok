@@ -1,7 +1,10 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
 import {RigidProp,contactPoints,PROP_PHYSICS} from "../apps/web/src/actors/LabPropPhysics";
-import {LabRagdoll,RAGDOLL_CONFIG} from "../apps/web/src/actors/LabRagdoll";
+import {LabRagdoll,RAGDOLL_CONFIG,type RagdollRest} from "../apps/web/src/actors/LabRagdoll";
+
+import {segmentDistance} from "../apps/web/src/studio/StudioWeaponClearance";
+import {human,pose} from "./studio-held-4c-harness";
 
 /** C6.6 6d stage D: a dropped weapon and the ragdoll. */
 describe("6d stage D: a dropped weapon",()=>{
@@ -128,8 +131,29 @@ function body(){
 /** The test body's rest pose (standing, unturned), for the joint limits. */
 function restOf(){
   const {bones}=body();
-  return (r:string)=>bones.get(r)?.getWorldPosition(new THREE.Vector3());
+  const x=new THREE.Vector3(1,0,0),R=(axis:THREE.Vector3,min:number,max:number)=>({axis,min,max});
+  return (r:string):RagdollRest|undefined=>{
+    const b=bones.get(r),out=r.endsWith("left")?1:-1;
+    const of:Record<string,ReturnType<typeof R>>=r.startsWith("knee")?{flexion:R(x,-.07,2.55)}:
+      r.startsWith("elbow")?{flexion:R(x.clone().negate(),-.07,2.45)}:
+      r.startsWith("hip")?{flexion:R(x.clone().negate(),-.55,2.15),abduction:R(new THREE.Vector3(0,0,out),-.2,.85),rotation:R(new THREE.Vector3(0,1,0),-.65,.65)}:
+      r.startsWith("shoulder")?{rotation:R(new THREE.Vector3(0,-1,0),-1.35,1.35)}:{};
+    return b&&{at:b.getWorldPosition(new THREE.Vector3()),turn:b.getWorldQuaternion(new THREE.Quaternion()),range:m=>of[m]};
+  };
 }
+it("a pose laid on the bones carries the skin helpers with it (the ragdoll's forearms tore)",()=>{
+  pose.applyAnimationSamples([]);
+  const {graph,bones,skeleton}=human.spike,elbow=bones.get(graph.joints.find(j=>j.role==="elbow_left")!.id)!;
+  const helpers=skeleton.bones.filter(b=>b.parent===elbow.parent&&b!==elbow&&![...bones.values()].includes(b));
+  expect(helpers.length).toBeGreaterThan(0);
+  const before=helpers.map(h=>h.quaternion.clone());
+  elbow.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-1,0,0),1.2));
+  const want=elbow.quaternion.clone();
+  pose.syncSkin();
+  expect(elbow.quaternion.angleTo(want)).toBeLessThan(1e-3);
+  expect(Math.max(...helpers.map((h,i)=>h.quaternion.angleTo(before[i]!)))).toBeGreaterThan(.8);
+  pose.applyAnimationSamples([]);
+});
 describe("6d stage D: the ragdoll",()=>{
   it("keeps its bones' lengths, settles on the floor and rests",()=>{
     const {roots,bones}=body();
@@ -246,6 +270,34 @@ describe("6d stage D: the ragdoll",()=>{
     for(const [r,b] of bones)last.set(r,b.getWorldPosition(new THREE.Vector3()));
     return {bones,last,rd:new LabRagdoll(r=>bones.get(r),null,1/60,restOf())};
   };
+  it("settles with every joint in its range and limb off limb, however it was flung",()=>{
+    let seed=7;const roll=()=>(seed=(seed*16807)%2147483647)/2147483647;
+    for(let n=0;n<4;n++){
+      const {roots,bones}=body();
+      roots.rotation.set(-1.2+2.4*roll(),6*roll(),0);roots.position.y=-.3;roots.updateMatrixWorld(true);
+      // Every joint thrown its own way, at up to 5 m/s.
+      const previous=new Map([...bones].map(([r,b])=>[r,b.getWorldPosition(new THREE.Vector3())
+        .add(new THREE.Vector3(roll()-.5,roll()-.5,roll()-.5).multiplyScalar(1/6))] as const));
+      const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf(),roll);
+      let sideways=0,across=0,straight=0;
+      for(let t=0;t<4;t+=1/60){
+        rd.step(1/60,0);
+        if(t<1.5)continue;
+        rd.apply();roots.updateMatrixWorld(true);
+        for(const s of ["left","right"])for(const [u,j,e,sign] of [["hip_","knee_","ankle_",-1],["shoulder_","elbow_","wrist_",1]] as const){
+          // The lower bone in the upper one's frame: the hinge is its X.
+          const d=rd.at(e+s)!.sub(rd.at(j+s)!).normalize().applyQuaternion(bones.get(u+s)!.getWorldQuaternion(new THREE.Quaternion()).invert());
+          sideways=Math.max(sideways,Math.abs(d.x));
+          if(Math.abs(d.x)<.5)straight=Math.max(straight,-d.z*sign);
+        }
+        const [a,b,c,d]=["knee_left","ankle_left","knee_right","ankle_right"].map(r=>rd.at(r)!) as [THREE.Vector3,THREE.Vector3,THREE.Vector3,THREE.Vector3];
+        across=Math.max(across,.11-segmentDistance(a,b,c,d));
+      }
+      expect(sideways).toBeLessThan(.2);
+      expect(straight).toBeLessThan(.25);
+      expect(across).toBeLessThan(.03);
+    }
+  });
   it("rests on a slope and on a mound's round top, without a slide",()=>{
     for(const [k,bow] of [[-.35,0],[-.2,.18],[.3,.1]] as const){
       const {rd,last}=lying(k),ground=(x:number,z:number)=>k*z-bow*(x*x+z*z);

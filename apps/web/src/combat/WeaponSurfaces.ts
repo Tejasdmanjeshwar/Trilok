@@ -4,7 +4,7 @@ import {capsule,isCapsule,pointVelocity,type Capsule,type PropFrame,type PropSha
 
 export type Surface="edge"|"tip"|"blunt"|"solid";
 export interface Part {surface:Surface; shape:Capsule}
-const profiles=new WeakMap<readonly PropShape[],{parts:Part[];swing:Part[];thrust:Part[]}>();
+const profiles=new WeakMap<readonly PropShape[],{parts:Part[];swing:Part[];thrust:Part[];swingRest:Part[];thrustRest:Part[]}>();
 
 /** Metres in the construction frame. Reuse the prop's own outline, even
  * after rigid batching. The inner part of an axe bit is not its edge. */
@@ -47,7 +47,8 @@ function profile(frame:PropFrame){
   const tips=parts.filter(p=>p.surface==="tip");
   // Shared move sets can request a thrust even with a head-only weapon.
   // Keep point-only thrusts where a point exists. Never promote the haft.
-  const result={parts,swing,thrust:tips.length?tips:swing};
+  const thrust=tips.length?tips:swing,rest=(of:Part[])=>parts.filter(p=>!of.includes(p));
+  const result={parts,swing,thrust,swingRest:rest(swing),thrustRest:rest(thrust)};
   profiles.set(frame.shapes,result);
   return result;
 }
@@ -58,6 +59,14 @@ export function weaponParts(frame:PropFrame):readonly Part[]{
 export function strikingParts(frame:PropFrame,thrust:boolean):readonly Part[]{
   const p=profile(frame);
   return thrust?p.thrust:p.swing;
+}
+
+/** The rest of the weapon: a hilt, a haft or the flat driven into a body
+ * hurts too, less than its edge. */
+export const KNOCK={minMps:2.5,share:.4};
+function restParts(frame:PropFrame,thrust:boolean):readonly Part[]{
+  const p=profile(frame);
+  return thrust?p.thrustRest:p.swingRest;
 }
 
 export interface StrikeFrame {prop:PropFrame;body:readonly BodySphere[];tick:number}
@@ -78,7 +87,8 @@ export function closest(a:V,b:V,p:V,out:V):V{
 /** Rigid interpolation sweeps both cutting edges through the moving target.
  * Bound the distance travelled between probes by the smallest limb radius.
  * Never connect different hands, newly equipped props or separate blows. */
-export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:boolean,window?:StrikeWindow,earlier?:StrikeFrame):StrikeHit|undefined{
+export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:boolean,window?:StrikeWindow,earlier?:StrikeFrame,
+  parts=strikingParts(cur.prop,thrust)):StrikeHit|undefined{
   const {prop,body,tick}=cur;
   const prior=prev&&prev.prop.shapes===prop.shapes&&tick>prev.tick&&tick-prev.tick<=50?prev:cur;
   // The pose update may straddle either boundary. Probe both endpoints
@@ -97,7 +107,6 @@ export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:
   }
   const angle=q0.angleTo(q1);
   const steps=Math.min(96,Math.ceil((travel+from.distanceTo(to)+1.2*angle)/.025));
-  const parts=strikingParts(prop,thrust);
   for(let n=0;n<=steps;n++){
     const t=steps?lo+(hi-lo)*n/steps:hi;
     mat.makeRotationFromQuaternion(q.slerpQuaternions(q0,q1,t)).setPosition(p.lerpVectors(from,to,t));
@@ -141,6 +150,13 @@ export function strikeContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:
     }
   }
   return undefined;
+}
+
+/** The blow's contact with any other part of the weapon, moving into the
+ * body: what is seen to strike it counts (owner, 25 Dec). */
+export function knockContact(prev:StrikeFrame|undefined,cur:StrikeFrame,thrust:boolean,window?:StrikeWindow,earlier?:StrikeFrame):StrikeHit|undefined{
+  const hit=strikeContact(prev,cur,thrust,window,earlier,restParts(cur.prop,thrust));
+  return hit?.motion&&hit.motion.closing.dot(hit.motion.normal)>=KNOCK.minMps?hit:undefined;
 }
 
 /** Speed of a fighter's striking surface against its own body, sampled once

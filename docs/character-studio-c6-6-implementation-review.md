@@ -3282,3 +3282,34 @@ The same rules for both fighters throughout.
 **The blade's path.** `bladeAt` left out the hips' own rise and fall (up to 30 cm in a lunge), and `strikeAhead` the attacker's tilt toward a taller or shorter target. Every dodge was chosen against a blade 10-30 cm off, and every strike's stopping distance came from the same poses. `evasionBody` now also goes over from the pose the body has.
 
 Measured in short duels only. Not seen live: an opponent ducking (same code as the player's). Known: the quiver's strap is rigid and stands off a bent body.
+
+## Owner review, 25 Dec 2026: ragdoll, broken swings, blows that did not count
+
+**Blows that touched and pushed but did not count.** The two-handed clips'
+strike times were at the top of the wind-up, 20-200 ms before the real cut.
+The scoring window closed before the blade came round, and the stop distance
+was measured there too, so the fighter stood too close and its haft pushed the
+body. Strike times are now the measured cut (`SkinnedWarriorMotions`), three
+clips that never cut ahead left the pools, and `tests/strike-markers.test.ts`
+poses every strike on a real body and weapon to hold it. A hilt, haft or flat
+driven into the body counts as a knock at 0.4 of the damage
+(`WeaponSurfaces.KNOCK`), and the window stays open 80 ms after the impact
+(was 50). Measured with the hero standing still against greatsword, gada and
+battle-axe: 27 of 28 blows hit, none pushed without counting.
+
+**Ragdoll.** The skeleton is the same one, so nothing needed retargeting. The
+skin helpers in the forearm and shoulder were frozen at the hand-over
+(`StudioPosePreview.syncSkin` now carries them), and hips, shoulders, neck,
+wrists and ankles had no range. `LabRagdoll` now holds every joint inside the
+FK's own calibrated freedoms: knees and elbows are hinges and the thigh or
+upper arm rolls to line them up. Limits turn both sides of a joint by leverage,
+so they add no push. Limbs are capsules as thick as the body's own skin and
+keep out of each other and the trunk. Dropped weapons still do not collide
+with the body.
+
+**Struck while attacking.** The swing was swapped for the hurt clip over 0.1 s.
+`PoseLayers.breakOff`: the swing runs on with its momentum dying away, the blow
+is added on the torso at once, and the body comes round into the stagger at a
+limb's own pace (0.2-0.65 s, longer from a kneel). Peak speed of the weapon
+hand after the blow, eight like-for-like hits: 9.9-22.4 m/s before, 3.9-14.3
+after.

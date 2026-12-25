@@ -17,7 +17,7 @@ const body: BodySphere[] = [{ regionId: "torso", center: [0, 1.2, 0], radius: .2
 describe("C6.6 Phase 3a melee execution: geometry, bounded tracking, miss reasons", () => {
   it("fills defaults and validates authored execution data", () => {
     expect(meleeExecution()).toEqual(DEFAULT_MELEE_EXECUTION);
-    expect(DEFAULT_MELEE_EXECUTION.contactLateTicks).toBe(50);
+    expect(DEFAULT_MELEE_EXECUTION.contactLateTicks).toBe(80);
     expect(meleeExecution({ tracking: { maxDegrees: 10 } }).tracking).toEqual({ degreesPerSecond: 60, maxDegrees: 10, maxMeters: .2, metersPerSecond: 2 });
     expect(() => validateMeleeExecution("x", { arcDegrees: 0 })).toThrow();
     expect(() => validateMeleeExecution("x", { tracking: { maxDegrees: 400 } })).toThrow();

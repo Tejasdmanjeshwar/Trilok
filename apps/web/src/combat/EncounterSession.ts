@@ -277,6 +277,7 @@ export class EncounterSession {
       readonly contactTick?: number;
       /** Phase 3: why a melee blow made no contact. */
       readonly missReason?: MeleeMissReason;
+      readonly contactShare?: number;
       readonly meleeContest?: MeleeContest;
       readonly dodgeThreat?:boolean;
       readonly arrowGuard?:boolean;
@@ -323,6 +324,7 @@ export class EncounterSession {
         contact:spatial.contact,
         ...(spatial.contactTick!==undefined ? {contactTick:spatial.contactTick}:{}),
         ...(spatial.missReason ? {missReason:spatial.missReason}:{}),
+        ...(spatial.contactShare!==undefined ? {contactShare:spatial.contactShare}:{}),
       } : {}),
     }, this.catalog, classifyInterruption);
     this.state = result.state;

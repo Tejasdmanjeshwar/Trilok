@@ -48,7 +48,7 @@ export const DEFAULT_MELEE_EXECUTION: MeleeExecution = Object.freeze({
   // attacks (was 90 deg/s up to 30 deg, 0.4 m at 2.5 m/s).
   tracking: Object.freeze({degreesPerSecond: 60, maxDegrees: 15, maxMeters: .2, metersPerSecond: 2}),
   contactWindowTicks: 75,
-  contactLateTicks: 50,
+  contactLateTicks: 80,
 });
 
 /** Geometry tolerances (m) and the pre-commitment turn rate (deg/s). */

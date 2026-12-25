@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {additive,turnChain,featheredMask,inertialDecay,Inertializer,maskedBlend,worldToDelta,type JointSample,type Q} from "../apps/web/src/actors/PoseLayers";
+import {additive,breakOff,BROKEN_OFF,type BrokenOff,turnChain,featheredMask,inertialDecay,Inertializer,maskedBlend,worldToDelta,type JointSample,type Q} from "../apps/web/src/actors/PoseLayers";
 import {PosePopProbe,activeLayers,quatAngle,type Quat} from "../apps/web/src/actors/PoseProbe";
 import {ProceduralPose} from "../apps/web/src/actors/ProceduralPose";
 
@@ -263,5 +263,31 @@ describe("physics stage 2: the aim solve's spine turn",()=>{
     const up=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.3).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),.4));
     const tilted=new Map(turnChain(pose,"hips",["s1","s2"],up).map(s=>[s.jointId,s.rotation!]));
     expect(hips.clone().multiply(new THREE.Quaternion(...tilted.get("s1")!)).multiply(new THREE.Quaternion(...tilted.get("s2")!)).angleTo(up.multiply(hips))).toBeLessThan(1e-6);
+  });
+});
+describe("a swing broken by a blow",()=>{
+  const X=(id:string,rad:number)=>({jointId:id,rotation:[Math.sin(rad/2),0,0,Math.cos(rad/2)] as const});
+  const angle=(p:readonly {jointId:string;rotation?:readonly number[]}[],id:string)=>{const q=p.find(j=>j.jointId===id)!.rotation!;return 2*Math.atan2(q[0]!,q[3]!);};
+  // A kneeling cut: the knee bent 2 rad, the arm swinging at 10 rad/s; the
+  // reaction stands, its chest thrown back over 0.1 s.
+  const swing=(t:number)=>[X("knee",2),X("arm",10*t),X("chest",0)];
+  const reaction=(t:number)=>[X("knee",.1),X("arm",-.5),X("chest",-.4*Math.min(1,t/.1))];
+  it("carries on from the pose it had, runs out, and only then stands in the reaction",()=>{
+    const b:BrokenOff={seconds:.1,rate:1,age:0},dt=1/60,seen:{knee:number;arm:number;chest:number}[]=[{knee:2,arm:1,chest:0}];
+    let t=0,done=0;
+    while(!done&&t<2){
+      t+=dt;
+      const p=breakOff(b,dt,swing,reaction(t),new Set(["knee"]),new Map([["chest",1],["arm",1]]));
+      if(!p){done=t;seen.push({knee:.1,arm:-.5,chest:-.4});}
+      else seen.push({knee:angle(p,"knee"),arm:angle(p,"arm"),chest:angle(p,"chest")});
+    }
+    const rate=(k:"knee"|"arm")=>Math.max(...seen.slice(1).map((s,i)=>Math.abs(s[k]-seen[i]![k])/dt));
+    // The arm goes on forward first, slower and slower; nothing snaps.
+    expect(seen[1]!.arm).toBeGreaterThan(1.05);
+    expect(rate("arm")).toBeLessThan(10.5);
+    expect(rate("knee")).toBeLessThan(BROKEN_OFF.radPerSecond*1.6);
+    // The blow shows on the torso at once, not when the stand is reached.
+    expect(seen[7]!.chest).toBeLessThan(-.3);
+    expect(done).toBeGreaterThan(.3);expect(done).toBeLessThan(.7);
   });
 });

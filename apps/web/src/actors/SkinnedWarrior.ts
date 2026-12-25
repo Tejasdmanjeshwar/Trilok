@@ -80,7 +80,7 @@ import type {LabBow} from "./LabBow";
 import {FootSlideProbe,GroundGapProbe,type SlideStats,type GroundGapStats} from "./LabFeelProbe";
 import type {EvasionSphere} from "./Evasion";
 import {PosePopProbe,type LayerWeights,type PopReport,type Quat} from "./PoseProbe";
-import {turnChain,additive,carryHipTurn,carryHipTurnChain,hipYaw,travelInTurnedHips,turnHips,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,SolverSmoother,SOLVER_SMOOTHING,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
+import {turnChain,additive,breakOff,type BrokenOff,carryHipTurn,carryHipTurnChain,hipYaw,travelInTurnedHips,turnHips,CLIP_DESPIKE_RULES,CorrectionLimiter,despikeRotations,featheredMask,Inertializer,SolverSmoother,SOLVER_SMOOTHING,maskedBlend,POSE_LAYER_CONFIG,worldToDelta} from "./PoseLayers";
 import {PROCEDURAL_POSE_CONFIG,ProceduralPose} from "./ProceduralPose";
 import {labFrameTime,labNow,labReview} from "../core/LabClock";
 import type {CombatLocomotionIntent} from "../movement/CombatMovementController";
@@ -92,7 +92,7 @@ import {LabGrounding} from "./LabGrounding";
 import {blendedSway,clipTravel,fromTurnedHips,LOCOMOTION_SWAY} from "./LocomotionSway";
 import {footDerivedPath,footPathOffset,FOOT_ROOT_MOTION,startPhase,type FootPath} from "./FootRootMotion";
 import {RigidProp,localBox,localPoints} from "./LabPropPhysics";
-import {LabRagdoll} from "./LabRagdoll";
+import {LabRagdoll,type RagdollRest} from "./LabRagdoll";
 import {BODY_IMPACT} from "../combat/BodyImpact";
 import {clipStance,footSweepSpeed,idealClipSlide,LOCOMOTION_SWEEP_SAMPLES,LabLocomotion,LOCOMOTION_RATE,LOCOMOTION_STOP,type LocomotionClip} from "./LabLocomotion";
 import {LabActionStates,labActionState,type LabActionState} from "./LabActionStates";
@@ -687,6 +687,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   // The action state machine, and a light hit's upper-body flinch layer.
   const actions=new LabActionStates<LabMotionTiming|undefined>();
   let flinch:{source:LabMotionSource;seconds:number}|null=null;
+  let legIds:ReadonlySet<string>=new Set();
   /** A blow taken on the move is an upper-body reaction: the legs go on
    * under it, braking or running on as the body does (owner, 24 Dec: the
    * whole-body reaction stood on planted feet while the body travelled up
@@ -1389,6 +1390,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   let weaponLength=0,heldId:string|null=null,weaponFault:string|null=null;
   let lastPose:readonly SampledJointV1[]=[];
   let shown={clip:null as string|null,clipSeconds:0};
+  /** The pace of the clip shown (clip seconds a second), and what a blow broke off. */
+  let shownPace={clip:null as string|null,seconds:0,rate:1},broken:(BrokenOff&{clip:string})|null=null;
   let disposed=false,ready=false,building=0;
   let presentationFault:string|undefined;
   let buildFault:string|null=null;
@@ -1773,6 +1776,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(!HIT_MOTIONS.includes(name))hitOnLegs=false;
     floored=HIT_MOTIONS.includes(name)&&!!flooring&&pendingHitSource===flooring;
     flooring=undefined;
+    // Struck in the middle of an action: it breaks off (PoseLayers.breakOff).
+    broken=HIT_MOTIONS.includes(name)&&!HIT_MOTIONS.includes(motion)&&motion!=="idle"&&shown.clip&&part("broken")?
+      {clip:shown.clip,seconds:shown.clipSeconds,rate:shownPace.clip===shown.clip?shownPace.rate:1,age:0}:null;
     motion=name;ownMs=0;clockSync=true;clockDebt=0;lastActionMs=undefined;
     if(name==="defeat"&&LAB_DEATH_PHYSICS.enabled&&!options.legacyMotion&&part("death"))
       death={dropped:new Map(),grips:new Map(),opened:false,ragdoll:null,pelvisRest:null,skin:new Map(),past:[]};
@@ -2020,7 +2026,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
         mainArmMask=new Map(studio.canonicalBodyMask(built.human.spike.graph,"right-arm").map(id=>[id,1] as const));
         armsMask=new Map(studio.canonicalBodyMask(built.human.spike.graph,"both-arms").map(id=>[id,1] as const));
         lowerMask=new Map(built.human.spike.graph.joints.map(j=>[j.id,1-(upperMask.get(j.id)??0)] as const).filter(([,w])=>w>0));
-        if(part("fastlegs"))inertia.setFastJoints(built.human.spike.graph.joints.filter(j=>!upperBody.has(j.id)).map(j=>j.id),
+        legIds=new Set(built.human.spike.graph.joints.filter(j=>!upperBody.has(j.id)).map(j=>j.id));
+        if(part("fastlegs"))inertia.setFastJoints(legIds,
           POSE_LAYER_CONFIG.inertia.legs);
         const joint=(role:string)=>{
           const j=built.human.spike.graph.joints.find(x=>x.role===role);
@@ -2252,12 +2259,32 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(held&&w>0)keepOut(held,arm.ankle);
     }
   };
+  /** Which of these roles' bones carries a bone (itself or its nearest above). */
+  const carriers=(roles:readonly string[])=>{
+    const roleOf=new Map<THREE.Object3D,string>();
+    for(const r of roles){const b=boneByRole(r);if(b)roleOf.set(b,r);}
+    const above=(b:THREE.Object3D|null):string|undefined=>{for(;b;b=b.parent){const r=roleOf.get(b);if(r)return r;}return undefined;};
+    return {roleOf,above};
+  };
+  /** How thick the body is there (LabRagdoll): the middle one of the
+   * distances from the skin those roles carry to the nearest of the lines. */
+  const girthOf=(roles:readonly string[])=>{
+    const {above}=carriers(roles),by=new Map<string,THREE.Vector3[]>();
+    for(const {bone,local} of bodySkin?.all??[]){
+      const r=above(bone);
+      if(r)by.set(r,[...(by.get(r)??[]),local.clone().applyMatrix4(bone.matrixWorld)]);
+    }
+    return (of:readonly string[],lines:readonly (readonly [string,string])[]):number|undefined=>{
+      const at=(r:string)=>new THREE.Vector3().setFromMatrixPosition(boneByRole(r)!.matrixWorld);
+      const ends=lines.map(([a,b])=>new THREE.Line3(at(a),at(b))),near=new THREE.Vector3();
+      const d=of.flatMap(r=>by.get(r)??[]).map(p=>Math.min(...ends.map(l=>l.closestPointToPoint(p,true,near).distanceTo(p)))).sort((a,b)=>a-b);
+      return d[d.length>>1];
+    };
+  };
   /** The skin about each of these joints: the points of its own bones,
    * those nearer the next joint down with that one. */
   const skinByJoint=(roles:readonly string[]):Map<string,SkinPoint[]>=>{
-    const roleOf=new Map<THREE.Object3D,string>(),next=new Map<string,string[]>(),out=new Map<string,SkinPoint[]>();
-    for(const r of roles){const b=boneByRole(r);if(b)roleOf.set(b,r);}
-    const above=(b:THREE.Object3D|null):string|undefined=>{for(;b;b=b.parent){const r=roleOf.get(b);if(r)return r;}return undefined;};
+    const {roleOf,above}=carriers(roles),next=new Map<string,string[]>(),out=new Map<string,SkinPoint[]>();
     for(const [b,r] of roleOf){const up=above(b.parent);if(up)next.set(up,[...(next.get(up)??[]),r]);}
     const at=new Map([...roleOf].map(([b,r])=>[r,new THREE.Vector3().setFromMatrixPosition(b.matrixWorld)] as const)),p=new THREE.Vector3();
     for(const point of bodySkin?.all??[]){
@@ -2330,12 +2357,16 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const from=death.past[0];
       // The rest (bind) pose: the ragdoll's neutral for its joint limits.
       const spike=model.human.spike;
-      const restOf=(role:string)=>{
+      const restOf=(role:string):RagdollRest|undefined=>{
         const b=boneFor(role),i=b?spike.skeleton.bones.indexOf(b as THREE.Bone):-1,inv=i>=0?spike.skeleton.boneInverses[i]:undefined;
-        return inv?new THREE.Vector3().applyMatrix4(new THREE.Matrix4().copy(inv).invert().premultiply(spike.mesh.bindMatrix)):undefined;
+        if(!inv)return undefined;
+        const at=new THREE.Vector3(),turn=new THREE.Quaternion();
+        new THREE.Matrix4().copy(inv).invert().premultiply(spike.mesh.bindMatrix).decompose(at,turn,new THREE.Vector3());
+        const frame=pose?.animationFrames.get(spike.graph.joints.find(j=>j.role===role)!.id);
+        return {at,turn,range:m=>frame?.freedoms.get(m)};
       };
       death.skin=skinByJoint(c.roles);
-      try{death.ragdoll=new LabRagdoll(boneFor,from?.joints??null,from?.age??0,restOf,breakRandom);lastDeathDrop={...(lastDeathDrop??{props:0,atMs:0}),ragdollAtMs:Math.round(ownMs)};}
+      try{death.ragdoll=new LabRagdoll(boneFor,from?.joints??null,from?.age??0,restOf,breakRandom,girthOf(c.roles));lastDeathDrop={...(lastDeathDrop??{props:0,atMs:0}),ragdollAtMs:Math.round(ownMs)};}
       catch(error){console.warn("Lab ragdoll unavailable",error);death.ragdoll=null;}
       return;
     }
@@ -2420,6 +2451,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       const skin=death.skin;
       death.ragdoll.step(deltaSeconds,groundUnder,role=>skinDepth(role,skin.get(role)));
       death.ragdoll.apply();
+      // The skin helpers and correctives (the forearm's, the shoulder's) with
+      // the joints: left as they were at the hand-over, they tore the skin.
+      pose.syncSkin();
       const arm=shield?.object.visible&&!dropped(shield)?boneByRole("wrist_left"):undefined;
       if(arm)keepOut(shield!,arm);
       placeProps(deltaSeconds,floorY);
@@ -2741,6 +2775,11 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     options.profile?.("layers");
     // Physics stage 2: an unarmed reaction keeps the fighter's own guard arms.
     if(actionPose&&shown.clip&&LAB_KEEP_ARMS.has(shown.clip)&&armsMask.size)actionPose=maskedBlend(actionPose,resting,armsMask,1);
+    if(broken&&actionPose){
+      const clip=loadedClips.get(broken.clip)!;
+      const pose=breakOff(broken,deltaSeconds,t=>clipPose(clip,Math.min(clip.durationSeconds,t)),actionPose,legIds,upperMask);
+      if(pose)actionPose=pose as readonly SampledJointV1[];else broken=null;
+    }
     // The mask comes in with the ground speed.
     {
       const m=POSE_LAYER_CONFIG.mask;
@@ -2807,6 +2846,8 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(locomotionJumped&&(!actionPose||maskWeight>.05))inertia.transition(POSE_LAYER_CONFIG.inertia.locomotion);
     // A change of clip shown (a strike starting after the run-in, the next
     // clip of a chain) settles from the pose shown too.
+    if(shown.clip===shownPace.clip&&deltaSeconds>1e-4)shownPace.rate=THREE.MathUtils.clamp((shown.clipSeconds-shownPace.seconds)/deltaSeconds,0,3);
+    shownPace.clip=shown.clip;shownPace.seconds=shown.clipSeconds;
     if(shown.clip!==lastShownClip){
       if(layersOn&&(lastShownClip!==null||shown.clip!==null)){
         const mirrored=(id:string|null)=>id!==null&&LAB_CLIPS[id]?.mirrorOf!==undefined;
@@ -3439,7 +3480,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     },
     get recoveryUntil(){return actions.recoveryUntil;},
     resetFight(){
-      actions.reset();flinch=null;procedural.reset();footLock?.reset();
+      actions.reset();flinch=null;broken=null;procedural.reset();footLock?.reset();
       rebound=undefined;pendingDodge=undefined;pendingParry=undefined;dodgeTravelOff=false;pendingStrike=undefined;
       nextHitWeight=undefined;nextHitDir=null;nextHitFold=true;nextHitRegion=null;pendingDeath=undefined;lastDeath=null;pendingHitSource=undefined;lastReaction=null;pendingStep=undefined;stepTaken=false;floored=false;aimTwist=0;aimErrorDeg=null;aimPitch=0;aimAt=null;drawn=null;shakenUntil=0;
       flashPulse=null;aiming=false;aimSeconds=0;braceOn=false;condition=SOUND_BODY;hurtIdle=0;strikePitch=0;lookTarget=null;kneelPlan=null;kneel=null;lowStanceAsked=0;lowStanceShown=0;

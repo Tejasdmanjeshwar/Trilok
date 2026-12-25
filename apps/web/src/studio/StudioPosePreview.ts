@@ -117,6 +117,16 @@ export class StudioPosePreview {
     this.model.human.spike.character.root.updateWorldMatrix(true, true);
     this.correctives.applyAnimationSamples(samples);
   }
+  /** The skin helpers and correctives to bones something else has posed (the
+   * ragdoll): the same pose through the same FK, the pelvis left where it is. */
+  syncSkin():void{
+    const {graph,bones}=this.model.human.spike,root=bones.get(graph.joints[0]!.id)!,at=root.position.clone();
+    this.applyAnimationSamples(graph.joints.map(j=>{
+      const q=this.fk.frames.get(j.id)!.rest.clone().invert().multiply(bones.get(j.id)!.quaternion).normalize();
+      return {jointId:j.id,rotation:[q.x,q.y,q.z,q.w] as const};
+    }));
+    root.position.copy(at);root.updateMatrixWorld(true);
+  }
   /** Capture the already C5-constrained pose as canonical local rest deltas.
    * Contact solvers run once per equipment/character change, not per frame.
    * Reuse the actual FK bones and the same skinned contact-calibrated sockets. */
