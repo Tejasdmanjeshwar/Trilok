@@ -293,7 +293,6 @@ export function createStudioViewport(
   let animationId:string|null=null;
   let equipment:EquipmentChoice="none";
   let upperMode:StudioUpperBodyMode="equipment";
-  let upperWeight=1;
   let privateUpperClipId:string|null=null;
   let privateUpperSampler:AnimationSampler|undefined;
   let privateUpperDuration=1;
@@ -1296,7 +1295,6 @@ export function createStudioViewport(
   function setUpperBodyWeight(weight:number):void {
     if(!Number.isFinite(weight)||weight<0||weight>1)
       throw new Error("Invalid upper-body layer weight");
-    upperWeight=weight;
     upperFade={startMs:performance.now(),from:visibleUpperWeight,to:weight};
     if(!animation){visibleUpperWeight=weight;upperFade=undefined;}
     applyUpperBodyLayers();

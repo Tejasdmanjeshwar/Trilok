@@ -75,16 +75,18 @@ export const ARENA_STONES = [
   { x: 2, z: -10.2, radius: 0.85, top: 0.45 },
   { x: 10, z: -1.2, radius: 0.7, top: 0.5 },
 ] as const;
+/** Asked many times a tick (Math.hypot allocates). */
+export const flatLength = (x: number, z: number): number => Math.sqrt(x * x + z * z);
 /** The arena's ground over its level (m), level again at its rim. */
 export function arenaRelief(x: number, z: number): number {
   let h = 0;
   for (const r of [ARENA_RISES.mound, ARENA_RISES.hollow])
-    h += r.height * (1 - smooth((Math.hypot(x - r.x, z - r.z) - r.flat) / (r.radius - r.flat)));
-  return h * (1 - smooth((Math.hypot(x, z) - 12.4) / 1.8));
+    h += r.height * (1 - smooth((flatLength(x - r.x, z - r.z) - r.flat) / (r.radius - r.flat)));
+  return h * (1 - smooth((flatLength(x, z) - 12.4) / 1.8));
 }
 
 export function terrainHeight(x: number, z: number, seed: number): number {
-  const radius = Math.hypot(x, z);
+  const radius = flatLength(x, z);
   if (radius <= CLEARING_RADIUS) return 0;
   const transition = Math.min(1, (radius - CLEARING_RADIUS) / 12);
   const blend = transition * transition * (3 - 2 * transition);

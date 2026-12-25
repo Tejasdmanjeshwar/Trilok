@@ -389,7 +389,7 @@ export class ProjectileClashEffects {
   }
   clash(
     incomingId:string,interceptorId:string,
-    verdict:ProjectileClashVerdict,point:THREE.Vector3,at:number,
+    verdict:ProjectileClashVerdict,point:THREE.Vector3,
   ):void{
     // The stronger arrow survives the collision as the exact same visual.
     if(verdict!=="incoming_survives")this.stop(incomingId,point);

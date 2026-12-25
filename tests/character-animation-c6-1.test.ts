@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import * as THREE from "three";
 import {
   canonicalRigIdentity, canonicalSkeleton, createAnimationSampler,
   createAnatomyPreset, createReferenceBreathingClip,

@@ -204,5 +204,3 @@ export function createPreviewEncounter(enemyLoadout?: readonly string[],
       enemyStats?.energy ?? 6, enemyStats?.armor ?? ["iron_helmet"], enemyLoadout, carried?.enemy),
   ], PREVIEW_CATALOG, "hero", CONTINUOUS_ENCOUNTER_RULES);
 }
-/** Retained for existing B0 tests; not used as a hardcoded AI policy. */
-export const SCRIPTED_ENEMY_MOVE = "overhead_slash" as const;

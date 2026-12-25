@@ -490,10 +490,6 @@ export function propWorld(holder:THREE.Matrix4,row:{position:THREE.Vector3;rotat
   return new THREE.Matrix4().compose(p.clone().add(row.position.clone().applyQuaternion(q)),
     q.clone().multiply(row.rotation),new THREE.Vector3(1,1,1));
 }
-/** Roll a bow frame about its own arrow axis (+Z) through the grip. */
-export function rollBow(world:THREE.Matrix4,radians:number):THREE.Matrix4{
-  return world.clone().multiply(new THREE.Matrix4().makeRotationZ(radians));
-}
 /** Current roll of a bow frame from upright (world up projected about +Z). */
 export function bowRoll(world:THREE.Matrix4):number{
   const z=new THREE.Vector3().setFromMatrixColumn(world,2).normalize();

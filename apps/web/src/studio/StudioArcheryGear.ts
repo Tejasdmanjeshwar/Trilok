@@ -331,7 +331,6 @@ export class StudioArcheryGear {
   private readonly quiver=new THREE.Group();
   private readonly arrows:THREE.Object3D[]=[];
   /** How far the quiver arrows' nocks stand above the rim. */
-  private readonly stickOut:number;
   /** The arrow in the draw hand between the quiver and the string. */
   private readonly handArrow:THREE.Object3D;
   constructor(model:StudioHumanModel,d:BowReferenceV1){
@@ -382,7 +381,6 @@ export class StudioArcheryGear {
     const fletchings=[0x8c5a3c,0xe6e0c7,0x6e7f5a].map(color=>
       new THREE.MeshStandardMaterial({color,side:THREE.DoubleSide,roughness:.9}));
     const stickOut=d.arrowLengthMeters-L.quiverLength+.02*factor;
-    this.stickOut=stickOut;
     for(let i=0;i<QUIVER_ARROWS;i++){
       const arrow=createArrow(d,factor,{shaft,steel,gold:brass,feather:fletchings[i%3]!});
       const a=i/QUIVER_ARROWS*Math.PI*2+.4,r=L.quiverRadius*(i%2?.55:.3);
@@ -408,10 +406,6 @@ export class StudioArcheryGear {
     this.quiver.matrix.compose(at,q.slerp(turn,k),one);
     this.quiver.matrixWorldNeedsUpdate=true;
   }
-  /** Shoulder half-width and clavicle height in the torso frame. */
-  get torsoSize():{shoulderX:number;clavicleY:number}{
-    return {shoulderX:this.torso.shoulderX,clavicleY:this.torso.clavicleY};
-  }
   /** Torso frame in world: chest-bone world × T (+X left, +Y up, +Z forward). */
   torsoWorld():THREE.Matrix4{
     return this.torso.chest.matrixWorld.clone().multiply(this.torso.toChest);
@@ -423,17 +417,6 @@ export class StudioArcheryGear {
     const arrow=this.arrows[0]!;
     this.update();
     return arrow.getWorldPosition(new THREE.Vector3());
-  }
-  /** Where the taken arrow's shaft crosses the quiver mouth (world): it
-   * slides out through this point. */
-  arrowRimWorld():THREE.Vector3{
-    const arrow=this.arrows[0]!;
-    this.update();
-    return arrow.localToWorld(new THREE.Vector3(0,0,this.stickOut));
-  }
-  /** Quiver axis out of its mouth (world). */
-  quiverUpWorld():THREE.Vector3{
-    return new THREE.Vector3(0,1,0).transformDirection(this.torsoWorld().multiply(this.layout.quiver));
   }
   /** Show the drawn arrow with its nock at `nock`, pointing `tip` (world);
    * null hides it. */

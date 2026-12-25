@@ -8,8 +8,8 @@ import {MakeHumanBodyController,type BodyAtlas} from
   "../apps/web/src/characters/geometry/MakeHumanBodyTargets";
 import type {SourceRig,SourceWeights} from
   "../apps/web/src/characters/geometry/OfficialHumanRig";
-import {createTwoHandDescriptor,twoHandDimensions,TWO_HAND_REFERENCE,solveTwoHandIK,StudioTwoHandPreview,
-  type HandSide,type TwoHandWeapon,twoHandSolvedContactWorld} from "../apps/web/src/studio/StudioTwoHandGrip";
+import {twoHandDimensions,TWO_HAND_REFERENCE,solveTwoHandIK,StudioTwoHandPreview,
+  twoHandSolvedContactWorld} from "../apps/web/src/studio/StudioTwoHandGrip";
 import type {StudioHumanModel} from "../apps/web/src/studio/StudioHumanModel";
 import {StudioPosePreview} from "../apps/web/src/studio/StudioPosePreview";
 import {STUDIO_POSES} from "../apps/web/src/studio/StudioInspection";

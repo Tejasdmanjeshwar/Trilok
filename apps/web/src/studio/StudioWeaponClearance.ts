@@ -47,8 +47,9 @@ const DOFS:readonly (readonly [string,AnatomicalMotion,number])[]=[
   ["elbow","rotation",1.0],["elbow","flexion",.6],["shoulder","rotation",.7],
 ];
 
+const D1=new THREE.Vector3(),D2=new THREE.Vector3(),R=new THREE.Vector3();
 export const segmentDistance=(p1:THREE.Vector3,q1:THREE.Vector3,p2:THREE.Vector3,q2:THREE.Vector3,
-  d1=new THREE.Vector3(),d2=new THREE.Vector3(),r=new THREE.Vector3(),closest?:THREE.Vector3)=>{
+  d1=D1,d2=D2,r=R,closest?:THREE.Vector3)=>{
   d1.subVectors(q1,p1);d2.subVectors(q2,p2);r.subVectors(p1,p2);
   const a=d1.dot(d1),e=d2.dot(d2),f=d2.dot(r);
   let s=0,t=0;
@@ -81,7 +82,7 @@ export class StudioWeaponClearance {
   private angles:number[];
   /** No history to smooth from yet: the first corrected frame may snap. */
   private warm=false;
-  constructor(private readonly model:StudioHumanModel,hand:"left"|"right",
+  constructor(model:StudioHumanModel,hand:"left"|"right",
     frames:ReadonlyMap<string,JointFrame>){
     const {graph,bones,skeleton}=model.human.spike;
     const role=(r:string,side?:string)=>{

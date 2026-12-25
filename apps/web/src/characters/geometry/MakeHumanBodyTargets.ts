@@ -328,7 +328,7 @@ export class MakeHumanBodyController {
     this.originalJawTipRoot=human.jawTipWorldRest?.clone().applyMatrix4(inverseRoot);
     this.originalSockets=captureHumanRestSockets(human);
     const rig=human.sourceRig;
-    this.sourceJointIds=spike.skeleton.bones.map((bone,index)=>{
+    this.sourceJointIds=spike.skeleton.bones.map((_bone,index)=>{
       const joint=spike.graph.joints[index];
       const name=joint?sourceBoneForRole(joint.role,joint.id):undefined;
       const boneDef=name?rig?.bones[name]:undefined;

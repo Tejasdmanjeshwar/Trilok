@@ -883,11 +883,6 @@ export class CombatMovementController {
     return this.moves.get(actor)?.to.clone() ?? null;
   }
 
-  /** Where a retreat would take it. */
-  homeOf(actor: THREE.Object3D): THREE.Vector3 | null {
-    return this.home.get(actor)?.clone() ?? null;
-  }
-
   /** The share of its planned path the current move has covered (0..1),
    * by its own curve at the time now; null when it is not moving. */
   travelShare(actor: THREE.Object3D, now: number): number | null {

@@ -7,7 +7,6 @@
  * too (Phase 8, WOUND_COST), and all of it shows on the body.
  */
 import {EXCHANGE} from "../actors/WeaponCarry";
-export type Wounds=Readonly<Record<string,number>>;
 export interface BodyCondition{
   /** 0..1 each. */
   readonly tired:number;

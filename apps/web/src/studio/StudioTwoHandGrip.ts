@@ -142,7 +142,6 @@ function palmFrame(model:StudioHumanModel,hand:HandSide):
   {palm:THREE.Vector3;axis:THREE.Vector3;width:number;forward:THREE.Vector3;
     normal:THREE.Vector3}{
   const wrist=world(jointBone(model,"wrist_"+hand,hand));
-  const palm=world(jointBone(model,"palm_"+hand,hand));
   const middle=world(jointBone(model,"finger_middle_0",hand));
   const index=world(jointBone(model,"finger_index_0",hand));
   const little=world(jointBone(model,"finger_little_0",hand));
@@ -253,7 +252,7 @@ export function stageReadyPose(graph:AnatomicalGraphV1,fk:AnatomicalFK,
     add(hand,"wrist","abduction",0);
   }
 }
-function anatomicalGuard(model:StudioHumanModel,kind:TwoHandWeapon,
+function anatomicalGuard(model:StudioHumanModel,
   primary:HandSide):{ok:boolean;headClearance:number;elbowMax:number;
     headY:number;maximumPalmY:number;forearmClearance:number;forwardClearance:number;scale:number}{
   const secondary:HandSide=primary==="right"?"left":"right";
@@ -533,7 +532,7 @@ function fitHand(model:StudioHumanModel,fk:AnatomicalFK,
     const elbowPoleError=elbow.distanceTo(poleReference);
     const dot=THREE.MathUtils.clamp(frame.axis.dot(desiredAxis),-1,1);
     const forwardOverlap=Math.abs(frame.forward.dot(shaft));
-    const guard=anatomicalGuard(model,kind,lead);
+    const guard=anatomicalGuard(model,lead);
     let travel=0;
     for(const d of dofs){
       const delta=(state.get(d.key)?.radians??0)-starting.get(d.key)!;
@@ -631,7 +630,7 @@ function fitHandDamped(model:StudioHumanModel,fk:AnatomicalFK,
       const delta=desired[i]!-values[i]!;
       sum+=delta*delta;
     }
-    const safety=anatomicalGuard(model,kind,lead);
+    const safety=anatomicalGuard(model,lead);
     if(!safety.ok){
       const head=Math.max(0,.195*safety.scale-safety.headClearance);
       const arm=Math.max(0,safety.elbowMax-safety.headY+.135*safety.scale);
@@ -780,7 +779,7 @@ function warmStartWeaponArms(model:StudioHumanModel,fk:AnatomicalFK,
       apply();
       const delta=contactWorld(model,hand,anchors).sub(goal);
       const elbowDelta=world(jointBone(model,"elbow_"+hand,hand)).sub(elbowPole);
-      const guard=anatomicalGuard(model,kind,lead);
+      const guard=anatomicalGuard(model,lead);
       const axis=palmFrame(model,hand).axis;
       return [delta.x*3,delta.y*3,delta.z*3,
         elbowDelta.x*.28,elbowDelta.y*.28,elbowDelta.z*.28,
@@ -860,7 +859,7 @@ function fitWeaponCentric(model:StudioHumanModel,fk:AnatomicalFK,
     const b=contactWorld(model,off,anchors).sub(gripWorld(weapon,gripY(values,off)));
     const frameA=palmFrame(model,lead);
     const frameB=palmFrame(model,off);
-    const guard=anatomicalGuard(model,kind,lead);
+    const guard=anatomicalGuard(model,lead);
     const body=collision.measure(model,weapon,kind,dimensions);
     // Continuation: first close BOTH contacts before paying for shaft-axis
     // alignment, then converge orientation with contact held strongly.
@@ -914,7 +913,7 @@ function fitWeaponCentric(model:StudioHumanModel,fk:AnatomicalFK,
   const errA=actualA.distanceTo(targetA),errB=actualB.distanceTo(targetB);
   const dotA=palmFrame(model,lead).axis.dot(axis);
   const dotB=palmFrame(model,off).axis.dot(axis);
-  const guard=anatomicalGuard(model,kind,lead);
+  const guard=anatomicalGuard(model,lead);
   const body=collision.measure(model,weapon,kind,dimensions);
   const minimum=kind==="staff"?.85:.42;
   const reachable=guard.ok&&body.maximumPenetrationMeters<=.003*dimensions.scale&&
@@ -1018,7 +1017,7 @@ export function solveTwoHandIK(model:StudioHumanModel,fk:AnatomicalFK,
     const secondaryError=contactWorld(model,secondary,anchors).distanceTo(secondGoal);
     const primaryDot=first.axis.dot(shaft);
     const secondaryDot=second.axis.dot(shaft);
-    const guard=anatomicalGuard(model,kind,primary);
+    const guard=anatomicalGuard(model,primary);
     const body=collision.measure(model,weaponWorld,kind,dimensions);
     const orientationMinimum=kind==="staff"?.85:.42;
     const reached=guard.ok&&body.maximumPenetrationMeters<=.003*dimensions.scale&&

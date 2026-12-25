@@ -445,10 +445,6 @@ export class StudioShieldPreview {
 /** Shield construction: center-grip round (hand-held, like a sword) or the
  * strapped forearm shield. */
 export type ShieldType="round"|"strapped";
-export const SHIELD_TYPES:Readonly<Record<ShieldType,string>>=Object.freeze({
-  round:"Round shield · center grip",
-  strapped:"Strapped shield · forearm",
-});
 export interface RoundShieldContactReport {
   readonly gripGapMeters:number;
   /** Closest skinned forearm/hand vertex behind the board (negative = through it). */

@@ -419,7 +419,7 @@ export class EnemyCombatBrain {
     // fighter spends of its own reserve for it, the bolder the deeper.
     const pressing = !!seen?.targetWinded && seen.stamina > INTENT_TUNING.tired * (1 - aggression);
     const read = seen && pressing ? { ...seen, stamina: Math.max(seen.stamina, INTENT_TUNING.tired) } : seen;
-    const plain = plainAttackId(catalog, state.rules, actor.equippedId);
+    const plain = plainAttackId(catalog, actor.equippedId);
     const preferred = read && resolveStrikeGoal(tacticalGoal(read, aggression,
       this.battleStyle ?? this.profile.fightingStyle ?? "duelist"), read, catalog, available,
       id => attackCost(state.rules, catalog.attacks[id]!, plain));
@@ -505,7 +505,7 @@ export class EnemyCombatBrain {
         const canAttack = next.attackMoveIds.some(id => {
           const move = catalog.attacks[id]!;
           return (!allowed||allowed.has(id)) &&
-            attackCost(state.rules, move, plainAttackId(catalog, state.rules, equipmentId)) <= afterCost && move.engageRangeMeters >= distanceMeters;
+            attackCost(state.rules, move, plainAttackId(catalog, equipmentId)) <= afterCost && move.engageRangeMeters >= distanceMeters;
         });
         const score = .26 + match * this.profile.switchingPreference +
           clamp(difference * .03, -.20, .20) +

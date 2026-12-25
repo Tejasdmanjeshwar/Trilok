@@ -208,7 +208,7 @@ export function getLegalAttackMoves(
   if (!equipment) return [];
   if (isContinuous(state)) {
     if ((actor.readyAtTick ?? 0) > (options.tick ?? Infinity)) return [];
-    const plain = plainAttackId(catalog, state.rules, actor.equippedId);
+    const plain = plainAttackId(catalog, actor.equippedId);
     return equipment.attackMoveIds.filter(id => {
       const move = catalog.attacks[id];
       if (!move || distanceMeters > move.engageRangeMeters) return false;
@@ -321,7 +321,7 @@ function payForAttack(state: EncounterState, catalog: CombatCatalog, attacker: E
   const cooldown = attackCooldownTicks(state.rules, move);
   const paid: EncounterActor = {
     ...attacker,
-    resource: Math.max(0, attacker.resource - attackCost(state.rules, move, plainAttackId(catalog, state.rules, attacker.equippedId))),
+    resource: Math.max(0, attacker.resource - attackCost(state.rules, move, plainAttackId(catalog, attacker.equippedId))),
     ...(cooldown > 0 ? { moveReadyAtTick: { ...attacker.moveReadyAtTick, [move.id]: tick + cooldown } } : {}),
   };
   return withActor(state, paid);
@@ -832,7 +832,7 @@ export function counterWindowRefusal(state: EncounterState, catalog: CombatCatal
     const actor = getActor(state, actorId);
     const move = catalog.attacks[window.attackId]!;
     if (state.threats?.length || (actor.moveReadyAtTick?.[move.id] ?? 0) > tick ||
-        attackCost(state.rules, move, plainAttackId(catalog, state.rules, actor.equippedId)) > actor.resource + 1e-9) return "busy";
+        attackCost(state.rules, move, plainAttackId(catalog, actor.equippedId)) > actor.resource + 1e-9) return "busy";
   }
   // An exposed archer may be struck while it draws, until its arrow leaves.
   if (state.pending) {

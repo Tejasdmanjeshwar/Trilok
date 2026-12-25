@@ -3,7 +3,7 @@ import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import type { Solid } from "../movement/CollideAndSlide";
 import { LAB_ARENA } from "../movement/CombatSpacing";
 import type { Spot } from "../movement/Route";
-import { ARENA_STONES, SeededRandom, TERRACE_WAY, terraceHeight, terrainHeight, valueNoise } from "./terrain";
+import { ARENA_STONES, SeededRandom, TERRACE_WAY, terraceHeight, flatLength, terrainHeight, valueNoise } from "./terrain";
 import { terraceGeometry } from "./terrace";
 
 export type ArenaQuality = "high" | "low";
@@ -306,7 +306,7 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
   root.traverse(o=>{o.matrixAutoUpdate=false;o.matrixWorldAutoUpdate=false;});
 
   const bareHeight = (x: number, z: number) =>
-    Math.hypot(x, z) <= ARENA_PLINTH.radius ? options.stones ? Math.max(height(x, z), ARENA_PLINTH.top + terraceHeight(x, z)) : height(x, z)
+    flatLength(x, z) <= ARENA_PLINTH.radius ? options.stones ? Math.max(height(x, z), ARENA_PLINTH.top + terraceHeight(x, z)) : height(x, z)
       : terrainHeight(x, z, seed) - GROUND_SINK;
   return {
     root,
@@ -316,7 +316,7 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
     bareHeight,
     groundHeight(x: number, z: number): number {
       let y = bareHeight(x, z);
-      for (const s of solids) if (s.top > y && Math.hypot(x - s.x, z - s.z) < s.radius) y = s.top;
+      for (const s of solids) if (s.top > y && (x - s.x) ** 2 + (z - s.z) ** 2 < s.radius ** 2) y = s.top;
       return y;
     },
     dispose() {

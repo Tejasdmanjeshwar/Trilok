@@ -7,6 +7,7 @@ import { DIRECT_CATALOG } from "./combat/direct-catalog";
 import { DirectControls } from "./input/DirectControls";
 import { branch, resolveBranch, type Branch } from "./input/DirectIntent";
 import {poseProbe} from "./actors/BlendWorkerProbe";
+import {reloadWhenRestored} from "./core/PageRestore";
 import {RenderWarmup} from "./core/RenderWarmup";
 import { DrawPose } from "./core/DrawPose";
 import { FrameSummary, PerformanceHistory, type CostStage } from "./core/PerformanceHistory";
@@ -17,8 +18,8 @@ import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from 
 import {reachableSwings} from "./actors/LabBladeReach";
 import {LiveBind} from "./combat/LiveBind";
 import {bindPanel,bindKeys} from "./ui/BindPanel";
-import {biteReaction,exchangeReaction} from "./combat/WeaponReaction";
-import {WEAPON_WEAR,guardShare,isBroken,wear,type HeldItem} from "./combat/WeaponWear";
+import {exchangeReaction} from "./combat/WeaponReaction";
+import {WEAPON_WEAR,guardShare,wear,type HeldItem} from "./combat/WeaponWear";
 import type {SkinContact,WoundKind} from "./effects/SkinWounds";
 import {contestGuard,contestSwings,swingDrive,swingImpulse,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
 import {sweepContact,type DamageType,type MeleeContest} from "@trilok/combat";
@@ -105,7 +106,7 @@ import { Fighter } from "./combat/Fighter";
 import { attackTimeline, defenceTimeline, reactionTimeline, type ActionSpec, type ActionTag } from "./combat/ActionTimeline";
 import { CombatInvariants } from "./combat/CombatInvariants";
 import { hitWeight, strikeHitWeight, superArmour, HEAVY_MOVE_COST, type HitWeight } from "./combat/HitReactions";
-import { ARMOUR_RECOIL, CAMERA_PUNCH, defenceSlowMotionAllowed, GUARD_FEEL, HIT_FLASH, IMPACT_FEEL, IMPACT_SLOWMO, RANGED_FEEL_SHARE, knockbackTarget, SLOW_MOTION_POLICY } from "./combat/ImpactFeel";
+import { ARMOUR_RECOIL, CAMERA_PUNCH, defenceSlowMotionAllowed, GUARD_FEEL, HIT_FLASH, IMPACT_FEEL, IMPACT_SLOWMO, RANGED_FEEL_SHARE, SLOW_MOTION_POLICY } from "./combat/ImpactFeel";
 import { HIT_DIRECTION_CONFIG, angleDeg, blowDirection, type Flat } from "./combat/HitDirection";
 import { CombatRuntimeGuard, ENEMY_PAUSE_DEADLINE_MS, type RuntimeSnapshot } from "./combat/CombatRuntimeGuard";
 import { EncounterSession } from "./combat/EncounterSession";
@@ -2520,8 +2521,6 @@ function labPerf(){
 const STALK_OPENING_MS=2500;
 /** When the last arrow landed or missed (the stalker's opening). */
 let lastArrowLandedAt=-Infinity;
-/** Peak speed (m/s) of a kick's shove on the target (Phase 4); the stagger limit is 5. */
-const KICK_PUSH_PEAK_SPEED=4;
 const TRACK_MAX_SPEED = 4.5;
 function trackStrike(now: number): void {
   if (!skinnedActors || legacyMotion) return;
@@ -5984,7 +5983,6 @@ function presentConfirmedHit(
   const move=session.catalog.attacks[breakdown.moveId];
   const feel=move?.delivery==="melee_contact" ? presentationForAttack(move).feel : null;
   // Contact pose is applied only at draw time.
-  const attacker=breakdown.attackerId==="hero"?hero:enemy;
   const impact=IMPACT_FEEL[weight];
   const share=feel?1:RANGED_FEEL_SHARE;
   if(feel){
@@ -6317,7 +6315,7 @@ function playProjectileClash(clash: ProjectileClash, now: number): void {
     projectiles.position(clash.incomingProjectileId,time,clashPoint);
   }
   projectiles.clash(clash.incomingProjectileId,clash.interceptorProjectileId,
-    clash.verdict,clashPoint,now);
+    clash.verdict,clashPoint);
   visualFeedback.emit("intercept",clashPoint,now,0,false);
   effects.impact("snap",clashPoint,new THREE.Vector3(0,1,0),.7,now,quality==="low","block");
   director.impact(.13);
@@ -8218,7 +8216,7 @@ function simulate(now: number, render: boolean): void {
   }
   if (afterMissClose && skinnedActors) {
     const id = afterMissClose.id;
-    const actor = id === "hero" ? hero : enemy, archer = id === "hero" ? enemy : hero;
+    const actor = id === "hero" ? hero : enemy;
     const state = fighters[id].state;
     if (now - afterMissClose.notBefore > 2500 || session.state.phase === "complete" ||
         reeling(state) || state === "down" || state === "attacking") afterMissClose = null;
@@ -8726,6 +8724,7 @@ if(manual){
   document.querySelector(".tools")?.prepend(modeSelector("classic"));
 }
 renderer.setAnimationLoop(guardedFrame);
+reloadWhenRestored();
 window.addEventListener("pagehide", () => {
   renderer.setAnimationLoop(null);
   document.removeEventListener("visibilitychange", visibilityChanged);

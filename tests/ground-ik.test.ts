@@ -77,7 +77,7 @@ describe("Ground IK",()=>{
     expect(Math.hypot(c1["left:tip"]!.x-c0["left:tip"]!.x,c1["left:tip"]!.z-c0["left:tip"]!.z)).toBeLessThan(1e-4);
   });
   it("turns a planted foot to the slope, within its limits, and not at all on flat ground",()=>{
-    const flat={height:()=>0},slope={height:(x:number,z:number)=>.2*z};
+    const flat={height:()=>0},slope={height:(_x:number,z:number)=>.2*z};
     expect(groundNormal(flat,0,0).y).toBeCloseTo(1,6);
     const ahead=new THREE.Vector3(0,0,1);
     const q0=slopeTurn(groundNormal(flat,0,0),ahead);
@@ -87,7 +87,7 @@ describe("Ground IK",()=>{
     const toe=new THREE.Vector3(0,0,1).applyQuaternion(q);
     expect(THREE.MathUtils.radToDeg(Math.atan2(toe.y,toe.z))).toBeCloseTo(11.31,1);
     // A cliff-like slope is clamped to the pitch limit (30 deg).
-    const steep=slopeTurn(groundNormal({height:(x:number,z:number)=>3*z},0,0),ahead);
+    const steep=slopeTurn(groundNormal({height:(_x:number,z:number)=>3*z},0,0),ahead);
     const t2=new THREE.Vector3(0,0,1).applyQuaternion(steep);
     expect(THREE.MathUtils.radToDeg(Math.atan2(t2.y,t2.z))).toBeCloseTo(30,1);
   });

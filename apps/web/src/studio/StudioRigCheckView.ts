@@ -380,22 +380,6 @@ export class StudioRigCheckView{
       health:this.health,weights:this.view==="weights"?this.weightsInfo:null,deform:this.view==="deform"?this.deformInfo:null,
       last:this.last,released:this.released,dragging:this.drag?.handle??(this.gizmo.dragging&&sel?(this.gizmoMode==="translate"&&this.handleOf(sel.jointId))||"joint":null)};
   }
-  /** Where a joint or control is on screen (client pixels); for scripted
-   * review of the pointer path. */
-  screenOf(handle:string):{x:number;y:number}|null{
-    const mesh=this.handleMeshes.get(handle as RigHandle)??this.jointMeshes.get(handle);
-    return mesh?this.toScreen(mesh.position):null;
-  }
-  /** Where the gizmo's centre plus `meters` along a world axis is on screen;
-   * for scripted review. */
-  gizmoScreen(axis:"x"|"y"|"z",meters:number):{x:number;y:number}{
-    const at=this.proxy.position.clone();at[axis]+=meters;
-    return this.toScreen(at);
-  }
-  private toScreen(world:THREE.Vector3):{x:number;y:number}{
-    const p=world.clone().project(this.o.camera()),r=this.o.canvas.getBoundingClientRect();
-    return {x:r.left+(p.x+1)/2*r.width,y:r.top+(1-p.y)/2*r.height};
-  }
   /** The pose as it is now, for the end of a shared log: held goals, the
    * hips, the settings, and every joint away from rest. */
   poseSummary():string[]{

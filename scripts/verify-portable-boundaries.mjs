@@ -10,7 +10,7 @@
 import {readdirSync,readFileSync} from "node:fs";
 import {join,relative,resolve} from "node:path";
 
-const roots=["packages/core/src","packages/combat/src","packages/combat-ai/src",
+const roots=["packages/combat/src","packages/combat-ai/src",
   "packages/character-core/src","packages/choreography/src","packages/input/src"];
 const forbidden=/^(?:three(?:\/|$)|@types\/three(?:\/|$)|@trilok\/web(?:\/|$)|unityengine(?:\/|$)|@unity(?:\/|$))/i;
 const imports=/\b(?:from\s*|import\s*\(\s*|import\s*|require\s*\(\s*)["']([^"']+)["']/g;

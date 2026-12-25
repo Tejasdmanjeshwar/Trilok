@@ -4,7 +4,7 @@ import {initialStudioRecipe,reduceStudioRecipe,studioRecipeFingerprint,
 import {StudioHistory} from "../apps/web/src/studio/StudioHistory";
 import {STUDIO_CONTROLS,controlValue} from "../apps/web/src/studio/StudioMorphCatalog";
 import {FACIAL_CONTROLS} from "../apps/web/src/characters/geometry/MakeHumanFacialTargets";
-import {STUDIO_GENERATOR_VERSION,generateStudioCharacter,
+import {STUDIO_GENERATOR_VERSION,
   compareGeneratedCharacter,validateGeneratorSeed,parseStudioGeneratorSeed}
   from "../apps/web/src/studio/StudioGenerator";
 

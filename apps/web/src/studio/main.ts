@@ -1,4 +1,5 @@
 import {getBuildIdentity} from "../build-info";
+import {reloadWhenRestored} from "../core/PageRestore";
 import {STUDIO_ANIMATIONS,ensureStudioAnimation,isFullBodyStudioAnimation,
   SHOW_ALL_DIRECTIONAL_CLIPS,studioClipEvents} from "./StudioAnimationLibrary";
 import {renderTimelineMarkers} from "./StudioTimelineMarkers";
@@ -988,6 +989,7 @@ host.querySelectorAll<HTMLButtonElement>("[data-section]").forEach(button=>
     element("#studio-description").textContent=sections[id].description;
   }));
 void viewport.load();
+reloadWhenRestored();
 window.addEventListener("pagehide",()=>{
   window.removeEventListener("keydown",keyboardHistory);
   generatorPanel?.dispose();morphEditor.dispose();poseWorkspace.dispose();viewport.dispose();

@@ -107,7 +107,7 @@ import type {WaistBelt} from "../studio/StudioWaistBelt";
 import {STUCK} from "../combat/StuckWeapon";
 import {CARRY,CARRY_CLIPS,HAND_OF,PICK_UP,SLIDE_CLIPS,SNATCH,leadAt,planCarry,reachAt,restPose,mirroredRest,EXCHANGE,otherSide,restRotation,restsOn,snatchShare,stoop,type CarryItem,type CarryPlace,type CarryPlan,type CarryStep,type Hand,type Held,type Places} from "./WeaponCarry";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
-import {BODY_CONDITION,SOUND_BODY,type BodyCondition,type Swinging} from "../combat/BodyCondition";
+import {SOUND_BODY,type BodyCondition,type Swinging} from "../combat/BodyCondition";
 import {soleTarget,swingRise,footErrors,GROUND_IK,groundNormal,pelvisError,slopeTurn,type GroundQuery,type Side} from "./GroundIK";
 
 /** The Studio character code, loaded only when a skinned actor is made (it
@@ -1175,7 +1175,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * lower foot, as the walk shows it) or standing (feet down; a corrective
    * step keeps its lift). Crossfaded when the source changes. */
   type LiftSource={kind:"clip";clip:string;seconds:number;share:number}|{kind:"walk"}|{kind:"stand"};
-  let groundIk={left:0,right:0};
   let liftKey="",liftFrom:Record<Side,number>={left:0,right:0},liftFade=1,liftShown:Record<Side,number>={left:0,right:0};
   const footState=(source:LiftSource,rootY:number,dt:number,advance:boolean)=>{
     const low=footLows();
@@ -2596,7 +2595,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     o.matrix.copy(body).multiply(turn(by*(1-k))).multiply(new THREE.Matrix4().compose(at.multiplyScalar(1-k),q.slerp(new THREE.Quaternion(),k),one.set(1,1,1)));
   };
   /** What is on the body rides its bone; what is on the ground lies there. */
-  const placeCarried=(inverse:THREE.Matrix4,dt:number,floorY:number):void=>{
+  const placeCarried=(inverse:THREE.Matrix4,dt:number):void=>{
     if(belt){
       const at=belt.bone.matrixWorld.clone().multiply(belt.local);
       belt.bend(at);
@@ -2789,7 +2788,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   const placeProps=(deltaSeconds:number,floorY:number):void=>{
     root.updateWorldMatrix(true,false);
     const inverse=root.matrixWorld.clone().invert();
-    placeCarried(inverse,deltaSeconds,floorY);
+    placeCarried(inverse,deltaSeconds);
     for(const p of [...heldNow(),kit.labBow?.gear]){
       if(!p)continue;
       const body=death?.dropped.get(p.object);
@@ -3896,7 +3895,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     // Ground IK batch: each foot onto the ground under it plus its lift
     // (GroundIK), a planted foot turned to the slope. The last leg step: it
     // also takes up the pelvis's easing, so no foot floats in a change.
-    groundIk={left:0,right:0};
     let floors:{left:number;right:number}|null=null;
     if(footLock&&grounding&&GROUND_IK.enabled&&!options.legacyMotion&&!laidDown()&&part("groundik")){
       const rootY=root.getWorldPosition(new THREE.Vector3()).y;
@@ -3927,7 +3925,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
           left:!st.left&&f.lift.left<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.left.x,f.low.left.z),footLock.footForward("left")):null,
           right:!st.right&&f.lift.right<GROUND_IK.plantedBelow?slopeTurn(groundNormal(groundQuery,f.low.right.x,f.low.right.z),footLock.footForward("right")):null}:undefined;
         // (Its knees bend further for a weapon on the ground.)
-        groundIk=footLock.placeFeet({left:target("left"),right:target("right")},1,slope,picking?{...GROUND_IK,maxUp:.6}:GROUND_IK);
+        footLock.placeFeet({left:target("left"),right:target("right")},1,slope,picking?{...GROUND_IK,maxUp:.6}:GROUND_IK);
       }
     }
     if((floored||sliding())&&shownClip&&shown.clip&&!options.legacyMotion){

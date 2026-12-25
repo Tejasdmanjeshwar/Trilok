@@ -433,7 +433,7 @@ export class CanonicalLocomotionMixer {
     for(let j=0;j<n;j++){
       const q=sums[j];
       if(hasRotation[j]&&q){
-        const m=Math.hypot(...q);
+        const m=Math.sqrt(q[0]!*q[0]!+q[1]!*q[1]!+q[2]!*q[2]!+q[3]!*q[3]!);
         this.rotations[j]=m>1e-10?[q[0]!/m,q[1]!/m,q[2]!/m,q[3]!/m]:[...neutral];
       }else this.rotations[j]=undefined;
       const p=positions[j];

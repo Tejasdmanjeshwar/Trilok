@@ -10,7 +10,7 @@
     "build": "pnpm --filter @trilok/web build",
     "typecheck": "tsc --noEmit",
     "portability:verify": "node scripts/verify-portable-boundaries.mjs",
-    "test": "node scripts/fetch-makehuman-core.mjs && vitest run tests/ --pool=threads --maxWorkers=1",
+    "test": "node scripts/fetch-makehuman-core.mjs && vitest run tests/ --pool=threads --maxWorkers=4",
     "test:e2e": "playwright test",
     "bench:studio": "node scripts/fetch-makehuman-core.mjs && vitest run benchmarks/ --pool=threads --maxWorkers=1",
     "build:deployment": "pnpm build && node scripts/verify-build-identity.mjs",
@@ -24,15 +24,16 @@
     "@types/node": "^22.15.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
-    "vitest": "^3.2.4",
-    "wrangler": "^4.135.0",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0",
     "three": "^0.180.0",
     "@types/three": "^0.180.0",
     "@playwright/test": "^1.56.1"
   },
   "pnpm": {
     "overrides": {
-      "rollup": "4.68.3"
+      "rollup": "4.68.3",
+      "ws@<8.23.0": "^8.23.0"
     }
   }
 }

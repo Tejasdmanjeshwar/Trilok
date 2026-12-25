@@ -53,6 +53,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 2
+          persist-credentials: false
       - name: Choose targeted or full matrix
         id: mode
         shell: bash
@@ -71,7 +72,7 @@ jobs:
             echo "POSE_FORENSICS_TARGETS=e2e/chromium-targets.json" >> "$GITHUB_ENV"
           fi
           echo "Source SHA: $GITHUB_SHA (PR head $HEAD_SHA)"
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -98,7 +99,7 @@ jobs:
         run: |
           pnpm exec playwright test e2e/studio-pose-forensics.spec.ts \
             e2e/studio-pose-workspace.spec.ts e2e/lab-skinned-actors.spec.ts \
-            --project=desktop-chromium --workers=1 --retries=0 \
+            --project=desktop-chromium --fully-parallel --workers=2 --retries=0 \
             --reporter=list --output=test-results/chromium-targeted/playwright
       - name: Summarize evidence
         if: always()

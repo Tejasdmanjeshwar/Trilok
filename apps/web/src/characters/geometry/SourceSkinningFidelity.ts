@@ -21,6 +21,8 @@ export class SourceSkinningFidelity {
   private position:THREE.BufferAttribute|undefined;
   private readonly matrices:THREE.Matrix4[];
   private readonly blended=new THREE.Matrix4();
+  /** The blend is summed here: plain numbers in place, no garbage. */
+  private readonly blend=new Float64Array(16);
   private readonly bindPoint=new THREE.Vector3();
   private readonly goal=new THREE.Vector3();
   private readonly candidate=new THREE.Vector3();
@@ -65,7 +67,8 @@ export class SourceSkinningFidelity {
     const index=geometry.getAttribute("skinIndex");
     const weight=geometry.getAttribute("skinWeight");
     if(!(position instanceof THREE.BufferAttribute)||
-      !index||!weight||index.itemSize!==4||weight.itemSize!==4)
+      !(index instanceof THREE.BufferAttribute)||!(weight instanceof THREE.BufferAttribute)||
+      index.itemSize!==4||weight.itemSize!==4||weight.normalized)
       throw new Error("Source skin fidelity attributes changed unexpectedly");
     if(position!==this.position){
       this.position=position;
@@ -83,6 +86,7 @@ export class SourceSkinningFidelity {
       this.matrices[i]!.multiplyMatrices(bones[i]!.matrixWorld,inverses[i]!);
     const morphs=geometry.morphAttributes.position??[];
     const influences=this.mesh.morphTargetInfluences??[];
+    const slots=index.array,weights=weight.array,blend=this.blend;
     let changed=false;
     for(const row of this.rows){
       const id=row.renderId;
@@ -100,20 +104,21 @@ export class SourceSkinningFidelity {
       this.bindPoint.copy(row.base).add(this.morphOffset)
         .applyMatrix4(this.mesh.bindMatrix);
       this.goal.set(0,0,0);
-      for(const [boneId,w] of row.owners){
+      for(let j=0;j<row.owners.length;j++){
+        const boneId=row.owners[j]![0],w=row.owners[j]![1];
         this.candidate.copy(this.bindPoint).applyMatrix4(this.matrices[boneId]!);
         this.goal.addScaledVector(this.candidate,w);
       }
-      const elements=this.blended.elements;
-      elements.fill(0);
+      blend.fill(0);
       for(let j=0;j<4;j++){
-        const w=weight.getComponent(id,j);
+        const w=weights[id*4+j]!;
         if(w===0)continue;
-        const boneId=index.getComponent(id,j);
+        const boneId=slots[id*4+j]!;
         const source=this.matrices[boneId]?.elements;
         if(!source)throw new Error("Invalid compressed shoulder skin owner");
-        for(let k=0;k<16;k++)elements[k]!+=w*source[k]!;
+        for(let k=0;k<16;k++)blend[k]!+=w*source[k]!;
       }
+      this.blended.fromArray(blend);
       // Do not amplify an ill-conditioned inverse into a huge outlier.
       const det=this.blended.determinant();
       if(!Number.isFinite(det)||Math.abs(det)<1e-8){

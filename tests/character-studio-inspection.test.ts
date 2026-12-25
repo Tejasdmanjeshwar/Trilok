@@ -1,5 +1,4 @@
 import {describe,it,expect} from "vitest";
-import * as THREE from "three";
 import {STUDIO_FOCUS,STUDIO_POSES,STUDIO_EXPRESSIONS,previewExpression,
   focusPosition,DEFAULT_INSPECTION} from "../apps/web/src/studio/StudioInspection";
 import {ANATOMICAL_POSE_MATRIX} from "../apps/web/src/characters/geometry/AnatomicalPoseMatrix";

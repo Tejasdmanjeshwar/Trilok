@@ -138,7 +138,6 @@ export function makeHumanLocalTransform(
   };
   const jointIndices = new Map(allBones.map((bone, index) => [bone, index]));
   const boneOwnership = (bone: THREE.Bone): Limb | undefined => {
-    const n = bone.name;
     for (const part of limbs) {
       const i = jointIndices.get(bone);
       if (i !== undefined && part.skinIndices.has(i)) return part;

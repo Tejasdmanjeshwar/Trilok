@@ -12,7 +12,6 @@ import {travel} from "../movement/CombatMovementController";
  * blade (insight) and how far it can move (stamina).
  */
 export type EvasionWay = "back" | "left" | "right" | "duck" | "jump";
-export const EVASION_WAYS: readonly EvasionWay[] = ["back", "left", "right", "duck", "jump"];
 
 /** A hit sphere in the defender's frame (x its left, y up, z toward the attacker; m). */
 export interface EvasionSphere {readonly center: readonly [number, number, number]; readonly radius: number}

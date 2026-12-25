@@ -88,13 +88,8 @@ describe("Studio authored visual-root sample",()=>{
   });
 
   it("keeps Kevin throwing root orientation out of the full-character FK root",()=>{
-    const identity=[0,0,0,1] as const;
     const sourceRotation=[Math.sin(Math.PI/4),0,0,Math.cos(Math.PI/4)] as const;
     const authoredChild=[0,Math.sin(.2),0,Math.cos(.2)] as const;
-    const base:SampledJointV1[]=[
-      {jointId:root,rotation:identity,translation:[0,0,0]},
-      {jointId:torso,rotation:identity},
-    ];
     const sourceRoot:SampledJointV1={
       jointId:root,rotation:sourceRotation,translation:[.01,.04,-.02],
     };

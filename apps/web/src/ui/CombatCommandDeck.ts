@@ -77,7 +77,6 @@ export class CombatCommandDeck {
     equipmentRoot.addEventListener("click", this.onEquipClick);
   }
   get selectedMoveId(): string { return this.current; }
-  get selectedView(): CombatMoveView | undefined { return moveViews[this.current]; }
 
   private readonly onMoveClick=(event: MouseEvent): void=>{
     const element=(event.target as Element).closest<HTMLButtonElement>("[data-combat-move]");

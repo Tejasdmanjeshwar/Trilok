@@ -27,11 +27,6 @@ export const IMPACT_FEEL: Readonly<Record<HitWeight, ImpactFeel>> = Object.freez
   light: {knockbackMeters: .32, knockbackMs: 220, hitStopMs: 75, shake: .1, followMeters: .12},
   heavy: {knockbackMeters: .8, knockbackMs: 360, hitStopMs: 115, shake: .2, followMeters: .25},
 });
-/** Phase 6: during the hit-stop the attacker holds still while the struck
- * body starts its reaction at this share of real time, so the reaction
- * shows on the contact frame (before: both held, the reaction began 4-5
- * frames after the contact, when the freeze ended). */
-export const HIT_STOP_STRUCK_RATE = .35;
 /** Phase 6: a struck body glows briefly (emissive, fading out over `ms`),
  * stronger for a heavier blow. */
 export const HIT_FLASH = Object.freeze({color: 0xffe2c8, ms: 140,

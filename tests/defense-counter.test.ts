@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  createEncounter, getLegalAttackMoves, getLegalReactions,
+  getLegalAttackMoves, getLegalReactions,
   queueAttack, resolveCounter, resolveReaction, validateCombatCatalog,
   type CombatCatalog, type EncounterState,
 } from "../packages/combat/src/index";

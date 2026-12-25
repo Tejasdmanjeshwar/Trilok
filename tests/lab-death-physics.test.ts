@@ -198,7 +198,7 @@ describe("6d stage D: the ragdoll",()=>{
     const chestQ=frame(P("neck").sub(P("chest")),P("shoulder_left").sub(P("shoulder_right")));
     // At the start both blocks stood square (no bend, no twist between them).
     const rel=pelvisQ.clone().invert().multiply(chestQ);
-    const y=new THREE.Vector3(0,1,0),fwd=new THREE.Vector3(0,0,1);
+    const y=new THREE.Vector3(0,1,0);
     const L=RAGDOLL_CONFIG.limits,tol=3;
     const twist=Math.abs(2*Math.atan2(new THREE.Vector3(rel.x,rel.y,rel.z).dot(y),rel.w))*180/Math.PI;
     expect(Math.min(twist,360-twist)).toBeLessThan(L.spineTwist+tol);

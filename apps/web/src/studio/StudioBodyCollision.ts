@@ -144,7 +144,7 @@ export class StudioBodyCollision {
 
   constructor(model:StudioHumanModel){
     countStudioSolverWork("torsoBuilds");
-    const {mesh,spike,template}=model.human;
+    const {mesh,spike}=model.human;
     refreshSkin(model);
     const root=spike.character.root;
     this.bindRootInverse=root.matrixWorld.clone().invert();

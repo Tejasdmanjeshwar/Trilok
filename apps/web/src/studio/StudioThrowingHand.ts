@@ -155,12 +155,6 @@ export function getThrowingHandAssignment(clipId: string): ThrowingHandAssignmen
   return assignment;
 }
 
-/** Source anatomical hands from the original Kevin FBX naming convention. */
-export function getThrowingSourceHands(
-  assignment: ThrowingHandAssignment,
-): readonly ThrowingHandSide[] {
-  return assignment.holdingHands;
-}
 
 /** Actual C1 runtime contact hands; use these for sockets and finger overlays. */
 export function getThrowingContactHands(
@@ -169,13 +163,6 @@ export function getThrowingContactHands(
   return assignment.runtimeHoldingHands;
 }
 
-/** Source hand owning the original prop helper, for audit/reporting only. */
-export function getThrowingSourcePrimaryHand(
-  assignment: ThrowingHandAssignment,
-): ThrowingHandSide | undefined {
-  if (assignment.kind === "neutral") return undefined;
-  return assignment.kind === "single" ? assignment.holdingHands[0] : assignment.primaryHand;
-}
 
 /** C1 hand owning the rigid prop socket. Never return a source-side label. */
 export function getThrowingPrimaryHand(

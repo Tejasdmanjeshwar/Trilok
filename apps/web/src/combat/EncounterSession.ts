@@ -120,7 +120,7 @@ export class EncounterSession {
   }
   cost(actorId: string, moveId: string): number {
     const weapon = this.state.actors[actorId]!.equippedId;
-    return attackCost(this.state.rules, this.catalog.attacks[moveId]!, plainAttackId(this.catalog, this.state.rules, weapon));
+    return attackCost(this.state.rules, this.catalog.attacks[moveId]!, plainAttackId(this.catalog, weapon));
   }
   legalAttacks(targetId: string, distanceMeters: number, atMs = this.clockMs): readonly string[] {
     return getLegalAttackMoves(this.state, this.catalog, targetId, distanceMeters,

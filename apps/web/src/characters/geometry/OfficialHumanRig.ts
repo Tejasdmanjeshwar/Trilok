@@ -59,7 +59,7 @@ export function sourceBoneForRole(role: string, jointId = ""): string | undefine
   }
   return undefined;
 }
-function average(source:SourceRig, positions:THREE.BufferAttribute,
+function average(positions:THREE.BufferAttribute,
   ids:readonly number[]):THREE.Vector3 {
   if(!ids.length)throw new Error("Empty MakeHuman landmark");
   const p=new THREE.Vector3();
@@ -82,7 +82,7 @@ export function makeSourceLandmarks(source:SourceRig, template:AnatomicalTemplat
   for(const [name,bone] of Object.entries(source.bones)){
     const ids=source.joints[bone.head];
     if(!ids)throw new Error("Missing source landmark "+bone.head);
-    const v=average(source,sourcePositions,ids);
+    const v=average(sourcePositions,ids);
     result.set(name,v.sub(new THREE.Vector3(...origin))
       .multiplyScalar(template.conversionMetersPerSourceUnit));
   }
@@ -93,7 +93,7 @@ export function makeSourceLandmarks(source:SourceRig, template:AnatomicalTemplat
   if (jaw) {
     const tipIds = source.joints[jaw.tail];
     if (!tipIds) throw new Error("Missing CC0 jaw tip landmark");
-    result.set("jaw:tail", average(source, sourcePositions, tipIds)
+    result.set("jaw:tail", average(sourcePositions, tipIds)
       .sub(new THREE.Vector3(...origin))
       .multiplyScalar(template.conversionMetersPerSourceUnit));
   }

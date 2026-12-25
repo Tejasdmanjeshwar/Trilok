@@ -1,6 +1,5 @@
 import {describe,expect,it} from "vitest";
 import {readFileSync} from "node:fs";
-import * as THREE from "three";
 import {bindTemplateToSemanticRig,parseAnatomicalOBJ} from
   "../apps/web/src/characters/geometry/AnatomicalTemplate";
 import {MakeHumanBodyController,type BodyAtlas} from

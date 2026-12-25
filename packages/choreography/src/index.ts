@@ -59,7 +59,6 @@ export class SequencePlayer<T extends string = string> {
 
   get running(): boolean { return this.active !== null; }
   get sequenceId(): string | null { return this.active?.id ?? null; }
-  get startTimeMs(): number { return this.beganAt; }
 
   /** What is left of the running sequence (0 when none runs). */
   remaining(timestampMs: number): number {

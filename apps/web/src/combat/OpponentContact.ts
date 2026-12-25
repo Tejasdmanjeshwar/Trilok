@@ -16,7 +16,7 @@ export function bodyGap(a:Body,b:Body,axis:V):number{
   for(const x of a)for(const y of b){
     const r=x.radius+y.radius+.012;
     if(Math.abs(x.center[1]-y.center[1])>=r)continue;
-    delta.fromArray(y.center).sub(center.fromArray(x.center));
+    delta.set(y.center[0]-x.center[0],y.center[1]-x.center[1],y.center[2]-x.center[2]);
     const along=delta.dot(axis),square=r*r-delta.lengthSq()+along*along;
     if(square<=0)continue;
     const extent=Math.sqrt(square);

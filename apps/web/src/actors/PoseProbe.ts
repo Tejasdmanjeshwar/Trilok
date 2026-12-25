@@ -73,6 +73,7 @@ export interface PopReport {
   recent:PopEvent[];
 }
 
+const length=(x:number,y:number,z:number):number=>Math.sqrt(x*x+y*y+z*z);
 export class PosePopProbe {
   private last=new Map<string,Quat>();
   /** Per joint: the speeds of the last two frames, and the label of the
@@ -121,7 +122,7 @@ export class PosePopProbe {
     const [ax,ay,az,aw]=a,[bx,by,bz,bw]=b;
     let x=aw*bx-ax*bw-ay*bz+az*by,y=aw*by+ax*bz-ay*bw-az*bx,z=aw*bz-ax*by+ay*bx-az*bw,w=aw*bw+ax*bx+ay*by+az*bz;
     if(w<0){x=-x;y=-y;z=-z;w=-w;}
-    const sin=Math.hypot(x,y,z),angle=2*Math.atan2(sin,w),k=sin>1e-9?angle/sin/dt:0;
+    const sin=length(x,y,z),angle=2*Math.atan2(sin,w),k=sin>1e-9?angle/sin/dt:0;
     const v:[number,number,number]=[x*k,y*k,z*k];
     const prev=this.w.get(id);
     this.w.set(id,v);
@@ -130,8 +131,8 @@ export class PosePopProbe {
     g.jointFrames++;
     if(!prev)return;
     const c=POSE_MOTION_CONFIG;
-    const sa=Math.hypot(...prev),sb=Math.hypot(...v);
-    const key=label.split("|").slice(0,2).join("|");
+    const sa=length(prev[0],prev[1],prev[2]),sb=length(v[0],v[1],v[2]);
+    const key=()=>label.split("|").slice(0,2).join("|");
     const reversed=prev[0]*v[0]+prev[1]*v[1]+prev[2]*v[2]<0&&sa>c.shakeMinSpeed&&sb>c.shakeMinSpeed;
     if(group==="legs"){
       const r=this.run.get(id)??0;
@@ -143,11 +144,11 @@ export class PosePopProbe {
     }
     if(reversed){
       g.shake++;
-      if(group==="legs"){m.legShakeByLabel[key]=(m.legShakeByLabel[key]??0)+1;m.legShakeByJoint[id]=(m.legShakeByJoint[id]??0)+1;}
+      if(group==="legs"){const k=key();m.legShakeByLabel[k]=(m.legShakeByLabel[k]??0)+1;m.legShakeByJoint[id]=(m.legShakeByJoint[id]??0)+1;}
     }
-    if(Math.hypot(v[0]-prev[0],v[1]-prev[1],v[2]-prev[2])>c.snapDeltaSpeed){
+    if(length(v[0]-prev[0],v[1]-prev[1],v[2]-prev[2])>c.snapDeltaSpeed){
       g.snaps++;
-      if(group==="legs")m.legSnapsByLabel[key]=(m.legSnapsByLabel[key]??0)+1;
+      if(group==="legs"){const k=key();m.legSnapsByLabel[k]=(m.legSnapsByLabel[k]??0)+1;}
     }
   }
   motion():MotionReport{

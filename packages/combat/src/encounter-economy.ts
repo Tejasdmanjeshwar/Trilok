@@ -50,7 +50,7 @@ export function attackCooldownTicks(rules: EncounterRules, move: AttackSpec): nu
 }
 /** Phase C: the weapon's plain attack, never gated by Energy (combat
  * document §17.3): the authored basic strike or first ordinary move. */
-export function plainAttackId(catalog: CombatCatalog, rules: EncounterRules, equipmentId: string): string | null {
+export function plainAttackId(catalog: CombatCatalog, equipmentId: string): string | null {
   const weapon = catalog.equipment[equipmentId];
   return weapon?.basicAttackId ?? weapon?.attackMoveIds.find(id => {
     const move = catalog.attacks[id];

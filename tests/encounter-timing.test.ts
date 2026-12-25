@@ -6,7 +6,6 @@ import {
   gradeReactionV2,
   queueAttack,
   resolveReaction,
-  resolveEffectiveTiming,
   validateCombatCatalog,
   type CombatCatalog,
   type EncounterActor,

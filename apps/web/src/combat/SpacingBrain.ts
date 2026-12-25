@@ -58,7 +58,6 @@ export const SPACING = {
     chainAtShare: .7,
   },
 };
-export type SpacingConfig = typeof SPACING;
 
 const clamp = (v: number, a = 0, b = 1): number => Math.min(b, Math.max(a, v));
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * clamp(t);

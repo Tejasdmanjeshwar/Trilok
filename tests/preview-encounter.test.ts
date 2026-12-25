@@ -1,8 +1,7 @@
 import { DEFAULT_COMBAT_CATALOG } from "../packages/combat/src/index";
 import { describe, expect, it } from "vitest";
 import {
-  getLegalAttackMoves, getLegalReactions, getLegalReactions as reactions,
-  type ReactionTechnique,
+  getLegalAttackMoves, getLegalReactions,
 } from "../packages/combat/src/index";
 import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "../apps/web/src/combat/preview-encounter";

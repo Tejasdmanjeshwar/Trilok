@@ -63,7 +63,7 @@ export class DirectControls extends DirectIntent {
   private sprintLock=false;
   private latched=false;
 
-  constructor(private canvas:HTMLCanvasElement, private hooks:Hooks){
+  constructor(canvas:HTMLCanvasElement, private hooks:Hooks){
     super();
     const {signal}=this.abort;
     document.body.classList.add("manual");

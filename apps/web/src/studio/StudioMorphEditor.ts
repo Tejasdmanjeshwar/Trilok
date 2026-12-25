@@ -1,7 +1,7 @@
 import {createStudioAppearancePanel} from "./StudioAppearancePanel";
 import {
   STUDIO_CONTROLS,STUDIO_PRESETS,controlValue,findStudioControls,
-  type StudioControl,type StudioSection,
+  type StudioSection,
 } from "./StudioMorphCatalog";
 import {StudioHistory,type StudioHistoryStatus} from "./StudioHistory";
 import {compareGeneratedCharacter,

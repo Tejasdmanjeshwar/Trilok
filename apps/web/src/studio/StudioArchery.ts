@@ -5,7 +5,7 @@ import type {AnatomicalGraphV1} from "@trilok/character-core";
 import {AnatomicalFK,type AnatomicalMotion,type JointTarget}
   from "../characters/geometry/AnatomicalFK";
 import type {StudioHumanModel} from "./StudioHumanModel";
-import {fitConstrainedIK,fitCanonicalIK} from "./ConstrainedIK";
+import {fitCanonicalIK} from "./ConstrainedIK";
 import {StudioBodyCollision} from "./StudioBodyCollision";
 import {calibrateGripSpreads,handContactTargets,fitHandleCenter}
   from "./StudioWeaponGrip";
@@ -582,7 +582,6 @@ export function solveArcheryPose(model:StudioHumanModel,fk:AnatomicalFK,
     descriptor.maximumDrawMeters*fraction);
   let target=localNock.clone().applyMatrix4(world);
   if(fraction>0){
-    const local=world.clone().invert();
     for(let i=0;i<10&&collisions.clearance(target)<.025*scale;i++){
       localNock.z+=.018*scale;
       target=localNock.clone().applyMatrix4(world);
