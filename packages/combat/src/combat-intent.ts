@@ -10,6 +10,11 @@ export interface CombatRead {
   readonly targetRanged: boolean;
   /** Out of breath, as anyone can see: it can only walk. */
   readonly targetWinded?: boolean;
+  /** On the ground or getting up off it: only a blow that reaches down. */
+  readonly targetDown?: boolean;
+  /** Taking its opening for the heaviest blow that lands in it (true), or
+   * the soonest worth striking (false); absent, no thought given. */
+  readonly finish?: boolean;
   readonly targetFacingError: number;
   readonly stamina: number;
   readonly guarded: boolean;
@@ -51,6 +56,8 @@ export function resolveStrikeGoal(goal: StrikeGoal, read: CombatRead, catalog: C
     const kick = move.intent === "kick";
     const heavy = move.intent === "heavy_strike" || move.pattern?.kind === "delayed";
     const feint = move.pattern?.kind === "feint";
+    const inTime = contactMs <= read.openingMs || read.targetFacingError >= t.flankDegrees;
+    if (read.targetDown && kick) continue;
     const effort = cost(id);
     let score: number, reason: string;
     if (goal === "conserve" || goal === "attack" && read.stamina < t.tired && !urgent) {
@@ -66,8 +73,10 @@ export function resolveStrikeGoal(goal: StrikeGoal, read: CombatRead, catalog: C
       score = move.damage - gap * 4;
       if (read.incomingMs !== null && contactMs >= read.incomingMs) score -= 30;
       if (!exposed && read.targetGuarded && feint && !urgent) score += 20;
-      if (exposed && heavy) score += 10;
-      reason = feint ? "draw guard" : exposed ? "punish opening" : "power";
+      const finisher = exposed && heavy && inTime && read.finish !== false;
+      if (finisher) score += 10;
+      if (exposed && read.finish === false) score -= contactMs / 100;
+      reason = feint ? "draw guard" : finisher && read.finish ? "finishing blow" : exposed ? "punish opening" : "power";
     } else {
       const extend = move.intent === "thrust" && distance > 1.9 && (distance < 3.5 || read.targetRanged && read.separatingMps > .5);
       score = kick || feint || heavy ? -100 : extend ? 60 : melee && quick && !read.guarded ? 50 : move.damage - effort * 3;

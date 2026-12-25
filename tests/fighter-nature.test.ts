@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EnemyCombatBrain, ENEMY_PROFILES, PROTECTIVE_REFLEX, protectiveReflexChance, sampleNature,
   temperamentFor, temperShift, TEMPERAMENTS, TRAIT_TIME_RANGES, validateProfile, type TemperamentId,
-  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, PURSUIT, chargeChance, judgesInTime, STALK_COMMIT, catchMs, loweredCommitChance, readStamina, releaseErrorTicks, seesThreat, SeededRandom, flinchLatencyMs, reflexCanAct, threatPressure,
+  COMPOSURE_UNDER_THREAT, composureShortfall, holdsVulnerableAimChance, PURSUIT, chargeChance, judgesInTime, STALK_COMMIT, catchMs, loweredCommitChance, takesAdvantage, readStamina, releaseErrorTicks, seesThreat, SeededRandom, flinchLatencyMs, reflexCanAct, threatPressure,
 } from "../packages/combat-ai/src/index";
 import { EncounterSession } from "../apps/web/src/combat/EncounterSession";
 import { MELEE_PACE, MELEE_SHIELD_PACE } from "../apps/web/src/actors/LabOpponents";
@@ -243,5 +243,24 @@ describe("C6.6 6c: the committed charge judges its race against the shot", () =>
     // A near thing: an insightless fighter can misjudge it either way, a perfect one never.
     expect(judgesInTime(1250, 1200, 0, () => 0)).toBe(true);
     expect(judgesInTime(1250, 1200, 1, () => 0)).toBe(false);
+  });
+});
+
+describe("an opponent on the ground", () => {
+  it("is gone in on by temper, and finished off less often than it is pressed", () => {
+    const count = (aggression: number, conservation: number) => {
+      const random = new SeededRandom(5), n = { press: 0, finish: 0 };
+      for (let i = 0; i < 400; i++) {
+        const a = takesAdvantage({ aggression, conservation }, () => random.next());
+        n.press += +a.press; n.finish += +a.finish;
+      }
+      return n;
+    };
+    const bold = count(.9, .1), wary = count(.2, .9);
+    expect(bold.press).toBeGreaterThan(340);
+    expect(wary.press).toBeGreaterThan(40);
+    expect(wary.press).toBeLessThan(200);
+    expect(bold.finish).toBeGreaterThan(wary.finish * 2);
+    expect(bold.finish).toBeLessThan(bold.press);
   });
 });

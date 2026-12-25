@@ -324,6 +324,30 @@ describe("6d stage D: the ragdoll",()=>{
       expect(trembles).toBeLessThan(6);
     }
   },20_000);
+  it("is never thrown by its own joints once it is down (one death in three was)",()=>{
+    let seed=77;const roll=()=>(seed=(seed*16807)%2147483647)/2147483647;
+    for(let n=0;n<20;n++){
+      const {roots,bones}=body(),out=(r:string)=>r.endsWith("left")?1:-1;
+      // Any crumpled pose: thighs drawn up, spread and turned, arms anywhere.
+      for(const [r,b] of bones){
+        if(/knee|elbow/.test(r))b.rotation.x=(r.startsWith("knee")?1:-1)*(.1+1.7*roll());
+        if(/hip/.test(r))b.rotation.set(.3-1.9*roll(),.8*(roll()-.5),out(r)*.7*roll());
+        if(/shoulder/.test(r))b.rotation.set(.5-2.2*roll(),0,out(r)*roll());
+      }
+      roots.rotation.set(-1.4+2.8*roll(),6*roll(),0,"YXZ");roots.position.y=-.35;roots.updateMatrixWorld(true);
+      const v=new THREE.Vector3(roll()-.5,-.2,roll()-.5).multiplyScalar(-5/60),names=[...bones.keys()];
+      const previous=new Map([...bones].map(([r,b])=>[r,b.getWorldPosition(new THREE.Vector3()).add(v)] as const));
+      const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf(),roll);
+      let p0=names.map(r=>rd.at(r)!),s0=names.map(()=>0),kick=0;
+      for(let t=0;!rd.asleep&&t<5;t+=1/60){
+        rd.step(1/60,0);
+        const p=names.map(r=>rd.at(r)!),s=p.map((x,i)=>x.distanceTo(p0[i]!)*60);
+        if(rd.lain>.15)s.forEach((x,i)=>{kick=Math.max(kick,x-s0[i]!);});
+        p0=p;s0=s;
+      }
+      expect(kick,`death ${n}`).toBeLessThan(2);
+    }
+  },20_000);
   it("rests on a slope and on a mound's round top, without a slide",()=>{
     for(const [k,bow] of [[-.35,0],[-.2,.18],[.3,.1]] as const){
       const {rd,last}=lying(k),ground=(x:number,z:number)=>k*z-bow*(x*x+z*z);

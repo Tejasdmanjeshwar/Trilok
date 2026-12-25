@@ -5,7 +5,7 @@ import {Blood,BLOOD} from "../apps/web/src/effects/Blood";
 import {BodyImpacts,BODY_IMPACT_FX} from "../apps/web/src/effects/BodyImpacts";
 import {digsIn} from "../apps/web/src/effects/ProjectileClashEffects";
 import {biteReaction} from "../apps/web/src/combat/WeaponReaction";
-import {armStrength,blowShare,nerveLeft,SOUND_BODY,swingInjury,woundStray} from "../apps/web/src/combat/BodyCondition";
+import {BodyWounds,armStrength,blowShare,nerveLeft,SOUND_BODY,swingInjury,woundStray} from "../apps/web/src/combat/BodyCondition";
 
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 /** A limb of two bones up Y, bending at 0.5 m, 6 cm thick. */
@@ -131,5 +131,31 @@ describe("a body on the ground",()=>{
     const body=new BodyImpacts();let hits=0;
     for(let t=0;t<200;t+=16)body.sample(t,[{center:[0,.12,0],radius:.12}],()=>0,()=>hits++,()=>{});
     expect(hits).toBe(0);
+  });
+});
+
+describe("each part has its toughness",()=>{
+  it("a light blow on a sound part spills nothing; struck again it opens, more each time",()=>{
+    const w=new BodyWounds(),spills=[0,1,2,3,4].map(()=>w.hurt(.06,"left_arm",0));
+    expect(spills[0]).toBe(0);
+    for(let i=1;i<spills.length;i++)expect(spills[i]!).toBeGreaterThanOrEqual(spills[i-1]!);
+    expect(spills[4]!).toBeGreaterThan(.5);
+    // The parts not struck are still whole.
+    expect(w.hurt(.06,"right_leg",0)).toBe(0);
+  });
+  it("the same blow opens a neck and not a thigh; a heavy one opens a sound part at once",()=>{
+    expect(new BodyWounds().hurt(.08,"neck",0)).toBeGreaterThan(new BodyWounds().hurt(.08,"left_leg",0));
+    expect(new BodyWounds().hurt(.3,"torso",0)).toBeGreaterThan(.5);
+  });
+  it("breath comes back slower with the vitals hurt or blood running, not with a hurt leg",()=>{
+    const hit=(share:number,region:string)=>{const w=new BodyWounds();w.hurt(share,region,0);return w;};
+    expect(new BodyWounds().breath(0)).toBe(1);
+    const chest=hit(.4,"torso"),leg=hit(.4,"left_leg");
+    expect(chest.breath(0)).toBeLessThan(.6);
+    expect(leg.breath(0)).toBeGreaterThan(chest.breath(0));
+    // The bleeding slackens; the chest stays hurt.
+    expect(leg.bleeding(60_000)).toBeLessThan(leg.bleeding(0)*.2);
+    expect(leg.breath(60_000)).toBeGreaterThan(.95);
+    expect(chest.breath(60_000)).toBeLessThan(.6);
   });
 });

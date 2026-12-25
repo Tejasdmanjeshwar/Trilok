@@ -23,6 +23,16 @@ describe("Phase C, Slice 3 contextual intent", () => {
     expect(choose("exploit",{targetGuarded:true})?.moveId).toBe("feint_slash");
     expect(choose("attack",{distance:30})).toBeNull();
   });
+  it("strikes an opponent on the ground, with its heaviest blow or its soonest",()=>{
+    const down={openingMs:3000,targetDown:true};
+    expect(choose("attack",{...down,finish:true})).toMatchObject({moveId:"heavy_crush",reason:"finishing blow"});
+    // One that would land after it is up again is no finishing blow.
+    expect(choose("attack",{...down,openingMs:700,finish:true})?.reason).not.toBe("finishing blow");
+    const quick=choose("exploit",{...down,finish:false})!;
+    expect(quick.contactMs).toBeLessThan(choose("exploit",{...down,finish:true})!.contactMs);
+    for(const distance of [.8,1,1.7])for(const goal of ["attack","interrupt","exploit"] as const)
+      expect(choose(goal,{...down,distance,incomingMs:700})?.moveId).not.toBe("kick");
+  });
   it("reports late trades and chooses a kick only at close range", () => {
     expect(choose("interrupt",{distance:1,incomingMs:700})?.moveId).toBe("kick");
     expect(choose("interrupt",{distance:2,incomingMs:300})?.reason).toBe("trade risk");

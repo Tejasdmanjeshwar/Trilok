@@ -52,7 +52,7 @@ describe("jumping and dodging the way the body goes",()=>{
 describe("what a fight does to the body",()=>{
   it("wounds add up on the part that was hit, on its own side",()=>{
     const w=new BodyWounds();
-    w.hurt(.1,"left_leg");const once=w.condition(.9,0).limp.left;w.hurt(.1,"left_leg");
+    w.hurt(.1,"left_leg",0);const once=w.condition(.9,0).limp.left;w.hurt(.1,"left_leg",0);
     const c=w.condition(.8,0);
     expect(c.limp.left).toBeGreaterThan(once);
     expect(c.limp.right).toBe(0);
@@ -61,7 +61,7 @@ describe("what a fight does to the body",()=>{
     expect(lameSpeed(1)).toBeCloseTo(1-BODY_CONDITION.legSpeedLoss);
   });
   it("a graze does not show; low health does",()=>{
-    const w=new BodyWounds();w.hurt(.03,"torso");
+    const w=new BodyWounds();w.hurt(.03,"torso",0);
     expect(w.condition(.97,0)).toMatchObject({torso:0,hurt:0});
     expect(w.condition(.1,0).hurt).toBe(1);
   });

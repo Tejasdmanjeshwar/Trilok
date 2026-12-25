@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {additive,breakOff,BROKEN_OFF,type BrokenOff,turnChain,featheredMask,inertialDecay,Inertializer,maskedBlend,worldToDelta,type JointSample,type Q} from "../apps/web/src/actors/PoseLayers";
+import {additive,breakOff,BROKEN_OFF,type BrokenOff,turnChain,featheredMask,inertialDecay,Inertializer,easeHeldOff,HELD_OFF,type HeldOff,maskedBlend,worldToDelta,type JointSample,type Q} from "../apps/web/src/actors/PoseLayers";
 import {PosePopProbe,activeLayers,quatAngle,type Quat} from "../apps/web/src/actors/PoseProbe";
 import {ProceduralPose} from "../apps/web/src/actors/ProceduralPose";
 
@@ -289,5 +289,26 @@ describe("a swing broken by a blow",()=>{
     // The blow shows on the torso at once, not when the stand is reached.
     expect(seen[7]!.chest).toBeLessThan(-.3);
     expect(done).toBeGreaterThan(.3);expect(done).toBeLessThan(.7);
+  });
+});
+describe("an arm held off its swing by what its blade met",()=>{
+  const dt=1/60,about=(a:number)=>new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),a);
+  it("is stopped at once, and comes back by degrees when let go",()=>{
+    const h:HeldOff={pose:null,off:new THREE.Quaternion()},turned=.3,drawn:THREE.Quaternion[]=[];
+    // Swinging .3 rad a frame, stopped at 1 rad, then clear of the body.
+    for(let i=0;i<40;i++){
+      const pose=about(turned*i),held=i>3&&i<8,joint=held?about(.9):pose.clone();
+      h.pose=held?pose:null;
+      easeHeldOff(joint,h,dt,turned);
+      drawn.push(joint);
+      if(held)expect(joint.angleTo(about(.9))).toBeLessThan(1e-6);
+    }
+    for(let i=1;i<drawn.length;i++)expect(drawn[i]!.angleTo(drawn[i-1]!)).toBeLessThan(2*turned+HELD_OFF.rate*dt+1e-6);
+    expect(drawn.at(-1)!.angleTo(about(turned*39))).toBeLessThan(.01);
+  });
+  it("is done once it is back on its pose",()=>{
+    const h:HeldOff={pose:null,off:about(.4)};let frames=0;
+    while(!easeHeldOff(about(0),h,dt,0)&&frames<200)frames++;
+    expect(frames).toBeGreaterThan(5);expect(frames).toBeLessThan(40);
   });
 });

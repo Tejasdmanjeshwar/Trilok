@@ -269,12 +269,15 @@ export class LabFootLock {
     const active=travelling||stand;
     if(!active)for(const l of this.legs)l.step=null;
     const hipsNow=this.legs.reduce((v,l)=>v.add(l.hip.getWorldPosition(new THREE.Vector3())),new THREE.Vector3()).multiplyScalar(1/this.legs.length);
+    const rehomed=!!this.hipsLast&&this.hipsLast.distanceTo(hipsNow)>STAND_IN_REACH;
     const hipsSpeed=this.hipsLast?Math.hypot(hipsNow.x-this.hipsLast.x,hipsNow.z-this.hipsLast.z)/dt:0;
     this.hipsLast=hipsNow;this.hipsSpeed+=(hipsSpeed-this.hipsSpeed)*(1-Math.exp(-dt/.1));
     this.legs.forEach((leg,i)=>{
       const at=this.contactsOf(leg);
       // Put somewhere else (a reset, a rehome): nothing to hold there.
-      if(leg.anchor&&leg.anchor.distanceTo(at.heel)>STAND_IN_REACH)this.free(leg);
+      // (The body, not the foot: a clip that threw its foot 0.8 m from where
+      // it was held had it there in one frame, measured in strikes.)
+      if(rehomed)this.free(leg);
       const down={heel:false,ball:false,tip:false};
       let share=stance&&travelling?(i===0?stance.left:stance.right):undefined;
       // A run's foot that has come down onto the floor is planted, though

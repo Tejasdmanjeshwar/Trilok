@@ -40,12 +40,45 @@ export const blowShare=(injury:number,c=WOUND_COST):number=>1-c.armBlow*injury;
 export const nerveLeft=(b:BodyCondition,c=WOUND_COST):number=>1-c.nerve*b.head;
 /** How far off its mark a wounded archer's arrow may go (m). */
 export const woundStray=(b:BodyCondition,c=WOUND_COST):number=>c.headStray*b.head+c.armStray*swingInjury(b,"both");
+/**
+ * Owner (25 Dec): what each part takes, summed as shares of a whole life,
+ * before its guard of skin and muscle is broken. A light blow on a sound part
+ * spills nothing; struck again and again it opens, and the same blow spills
+ * more. `spill`: from and to how much of that toughness.
+ */
+export const DURABILITY={
+  part:{head:.12,neck:.08,torso:.24,abdomen:.18,left_arm:.14,right_arm:.14,left_leg:.17,right_leg:.17} as Readonly<Record<string,number>>,
+  other:.18,spill:{from:.5,full:1.5},
+  /** A blow this share of the part's toughness spills all it can. */
+  blow:.5};
+/** What a body gets its breath back with: lungs, gut and head whole (what is
+ * lost of the rate at a full injury there), and its blood in it (lost at a
+ * full flow, which slackens over `clotSeconds`). */
+export const BREATH_COST={vital:.55,bleeding:.45,perSpill:.5,clotSeconds:25,
+  /** How spent a body that cannot get its breath looks (share of the loss). */
+  shows:.7};
 const ramp=(x:number,from:number,full:number)=>Math.min(1,Math.max(0,(x-from)/(full-from)));
 
 export class BodyWounds{
   private lost:Record<string,number>={};
-  hurt(share:number,region?:string|null):void{
-    if(share>0&&region)this.lost[region]=(this.lost[region]??0)+share;
+  private flow={of:0,at:0};
+  /** A blow taken: the blood it spills (0-1), by what the part has left. */
+  hurt(share:number,region:string|null|undefined,now:number):number{
+    if(!(share>0)||!region)return 0;
+    this.lost[region]=(this.lost[region]??0)+share;
+    const d=DURABILITY,holds=d.part[region]??d.other;
+    const spill=ramp(this.lost[region]!/holds,d.spill.from,d.spill.full)*Math.min(1,share/holds/d.blow);
+    this.flow={of:Math.min(1,this.bleeding(now)+spill*BREATH_COST.perSpill),at:now};
+    return spill;
+  }
+  /** How much blood it is losing now (0-1). */
+  bleeding(now:number):number{
+    return this.flow.of*Math.exp(-Math.max(0,now-this.flow.at)/1000/BREATH_COST.clotSeconds);
+  }
+  /** The share of its breath it still gets back. */
+  breath(now:number,c=BREATH_COST):number{
+    const b=this.condition(1,0);
+    return (1-c.vital*Math.max(b.torso,b.head))*(1-c.bleeding*this.bleeding(now));
   }
   condition(healthShare:number,tired:number,c=BODY_CONDITION):BodyCondition{
     const at=(region:string)=>ramp(this.lost[region]??0,c.wound.from,c.wound.full);

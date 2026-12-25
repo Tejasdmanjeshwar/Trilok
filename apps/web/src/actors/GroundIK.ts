@@ -28,6 +28,9 @@ export const GROUND_IK={
   /** A foot with less lift than this counts as planted: it is turned to the
    * ground's slope (m). */
   plantedBelow:.02,
+  /** A clip's foot is held only once the foot shown is this near the body's
+   * own ground too (m). */
+  shownBelow:.15,
   /** The slope turn's limits (deg) and the span the normal is taken over (m). */
   maxPitchDeg:30,maxRollDeg:20,normalSpan:.15,
   /** The IK comes in and goes out over this (s): no pops when a state

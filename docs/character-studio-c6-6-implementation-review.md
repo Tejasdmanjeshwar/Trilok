@@ -3437,3 +3437,38 @@ Offline, 16 falls: reversals 478 to 86, snaps over 8 degrees 74 to 0. Live, the
 same two kills: 141 to 7 and 208 to 54, what is left being one hand. It also
 no longer hangs from a ledge by a leg (`hang`): what lies on the edge slips
 off once the hips are over the drop.
+
+## Taking the opening, wounds that build up, and one-frame jumps, 25 Dec 2026
+
+**Falls off the ledge** (owner: "like a teleport"). The body fell smoothly; the
+camera jumped 4.5-5.6 m in a frame as the edge came between them. It now rises
+over the edge (`overGround`), 0.75 m a frame at most. Death off a ledge hands
+over the same way for every limp body.
+
+**The ragdoll shook in death.** Knees and elbows stopped dead at their limits
+and threw the body (16 of 50 deaths, up to 20.7 m/s). The stops now give and
+push thigh and trunk both: 0 of 80, 0.9 m/s at most.
+
+**One-frame jumps in attacks.** Sampled at 60 Hz in four duels: 45-114 jumps a
+duel, up to 0.8 m; now 17-62, up to 0.39 m. Three causes. An arm whose blade was
+held off the other body came back in one frame, and a guard went to the blow in
+one (`easeHeldOff`: stopped at once, let go by degrees). A clip's foot was held
+while still blending in from a kick or roll, 0.6 m up (`shownBelow`). A kick cut
+short by a hit brought the leg down in two frames (`legsRate`). What is left is
+mostly a fast swing catching up after its blade was held.
+
+**Taking the opening** (`takesAdvantage`). An opponent staggered, kneeling or on
+the ground can be struck, by either fighter; it is out of reach only while it
+is still being thrown. Each time the player is put off balance the opponent
+decides once, by temper: go in or let it up, and go for the heaviest blow that
+lands in time or the soonest. Kicks are not used on a body on the ground; blows
+reach down to it. Struck there, it jolts and its get-up goes on; killed there, it
+goes limp where it lies.
+
+**Toughness and blood** (`DURABILITY`). Each part takes so much before it opens. A
+light blow on a sound part spills nothing; the same blow on a part already hurt
+spills more each time. Wound, spray and drips all follow that amount.
+
+**Breath** (`BREATH_COST`). A hurt chest, gut, neck or head, and blood running,
+slow the return of stamina, for both fighters; bleeding slackens over about 25 s,
+the injury stays. The body shows it as tiredness; there is no meter.

@@ -49,6 +49,9 @@ export const RAGDOLL_CONFIG={
    * sideways. A joint the fall has beyond its range is brought back into it
    * over `ease` (s), not in one frame. */
   limits:{spineTwist:30,spineBend:36,chestBend:24,neckBend:38,wrist:45,ankle:32,hinge:5,ease:.7},
+  /** Every one of those stops turns its joint back no faster than this
+   * (rad/s): a joint is eased back, never thrown back. */
+  stopPerSecond:7,
   /** The upper arm's reach behind the shoulder line and across the chest
    * (its direction's share that way). */
   shoulder:{back:.6,across:.55},
@@ -220,8 +223,8 @@ export class LabRagdoll{
   private readonly pelvisBone:THREE.Object3D;
   /** How far past its range the fall had a joint already (rad). */
   private readonly slack:Record<string,number>={};
-  /** Rolls may turn this far in this step (rad). */
-  private rollBy=0;
+  /** Rolls, and a limit's stop, may turn this far in this pass (rad). */
+  private rollBy=0;private stopBy=0;
   /** Review: the largest correction the limits made in the last step (deg). */
   limitFix=0;
   /** The pose the muscles hold, each bone's hold lasting its own time (s). */
@@ -371,7 +374,7 @@ export class LabRagdoll{
     if(left<1e-4)return 0;
     const kind=name.split("_")[0]!;
     this.limitFix=Math.max(this.limitFix,left/DEG);this.limitBy[kind]=Math.max(this.limitBy[kind]??0,left/DEG);
-    return left;
+    return Math.min(left,this.stopBy);
   }
   /** A limit's stop: turns what hangs from a joint about it by `q`, against
    * what holds it (nearest first), each by its leverage: a body's own
@@ -410,7 +413,7 @@ export class LabRagdoll{
     const twist=twistOf(inverse(pelvis).multiply(this.turn("chest")),t.spine);
     const over=this.over("twist",Math.abs(twist)-L.spineTwist*DEG,first);
     if(over)this.swing("spine_lower",about(this.dir("spine_lower","chest"),-Math.sign(twist)*over),["hip_left","hip_right"],["shoulder_left","shoulder_right"]);
-    this.cone("chest","chest","neck",this.spineTurn(pelvis),t.chest,L.chestBend,first,["spine_lower"],["neck","shoulder_left","shoulder_right","head"]);
+    this.cone("chest","chest","neck",this.spineTurn(pelvis),t.chest,L.chestBend,first,PELVIS_BLOCK,["neck","shoulder_left","shoulder_right","head"]);
     this.cone("neck","neck","head",this.turn("chest"),t.neck,L.neckBend,first,["chest","shoulder_left","shoulder_right"],["head"]);
     for(const l of this.limbs)this.limb(l,first);
   }
@@ -428,6 +431,7 @@ export class LabRagdoll{
    * that bone on the hinge, in its range; the hand or foot near its line. */
   private limb(l:Limb,first:boolean):void{
     const c=RAGDOLL_CONFIG,[u,j,w,e]=l.roles,[u0,j0,e0]=l.dir,block=this.turn(l.block),back=inverse(block);
+    const trunk=l.leg?PELVIS_BLOCK:CHEST_BLOCK;
     const name=(k:string)=>k+"_"+l.side;
     let d=this.dir(u,j).applyQuaternion(back);
     const out=l.side==="left"?1:-1;
@@ -443,7 +447,7 @@ export class LabRagdoll{
       const at=Math.asin(clamp(want.dot(axis),-1,1)),by=this.over(name(key),Math.asin(least_)-at,first);
       if(by)want=axis.clone().multiplyScalar(Math.sin(at+by)).addScaledVector(want.clone().addScaledVector(axis,-want.dot(axis)).normalize(),Math.cos(at+by));
     }
-    if(!first&&want.angleTo(d)>1e-4){this.swing(u,least(d,want).premultiply(block).multiply(back),(l.leg?PELVIS_BLOCK:CHEST_BLOCK).filter(r=>r!==u),[j,w,e]);d=want;}
+    if(!first&&want.angleTo(d)>1e-4){this.swing(u,least(d,want).premultiply(block).multiply(back),trunk.filter(r=>r!==u),[j,w,e]);d=want;}
     const socket=block.clone().multiply(least(u0,d));
     // The roll: where the lower bone, on the hinge's cone, points as it does.
     const k=this.dir(j,w).applyQuaternion(inverse(socket));
@@ -471,7 +475,10 @@ export class LabRagdoll{
     if(over){
       const q=ONE.clone().slerp(least(p.v,p.on),over/p.off);
       v=v.clone().applyQuaternion(q);
-      this.swing(j,q.premultiply(upper).multiply(inverse(upper)),[u],[w,e]);
+      // (Against the thigh and the hips as one: held by the thigh alone, one
+      // hip was pushed aside, the hips spun, the knee was further out for it,
+      // and a lying body was thrown up: owner, 25 Dec, "ragdoll shakes".)
+      this.swing(j,q.premultiply(upper).multiply(inverse(upper)),[u,...trunk.filter(r=>r!==u)],[w,e]);
     }
     // (Turned on its hinge, then the little left: bent right up, the short
     // way there from straight has no one direction, and the forearm span.)
@@ -552,7 +559,7 @@ export class LabRagdoll{
     const s01=(x:number)=>{const t=Math.min(1,Math.max(0,x));return t*t*(3-2*t);};
     const calm=Math.exp(-c.calm.perSecond*h*s01((this.lain-c.calm.from)/c.calm.over)),risen=1-s01(this.seconds/c.riseSeconds);
     const lowOf=(p:Particle)=>floorAt(p.at.x,p.at.z)+p.radius-p.sunk*risen;
-    this.limitFix=0;this.limitBy={};this.rollBy=c.rollPerSecond*h/c.iterations;
+    this.limitFix=0;this.limitBy={};this.rollBy=c.rollPerSecond*h/c.iterations;this.stopBy=c.stopPerSecond*h/c.iterations;
     this.slacken(Math.exp(-c.fleshPerSecond*h));
     for(const p of this.particles.values()){
       const grounded=p.at.y<=lowOf(p)+.005;

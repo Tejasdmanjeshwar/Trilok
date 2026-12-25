@@ -308,3 +308,17 @@ export function judgesInTime(arrivalMs: number, shotInMs: number, insight: numbe
   const error = (draw() * 2 - 1) * config.judgeErrorMs * (1 - clamp(insight));
   return arrivalMs + error <= shotInMs;
 }
+
+/** Owner (25 Dec): an opponent staggered, on its knees or on the ground is
+ * there to be struck. How often a fighter goes in on it, and how often with
+ * its heaviest blow, is its temper; one that does not lets it get up. */
+export const ADVANTAGE = {
+  press: { base: .3, aggression: .75, conservation: -.2 },
+  finish: { base: .1, aggression: .6, conservation: -.1 },
+};
+export function takesAdvantage(nature: { readonly aggression: number; readonly conservation: number },
+  random: () => number): { readonly press: boolean; readonly finish: boolean } {
+  const goes = (w: typeof ADVANTAGE.press) =>
+    random() < w.base + w.aggression * nature.aggression + w.conservation * nature.conservation;
+  return { press: goes(ADVANTAGE.press), finish: goes(ADVANTAGE.finish) };
+}

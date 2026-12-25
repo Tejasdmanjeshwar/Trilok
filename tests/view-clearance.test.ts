@@ -16,10 +16,24 @@ describe("owner (25 Dec): nothing comes between the camera and the fight",()=>{
     const high=new THREE.Vector3(0,12,6);
     expect(clearView(chest,high.clone(),scene)).toEqual(high);
   });
-  it("stays out of a mound and out of a body",()=>{
-    expect(clearView(chest,new THREE.Vector3(7,1.6,0),scene).x).toBeLessThan(4.01);
+  it("looks over the ground between them, and stays out of a body",()=>{
+    const out=clearView(chest,new THREE.Vector3(7,1.6,0),scene);
+    expect(out.distanceTo(chest)).toBeCloseTo(new THREE.Vector3(7,1.6,0).distanceTo(chest),6);
+    for(let i=0;i<=60;i++){const q=chest.clone().lerp(out,i/60);expect(q.y).toBeGreaterThan(scene.ground(q.x,q.z)+VIEW_CLEARANCE.overGround-.03);}
     const p=new THREE.Vector3(.1,1.5,0);
     clearBody(new THREE.Vector3(),1.8,p);
     expect(Math.hypot(p.x,p.z)).toBeCloseTo(VIEW_CLEARANCE.fromBody,6);
+  });
+  it("follows a fall over an edge without a jump (it cut in 5 m in one frame)",()=>{
+    // A body going off a 3 m edge at a run, the camera 5.4 m behind it.
+    const cliff:ViewScene={ground:x=>x<0?3:0,columns:[]},dt=1/60;
+    let last:THREE.Vector3|null=null,most=0;
+    for(let t=0;t<.78;t+=dt){
+      const body=new THREE.Vector3(.1+4*t,Math.max(0,3-4.9*t*t)+1.45,0);
+      const eye=clearView(body,body.clone().add(new THREE.Vector3(-5.3,.9,0)),cliff);
+      if(last)most=Math.max(most,eye.distanceTo(last));
+      last=eye;
+    }
+    expect(most).toBeLessThan(.45);
   });
 });

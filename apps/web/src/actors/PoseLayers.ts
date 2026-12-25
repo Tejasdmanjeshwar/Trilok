@@ -32,6 +32,9 @@ export const POSE_LAYER_CONFIG={
      * blend by the foot locks (standing and clip), so the legs blend over a
      * believable time like the rest of the body. */
     legs:.18,
+    /** A leg joint further off than this many rad per second of its blend
+     * takes longer: a kick cut short by a hit came down 0.8 m in one frame. */
+    legsRate:8,
     /** Into or out of a mirrored swing the feet trade places (about 0.65 m):
      * at `legs` they did it in under 0.1 s, a snap. */
     legsSwitch:.34,
@@ -501,7 +504,9 @@ export class Inertializer {
         const vs=Math.sqrt(Math.max(0,1-vel.w*vel.w));
         if(vs>1e-6){w.set(vel.x/vs,vel.y/vs,vel.z/vs).multiplyScalar(angle/this.lastDt);v0=w.dot(axis);}
       }
-      this.offsets.set(id,{axis:axis.clone(),x0,v0,length:this.fast.has(id)?fastSeconds:seconds});
+      const length=this.fast.has(id)?Math.max(fastSeconds,x0/POSE_LAYER_CONFIG.inertia.legsRate):seconds;
+      this.length=Math.max(this.length,length);
+      this.offsets.set(id,{axis:axis.clone(),x0,v0,length});
     }
   }
 }
@@ -565,6 +570,28 @@ export class CorrectionLimiter {
     for(const [id,c] of next)if(!base.has(id))out.push({jointId:id,rotation:tuple(c)});
     return out;
   }
+}
+
+/** A joint something outside the pose turned: `pose` as posed this frame
+ * (null: it was not touched in it), `off` the turn off it still shown. */
+export interface HeldOff{pose:THREE.Quaternion|null;off:THREE.Quaternion}
+/** `seconds`: how long a joint let go takes to come back to its pose (one
+ * e-fold); `rate`: how fast it is pushed beyond what stops it (rad/s). */
+export const HELD_OFF={seconds:.05,rate:12};
+/** What holds a joint can stop it dead (`turned`: its pose's own turn this frame) and
+ * push it on at `rate`: a blade that had crossed the other body was put on
+ * its far side in one frame (1 m at the wrist, measured). Let go, it eases
+ * back. True once it is back on its pose. */
+export function easeHeldOff(joint:THREE.Quaternion,h:HeldOff,seconds:number,turned:number):boolean{
+  const posed=h.pose??joint.clone(),want=joint.clone().multiply(posed.clone().invert()).normalize();
+  const turn=(q:THREE.Quaternion)=>2*Math.acos(Math.min(1,Math.abs(q.w)));
+  const dt=Math.max(0,seconds),apart=h.off.angleTo(want);
+  let share=turn(want)<turn(h.off)?1-Math.exp(-dt/HELD_OFF.seconds):1;
+  if(apart>1e-6)share=Math.min(share,(turned+HELD_OFF.rate*dt)/apart);
+  want.copy(h.off.clone().slerp(want,share));
+  h.off.copy(want);
+  joint.copy(want).multiply(posed).normalize();
+  return !h.pose&&turn(want)<.002;
 }
 
 /**

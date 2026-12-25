@@ -692,6 +692,8 @@ export class CombatMovementController {
   setBodyRadius(actor: THREE.Object3D, meters: number): void {
     if (Number.isFinite(meters) && meters > 0) this.bodyRadius.set(actor, meters);
   }
+  /** It lies where physics has laid it: nobody's steps push it about. */
+  clearBodyRadius(actor: THREE.Object3D): void { this.bodyRadius.delete(actor); }
   /** The gap two bodies keep between their roots (m), or 0 without radii. */
   bodyGap(a: THREE.Object3D, b: THREE.Object3D): number {
     const ra = this.bodyRadius.get(a), rb = this.bodyRadius.get(b);

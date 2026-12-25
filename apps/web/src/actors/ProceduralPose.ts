@@ -70,7 +70,7 @@ export const PROCEDURAL_POSE_CONFIG={
   torsoSettle:.08,
   /** C6.6 height fit: a strike tilts the spine and chest up or down toward
    * the target's torso (+ up), at most maxDeg; smoothing (s); shares. */
-  strike:{maxDeg:18,settle:.12,split:{spine:.5,chest:.5}},
+  strike:{maxDeg:42,settle:.12,split:{spine:.5,chest:.5}},
 };
 
 export interface ProceduralInput {
