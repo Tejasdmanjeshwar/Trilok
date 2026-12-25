@@ -4311,11 +4311,13 @@ function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:strin
   if(fighters[attacker===hero?"hero":"enemy"].state!=="moving"&&!fighterEvent(attacker,"move",now))return -1;
   // Running: the locomotion shows (out of whatever it was showing).
   if(fighters[attacker===hero?"hero":"enemy"].state!=="moving"||skinned(attacker)?.actionState!=="idle")attacker.play("idle");
-  // After a target moved by hand it runs as a hand would drive it: at where
+  // After a target on the move it runs as a hand would drive it: at where
   // the target is going, looked at every CHASE_LOOK_MS, never braking for a
   // spot the target has left (owner, 24 Dec: each run ended short of a
   // walking archer, and it gave the attack up).
-  if(manual&&attacker===enemy&&movement.physicsBody){
+  // (The same whether a hand moves the target or its own spacing does: an
+  // archer stepping back was chased 30 s without a blow, 25 Dec.)
+  if((manual||movement.paceOf(target.root)>.3)&&attacker===enemy&&movement.physicsBody){
     const id="enemy",mps=Math.min(PURSUIT.runMps*bladePace(id)*mobility(id).speed,movement.limitsOf(attacker.root).topMps);
     const stop=nextStop(),line=new THREE.Vector3(stop.x,0,stop.z).sub(attacker.root.position).setY(0);
     const lead=Math.min(CHASE_LEAD_SECONDS,line.length()/mps);

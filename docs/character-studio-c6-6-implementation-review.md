@@ -3388,3 +3388,9 @@ a refracting shockwave in `AirWake`, scaled by the contact's force: parry,
 block, clash, break, heavy hit, charge landing, a body hitting the ground.
 Off for reduced motion as before. A broken shield falls as separate boards
 (`splitShield`). The white flash on a struck body is about half what it was.
+
+**A chase that never struck.** An opponent ran to where a retreating archer had
+been, arrived short and gave the attack up, over and over (in the build before
+too: two of four openings had no blow in 30 s, 10 give-ups each). It now runs
+at where a moving target is going, as it did for one moved by hand
+(`closingRun`). First attack in the same four openings: 4.6-8.5 s.
