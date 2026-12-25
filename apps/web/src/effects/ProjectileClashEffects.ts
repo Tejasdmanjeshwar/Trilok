@@ -22,7 +22,7 @@ interface EmbeddedArrow {
 
 interface Flight {
   id: string | null;
-  readonly root: THREE.Group;
+  root: THREE.Group;
   readonly trail: THREE.Mesh;
   readonly from: THREE.Vector3;
   readonly to: THREE.Vector3;
@@ -42,13 +42,24 @@ interface Flight {
 /**
  * C6.6 Phase 4 (owner, 12 Dec): arrows are pooled; a missed one is a pool
  * slot until it is done. maxFlights: the pool's size at most (it starts at
- * two, never more than two in the air, and grows only for arrows lodged in
- * the ground; full, the oldest lodged arrow is recycled). A missed arrow back to the pool once farther than
- * farMeters past the arena's edge (out of the fight's view) or after
- * flightMs in the air; stuck in the ground, it stays lodgedMs, then fades
- * over fadeMs and returns.
+ * two, never more than two in the air, and grows only for arrows left on
+ * the ground), lodgedMs/fadeMs: how long one stays there, then fades. A
+ * missed arrow goes back to the pool once farther than farMeters past the
+ * arena's edge or after flightMs. perBody (owner, 25 Dec): an arrow in a
+ * body stays for the fight, this many at most, then the oldest is used again.
  */
-export const PROJECTILE_POOL_CONFIG={maxFlights:6,farMeters:12,flightMs:3000,lodgedMs:4000,fadeMs:600,groundDepth:.18};
+export const PROJECTILE_POOL_CONFIG={maxFlights:14,perBody:16,lodgedMs:12000,fadeMs:1400,farMeters:12,flightMs:3000,groundDepth:.18};
+/** A shaft that has just stuck shivers about its point (degrees, Hz, s), and
+ * is as thick as it is (flying, it is drawn thicker, to be seen). */
+const LODGED={girth:.5,degrees:3.2,hz:21,seconds:.5};
+/** The way an arrow goes on in flesh: one that only grazes the skin turns in
+ * (its point catches), or it would lie along it, its head in the open.
+ * `out`: the skin's normal. */
+export function digsIn(velocity:THREE.Vector3,out:THREE.Vector3,least=.62):THREE.Vector3{
+  const n=out.clone().normalize().negate(),along=velocity.clone().projectOnPlane(n);
+  if(velocity.dot(n)>=least*velocity.length()||along.lengthSq()<1e-9)return velocity.clone();
+  return along.setLength(Math.sqrt(1-least*least)).addScaledVector(n,least).multiplyScalar(velocity.length());
+}
 /** 7c: an arrow knocked aside: the share of its speed into the guard that
  * bounces back, the share of the rest it keeps, how fast that leaves it at
  * least and at most, a little up (m/s), and its tumble (rad/s). */
@@ -98,6 +109,15 @@ function makeWake(color:number,air?:AirWake){
   air?.attach(trail);
   return trail;
 }
+/** Fades an arrow with a material of its own, for as long as it fades (the
+ * others share theirs). */
+function setOpacity(root:THREE.Object3D,opacity:number):void{
+  const mesh=root.children[0] as THREE.Mesh,own=mesh.userData.shared as THREE.Material|undefined;
+  if(opacity<1){
+    if(!own){mesh.userData.shared=mesh.material;mesh.material=(mesh.material as THREE.Material).clone();(mesh.material as THREE.Material).transparent=true;}
+    (mesh.material as THREE.Material).opacity=opacity;
+  }else if(own){(mesh.material as THREE.Material).dispose();mesh.material=own;delete mesh.userData.shared;}
+}
 function createFlight(color: number,air?:AirWake): Flight {
   const root=createArrowVisual({feathers:color===0x9de3d7?0x8ac6ba:0xe2d8bc});
   root.visible=false;
@@ -107,15 +127,6 @@ function createFlight(color: number,air?:AirWake): Flight {
     point:new THREE.Vector3(),direction:new THREE.Vector3(),
     start:0,duration:1,flying:false,trajectory:null,lodgedAt:null,swept:0,met:null,
   };
-}
-/** Fades a pooled arrow (its own materials: createArrowVisual makes them per arrow). */
-function setOpacity(root:THREE.Object3D,opacity:number):void{
-  root.traverse(o=>{
-    if(!(o instanceof THREE.Mesh))return;
-    for(const m of Array.isArray(o.material)?o.material:[o.material]){
-      m.transparent=opacity<1;m.opacity=opacity;m.depthWrite=opacity>=1;
-    }
-  });
 }
 /**
  * Two stable, pooled in-flight projectile identities; independent attached
@@ -136,7 +147,8 @@ export class ProjectileClashEffects {
   ground?:SlopeGround;
   private readonly temp=new THREE.Vector3();
   private readonly embedded: EmbeddedArrow[]=[];
-  private static readonly MAX_EMBEDDED=16;
+  /** Arrows no longer in a body, for the next ones shot. */
+  private readonly spare:THREE.Group[]=[];
   private readonly arrowScale=new THREE.Vector3(1,1,1);
   setScale(effect:number,arrow:THREE.Vector3=new THREE.Vector3(1,1,1)):void {
     if(!(effect>0)||![arrow.x,arrow.y,arrow.z].every(v=>v>0))throw new Error("Invalid effect scale.");
@@ -265,7 +277,7 @@ export class ProjectileClashEffects {
     this.landing.delete(f);this.passing.delete(f);this.loose.delete(f);
     f.id=null;f.flying=false;f.trajectory=null;f.lodgedAt=null;
     f.root.visible=f.trail.visible=false;
-    setOpacity(f.root,1);
+    f.root.scale.copy(this.arrowScale);this.shivers.delete(f.root);setOpacity(f.root,1);
   }
   /** Flights in use (flying or lodged) and the pool's size (review metrics). */
   get poolState():{inUse:number;lodged:number;size:number}{
@@ -291,8 +303,8 @@ export class ProjectileClashEffects {
     return target.copy(f.from).lerp(f.to,t);
   }
   /** Transfer the original in-flight arrow mesh to the actual struck bone.
-   * A new pooled flight slot is prepared for future attacks; the embedded
-   * visual is never a guessed replacement arrow or detached particle.
+   * Its slot takes a spare arrow for the next shot; the embedded visual is
+   * never a guessed replacement arrow or detached particle.
    */
   embed(id:string,anchor:THREE.Object3D,contact:THREE.Vector3,
     velocity:THREE.Vector3,depth=.12,
@@ -307,37 +319,48 @@ export class ProjectileClashEffects {
     flight.root.position.copy(contact).addScaledVector(direction,
       -(ARROW_TIP_OFFSET-depth)*this.arrowScale.y);
     flight.root.quaternion.setFromUnitVectors(this.up,direction);
+    flight.root.scale.x*=LODGED.girth;flight.root.scale.z*=LODGED.girth;
     flight.root.updateWorldMatrix(true,false);
     anchor.updateWorldMatrix(true,false);
     anchor.attach(flight.root);
+    this.shiver(flight.root,depth);
     this.retire(flight,contact);
-    flight.trail.removeFromParent();
-    flight.trail.geometry.dispose();
-    (flight.trail.material as THREE.Material).dispose();
-    this.embedded.push({
-      root:flight.root,ownerId:retention.ownerId??null,expiresAtTurn,
-    });
-    if(this.embedded.length>ProjectileClashEffects.MAX_EMBEDDED){
-      // Preserve severe wounds where possible: retire the oldest temporary
-      // arrow before an encounter-long trophy. The bound protects mobile GPUs.
-      const temporary=this.embedded.findIndex(item=>item.expiresAtTurn!==null);
-      const [oldest]=this.embedded.splice(temporary>=0?temporary:0,1);
-      this.disposeEmbedded(oldest!.root);
+    const ownerId=retention.ownerId??null,own=this.embedded.filter(item=>item.ownerId===ownerId);
+    if(own.length>=PROJECTILE_POOL_CONFIG.perBody){
+      // This body has all it can hold: a temporary arrow goes before one
+      // that stays, the oldest first.
+      const oldest=own.find(item=>item.expiresAtTurn!==null)??own[0]!;
+      this.embedded.splice(this.embedded.indexOf(oldest),1);
+      this.disposeEmbedded(oldest.root);
     }
-    const replacement=createFlight(index===0?0xf2dcae:0x9de3d7,this.air);
-    replacement.root.scale.copy(this.arrowScale);
-    this.flights[index]=replacement;
-    this.group.add(replacement.root,replacement.trail);
+    this.embedded.push({root:flight.root,ownerId,expiresAtTurn});
+    // The slot flies on with another arrow.
+    flight.root=this.spare.pop()??createArrowVisual();
+    flight.root.visible=false;flight.root.scale.copy(this.arrowScale);
+    this.group.add(flight.root);
+    flight.id=null;flight.flying=false;flight.trajectory=null;flight.trail.visible=false;
+    this.landing.delete(flight);this.passing.delete(flight);this.loose.delete(flight);
     return true;
   }
-  private disposeEmbedded(root:THREE.Group):void {
-    root.traverse(object=>{
-      if(!(object instanceof THREE.Mesh))return;
-      object.geometry.dispose();
-      (object.material as THREE.Material).dispose();
-    });
-    root.removeFromParent();
+  private disposeEmbedded(root:THREE.Group):void {root.removeFromParent();this.shivers.delete(root);this.spare.push(root);}
+  private readonly shivers=new Map<THREE.Object3D,{at:number;turn:THREE.Quaternion;tip:THREE.Vector3;reach:number}>();
+  /** It struck and stopped dead: its free end swings about where it went in. */
+  private shiver(root:THREE.Object3D,depth:number):void{
+    if(this.air?.reduced)return;
+    const reach=(ARROW_TIP_OFFSET-depth)*root.scale.y,turn=root.quaternion.clone();
+    this.shivers.set(root,{at:this.clock,turn,reach,tip:new THREE.Vector3(0,reach,0).applyQuaternion(turn).add(root.position)});
   }
+  private shiverFrame(now:number):void{
+    for(const [root,s] of this.shivers){
+      const t=(now-s.at)/1000,done=t>=LODGED.seconds;
+      const angle=done?0:THREE.MathUtils.degToRad(LODGED.degrees)*Math.exp(-7*t)*Math.sin(t*LODGED.hz*Math.PI*2);
+      root.quaternion.copy(s.turn).multiply(this.swing.setFromAxisAngle(this.across,angle));
+      root.position.copy(s.tip).addScaledVector(this.temp.copy(this.up).applyQuaternion(root.quaternion),-s.reach);
+      if(done)this.shivers.delete(root);
+    }
+  }
+  private readonly swing=new THREE.Quaternion();
+  private readonly across=new THREE.Vector3(1,0,0);
   /** Called by the encounter clock. Expires only temporary arrows. */
   expireTurn(turn:number):number {
     if(!Number.isSafeInteger(turn)||turn<1)throw new Error("Invalid turn number.");
@@ -372,14 +395,15 @@ export class ProjectileClashEffects {
     if(verdict!=="incoming_survives")this.stop(incomingId,point);
     if(verdict!=="interceptor_survives")this.stop(interceptorId,point);
   }
-  /** New action: retire shots, but preserve old wounds. */
+  /** New action: retire shots, but preserve old wounds and what has landed. */
   clearActive():void{
     for(const tail of this.tails)tail.visible=false;
-    for(const f of this.flights)this.release(f);
+    for(const f of this.flights)if(f.lodgedAt===null&&!this.loose.has(f))this.release(f);
   }
   /** Restart/dispose: forget both active shots and wound history. */
   clear():void{
     this.clearActive();
+    for(const f of this.flights)this.release(f);
     this.clearEmbedded();
   }
   private place(f:Flight,now:number):void{
@@ -418,6 +442,7 @@ export class ProjectileClashEffects {
       tail.material.uniforms.fade!.value=(1-Math.min(1,age))**2;
       tail.material.uniforms.clock!.value=now;
     }
+    this.shiverFrame(now);
     for(const f of this.flights){
       if(f.lodgedAt!==null){
         const fade=(now-f.lodgedAt-PROJECTILE_POOL_CONFIG.lodgedMs)/PROJECTILE_POOL_CONFIG.fadeMs;
@@ -474,6 +499,8 @@ export class ProjectileClashEffects {
           if(!lodges){this.release(f);continue;}
           f.root.position.copy(contact).addScaledVector(dir,PROJECTILE_POOL_CONFIG.groundDepth-this.tipOffset);
           f.root.quaternion.setFromUnitVectors(this.up,dir);
+          f.root.scale.x*=LODGED.girth;f.root.scale.z*=LODGED.girth;
+          this.shiver(f.root,PROJECTILE_POOL_CONFIG.groundDepth/this.arrowScale.y);
           f.trail.visible=false;
           this.landing.delete(f);
           f.flying=false;f.id=null;f.trajectory=null;f.lodgedAt=now;
@@ -499,11 +526,6 @@ export class ProjectileClashEffects {
   dispose():void{
     this.clearEmbedded();
     for(const f of this.flights){
-      f.root.traverse(object=>{
-        if(!(object instanceof THREE.Mesh))return;
-        object.geometry.dispose();
-        (object.material as THREE.Material).dispose();
-      });
       f.trail.geometry.dispose();
       (f.trail.material as THREE.Material).dispose();
     }

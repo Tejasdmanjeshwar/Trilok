@@ -51,6 +51,19 @@ export function exchangeReaction(hit:Pick<PropContact,"normal"|"relativeMps">,li
   }
 }
 
+/** Phase 8: a blow stops in the body it lands on. An edge is caught where it
+ * bit and drawn out the way it was going, an axe sticks, a head rebounds.
+ * `normal` into the body, `untilNext` (s) to the same swing's next blow. */
+const BITE={cut:{travel:.07,torso:.14,duration:.32},chop:{travel:.09,torso:.2,duration:.42},
+  stab:{travel:.12,torso:.12,duration:.36},bruise:{travel:.2,torso:.32,duration:.32}};
+export function biteReaction(kind:keyof typeof BITE,normal:Vector3,closing:Vector3,untilNext=Infinity):WeaponReaction|null{
+  const b=BITE[kind],duration=Math.min(b.duration,untilNext-.08);
+  if(duration<.12)return null;
+  const out=normal.clone().normalize().negate(),along=closing.clone().projectOnPlane(out);
+  if(kind==="cut"&&along.lengthSq()>1e-6)out.addScaledVector(along.normalize(),.7).normalize();
+  return {direction:out,travel:b.travel,torso:b.torso,duration,catchBlade:true};
+}
+
 /** Evaluate from elapsed time, never integrate against last frame's pose.
  * The catch releases as the impulse travels from the hand to the chest. */
 export function recoilPose(r:WeaponReaction,age:number){

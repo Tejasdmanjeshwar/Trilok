@@ -378,7 +378,7 @@ The owner's plan ("Trilok combat: from robotic to cinematic") set eight phases; 
 | 6c. Effort and commitment | B: stamina (built, being measured). The committed charge: a melee fighter decides once and runs into its strike (no run, stop, run); caution by nature while a bow is drawn and aimed at it, closing while the archer nocks and draws; no hard stops. C: secondary effects of moves as data (stagger, slow, off balance) with the openings. Close-out: roll trimmed to its travel, jump dodges, low stance, aim hold | **Built (15 Dec 2026)**, awaiting the owner's battle test |
 | 6d. The physical body (stages 1–4) | 1: mass, momentum, acceleration, braking and turning from the build and stamina; moves as goals within them; dodges and reactions carried on their clips' own feet. 2: blows as impulses against balance (planted, stepping, down); the attacker's recoil in the torso; follow-up windups no longer squeezed; the archer's aim solve. 3: transitions (leg settle, the opponent's idle foot slide, longbow aim-walk and recoil). 4: death: the grip opens, the weapon falls as a physics prop, the death clip plays out, then a ragdoll settles its last pose | **Stages 1 and 2 built (15 Dec 2026); 3 and 4 built (17 Dec 2026)**, awaiting the owner's battle test |
 | 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | 7a and 7b built for the existing weapons; new Indian families wait for models and clips; 7c built 25 Dec 2026 (last section) (see "Phase 7b: production-grade weapon contact" and its re-plan "7b re-plan after the design audit") |
-| 8. Lodged arrows and flesh wounds | Shafts lodged and moving with the bone, wrapped decals, deep cuts painted into the skin; then the wounds' effects on existing traits (head: precision and composure; legs: mobility; arms: power), shown on the body (a limp, a held arm). Dismemberment later (roadmap C8) | Not started |
+| 8. Lodged arrows and flesh wounds | Shafts lodged and moving with the bone, wrapped decals, deep cuts painted into the skin; then the wounds' effects on existing traits (head: precision and composure; legs: mobility; arms: power), shown on the body (a limp, a held arm). Dismemberment later (roadmap C8) | Built (25 Dec 2026; last section), awaiting the owner's battle test |
 
 Order: 6c, then 6d (owner, 15 Dec: the physics before 7b and 7c), then 7, then 8. D (body-part durability) is not a separate rules phase: its effects arrive with the visible wounds in Phase 8, so no injury is a hidden meter.
 
@@ -3394,3 +3394,46 @@ been, arrived short and gave the attack up, over and over (in the build before
 too: two of four openings had no blow in 30 s, 10 give-ups each). It now runs
 at where a moving target is going, as it did for one moved by hand
 (`closingRun`). First attack in the same four openings: 4.6-8.5 s.
+
+## Phase 8: wounds, blood, lodged arrows, a body that settles, 25 Dec 2026
+
+**Wounds in the skin** (`SkinWounds`). A cut, chop, stab or bruise is kept
+where it met the body at rest and drawn by the skin's own material, up to ten
+a body, the slightest going first. No meshes, textures or extra draws; about
+0.4 ms once per hit. Blood runs down from it and dries.
+
+**What they cost** (`WOUND_COST`, both fighters alike): a hurt arm holds and
+hits less, a hurt head costs composure and precision, hurt legs limp as before.
+A fighter badly hurt holds a free hand to the wound. No meter shows it.
+
+**The blade stops in the body** (`biteReaction`): an edge is caught where it
+bit and drawn out along its cut, a head rebounds. Not on kicks, arrows or
+killing blows, nor when the same swing's next blow is due.
+
+**Blood** (`Blood`: two instanced draws). Thrown the way the blow went; each
+drop falls and marks the ground. A grave wound spurts, then drips, and gathers
+under a body at rest. Marks stay for the fight (128, then the oldest is used
+again). Reduced motion keeps the marks and drops the spray.
+
+**Arrows** share one geometry and material, one draw each. In a body or shield
+they stay for the fight, 16 a fighter at most, then the oldest is used again; one
+that grazes turns in (`digsIn`). In the ground they stay 12 s and fade, 14 in
+all; a new attack no longer wipes them. A shaft shivers as it sticks. Pulling
+one out (IK) is not built.
+
+**A body meeting the ground** (`BodyImpacts`): torso and head are followed as
+they come down, in a knockdown, roll, fall or death alike; each landing gives
+dust, sound and jolt by its own speed, and a slide drags dust. Jumps, dodges
+and rolls kick dust off where they push (`scuff`); every landing shows.
+
+**Swings** (`WeaponTrails`): drawn-out threads with a bright edge, and the air
+bends what is behind it, least for a sword, most for axes, greatswords and maces.
+
+**The ragdoll shook** (owner's report). Bones turned back on themselves between
+frames, and a hand could snap 38 degrees in one. A bent elbow or knee had no
+stable twist (now turned on its hinge, `onHinge`); the fixed step was not
+blended to the frame; nothing gave what is drawn any weight (`weightSeconds`).
+Offline, 16 falls: reversals 478 to 86, snaps over 8 degrees 74 to 0. Live, the
+same two kills: 141 to 7 and 208 to 54, what is left being one hand. It also
+no longer hangs from a ledge by a leg (`hang`): what lies on the edge slips
+off once the hips are over the drop.

@@ -105,7 +105,7 @@ describe("7b.5e bounded rendering",()=>{
     expect(lamp.intensity).toBe(0);
     for(let i=0;i<20;i++){bursts.flash(at,1,1,0xffffff,10);bursts.smoke(at,up,5,.3,0x888888,.4,10);bursts.ground(at,up,1.4,7,0x888888,.4,10);}
     bursts.update(20);
-    expect(bursts.active).toBeLessThanOrEqual(72);
+    expect(bursts.active).toBeLessThanOrEqual(96);
     expect(lamp.intensity).toBeGreaterThan(5);
     bursts.update(200);expect(lamp.intensity).toBe(0);
     bursts.update(2000);expect(bursts.active).toBe(0);
@@ -113,13 +113,15 @@ describe("7b.5e bounded rendering",()=>{
     bursts.dispose();expect(scene.children).toHaveLength(0);
   });
   it("throws more for a parry than a block, and no fire off a struck body",()=>{
-    const thrown=(id:"steel"|"cut",kind:Burst)=>{
+    const thrown=(id:"steel"|"cut"|"thud",kind:Burst)=>{
       const fx=new CombatEffects(new Scene(),()=>{});fx.impact(id,new V(0,1,0),new V(1,0,0),.7,10,false,kind);
       const n=fx.particles.active;fx.dispose();return n;
     };
     expect(thrown("steel","parry")).toBeGreaterThan(thrown("steel","block"));
     expect(thrown("steel","break")).toBeGreaterThan(thrown("steel","parry"));
-    expect(thrown("cut","heavy")).toBeGreaterThan(thrown("cut","hit"));
+    expect(thrown("thud","heavy")).toBeGreaterThan(thrown("thud","hit"));
+    // (What an edge throws off a body is Blood's.)
+    expect(thrown("cut","heavy")).toBe(0);
     expect(BURSTS.hit.flash+BURSTS.heavy.flash).toBe(0);
   });
   it.each(["deflected","broken_through","uncovered"] as const)("preserves the same timed %s verdict with full, scaled and disabled presentation",contest=>{

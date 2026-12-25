@@ -4,8 +4,8 @@ import {weaponParts} from "../combat/WeaponSurfaces";
 import type {PropFrame} from "../studio/PropCollisionShapes";
 
 const styles={
-  sword:[165,.21,.9,0],greatsword:[215,.44,.82,1],axe:[120,.18,.66,2],
-  blunt:[135,.22,.44,3],thrust:[85,.028,.5,4],
+  sword:[185,.34,.8,0],greatsword:[250,.48,.8,1],axe:[190,.18,.7,2],
+  blunt:[210,.22,.5,3],thrust:[110,.028,.6,4],
 } as const;
 export type TrailStyle=keyof typeof styles;
 export function trailStyle(id:string,thrust:boolean):TrailStyle{
@@ -37,37 +37,41 @@ const shader=`
   float grain(vec2 p){
     return fract(sin(dot(p,vec2(41.35,87.13)))*1784.45);
   }
+  float silk(vec2 p){
+    vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+    return mix(mix(grain(i),grain(i+vec2(1.,0.)),f.x),mix(grain(i+vec2(0.,1.)),grain(i+1.),f.x),f.y);
+  }
   void main(){
-    float age=clamp(v.x,0.,1.), y=v.y;
-    float width=1.-smoothstep(.15,1.,age);
-    float d=abs(y-.5)*2.;
-    vec2 p=vec2(age*12.,y*9.);
-    vec2 cell=floor(p),f=smoothstep(vec2(0.),vec2(1.),fract(p));
-    float cut=mix(mix(grain(cell),grain(cell+vec2(1.,0.)),f.x),
-                  mix(grain(cell+vec2(0.,1.)),grain(cell+1.),f.x),f.y);
-    float body=1.-smoothstep(.1,.98,d/max(.01,width));
-    float edge=1.-smoothstep(.0,.037+fwidth(y),abs(y-(.52+.3*width)));
-    float filament=exp(-85.*abs(y-.26-.13*cut))*width;
-    float alpha=body*.16+edge*.93;
-    vec3 tint=vec3(.89,.93,1.);
-    if(profile==1.) alpha=body*.52+edge*.48;
-    if(profile==2.) alpha=body*(.62+.38*cut)+edge*.24;
-    if(profile==3.){alpha=body*body*(.68+.32*cut);tint=vec3(.74,.66,.51);}
-    if(profile==4.) alpha=body;
-    float decay=width*(1.-smoothstep(.48,.98,age+cut*.32));
-    alpha=alpha*(.7+.3*cut)+filament*.42;
-    if(profile==2.)alpha*=smoothstep(.12,.47,cut+width*.18);
-    if(profile==3.)alpha*=.55;
-    vec2 gradient=vec2(dFdx(y),dFdy(y));
-    vec2 across=gradient/max(.00001,length(gradient));
-    float wave=sin(age*19.+cut*3.);
-    float amount=profile==0.?3.3:profile==1.?9.:profile==2.?7.:profile==3.?6.:2.7;
-    float pressure=profile==2.?sign(y-.5)*exp(-5.*abs(y-.5)):wave;
-    vec2 displacement=(across*pressure+vec2(-across.y,across.x)*(cut-.5))*amount*(1.35+1.5*power);
-    gl_FragColor=vec4(tint,alpha*decay*strength);
+    // age: 0 at the weapon, 1 where it has died away. y: 1 at its far edge.
+    float age=clamp(v.x,0.,1.),y=v.y;
+    bool heavy=profile==2.||profile==3.;
+    // The wake closes toward the path of the edge (a head's, on its middle).
+    float inner=heavy?0.:smoothstep(age*.72-.12,age*.72+.5,y);
+    float middle=1.-smoothstep(.35-.2*age,1.-.45*age,abs(y-.5)*2.);
+    float body=(heavy?middle:inner*(1.-smoothstep(.965,1.,y)))*(1.-smoothstep(.55,1.,age));
+    // Air drawn out along the arc in threads, not blocks.
+    float threads=silk(vec2(age*3.2+power*3.,y*(profile==1.?30.:17.)))*.65+silk(vec2(age*7.,y*61.))*.35;
+    float streak=smoothstep(.42,.86,threads);
+    float edge=heavy?0.:exp(-pow((y-.955)/.028,2.))*(1.-age);
+    float lead=exp(-age*8.);
+    vec3 tint=vec3(.88,.94,1.);
+    float alpha=body*(.1+.52*streak*(1.-age)+.34*lead)+edge*.85;
+    if(profile==1.)alpha=body*(.09+.58*streak*(1.-age)+.4*lead)+edge*.7;
+    if(profile==2.)alpha=body*(.1+.62*streak*(1.-age)+.3*lead);
+    if(profile==3.){alpha=body*(.1+.5*streak*(1.-age)+.16*lead);tint=vec3(.8,.72,.58);}
+    alpha*=smoothstep(0.,.05,age);
+    if(profile==4.)alpha=1.-smoothstep(.1,1.,abs(y-.5)*2.+age*.6);
+    // Pressed air bends what is behind it: out ahead of the edge, back in
+    // its wake. A broad or heavy weapon presses most.
+    vec2 gradient=vec2(dFdx(y),dFdy(y)),across=gradient/max(.00001,length(gradient));
+    float push=profile==1.?17.:profile==2.?14.:profile==3.?20.:profile==4.?4.:6.;
+    // (As a lens does: one smooth swell, never cut up by the threads.)
+    float swell=silk(vec2(age*2.6+power*3.,y*2.4))-.5,bow=sin(y*3.1416)*(.7+swell);
+    vec2 displacement=(across*bow+vec2(-across.y,across.x)*swell*.8)*push*(.75+.7*power)*pow(1.-age,.7);
+    gl_FragColor=vec4(tint,alpha*strength);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
-    gl_FragColor=refractScene(gl_FragColor,displacement,body*decay*min(1.,strength*2.));
+    gl_FragColor=refractScene(gl_FragColor,displacement,smoothstep(0.,.5,body)*min(1.,strength*2.2)*(1.-age*age));
   }`;
 /** A bounded strip per fighter. Disconnected spans get no triangles. */
 export class WeaponTrail {

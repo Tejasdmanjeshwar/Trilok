@@ -252,7 +252,8 @@ describe("6d stage D: the ragdoll",()=>{
     for(const [r,b] of bones)previous.set(r,b.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0,.02,0)));
     const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf());
     const chestAt=rd.at("chest")!.y;
-    rd.step(RAGDOLL_CONFIG.step*4,-5);
+    // (Drawn between two steps as far as the frame's time is: here, at the last.)
+    rd.step(RAGDOLL_CONFIG.step*4.9999,-5);
     expect(chestAt-rd.at("chest")!.y).toBeGreaterThan(1.2*RAGDOLL_CONFIG.step*4*.8);
     rd.apply();
     roots.updateMatrixWorld(true);
@@ -286,7 +287,7 @@ describe("6d stage D: the ragdoll",()=>{
         rd.apply();roots.updateMatrixWorld(true);
         for(const s of ["left","right"])for(const [u,j,e,sign] of [["hip_","knee_","ankle_",-1],["shoulder_","elbow_","wrist_",1]] as const){
           // The lower bone in the upper one's frame: the hinge is its X.
-          const d=rd.at(e+s)!.sub(rd.at(j+s)!).normalize().applyQuaternion(bones.get(u+s)!.getWorldQuaternion(new THREE.Quaternion()).invert());
+          const at=(r:string)=>bones.get(r+s)!.getWorldPosition(new THREE.Vector3()),d=at(e).sub(at(j)).normalize().applyQuaternion(bones.get(u+s)!.getWorldQuaternion(new THREE.Quaternion()).invert());
           sideways=Math.max(sideways,Math.abs(d.x));
           if(Math.abs(d.x)<.5)straight=Math.max(straight,-d.z*sign);
         }
@@ -298,6 +299,31 @@ describe("6d stage D: the ragdoll",()=>{
       expect(across).toBeLessThan(.03);
     }
   });
+  it("lies down without a shake: no bone drawn snaps round or trembles, at any frame rate",()=>{
+    let seed=11;const roll=()=>(seed=(seed*16807)%2147483647)/2147483647;
+    const turn=(a:THREE.Quaternion,b:THREE.Quaternion)=>{const d=b.clone().multiply(a.clone().invert()),k=(d.w<0?-2:2)*180/Math.PI;return new THREE.Vector3(d.x,d.y,d.z).multiplyScalar(k);};
+    for(const fps of [60,144])for(let n=0;n<4;n++){
+      const {roots,bones}=body();
+      for(const [r,b] of bones)if(/knee|elbow/.test(r))b.rotation.x=(r.startsWith("knee")?1:-1)*(.1+roll());
+      roots.rotation.set(-1.2+2.4*roll(),6*roll(),0);roots.position.y=-.3;roots.updateMatrixWorld(true);
+      const v=new THREE.Vector3(roll()-.5,-.4,roll()-.5).multiplyScalar(-4/60);
+      const previous=new Map([...bones].map(([r,b])=>[r,b.getWorldPosition(new THREE.Vector3()).add(v)] as const));
+      const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf(),roll),names=[...bones.keys()];
+      let q1:THREE.Quaternion[]=[],w1:THREE.Vector3[]=[],snap=0,trembles=0;
+      for(let t=0;!rd.asleep&&t<9;t+=1/fps){
+        rd.step(1/fps*(.8+.4*roll()),0);rd.apply();roots.updateMatrixWorld(true);
+        const q=names.map(r=>bones.get(r)!.getWorldQuaternion(new THREE.Quaternion())),w=q1.length?q.map((x,i)=>turn(q1[i]!,x)):[];
+        if(w1.length)w.forEach((x,i)=>{
+          snap=Math.max(snap,x.length()-w1[i]!.length());
+          if(rd.lain>.8&&x.dot(w1[i]!)<0&&Math.min(x.length(),w1[i]!.length())>.25)trembles++;
+        });
+        q1=q;w1=w;
+      }
+      expect(rd.asleep).toBe(true);
+      expect(snap).toBeLessThan(9);
+      expect(trembles).toBeLessThan(6);
+    }
+  },20_000);
   it("rests on a slope and on a mound's round top, without a slide",()=>{
     for(const [k,bow] of [[-.35,0],[-.2,.18],[.3,.1]] as const){
       const {rd,last}=lying(k),ground=(x:number,z:number)=>k*z-bow*(x*x+z*z);
@@ -343,4 +369,26 @@ describe("a fall from a height",()=>{
     while(!rd.asleep&&t<14){rd.step(1/60,(x:number)=>x>wall?5:0);t+=1/60;}
     expect(rd.at("chest")!.y).toBeLessThan(.6);
   });
+  it("never hangs from the edge by a foot, a hand or its chest, however it goes over",()=>{
+    const deck=(x:number)=>x<0?3:0,hung:string[]=[];
+    // Facing off the edge, back to it and along it; from its toes on the edge
+    // to its hips just past it; barely moving to a run.
+    for(const yaw of [0,.5,1,1.5])for(const over of [-.05,.1,.25])for(const mps of [.2,1.3])for(const lean of [-.9,-.3,.4,1]){
+      const {roots,bones}=body();
+      roots.rotation.set(lean,yaw*Math.PI,0,"YXZ");roots.position.y=3;roots.updateMatrixWorld(true);
+      const hips=bones.get("pelvis")!.getWorldPosition(new THREE.Vector3());
+      roots.position.x+=over-hips.x;roots.updateMatrixWorld(true);
+      // (Its lowest joint on the deck, whatever way it leans.)
+      const low=Math.min(...[...bones.values()].map(b=>b.getWorldPosition(new THREE.Vector3()).y));
+      roots.position.y+=3.05-low;roots.updateMatrixWorld(true);
+      const previous=new Map([...bones].map(([r,b])=>[r,b.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-mps/60,0,0))] as const));
+      const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf());
+      let t=0;
+      while(!(rd.landedAt!==null&&rd.lain>1)&&t<3.2){rd.step(1/60,deck);t+=1/60;}
+      const y=(r:string)=>rd.at(r)!.y,all=[...bones.keys()].filter(r=>rd.at(r)).map(y);
+      // All of it down, or (gone back) all of it lying on the deck.
+      if(Math.max(...all)>2.6&&y("pelvis")<2.8)hung.push(`yaw ${yaw} over ${over} at ${mps} lean ${lean}: hips ${y("pelvis").toFixed(2)}, ankles ${y("ankle_left").toFixed(2)} ${y("ankle_right").toFixed(2)}, head ${y("head").toFixed(2)}, palms ${y("palm_left").toFixed(2)} ${y("palm_right").toFixed(2)}`);
+    }
+    expect(hung).toEqual([]);
+  },30_000);
 });

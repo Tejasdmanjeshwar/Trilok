@@ -89,7 +89,7 @@ export class AirWake {
             if(kind==1.)field=1.-smoothstep(.08,1.,r);
             float life=(1.-age)*(1.-smoothstep(.87,1.,r));
             vec2 n=v/max(.02,r);
-            float shine=kind==1.?.09:.5;
+            float shine=kind==1.?.09:.2;
             // A brief branching surface accent on hard stone only.
             float fracture=0.;
             if(kind==3.){

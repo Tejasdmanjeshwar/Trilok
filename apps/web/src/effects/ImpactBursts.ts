@@ -7,7 +7,7 @@ import {dustNoise} from "./FootDust";
  * with volume, and dust driven out along the ground. One instanced batch of
  * quads (one draw), moved by its shader; a light that falls on both bodies.
  */
-const SLOTS=72;
+const SLOTS=96;
 const KIND={flash:0,puff:1,ring:2} as const;
 export const BURST_LIGHT={ms:150,range:5.5,intensity:15} as const;
 const KEYS=["origin","motion","frame","look","shape"];

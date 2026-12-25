@@ -166,7 +166,8 @@ export class CombatEffects {
     this.audio(id,strength);
     if(this.reduced)return;
     const b=BURSTS[burst],k=.6+.4*strength,hot=HOT[id]??0;
-    this.fragments(id,point,direction,strength,now,low,b.shed);
+    // (What a body sheds is Blood's.)
+    if(id!=="cut"&&id!=="arrow")this.fragments(id,point,direction,strength,now,low,b.shed);
     // (Struck off a shield's iron or its wood, sparks still fly at a parry.)
     if(burst!=="hit"&&burst!=="heavy"&&id!=="steel")this.fragments("steel",point,direction,strength*.7,now,low,b.shed*hot);
     if(b.flash&&hot)this.bursts?.flash(point,b.flash*k*(.55+.45*hot),b.glow*k*hot,hot<.5?0xffc489:0xffb765,now);
@@ -181,11 +182,26 @@ export class CombatEffects {
   slam(point:T.Vector3,radius:number,alpha:number,now:number,low=false,struck=true){
     if(this.reduced)return;
     const normal=this.ground.normal(point.x,point.z),at=this.under.set(point.x,this.ground.height(point.x,point.z),point.z).addScaledVector(normal,.02);
-    this.bursts?.ground(at,normal,radius,Math.ceil((low?3:5)*Math.max(.8,radius)),EARTH,alpha,now);
+    this.bursts?.ground(at,normal,radius,Math.ceil((low?3:7)*Math.max(.8,radius)),EARTH,alpha,now);
     if(!struck)return;
     this.fragments("earth",at,normal,Math.min(1,radius*.7),now,low,1+radius);
-    this.air?.pulse(at,normal,now,"ground",1+radius*.5);
-    if(radius>.9)this.air?.pulse(at,normal,now,"front",radius*.7);
+    if(radius>.9){
+      this.air?.pulse(at,normal,now,"ground",1+radius*.5);
+      this.air?.pulse(at,normal,now,"front",radius*.7);
+    }
+  }
+  /** The fine part of what an edge throws from a body: a breath of red. */
+  mist(at:T.Vector3,way:T.Vector3,amount:number,now:number){
+    if(!this.reduced)this.bursts?.smoke(at,this.axis.copy(way).clampLength(0,1.6),amount>.6?2:1,.035+.05*amount,0x360505,.4+.3*amount,now);
+  }
+  /** A foot or a body thrown off the ground, or dragged over it: dust and
+   * clods along `way` (m/s). */
+  scuff(point:T.Vector3,way:T.Vector3,power:number,now:number,low=false){
+    if(this.reduced)return;
+    const normal=this.ground.normal(point.x,point.z),at=this.under.set(point.x,this.ground.height(point.x,point.z),point.z).addScaledVector(normal,.07);
+    this.axis.copy(way).clampLength(0,3.2).addScaledVector(normal,.35);
+    this.bursts?.smoke(at,this.axis,low?1:power>.6?3:2,.15+.13*power,EARTH,.34+.3*power,now);
+    this.fragments("earth",at,way.clone().normalize().addScaledVector(normal,.8),power*.7,now,low,.5+.6*power);
   }
   private readonly under=new T.Vector3();
   fragments(id:ContactSound,point:T.Vector3,direction:T.Vector3,strength:number,now:number,low=false,shed=1){

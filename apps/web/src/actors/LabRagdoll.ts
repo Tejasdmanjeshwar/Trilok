@@ -67,6 +67,14 @@ export const RAGDOLL_CONFIG={
   minRadius:.015,maxRadius:.25,radiusPerSecond:8,radiusCalm:{from:2,over:2},
   /** Ground this far over a joint is a wall beside it, not a floor (m). */
   wall:.3,
+  /** Hips this far under an edge, with nothing under them: what still lies on
+   * it slips off (m), at least this fast (m/s). A limp body has no grip, and
+   * a leg does not bend round a corner to stand on it. */
+  hang:{below:.12,mps:1.2},
+  /** What is seen follows the joints with this lag (s): a body part has
+   * weight, it is never turned from one frame to the next. A hand or foot,
+   * short and thrown about by all before it, takes twice that. */
+  weightSeconds:.05,
   /** Limbs press this share of their thickness into each other (flesh). */
   press:.12,
 };
@@ -165,6 +173,23 @@ const angleAbout=(axis:THREE.Vector3,a:THREE.Vector3,b:THREE.Vector3)=>{
   return Math.atan2(p.clone().cross(q).dot(axis),p.dot(q));
 };
 
+/** The shortest way over the edge a point lies by (unit, level): where the
+ * ground is gone nearest to it, else toward the hips hanging there. */
+function overEdge(at:THREE.Vector3,hips:THREE.Vector3,floorAt:FloorAt):{x:number;z:number}{
+  const y=floorAt(at.x,at.z)-RAGDOLL_CONFIG.wall;
+  for(const r of [.04,.1,.2,.35,.55]){
+    let x=0,z=0;
+    for(let i=0;i<16;i++){
+      const dx=Math.cos(i*Math.PI/8),dz=Math.sin(i*Math.PI/8);
+      if(floorAt(at.x+dx*r,at.z+dz*r)<y){x+=dx;z+=dz;}
+    }
+    const d=Math.hypot(x,z);
+    if(d>.1)return {x:x/d,z:z/d};
+  }
+  const x=hips.x-at.x,z=hips.z-at.z,d=Math.hypot(x,z)||1;
+  return {x:x/d,z:z/d};
+}
+
 type Range=Readonly<{axis:THREE.Vector3;min:number;max:number}>;
 /** A joint in the body's rest (bind) pose: where it is and how its bone is
  * turned (world, facing +Z), and its calibrated range (AnatomicalFK). */
@@ -186,7 +211,7 @@ export class LabRagdoll{
   /** The spine's, chest's and neck's rest directions and rolls. */
   private trunk?:{spine:THREE.Vector3;chest:THREE.Vector3;neck:THREE.Vector3;spineRoll:number;neckRoll:number};
   /** What the ragdoll drives: each bone and its rest turn. */
-  private readonly driven=new Map<string,{bone:THREE.Object3D;rest:THREE.Quaternion}>();
+  private readonly driven=new Map<string,{bone:THREE.Object3D;rest:THREE.Quaternion;start:THREE.Quaternion}>();
   /** Pairs of capsules kept apart, and how far (m). */
   private readonly pairs:{a:Capsule;b:Capsule;need:number;start:number}[]=[];
   /** Every skeleton bone under the pelvis, parents first, with its local
@@ -250,7 +275,7 @@ export class LabRagdoll{
     const dist=(a:string,b:string)=>this.particles.get(a)!.at.distanceTo(this.particles.get(b)!.at);
     const at0=(r:string)=>rest(r)!.at,dir0=(a:string,b:string)=>at0(b).clone().sub(at0(a)).normalize();
     const turn0=(r:string)=>bones(r)!.getWorldQuaternion(new THREE.Quaternion()).multiply(inverse(rest(r)!.turn));
-    const drive=(...roles:string[])=>{for(const r of roles)this.driven.set(r,{bone:bones(r)!,rest:rest(r)!.turn});};
+    const drive=(...roles:string[])=>{for(const r of roles)this.driven.set(r,{bone:bones(r)!,rest:rest(r)!.turn,start:bones(r)!.getWorldQuaternion(new THREE.Quaternion())});};
     for(const spec of FRAMES)if(spec.slice(1).every(has)){
       drive(spec[0]);
       this.blocks.set(spec[0],{spec,k:inverse(this.frameOf(spec)).multiply(turn0(spec[0]))});
@@ -280,7 +305,8 @@ export class LabRagdoll{
         let by=this.turn(block);
         for(let i=0;i<3;i++){
           const own=inverse(by).multiply(l.turns[i]!);
-          l.roll[i]=twistOf(least(l.dir[i]!,this.dir(roles[i]!,roles[i+1]!).applyQuaternion(inverse(by))).invert().multiply(own),l.dir[i]!);
+          const d=this.dir(roles[i]!,roles[i+1]!).applyQuaternion(inverse(by));
+          l.roll[i]=twistOf((i===1?this.onHinge(l,d):least(l.dir[i]!,d)).invert().multiply(own),l.dir[i]!);
           by=l.turns[i]!;
         }
         this.limbs.push(l);drive(roles[0],roles[1],roles[2]);
@@ -392,6 +418,11 @@ export class LabRagdoll{
     const t=this.trunk!,d=this.dir("spine_lower","chest").applyQuaternion(inverse(pelvis));
     return pelvis.clone().multiply(least(t.spine,d)).multiply(about(t.spine,t.spineRoll));
   }
+  /** How the lower bone turns to point along `v` (the upper one's frame). */
+  private onHinge(l:Limb,v:THREE.Vector3):THREE.Quaternion{
+    const turn=about(l.hinge,angleAbout(l.hinge,l.dir[1],v));
+    return least(l.dir[1].clone().applyQuaternion(turn),v).multiply(turn);
+  }
   /** An arm or a leg, joint by joint: the thigh or upper arm in its socket's
    * range, rolled so that its hinge lies across the way the lower bone goes;
    * that bone on the hinge, in its range; the hand or foot near its line. */
@@ -427,7 +458,7 @@ export class LabRagdoll{
       const a=angleAbout(l.hinge,j0,v),F=l.flex;
       const flex=a>=F.min&&a<=F.max?a:Math.abs(wrap(a-F.min))<Math.abs(wrap(a-F.max))?F.min:F.max;
       const on=j0.clone().applyQuaternion(about(l.hinge,flex));
-      return {v,on,off:v.angleTo(on)};
+      return {v,on,flex,off:v.angleTo(on)};
     };
     if(bent>0&&!first){
       const side=Math.acos(clamp((l.hinge.dot(j0)-along*ha)/(off.length()*hp.length()),-1,1)),at=angleAbout(u0,hp,off);
@@ -442,7 +473,9 @@ export class LabRagdoll{
       v=v.clone().applyQuaternion(q);
       this.swing(j,q.premultiply(upper).multiply(inverse(upper)),[u],[w,e]);
     }
-    const lower=upper.clone().multiply(least(j0,v)).multiply(about(j0,l.roll[1]));
+    // (Turned on its hinge, then the little left: bent right up, the short
+    // way there from straight has no one direction, and the forearm span.)
+    const lower=upper.clone().multiply(this.onHinge(l,v)).multiply(about(j0,l.roll[1]));
     this.cone(name(l.leg?"ankle":"wrist"),w,e,lower,e0,l.leg?c.limits.ankle:c.limits.wrist,first,[j],[e]);
     if(first)return;
     const tip=this.dir(w,e).applyQuaternion(inverse(lower));
@@ -535,6 +568,8 @@ export class LabRagdoll{
     // (On the ground it goes nowhere: each part stops on its own.)
     this.drift.multiplyScalar(this.landedAt===null?1/this.particles.size:0);
     if(this.landedAt===null)this.falling=Math.max(this.falling*Math.exp(-h/.6),-this.drift.y/h);
+    // Hanging: the hips over the drop, lower than what it is caught on.
+    const hips=this.particles.get("pelvis")!,free=hips.at.y-hips.radius-floorAt(hips.at.x,hips.at.z)>c.hang.below;
     for(let k=0;k<c.iterations;k++){
       this.match();
       for(const d of this.distances){
@@ -552,7 +587,13 @@ export class LabRagdoll{
           // Beside a wall: stopped at it, falling on down.
           p.at.x=p.prev.x=p.from.x;p.at.z=p.prev.z=p.from.z;low=lowOf(p);
         }
-        if(p.at.y<low){
+        if(p.at.y<low&&free&&low-hips.at.y>c.hang.below){
+          // Over the edge it goes, by as much as the body pulls it down.
+          const out=overEdge(p.at,hips.at,floorAt),by=Math.max(low-p.at.y,c.hang.mps*h/c.iterations);
+          p.at.x+=out.x*by;p.at.z+=out.z*by;p.prev.x+=out.x*by;p.prev.z+=out.z*by;
+          p.at.y=low;
+          if(p.prev.y<low)p.prev.y=low;
+        }else if(p.at.y<low){
           if(k===0&&CORE.has(role)){
             if(this.landedAt===null){this.landedAt=this.seconds;this.landedMps=this.falling;this.landedY=this.particles.get("pelvis")!.at.y;}
           }
@@ -592,10 +633,21 @@ export class LabRagdoll{
       p.prev.subVectors(p.at,u);
     }
   }
+  /** The bones as seen, following the joints (`weightSeconds`). */
+  private readonly seen=new Map<THREE.Object3D,THREE.Quaternion>();
+  private seenAt=0;
   /** Poses the skeleton from the particles. */
   apply():void{
+    // Between two steps, as far as the frame's time is.
+    const now=this.seconds+this.carry,since=Math.max(0,now-this.seenAt)/RAGDOLL_CONFIG.weightSeconds,follow=1-Math.exp(-since),slow=1-Math.exp(-since/2);
+    this.seenAt=now;
     const world=new Map<THREE.Object3D,THREE.Quaternion>();
-    const set=(role:string,turn:THREE.Quaternion)=>{const d=this.driven.get(role);if(d)world.set(d.bone,turn.multiply(d.rest));};
+    const set=(role:string,turn:THREE.Quaternion)=>{
+      const d=this.driven.get(role);
+      if(!d)return;
+      const was=this.seen.get(d.bone)??d.start;
+      this.seen.set(d.bone,was.slerp(turn.multiply(d.rest),/^(wrist|ankle)/.test(role)?slow:follow));world.set(d.bone,was);
+    };
     for(const block of this.blocks.keys())set(block,this.turn(block));
     if(this.trunk){
       const {neck,neckRoll}=this.trunk,chest=this.turn("chest");
@@ -606,7 +658,7 @@ export class LabRagdoll{
     // The pelvis where its particle is.
     const parent=this.pelvisBone.parent;
     parent?.updateWorldMatrix(true,false);
-    const pelvisAt=this.particles.get("pelvis")!.at.clone();
+    const hips=this.particles.get("pelvis")!,pelvisAt=hips.from.clone().lerp(hips.at,Math.min(1,this.carry/RAGDOLL_CONFIG.step));
     if(parent)this.pelvisBone.position.copy(parent.worldToLocal(pelvisAt));
     // Parents first: a driven bone takes its world rotation; the others
     // keep their local rotation from the start.

@@ -33,17 +33,17 @@ export function terraceGeometry(random: SeededRandom, base: number): THREE.Buffe
   for (const side of [-1, 1]) for (let row = 0; row * COURSE < t.height; row++) {
     const y0 = row * COURSE, y1 = y0 + COURSE, from = t.foot + y0 / t.height * (t.head - t.foot);
     for (let u = from - random.range(0, .4); u < t.end;) {
-      const w = random.range(.75, 1.25), a = Math.max(from, u), b = Math.min(t.end, u + w);
+      const w = random.range(.75, 1.25), a = Math.max(from, u), b = u + w > t.end - .3 ? t.end : u + w;
       if (b - a > .08) block(b - a - JOINT, COURSE - JOINT, DEPTH, [(a + b) / 2, (y0 + y1) / 2, side * (t.half - DEPTH / 2 - random.range(0, .03))], shade(), 0,
         (x, y) => Math.min(y, Math.max(y0 - .02, top(x) - .05)));
-      u += w;
+      u = b;
     }
   }
   // The deck's end.
   for (let row = 0; row * COURSE < t.height; row++) for (let v = -t.half - random.range(0, .5); v < t.half;) {
-    const w = random.range(.7, 1.15), a = Math.max(-t.half + DEPTH, v), b = Math.min(t.half - DEPTH, v + w);
+    const w = random.range(.7, 1.15), a = Math.max(-t.half + DEPTH, v), b = v + w > t.half - DEPTH - .3 ? t.half - DEPTH : v + w;
     if (b - a > .08) block(DEPTH, COURSE - JOINT, b - a - JOINT, [t.end - DEPTH / 2 - random.range(0, .03), (row + .5) * COURSE, (a + b) / 2], shade());
-    v += w;
+    v = b < t.half - DEPTH ? b : t.half;
   }
   // Core, seen through the joints as mortar.
   const mortar = new THREE.Color(0x4a4438), inset = .05;

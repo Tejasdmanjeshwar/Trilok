@@ -1,4 +1,6 @@
 import {Footfalls} from "./effects/Footfalls";
+import {Blood} from "./effects/Blood";
+import {BodyImpacts} from "./effects/BodyImpacts";
 import {FootDust} from "./effects/FootDust";
 import {modeSelector,stickPace} from "./input/Hybrid";
 import { DIRECT_CATALOG } from "./combat/direct-catalog";
@@ -15,8 +17,9 @@ import { INTENT_TUNING, STRIKE_GOALS, resolveStrikeGoal, type CombatRead } from 
 import {reachableSwings} from "./actors/LabBladeReach";
 import {LiveBind} from "./combat/LiveBind";
 import {bindPanel,bindKeys} from "./ui/BindPanel";
-import {exchangeReaction} from "./combat/WeaponReaction";
+import {biteReaction,exchangeReaction} from "./combat/WeaponReaction";
 import {WEAPON_WEAR,guardShare,isBroken,wear,type HeldItem} from "./combat/WeaponWear";
+import type {SkinContact,WoundKind} from "./effects/SkinWounds";
 import {contestGuard,contestSwings,swingDrive,swingImpulse,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
 import {sweepContact,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
@@ -45,7 +48,7 @@ import { SequencePlayer } from "@trilok/choreography";
 import { arenaRelief } from "./world/terrain";
 import { ARENA_PLINTH, createArena, testRelief, type ArenaInstance, type ArenaQuality } from "./world/arena";
 import { createAnimatedWarrior, type AnimatedWarrior, type Motion } from "./actors/AnimatedWarrior";
-import {BODY_CONDITION, BodyWounds, lameSpeed, SOUND_BODY, type BodyCondition} from "./combat/BodyCondition";
+import {armStrength, blowShare, BODY_CONDITION, BodyWounds, lameSpeed, nerveLeft, SOUND_BODY, swingInjury, woundStray, type BodyCondition} from "./combat/BodyCondition";
 import {roomBefore, runDodgeKind, runJumpKind, takeoff, TRAVERSAL} from "./movement/Traversal";
 import { FighterStamina, WINDED } from "./combat/FighterStamina";
 import type { StrikeWarpPlan } from "./actors/LabRootMotion";
@@ -73,7 +76,7 @@ import { BODY_IMPACT, blowImpulse, bodyImpact, type BodyImpactResult, STEP_ROOM_
 import { chooseEvasion, EVASION_CONFIG, evasionRead, JUMP_ABILITY, jumpTier, type EvasionOption, type EvasionWay } from "./actors/Evasion";
 import { CombatCameraDirector, type CameraShot } from "./camera/CombatCameraDirector";
 import { CombatEffects,guardMaterial,bodyMaterial } from "./effects/CombatEffects";
-import { ProjectileClashEffects } from "./effects/ProjectileClashEffects";
+import { digsIn, ProjectileClashEffects } from "./effects/ProjectileClashEffects";
 import { SurfaceMarks } from "./effects/SurfaceMarks";
 import { arrowWoundLifetime } from "./effects/ArrowWoundLifetime";
 import { CombatFeedback } from "./feedback/CombatFeedback";
@@ -476,7 +479,8 @@ function landed(id: "hero" | "enemy", mps: number, now: number, limp = false): v
   const who = session.state.actors[id];
   if (!body || !who || legacyMotion) return;
   const alive = who.hp > 0, how = limp ? "limp" : landingFor(mps, speed);
-  if (mps > LANDING.softMps) landingEffect(actor, mps, now);
+  // (A limp body is heard part by part: BodyImpacts.)
+  if (!limp) landingEffect(actor, mps, now);
   if (how === "soft" || !alive) return;
   const harm = Math.round(who.maxHp * fallHarm(mps, how)), before = who.hp;
   const dead = harm > 0 && session.suffer(id, harm);
@@ -512,9 +516,10 @@ function landed(id: "hero" | "enemy", mps: number, now: number, limp = false): v
 /** Dust and the camera, by how hard it came down. */
 function landingEffect(actor: AnimatedWarrior, mps: number, now: number): void {
   const at = actor.root.position, point = new THREE.Vector3(at.x, arenaGround.height(at.x, at.z) + .02, at.z);
-  const k = Math.min(1, (mps - LANDING.softMps) / 6 + .35);
-  effects.slam(point, .55 + .95 * k, .3 + .3 * k, now, quality === "low");
-  director.impact(.1 + .16 * k);
+  const k = THREE.MathUtils.clamp((mps - 1.6) / 9, 0, 1);
+  if (!k) return;
+  effects.slam(point, .5 + k, .34 + .3 * k, now, quality === "low");
+  if (mps > LANDING.softMps) director.impact(.1 + .16 * k);
 }
 /** How high its feet are, for what it clears. */
 const feetOf = (actor: THREE.Object3D) => actor === hero.root && airborne ?
@@ -644,6 +649,7 @@ const effects = new CombatEffects(scene,(id,power)=>sound.contact(id,power),redu
 },quality!=="low");
 let groundStruckAt=-Infinity;
 effects.ground={height:(x,z)=>arena.groundHeight(x,z),normal:(x,z)=>groundNormal(arenaGround,x,z)};
+const blood=new Blood(scene,effects.ground,reduceMotion);
 const projectiles = new ProjectileClashEffects(scene,air);
 projectiles.ground=arenaGround;
 projectiles.onGround=(point,v,now)=>{
@@ -659,20 +665,45 @@ const visualFeedback = new CombatFeedback(scene, host!, reduceMotion);
 const impactDirector = new ImpactEffectDirector();
 impactDirector
   .register("wound_mark", context => {
-    if(context.attachment&&!context.breakdown?.reasons.some(r=>r.startsWith("armor:")))surfaceMarks.add("wound",{
+    // (A skinned body's wounds are in its skin: markWound.)
+    if(!skinnedActors&&context.attachment&&!context.breakdown?.reasons.some(r=>r.startsWith("armor:")))surfaceMarks.add("wound",{
       point:context.point,normal:context.normal,anchor:context.attachment,
     });
   })
   .register("embed_arrow", context => {
     if(!context.projectileId || !context.attachment || !context.breakdown) return;
     const lifetime = arrowWoundLifetime(context.breakdown);
-    const expiresAtTurn = lifetime.turns === null ? null :
+    // In the skin where it met it, and there for the fight (Phase 8).
+    const skin = woundAt?.id === context.projectileId ? woundAt.skin : null;
+    const expiresAtTurn = skinnedActors || lifetime.turns === null ? null :
       (context.turn ?? session.state.turn) + lifetime.turns;
-    projectiles.embed(context.projectileId,context.attachment,
-      context.point,context.velocity,.12,{
+    projectiles.embed(context.projectileId,skin?.bone??context.attachment,
+      skin?.point??context.point,skin?digsIn(context.velocity,skin.normal):context.velocity,skin?SHAFT_DEPTH[lifetime.severity]:.12,{
         ownerId:context.breakdown.defenderId,expiresAtTurn,
       });
   });
+/** How deep a shaft goes in by the wound it made (its head is .2 long), and
+ * where the last one met the skin. */
+const SHAFT_DEPTH={minor:.2,deep:.23,severe:.27};
+let woundAt:{id:string;skin:SkinContact}|null=null;
+/** Phase 8: the blow's mark in the struck body's skin. */
+function markWound(target:AnimatedWarrior,hit:DamageBreakdown,weapon:string,point:THREE.Vector3,travel:THREE.Vector3|null,projectileId:string|null,now:number):void{
+  if(!(hit.finalDamage>0)||hit.reasons.some(r=>r.startsWith("armor:")))return;
+  const grave=THREE.MathUtils.clamp(hit.finalDamage/session.state.actors[hit.defenderId]!.maxHp/WOUND_GRAVE+(hit.critical?.25:0),0,1);
+  const kind:WoundKind=projectileId?"stab":["kick","mace","war-hammer","gada"].includes(weapon)?"bruise":weapon.endsWith("-axe")?"chop":
+    session.catalog.attacks[hit.moveId]?.intent==="thrust"?"stab":"cut";
+  const skin=skinned(target)?.wound(kind,point,travel,grave,projectileId&&travel?travel:undefined);
+  if(skin&&projectileId)woundAt={id:projectileId,skin};
+  // An edge flings blood along its way, an arrow little and back the way it
+  // came; a blunt blow opens the skin only when it is grave.
+  if(skin&&(kind!=="bruise"||grave>.75)){
+    const thrown=travel?travel.clone().multiplyScalar(projectileId?-.03:.55):new THREE.Vector3(),amount=grave*(kind==="chop"?1:kind==="cut"?.85:.35);
+    blood.spray(skin.point,thrown,skin.normal,amount,now,quality==="low");
+    effects.mist(skin.point,thrown.addScaledVector(skin.normal,.6),amount,now);
+  }
+}
+/** A blow that takes this share of a whole life leaves the gravest mark. */
+const WOUND_GRAVE=.24;
 const heroSocket = new THREE.Vector3();
 const targetPoint = new THREE.Vector3();
 const footDust=new FootDust(scene);
@@ -893,7 +924,7 @@ function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:numb
     const back=ESCAPE_MAX_SPEED*mobility(other).speed;
     const ms=catchMs(distance-reach.max,run,back);
     const archerShare=readStamina(stamina.share(other),insight,strayRandom);
-    const composure=id==="hero"?HERO_NATURE.composure:enemyBrain.profile.composure??.5;
+    const composure=composureOf(id);
     const r={aggression,composure,staminaEdge:stamina.share(id)-archerShare,catchable:ms<=STALK_COMMIT.catchWithinMs};
     chance=loweredCommitChance(r);
     race=`; catches it in ${Number.isFinite(ms)?`~${Math.round(ms)} ms`:"never"} (its run ${run.toFixed(1)} m/s, the backpedal ${back.toFixed(1)})`+
@@ -2225,24 +2256,43 @@ function enemyBeatFrame(now: number): void {
 
 /** A foot coming down this fast in an attack is a landing (m/s). */
 const LEAP_DOWN_MPS=2.4;
-/** A body going down: dust where its hips meet the ground, by their speed. */
-const goingDown={hero:{gap:0,at:-Infinity,mps:0},enemy:{gap:0,at:-Infinity,mps:0}};
+/** What of a body meets the ground, and how hard: a knockdown, a fall, a
+ * roll and a corpse alike (BodyImpacts). */
+const bodyImpacts={hero:new BodyImpacts(),enemy:new BodyImpacts()};
+/** Whether this dodge or jump has pushed off yet. */
+const pushedOff={hero:false,enemy:false};
 const hipsNow=new THREE.Vector3();
-function bodyDown(id:"hero"|"enemy",now:number){
-  const body=skinned(id==="hero"?hero:enemy),was=goingDown[id];
-  const at=body&&(body.floored||fighters[id].state==="down")&&!body.limp?.fell?body.hipsAt(hipsNow):null;
-  if(!at){was.at=-Infinity;return;}
-  const gap=at.y-arena.groundHeight(at.x,at.z),dt=(now-was.at)/1000;
-  if(dt<=0)return;
-  if(dt<.12){
-    was.mps=Math.max((was.gap-gap)/dt,was.mps*Math.exp(-dt/.08));
-    if(was.gap>=BODY_DOWN.meters&&gap<BODY_DOWN.meters&&was.mps>BODY_DOWN.mps)
-      effects.slam(at,Math.min(1.3,.45+.13*was.mps),Math.min(.5,.2+.05*was.mps),now,quality==="low");
-  }else was.mps=0;
-  was.gap=gap;was.at=now;
+function bodyOnGround(id:"hero"|"enemy",now:number){
+  const actor=id==="hero"?hero:enemy,body=skinned(actor),low=quality==="low";
+  // A dodge, a roll or a jump kicks the ground away behind it.
+  const off=body?.shownNow.motion==="dodge",going=movement.velocityOf(actor.root).setY(0);
+  if(!off)pushedOff[id]=false;
+  else if(!pushedOff[id]&&going.length()>1.4){
+    pushedOff[id]=true;
+    effects.scuff(actor.root.position,going.multiplyScalar(-.45),Math.min(1,.45+going.length()*.12),now,low);
+  }
+  // (Standing, nothing but its feet can.)
+  const at=body?.hipsAt(hipsNow);
+  if(!body||!at||at.y-arena.groundHeight(at.x,at.z)>HIPS_LOW){bodyImpacts[id].reset();return;}
+  bodyImpacts[id].sample(now,body.trunk(),(x,z)=>arena.groundHeight(x,z),(point,mps,way)=>{
+    const k=Math.min(1,mps/6.5);
+    effects.slam(point,.5+.85*k,.36+.34*k,now,low);
+    if(way.length()>1)effects.scuff(point,way.clone().multiplyScalar(.5),k,now,low);
+    sound.contact("thud",Math.min(1,.25+.75*k));
+    if(mps>2.6)director.impact(.06+.16*k);
+    combatLog.add(now,"move",id,`hits the ground at ${mps.toFixed(1)} m/s`);
+  },(point,way)=>effects.scuff(point,way.clone().multiplyScalar(.4),Math.min(.8,way.length()*.16),now,low));
 }
-/** Its hips this low (m) and still falling at this speed (m/s): it lands. */
-const BODY_DOWN={meters:.24,mps:.9};
+/** Hips under this (m) are on their way to the ground or on it. */
+const HIPS_LOW=.68;
+/** Open wounds bleed (Blood). */
+function bleedFrame(now:number){
+  if(skinnedActors)for(const actor of [hero,enemy]){
+    const body=skinned(actor),lying=!!body&&(body.floored||body.limp!==null||fsm(actor).state==="down");
+    body?.bleeding(now,(wound,at,out,grave,age)=>blood.bleed(wound,at,out,grave,age,lying,now,quality==="low"));
+  }
+  blood.update(now);
+}
 function sampleSteps(now:number){
   for(const id of ["hero","enemy"] as const){
     const actor=id==="hero"?hero:enemy;
@@ -2256,7 +2306,7 @@ function sampleSteps(now:number){
       if((step.drop??0)>LEAP_DOWN_MPS&&fighters[id].state==="attacking"&&clip&&(CHARGE_CLIPS.has(clip)||clip.includes("jump")))
         effects.slam(step.point,Math.min(1.35,.55+.14*step.drop!),.4,now,quality==="low");
     });
-    bodyDown(id,now);
+    bodyOnGround(id,now);
   }
 }
 
@@ -2594,7 +2644,7 @@ function sampleCarriedShield(now:number){
   return check;
 }
 /** How deep an arrow goes into a shield (m), and how long it stays (exchanges). */
-const SHIELD_ARROW={depth:.07,turns:24};
+const SHIELD_ARROW={depth:.07};
 function sampleArrowGuard(now:number){
   const defense=session.activeDefense,p=session.state.pending,path=p?.projectileGeometry?.incoming;
   if(!defense||!p||!path||chosenDefense()?.technique!=="weapon_deflect")return;
@@ -2638,10 +2688,13 @@ const driveOf=(id:"hero"|"enemy",tick:number,velocity?:THREE.Vector3|null,normal
 function weaponSide(id:"hero"|"enemy",moveId?:string,drive=1,item:HeldItem=moveId?strikingItem(id):"main"):WeaponSide{
   const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
   // (A dual wielder's: the weapon this swing strikes with.)
-  return {weapon:(skinned(id==="hero"?hero:enemy)?.strikingWeapon as WeaponSide["weapon"]|null|undefined)??look.loadout.melee?.prop??"sword",muscle:look.body["macro/muscle"]??.5,
+  return {weapon:(skinned(id==="hero"?hero:enemy)?.strikingWeapon as WeaponSide["weapon"]|null|undefined)??look.loadout.melee?.prop??"sword",muscle:(look.body["macro/muscle"]??.5)*armStrength(armInjury(id)),
     stamina:stamina.share(id),condition:itemCondition(id,item),
     heavy:!!moveId&&session.catalog.attacks[moveId]?.intent==="heavy_strike",drive};
 }
+/** The injury in the arms it swings with, and the nerve its wounds leave it. */
+const armInjury=(id:"hero"|"enemy"):number=>swingInjury(conditionOf(id),skinned(id==="hero"?hero:enemy)?.swinging??"right");
+const composureOf=(id:"hero"|"enemy"):number=>(id==="hero"?HERO_NATURE.composure:enemyBrain.profile.composure??.5)*nerveLeft(conditionOf(id));
 const freshEfforts=()=>({hero:new FighterEffort(),enemy:new FighterEffort()});
 let efforts=freshEfforts();
 function planEffort(id:"hero"|"enemy",intent:EffortIntent,now:number){
@@ -2655,7 +2708,7 @@ function planEffort(id:"hero"|"enemy",intent:EffortIntent,now:number){
     balance:now<effect.offBalanceUntil ? .65 : stanceOf(id).balanceShare,
     mobility:effect.slow&&effect.slow.until>now?effect.slow.factor:1,
     specialist:labDiscipline(look)===(intent==="draw"?"ranged":"melee"),
-    aggression:aggressionOf(id),composure:mind.composure??.5,reflex:mind.reflex??.5,insight:mind.insight??.5,
+    aggression:aggressionOf(id),composure:composureOf(id),reflex:mind.reflex??.5,insight:mind.insight??.5,
     threatened:!!session.strike(other)||movement.separation(hero.root,enemy.root)<=2.1},intent,now);
 }
 function commitEffort(id:"hero"|"enemy",plan:SwingEffort,now:number){
@@ -2973,7 +3026,8 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
       const velocity=a&&b&&b.tick>a.tick?new THREE.Vector3(b.tip[0]-a.tip[0],b.tip[1]-a.tip[1],b.tip[2]-a.tip[2]).multiplyScalar(1000/(b.tick-a.tick)):null;
       blowTravel=velocity&&{by:who,velocity,drive:driveOf(who,hit.tick??now,velocity),at:now};
     }
-    const share=(sweep.hit&&sweep.hit===sweep.knock?KNOCK.share:1)*(move.intent!=="kick"&&isBroken(itemCondition(who,strikingItem(who)))?WEAPON_WEAR.stubDamage:1);
+    const share=(sweep.hit&&sweep.hit===sweep.knock?KNOCK.share:1)*(move.intent!=="kick"&&isBroken(itemCondition(who,strikingItem(who)))?WEAPON_WEAR.stubDamage:1)*
+      (move.intent==="kick"?1:blowShare(armInjury(who)));
     return {actualRegionId: hit.regionId, contact: true,meleeContest:contest,...(share<1?{contactShare:share}:{})};
   }
   const to = defender.root.position.clone().sub(attacker.root.position).setY(0);
@@ -3718,7 +3772,7 @@ function shootsWhileEscaping(id:"hero"|"enemy",now:number):boolean{
 /** Phase 6b: from full draw to the arrow leaving (the release clip's lead, ms). */
 const RELEASE_LEAD_MS=Math.round((LAB_CLIPS["archer-bow-shot-release"]!.strikes[0]??.25)*1000);
 /** A bow shot on the move reads the archer's composure (MOVING_SHOT). */
-const archerySkill=(id:"hero"|"enemy"):number=>id==="hero"?HERO_NATURE.composure:enemyBrain.profile.composure??0;
+const archerySkill=composureOf;
 /** Seeded stray for hurried shots (repeatable runs). */
 /** The stray draws, seeded by the opponent (reseeded each encounter). */
 const straySeed=():number=>(opponentSeed*2654435761)>>>0||1;
@@ -3800,7 +3854,8 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   // recovery shot) strays more under pressure and on the move.
   const steadiness=move.steadiness??1;
   const pressed=composureShortfall(archerySkill(id),pressure)*COMPOSURE_UNDER_THREAT.strayMeters*steadiness;
-  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters*steadiness+underDrawSpread(letGoShare??snapped??1)+pressed+unturnedDeg*SHOT_FACE_STRAY.metersPerDeg;
+  const hurtStray=woundStray(conditionOf(id));
+  const spread=(move.targeting?.spreadMeters??0)+moving.spreadMeters*steadiness+underDrawSpread(letGoShare??snapped??1)+pressed+hurtStray+unturnedDeg*SHOT_FACE_STRAY.metersPerDeg;
   const aimed=target.clone();
   if(spread>0){
     const line=target.clone().sub(attacker.root.position).setY(0).normalize();
@@ -3814,7 +3869,7 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
     `hits +${impact} ms (authored +${move.impactOffsetTicks}); ${moving.onTheMove?`on the move at ${moving.paceMps.toFixed(1)} m/s`:walking&&speed>.05?"plants its feet":kind?`from its ${kind}`:"standing"}`+
     (pressure>0?`; a blade within ${atRelease.toFixed(1)} m (reach ${threatReach!.toFixed(1)}): pressure ${pressure.toFixed(2)}, composure ${archerySkill(id).toFixed(2)}`+
       (pressed>0?`, hurried +${pressed.toFixed(2)} m`:", holds its nerve"):"")+
-    (spread>0?`; strays up to ${spread.toFixed(2)} m`:"")+(steadiness!==1&&(pressed>0||moving.spreadMeters>0)?` (needs a steady stance: x${steadiness} under pressure or on the move)`:""));
+    (spread>0?`; strays up to ${spread.toFixed(2)} m`+(hurtStray>0?` (wounds ${hurtStray.toFixed(2)})`:""):"")+(steadiness!==1&&(pressed>0||moving.spreadMeters>0)?` (needs a steady stance: x${steadiness} under pressure or on the move)`:""));
   // The shot's beat is its release: the one tell a player learns to time.
   return {geometry,hitOffsets:[impact],beatMs:Math.round(shotReleaseMs??plan.releaseMs),shownMs};
 }
@@ -5113,7 +5168,7 @@ function reset(): void {
   director.resetAccents();
   chargedShotTick=undefined;
   air.clear();contactPose.clear();
-  effects.clear();
+  effects.clear();blood.clear();
   sound.stop();
   projectiles.clear();
   surfaceMarks.clear();
@@ -5123,7 +5178,7 @@ function reset(): void {
   pendingInterceptRelease=null;
   impactDirector.clear();
   visualFeedback.reset();
-  footfalls.hero.reset();footfalls.enemy.reset();footDust.reset();
+  footfalls.hero.reset();footfalls.enemy.reset();footDust.reset();bodyImpacts.hero.reset();bodyImpacts.enemy.reset();woundAt=null;
   // C6.6: a new encounter starts from the starting places, not where the
   // last one ended.
   placeAtStart();
@@ -5266,7 +5321,8 @@ function presentConfirmedHit(
   director.accent(weapon.endsWith("-axe"),!melee&&breakdown.critical);
   const material=bodyMaterial(weapon,!melee,breakdown.reasons.some(r=>r.startsWith("armor:")));
   if(weapon.endsWith("-axe"))sound.chop();
-  if(material==="cut"&&region&&travel){
+  if(skinnedActors)markWound(target,breakdown,weapon,targetPoint,travel?new THREE.Vector3(travel.x,travel.y,travel.z):null,projectileId,now);
+  else if(material==="cut"&&region&&travel){
     const surface=(isHero?heroHitVolumes:enemyHitVolumes).surfaceAt(region,targetPoint);
     if(surface)surfaceMarks.add("slash",{...surface,tangent:new THREE.Vector3(travel.x,travel.y,travel.z)});
   }
@@ -5959,7 +6015,7 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
   // is stopped by the guard or the clash.
   if(projectileId && out.damage===0){
     const flewOn=out.technique==="dodge"||!out.technique||out.grade==="miss";
-    if(stuck&&projectiles.embed(projectileId,stuck.object,stuck.point,stuck.velocity,SHIELD_ARROW.depth,{expiresAtTurn:session.state.turn+SHIELD_ARROW.turns}))
+    if(stuck&&projectiles.embed(projectileId,stuck.object,stuck.point,stuck.velocity,SHIELD_ARROW.depth))
       takeWear(isHero?"hero":"enemy","shield",WEAPON_WEAR.arrow,now,stuck.velocity,stuck.point);
     else if(out.technique==="weapon_deflect"&&out.grade!=="miss"&&arrowContact?.relativeMps){
       projectiles.knockAside(projectileId,arrowContact.point,arrowContact.relativeMps,arrowContact.normal??arrowContact.relativeMps.clone().negate(),arenaGround);
@@ -7831,6 +7887,7 @@ function markBlocked(): boolean {
 function present(now: number): void {
   air.update(now);
   effects.update(now);
+  bleedFrame(now);
   footDust.update(now);
   projectiles.update(now);
   aimMarker.hidden = !(markerShown() || controls && !hybrid && bowEquipped("hero") && controls.held("guard"));
@@ -8060,7 +8117,7 @@ window.addEventListener("pagehide", () => {
   window.removeEventListener("keydown", keyDown);
   choreography.cancel();
   arena.dispose();
-  footDust.dispose();
+  footDust.dispose();blood.dispose();
   air.dispose();
   effects.dispose();
   projectiles.dispose();

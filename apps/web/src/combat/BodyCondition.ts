@@ -2,8 +2,9 @@
  * What a fight has done to a body, for the way it stands, walks and moves
  * (owner, 24 Dec: hurt, tired, limping, badly injured, by the part that is
  * injured). Wounds last the fight, summed per body region as shares of the
- * fighter's health. Pure; the same rules for both fighters. Damage and hit
- * rules are not touched: this reads what they decided.
+ * fighter's health. Pure; the same rules for both fighters. Hit rules are
+ * not touched: this reads what they decided. What a wound then costs is here
+ * too (Phase 8, WOUND_COST), and all of it shows on the body.
  */
 export type Wounds=Readonly<Record<string,number>>;
 export interface BodyCondition{
@@ -27,6 +28,18 @@ export const BODY_CONDITION={
    * that leg can no longer sprint, jump high or dive. */
   legSpeedLoss:.35,lameFrom:.35,
 };
+/** What a full injury takes (Phase 8): an arm its strength and its blows'
+ * weight, the head its nerve; either makes a shot stray (m). Legs above. */
+export const WOUND_COST={armStrength:.35,armBlow:.25,nerve:.4,headStray:.12,armStray:.08};
+export type Swinging="left"|"right"|"both";
+/** The injury a blow is swung with: the worse of the arms on the weapon. */
+export const swingInjury=(c:BodyCondition,by:Swinging):number=>by==="both"?Math.max(c.arm.left,c.arm.right):c.arm[by];
+/** The shares of its strength, a blow's weight and its nerve a body keeps. */
+export const armStrength=(injury:number,c=WOUND_COST):number=>1-c.armStrength*injury;
+export const blowShare=(injury:number,c=WOUND_COST):number=>1-c.armBlow*injury;
+export const nerveLeft=(b:BodyCondition,c=WOUND_COST):number=>1-c.nerve*b.head;
+/** How far off its mark a wounded archer's arrow may go (m). */
+export const woundStray=(b:BodyCondition,c=WOUND_COST):number=>c.headStray*b.head+c.armStray*swingInjury(b,"both");
 const ramp=(x:number,from:number,full:number)=>Math.min(1,Math.max(0,(x-from)/(full-from)));
 
 export class BodyWounds{

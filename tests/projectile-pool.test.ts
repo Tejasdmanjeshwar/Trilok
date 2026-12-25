@@ -19,6 +19,14 @@ describe("C6.6 Phase 4: arrow pool",()=>{
     run(p,1200,1200+PROJECTILE_POOL_CONFIG.lodgedMs+PROJECTILE_POOL_CONFIG.fadeMs+50);
     expect(p.poolState).toMatchObject({inUse:0,lodged:0,size:2});
   });
+  it("a new attack leaves what has landed where it is",()=>{
+    const p=new ProjectileClashEffects(new THREE.Scene());
+    p.launchTrajectory("a",shot(0,-6,8),0);p.flyOn("a",100,arena);run(p,100,1200);
+    p.clearActive();
+    expect(p.poolState).toMatchObject({lodged:1});
+    p.clear();
+    expect(p.poolState).toMatchObject({inUse:0,lodged:0});
+  });
   it("one flying off past the arena goes back to the pool at once",()=>{
     const p=new ProjectileClashEffects(new THREE.Scene());
     p.launchTrajectory("a",shot(0,6,45),0);
