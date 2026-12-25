@@ -40,12 +40,17 @@ concurrency:
 
 jobs:
   chromium:
-    name: Targeted Chromium evidence
+    name: Targeted Chromium evidence (${{ matrix.part }}/4)
     runs-on: ubuntu-latest
-    # Write is used only to force-push review evidence to ci/chromium-evidence.
-    permissions:
-      contents: write
-    timeout-minutes: 90
+    timeout-minutes: 60
+    # Four machines with one test at a time each. WebGL is drawn on the
+    # processor here: two tests on one machine starve each other and time out.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
     env:
       AUDITED_SOURCE_SHA: ${{ github.sha }}
     steps:
@@ -96,10 +101,12 @@ jobs:
       - name: Focused throwing and javelin unit checks
         run: pnpm exec vitest run tests/character-animation-c6-4-throwing-hand.test.ts tests/character-animation-c6-4-javelin-source-geometry.test.ts --pool=threads --maxWorkers=1
       - name: Render ${{ steps.mode.outputs.mode }} clips in Chromium
+        env:
+          PART: ${{ matrix.part }}
         run: |
           pnpm exec playwright test e2e/studio-pose-forensics.spec.ts \
             e2e/studio-pose-workspace.spec.ts e2e/lab-skinned-actors.spec.ts \
-            --project=desktop-chromium --fully-parallel --workers=2 --retries=0 \
+            --project=desktop-chromium --fully-parallel --shard="$PART/4" --workers=1 --retries=0 \
             --reporter=list --output=test-results/chromium-targeted/playwright
       - name: Summarize evidence
         if: always()
@@ -126,7 +133,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: chromium-${{ steps.mode.outputs.mode }}-${{ github.sha }}
+          name: chromium-${{ steps.mode.outputs.mode }}-${{ github.sha }}-${{ matrix.part }}
           path: |
             test-results/studio-pose-forensics/**/*.jpg
             test-results/studio-pose-forensics/**/*--metrics.json
@@ -136,17 +143,31 @@ jobs:
             test-results/chromium-targeted/playwright/**/error-context.md
           if-no-files-found: warn
           retention-days: 14
-      - name: Publish evidence to ci/chromium-evidence (latest/ replaced each run)
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+  publish:
+    name: Publish evidence to ci/chromium-evidence
+    needs: chromium
+    if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Write is used only to force-push review evidence to ci/chromium-evidence.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: chromium-*-${{ github.sha }}-*
+          path: evidence
+          merge-multiple: true
+      - name: Replace latest/ with this run
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          MODE: ${{ steps.mode.outputs.mode }}
+          MODE: ${{ needs.chromium.outputs.mode }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          src="$GITHUB_WORKSPACE/test-results/studio-pose-forensics"
+          src="$GITHUB_WORKSPACE/evidence/studio-pose-forensics"
           if [[ ! -d "$src" ]]; then echo "No evidence produced"; exit 0; fi
           out="$(mktemp -d)"
           mkdir -p "$out/latest"

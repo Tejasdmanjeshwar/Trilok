@@ -63,8 +63,10 @@ A page brought back from memory by the Back button showed its freed scene; it no
 ## Checks
 
 - Unit tests take 4 workers in place of 1: about 280 s here, against 1,114 s on CI before.
-- The browser check of a pull request runs 2 tests at a time, and Phase Acceptance 4 parts
-  per viewport. Neither was timed before this record was written.
+- On GitHub, Verify takes 6 minutes against about 20.
+- The browser checks (pull request and Phase Acceptance) run in 4 parts, each on its own
+  machine with one test at a time. Two at a time on one machine was tried on `895ba98`: 3 of 27
+  ran out of time, 24 passed.
 
 ## Debt left
 
