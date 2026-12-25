@@ -28,24 +28,24 @@ PACKS = {
   # on the move, recoil (6c), the bow block (7) and the headshot reaction (8).
   # Then (owner, 15 Dec) every clip that varies how a character stands,
   # moves, turns, reacts and dies, so fighters need not share one idle, run
-  # or death: the rest of Longbow, and Action Adventure but its cover and
-  # sneaking (stealth, not variety).
+  # or death: the rest of Longbow, and Action Adventure; its cover and
+  # sneaking too (owner, 25 Dec), for stealth later.
   "Pro_Longbow_Pack.zip": ("longbow", "Longbow", [("standing ", "")]),
-  "Action_Adventure_Pack.zip": ("adventure", "Adventure", [], {
-     "falling to roll", "hard landing", "run to stop", "idle", "running", "walking",
-     "left turn", "right turn", "jumping up", "falling idle"}),
+  "Action_Adventure_Pack.zip": ("adventure", "Adventure", []),
   # Male Injured: wounds shown on the body (8), every clip.
   "Male_Injured_Pack.zip": ("injured", "Injured", [("injured ", "")]),
   # Hit reactions, falls and deaths (owner, 15 Dec; physics stages 1-2), with
   # the attacking clips it holds: stabs (a thrust candidate) and a headbutt
   # (a bind breaker, 7b). Strangling and the wrestling throw are left out.
+  # The "hit on" six are struck at a run: they stagger on for 4-6 m and stay up.
   # Mostly a boxing set: the hands start at the chin, so on an armed body
   # these drive the legs and torso and the arms keep the weapon's guard.
   "Mixamo_Hit.zip": ("hit", "Hit", [], {
      "big hit to head", "big kidney hit", "big rib hit", "big stomach hit", "head hit", "hit to body",
      "rib hit", "kidney hit", "stomach hit", "receiving an uppercut", "stumble backwards",
      "shoulder hit and fall", "sweep fall", "hit to the legs", "fall flat", "livershot knockdown",
-     "dying", "stabbing", "illegal headbutt", "kick to the groin"}),
+     "dying", "stabbing", "illegal headbutt", "kick to the groin",
+     "hit on the back", "hit on back of head", "hit on side of body", "hit on side of head"}),
   # Owner (16 Dec): single Mixamo clips zipped by hand. Multi-blow combos:
   # one-hand club (mace, hand axe), two-hand club (gada, battle axe, war
   # hammer), two-hand sword (greatsword) and dual weapon (the rare dual
@@ -126,13 +126,13 @@ def category(name):
     if re.search(r'taunt|roar|flexing', n): return "idle"
     if re.search(r'attack|slash|kick|punch|combo|spin|backhand|downward|horizontal|360|taunt|battlecry|thump', n): return "attack"
     if re.search(r'\bturn\b', n): return "turn"
-    if re.search(r'walk|run|strafe|jump|crouch|roll|landing', n): return "move"
+    if re.search(r'walk|run|strafe|jump|crouch|roll|landing|cover|sneak', n): return "move"
     if 'idle' in n: return "idle"
     raise ValueError("No category for " + name)
 
 def loops(name):
     if re.search(r'to standing|jump|attack|turn|stop|recoil|land', name): return False
-    return bool(re.search(r'idle|walk|run|strafe|crouching|\bloop\b', name))
+    return bool(re.search(r'idle|walk|run|strafe|crouching|sneak|\bloop\b', name))
 
 # Draw and sheathe clips (C6.6 batch 4): when the weapon changes holder (the
 # hand takes it from the body, or leaves it there), as a fraction of the clip,
@@ -193,7 +193,7 @@ def main(paths):
         # Mixamo saves a second download of "X" as "X (1)": with a plain "X"
         # beside it, "X" is take 1 and "X (n)" take n+1 (no id collides).
         for g in groups.values():
-            if any(r['number'] is None for r in g):
+            if any(r['number'] is None for r in g) and any(r['number'] == 1 for r in g):
                 for r in g:
                     if r['number'] is not None: r['number'] += 1
         clips = []

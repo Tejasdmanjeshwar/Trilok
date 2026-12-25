@@ -2350,6 +2350,50 @@
       "archiveBytes": 3083395,
       "clips": [
         {
+          "id": "adventure-cover-to-stand-2",
+          "productId": "move.adventure.cover-to-stand-2",
+          "label": "Adventure · cover to stand 2",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "cover to stand (2).fbx",
+          "sourceSha256": "90ce8e6d567aa5060b8d7060e47801322e2280bee88c5c3dfc352fb0854855f3",
+          "sourceBytes": 397553,
+          "durationSeconds": 1.4
+        },
+        {
+          "id": "adventure-cover-to-stand-1",
+          "productId": "move.adventure.cover-to-stand-1",
+          "label": "Adventure · cover to stand 1",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "cover to stand.fbx",
+          "sourceSha256": "c84e3d896264216a089cbc268fd412132d50f8e702add3d1da25aa6343cb4886",
+          "sourceBytes": 407825,
+          "durationSeconds": 1.5
+        },
+        {
+          "id": "adventure-crouched-sneaking-left",
+          "productId": "move.adventure.crouched-sneaking-left",
+          "label": "Adventure · crouched sneaking left",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "crouched sneaking left.fbx",
+          "sourceSha256": "9523fae9c58a64d11930cede1fd1e2b3eeedd905d303edca22ecb3e9ac30c5dd",
+          "sourceBytes": 386977,
+          "durationSeconds": 1.2667
+        },
+        {
+          "id": "adventure-crouched-sneaking-right",
+          "productId": "move.adventure.crouched-sneaking-right",
+          "label": "Adventure · crouched sneaking right",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "crouched sneaking right.fbx",
+          "sourceSha256": "2f999710b8eac438a22accc035fe2dec674432515ca4ac7aa9fe4999cc12bffb",
+          "sourceBytes": 374513,
+          "durationSeconds": 1.1
+        },
+        {
           "id": "adventure-falling-idle",
           "productId": "move.adventure.falling-idle",
           "label": "Adventure · falling idle",
@@ -2449,6 +2493,17 @@
           "durationSeconds": 0.2333
         },
         {
+          "id": "adventure-left-cover-sneak",
+          "productId": "move.adventure.left-cover-sneak",
+          "label": "Adventure · left cover sneak",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "left cover sneak.fbx",
+          "sourceSha256": "7650140e25a5a8639dcf098e135f9bf0cc824bb2544974a2a17cd415972b8b4b",
+          "sourceBytes": 369697,
+          "durationSeconds": 1.1333
+        },
+        {
           "id": "adventure-left-turn",
           "productId": "turn.adventure.left-turn",
           "label": "Adventure · left turn",
@@ -2458,6 +2513,17 @@
           "sourceSha256": "d1b8b9ac54b0f246f9445248e4a57ff25639da987bf785272c4ebc292bf6f607",
           "sourceBytes": 357057,
           "durationSeconds": 1.0333
+        },
+        {
+          "id": "adventure-right-cover-sneak",
+          "productId": "move.adventure.right-cover-sneak",
+          "label": "Adventure · right cover sneak",
+          "category": "move",
+          "behavior": "loop",
+          "sourceFile": "right cover sneak.fbx",
+          "sourceSha256": "a67162f28243eaf81c1341688c79a1aba99ba93051409d10ca174b41c96fa25b",
+          "sourceBytes": 372497,
+          "durationSeconds": 1.1333
         },
         {
           "id": "adventure-right-turn",
@@ -2491,6 +2557,28 @@
           "sourceSha256": "0ad41bebd728821efce8b2f5a684a5e62e8f2a34d39061638b1dcf5a6d1638c9",
           "sourceBytes": 338305,
           "durationSeconds": 0.7
+        },
+        {
+          "id": "adventure-stand-to-cover-2",
+          "productId": "move.adventure.stand-to-cover-2",
+          "label": "Adventure · stand to cover 2",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "stand to cover (2).fbx",
+          "sourceSha256": "3c1c8da21f5b0ed40b70261b63fa904178fd190047f493691daa613316d2c2f2",
+          "sourceBytes": 383873,
+          "durationSeconds": 1.2667
+        },
+        {
+          "id": "adventure-stand-to-cover-1",
+          "productId": "move.adventure.stand-to-cover-1",
+          "label": "Adventure · stand to cover 1",
+          "category": "move",
+          "behavior": "one_shot",
+          "sourceFile": "stand to cover.fbx",
+          "sourceSha256": "1af4e206e625a3193647b2ae680be5a1ac3ac6810ff09f77cf50321b5096ce12",
+          "sourceBytes": 374849,
+          "durationSeconds": 1.1333
         },
         {
           "id": "adventure-walking",
@@ -2850,6 +2938,72 @@
           "sourceSha256": "f0cb8279a9202b0842f99372ecf55fd455e8badcef13c20a20fa8fe43cb6dcfb",
           "sourceBytes": 376976,
           "durationSeconds": 1.4333
+        },
+        {
+          "id": "hit-hit-on-back-of-head",
+          "productId": "react.hit.hit-on-back-of-head",
+          "label": "Hit · hit on back of head",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Hit On Back Of Head.fbx",
+          "sourceSha256": "ce4c63e52f157ede0d661fada8a5fe1322bfde07e2183e3499c025ac9a822fad",
+          "sourceBytes": 678224,
+          "durationSeconds": 3.6667
+        },
+        {
+          "id": "hit-hit-on-side-of-body-2",
+          "productId": "react.hit.hit-on-side-of-body-2",
+          "label": "Hit · hit on side of body 2",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Hit On Side Of Body (1).fbx",
+          "sourceSha256": "2abb8f9945e4374c0ce7dac689892f5afc267ee9faf9d2e71036425ca2c911a3",
+          "sourceBytes": 542144,
+          "durationSeconds": 2.4667
+        },
+        {
+          "id": "hit-hit-on-side-of-body-1",
+          "productId": "react.hit.hit-on-side-of-body-1",
+          "label": "Hit · hit on side of body 1",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Hit On Side Of Body.fbx",
+          "sourceSha256": "5045316609382d518c7e5da0577db05155f315871629e99a7642d80cb4b3d581",
+          "sourceBytes": 576160,
+          "durationSeconds": 2.7667
+        },
+        {
+          "id": "hit-hit-on-side-of-head-2",
+          "productId": "react.hit.hit-on-side-of-head-2",
+          "label": "Hit · hit on side of head 2",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Hit On Side Of Head (1).fbx",
+          "sourceSha256": "e64be2ac8944f04112ae4217022d98b7cbfa4ba8143a4bb61dde89afc42a555e",
+          "sourceBytes": 636640,
+          "durationSeconds": 3.3
+        },
+        {
+          "id": "hit-hit-on-side-of-head-1",
+          "productId": "react.hit.hit-on-side-of-head-1",
+          "label": "Hit · hit on side of head 1",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Hit On Side Of Head.fbx",
+          "sourceSha256": "a03047cba7581e8c894116065447946c15e508dca040895425b47165675871cb",
+          "sourceBytes": 632864,
+          "durationSeconds": 3.2667
+        },
+        {
+          "id": "hit-hit-on-the-back",
+          "productId": "react.hit.hit-on-the-back",
+          "label": "Hit · hit on the back",
+          "category": "react",
+          "behavior": "one_shot",
+          "sourceFile": "Mixamo Hit/Hit On The Back.fbx",
+          "sourceSha256": "2551eb6b50aa6985e527b931f0b5cb1300655a4ee473636eb55e36db748a02ac",
+          "sourceBytes": 547536,
+          "durationSeconds": 2.5
         },
         {
           "id": "hit-hit-to-body-2",

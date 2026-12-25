@@ -1120,7 +1120,7 @@ The owner uploaded 10 Mixamo FBX clips (4 combos, 6 deaths) and asked for them o
 - **Sources and bake.**
   - The zips (`Combo_Pack.zip`, `Death_Pack.zip`) live on the `tmp/mixamo-sources` branch, like the other packs.
   - Catalogued in `scripts/catalog-c66-mixamo-packs.py`: combos are attacks and deaths are reactions, all one-shot. Only the two new packs were appended to `mixamo-packs-v1.json`, so existing ids keep their numbers.
-  - Baked into `mixamo-packs/combo/` and `mixamo-packs/death/` (retarget residual about 3e-6°). 272 clips in all now.
+  - Baked into `mixamo-packs/combo/` and `mixamo-packs/death/` (retarget residual about 3e-6°). 272 clips in all then; 310 since 25 Dec, when the last 14 worth having came in (struck at a run in the back, side or head and staggering on 4–6 m, taking and leaving cover, sneaking). Library only: no fighter uses those 14 yet.
   - Studio chips "Combo" and "Death". The twin-weapon combo is labelled "Combo · twin weapons", because "dual" trips the vendor-name label filter.
 - **Combo blows**, measured on the source: the weapon hand's speed peaks with the hand in front of the hips, 60 Hz.
 
