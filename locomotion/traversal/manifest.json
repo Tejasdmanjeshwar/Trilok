@@ -1,0 +1,267 @@
+{
+  "schemaVersion": 1,
+  "kind": "c6.5-ual-studio-library",
+  "folder": "locomotion/traversal",
+  "families": {
+    "ual1": {
+      "archiveSha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
+      "glbSha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997"
+    },
+    "ual2": {
+      "archiveSha256": "4008ea208a604773a2b2177d965f0f5d3195498b5bf838c3f5785d68e95f2a68",
+      "glbSha256": "8cee20ab1bc55130092447e810e26df22dd2803eccc54f52137a7d54d7ab88a8"
+    }
+  },
+  "sourceArchiveSha256": "cc73fc4e495b82958207316596317a3f40b9fa38065bde1027937452da537724",
+  "sourceGlbSha256": "69591853d817488edaa8fd9bf8fc1d821eaeaf789f8627b3cd23b41c4ed67997",
+  "sourceInputSha256": "73cae8e757eaf47696ed86c4c5e3c14609c38f8b01a80225261a6ecef94fa800",
+  "eventsInputSha256": "56daba817b2e0c6d928a56a5db654a92e6c4b55e95fee634cfeba5b8a8d46af2",
+  "targetCalibrationSha256": "66ecf6318f96d9bb2223969e09a9fa7ef09433b4022fc53fe7913c76cfc5ffc7",
+  "profileSha256": "2baba3f389fe7c0774edf84cef8bcd6ed558472c0103ae7ec6fa2d835acaea48",
+  "profile": "profile.json",
+  "sourceBindMaxResidual": 6.387283202347049e-7,
+  "mappedJointCount": 49,
+  "engine": "packages/character-core/src/retargeting.ts@c6.2-anatomical-absolute-v2",
+  "poseMode": "source-anatomical",
+  "entries": [
+    {
+      "id": "ual1-roll",
+      "sourceClip": "Roll",
+      "filename": "ual1-roll.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0.091
+        },
+        {
+          "kind": "land",
+          "at": 0.568
+        }
+      ],
+      "artifactSha256": "37c69ed9c527d957c9774a4998deeb40e2fbb01a5a7cd34f3776f43c1bd8a642",
+      "bytes": 222912
+    },
+    {
+      "id": "ual2-sword-dash",
+      "sourceClip": "Sword_Dash",
+      "filename": "ual2-sword-dash.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0
+        },
+        {
+          "kind": "strike",
+          "at": 0.202
+        },
+        {
+          "kind": "land",
+          "at": 0.255
+        }
+      ],
+      "artifactSha256": "17e44d4f78947b7edc681159c491ca5e471a78372bcf62f8f185509616386e26",
+      "bytes": 235879
+    },
+    {
+      "id": "ual2-shield-dash",
+      "sourceClip": "Shield_Dash",
+      "filename": "ual2-shield-dash.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0
+        },
+        {
+          "kind": "land",
+          "at": 0.242
+        }
+      ],
+      "artifactSha256": "e14ce0781da722f26e5d22cf5bda805d9850cbf58965bd8dc1c500c6bcc3febc",
+      "bytes": 169012
+    },
+    {
+      "id": "ual1-jump-start",
+      "sourceClip": "Jump_Start",
+      "filename": "ual1-jump-start.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0.05
+        }
+      ],
+      "artifactSha256": "5c65c00d847757e84090e1ac4516892bacfbafde4a8350bd76566708eb63b7af",
+      "bytes": 203760
+    },
+    {
+      "id": "ual1-jump-loop",
+      "sourceClip": "Jump_Loop",
+      "filename": "ual1-jump-loop.clip.json",
+      "family": "ual1",
+      "playback": "loop",
+      "root": "trajectory",
+      "events": [],
+      "artifactSha256": "45a96a2843d73e387b276a815a382b0e08577055ea84ac212c7d057d5b91f218",
+      "bytes": 368732
+    },
+    {
+      "id": "ual1-jump-land",
+      "sourceClip": "Jump_Land",
+      "filename": "ual1-jump-land.clip.json",
+      "family": "ual1",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "land",
+          "at": 0
+        }
+      ],
+      "artifactSha256": "b62076f272a5cf9a99772c45e1093a674ca5142520cbab31f0f0b890b0ba5e70",
+      "bytes": 192573
+    },
+    {
+      "id": "ual2-ninjajump-start",
+      "sourceClip": "NinjaJump_Start",
+      "filename": "ual2-ninjajump-start.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0.138
+        }
+      ],
+      "artifactSha256": "b0db83bb7dd903ee8144164e886d153b14d5d499ad9cc30db217ceef6e29d726",
+      "bytes": 151148
+    },
+    {
+      "id": "ual2-ninjajump-idle-loop",
+      "sourceClip": "NinjaJump_Idle_Loop",
+      "filename": "ual2-ninjajump-idle-loop.clip.json",
+      "family": "ual2",
+      "playback": "loop",
+      "root": "trajectory",
+      "events": [],
+      "artifactSha256": "6d9952af7e56889bb216815750ca77ffd824c3146ca70a6bc3f2e56994b34b0b",
+      "bytes": 296189
+    },
+    {
+      "id": "ual2-ninjajump-land",
+      "sourceClip": "NinjaJump_Land",
+      "filename": "ual2-ninjajump-land.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "land",
+          "at": 0.079
+        }
+      ],
+      "artifactSha256": "e28cefb14ada6ddbf36c1fb46b639fa70f03be6b72b9a5bf5db038309bc8c95a",
+      "bytes": 192728
+    },
+    {
+      "id": "ual2-slide-start",
+      "sourceClip": "Slide_Start",
+      "filename": "ual2-slide-start.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0.04
+        },
+        {
+          "kind": "land",
+          "at": 0.4
+        }
+      ],
+      "artifactSha256": "b903dfc46676e364830ea3a260eee412027799168a58372cca6b8e81f876fa62",
+      "bytes": 132085
+    },
+    {
+      "id": "ual2-slide-loop",
+      "sourceClip": "Slide_Loop",
+      "filename": "ual2-slide-loop.clip.json",
+      "family": "ual2",
+      "playback": "loop",
+      "root": "trajectory",
+      "events": [],
+      "artifactSha256": "ca006e4ff1bcd7c765e238fff4c4414e862ff5c3fe6f1264f8fea1d5a7c7f031",
+      "bytes": 295969
+    },
+    {
+      "id": "ual2-slide-exit",
+      "sourceClip": "Slide_Exit",
+      "filename": "ual2-slide-exit.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "recover",
+          "at": 0.867
+        }
+      ],
+      "artifactSha256": "c480ac21923cc33f5e4f38862cbc5e6b4ab312c0bedf8013ddabe70b5030a1c3",
+      "bytes": 84636
+    },
+    {
+      "id": "ual1-crouch-idle-loop",
+      "sourceClip": "Crouch_Idle_Loop",
+      "filename": "ual1-crouch-idle-loop.clip.json",
+      "family": "ual1",
+      "playback": "loop",
+      "root": "trajectory",
+      "events": [],
+      "artifactSha256": "f950f06dbea4d2cd1cf4b726ded52745e7bff0a1edf7156058982be384ceb78a",
+      "bytes": 428935
+    },
+    {
+      "id": "ual1-crouch-fwd-loop",
+      "sourceClip": "Crouch_Fwd_Loop",
+      "filename": "ual1-crouch-fwd-loop.clip.json",
+      "family": "ual1",
+      "playback": "loop",
+      "root": "trajectory",
+      "events": [],
+      "artifactSha256": "f204450d9230f91ead23a0691fc71479f443ede4f0842a4e186b0c8a261c8b3e",
+      "bytes": 297166
+    },
+    {
+      "id": "ual2-climbup-1m",
+      "sourceClip": "ClimbUp_1m",
+      "filename": "ual2-climbup-1m.clip.json",
+      "family": "ual2",
+      "playback": "once",
+      "root": "trajectory",
+      "events": [
+        {
+          "kind": "takeoff",
+          "at": 0.2
+        },
+        {
+          "kind": "land",
+          "at": 0.95
+        }
+      ],
+      "artifactSha256": "dfbdf6ee8bf7ae0be6b840907232a28f7ea9f8e17f0ef651343b2bcfb82d1b6c",
+      "bytes": 108719
+    }
+  ]
+}
