@@ -3324,7 +3324,8 @@ sets one pace from skill, tiredness and the arm: 666 ms fresh for the player
 **Letting go looses at once.** A fairness rule gave the target 600 ms of
 warning counted from the let-go, so an arrow left 0.36-0.54 s late at a shield.
 A draw already seen is its own warning (`shownTicks`, `fairHitOffsets`): the
-arrow leaves 34 ms after the release (measured against a shield bearer).
+arrow leaves 34 ms after the release (measured against a shield bearer). A tap is a
+shot at once; its arrow leaves the moment it is on the string.
 
 **Black frames.** Adaptive quality resized the canvas after a frame was drawn,
 which empties it. The change now waits for the next draw (`pendingDetail`), and

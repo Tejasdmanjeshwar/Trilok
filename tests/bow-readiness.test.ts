@@ -1,3 +1,4 @@
+import {shotPlan} from "../apps/web/src/combat/ShotTiming";
 import {describe,expect,it} from "vitest";
 import {aimBallisticAt,getLegalReactions,queueAttack,type ProjectileTrajectory} from "../packages/combat/src/index";
 import {createPreviewEncounter,PREVIEW_CATALOG} from "../apps/web/src/combat/preview-encounter";
@@ -128,5 +129,11 @@ describe("owner (24 Dec): an archer nocks and draws at its own pace", () => {
     expect(b.shownMs(1200)).toBe(0);
     b.ready(1300);
     expect(b.nockInMs(1300)).toBe(0);
+  });
+  it("a tap is a shot at once: its arrow leaves the moment it is on the string",()=>{
+    const plan=(nockInMs:number)=>shotPlan({authoredImpactMs:1150,authoredReleaseMs:640,readyInMs:700,releaseLeadMs:34,distanceMeters:6,letGo:true,nockInMs});
+    expect(plan(0).releaseMs).toBe(34);
+    expect(plan(300).releaseMs).toBe(334);
+    expect(plan(300).impactMs-plan(0).impactMs).toBe(300);
   });
 });

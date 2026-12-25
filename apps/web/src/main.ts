@@ -2023,9 +2023,8 @@ function strikeRelease(device: AimDevice): void {
   if (heldDraw) {
     heldDraw.release(now);
     if(!tryLooseDraw(now)) {
-      const nocking=bowReady.hero.nockInMs(now);
-      combatLog.add(now,"input","hero",nocking>0?`its arrow is not on the string yet: it leaves in ${Math.round(nocking)} ms`:"release waits for dodge recovery");
-      if(nocking<=0)notice("SHOT QUEUED");
+      combatLog.add(now,"input","hero","release waits for dodge recovery");
+      notice("SHOT QUEUED");
     }
     return;
   }
@@ -2051,8 +2050,6 @@ function tryLooseDraw(now:number):boolean {
   const draw=heldDraw;
   if(!draw || draw.releasedAt===null)return false;
   const inputTick=draw.releasedAt;
-  // Let go before the arrow is on the string: it leaves the moment it is.
-  if(bowReady.hero.nockInMs(now)>0)return false;
   if(!isPlayerDecision(true) || (skinnedActors && fighters.hero.state==="defending") ||
       now<defenceLockUntil)return false;
   heldDraw = null;
@@ -3625,7 +3622,7 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   const faceLimits=movement.limitsOf(attacker.root);
   const faceInMs=turnTimeMs(THREE.MathUtils.degToRad(Math.max(0,faceDeg-SHOT_FACE_ALLOWANCE_DEG)),faceLimits.turnRadPerSecond,faceLimits.turnAccelRadPerSecond2);
   const plan=shotPlan({authoredImpactMs:move.impactOffsetTicks,authoredReleaseMs:authoredRelease,readyInMs:readyIn,
-    releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target),letGo:letGoShare!==undefined,faceInMs},flight);
+    releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target),letGo:letGoShare!==undefined,nockInMs:bowReady[id].nockInMs(now),faceInMs},flight);
   if(faceDeg>SHOT_FACE_ALLOWANCE_DEG)combatLog.add(now,"attack",id,`turns ${faceDeg.toFixed(0)} deg to face its target before it looses (${Math.round(faceInMs)} ms at its body's rate)`);
   // The draw is the warning: an arrow already drawn leaves as it is let go
   // (owner, 25 Dec: it waited up to half a second after the release).
