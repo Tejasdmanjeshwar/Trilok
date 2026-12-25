@@ -2192,6 +2192,9 @@ function strikePress(device: AimDevice): void {
   const now = labNow();
   if (!strikeAccepted() || heldDraw) return;
   if (handsOf("hero")?.busy) { strikeWaits = {device, tapped: false}; return; }
+  // (What its hand has just closed on counts now: until the next frame it
+  // was still empty-handed to the rules, and ran in instead of drawing.)
+  weaponsFrame(now);
   if (heroCounterRising(now)) {
     // Kept for the opening a moment away (taken as the hero comes up).
     if (!rollCounterQueued) combatLog.add(now, "input", "hero", `counter tapped as it rises (${device}): taken as its opening opens`);
