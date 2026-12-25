@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type {StudioHumanModel} from "./StudioHumanModel";
 import {createArrow,type BowReferenceV1} from "./StudioArchery";
+import {SoftMesh,skinHolds} from "./StudioSoftGear";
 
 /**
  * An archer's carried gear, fitted to this body's own torso (presentation
@@ -15,7 +16,8 @@ import {createArrow,type BowReferenceV1} from "./StudioArchery";
  *   the right shoulder, the arrows' nocks above it for the draw hand.
  * Everything is measured once from the posed skin in the chest's frame
  * (clavicles and neck fix that frame, whatever the pose), then rides on the
- * chest bone. The bow sits outside the quiver where they cross, leaned off
+ * chest bone, but for the straps: they bend with the skin they lie on
+ * (StudioSoftGear). The bow sits outside the quiver where they cross, leaned off
  * the back only as far as the body and quiver need.
  */
 
@@ -23,11 +25,16 @@ import {createArrow,type BowReferenceV1} from "./StudioArchery";
  * the spine, +Z forward. */
 interface Torso {
   readonly chest:THREE.Bone;
+  readonly pelvis:THREE.Bone;
   /** T → chest-bone local. */
   readonly toChest:THREE.Matrix4;
-  /** Torso, shoulder-girdle and pelvis skin in T (the straps wrap these). */
+  /** Torso, shoulder and hip skin in T (the straps wrap these). */
   readonly points:readonly THREE.Vector3[];
-  /** Also the neck, head and upper arms: what the bow and quiver must clear. */
+  /** The body's vertex each of them is. */
+  readonly vertex:readonly number[];
+  /** Their triangles (three of `points` each). */
+  readonly triangles:readonly number[];
+  /** With the head, without the hips: what the bow and quiver must clear. */
   readonly obstacles:readonly THREE.Vector3[];
   readonly clavicleY:number;
   /** Half the distance between the shoulder joints. */
@@ -42,8 +49,11 @@ const boneOf=(model:StudioHumanModel,role:string):THREE.Bone=>{
   if(!bone)throw new Error("Missing archery gear joint "+role);
   return bone;
 };
-const TORSO_ROLES=new Set(["chest","spine_lower","pelvis","clavicle_left","clavicle_right"]);
-const OBSTACLE_ROLES=new Set([...TORSO_ROLES,"neck","head","jaw","shoulder_left","shoulder_right"]);
+const TORSO_ROLES=new Set(["chest","spine_lower","pelvis","clavicle_left","clavicle_right","neck","shoulder_left","shoulder_right"]);
+const OBSTACLE_ROLES=new Set([...TORSO_ROLES,"head","jaw"]);
+/** The side of a hip is the thigh's skin (left out, a strap ran 4 cm inside
+ * it): this far below the pelvis joint it is still wrapped (m). */
+const HIP_ROLES=new Set(["hip_left","hip_right"]),HIP_BELOW=.06;
 
 export function measureTorso(model:StudioHumanModel):Torso{
   const {spike,mesh}=model.human;
@@ -70,20 +80,27 @@ export function measureTorso(model:StudioHumanModel):Torso{
   });
   const indices=mesh.geometry.getAttribute("skinIndex");
   const weights=mesh.geometry.getAttribute("skinWeight");
-  const points:THREE.Vector3[]=[],obstacles:THREE.Vector3[]=[];
+  const lowest=at("pelvis").applyMatrix4(toChest.clone().invert()).y-HIP_BELOW;
+  const points:THREE.Vector3[]=[],vertex:number[]=[],obstacles:THREE.Vector3[]=[];
   const p=new THREE.Vector3();
   for(let i=0;i<indices.count;i++){
     let best=-1,w=0;
     for(let k=0;k<4;k++){const wk=weights.getComponent(i,k);if(wk>w){w=wk;best=indices.getComponent(i,k);}}
     const role=roleOfBone.get(best)??"";
-    if(w<.4||!OBSTACLE_ROLES.has(role))continue;
+    const hip=HIP_ROLES.has(role);
+    if(!hip&&!OBSTACLE_ROLES.has(role))continue;
     mesh.getVertexPosition(i,p).applyMatrix4(mesh.matrixWorld).applyMatrix4(worldToT);
-    obstacles.push(p.clone());
-    if(TORSO_ROLES.has(role))points.push(p.clone());
+    if(!hip)obstacles.push(p.clone());
+    if(hip?p.y>lowest:TORSO_ROLES.has(role)){points.push(p.clone());vertex.push(i);}
+  }
+  const place=new Map(vertex.map((v,k)=>[v,k] as const)),faces=mesh.geometry.index!,triangles:number[]=[];
+  for(let i=0;i<faces.count;i+=3){
+    const [a,b,c]=[0,1,2].map(k=>place.get(faces.getX(i+k)));
+    if(a!==undefined&&b!==undefined&&c!==undefined)triangles.push(a,b,c);
   }
   if(points.length<200)throw new Error("Too little torso skin for archery gear");
   const t=(role:string)=>boneOf(model,role).getWorldPosition(new THREE.Vector3()).applyMatrix4(worldToT);
-  return {chest,toChest,points,obstacles,
+  return {chest,pelvis:boneOf(model,"pelvis"),toChest,points,vertex,triangles,obstacles,
     clavicleY:t("clavicle_left").y,
     shoulderX:Math.abs(t("shoulder_left").x-t("shoulder_right").x)/2,
     hipY:t("pelvis").y};
@@ -102,16 +119,22 @@ function hull2(points:readonly THREE.Vector2[]):THREE.Vector2[]{
 /**
  * A strap around the torso in the plane through `from` (top of a shoulder)
  * and `to` (the opposite hip), containing the forward axis: the convex hull
- * of the skin near that plane, pushed out by `thickness`. Returned in T,
+ * of the skin cut there (its triangles: between its vertices it stands
+ * higher), over the strap's width, pushed out by `thickness`. Returned in T,
  * evenly resampled, with outward normals.
  */
-export function strapLoop(points:readonly THREE.Vector3[],from:THREE.Vector3,to:THREE.Vector3,
-  thickness:number,band=.018,samples=96):{path:THREE.Vector3[];normals:THREE.Vector3[]}{
+export function strapLoop({points,triangles}:Pick<Torso,"points"|"triangles">,from:THREE.Vector3,to:THREE.Vector3,
+  thickness:number,width=.01,samples=96):{path:THREE.Vector3[];normals:THREE.Vector3[]}{
   const z=new THREE.Vector3(0,0,1);
   const e1=to.clone().sub(from).setZ(0).normalize();
   const n=e1.clone().cross(z).normalize();
-  const flat=points.filter(q=>Math.abs(q.clone().sub(from).dot(n))<band)
-    .map(q=>{const d=q.clone().sub(from);return new THREE.Vector2(d.dot(e1),d.z);});
+  const side=points.map(q=>q.clone().sub(from).dot(n)),flat:THREE.Vector2[]=[];
+  for(const off of [-width/2,0,width/2])for(let t=0;t<triangles.length;t+=3)for(let k=0;k<3;k++){
+    const a=triangles[t+k]!,b=triangles[t+(k+1)%3]!,sa=side[a]!-off,sb=side[b]!-off;
+    if(sa<0===sb<0)continue;
+    const d=points[a]!.clone().lerp(points[b]!,sa/(sa-sb)).sub(from);
+    flat.push(new THREE.Vector2(d.dot(e1),d.z));
+  }
   if(flat.length<12)throw new Error("Strap plane misses the torso");
   const ring=hull2(flat);
   // Resample by arc length, then offset along the polygon normal.
@@ -180,8 +203,8 @@ export interface ArcheryGearLayout {
   readonly quiver:THREE.Matrix4;
   readonly quiverRadius:number;
   readonly quiverLength:number;
-  readonly bowStrap:readonly THREE.Vector3[];
-  readonly quiverStrap:readonly THREE.Vector3[];
+  readonly bowStrap:ReturnType<typeof strapLoop>;
+  readonly quiverStrap:ReturnType<typeof strapLoop>;
   /** Strap point the bow hangs from, and the peg on the bow (the loop's
    * ring sits on the peg; a short tab joins it to the strap), in T. */
   readonly loop:THREE.Vector3;
@@ -202,7 +225,7 @@ export function layoutArcheryGear(torso:Torso,d:BowDims):ArcheryGearLayout{
   // Bow over the bow hand's shoulder, quiver over the draw hand's (mirrored
   // for a right-hand bow).
   const side=d.hand==="left"?1:-1;
-  const strapThickness=.005;
+  const strapThickness=.006;
   // Shoulder tops (between neck and shoulder joint) and hips.
   const top=(side:1|-1)=>{
     const x=side*shoulderX*.55;
@@ -210,9 +233,14 @@ export function layoutArcheryGear(torso:Torso,d:BowDims):ArcheryGearLayout{
     for(const p of points)if(Math.abs(p.x-x)<.02&&Math.abs(p.z)<.06)y=Math.max(y,p.y);
     return new THREE.Vector3(x,Number.isFinite(y)?y:clavicleY,0);
   };
-  const hip=(side:1|-1)=>new THREE.Vector3(side*shoulderX*.85,hipY-.02*s,0);
-  const bowStrap=strapLoop(points,top(side as 1|-1),hip(-side as 1|-1),strapThickness);
-  const quiverStrap=strapLoop(points,top(-side as 1|-1),hip(side as 1|-1),strapThickness);
+  // (The skin's own side there: aimed inside it, the strap met it lower, on the thigh.)
+  const hip=(side:1|-1)=>{
+    let x=shoulderX*.85;
+    for(const p of points)if(Math.abs(p.y-hipY)<.015*s)x=Math.max(x,side*p.x);
+    return new THREE.Vector3(side*x,hipY,0);
+  };
+  const bowStrap=strapLoop(torso,top(side as 1|-1),hip(-side as 1|-1),strapThickness);
+  const quiverStrap=strapLoop(torso,top(-side as 1|-1),hip(side as 1|-1),strapThickness);
   // Quiver: top behind the right shoulder blade, leaning toward the spine.
   const quiverRadius=.042*s,quiverLength=Math.max(.3,d.arrowLengthMeters-.2*s);
   const qAt=backPoint(quiverStrap,clavicleY-.01*s);
@@ -238,7 +266,7 @@ export function layoutArcheryGear(torso:Torso,d:BowDims):ArcheryGearLayout{
   const quiverAxis=(k:number)=>q.top.clone().addScaledVector(q.axis,quiverLength*k);
   // Bow: catch just above the arrow rest, on the strap behind the left blade.
   const catchY=d.handleLengthMeters/2+.04*s;
-  const loopAt=backPoint(bowStrap,clavicleY-.06*s);
+  const loopAt=backPoint(bowStrap,clavicleY-.035*s);
   const theta=THREE.MathUtils.degToRad(42);
   const limb=new THREE.Vector3(side*Math.sin(theta),Math.cos(theta),0);// upper limb: up toward the bow shoulder
   const inPlane=new THREE.Vector3(-side*Math.cos(theta),Math.sin(theta),0);// bow +Z: string falls low on the bow side
@@ -288,7 +316,7 @@ export function layoutArcheryGear(torso:Torso,d:BowDims):ArcheryGearLayout{
     if(!best||best.clear<CLEAR||cost<best.cost)best={...found,cost};
   }
   return {bow:best!.world,peg:new THREE.Vector3(0,catchY,0).applyMatrix4(best!.world),quiver,quiverRadius,quiverLength,
-    bowStrap:bowStrap.path,quiverStrap:quiverStrap.path,loop:loopAt.point,
+    bowStrap,quiverStrap,loop:loopAt.point,
     bowClearance:best!.clear,quiverClearance:q.clear};
 }
 
@@ -299,6 +327,7 @@ export class StudioArcheryGear {
   readonly object=new THREE.Group();
   readonly layout:ArcheryGearLayout;
   private readonly torso:Torso;
+  private readonly straps:SoftMesh[]=[];
   private readonly quiver=new THREE.Group();
   private readonly arrows:THREE.Object3D[]=[];
   /** How far the quiver arrows' nocks stand above the rim. */
@@ -315,10 +344,13 @@ export class StudioArcheryGear {
     const strapMat=new THREE.MeshStandardMaterial({color:0x3b2616,roughness:.9});
     const brass=new THREE.MeshStandardMaterial({color:0xb08d57,metalness:.6,roughness:.4});
     const factor=d.limbLengthMeters/.64;
-    for(const [name,path] of [["BowStrap",L.bowStrap],["QuiverStrap",L.quiverStrap]] as const){
+    const holds=skinHolds(model,this.torso.points,this.torso.vertex),frame=this.torsoWorld();
+    const thick=.0045*factor;
+    for(const [name,{path}] of [["BowStrap",L.bowStrap],["QuiverStrap",L.quiverStrap]] as const){
       const curve=new THREE.CatmullRomCurve3([...path],true);
-      const strap=new THREE.Mesh(new THREE.TubeGeometry(curve,path.length*2,.0045*factor,5,true),strapMat);
-      strap.name=name;this.object.add(strap);
+      const along=path.length,round=5,strap=new THREE.Mesh(new THREE.TubeGeometry(curve,along,thick,round,true),strapMat);
+      strap.name=name;strap.matrixAutoUpdate=false;this.object.add(strap);
+      this.straps.push(new SoftMesh(model,strap,holds.loop(Array.from({length:along},(_,i)=>curve.getPointAt(i/along))),i=>Math.floor(i/(round+1))%along,frame));
     }
     const ring=new THREE.Mesh(new THREE.TorusGeometry(.012*factor,.0028*factor,6,14),brass);
     ring.name="BowStrapLoop";ring.position.copy(L.peg);
@@ -419,6 +451,7 @@ export class StudioArcheryGear {
   update():void{
     this.torso.chest.updateWorldMatrix(true,false);
     this.object.matrix.copy(this.torsoWorld());
+    for(const strap of this.straps)strap.bend(this.object.matrix);
     this.object.matrixWorldNeedsUpdate=true;
     this.object.updateMatrixWorld(true);
   }

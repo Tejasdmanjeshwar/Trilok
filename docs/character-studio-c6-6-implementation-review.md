@@ -3550,3 +3550,19 @@ of that; the rules then count part, armour and timing. The log gives each reason
 hafts hang head up from their loop. A sheath swings up rather than into the ground.
 
 **Buttons** (touch): Switch and Pick up at the top right, `X` and `T` on keys.
+
+## Straps and belt bend with the body, 26 Dec 2026
+
+They were rigid on one bone (chest, pelvis) and cut into a body that bent. Each
+point now moves as the skin it lies on (`StudioSoftGear`), evened out over 2 cm
+each way. That takes more bones than the four a vertex has on the graphics card (a
+strap broke or sank at the shoulder), so they are bent on the CPU: about 0.12 ms a
+fighter, two straps and the belt. Scabbard, quiver and buckle stay rigid; a hanger
+goes from the belt that bends to the scabbard that does not.
+
+**The fit.** The loop was laid over the skin's vertices near it and left out what
+belongs mostly to a thigh, an upper arm or no one bone: standing still a strap ran
+4.5 cm inside the hip. It now wraps the skin's own cut in the strap's plane.
+
+Deepest point in the skin, bent forward: straps 62 to 11 mm, belt 17 to 10; a knee
+up: belt 32 to 19. In play (stance, an attack) no part of a strap was under it.

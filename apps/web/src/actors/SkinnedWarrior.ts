@@ -103,6 +103,7 @@ import {REACTION_PACE,type HitWeight} from "../combat/HitReactions";
 import {walkDuringStrike,clipForward,clipLateral,clipTravelCurve,LAB_DODGE_ROOT_METERS,LAB_ROOT_MOTIONS,LAB_UNPLANNED_TRAVEL_METERS,planStrikeWarp,travelScale,
   type StrikeWarpPlan,AVERAGE_CLOSE_SPEED,clipTravelFrom} from "./LabRootMotion";
 import {HandedClips} from "./HandedClips";
+import type {WaistBelt} from "../studio/StudioWaistBelt";
 import {CARRY,CARRY_CLIPS,HAND_OF,PICK_UP,SLIDE_CLIPS,SNATCH,leadAt,planCarry,reachAt,restPose,mirroredRest,EXCHANGE,otherSide,restRotation,restsOn,snatchShare,stoop,type CarryItem,type CarryPlace,type CarryPlan,type CarryStep,type Hand,type Held,type Places} from "./WeaponCarry";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
 import {BODY_CONDITION,SOUND_BODY,type BodyCondition,type Swinging} from "../combat/BodyCondition";
@@ -1531,7 +1532,7 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
    * changed place on its way into the new one. */
   const places:Partial<Record<CarryItem,CarryPlace>>={};
   /** What the hip's holders hang from (StudioWaistBelt), on the pelvis. */
-  type Belt={object:THREE.Object3D;bone:THREE.Bone;local:THREE.Matrix4};
+  type Belt=WaistBelt&{bone:THREE.Bone;local:THREE.Matrix4};
   let belt:Belt|null=null;
   type Rest={bone:THREE.Bone;local:THREE.Matrix4;holder?:THREE.Object3D;
     /** Along its handle: where the belt holds it, and its far end. */
@@ -1813,9 +1814,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     }
     const pelvis=boneByRole("pelvis");
     if(hangs.length&&pelvis)try{
-      const object=studio.createWaistBelt(model,hangs,scale);
-      wear(object);
-      belt={object,bone:pelvis,local:pelvis.matrixWorld.clone().invert()};
+      const made=studio.createWaistBelt(model,hangs,scale);
+      wear(made.object);
+      belt={...made,bone:pelvis,local:pelvis.matrixWorld.clone().invert()};
     }catch(error){console.warn("Lab belt not fitted",error);}
   };
   const buildProps=():void=>{
@@ -1967,7 +1968,6 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       else if(places[i]==="body")pass(to,from,rests.get(i)?.bone);
       pass(rests.get(i)?.holder,own.rests.get(i)?.holder,rests.get(i)?.bone);
     }
-    pass(belt?.object,own.belt?.object,belt?.bone);
     goingRound={was,quiver:own.kit.labBow?.gear.layout.quiver??null,seconds:0};
     wear(own,false);wear(next,true);spare=own;
     mainHand=otherSide(mainHand);loadedClips.otherHand=mainHand==="left";
@@ -2547,8 +2547,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
   /** What is on the body rides its bone; what is on the ground lies there. */
   const placeCarried=(inverse:THREE.Matrix4,dt:number,floorY:number):void=>{
     if(belt){
-      belt.object.matrix.copy(inverse).multiply(belt.bone.matrixWorld).multiply(belt.local);
-      roundTheBody(belt.object,inverse);
+      const at=belt.bone.matrixWorld.clone().multiply(belt.local);
+      belt.bend(at);
+      belt.object.matrix.copy(inverse).multiply(at);
       belt.object.matrixWorldNeedsUpdate=true;
     }
     for(const i of Object.keys(places) as CarryItem[]){
