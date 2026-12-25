@@ -24,8 +24,16 @@ describe("Trilok commercial rights and third-party notices",()=>{
   it("ships the attribution notice alongside the runtime build identity",()=>{
     const config=read("apps/web/vite.config.mjs");
     expect(config).toMatch(/THIRD_PARTY_NOTICES\.md/);
-    expect(config).toMatch(/fileName:\s*"THIRD_PARTY_NOTICES\.txt"/);
+    for(const file of ["THIRD_PARTY_NOTICES","LICENSE","robots"])expect(config).toContain(`"${file}.txt"`);
     expect(config).toMatch(/fileName:\s*"build-info\.json"/);
+  });
+  it("reserves AI training and data mining, for people and for machines",()=>{
+    const license=read("LICENSE");
+    expect(license).toMatch(/NO AI TRAINING, TEXT AND DATA MINING/);
+    expect(license).toContain("Article 4(3) of Directive (EU) 2019/790");
+    // Courts have wanted the reservation where a crawler reads it.
+    expect(read("robots.txt")).toMatch(/^User-Agent: \*\nDisallow: \/\nContent-Usage: train-ai=n$/m);
+    for(const page of ["index.html","studio/index.html"])expect(read("apps/web/"+page)).toContain('<meta name="tdm-reservation" content="1"');
   });
   it("keeps detailed private guidance distinct from minimal public landing",()=>{
     const template=read("docs/publication/README.public-template.md");

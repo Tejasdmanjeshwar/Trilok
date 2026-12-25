@@ -11,7 +11,9 @@ if(process.env.NODE_ENV==="production" &&
   existsSync(new URL("../../.local/kevin-c64/",import.meta.url)))
   throw Error("Remove developer-local Kevin C6.4 sources before production build");
 const version = JSON.parse(readFileSync(new URL("./build-version.json", import.meta.url), "utf8"));
-const thirdPartyNotices = readFileSync(new URL("../../THIRD_PARTY_NOTICES.md", import.meta.url), "utf8");
+// Attribution and the rights terms accompany the exact compiled browser output
+// even when public landing documentation is deliberately minimal.
+const legalFiles = {"THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.md", "LICENSE.txt": "LICENSE", "robots.txt": "robots.txt"};
 
 function gitRevision() {
   try {
@@ -63,13 +65,8 @@ export default defineConfig({
         fileName: "build-info.json",
         source: JSON.stringify(build, null, 2) + "\n",
       });
-      // Attribution accompanies the exact compiled browser output even when
-      // public landing documentation is deliberately minimal.
-      this.emitFile({
-        type: "asset",
-        fileName: "THIRD_PARTY_NOTICES.txt",
-        source: thirdPartyNotices,
-      });
+      for (const [fileName, source] of Object.entries(legalFiles))
+        this.emitFile({ type: "asset", fileName, source: readFileSync(new URL("../../" + source, import.meta.url), "utf8") });
     },
   }],
 });
