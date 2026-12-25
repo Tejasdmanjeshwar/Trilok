@@ -116,8 +116,7 @@ function dot(a: Quat, b: Quat): number {
   return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] + a[3]*b[3];
 }
 function unit(q: readonly number[]): Quat {
-  // (Math.hypot allocates on every call; this runs per joint per tick.)
-  const length = Math.sqrt(q[0]! * q[0]! + q[1]! * q[1]! + q[2]! * q[2]! + q[3]! * q[3]!);
+  const length = Math.hypot(q[0]!, q[1]!, q[2]!, q[3]!);
   return [q[0]!/length, q[1]!/length, q[2]!/length, q[3]!/length];
 }
 

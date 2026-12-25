@@ -1,0 +1,82 @@
+# C6 cleanup record
+
+Phase: C6
+
+**Inspected:** `e683778` (branch `feat/c6-6-lab-integration`, PR #163) with `main` at
+`7093308` merged in, 25 December 2026. Required by the
+[closeout policy](phase-closeout-cleanup-policy.md). This record is not the acceptance:
+that is the Phase Acceptance run on the merged `main` and the owner's word.
+
+## Size
+
+| | `main` before | with #163 |
+| --- | ---: | ---: |
+| Tracked files | 907 | 1,316 |
+| TypeScript in `apps/` and `packages/` (lines) | 36,956 | about 72,000 |
+| Production build | not measured | 174 MB, nearly all of it separate clips fetched when a fight needs them |
+
+## Removed
+
+Each had no importer or caller left (symbol search over `apps`, `packages`, `scripts`,
+`tests`, `e2e`, then type check and all tests).
+
+- The package `packages/core`, and about 25 exported functions, types and constants.
+- About 45 unused locals, parameters and imports. `tsconfig.json` now refuses them
+  (`noUnusedLocals`, `noUnusedParameters`).
+- The workflow `c64-animation-forensics.yml`: `chromium-targeted.yml` with
+  `full_matrix` runs the same test.
+
+## Kept, with reason
+
+- `LegacyWarriorAdapter`, `GroundedFootContacts`, `AnatomicalGeometryAudit`,
+  `ReactionBuffer`, `bvh.ts`: only tests use them. They hold regression evidence, and
+  the last is named by a CI test. For the owner to retire.
+- The bake workflows: they rebuild committed clips from their sources.
+
+## Performance and memory
+
+The unminified build, a sword duel at 1x, software rendering, 18 s profiles, three before and two after:
+
+| | before | after |
+| --- | ---: | ---: |
+| Short-lived memory per drawn frame | 14.6, 14.8 and 19.9 MB | 7.6 and 8.2 MB |
+| Script time per drawn frame, 40 largest functions | 24.9, 26.4 and 36.1 ms | 14.2 and 15.2 ms |
+
+A drawn frame there covers about eight simulation ticks, so these are not frame times on
+a real device. The clip bakes and the pinned shoulder atlas stay identical to the bit.
+
+Seven fights in one page: geometries 121 to 160, textures 6 to 7, 63 listeners
+throughout, heap 150 to 175 MB and then level (clips already loaded are kept). No leak found.
+A page brought back from memory by the Back button showed its freed scene; it now loads anew.
+
+## Security
+
+- `pnpm audit`: six advisories (2 critical, 1 high, 3 moderate), all in development
+  tools and none in the game. Now none: vitest 4.1.12, wrangler 4.177, ws 8.23.
+- No secrets or e-mail addresses in tracked files, no `eval`; `innerHTML` only takes the
+  project's own text.
+- The one action not owned by GitHub is pinned to a commit, and a test keeps it so. Jobs that run
+  project code and push with their own header no longer leave a token in the checkout.
+- **Open:** the public branch `tmp/mixamo-sources` holds raw Mixamo packs, which may not be
+  redistributed. It never enters `main`. For the owner to remove.
+
+## Checks
+
+- Unit tests take 4 workers in place of 1: about 280 s here, against 1,114 s on CI before.
+- The browser check of a pull request runs 2 tests at a time, and Phase Acceptance 4 parts
+  per viewport. Neither was timed before this record was written.
+
+## Debt left
+
+- `apps/web/src/main.ts` (about 8,750 lines) and `actors/SkinnedWarrior.ts` (about 5,000)
+  do too much. Split them as work of its own, before C7 adds to them.
+- Five import cycles. Four are types only; `combat-ai` `index` and `decision-journal`
+  import each other's code.
+- Four small copied passages, 0.08% of the code.
+- Issue #132 (feet on split terrain, 15 mm limit) was deferred from C6.3 and has not been
+  measured again against that limit. #121, #103 and #108 are open too.
+
+## Verdict
+
+Fit to merge once Verify passes on the exact commit. C6 is accepted when Phase Acceptance
+passes on the merged `main`.
