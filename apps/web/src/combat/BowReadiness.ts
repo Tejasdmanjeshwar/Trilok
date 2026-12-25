@@ -9,13 +9,15 @@
  *
  * Owner (24 Dec, "they nock, draw and release faster despite getting hit"):
  * the nock and the draw both go at the archer's own pace (bowPace), and a
- * hit breaks either fighter's draw.
+ * hit breaks either fighter's draw. Owner (25 Dec, "it feels very slow"):
+ * about 0.7 s for an ordinary archer, 0.6 s for a skilled one and little
+ * over 1 s for one spent and hurt in the arm.
  */
 export const BOW_READINESS = {
   /** Taking an arrow and nocking it (ms). */
-  nockMs: 450,
+  nockMs: 300,
   /** Drawing the nocked arrow to full draw (ms). */
-  drawMs: 450,
+  drawMs: 400,
   /** How long a full draw can be held before it is eased (ms): readying is
    * a commitment, not a stance kept all fight. An eased draw keeps its arrow
    * nocked: drawing it again takes drawMs. */
@@ -24,7 +26,7 @@ export const BOW_READINESS = {
 
 /** How much of its pace an archer keeps, by its skill (0-1), how tired it is
  * and its worse arm's injury (0-1 each). */
-export const BOW_PACE = {unskilled: .72, skilled: 1.12, tired: .25, hurtArm: .4, min: .45, max: 1.3};
+export const BOW_PACE = {unskilled: .85, skilled: 1.2, tired: .15, hurtArm: .2, min: .65, max: 1.35};
 /** How fast this archer nocks and draws (1: BOW_READINESS's times): what its
  * body can draw now (`rate`, FighterEffort) by its skill, breath and arms. */
 export function bowPace(rate: number, skill: number, fatigue: number, armInjury: number, c = BOW_PACE): number {
@@ -40,6 +42,9 @@ export const isReadying = (state: BowReadinessState): boolean => state === "draw
 export class BowReadiness {
   /** When the draw completes (ms); null while the bow is empty. */
   private readyAt: number | null = null;
+  /** When it began, and when its arrow is on the string (ms). */
+  private since = 0;
+  private nockedAt = 0;
   /** An eased draw: the arrow stays on the string. */
   private nocked = false;
   constructor(readonly config = BOW_READINESS) {}
@@ -47,8 +52,15 @@ export class BowReadiness {
   /** Starts readying (nock and draw); a bow already readying keeps its time. */
   ready(now: number, rate=1): void {
     this.settle(now);
-    if (this.readyAt === null) this.readyAt = now + this.readyInMs(now,rate);
+    if (this.readyAt !== null) return;
+    this.since = now;
+    this.nockedAt = now + (this.nocked ? 0 : this.config.nockMs / rate);
+    this.readyAt = now + this.readyInMs(now,rate);
   }
+  /** How long the draw has been there to see (ms). */
+  shownMs(now: number): number { return isReadying(this.state(now)) ? now - this.since : 0; }
+  /** Until the arrow is on the string (ms); one let go sooner leaves then. */
+  nockInMs(now: number): number { return isReadying(this.state(now)) ? Math.max(0, this.nockedAt - now) : 0; }
   /** A draw held past holdMs is eased (its arrow stays nocked). */
   private settle(now: number): void {
     if (this.readyAt !== null && now > this.readyAt + this.config.holdMs) { this.readyAt = null; this.nocked = true; }

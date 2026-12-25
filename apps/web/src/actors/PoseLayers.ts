@@ -221,6 +221,19 @@ export function turnChain(pose:readonly JointSample[],hipsId:string,chain:readon
   return pose.map(s=>out.has(s.jointId)?{jointId:s.jointId,rotation:out.get(s.jointId)!}:s);
 }
 
+/** The arms hang as `guard` holds them, however far the trunk under them is
+ * bent: each of `limbs` (a joint, by the joints from the hips down to it)
+ * keeps the direction it has there. (Kept on the trunk, a fighter folded over
+ * its wound put its bow hand between its thighs.) */
+export function hangAs(pose:readonly JointSample[],guard:readonly JointSample[],limbs:readonly (readonly string[])[]):JointSample[]{
+  const shown=byId(pose),want=byId(guard),out=new Map<string,Q>();
+  const along=(m:ReturnType<typeof byId>,chain:readonly string[])=>
+    chain.reduce((q,id)=>q.multiply(new THREE.Quaternion(...(m.get(id)??REST))),new THREE.Quaternion());
+  for(const chain of limbs)
+    if(chain.length)out.set(chain.at(-1)!,tuple(along(shown,chain.slice(0,-1)).invert().multiply(along(want,chain)).normalize()));
+  return pose.map(s=>out.has(s.jointId)?{jointId:s.jointId,rotation:out.get(s.jointId)!}:s);
+}
+
 /**
  * Layer 3: an additive pose. The clip's change from its own reference pose
  * (ref^-1 * clip, in each joint's frame) is added on top of `base`, scaled

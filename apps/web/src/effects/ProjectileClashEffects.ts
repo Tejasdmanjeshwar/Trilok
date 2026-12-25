@@ -2,6 +2,7 @@ import {airUniforms,refraction,type AirWake} from "./AirWake";
 import * as THREE from "three";
 import type {SlopeGround} from "../movement/Slope";
 import {firstGroundContact} from "../combat/ArrowGround";
+import {RigidProp,localBox} from "../actors/LabPropPhysics";
 import { createArrowVisual, ARROW_TIP_OFFSET } from "./ArrowVisual";
 import {
   appendTrajectorySegment, sampleTrajectory, type ProjectileTrajectory, type ProjectileClashVerdict,
@@ -48,6 +49,10 @@ interface Flight {
  * over fadeMs and returns.
  */
 export const PROJECTILE_POOL_CONFIG={maxFlights:6,farMeters:12,flightMs:3000,lodgedMs:4000,fadeMs:600,groundDepth:.18};
+/** 7c: an arrow knocked aside: the share of its speed into the guard that
+ * bounces back, the share of the rest it keeps, how fast that leaves it at
+ * least and at most, a little up (m/s), and its tumble (rad/s). */
+export const ARROW_KNOCK={bounce:.3,keeps:.12,mps:{min:2.5,max:5.5},liftMps:1.2,spin:9};
 function makeWake(color:number,air?:AirWake){
   const geo=new THREE.BufferGeometry();
   const uv=[],indices=[];
@@ -235,10 +240,29 @@ export class ProjectileClashEffects {
       f.trajectory=appendTrajectorySegment(f.trajectory,at,sample.velocity,{x:0,y:-9.81,z:0});
     this.landing.set(f,{...arena,until:at+PROJECTILE_POOL_CONFIG.flightMs});
   }
+  /** 7c: a guard knocks the arrow aside: off its face, most of its speed
+   * gone, it tumbles to the ground and lies there (a temporary arrow, as a
+   * missed one). `normal`: the guard's surface where they met. */
+  knockAside(id:string,point:THREE.Vector3,velocity:THREE.Vector3,normal:THREE.Vector3,ground:SlopeGround):void{
+    const f=this.find(id);
+    if(!f?.flying)return;
+    this.retire(f,point);
+    f.direction.copy(velocity).normalize();
+    f.root.position.copy(point).addScaledVector(f.direction,-this.tipOffset);
+    f.root.quaternion.setFromUnitVectors(this.up,f.direction);
+    f.root.updateWorldMatrix(true,false);
+    const n=normal.clone().normalize(),into=velocity.dot(n),c=ARROW_KNOCK;
+    const out=velocity.clone().addScaledVector(n,-(1+c.bounce)*into).multiplyScalar(c.keeps).clampLength(c.mps.min,c.mps.max);
+    out.y+=c.liftMps;
+    const spin=f.direction.clone().cross(out).normalize().multiplyScalar(c.spin);
+    this.loose.set(f,{body:new RigidProp({box:localBox(f.root),massKg:.07},f.root.matrixWorld,out,spin),ground,until:this.clock+PROJECTILE_POOL_CONFIG.flightMs});
+    f.trajectory=null;f.trail.visible=false;
+  }
+  private readonly loose=new Map<Flight,{body:RigidProp;ground:SlopeGround;until:number}>();
   private readonly landing=new Map<Flight,{ground:SlopeGround;center:THREE.Vector3;radius:number;until:number}>();
   /** Back to the pool: hidden, unaddressed, opaque again. */
   private release(f:Flight):void{
-    this.landing.delete(f);this.passing.delete(f);
+    this.landing.delete(f);this.passing.delete(f);this.loose.delete(f);
     f.id=null;f.flying=false;f.trajectory=null;f.lodgedAt=null;
     f.root.visible=f.trail.visible=false;
     setOpacity(f.root,1);
@@ -336,7 +360,7 @@ export class ProjectileClashEffects {
     const f=this.find(id);
     if(!f)return;
     this.retire(f,point);
-    this.passing.delete(f);this.landing.delete(f);
+    this.passing.delete(f);this.landing.delete(f);this.loose.delete(f);
     f.flying=false;f.id=null;f.trajectory=null;
     f.root.visible=f.trail.visible=false;
   }
@@ -386,6 +410,7 @@ export class ProjectileClashEffects {
     tail.userData.at=this.clock;tail.visible=true;
   }
   update(now:number):void{
+    const seconds=Math.min(.1,Math.max(0,(now-this.clock)/1000));
     this.clock=now;
     for(const tail of this.tails)if(tail.visible){
       const age=Math.max(0,now-tail.userData.at)/145;
@@ -401,6 +426,13 @@ export class ProjectileClashEffects {
         continue;
       }
       if(!f.flying)continue;
+      const fall=this.loose.get(f);
+      if(fall){
+        fall.body.step(seconds,(x,z)=>fall.ground.height(x,z));
+        fall.body.matrix().decompose(f.root.position,f.root.quaternion,this.temp);
+        if(fall.body.asleep||now>fall.until){this.loose.delete(f);f.flying=false;f.lodgedAt=now;}
+        continue;
+      }
       const land=this.landing.get(f),ground=land?.ground??this.ground;
       if(f.trajectory&&ground&&f.met===null&&now>f.swept){
         // It stops where it meets the ground and waits there for the

@@ -11,6 +11,7 @@ const KEPT:Readonly<Record<string,string>>={
   controls:"page-level browser bindings; reset clears encounter inputs and camera state",
   previous:"last frame time of the page",
   quality:"render quality setting",
+  pendingDetail:"a resolution change waiting for the next draw",
   metricsCost:"cost of the review readout",
   sceneObjects:"scene object count (scene is reused)",
   sceneCountedAt:"when the scene was counted",

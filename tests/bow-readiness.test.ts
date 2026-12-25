@@ -111,4 +111,22 @@ describe("owner (24 Dec): an archer nocks and draws at its own pace", () => {
     b.loose();
     expect(b.readyInMs(full, .5)).toBe(full * 2);
   });
+  it("an ordinary archer draws in about 0.7 s, a spent and hurt one in little over 1 s", () => {
+    const b = new BowReadiness();
+    expect(b.readyInMs(0, bowPace(1, .5, 0, 0))).toBeLessThan(720);
+    expect(b.readyInMs(0, bowPace(1, .9, 0, 0))).toBeLessThan(b.readyInMs(0, bowPace(1, .4, 0, 0)));
+    expect(b.readyInMs(0, bowPace(.85, .3, 1, 1))).toBeLessThan(1100);
+  });
+  it("knows how long its draw has shown, and when its arrow is on the string", () => {
+    const b = new BowReadiness();
+    expect(b.shownMs(0)).toBe(0);
+    b.ready(100);
+    expect(b.nockInMs(200)).toBe(b.config.nockMs - 100);
+    expect(b.nockInMs(100 + b.config.nockMs)).toBe(0);
+    expect(b.shownMs(1100)).toBe(1000);
+    b.ease();
+    expect(b.shownMs(1200)).toBe(0);
+    b.ready(1300);
+    expect(b.nockInMs(1300)).toBe(0);
+  });
 });

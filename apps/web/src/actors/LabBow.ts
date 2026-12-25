@@ -61,7 +61,6 @@ export class LabBow {
   private readonly live:StudioLiveBow;
   private readonly tilt:BowTiltStyle="animated";
   private readonly cant:BowCantStyle="traditional";
-  private lastClip:string|null=null;
   /** What the last frame showed (review metrics). */
   state:{clip:string|null;mode:"carry"|"quiver"|"release"|"drawn";nocked:boolean;released:boolean;arrowInHand:boolean;
     align?:BowAlignment}=
@@ -100,9 +99,9 @@ export class LabBow {
   private fingers():THREE.Vector3{return drawingFingerContactWorld(this.model,this.drawHand);}
   /** After the clip pose is applied (and before the props are placed).
    * `again`: the same frame, its upper body since turned whole (the aim). */
-  update(clip:string|null,seconds:number,floorY:number,again=false):void{
+  update(clip:string|null,seconds:number,floorY:number,dt:number,again=false):void{
+    this.live.frameSeconds=again?0:dt;
     this.live.cleared=again;
-    if(clip!==this.lastClip){this.live.reset();this.lastClip=clip;}
     this.arrowLine=null;this.drawShare=0;
     let handArrow:{nock:THREE.Vector3;tip:THREE.Vector3}|null=null;
     let taken=false;

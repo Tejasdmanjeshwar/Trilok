@@ -16,13 +16,14 @@ import {reachableSwings} from "./actors/LabBladeReach";
 import {LiveBind} from "./combat/LiveBind";
 import {bindPanel,bindKeys} from "./ui/BindPanel";
 import {exchangeReaction} from "./combat/WeaponReaction";
+import {WEAPON_WEAR,guardShare,isBroken,wear,type HeldItem} from "./combat/WeaponWear";
 import {contestGuard,contestSwings,swingDrive,swingImpulse,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
 import {sweepContact,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
 import {OpponentContact,permitHit} from "./combat/OpponentContact";
 import {pointVelocity} from "./studio/PropCollisionShapes";
 import {KNOCK,knockContact,strikeContact,SwingMeter,type StrikeFrame,type StrikeHit} from "./combat/WeaponSurfaces";
-import {ArrowGuard,CounterSweep,DodgeThreat,KickFrame} from "./combat/ReactionContact";
+import {ArrowGuard,arrowLine,CounterSweep,DodgeThreat,KickFrame} from "./combat/ReactionContact";
 import {resolveBladeSweep} from "./combat/BladeSweep";
 import {contactTools} from "./ContactTools";
 import * as THREE from "three";
@@ -85,6 +86,7 @@ import {WakeBudget} from "./effects/WakeBudget";
 import { AirWake } from "./effects/AirWake";
 import { groundNormal } from "./actors/GroundIK";
 import { ContactPose,holdMs } from "./feedback/ContactPose";
+import {clearView,type ViewScene} from "./camera/ViewClearance";
 import { BufferedDefense, defenseOpeningTick } from "./combat/BufferedDefense";
 import { BOW_READINESS, HeldArrow, BowReadiness, bowPace, isReadying, type BowReadinessState } from "./combat/BowReadiness";
 import { chooseStance, STANCES, stanceOptions, type StanceEffect, type StanceId } from "./combat/TurnStance";
@@ -472,6 +474,8 @@ scene.add(hero.root, enemy.root);
 hero.face(enemy.root.position);
 enemy.face(hero.root.position);
 const director = new CombatCameraDirector(camera, hero.root, enemy.root);
+const viewScene:ViewScene={ground:(x,z)=>arena.groundHeight(x,z),get columns(){return arena.columns;}};
+director.view=viewScene;
 const movement = new CombatMovementController("fixed",FIGHTER_STATE_RULES.moving.maxSpeed);
 // `?lab-legacy-motion`: the pre-R1 motion, to measure before against after.
 const legacyMotion = labQuery.has("lab-legacy-motion");
@@ -763,7 +767,7 @@ function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:numb
   const reaction=id==="hero"?HERO_NATURE.reactionMs:enemyBrain.profile.perceptionDelayTicks;
   // 7a: behind a shield it advances confidently: a bow aimed at it is
   // only a shot it can block (read as readying), at its slower pace.
-  const shielded=labCarriedDefenses(id==="hero"?LAB_PLAYER_LOOK:opponent).includes("shield_guard");
+  const shielded=!!session.state.actors[id]?.carriedDefenseMoveIds?.includes("shield_guard");
   let chance=chargeChance(aggression,shielded&&read==="aimed"?"readying":read),race="";
   const insight=id==="hero"?HERO_NATURE.insight:enemyBrain.profile.insight??.5;
   if(read==="lowered"){
@@ -2019,8 +2023,9 @@ function strikeRelease(device: AimDevice): void {
   if (heldDraw) {
     heldDraw.release(now);
     if(!tryLooseDraw(now)) {
-      combatLog.add(now,"input","hero","release waits for dodge recovery");
-      notice("SHOT QUEUED");
+      const nocking=bowReady.hero.nockInMs(now);
+      combatLog.add(now,"input","hero",nocking>0?`its arrow is not on the string yet: it leaves in ${Math.round(nocking)} ms`:"release waits for dodge recovery");
+      if(nocking<=0)notice("SHOT QUEUED");
     }
     return;
   }
@@ -2046,6 +2051,8 @@ function tryLooseDraw(now:number):boolean {
   const draw=heldDraw;
   if(!draw || draw.releasedAt===null)return false;
   const inputTick=draw.releasedAt;
+  // Let go before the arrow is on the string: it leaves the moment it is.
+  if(bowReady.hero.nockInMs(now)>0)return false;
   if(!isPlayerDecision(true) || (skinnedActors && fighters.hero.state==="defending") ||
       now<defenceLockUntil)return false;
   heldDraw = null;
@@ -2399,6 +2406,29 @@ const opponentContact=new OpponentContact();
 let counterSweep:CounterSweep|null=null;
 const dodges=new WeakMap<object,DodgeThreat>();
 const arrowGuards=new WeakMap<object,ArrowGuard>();
+/** Review: `?wear=0.5`: the condition every weapon and shield starts in. */
+const startCondition=Math.min(1,Math.max(.3,Number(labQuery.get("wear"))||1));
+const itemKey=(id:"hero"|"enemy",item:HeldItem):string=>item==="shield"?"shield":session.state.actors[id]!.equippedId+(item==="offhand"?":offhand":"");
+const itemCondition=(id:"hero"|"enemy",item:HeldItem):number=>session.state.actors[id]!.weaponCondition?.[itemKey(id,item)]??startCondition;
+const strikingItem=(id:"hero"|"enemy"):HeldItem=>skinned(id==="hero"?hero:enemy)?.strikingOffhand?"offhand":"main";
+/** 7c: what a weapon or a shield took of a blow (N s): it wears, and one
+ * driven past what it can take breaks there. Whether it broke. */
+function takeWear(id:"hero"|"enemy",item:HeldItem,force:number,now:number,way:THREE.Vector3,at:THREE.Vector3):boolean{
+  if(!skinnedActors||legacyMotion||bowEquipped(id))return false;
+  const held=(id==="hero"?LAB_PLAYER_LOOK:opponent).loadout.melee;
+  const kind=item==="shield"?"shield":(item==="offhand"?held?.offhand:held?.prop)??"sword",was=itemCondition(id,item),{condition,broke}=wear(kind,was,force);
+  if(condition===was)return false;
+  session.setCondition(id,itemKey(id,item),condition);
+  combatLog.add(now,"contact",id,broke?`its ${kind} breaks: ${force.toFixed(0)} N s, more than it could take at ${Math.round(was*100)}% (${(WEAPON_WEAR.toughness[kind]*was).toFixed(0)})`:
+    `its ${kind} wears to ${(condition*100).toFixed(1)}% (${force.toFixed(0)} N s)`);
+  if(!broke)return false;
+  if(item==="shield")session.loseCarried(id,"shield_guard");
+  const push=way.clone().setY(0);
+  skinned(id==="hero"?hero:enemy)?.breakHeld(item,push.lengthSq()>1e-6?push.setLength(1.6).setY(1.2):new THREE.Vector3(0,1.2,0));
+  effects.impact(item==="shield"?"smash":"steel",at,way,1.4,now,quality==="low");
+  notice(`${id==="hero"?"YOUR":"ENEMY"} ${item==="shield"?"SHIELD":"WEAPON"} BREAKS`,id==="hero");
+  return true;
+}
 function exposedBody(actor:AnimatedWarrior){
   const volumes=actor===hero?heroHitVolumes:enemyHitVolumes;
   if(volumes.untouchable)return [];
@@ -2430,10 +2460,11 @@ const SHIELD_ARROW={depth:.07,turns:24};
 function sampleArrowGuard(now:number){
   const defense=session.activeDefense,p=session.state.pending,path=p?.projectileGeometry?.incoming;
   if(!defense||!p||!path||chosenDefense()?.technique!=="weapon_deflect")return;
-  const defender=p.defenderId==="hero"?hero:enemy;
+  const body=skinned(p.defenderId==="hero"?hero:enemy)!,shielded=defense.moveId==="shield_guard";
   let check=arrowGuards.get(defense);
   if(!check){check=new ArrowGuard();arrowGuards.set(defense,check);}
-  check.sample(path,skinned(defender)!.guardFrame(defense.moveId==="shield_guard"),now,defense.tick);
+  if(!check.contact)body.interceptGuard(check.steer,check.line??=arrowLine(path,p.impactTick),shielded,now,p.impactTick);
+  check.sample(path,body.guardFrame(shielded),now,defense.tick);
   return check;
 }
 function defenseGeometry(now:number){
@@ -2466,12 +2497,11 @@ const v3 = (v: THREE.Vector3): V3 => [v.x, v.y, v.z];
 /** A blow's measured strength against its clip's own (WeaponContest). */
 const driveOf=(id:"hero"|"enemy",tick:number,velocity?:THREE.Vector3|null,normal?:THREE.Vector3|null,local?:THREE.Vector3)=>
   swingDrive(velocity,normal,skinned(id==="hero"?hero:enemy)?.strikeMps(tick,local));
-function weaponSide(id:"hero"|"enemy",moveId?:string,drive=1):WeaponSide{
+function weaponSide(id:"hero"|"enemy",moveId?:string,drive=1,item:HeldItem=moveId?strikingItem(id):"main"):WeaponSide{
   const look=id==="hero"?LAB_PLAYER_LOOK:opponent;
-  const actor=session.state.actors[id]!;
   // (A dual wielder's: the weapon this swing strikes with.)
   return {weapon:(skinned(id==="hero"?hero:enemy)?.strikingWeapon as WeaponSide["weapon"]|null|undefined)??look.loadout.melee?.prop??"sword",muscle:look.body["macro/muscle"]??.5,
-    stamina:stamina.share(id),condition:actor.weaponCondition?.[actor.equippedId]??1,
+    stamina:stamina.share(id),condition:itemCondition(id,item),
     heavy:!!moveId&&session.catalog.attacks[moveId]?.intent==="heavy_strike",drive};
 }
 const freshEfforts=()=>({hero:new FighterEffort(),enemy:new FighterEffort()});
@@ -2631,6 +2661,9 @@ function clashSwings(now:number):void{
   };
   if(sweep.contest==="clashed")binding.offer(now,"clash",hit.relativeMps?.length()??0,recoil);
   else recoil();
+  const way=hit.relativeMps??second.root.position.clone().sub(first.root.position),met=Math.max(swingImpulse(left),swingImpulse(right))*WEAPON_WEAR.striker;
+  takeWear(a,strikingItem(a),met,now,way.clone().negate(),hit.point);
+  takeWear(b,strikingItem(b),met,now,way,hit.point);
   combatLog.add(now,"contact",a,`weapon clash ${a} ${sweep.contest}, ${b} ${other.contest} at ${hit.timeMs.toFixed(1)} ms (${swingImpulse(left).toFixed(1)} vs ${swingImpulse(right).toFixed(1)} N s, swings x${left.drive!.toFixed(2)} and x${right.drive!.toFixed(2)})`);
   if(impactDirector.claim(blowKey()+"/clash")){
     holdContact(now,swingImpulse(left)>swingImpulse(right)?left.weapon:right.weapon,true,false);
@@ -2709,7 +2742,11 @@ function recordSweep(now: number): void {
     const a=attacker===hero?"hero":"enemy",b=a==="hero"?"enemy":"hero";
     const shield=guardWindow.moveId==="shield_guard";
     const striker=weaponSide(a,pending.moveId,driveOf(a,c.timeMs,c.relativeMps,c.normal,weaponSwing?c.localA:undefined));
-    const contest=contestGuard(striker,weaponSide(b),choice.grade,shield,c.alongB);
+    const item=shield?"shield":"main",way=c.relativeMps??defender.root.position.clone().sub(attacker.root.position);
+    let contest=contestGuard(striker,weaponSide(b,undefined,1,item),choice.grade,shield,c.alongB);
+    // 7c: a guard that breaks stops nothing more.
+    if(takeWear(b,item,contest.force*guardShare(choice.grade),now,way,c.point)&&contest.result!=="staggered")contest={...contest,result:"broken_through"};
+    if(weaponSwing)takeWear(a,strikingItem(a),contest.force*WEAPON_WEAR.striker,now,way.clone().negate(),c.point);
     sweep.contest=contest.result;
     const reactions=exchangeReaction(c,defender.root.position.clone().sub(attacker.root.position),
       contest.result,contest.force,contest.resistance);
@@ -2790,7 +2827,8 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
       const velocity=a&&b&&b.tick>a.tick?new THREE.Vector3(b.tip[0]-a.tip[0],b.tip[1]-a.tip[1],b.tip[2]-a.tip[2]).multiplyScalar(1000/(b.tick-a.tick)):null;
       blowTravel=velocity&&{by:who,velocity,drive:driveOf(who,hit.tick??now,velocity),at:now};
     }
-    return {actualRegionId: hit.regionId, contact: true,meleeContest:contest,...(sweep.hit&&sweep.hit===sweep.knock?{contactShare:KNOCK.share}:{})};
+    const share=(sweep.hit&&sweep.hit===sweep.knock?KNOCK.share:1)*(move.intent!=="kick"&&isBroken(itemCondition(who,strikingItem(who)))?WEAPON_WEAR.stubDamage:1);
+    return {actualRegionId: hit.regionId, contact: true,meleeContest:contest,...(share<1?{contactShare:share}:{})};
   }
   const to = defender.root.position.clone().sub(attacker.root.position).setY(0);
   const bearing = THREE.MathUtils.radToDeg(angleBetween(attacker.root.rotation.y, Math.atan2(to.x, to.z)));
@@ -3561,7 +3599,7 @@ const heroStray=new THREE.Vector3();
 function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:AttackSpec,now:number,aimAt?:THREE.Vector3,
   /** C6.6 strike gesture: a draw held and let go, and how much was drawn. */
   letGoShare?:number):
-  {geometry:ProjectileAttackGeometry;hitOffsets:number[];beatMs:number}{
+  {geometry:ProjectileAttackGeometry;hitOffsets:number[];beatMs:number;shownMs:number}{
   const id=attacker===hero?"hero":"enemy";
   // A blade near the archer may charge its draw (PURSUIT).
   considerPress(id==="hero"?"enemy":"hero","charges the draw",now,PURSUIT.chargeWithinMeters);
@@ -3589,7 +3627,10 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
   const plan=shotPlan({authoredImpactMs:move.impactOffsetTicks,authoredReleaseMs:authoredRelease,readyInMs:readyIn,
     releaseLeadMs:RELEASE_LEAD_MS,distanceMeters:drawOrigin(attacker,target).distanceTo(target),letGo:letGoShare!==undefined,faceInMs},flight);
   if(faceDeg>SHOT_FACE_ALLOWANCE_DEG)combatLog.add(now,"attack",id,`turns ${faceDeg.toFixed(0)} deg to face its target before it looses (${Math.round(faceInMs)} ms at its body's rate)`);
-  const impact=fairHitOffsets(session.state,{defenderId:defender===hero?"hero":"enemy",moveId:move.id},session.catalog,[plan.impactMs])[0]!;
+  // The draw is the warning: an arrow already drawn leaves as it is let go
+  // (owner, 25 Dec: it waited up to half a second after the release).
+  const shownMs=Math.floor(bowReady[id].shownMs(now));
+  const impact=fairHitOffsets(session.state,{defenderId:defender===hero?"hero":"enemy",moveId:move.id,shownTicks:shownMs},session.catalog,[plan.impactMs])[0]!;
   // The fair window is the rule: when it closes before the body has turned
   // (a 143 deg turn out of a roll), the arrow leaves at the window's latest
   // and the turn still left strays it (SHOT_FACE_STRAY), same for both sides.
@@ -3625,7 +3666,7 @@ function prepareShot(attacker:AnimatedWarrior,defender:AnimatedWarrior,move:Atta
       (pressed>0?`, hurried +${pressed.toFixed(2)} m`:", holds its nerve"):"")+
     (spread>0?`; strays up to ${spread.toFixed(2)} m`:"")+(steadiness!==1&&(pressed>0||moving.spreadMeters>0)?` (needs a steady stance: x${steadiness} under pressure or on the move)`:""));
   // The shot's beat is its release: the one tell a player learns to time.
-  return {geometry,hitOffsets:[impact],beatMs:Math.round(shotReleaseMs??plan.releaseMs)};
+  return {geometry,hitOffsets:[impact],beatMs:Math.round(shotReleaseMs??plan.releaseMs),shownMs};
 }
 
 function releaseScheduledInterception(now:number):void {
@@ -3755,12 +3796,12 @@ function startPlayerAttack(now = labNow(), escaped = false,
     const shot = move.delivery === "ranged_projectile" ? prepareShot(hero, enemy, move, now, candidate?.toward, letGo?.drawnShare) : null;
     if (shot) looseBow("hero", now);
     if (openingMove) session.openingAttack("hero", movement.separation(hero.root, enemy.root), now,
-      manualAim ? candidate?.regionId ?? null : null, shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs,undefined,heroPerf?.effort?.recovery);
+      manualAim ? candidate?.regionId ?? null : null, shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs,undefined,heroPerf?.effort?.recovery,shot?.shownMs);
     else session.attack("hero", "enemy", moveId,
       strikeSeparation(), now,
       manualAim ? candidate?.regionId ?? null : null,
       shot?.geometry, heroPerf?.wantedMs ?? shot?.hitOffsets,
-      letGo ? letGo.beatTick - Math.floor(now) : shot?.beatMs, letGo?.inputTick,heroPerf?.effort?.recovery);
+      letGo ? letGo.beatTick - Math.floor(now) : shot?.beatMs, letGo?.inputTick,heroPerf?.effort?.recovery,shot?.shownMs);
     if (freeSwing) {
       freeSwingTick = session.strike("hero")?.startedTick ?? null;
       combatLog.add(now, "attack", "hero", `swings with the target out of reach (${movement.separation(hero.root, enemy.root).toFixed(2)} m): no run, no homing`);
@@ -4305,10 +4346,10 @@ function beginEnemyAttack(moveId: string, now: number,
   const shot = enemyShot ? prepareShot(enemy, hero, move, now, enemyShot.toward) : null;
   if (shot) looseBow("enemy", now);
   if (opening) session.openingAttack("enemy", movement.separation(enemy.root, hero.root), now, targetRegion,
-    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs,undefined,enemyPerf?.effort?.recovery);
+    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs,undefined,enemyPerf?.effort?.recovery,shot?.shownMs);
   else session.attack("enemy", "hero", moveId,
     movement.separation(enemy.root, hero.root), now, targetRegion,
-    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs,undefined,enemyPerf?.effort?.recovery);
+    shot?.geometry, enemyPerf?.wantedMs ?? shot?.hitOffsets, shot?.beatMs,undefined,enemyPerf?.effort?.recovery,shot?.shownMs);
   arrowTargetAtShot=enemyShot?hero.root.position.clone():null;
   shotSnapshot=enemyShot;
   impactWorldPoint = null;
@@ -5143,7 +5184,7 @@ function presentConfirmedHit(
     if(isHero){airUntil=now;evadeWish=null;}
     (isHero?heroHitVolumes:enemyHitVolumes).untouchable=true;
     combatLog.add(now,"reaction",who,`knocked down (${fall.id}: ${fall.why}): ${fall.clipId} from ${fall.fromSeconds.toFixed(2)} s, `+
-      `${fall.meters.toFixed(2)} m over ${Math.round(fall.ms)} ms, down in ${Math.round(fall.landsMs)} ms, up by ${fall.getUp} in ${Math.round(fall.upMs)} ms`);
+      `${fall.meters.toFixed(2)} m over ${Math.round(fall.ms)} ms, down in ${Math.round(fall.landsMs)} ms, up by ${fall.getUp} in ${Math.round(fall.upMs)} ms (${Math.round(fall.vigour*100)}% left in it)`);
   } else if (stepCurve) {
     fighterEvent(target, "hit", now, reactionTimeline("heavy"));
     target.play("hit_heavy");
@@ -5747,7 +5788,12 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
   // is stopped by the guard or the clash.
   if(projectileId && out.damage===0){
     const flewOn=out.technique==="dodge"||!out.technique||out.grade==="miss";
-    if(stuck&&projectiles.embed(projectileId,stuck.object,stuck.point,stuck.velocity,SHIELD_ARROW.depth,{expiresAtTurn:session.state.turn+SHIELD_ARROW.turns})){/* in the shield */}
+    if(stuck&&projectiles.embed(projectileId,stuck.object,stuck.point,stuck.velocity,SHIELD_ARROW.depth,{expiresAtTurn:session.state.turn+SHIELD_ARROW.turns}))
+      takeWear(isHero?"hero":"enemy","shield",WEAPON_WEAR.arrow,now,stuck.velocity,stuck.point);
+    else if(out.technique==="weapon_deflect"&&out.grade!=="miss"&&arrowContact?.relativeMps){
+      projectiles.knockAside(projectileId,arrowContact.point,arrowContact.relativeMps,arrowContact.normal??arrowContact.relativeMps.clone().negate(),arenaGround);
+      combatLog.add(now,"contact",out.defenderId,`knocks the arrow aside with its ${arrowContact.partB}`);
+    }
     else if(skinnedActors && flewOn)projectiles.flyOn(projectileId,now,{ground:arenaGround,center:LAB_ARENA.center,radius:LAB_ARENA.radius});
     else projectiles.stop(projectileId);
   }
@@ -6923,14 +6969,8 @@ function directView(c:DirectControls){
   focusPoint.x-=Math.cos(yaw)*shoulder;
   focusPoint.z+=Math.sin(yaw)*shoulder;
   viewDir.set(Math.sin(yaw)*Math.cos(c.pitch),-Math.sin(c.pitch),Math.cos(yaw)*Math.cos(c.pitch));
-  // Sweep from shoulder to camera so intervening terrain shortens the boom.
-  for(let i=1;i<=8;i++){
-    camera.position.copy(focusPoint).addScaledVector(viewDir,-distance*i/8);
-    const p=camera.position;
-    if(p.y<arena.groundHeight(p.x,p.z)+.28){
-      p.copy(focusPoint).addScaledVector(viewDir,-distance*(i-1)/8);break;
-    }
-  }
+  // Sweep from shoulder to camera so what is between shortens the boom.
+  clearView(focusPoint,camera.position.copy(focusPoint).addScaledVector(viewDir,-distance),viewScene);
   camera.lookAt(focusPoint.add(viewDir));
   camera.fov=aim?46:60;
   camera.updateProjectionMatrix();camera.updateMatrixWorld();
@@ -7048,6 +7088,8 @@ function resize(): void {
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
+  // (Sized after this frame was drawn: the new canvas is empty.)
+  if (presentation !== "intro") renderer.render(scene, camera);
 }
 const observer = new ResizeObserver(resize);
 observer.observe(viewport);
@@ -7656,6 +7698,10 @@ function present(now: number): void {
   }
 }
 
+/** A change of resolution or shadows empties the canvas: it waits for the
+ * next frame and is drawn over at once (owner, 25 Dec: applied after a frame
+ * was drawn, it wiped that frame and the screen was black until the next). */
+let pendingDetail: "shadow" | "pixels" | null = null;
 function drawFrame(realNow:number, steps:number, started:number, now:number, cinematic:boolean): void {
   const detailed = perfHistory.recording;
   const simulated = performance.now();
@@ -7675,6 +7721,9 @@ function drawFrame(realNow:number, steps:number, started:number, now:number, cin
     followShadow();
     if (detailed) performancePanel.begin(realNow,combatLog.frameId);
     prepared = detailed ? performance.now() : 0;
+    if (pendingDetail === "shadow") applyQuality();
+    else if (pendingDetail) applyResolution();
+    pendingDetail = null;
     renderer.renderBufferDirect=detailed ? profileDirect : direct;
     markCost("sceneMatrices");
     renderer.render(scene,camera);
@@ -7716,8 +7765,7 @@ function drawFrame(realNow:number, steps:number, started:number, now:number, cin
     const detail=wakeBudget.observe(meter.intervalMs,target,air.copied(renderer.info.render.frame),simulated-started);
     air.setDetail(detail&&!display.fallback);
     const change = display.observe(meter.intervalMs,target,simulated-started,performance.now()-started);
-    if (change === "shadow") applyQuality();
-    if (change === "pixels") applyResolution();
+    if (change) pendingDetail = change;
   }
 }
 /**

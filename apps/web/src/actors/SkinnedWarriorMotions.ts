@@ -18,6 +18,10 @@ export interface LabClipRef {
   readonly untilSeconds?:number;
   /** Natural chains (a fall, then getting up): where the clip begins (s). */
   readonly fromSeconds?:number;
+  /** Natural chains: this clip's own speed on top of the chain's, and how
+   * long the pose before it is held (ms). */
+  readonly rate?:number;
+  readonly waitMs?:number;
 }
 /** How long a clip runs in its chain (s): to its break-off when a feint. */
 export function labClipLength(ref:LabClipRef):number{
@@ -323,6 +327,9 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "ual2-laytoidle-mirror":{file:"actions/ual2-laytoidle",durationSeconds:1.5333,strikes:[],mirrorOf:"ual2-laytoidle"},
   "getup-getting-up-1":{file:"mixamo-packs/getup/getup-getting-up-1",durationSeconds:2.7,strikes:[]},
   "getup-getting-up-1-mirror":{file:"mixamo-packs/getup/getup-getting-up-1",durationSeconds:2.7,strikes:[],mirrorOf:"getup-getting-up-1"},
+  "getup-getting-up-2":{file:"mixamo-packs/getup/getup-getting-up-2",durationSeconds:8.6,strikes:[]},
+  "getup-getting-up-3":{file:"mixamo-packs/getup/getup-getting-up-3",durationSeconds:7.6,strikes:[]},
+  "getup-stumble-backwards":{file:"mixamo-packs/getup/getup-stumble-backwards",durationSeconds:3.3333,strikes:[]},
   "knockdown-quick-get-up":{file:"mixamo-packs/knockdown/knockdown-quick-get-up",durationSeconds:1.6667,strikes:[]},
   "knockdown-quick-get-up-mirror":{file:"mixamo-packs/knockdown/knockdown-quick-get-up",durationSeconds:1.6667,strikes:[],mirrorOf:"knockdown-quick-get-up"},
   "hit-hit-to-the-legs":{file:"mixamo-packs/hit/hit-hit-to-the-legs",durationSeconds:3.1667,strikes:[]},
@@ -829,7 +836,15 @@ export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly 
   if(total<=0)return [{ms:0,s:0}];
   if(source.natural){
     const from=Math.min(total,Math.max(0,source.startSeconds??0));
-    return [{ms:0,s:from},{ms:Math.max(1,(total-from)*1000/(source.rate??1)),s:total}];
+    const anchors:WarpAnchor[]=[{ms:0,s:from}];
+    let ms=0,s=0;
+    source.clips.forEach((c,i)=>{
+      const begin=Math.max(from,s);
+      if(c.waitMs)anchors.push({ms:ms+=c.waitMs,s:begin});
+      s+=lengths[i]!;
+      if(s>begin)anchors.push({ms:ms+=(s-begin)*1000/((source.rate??1)*(c.rate??1)),s});
+    });
+    return anchors;
   }
   // Marks in the chain matched to action times: each strike to its impact,
   // each feint's break-off to its feint cue (Phase 5).

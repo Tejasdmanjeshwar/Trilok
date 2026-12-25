@@ -377,7 +377,7 @@ The owner's plan ("Trilok combat: from robotic to cinematic") set eight phases; 
 | 6. Impact and reactions (6a, 6b) | 6a: reactions by the blow's direction. 6b: hit flash, camera punch, slow motion, openings, quick draw, AI utility scoring; then fighter nature, reflex, nerve, AI release timing, pursuit | **Signed off (14 Dec 2026)** at f19d591 |
 | 6c. Effort and commitment | B: stamina (built, being measured). The committed charge: a melee fighter decides once and runs into its strike (no run, stop, run); caution by nature while a bow is drawn and aimed at it, closing while the archer nocks and draws; no hard stops. C: secondary effects of moves as data (stagger, slow, off balance) with the openings. Close-out: roll trimmed to its travel, jump dodges, low stance, aim hold | **Built (15 Dec 2026)**, awaiting the owner's battle test |
 | 6d. The physical body (stages 1–4) | 1: mass, momentum, acceleration, braking and turning from the build and stamina; moves as goals within them; dodges and reactions carried on their clips' own feet. 2: blows as impulses against balance (planted, stepping, down); the attacker's recoil in the torso; follow-up windups no longer squeezed; the archer's aim solve. 3: transitions (leg settle, the opponent's idle foot slide, longbow aim-walk and recoil). 4: death: the grip opens, the weapon falls as a physics prop, the death clip plays out, then a ragdoll settles its last pose | **Stages 1 and 2 built (15 Dec 2026); 3 and 4 built (17 Dec 2026)**, awaiting the owner's battle test |
-| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | 7a and 7b built for the existing weapons; new Indian families wait for models and clips; 7c open (see "Phase 7b: production-grade weapon contact" and its re-plan "7b re-plan after the design audit"), 7c after it |
+| 7. Blocking and parry for every prop | Passive and active block for shields and weapons, arrows stuck in shields, shield durability and breaking, sword deflection of arrows, parries by real weapon-to-weapon contact. 7a: block and guard along the parry's timing, shield guard, Energy from a perfect parry. 7b: parries by blade contact and force. 7c: shield damage | 7a and 7b built for the existing weapons; new Indian families wait for models and clips; 7c built 25 Dec 2026 (last section) (see "Phase 7b: production-grade weapon contact" and its re-plan "7b re-plan after the design audit") |
 | 8. Lodged arrows and flesh wounds | Shafts lodged and moving with the bone, wrapped decals, deep cuts painted into the skin; then the wounds' effects on existing traits (head: precision and composure; legs: mobility; arms: power), shown on the body (a limp, a held arm). Dismemberment later (roadmap C8) | Not started |
 
 Order: 6c, then 6d (owner, 15 Dec: the physics before 7b and 7c), then 7, then 8. D (body-part durability) is not a separate rules phase: its effects arrive with the visible wounds in Phase 8, so no injury is a hidden meter.
@@ -640,7 +640,7 @@ The research the owner shared agrees with ours: Unity's four IK goals plus look-
 - The gizmo by touch on a real device; only the emulated phone layout was checked.
 - Whether automatic shoulder follow closes the earlier 51 mm high-reach shortfall. That wasn't re-measured.
 
-Then 7c (arrows stuck in shields, wear, breaking, a sword deflecting an arrow) reuses 7b's contact layer. A blade stopping at the body on a hit, instead of passing through, belongs with Phase 8 (lodged arrows and wounds).
+Then 7c (arrows stuck in shields, wear, breaking, a sword deflecting an arrow) reuses 7b's contact layer (done 25 Dec 2026, last section). A blade stopping at the body on a hit, instead of passing through, belongs with Phase 8 (lodged arrows and wounds).
 
 ### What Trilok already has (don't rebuild it)
 - Weapon placement from hand sockets; strike lines measured per clip and per body.
@@ -3313,3 +3313,47 @@ is added on the torso at once, and the body comes round into the stagger at a
 limb's own pace (0.2-0.65 s, longer from a kneel). Peak speed of the weapon
 hand after the blow, eight like-for-like hits: 9.9-22.4 m/s before, 3.9-14.3
 after.
+
+## Owner review, 25 Dec 2026 (second): the bow's pace, get-ups, black frames, 7c
+
+**Nock and draw** took about 970 ms fresh and 1.5 s hurt and spent: the owner's
+rules of 24 Dec counted both tiredness and a hurt arm twice. `BOW_PACE` now
+sets one pace from skill, tiredness and the arm: 666 ms fresh for the player
+(measured), about 1.1 s at worst (computed).
+
+**Letting go looses at once.** A fairness rule gave the target 600 ms of
+warning counted from the let-go, so an arrow left 0.36-0.54 s late at a shield.
+A draw already seen is its own warning (`shownTicks`, `fairHitOffsets`): the
+arrow leaves 34 ms after the release (measured against a shield bearer).
+
+**Black frames.** Adaptive quality resized the canvas after a frame was drawn,
+which empties it. The change now waits for the next draw (`pendingDetail`), and
+a window resize draws at once. Canvas left empty: 11 of 15 size changes before,
+0 of 15 after. The camera is also kept out of columns, ground and fighters
+(`ViewClearance`); unit tested only.
+
+**The bow in the hand** eases to a new hold at a limb's pace instead of
+snapping to it (`StudioLiveBow.turnInHand`), and hurt or tired archers keep it
+in front of the body. Jumps while idling: hurt 10 and tired 12 before, 0 after.
+
+**Get-ups** go by what is left in the body (`vigour`: stamina and wounds). It
+sets how long the fighter lies there, the pace, and which clips it can use: a
+fresh one may roll through the fall, a spent one gets up in stages. Struck in
+the head: 2.5 s fresh, 3.5 s tired. Struck flat: 1.3 s fresh, 4.2 s tired.
+
+**A shield is dropped at death** and falls as the other props do.
+
+**7c: wear, breaking, arrows knocked aside.** `WeaponWear`: each contact costs
+a weapon or shield some condition, by its force against what the item can take.
+A worn item holds less in the force contest. It breaks only under one blow past
+toughness x condition, so a sound one never does. The shield then falls and
+takes its guard with it; a weapon snaps (`PropBreak`) and its stub does half
+damage. Condition lives in `EncounterActor.weaponCondition`; carrying it from
+one fight to the next is left to the story mode. `?wear=0.3` starts a review
+fight worn. A guard is brought to the arrow's line in its last 45 ms
+(`arrowLine`); where blade and arrow really meet, the arrow glances off,
+tumbles and lies on the ground (`knockAside`). Live: 4 of 5 timed guards met it.
+
+Known, and the same in the build before: a timed guard often misses a melee
+blow (1 of 9 held in this build's short runs, 1 of 5 in the last one's), and a
+leg can flick for a frame as a dying body goes over to the ragdoll.

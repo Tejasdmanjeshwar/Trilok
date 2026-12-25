@@ -147,7 +147,7 @@ export class EncounterSession {
   attack(attackerId: string, defenderId: string, moveId: string,
     distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
     projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
-    offenseBeatOffsetTicks?: number, offenseInputTick?: number, recoveryScale?:number): void {
+    offenseBeatOffsetTicks?: number, offenseInputTick?: number, recoveryScale?:number, shownTicks?: number): void {
     if (this.selectedDefense && this.continuous) throw new Error("Committed to defence");
     const before = this.state.actors[attackerId]?.resource ?? 0;
     this.state = queueAttack(this.state, {
@@ -157,6 +157,7 @@ export class EncounterSession {
       ...(projectileGeometry ? { projectileGeometry } : {}),
       ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
       ...(recoveryScale!==undefined?{recoveryScale}:{}),
+      ...(shownTicks !== undefined ? { shownTicks } : {}),
       ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
       ...(offenseInputTick !== undefined ? { offenseInputTick: Math.floor(offenseInputTick) } : {}),
     }, this.catalog);
@@ -165,13 +166,14 @@ export class EncounterSession {
   /** C6.6 Phase 6b: the opening taken with its weapon's opening attack, out of turn. */
   openingAttack(attackerId: string, distanceMeters: number, nowMs: number, intendedRegionId: string | null = null,
     projectileGeometry?: ProjectileAttackGeometry, hitOffsetsTicks?: readonly number[],
-    offenseBeatOffsetTicks?: number, offenseInputTick?: number, recoveryScale?:number): void {
+    offenseBeatOffsetTicks?: number, offenseInputTick?: number, recoveryScale?:number, shownTicks?: number): void {
     const before = this.state.actors[attackerId]!.resource;
     this.state = queueOpeningAttack(this.state, this.catalog, {
       attackerId, distanceAtStartMeters: distanceMeters, startedTick: Math.floor(nowMs), intendedRegionId,
       ...(projectileGeometry ? { projectileGeometry } : {}),
       ...(hitOffsetsTicks ? { hitOffsetsTicks } : {}),
       ...(recoveryScale!==undefined?{recoveryScale}:{}),
+      ...(shownTicks !== undefined ? { shownTicks } : {}),
       ...(offenseBeatOffsetTicks !== undefined ? { offenseBeatOffsetTicks } : {}),
       ...(offenseInputTick !== undefined ? { offenseInputTick: Math.floor(offenseInputTick) } : {}),
     });
@@ -189,6 +191,19 @@ export class EncounterSession {
     const before = this.state.counterWindow;
     this.state = deferCounterWindow(this.state, actorId, Math.floor(nowMs));
     return this.state.counterWindow !== before;
+  }
+  /** 7c: the condition a weapon (or "shield") is left in by what it took:
+   * it stays with the actor, for the fights after this one. */
+  setCondition(actorId: string, item: string, condition: number): void {
+    const actor = this.state.actors[actorId]!;
+    this.state = {...this.state, actors: {...this.state.actors,
+      [actorId]: {...actor, weaponCondition: {...actor.weaponCondition, [item]: condition}}}};
+  }
+  /** 7c: its shield is gone: so is the guard it carried. */
+  loseCarried(actorId: string, defenseId: string): void {
+    const actor = this.state.actors[actorId]!;
+    this.state = {...this.state, actors: {...this.state.actors,
+      [actorId]: {...actor, carriedDefenseMoveIds: (actor.carriedDefenseMoveIds ?? []).filter(id => id !== defenseId)}}};
   }
   /** Why an exposed opening would be refused now (null: it would open). */
   exposedRefusal(actorId: string, nowMs: number, distanceMeters: number): string | null {

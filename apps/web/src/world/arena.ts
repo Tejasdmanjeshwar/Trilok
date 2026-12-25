@@ -16,6 +16,8 @@ export interface ArenaInstance {
    * their tops; `bareHeight` is the ground without them. */
   readonly solids: readonly Solid[];
   bareHeight(x: number, z: number): number;
+  /** The ruins' columns, out of a body's way but not of the camera's. */
+  readonly columns: readonly Solid[];
   dispose(): void;
 }
 /** The stone plinth: its radius and the height of its top (m). */
@@ -180,6 +182,8 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
       if(Math.sign(x)===side) addColumn(section,x,z,seed,sandstone,stoneLight,broken);
     batchScenery(root,section);
   }
+  const columns: Solid[] = ruins.map(([x, z, broken]) =>
+    ({ x, z, radius: 0.85, top: terrainHeight(x, z, seed) + (broken ? 2.3 : 4.3) + 0.7 }));
 
   const treeCount = quality === "high" ? 160 : 72;
   const trunkGeometry = new THREE.CylinderGeometry(0.17, 0.37, 1, 7);
@@ -294,6 +298,7 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
   return {
     root,
     solids,
+    columns,
     bareHeight,
     groundHeight(x: number, z: number): number {
       let y = bareHeight(x, z);

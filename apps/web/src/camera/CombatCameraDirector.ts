@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { clearBody, clearView, type ViewScene } from "./ViewClearance";
 
 export type CameraShot = "intro" | "decision" | "stance" | "attack" | "aim" | "enemy_attack" | "counter" | "windup" | "defense" | "reaction" | "victory";
 
@@ -140,6 +141,8 @@ export class CombatCameraDirector {
   private idleStance = false;
   orbit=0;
   drawing=false;
+  /** What the view is kept clear of (ViewClearance); null: nothing. */
+  view: ViewScene | null = null;
   setIdleStance(on: boolean): void {
     this.idleStance = on;
   }
@@ -308,8 +311,15 @@ export class CombatCameraDirector {
     else if (shot === "stance") this.clearStanceSightline(p, hero, enemy, kh, ke);
     else this.clearance = null;
     const factor = immediate || this.reduceMotion ? 1 : 1 - Math.exp(-speed * Math.min(delta, 0.1));
+    const chest = hero.clone().setY(hero.y + 1.3 * kh);
+    if (this.view) clearView(chest, p, this.view);
     this.camera.position.lerp(p, factor);
     this.focus.lerp(t, factor);
+    if (this.view) {
+      clearBody(hero, 1.8 * kh, this.camera.position);
+      clearBody(enemy, 1.8 * ke, this.camera.position);
+      clearView(chest, this.camera.position, this.view);
+    }
     if (this.punchOffset.lengthSq() > 1e-8) {
       this.camera.position.add(this.punchOffset);
       this.punchOffset.multiplyScalar(Math.exp(-this.punchDecay * Math.max(0, delta)));

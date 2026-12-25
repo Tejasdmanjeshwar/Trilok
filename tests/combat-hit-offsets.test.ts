@@ -23,6 +23,13 @@ describe("hit times from the performance", () => {
     for (const timing of Object.values(hit.timingByDefenseId))
       expect(hit.impactTick - timing.earlyTicks).toBeGreaterThanOrEqual(1000);
   });
+  it("a draw already seen is its own warning: the arrow lands as soon as it flies there", () => {
+    const shielded = { ...state, actors: { ...state.actors, enemy: { ...state.actors.enemy!, equippedId: "rakshasa_sword", carriedDefenseMoveIds: ["shield_guard"] } } };
+    const at = (shownTicks: number) => fairHitOffsets(shielded, { defenderId: "enemy", moveId: "arrow", shownTicks }, PREVIEW_CATALOG, [330])[0];
+    expect(at(700)).toBe(330);
+    expect(at(0)).toBeGreaterThan(330);
+    expect(at(100)).toBeLessThanOrEqual(at(0)!);
+  });
   it("keeps every hit of a combination in order and fair", () => {
     const id = Object.keys(PREVIEW_CATALOG.attacks).find(k => (PREVIEW_CATALOG.attacks[k]!.hits?.length ?? 0) > 1)!;
     const n = PREVIEW_CATALOG.attacks[id]!.hits!.length;

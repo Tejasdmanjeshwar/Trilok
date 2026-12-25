@@ -1,3 +1,4 @@
+import {GuardInterception} from "./GuardInterception";
 import {Matrix4,Quaternion,Vector3} from "three";
 import type {BodySphere,PendingCounter,SweepSample} from "@trilok/combat";
 import {sampleTrajectory,sweepContact,type ProjectileTrajectory} from "@trilok/combat";
@@ -43,11 +44,24 @@ export class DodgeThreat {
 }
 
 const point=[capsule("head",.005,0,0,0,0)];
+/** 7c: a timed guard is brought to the last part of the arrow's own line,
+ * from this long before it lands (ms), as it is to a blade: only a real
+ * meeting of the two still counts (ArrowGuard). */
+export const ARROW_LINE_MS=45;
+export function arrowLine(path:ProjectileTrajectory,landsAt:number):PropFrame{
+  const at=(t:number)=>{const p=sampleTrajectory(path,t).position;return new Vector3(p.x,p.y,p.z);};
+  const from=at(landsAt-ARROW_LINE_MS),dir=at(landsAt).sub(from);
+  return {id:"arrow",shapes:[capsule("head",.004,0,0,0,dir.length())],
+    matrix:new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0,1,0),dir.normalize())).setPosition(from)};
+}
 /** Sweep the arrow tip against the moving equipped guard, never the
  * defender's chest. A later guard cannot erase an earlier body impact. */
 export class ArrowGuard {
   private previous?:{tick:number;prop:PropFrame};
   contact:PropContact|null=null;
+  /** The guard's way to the arrow's line, and that line. */
+  readonly steer=new GuardInterception();
+  line?:PropFrame;
   sample(path:ProjectileTrajectory,prop:PropFrame|null,now:number,pressed:number){
     if(this.contact)return;
     if(!prop){delete this.previous;return;}

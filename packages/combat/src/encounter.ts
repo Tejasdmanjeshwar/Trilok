@@ -242,6 +242,10 @@ export interface QueueAttackInput {
    * never so soon that a defence window would open before the strike shows.
    */
   readonly hitOffsetsTicks?: readonly number[];
+  /** How long the first strike has already been shown as the attack starts
+   * (ticks): a bow held at the draw is the warning, its arrow need not wait
+   * after it is let go. */
+  readonly shownTicks?: number;
   /**
    * C6.6 Phase 6b: when the attack's beat (its offensive timing target)
    * shows as performed (ticks after its start), e.g. a bow's release. Kept
@@ -261,12 +265,12 @@ export interface QueueAttackInput {
 /**
  * C6.6: the hit times an attack may take. Each hit lands at most at its
  * authored offset, and at least its defender's widest defence window
- * (earlyTicks) after the strike shows (the attack's start, or the previous
- * hit): no blow is faster than it can be answered. `wanted`: the times the
+ * (earlyTicks) after the strike shows (`shownTicks` before the attack's
+ * start, or the previous hit): no blow is faster than it can be answered. `wanted`: the times the
  * performance asks for; the result is each clamped in turn.
  */
 export function fairHitOffsets(state: EncounterState, input: Pick<QueueAttackInput,
-  "defenderId" | "moveId" | "reactionTiming">, catalog: CombatCatalog,
+  "defenderId" | "moveId" | "reactionTiming" | "shownTicks">, catalog: CombatCatalog,
   wanted: readonly number[]): number[] {
   const move = catalog.attacks[input.moveId];
   if (!move) throw new Error("Unknown attack move.");
@@ -274,6 +278,8 @@ export function fairHitOffsets(state: EncounterState, input: Pick<QueueAttackInp
     [{ id: "impact", offsetTicks: move.impactOffsetTicks }];
   if (wanted.length !== authored.length || wanted.some(t => !Number.isFinite(t)))
     throw new Error("Hit offsets must give one finite time per hit.");
+  const shown = input.shownTicks ?? 0;
+  if (!Number.isFinite(shown) || shown < 0) throw new Error("Invalid time shown.");
   const defender = getActor(state, input.defenderId);
   const defenseIds = defenseIdsOf(catalog, defender);
   let previous = 0;
@@ -282,7 +288,7 @@ export function fairHitOffsets(state: EncounterState, input: Pick<QueueAttackInp
       const defense = catalog.defenses[id];
       return defense ? resolveEffectiveTiming(move, defense, catalog, input.reactionTiming ?? {}, hit).earlyTicks : 0;
     }));
-    const floor = previous + lead;
+    const floor = i ? previous + lead : Math.max(1, lead - shown);
     const t = Math.round(Math.max(floor, Math.min(hit.offsetTicks, wanted[i]!)));
     // An authored time already inside the floor stays as authored.
     previous = Math.min(t, Math.max(hit.offsetTicks, previous + 1));
