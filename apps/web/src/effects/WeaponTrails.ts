@@ -4,8 +4,8 @@ import {weaponParts} from "../combat/WeaponSurfaces";
 import type {PropFrame} from "../studio/PropCollisionShapes";
 
 const styles={
-  sword:[165,.21,.84,0],greatsword:[215,.44,.64,1],axe:[102,.18,.47,2],
-  blunt:[118,.22,.29,3],thrust:[85,.028,.5,4],
+  sword:[165,.21,.9,0],greatsword:[215,.44,.82,1],axe:[120,.18,.66,2],
+  blunt:[135,.22,.44,3],thrust:[85,.028,.5,4],
 } as const;
 export type TrailStyle=keyof typeof styles;
 export function trailStyle(id:string,thrust:boolean):TrailStyle{
@@ -33,7 +33,7 @@ export function trailEdge(frame:PropFrame,style:TrailStyle,a:T.Vector3,b:T.Vecto
 const count=32;
 const shader=`
   varying vec2 v;
-  uniform float profile;
+  uniform float profile,power;
   float grain(vec2 p){
     return fract(sin(dot(p,vec2(41.35,87.13)))*1784.45);
   }
@@ -63,7 +63,7 @@ const shader=`
     float wave=sin(age*19.+cut*3.);
     float amount=profile==0.?3.3:profile==1.?9.:profile==2.?7.:profile==3.?6.:2.7;
     float pressure=profile==2.?sign(y-.5)*exp(-5.*abs(y-.5)):wave;
-    vec2 displacement=(across*pressure+vec2(-across.y,across.x)*(cut-.5))*amount;
+    vec2 displacement=(across*pressure+vec2(-across.y,across.x)*(cut-.5))*amount*(1.35+1.5*power);
     gl_FragColor=vec4(tint,alpha*decay*strength);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -80,13 +80,15 @@ export class WeaponTrail {
   private readonly geometry=new T.BufferGeometry().setAttribute("position",this.pos).setAttribute("uv",this.uv).setIndex(this.indices);
   private readonly material=new T.ShaderMaterial({
     transparent:true,side:T.DoubleSide,depthWrite:false,forceSinglePass:true,
-    uniforms:{...airUniforms(),profile:{value:0},strength:{value:0}},
+    uniforms:{...airUniforms(),profile:{value:0},strength:{value:0},power:{value:0}},
     vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
     fragmentShader:refraction+"uniform float strength;\n"+shader,
   });
   readonly mesh=new T.Mesh(this.geometry,this.material);
   private key="";
   private speed=0;
+  /** A committed blow (heavy, a charge, a leap): it presses more air. */
+  private power=0;
   private shapes?:PropFrame["shapes"];
   private readonly rotation=new T.Quaternion();
   private readonly previous=new T.Quaternion();
@@ -109,7 +111,7 @@ export class WeaponTrail {
     this.mesh.visible=false;this.mesh.name="Weapon sweep";this.mesh.frustumCulled=false;scene.add(this.mesh);
   }
   /** `mps`: the measured swing (SwingMeter), or the edge's own travel. */
-  sample(key:string,frame:PropFrame,thrust:boolean,now:number,mps?:number){
+  sample(key:string,frame:PropFrame,thrust:boolean,now:number,mps?:number,power=0){
     const style=trailStyle(frame.id,thrust);
     if(!trailEdge(frame,style,this.a,this.b)){this.break();return;}
     if(style!==this.style||this.shapes!==frame.shapes){
@@ -122,11 +124,12 @@ export class WeaponTrail {
     const angle=this.previous.angleTo(this.rotation);
     const swing=mps??span*1000/dt;
     const join=key===this.key&&dt>0&&dt<=55&&span<1.3&&angle<2&&swing>1.3;
+    this.power=power;
     if(join)this.speed=T.MathUtils.clamp(swing/12,.35,1);
     if(join&&swing>3.5&&style!=="thrust"&&style!=="sword"){
       this.travel.subVectors(this.b,prev.b).multiplyScalar(1000/dt);
       if(style==="blunt"&&now-this.lastPulse>=60){
-        this.air?.pulse(this.b,this.travel,now,"head");this.lastPulse=now;
+        this.air?.pulse(this.b,this.travel,now,"head",1+.7*power);this.lastPulse=now;
       }
       if(now-this.lastDust>=68){
         this.gust?.(this.a.y<this.b.y?this.a:this.b,this.travel,style,now);
@@ -154,7 +157,7 @@ export class WeaponTrail {
     let written=0;
     for(let i=0;i<this.length;i++){
       const sample=this.points[(this.cursor+count-1-i)%count]!;
-      const age=(now-sample.at)/life;
+      const age=(now-sample.at)/(life*(1+.4*this.power));
       if(age>1){this.length=i;break;}
       const j=i*2;
       this.pos.setXYZ(j,sample.a.x,sample.a.y,sample.a.z);this.pos.setXYZ(j+1,sample.b.x,sample.b.y,sample.b.z);
@@ -168,7 +171,8 @@ export class WeaponTrail {
     this.mesh.visible=written>0;
     if(!written)return;
     this.geometry.setDrawRange(0,written);
-    this.material.uniforms.profile!.value=profile;this.material.uniforms.strength!.value=strength*this.speed;
+    this.material.uniforms.profile!.value=profile;this.material.uniforms.strength!.value=Math.min(1.1,strength*this.speed*(1+.45*this.power));
+    this.material.uniforms.power!.value=this.power;
     this.pos.needsUpdate=this.uv.needsUpdate=this.indices.needsUpdate=true;
   }
   clear(){this.lastPulse=this.lastDust=-Infinity;this.break();this.length=0;this.mesh.visible=false;}

@@ -155,6 +155,8 @@ export function carriedRunMs(meters: number, startSpeed: number, minMs: number, 
   return Math.max(minMs, meters / perSecond * 1000);
 }
 
+/** A drop a body does not step off by itself (m). */
+const EDGE_METERS = .7;
 /**
  * Presentation-only root movement. Gameplay reach is defined by equipment.
  * Moves sample absolute timestamps, independent of the number of rendered frames.
@@ -197,6 +199,8 @@ export class CombatMovementController {
   solids: readonly Solid[] = [];
   /** How high a body's feet are (world m): what it clears in the air. */
   feetOf: (actor: THREE.Object3D) => number = actor => actor.position.y;
+  /** Whether it keeps from walking off an edge by itself. */
+  mindsEdge: (actor: THREE.Object3D) => boolean = () => false;
   /** Met a surface (its normal, away from it), for review. */
   onCollide: ((actor: THREE.Object3D, normal: {readonly x: number; readonly z: number}, speedInto: number) => void) | null = null;
   /** Where each body last stood clear: the next sweep starts there. */
@@ -207,7 +211,7 @@ export class CombatMovementController {
   private slide(actor: THREE.Object3D, now: number, seconds: number, others: readonly Solid[] = []): boolean {
     const p = actor.position, from = this.clearAt.get(actor) ?? {x: p.x, z: p.z};
     const r = collideAndSlide(from, p, this.radiusOf(actor), this.feetOf(actor),
-      {solids: others.length ? [...this.solids, ...others] : this.solids, ground: this.ground, bounds: this.bounds}, CONTROLLER.pushMps * seconds);
+      {solids: others.length ? [...this.solids, ...others] : this.solids, ground: this.ground, bounds: this.bounds, ...(this.mindsEdge(actor) ? {edge: EDGE_METERS} : {})}, CONTROLLER.pushMps * seconds);
     p.x = r.x; p.z = r.z;
     this.clearAt.set(actor, {x: p.x, z: p.z});
     if (!r.normals.length) return false;
@@ -733,7 +737,8 @@ export class CombatMovementController {
       const gap = this.bodyGap(a, b);
       const axis = new THREE.Vector3(b.position.x - a.position.x, 0, b.position.z - a.position.z);
       let d = axis.length();
-      if (d >= gap) continue;
+      // (One standing well over the other, on a ledge, is not in its way.)
+      if (d >= gap || Math.abs(a.position.y - b.position.y) > 1.7) continue;
       if (d < 1e-4) {
         // Stacked: apart along a's move (or any way).
         const move = this.moves.get(a) ?? this.moves.get(b);
@@ -905,6 +910,14 @@ export class CombatMovementController {
     }
   }
 
+  /** Put where something else has carried it (a body falling limp). */
+  place(actor: THREE.Object3D, x: number, z: number): void {
+    actor.position.x = x; actor.position.z = z;
+    this.moves.delete(actor); this.placed.delete(actor);
+    this.clearAt.set(actor, {x, z});
+    this.home.get(actor)?.copy(actor.position);
+  }
+
   reset(): void {
     this.lastUpdateAt = null;
     this.clearAt.clear();this.touching.clear();
@@ -923,7 +936,7 @@ export class CombatMovementController {
   }
 
   separation(a: THREE.Object3D, b: THREE.Object3D): number {
-    return Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z);
+    return apart(a.position, b.position);
   }
 
   /**
@@ -937,6 +950,11 @@ export class CombatMovementController {
       return motion?.kind === "dodge" || motion?.kind === "evade" ? motion.from : actor.position;
     };
     const pa = p(a), pb = p(b);
-    return Math.hypot(pa.x - pb.x, pa.z - pb.z);
+    return apart(pa, pb);
   }
+}
+/** How far apart two bodies stand over the ground; one well above the other
+ * (more than an arm's reach up) is that much further. */
+function apart(a: THREE.Vector3, b: THREE.Vector3): number {
+  return Math.hypot(a.x - b.x, a.z - b.z, Math.max(0, Math.abs(a.y - b.y) - 1.2));
 }

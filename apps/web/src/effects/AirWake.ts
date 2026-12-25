@@ -9,12 +9,27 @@ uniform float bend;
 vec4 refractScene(vec4 ink,vec2 displacement,float mask){
   float opacity=clamp(mask*bend,0.,1.);
   if(opacity<.001)return ink;
-  vec2 uv=clamp((gl_FragCoord.xy+displacement*(pixels.y/720.))/pixels,vec2(.001),vec2(.999));
-  vec3 background=texture2D(backdrop,uv).rgb;
+  // Air bends the short waves a little more than the long ones.
+  vec2 shift=displacement*(pixels.y/720.);
+  vec3 background=vec3(
+    texture2D(backdrop,clamp((gl_FragCoord.xy+shift*.86)/pixels,vec2(.001),vec2(.999))).r,
+    texture2D(backdrop,clamp((gl_FragCoord.xy+shift)/pixels,vec2(.001),vec2(.999))).g,
+    texture2D(backdrop,clamp((gl_FragCoord.xy+shift*1.14)/pixels,vec2(.001),vec2(.999))).b);
   float a=ink.a+opacity*(1.-ink.a);
   return vec4((ink.rgb*ink.a+background*opacity*(1.-ink.a))/max(.001,a),a);
 }`;
 export const airUniforms=()=>({backdrop:{value:null as T.Texture|null},pixels:{value:new T.Vector2(1,1)},bend:{value:0}});
+
+/** Each kind of wave: its life (ms), radius (m), shader profile and how far
+ * it bends what is behind it (px at 720 lines). A front faces the camera (a
+ * shell of pressed air), the others lie across their axis. */
+export const WAVES={
+  release:{ms:182,size:.43,kind:0,bend:5},
+  head:{ms:94,size:.29,kind:1,bend:11},
+  ground:{ms:290,size:.85,kind:0,bend:5},
+  stone:{ms:520,size:.85,kind:3,bend:5},
+  front:{ms:300,size:1,kind:4,bend:15},
+} as const;
 
 /** Lazily copy once on the first visible wake. No second scene render,
  * readback, processing of the HUD, or copy while no wake is visible. */
@@ -40,24 +55,35 @@ export class AirWake {
   private readonly waves:T.Mesh<T.PlaneGeometry,T.ShaderMaterial>[]=[];
   private cursor=0;
   constructor(scene:T.Scene,readonly reduced=false){
-    for(let i=0;i<6;i++){
+    for(let i=0;i<8;i++){
       const mat=new T.ShaderMaterial({
         transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
-        uniforms:{...airUniforms(),age:{value:0},kind:{value:0}},
+        uniforms:{...airUniforms(),age:{value:0},kind:{value:0},push:{value:5}},
         vertexShader:`varying vec2 v;uniform float kind;
           void main(){
             v=uv*2.-1.;
             vec4 p=modelViewMatrix*vec4(position,1.);
-            if(kind==1.){
+            if(kind==1.||kind==4.){
               p=modelViewMatrix*vec4(0.,0.,0.,1.);
               p.xy+=position.xy*length(modelViewMatrix[0].xyz);
             }
             gl_Position=projectionMatrix*p;
           }`,
         fragmentShader:refraction+`
-          uniform float age,kind;varying vec2 v;
+          uniform float age,kind,push;varying vec2 v;
           void main(){
-            float r=length(v),d=r-(.19+.76*sqrt(age));
+            float r=length(v);
+            if(kind==4.){
+              // A thin shell racing out and slowing: what is behind it is
+              // drawn outward at its front, inward behind.
+              float at=.12+.8*(1.-pow(1.-age,2.4)),wide=.055+.13*age,q=(r-at)/wide;
+              float shell=exp(-q*q),gone=pow(1.-age,1.35)*(1.-smoothstep(.9,1.,r));
+              float rim=exp(-q*q*9.)*gone;
+              gl_FragColor=refractScene(vec4(vec3(1.,.97,.92),rim*.14),
+                v/max(.02,r)*(-q*1.65*shell)*push*gone,shell*step(.02,gone));
+              return;
+            }
+            float d=r-(.19+.76*sqrt(age));
             float crest=exp(-abs(d)*36.);
             float field=exp(-abs(d)*10.);
             if(kind==1.)field=1.-smoothstep(.08,1.,r);
@@ -74,7 +100,7 @@ export class AirWake {
             }
             gl_FragColor=refractScene(vec4(mix(vec3(.92,.94,1.),vec3(.18,.135,.09),step(.01,fracture)),
               max(crest*shine*life,fracture)) ,
-              n*(kind==1.?11.*r:5.*sign(d))*field*life,field*life);
+              n*push*(kind==1.?r:sign(d))*field*life,field*life);
           }`
       });
       const wave=new T.Mesh(new T.PlaneGeometry(2,2),mat);
@@ -109,14 +135,16 @@ export class AirWake {
       u.bend!.value=1;
     };
   }
-  pulse(at:T.Vector3,axis:T.Vector3,now:number,kind:"release"|"head"|"ground"|"stone"){
+  /** `scale`: its size and force against the kind's own. */
+  pulse(at:T.Vector3,axis:T.Vector3,now:number,kind:keyof typeof WAVES,scale=1){
     if(this.reduced)return;
-    const mesh=this.waves[this.cursor++%this.waves.length]!;
+    const w=WAVES[kind],mesh=this.waves[this.cursor++%this.waves.length]!;
     mesh.position.copy(at);
     mesh.quaternion.setFromUnitVectors(this.forward,this.axis.copy(axis).normalize());
-    mesh.userData={now,life:kind==="head"?94:kind==="stone"?520:kind==="ground"?290:182};
-    mesh.material.uniforms.kind!.value=kind==="head"?1:kind==="stone"?3:0;
-    mesh.scale.setScalar(kind==="head"?.29:kind==="release"?.43:.85);
+    mesh.userData={now,life:w.ms*Math.sqrt(scale)};
+    mesh.material.uniforms.kind!.value=w.kind;
+    mesh.material.uniforms.push!.value=w.bend*Math.min(1.4,.5+.5*scale);
+    mesh.scale.setScalar(w.size*scale);
   }
   update(now:number){
     for(const mesh of this.waves){

@@ -58,6 +58,8 @@ import { createPreviewEncounter, PREVIEW_CATALOG } from "./combat/preview-encoun
 import { arrowVisualScale } from "./effects/ArrowVisual";
 import {JUMP_ARC,type JumpFlight} from "./actors/JumpArc";
 import {CONTROLLER,supportHeight} from "./movement/CollideAndSlide";
+import {LANDING,dropOf,fallHarm,landingFor} from "./movement/Landing";
+import { nextOnWay, walkable } from "./movement/Route";
 import { configureLabClock, setLiveControlsClock, DrawClock, SIM_STEP_MS, setLabTick, reanchorLabClock, labFixedStepMs, labFrame, labNow, labReview, labSlowMotion, labTimeScale } from "./core/LabClock";
 import { CombatEventLog } from "./combat/CombatEventLog";
 import { nextLookMs, pauseAfterMoveMs, archerMove, bladeMove, forwardDodgeDeg, SPACING } from "./combat/SpacingBrain";
@@ -78,7 +80,7 @@ import { CombatFeedback } from "./feedback/CombatFeedback";
 import { ImpactEffectDirector, type ImpactVisualContext } from "./feedback/ImpactEffectDirector";
 import { CombatAudio } from "./feedback/CombatAudio";
 import { ARCHERY_REACTION, SWORD_RIPOSTE_COUNTER, archeryAttackAt, archeryAttackFor, type CombatCue } from "./combat/sequences";
-import { FEINT_CONFIG, LAB_CLIPS, LAB_SHORT_DODGES, LAB_TRAVERSAL, strikesLeft } from "./actors/SkinnedWarriorMotions";
+import { FEINT_CONFIG, LAB_CHARGES, LAB_CLIPS, LAB_SHORT_DODGES, LAB_TRAVERSAL, strikesLeft } from "./actors/SkinnedWarriorMotions";
 import {firstGroundContact} from "./combat/ArrowGround";
 import { drawnFlight, ARROW_FLIGHT_CONFIG, arrowReleaseMs, defaultDrawOffset, type DrawOffset } from "./combat/ArrowFlight";
 import { presentationForAttack, retimePresentation } from "./combat/attack-presentation";
@@ -398,20 +400,121 @@ let groundedAt = 0;
 function followGround(): void {
   const now = labNow(), dt = Math.min(.05, Math.max(0, now - groundedAt) / 1000);
   groundedAt = now;
-  if (airborne && now - airborne.at >= airborne.flight.landSeconds * 1000) airborne = null;
+  if (airborne && now - airborne.at >= airborne.flight.landSeconds * 1000) {
+    const { flight } = airborne, end = flight.landSeconds, mps = (flight.height(end - .03) - flight.height(end)) / .03;
+    airborne = null;
+    landed("hero", mps, now);
+  }
   for (const id of ["hero", "enemy"] as const) {
     const actor = id === "hero" ? hero : enemy, p = actor.root.position;
+    const limp = skinned(actor)?.limp;
+    if (limp) { falling[id] = null; followLimp(id, limp, now, dt); continue; }
     if (id === "hero" && airborne) { p.y = airborne.from + airborne.flight.base((now - airborne.at) / 1000); falling.hero = null; continue; }
     const under = support(p.x, p.z, p.y);
     if (!falling[id] && p.y - under > CONTROLLER.snap && dt > 0) {
       falling[id] = {mps: 0};
-      skinned(actor)?.offGround(Math.sqrt(2 * (p.y - under) / JUMP_ARC.gravity) * 1000);
+      const ms = Math.sqrt(2 * (p.y - under) / JUMP_ARC.gravity) * 1000;
+      skinned(actor)?.offGround(ms);
+      if (p.y - under > DROP_SHOWN_METERS) dropOff(id, ms, now);
     }
     const f = falling[id];
-    if (f) { f.mps += JUMP_ARC.gravity * dt; p.y -= f.mps * dt; if (p.y > under) continue; falling[id] = null; }
+    if (f) { f.mps += JUMP_ARC.gravity * dt; p.y -= f.mps * dt; if (p.y > under) continue; falling[id] = null; p.y = under; landed(id, f.mps, now); continue; }
     // Up a step at a body's pace (a slope is slower than that).
     p.y = under > p.y && p.y > under - CONTROLLER.step - 1e-6 ? Math.min(under, p.y + CONTROLLER.riseMps * dt) : under;
   }
+}
+/** From this high a step off an edge shows a fall (m). */
+const DROP_SHOWN_METERS = 1;
+/** Off an edge on its feet: it falls with the speed it had, and shows it. */
+function dropOff(id: "hero" | "enemy", ms: number, now: number): void {
+  const actor = id === "hero" ? hero : enemy, body = skinned(actor);
+  combatLog.add(now, "move", id, `goes off an edge at ${movement.speedOf(actor.root, now).toFixed(1)} m/s, ${Math.round(ms)} ms to the ground`);
+  if (!body || body.floored || fighters[id].state === "down") return;
+  // Knocked off it: nothing it can do about the fall.
+  if (reeling(fighters[id].state)) {
+    if (!body.fallLimp()) return;
+    fighterEvent(actor, "knockdown", now, reactionTimeline("heavy"));
+    (id === "hero" ? heroHitVolumes : enemyHitVolumes).untouchable = true;
+    return;
+  }
+  if (!fighterEvent(actor, "defend", now, defenceTimeline("dodge", ms, 0, ["evade"]))) return;
+  body.traverse(LAB_TRAVERSAL.fall.air, 1, 0);
+  body.suppressDodgeTravel();
+  actor.play("dodge");
+  if (id === "hero") defenceLockUntil = airUntil = now + ms;
+}
+/** Physics alone has the body: its actor goes where it goes, the ground
+ * hurts it by the speed it meets it at, and at rest it gets up from how it
+ * lies (or does not). */
+const limpSeen: Record<"hero" | "enemy", {over: number; landed: boolean} | null> = {hero: null, enemy: null};
+function followLimp(id: "hero" | "enemy", limp: NonNullable<SkinnedWarrior["limp"]>, now: number, dt: number): void {
+  const actor = id === "hero" ? hero : enemy, p = actor.root.position;
+  if (!limp.fell) return;
+  let seen = limpSeen[id];
+  if (!seen) {
+    seen = limpSeen[id] = {over: Math.max(.2, limp.at.y - p.y), landed: false};
+    movement.handOver(actor.root, 0, now);
+    combatLog.add(now, "move", id, `goes over the edge: physics has the body, ${(limp.at.y - arena.groundHeight(limp.at.x, limp.at.z)).toFixed(1)} m up`);
+  }
+  // (Its hips come down on it: from standing height to lying.)
+  seen.over = Math.max(.12, seen.over - 1.2 * dt);
+  movement.place(actor.root, limp.at.x, limp.at.z);
+  p.y = Math.max(arena.groundHeight(limp.at.x, limp.at.z), limp.at.y - seen.over);
+  if (limp.landedMps === null) seen.landed = false;
+  else if (!seen.landed) { seen.landed = true; landed(id, limp.landedMps, now, true); }
+  if (!limp.still || (session.state.actors[id]?.hp ?? 0) <= 0) return;
+  const up = skinned(actor)?.riseFromFall();
+  if (!up) return;
+  limpSeen[id] = null;
+  movement.place(actor.root, p.x, p.z);
+  turnVelocity[id] = 0;
+  combatLog.add(now, "reaction", id, `at rest on its ${up.lying}: gets up by ${up.clip} in ${Math.round(up.ms)} ms (${Math.round(up.vigour * 100)}% left in it)`);
+}
+/** A body meets the ground at `mps` (Landing). */
+function landed(id: "hero" | "enemy", mps: number, now: number, limp = false): void {
+  const actor = id === "hero" ? hero : enemy, body = skinned(actor), speed = movement.speedOf(actor.root, now);
+  const who = session.state.actors[id];
+  if (!body || !who || legacyMotion) return;
+  const alive = who.hp > 0, how = limp ? "limp" : landingFor(mps, speed);
+  if (mps > LANDING.softMps) landingEffect(actor, mps, now);
+  if (how === "soft" || !alive) return;
+  const harm = Math.round(who.maxHp * fallHarm(mps, how)), before = who.hp;
+  const dead = harm > 0 && session.suffer(id, harm);
+  combatLog.add(now, "reaction", id, `lands at ${mps.toFixed(1)} m/s (a ${dropOf(mps, JUMP_ARC.gravity).toFixed(1)} m drop): ${how}, ${harm} harm, hp ${before} -> ${session.state.actors[id]!.hp}`);
+  if (harm > 0) { updateHud(); if (!reduceMotion) body.flash(HIT_FLASH.strength.light); }
+  if (dead) {
+    movement.halt(actor.root, now);
+    fighterEvent(actor, "defeat", now);
+    actor.play("defeat");
+    resumeCombat(now);
+    return;
+  }
+  if (limp || body.floored) return;
+  if (how === "roll") {
+    const { fall, rate } = LAB_TRAVERSAL, dir = movement.velocityOf(actor.root).setY(0).normalize();
+    const curve = body.traverse(fall.roll, rate.min, .12);
+    if (curve && fighterEvent(actor, "defend", now, defenceTimeline("dodge", curve.ms, 0, ["evade"]))) {
+      const meters = openGround(dir, curve.meters, false, actor);
+      body.suppressDodgeTravel();
+      actor.play("dodge");
+      movement.dodgeAway(actor.root, dir, now, curve.ms, meters, curve.profile);
+      rollFacing = {id, yaw: Math.atan2(dir.x, dir.z), ends: now + curve.ms};
+      if (id === "hero") { defenceLockUntil = now + curve.ms; defenceShownAt.set("hero", now); }
+      return;
+    }
+  }
+  movement.halt(actor.root, now);
+  fighterEvent(actor, "hit", now, reactionTimeline("heavy"));
+  body.land();
+  body.hitWeight("heavy");
+  actor.play("hit_heavy");
+}
+/** Dust and the camera, by how hard it came down. */
+function landingEffect(actor: AnimatedWarrior, mps: number, now: number): void {
+  const at = actor.root.position, point = new THREE.Vector3(at.x, arenaGround.height(at.x, at.z) + .02, at.z);
+  const k = Math.min(1, (mps - LANDING.softMps) / 6 + .35);
+  effects.slam(point, .55 + .95 * k, .3 + .3 * k, now, quality === "low");
+  director.impact(.1 + .16 * k);
 }
 /** How high its feet are, for what it clears. */
 const feetOf = (actor: THREE.Object3D) => actor === hero.root && airborne ?
@@ -497,6 +600,9 @@ if (skinnedActors) movement.bounds = OUTSKIRTS;
 movement.ground = arenaBare;
 movement.solids = arena.solids;
 movement.feetOf = feetOf;
+// Nobody walks off a ledge without meaning to; the player may.
+movement.mindsEdge = actor => !(manual && actor === hero.root) && !falling[actor === hero.root ? "hero" : "enemy"] &&
+  !["carried", "knockback"].includes(movement.activity(actor) ?? "");
 movement.offGround = actor => !!falling[actor === hero.root ? "hero" : "enemy"];
 movement.onCollide = (actor, n, into) => {
   if (into > .5) combatLog.add(labNow(), "move", actor === hero.root ? "hero" : "enemy",
@@ -527,10 +633,17 @@ const effects = new CombatEffects(scene,(id,power)=>sound.contact(id,power),redu
   const surface=Math.hypot(x,z)<=ARENA_PLINTH.radius?"sandstone":"soil";
   footDust.emit({point,normal,drift,strength,side:"left",surface},now,quality==="low"||display.fallback,true);
   if(gap<=.035&&travel.y< -1){
-    effects.fragments("earth",point,drift.addScaledVector(normal,1.6),strength,now,quality==="low");
-    if(style==="blunt")air.pulse(point,normal,now,surface==="sandstone"&&gap<=0?"stone":"ground");
+    // A head or a great blade driven into the ground.
+    if(style==="blunt"||style==="greatsword"){
+      if(now-groundStruckAt<240)return;
+      groundStruckAt=now;
+      effects.slam(point,.5+.8*strength,.25+.3*strength,now,quality==="low");
+      if(style==="blunt"&&surface==="sandstone"&&gap<=0)air.pulse(point,normal,now,"stone");
+    }else effects.fragments("earth",point,drift.addScaledVector(normal,1.6),strength,now,quality==="low");
   }
-});
+},quality!=="low");
+let groundStruckAt=-Infinity;
+effects.ground={height:(x,z)=>arena.groundHeight(x,z),normal:(x,z)=>groundNormal(arenaGround,x,z)};
 const projectiles = new ProjectileClashEffects(scene,air);
 projectiles.ground=arenaGround;
 projectiles.onGround=(point,v,now)=>{
@@ -750,6 +863,8 @@ function considerPress(id:"hero"|"enemy",why:string,now:number,withinMeters:numb
   if(!["ready","moving"].includes(fighters[id].state)||session.state.phase==="complete")return;
   // Its stance: catching its breath, it lets the archer be.
   if(!stanceOf(id).presses)return;
+  // Up a wall or behind one, the archer is reached by the way round first.
+  if(!walkable(hero.root.position,enemy.root.position,arenaBare))return;
   // Owner (16 Dec): it chases and strikes out of turn only with the legs
   // for it; spent, it waits for its own turn.
   if(stamina.share(id)<PRESS_MIN_SHARE){
@@ -2108,6 +2223,26 @@ function enemyBeatFrame(now: number): void {
 }
 
 
+/** A foot coming down this fast in an attack is a landing (m/s). */
+const LEAP_DOWN_MPS=2.4;
+/** A body going down: dust where its hips meet the ground, by their speed. */
+const goingDown={hero:{gap:0,at:-Infinity,mps:0},enemy:{gap:0,at:-Infinity,mps:0}};
+const hipsNow=new THREE.Vector3();
+function bodyDown(id:"hero"|"enemy",now:number){
+  const body=skinned(id==="hero"?hero:enemy),was=goingDown[id];
+  const at=body&&(body.floored||fighters[id].state==="down")&&!body.limp?.fell?body.hipsAt(hipsNow):null;
+  if(!at){was.at=-Infinity;return;}
+  const gap=at.y-arena.groundHeight(at.x,at.z),dt=(now-was.at)/1000;
+  if(dt<=0)return;
+  if(dt<.12){
+    was.mps=Math.max((was.gap-gap)/dt,was.mps*Math.exp(-dt/.08));
+    if(was.gap>=BODY_DOWN.meters&&gap<BODY_DOWN.meters&&was.mps>BODY_DOWN.mps)
+      effects.slam(at,Math.min(1.3,.45+.13*was.mps),Math.min(.5,.2+.05*was.mps),now,quality==="low");
+  }else was.mps=0;
+  was.gap=gap;was.at=now;
+}
+/** Its hips this low (m) and still falling at this speed (m/s): it lands. */
+const BODY_DOWN={meters:.24,mps:.9};
 function sampleSteps(now:number){
   for(const id of ["hero","enemy"] as const){
     const actor=id==="hero"?hero:enemy;
@@ -2116,7 +2251,12 @@ function sampleSteps(now:number){
     footfalls[id].sample(now,actor.root.position,sole,arenaGround,ARENA_PLINTH.radius,step=>{
       sound.play("step");
       if(!reduceMotion)footDust.emit(step,now,quality==="low"||display.fallback);
+      // Down from a leap into its blow.
+      const clip=skinned(actor)?.shownNow.clip;
+      if((step.drop??0)>LEAP_DOWN_MPS&&fighters[id].state==="attacking"&&clip&&(CHARGE_CLIPS.has(clip)||clip.includes("jump")))
+        effects.slam(step.point,Math.min(1.35,.55+.14*step.drop!),.4,now,quality==="low");
     });
+    bodyDown(id,now);
   }
 }
 
@@ -2422,7 +2562,8 @@ function takeWear(id:"hero"|"enemy",item:HeldItem,force:number,now:number,way:TH
   if(item==="shield")session.loseCarried(id,"shield_guard");
   const push=way.clone().setY(0);
   skinned(id==="hero"?hero:enemy)?.breakHeld(item,push.lengthSq()>1e-6?push.setLength(1.6).setY(1.2):new THREE.Vector3(0,1.2,0));
-  effects.impact(item==="shield"?"smash":"steel",at,way,1.4,now,quality==="low");
+  effects.impact(item==="shield"?"smash":"steel",at,way,1,now,quality==="low","break");
+  director.impact(.3,.7);
   notice(`${id==="hero"?"YOUR":"ENEMY"} ${item==="shield"?"SHIELD":"WEAPON"} BREAKS`,id==="hero");
   return true;
 }
@@ -2586,6 +2727,10 @@ function bindAllowed(){
 }
 /** Read final world poses after both collision corrections. Never bridge a
  * guard, a parked strike changing owners, or a discontinuity in the pose. */
+/** A contact this hard (N s) throws and sounds all it can: a heavy blow's. */
+const HARD_CONTACT=45;
+/** The clips a body leaps or runs into its blow with. */
+const CHARGE_CLIPS:ReadonlySet<string>=new Set(Object.values(LAB_CHARGES).flat().flatMap(s=>s.clips.map(c=>c.id)));
 /** Posed weapons are heard from their measured speed (sampleSwings). A kick
  * and the proxy keep the authored cue. */
 const swingsHeard=(p:PendingAttack)=>skinnedActors&&!legacyMotion&&session.catalog.attacks[p.moveId]?.intent!=="kick";
@@ -2620,7 +2765,7 @@ function sampleSwings(now:number){
     // A swing is heard as it gets up to speed: most of its clip's strike.
     if(key&&meter.heardAt(key.replace(/\/[a-z]+$/,""),mps,Math.max(3,.6*(actor?.strikeMps()??8))))
       sound.swing(mps,BODY_IMPACT.weapons[weaponSide(id).weapon].massKg);
-    effects.pose(id,tip,key,blade,thrust,now,mps);
+    effects.pose(id,tip,key,blade,thrust,now,mps,move?.intent==="heavy_strike"||CHARGE_CLIPS.has(actor?.shownNow.clip??"")?1:0);
   }
 }
 function bindFrame(now:number,render:boolean){
@@ -2665,7 +2810,8 @@ function clashSwings(now:number):void{
   if(impactDirector.claim(blowKey()+"/clash")){
     holdContact(now,swingImpulse(left)>swingImpulse(right)?left.weapon:right.weapon,true,false);
     const direction=hit.relativeMps??hit.normal??second.root.position.clone().sub(first.root.position);
-    effects.impact(guardMaterial(hit),hit.point,direction,Math.max(swingImpulse(left),swingImpulse(right))/80,now,quality==="low");
+    effects.impact(guardMaterial(hit),hit.point,direction,Math.max(swingImpulse(left),swingImpulse(right))/HARD_CONTACT,now,quality==="low","clash");
+    director.impact(.16,.3);
   }
   notice("WEAPON CLASH");
 }
@@ -2731,7 +2877,10 @@ function recordSweep(now: number): void {
       if(weaponSwing&&sweep.strike)dodgeCheck()?.sample(sweep.strike,thrust,{start,end});
       if(!weaponSwing)dodgeCheck()?.kick(sweep.samples.at(-1)!);
       const bodyHit=weaponSwing?sweep.hit:sweepContact(sweep.samples.slice(-2),undefined,true);
-      if(bodyHit?.contact&&bodyHit.tick!==null)sweep.bodyAt=bodyHit.tick;
+      // A timed guard has the whole contact window to meet the blade: a brush
+      // on the arm that brings it there decides nothing before then.
+      const shielding=choice?.technique==="weapon_deflect"&&choice.grade!=="miss"&&!!bodyHit?.regionId?.endsWith("_arm")&&now<end;
+      if(bodyHit?.contact&&bodyHit.tick!==null&&!shielding)sweep.bodyAt=bodyHit.tick;
     }
   }
   const c=sweep.guard?.contact;
@@ -2758,7 +2907,7 @@ function recordSweep(now: number): void {
     if(weaponSwing&&contest.result!=="broken_through"&&contest.result!=="staggered")
       holdContact(now,weaponSide(a).weapon,true,false);
     if(impactDirector.claim(blowKey()+"/guard"))effects.impact(guardMaterial(c),c.point,c.relativeMps??c.normal??defender.root.position.clone().sub(attacker.root.position),
-      contest.force/80,now,quality==="low");
+      contest.force/HARD_CONTACT,now,quality==="low",choice.grade==="perfect"?"parry":contest.result==="blocked"?"block":"clash");
     combatLog.add(now,"contact",b,`guard ${c.partA} on ${c.partB} at ${c.timeMs.toFixed(1)} ms: ${contest.result} (${contest.force.toFixed(1)} vs ${contest.resistance.toFixed(1)} N s, swing x${striker.drive!.toFixed(2)})`);
   }
   if(active&&now<=end&&weaponSwing&&background&&!session.activeDefense&&!sweep.contest){
@@ -3082,6 +3231,8 @@ function spacingFrame(now: number): void {
       const withdrawing=manual&&id==="enemy"&&otherMoving&&movement.velocityOf(threat.root)
         .dot(threat.root.position.clone().sub(actor.root.position))>separation*.6;
       if ((!stanceOf(id).presses&&!withdrawing) || press || pressQueued) continue;
+      // (Round a wall, or up one, it goes by enemyGoesRound.)
+      if (!walkable(actor.root.position, threat.root.position, arenaBare)) continue;
       const reach = exposedReach(session.state, session.catalog, id);
       if (!reach) continue;
       const chained = bladeChain[id] !== null && movement.activity(actor.root) === "step";
@@ -3247,6 +3398,8 @@ function sampleInvariants(dt: number): void {
     const body = skinned(actor);
     if (!body?.skinnedReady) continue;
     const id = actor === hero ? "hero" : "enemy", state = fsm(actor).state;
+    // (Off the ground, or dead weight, it keeps the speed it had.)
+    if (falling[id] || id === "hero" && airborne || state === "down" && movement.activity(actor.root) === "carried") continue;
     invariants.sample(id, {
       x: actor.root.position.x, z: actor.root.position.z,
       // Owner (16 Dec): a dodge in its stride is still a run (its limits).
@@ -4164,9 +4317,9 @@ function closingRun(attacker:AnimatedWarrior,target:AnimatedWarrior,moveId:strin
   // walking archer, and it gave the attack up).
   if(manual&&attacker===enemy&&movement.physicsBody){
     const id="enemy",mps=Math.min(PURSUIT.runMps*bladePace(id)*mobility(id).speed,movement.limitsOf(attacker.root).topMps);
-    const line=target.root.position.clone().sub(attacker.root.position).setY(0);
+    const stop=nextStop(),line=new THREE.Vector3(stop.x,0,stop.z).sub(attacker.root.position).setY(0);
     const lead=Math.min(CHASE_LEAD_SECONDS,line.length()/mps);
-    line.addScaledVector(movement.velocityOf(target.root).setY(0),lead);
+    if(stop===target.root.position)line.addScaledVector(movement.velocityOf(target.root).setY(0),lead);
     if(movement.activity(attacker.root))movement.halt(attacker.root,now);
     movement.drive(attacker.root,line.setLength(mps),now);
     return CHASE_LOOK_MS;
@@ -4472,7 +4625,7 @@ let heroChaseSince: number | null = null;
  * less this margin (ms). */
 const ENEMY_TURN_MARGIN_MS = 800;
 function closeThenAttack(moveId: string, now: number,
-  until = Math.min(now + CLOSE_WAIT_MAX_MS, phaseAt + ENEMY_PAUSE_DEADLINE_MS - ENEMY_TURN_MARGIN_MS)): void {
+  until = Math.min(now + CLOSE_WAIT_MAX_MS, (presentation === "enemy_pause" ? phaseAt : now) + ENEMY_PAUSE_DEADLINE_MS - ENEMY_TURN_MARGIN_MS)): void {
   // Phase C: the hero struck first while it closed: the run is let go.
   if (session.continuous && (plannedEnemyDefense || !fighterAvailable("enemy"))) { enemyDropsPlan(moveId, now, "an exchange is already live"); return; }
   const run = closingRun(enemy, hero, moveId, now);
@@ -4546,14 +4699,28 @@ function enemyDropsPlan(moveId: string, now: number, why: string | null): void {
   enemyThinkAt = now + enemyBrain.profile.minThinkTicks;
   if (presentation === "enemy_pause" && fighterAvailable("enemy")) resumeCombat(now);
 }
+/** The way to the hero is not straight (it stands on the terrace, or behind
+ * it): a fighter that must come close walks round or up first. */
+const nextStop = () => nextOnWay(enemy.root.position, hero.root.position, arena.way, arenaBare);
+function enemyGoesRound(now: number): boolean {
+  if (!arena.way.length || !movement.physicsBody || legacyMotion || spacingClass("enemy") !== "melee") return false;
+  const stop = nextStop();
+  if (stop === hero.root.position) return false;
+  const way = new THREE.Vector3(stop.x, 0, stop.z).sub(enemy.root.position).setY(0);
+  if (fighters.enemy.state !== "moving" && !fighterEvent(enemy, "move", now)) return true;
+  if (skinned(enemy)?.actionState !== "idle") enemy.play("idle");
+  movement.drive(enemy.root, way.setLength(Math.min(PURSUIT.runMps * bladePace("enemy") * mobility("enemy").speed, movement.limitsOf(enemy.root).topMps)), now);
+  return true;
+}
 /** Re-evaluate on the AI clock, including during the player's strike. */
 function enemyThinkFrame(now: number): void {
-  if (stagingCapture || !session.continuous || runtimeFault || !["choice","attack"].includes(presentation) || plans.enemy || now < enemyThinkAt) return;
+  if (stagingCapture || !session.continuous || runtimeFault || !["choice","attack"].includes(presentation) || plans.enemy) return;
   if (!fighterAvailable("enemy") || session.state.counterWindow || recovering(enemy, now) ||
       plannedEnemyDefense || now < enemyDefenceLockUntil) return;
   if (!["ready", "moving"].includes(fighters.enemy.state) || skinned(enemy)?.kneeling) return;
   // (It lets an opponent on the ground get up: nothing reaches it there.)
   if (fighters.hero.state === "floored") return;
+  if (enemyGoesRound(now) || now < enemyThinkAt) return;
   beginEnemyDecision(now);
 }
 
@@ -4569,8 +4736,8 @@ function showEnding(now: number): void {
   controls?.clear();
   const won = session.state.victorId === "hero";
   // A step still under way (footwork, a move away) ends where it is.
-  movement.halt(hero.root, now);
-  movement.halt(enemy.root, now);
+  // (Not one going down: the ground stops that.)
+  for (const actor of [hero, enemy]) if (fsm(actor).state !== "down") movement.halt(actor.root, now);
   combatLog.add(now, "fighter", "hero", stamina.summary("hero"));
   combatLog.add(now, "fighter", "enemy", stamina.summary("enemy"));
   lastMessage = won ? "Victory! The guardian has fallen." : "Defeat. Restart to try again.";
@@ -4890,7 +5057,7 @@ function reset(): void {
   if(controls){
     controls.clear();
     preparing=null; follow=null; lastCut="";
-    airUntil=evadeUntil=chainUntil=0;airborne=falling.hero=falling.enemy=null;groundedAt=0;evadeWish=null;sprinting=false;
+    airUntil=evadeUntil=chainUntil=0;airborne=falling.hero=falling.enemy=limpSeen.hero=limpSeen.enemy=null;groundedAt=0;groundStruckAt=-Infinity;evadeWish=null;sprinting=false;
     guardKey="";controls.pitch=.16;controls.mode="assist";
   }
   stagingCapture = false;
@@ -5108,7 +5275,7 @@ function presentConfirmedHit(
     }catch{/* A sandboxed page can deny Gamepad access. */}
   }
   effects.impact(material,targetPoint,travel?new THREE.Vector3(travel.x,travel.y,travel.z):
-    target.root.position.clone().sub(attackerBody.root.position),(weight==="heavy"?1:.64)*(landed?.drive??1),now,quality==="low");
+    target.root.position.clone().sub(attackerBody.root.position),(weight==="heavy"?1:.64)*(landed?.drive??1),now,quality==="low",weight==="heavy"&&melee?"heavy":"hit");
   const blow=skinnedActors&&!legacyMotion?blowDirection({x:attackerBody.root.position.x,z:attackerBody.root.position.z},
     {x:target.root.position.x,z:target.root.position.z},travel?{x:travel.x,z:travel.z}:null):null;
   if(blow)skinned(target)?.hitFrom(blow,region);
@@ -5148,10 +5315,11 @@ function presentConfirmedHit(
   const lethal=skinnedActors&&!legacyMotion&&(session.state.actors[breakdown.defenderId]?.hp??1)<=0;
   // Before the blow stops it: a fall carries the speed the body has.
   const fall=weight==="heavy"&&!lethal&&!rides&&interruption?.result!=="continued"?
-    knockedDown(target,blow,region,dodgeBody==="rolling",shove?.impact.kind==="down"):null;
+    knockedDown(target,blow,region,dodgeBody==="rolling",shove?.impact):null;
   // A blow stops what the struck body was doing on its feet (a run, a
   // step): it brakes from the speed it has (before, the knockback replaced
   // the move; taken on planted feet, a charge ran on through the hit).
+  const had=movement.velocityOf(target.root).setY(0);
   if(shove&&!rides&&!fall&&interruption?.result!=="continued"){const act=movement.activity(target.root);if(act&&act!=="carried")movement.halt(target.root,now);}
   // Owner (15 Dec): the killing blow is the fall itself: the body goes down
   // on it (it reacted, stood, and only fell ~0.75 s later, as the turn ended).
@@ -5166,7 +5334,11 @@ function presentConfirmedHit(
     if(room<stepCurve.meters*shove.impact.stepShare*STEP_ROOM_SHARE){skinned(target)?.dropStepReaction();stepCurve=null;noRoom=true;}
   }
   if (lethal) {
+    // Dead weight: it goes on with the speed it had and what the blow gave
+    // it, and only the ground stops it (LabRagdoll, once it is down).
+    if(blow&&shove)had.add(new THREE.Vector3(blow.x,0,blow.z).normalize().multiplyScalar(shove.impact.deltaMps));
     movement.halt(target.root,now);
+    if(had.length()>.2)movement.carry(target.root,had,now,DEAD_WEIGHT.ms,had.length()*DEAD_WEIGHT.seconds,DEAD_WEIGHT.profile);
     fighterEvent(target,"defeat",now);
     target.play("defeat");
     const death=skinned(target)?.lastDeath;
@@ -5236,7 +5408,7 @@ function presentConfirmedHit(
       moved=`; steps back ${meters.toFixed(2)} m over ${Math.round(stepCurve.ms)} ms on ${STEP_REACTION_ID}'s own feet`+
         (meters<stepCurve.meters*i.stepShare-.01?" (arena edge)":"")+(off!==null?`, ${off} deg off the blow`:"")+
         (i.kind==="down"?"; the most it can step out of":"");
-    }else if(i.kind!=="absorb")moved=weight==="flinch"?"; super-armour keeps its footing":lethal?"; falls where it stands":
+    }else if(i.kind!=="absorb")moved=weight==="flinch"?"; super-armour keeps its footing":lethal?`; carried ${(had.length()*DEAD_WEIGHT.seconds).toFixed(2)} m as it falls`:
       fall?"; goes down":running||rides?"; taken on the move":noRoom?"; no room behind it to step (arena edge): taken in place":"; no stepping clip loaded, taken in place";
     combatLog.add(now,"move",who,`blow ${shove.what}: impulse ${i.impulse.toFixed(0)} N s, `+
       `${i.deltaMps.toFixed(2)} m/s on ${shove.massKg.toFixed(0)} kg (absorbs ${shove.absorbMps.toFixed(2)}, steps under ${shove.stepMps.toFixed(2)}): `+
@@ -5542,7 +5714,7 @@ function playProjectileClash(clash: ProjectileClash, now: number): void {
   projectiles.clash(clash.incomingProjectileId,clash.interceptorProjectileId,
     clash.verdict,clashPoint,now);
   visualFeedback.emit("intercept",clashPoint,now,0,false);
-  effects.impact("snap",clashPoint,new THREE.Vector3(0,1,0),.7,now,quality==="low");
+  effects.impact("snap",clashPoint,new THREE.Vector3(0,1,0),.7,now,quality==="low","block");
   director.impact(.13);
   if (clash.continuation && clash.survivingProjectileId) {
     const continued=clash.continuation;
@@ -5726,7 +5898,7 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
     guardTaken(isHero?"hero":"enemy",out.breakdown.moveId,"partial",now);
     holdContact(now,"bow",true,false);
     const along=stuck?.velocity??new THREE.Vector3(0,0,1);
-    effects.impact(guardMaterial(arrowContact),arrowContact.point,along,.58,now,quality==="low");
+    effects.impact(guardMaterial(arrowContact),arrowContact.point,along,.58,now,quality==="low","block");
     skinned(target)?.jolt({x:along.x,z:along.z},GUARD_FEEL.guardDeg);
     visualFeedback.emit("parry",targetPoint,now,0,isHero);
     notice((isHero?"":"ENEMY ")+"SHIELD · BLOCKED");
@@ -5749,7 +5921,7 @@ function playOutcome(result: ReactionResolution, now: number, guardPoint?: THREE
     visualFeedback.emit(kind, targetPoint, now, out.damage, isHero);
     if(arrowContact&&out.technique==="weapon_deflect"&&impactDirector.claim(projectileId+"/guard/"+arrowContact.timeMs)){
       holdContact(now,"bow",true,false);
-      effects.impact(guardMaterial(arrowContact),arrowContact.point,arrowContact.relativeMps??arrowContact.normal??new THREE.Vector3(0,1,0),.58,now,quality==="low");
+      effects.impact(guardMaterial(arrowContact),arrowContact.point,arrowContact.relativeMps??arrowContact.normal??new THREE.Vector3(0,1,0),out.grade==="perfect"?.8:.58,now,quality==="low",out.grade==="perfect"?"parry":"block");
     }
     notice((isHero ? "" : "ENEMY ") +
       kind.toUpperCase() + " · " + out.grade.toUpperCase());
@@ -6623,18 +6795,24 @@ let evadeWish:{jump:boolean;until:number;late?:boolean}|null=null;
  * decides, not whose phase of the fight shows. */
 const heroMayEvade=(now:number)=>!runtimeFault&&!falling.hero&&now>=defenceLockUntil&&!plans.hero&&!recovering(hero,now)&&fighterAvailable("hero")&&
   ["ready","moving"].includes(fighters.hero.state)&&!movement.activity(hero.root);
+/** How a killed body's speed runs out as its legs go (its travel per m/s, s). */
+const DEAD_WEIGHT=(()=>{const seconds=.45,ms=1100,left=Math.exp(-ms/1000/seconds);
+  return {seconds:seconds*(1-left),ms,profile:(t:number)=>(1-Math.exp(-t*ms/1000/seconds))/(1-left)};})();
 /** Put on the ground so often in a fight, and no more (KNOCKDOWN.perFight). */
 const mayFall=(id:"hero"|"enemy")=>timesDown[id]<KNOCKDOWN.perFight;
 /** The knockdown a heavy blow brings this body (fallFor), and the ground it
  * covers; null: it staggers. */
-function knockedDown(target:AnimatedWarrior,blow:Flat|null,region:string|null|undefined,rolling:boolean,overwhelms:boolean){
+function knockedDown(target:AnimatedWarrior,blow:Flat|null,region:string|null|undefined,rolling:boolean,impact?:BodyImpactResult){
   const id=target===hero?"hero":"enemy",body=skinned(target);
   if(!body||!mayFall(id))return null;
   const facing=target.root.getWorldQuaternion(new THREE.Quaternion()),inverse=facing.clone().invert();
   const own=(v:THREE.Vector3)=>v.applyQuaternion(inverse);
-  const velocity=movement.velocityOf(target.root).setY(0),mps=velocity.length();
-  let kind=fallFor({rolling,velocity:own(velocity.clone()),push:blow?own(new THREE.Vector3(blow.x,0,blow.z)):null,region,overwhelms});
+  const velocity=movement.velocityOf(target.root).setY(0),push=blow?new THREE.Vector3(blow.x,0,blow.z).normalize():null;
+  let kind=fallFor({rolling,velocity:own(velocity.clone()),push:push&&own(push.clone()),region,overwhelms:impact?.kind==="down"});
   if(!kind)return null;
+  // It goes down with the speed it had and what the blow adds to its mass.
+  if(push&&impact)velocity.addScaledVector(push,impact.deltaMps);
+  const mps=velocity.length();
   const plan=(k:FallId)=>{
     const f=body.knockdown(k,mps);
     if(!f)return null;
@@ -7198,7 +7376,7 @@ function simulate(now: number, render: boolean): void {
   // glided 5 m at 12 m/s (owner's log, 11 Dec).
   if (presentation === "enemy_pause" && now >= enemyPauseUntil && !plans.enemy &&
       !recovering(enemy, now) && (!skinnedActors || !reeling(fsm(enemy).state) ||
-        now - fsm(enemy).states.since > STAGGER_LIMIT_MS)) {
+        now - fsm(enemy).states.since > STAGGER_LIMIT_MS * (fsm(enemy).state === "floored" ? 4 : 1))) {
     if (skinnedActors && reeling(fsm(enemy).state))
       combatLog.add(now, "error", "enemy", `still ${fsm(enemy).state} after ${STAGGER_LIMIT_MS} ms: its turn goes on`);
     resumeCombat(now);
@@ -7319,6 +7497,7 @@ function simulate(now: number, render: boolean): void {
       const followingThrough = state === "attacking" && skinned(actor)?.actionState === "attack";
       fsm(actor).settle(now, ((session.continuous ? !!session.strike(actor === hero ? "hero" : "enemy") : !between) && !own) || (own && animating) || followingThrough ||
         (manual&&actor===hero&&state==="moving"&&(desired.lengthSq()>.001||movement.speedOf(hero.root,now)>.2)) ||
+        (state==="moving"&&(movement.driveOf(actor.root,now)?.lengthSq()??0)>.01) ||
         !!movement.activity(actor.root) || (!!plans[actor === hero ? "hero" : "enemy"] && state === "moving"));
     }
   }

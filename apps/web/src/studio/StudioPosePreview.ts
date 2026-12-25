@@ -121,11 +121,16 @@ export class StudioPosePreview {
    * ragdoll): the same pose through the same FK, the pelvis left where it is. */
   syncSkin():void{
     const {graph,bones}=this.model.human.spike,root=bones.get(graph.joints[0]!.id)!,at=root.position.clone();
-    this.applyAnimationSamples(graph.joints.map(j=>{
+    this.applyAnimationSamples(this.capturePose());
+    root.position.copy(at);root.updateMatrixWorld(true);
+  }
+  /** The whole pose the bones have now, whatever put them there. */
+  capturePose():SampledJointV1[]{
+    const {graph,bones}=this.model.human.spike;
+    return graph.joints.map(j=>{
       const q=this.fk.frames.get(j.id)!.rest.clone().invert().multiply(bones.get(j.id)!.quaternion).normalize();
       return {jointId:j.id,rotation:[q.x,q.y,q.z,q.w] as const};
-    }));
-    root.position.copy(at);root.updateMatrixWorld(true);
+    });
   }
   /** Capture the already C5-constrained pose as canonical local rest deltas.
    * Contact solvers run once per equipment/character change, not per frame.

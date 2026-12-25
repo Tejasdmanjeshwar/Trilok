@@ -20,6 +20,8 @@ export const SLOPE = {
   /** A shoved body's feet against the ground: how far it slides is set by
    * this friction and the slope. */
   friction: .6, slide: {least: .6, most: 1.6},
+  /** Steeper than this is a wall. */
+  sheer: 1.4,
   /** Measured over this (m). */
   span: .5,
 } as const;
@@ -29,7 +31,9 @@ export function gradeAlong(q: SlopeGround | null, x: number, z: number, dx: numb
   const d = Math.hypot(dx, dz);
   if (!q || d < 1e-6) return 0;
   const hx = dx / d * c.span / 2, hz = dz / d * c.span / 2;
-  return (q.height(x + hx, z + hz) - q.height(x - hx, z - hz)) / c.span;
+  const grade = (q.height(x + hx, z + hz) - q.height(x - hx, z - hz)) / c.span;
+  // (A wall or an edge beside it is no slope under it.)
+  return Math.abs(grade) > c.sheer ? 0 : grade;
 }
 /** Share of its flat pace a body keeps on `grade`. */
 export function slopePace(grade: number, c = SLOPE): number {

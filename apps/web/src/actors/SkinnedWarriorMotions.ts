@@ -278,6 +278,8 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "sword-shield-jump-1":{file:"mixamo-packs/sword-shield/sword-shield-jump-1",durationSeconds:.8333,strikes:[]},
   "greatsword-jump-1":{file:"mixamo-packs/greatsword/greatsword-jump-1",durationSeconds:.6333,strikes:[]},
   "injured-run-jump":{file:"mixamo-packs/injured/injured-run-jump",durationSeconds:.7333,strikes:[]},
+  "adventure-hard-landing":{file:"mixamo-packs/adventure/adventure-hard-landing",durationSeconds:2,strikes:[]},
+  "adventure-falling-idle":{file:"mixamo-packs/adventure/adventure-falling-idle",durationSeconds:.7,strikes:[]},
   "adventure-falling-to-roll":{file:"mixamo-packs/adventure/adventure-falling-to-roll",durationSeconds:1.4667,strikes:[]},
   "longbow-dodge-forward":{file:"mixamo-packs/longbow/longbow-dodge-forward",durationSeconds:1,strikes:[]},
   "injured-walk":{file:"mixamo-packs/injured/injured-walk",durationSeconds:1.6333,strikes:[]},
@@ -652,6 +654,8 @@ export const LAB_TRAVERSAL={
   jump:{athletic:"sword-shield-jump-1",low:"greatsword-jump-1",lame:"injured-run-jump"},
   dodge:{athletic:{id:"longbow-dive-forward",startSeconds:.2},ordinary:{id:"adventure-falling-to-roll",startSeconds:.12},
     heavy:{id:"longbow-dodge-forward",startSeconds:.05}},
+  /** Off an edge without a jump, and what lands it: on its feet, or a roll. */
+  fall:{air:"adventure-falling-idle",hard:"adventure-hard-landing",roll:"adventure-falling-to-roll"},
   /** The dodge's playback, by the speed it is entered at. */
   rate:{min:1.15,max:1.5},
 } as const;

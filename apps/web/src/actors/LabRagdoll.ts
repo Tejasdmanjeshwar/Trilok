@@ -20,8 +20,9 @@ import {segmentDistance} from "../studio/StudioWeaponClearance";
  */
 export const RAGDOLL_CONFIG={
   gravity:9.81,
-  /** Velocity kept per second in the air and on the floor (Verlet damping). */
-  airDamping:.6,floorDamping:.12,
+  /** Velocity kept per second falling free, in the air once it has met the
+   * ground, and on the floor (Verlet damping). */
+  fallDamping:.97,airDamping:.6,floorDamping:.12,
   /** Skin on earth: what a touch takes off a slide, of what it stops of the
    * fall (Coulomb). Stopped dead instead, a body thrown on its chest went
    * heels over head on it. */
@@ -64,6 +65,8 @@ export const RAGDOLL_CONFIG={
    * up a change of it (the limb turns over) this fast (share per second),
    * no more once it lies (measured again as it moved, it rocked for good). */
   minRadius:.015,maxRadius:.25,radiusPerSecond:8,radiusCalm:{from:2,over:2},
+  /** Ground this far over a joint is a wall beside it, not a floor (m). */
+  wall:.3,
   /** Limbs press this share of their thickness into each other (flesh). */
   press:.12,
 };
@@ -118,6 +121,8 @@ const canMeet=(a:string,b:string)=>{
   // An arm meets the thighs and shins; feet, the other leg and the trunk.
   return !(leg(a)!==leg(b)&&side(a)&&side(b)&&(part(a)==="foot"||part(b)==="foot"));
 };
+/** What meets the ground first counts as the landing. */
+const CORE:ReadonlySet<string>=new Set(["pelvis","spine_lower","chest","neck","head"]);
 /** The chest's block (turned as one by the spine's limits). */
 const CHEST_BLOCK=["chest","neck","shoulder_left","shoulder_right"] as const;
 const PELVIS_BLOCK=["pelvis","hip_left","hip_right","spine_lower"] as const;
@@ -201,6 +206,20 @@ export class LabRagdoll{
   private carry=0;
   private quiet=0;
   asleep=false;
+  /** How fast the body was coming down as its trunk or head met the ground
+   * (m/s), and when it did (s simulated; null: still falling). */
+  landedMps=0;landedAt:number|null=null;
+  private landedY=0;
+  /** How fast the whole body was coming down, a moment ago at most (m/s):
+   * its legs may have met the ground first. */
+  private falling=0;
+  /** The body's own travel this sub-step: a joint's correction stops a part
+   * against the rest of the body, not the body's fall. */
+  private readonly drift=new THREE.Vector3();
+  /** Since it met the ground (s). */
+  get lain():number{return this.landedAt===null?0:this.seconds-this.landedAt;}
+  /** The fastest joint now (m/s). */
+  speed=0;
   /** Seconds simulated (review). */
   seconds=0;
   /**
@@ -314,7 +333,7 @@ export class LabRagdoll{
     const len=d.length();
     if(len<1e-12)return;
     const dir=d.clone().divideScalar(len);
-    const into=Math.max(0,-p.at.clone().sub(p.prev).dot(dir));
+    const into=Math.max(0,-p.at.clone().sub(p.prev).sub(this.drift).dot(dir));
     p.at.add(d);
     p.prev.add(d).addScaledVector(dir,-Math.min(into,len));
   }
@@ -466,6 +485,10 @@ export class LabRagdoll{
       pb.add(fix);pa.sub(fix);
     }
   }
+  /** How it lies: from its hips to its neck, and which way its chest faces (unit, world). */
+  lying():{along:THREE.Vector3;face:THREE.Vector3}{
+    return {along:this.dir("pelvis","neck"),face:new THREE.Vector3(0,0,1).applyQuaternion(this.turn("chest"))};
+  }
   /** A particle's world position (review and tests). */
   at(role:string):THREE.Vector3|undefined{return this.particles.get(role)?.at.clone();}
   /** `floor`: the ground's height under a point (world). `skin`: how deep
@@ -477,33 +500,41 @@ export class LabRagdoll{
       const deep=skin?.(role);
       if(deep!==undefined){
         const to=Math.min(c.maxRadius,Math.max(c.minRadius,deep));
-        p.radius=first?to:p.radius+(to-p.radius)*Math.min(1,dt*c.radiusPerSecond*(1-ease01((this.seconds-c.radiusCalm.from)/c.radiusCalm.over)));
+        p.radius=first?to:p.radius+(to-p.radius)*Math.min(1,dt*c.radiusPerSecond*(1-ease01((this.lain-c.radiusCalm.from)/c.radiusCalm.over)));
       }
       // What starts in the ground comes up out of it, not in one frame.
       if(first)p.sunk=Math.max(0,floorAt(p.at.x,p.at.z)+p.radius-p.at.y);
     }
     if(first)this.limit(true);
-    this.carry=Math.min(this.carry+dt,.1);
+    this.carry=Math.min(this.carry+dt,.25);
     while(this.carry>=c.step){this.carry-=c.step;this.sub(c.step,floorAt);this.seconds+=c.step;}
   }
   private sub(h:number,floorAt:FloorAt):void{
     const c=RAGDOLL_CONFIG;
     let fastest=0;
+    // Off a ledge it only brushed: falling again.
+    if(this.landedAt!==null&&this.particles.get("pelvis")!.at.y<this.landedY-.9){this.landedAt=null;this.landedMps=this.falling=0;}
+    const air=this.landedAt===null?c.fallDamping:c.airDamping;
+    this.drift.set(0,0,0);
     const s01=(x:number)=>{const t=Math.min(1,Math.max(0,x));return t*t*(3-2*t);};
-    const calm=Math.exp(-c.calm.perSecond*h*s01((this.seconds-c.calm.from)/c.calm.over)),risen=1-s01(this.seconds/c.riseSeconds);
+    const calm=Math.exp(-c.calm.perSecond*h*s01((this.lain-c.calm.from)/c.calm.over)),risen=1-s01(this.seconds/c.riseSeconds);
     const lowOf=(p:Particle)=>floorAt(p.at.x,p.at.z)+p.radius-p.sunk*risen;
     this.limitFix=0;this.limitBy={};this.rollBy=c.rollPerSecond*h/c.iterations;
     this.slacken(Math.exp(-c.fleshPerSecond*h));
     for(const p of this.particles.values()){
       const grounded=p.at.y<=lowOf(p)+.005;
-      const keep=Math.pow(grounded?c.floorDamping:c.airDamping,h);
+      const keep=Math.pow(grounded?c.floorDamping:air,h);
       const v=p.at.clone().sub(p.prev);
       // On the floor, sliding is damped harder than falling.
-      if(grounded){v.x*=keep;v.z*=keep;v.y*=Math.pow(c.airDamping,h);}else v.multiplyScalar(keep);
+      if(grounded){v.x*=keep;v.z*=keep;v.y*=Math.pow(air,h);}else v.multiplyScalar(keep);
       v.multiplyScalar(calm);
       p.prev.copy(p.at);p.from.copy(p.at);
       p.at.add(v);p.at.y-=c.gravity*h*h;
+      this.drift.add(p.at).sub(p.prev);
     }
+    // (On the ground it goes nowhere: each part stops on its own.)
+    this.drift.multiplyScalar(this.landedAt===null?1/this.particles.size:0);
+    if(this.landedAt===null)this.falling=Math.max(this.falling*Math.exp(-h/.6),-this.drift.y/h);
     for(let k=0;k<c.iterations;k++){
       this.match();
       for(const d of this.distances){
@@ -515,9 +546,16 @@ export class LabRagdoll{
       }
       this.limit();
       if(k%2)this.apart();
-      for(const p of this.particles.values()){
-        const low=lowOf(p);
+      for(const [role,p] of this.particles){
+        let low=lowOf(p);
+        if(low-p.at.y>c.wall&&p.from.y<low-c.wall/2){
+          // Beside a wall: stopped at it, falling on down.
+          p.at.x=p.prev.x=p.from.x;p.at.z=p.prev.z=p.from.z;low=lowOf(p);
+        }
         if(p.at.y<low){
+          if(k===0&&CORE.has(role)){
+            if(this.landedAt===null){this.landedAt=this.seconds;this.landedMps=this.falling;this.landedY=this.particles.get("pelvis")!.at.y;}
+          }
           const sx=p.at.x-p.prev.x,sz=p.at.z-p.prev.z,slide=Math.hypot(sx,sz),off=slide>1e-9?Math.min(1,c.friction*(low-p.at.y)/slide):0;
           p.at.x-=sx*off;p.at.z-=sz*off;
           p.at.y=low;
@@ -526,9 +564,10 @@ export class LabRagdoll{
         }
       }
     }
-    const still=1-(1-c.settle.keep)*ease01((this.seconds-c.settle.from)/c.settle.over);
+    const still=1-(1-c.settle.keep)*ease01((this.lain-c.settle.from)/c.settle.over);
     if(still<1)for(const p of this.particles.values())p.at.lerpVectors(p.from,p.at,still);
     for(const p of this.particles.values())fastest=Math.max(fastest,p.at.distanceTo(p.from)/h);
+    this.speed=fastest;
     if(fastest<c.sleepSpeed){this.quiet+=h;if(this.quiet>=c.sleepSeconds)this.asleep=true;}
     else this.quiet=0;
   }

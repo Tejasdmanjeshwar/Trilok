@@ -2,9 +2,9 @@ import * as THREE from "three";
 import {describe,expect,it} from "vitest";
 import {WEAPON_WEAR,guardShare,isBroken,wear} from "../apps/web/src/combat/WeaponWear";
 import {contestGuard,swingImpulse,type WeaponSide} from "../apps/web/src/combat/WeaponContest";
-import {cutGeometry,snapProp} from "../apps/web/src/actors/PropBreak";
+import {cutGeometry,snapProp,splitShield} from "../apps/web/src/actors/PropBreak";
 import {createMeleePropMesh} from "../apps/web/src/studio/StudioMeleeProps";
-import {isCapsule,propFrame} from "../apps/web/src/studio/PropCollisionShapes";
+import {isCapsule,propFrame,registerProp} from "../apps/web/src/studio/PropCollisionShapes";
 import {strikingParts} from "../apps/web/src/combat/WeaponSurfaces";
 import {EncounterSession} from "../apps/web/src/combat/EncounterSession";
 import {defenseIdsOf} from "../packages/combat/src/index";
@@ -62,6 +62,22 @@ describe("7c: a weapon snaps",()=>{
       expect(cut.boundingBox!.max.y).toBeCloseTo(above?1:.25,6);
       expect(cut.getAttribute("normal").count).toBe(cut.getAttribute("position").count);
     }
+  });
+  it("a shield comes apart into its boards, together as wide as it was, itself untouched",()=>{
+    const o=new THREE.Group(),mesh=new THREE.Mesh(new THREE.CylinderGeometry(.35,.35,.03,24).rotateX(Math.PI/2));
+    o.add(mesh);registerProp(o,"round",[{kind:"disc",half:new THREE.Vector3(.35,.35,.015),z:0}]);
+    const whole=mesh.geometry,{pieces,mend}=splitShield(o),all=new THREE.Box3();
+    expect(pieces).toHaveLength(3);
+    for(const p of pieces){
+      const box=new THREE.Box3();
+      p.traverse(m=>{if(m instanceof THREE.Mesh){m.geometry.computeBoundingBox();box.union(m.geometry.boundingBox!);}});
+      const size=box.getSize(new THREE.Vector3());
+      expect(Math.min(size.x,size.y)).toBeLessThan(.6);
+      all.union(box);
+    }
+    expect(all.getSize(new THREE.Vector3()).x).toBeCloseTo(.7,2);
+    expect(mesh.geometry).toBe(whole);
+    mend();
   });
   it.each(kinds)("%s: a stub in the hand, the rest in one piece, whole again after",id=>{
     const o=createMeleePropMesh(id),whole=top(o),shapes=propFrame(o).shapes,{piece,y,mend}=snapProp(o);

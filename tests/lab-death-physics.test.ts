@@ -325,3 +325,22 @@ describe("6d stage D: the ragdoll",()=>{
     }
   });
 });
+describe("a fall from a height",()=>{
+  it("comes down as fast as gravity takes it, whatever its joints do, and stops at a wall",()=>{
+    const {roots,bones}=body();
+    roots.position.y=3;roots.rotation.x=-.6;roots.updateMatrixWorld(true);
+    // Thrown at a wall 0.6 m on (the ground there 5 m up).
+    const from=bones.get("pelvis")!.getWorldPosition(new THREE.Vector3()),wall=from.x+.9;
+    const previous=new Map([...bones].map(([r,b])=>[r,b.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(-3/60,0,0))] as const));
+    const rd=new LabRagdoll(r=>bones.get(r),previous,1/60,restOf());
+    let t=0;
+    while(rd.landedAt===null&&t<3){rd.step(1/60,(x:number)=>x>wall?5:0);t+=1/60;}
+    const drop=from.y-rd.at("pelvis")!.y,ideal=Math.sqrt(2*drop/9.81);
+    expect(t).toBeGreaterThan(ideal*.9);expect(t).toBeLessThan(ideal*1.2);
+    // (Its feet are down before its hips have come all the way.)
+    expect(rd.landedMps).toBeGreaterThan(Math.sqrt(2*9.81*drop)*.75);
+    for(const r of ["pelvis","chest","head","knee_left","palm_right"])expect(rd.at(r)!.x,r).toBeLessThan(wall+.05);
+    while(!rd.asleep&&t<14){rd.step(1/60,(x:number)=>x>wall?5:0);t+=1/60;}
+    expect(rd.at("chest")!.y).toBeLessThan(.6);
+  });
+});

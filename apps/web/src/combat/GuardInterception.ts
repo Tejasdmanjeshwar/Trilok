@@ -80,6 +80,10 @@ export function steerGuard(arm:GuardArm,point:V,target:V,weight:number,recoil?:{
   }
 }
 
+/** How a timed guard goes to the blade: from this long before the blow (ms),
+ * all the way by `fromMs - overMs`, in so many corrections of the arm, each
+ * within its joints' limits (steerGuard). */
+export const GUARD_REACH={fromMs:185,overMs:120,passes:3};
 type Sample={at:number;blade:PropFrame;guard:PropFrame};
 /** Owned by one hit, including when its strike is parked behind another. */
 export class GuardInterception{
@@ -95,25 +99,23 @@ export class GuardInterception{
     const lead=continuous?predictBlade(last.blade,blade,now-last.at,remaining):blade;
     const until=now+Math.min(65,remaining);
     // A fast swing may already be on course to meet the guard *before*
-    // the horizon. Chasing its endpoint would pull the guard away.
+    // the horizon: it is left to. Else the guard goes to the blade where it
+    // passes nearest on its way. (Aimed at the horizon, where a swing is
+    // already past the body, the guard chased a point it could not reach
+    // and most timed guards missed: owner, 25 Dec.)
     const crossing=lead!==blade?sweepProps(blade,guard,lead,guard,now,until,true):null;
-    const goal=crossing??measureProps(lead,guard,until);
-    if(goal&&!goal.touching){
-      const weight=Math.min(1,Math.max(0,(185-remaining)/120));
-      if(weight>0){
+    if(!crossing){
+      const nearest=()=>lead!==blade?sweepProps(blade,guard,lead,guard,now,until):measureProps(blade,guard,until);
+      const weight=Math.min(1,Math.max(0,(GUARD_REACH.fromMs-remaining)/GUARD_REACH.overMs))*GUARD_REACH.passes;
+      let gap=Infinity;
+      for(let i=0;i<GUARD_REACH.passes&&weight>i;i++){
+        const goal=nearest();
         // Aim 1 mm inside the surface to accommodate the curved arm path.
         // Only measured overlap, never the requested aim, counts below.
-        goal.moveB.setLength(goal.gapMeters+.001);
-        guard=steer(goal,weight);
-        // Refit the new nearest point once for a small residual. Never
-        // spend a second full arm correction chasing an unreachable blow.
-        if(weight===1){
-          const residual=measureProps(lead,guard,until);
-          if(residual&&!residual.touching&&residual.gapMeters<.015&&residual.gapMeters<goal.gapMeters){
-            residual.moveB.setLength(residual.gapMeters+.001);
-            guard=steer(residual,1);
-          }
-        }
+        if(!goal||goal.touching||goal.gapMeters>=gap)break;
+        gap=goal.gapMeters;
+        goal.moveB.setLength(gap+.001);
+        guard=steer(goal,Math.min(1,weight-i));
       }
     }
     if(!this.contact){

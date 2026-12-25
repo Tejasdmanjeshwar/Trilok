@@ -3358,3 +3358,33 @@ tumbles and lies on the ground (`knockAside`). Live: 4 of 5 timed guards met it.
 Known, and the same in the build before: a timed guard often misses a melee
 blow (1 of 9 held in this build's short runs, 1 of 5 in the last one's), and a
 leg can flick for a frame as a dying body goes over to the ragdoll.
+
+## Falls by physics, a ledge, fall damage and impact effects, 25 Dec 2026
+
+**Falls.** A blow gives the struck body real speed from its force and the
+body's mass. A clip plays only while there is ground under the body. Over an
+edge the ragdoll takes it with the speed it has, for as long as the drop lasts
+(`Landing.ts`, `EDGE_FALL`). The speed at contact decides what follows:
+stumble, roll, hard fall or death. A fighter gets up only once at rest, by a
+clip that matches how it lies. A killing blow follows the same path. The
+ragdoll used to fall at about 1 m/s because its joints cancelled the whole
+body's motion; that motion is now kept apart (`drift`).
+
+**The terrace** (`ARENA_TERRACE`, `terrace.ts`): a 3 m stone deck with a ramp.
+Opponents walk round to the ramp (`Route.ts`).
+
+**Fall damage** goes by landing speed, the same for both fighters
+(`sufferHarm`). Live: an opponent knocked off landed at 7.4 m/s and took 13;
+the hero running off landed at 8.7 m/s, rolled and took 12.
+
+**Guard.** A timed guard now goes to where the blade passes nearest
+(`GuardInterception`), not to where it will be at the horizon. Live, guards
+80-130 ms ahead of a sword or greatsword: 8 of 8 held.
+
+**Pace.** Knockdowns, stumbles and get-ups run slower.
+
+**Effects.** `ImpactBursts` (flash, smoke, ground dust, one pooled light) and
+a refracting shockwave in `AirWake`, scaled by the contact's force: parry,
+block, clash, break, heavy hit, charge landing, a body hitting the ground.
+Off for reduced motion as before. A broken shield falls as separate boards
+(`splitShield`). The white flash on a struck body is about half what it was.

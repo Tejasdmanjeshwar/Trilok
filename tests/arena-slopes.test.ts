@@ -1,8 +1,11 @@
 import {describe,expect,it} from "vitest";
 import * as THREE from "three";
-import {ARENA_RISES,arenaRelief} from "../apps/web/src/world/terrain";
+import {ARENA_RISES,ARENA_TERRACE,TERRACE_WAY,arenaRelief,terraceHeight,terraceSpot} from "../apps/web/src/world/terrain";
 import {gradeAlong,slopeEffort,slopeLimits,slopePace,slopeSlide} from "../apps/web/src/movement/Slope";
 import {CombatMovementController} from "../apps/web/src/movement/CombatMovementController";
+import {collideAndSlide} from "../apps/web/src/movement/CollideAndSlide";
+import {nextOnWay,walkable} from "../apps/web/src/movement/Route";
+import {fallHarm,landingFor} from "../apps/web/src/movement/Landing";
 import {LAB_ARENA} from "../apps/web/src/movement/CombatSpacing";
 import {RigidProp} from "../apps/web/src/actors/LabPropPhysics";
 
@@ -10,9 +13,8 @@ const ground={height:arenaRelief};
 describe("the arena's ground",()=>{
   it("is level where fights start and in a whole quarter, with ground to climb round it",()=>{
     for(const [x,z] of [[0,0],[-3.8,2.7],[3.3,-3.8],[-6,7],[-3,9]] as const)expect(Math.abs(arenaRelief(x,z))).toBe(0);
-    const {mound,terrace,hollow}=ARENA_RISES;
+    const {mound,hollow}=ARENA_RISES;
     expect(arenaRelief(mound.x,mound.z)).toBeCloseTo(.9,3);
-    for(const d of [-1.5,0,1.5])expect(arenaRelief(terrace.x+d,terrace.z)).toBeCloseTo(.7,3);
     expect(arenaRelief(hollow.x,hollow.z)).toBeCloseTo(-.4,3);
   });
   it("is never too steep to walk, and level again at its rim",()=>{
@@ -23,6 +25,56 @@ describe("the arena's ground",()=>{
       if(Math.hypot(x,z)>14.3)expect(Math.abs(arenaRelief(x,z))).toBe(0);
     }
     expect(steepest).toBeGreaterThan(.2);expect(steepest).toBeLessThan(.4);
+  });
+});
+describe("the terrace",()=>{
+  const both={height:(x:number,z:number)=>Math.max(arenaRelief(x,z),terraceHeight(x,z))},t=ARENA_TERRACE;
+  it("goes up by its ramp to a level deck three metres up, clear of where fights start",()=>{
+    const top=terraceSpot((t.head+t.end)/2,0),foot=terraceSpot(t.foot-.5,0);
+    expect(both.height(top.x,top.z)).toBeCloseTo(3,6);expect(both.height(foot.x,foot.z)).toBe(0);
+    expect(walkable(foot,top,both)).toBe(true);
+    for(const [x,z] of [[-3.8,2.7],[3.3,-3.8],[0,0]] as const)expect(terraceHeight(x,z)).toBe(0);
+    for(const u of [t.foot,t.end])for(const v of [-t.half,t.half]){const p=terraceSpot(u,v);expect(Math.hypot(p.x,p.z)).toBeLessThan(13.5);}
+  });
+  it("is gone up and round, never through its walls",()=>{
+    const deck=terraceSpot((t.head+t.end)/2,0),before=terraceSpot((t.head+t.end)/2,-5),behind=terraceSpot(0,t.half+1);
+    expect(walkable(before,deck,both)).toBe(false);
+    for(const [from,to] of [[before,deck],[deck,before],[before,behind]] as const){
+      let at=from,went=0;
+      for(let i=0;i<10&&at!==to;i++){
+        const next=nextOnWay(at,to,TERRACE_WAY,both);
+        expect(walkable(at,next,both)).toBe(true);
+        went+=Math.hypot(next.x-at.x,next.z-at.z);at=next;
+      }
+      expect(at).toBe(to);expect(went).toBeLessThan(26);
+    }
+    expect(nextOnWay({x:0,z:0},{x:3,z:3},TERRACE_WAY,both)).toEqual({x:3,z:3});
+  });
+  it("stops a body at its walls, slides it along them, and keeps one that minds the edge up there",()=>{
+    const push=(from:{x:number;z:number},to:{x:number;z:number},edge?:number)=>{
+      let p={x:from.x,z:from.z};
+      for(let i=0;i<120;i++){const d={x:to.x-from.x,z:to.z-from.z},n=Math.hypot(d.x,d.z);
+        p=collideAndSlide(p,{x:p.x+d.x/n*.05,z:p.z+d.z/n*.05},.3,both.height(p.x,p.z),{solids:[],ground:both,bounds:null,...(edge?{edge}:{})});}
+      return p;
+    };
+    const across=(p:{x:number;z:number})=>(p.x-t.x)*t.along.z-(p.z-t.z)*t.along.x;
+    const from=terraceSpot(3,-5),square=push(from,terraceSpot(3,0)),slanted=push(from,terraceSpot(5,-2));
+    expect(both.height(square.x,square.z)).toBe(0);expect(across(square)).toBeLessThan(-t.half);
+    expect(both.height(slanted.x,slanted.z)).toBe(0);
+    expect(Math.hypot(slanted.x-from.x,slanted.z-from.z)).toBeGreaterThan(3.5);
+    const deck=terraceSpot(4,0);
+    expect(both.height(...Object.values(push(deck,terraceSpot(4,-5))) as [number,number])).toBe(0);
+    const kept=push(deck,terraceSpot(4,-5),.7);
+    expect(both.height(kept.x,kept.z)).toBeCloseTo(3,6);
+  });
+  it("lands a body by the speed it meets the ground at",()=>{
+    const v=(m:number)=>Math.sqrt(2*12.5*m);
+    expect(landingFor(v(.9),0)).toBe("soft");
+    expect(landingFor(v(3),0)).toBe("hard");expect(landingFor(v(3),4)).toBe("roll");expect(landingFor(v(5),4)).toBe("crash");
+    expect(fallHarm(v(1),"hard")).toBe(0);
+    expect(fallHarm(v(3),"roll")).toBeLessThan(fallHarm(v(3),"hard"));expect(fallHarm(v(3),"hard")).toBeLessThan(fallHarm(v(3),"limp"));
+    expect(fallHarm(v(3),"limp")).toBeGreaterThan(.1);expect(fallHarm(v(3),"limp")).toBeLessThan(.4);
+    expect(fallHarm(v(12),"hard")).toBe(1);
   });
 });
 describe("a body on a slope",()=>{

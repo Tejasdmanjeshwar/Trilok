@@ -19,6 +19,9 @@ export interface SlideWorld {
   readonly ground: SlopeGround | null;
   /** Kept inside this circle (its centre). */
   readonly bounds: {readonly center: {readonly x: number; readonly z: number}; readonly radius: number} | null;
+  /** It minds the edge: ground falling away at once by more than this (m) is
+   * a wall to it as well. */
+  readonly edge?: number;
 }
 export const CONTROLLER = {
   /** Kept off a surface by this (m), so the next sweep starts clear. */
@@ -55,6 +58,7 @@ export function supportHeight(w: SlideWorld, x: number, z: number, feet: number,
   return y;
 }
 
+const WALL_LOOKS = Array.from({length: 16}, (_, i) => ({x: Math.cos(i * Math.PI / 8), z: Math.sin(i * Math.PI / 8)}));
 export function collideAndSlide(from: {readonly x: number; readonly z: number}, to: {readonly x: number; readonly z: number},
   radius: number, feet: number, w: SlideWorld, push = Infinity, c = CONTROLLER): SlideResult {
   if (!Number.isFinite(to.x + to.z)) return {x: from.x, z: from.z, normals: []};
@@ -105,9 +109,16 @@ export function collideAndSlide(from: {readonly x: number; readonly z: number}, 
       const ux = rx / len, uz = rz / len;
       for (let q = 0; q < len * t; q += c.ahead / 2) {
         const x = p.x + ux * q, z = p.z + uz * q, ax = x + ux * c.ahead, az = z + uz * c.ahead;
-        if (w.ground.height(ax, az) - Math.max(feet, w.ground.height(x, z)) <= c.step) continue;
-        const e = c.ahead / 2;
-        const gx = w.ground.height(ax + e, az) - w.ground.height(ax - e, az), gz = w.ground.height(ax, az + e) - w.ground.height(ax, az - e);
+        const here = w.ground.height(x, z), there = w.ground.height(ax, az);
+        const wall = there - Math.max(feet, here) > c.step;
+        if (!wall && !(w.edge !== undefined && here - there > w.edge)) continue;
+        // Its line, from all round where it is met: a wall's at any angle.
+        let gx = 0, gz = 0;
+        for (let k = 0; k < WALL_LOOKS.length; k++) {
+          const l = WALL_LOOKS[k]!, y = w.ground.height(ax + l.x * c.ahead, az + l.z * c.ahead);
+          gx += l.x * y; gz += l.z * y;
+        }
+        if (!wall) { gx = -gx; gz = -gz; }
         const g = Math.hypot(gx, gz), up = g > 1e-6 && gx * ux + gz * uz > 0;
         hit(q / len, up ? -gx / g : -ux, up ? -gz / g : -uz, false);
         break;

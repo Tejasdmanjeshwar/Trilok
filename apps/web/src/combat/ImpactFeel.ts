@@ -35,7 +35,7 @@ export const HIT_STOP_STRUCK_RATE = .35;
 /** Phase 6: a struck body glows briefly (emissive, fading out over `ms`),
  * stronger for a heavier blow. */
 export const HIT_FLASH = Object.freeze({color: 0xffe2c8, ms: 140,
-  strength: Object.freeze({flinch: .22, light: .4, heavy: .7} as Record<HitWeight, number>)});
+  strength: Object.freeze({flinch: .1, light: .18, heavy: .3} as Record<HitWeight, number>)});
 /** Phase 6: the camera is jolted along the blow (m at the camera; decays
  * at `decay` per second), by the blow's weight. */
 export const CAMERA_PUNCH = Object.freeze({decay: 14,

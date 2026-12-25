@@ -21,17 +21,18 @@ export const KNOCKDOWN = {
   /** How often one fighter can be put on the ground in a fight (owner,
    * 24 Dec): after that a heavy blow staggers it. */
   perFight: 1,
-  /** Playback speed: the fall enters at the body's speed, within these
-   * (about the clips' own: faster looked comic, owner). */
-  rate: {min: .95, max: 1.1},
+  /** Playback speed: the fall enters at the body's speed, within these. The
+   * packs' falls are as busy as an attack (175-250 deg/s over the large
+   * joints, twice a death's; measured): slower, they carry weight. */
+  rate: {min: .74, max: .86},
   /** The share of the clip's own travel the body may cover: less is a fall
    * cut short by the edge or the other body, more a slide. */
-  travel: {min: .55, max: 1.15},
+  travel: {min: .55, max: 1.3},
   /** Of the running speed, along or against the blow (own frame, cosine). */
   behind: .5,
   /** Getting up with nothing left, and fresh: the clips' speed, and how long
    * the body lies there first (ms). */
-  rise: {rate: [.75, 1.2], lieMs: [900, 0]},
+  rise: {rate: [.65, .92], lieMs: [1000, 160]},
   /** What takes from it, each in full. */
   drain: {tired: .5, hurt: .4, limp: .3, torso: .25, arm: .1, head: .1},
 } as const;
@@ -101,7 +102,7 @@ export const GET_UPS: Readonly<Record<Lying, readonly GetUp[]>> = Object.freeze(
     {clip: "getup-getting-up-1", from: .05, until: 1.9, vigour: [0, .8]}, {clip: "getup-getting-up-1-mirror", from: .05, until: 1.9, vigour: [0, .8]}],
   side: [{clip: "knockdown-quick-get-up", from: 0, until: 1.66}, {clip: "knockdown-quick-get-up-mirror", from: 0, until: 1.66}],
   front: [{clip: "knockdown-quick-get-up", from: .3, until: 1.66, vigour: [.4, 1]}, {clip: "knockdown-quick-get-up-mirror", from: .3, until: 1.66, vigour: [.4, 1]},
-    {clip: "getup-getting-up-2", from: 2.1, until: 5, pace: 1.25, vigour: [0, .55]}, {clip: "getup-getting-up-3", from: 1, until: 4.8, pace: 1.4, vigour: [0, .55]}],
+    {clip: "getup-getting-up-2", from: 2.1, until: 5, pace: 1.2, vigour: [0, .55]}, {clip: "getup-getting-up-3", from: 1, until: 4.8, pace: 1.25, vigour: [0, .55]}],
 });
 /** The clips a fall can be shown with. */
 export const fallClips = (fall: Fall): readonly string[] => fall.sides ? [fall.clip, `${fall.clip}-mirror`] : [fall.clip];

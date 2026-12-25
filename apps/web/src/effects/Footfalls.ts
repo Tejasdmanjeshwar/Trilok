@@ -13,6 +13,8 @@ export interface Footfall {
   strength:number;
   side:Side;
   surface:"sandstone"|"soil";
+  /** How fast the foot came down (m/s). */
+  drop?:number;
 }
 const fresh=()=>({armed:false,gap:0,last:-Infinity,drop:0});
 /** One detector per actor. A heel-to-ball handover is still one stance. */
@@ -65,7 +67,7 @@ export class Footfalls {
       const point=at.clone().setY(ground.height(at.x,at.z)).addScaledVector(normal,.004);
       const drift=this.velocity.clone().projectOnPlane(normal).normalize().multiplyScalar(braking?1:-1);
       const strength=Math.min(1,Math.max(0,speed-1.9)*.32+(braking ? .28 : 0)+Math.min(.14,drop*.05));
-      emit({side,point,normal,drift,strength,surface});
+      emit({side,point,normal,drift,strength,surface,drop});
     }
   }
 }

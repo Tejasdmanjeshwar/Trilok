@@ -3,7 +3,7 @@ import {
   getLegalReactions, getInterceptionPlan, gradeReactionV2,
   queueAttack, attackCost, plainAttackId, focusThreat, captureOffensiveTiming, resolveReaction, resolveCounter,
   counterWindowRefusal, takeCounterWindow, queueOpeningAttack, openBindWindow, openExposedWindow, exposedOffer, deferCounterWindow,
-  resolveProjectileContinuation, adjustEnergy, continuousEnergyGain, isContinuous,
+  resolveProjectileContinuation, adjustEnergy, sufferHarm, continuousEnergyGain, isContinuous,
   type CombatCatalog, type EncounterState, type ReactionOption,
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
   type ProjectileContinuationResolution,
@@ -99,6 +99,11 @@ export class EncounterSession {
   /** C6.6 Phase 5: why `actorId` cannot take its counter window now (null: it can). */
   counterRefusal(actorId: string, nowMs: number, distanceMeters: number) {
     return counterWindowRefusal(this.state, this.catalog, actorId, Math.floor(nowMs), distanceMeters);
+  }
+  /** Harm that is nobody's blow (a fall); whether it ended the fight. */
+  suffer(actorId:"hero"|"enemy",damage:number):boolean{
+    this.state=sufferHarm(this.state,actorId,damage);
+    return this.state.phase==="complete"&&(this.state.actors[actorId]?.hp??1)<=0;
   }
   winBind(winner:"hero"|"enemy",nowMs:number):boolean{
     const before=this.state;

@@ -1,9 +1,10 @@
 import {describe,expect,it,vi} from "vitest";
-import {type WebGLRenderer,PerspectiveCamera,Mesh,PlaneGeometry,ShaderMaterial,Group,InstancedBufferAttribute,InstancedBufferGeometry,Scene,Vector3 as V} from "three";
+import {type WebGLRenderer,PerspectiveCamera,PointLight,Mesh,PlaneGeometry,ShaderMaterial,Group,InstancedBufferAttribute,InstancedBufferGeometry,Scene,Vector3 as V} from "three";
 import {ParticleSlots} from "../apps/web/src/effects/ParticleSlots";
 import {WakeBudget} from "../apps/web/src/effects/WakeBudget";
 import {airUniforms,AirWake} from "../apps/web/src/effects/AirWake";
-import {CombatEffects} from "../apps/web/src/effects/CombatEffects";
+import {BURSTS,CombatEffects,type Burst} from "../apps/web/src/effects/CombatEffects";
+import {ImpactBursts} from "../apps/web/src/effects/ImpactBursts";
 import {FootDust} from "../apps/web/src/effects/FootDust";
 import {EncounterSession} from "../apps/web/src/combat/EncounterSession";
 import {createMeleePropMesh} from "../apps/web/src/studio/StudioMeleeProps";
@@ -84,12 +85,12 @@ describe("7b.5e bounded rendering",()=>{
       fx.update(40);dust.update(40);
       expect(scene.children.filter(m=>m.name==="Weapon sweep"&&m.visible)).toHaveLength(2);
       expect(dust.particles.active).toBe(6);
-      for(let i=0;i<25;i++)fx.fragments("earth",point,up,1,42);
-      expect(fx.particles.active).toBe(64);
+      for(let i=0;i<40;i++)fx.fragments("earth",point,up,1,42);
+      expect(fx.particles.active).toBe(176);
       fx.impact("steel",point,up,1,43);
-      expect(fx.particles.active).toBe(77);
+      expect(fx.particles.active).toBe(192);
       expect(fx.particles.evicted).toBe(0);
-      fx.update(500);dust.update(500);
+      fx.update(700);dust.update(700);
       expect(fx.particles.active+dust.particles.active).toBe(0);
       expect(scene.children.some(o=>o.visible)).toBe(false);
       fx.clear();dust.reset();air.clear();
@@ -97,6 +98,29 @@ describe("7b.5e bounded rendering",()=>{
     expect(sound).toHaveBeenCalledTimes(10);
     fx.dispose();dust.dispose();air.dispose();
     expect(scene.children).toHaveLength(0);
+  });
+  it("keeps a burst of every kind inside its batch, lit once and gone in under two seconds",()=>{
+    const scene=new Scene(),bursts=new ImpactBursts(scene,true),at=new V(0,1,0),up=new V(0,1,0);
+    const lamp=scene.children.find(o=>o instanceof PointLight) as PointLight;
+    expect(lamp.intensity).toBe(0);
+    for(let i=0;i<20;i++){bursts.flash(at,1,1,0xffffff,10);bursts.smoke(at,up,5,.3,0x888888,.4,10);bursts.ground(at,up,1.4,7,0x888888,.4,10);}
+    bursts.update(20);
+    expect(bursts.active).toBeLessThanOrEqual(72);
+    expect(lamp.intensity).toBeGreaterThan(5);
+    bursts.update(200);expect(lamp.intensity).toBe(0);
+    bursts.update(2000);expect(bursts.active).toBe(0);
+    expect(scene.children.filter(o=>o.visible&&!(o instanceof PointLight))).toHaveLength(0);
+    bursts.dispose();expect(scene.children).toHaveLength(0);
+  });
+  it("throws more for a parry than a block, and no fire off a struck body",()=>{
+    const thrown=(id:"steel"|"cut",kind:Burst)=>{
+      const fx=new CombatEffects(new Scene(),()=>{});fx.impact(id,new V(0,1,0),new V(1,0,0),.7,10,false,kind);
+      const n=fx.particles.active;fx.dispose();return n;
+    };
+    expect(thrown("steel","parry")).toBeGreaterThan(thrown("steel","block"));
+    expect(thrown("steel","break")).toBeGreaterThan(thrown("steel","parry"));
+    expect(thrown("cut","heavy")).toBeGreaterThan(thrown("cut","hit"));
+    expect(BURSTS.hit.flash+BURSTS.heavy.flash).toBe(0);
   });
   it.each(["deflected","broken_through","uncovered"] as const)("preserves the same timed %s verdict with full, scaled and disabled presentation",contest=>{
     const run=(mode:"on"|"scaled"|"off")=>{

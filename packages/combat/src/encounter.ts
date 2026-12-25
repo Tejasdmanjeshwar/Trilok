@@ -1120,6 +1120,18 @@ export function resolveProjectileContinuation(
   };
 }
 
+/** Harm that is nobody's blow (a fall): the same for any combatant, and it
+ * can end the encounter. */
+export function sufferHarm(state: EncounterState, actorId: string, damage: number): EncounterState {
+  const actor = state.actors[actorId], harm = Math.round(damage);
+  if (!actor || !(harm > 0) || actor.hp <= 0 || state.phase === "complete") return state;
+  const actors = { ...state.actors, [actorId]: { ...actor, hp: Math.max(0, actor.hp - harm) } };
+  const alive = Object.values(actors).filter(a => a.hp > 0);
+  if (alive.length > 1) return { ...state, actors };
+  return { ...state, actors, phase: "complete", pending: null, ...(state.threats ? { threats: [] } : {}), counterWindow: null, pendingCounter: null,
+    pendingProjectile: null, victorId: alive[0]?.id ?? null, activeActorId: alive[0]?.id ?? actorId };
+}
+
 /**
  * Exactly one authoritative impact, with no user/AI branching.
  * The caller supplies observed distance and input timestamp; the domain

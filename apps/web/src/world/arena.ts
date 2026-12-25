@@ -2,7 +2,9 @@ import * as THREE from "three";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import type { Solid } from "../movement/CollideAndSlide";
 import { LAB_ARENA } from "../movement/CombatSpacing";
-import { ARENA_STONES, SeededRandom, terrainHeight, valueNoise } from "./terrain";
+import type { Spot } from "../movement/Route";
+import { ARENA_STONES, SeededRandom, TERRACE_WAY, terraceHeight, terrainHeight, valueNoise } from "./terrain";
+import { terraceGeometry } from "./terrace";
 
 export type ArenaQuality = "high" | "low";
 
@@ -16,6 +18,8 @@ export interface ArenaInstance {
    * their tops; `bareHeight` is the ground without them. */
   readonly solids: readonly Solid[];
   bareHeight(x: number, z: number): number;
+  /** What a body goes by, round and up what stands in its way (Route). */
+  readonly way: readonly Spot[];
   /** The ruins' columns, out of a body's way but not of the camera's. */
   readonly columns: readonly Solid[];
   dispose(): void;
@@ -27,7 +31,7 @@ const GROUND_SINK = 0.09;
 export interface ArenaOptions {
   /** The arena's ground over the plinth's top (m); none: flat. */
   relief?: (x: number, z: number) => number;
-  /** With its low stones (ARENA_STONES). */
+  /** With its low stones (ARENA_STONES) and its terrace (ARENA_TERRACE). */
   stones?: boolean;
 }
 /** Ground IK batch: a test relief for the arena, gentle bumps on a slight
@@ -171,6 +175,14 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
     root.add(block);
   }
 
+  if (options.stones) {
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93 });
+    const terrace = new THREE.Mesh(terraceGeometry(random, ARENA_PLINTH.top), material);
+    terrace.name = "Terrace";
+    terrace.castShadow = terrace.receiveShadow = true;
+    root.add(terrace);
+  }
+
   const ruins = [
     [-13.8, -9.8, false], [13.5, -10, false],
     [-15.6, 4.8, true], [14.2, 7.0, true],
@@ -294,10 +306,12 @@ export function createArena(seed: number, quality: ArenaQuality, options: ArenaO
   root.traverse(o=>{o.matrixAutoUpdate=false;o.matrixWorldAutoUpdate=false;});
 
   const bareHeight = (x: number, z: number) =>
-    Math.hypot(x, z) <= ARENA_PLINTH.radius ? height(x, z) : terrainHeight(x, z, seed) - GROUND_SINK;
+    Math.hypot(x, z) <= ARENA_PLINTH.radius ? options.stones ? Math.max(height(x, z), ARENA_PLINTH.top + terraceHeight(x, z)) : height(x, z)
+      : terrainHeight(x, z, seed) - GROUND_SINK;
   return {
     root,
     solids,
+    way: options.stones ? TERRACE_WAY : [],
     columns,
     bareHeight,
     groundHeight(x: number, z: number): number {

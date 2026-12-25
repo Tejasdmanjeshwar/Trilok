@@ -15,7 +15,10 @@
  * fighter may not act after the hit (its recovery point).
  */
 export type HitWeight="flinch"|"light"|"heavy";
-export const HIT_STUN_MS:Readonly<Record<HitWeight,number>>=Object.freeze({flinch:300,light:520,heavy:900});
+export const HIT_STUN_MS:Readonly<Record<HitWeight,number>>=Object.freeze({flinch:300,light:560,heavy:1050});
+/** How fast a body reacts: the packs' reactions and deaths at their own
+ * speed read hurried beside the attacks (owner). A share of it. */
+export const REACTION_PACE={light:.9,heavy:.82,death:.9} as const;
 /** A single blow of this share of the defender's health or more is heavy. */
 export const HEAVY_DAMAGE_SHARE=.25;
 /** A move costing this much energy is a committed heavy move. */

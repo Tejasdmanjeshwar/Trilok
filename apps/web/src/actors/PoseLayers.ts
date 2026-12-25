@@ -370,6 +370,13 @@ export class Inertializer {
   /** Forget the pose shown (a new body): the next frame is taken as is. */
   reset():void{this.last.clear();this.before.clear();this.offsets.clear();this.pending=null;this.pendingFast=null;
     this.lastTarget.clear();this.prevTarget.clear();}
+  /** The pose shown was put there by something else (a ragdoll): the next
+   * frame blends out of it, over `seconds`, from rest. */
+  adopt(pose:readonly JointSample[],seconds:number):void{
+    this.reset();
+    for(const {jointId,rotation} of pose){const q=rotation??REST;this.last.set(jointId,q);this.before.set(jointId,q);}
+    this.pending=seconds;
+  }
   /** Is an offset still decaying? */
   get blending():boolean{return this.mode==="frozen"?this.frozen!==null:this.offsets.size>0&&this.elapsed<this.length;}
   /** Are the fast joints (the legs) still settling? */

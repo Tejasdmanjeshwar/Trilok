@@ -42,7 +42,13 @@ export type Side="left"|"right";
  * differences over `span`). */
 export function groundNormal(q:GroundQuery,x:number,z:number,span=GROUND_IK.normalSpan):THREE.Vector3{
   const h=span/2;
-  const dx=(q.height(x+h,z)-q.height(x-h,z))/span,dz=(q.height(x,z+h)-q.height(x,z-h))/span;
+  // (Beside a wall or an edge: the side that is still ground.)
+  const sheer=1.4,at=q.height(x,z);
+  const grade=(after:number,before:number)=>{
+    const a=(after-at)/h,b=(at-before)/h;
+    return Math.abs(a)<sheer===Math.abs(b)<sheer?(a+b)/2:Math.abs(a)<sheer?a:b;
+  };
+  const dx=grade(q.height(x+h,z),q.height(x-h,z)),dz=grade(q.height(x,z+h),q.height(x,z-h));
   return new THREE.Vector3(-dx,1,-dz).normalize();
 }
 /** The turn that lays a flat sole on ground of normal `n`, clamped to the

@@ -22,7 +22,7 @@ describe("action timelines", () => {
   });
   it("a hit reaction holds for its weight's stun, a defence lets anything follow", () => {
     const heavy=reactionTimeline("heavy");
-    expect(heavy.recoveryMs).toBe(900);
+    expect(heavy.recoveryMs).toBe(1050);
     expect(mayCancel(heavy,100,"attack")).toBe(false);
     expect(mayCancel(heavy,100,"defend")).toBe(true);
     expect(mayCancel(defenceTimeline("dodge",300,200,["evade"]),50,"attack")).toBe(true);

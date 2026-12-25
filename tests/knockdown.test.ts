@@ -42,8 +42,8 @@ describe("knocked down and up again",()=>{
       expect(p.rate).toBeGreaterThanOrEqual(KNOCKDOWN.rate.min);expect(p.rate).toBeLessThanOrEqual(KNOCKDOWN.rate.max);
       expect(p.travel).toBeGreaterThanOrEqual(KNOCKDOWN.travel.min);expect(p.travel).toBeLessThanOrEqual(KNOCKDOWN.travel.max);
     }
-    const f=FALLS.head[0]!,p=fallPace(f,f.mps*1.2);
-    expect(p.rate*p.travel*f.mps).toBeCloseTo(f.mps*1.2,6);
+    const f=FALLS.head[0]!,p=fallPace(f,f.mps*1.1);
+    expect(p.rate*p.travel*f.mps).toBeCloseTo(f.mps*1.1,6);
     expect(fitsRoom(2,1)).toBe(false);expect(fitsRoom(2,1.5)).toBe(true);
   });
   it("every fall ends on the ground, in the clips' length, and every get-up on the feet",()=>{
@@ -71,7 +71,7 @@ describe("knocked down and up again",()=>{
     expect(worn({})).toBe(1);
     expect(worn({tired:1})).toBeLessThan(worn({tired:.4}));
     expect(worn({tired:1,hurt:1,limp:{left:1,right:0},torso:1})).toBe(0);
-    expect(risePace(1).lieMs).toBe(0);expect(risePace(0).lieMs).toBeGreaterThan(500);
+    expect(risePace(1).lieMs).toBeLessThan(200);expect(risePace(0).lieMs).toBeGreaterThan(500);
     expect(risePace(1).rate).toBeGreaterThan(risePace(.5).rate);
     // From its fall to its feet: always slower with less left, and never without a way up.
     const upMs=(ends:keyof typeof GET_UPS,left:number)=>{
@@ -80,7 +80,7 @@ describe("knocked down and up again",()=>{
     };
     for(const ends of ["back","side","front"] as const)
       for(let i=0;i<20;i++)expect(upMs(ends,i/20),`${ends} ${i/20}`).toBeGreaterThan(upMs(ends,(i+1)/20)-60);
-    for(const ends of ["back","side","front"] as const){expect(upMs(ends,1)).toBeLessThan(1500);expect(upMs(ends,0)).toBeLessThan(4500);}
+    for(const ends of ["back","side","front"] as const){expect(upMs(ends,1)).toBeLessThan(2100);expect(upMs(ends,0)).toBeLessThan(5400);}
     for(const [id,falls] of Object.entries(FALLS))for(let i=0;i<=20;i++)expect(able(falls,i/20).length,id).toBeGreaterThan(0);
     // Only a fresh body rolls through a trip.
     expect(able(FALLS.trip,1)).toHaveLength(2);expect(able(FALLS.trip,.3)).toHaveLength(1);

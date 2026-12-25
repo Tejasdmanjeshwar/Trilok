@@ -110,6 +110,8 @@ export class LabActionStates<T=unknown>{
     return null;
   }
   /** The running hit reaction's own recovery frame (ms on the page clock). */
+  /** A reaction whose end nobody knew yet (a fall): known now. */
+  endsAt(at:number):void{if(this.current==="hit")this.recoverAt=at;}
   holdUntil(at:number):void{if(this.current==="hit")this.recoverAt=Math.max(this.recoverAt,at);}
     reset():void{this.current="idle";this.recoverAt=this.committedUntil=-Infinity;this.queued=null;}
   private enter(state:LabActionState,_now:number):void{

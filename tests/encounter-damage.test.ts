@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_COMBAT_CATALOG as catalog,
-  createEncounter, queueAttack, resolveReaction, resolveRegionDamage,
+  createEncounter, queueAttack, sufferHarm, resolveReaction, resolveRegionDamage,
   validateCombatCatalog, type CombatCatalog, type EncounterActor, type EncounterState,
 } from "../packages/combat/src/index";
 
@@ -16,6 +16,17 @@ function actor(id: string, anatomyId = "humanoid", armor: string[] = []): Encoun
 function encounter(defender = actor("enemy")): EncounterState {
   return createEncounter([actor("hero"), defender], catalog);
 }
+describe("harm from no blow: a fall",()=>{
+  it("takes health, never below nothing, and ends the fight at nothing",()=>{
+    const s=encounter(),hurt=sufferHarm(s,"hero",12.4);
+    expect(hurt.actors.hero!.hp).toBe(88);
+    expect(hurt.phase).toBe(s.phase);
+    expect(sufferHarm(s,"hero",0)).toBe(s);
+    const dead=sufferHarm(hurt,"hero",400);
+    expect([dead.actors.hero!.hp,dead.phase,dead.victorId]).toEqual([0,"complete","enemy"]);
+    expect(sufferHarm(dead,"enemy",10)).toBe(dead);
+  });
+});
 function fire(
   defender = actor("enemy"),
   intendedRegionId: string | null = "head",
