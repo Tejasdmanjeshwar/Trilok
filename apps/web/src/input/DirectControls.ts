@@ -55,6 +55,8 @@ export class DirectControls extends DirectIntent {
   private menu=document.createElement("dialog");
   private ring=document.createElement("nav");
   private status=document.createElement("output");
+  private weapons=document.createElement("div");
+  private weaponsShown="";
   private joystick=document.createElement("i");
   private wheelStart=0;
   private remap:Action|null=null;
@@ -74,7 +76,7 @@ export class DirectControls extends DirectIntent {
       <p class="key-help">Move with WASD · Look with mouse or arrows · Q locks · V changes camera · Shift sprints · Space jumps</p>
       <p class="key-help">Click to strike, hold for heavy or draw, release to commit. Right button guards or aims. Middle button dodges. C cancels. Tab opens equipment.</p>
       <p class="key-help">F kick · R thrust · E feint · Sword only. With bow, use R for a quick shot or E to recover energy.</p>
-      <p class="key-help">H heavy · J strike · K guard · Alt dodge. The wheel shows your equipped weapons and actions.</p>
+      <p class="key-help">H heavy · J strike · K guard · Alt dodge · X switches weapon · T picks yours up. The wheel shows your equipped weapons and actions.</p>
       <label><input type="checkbox"> Left-handed</label> <label><input type="checkbox"> Sprint lock</label>
       <p>Touch size <input aria-label="Touch size" type="range" min="42" max="68" value="52">
       Opacity <input aria-label="Opacity" type="range" min="35" max="100" value="85"></p>
@@ -150,6 +152,10 @@ export class DirectControls extends DirectIntent {
       pad.querySelector('[data-action=lock]')!.remove();
     }
     for(const a of ["bow","sword","hands","kick","technique","special","cancel"] as const)add(this.ring,a,a==="hands"?"drop / take":a);
+    // Owner (25 Dec): both without opening the gear, beside the pause.
+    this.weapons.className="quick";
+    add(this.weapons,"pickup","Pick up");add(this.weapons,"swap","Switch");
+    this.panel.append(this.weapons);
     const time=hooks.now;
     document.addEventListener("pointerdown",e=>{
       if(e.target===canvas&&e.pointerType==="mouse"&&this.wheelOpen)this.wheel(false);
@@ -298,6 +304,18 @@ export class DirectControls extends DirectIntent {
   }
   wheel(show:boolean){this.ring.hidden=!show}
   get wheelOpen(){return !this.ring.hidden}
+  /** The weapon a switch draws (null: none to draw), and whether one of its
+   * own lies on the ground. */
+  quick(draws:string|null,lying:boolean){
+    const key=draws+"/"+lying;
+    if(key===this.weaponsShown)return;
+    this.weaponsShown=key;
+    const [take,swap]=this.weapons.querySelectorAll("button");
+    take!.classList.toggle("ready",lying);
+    swap!.classList.toggle("ready",draws!==null);
+    swap!.textContent=draws?"⇄ "+draws:"Switch";
+    swap!.setAttribute("aria-label","Switch to the "+(draws??"other weapon"));
+  }
   label(value:string){if(this.status.textContent!==value)this.status.textContent=value}
   rotate(target:number,dt:number,precise:boolean){
     const dx=this.dx*.003+(Number(this.held("panRight"))-Number(this.held("panLeft")))*dt*2;

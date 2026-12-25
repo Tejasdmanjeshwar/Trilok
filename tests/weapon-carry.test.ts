@@ -25,6 +25,11 @@ describe("weapon carrying",()=>{
     expect(drop.readyAt).toBeLessThan(put.readyAt);
     expect(hurt.readyAt).toBeGreaterThan(put.readyAt);
   });
+  it("it is not ready while a hurt arm still has the other weapon in it",()=>{
+    const p=planCarry({to:"melee",places:armed,prop:"sword",hurt:{left:1,right:0}})!;
+    expect(p.steps[0]!.swapAt).toBeGreaterThan(p.steps[1]!.swapAt);
+    expect(p.readyAt).toBeGreaterThan(p.steps[0]!.swapAt);
+  });
   it("what lies on the ground cannot be drawn, and nothing is done for what is in hand",()=>{
     expect(planCarry({to:"melee",places:{bow:"hand",main:"ground"},prop:"sword"})).toBeNull();
     expect(planCarry({to:"bow",places:armed,prop:"sword"})).toBeNull();

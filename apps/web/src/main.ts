@@ -21,10 +21,11 @@ import {biteReaction,exchangeReaction} from "./combat/WeaponReaction";
 import {WEAPON_WEAR,guardShare,isBroken,wear,type HeldItem} from "./combat/WeaponWear";
 import type {SkinContact,WoundKind} from "./effects/SkinWounds";
 import {contestGuard,contestSwings,swingDrive,swingImpulse,meetSwings,type SwingFrame,type WeaponSide} from "./combat/WeaponContest";
-import {sweepContact,type MeleeContest} from "@trilok/combat";
+import {sweepContact,type DamageType,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
 import {OpponentContact,permitHit} from "./combat/OpponentContact";
-import {DISARM,HAND_OF,PICK_UP,tornOut,type CarryItem,type Held} from "./actors/WeaponCarry";
+import {blowPower,blowType,isBlunt,type Striker} from "./combat/BlowPower";
+import {DISARM,armGivesOut,EXCHANGE,PICK_UP,SNATCH,snatchWay,tornOut,type CarryItem,type Held} from "./actors/WeaponCarry";
 import {clearWalls} from "./combat/WallContact";
 import {pointVelocity} from "./studio/PropCollisionShapes";
 import {KNOCK,knockContact,strikeContact,SwingMeter,type StrikeFrame,type StrikeHit} from "./combat/WeaponSurfaces";
@@ -732,15 +733,15 @@ function markWound(target:AnimatedWarrior,hit:DamageBreakdown,weapon:string,poin
   if(!(hit.finalDamage>0)||hit.reasons.some(r=>r.startsWith("armor:")))return;
   const force=THREE.MathUtils.clamp(hit.finalDamage/session.state.actors[hit.defenderId]!.maxHp/WOUND_GRAVE+(hit.critical?.25:0),0,1);
   const spill=spilled[hit.defenderId==="hero"?"hero":"enemy"];
-  const kind:WoundKind=projectileId?"stab":["kick","mace","war-hammer","gada"].includes(weapon)?"bruise":weapon.endsWith("-axe")?"chop":
+  const kind:WoundKind=projectileId?"stab":isBlunt(weapon as Striker)?"bruise":weapon.endsWith("-axe")?"chop":
     session.catalog.attacks[hit.moveId]?.intent==="thrust"?"stab":"cut";
   // (A light blow scratches a sound part: it runs only once the part gives.)
   const grave=kind==="bruise"?force:Math.max(.35*force,spill);
   const skin=skinned(target)?.wound(kind,point,travel,grave,projectileId&&travel?travel:undefined);
   if(skin&&projectileId)woundAt={id:projectileId,skin};
   // An edge flings blood along its way, an arrow little and back the way it
-  // came; a blunt blow opens the skin only where it is broken.
-  if(skin&&spill>(kind==="bruise"?.7:.04)){
+  // came; what a blunt blow spills is BodyWounds' to say.
+  if(skin&&spill>.04){
     const thrown=travel?travel.clone().multiplyScalar(projectileId?-.03:.55):new THREE.Vector3(),amount=spill*(kind==="chop"?1:kind==="cut"?.85:kind==="stab"?.45:.35);
     blood.spray(skin.point,thrown,skin.normal,amount,now,quality==="low");
     effects.mist(skin.point,thrown.addScaledVector(skin.normal,.6),amount,now);
@@ -2755,8 +2756,24 @@ function weaponSide(id:"hero"|"enemy",moveId?:string,drive=1,item:HeldItem=moveI
     stamina:stamina.share(id),condition:itemCondition(id,item),
     heavy:!!moveId&&session.catalog.attacks[moveId]?.intent==="heavy_strike",drive};
 }
+/** What a move strikes with. */
+function strikerOf(id:"hero"|"enemy",moveId:string):Striker{
+  const move=session.catalog.attacks[moveId];
+  return move?.delivery==="ranged_projectile"||!move&&!session.catalog.counters?.[moveId]?"arrow":move?.intent==="kick"?"kick":weaponSide(id).weapon;
+}
+/** Owner (26 Dec): how much of its move's damage a blow does (BlowPower). */
+function powerOf(id:"hero"|"enemy",moveId:string,region:string|null|undefined,drive:number,now:number){
+  const foe=id==="hero"?"enemy":"hero",of=(x:"hero"|"enemy")=>(x==="hero"?LAB_PLAYER_LOOK:opponent).body;
+  const weapon=strikerOf(id,moveId),injury=weapon==="kick"?wounds[id].lameness():armInjury(id);
+  const power=blowPower({weapon,condition:weapon==="arrow"?1:itemCondition(id,strikingItem(id)),muscle:of(id)["macro/muscle"]??.5,weight:of(id)["macro/weight"]??.5,
+    stamina:stamina.share(id),injury,injured:blowShare(injury),weakerHand:weapon!=="kick"&&weapon!=="arrow"&&bodyOf(id)?.mainHand==="left",drive},
+    {muscle:of(foe)["macro/muscle"]??.5,weight:of(foe)["macro/weight"]??.5,stamina:stamina.share(foe),open:wounds[foe].open(region)});
+  if(region)combatLog.add(now,"effect",id,`${moveId} does x${power.share.toFixed(2)} of its damage (${power.why||"nothing for or against it"})`);
+  const own=session.catalog.attacks[moveId]?.damageType??session.catalog.counters?.[moveId]?.damageType??"slash";
+  return {share:power.share,type:blowType(weapon,own)};
+}
 /** The injury in the arms it swings with, and the nerve its wounds leave it. */
-const armInjury=(id:"hero"|"enemy"):number=>swingInjury(conditionOf(id),skinned(id==="hero"?hero:enemy)?.swinging??"right");
+const armInjury=(id:"hero"|"enemy"):number=>{const body=skinned(id==="hero"?hero:enemy);return swingInjury(conditionOf(id),body?.swinging??"right",body?.mainHand);};
 const composureOf=(id:"hero"|"enemy"):number=>(id==="hero"?HERO_NATURE.composure:enemyBrain.profile.composure??.5)*nerveLeft(conditionOf(id));
 const freshEfforts=()=>({hero:new FighterEffort(),enemy:new FighterEffort()});
 let efforts=freshEfforts();
@@ -2783,11 +2800,11 @@ function commitEffort(id:"hero"|"enemy",plan:SwingEffort,now:number){
 const KILL_SPILL=.6;
 const spilled={hero:0,enemy:0};
 function noteWound(hit:DamageBreakdown,now:number){
-  const id=hit.defenderId==="hero"?"hero":"enemy";
+  const id=hit.defenderId==="hero"?"hero":"enemy",blunt=isBlunt(strikerOf(hit.attackerId==="hero"?"hero":"enemy",hit.moveId));
   const armoured=hit.reasons.some(r=>r.startsWith("armor:"));
-  spilled[id]=wounds[id].hurt(hit.finalDamage/session.state.actors[id]!.maxHp,hit.actualRegionId,now);
+  spilled[id]=wounds[id].hurt(hit.finalDamage/session.state.actors[id]!.maxHp,hit.actualRegionId,now,{blunt,critical:hit.critical});
   // (The blow that kills has broken what it struck, however little was left.)
-  if(session.state.actors[id]!.hp<=0)spilled[id]=Math.max(spilled[id],KILL_SPILL);
+  if(session.state.actors[id]!.hp<=0&&(!blunt||spilled[id]>0))spilled[id]=Math.max(spilled[id],KILL_SPILL);
   if(hit.finalDamage>0&&!armoured)combatLog.add(now,"effect",id,`${hit.actualRegionId??"body"} spills ${spilled[id].toFixed(2)}, breath back x${wounds[id].breath(now).toFixed(2)}`);
   if(hit.finalDamage>0)efforts[id].hurt(now,hit.finalDamage/session.state.actors[id]!.maxHp,hit.actualRegionId);
 }
@@ -3059,7 +3076,7 @@ const reactionChecks: {who: "hero" | "enemy"; at: number; from: THREE.Vector3; d
 /** The verdict for the pending melee blow at its resolution: contact from
  * the blade's sweep, or a miss with its reason. Null: not decided by
  * geometry (a projectile or the legacy view). */
-function meleeVerdict(now: number): {actualRegionId: string | null; contact: boolean; meleeContest?:MeleeContest; missReason?: MeleeMissReason;contactShare?:number} | "wait" | null {
+function meleeVerdict(now: number): {actualRegionId: string | null; contact: boolean; meleeContest?:MeleeContest; missReason?: MeleeMissReason;contactShare?:number;contactType?:DamageType} | "wait" | null {
   if (!skinnedActors || legacyMotion || !pendingMelee()) return null;
   const pending = session.state.pending!;
   const chosen = chosenDefense();
@@ -3101,9 +3118,9 @@ function meleeVerdict(now: number): {actualRegionId: string | null; contact: boo
       const velocity=a&&b&&b.tick>a.tick?new THREE.Vector3(b.tip[0]-a.tip[0],b.tip[1]-a.tip[1],b.tip[2]-a.tip[2]).multiplyScalar(1000/(b.tick-a.tick)):null;
       blowTravel=velocity&&{by:who,velocity,drive:driveOf(who,hit.tick??now,velocity),at:now};
     }
-    const share=(sweep.hit&&sweep.hit===sweep.knock?KNOCK.share:1)*(move.intent!=="kick"&&isBroken(itemCondition(who,strikingItem(who)))?WEAPON_WEAR.stubDamage:1)*
-      (move.intent==="kick"?1:blowShare(armInjury(who)));
-    return {actualRegionId: hit.regionId, contact: true,meleeContest:contest,...(share<1?{contactShare:share}:{})};
+    const power=powerOf(who,pending.moveId,hit.regionId,blowTravel?.drive??1,now);
+    return {actualRegionId: hit.regionId, contact: true,meleeContest:contest,contactType:power.type,
+      contactShare:power.share*(sweep.hit&&sweep.hit===sweep.knock?KNOCK.share:1)};
   }
   const to = defender.root.position.clone().sub(attacker.root.position).setY(0);
   const bearing = THREE.MathUtils.radToDeg(angleBetween(attacker.root.rotation.y, Math.atan2(to.x, to.z)));
@@ -4174,7 +4191,7 @@ function resolveIntent(attacker:AnimatedWarrior,target:AnimatedWarrior,move:Atta
   // a follow-up out of a swing links on from where that swing left the
   // weapon (the start nearest the blade now, any line the intent accepts).
   const weapon=weaponSide(who).weapon;
-  const bluntSlash=intent.kind==="slash"&&(weapon==="war-hammer"||weapon==="gada"||weapon==="mace");
+  const bluntSlash=intent.kind==="slash"&&isBlunt(weapon);
   const timely=timelyCandidates(body3.intentCandidates(motion,body,intent.kind),move,
     intent.rangeMeters.min*INTENT_CONFIG.minReachShare,bluntSlash);
   const links=new Map(timely.map(c=>[c.id,body3.linkMeters(c.id)] as const));
@@ -5078,7 +5095,7 @@ function attemptDefense(kind: "dodge" | "parry",
       movement.dodgeAway(hero.root,run.dir,now,run.ms,run.meters,run.profile);
       headInto(run.dir,now,run.ms);
       defenceLockUntil=now+run.ms;
-      combatLog.add(now,"move","hero",`dodges on the run (${run.kind}): ${run.meters.toFixed(2)} m in ${Math.round(run.ms)} ms`);
+      logRoll(run,now);
     }else if(controls&&desired.lengthSq()>.01){
       const dir=desired.clone().normalize();
       const away=hero.root.position.clone().sub(enemy.root.position).normalize();
@@ -5121,6 +5138,8 @@ const weaponIn=(id:Id,held:Held):string=>held==="none"?"fists":
 /** Until when each is bent down for a weapon (ms), and what is asked of the
  * hero's hands while it is not yet free. */
 const pickingUp:Record<Id,number|null>={hero:null,enemy:null};
+/** What each is reaching down for, for the log once it is over. */
+const reaching:Record<Id,CarryItem|null>={hero:null,enemy:null};
 let weaponWish:{to:"bow"|"sword";until:number}|null=null;
 /** The hero goes to its weapon and bends for it, until then at the latest (ms). */
 let fetching:number|null=null;
@@ -5136,6 +5155,12 @@ function weaponsFrame(now:number):void{
       if(fighters[id].state!=="defending")pickingUp[id]=null;
       else if(now>=pickingUp[id]!){pickingUp[id]=null;fsm(id==="hero"?hero:enemy).settle(now,false);body.play("idle");}
     }
+    const down=reaching[id];
+    if(down&&body.carried.places[down]!=="ground"){
+      reaching[id]=null;combatLog.add(now,"move",id,`has its ${down} in hand again`);sound.play("ui");
+    }else if(down&&fighters[id].state!=="defending"){
+      reaching[id]=null;combatLog.add(now,"move",id,`comes up without its ${down}: broken off, or out of its hand's reach`);
+    }
     if(session.state.phase==="complete"){
       // The one left standing puts its weapon away.
       if(weaponsOut&&actor.hp>0&&now-phaseAt>SHEATHE_AFTER_MS&&fighters[id].state!=="down"){
@@ -5148,6 +5173,7 @@ function weaponsFrame(now:number):void{
     const {places,busy,held}=body.carried;
     if(!busy&&held!=="none"&&freeHands(id,now)&&(held==="bow"?["main","offhand","shield"] as const:["offhand","shield"] as const)
       .some(i=>places[i]===(held==="bow"?"hand":"body")))body.carry(held);
+    tendArms(id,now);
     const hands=body.carried,want=weaponIn(id,hands.busy?"none":hands.held);
     const lost=([["bow","bow"],["main","melee"]] as const).filter(([i])=>hands.places[i]==="ground").map(([,h])=>weaponIn(id,h));
     if(want===actor.equippedId&&lost.join()===(actor.lostIds??[]).join())continue;
@@ -5156,6 +5182,20 @@ function weaponsFrame(now:number):void{
     if(id==="enemy"&&want!=="fists")enemyThinkAt=Math.min(enemyThinkAt,now);
     updateHud();
   }
+}
+/** Owner (25 Dec): the arm that strikes, or draws the string, too badly hurt
+ * for it, the weapon goes over to the other hand: at the first moment with
+ * its hands free and no blow on its way. Its gear is made ready before. */
+function tendArms(id:Id,now:number):void{
+  const body=bodyOf(id),{arm}=conditionOf(id);
+  if(!body)return;
+  const main=body.mainHand;
+  if(arm[main]<EXCHANGE.hurt*.5||arm[main]<arm[main==="left"?"right":"left"]||!body.readyOtherHand())return;
+  if(!armGivesOut(arm,main)||session.strike(id==="hero"?"enemy":"hero")||!freeHands(id,now)||id==="hero"&&!!heldDraw)return;
+  const two=body.swinging==="both",to=main==="left"?"right":"left",ms=body.changeHands();
+  if(ms===null)return;
+  weaponsFrame(now);
+  combatLog.add(now,"move",id,`its ${main} arm is too hurt to ${bowEquipped(id)?"draw":two?"lead":"strike"} with: ${two?`leads with the ${to} hand`:`goes over to the ${to} hand`} (ready in ${Math.round(ms)} ms)`);
 }
 /** Before the fight both stand with their weapons on them; it opens with
  * both drawing. */
@@ -5198,7 +5238,7 @@ function lyingNear(id:Id){
 function walkToWeapon(id:Id,at:THREE.Vector3,now:number,most:number):THREE.Vector3|null{
   const root=(id==="hero"?hero:enemy).root,way=at.clone().sub(root.position).setY(0);
   if(way.lengthSq()<1e-3)way.set(Math.sin(root.rotation.y),0,Math.cos(root.rotation.y));
-  const left=way.length()-PICK_UP.standOff;
+  const left=way.length()-PICK_UP.standOff*(bodyOf(id)?.heightMeters??1.75)/1.75;
   if(Math.abs(left)<.13&&movement.speedOf(root,now)<PICK_UP.mps)return null;
   return way.normalize().multiplyScalar(Math.sign(left)*Math.min(most,Math.abs(left)*3.4));
 }
@@ -5212,10 +5252,46 @@ function pickUpWeapon(id:Id,weapon:{readonly item:CarryItem;readonly at:THREE.Ve
   const way=weapon.at.clone().sub(actor.root.position);
   movement.halt(actor.root,now);
   rollFacing={id,yaw:Math.atan2(way.x,way.z),ends:now+ms};
-  pickingUp[id]=now+ms;
+  pickingUp[id]=now+ms;reaching[id]=weapon.item;
   if(id==="hero")defenceLockUntil=now+ms;else enemyDefenceLockUntil=now+ms;
   weaponsFrame(now);
   combatLog.add(now,"move",id,`bends down for its ${weapon.item} (${Math.round(ms)} ms, open to a blow)`);
+  return true;
+}
+/** Which of its weapons on the ground a roll that way can take up, and how
+ * it must go to do it. One already armed takes only what its other hand can
+ * hold beside what it has (then puts one of them away). */
+function snatchable(id:Id,dir:THREE.Vector3,move:{readonly meters:number;readonly profile:(t:number)=>number;readonly lowAt:number}){
+  const body=bodyOf(id),actor=id==="hero"?hero:enemy;
+  if(!body||!carries(id))return null;
+  const {held,places}=body.carried;
+  for(const weapon of body.lying()){
+    if(held!=="none"&&!(weapon.item==="main"&&places.bow==="hand"))continue;
+    const at=actor.root.position;
+    if(Math.abs(weapon.at.y-at.y)>.7)continue;
+    const way=snatchWay({x:weapon.at.x-at.x,z:weapon.at.z-at.z},dir,move,body.handOf(weapon.item));
+    if(!way)continue;
+    const along=new THREE.Vector3(way.dir.x,0,way.dir.z);
+    if(openGround(along,way.meters,true,actor)>=way.meters-.05)return {item:weapon.item,dir:along,meters:way.meters};
+  }
+  return null;
+}
+/** Out of a run it goes down and slides by its weapon, and has it as it
+ * comes up. Whether it does. */
+function slideForWeapon(id:Id,now:number):boolean{
+  const body=bodyOf(id),actor=id==="hero"?hero:enemy,velocity=movement.velocityOf(actor.root).setY(0),mps=velocity.length();
+  if(!body||mps<SNATCH.slideMps||!freeHands(id,now)||(wounds[id].lameness()>=BODY_CONDITION.lameFrom))return false;
+  const slide=body.slide(mps),grab=slide&&snatchable(id,velocity.normalize(),{...slide,lowAt:SNATCH.slide.lowAt});
+  // (Too far yet: it runs on until a slide covers it.)
+  if(!slide||!grab||grab.meters>slide.meters*1.1){body.cancelEscapeRoll();return false;}
+  if(!fighterEvent(actor,"defend",now,defenceTimeline("dodge",slide.ms,0,["evade"]))){body.cancelEscapeRoll();return false;}
+  body.snatch(grab.item);reaching[id]=grab.item;
+  body.suppressDodgeTravel();actor.play("dodge");
+  movement.dodgeAway(actor.root,grab.dir,now,slide.ms,grab.meters,slide.profile);
+  rollFacing={id,yaw:Math.atan2(grab.dir.x,grab.dir.z),ends:now+slide.ms};
+  if(id==="hero"){defenceLockUntil=now+slide.ms;defenceShownAt.set("hero",now);}else enemyDefenceLockUntil=now+slide.ms;
+  stamina.effort(id,"slide",SNATCH.slidePoints,now);
+  combatLog.add(now,"move",id,`slides for its ${grab.item}: ${grab.meters.toFixed(2)} m in ${Math.round(slide.ms)} ms at ${mps.toFixed(1)} m/s`);
   return true;
 }
 /** Torn out of its hand by a blow. */
@@ -5224,7 +5300,7 @@ function disarm(id:Id,item:CarryItem,way:THREE.Vector3,why:string,now:number):bo
   if(!bodyOf(id)?.letGo(item,push.lengthSq()>1e-6?push.setLength(1.3).setY(.9):new THREE.Vector3(0,.9,0)))return false;
   weaponsFrame(now);
   combatLog.add(now,"contact",id,`is disarmed: its ${item} is torn out of its hand (${why})`);
-  notice(id==="hero"?"DISARMED · G picks it up, 1 or 2 draws the other":"ENEMY DISARMED",id==="hero");
+  notice(id==="hero"?"DISARMED · Pick it up, or switch weapon":"ENEMY DISARMED",id==="hero");
   if(id==="hero"){follow=null;weaponWish=null;}
   else{
     if(plans.enemy){movement.halt(enemy.root,now);enemyDropsPlan("its attack",now,"its weapon is gone");}
@@ -5233,12 +5309,52 @@ function disarm(id:Id,item:CarryItem,way:THREE.Vector3,why:string,now:number):bo
   }
   return true;
 }
-/** G: takes up its weapon where it stands over it, else lets go of the one in hand. */
-function handsAction(now:number):void{
+/** It goes to its weapon and takes it up: bending down over it, or, running
+ * at it, sliding by it. Whether there is one near enough. */
+function fetchWeapon(now:number):boolean{
   const near=lyingNear("hero");
-  if(near&&near.meters<=PICK_UP.reachMeters){fetching=now+1800;return;}
-  if(near&&near.meters<3){notice("STEP CLOSER TO PICK IT UP",true);return;}
+  if(!near)return false;
+  const running=movement.speedOf(hero.root,now)>=SNATCH.slideMps;
+  if(near.meters>(running?2.2:1)*PICK_UP.reachMeters)return false;
+  fetching=now+(running?1800:2600);
+  return true;
+}
+/** G: takes up its weapon where it is by it, else lets go of the one in hand. */
+function handsAction(now:number):void{
+  if(fetchWeapon(now))return;
   if(freeHands("hero",now)&&handsOf("hero")?.held!=="none")switchWeapon("hero","none",now,true);
+}
+/** What a switch draws: the one not in hand (or on its way to it). */
+function otherWeapon():"bow"|"sword"{
+  const hands=carries("hero")?handsOf("hero"):undefined;
+  if(!hands)return bowEquipped("hero")?"sword":"bow";
+  if(weaponWish)return weaponWish.to==="bow"?"sword":"bow";
+  return hands.held==="melee"||hands.held==="none"&&hands.places.main!=="body"?"bow":"sword";
+}
+/** The two weapon buttons (DirectControls.quick). */
+function weaponButtons(c:DirectControls):void{
+  const hands=carries("hero")?handsOf("hero"):undefined,to=otherWeapon();
+  c.quick(hands&&hands.places[to==="bow"?"bow":"main"]!=="body"?null:to,!!hands&&Object.values(hands.places).includes("ground"));
+}
+/** The button: only ever takes up. */
+function pickUpAction(now:number):void{
+  if(fetchWeapon(now))return;
+  const near=lyingNear("hero");
+  notice(near?`YOUR WEAPON IS ${near.meters.toFixed(0)} M AWAY`:"NOTHING OF YOURS TO PICK UP",true);
+}
+/** The hero this near, an opponent takes its weapon up on the move (m). */
+const SNATCH_THREAT_METERS=4.5;
+function enemyRollsForWeapon(at:THREE.Vector3,now:number):boolean{
+  const body=bodyOf("enemy"),dir=at.clone().sub(enemy.root.position).setY(0);
+  if(!body||dir.length()<1.1||mobility("enemy").speed<.8)return false;
+  const run=rollAlong("enemy",dir.normalize(),TRAVERSAL.rollMps);
+  if(!run?.grab||!fighterEvent(enemy,"defend",now,defenceTimeline("dodge",run.ms,DEFENCE_RECOVERY_MS,["evade"]))){body.cancelEscapeRoll();return false;}
+  body.suppressDodgeTravel();enemy.play("dodge");
+  movement.dodgeAway(enemy.root,run.dir,now,run.ms,run.meters,run.profile);
+  rollFacing={id:"enemy",yaw:Math.atan2(run.dir.x,run.dir.z),ends:now+run.ms};
+  enemyDefenceLockUntil=now+run.ms+DEFENCE_RECOVERY_MS;reaching.enemy=run.grab;
+  combatLog.add(now,"move","enemy",`rolls for its ${run.grab}: ${run.meters.toFixed(2)} m in ${Math.round(run.ms)} ms`);
+  return true;
 }
 /** An empty-handed opponent draws what it still carries, else goes for what
  * it lost. Whether its hands (or its legs) have it now. */
@@ -5252,6 +5368,10 @@ function enemyRearms(now:number):boolean{
   if(draw&&switchWeapon("enemy",draw==="bow"?"bow":"melee",now)){showEnemyIntent("DRAWS ITS WEAPON");return true;}
   const near=lyingNear("enemy");
   if(!near||near.meters>9)return false;
+  // With the hero close it does not stop to bend down: it slides or dives by it.
+  if(movement.separation(enemy.root,hero.root)<SNATCH_THREAT_METERS&&stamina.share("enemy")>WINDED.atShare&&(slideForWeapon("enemy",now)||enemyRollsForWeapon(near.at,now))){
+    showEnemyIntent("GOES FOR ITS WEAPON");return true;
+  }
   const go=walkToWeapon("enemy",near.at,now,Math.min(PURSUIT.runMps*mobility("enemy").speed,movement.limitsOf(enemy.root).topMps));
   if(!go){
     if(pickUpWeapon("enemy",near,now))showEnemyIntent("PICKS UP ITS WEAPON");
@@ -5269,7 +5389,7 @@ function changeWeapon(id: string): void {
   const hands = carries("hero") ? handsOf("hero") : undefined;
   if (hands) {
     const now = labNow(), to = id === "bow" ? "bow" : "melee", main = id === "bow" ? "bow" : "main";
-    if (hands.places[main] === "ground") { notice(`YOUR ${id.toUpperCase()} IS ON THE GROUND · G over it picks it up`, true); return; }
+    if (hands.places[main] === "ground") { notice(`YOUR ${id.toUpperCase()} IS ON THE GROUND · pick it up first`, true); return; }
     if (!hands.places[main]) return;
     // Asked for again while the other is still on its way to its place: let go of.
     const again = hands.busy && Object.entries(hands.places).some(([i, at]) => at === "hand" && (i === "bow") !== (to === "bow"));
@@ -5499,7 +5619,7 @@ function reset(): void {
   perceivedHitKey = null;
   plannedEnemyDefense = null;
   enemyIntent = "OBSERVING";
-  pickingUp.hero=pickingUp.enemy=null;weaponWish=null;strikeWaits=null;fetching=null;weaponsOut=false;
+  pickingUp.hero=pickingUp.enemy=reaching.hero=reaching.enemy=null;weaponWish=null;strikeWaits=null;fetching=null;weaponsOut=false;
   hero.equip("bow");
   enemy.equip(enemyStartWeapon());
   hero.play("idle");
@@ -5610,7 +5730,7 @@ function presentConfirmedHit(
     const surface=(isHero?heroHitVolumes:enemyHitVolumes).surfaceAt(region,targetPoint);
     if(surface)surfaceMarks.add("slash",{...surface,tangent:new THREE.Vector3(travel.x,travel.y,travel.z)});
   }
-  if(!reduceMotion&&weight==="heavy"&&["war-hammer","mace","gada"].includes(weapon)){
+  if(!reduceMotion&&weight==="heavy"&&weapon!=="kick"&&isBlunt(weapon as Striker)){
     try{
       const pad=navigator.getGamepads?.().find(p=>p?.connected&&p.vibrationActuator);
       void pad?.vibrationActuator.playEffect("dual-rumble",{duration:95,strongMagnitude:.65,weakMagnitude:.25}).catch(()=>{});
@@ -5760,8 +5880,8 @@ function presentConfirmedHit(
   }
   // The arm that holds it, badly hurt and struck hard, lets it go.
   if(weight==="heavy"&&!lethal&&blow&&region?.endsWith("_arm")){
-    const who=isHero?"hero":"enemy",side=region.startsWith("left")?"left":"right",places=handsOf(who)?.places;
-    const item=places&&(["main","offhand","bow"] as const).find(i=>places[i]==="hand"&&HAND_OF[i]===side);
+    const who=isHero?"hero":"enemy",side=region.startsWith("left")?"left":"right",places=handsOf(who)?.places,holds=bodyOf(who);
+    const item=places&&(["main","offhand","bow"] as const).find(i=>places[i]==="hand"&&holds?.handOf(i)===side);
     if(item&&conditionOf(who).arm[side]>=DISARM.arm)disarm(who,item,new THREE.Vector3(blow.x,0,blow.z),`a heavy blow on its hurt ${side} arm`,now);
   }
   const context:ImpactVisualContext={
@@ -6762,7 +6882,10 @@ function finishPerfectCounter(now: number): void {
   const check=counterSweep?.counter===queued?counterSweep:null;
   const hit=check?.hit;
   if(check&&!hit&&now<=check.deadline)return;
-  const result = session.counterIfReady(now,skinnedActors&&!legacyMotion?{actualRegionId:hit?.regionId??null}:"legacy");
+  const by=queued.attackerId==="hero"?"hero":"enemy";
+  const drive=driveOf(by,hit?.tick??now,hit?.motion?.closing,hit?.motion?.normal,hit?.motion?.local);
+  const power=skinnedActors&&!legacyMotion&&hit?.regionId?powerOf(by,queued.id,hit.regionId,drive,now):null;
+  const result = session.counterIfReady(now,skinnedActors&&!legacyMotion?{actualRegionId:hit?.regionId??null,...(power?{share:power.share,damageType:power.type}:{})}:"legacy");
   if (!result) return;
   counterSweep=null;
   const victim = result.outcome.defenderId === "hero" ? hero : enemy;
@@ -6780,7 +6903,6 @@ function finishPerfectCounter(now: number): void {
   }
   const permit=permitHit(hit,check?.prop,"hit",damage,breakdown.actualRegionId,now);
   if(permit)opponentContact.permits.set(queued.attackerId,permit);
-  const drive=driveOf(queued.attackerId==="hero"?"hero":"enemy",hit?.tick??now,hit?.motion?.closing,hit?.motion?.normal,hit?.motion?.local);
   if(hit?.point)targetPoint.fromArray(hit.point);
   else{
     victim.root.getWorldPosition(targetPoint);
@@ -6802,6 +6924,13 @@ function finishPerfectCounter(now: number): void {
   updateHud();
 }
 
+/** The force of the blow that is landing, for the rules. */
+function blowIn(pending:PendingAttack,verdict:Exclude<ReturnType<typeof meleeVerdict>,"wait">,now:number):{contactShare?:number;contactType?:DamageType}{
+  if(verdict)return verdict.contactShare===undefined?{}:{contactShare:verdict.contactShare,...(verdict.contactType?{contactType:verdict.contactType}:{})};
+  if(!skinnedActors||legacyMotion||!pending.projectileGeometry||!pendingSpatialImpact?.actualRegionId)return {};
+  const power=powerOf(pending.attackerId==="hero"?"hero":"enemy",pending.moveId,pendingSpatialImpact.actualRegionId,1,now);
+  return {contactShare:power.share,contactType:power.type};
+}
 function landPlayerHit(now: number): void {
   const pending = session.state.pending;
   if(!pending || pending.attackerId!=="hero" || presentation!=="attack")return;
@@ -6831,7 +6960,7 @@ function landPlayerHit(now: number): void {
   const missReason=verdict?.missReason??arrowReason;
   const guardPoint=geometry.point??(sweep.key===blowKey()?sweep.guard?.contact?.point:undefined);
   const result=session.resolveIfReady(now,distance,waitingForDefense,
-    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,shieldStop:geometry.shieldStop,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{}),...(verdict?.contactShare?{contactShare:verdict.contactShare}:{})}:undefined,
+    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,shieldStop:geometry.shieldStop,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{}),...blowIn(pending,verdict,now)}:undefined,
     skinnedActors&&!legacyMotion?classifyInterruption:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
@@ -6875,7 +7004,7 @@ function finishEnemyImpact(now: number): void {
   const missReason=verdict?.missReason??arrowReason;
   const guardPoint=geometry.point??(sweep.key===blowKey()?sweep.guard?.contact?.point:undefined);
   const result=session.resolveIfReady(now,distance,undefined,
-    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,shieldStop:geometry.shieldStop,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{}),...(verdict?.contactShare?{contactShare:verdict.contactShare}:{})}:undefined,
+    pendingSpatialImpact?{...pendingSpatialImpact,dodgeThreat:geometry.dodgeThreat,arrowGuard:geometry.arrowGuard,shieldStop:geometry.shieldStop,meleeContest:verdict?.meleeContest,...(missReason?{missReason}:{}),...blowIn(pending,verdict,now)}:undefined,
     skinnedActors&&!legacyMotion?classifyInterruption:undefined);
   if(!result)return;
   enemyBrain.observeAttack(result.outcome.attackerId,result.outcome.breakdown.intendedRegionId??result.outcome.breakdown.actualRegionId);
@@ -7114,20 +7243,37 @@ function openGround(dir:THREE.Vector3,meters:number,onFoot=true,actor=hero):numb
 }
 const heroJumpTier=()=>jumpTier(LAB_PLAYER_LOOK.body["macro/weight"]??.5,LAB_PLAYER_LOOK.body["macro/muscle"]??.5,stamina.share("hero"));
 /** A dodge on the run: a dive, a roll or a lunge along the run, by the body
- * (runDodgeKind), over the clip's own ground. Null: not running, or no room. */
-function runDodge():{dir:THREE.Vector3;meters:number;ms:number;profile:(t:number)=>number;kind:string}|null{
-  const body=skinned(hero),velocity=movement.velocityOf(hero.root).setY(0),speed=velocity.length();
-  if(!body||speed<TRAVERSAL.rollMps)return null;
-  const dir=(desired.lengthSq()>.01?desired.clone():velocity).normalize();
-  const kind=runDodgeKind(heroJumpTier(),wounds.hero.lameness()),{id,startSeconds}=LAB_TRAVERSAL.dodge[kind],r=LAB_TRAVERSAL.rate;
-  let curve=body.traverse(id,1,startSeconds);
-  if(!curve)return null;
-  // Entered at the run's speed, never past what a defending body does.
-  const most=FIGHTER_STATE_RULES.defending.maxSpeed*ROLL_SPEED_SHARE/Math.max(.1,peakMps(curve.profile,curve.meters,curve.ms));
-  const rate=Math.min(most,THREE.MathUtils.clamp(speed/(curve.meters/curve.ms*1000),r.min,r.max));
-  curve=body.traverse(id,rate,startSeconds)!;
-  if(openGround(dir,curve.meters)<curve.meters-.05){body.cancelEscapeRoll();return null;}
-  return {dir,meters:curve.meters,ms:curve.ms,profile:curve.profile,kind};
+ * (runDodgeKind), over the clip's own ground. Null: not running, or no room.
+ * Toward a weapon of its own on the ground it rolls from a stand too, and
+ * takes it up as it goes by (`grab`). */
+const logRoll=(run:Roll,now:number)=>combatLog.add(now,"move","hero",
+  `${run.grab?`rolls for its ${run.grab}`:"dodges on the run"} (${run.kind}): ${run.meters.toFixed(2)} m in ${Math.round(run.ms)} ms`);
+type Roll={dir:THREE.Vector3;meters:number;ms:number;profile:(t:number)=>number;kind:string;grab:CarryItem|null};
+function runDodge():Roll|null{
+  const velocity=movement.velocityOf(hero.root).setY(0),speed=velocity.length();
+  const run=rollAlong("hero",(desired.lengthSq()>.01?desired.clone():velocity).normalize(),speed);
+  if(run?.grab)reaching.hero=run.grab;
+  return run;
+}
+function rollAlong(id:Id,dir:THREE.Vector3,speed:number):Roll|null{
+  const actor=id==="hero"?hero:enemy,body=skinned(actor),running=speed>=TRAVERSAL.rollMps;
+  if(!body||dir.lengthSq()<.5||!running&&!bodyOf(id)?.lying().length)return null;
+  const look=id==="hero"?LAB_PLAYER_LOOK:opponent,able=runDodgeKind(jumpTier(look.body["macro/weight"]??.5,look.body["macro/muscle"]??.5,stamina.share(id)),wounds[id].lameness());
+  const roll=(kind:typeof able):Roll|null=>{
+    const {id:clip,startSeconds}=LAB_TRAVERSAL.dodge[kind],r=LAB_TRAVERSAL.rate;
+    let curve=body.traverse(clip,1,startSeconds);
+    if(!curve)return null;
+    // Entered at the run's speed, never past what a defending body does.
+    const most=FIGHTER_STATE_RULES.defending.maxSpeed*ROLL_SPEED_SHARE/Math.max(.1,peakMps(curve.profile,curve.meters,curve.ms));
+    const rate=Math.min(most,THREE.MathUtils.clamp(speed/(curve.meters/curve.ms*1000),r.min,r.max));
+    curve=body.traverse(clip,rate,startSeconds)!;
+    const grab=kind==="heavy"?null:snatchable(id,dir,{...curve,lowAt:SNATCH.rollLowAt});
+    if(grab)body.snatch(grab.item);
+    return {dir:grab?.dir??dir,meters:grab?.meters??curve.meters,ms:curve.ms,profile:curve.profile,kind,grab:grab?.item??null};
+  };
+  const run=roll(able);
+  if(!run||!running&&!run.grab||!run.grab&&openGround(dir,run.meters,true,actor)<run.meters-.05){body.cancelEscapeRoll();return null;}
+  return run;
 }
 /** Shows a dodge or jump travelling along `dir`: the body turns into it. */
 function headInto(dir:THREE.Vector3,now:number,ms:number){
@@ -7276,7 +7422,7 @@ function directDodge(body:SkinnedWarrior,now:number):boolean{
   defenceLockUntil=now+ms+DEFENCE_RECOVERY_MS;
   defenceShownAt.set("hero",now);
   evadeUntil=defenceLockUntil+450;
-  if(run)combatLog.add(now,"move","hero",`dodges on the run (${run.kind}): ${meters.toFixed(2)} m in ${Math.round(ms)} ms`);
+  if(run)logRoll(run,now);
   return true;
 }
 function directAttack(kind:Branch,now:number){
@@ -7387,8 +7533,11 @@ function directFrame(c:DirectControls,now:number,dt:number){
     const near=lyingNear("hero"),stop=!near||now>fetching||preparing!==null||!!heldDraw||!!evadeWish||!!follow;
     if(stop)fetching=null;
     else if(freeHands("hero",now)){
-      const go=walkToWeapon("hero",near.at,now,2.4);
-      if(go)desired.copy(go);
+      // Running at it, it keeps running until it can slide by it.
+      const mps=movement.speedOf(hero.root,now),run=mps>=SNATCH.slideMps&&near.meters>1&&stamina.share("hero")>WINDED.atShare;
+      const go=run?near.at.clone().sub(hero.root.position).setY(0).setLength(Math.max(mps,SNATCH.slideMps+.3)):walkToWeapon("hero",near.at,now,2.4);
+      if(run&&slideForWeapon("hero",now)){fetching=null;desired.set(0,0,0);}
+      else if(go)desired.copy(go);
       else{fetching=null;desired.set(0,0,0);pickUpWeapon("hero",near,now);}
     }
   }
@@ -7439,6 +7588,11 @@ function directFrame(c:DirectControls,now:number,dt:number){
       if(now>=defenceLockUntil||handsOf("hero"))changeWeapon(action);
     }
     if(action==="hands"){interruptDirect();c.wheel(false);handsAction(now)}
+    if(action==="pickup"){interruptDirect();c.wheel(false);pickUpAction(now)}
+    if(action==="swap"){
+      interruptDirect();c.wheel(false);
+      if(now>=defenceLockUntil||handsOf("hero"))changeWeapon(otherWeapon());
+    }
     if(action==="kick"||action==="technique"||action==="special"){
       interruptDirect();c.wheel(false);directAttack(action,now);
     }
@@ -7497,6 +7651,7 @@ function directFrame(c:DirectControls,now:number,dt:number){
   }
   const cue=now<airUntil?"Airborne":heldDraw?"Draw":preparing!==null?(bow?"Wait":branch(now-preparing)):
     guard?bow?"Aim":"Guard":follow?"Follow-up":spent?"Out of breath":sprint?"Sprint":"";
+  weaponButtons(c);
   c.label([bow?"Bow":session.state.actors.hero!.equippedId!=="fists"?"Sword":handsOf("hero")?.busy?"Drawing":"Bare hands",hybrid?(c.mode==="lock"?"Locked":""):c.mode,cue].filter(Boolean).join(" · "));
 }
 const focusPoint=new THREE.Vector3(),viewDir=new THREE.Vector3();

@@ -6,6 +6,7 @@
  * not touched: this reads what they decided. What a wound then costs is here
  * too (Phase 8, WOUND_COST), and all of it shows on the body.
  */
+import {EXCHANGE} from "../actors/WeaponCarry";
 export type Wounds=Readonly<Record<string,number>>;
 export interface BodyCondition{
   /** 0..1 each. */
@@ -32,8 +33,10 @@ export const BODY_CONDITION={
  * weight, the head its nerve; either makes a shot stray (m). Legs above. */
 export const WOUND_COST={armStrength:.35,armBlow:.25,nerve:.4,headStray:.12,armStray:.08};
 export type Swinging="left"|"right"|"both";
-/** The injury a blow is swung with: the worse of the arms on the weapon. */
-export const swingInjury=(c:BodyCondition,by:Swinging):number=>by==="both"?Math.max(c.arm.left,c.arm.right):c.arm[by];
+/** The injury a blow is swung with: the worse of the arms on the weapon,
+ * where one leads (`lead`) the other's for less. */
+export const swingInjury=(c:BodyCondition,by:Swinging,lead?:"left"|"right"):number=>by!=="both"?c.arm[by]:
+  Math.max(c.arm.left*(lead==="right"?EXCHANGE.second:1),c.arm.right*(lead==="left"?EXCHANGE.second:1));
 /** The shares of its strength, a blow's weight and its nerve a body keeps. */
 export const armStrength=(injury:number,c=WOUND_COST):number=>1-c.armStrength*injury;
 export const blowShare=(injury:number,c=WOUND_COST):number=>1-c.armBlow*injury;
@@ -50,7 +53,10 @@ export const DURABILITY={
   part:{head:.12,neck:.08,torso:.24,abdomen:.18,left_arm:.14,right_arm:.14,left_leg:.17,right_leg:.17} as Readonly<Record<string,number>>,
   other:.18,spill:{from:.5,full:1.5},
   /** A blow this share of the part's toughness spills all it can. */
-  blow:.5};
+  blow:.5,
+  /** Where a blunt blow can split the skin over the bone, and the least a
+   * critical one there spills. */
+  splits:["head","neck"] as readonly string[],split:.45};
 /** What a body gets its breath back with: lungs, gut and head whole (what is
  * lost of the rate at a full injury there), and its blood in it (lost at a
  * full flow, which slackens over `clotSeconds`). */
@@ -62,12 +68,19 @@ const ramp=(x:number,from:number,full:number)=>Math.min(1,Math.max(0,(x-from)/(f
 export class BodyWounds{
   private lost:Record<string,number>={};
   private flow={of:0,at:0};
-  /** A blow taken: the blood it spills (0-1), by what the part has left. */
-  hurt(share:number,region:string|null|undefined,now:number):number{
+  /** Nothing left of a part's toughness. */
+  open(region:string|null|undefined,d=DURABILITY):boolean{
+    return !!region&&(this.lost[region]??0)>=(d.part[region]??d.other);
+  }
+  /** A blow taken: the blood it spills (0-1), by what the part has left. A
+   * blunt one breaks no skin over muscle (owner, 26 Dec): only the head's
+   * and the neck's, once they have nothing left, or struck critically. */
+  hurt(share:number,region:string|null|undefined,now:number,blow:{readonly blunt?:boolean;readonly critical?:boolean}={}):number{
     if(!(share>0)||!region)return 0;
     this.lost[region]=(this.lost[region]??0)+share;
     const d=DURABILITY,holds=d.part[region]??d.other;
-    const spill=ramp(this.lost[region]!/holds,d.spill.from,d.spill.full)*Math.min(1,share/holds/d.blow);
+    const splits=!blow.blunt||d.splits.includes(region)&&(!!blow.critical||this.open(region));
+    const spill=!splits?0:Math.max(blow.blunt&&blow.critical?d.split:0,ramp(this.lost[region]!/holds,d.spill.from,d.spill.full)*Math.min(1,share/holds/d.blow));
     this.flow={of:Math.min(1,this.bleeding(now)+spill*BREATH_COST.perSpill),at:now};
     return spill;
   }

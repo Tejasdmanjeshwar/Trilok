@@ -72,7 +72,7 @@ export class FighterStamina {
   shot(who: StaminaFighter, now: number): void { this.spend(who, "shots", shotCost(this.config), now, "draw"); }
   /** 7a / 6c close-out: an effort that is not travel or a swing (a blow
    * taken on the guard, a jump), in points. */
-  effort(who: StaminaFighter, cause: "guard" | "jump" | "charge" | "bind" | "surge", points: number, now: number): void { this.spend(who, cause, points, now, cause === "bind" ? "guard" : cause === "charge" ? "jump" : cause); }
+  effort(who: StaminaFighter, cause: "guard" | "jump" | "charge" | "bind" | "surge" | "slide", points: number, now: number): void { this.spend(who, cause, points, now, cause === "bind" ? "guard" : cause === "charge" || cause === "slide" ? "jump" : cause); }
   /** A melee blow starting, by its intent. */
   swing(who: StaminaFighter, intent: string | undefined, now: number): void { this.spend(who, "swings", swingCost(intent, this.config), now, intent === "heavy_strike" ? "heavy" : "swing"); }
 

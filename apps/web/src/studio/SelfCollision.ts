@@ -60,11 +60,15 @@ export class SelfCollision{
   depth=0;
   pair="";
   tests=0;
+  private readonly torso:StudioBodyCollision;
+  /** How far a point is off the trunk's own surface (m; negative: in it). */
+  offTrunk(point:V):number{return this.torso.clearance(point);}
   constructor(model:StudioHumanModel){
     const {graph,bones}=model.human.spike;
     for(const j of graph.joints)if(!this.bones.has(j.role))this.bones.set(j.role,bones.get(j.id)!);
     const bone=(name:string)=>this.bones.get(name)!;
-    for(const s of new StudioBodyCollision(model).torsoCapsules()){
+    this.torso=new StudioBodyCollision(model);
+    for(const s of this.torso.torsoCapsules()){
       const p=part("torso",s.radius);
       p.endpoints=(start,end)=>{start.copy(s.a).applyMatrix4(s.bone.matrixWorld);end.copy(s.b).applyMatrix4(s.bone.matrixWorld);};
       this.body.push(p);

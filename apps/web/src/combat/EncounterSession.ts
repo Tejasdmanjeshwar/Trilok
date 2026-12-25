@@ -8,7 +8,7 @@ import {
   type ReactionResolution, type ReactionTechnique, type CounterResolution,
   type ProjectileContinuationResolution,
   type ProjectileAttackGeometry, type InterceptionPlan,
-  type OffenseGrade, type MeleeContest, type MeleeMissReason,
+  type DamageType, type OffenseGrade, type MeleeContest, type MeleeMissReason,
 } from "@trilok/combat";
 import { createPreviewEncounter, PREVIEW_CATALOG } from "./preview-encounter";
 
@@ -281,7 +281,7 @@ export class EncounterSession {
   }
 
   /** The domain alone applies a perfect melee-parry riposte. */
-  counterIfReady(nowMs: number, impact: {actualRegionId:string|null}|"legacy"): CounterResolution | null {
+  counterIfReady(nowMs: number, impact: Parameters<typeof resolveCounter>[3]): CounterResolution | null {
     const counter = this.state.pendingCounter;
     if (!counter || Math.floor(nowMs) < counter.impactTick) return null;
     const result = resolveCounter(this.state, Math.floor(nowMs), this.catalog,impact);
@@ -302,6 +302,7 @@ export class EncounterSession {
       /** Phase 3: why a melee blow made no contact. */
       readonly missReason?: MeleeMissReason;
       readonly contactShare?: number;
+      readonly contactType?: DamageType;
       readonly meleeContest?: MeleeContest;
       readonly dodgeThreat?:boolean;
       readonly arrowGuard?:boolean;
@@ -349,6 +350,7 @@ export class EncounterSession {
         ...(spatial.contactTick!==undefined ? {contactTick:spatial.contactTick}:{}),
         ...(spatial.missReason ? {missReason:spatial.missReason}:{}),
         ...(spatial.contactShare!==undefined ? {contactShare:spatial.contactShare}:{}),
+        ...(spatial.contactType!==undefined ? {contactType:spatial.contactType}:{}),
       } : {}),
     }, this.catalog, classifyInterruption);
     this.state = result.state;

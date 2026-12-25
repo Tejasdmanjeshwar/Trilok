@@ -1088,6 +1088,19 @@ export function createArrow(d:BowReferenceV1,factor:number,m:{shaft:THREE.Materi
   }
   return group;
 }
+/** A solved bow pose in the body's own mirror, for the other hand: its bow
+ * frame, nock and rest change sides, so nothing is solved again. */
+export function mirroredBowResult(result:ArcheryPoseResult,graph:AnatomicalGraphV1):ArcheryPoseResult{
+  const d=result.descriptor,hand=oppositeHand(d.hand),side=new THREE.Matrix4().makeScale(-1,1,1);
+  const palm=graph.joints.find(j=>j.role==="palm_"+hand&&j.id.includes("arm["+hand+",0]"));
+  const socket=graph.sockets.find(s=>s.purpose==="primary_grip"&&s.parentJointId===palm?.id);
+  if(!socket)throw new Error("Missing bow socket on the "+hand+" hand");
+  const descriptor:BowReferenceV1={...d,id:"bow/"+hand,hand,socketId:socket.id,
+    arrowRest:{...d.arrowRest,lateralOffsetMeters:-d.arrowRest.lateralOffsetMeters}};
+  validateBowReference(descriptor,graph);
+  return {...result,hand,descriptor,bowWorld:side.clone().multiply(result.bowWorld).multiply(side),
+    nockWorld:result.nockWorld.clone().applyMatrix4(side)};
+}
 /** One disposable, replaceable reference asset. The entire hierarchy is in
  * bow local coordinates; neither render nor UI callbacks launch a projectile. */
 export class StudioBowPreview {

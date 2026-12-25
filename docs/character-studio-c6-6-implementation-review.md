@@ -3510,3 +3510,43 @@ the end of the batch: 2.8-3.7.
 still until the new weapon's had come. Every weapon a fighter carries is loaded
 before the fight opens; an attack held before the weapon is in hand waits for it
 (`strikeWaits`).
+
+## Pick-up on the move, the other hand, blunt blows, damage, the belt, 26 Dec 2026
+
+**The pick-up that failed.** The bend clip fits an average body: a tall fighter's
+palm stayed 0.36 m above its sword (owner's log: 13 bends, none got it). The
+stand-off now goes by the body's height, the knees bend for what the arm is short
+of (`stoop`) and the arm is solved onto the grip (`reachDown`).
+
+**In a roll or a slide** (`SNATCH`). A roll towards a weapon bends its way to pass
+it on the side of the hand that takes it; out of a run within reach the fighter
+slides by it (UAL2 slide clips, 8 stamina). An opponent does the same when the
+hero is within 4.5 m, and bends down only when it has the room.
+
+**The other hand** (`EXCHANGE`, `HandedClips`). The arm that strikes, or draws the
+string, hurt to half or worse and a quarter worse than the other: at the first free
+moment the hands meet and the weapon goes over (0.62 s). Only to a free hand: not
+with a shield or a second weapon in it, until that is lost or broken. Two hands on
+one weapon stay on it and change places; the arm that does not lead counts half.
+The scabbard and the quiver come round the back. Every
+clip is mirrored on this body when first asked for (about 2 ms), side clips take
+their twin's, and limps, falls and get-ups stay as they are. Gear is fitted to that
+hand once the arm is hurt to a quarter; the bow pose is mirrored, not solved again
+(860 ms to 4 ms). The weaker hand keeps 0.88 of a blow. Not with a
+broken weapon. The same for both fighters.
+
+**Blunt blows** (`isBlunt`). Mace, hammer, gada, kick: no blood, but for a head or
+neck broken open or struck by a critical blow.
+
+**Damage** (`BlowPower`). The move sets a sound sword's damage in an average fresh
+hand. The weapon and its wear, the arm's strength, wounds and breath, the speed it
+met the body with, and the build and state of whoever it strikes make it 0.3 to 1.9
+of that; the rules then count part, armour and timing. The log gives each reason.
+
+**The hand on the wound** goes to this body's own surface, not to a set distance
+(5-10 cm inside a stomach before, within about 0.5 cm after).
+
+**The belt** (`StudioWaistBelt`). Hip holders hang from a belt round the waist;
+hafts hang head up from their loop. A sheath swings up rather than into the ground.
+
+**Buttons** (touch): Switch and Pick up at the top right, `X` and `T` on keys.

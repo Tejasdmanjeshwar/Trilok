@@ -702,9 +702,11 @@ export interface ResolveReactionInput {
   readonly contactTick?: number;
   /** Phase 3: why a melee blow made no contact (with contact=false). */
   readonly missReason?: MeleeMissReason;
-  /** The share of its damage a melee contact does (0..1]: less than all
-   * when the weapon struck with its hilt or haft. */
+  /** How much of the move's damage this contact does (0..3]: the weapon it
+   * was struck with, who swung it and who it struck, as measured. */
   readonly contactShare?: number;
+  /** How the weapon in hand hurts, where that is not the move's own way. */
+  readonly contactType?: DamageType;
 }
 
 function nextLivingActor(state: EncounterState, currentId: string, actors: Readonly<Record<string, EncounterActor>>): string {
@@ -1013,7 +1015,7 @@ export function resolveCounter(
   resolvedTick: number,
   catalog: CombatCatalog,
   /** A real-time miss has no struck region. Only abstract encounters use the default. */
-  impact: {actualRegionId:string|null} | "legacy",
+  impact: {actualRegionId:string|null;share?:number;damageType?:DamageType} | "legacy",
 ): CounterResolution {
   const pending = state.pendingCounter;
   if (!pending) throw new Error("No pending counter.");
@@ -1029,8 +1031,8 @@ export function resolveCounter(
     defender,
     moveId: pending.id,
     hitId: "counter-impact",
-    baseDamage: pending.damage,
-    damageType: pending.damageType,
+    baseDamage: pending.damage*(impact==="legacy"?1:impact.share??1),
+    damageType: (impact==="legacy"?undefined:impact.damageType) ?? pending.damageType,
     targeting: { mode: "actor" },
     intendedRegionId: null,
     actualRegionId: impact==="legacy"?resolveDefaultRegion(defender,catalog):impact.actualRegionId,
@@ -1251,7 +1253,7 @@ export function resolveReaction(
     throw new Error("Attack cannot resolve before its clash or impact tick.");
   }
   const share=input.contactShare??1;
-  if(!(share>0&&share<=1)||(share<1&&attack.delivery!=="melee_contact"))throw new Error("Invalid contact share.");
+  if(!(share>0&&share<=3))throw new Error("Invalid contact share.");
   const outcome = chosen ? catalog.outcomes[chosen.outcomeProfileId]! : null;
   const inReach = input.distanceAtImpactMeters <= attack.reachMeters + 0.0001 ||
     (input.contact === true && input.distanceAtImpactMeters <= attack.reachMeters + CONTACT_REACH_SLACK_METERS);
@@ -1279,7 +1281,7 @@ export function resolveReaction(
       offenseMultiplier: offensiveMultiplier(pending.offense.grade,
         state.turnBudget.rhythmChain,pending.offense.policy),
     } : {}),
-    damageType: pending.damageType,
+    damageType: input.contactType ?? pending.damageType,
     targeting: pending.targeting,
     intendedRegionId: pending.intendedRegionId,
     actualRegionId,

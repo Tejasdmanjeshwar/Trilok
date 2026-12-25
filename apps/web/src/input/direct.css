@@ -21,8 +21,15 @@
 #direct nav button:nth-child(5){--a:210deg}
 #direct nav button:nth-child(6){--a:270deg}
 #direct i{position:absolute;transform:translate(-50%,-50%);width:104px;height:104px;border:1px solid #eed59aaa;border-radius:50%;background:radial-gradient(circle,#ead6aabb 65%,transparent 70%) center/36px 36px no-repeat #14251e66}
-#direct .pad{display:none}
+#direct :is(.pad,.quick){display:none}
 @media(any-pointer:coarse){
+ #direct .quick{
+  display:flex;gap:8px;position:absolute;opacity:var(--alpha);
+  top:max(10px,env(safe-area-inset-top));right:calc(max(10px,env(safe-area-inset-right)) + 52px)
+ }
+ #direct .quick button{min-width:64px;height:44px;padding:0 10px;font-size:12px;white-space:nowrap;background:#0d2925cc}
+ #direct .quick button:not(.ready){opacity:.45}
+ #direct .quick [data-action=pickup].ready{background:linear-gradient(145deg,#ac7c43,#654325);color:white}
  #direct .pad{display:grid;position:absolute;bottom:max(14px,env(safe-area-inset-bottom));right:max(14px,env(safe-area-inset-right));grid-template-columns:repeat(3,min(var(--size),14vw,17dvh));gap:6px;opacity:var(--alpha)}
  #direct.mirror .pad{right:auto;left:max(14px,env(safe-area-inset-left))}
  #direct .pad button{aspect-ratio:1;padding:0;border-radius:50%;font-size:11px}
@@ -96,9 +103,12 @@
     display:block;position:absolute;top:max(10px,env(safe-area-inset-top));right:62px;
     min-height:44px;font-size:12px
   }
+  /* Upright, the way to landscape is beside the pause: these go below it. */
+  #direct .quick{top:calc(max(10px,env(safe-area-inset-top)) + 52px);right:max(10px,env(safe-area-inset-right))}
+  .manual .hud,.manual .enemy{top:max(12%,calc(max(10px,env(safe-area-inset-top)) + 108px))}
 }
 @media (any-pointer:coarse) and (orientation:landscape){
   #direct .pause{right:max(10px,env(safe-area-inset-right))}
-  .manual .top{padding-left:max(10px,env(safe-area-inset-left))}
+  .manual .top{padding-left:max(10px,env(safe-area-inset-left));padding-right:226px}
   .manual .enemy{right:max(2vw,env(safe-area-inset-right))}
 }

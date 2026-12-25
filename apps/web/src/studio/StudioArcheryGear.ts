@@ -45,7 +45,7 @@ const boneOf=(model:StudioHumanModel,role:string):THREE.Bone=>{
 const TORSO_ROLES=new Set(["chest","spine_lower","pelvis","clavicle_left","clavicle_right"]);
 const OBSTACLE_ROLES=new Set([...TORSO_ROLES,"neck","head","jaw","shoulder_left","shoulder_right"]);
 
-function measureTorso(model:StudioHumanModel):Torso{
+export function measureTorso(model:StudioHumanModel):Torso{
   const {spike,mesh}=model.human;
   spike.character.root.updateMatrixWorld(true);
   mesh.updateWorldMatrix(true,false);
@@ -366,6 +366,15 @@ export class StudioArcheryGear {
     this.handArrow.matrixAutoUpdate=false;
     this.object.add(this.handArrow);
     this.update();
+  }
+  /** The quiver on its way over from where it hung before (the other
+   * shoulder's layout) to here, `k` 0..1: across the back, a little off it. */
+  quiverFrom(was:THREE.Matrix4,k:number):void{
+    const at=new THREE.Vector3(),q=new THREE.Quaternion(),one=new THREE.Vector3(1,1,1),to=at.clone(),turn=q.clone();
+    was.decompose(at,q,one);this.layout.quiver.decompose(to,turn,one);
+    at.lerp(to,k).z-=.05*Math.sin(Math.PI*k);
+    this.quiver.matrix.compose(at,q.slerp(turn,k),one);
+    this.quiver.matrixWorldNeedsUpdate=true;
   }
   /** Shoulder half-width and clavicle height in the torso frame. */
   get torsoSize():{shoulderX:number;clavicleY:number}{

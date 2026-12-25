@@ -53,6 +53,8 @@ function aimedAtFingers(fitted:THREE.Matrix4,fingers:THREE.Vector3,restLocal:THR
   y.copy(handY).addScaledVector(z,-handY.dot(z)).normalize();x.copy(y).cross(z).normalize();y.copy(z).cross(x).normalize();
   return new THREE.Matrix4().makeBasis(x,y,z).setPosition(origin);
 }
+/** A frame seen in the body's own mirror (left and right change places). */
+const reflected=(m:THREE.Matrix4)=>{const s=new THREE.Matrix4().makeScale(-1,1,1);return s.clone().multiply(m).multiply(s);};
 const KEVIN_BOW=new THREE.Matrix4().makeRotationFromQuaternion(KEVIN_BOW_TO_STUDIO_BOW);
 
 export type BowAlignment={bowTurnDeg:number;drawGapM:number;forearmOffLineDeg:number|null};
@@ -132,10 +134,11 @@ export class LabBow {
       const {graph,bones}=this.model.human.spike;
       const side=this.drawHand;
       const wristId=graph.joints.find(j=>j.role==="wrist_"+side&&j.id.includes("arm["+side+",0]"))?.id;
+      const inHand=side==="right"?local:[-local[0],local[1],local[2]] as const;
       const wrist=wristId?bones.get(wristId):undefined;
       if(wrist){
         const nockAt=this.fingers();
-        const held=new THREE.Vector3(...local).applyQuaternion(wrist.getWorldQuaternion(new THREE.Quaternion())).normalize();
+        const held=new THREE.Vector3(...inHand).applyQuaternion(wrist.getWorldQuaternion(new THREE.Quaternion())).normalize();
         const rest=this.bow.arrowRestLocal.clone().applyMatrix4(fitted());
         handArrow={nock:nockAt,tip:held.lerp(rest.sub(nockAt).normalize(),turning).normalize()};
       }
@@ -170,14 +173,15 @@ export class LabBow {
     const released=t>=releaseAt;
     if(!props){this.live.apply(this.cant,released);
       this.state={clip:RELEASE_ID,mode:"release",nocked:!released,released,arrowInHand:false};return;}
-    const bowKey=this.bow.descriptor.hand==="left"?"L":"R",drawKey=bowKey==="L"?"R":"L";
-    const handTrack=bowKey==="L"?props.tracks.handL:props.tracks.handR;
-    const kevin=()=>propWorld(holder(bowKey==="L"?props.holders.handL:props.holders.handR),
-      samplePropRow(props.timesSeconds,handTrack,t)).multiply(KEVIN_BOW)
+    // (The clip is a left-hand bow's: in the other hand its props are mirrored.)
+    const mirror=this.bow.descriptor.hand==="right",{holders,tracks}=props,I=new THREE.Matrix4();
+    const own=(id:string,row:Parameters<typeof samplePropRow>[1],then:THREE.Matrix4)=>{
+      const at=propWorld(I,samplePropRow(props.timesSeconds,row,t)).multiply(then);
+      return holder(id).multiply(mirror?reflected(at):at);
+    };
+    const kevin=()=>own(mirror?holders.handR:holders.handL,tracks.handL,KEVIN_BOW)
       .setPosition(new THREE.Vector3().setFromMatrixPosition(this.bow.handFittedWorld()));
-    const kevinDraw=()=>new THREE.Vector3().setFromMatrixPosition(
-      propWorld(holder(drawKey==="L"?props.holders.handL:props.holders.handR),
-        samplePropRow(props.timesSeconds,drawKey==="L"?props.tracks.handL:props.tracks.handR,t)));
+    const kevinDraw=()=>new THREE.Vector3().setFromMatrixPosition(own(mirror?holders.handL:holders.handR,tracks.handR,I));
     // The release starts where the quiver clip ends (full draw): ease from
     // the bow aimed at the fingers into the clip's prop over the match.
     const k=poseMatchWeight(t,RELEASE_MATCH_SECONDS);

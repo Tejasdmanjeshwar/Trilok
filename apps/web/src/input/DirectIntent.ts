@@ -1,7 +1,7 @@
 export const defaults = {
   up:"KeyW", down:"KeyS", left:"KeyA", right:"KeyD", sprint:"ShiftLeft", jump:"Space",
   lock:"KeyQ", dodge:"AltLeft", strike:"KeyJ", guard:"KeyK", kick:"KeyF", technique:"KeyR",
-  special:"KeyE", bow:"Digit1", sword:"Digit2", hands:"KeyG", wheel:"Tab", heavy:"KeyH",
+  special:"KeyE", bow:"Digit1", sword:"Digit2", hands:"KeyG", swap:"KeyX", pickup:"KeyT", wheel:"Tab", heavy:"KeyH",
   panLeft:"ArrowLeft", panRight:"ArrowRight", panUp:"ArrowUp", panDown:"ArrowDown",
   cancel:"KeyC", camera:"KeyV"
 };

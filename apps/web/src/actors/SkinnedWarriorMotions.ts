@@ -207,6 +207,10 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "ual2-sword-regular-c":{file:"actions/ual2-sword-regular-c",durationSeconds:2,strikes:[0.67]},
   "ual2-sword-regular-combo":{file:"actions/ual2-sword-regular-combo",durationSeconds:3,strikes:[0.249,0.717,1.551]},
   "ual2-sword-block":{file:"actions/ual2-sword-block",durationSeconds:1.2333,strikes:[]},
+  // (Out of a run, along the ground, and up again: a weapon taken in passing.)
+  "ual2-slide-start":{file:"locomotion/traversal/ual2-slide-start",durationSeconds:.8333,strikes:[]},
+  "ual2-slide-loop":{file:"locomotion/traversal/ual2-slide-loop",durationSeconds:2,strikes:[]},
+  "ual2-slide-exit":{file:"locomotion/traversal/ual2-slide-exit",durationSeconds:.5,strikes:[]},
   "ual1-roll":{file:"locomotion/traversal/ual1-roll",durationSeconds:1.4667,strikes:[]},
   "ual1-hit-chest":{file:"actions/ual1-hit-chest",durationSeconds:0.3333,strikes:[]},
   "ual1-hit-head":{file:"actions/ual1-hit-head",durationSeconds:0.4333,strikes:[]},
