@@ -1,6 +1,6 @@
 import {expect,it} from "vitest";
 import {Vector3} from "three";
-import {LAB_CHARGES,LAB_CLIPS,LAB_MOTIONS,labClipLength,labMotionPool,type LabFamily} from "../apps/web/src/actors/SkinnedWarriorMotions";
+import {LAB_CHARGES,LAB_CLIPS,LAB_MOTIONS,LAB_THRUSTS,labClipLength,labMotionPool,type LabFamily} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {LAB_REACH_WINDOW_OFFSETS} from "../apps/web/src/actors/LabBladeReach";
 import {longAxis} from "../apps/web/src/actors/LabBladeReach";
 import {propFrame} from "../apps/web/src/studio/PropCollisionShapes";
@@ -37,7 +37,7 @@ const cases=(["one-hand","shield","two-hand"] as LabFamily[]).flatMap(family=>{
   const weapons:MeleePropId[]=family==="two-hand"?["greatsword","gada"]:["sword"];
   return weapons.flatMap(weapon=>{
     const clips=new Map<string,readonly number[]>();
-    const sources=[...LAB_MOTIONS.filter(m=>/melee|attack|windup|riposte/.test(m)).flatMap(m=>labMotionPool(family,m,weapon)),...LAB_CHARGES[family]];
+    const sources=[...LAB_MOTIONS.filter(m=>/melee|attack|windup|riposte/.test(m)).flatMap(m=>labMotionPool(family,m,weapon)),...LAB_CHARGES[family],...(LAB_THRUSTS[weapon]??[])];
     for(const s of sources)for(const c of s.clips)if(!LAB_CLIPS[c.id]!.mirrorOf)
       clips.set(c.id,(c.strikes??[]).filter(t=>t<=labClipLength(c)));
     return [...clips].flatMap(([id,strikes])=>strikes.map(t=>({family,weapon,id,t})));

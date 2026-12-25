@@ -116,6 +116,92 @@
           ]
         },
         {
+          "id": "melee-attack-polearm",
+          "sourceSha256": "edd1c35f9bc54c66e28c7b29b5cf338ff1b87d2754595b17a5c78f73dcbe2130",
+          "playback": "once",
+          "root": "trajectory",
+          "events": [
+            {
+              "kind": "windup",
+              "at": 0
+            },
+            {
+              "kind": "strike",
+              "at": 0.28
+            },
+            {
+              "kind": "recover",
+              "at": 0.329
+            }
+          ],
+          "rootBasisCorrectionDegrees": 0,
+          "removedUnitScaleTracks": [],
+          "bytes": 328402,
+          "bakeSha256": "51248b60315e95aab203fe3e359c10256bd5b8c38c6c7cd92e06f43c896dd016",
+          "keyCount": 70,
+          "rootMotion": "locked",
+          "preservedPelvisTranslation": true,
+          "pelvisTranslationMaxDisplacementMeters": 0.34220456980642217,
+          "pelvisTranslationMaxAbsComponentMeters": 0.31011999608597757,
+          "sourceChannelInventory": {
+            "trackCount": 168,
+            "channelCounts": {
+              "position": 56,
+              "quaternion": 56,
+              "scale": 56
+            },
+            "unmappedAnimatedNodes": [
+              "B-handProp.L",
+              "B-handProp.R",
+              "B-jaw",
+              "B-root",
+              "B-spineProxy",
+              "B-thumb03.L",
+              "B-thumb03.R"
+            ]
+          },
+          "sourceToTargetResiduals": {
+            "sampleCount": 70,
+            "sampling": "all-distinct-source-key-times",
+            "maxWorldOrientationResidualDegrees": 0.0000029575586669421963,
+            "maxSegmentAxisResidualDegrees": 39.903571935573595,
+            "maxAbsSegmentLengthDeltaMeters": 0.09379084644691646,
+            "hierarchyMismatches": []
+          },
+          "skinEvidence": [
+            {
+              "timeSeconds": 0,
+              "maxOffsetMeters": 0.7572990117215754,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "timeSeconds": 0.6666667,
+              "maxOffsetMeters": 0.9224004383323766,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0.02106199857281844,
+                -0.12063201262388734,
+                0.15657899159528327
+              ]
+            },
+            {
+              "timeSeconds": 1.3666666746139526,
+              "maxOffsetMeters": 0.7572990116733233,
+              "invalid": 0,
+              "pelvisOffsetMeters": [
+                0,
+                0,
+                0
+              ]
+            }
+          ]
+        },
+        {
           "id": "melee-attack-shield",
           "sourceSha256": "c21e3236ba547534923f33fa08cb44d8a75a9ff0e92dff8ef3ef306441e4887e",
           "playback": "once",

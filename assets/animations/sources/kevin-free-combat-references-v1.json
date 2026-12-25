@@ -70,6 +70,12 @@
           "role": "one-handed melee animation"
         },
         {
+          "id": "melee-attack-polearm",
+          "sourceFile": "Animations/Male/Combat/Polearm/HumanM@AttackPolearm01.fbx",
+          "stage": "C6.5",
+          "role": "two-handed thrust"
+        },
+        {
           "id": "melee-attack-shield",
           "sourceFile": "Animations/Male/Combat/Shield/HumanM@AttackShield01.fbx",
           "stage": "C6.5",

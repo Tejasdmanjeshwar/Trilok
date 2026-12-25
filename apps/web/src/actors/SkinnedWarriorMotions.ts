@@ -69,6 +69,9 @@ export interface LabMotionSource {
   readonly loop?:boolean;
   /** Natural motions: playback speed (1 = the clip's own). */
   readonly rate?:number;
+  /** Drawn back to here (s) over this much longer (ms) than the clip takes:
+   * a quick blow is seen coming, and is still quick. */
+  readonly coil?:{readonly seconds:number;readonly ms:number};
   /** Natural motions: where the clip starts (s). R4: defences skip their
    * anticipation, so the evade or guard shows on the press. */
   readonly startSeconds?:number;
@@ -255,6 +258,11 @@ const CLIPS:Readonly<Record<string,LabClipEntry>>={
   "greatsword-kick-2":{file:"mixamo-packs/greatsword/greatsword-kick-2",durationSeconds:1.7333,strikes:[0.783]},
   "axe-kick-1":{file:"mixamo-packs/axe/axe-kick-1",durationSeconds:1.8667,strikes:[0.767]},
   "axe-kick-2":{file:"mixamo-packs/axe/axe-kick-2",durationSeconds:1.4,strikes:[0.8]},
+  // Owner (25 Dec): thrusts (LAB_THRUSTS): the point levelled and driven
+  // straight ahead (measured with a sword and a greatsword: 22 m/s along the
+  // blade, the tip out to 1.69 m and 1.74 m, and held there 0.3 s).
+  "melee-attack-1h-right":{file:"combat-actions/melee-attack-1h-right",durationSeconds:1.1,strikes:[.3]},
+  "melee-attack-polearm":{file:"combat-actions/melee-attack-polearm",durationSeconds:1.3667,strikes:[.4]},
   // C6.6 6c (owner, 15 Dec): the longbow pack's deaths (for one-handed
   // fighters: the bow-held clips are out, see LAB_LOCOMOTION_SETS).
   // C6.6 6c: the archer's escape roll (a dive and roll holding the bow,
@@ -391,9 +399,17 @@ export const LAB_KICKS:Readonly<Record<LabFamily,readonly string[]>>=Object.free
   "two-hand":["greatsword-kick-1","greatsword-kick-2"],
   bow:[],
 });
+/** Owner (25 Dec): a weapon with a point thrusts with it (the thrust
+ * intent's executions, by the weapon in hand). Any other makes the thrust's
+ * quick straight blow with a swing. */
+export const LAB_THRUSTS:Readonly<Record<string,readonly LabMotionSource[]>>=(()=>{
+  // (Measured: the hand farthest back.)
+  const at=(id:string,seconds:number,ms:number):LabMotionSource=>({...labStrikeSource(id),coil:{seconds,ms}});
+  return Object.freeze({sword:[at("melee-attack-1h-right",.125,260)],greatsword:[at("melee-attack-polearm",.25,170)]});
+})();
 export const LAB_KICK_CLIPS:ReadonlySet<string>=new Set(Object.values(LAB_KICKS).flat());
-/** A kick as a motion source (its strike matched to the combat's impact). */
-export function labKickSource(id:string):LabMotionSource{return {clips:[{id,strikes:LAB_CLIPS[id]?.strikes}]};}
+/** A kick or a thrust as a motion source (its strike matched to the combat's impact). */
+export function labStrikeSource(id:string):LabMotionSource{return {clips:[{id,strikes:LAB_CLIPS[id]?.strikes}]};}
 
 /**
  * Weapon families (C6.6 phase A, docs/character-studio-c6-6-lab-animation-audit.md
@@ -854,7 +870,7 @@ export function labWindupMs(source:LabMotionSource):number{
   let offset=0;
   for(const c of source.clips){
     const t=c.strikes?.[0];
-    if(t!==undefined&&c.untilSeconds===undefined)return (offset+t)*1000;
+    if(t!==undefined&&c.untilSeconds===undefined)return (offset+t)*1000+(source.coil?.ms??0);
     offset+=labClipLength(c);
   }
   return 0;
@@ -890,7 +906,11 @@ export function labWarp(source:LabMotionSource,timing:LabMotionTiming):readonly 
   const anchors:WarpAnchor[]=[];
   const first=marks[0]!.ms,lead=marks[0]!.s*1000;
   const windup=lead/(timing.swingRate??1);
-  if(first>=windup)anchors.push({ms:first-windup,s:0});
+  if(first>=windup){
+    const drawn=source.coil&&Math.min(source.coil.ms,first-windup);
+    anchors.push({ms:first-windup-(drawn??0),s:0});
+    if(drawn)anchors.push({ms:first-windup+source.coil!.seconds*1000/(timing.swingRate??1),s:source.coil!.seconds});
+  }
   // Physics stage 2: a windup is sped up by at most LAB_WINDUP_FIT; with
   // less time than that, the clip comes in further on (blended from the
   // pose before), its swing at a body's own speed. A 720 ms windup was

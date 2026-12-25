@@ -36,6 +36,10 @@ export const PROP_PHYSICS={
    * times the strength squared: the fingers let the weapon pivot before
    * they let it go), so it hangs and swings in a loosening hand. */
   gripTau:.03,twistRate:40,
+  /** Ground this far over a point of it (m) is the face of a cliff, not a
+   * floor: it is pushed out sideways, this far a step at most, and slides
+   * down it at this friction. */
+  wall:.12,wallStep:.02,wallFriction:.15,
 };
 
 export interface RigidPropSpec{
@@ -183,8 +187,10 @@ export class RigidProp{
     const up=new THREE.Vector3(0,1,0);
     let touching=false,near=false,deepest=0;
     const angles:number[]=[];
+    const walled=this.offWall(floorAt);
     for(const p of this.points){
       const r=p.clone().applyQuaternion(this.quaternion);
+      if(walled&&this.inWall(r,floorAt))continue;
       const y=this.position.y+r.y,floorY=floorAt(this.position.x+r.x,this.position.z+r.z);
       // (Resting contact flickers between sub-steps: within a few mm counts.)
       if(y<floorY+.005){near=true;angles.push(Math.atan2(r.z,r.x));}
@@ -226,6 +232,43 @@ export class RigidProp{
       this.quiet+=h;
       if(this.quiet>=c.sleepSeconds){this.asleep=true;this.velocity.set(0,0,0);this.angular.set(0,0,0);}
     }else{this.quiet=0;this.restAt={p:this.position.clone(),q:this.quaternion.clone()};}
+  }
+  /** How far the ground is over a point at `r` from the centre: a wall. */
+  private inWall(r:THREE.Vector3,floorAt:FloorAt):boolean{
+    return floorAt(this.position.x+r.x,this.position.z+r.z)-this.position.y-r.y>PROP_PHYSICS.wall;
+  }
+  /** Part of it in the face of a cliff and part clear of it: out it goes, by
+   * the way from the one to the other, and falls on. (All of it under the
+   * ground has no such way: that is a floor.) */
+  private offWall(floorAt:FloorAt):boolean{
+    const c=PROP_PHYSICS,n=new THREE.Vector3(),clear=new THREE.Vector3(),within:THREE.Vector3[]=[];
+    for(const p of this.points){
+      const r=p.clone().applyQuaternion(this.quaternion);
+      if(this.inWall(r,floorAt)){within.push(r);n.sub(r);}else clear.add(r);
+    }
+    const free=this.points.length-within.length;
+    if(!within.length||!free)return false;
+    n.divideScalar(within.length).add(clear.divideScalar(free)).setY(0);
+    if(n.lengthSq()<1e-6)return false;
+    n.normalize();
+    let deep=0,at=within[0]!;
+    for(const r of within){
+      const p=r.clone();let d=0;
+      while(d<1&&this.inWall(p,floorAt)){d+=.04;p.addScaledVector(n,.04);}
+      if(d>deep){deep=d;at=r;}
+    }
+    this.position.addScaledVector(n,Math.min(deep,c.wallStep));
+    const v=this.velocity.clone().add(this.angular.clone().cross(at)),vn=v.dot(n);
+    if(vn<0){
+      const jn=-vn/this.effective(at,n);
+      this.impulse(n.clone().multiplyScalar(jn),at);
+      const along=v.addScaledVector(n,-vn),speed=along.length();
+      if(speed>1e-6){
+        along.divideScalar(speed);
+        this.impulse(along.multiplyScalar(-Math.min(speed/this.effective(at,along),c.wallFriction*jn)),at);
+      }
+    }
+    return true;
   }
   /** One sub-step of the loosening grip: the grip point's velocity toward
    * the hand's (soft, by strength), and its turn toward the hand's. */

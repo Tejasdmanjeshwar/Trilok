@@ -1,11 +1,21 @@
-// Stick travel is a fraction of the device-specific comfortable thumb reach.
-// Adjacent bands share endpoints, including the run/sprint boundary.
+/** The movement stick: from which share of its travel it sprints, and the
+ * lower one it stops at (a thumb resting on the line does not flicker). */
+export const STICK_SPRINT={from:.75,until:.62};
+/** Its pace (m/s) by its travel, as corners: a walk under the thumb, a run
+ * at half way, all of it before the end. */
+const PACES=[[.1,0],[.28,.85],[.5,2.4],[STICK_SPRINT.from,4],[.95,5.35]] as const;
 export function stickPace(r:number):number {
-  if(r<=.08)return 0;
-  if(r<=.30)return .85*(r-.08)/.22;
-  if(r<=.60)return .85+1.35*(r-.30)/.30;
-  if(r<=.90)return 2.2+1.8*(r-.60)/.30;
-  return 4+1.35*Math.min(1,(r-.90)/.10);
+  let [x,v]:readonly [number,number]=PACES[0];
+  for(const [at,pace] of PACES){
+    if(r<=at)return at===x?v:v+(pace-v)*(r-x)/(at-x);
+    x=at;v=pace;
+  }
+  return v;
+}
+/** How far the thumb moves the stick to its end (px): a small roll of the
+ * thumb, not a drag. */
+export function stickReach(width:number,height:number){
+  return Math.min(64,Math.max(52,Math.min(width,height)*.095));
 }
 export function thumbReach(width:number,height:number){
   return Math.min(104,Math.max(68,Math.min(width,height)*.15));

@@ -1,5 +1,5 @@
 import {landscapeControls} from "./Landscape";
-import {aimDrag,modeSelector,thumbReach} from "./Hybrid";
+import {aimDrag,modeSelector,STICK_SPRINT,stickReach,thumbReach} from "./Hybrid";
 import {DirectIntent, defaults, type Action} from "./DirectIntent";
 import "./direct.css";
 
@@ -220,6 +220,7 @@ export class DirectControls extends DirectIntent {
         else if((e.clientX<innerWidth/2)!==hand!.checked && this.stick===null){
           this.stick=id;
           this.joystick.hidden=false;
+          if(hooks.hybrid)this.joystick.style.width=this.joystick.style.height=2*stickReach(innerWidth,innerHeight)+"px";
           this.joystick.style.left=e.clientX+"px";
           this.joystick.style.top=e.clientY+"px";
         }else if(this.look===null)this.look=id;
@@ -238,14 +239,19 @@ export class DirectControls extends DirectIntent {
       if(e.pointerId===this.aimPointer){
         this.dragAim(x,y,true);
       }else if(e.pointerId===this.stick){
-        const r=Math.hypot(x,y),reach=hooks.hybrid?thumbReach(innerWidth,innerHeight):52;
-        const scale=Math.max(reach,r),outer=hooks.hybrid?reach*.90:65;
+        const r=Math.hypot(x,y),reach=hooks.hybrid?stickReach(innerWidth,innerHeight):52;
+        const scale=Math.max(reach,r),outer=hooks.hybrid?reach*(this.held("sprint")?STICK_SPRINT.until:STICK_SPRINT.from):65;
         this.x=x/scale;this.y=-y/scale;
         if(r>outer)this.latched=true;
         if(r<16||!this.sprintLock)this.latched=false;
         this.joystick.style.backgroundPosition=(50+this.x*50)+"% "+(50-this.y*50)+"%";
         if(r>outer||this.latched)this.press("stick","sprint",time());
         else this.release("stick",time());
+        // Dragged past its end it comes along: a turn back acts at once.
+        if(hooks.hybrid&&r>reach){
+          p.x=e.clientX-this.x*reach;p.y=e.clientY+this.y*reach;
+          this.joystick.style.left=p.x+"px";this.joystick.style.top=p.y+"px";
+        }
       }else if(e.pointerId===this.look){
         this.dx+=x*1.6;this.dy+=y*1.6;p.x=e.clientX;p.y=e.clientY;
         if(Math.hypot(x,y)>2)p.time=-Infinity;

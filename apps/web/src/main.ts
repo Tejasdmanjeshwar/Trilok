@@ -2,7 +2,7 @@ import {Footfalls} from "./effects/Footfalls";
 import {Blood} from "./effects/Blood";
 import {BodyImpacts} from "./effects/BodyImpacts";
 import {FootDust} from "./effects/FootDust";
-import {modeSelector,stickPace} from "./input/Hybrid";
+import {modeSelector,STICK_SPRINT,stickPace} from "./input/Hybrid";
 import { DIRECT_CATALOG } from "./combat/direct-catalog";
 import { DirectControls } from "./input/DirectControls";
 import { branch, resolveBranch, type Branch } from "./input/DirectIntent";
@@ -25,6 +25,7 @@ import {sweepContact,type DamageType,type MeleeContest} from "@trilok/combat";
 import {GuardInterception} from "./combat/GuardInterception";
 import {OpponentContact,permitHit} from "./combat/OpponentContact";
 import {blowPower,blowType,isBlunt,type Striker} from "./combat/BlowPower";
+import {STUCK,pulling,sticking,type Edge} from "./combat/StuckWeapon";
 import {DISARM,armGivesOut,EXCHANGE,PICK_UP,SNATCH,snatchWay,tornOut,type CarryItem,type Held} from "./actors/WeaponCarry";
 import {clearWalls} from "./combat/WallContact";
 import {pointVelocity} from "./studio/PropCollisionShapes";
@@ -729,8 +730,8 @@ impactDirector
 const SHAFT_DEPTH={minor:.2,deep:.23,severe:.27};
 let woundAt:{id:string;skin:SkinContact}|null=null;
 /** Phase 8: the blow's mark in the struck body's skin. */
-function markWound(target:AnimatedWarrior,hit:DamageBreakdown,weapon:string,point:THREE.Vector3,travel:THREE.Vector3|null,projectileId:string|null,now:number):void{
-  if(!(hit.finalDamage>0)||hit.reasons.some(r=>r.startsWith("armor:")))return;
+function markWound(target:AnimatedWarrior,hit:DamageBreakdown,weapon:string,point:THREE.Vector3,travel:THREE.Vector3|null,projectileId:string|null,now:number):{skin:SkinContact;kind:WoundKind}|null{
+  if(!(hit.finalDamage>0)||hit.reasons.some(r=>r.startsWith("armor:")))return null;
   const force=THREE.MathUtils.clamp(hit.finalDamage/session.state.actors[hit.defenderId]!.maxHp/WOUND_GRAVE+(hit.critical?.25:0),0,1);
   const spill=spilled[hit.defenderId==="hero"?"hero":"enemy"];
   const kind:WoundKind=projectileId?"stab":isBlunt(weapon as Striker)?"bruise":weapon.endsWith("-axe")?"chop":
@@ -746,6 +747,7 @@ function markWound(target:AnimatedWarrior,hit:DamageBreakdown,weapon:string,poin
     blood.spray(skin.point,thrown,skin.normal,amount,now,quality==="low");
     effects.mist(skin.point,thrown.addScaledVector(skin.normal,.6),amount,now);
   }
+  return skin?{skin,kind}:null;
 }
 /** A blow that takes this share of a whole life leaves the gravest mark. */
 const WOUND_GRAVE=.24;
@@ -2170,7 +2172,7 @@ function heroBeatOpen(): PendingAttack | null {
   return p?.attackerId === "hero" && p.offense && p.offense.inputTick === null ? p : null;
 }
 function strikeAccepted(): boolean {
-  if(binding.active)return false;
+  if(binding.active||stuck)return false;
   return !runtimeFault && (isPlayerDecision() || heroCounterOpen(labNow()) || heroCounterRising(labNow()) || heroBeatOpen() !== null ||
     !!queueableIntent() || strike.held);
 }
@@ -2401,6 +2403,9 @@ let lastHitWeight: {who: string; weight: HitWeight; moveId: string} | null = nul
 /** Heavy blows taken in a roll, shown as it comes up (staggerFrame). */
 /** When each fighter was last back on its feet after a knockdown (ms). */
 let timesDown={hero:0,enemy:0};
+/** Times each one's weapon has stuck in this fight, and the one in now. */
+let timesStuck={hero:0,enemy:0};
+let stuck:Stuck|null=null;
 let staggerAfterRoll:Record<"hero"|"enemy",{blow:ReturnType<typeof blowDirection>|null;region:DamageBreakdown["actualRegionId"]}|null>={hero:null,enemy:null};
 function hitForce(breakdown:DamageBreakdown, target:AnimatedWarrior, attacker:AnimatedWarrior) {
   const id = target === hero ? "hero" : "enemy";
@@ -3226,12 +3231,13 @@ function steerFacing(name: "hero" | "enemy", now: number, dtMs: number): void {
  * between the two torsos over the distance; under minGapMeters, none. */
 const STRIKE_HEIGHT_CONFIG = {minGapMeters: .12, maxDeg: 18, downDeg: 42};
 function torsoHeight(volumes: CombatHitVolumes): number | null {
-  let sum = 0, n = 0;
-  for (const v of volumes.describe()) if (v.regionId === "torso") { sum += v.center[1]; n++; }
-  return n ? sum / n : null;
+  const at = volumes.describe().filter(v => v.regionId === "torso").map(v => v.center[1]);
+  return at.length ? at.reduce((a, b) => a + b) / at.length : null;
 }
 function strikeHeightPitch(attacker: AnimatedWarrior, target: AnimatedWarrior): number {
-  const own = torsoHeight(attacker === hero ? heroHitVolumes : enemyHitVolumes);
+  // (A thrust has only its point, and comes in low, out of a lunge: from
+  // where that is. Level with its own chest, it met a thigh or went by.)
+  const own = skinned(attacker)?.thrustHeight ?? torsoHeight(attacker === hero ? heroHitVolumes : enemyHitVolumes);
   const aim = torsoHeight(target === hero ? heroHitVolumes : enemyHitVolumes);
   if (own === null || aim === null || Math.abs(aim - own) < STRIKE_HEIGHT_CONFIG.minGapMeters) return 0;
   const along = Math.max(.6, movement.separation(attacker.root, target.root));
@@ -3592,7 +3598,7 @@ function heroRecoveryLeftMs(now = labNow()): number {
 /** Phase 3b: the hero's turn, its last blow resolved, only its recovery
  * left: the next intent may be chosen now. */
 function recoveryChoiceOpen(now = labNow()): boolean {
-  if(binding.active)return false;
+  if(binding.active||stuck)return false;
   return !runtimeFault && (presentation === "choice" || presentation === "attack") && !plans.hero &&
     heroRecoveryLeftMs(now) > 0 && !session.state.pending && !session.state.pendingCounter &&
     session.state.phase === "decision" && (session.continuous || session.state.activeActorId === "hero");
@@ -4841,7 +4847,7 @@ function enemyGivesUpAttack(moveId: string, now: number, why?: string): void {
 }
 
 function fighterAvailable(id: "hero" | "enemy"): boolean {
-  if(binding.active)return false;
+  if(binding.active||stuck)return false;
   const st = session.state;
   return st.phase !== "complete" && !session.strike(id) && !session.activeDefense &&
     !st.pendingCounter && !st.pendingProjectile && (st.actors[id]?.readyAtTick ?? 0) <= labNow();
@@ -4932,6 +4938,7 @@ function showEnding(now: number): void {
 }
 
 function resumeCombat(now: number): void {
+  if (stuck) { stuck.waits = true; return; }
   if (background && session.state.pending) return;
   if (session.state.phase === "complete") {
     showEnding(now);
@@ -5150,7 +5157,7 @@ const freeHands=(id:Id,now:number):boolean=>fighterAvailable(id)&&!plans[id]&&!r
 function weaponsFrame(now:number):void{
   for(const id of ["hero","enemy"] as const){
     const body=bodyOf(id),actor=session.state.actors[id];
-    if(!body||!actor||!carries(id))continue;
+    if(!body||!actor||!carries(id)||stuck)continue;
     if(pickingUp[id]!==null){
       if(fighters[id].state!=="defending")pickingUp[id]=null;
       else if(now>=pickingUp[id]!){pickingUp[id]=null;fsm(id==="hero"?hero:enemy).settle(now,false);body.play("idle");}
@@ -5507,7 +5514,7 @@ function reset(): void {
   binding.reset();bindUI.hide();
   opponentContact.reset();
   Object.assign(wallContacts,{bodyPeakMm:0,limbs:0,props:0});
-  counterSweep=null;staggerAfterRoll={hero:null,enemy:null};timesDown={hero:0,enemy:0};
+  counterSweep=null;staggerAfterRoll={hero:null,enemy:null};timesDown={hero:0,enemy:0};timesStuck={hero:0,enemy:0};stuck=null;
   heroHitVolumes.untouchable=enemyHitVolumes.untouchable=false;
   if(controls){
     controls.clear();
@@ -5656,6 +5663,133 @@ function compileArena():Promise<unknown> {
   scene.updateMatrixWorld(true);
   return renderer.compileAsync(scene,camera);
 }
+/** Dead: it goes on with the speed it has (`had`, m/s), and only the ground
+ * stops it. */
+function fallsDead(id:Id,had:THREE.Vector3,now:number,how:string):void{
+  const target=id==="hero"?hero:enemy;
+  if(had.length()>.2)movement.carry(target.root,had,now,DEAD_WEIGHT.ms,had.length()*DEAD_WEIGHT.seconds,DEAD_WEIGHT.profile);
+  fighterEvent(target,"defeat",now);
+  target.play("defeat");
+  const death=skinned(target)?.lastDeath;
+  combatLog.add(now,"fighter",id,"falls "+how+(death?
+    ` (${death.clip}: struck ${death.push.z>0?"from behind":"from the front"} in the ${death.region??"body"}, ${death.weight??"light"})`:""));
+}
+/** A weapon stuck in the other's body (combat/StuckWeapon). */
+interface Stuck{
+  readonly by:Id;readonly region:string;readonly kills:boolean;readonly edge:Edge;readonly at:number;
+  /** Where the wound is: on the bone that carries it, and the way out. */
+  readonly skin:SkinContact;readonly wound:THREE.Vector3;
+  tugged:boolean;kicks:boolean;
+  /** The foot against the body: where, and that it is there. */
+  brace:SkinContact|null;braced:boolean;
+  /** Out, it is over then (ms). */
+  endsAt:number|null;
+  /** The fight went on meanwhile, and waits for it. */
+  waits:boolean;
+}
+/** `?stuck=1`: every blow of an edge or a point into the trunk sticks, and
+ * into the head near the end (reviews). */
+const forcedStuck=labQuery.get("stuck")==="1";
+/** Whether the blade that struck now stays in: from here both are held, until
+ * the one has pulled it out of the other (stuckFrame). */
+function staysIn(hit:DamageBreakdown,mark:{skin:SkinContact;kind:WoundKind},way:THREE.Vector3,now:number):boolean{
+  const by:Id=hit.attackerId==="hero"?"hero":"enemy",foe:Id=by==="hero"?"enemy":"hero",body=bodyOf(by),target=session.state.actors[foe]!;
+  if(!body||mark.kind==="bruise"||session.strike(by)||session.strike(foe)||session.state.counterWindow?.actorId===foe||binding.tracking||
+    falling[by]||falling[foe]||by==="hero"&&airborne||foe==="enemy"&&bossFight())return false;
+  const {chance,kills}=sticking({edge:mark.kind,region:hit.actualRegionId,share:forcedStuck?1:hit.finalDamage/target.maxHp,left:target.hp/target.maxHp,
+    spill:forcedStuck?1:spilled[foe],before:forcedStuck?0:timesStuck[by]});
+  if(!chance||!forcedStuck&&strayRandom()>=chance)return false;
+  if(!body.catchWeapon(mark.skin,way,STUCK.depth[mark.kind],mark.kind==="stab",STUCK.shift))return false;
+  timesStuck[by]++;
+  // (It cannot follow up on a blow that holds its weapon.)
+  if(session.state.counterWindow)session.state={...session.state,counterWindow:null};
+  stuck={by,region:hit.actualRegionId!,kills,edge:mark.kind,at:now,skin:mark.skin,wound:mark.skin.bone.worldToLocal(mark.skin.point.clone()),
+    tugged:false,kicks:false,brace:null,braced:false,endsAt:null,waits:false};
+  for(const id of ["hero","enemy"] as const){
+    movement.halt((id==="hero"?hero:enemy).root,now);
+    if(plans[id])if(id==="enemy")enemyDropsPlan("its attack",now,"a weapon is stuck");else plans.hero=null;
+  }
+  bodyEffects[foe].staggerUntil=Math.max(bodyEffects[foe].staggerUntil,now+STUCK.kickMs+STUCK.pullMs);
+  if(by==="hero"){follow=null;weaponWish=null;}
+  combatLog.add(now,"contact",by,`its ${weaponSide(by).weapon} stays in the ${foe}'s ${hit.actualRegionId} (${mark.kind}${kills?", the last blow":""})`);
+  notice(by==="hero"?"WEAPON STUCK · PULLING IT OUT":"ITS WEAPON IS STUCK IN YOU",by!=="hero");
+  return true;
+}
+/** Pulls at it, puts a foot against the other for support, and pulls it out
+ * by force. */
+function stuckFrame(now:number):void{
+  const s=stuck;
+  if(!s)return;
+  const foe:Id=s.by==="hero"?"enemy":"hero",attacker=s.by==="hero"?hero:enemy,target=foe==="hero"?hero:enemy;
+  const body=skinned(attacker)!,other=skinned(target)!;
+  const way=target.root.position.clone().sub(attacker.root.position).setY(0).normalize();
+  if(s.endsAt!==null){
+    if(now<s.endsAt)return;
+    stuck=null;
+    if(s.waits)resumeCombat(now);
+    return;
+  }
+  const spoiled=falling.hero||falling.enemy||body.limp||other.limp||!body.weaponCaught;
+  if(!s.kicks&&!spoiled){
+    s.kicks=true;
+    const sequence={durationMs:STUCK.kickMs+STUCK.afterMs,cues:[{type:"melee_impact",atMs:STUCK.kickMs}]},move=session.catalog.attacks[s.by==="hero"?"kick":"rakshasa_kick"];
+    // Up to it at once, to where the kick reaches: the hilt is in its hand.
+    const reach=move?.reachMeters??1.4,shape=targetBody(target),kick=resolveIntent(attacker,target,move,"rapid_melee",shape,now),timing=motionTiming(sequence);
+    const plan=(meters:number)=>body.planStrike("rapid_melee",timing,meters,reach,STUCK.stepMs,shape,kick);
+    const stop=plan(movement.separation(attacker.root,target.root))?.stopMeters;
+    if(stop!==undefined){plan(stop);movement.approach(attacker.root,target.root,stop,now,STUCK.stepMs);}
+    fighterEvent(attacker,"attack",now,attackTimeline("pull-free",[STUCK.kickMs],sequence.durationMs+STUCK.pullMs,["melee"]));
+    attacker.play("rapid_melee",timing);
+  }
+  if(!s.tugged&&now>=s.at+STUCK.tugMs){
+    s.tugged=true;
+    const back={x:-way.x,z:-way.z};
+    body.jolt(back,9);other.jolt(back,7);
+  }
+  s.skin.bone.updateWorldMatrix(true,false);
+  const at=s.skin.bone.localToWorld(s.wound.clone());
+  if(!spoiled){
+    const pull=pulling(now-s.at),foot=body.kickingFoot();
+    if(pull.foot>0&&!s.brace&&foot)s.brace=other.bracePoint(foot.tip,at);
+    body.pullWeapon(pull.out*(STUCK.depth[s.edge]+STUCK.clear),s.brace,pull.foot);
+    if(!s.braced&&now>=s.at+STUCK.kickMs){
+      // The foot is on it: it pushes, the arms and the back pull.
+      s.braced=true;
+      other.jolt(way,6);body.jolt({x:-way.x,z:-way.z},8);
+      effects.impact(bodyMaterial("kick",false,false),foot?.tip??at,way,.35,now,quality==="low","hit");
+      combatLog.add(now,"contact",s.by,`puts a foot against the ${foe} and pulls`);
+    }
+    if(now<s.at+STUCK.kickMs+STUCK.pullMs)return;
+  }
+  body.freeWeapon();body.jolt({x:-way.x,z:-way.z},7);
+  s.endsAt=now+STUCK.afterMs;
+  const actor=session.state.actors[foe]!,normal=way.clone().negate().setY(.35).normalize();
+  blood.spray(at,normal.clone().multiplyScalar(3),normal,STUCK.tearSpill,now,quality==="low");
+  effects.mist(at,normal.clone().multiplyScalar(1.2),STUCK.tearSpill,now);
+  director.impact(.16,.2);
+  const harm=Math.min(actor.hp,s.kills?actor.hp:Math.max(1,Math.round(actor.maxHp*STUCK.tears)));
+  if(harm>0)session.suffer(foe,harm);
+  updateHud();
+  const dead=session.state.actors[foe]!.hp<=0;
+  combatLog.add(now,"contact",s.by,`${spoiled?"its weapon is torn loose from":"pulls its weapon out of"} the ${foe} after ${Math.round(now-s.at)} ms: ${harm} more harm, hp ${foe} ${session.state.actors[foe]!.hp}`);
+  if(other.limp||other.floored||fsm(target).state==="down")return;
+  const blow={x:way.x,z:way.z};
+  other.hitFrom(blow,s.region);other.hitWeight("heavy");
+  if(!reduceMotion)other.flash(HIT_FLASH.strength.heavy);
+  movement.halt(target.root,now);
+  if(dead){
+    if(!slowmoOff){const c=IMPACT_SLOWMO.finishingBlow;labSlowMotion(c.scale,c.ms+110,c.easeMs,110);}
+    fallsDead(foe,way.clone().multiplyScalar(STUCK.sends),now,"as the weapon comes out");
+    return;
+  }
+  // On its own feet, back the way the foot sends it, if there is room.
+  const step=other.stepReaction(),back=new THREE.Vector3(0,0,-1).applyQuaternion(target.root.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
+  const free=step?openGround(back,step.meters,false,target):0;
+  if(step&&free<step.meters*STEP_ROOM_SHARE)other.dropStepReaction();
+  fighterEvent(target,"hit",now,reactionTimeline("heavy"));
+  target.play("hit_heavy");
+  if(step&&other.stepTaken)movement.carry(target.root,back,now,step.ms,Math.min(step.meters,free),step.profile);
+}
 /** How far a blow jolts a body lying on the ground (deg). */
 const LYING_JOLT_DEG:Readonly<Record<HitWeight,number>>={flinch:5,light:9,heavy:15};
 /** One contact event controls presentation. Authors select effects by ID. */
@@ -5725,8 +5859,8 @@ function presentConfirmedHit(
   director.accent(weapon.endsWith("-axe"),!melee&&breakdown.critical);
   const material=bodyMaterial(weapon,!melee,breakdown.reasons.some(r=>r.startsWith("armor:")));
   if(weapon.endsWith("-axe"))sound.chop();
-  if(skinnedActors)markWound(target,breakdown,weapon,targetPoint,travel?new THREE.Vector3(travel.x,travel.y,travel.z):null,projectileId,now);
-  else if(material==="cut"&&region&&travel){
+  const mark=skinnedActors?markWound(target,breakdown,weapon,targetPoint,travel?new THREE.Vector3(travel.x,travel.y,travel.z):null,projectileId,now):null;
+  if(!skinnedActors&&material==="cut"&&region&&travel){
     const surface=(isHero?heroHitVolumes:enemyHitVolumes).surfaceAt(region,targetPoint);
     if(surface)surfaceMarks.add("slash",{...surface,tangent:new THREE.Vector3(travel.x,travel.y,travel.z)});
   }
@@ -5741,6 +5875,9 @@ function presentConfirmedHit(
   const blow=skinnedActors&&!legacyMotion?blowDirection({x:attackerBody.root.position.x,z:attackerBody.root.position.z},
     {x:target.root.position.x,z:target.root.position.z},travel?{x:travel.x,z:travel.z}:null):null;
   if(blow)skinned(target)?.hitFrom(blow,region);
+  // Deep enough, its blade may stay in the wound: both are held by it then.
+  const holds=mark&&melee&&!kicked&&!rides&&!lies&&weight!=="flinch"&&interruption?.result!=="continued"&&
+    staysIn(breakdown,mark,travel?new THREE.Vector3(travel.x,travel.y,travel.z):new THREE.Vector3(),now);
   if(skinnedActors&&!legacyMotion){
 
     // Phase 6: the struck body glows; the camera is jolted along the blow.
@@ -5762,7 +5899,7 @@ function presentConfirmedHit(
       (blow?`, camera punch ${punch.toFixed(3)} m along the blow`:"")+(armoured?`, the ${breakdown.attackerId}'s ${kicked?"kick":"blade"} bounces off armour (its torso jolted ${ARMOUR_RECOIL.deg} deg)`:""));
     // A finishing blow slows the fight for a moment (game time).
     const defenderHp=session.state.actors[breakdown.defenderId]?.hp;
-    if(!slowmoOff&&defenderHp!==undefined&&defenderHp<=0){
+    if(!slowmoOff&&!holds&&defenderHp!==undefined&&defenderHp<=0){
       const c=IMPACT_SLOWMO.finishingBlow;
       labSlowMotion(c.scale,c.ms+110,c.easeMs,110);
       combatLog.add(now,"camera",breakdown.attackerId,`finishing blow slow motion x${c.scale} for ${c.ms} ms of game time`);
@@ -5774,9 +5911,9 @@ function presentConfirmedHit(
   // feet planted. Over the absorb limit: the stepping reaction, its own feet
   // carrying the body back. Super-armour (a flinch) keeps its footing.
   const shove=skinnedActors&&!legacyMotion?blowShove(breakdown,attackerBody,target,forceWeight,momentum):null;
-  const lethal=skinnedActors&&!legacyMotion&&(session.state.actors[breakdown.defenderId]?.hp??1)<=0;
+  const lethal=!holds&&skinnedActors&&!legacyMotion&&(session.state.actors[breakdown.defenderId]?.hp??1)<=0;
   // Before the blow stops it: a fall carries the speed the body has.
-  const fall=weight==="heavy"&&!lethal&&!rides&&!lies&&interruption?.result!=="continued"?
+  const fall=weight==="heavy"&&!holds&&!lethal&&!rides&&!lies&&interruption?.result!=="continued"?
     knockedDown(target,blow,region,dodgeBody==="rolling",shove?.impact):null;
   // A blow stops what the struck body was doing on its feet (a run, a
   // step): it brakes from the speed it has (before, the knockback replaced
@@ -5788,7 +5925,7 @@ function presentConfirmedHit(
   // (A body on the move brakes and stumbles on its own running legs: the
   // stepping reaction starts from a stand.)
   const running=shove?.impact.kind==="step"&&movement.speedOf(target.root,now)>1;
-  let stepCurve=!lethal&&!rides&&!lies&&!fall&&!running&&shove&&shove.impact.kind!=="absorb"&&weight!=="flinch"?skinned(target)?.stepReaction()??null:null;
+  let stepCurve=!lethal&&!holds&&!rides&&!lies&&!fall&&!running&&shove&&shove.impact.kind!=="absorb"&&weight!=="flinch"?skinned(target)?.stepReaction()??null:null;
   let noRoom=false;
   if(stepCurve&&shove){
     const back=new THREE.Vector3(0,0,-1).applyQuaternion(target.root.getWorldQuaternion(new THREE.Quaternion())).setY(0).normalize();
@@ -5800,12 +5937,7 @@ function presentConfirmedHit(
     // it, and only the ground stops it (LabRagdoll, once it is down).
     if(blow&&shove)had.add(new THREE.Vector3(blow.x,0,blow.z).normalize().multiplyScalar(shove.impact.deltaMps));
     movement.halt(target.root,now);
-    if(had.length()>.2)movement.carry(target.root,had,now,DEAD_WEIGHT.ms,had.length()*DEAD_WEIGHT.seconds,DEAD_WEIGHT.profile);
-    fighterEvent(target,"defeat",now);
-    target.play("defeat");
-    const death=skinned(target)?.lastDeath;
-    combatLog.add(now,"fighter",isHero?"hero":"enemy","falls on the killing blow"+(death?
-      ` (${death.clip}: struck ${death.push.z>0?"from behind":"from the front"} in the ${death.region??"body"}, ${death.weight??"light"})`:""));
+    fallsDead(isHero?"hero":"enemy",had,now,"on the killing blow");
   } else if (fall) {
     const who=isHero?"hero":"enemy";
     timesDown[who]++;
@@ -5879,7 +6011,7 @@ function presentConfirmedHit(
       `${i.kind==="absorb"?"taken on planted feet":i.kind}`+moved);
   }
   // The arm that holds it, badly hurt and struck hard, lets it go.
-  if(weight==="heavy"&&!lethal&&blow&&region?.endsWith("_arm")){
+  if(weight==="heavy"&&!lethal&&!holds&&blow&&region?.endsWith("_arm")){
     const who=isHero?"hero":"enemy",side=region.startsWith("left")?"left":"right",places=handsOf(who)?.places,holds=bodyOf(who);
     const item=places&&(["main","offhand","bow"] as const).find(i=>places[i]==="hand"&&holds?.handOf(i)===side);
     if(item&&conditionOf(who).arm[side]>=DISARM.arm)disarm(who,item,new THREE.Vector3(blow.x,0,blow.z),`a heavy blow on its hurt ${side} arm`,now);
@@ -7519,7 +7651,7 @@ function directFrame(c:DirectControls,now:number,dt:number){
     const base=(analog?stickPace(magnitude):magnitude*(sprint?5.35:3.25))*lameSpeed(wounds.hero.lameness());
     // Even with sprint lock, feathering the stick toward neutral must
     // brake the body instead of maintaining full speed until release.
-    const speed=c.sprintLocked&&sprint?Math.max(base,4.4*THREE.MathUtils.smoothstep(magnitude,.15,.85)):base;
+    const speed=c.sprintLocked&&sprint?Math.max(base,4.4*THREE.MathUtils.smoothstep(magnitude,.12,STICK_SPRINT.from)):base;
     const cap=guard?1.85:sprint?5.35:4;
     pace=magnitude>0?Math.min(top,cap,speed)/magnitude:0;
     if(heldDraw&&c.precisionSlow&&!c.slowUsed&&Math.hypot(c.aimX,c.aimY)>.15){
@@ -7540,6 +7672,12 @@ function directFrame(c:DirectControls,now:number,dt:number){
       else if(go)desired.copy(go);
       else{fetching=null;desired.set(0,0,0);pickUpWeapon("hero",near,now);}
     }
+  }
+  if(stuck){
+    // Both have their hands full (stuckFrame): nothing is asked of them.
+    desired.set(0,0,0);follow=null;evadeWish=null;preparing=null;
+    c.events.length=0;c.label("Weapon stuck");
+    return;
   }
   while(c.events.length && c.events[0]!.time<=now+1e-6){
     const {action,phase,time}=c.events.shift()!;
@@ -7992,6 +8130,7 @@ function simulate(now: number, render: boolean): void {
   if (skinnedActors) bowFrame(now);
   if(!binding.active)counterFrame(now);
   enemyBeatFrame(now);
+  stuckFrame(now);
   reflexFrame(now);
   // R2: between actions the fighters keep their spacing and circle.
   // Settle each fighter back to ready once its own action is over.
@@ -8087,12 +8226,12 @@ function simulate(now: number, render: boolean): void {
     }
   }
   markCost("movement");
-  if(!binding.active){strideStepFrame(now);pressFrame(now);}
+  if(!binding.active&&!stuck){strideStepFrame(now);pressFrame(now);}
   staminaFrame(now,render);
   continuousStanceFrame(now);
-  if(!binding.active)spacingFrame(now);
+  if(!binding.active&&!stuck)spacingFrame(now);
   decisionFrame();
-  if(binding.active){
+  if(binding.active||stuck){
     movement.clearDrive(hero.root);movement.clearDrive(enemy.root);
   }else if (skinnedActors && !plans.hero && !plans.enemy && !movement.activity(hero.root) && !movement.activity(enemy.root) &&
       fighters.hero.state === "ready" && fighters.enemy.state === "ready" &&
@@ -8202,10 +8341,12 @@ function simulate(now: number, render: boolean): void {
     const enemyStrike = session.strike("enemy");
     const heroClipTime = heroStrike ? Math.max(0, now - heroStrike.startedTick) : motionElapsed;
     const counter = session.state.pendingCounter;
-    hero.update(delta,
+    // (Pulling its weapon out, it goes by that.)
+    const pullTime = stuck ? pulling(now - stuck.at).legMs : undefined;
+    hero.update(delta, stuck?.by === "hero" ? pullTime :
       counter && counter.attackerId === "hero" ? motionElapsed :
       heroStrike || presentation === "attack" || presentation === "reaction" ? heroClipTime : undefined);
-    enemy.update(delta,
+    enemy.update(delta, stuck?.by === "enemy" ? pullTime :
       counter && counter.attackerId === "enemy" ? motionElapsed :
       enemyStrike ? Math.max(0, now - enemyStrike.startedTick) : presentation === "windup" ? motionElapsed : undefined);
   }

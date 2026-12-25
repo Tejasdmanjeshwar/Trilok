@@ -162,6 +162,7 @@ export const ANIMATION_CATALOG:readonly AnimationCatalogEntry[]=Object.freeze([
   entry("attack.sword.heavy","ual2-sword-heavy-combo","Sword · heavy combo","attack"),
   // Whole-body action clips from the stance packs (library/combat-actions).
   entry("attack.sword.strike","melee-attack-1h-right","Sword · strike","attack"),
+  entry("attack.two-hand.thrust","melee-attack-polearm","Two hands · thrust","attack"),
   entry("attack.shield.bash","melee-attack-shield","Shield · bash","attack"),
   // Archery source clip (library/archery-actions): reach to the quiver,
   // draw the arrow out overhead, nock and draw to the anchor; ends at full

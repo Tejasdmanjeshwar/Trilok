@@ -416,3 +416,24 @@ describe("a fall from a height",()=>{
     expect(hung).toEqual([]);
   },30_000);
 });
+
+describe("a loose weapon at the edge of a cliff",()=>{
+  // 3 m of ground up to x = 0, then the drop.
+  const cliff=(x:number)=>x<0?3:0;
+  const bow=(x:number,y:number)=>new RigidProp({box:new THREE.Box3(new THREE.Vector3(-.03,-.75,-.12),new THREE.Vector3(.03,.75,.12)),massKg:.9},
+    // Long side level, across the edge.
+    new THREE.Matrix4().makeRotationZ(Math.PI/2).setPosition(x,y,0),new THREE.Vector3(.4,-1,0),new THREE.Vector3());
+  it("comes down beside it, never lifted onto it, when its end is in the face",()=>{
+    const p=bow(.5,2.2);let top=p.position.y;
+    for(let i=0;i<180;i++){p.step(1/60,cliff);top=Math.max(top,p.position.y);}
+    expect(top).toBeLessThan(2.21);
+    expect(p.position.y).toBeLessThan(.4);
+    expect(p.position.x).toBeGreaterThan(0);
+    expect(p.asleep||p.velocity.length()<.3).toBe(true);
+  });
+  it("still lies on the ground above when that is what holds it",()=>{
+    const p=bow(-1.2,3.3);
+    for(let i=0;i<180;i++)p.step(1/60,cliff);
+    expect(p.position.y).toBeGreaterThan(3);
+  });
+});

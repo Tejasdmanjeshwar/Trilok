@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import * as THREE from "three";
 import {clipForward} from "../apps/web/src/actors/LabRootMotion";
 import {LAB_CHARGES,LAB_CLIPS,LAB_DEFAULT_TIMING,LAB_ESCAPE_ROLLS,LAB_ESCAPE_ROLL_RISE_SECONDS,LAB_FAMILIES,LAB_SIGNATURE_MOTIONS,LabMoveStyle,chainAt,labMotionPool,labMotionSource,
-  labWarp,LAB_SIDESTEPS,LAB_WINDUP_FIT,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
+  labWarp,LAB_SIDESTEPS,LAB_THRUSTS,LAB_WINDUP_FIT,sampleWarp} from "../apps/web/src/actors/SkinnedWarriorMotions";
 import {ADULT_AGE_MACRO,LAB_BUILD_MELEE,LAB_PLAYER_LOOK,labEnemyEquipment,labMeleeFamily,
   makeHumanAgeYears,rollLabOpponent,labOpponentStats,LAB_ARCHETYPES,type LabFighterLook} from "../apps/web/src/actors/LabOpponents";
 import {createHumanHeadRecipe,DEFAULT_HUMAN_HEAD_MORPHOLOGY} from "../packages/character-core/src/morphology-head";
@@ -43,7 +43,8 @@ const COMBOS=new Set(["axe-combo-attack-2","axe-combo-attack-3","greatsword-slas
 const MEASURED:Record<string,number>={"ual2-sword-regular-c":.67,"sword-shield-attack-1":1.17,
   "axe-run-jump-attack":1.74,"greatsword-slide-attack":1.28,
   "greatsword-slash-1":.65,"greatsword-slash-3":.95,"greatsword-slash-5":.48,"greatsword-jump-attack":1.11,
-  "greatsword-high-spin-attack":1.135,"axe-360-low":.985,"axe-downward":.845};
+  "greatsword-high-spin-attack":1.135,"axe-360-low":.985,"axe-downward":.845,
+  "melee-attack-1h-right":.3,"melee-attack-polearm":.4};
 /** Its manifest marker is on the run-in (.18 s), not on a blow. */
 const MISMARKED=new Set(["greatsword-slide-attack"]);
 
@@ -186,6 +187,17 @@ describe("C6.6 Lab: clip time on the combat's ticks",()=>{
     expect(anchors[0]!.ms).toBeCloseTo(1450-strike*1000,6);
     expect(sampleWarp(anchors,0)).toBe(0);
     expect((sampleWarp(anchors,1400)-sampleWarp(anchors,1300))*1000).toBeCloseTo(100,6);
+  });
+  it("draws a thrust back over the time there is, and drives it home at its own pace",()=>{
+    for(const source of Object.values(LAB_THRUSTS).flat()){
+      const strike=source.clips[0]!.strikes![0]!*1000,{seconds,ms}=source.coil!;
+      const slow=labWarp(source,{durationMs:1400,impactsMs:[600]});
+      expect(slow[0]!.ms).toBeCloseTo(Math.max(0,600-strike-ms),6);
+      expect(sampleWarp(slow,600-(strike-seconds*1000))).toBeCloseTo(seconds,6);
+      expect(sampleWarp(slow,600)).toBeCloseTo(strike/1000,6);
+      // No time to draw it back slowly: as the clip has it.
+      expect(labWarp(source,{durationMs:900,impactsMs:[strike]})[0]).toEqual({ms:0,s:0});
+    }
   });
   it("speeds the windup up by at most a fifth, coming in further on when time is shorter",()=>{
     const source={clips:[{id:"ual2-sword-regular-c",strikes:LAB_CLIPS["ual2-sword-regular-c"]!.strikes}]};

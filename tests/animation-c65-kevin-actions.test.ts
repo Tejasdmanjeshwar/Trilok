@@ -25,11 +25,11 @@ const REQUIRED:[RegExp,string[]][]=[
 ];
 
 describe("C6.5 Kevin action clips",()=>{
-  it("ship exactly the seven C6.5 clips with pinned hashes",()=>{
+  it("ship exactly the C6.5 clips with pinned hashes",()=>{
     expect(manifest.kind).toBe("c6.5-kevin-combat-actions");
     // Six actions (Bow · draw was replaced by Bow · arrow from quiver) plus
-    // take-from-back / put-on-back for each hand.
-    expect(expected).toHaveLength(10);
+    // take-from-back / put-on-back for each hand, and the two-handed thrust.
+    expect(expected).toHaveLength(11);
     expect(entries.map(e=>e.id).sort()).toEqual(expected);
     for(const family of manifest.families){
       expect(catalog.packs.find(p=>p.id===family.pack)?.archiveSha256).toBe(family.archiveSha256);

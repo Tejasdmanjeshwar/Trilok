@@ -1,7 +1,7 @@
 import {requestLandscape} from "../apps/web/src/input/Landscape";
 import {expect, it, vi} from "vitest";
 import {Group, PerspectiveCamera, Vector3} from "three";
-import {aimDrag,stickPace,thumbReach} from "../apps/web/src/input/Hybrid";
+import {aimDrag,STICK_SPRINT,stickPace,stickReach,thumbReach} from "../apps/web/src/input/Hybrid";
 import {CombatCameraDirector} from "../apps/web/src/camera/CombatCameraDirector";
 import {CombatMovementController} from "../apps/web/src/movement/CombatMovementController";
 
@@ -14,6 +14,17 @@ it("ramps continuously through walk, run and sprint with a quiet centre",()=>{
   }
   expect(stickPace(1)).toBeCloseTo(5.35);
   expect(stickPace(2)).toBe(stickPace(1));
+});
+it("sprints on a short roll of the thumb",()=>{
+  // (Owner, 25 Dec: it took 85 px of drag on this tablet.)
+  for(const [w,h] of [[1163,632],[844,390]] as const){
+    expect(stickReach(w,h)*STICK_SPRINT.from).toBeLessThan(50);
+    expect(stickReach(w,h)*STICK_SPRINT.from).toBeGreaterThan(35);
+  }
+  expect(stickPace(.5)).toBeGreaterThan(2);
+  expect(stickPace(STICK_SPRINT.from)).toBeCloseTo(4);
+  // Once sprinting it holds on through a tremor of the thumb.
+  expect(STICK_SPRINT.until).toBeLessThan(STICK_SPRINT.from-.1);
 });
 it("ignores thumb tremor and scales precision and cancel for either hand",()=>{
   for(const mirrored of [true,false]){

@@ -3566,3 +3566,37 @@ belongs mostly to a thigh, an upper arm or no one bone: standing still a strap r
 
 Deepest point in the skin, bent forward: straps 62 to 11 mm, belt 17 to 10; a knee
 up: belt 32 to 19. In play (stance, an attack) no part of a strap was under it.
+
+## Cliff, thumb stick, thrusts and the stuck weapon, 26 Dec 2026
+
+**Weapons at a cliff.** The Lab's bow was placed in the world while it was drawn and
+stayed there when its archer fell; it is kept relative to the hand now (0.12-0.14 m
+from the wrist all the way down). A loose weapon that ends inside a cliff's face is
+pushed out of it and slides down (`PROP_PHYSICS.wall`).
+
+**Thumb stick** (`STICK_SPRINT`). Sprint begins at 0.75 of the stick's reach and lasts
+until it is back under 0.62; the base follows a thumb that goes past the edge. On the
+owner's tablet that is about 45 px of drag, not 85.
+
+**Thrusts** (`LAB_THRUSTS`). A thrust played a slash. The sword has the one-handed
+thrust, the greatsword the pole-arm's. Its reach is measured
+to the trunk and not to the forward leg, which left it short, and it is tilted from
+where its point comes in (0.87 m, out of a lunge), not from the attacker's own chest:
+it met a thigh or went by. Axes, maces and hammers
+have none.
+
+**The stuck weapon** (`STUCK`, `SkinnedWarrior.catchWeapon`). A blow that takes a fifth
+of a whole life and bleeds hard may stay in the trunk: chop or stab one in five, cut one
+in ten. In the head or neck, only with 0.3 or less of the life left, 0.45, and that is
+the end. Once a fight for each fighter; both have the same rules.
+
+- The point stays in the wound and rides with that bone; the hilt comes with the hand
+  that pulls, which is put on it by IK. The contact step that keeps blades out of
+  bodies leaves this weapon alone.
+- Hold, foot, pull (`pulling`): a first pull does not free it (300 ms); a foot goes
+  against the trunk for support, clear of the wound (820 ms, on it by IK); it pushes
+  while the arms draw the weapon out along itself, slowly and then all at once (360 ms).
+  Blood, 3% of a life more, a step back; after a head wound, the fall. Until then
+  neither can act.
+- It uses up the follow-up its own blow opened (an axe or a greatsword has one for most).
+- `?stuck=1`: every edge or point into the trunk sticks, to look at it.

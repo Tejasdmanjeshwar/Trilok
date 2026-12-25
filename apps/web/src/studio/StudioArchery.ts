@@ -1110,7 +1110,9 @@ export class StudioBowPreview {
   readonly tipLocal:THREE.Vector3;
   private readonly socketOffset:THREE.Matrix4;
   /** Full-body clips: the bow is aimed per frame (StudioLiveBow) and its
-   * string and arrow follow the draw hand; otherwise the static fit is used. */
+   * string and arrow follow the draw hand; otherwise the static fit is used.
+   * Kept as the hand holds it (in its socket): the arm may move on after the
+   * aim, or be a falling body's that no aim is worked out for. */
   private live:THREE.Matrix4|undefined;
   private readonly staticParts:THREE.Object3D[]=[];
   private readonly liveStrings:readonly THREE.Mesh[];
@@ -1229,7 +1231,7 @@ export class StudioBowPreview {
    * braced; the arrow shows only while drawn and before release. */
   setLive(world:THREE.Matrix4,nockLocal:THREE.Vector3|null,arrow:boolean,
     arrowLengthMeters=this.descriptor.arrowLengthMeters):void{
-    this.live=world.clone();
+    this.live=this.model.human.spike.character.socketWorld(this.descriptor.socketId).invert().multiply(world);
     for(const part of this.staticParts)part.visible=false;
     const nock=nockLocal??this.braceNockLocal;
     for(const mesh of this.liveStrings){
@@ -1271,9 +1273,8 @@ export class StudioBowPreview {
   }
   update():void{
     this.object.matrixAutoUpdate=false;
-    if(this.live)this.object.matrix.copy(this.live);
-    else this.object.matrix.multiplyMatrices(this.model.human.spike.character
-      .socketWorld(this.descriptor.socketId),this.socketOffset);
+    this.object.matrix.multiplyMatrices(this.model.human.spike.character
+      .socketWorld(this.descriptor.socketId),this.live??this.socketOffset);
     this.object.matrixWorldNeedsUpdate=true;
   }
   dispose():void{
