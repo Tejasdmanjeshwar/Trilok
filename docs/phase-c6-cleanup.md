@@ -93,5 +93,12 @@ A page brought back from memory by the Back button showed its freed scene; it no
 
 ## Verdict
 
-Fit to merge once Verify passes on the exact commit. C6 is accepted when Phase Acceptance
-passes on the merged `main`.
+**C6 is accepted (26 December 2026).**
+
+- Commit: `main` at `160885cc6d0c96d0ca74d11a6931c2de870a6ee6` (PRs #163, #164 and #165 merged).
+- [Phase Acceptance](https://github.com/Tejasdmanjeshwar/Trilok/actions/runs/51911130552): 2,055 unit tests and all
+  eight Chromium parts passed; 123 browser tests passed and 1 is skipped on purpose.
+  An earlier run on `abe9c1b` failed twice, only because the shoulder close-up test ran
+  out of its 8 minutes on a slower machine; it is now two tests with a quicker picture.
+- Owner: asked for C6 to be merged and closed, and for #165 to be merged, on 26 December.
+- The debt above stays open. Next: C7.
