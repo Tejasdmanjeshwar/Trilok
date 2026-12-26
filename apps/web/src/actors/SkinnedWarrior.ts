@@ -104,7 +104,6 @@ import {walkDuringStrike,clipForward,clipLateral,clipTravelCurve,LAB_DODGE_ROOT_
   type StrikeWarpPlan,AVERAGE_CLOSE_SPEED,clipTravelFrom} from "./LabRootMotion";
 import {HandedClips} from "./HandedClips";
 import type {WaistBelt} from "../studio/StudioWaistBelt";
-import {STUCK} from "../combat/StuckWeapon";
 import {CARRY,CARRY_CLIPS,HAND_OF,PICK_UP,SLIDE_CLIPS,SNATCH,leadAt,planCarry,reachAt,restPose,mirroredRest,EXCHANGE,otherSide,restRotation,restsOn,snatchShare,stoop,type CarryItem,type CarryPlace,type CarryPlan,type CarryStep,type Hand,type Held,type Places} from "./WeaponCarry";
 import {hasStudioTrajectory,studioTrajectoryOffset} from "../studio/StudioRootTrajectory";
 import {SOUND_BODY,type BodyCondition,type Swinging} from "../combat/BodyCondition";
@@ -282,6 +281,11 @@ const LAB_PROBE_RUN_SPEED=2;
 // the lock let go, and the walk played on after the body had stopped.
 const LAB_GAIT_SMOOTH_SECONDS=.02;
 const LAB_LEAN_SMOOTH_SECONDS=.08;
+/** A weapon caught in the other's body: its other end comes with the hand,
+ * toward this far below the shoulder (share of the height), by at most so much
+ * (rad). The foot against that body: at least so far `apart` from the wound
+ * (m), its middle so far off the skin (`sole`, m). */
+const CAUGHT={below:.12,maxRad:.7,apart:.16,sole:.035};
 /** Movement rework: the cardinal directions' angles (rad; + left), for start phase matching. */
 const START_ANGLE={forward:0,left:Math.PI/2,back:Math.PI,right:-Math.PI/2} as const;
 /** Movement rework (owner, 18 Dec): walking, the grounding rests the foot
@@ -612,7 +616,7 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   readyOtherHand():boolean;
   /** Out of the hand and away (a blow tore it out, or it is let fall). */
   letGo(item:CarryItem,velocity:THREE.Vector3):boolean;
-  /** Its weapon stays in the other's body (combat/StuckWeapon): there it
+  /** Its weapon stays in the other's body (combat/PairedSequence): there it
    * rides `bone`, `depth` (m) in from the skin at `point`, its hands on it,
    * until it is let out. `aside`: the most it is moved for that (m). */
   catchWeapon(at:SkinContact,way:THREE.Vector3,depth:number,point:boolean,aside:number):boolean;
@@ -621,9 +625,9 @@ export interface SkinnedWarrior extends AnimatedWarrior {
   /** Pulls at the caught weapon: `out` (m) along itself toward the hand, the
    * nearer foot brought onto the other's skin at `brace` by `foot` (0-1). */
   pullWeapon(out:number,brace:SkinContact|null,foot:number):void;
-  /** Where a foot coming from `from` finds this body's trunk, clear of the
-   * wound at `wound`. */
-  bracePoint(from:THREE.Vector3,wound:THREE.Vector3):SkinContact|null;
+  /** Where a foot coming from `from` finds these regions of this body (`onto`),
+   * clear of the wound at `wound`. */
+  bracePoint(from:THREE.Vector3,wound:THREE.Vector3,onto:readonly string[]):SkinContact|null;
   /** Its things on the ground, and where each is taken hold of. */
   lying():readonly {readonly item:CarryItem;readonly at:THREE.Vector3}[];
   /** Bends down for one of them; how long that takes (ms), or null. */
@@ -1597,9 +1601,9 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
     if(arm&&h){
       const out=h.palm.clone().sub(c.entry).applyQuaternion(turn).normalize();
       const to=arm.hip.getWorldPosition(new THREE.Vector3()).sub(wound);
-      to.y-=STUCK.pull.below*heightMeters;
+      to.y-=CAUGHT.below*heightMeters;
       const lean=new THREE.Quaternion().setFromUnitVectors(out,to.normalize()),angle=2*Math.acos(Math.min(1,Math.abs(lean.w)));
-      const by=new THREE.Quaternion().slerp(lean,Math.min(1,STUCK.pull.maxRad/Math.max(1e-6,angle)));
+      const by=new THREE.Quaternion().slerp(lean,Math.min(1,CAUGHT.maxRad/Math.max(1e-6,angle)));
       turn.premultiply(by);
       wound.addScaledVector(out.applyQuaternion(by),c.out);
     }
@@ -4851,13 +4855,13 @@ export function createSkinnedWarrior(role:WarriorRole,options:{look?:LabFighterL
       if(!caught)return;
       caught.out=out;
       caught.foot=brace?{bone:brace.bone,share:foot,at:caught.foot?.at??
-        brace.bone.worldToLocal(brace.point.clone().addScaledVector(brace.normal,STUCK.brace.sole))}:null;
+        brace.bone.worldToLocal(brace.point.clone().addScaledVector(brace.normal,CAUGHT.sole))}:null;
     },
-    bracePoint(from,wound){
-      const spots=contactLayout.filter(p=>STUCK.holds.includes(p.regionId)).map(({parent,center,radius})=>{
+    bracePoint(from,wound,onto){
+      const spots=contactLayout.filter(p=>onto.includes(p.regionId)).map(({parent,center,radius})=>{
         const c=center.clone().applyMatrix4(parent.matrixWorld);
         return c.addScaledVector(from.clone().sub(c).normalize(),radius*parent.matrixWorld.getMaxScaleOnAxis());
-      }).filter(p=>p.distanceTo(wound)>=STUCK.brace.clear).sort((a,b)=>a.distanceTo(from)-b.distanceTo(from));
+      }).filter(p=>p.distanceTo(wound)>=CAUGHT.apart).sort((a,b)=>a.distanceTo(from)-b.distanceTo(from));
       return spots[0]&&skinWounds?.at(spots[0])||null;
     },
     get weaponCaught(){return !!caught;},

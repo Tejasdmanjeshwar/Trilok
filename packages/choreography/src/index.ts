@@ -8,16 +8,17 @@ export interface Cue<T extends string = string> {
   readonly atMs: number;
   readonly type: T;
 }
-export interface Sequence<T extends string = string> {
+/** `C`: a cue may carry more than its type. */
+export interface Sequence<T extends string = string, C extends Cue<T> = Cue<T>> {
   readonly id: string;
   readonly durationMs: number;
-  readonly cues: readonly Cue<T>[];
+  readonly cues: readonly C[];
 }
-export interface TimelineSample<T extends string = string> {
+export interface TimelineSample<T extends string = string, C extends Cue<T> = Cue<T>> {
   readonly sequenceId: string;
   readonly elapsedMs: number;
   readonly progress: number;
-  readonly cues: readonly Cue<T>[];
+  readonly cues: readonly C[];
   readonly finished: boolean;
 }
 
@@ -39,12 +40,12 @@ export function validateSequence<T extends string>(sequence: Sequence<T>): void 
   }
 }
 
-export class SequencePlayer<T extends string = string> {
-  private active: Sequence<T> | null = null;
+export class SequencePlayer<T extends string = string, C extends Cue<T> = Cue<T>> {
+  private active: Sequence<T, C> | null = null;
   private beganAt = 0;
   private lastElapsed = -1;
 
-  start(sequence: Sequence<T>, timestampMs: number): void {
+  start(sequence: Sequence<T, C>, timestampMs: number): void {
     validateSequence(sequence);
     if (!Number.isFinite(timestampMs)) throw new Error("Invalid start time.");
     this.active = sequence;
@@ -69,7 +70,7 @@ export class SequencePlayer<T extends string = string> {
     return this.active ? Math.max(0, Math.min(this.active.durationMs, timestampMs - this.beganAt)) : 0;
   }
 
-  advance(timestampMs: number): TimelineSample<T> | null {
+  advance(timestampMs: number): TimelineSample<T, C> | null {
     const sequence = this.active;
     if (!sequence) return null;
     if (!Number.isFinite(timestampMs)) throw new Error("Invalid timestamp.");
