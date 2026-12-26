@@ -9,7 +9,9 @@ import {mkdirSync} from "node:fs";
  * This test never runs on the cheap PR Verify workflow.
  */
 test("C121 Kevin Run shoulder close-ups across the exact defect frame",async({page},testInfo)=>{
-  test.setTimeout(240_000);
+  // 96 pictures; the touch profile draws seven times the pixels and took all
+  // of four minutes.
+  test.setTimeout(480_000);
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.message));
   await page.setViewportSize({width:1100,height:780});
