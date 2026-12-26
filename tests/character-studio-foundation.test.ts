@@ -38,8 +38,8 @@ describe("Character Studio foundation",()=>{
     expect(config).toContain('"./studio/index.html"');
     expect(config).not.toContain('"./c2-lab.html"');
     expect(config).toContain('"./index.html"');
-    expect(readFileSync("apps/web/src/main.ts","utf8")).toContain('href="/studio/"');
-    expect(readFileSync("apps/web/src/main.ts","utf8")).not.toContain('href="/c2-lab.html"');
+    expect(readFileSync("apps/web/src/ui/GamePage.ts","utf8")).toContain('href="/studio/"');
+    expect(readFileSync("apps/web/src/ui/GamePage.ts","utf8")).not.toContain('href="/c2-lab.html"');
     const source=readFileSync("apps/web/src/studio/StudioViewport.ts","utf8");
     const assembly=readFileSync("apps/web/src/studio/StudioHumanModel.ts","utf8");
     expect(assembly).toContain("loadAnatomicalHuman");

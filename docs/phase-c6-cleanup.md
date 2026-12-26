@@ -80,8 +80,11 @@ A page brought back from memory by the Back button showed its freed scene; it no
 
 ## Debt left
 
-- `apps/web/src/main.ts` (about 8,750 lines) and `actors/SkinnedWarrior.ts` (about 5,000)
-  do too much. Split them as work of its own, before C7 adds to them.
+- `actors/SkinnedWarrior.ts` (about 5,000 lines) does too much. `apps/web/src/main.ts` did
+  too; it was split after this audit (8,752 to about 2,290 lines): the fight is in
+  `apps/web/src/fight/`, its page in `ui/GamePage.ts`. Three scripted fights on a fixed
+  clock (sword, bow, old controls) gave the same combat log, line for line, before and
+  after. Largest left in `main.ts`: `simulate`, the frame loop (about 410 lines).
 - Five import cycles. Four are types only; `combat-ai` `index` and `decision-journal`
   import each other's code.
 - Four small copied passages, 0.08% of the code.
