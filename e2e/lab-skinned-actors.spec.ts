@@ -324,8 +324,9 @@ test("C6.6 L1 and phase A: skinned actors present the Gameplay Lab",async({page}
   expect(next.opponent.seed).toBe(10);
   expect(next.enemy.look).toBe(next.opponent.label);
   expect([next.enemy.ready,next.enemy.clipsReady]).toEqual([true,true]);
-  // Its own weapons, not the last opponent's.
-  expect(next.enemy.held).toBe(next.opponent.loadout.melee?.prop??"bow");
+  // Its own weapons, not the last opponent's (sheathed at first, then drawn).
+  await expect.poll(async()=>(await lab(page))?.enemy.held,{timeout:30_000})
+    .toBe(next.opponent.loadout.melee?.prop??"bow");
   await expect(page.locator("#message")).toContainText("Your opponent: "+next.opponent.label);
   await shot(page,"restart-new-opponent",log);
   expect(errors).toEqual([]);
