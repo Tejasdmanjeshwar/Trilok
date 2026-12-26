@@ -12,6 +12,7 @@
     "portability:verify": "node scripts/verify-portable-boundaries.mjs",
     "test": "node scripts/fetch-makehuman-core.mjs && vitest run tests/ --pool=threads --maxWorkers=4 --testTimeout=30000",
     "test:e2e": "playwright test",
+    "specs:load": "playwright test --list",
     "bench:studio": "node scripts/fetch-makehuman-core.mjs && vitest run benchmarks/ --pool=threads --maxWorkers=1",
     "build:deployment": "pnpm build && node scripts/verify-build-identity.mjs",
     "animation:bake": "node scripts/fetch-makehuman-core.mjs && node scripts/bake-studio-animations.mjs --write",
