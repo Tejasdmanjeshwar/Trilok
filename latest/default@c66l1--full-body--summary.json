@@ -1,0 +1,10 @@
+{
+  "testedSha": "e4042b79f570e0d7531935977fa90d0e13717f36",
+  "morphology": "default",
+  "group": "full-body",
+  "clips": [
+    "sword-shield-draw-1"
+  ],
+  "failures": [],
+  "browserErrors": []
+}

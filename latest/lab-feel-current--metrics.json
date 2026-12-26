@@ -1,0 +1,1356 @@
+{
+  "testedSha": "e4042b79f570e0d7531935977fa90d0e13717f36",
+  "morphology": "seed-9",
+  "clip": "lab-feel-current",
+  "issues": [],
+  "samples": [
+    {
+      "snapshot": {
+        "slide": {
+          "hero": {
+            "idle": {
+              "plantedSeconds": 2.683,
+              "slideMeters": 0.087,
+              "meanSpeed": 0.032,
+              "p95Speed": 0.25,
+              "visibleShare": 0.075
+            },
+            "locomotion": {
+              "plantedSeconds": 1.5,
+              "slideMeters": 0.162,
+              "meanSpeed": 0.108,
+              "p95Speed": 0.39,
+              "visibleShare": 0.167
+            },
+            "run": {
+              "plantedSeconds": 0.083,
+              "slideMeters": 0.017,
+              "meanSpeed": 0.202,
+              "p95Speed": 0.39,
+              "visibleShare": 0.6
+            },
+            "aim": {
+              "plantedSeconds": 0.467,
+              "slideMeters": 0.027,
+              "meanSpeed": 0.057,
+              "p95Speed": 0.21,
+              "visibleShare": 0.143
+            },
+            "melee": {
+              "plantedSeconds": 1.7,
+              "slideMeters": 0.073,
+              "meanSpeed": 0.043,
+              "p95Speed": 0.09,
+              "visibleShare": 0.02
+            },
+            "movingStrike": {
+              "plantedSeconds": 0.367,
+              "slideMeters": 0.025,
+              "meanSpeed": 0.068,
+              "p95Speed": 0.34,
+              "visibleShare": 0.227
+            },
+            "hit": {
+              "plantedSeconds": 1.65,
+              "slideMeters": 0.049,
+              "meanSpeed": 0.029,
+              "p95Speed": 0.09,
+              "visibleShare": 0.03
+            },
+            "dodge": {
+              "plantedSeconds": 0.017,
+              "slideMeters": 0.006,
+              "meanSpeed": 0.37,
+              "p95Speed": 0.36,
+              "visibleShare": 1
+            }
+          },
+          "enemy": {
+            "idle": {
+              "plantedSeconds": 1.4,
+              "slideMeters": 0.01,
+              "meanSpeed": 0.007,
+              "p95Speed": 0.03,
+              "visibleShare": 0.012
+            },
+            "locomotion": {
+              "plantedSeconds": 5.3,
+              "slideMeters": 0.859,
+              "meanSpeed": 0.162,
+              "p95Speed": 1.43,
+              "visibleShare": 0.145
+            },
+            "layered": {
+              "plantedSeconds": 0.267,
+              "slideMeters": 0.019,
+              "meanSpeed": 0.073,
+              "p95Speed": 0.18,
+              "visibleShare": 0.125
+            },
+            "parry": {
+              "plantedSeconds": 0.033,
+              "slideMeters": 0.002,
+              "meanSpeed": 0.055,
+              "p95Speed": 0.06,
+              "visibleShare": 0
+            },
+            "riposte": {
+              "plantedSeconds": 2.05,
+              "slideMeters": 0.371,
+              "meanSpeed": 0.181,
+              "p95Speed": 0.41,
+              "visibleShare": 0.374
+            },
+            "rapid_melee": {
+              "plantedSeconds": 0.417,
+              "slideMeters": 0.069,
+              "meanSpeed": 0.166,
+              "p95Speed": 0.4,
+              "visibleShare": 0.2
+            },
+            "movingStrike": {
+              "plantedSeconds": 0.033,
+              "slideMeters": 0.006,
+              "meanSpeed": 0.194,
+              "p95Speed": 0.31,
+              "visibleShare": 0.5
+            }
+          }
+        },
+        "ground": {
+          "hero": {
+            "idle|-": {
+              "seconds": 2.15,
+              "meanGap": -0.006,
+              "p95AbsGap": 0.015,
+              "floatShare": 0.016,
+              "sinkShare": 0,
+              "hoverShare": 0
+            },
+            "locomotion|-": {
+              "seconds": 2.633,
+              "meanGap": 0.002,
+              "p95AbsGap": 0.03,
+              "floatShare": 0.133,
+              "sinkShare": 0,
+              "hoverShare": 0
+            },
+            "run|-": {
+              "seconds": 1.183,
+              "meanGap": 0.026,
+              "p95AbsGap": 0.09,
+              "floatShare": 0.479,
+              "sinkShare": 0,
+              "hoverShare": 0.021
+            },
+            "aim|archer-draw-arrow-from-quiver": {
+              "seconds": 0.4,
+              "meanGap": -0.011,
+              "p95AbsGap": 0.015,
+              "floatShare": 0,
+              "sinkShare": 0,
+              "hoverShare": 0
+            },
+            "melee|-": {
+              "seconds": 0.267,
+              "meanGap": 0.005,
+              "p95AbsGap": 0.025,
+              "floatShare": 0.25,
+              "sinkShare": 0,
+              "hoverShare": 0
+            },
+            "melee|axe-horizontal": {
+              "seconds": 1.967,
+              "meanGap": -0.012,
+              "p95AbsGap": 0.015,
+              "floatShare": 0,
+              "sinkShare": 0,
+              "hoverShare": 0.059
+            },
+            "hit|hit-kidney-hit": {
+              "seconds": 1.017,
+              "meanGap": -0.015,
+              "p95AbsGap": 0.015,
+              "floatShare": 0,
+              "sinkShare": 0,
+              "hoverShare": 0
+            },
+            "dodge|dodge-back": {
+              "seconds": 0.383,
+              "meanGap": 0.037,
+              "p95AbsGap": 0.105,
+              "floatShare": 0.609,
+              "sinkShare": 0,
+              "hoverShare": 0
+            }
+          },
+          "enemy": {
+            "idle|-": {
+              "seconds": 0.833,
+              "meanGap": -0.006,
+              "p95AbsGap": 0.01,
+              "floatShare": 0,
+              "sinkShare": 0,
+              "hoverShare": 0
+            },
+            "locomotion|-": {
+              "seconds": 5.75,
+              "meanGap": -0.004,
+              "p95AbsGap": 0.015,
+              "floatShare": 0.043,
+              "sinkShare": 0,
+              "hoverShare": 0
+            },
+            "parry|greatsword-blocking-2": {
+              "seconds": 0.317,
+              "meanGap": -0.016,
+              "p95AbsGap": 0.015,
+              "floatShare": 0,
+              "sinkShare": 0,
+              "hoverShare": 0
+            },
+            "riposte|-": {
+              "seconds": 0.117,
+              "meanGap": -0.015,
+              "p95AbsGap": 0.015,
+              "floatShare": 0,
+              "sinkShare": 0,
+              "hoverShare": 0
+            },
+            "riposte|greatsword-slash-5": {
+              "seconds": 1.683,
+              "meanGap": -0.012,
+              "p95AbsGap": 0.02,
+              "floatShare": 0.059,
+              "sinkShare": 0.089,
+              "hoverShare": 0
+            },
+            "rapid_melee|-": {
+              "seconds": 0.017,
+              "meanGap": -0.001,
+              "p95AbsGap": 0,
+              "floatShare": 0,
+              "sinkShare": 0,
+              "hoverShare": 0
+            },
+            "rapid_melee|greatsword-slash-5": {
+              "seconds": 0.783,
+              "meanGap": 0,
+              "p95AbsGap": 0.055,
+              "floatShare": 0.234,
+              "sinkShare": 0.064,
+              "hoverShare": 0
+            }
+          }
+        },
+        "defences": [
+          {
+            "kind": "dodge",
+            "motionMs": 0,
+            "firstFrameMs": 17,
+            "evadedMs": 83,
+            "resultMs": 333,
+            "resultVsStrikeMs": 98,
+            "evadedVsStrikeMs": -152
+          }
+        ],
+        "contacts": [
+          {
+            "attacker": "hero",
+            "moveId": "slash",
+            "gapMeters": 0.132,
+            "atMs": 7928,
+            "separation": 1.503,
+            "clip": "axe-horizontal",
+            "clipSeconds": 0.94,
+            "motion": "melee",
+            "plan": {
+              "gap": 1.35,
+              "stop": 1.51,
+              "approach": 1.35,
+              "approachMs": 280,
+              "scale": 1,
+              "lunge": 0.07
+            },
+            "root": 0.26,
+            "local": {
+              "base": [
+                -0.14,
+                1.21,
+                0.81
+              ],
+              "tip": [
+                -0.95,
+                1.13,
+                0.33
+              ],
+              "reach": 1.4108135292821182
+            },
+            "track": {
+              "key": "6644:0",
+              "sepAtCommit": 1.59,
+              "leadMs": 460,
+              "moves": 0,
+              "late": false
+            }
+          },
+          {
+            "attacker": "enemy",
+            "moveId": "rakshasa_rapid_slash",
+            "gapMeters": 0.357,
+            "atMs": 10644,
+            "separation": 1.833,
+            "clip": "greatsword-slash-5",
+            "clipSeconds": 0.478,
+            "motion": "rapid_melee",
+            "plan": {
+              "gap": 0.54,
+              "stop": 1.16,
+              "approach": 0,
+              "approachMs": 100,
+              "scale": 1.04,
+              "lunge": 0.54
+            },
+            "root": 0.53,
+            "local": {
+              "base": [
+                0.59,
+                0.85,
+                0.25
+              ],
+              "tip": [
+                -0.27,
+                1.25,
+                1.14
+              ],
+              "reach": 1.061957102350191
+            },
+            "track": {
+              "key": "9994:0",
+              "sepAtCommit": 1.67,
+              "leadMs": 460,
+              "moves": 0,
+              "late": false
+            }
+          }
+        ],
+        "strike": {
+          "approachMeters": 0,
+          "approachMs": 100,
+          "scale": 1.038145644221638,
+          "strikeTravelMeters": 0.5436283179781904,
+          "capMeters": 0.8436283179781905,
+          "stopMeters": 1.1619571023501911,
+          "gapMeters": 0.5436283179781904,
+          "measuredReach": 1.061957102350191,
+          "clipStartMs": 4.421052631578959,
+          "gap": 0.5436283179781904,
+          "stop": 1.1619571023501911
+        },
+        "invariants": {
+          "speed": {
+            "hero:ready": {
+              "seconds": 2.983,
+              "maxSpeed": 0.435,
+              "overSeconds": 0,
+              "limit": 2.6
+            },
+            "enemy:ready": {
+              "seconds": 1.05,
+              "maxSpeed": 0.002,
+              "overSeconds": 0,
+              "limit": 2.6
+            },
+            "enemy:moving": {
+              "seconds": 5.517,
+              "maxSpeed": 1.653,
+              "overSeconds": 0,
+              "limit": 7
+            },
+            "hero:moving": {
+              "seconds": 3.367,
+              "maxSpeed": 4.367,
+              "overSeconds": 0,
+              "limit": 7
+            },
+            "hero:attacking": {
+              "seconds": 2.233,
+              "maxSpeed": 4.338,
+              "overSeconds": 0,
+              "limit": 7
+            },
+            "enemy:defending": {
+              "seconds": 0.317,
+              "maxSpeed": 0.9,
+              "overSeconds": 0,
+              "limit": 5
+            },
+            "enemy:attacking": {
+              "seconds": 2.633,
+              "maxSpeed": 1.485,
+              "overSeconds": 0,
+              "limit": 7
+            },
+            "hero:staggered": {
+              "seconds": 1.033,
+              "maxSpeed": 0.9,
+              "overSeconds": 0,
+              "limit": 7
+            },
+            "hero:defending": {
+              "seconds": 0.4,
+              "maxSpeed": 3.869,
+              "overSeconds": 0,
+              "limit": 5
+            }
+          },
+          "disagreeSeconds": 0,
+          "disagreements": {},
+          "phantomHits": 0,
+          "snaps": 0,
+          "violations": 0,
+          "worst": []
+        },
+        "pose": {
+          "hero": {
+            "frames": 603,
+            "pops": 19,
+            "byLabel": {
+              "idle|-|blending": 3,
+              "locomotion|-|blending": 6,
+              "aim|archer-draw-arrow-from-quiver|blending": 2,
+              "locomotion|-": 2,
+              "melee|-|blending": 2,
+              "melee|axe-horizontal|blending": 3,
+              "hit|hit-kidney-hit|blending": 1
+            },
+            "worst": [
+              {
+                "joint": "wrist_left",
+                "speed": 60.3,
+                "neighbours": 5.5,
+                "label": "locomotion|-|blending",
+                "at": 5178
+              },
+              {
+                "joint": "elbow_left",
+                "speed": 40.2,
+                "neighbours": 1.2,
+                "label": "locomotion|-|blending",
+                "at": 5178
+              },
+              {
+                "joint": "elbow_left",
+                "speed": 30.1,
+                "neighbours": 1.2,
+                "label": "idle|-|blending",
+                "at": 1878
+              },
+              {
+                "joint": "wrist_left",
+                "speed": 30.1,
+                "neighbours": 4.3,
+                "label": "idle|-|blending",
+                "at": 1878
+              },
+              {
+                "joint": "shoulder_left",
+                "speed": 29.2,
+                "neighbours": 1,
+                "label": "idle|-|blending",
+                "at": 1878
+              },
+              {
+                "joint": "shoulder_left",
+                "speed": 26,
+                "neighbours": 3.6,
+                "label": "locomotion|-|blending",
+                "at": 5178
+              },
+              {
+                "joint": "ankle_right",
+                "speed": 22.3,
+                "neighbours": 1.6,
+                "label": "melee|axe-horizontal|blending",
+                "at": 7328
+              },
+              {
+                "joint": "knee_left",
+                "speed": 18.3,
+                "neighbours": 2.1,
+                "label": "locomotion|-",
+                "at": 6394
+              }
+            ],
+            "maxSpeed": 60.3,
+            "recent": [
+              {
+                "joint": "shoulder_left",
+                "speed": 29.2,
+                "neighbours": 1,
+                "label": "idle|-|blending",
+                "at": 1878
+              },
+              {
+                "joint": "elbow_left",
+                "speed": 30.1,
+                "neighbours": 1.2,
+                "label": "idle|-|blending",
+                "at": 1878
+              },
+              {
+                "joint": "wrist_left",
+                "speed": 30.1,
+                "neighbours": 4.3,
+                "label": "idle|-|blending",
+                "at": 1878
+              },
+              {
+                "joint": "shoulder_left",
+                "speed": 14.7,
+                "neighbours": 4.9,
+                "label": "locomotion|-|blending",
+                "at": 4028
+              },
+              {
+                "joint": "wrist_left",
+                "speed": 12.8,
+                "neighbours": 4.2,
+                "label": "locomotion|-|blending",
+                "at": 4028
+              },
+              {
+                "joint": "ankle_left",
+                "speed": 18,
+                "neighbours": 2.8,
+                "label": "aim|archer-draw-arrow-from-quiver|blending",
+                "at": 4394
+              },
+              {
+                "joint": "knee_left",
+                "speed": 15.1,
+                "neighbours": 1.8,
+                "label": "aim|archer-draw-arrow-from-quiver|blending",
+                "at": 4678
+              },
+              {
+                "joint": "shoulder_left",
+                "speed": 26,
+                "neighbours": 3.6,
+                "label": "locomotion|-|blending",
+                "at": 5178
+              },
+              {
+                "joint": "elbow_left",
+                "speed": 40.2,
+                "neighbours": 1.2,
+                "label": "locomotion|-|blending",
+                "at": 5178
+              },
+              {
+                "joint": "wrist_left",
+                "speed": 60.3,
+                "neighbours": 5.5,
+                "label": "locomotion|-|blending",
+                "at": 5178
+              },
+              {
+                "joint": "knee_left",
+                "speed": 13.3,
+                "neighbours": 2.6,
+                "label": "locomotion|-|blending",
+                "at": 6294
+              },
+              {
+                "joint": "hip_left",
+                "speed": 12.9,
+                "neighbours": 2.7,
+                "label": "locomotion|-",
+                "at": 6394
+              },
+              {
+                "joint": "knee_left",
+                "speed": 18.3,
+                "neighbours": 2.1,
+                "label": "locomotion|-",
+                "at": 6394
+              },
+              {
+                "joint": "knee_left",
+                "speed": 16.1,
+                "neighbours": 4.4,
+                "label": "melee|-|blending",
+                "at": 6694
+              },
+              {
+                "joint": "ankle_left",
+                "speed": 14.9,
+                "neighbours": 4.8,
+                "label": "melee|-|blending",
+                "at": 6711
+              },
+              {
+                "joint": "hip_right",
+                "speed": 13.1,
+                "neighbours": 2.4,
+                "label": "melee|axe-horizontal|blending",
+                "at": 7328
+              },
+              {
+                "joint": "knee_right",
+                "speed": 14.3,
+                "neighbours": 3.8,
+                "label": "melee|axe-horizontal|blending",
+                "at": 7328
+              },
+              {
+                "joint": "ankle_right",
+                "speed": 22.3,
+                "neighbours": 1.6,
+                "label": "melee|axe-horizontal|blending",
+                "at": 7328
+              },
+              {
+                "joint": "shoulder_left",
+                "speed": 12.3,
+                "neighbours": 0.9,
+                "label": "hit|hit-kidney-hit|blending",
+                "at": 8928
+              }
+            ],
+            "motion": {
+              "groups": {
+                "spine": {
+                  "jointFrames": 3010,
+                  "shake": 13,
+                  "snaps": 9
+                },
+                "arms": {
+                  "jointFrames": 4816,
+                  "shake": 20,
+                  "snaps": 45
+                },
+                "legs": {
+                  "jointFrames": 3612,
+                  "shake": 71,
+                  "snaps": 28
+                }
+              },
+              "legSnapsByLabel": {
+                "locomotion|-": 12,
+                "idle|-": 6,
+                "melee|-": 3,
+                "melee|axe-horizontal": 3,
+                "aim|archer-draw-arrow-from-quiver": 2,
+                "dodge|dodge-back": 2
+              },
+              "legShakeByLabel": {
+                "locomotion|-": 38,
+                "dodge|dodge-back": 12,
+                "melee|-": 9,
+                "idle|-": 6,
+                "melee|axe-horizontal": 4,
+                "aim|archer-draw-arrow-from-quiver": 1,
+                "hit|hit-kidney-hit": 1
+              },
+              "legShakeByJoint": {
+                "ankle_right": 15,
+                "knee_right": 13,
+                "knee_left": 12,
+                "hip_left": 12,
+                "ankle_left": 10,
+                "hip_right": 9
+              },
+              "legShakeRuns": {
+                "2": 62,
+                "3": 1,
+                "4": 2
+              },
+              "legFlapByLabel": {
+                "locomotion|-|blending": 3
+              }
+            },
+            "world": {
+              "frames": 603,
+              "pops": 12,
+              "byLabel": {
+                "idle|-": 1,
+                "idle|-|blending": 3,
+                "locomotion|-|blending": 3,
+                "locomotion|-": 1,
+                "melee|axe-horizontal|blending": 1,
+                "hit|hit-kidney-hit|blending": 3
+              },
+              "worst": [
+                {
+                  "joint": "wrist_left",
+                  "speed": 55.6,
+                  "neighbours": 4.9,
+                  "label": "locomotion|-|blending",
+                  "at": 5178
+                },
+                {
+                  "joint": "elbow_left",
+                  "speed": 34.4,
+                  "neighbours": 3.3,
+                  "label": "idle|-|blending",
+                  "at": 1878
+                },
+                {
+                  "joint": "shoulder_left",
+                  "speed": 29.5,
+                  "neighbours": 3,
+                  "label": "idle|-|blending",
+                  "at": 1878
+                },
+                {
+                  "joint": "shoulder_left",
+                  "speed": 27,
+                  "neighbours": 4.4,
+                  "label": "locomotion|-|blending",
+                  "at": 5178
+                },
+                {
+                  "joint": "wrist_left",
+                  "speed": 25.2,
+                  "neighbours": 3.2,
+                  "label": "idle|-|blending",
+                  "at": 1878
+                },
+                {
+                  "joint": "wrist_left",
+                  "speed": 24.7,
+                  "neighbours": 3.3,
+                  "label": "hit|hit-kidney-hit|blending",
+                  "at": 8928
+                },
+                {
+                  "joint": "ankle_right",
+                  "speed": 24.2,
+                  "neighbours": 2.6,
+                  "label": "melee|axe-horizontal|blending",
+                  "at": 7328
+                },
+                {
+                  "joint": "shoulder_left",
+                  "speed": 23.2,
+                  "neighbours": 7.6,
+                  "label": "locomotion|-|blending",
+                  "at": 4028
+                }
+              ],
+              "maxSpeed": 63.9,
+              "recent": [
+                {
+                  "joint": "wrist_left",
+                  "speed": 19.4,
+                  "neighbours": 6,
+                  "label": "idle|-",
+                  "at": 1778
+                },
+                {
+                  "joint": "shoulder_left",
+                  "speed": 29.5,
+                  "neighbours": 3,
+                  "label": "idle|-|blending",
+                  "at": 1878
+                },
+                {
+                  "joint": "elbow_left",
+                  "speed": 34.4,
+                  "neighbours": 3.3,
+                  "label": "idle|-|blending",
+                  "at": 1878
+                },
+                {
+                  "joint": "wrist_left",
+                  "speed": 25.2,
+                  "neighbours": 3.2,
+                  "label": "idle|-|blending",
+                  "at": 1878
+                },
+                {
+                  "joint": "shoulder_left",
+                  "speed": 23.2,
+                  "neighbours": 7.6,
+                  "label": "locomotion|-|blending",
+                  "at": 4028
+                },
+                {
+                  "joint": "shoulder_left",
+                  "speed": 27,
+                  "neighbours": 4.4,
+                  "label": "locomotion|-|blending",
+                  "at": 5178
+                },
+                {
+                  "joint": "wrist_left",
+                  "speed": 55.6,
+                  "neighbours": 4.9,
+                  "label": "locomotion|-|blending",
+                  "at": 5178
+                },
+                {
+                  "joint": "hip_left",
+                  "speed": 12.5,
+                  "neighbours": 2.4,
+                  "label": "locomotion|-",
+                  "at": 6394
+                },
+                {
+                  "joint": "ankle_right",
+                  "speed": 24.2,
+                  "neighbours": 2.6,
+                  "label": "melee|axe-horizontal|blending",
+                  "at": 7328
+                },
+                {
+                  "joint": "shoulder_left",
+                  "speed": 14.3,
+                  "neighbours": 2.7,
+                  "label": "hit|hit-kidney-hit|blending",
+                  "at": 8928
+                },
+                {
+                  "joint": "elbow_left",
+                  "speed": 19.5,
+                  "neighbours": 3.1,
+                  "label": "hit|hit-kidney-hit|blending",
+                  "at": 8928
+                },
+                {
+                  "joint": "wrist_left",
+                  "speed": 24.7,
+                  "neighbours": 3.3,
+                  "label": "hit|hit-kidney-hit|blending",
+                  "at": 8928
+                }
+              ],
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 3010,
+                    "shake": 18,
+                    "snaps": 17
+                  },
+                  "arms": {
+                    "jointFrames": 4816,
+                    "shake": 46,
+                    "snaps": 75
+                  },
+                  "legs": {
+                    "jointFrames": 3612,
+                    "shake": 63,
+                    "snaps": 30
+                  }
+                },
+                "legSnapsByLabel": {
+                  "locomotion|-": 15,
+                  "idle|-": 4,
+                  "melee|-": 4,
+                  "dodge|dodge-back": 3,
+                  "aim|archer-draw-arrow-from-quiver": 2,
+                  "melee|axe-horizontal": 2
+                },
+                "legShakeByLabel": {
+                  "locomotion|-": 36,
+                  "melee|-": 8,
+                  "idle|-": 7,
+                  "dodge|dodge-back": 7,
+                  "melee|axe-horizontal": 3,
+                  "hit|hit-kidney-hit": 2
+                },
+                "legShakeByJoint": {
+                  "ankle_right": 18,
+                  "ankle_left": 11,
+                  "knee_right": 11,
+                  "knee_left": 8,
+                  "hip_left": 8,
+                  "hip_right": 7
+                },
+                "legShakeRuns": {
+                  "2": 55,
+                  "3": 4
+                },
+                "legFlapByLabel": {
+                  "locomotion|-": 2,
+                  "locomotion|-|blending": 1,
+                  "melee|-|blending": 1
+                }
+              }
+            },
+            "blend": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 3010,
+                    "shake": 3,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 4816,
+                    "shake": 13,
+                    "snaps": 15
+                  },
+                  "legs": {
+                    "jointFrames": 3612,
+                    "shake": 13,
+                    "snaps": 1
+                  }
+                },
+                "legSnapsByLabel": {
+                  "blend": 1
+                },
+                "legShakeByLabel": {
+                  "blend": 13
+                },
+                "legShakeByJoint": {
+                  "knee_left": 3,
+                  "ankle_left": 3,
+                  "hip_right": 3,
+                  "ankle_right": 2,
+                  "hip_left": 1,
+                  "knee_right": 1
+                },
+                "legShakeRuns": {
+                  "2": 11,
+                  "3": 1
+                },
+                "legFlapByLabel": {
+                  "blend": 1
+                }
+              }
+            },
+            "prelock": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 3010,
+                    "shake": 13,
+                    "snaps": 9
+                  },
+                  "arms": {
+                    "jointFrames": 4816,
+                    "shake": 16,
+                    "snaps": 25
+                  },
+                  "legs": {
+                    "jointFrames": 3612,
+                    "shake": 21,
+                    "snaps": 10
+                  }
+                },
+                "legSnapsByLabel": {
+                  "stage": 10
+                },
+                "legShakeByLabel": {
+                  "stage": 21
+                },
+                "legShakeByJoint": {
+                  "ankle_left": 7,
+                  "ankle_right": 6,
+                  "knee_left": 4,
+                  "hip_right": 3,
+                  "knee_right": 1
+                },
+                "legShakeRuns": {
+                  "2": 19,
+                  "3": 1
+                },
+                "legFlapByLabel": {
+                  "stage": 1
+                }
+              }
+            },
+            "lock": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 3010,
+                    "shake": 13,
+                    "snaps": 9
+                  },
+                  "arms": {
+                    "jointFrames": 4816,
+                    "shake": 16,
+                    "snaps": 25
+                  },
+                  "legs": {
+                    "jointFrames": 3612,
+                    "shake": 79,
+                    "snaps": 90
+                  }
+                },
+                "legSnapsByLabel": {
+                  "1|walk": 48,
+                  "2|-": 26,
+                  "1|clip": 16
+                },
+                "legShakeByLabel": {
+                  "1|walk": 49,
+                  "1|clip": 16,
+                  "2|-": 11,
+                  "1|-": 3
+                },
+                "legShakeByJoint": {
+                  "knee_right": 19,
+                  "knee_left": 17,
+                  "hip_right": 13,
+                  "ankle_right": 13,
+                  "ankle_left": 11,
+                  "hip_left": 6
+                },
+                "legShakeRuns": {
+                  "2": 53,
+                  "3": 8,
+                  "4": 3
+                },
+                "legFlapByLabel": {
+                  "2|-|step|idle": 3,
+                  "1|walk|step|idle": 3,
+                  "1|walk||idle": 2,
+                  "1|clip|step|idle": 1,
+                  "1|walk||melee": 1,
+                  "1|clip|step|dodge": 1
+                }
+              }
+            },
+            "inertiaJumps": [],
+            "inertiaAuto": 9,
+            "solverCaptures": 95,
+            "grip": {
+              "frames": 0,
+              "limited": 0
+            }
+          },
+          "enemy": {
+            "frames": 573,
+            "pops": 2,
+            "byLabel": {
+              "locomotion|-": 1,
+              "parry|greatsword-blocking-2|blending": 1
+            },
+            "worst": [
+              {
+                "joint": "ankle_right",
+                "speed": 17.2,
+                "neighbours": 2,
+                "label": "parry|greatsword-blocking-2|blending",
+                "at": 7861
+              },
+              {
+                "joint": "hip_left",
+                "speed": 15.2,
+                "neighbours": 4.5,
+                "label": "locomotion|-",
+                "at": 2561
+              }
+            ],
+            "maxSpeed": 34.3,
+            "recent": [
+              {
+                "joint": "hip_left",
+                "speed": 15.2,
+                "neighbours": 4.5,
+                "label": "locomotion|-",
+                "at": 2561
+              },
+              {
+                "joint": "ankle_right",
+                "speed": 17.2,
+                "neighbours": 2,
+                "label": "parry|greatsword-blocking-2|blending",
+                "at": 7861
+              }
+            ],
+            "motion": {
+              "groups": {
+                "spine": {
+                  "jointFrames": 2860,
+                  "shake": 1,
+                  "snaps": 0
+                },
+                "arms": {
+                  "jointFrames": 4576,
+                  "shake": 12,
+                  "snaps": 10
+                },
+                "legs": {
+                  "jointFrames": 3432,
+                  "shake": 83,
+                  "snaps": 46
+                }
+              },
+              "legSnapsByLabel": {
+                "parry|greatsword-blocking-2": 12,
+                "riposte|greatsword-slash-5": 11,
+                "rapid_melee|greatsword-slash-5": 10,
+                "locomotion|-": 9,
+                "riposte|-": 3,
+                "idle|-": 1
+              },
+              "legShakeByLabel": {
+                "locomotion|-": 37,
+                "riposte|greatsword-slash-5": 13,
+                "rapid_melee|greatsword-slash-5": 13,
+                "riposte|-": 9,
+                "parry|greatsword-blocking-2": 7,
+                "idle|-": 3,
+                "rapid_melee|-": 1
+              },
+              "legShakeByJoint": {
+                "knee_left": 20,
+                "knee_right": 18,
+                "ankle_left": 16,
+                "hip_left": 15,
+                "ankle_right": 7,
+                "hip_right": 7
+              },
+              "legShakeRuns": {
+                "2": 57,
+                "3": 7,
+                "4": 4
+              },
+              "legFlapByLabel": {
+                "locomotion|-": 4,
+                "locomotion|-|blending": 2,
+                "rapid_melee|greatsword-slash-5|blending": 2,
+                "riposte|-|blending": 1,
+                "riposte|greatsword-slash-5|blending": 1,
+                "rapid_melee|greatsword-slash-5|layered|blending": 1
+              }
+            },
+            "world": {
+              "frames": 573,
+              "pops": 2,
+              "byLabel": {
+                "locomotion|-": 1,
+                "parry|greatsword-blocking-2|blending": 1
+              },
+              "worst": [
+                {
+                  "joint": "ankle_right",
+                  "speed": 23.1,
+                  "neighbours": 5.2,
+                  "label": "parry|greatsword-blocking-2|blending",
+                  "at": 7861
+                },
+                {
+                  "joint": "hip_left",
+                  "speed": 15.2,
+                  "neighbours": 4.4,
+                  "label": "locomotion|-",
+                  "at": 2561
+                }
+              ],
+              "maxSpeed": 35.6,
+              "recent": [
+                {
+                  "joint": "hip_left",
+                  "speed": 15.2,
+                  "neighbours": 4.4,
+                  "label": "locomotion|-",
+                  "at": 2561
+                },
+                {
+                  "joint": "ankle_right",
+                  "speed": 23.1,
+                  "neighbours": 5.2,
+                  "label": "parry|greatsword-blocking-2|blending",
+                  "at": 7861
+                }
+              ],
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 2860,
+                    "shake": 6,
+                    "snaps": 1
+                  },
+                  "arms": {
+                    "jointFrames": 4576,
+                    "shake": 26,
+                    "snaps": 13
+                  },
+                  "legs": {
+                    "jointFrames": 3432,
+                    "shake": 73,
+                    "snaps": 42
+                  }
+                },
+                "legSnapsByLabel": {
+                  "locomotion|-": 11,
+                  "rapid_melee|greatsword-slash-5": 10,
+                  "parry|greatsword-blocking-2": 9,
+                  "riposte|greatsword-slash-5": 9,
+                  "riposte|-": 3
+                },
+                "legShakeByLabel": {
+                  "locomotion|-": 25,
+                  "rapid_melee|greatsword-slash-5": 17,
+                  "riposte|greatsword-slash-5": 12,
+                  "parry|greatsword-blocking-2": 6,
+                  "riposte|-": 6,
+                  "rapid_melee|-": 4,
+                  "idle|-": 3
+                },
+                "legShakeByJoint": {
+                  "ankle_left": 20,
+                  "hip_left": 16,
+                  "ankle_right": 14,
+                  "hip_right": 10,
+                  "knee_right": 7,
+                  "knee_left": 6
+                },
+                "legShakeRuns": {
+                  "2": 54,
+                  "3": 5,
+                  "4": 3
+                },
+                "legFlapByLabel": {
+                  "rapid_melee|greatsword-slash-5|blending": 3,
+                  "rapid_melee|greatsword-slash-5|layered|blending": 2,
+                  "locomotion|-": 1,
+                  "riposte|-|blending": 1,
+                  "riposte|greatsword-slash-5|blending": 1
+                }
+              }
+            },
+            "blend": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 2860,
+                    "shake": 1,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 4576,
+                    "shake": 12,
+                    "snaps": 3
+                  },
+                  "legs": {
+                    "jointFrames": 3432,
+                    "shake": 6,
+                    "snaps": 0
+                  }
+                },
+                "legSnapsByLabel": {},
+                "legShakeByLabel": {
+                  "blend": 6
+                },
+                "legShakeByJoint": {
+                  "ankle_right": 2,
+                  "hip_left": 2,
+                  "knee_left": 1,
+                  "knee_right": 1
+                },
+                "legShakeRuns": {
+                  "2": 6
+                },
+                "legFlapByLabel": {}
+              }
+            },
+            "prelock": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 2860,
+                    "shake": 1,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 4576,
+                    "shake": 12,
+                    "snaps": 5
+                  },
+                  "legs": {
+                    "jointFrames": 3432,
+                    "shake": 19,
+                    "snaps": 13
+                  }
+                },
+                "legSnapsByLabel": {
+                  "stage": 13
+                },
+                "legShakeByLabel": {
+                  "stage": 19
+                },
+                "legShakeByJoint": {
+                  "ankle_right": 6,
+                  "ankle_left": 4,
+                  "knee_left": 4,
+                  "hip_left": 3,
+                  "knee_right": 1,
+                  "hip_right": 1
+                },
+                "legShakeRuns": {
+                  "2": 19
+                },
+                "legFlapByLabel": {}
+              }
+            },
+            "lock": {
+              "motion": {
+                "groups": {
+                  "spine": {
+                    "jointFrames": 2860,
+                    "shake": 1,
+                    "snaps": 0
+                  },
+                  "arms": {
+                    "jointFrames": 4576,
+                    "shake": 12,
+                    "snaps": 5
+                  },
+                  "legs": {
+                    "jointFrames": 3432,
+                    "shake": 83,
+                    "snaps": 71
+                  }
+                },
+                "legSnapsByLabel": {
+                  "1|walk": 42,
+                  "1|clip": 24,
+                  "2|-": 3,
+                  "0|-": 2
+                },
+                "legShakeByLabel": {
+                  "1|walk": 60,
+                  "1|clip": 22,
+                  "2|-": 1
+                },
+                "legShakeByJoint": {
+                  "knee_right": 21,
+                  "hip_right": 16,
+                  "knee_left": 16,
+                  "hip_left": 11,
+                  "ankle_right": 10,
+                  "ankle_left": 9
+                },
+                "legShakeRuns": {
+                  "2": 72,
+                  "3": 3,
+                  "6": 1
+                },
+                "legFlapByLabel": {
+                  "1|walk||idle": 1,
+                  "1|clip|step|riposte": 1,
+                  "1|walk|step|rapid_melee": 1,
+                  "1|clip|step|rapid_melee": 1
+                }
+              }
+            },
+            "inertiaJumps": [],
+            "inertiaAuto": 2,
+            "solverCaptures": 93,
+            "grip": {
+              "frames": 487,
+              "limited": 14
+            }
+          }
+        }
+      }
+    }
+  ]
+}
