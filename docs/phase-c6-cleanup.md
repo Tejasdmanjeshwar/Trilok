@@ -75,6 +75,8 @@ A page brought back from memory by the Back button showed its freed scene; it no
   game: three pressed a weapon key once, at a moment the enemy was acting; one listed the Studio's
   first 9 animations as all there are; one expected the stance and archery position from
   before C6.5 and C6.6.
+  At the touch size three more needed a change: two picture sets ran out of time (seven times
+  the pixels), and one photographed the preview after the controls had scrolled it away.
 
 ## Debt left
 
