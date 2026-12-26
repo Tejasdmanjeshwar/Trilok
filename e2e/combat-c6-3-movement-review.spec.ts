@@ -1,5 +1,6 @@
 import {test,expect} from "@playwright/test";
 import {mkdirSync} from "node:fs";
+import {takeSword} from "./take-sword";
 
 /** One-shot C6.3 Gameplay Lab WebGL regression on real gameplay movement. */
 test("C6.3 combat approach shows moving actor without changing attack legality",async({page},info)=>{
@@ -15,8 +16,7 @@ test("C6.3 combat approach shows moving actor without changing attack legality",
   const start=await canvas.screenshot({path:root+"/before.png"});
   // The default bow only opens the aiming UI. Equip melee so the actual
   // authorized approach/retreat choreography translates the actor.
-  await page.keyboard.press("Digit2");
-  await expect(page.locator("#weapon-deck .is-equipped")).toContainText("Sword");
+  await takeSword(page);
   await page.locator("#attack").click();
   await expect.poll(async()=>{
     const raw=await canvas.getAttribute("data-c63-gameplay");
