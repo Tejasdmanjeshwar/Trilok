@@ -42,6 +42,8 @@ jobs:
       - name: Verify engine-independent package imports
         run: pnpm portability:verify
       - run: pnpm typecheck
+      # The browser tests load (no browser started): one that does not stops them all.
+      - run: pnpm specs:load
       - run: pnpm test
       - run: pnpm build
       - name: Verify production build excludes retired diagnostic Lab

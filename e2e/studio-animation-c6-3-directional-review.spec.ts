@@ -1,6 +1,6 @@
 import {test,expect} from "@playwright/test";
 import {mkdirSync} from "node:fs";
-import catalog from "../assets/animations/sources/kevin-basic-motions-v1.json";
+import catalog from "../assets/animations/sources/kevin-basic-motions-v1.json" with {type:"json"};
 
 /** Explicit owner /studio/?all-directional-clips only; not a PR-triggered suite.
  * Captures original-source-backed clips on the actual shared MakeHuman skin. */

@@ -68,7 +68,8 @@ test("C6.4 licensed-safe MakeHuman skinned equipment + FK + preparation evidence
   await record("01-fk-idle-unarmed");
   await weapon.selectOption("right");
   await expect(animation).toHaveValue("locomotion-preview");
-  await expect(upper).toHaveValue("equipment");
+  // A weapon comes with its own stance clip (C6.6 batch 4c).
+  await expect(upper).toHaveValue("authored");
   await record("02-sword-ready-idle");
   await view(page,"side");
   await record("03-sword-ready-side");
@@ -80,7 +81,8 @@ test("C6.4 licensed-safe MakeHuman skinned equipment + FK + preparation evidence
   await record("04-sword-walk-playing");
   await page.locator("#studio-animation-reset").click();
   await expect(play).toHaveText("Play");
-  await expect(upper).toHaveValue("equipment");
+  // A weapon comes with its own stance clip (C6.6 batch 4c).
+  await expect(upper).toHaveValue("authored");
   await record("05-sword-reset-contact");
   await pace(page,.86);
   await play.click();
@@ -115,9 +117,13 @@ test("C6.4 licensed-safe MakeHuman skinned equipment + FK + preparation evidence
   await weapon.selectOption("bow-left");
   await page.locator("#studio-archery-state").selectOption("rest");
   await record("13-bow-rest");
+  // An archery position is a frame of the archer's own clip (C6.5 batch 16);
+  // walking with the bow is chosen again after it.
   await page.locator("#studio-archery-state").selectOption("aim");
-  await expect(animation).toHaveValue("locomotion-preview");
+  await expect(animation).toHaveValue("archer-draw-arrow-from-quiver");
   await record("14-bow-aim");
+  await animation.selectOption("locomotion-preview");
+  await expect(animation).toHaveValue("locomotion-preview");
   await pace(page,.54);
   await record("15-bow-walk-aim");
   await view(page,"three-quarter");

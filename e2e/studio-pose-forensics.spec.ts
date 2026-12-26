@@ -284,7 +284,8 @@ for(const morph of morphologies)for(const variant of variants){
   const tag=variant.name?morph+"@"+variant.name:morph;
   for(const [group,clips] of Object.entries(groups)){
     test("C6.4 "+group+" / "+tag+" authored pose and prop matrix",async({page})=>{
-      test.setTimeout(720_000);
+      // Spellcasting at the touch size ran out of 12 minutes one clip short.
+      test.setTimeout(1_200_000);
       const browserErrors:string[]=[];
       page.on("pageerror",e=>browserErrors.push(e.message));
       // The Studio handler intentionally catches failed source loads. Capture

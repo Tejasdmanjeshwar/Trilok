@@ -58,15 +58,25 @@ A page brought back from memory by the Back button showed its freed scene; it no
 - The one action not owned by GitHub is pinned to a commit, and a test keeps it so. Jobs that run
   project code and push with their own header no longer leave a token in the checkout.
 - **Open:** the public branch `tmp/mixamo-sources` holds raw Mixamo packs, which may not be
-  redistributed. It never enters `main`. For the owner to remove.
+  redistributed. It never enters `main`, and every clip worth having is baked (310). For the owner to remove.
 
 ## Checks
 
 - Unit tests take 4 workers in place of 1: about 280 s here, against 1,114 s on CI before.
-- On GitHub, Verify takes 6 minutes against about 20.
+- On GitHub, Verify takes 6 to 11 minutes against about 20. Four tests side by side each run
+  slower: one took 5.2 s and hit the default 5 s limit (1 of 5 runs), so the limit against
+  hanging tests is 30 s now.
 - The browser checks (pull request and Phase Acceptance) run in 4 parts, each on its own
   machine with one test at a time. Two at a time on one machine was tried on `895ba98`: 3 of 27
-  ran out of time, 24 passed.
+  ran out of time, 24 passed. In 4 parts (`68f718c`) all 27 passed, in 22 minutes against 90.
+- The full browser suite last ran on 18 November and could not load any more: one file imported
+  JSON without the attribute Node asks for. Verify now loads every file (`pnpm specs:load`).
+  Of the tests the pull request check never ran, five had gone stale and none showed a fault in the
+  game: three pressed a weapon key once, at a moment the enemy was acting; one listed the Studio's
+  first 9 animations as all there are; one expected the stance and archery position from
+  before C6.5 and C6.6.
+  At the touch size three more needed a change: two picture sets ran out of time (seven times
+  the pixels), and one photographed the preview after the controls had scrolled it away.
 
 ## Debt left
 

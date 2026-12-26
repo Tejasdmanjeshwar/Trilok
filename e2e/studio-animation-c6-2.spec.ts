@@ -28,9 +28,11 @@ test("C6.2 clips visibly deform the existing skinned Studio human and restore C5
   page.on("pageerror",e=>errors.push(e.message));
   await openStudio(page);
   const options=page.locator("#studio-animation-select option");
-  await expect(options).toHaveText(["Static pose","Idle (alt)","Walk (alt)","Jog (alt)","Sprint (alt)",
-    "Idle","Walk · forward","Run · forward","Movement transitions"]);
-  await expect(options).toHaveCount(9);
+  // The library has grown since; these stay in it, once each.
+  const labels=await options.allTextContents();
+  for(const label of ["Static pose","Idle (alt)","Walk (alt)","Jog (alt)","Sprint (alt)",
+    "Idle","Walk · forward","Run · forward","Movement transitions"])
+    expect(labels.filter(l=>l===label),label).toHaveLength(1);
   for(const [id,time] of [["human-idle",.75],["human-walk",.30],["human-jog",.18],["human-sprint",.15]] as const){
     await page.locator("#studio-animation-select").selectOption(id);
     await expect(page.locator("#studio-animation-play")).toBeEnabled();

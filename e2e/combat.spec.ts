@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { takeSword } from "./take-sword";
 
 test("combat survives the enemy's first attack and can restart", async ({page}) => {
   const pageErrors:string[]=[];
@@ -36,8 +37,7 @@ test("the build and touch/keyboard combat controls remain interactive",async ({p
     await expect(page.locator("#attack")).toBeVisible();
     await expect(page.locator("#dodge")).toBeVisible();
   }else{
-    await page.keyboard.press("Digit2");
-    await expect(page.locator("#weapon-deck .is-equipped")).toContainText("Sword");
+    await takeSword(page);
   }
   await expect(page.locator("#runtime-fault")).toBeHidden();
   expect(pageErrors).toEqual([]);
@@ -48,12 +48,13 @@ test("D12 a sword strike needs no beat: a quick press still swings, with no timi
   page.on("pageerror",error=>errors.push(error.message));
   await page.goto("/?actors=proxy");
   await expect(page.locator("#loading")).toBeHidden({timeout:15000});
-  await page.keyboard.press("Digit2");
-  await expect(page.locator("#weapon-deck .is-equipped")).toContainText("Sword");
+  await takeSword(page);
   await page.locator("#attack").click();
   // The beat is the release of the hold, never a prompt on screen.
   await expect(page.locator("#offense-rhythm")).toHaveCount(0);
-  await expect(page.locator("#stance-toggle")).toBeEnabled({timeout:15000});
+  // No stall: the next choice, or the end of an undefended fight (as in D13).
+  await expect(page.locator("#stance-toggle:enabled").or(page.locator("#phase").filter({hasText:"DEFEAT"})).first())
+    .toBeVisible({timeout:15000});
   await expect(page.locator("#runtime-fault")).toBeHidden();
   expect(errors).toEqual([]);
 });

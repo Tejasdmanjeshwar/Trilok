@@ -13,6 +13,8 @@ export async function settleFrames(page:Page):Promise<void>{
  * so it catches a cleared drawing buffer that the pose numbers cannot. */
 export async function renderedCoverage(page:Page):Promise<number>{
   const canvas=page.locator(".studio-viewport canvas").first();
+  // On a phone the controls are below the preview and scroll it away.
+  await canvas.evaluate(element=>element.scrollIntoView({block:"nearest"}));
   const box=await canvas.boundingBox();
   if(!box||box.width<4||box.height<4)return 0;
   const png=(await page.screenshot({type:"png",clip:box,animations:"disabled",
